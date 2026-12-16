@@ -818,9 +818,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   // holding every row compiles into this class's constructor, and a JVM method may not pass
   // 64 KB of bytecode ("Method too large"). Each method below holds a run of whole families, in
   // table order, and `families` concatenates them, so the order of the table is the order of
-  // the methods. To add a row, put it in the family it belongs to; to add a family, put it in
-  // the method before or after its neighbours in the table, and start a new `coverageRowsN`
-  // method (appended to `families`) when that one passes about 250 lines.
+  // the methods. To add a row, put it in its family. To add a family, put it in the method that
+  // holds its neighbours in the table. When the compiler reports "Method too large" for this
+  // class, move the later families of the largest method into a new `coverageRowsN` and splice
+  // it into `families` at the position those families have in the table.
 
   private def coverageRows1: Seq[Family] = Seq(
     Family("Day arithmetic", predicates = false, Seq(
