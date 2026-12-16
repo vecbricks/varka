@@ -101,8 +101,7 @@ public final class VarkaSinCosPortSuite {
   }
 
   private static String isa() {
-    return "conversionsFallBack=" + VarkaHostIsa.conversionsFallBack() + ", "
-        + DoubleVector.SPECIES_PREFERRED.length() + " lanes";
+    return "conversionsFallBack=" + VarkaHostIsa.conversionsFallBack();
   }
 
   private static final class Kernel implements AutoCloseable {
@@ -446,8 +445,8 @@ public final class VarkaSinCosPortSuite {
   @DisplayName("a warmed sin or cos kernel allocates nothing a batch, on rows of the window and "
       + "on rows with a call")
   void allocatesNothing() {
-    assumeTrue(VarkaAllocationSampler.supported(), "thread allocation accounting unavailable");
-    assumeTrue(VarkaMatrixRuns.BASE.lanesOverride() == 0, "a lane count other than the host's");
+    assumeTrue(VarkaAllocationSampler.supported() && VarkaMatrixRuns.BASE.lanesOverride() == 0,
+        "no allocation accounting, or a lane count other than the host's");
     assumeTrue(!VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host()),
         "the compiler keeps the call where 64-bit masks fall back");
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
