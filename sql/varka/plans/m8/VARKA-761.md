@@ -46,9 +46,13 @@ Both are far under the 8000-byte method budget. The check would have rejected th
 unreduced polynomial cost more nodes than the reduction it replaces; it costs 46 fewer double
 and 42 fewer long operations.
 
-**Allocation and `isa=avx2`.** The unreduced form has no `D2L`, the cast that boxes on a host
-with no AVX512DQ (the EPYC 7763), so it removes one of the two `D2L`s of the `cosh` kernel
-(the other is the `exp`'s reduction, which this part does not change; section 7, item 2).
+**Allocation and `isa=avx2`.** `VarkaMathDispatchSuite`'s new test builds the `cosh` port's kernel
+and runs it warmed, a session's level on the host (level 2, where `D2L` has its integer form,
+on a host without AVX512DQ, as the laptop under `-XX:UseAVX=2`): 0 bytes a row on the ordinary
+and the one-in-64 classes at the defaults and under `isa=avx2`. Left at the test's own unknown
+level, the same kernel boxes 56 bytes a row (one `D2L`, the exp's); before this part it held two.
+The emitted size at `-XX:UseAVX=2 -XX:MaxVectorSize=32` is 1781 bytes in `loopDense0` and 2843
+in `loopMasked0`, the defaults' within one byte; no `D2L` is in the hot path at level 2.
 
 ## 3. The design
 
@@ -78,8 +82,7 @@ exact by default (`PLAN.md` 1).
 | file | what |
 |---|---|
 | `VarkaMathPort.java` | `expm1Unreduced`; `cosh` builds `t` on it |
-| `VarkaMathPortSuite.java` | the sharing test now says what is shared and what is not |
-| `emitted_bytes.json` and the generated registries | regenerated |
+| `VarkaMathPortSuite.java`, `VarkaMathDispatchSuite.java` | the sharing test says what is shared and what is not; the allocation test |
 | `plans/m8/PLAN.md`, this file | row 761 and the dated line |
 
 ## 5. Tests, and what each is for
@@ -92,7 +95,9 @@ exact by default (`PLAN.md` 1).
 - The sharing test of row 775, replaced: `cosh`'s tree holds no `expm1Core` node and `sinh`'s
   still does. Row 775's purpose (a smaller `cosh`) is met more strongly; the sharing it asserted
   is what this part gives up.
-- `VarkaEmittedBytesSuite`: the registered sizes move.
+- `VarkaMathDispatchSuite`, "a warmed cosh port kernel allocates nothing a batch": the gate of
+  section 2; it would catch a cast the level's form does not cover.
+- `VarkaEmittedBytesSuite`: no registered shape holds `cosh`; it ran green.
 
 ## 6. The measurement
 
@@ -103,23 +108,24 @@ Commands: `/home/max/varka-ops/scratch/761-dispatch.txt`.
 
 ### 6.1 Predictions, registered before the run
 
-1. 9V45 at 512 bits, ordinary `x`: the port arm falls from 5.0 to 3.6 to 4.2 ns/row. Basis: the
-   kernel loses 42 of 86 long and 46 of 166 double vector operations, and 775 already removed the
-   early returns; the 5.0 includes 14% 775 took, so about 4.3 ns is the starting point, and a
-   cut of about 15 to 20% of the instructions follows. It does not reach the done-when of 1.5x
-   vfdlibm (2.4 ns): the `exp` in every lane and the division are what is left.
-2. 7763 at 256 bits: the port arm is dominated by `D2L` boxing (38.3 ns against vfdlibm's 7.1, and
-   1.8 MB a pass); one of two `D2L`s goes, so the arm improves, but the `exp`'s `D2L` keeps it
-   far from 1.5x. If so the row records the negative with the run's numbers, and the `exp`
-   cast's AVX2 form becomes the next row.
-3. Allocation: zero a batch where it was zero; on the 7763 the committed 1.8 MB is the `exp`'s.
+1. 9V45 at 512 bits, ordinary `x`: the port arm falls from 5.0 (before 775 and this part) to
+   2.9 to 3.6 ns/row. Basis: 775 took about 14% (5.0 to about 4.3); this part takes 35% of the
+   kernel's vector operations (252 to 164, section 2) and 32% of the dense loop's bytes; the two
+   divisions and the `exp`'s polynomial do not shrink with the operation count, so the time
+   falls by 20 to 30% of 4.3, not 35%. It does not reach the done-when of 1.5x vfdlibm (2.4
+   ns); the ratio is expected near 2. The remainder is the `exp` run in every lane.
+2. 7763 at 256 bits: the committed 38.3 ns (vs vfdlibm 7.1) is read at the benchmark's level;
+   whether it carries boxing is read from the run's allocation line; the port arm falls with
+   the operation count, by 25 to 35%.
+3. Allocation: zero a batch where it was zero; the 7763's committed 1.8 MB a pass reads again
+   in the new run and is explained there.
 
 ## 7. Risks
 
 1. A tree a CSE pass shared before is now two trees in a composite `sinh(x) + cosh(x)`: bytes up
    by the polynomial's size there (section 3.2); `VarkaEmittedBytesSuite` and the matrix show it.
-2. The kernel still holds the `exp`'s `D2L` at `isa=avx2`; this part does not claim zero
-   allocation there (section 6.1 item 2).
+2. The `exp`'s `D2L` remains: at level 2 it is the integer form (section 2), at the unknown level
+   a test compiles at it boxes, as it did.
 
 ## 8. Sequencing
 
