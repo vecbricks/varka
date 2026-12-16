@@ -589,28 +589,21 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_add(d3810, d3810b)", "TRY's store is the same"))))
 
   /**
-   * The rows whose product `dt * factor` Spark answers and whose microseconds and product both
-   * lie inside the bounded L2D and D2L window of `wideConversionForm=MAGIC` (see
-   * `intervalSecondsBound`), as each row's own values judge it. Spark's `try_multiply` is null
-   * where the row engine raises; a null operand is unknown.
+   * The rows whose product `dt * factor` Spark answers, as each row's own values judge it:
+   * Spark's `try_multiply` is null where the row engine raises, and a null operand is unknown.
+   * Under `wideConversionForm=MAGIC` the harness adds the bounded L2D and D2L window to it for
+   * its own run (`VarkaMatrixRuns.atRunBigintCastBound`); the recorded domain is Spark's alone.
    */
   private def dtProductDomain(factor: String): String =
-    dtScaledDomain(factor, s"try_multiply(dt, $factor)")
+    s"if(dt IS NULL OR $factor IS NULL, NULL, try_multiply(dt, $factor) IS NOT NULL)"
 
   /**
    * The same for the quotient `dt / divisor`, through `try_divide`, which is null where the row
-   * engine raises: a zero divisor of either sign, a NaN, or a quotient past the long.
+   * engine raises: a zero divisor of either sign, a NaN, or a quotient past the long. The
+   * harness adds MAGIC's window to it for its own run, as for the product.
    */
   private def dtQuotientDomain(divisor: String): String =
-    dtScaledDomain(divisor, s"try_divide(dt, $divisor)")
-
-  private def dtScaledDomain(factor: String, result: String): String = {
-    // The count's bound comes first and alone: the bounded L2D tests a valid count whatever the
-    // factor holds, a null one included, so a count past the window is outside, not unknown.
-    s"CAST(dt AS BIGINT) BETWEEN -$intervalSecondsBound AND $intervalSecondsBound AND " +
-      s"if(dt IS NULL OR $factor IS NULL, NULL, $result IS NOT NULL AND " +
-      s"CAST($result AS BIGINT) BETWEEN -$intervalSecondsBound AND $intervalSecondsBound)"
-  }
+    s"if(dt IS NULL OR $divisor IS NULL, NULL, try_divide(dt, $divisor) IS NOT NULL)"
 
   /**
    * The interval rows of the floating arithmetic family (VARKA-342): a year-month or day-time
@@ -640,8 +633,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Row("ym / f", "the float divisor widened exactly, then the same",
       domain = Some(ymQuotientDomain("CAST(f AS DOUBLE)"))),
     Row("dt / x", "the long count's double quotient, rounded to the microseconds by HALF_UP as "
-      + "the product is; a zero divisor of either sign declines its batch, so each row's own "
-      + "quotient is the bound (Spark's try_divide is null where the row engine raises)",
+      + "the product is; a zero divisor of either sign declines its batch (Spark's try_divide is "
+      + "null where the row engine raises)",
       domain = Some(dtQuotientDomain("x"))),
     Row("dt / f", "the float divisor widened exactly, then the same",
       domain = Some(dtQuotientDomain("f")))
@@ -872,11 +865,6 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   // guard declines a batch past 2^51 (about 2.25E15), so its domain lies inside that window.
   // The records are written at the defaults; the sql harness swaps in its run's bound.
   private val bigintCastBound: String = VarkaMatrixRuns.bigintCastBound(VarkaMatrixRuns.CREDIT)
-  // The same for a day-time interval whose microseconds convert to a double: under MAGIC the
-  // bounded L2D declines a count past 2^51 (about 26 days), so such a row's domain keeps the
-  // whole seconds inside the window.
-  private val intervalSecondsBound: String =
-    VarkaMatrixRuns.intervalSecondsBound(VarkaMatrixRuns.CREDIT)
 
   private val families: Seq[Family] = Seq(
     Family("Day arithmetic", predicates = false, Seq(
