@@ -405,4 +405,21 @@ no committed run yet (the EPYC runs are dispatched on the pull request, `774c-di
   all-port kernel at a 256-bit species on a host wider than 256 bits. An arm is taken only where
   no `sin` or `cos` call is left in the compiled tree, and is held to vanilla Spark's raw bits.
 
+Read off the dry runs (laptop, 256 and 512 bits; not measurements):
+
+* Every `sin` and `cos` arm is bit-identical to `Math` on all four classes, and the haversine
+  kernel with the `sin` and `cos` ports and the `atan2` call is bit-identical to Spark on both
+  classes. Allocation in a warmed pass: 0 bytes for Spark, the call kernel and the port on the
+  ordinary and window classes, **but the port allocates 33 to 36 MB a pass at 256 bits (24 to
+  26 MB at 512) on the one-in-64 and every-row-special classes**, which hold `Math` finish
+  lanes: the blended finish boxes on a vector with a flagged lane. That is what 774b's shape
+  dispatch is for, and 774d's rule would fail the port on those classes until it lands.
+* Risk 3 came true: the kernel with all five ports (four `sin` and `cos`, one `atan2`) is
+  9,570 bytes in its masked loop, over the 8,000-byte method budget, so the compile keeps the
+  `atan2` call and the all-port haversine arms are left out with a note. The arms that run are
+  the `sin` and `cos` ports with the `atan2` call; the prediction of 24 to 40 ns for all ports
+  cannot be measured before row 776.
+* The `stripCalls` arms (existing and new) were not taken in the dry run (scratch of 0 bytes a
+  row on this base), so they are left out there as well.
+
 Section 6.1's predictions stay unscored until the runs are committed.

@@ -821,6 +821,10 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           && !holds(trigCall.fused().outputs().get(0), MathFn.COS);
       require(!trigTaken || holds(trigCall.fused().outputs().get(0), MathFn.ATAN2),
           "the sin and cos ports arm lost its atan2 call");
+      // Risk 3 came true in the dry run on the laptop (256 and 512 bits): the kernel with all five
+      // ports is 9,570 bytes, over the 8,000-byte method budget (HugeMethodLimit), so the
+      // compile keeps the atan2 call and this arm is left out with a note (row 776's chain is
+      // the way out); the arm stays so a later budget or chain change shows up in a run.
       Arm trigPort = arm("the sin, cos and atan2 ports", trig.withMathPortAtan2(true), loader);
       boolean trigPortTaken = trigTaken && !holds(trigPort.fused().outputs().get(0), MathFn.ATAN2);
       Arm trigStrip = arm("the sin and cos ports, the atan2 call, stripCalls",
