@@ -247,8 +247,8 @@ final class VarkaMathCompiler {
    * tree, so it keys apart from the call by construction. The call stays in four cases.
    *
    * <ul>
-   *   <li>Where the function's flag is off. {@code sinh}'s is also on under
-   *   {@code mathPortDispatch}, which builds it as its shape-dispatched form
+   *   <li>Where the function's flag is off. {@code sinh}'s and {@code exp}'s are also on
+   *   under {@code mathPortDispatch}, which builds it as its shape-dispatched form
    *   ({@link VarkaMathPort#sinhDispatched}).</li>
    *   <li>Where the port is not Spark's bits on this JVM
    *   ({@link VarkaMathPort#answersSparksCall(MathFn)}): a JDK feature version other than 25,

@@ -335,7 +335,8 @@ public final class VarkaMathDispatchSuite {
   private static long[] expBoundaries() {
     var list = new ArrayList<Long>();
     double[] centers = {709.782712893384, -745.1332191019411, -708.3964185322641, 0x1p-28,
-        0.34657359027997264, 1.0397207708399179, 1.0, 0.0, 22.0, 700.0, -700.0, -708.0, -709.0,
+        0.34657359027997264, 1.0397207708399179, -708.0507,
+        -1021.5 * 0.6931471805599453, 1.0, 0.0, 22.0, 700.0, -700.0, -708.0, -709.0,
         -746.0, Double.MIN_NORMAL, Double.MIN_VALUE, Double.MAX_VALUE, Double.POSITIVE_INFINITY};
     for (double c : centers) {
       long bits = Double.doubleToRawLongBits(c);

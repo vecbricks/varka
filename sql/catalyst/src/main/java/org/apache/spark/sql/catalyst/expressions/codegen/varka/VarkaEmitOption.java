@@ -808,11 +808,12 @@ public sealed interface VarkaEmitOption
       new Flag("mathPortHypot", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortHypot, Builder::mathPortHypot,
           new FlagTag("portHypot", true), Subject.DEFAULTS, Optional.of(MathBinary.class)),
-      // The shape dispatch of a math port (VARKA-760): sinh built as its ordinary body in every
-      // lane and Math.sinh's call over the lanes the body does not cover, in place of the blended
-      // port or the call, Math.sinh's bits either way on JDK 25. It stands for the function's own
-      // port flag. The compiler reads it where it builds the function's MathUnary, so that node
-      // kind alone reads it, and the option matrix runs it as a node the compiler builds
+      // The shape dispatch of a math port (VARKA-760, VARKA-358g): sinh and exp built as their
+      // ordinary body in every lane and the library's call over the lanes the body does not
+      // cover, in place of the blended port or the call, the call's bits either way on JDK 25.
+      // It stands for the function's own port flag. The compiler reads it where it builds the
+      // function's MathUnary, so that node kind alone reads it, and the option matrix runs it
+      // as a node the compiler builds
       // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the default's rendering empty.
       new Flag("mathPortDispatch", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortDispatch, Builder::mathPortDispatch,
