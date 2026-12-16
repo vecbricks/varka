@@ -21,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
@@ -33,7 +32,6 @@ import java.util.function.IntPredicate;
 import jdk.incubator.vector.DoubleVector;
 
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TableLookupForm;
@@ -60,7 +58,7 @@ public final class VarkaTableLookupSuite {
   private static final ColumnRef BITS = new ColumnRef(0, LaneType.LONG);
 
   /** Entries that tell their index and a few bit patterns a double compare would merge. */
-  private static double[] table(int size) {
+  static double[] table(int size) {
     double[] t = new double[size];
     for (int i = 0; i < size; i++) {
       t[i] = 1.0 + i * 0.37;
@@ -73,7 +71,7 @@ public final class VarkaTableLookupSuite {
   }
 
   /** The index in {@code [0, size)}, in range on every lane: the narrowed AND of the bits. */
-  private static VarkaVectorIR masked(int mask) {
+  static VarkaVectorIR masked(int mask) {
     return new NarrowLane(new BitOp(BitOpKind.AND, BITS, new WordConst(mask)));
   }
 
@@ -82,7 +80,7 @@ public final class VarkaTableLookupSuite {
     return new GuardedRange(new NarrowLane(BITS), 0, size - 1);
   }
 
-  private static VarkaEmitOptions options(TableLookupForm form, int lanes) {
+  static VarkaEmitOptions options(TableLookupForm form, int lanes) {
     return VarkaMatrixRuns.BASE.withTableLookup(form).withLanesOverride(lanes);
   }
 
@@ -151,7 +149,7 @@ public final class VarkaTableLookupSuite {
   }
 
   /** Rows with every index, the first and the last twice, and random bits above the low word. */
-  private static long[] rows(int size, int n, long seed) {
+  static long[] rows(int size, int n, long seed) {
     var rnd = new SplittableRandom(seed);
     long[] v = new long[n];
     for (int i = 0; i < n; i++) {
@@ -196,55 +194,6 @@ public final class VarkaTableLookupSuite {
         lanes));
     assertFalse(contains(loads.bytes(), "fromArray"));
     assertTrue(contains(loads.bytes(), "withLane"));
-  }
-
-  @Test
-  @Tag(VarkaSuite.C2_CODE)
-  @DisplayName("a warmed gathering kernel allocates nothing a batch: its index spill is the "
-      + "thread's own array")
-  void warmedGatherAllocatesNothing() {
-    assumeTrue(VarkaAllocationSampler.supported(), "thread allocation accounting unavailable");
-    // The gather boxes at 128 bits (VARKA-772.md section 9), and AUTO loads per lane there.
-    assumeTrue(DoubleVector.SPECIES_PREFERRED.length() >= VarkaTableLookup.GATHER_MIN_LANES,
-        "the gather is not the form at this width");
-    var root = TableLookup.of(masked(15), table(16));
-    long[] values = rows(16, 1024, 3L);
-    for (TableLookupForm form : new TableLookupForm[] {TableLookupForm.GATHER,
-        TableLookupForm.AUTO}) {
-      var options = options(form, 0);
-      var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(
-          List.of(root), 1, 0, options));
-      try (Arena arena = Arena.ofConfined()) {
-        var in = VarkaEmitterFixtures.makeLongInput(arena, values.length, i -> false,
-            i -> values[i], false);
-        var out = VarkaEmitterFixtures.makeLongOutput(arena, values.length);
-        var kernel = loaded.kernel();
-        long[] data = {in.data().address()};
-        long[] validity = {in.validityAddress(values.length)};
-        int[] nulls = {in.nullCount()};
-        long[] outData = {out.data().address()};
-        long[] outValidity = {out.validity().address()};
-        int[] none = new int[0];
-        long[] lits = new long[0];
-        long scratch = VarkaEmitterTestSupport.scratch(kernel, values.length);
-        long allocated = Long.MAX_VALUE;
-        for (int round = 0; round < 6 && allocated != 0; round++) {
-          for (int b = 0; b < 20000; b++) {
-            kernel.run(data, validity, nulls, outData, outValidity, none, lits, values.length,
-                scratch);
-          }
-          long before = VarkaAllocationSampler.allocatedBytes();
-          for (int b = 0; b < 2000; b++) {
-            kernel.run(data, validity, nulls, outData, outValidity, none, lits, values.length,
-                scratch);
-          }
-          allocated = VarkaAllocationSampler.allocatedBytes() - before;
-        }
-        assertEquals(0, allocated, form + ": bytes over 2000 warmed batches");
-      } finally {
-        loaded.loader().release();
-      }
-    }
   }
 
   private static boolean contains(byte[] bytes, String text) {
