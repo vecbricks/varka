@@ -814,6 +814,7 @@ public sealed interface VarkaEmitOption
       // port flag. The compiler reads it where it builds the function's MathUnary, so that node
       // kind alone reads it, and the option matrix runs it as a node the compiler builds
       // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the default's rendering empty.
+      // atan2 (VARKA-784e) is built the same way, as a finish over MathFn.ATAN2's call.
       new Flag("mathPortDispatch", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortDispatch, Builder::mathPortDispatch,
           new FlagTag("portDispatch", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),

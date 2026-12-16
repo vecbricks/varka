@@ -274,6 +274,69 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
+  @DisplayName("under mathPortDispatch atan2 compiles to the finish of its general path, with or "
+      + "without its own flag, and keeps the blended port where an operand literal is special")
+  void atan2DispatchSelectsTheFinish() {
+    assumeTrue(VarkaMathPort.answersSparksCall(MathFn.ATAN2), "atan2's port is not exact here");
+    assumeTrue(VarkaMathPort.bakesCallLanes(portBase()), "no baked double lane count");
+    Predicate<VarkaVectorIR> finish = n -> n instanceof MathFinish f && f.fn() == MathFn.ATAN2;
+    // Columns, and a literal that is no special lane: the finish, whether or not the function's
+    // own flag is on, and at the levels without a D2L too (the body has none, so no level keeps
+    // the call as sinh's does).
+    for (String sql : List.of("atan2(x, y)", "atan2(x, 2.0D)", "atan2(2.0D, x)")) {
+      for (boolean own : new boolean[] {false, true}) {
+        for (int level : new int[] {2, 3}) {
+          VarkaEmitOptions on = portBase().withMathPortAtan2(own).withMathPortDispatch(true)
+              .withUseAVX(level);
+          CompiledVarkaProjection p = compiled(sql, on, VarkaAdmission.NO_HOST_REFUSAL)
+              .orElseThrow(() -> new AssertionError(sql));
+          assertTrue(holds(p.outputs(), finish), sql + ": no finish");
+          assertFalse(holds(p.outputs(), n -> callOf(n, MathFn.ATAN2)), sql + ": a bare call");
+        }
+      }
+      // Without the option the function's own flag decides, as it did.
+      assertCall(MathFn.ATAN2, sql, portBase().withMathPortDispatch(false),
+          VarkaAdmission.NO_HOST_REFUSAL);
+    }
+    // A literal zero makes the finish call in every lane: the blended port stays where the flag
+    // is on, and the call where it is off, never the finish.
+    for (String sql : List.of("atan2(x, 0.0D)", "atan2(0.0D, x)")) {
+      CompiledVarkaProjection blended = compiled(sql,
+          portBase().withMathPortAtan2(true).withMathPortDispatch(true),
+          VarkaAdmission.NO_HOST_REFUSAL).orElseThrow(() -> new AssertionError(sql));
+      assertTrue(holds(blended.outputs(), VarkaMathCompilerSuite::portNode), sql);
+      assertFalse(holds(blended.outputs(), finish), sql + ": a finish over a zero literal");
+      assertCall(MathFn.ATAN2, sql,
+          portBase().withMathPortAtan2(false).withMathPortDispatch(true),
+          VarkaAdmission.NO_HOST_REFUSAL);
+    }
+    // The port's other gates hold for the finish: the two-lane mask host and two baked long
+    // lanes keep the call.
+    assertCall(MathFn.ATAN2, "atan2(x, y)", portBase().withMathPortDispatch(true),
+        new VarkaAdmission(Set.of(), true));
+    assertCall(MathFn.ATAN2, "atan2(x, y)",
+        portBase().withMathPortDispatch(true).withLanesOverride(2),
+        VarkaAdmission.NO_HOST_REFUSAL);
+  }
+
+  @Test
+  @DisplayName("a literal zero, infinity or NaN operand makes atan2's finish call in every lane")
+  void atan2FinishesEveryLaneOnASpecialLiteral() {
+    for (double special : new double[] {0.0, -0.0, Double.POSITIVE_INFINITY,
+        Double.NEGATIVE_INFINITY, Double.NaN}) {
+      assertTrue(VarkaMathPort.atan2FinishesEveryLane(special, null), "y " + special);
+      assertTrue(VarkaMathPort.atan2FinishesEveryLane(null, special), "x " + special);
+      assertTrue(VarkaMathPort.atan2FinishesEveryLane(special, 2.0), "y " + special + ", x 2");
+    }
+    for (double ordinary : new double[] {1.0, -1.0, 2.5, Double.MIN_VALUE, Double.MAX_VALUE}) {
+      assertFalse(VarkaMathPort.atan2FinishesEveryLane(ordinary, null), "y " + ordinary);
+      assertFalse(VarkaMathPort.atan2FinishesEveryLane(null, ordinary), "x " + ordinary);
+      assertFalse(VarkaMathPort.atan2FinishesEveryLane(ordinary, ordinary));
+    }
+    assertFalse(VarkaMathPort.atan2FinishesEveryLane(null, null));
+  }
+
+  @Test
   @DisplayName("asinh and acosh over an operand past the chain cap decline naming the "
       + "emitter's budget")
   void inverseHyperbolicPastTheCapDeclines() {

@@ -505,6 +505,10 @@ final class VarkaMathCompiler {
    *   stays there too.</li>
    * </ul>
    *
+   * Under {@code mathPortDispatch} the port is built as its dispatched form instead
+   * ({@link #dispatchesAtan2}): the general path in every lane and {@code Math.atan2} over the
+   * zero, infinite and NaN lanes only (VARKA-784e), the same bits.
+   *
    * Where the width bakes no double lane count neither form can be emitted, both being unrolled
    * over it, so the whole shape declines by the emitter's own reason, as {@code pow}'s gate does.
    * The {@code + 0.0} sums are kept either way: the port takes {@code mathPortAtan2}'s operands as
@@ -535,14 +539,41 @@ final class VarkaMathCompiler {
       // emitter refuses (VARKA-358.md 12.3.5).
       return sink.decline(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL, f.left());
     }
-    if (!flagged(MathFn.ATAN2, options) || !VarkaMathPort.answersSparksCall(MathFn.ATAN2)
+    boolean dispatched = dispatchesAtan2(options, f);
+    if (!(flagged(MathFn.ATAN2, options) || dispatched)
+        || !VarkaMathPort.answersSparksCall(MathFn.ATAN2)
         || sink.twoLaneMasksFallBack() || bakesTwoLongLanes(options) || !options.cse()
         || !VarkaLoopEmitter.fitsBudgets(
-            List.of(new VarkaMathPort(new VarkaMathPort.Table()).atan2(yPlus, xPlus)),
+            List.of(atan2Of(new VarkaMathPort(new VarkaMathPort.Table()), dispatched, yPlus,
+                xPlus)),
             inputs.size(), options)) {
       return Optional.of(new MathBinary(MathFn.ATAN2, yPlus, xPlus));
     }
-    return Optional.of(new VarkaMathPort(sink::longSlot).atan2(yPlus, xPlus));
+    return Optional.of(atan2Of(new VarkaMathPort(sink::longSlot), dispatched, yPlus, xPlus));
+  }
+
+  /**
+   * The port of {@code atan2} over the operands: its shape-dispatched form (VARKA-784e) where
+   * {@code dispatched}, otherwise {@link VarkaMathPort#atan2}'s blended one.
+   */
+  private static VarkaVectorIR atan2Of(VarkaMathPort port, boolean dispatched,
+      VarkaVectorIR y, VarkaVectorIR x) {
+    return dispatched ? port.atan2Dispatched(y, x) : port.atan2(y, x);
+  }
+
+  /**
+   * Whether {@code atan2} is built as its dispatched form ({@link VarkaMathPort#atan2Dispatched}):
+   * under {@code mathPortDispatch}, where the width bakes the double lane count the finish's calls
+   * are unrolled over (an unbaked width has declined the shape already), and where no operand
+   * literal makes the finish call in every lane ({@link VarkaMathPort#atan2FinishesEveryLane}),
+   * which the blended port, a few blends over a constant, answers at less. The option stands for
+   * {@code mathPortAtan2}, as it does for {@code sinh}'s flag, so the form is built with the
+   * flag off too; the port's other gates ({@link #portAllowed}'s set) apply to it as to the
+   * blended one. Unlike {@code sinh}'s, the body has no D2L, so no level keeps the call.
+   */
+  private static boolean dispatchesAtan2(VarkaEmitOptions options, Atan2 f) {
+    return options.mathPortDispatch() && VarkaMathPort.bakesCallLanes(options)
+        && !VarkaMathPort.atan2FinishesEveryLane(literalValue(f.left()), literalValue(f.right()));
   }
 
   /** The double operand of a math function, compiled; a value on another lane declines. */
