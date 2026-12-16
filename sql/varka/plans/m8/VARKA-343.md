@@ -3248,8 +3248,9 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
      which the record's constructor throws on.
   4. fixed: the comment in `Analysis` that says "only a column" names `narrowsAnIntAtRoot`; the
      code already admitted it.
-  5. fixed: the coverage rows `CAST(x AS BIGINT)` and its twins say what is emitted: below level
-     3 the assembly (the magic under `wideConversionForm=MAGIC`), at level 3 one conversion.
+  5. fixed: the `CAST(x AS BIGINT)` coverage row, the only one that named the form, says what is
+     emitted: below level 3 the assembly (the magic under `wideConversionForm=MAGIC`), at level 3
+     one conversion; its twins' notes name no form.
   6. fixed: `VarkaWidthAuditSuite` hides an unknown-level decline only for the eight shapes of
      `unknownLevelShapes` (the `BIGINT` to `FLOAT` and `DOUBLE` casts and the floating ones to
      `BIGINT`, the committed census's own list); another shape declining so now fails.
@@ -3267,6 +3268,12 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
       the check and the emitter-level `ansiDeclines` covers the decline itself. Reverted.
   13. fixed: the class javadoc of `VarkaEmitterFloatToIntegralSuite` names the forms below
       level 3; the TRY and ANSI cases it claims run in this copy.
+- **Found, not fixed (the review of this part).** At emit level 3 a floating-to-long `ConvertLane`
+  is one instruction, and `ConvertLane.props()` and `weightOf` still weigh it as the assembly (41
+  calls): a kernel holding several such casts on an AVX512DQ host groups as if each were large.
+  It predates this part (the `props()` weight is the assembly's at every level); the correction is
+  a weight of 1 (2 for an `F2L`) where `takesWideForm` does not hold, and it moves groupings at
+  level 3, so it wants its own measured regeneration, not this part's.
 - **Rule 4.4.** `VarkaWideConversionBenchmark` had no `D2L` section (343r is not built), so this
   part adds one, "a double cast to bigint by the AVX2 forms": the assembly, the truncated magic
   and a scalar loop over the rungs of the first section, the doubles being the column's longs
