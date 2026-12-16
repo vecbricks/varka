@@ -389,6 +389,7 @@ public final class VarkaMathCompilerSuite {
         .withMathPortAtan(false)
         .withMathPortAtan2(false)
         .withMathPortHypot(false)
+        .withMathPortDispatch(false)
         .withLanesOverride(base.lanesOverride() == 1 || base.lanesOverride() == 2
             ? 0 : base.lanesOverride());
   }
@@ -448,6 +449,34 @@ public final class VarkaMathCompilerSuite {
     }
     assertTrue(holds(p.get().outputs(), n -> callOf(n, fn)), sql + ": no call");
     assertFalse(holds(p.get().outputs(), VarkaMathCompilerSuite::portNode), sql + ": a port");
+  }
+
+  @Test
+  @DisplayName("under mathPortDispatch sinh compiles to the finish of its ordinary body, with or "
+      + "without its own port flag, and without it to the call")
+  void dispatchSelectsTheFinish() {
+    assumeTrue(VarkaMathPort.answersSparksCall(MathFn.SINH), "sinh's port is not exact here");
+    assumeTrue(VarkaMathPort.bakesCallLanes(portBase()), "no baked double lane count");
+    for (String sql : shapes(MathFn.SINH)) {
+      for (boolean own : new boolean[] {false, true}) {
+        VarkaEmitOptions on = portBase().withMathPortSinh(own).withMathPortDispatch(true)
+            .withUseAVX(3);
+        CompiledVarkaProjection p = compiled(sql, on, VarkaAdmission.NO_HOST_REFUSAL)
+            .orElseThrow(() -> new AssertionError(sql));
+        assertTrue(holds(p.outputs(), n -> n instanceof MathFinish f && f.fn() == MathFn.SINH),
+            sql + ": no finish");
+        assertFalse(holds(p.outputs(), n -> callOf(n, MathFn.SINH)), sql + ": a bare call");
+      }
+      assertCall(MathFn.SINH, sql, portBase().withMathPortDispatch(false),
+          VarkaAdmission.NO_HOST_REFUSAL);
+      // Without a D2L instruction (UseAVX 2) the body's reduction would box: the call stays,
+      // as it does for the flag alone.
+      assertCall(MathFn.SINH, sql, portBase().withMathPortDispatch(true).withUseAVX(2),
+          VarkaAdmission.NO_HOST_REFUSAL);
+    }
+    // cosh has no dispatched form: the flag leaves its call as it was.
+    assertCall(MathFn.COSH, "cosh(x)", portBase().withMathPortDispatch(true),
+        VarkaAdmission.NO_HOST_REFUSAL);
   }
 
   @Test

@@ -247,7 +247,9 @@ final class VarkaMathCompiler {
    * tree, so it keys apart from the call by construction. The call stays in four cases.
    *
    * <ul>
-   *   <li>Where the function's flag is off.</li>
+   *   <li>Where the function's flag is off. {@code sinh}'s is also on under
+   *   {@code mathPortDispatch}, which builds it as its shape-dispatched form
+   *   ({@link VarkaMathPort#sinhDispatched}).</li>
    *   <li>Where the port is not Spark's bits on this JVM
    *   ({@link VarkaMathPort#answersSparksCall(MathFn)}): a JDK feature version other than 25,
    *   or {@code tanh} on any host but aarch64, where {@code Math.tanh} is an Intel stub.
@@ -282,8 +284,33 @@ final class VarkaMathCompiler {
   private static VarkaVectorIR mathValue(MathFn fn, VarkaVectorIR v, int numInputs,
       DeclineSink sink) {
     return portAllowed(fn,
-        () -> new VarkaMathPort(new VarkaMathPort.Table()).of(fn, v), numInputs, sink)
-        ? new VarkaMathPort(sink::longSlot).of(fn, v) : new MathUnary(fn, v);
+        () -> portOf(new VarkaMathPort(new VarkaMathPort.Table()), fn, v, sink.options()),
+        numInputs, sink)
+        ? portOf(new VarkaMathPort(sink::longSlot), fn, v, sink.options())
+        : new MathUnary(fn, v);
+  }
+
+  /**
+   * The port of {@code fn} over {@code v}: its shape-dispatched form (VARKA-760) where
+   * {@link #dispatches} says so, otherwise {@link VarkaMathPort#of}'s blended one.
+   */
+  private static VarkaVectorIR portOf(VarkaMathPort port, MathFn fn, VarkaVectorIR v,
+      VarkaEmitOptions options) {
+    return dispatches(fn, options) ? port.sinhDispatched(v) : port.of(fn, v);
+  }
+
+  /**
+   * Whether {@code fn} is built as its dispatched form: {@code sinh} under
+   * {@code mathPortDispatch}, where the width bakes the double lane count the finish's calls are
+   * unrolled over. An unbaked width keeps the blended port, which makes no call. Nor where the
+   * level has no D2L instruction ({@link VarkaEmitOptions#convertsFallBack()}, x86 without
+   * AVX512DQ): the body's reduction casts a double to a long, which the Vector API then runs as
+   * its Java loop and boxes (VARKA-760, 56 bytes a row under {@code -XX:UseAVX=2}), so the call
+   * the port replaces stays until the D2L has its AVX2 form (row 343, part 343b2).
+   */
+  private static boolean dispatches(MathFn fn, VarkaEmitOptions options) {
+    return fn == MathFn.SINH && options.mathPortDispatch()
+        && VarkaMathPort.bakesCallLanes(options) && !options.convertsFallBack();
   }
 
   /**
@@ -367,10 +394,13 @@ final class VarkaMathCompiler {
     return e instanceof Literal l && l.value() instanceof Double value ? value : null;
   }
 
-  /** Whether the port flag of {@code fn} is on in {@code options}. */
+  /**
+   * Whether the port flag of {@code fn} is on in {@code options}: {@code sinh}'s also where
+   * {@code mathPortDispatch} builds it as its dispatched form ({@link #dispatches}).
+   */
   private static boolean flagged(MathFn fn, VarkaEmitOptions options) {
     return switch (fn) {
-      case SINH -> options.mathPortSinh();
+      case SINH -> options.mathPortSinh() || dispatches(fn, options);
       case COSH -> options.mathPortCosh();
       case TANH -> options.mathPortTanh();
       case ASIN -> options.mathPortAsin();
