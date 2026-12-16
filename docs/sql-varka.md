@@ -295,7 +295,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `LongType` (`bigint`) | LONG | 87 | 69 | 3 | semantics 15 | 0 | 124 |
 | `FloatType` (`float`) | FLOAT | 64 | 46 | 3 | plumbing 1, semantics 14 | 0 | 77 |
 | `DoubleType` (`double`) | DOUBLE | 100 | 81 | 3 | semantics 15, ulp 1 | 0 | 128 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 66 | 12 | 34 | plumbing 1, semantics 19 | 3 | 189: 106 to precision 18, 83 at precision 19 to 38 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 66 | 29 | 18 | plumbing 1, semantics 18 | 3 | 189: 106 to precision 18, 83 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 62 | 52 | 1 | semantics 9 | 0 | 111 |
 | `TimestampNTZType` (`ntz`) | LONG | 53 | 52 | 0 | semantics 1 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 48 | 36 | 3 | semantics 9 | 0 | 49 |
@@ -308,8 +308,8 @@ One row per section of Spark's function registry, and per family of the operator
 
 | Family | Entries | Every type | Some type | In part | Types owed | Rows |
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
-| conditional | 11 | 1 | 11 | 10 | float, dec | 329, 331, 338, 341, 348, 359, 778 |
-| predicate | 16 | 7 | 16 | 8 | bool, dec | 329, 331, 336, 338, 341, 347, 348, 359, 497 |
+| conditional | 11 | 10 | 11 | 1 | float, dec | 348, 359, 778 |
+| predicate | 16 | 15 | 16 | 1 | bool, dec | 329, 341, 348, 359, 497 |
 | math | 62 | 40 | 52 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 358, 359, 360, 361, 362, 363, 367, 577 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
 | datetime | 41 | 33 | 37 | 0 | byte, short, int, bigint, float, double, dec, time, dt | 103, 340, 343, 351 |

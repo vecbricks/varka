@@ -71,6 +71,20 @@ public final class VarkaDecimalRescaleSweepSuite {
       "CASE WHEN c THEN a ELSE b END", "ifnull(a, b)", "nvl(a, b)", "nvl2(c, a, b)",
       "nullif(a, b)", "nullifzero(a)", "a BETWEEN b AND a");
 
+  /** Forms over {@code a} beside decimal literals, which coercion casts likewise. */
+  private static final List<String> LITERALS = List.of("a = 1.5", "a < 0", "coalesce(a, 0)",
+      "if(c, a, 0.5)", "a <=> 123456789012345678901234567890", "nvl(a, 1)", "nullif(a, 0.5)",
+      "CASE WHEN c THEN a END");
+
+  /**
+   * Forms over {@code a} beside an int and a bigint column. Reported, not asserted: they are
+   * outside the census's claim, and a few decline at the emitter's budget (a cut of 28 digits
+   * beside an int rescaled by 10^28) or for a choice's integral branch (VARKA-350).
+   */
+  private static final List<String> INTEGRAL = List.of("a = i", "i < a", "a >= l", "l <=> a",
+      "equal_null(a, l)", "coalesce(a, i)", "coalesce(l, a)", "if(c, a, l)",
+      "CASE WHEN c THEN i ELSE a END", "a BETWEEN i AND l", "ifnull(l, a)", "nvl2(c, a, i)");
+
   /** A form that is no boolean is compared with {@code a}, as a condition's operand. */
   private static String condition(String sql) {
     boolean bool = sql.contains(" = ") || sql.contains(" == ") || sql.contains("<")
@@ -99,8 +113,11 @@ public final class VarkaDecimalRescaleSweepSuite {
             for (var tb : types) {
               List<Attribute> columns = List.of(VarkaSqlResolve.column("a", ta),
                   VarkaSqlResolve.column("b", tb),
-                  VarkaSqlResolve.column("c", DataTypes.BooleanType));
-              for (String sql : OUTPUTS) {
+                  VarkaSqlResolve.column("c", DataTypes.BooleanType),
+                  VarkaSqlResolve.column("i", DataTypes.IntegerType),
+                  VarkaSqlResolve.column("l", DataTypes.LongType));
+              List<String> own = tb.equals(types.get(0)) ? LITERALS : List.of();
+              for (String sql : concat(OUTPUTS, own)) {
                 forms++;
                 Expression e = VarkaSqlResolve.parse(sql, seq(columns));
                 NamedExpression entry = VarkaSqlResolve.named(e, "o");
@@ -135,12 +152,45 @@ public final class VarkaDecimalRescaleSweepSuite {
             System.out.println("  e.g. " + s);
           }
           total[0] += declined.size();
-          assertEquals(17 * 2 * types.size() * types.size(), forms);
+          assertEquals(2 * (OUTPUTS.size() * types.size() * types.size()
+              + LITERALS.size() * types.size()), forms);
+          reportIntegral(types, ansi, loss);
           return BoxedUnit.UNIT;
         });
       }
     }
     assertTrue(total[0] == 0, () -> total[0] + " forms declined");
+  }
+
+  /** Prints how many {@link #INTEGRAL} forms decline, over the types, as an output. */
+  private static void reportIntegral(List<DecimalType> types, boolean ansi, boolean loss) {
+    int declined = 0;
+    int forms = 0;
+    for (var ta : types) {
+      List<Attribute> columns = List.of(VarkaSqlResolve.column("a", ta),
+          VarkaSqlResolve.column("c", DataTypes.BooleanType),
+          VarkaSqlResolve.column("i", DataTypes.IntegerType),
+          VarkaSqlResolve.column("l", DataTypes.LongType));
+      for (String sql : INTEGRAL) {
+        forms++;
+        NamedExpression entry = VarkaSqlResolve.named(
+            VarkaSqlResolve.parse(sql, seq(columns)), "o");
+        if (!VarkaExpressionCompiler.declines(
+            CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns),
+            VarkaMatrixRuns.BASE).isEmpty()) {
+          declined++;
+        }
+      }
+    }
+    System.out.println("  integral column beside a decimal, as an output (not asserted): ANSI "
+        + ansi + ", allowPrecisionLoss " + loss + ": " + forms + " forms, " + declined
+        + " declined");
+  }
+
+  private static List<String> concat(List<String> a, List<String> b) {
+    var all = new ArrayList<>(a);
+    all.addAll(b);
+    return all;
   }
 
   private static void note(List<String> declined, Map<String, Integer> byReason,

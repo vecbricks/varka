@@ -2274,7 +2274,30 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("coalesce(d38, d19) = d38b"),
       Row("greatest(d38, d38b) > 0.00", "keeps the running pick where the next operand is null "
         + "or where both are valid and the pick is not smaller, once per word"),
-      Row("least(d38, d19) <= 0.00"))),
+      Row("least(d38, d19) <= 0.00"),
+      // The common type of two scales is cast over each operand (VARKA-359's remainder): the
+      // operand of the smaller scale times 10^k, k past 18 by the constant's two words, and,
+      // where the integral digits and the larger scale pass 38, the finer operand's scale cut
+      // HALF_UP, so 0.5 equals 1 beside a scale of 0.
+      Row("d19 < d38s38", "DECIMAL(38, 21): d19 times 10^19 by two constant words, d38s38 "
+        + "cut by 17 digits and rounded HALF_UP"),
+      Row("d38s38 = d38s0", "DECIMAL(38, 0): d38s38 cut by all 38 digits, so it equals 0 "
+        + "below one half and 1 from it"),
+      Row("d3810 >= d38s0", "DECIMAL(38, 0): d3810 cut by 10 digits"),
+      Row("d38s38 <=> d19", "the null-safe equality at DECIMAL(38, 21)"),
+      Row("equal_null(d38, d38s38)", "the null-safe equality at DECIMAL(38, 20), d38 times 10^18"),
+      Row("coalesce(d19, d38s38) = d38s0", "a choice of two scales cast to DECIMAL(38, 21), "
+        + "then to DECIMAL(38, 0) under the comparison"),
+      Row("IF(d18 > 0.00, d38s38, d19) < d38b", "the choice's branches cast to DECIMAL(38, 21)"),
+      Row("CASE WHEN d38 < 0.00 THEN d38s38 ELSE d19 END <=> d38b"),
+      Row("d38s0 BETWEEN d38s38 AND d3810", "two comparisons at DECIMAL(38, 0)"),
+      Row("nullif(d38s38, d19) <=> d38s38", "if(d38s38 = d19, null, d38s38) compares at "
+        + "DECIMAL(38, 21)"),
+      Row("nvl2(d38s38, d19, d3810) > d38b",
+        "if(d38s38 IS NOT NULL, d19, d3810) at DECIMAL(38, 10)"),
+      Row("ifnull(d38s38, d19) = d38b"),
+      Row("nvl(d38s38, d3810) <= d38b"),
+      Row("nullifzero(d38s38) > d38b"))),
 
     // The lane pair's values as outputs (VARKA-359): the two words are written into Arrow's
     // sixteen-byte slot, row r's slot taking lane r of the low words and then of the high words,
@@ -2290,7 +2313,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CASE WHEN d38 < 0.00 THEN d38b END", "a missing ELSE is a null in each word"),
       Row("coalesce(d38, d19)"),
       Row("greatest(d38, d38b)"),
-      Row("least(d38, d38b, d19)"))),
+      Row("least(d38, d38b, d19)"),
+      Row("coalesce(d38s38, d19)", "DECIMAL(38, 21): d19 times 10^19, d38s38 cut by 17 digits"),
+      Row("IF(d18 > 0.00, d38s0, d3810)", "DECIMAL(38, 0): d3810 cut by 10 digits"),
+      Row("CASE WHEN d38 < 0.00 THEN d38s38 ELSE d19 END", "each branch cast to DECIMAL(38, 21)"),
+      Row("ifnull(d38s38, d19)"),
+      Row("nvl2(d38s38, d19, d3810)", "DECIMAL(38, 10)"))),
 
     // Decimal + and - typed past 18 digits whose exact type is within 38 (VARKA-360): the low
     // words add or subtract wrapping and the high words take the carry or the borrow, an unsigned

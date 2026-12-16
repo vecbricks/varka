@@ -838,22 +838,27 @@ public final class VarkaDecimalPairSuite {
   }
 
   @Test
-  @DisplayName("a wide value cast down to 18 digits names the rows of the same cast to 38")
+  @DisplayName("a wide value cast down to 18 digits names the wide rows, and one cut by its "
+      + "scale alone rounds as Spark's")
   void wideCastDownNamesTheWideRows() {
     var t = new DecimalType(38, 10);
     String cast = decline("CAST(a AS DECIMAL(18, 2)) > 0", t, t);
-    assertEquals(decline("CAST(a AS DECIMAL(38, 2)) > 0", t, t), cast);
     assertTrue(cast.contains("rows 350, 359 and 363"), cast);
+    // CAST(a AS DECIMAL(38, 2)) keeps every integral digit and cuts the scale, so its rounding
+    // cannot carry past the type: the cut cast of VarkaDecimalCompiler.cutsExactly.
+    check("CAST(a AS DECIMAL(38, 2)) > 0", t, t, DEEP);
+    check("CAST(a AS DECIMAL(38, 2)) = b", t, t, DEEP);
   }
 
   @Test
-  @DisplayName("two wide scales compare by the rescale up, and decline naming row 363 where "
-      + "the common type cuts a scale")
-  void unequalScalesDecline() {
+  @DisplayName("two wide scales compare by the rescale up, and by the cut where the common "
+      + "type cuts a scale: the operand of the finer scale rounds HALF_UP")
+  void unequalScalesFuse() {
     // DECIMAL(22, 4) keeps every digit of both, so coercion's cast up is pair's rescale.
     check("a < b", new DecimalType(20, 2), new DecimalType(20, 4), DEEP);
-    String reason = decline("a < b", new DecimalType(38, 10), new DecimalType(38, 2));
-    assertTrue(reason.contains("363"), reason);
+    // DECIMAL(38, 10) beside DECIMAL(38, 2) is DECIMAL(38, 2): the finer operand cut by 8.
+    check("a < b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
+    check("a = b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
   }
 
   /** Runs {@code body} with precision loss allowed, the cut the digit form's types need. */
