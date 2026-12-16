@@ -741,6 +741,71 @@ the targeted suites, the gate and every runner measurement.
    eight lines are written (`double|done|358` with the form named) and are committed with the
    regenerated files.
 
+### 10.3 Scoring section 4's predictions (16 December 2026)
+
+Read from the committed runner files `VarkaMathBaselineBenchmark-jdk25-runner-epyc7763-results.txt`
+(256 bits) and `-128bit-results.txt` in `sql/core/benchmarks/`, taken at `5cfdc90c80f` by
+`VARKA-358.md` 5.2 (runs 48235136303 and 48235146356). Each ratio is `varka on` over `spark row
+path (varka off)` by `Best Time(ms)`, the file's own rows, no nulls first and one row in ten null in
+brackets. Below 1 is faster than the row path. The row-path baseline is also what the file
+compares: it is not the row path before 356, since every function here fused on master already when
+the file was taken, so "varka on" times a kernel (the file's own heading says so). The four
+inverse-trigonometric rows time the per-lane call in this file, not the port: the defaults of
+rows 747 to 750 came after it.
+
+| function | 256 bits | 128 bits |
+| :--- | :--- | :--- |
+| `sin` | 0.63 (0.57) | 0.53 (0.41) |
+| `cos` | 0.55 (0.51) | 0.43 (0.39) |
+| `tan` | 0.71 (0.58) | 0.57 (0.48) |
+| `asin` | 0.67 (0.62) | 0.52 (0.48) |
+| `acos` | 0.66 (0.61) | 0.52 (0.47) |
+| `atan` | 0.65 (0.62) | 0.50 (0.50) |
+| `atan2` | 0.61 (0.57) | 0.56 (0.56) |
+| `sec` | 0.53 (0.47) | 0.45 (0.38) |
+| `csc` | 0.54 (0.47) | 0.46 (0.39) |
+| `cot` | 0.62 (0.53) | 0.52 (0.46) |
+| `asinh` | 0.93 (1.02) | 2.42 (3.61) |
+| `acosh` | 0.85 (0.87) | 1.97 (2.81) |
+| `atanh` | 0.96 (0.90) | 0.70 (0.65) |
+| `exp(x) * 2 + 1` | 0.53 (0.52) | 0.44 (0.43) |
+| `ln(p)` / `ln(q)` | 0.49 / 0.49 | 1.10 / 1.15 |
+
+1. **No existing shape's bytes move: missed in one place, by decision.** 356b moved the
+   coverage shapes `asin(x)`, `acos(x)` and `atan(x)` at 4 and 16 lanes and the option arms'
+   digests (12.8), because the answer to 12.7's question 1 changed the class they name; 12.8
+   records no other coverage shape moved.
+2. **A lone `LANE_CALL` within 0.8 to 1.3 times the row path: missed on the fast side.** All
+   ten functions come in at 0.53 to 0.71 at 256 bits and 0.43 to 0.57 at 128 (the nulled columns
+   lower still, 0.38 to 0.62). The band assumed that a call per lane gains nothing; the file
+   shows the surrounding loop, the loads, the null handling and the stores fusing around the call
+   gains 30 to 55 percent at the runner's widths. The band is not re-registered: the prediction
+   was written against a cost the measurement shows is not there, and the next row that predicts
+   a lone call reads these ratios.
+3. **The compositions sit in the same band: held for `asinh`, `acosh` and `atanh` at 256 bits
+   only.** At 256 bits they read 0.85 to 0.96 (0.87 to 1.02 with nulls), inside the band; `sec`,
+   `csc` and `cot` read 0.53 to 0.62, below it, as the one-call functions are. At 128 bits
+   `asinh` and `acosh` read 2.42 and 1.97, on the slow side, which is the two-call finding of
+   `VARKA-358.md` 11, and `atanh` 0.70, on the fast one.
+4. **Work around the call is where the gain is: held in direction.** `exp(x) * 2 + 1` reads 0.53
+   and 0.44, faster than the row path. The gain over `exp` alone (0.56 and 0.45 in the file's
+   own `exp(x)` rows, 67 and 54 ms against 64 and 54 ms) is not visible, so "by the arithmetic's
+   share" is not supported: the share is too small to read at two million rows.
+5. **The domain null costs the bit walk only: held.** `ln(q)`, with a row in ten non-positive,
+   reads 0.49 at 256 bits and 1.15 at 128, against `ln(p)` at 0.49 and 1.10: the same band as
+   the positive column.
+6. **Each port against `LANE_CALL`: no direction was registered.** The four of this row were
+   measured by `VARKA-357.md` 12.6 and scored in rows 747 to 750: call over port 1.6 to 2.7 on
+   ordinary rows, port over call at most 0.78 on every-row-special, on the EPYC 7763 at 256 bits.
+7. **The tests' time: missed by about 11 times, and no quiet rerun was made.** 10.2 registered
+   70 s for the 18 functions and measured 443 s for five tests on a laptop at a load average of
+   31, with "a quiet rerun owed". No committed text records one. The Arm run of 12.8 (4
+   processors) gives 741 s in the suite for 18 tests and 760 s for the sbt step, so the suite's
+   time is of that order on a runner with nothing else on it, and 70 s was too low for reasons
+   beyond the laptop's load. The registered bound of 30 minutes for
+   the step holds (12.7 minutes). The scored prediction joins the calibration table as
+   `sql/varka/skills/calibration/VARKA-356-4-7.md`.
+
 ## 11. What `vfdlibm` 0.2.0 to 0.3.1 fixes and measures, as constraints on the ports (27 November 2026)
 
 `vfdlibm` released 0.2.0 on 22 November, 0.3.0 on 25 November and 0.3.1 on 27 November 2026, and
@@ -1193,3 +1258,40 @@ longer carries that assumption at this head); 12.6's other allowed skip, `noAllo
 with "thread allocation accounting unavailable", would show a second Canceled, and any further
 one is red. The step is registered at under 30 minutes of the job's 90. The Arm run of this part's
 push is the oracle, and the numbers above are registered before it.
+
+**356c under the new port defaults** (*16 December 2026*, part 356z): `varka-width-audit.yml` ran on
+the fork `MaxGekk/spark` as run 49663659017, conclusion success, at `3f309475b6b`, a head of #2198's
+branch with the four defaults on (`237a7aae20f` is its merge; between the two master took other
+rows' merges, among them `VarkaMathPort.java` edits of rows 343 and 760, not run on Arm here). Job
+"Width audit on aarch64", step "Check the math family's exact forms", read against the oracle
+above: sbt's line `Tests: succeeded 16, failed 0, canceled 2`, `Passed: Total 16, Failed 0,
+Errors 0, Passed 16, Canceled 2`, and `18 total` against `grep -c '^  @Test$'` of
+`VarkaMathExactSuite` at that head, which is 18 (the suite is a JUnit class under
+`sql/catalyst/src/test/java/.../codegen/varka/` since 356c). The two cancels are
+`tanhPortIsNotSparksOnX86` ("Math.tanh is fdlibm on this host") and
+`noAllocationPerBatchTwoOperands` ("Math.pow is the x86 stub"). The oracle named a second allowed
+skip, `noAllocationPerBatch` with "thread allocation accounting unavailable"; that test ran and
+passed here, and the second cancel is its sibling's own `assumeTrue(isX86(...))`, a skip by design
+that the oracle did not list. It is the pow stub the test gates on, not a gap in the suite, so
+the verdict is green and the oracle's wording is corrected here. The ports' two tests,
+`portFixedVectors` and the sampled differential, ran and passed on Arm, where a port builds only
+where `answersSparksCall` holds. Time: 740.8 s in the suite, 760 s for the step.
+
+**The same job's "Tests: succeeded 8, failed 1"** is the earlier step "Take the census",
+`VarkaWidthAuditSuite`, whose failing test is "at the host's preferred width, every shape is
+emitted and C2 has a lowering for every Vector API call in it, the 64-bit converts below AVX-512
+excepted". The step has `continue-on-error: true` by the workflow's own comment ("the failure of
+the invariant on a host where the story differs is the finding"), so the run's green conclusion
+does hide a red step, and it is not new: run 49478574009 of 15 December 2026, before #2198 merged,
+shows the same counts and the same test, and `VARKA-695.md` 3.3 records that the aarch64 runner's
+test "has failed on every aarch64 run of the width-audit workflow since #1672", with the owner's
+answer of 28 November 2026 to its question 3 (no row yet). It runs `VarkaWidthAuditSuite`, not
+`VarkaMathExactSuite`, and fails identically before the ports' defaults, so it does not bear on
+row 356; no row owns it and none is filed here.
+
+**356z** (*16 December 2026*, plan only): row 356 is Done. The fuzz productions, the live-word
+narrowing and the vectors files moved to `m10/SCOPE.md` item 140, three lines, by the owner's word
+of 15 December 2026, which answers questions 1 and 2 of the 15 December report and the Arm run it
+asked for; the opt-in entries stay with row 367. 12.7's question 3 stands as answered: not built.
+Section 4's predictions are scored in 10.3: prediction 2 missed on the fast side, prediction 7's
+time missed by about 11 times with the quiet rerun never made.
