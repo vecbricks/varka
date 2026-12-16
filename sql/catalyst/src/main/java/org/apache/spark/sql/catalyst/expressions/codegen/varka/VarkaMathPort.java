@@ -1346,6 +1346,26 @@ public final class VarkaMathPort {
         lit(-TWO54 / 0.0), lit(Double.NaN)), result);
   }
 
+  /**
+   * {@code expm1(x)} for {@code 0 <= x < 0.5*ln2} without the reduction, s_expm1.c's lines 184-189
+   * on the {@code k == 0} path: {@code x - (x*e - hxs)}. Below {@code 0.5*ln2} the C takes
+   * {@code k = 0} for every {@code x} above its tiny return, so the reduction's values there are
+   * {@code hi = x}, {@code lo = +0} and {@code c = +0}, and {@link #expm1Core}'s
+   * {@code x - ((x*(e-c) - c) - hxs)} is this expression: {@code e - (+0)} is {@code e}, and
+   * {@code x*e - (+0)} is {@code x*e}, each bit for bit (a {@code -0} stays {@code -0}). The
+   * lanes at or above {@code 0.5*ln2} compute a value no caller reads. The caller blends
+   * {@link #expm1Tiny} over {@code |x| < 2^-54}, as the C returns before these lines.
+   */
+  private VarkaVectorIR expm1Unreduced(VarkaVectorIR x) {
+    VarkaVectorIR hfx = mul(x, lit(0.5));
+    VarkaVectorIR hxs = mul(x, hfx);
+    VarkaVectorIR r1 = add(lit(ONE), mul(add(mul(add(mul(add(mul(add(mul(hxs, lit(Q5)),
+        lit(Q4)), hxs), lit(Q3)), hxs), lit(Q2)), hxs), lit(Q1)), hxs));
+    VarkaVectorIR tt = sub(lit(3.0), mul(r1, hfx));
+    VarkaVectorIR e = mul(hxs, div(sub(r1, tt), sub(lit(6.0), mul(x, tt))));
+    return sub(x, sub(mul(x, e), hxs));
+  }
+
   // -------------------------------------------------------------------------------------------
   // sinh and cosh, from e_sinh.c and e_cosh.c
   // -------------------------------------------------------------------------------------------
@@ -1473,9 +1493,10 @@ public final class VarkaMathPort {
     // other early returns of s_expm1.c can fire: lines 146-158 (the |x| >= 56*ln2 test, its
     // o_threshold overflow and the NaN, +-inf and x < -56*ln2 returns) need hx >= 0x4043687A,
     // and fabs(x) is never negative, while hx < 0x3fd62e43 here. So t is the tiny form where
-    // |x| < 2^-54 and the core elsewhere; the core is sinh's node, one under CSE.
+    // |x| < 2^-54 and the unreduced lines of line 189 elsewhere (expm1Unreduced, VARKA-761): the
+    // reduction (a D2L, a multiply and a long shift) is computed for no lane that reads t.
     VarkaVectorIR t = blend(hiBelow(absBits, HX_TINY_EXPM1), expm1Tiny(ax),
-        expm1Core(ax, Fault.NONE));
+        expm1Unreduced(ax));
     VarkaVectorIR w1 = add(lit(ONE), t);
     Cond small = hiBelow(absBits, smallWord);
     // Lines 70-84: one exp, over |x| below o_threshold's word and half*|x| from it (L24 b).
