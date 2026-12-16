@@ -6443,7 +6443,7 @@ the census reason of the four forms no longer names the band.
 ### Item 142. Moved from milestone 8 on 14 December 2026
 
 The owner decided on 14 December 2026 which open rows of milestone 8 leave it (`m8/PLAN.md` 12.5):
-the 15 rows below, whole and unbuilt except where a branch is named, text and task numbers
+the 15 rows below (14 since 16 December 2026, when row 774 came back to milestone 8: its line says so), whole and unbuilt except where a branch is named, text and task numbers
 unchanged, on the precedent of item 140. Nine were filed on 12 and 13 December, after the close
 path, and no item of 1.1 names them: 773, 774, 776, 781, 782, 783, 786, 787 and 788. Rows 540, 543,
 574, 640 and row 618's leftover are the five of the close path's decision 5 of 27 November 2026

@@ -14,7 +14,7 @@ local commit and where the builder stops) bind each part in full. Revised again 
 (28 November 2026, after review 1 and the owner's answers of that day): each changed place
 says "Changed in fix round 2" or "fix round 2". Reworked the same day after the owner's
 decisions E1 (a), E2 (c) and E3 (a): each changed place says "rework", "reworked" or "after E2
-(c)" or "after E3 (a)"; no part of this row is full strength before January 2027 (A.8).*
+(c)" or "after E3 (a)"; no part of this row is full strength before January 2027 (A.8). Read A.5.1 (16 December 2026) first: it replaces what this file says of 343b2m and 343b2p being January parts that gate nothing.*
 
 ### A.1 What this row is, and which done-when clause holds it
 
@@ -1282,6 +1282,8 @@ cell. (c) `ASSEMBLY_CALLS = 37`: the budget test fails.
 
 #### Part 343b2p (January 2027, full strength; not a gate before then)
 
+*Replaced on 16 December 2026 by A.5.1: this part is milestone 8 work and gates the close; read A.5.1 before this sheet.*
+
 *The truncated magic's proof. Moved on 28 November 2026 by the owner's decisions E1 (a) and E3 (a):
 this proof and the arm it proves (343b2m) wait for a full-strength builder, back in January 2027.
 Neither gates the milestone 8 close: 343b2b builds the whole-range assembly, which owes no proof.
@@ -1323,6 +1325,8 @@ The text below is kept as written; read "343b2m" where it says "343b2b" about th
   under `sql/catalyst/src/main`.
 
 #### Part 343b2m (January 2027, full strength; not a gate before then)
+
+*Replaced on 16 December 2026 by A.5.1: the arm is on master (#2193), so B0 and the list of hunks below are stale and the part is the arm's leftovers; read A.5.1 before this sheet.*
 
 *The truncated magic arm of `D2L` and `F2L`. New on 28 November 2026 (the owner's decision E3
 (a)): the reference arm, which 343b2b no longer builds. Its code is on the branch and stays

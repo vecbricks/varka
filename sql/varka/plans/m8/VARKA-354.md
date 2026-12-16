@@ -239,7 +239,7 @@ branches of merged pull requests are removed.
 ## 12. The owner's answers of 16 December 2026, and the close's note for rows in flight
 
 The owner answered five questions of milestone 8's close on 16 December 2026; this section is their
-record, and it corrects, by date, what sections 2, 3, 8, 10 and 11 say, which are kept as
+record, with the gate list they leave as its sixth item, and it corrects, by date, what sections 2, 3, 8, 10 and 11 say, which are kept as
 written (prediction 6.1 (1) is scored at the close, not rewritten).
 
 1. **1.1 item 2 reads met.** The census target (120 entries fused for every admitted type, 658
@@ -257,8 +257,9 @@ written (prediction 6.1 (1) is scored at the close, not rewritten).
    runners, and gates the close. Row 553 (the date and `TIME` surfaces against 4.3.0) moved to
    milestone 10, `m10/SCOPE.md` item 148, so 1.1 item 8 is met in part at the close: the README's
    two surface tables stay the dated laptop files with stock 4.2.0, and the changelog and 1.1's
-   record name that as the one gap, pointing at item 148. Step 2 (8), step 4 (the README's surfaces
-   "from row 553's committed files") and section 8's waits read accordingly; "surface regeneration
+   record name that as the one gap, pointing at item 148. Step 2 (8) drops 553 from the rows it reads and names item 148 as item 8's gap; step 4 quotes the
+   README's surfaces from the dated laptop files, with their 4.2.0 column, instead of from row
+   553's files; section 8 no longer lists 553 among the rows the close waits for, and lists 552; "surface regeneration
    is a row of its own (553 here)" in section 1 is now item 148.
 4. **Row 343 re-cut.** Parts 343b2m and 343b2p are milestone 8 work again and gate the close
    (`VARKA-343.md` A.5.1); E3 (a) changes neither the 2^51 window nor its guard.

@@ -4,7 +4,7 @@ Row 774 is in `m8/PLAN.md` section 3. It left milestone 8 for item 142 of `m10/S
 December 2026 and came back on 16 December 2026 by the owner's word, because the haversine post
 (row 782) waits for it; its plan moved from `m10/` to `m8/` with it, and row 773 stays in
 milestone 10 (3.7). This is its task plan, written before any code, by the plan-only change that adds it; the
-row's own text, `m8/VARKA-771.md` 3.1 and 3.3 and `m8/POST_HAVERSINE.md` are its inputs. Nothing in
+row's own text, `m8/VARKA-771.md` 3.1 and 3.3 and `POST_HAVERSINE.md` (on branch `varka-782-haversine-post` until the post merges) are its inputs. Nothing in
 sections 1 to 8 is built. Predictions are registered in 6.1 and scored in section 9 when the runs
 exist.
 
@@ -278,13 +278,13 @@ is merged (#2152), so the table node exists. Each part's branch line reads ``**B
   read off the BSD source in this part's first commit), the comparison with `Math` and the
   fall-back, tested by planting a mismatch. No port yet. About 520 counted lines (30 layout and
   exclusion, 120 script, 250 table, 120 probe framework); if the table's file counts as generated,
-  about 270. Medium. Branch `varka-774a1-bsd-layout`. Waits on nothing but the owner's bionic
+  about 270. Medium. Branch `varka-774a1-bsd-layout`. Waits on vfdlibm#220 (merged first, as the order above says) and on the owner's bionic
   checkout for the hash comparison of 3.7.1.
 * **774a2** the `sin` and `cos` ports with their per-lane finish for `|x| >= 90112`, NaN and
   infinities (3.3's blended form), behind `mathPortSin` and `mathPortCos`, the two options' lists
   (`sql/varka/ADDING_AN_OPTION.md` step 5), tests 1 to 5 with vfdlibm#220 as the oracle beside
   `Math`. About 560 counted lines (the ports 220, the options and registry lists 80, the tests
-  260). Large. Branch `varka-774a2-sin-cos`. Waits on 774a1, vfdlibm#220 and owner question 2.
+  260). Large. Branch `varka-774a2-sin-cos`. Waits on 774a1 and vfdlibm#220.
   **Its first vector gate, before anything else is measured:** bit identity with `Math` and zero
   allocation per batch, under `isa=avx2` as well as the defaults. The headline host, the EPYC
   7763, has no AVX512DQ, where a `D2L` in the reduction boxes, which sank #2166's dispatch; the
@@ -308,7 +308,7 @@ waits for this row: its post cannot close before 774d hands it the numbers), eve
 
 1. Answered 16 December 2026: `vfdlibm` gains a scalar Java form of Intel's `sin` and `cos` from
    the BSD source as the reference (vfdlibm#220), beside `Math` on an x86 runner.
-2. May 774a2 start before row 760's shape dispatch merges, with the blended finish first?
+2. 774a2 starts with the blended finish of 3.3 and 774b adds row 760's shape dispatch after it merges: is that the order? (This plan assumes yes; 774a2 does not wait on the answer unless it is no.)
 
 ## 9. Outcome
 
