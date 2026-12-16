@@ -325,8 +325,8 @@ sources (355's), with this close's documents-only pull request merging after it,
 
 ## 5. The census to the thresholds and row 343's done-when (16 December 2026)
 
-*Added 16 December 2026, on master `1d284b77413`, from `dev/varka_census.py --summary` run in this
-worktree. The owner's word of the day: the census target is met in milestone 8, not closed with a
+*Supersedes sections 1.1, 1.2, 1.6 and 2.1 to 2.4 where they differ, in particular their reading of the census target as a named gap and of row 343 as Done. Added 16 December 2026, on master `1d284b77413`, from `dev/varka_census.py --summary` run in this
+worktree. The owner's word of 16 December 2026 (relayed in the task that produced this section; no committed record yet): the census target is met in milestone 8, not closed with a
 named gap, and row 343 is re-cut into parts 343b2m and 343b2p of milestone 8. So this section files
 no `m10/SCOPE.md` item; it ranks what to build.*
 
@@ -341,7 +341,7 @@ Eight entries carry plain `dec` (`isnull`, `isnotnull`, `+`, `-`, `try_add`, `tr
 `dt_times_num`, `dt_div_num`); 38 more carry `dec^`. The 13 December decision is applied: the four
 optimizer-only entries are out of the denominator (the summary lists them under "excluded"), so the
 figures are 180 entries and 877 pairs. The thresholds on those are 120 entries (two thirds) and 658
-pairs (three quarters, 657.75), one less than the brief's 659, which is from 878. Today 107 and
+pairs (three quarters, 657.75), one less than the 659 of `m8/PLAN.md` 12.1 and `VARKA-354.md`, which count 878 pairs (before the 13 December decision). Today 107 and
 655: **13 entries and 3 pairs short**. Each entry that lacks only `dec` closes one entry and one
 pair, so 13 such entries reach both thresholds (120 and 668).
 
@@ -361,7 +361,7 @@ thirteen: 4 (`cast`, `try_cast`, `decimal`, `try_eval`). The 29 are the cheap gr
 | rank | group | entries and pairs closed | cost | what it needs |
 |---:|---|---|---|---|
 | 1 | `date_minus_date` | 1 and 1 | S | the coverage rows `d2 - d` and `datediff(d2, d)` exist and row 39 is Done; the entry's `fused_today` is empty, so the claim is the edit (check, then claim `date`) |
-| 2 | the comparisons: `<`, `<=`, `>`, `>=`, `=`, `==`, `<=>`, `equal_null` | 8 and 8 | S to M | wide-decimal rows exist (`<` 15, `=` 4, `<=>` 2 in `coverage.json`); the claim moves from `dec^` to `dec` once rows at more than one scale above 18 fuse (row 777's rule), `equal_null` first gains its `dec^`; rows for `>`, `>=`, `<=`, `==`, `equal_null` to add |
+| 2 | the comparisons: `<`, `<=`, `>`, `>=`, `=`, `==`, `<=>`, `equal_null` | 8 and 8 | S to M | wide-decimal rows exist for `<`, `>`, `>=`, `<=`, `=` and `<=>` in `coverage.json` (`<` has 15); the claim moves from `dec^` to `dec` once rows at more than one scale above 18 fuse (row 777's rule); `equal_null` first gains its `dec^` and a row, and `==` shares `=`'s class, so a row is optional |
 | 3 | `coalesce`, `if`, `when`, `abs`, `negative` | 5 and 5 | S | rows exist (`coalesce` 3, `CASE` 2, `abs` 2, `-d38` 2); one shared helper, a per-entry probe of the forms the `dec^` notes name (precisions 19 to 38, unequal scales) |
 | | **ranks 1 to 3: 14 entries (121), 14 pairs (669)** | | | reaches both thresholds with one entry of margin |
 | 4 | `ifnull`, `nvl`, `nvl2`, `nullif`, `nullifzero`, `between`, `try_abs`, `try_negative` | 8 and 8 | S each | rewritten by the optimizer to ranks 2 and 3's nodes; no wide-decimal row of their own yet (none for `between`, `nullif`), so a row each; margin to 129 |
@@ -378,13 +378,13 @@ one `VARKA-777.md` 3.3 states: the 21 other entries "wait on 359's remainder", w
 leftovers (the pair-load node, the planted faults, the op-count test) are an optimization and
 tests, not a fusion; a per-entry probe on a JVM decides, and an entry whose form declines moves to
 rank 4 or 6 in the count. Ranks 1 to 4 give 22 entries of margin. In flight and not counted in the
-cheapest set: 342e, the `dt / x` part and #2216.
+cheapest set: 342e, the `dt / x` part and #2216 (open when read, 16 December).
 
 ### 5.4 The 222 pairs by cause (for the record)
 
 | group | pairs | where it stands |
 |---|---:|---|
-| `dec` of entries marked `dec^` (ranks 2 to 4, `try_abs`, `try_negative`, `zeroifnull`, `in`, `in_set`, `greatest`, `least`) | 26 | 777, 359's remainder |
+| `dec` of entries marked `dec^` (ranks 2 to 4 but `equal_null`, `try_abs`, `try_negative`, `zeroifnull`, `in`, `greatest`, `least`: 24); `equal_null` and `in_set` carry no `dec^` yet (2) | 26 | 777, 359's remainder |
 | `dec` of `*`, `try_multiply` | 2 | chain cap |
 | `hash`, `xxhash64` over `dec` | 2 | 337b, item 140 |
 | `bool` under `in`, `in_set`, `greatest`, `least` | 4 | no row |
@@ -433,7 +433,7 @@ integral, `BOOLEAN` and each other).
    `VarkaProofFilesSuite`; not on `NIGHTLY_ONLY`, so `dev/varka_prove.sh` runs it by default):
    `L2F` is `(float) v` for every long, by Boldo and Melquiond's Theorem 3 per binade, the sticky
    bit shown to be the rounding to odd, with its sat checks. The `binary16` exhaustion is the
-   half-width twin, `VarkaEmitterWideConversionSuite.twins`: `round11` rounds to binary16's 11
+   half-width twin, `VarkaEmitterWideConversionSuite`'s `twinSlices` and `twinsWhole`: `round11` rounds to binary16's 11
    bits, `roundToOddTwin` is checked over every int (every 97th on each build, all under
    `-Dvarka.sweep=true`), green in run 48999130522 on x86 and Arm (`sweeps.tsv` line 30). The
    proof file has no `D2L` section (see 5.6).
