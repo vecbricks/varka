@@ -103,7 +103,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wor
  * gather or the per-lane loads. Nothing is fused: every add, subtract and multiply is separately
  * rounded.
  */
-final class VarkaIntelSinCos {
+final class VarkaMathIntelSinCos {
   private static final long SIGN = Long.MIN_VALUE;
 
   private static final long HALF_BITS = Double.doubleToRawLongBits(ONEHALF);
@@ -116,8 +116,8 @@ final class VarkaIntelSinCos {
 
   /** The probes of the running JVM, run once, when the first compile asks (VARKA-774.md 3.4). */
   private static final class Probes {
-    static final VarkaMathProbe.Verdict SIN = probe(VarkaIntelSinCos::sin, Math::sin);
-    static final VarkaMathProbe.Verdict COS = probe(VarkaIntelSinCos::cos, Math::cos);
+    static final VarkaMathProbe.Verdict SIN = probe(VarkaMathIntelSinCos::sin, Math::sin);
+    static final VarkaMathProbe.Verdict COS = probe(VarkaMathIntelSinCos::cos, Math::cos);
 
     private static VarkaMathProbe.Verdict probe(DoubleUnaryOperator port,
         DoubleUnaryOperator math) {
@@ -235,7 +235,7 @@ final class VarkaIntelSinCos {
 
   private final VarkaMathPort frame;
 
-  VarkaIntelSinCos(VarkaMathPort frame) {
+  VarkaMathIntelSinCos(VarkaMathPort frame) {
     this.frame = frame;
   }
 
@@ -312,22 +312,22 @@ final class VarkaIntelSinCos {
         mul(psc3Hi, r4));
     VarkaVectorIR chlSigma = add(chl, sigma);
     VarkaVectorIR polsLo = mul(sincosLo, mul(mul(chlSigma, r), r2));
-    VarkaVectorIR polsHi = mul(sincosHi, mul(shi, r2));
+    VarkaVectorIR scaleHi = mul(shi, r2);
+    VarkaVectorIR polsHi = mul(sincosHi, scaleHi);
     // The correction (-c) * (-d) + S_lo.
     VarkaVectorIR corr = add(mul(negC, sub(mul(shi, r), chlSigma)), slo);
     // The two compensated sums, their low parts joining the rest in the assembly's order.
     VarkaVectorIR rs = mul(sigma, r);
     VarkaVectorIR med = mul(r, chl);
     VarkaVectorIR resInt = add(rs, shi);
-    VarkaVectorIR resHi = fault == Fault.FUSED_MULTIPLY_ADD
-        ? new Fma(r, chl, resInt) : add(med, resInt);
+    VarkaVectorIR resHi = add(med, resInt);
     boolean swapped = fault == Fault.SWAPPED_SUM;
     VarkaVectorIR k2 = add(sub(shi, resInt), swapped ? med : rs);
     VarkaVectorIR k3 = add(sub(resInt, resHi), swapped ? rs : med);
     VarkaVectorIR s = add(corr, k2);
     s = add(s, k3);
     s = add(s, polsLo);
-    s = add(s, polsHi);
+    s = fault == Fault.FUSED_MULTIPLY_ADD ? new Fma(sincosHi, scaleHi, s) : add(s, polsHi);
     return add(resHi, s);
   }
 

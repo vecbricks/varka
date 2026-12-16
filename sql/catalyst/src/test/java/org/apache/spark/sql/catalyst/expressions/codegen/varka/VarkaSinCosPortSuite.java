@@ -65,15 +65,15 @@ public final class VarkaSinCosPortSuite {
 
   private record Built(VarkaVectorIR root, long[] lits) {}
 
-  private static Built build(MathFn fn, VarkaIntelSinCos.Fault fault) {
+  private static Built build(MathFn fn, VarkaMathIntelSinCos.Fault fault) {
     var table = new VarkaMathPort.Table();
-    var port = new VarkaIntelSinCos(new VarkaMathPort(table));
+    var port = new VarkaMathIntelSinCos(new VarkaMathPort(table));
     VarkaVectorIR root = fn == MathFn.SIN ? port.sin(X, fault) : port.cos(X, fault);
     return new Built(root, table.values());
   }
 
   private static Built build(MathFn fn) {
-    return build(fn, VarkaIntelSinCos.Fault.NONE);
+    return build(fn, VarkaMathIntelSinCos.Fault.NONE);
   }
 
   /**
@@ -93,7 +93,7 @@ public final class VarkaSinCosPortSuite {
   }
 
   private static DoubleUnaryOperator twin(MathFn fn) {
-    return fn == MathFn.SIN ? VarkaIntelSinCos::sin : VarkaIntelSinCos::cos;
+    return fn == MathFn.SIN ? VarkaMathIntelSinCos::sin : VarkaMathIntelSinCos::cos;
   }
 
   private static String hex(long bits) {
@@ -311,7 +311,7 @@ public final class VarkaSinCosPortSuite {
     long inputs = 0;
     long bad = 0;
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
-      assertTrue(VarkaIntelSinCos.probeSaysPort(fn), fn + ": the probe found a difference");
+      assertTrue(VarkaMathIntelSinCos.probeSaysPort(fn), fn + ": the probe found a difference");
       for (Shape shape : Shape.values()) {
         for (long b : draws(shape, SAMPLES, 0x774a3L + shape.ordinal())) {
           double x = Double.longBitsToDouble(b);
@@ -333,8 +333,8 @@ public final class VarkaSinCosPortSuite {
   void plantedFaultsAreCaught() {
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
       assumePortRuns(fn);
-      for (var fault : VarkaIntelSinCos.Fault.values()) {
-        if (fault == VarkaIntelSinCos.Fault.NONE) {
+      for (var fault : VarkaMathIntelSinCos.Fault.values()) {
+        if (fault == VarkaMathIntelSinCos.Fault.NONE) {
           continue;
         }
         var firstFew = new ArrayList<String>();

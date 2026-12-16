@@ -352,7 +352,7 @@ runs, and nothing above is rewritten to match them.
 *16 December 2026, part 774a2 built* (branch `varka-774a2`, on `varka-774a1`): the two ports behind
 `mathPortSin` and `mathPortCos`, off by default until 774d. What exists:
 
-* `VarkaIntelSinCosPort` (the IR) and `VarkaIntelSinCos` (its scalar twin, the operation order of
+* `VarkaMathIntelSinCosPort` (the IR) and `VarkaMathIntelSinCos` (its scalar twin, the operation order of
   the `.S` files, which the start-up probe holds to `Math`); `VarkaMathPort.sin` and `cos`, and
   `answersSparksCall(SIN|COS)` true only on an x86 JDK 25 whose probe found no difference, so the
   flags decline on aarch64 and on any other JDK by the existing gate. `sec` and `csc` ride the

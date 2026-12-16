@@ -2215,12 +2215,12 @@ public final class VarkaMathPort {
 
   /** {@code Math.sin(x)} in every lane of {@code x}: Intel's {@code s_sin.S} (VARKA-774). */
   public VarkaVectorIR sin(VarkaVectorIR x) {
-    return new VarkaIntelSinCos(this).sin(x, VarkaIntelSinCos.Fault.NONE);
+    return new VarkaMathIntelSinCos(this).sin(x, VarkaMathIntelSinCos.Fault.NONE);
   }
 
   /** {@code Math.cos(x)} in every lane of {@code x}: Intel's {@code s_cos.S} (VARKA-774). */
   public VarkaVectorIR cos(VarkaVectorIR x) {
-    return new VarkaIntelSinCos(this).cos(x, VarkaIntelSinCos.Fault.NONE);
+    return new VarkaMathIntelSinCos(this).cos(x, VarkaMathIntelSinCos.Fault.NONE);
   }
 
   /** The JDK feature version these ports were compared with Spark's methods on. */
@@ -2246,7 +2246,7 @@ public final class VarkaMathPort {
       // Intel's library on an x86 JDK 25 that the start-up probe finds still answering the
       // port's bits; on other hosts Math.sin and Math.cos are another algorithm (VARKA-774).
       case SIN, COS -> jdk == PORTS_EXACT_ON_JDK && VarkaHostIsa.isX86(arch)
-          && VarkaIntelSinCos.probeSaysPort(fn);
+          && VarkaMathIntelSinCos.probeSaysPort(fn);
       default -> false;
     };
   }
