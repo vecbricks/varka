@@ -111,8 +111,8 @@ run is not emulated: the dispatch for it needs a host that has it. The kernel of
 in L1, where `tan`'s larger tables may not; the kernels of 2 to 4 lookups have tables of 64 to 256
 entries. Lookups are summed pairwise, because a chain of 20 passes `MAX_CHAIN_DEPTH` 16. The EPYC
 7763 has AVX2, so its rows are 128 and 256 bits; the 512-bit rows need an AVX-512 host (the
-laptop) and are not on the runner: a gap the lead must close (16 December 2026: section 9 owes
-the EPYC 9V45 at 512 bits for it).
+laptop) and are not on the runner: a gap closed on 16 December 2026 by
+the EPYC 9V45 at 512 bits (section 9).
 
 ### 6.1 Predictions, registered before the run
 
@@ -162,25 +162,31 @@ Rate, millions of rows a second, GATHER against LANES (the per-lane loads), the 
 
 Predictions of 6.1:
 
-1. **Met, far past it.** At 128 bits the loads beat the gather at 2, 3 and 4 lookups, and at 20,
-   by 24 to 30 times: the gather at two lanes costs 50 to 520 ns a row where the loads cost 2 to
-   18 (it is not the spill: the 256-bit gather on the same host costs 1.6 ns). A forced gather
-   at 128 bits is a trap, not a small loss; `AUTO` keeps the loads there.
+1. **Met, far past it.** At 128 bits the loads beat the gather at 2, 3 and 4 lookups, and at 20, by
+   24 to 30 times: the gather at two lanes costs 50 to 520 ns a row where the loads cost 2 to 18
+   (not the spill: the 256-bit gather on the same host costs 1.6 ns; the 128-bit gather allocates
+   3.9 to 39 MB a pass against the loads' 608 B, so it runs boxed, off C2's intrinsic, a cause not
+   diagnosed here). A forced gather at 128 bits is a trap, not a small loss; `AUTO` keeps the loads
+   there.
 2. **Met.** At 256 bits the gather wins from 3 lookups up on both hosts (7763 1.41 to 1.52, 9V45
    1.13 to 1.26) and by the most at 20 (1.52, 1.26). It also wins at 2 (1.37, 1.11), which the
    prediction did not claim. The 9V45's ratios at 2 and 3 lookups are under 1.3, so they are one
    reading each; the direction agrees across both inputs and the two hosts.
-3. **Missed in one cell.** At 512 bits the gather wins at 2, 3 and 4 lookups (1.32 to 1.45, both
-   inputs) and at 20 on the uniform input (1.65), but loses at 20 on the clustered input (70.2
-   against 84.1, 0.83): the gather's rows there are bimodal (best 30 ms and average 61 on the
-   uniform rows, best 60 on the clustered), so it is one cell of an unstable reading, not a
-   finding about the gather. It is not re-run: the rule below does not turn on it, and no port
-   has 20 lookups at 512 bits.
+3. **Missed in one cell.** At 512 bits the gather wins by best time at 2, 3 and 4 lookups (1.32 to
+   1.45, both inputs; the averages are closer, 4 against 6, 5 against 8 and 11 against 11 ms, and
+   the gather's stdev is 2 to 3) and at 20 on the uniform input (1.65), but loses at 20 on the
+   clustered input (70.2 against 84.1, 0.83): the gather's rows there are bimodal (best 30 ms and
+   average 61 on the uniform rows, best 60 on the clustered), so it is one cell of an unstable
+   reading, not a finding about the gather. It is not re-run: the rule below does not turn on it,
+   and no port has 20 lookups at 512 bits.
 
-What the numbers decide: `gatherPays` stays as built (`useAVX` unknown or at least 2, and four
-lanes or more). The 7763's AVX2 gather, which the rule's comment feared, pays at 256 bits by 1.37
-to 1.52, so the rule needs no vendor or table-size term, and at 128 bits the loads' win is not
-close. No code changes. Row 774: section 3.2 of `m10/VARKA-774.md` has its answer, a four-lookup
-gather pays at 256 and 512 bits (7763 1.43, 9V45 1.23 and 1.43) and must not be forced at 128;
-`tan`'s 20 lookups pay too, at tables of 32 entries in L1 (a larger table's misses are not
-measured).
+What the numbers decide: `gatherPays` stays as built (`useAVX` unknown or at least 2, and four lanes
+or more). The 7763's AVX2 gather, which the rule's comment feared, pays at 256 bits by 1.37 to 1.52,
+so on these two AMD parts the rule needs no vendor term; Intel and Arm (where `useAVX` is unknown,
+so `AUTO` gathers) are not measured, and the tables are L1-resident, so a table that misses the
+cache is not measured either. At 128 bits the loads' win is not close. The 512-bit rows are by best
+time and the weakest reading (above), the 256-bit ones are firm. No code changes. Row 774: section
+3.2 of `m10/VARKA-774.md` has its answer, a four-lookup gather pays at 256 bits (7763 1.43, 9V45
+1.23) and, by best time, at 512 bits (9V45 1.43), and must not be forced at 128. Whether `tan`'s 20
+lookups pay is for 774's own part to measure, on its real tables.
+

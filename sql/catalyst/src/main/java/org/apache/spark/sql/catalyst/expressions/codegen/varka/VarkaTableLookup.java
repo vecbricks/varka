@@ -23,14 +23,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
  * scalar load a lane. The one place the choice is made, so that the kernel plan's refusal, the
  * emitter and the benchmark agree on it.
  *
- * <p>The rule is the cost model's for this node, set from the committed benchmark
- * ({@code VarkaTableLookupBenchmark}, VARKA-772 section 9): the gather costs a spill of the index
+ * <p>The rule is the cost model's for this node, set from the committed benchmark ({@code
+ * VarkaTableLookupBenchmark}, VARKA-772 section 9): the gather costs a spill of the index
  * vector to an {@code int[]} and a reload of it, and the loads cost one extract and one load a
- * lane. On the EPYC 7763 (AVX2) and 9V45 the gather beats the loads by 1.1 to 1.7 times at 256 and
- * 512 bits and loses by about 30 times at 128 bits (two lanes), so the gather is taken at
- * {@link #GATHER_MIN_LANES} lanes or more, on a host whose vector instruction set has a hardware
- * gather, and the loads below, and where the lane count is not baked, which the loads' unrolling
- * needs.
+ * lane. On the EPYC 7763 (AVX2) and 9V45 the gather beats the loads by 1.1 to 1.5 times at 256
+ * bits and, by best time, 1.3 to 1.7 times at 512 bits, and loses by about 30 times at 128 bits
+ * (two lanes), so the gather is taken at {@link #GATHER_MIN_LANES} lanes or more, on a host
+ * whose vector instruction set has a hardware gather, and the loads below, and where the lane
+ * count is not baked, which the loads' unrolling needs.
  */
 final class VarkaTableLookup {
 

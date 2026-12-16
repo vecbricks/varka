@@ -77,13 +77,13 @@ Ranges, from the record (verified against the BSD source by 774a's first commit,
 
 Every lookup uses row 772's table-lookup IR node (part 772a, built on `varka-772`, #2152) and its
 gather-or-per-lane-load lowering. This row adds no node of its own. It waits on 772a's merge and
-on 772b's benchmark, which says whether four gathers a lane pay at 128, 256 and 512 bits on the
-EPYC 7763 (AVX2 gathers are slow on Zen 3).
+on 772b's benchmark (merged results, below), which says whether four gathers a lane pay at 128,
+256 and 512 bits on the EPYC 7763 (AVX2 gathers are slow on Zen 3).
 
 Answered 16 December 2026 (`m8/VARKA-772.md` 9): a four-lookup gather pays at 256 bits (the 7763
 1.43 times the per-lane loads, the 9V45 1.23) and at 512 bits (the 9V45 1.43), AVX2 on Zen 3
-included, and at 128 bits it loses by 30 times, so the port gathers only through `AUTO` and never
-forced to 128 bits.
+included (512 bits by best time), and at 128 bits it loses by 30 times, so the port gathers only
+through `AUTO` and never forced to 128 bits.
 
 ### 3.3 The rare lanes
 
@@ -114,8 +114,9 @@ Arm would be a row of its own, opening with the measured question of whether Arm
 reproduced.
 
 `tan` (`s_tan.S`, about 20 lookups a lane) is left out by this plan. Row 774's text lets it join
-only if row 772b shows gathers pay at that count; that is decided when 772b's file exists, by
-adding a part here, and until then `tan` keeps its per-lane call.
+only if gathers pay at that count; row 772b's file (32-entry tables in L1) does not decide it for
+`tan`'s real tables, so it is decided by adding a part here, and until then `tan` keeps its
+per-lane call.
 
 ### 3.6 The reference and the cross-link
 
@@ -192,7 +193,7 @@ Prices, derived from section 1's file: the kernel is the rest of the row `R`, th
 
 1. A bare exact `sin` or `cos` port reads about 4 to 6 ns a row against the per-lane call's 11 to
    13 (`m8/VARKA-771.md` 9 for the port's price): 2 to 3 times faster. Eight ns or more says
-   gathers are slow on the 7763, and the decision turns on 772b.
+   gathers are slow on the 7763 (the 772b results favour the gather, 3.2).
 2. Haversine at 256 bits on the 7763 reads `R + A` plus four ports, 8 to 16 plus 16 to 24: a band
    of **24 to 40 ns a row**, centred near 32, 2.2 to 3.7 times Spark's 90.0. The 28 to 32 ns
    (about 3 times) the owner's brief gave is the middle of that band, and holds only if the
@@ -227,7 +228,7 @@ every-row-special class within 1.3x.
    may pass the 8,000-byte method budget (`DontCompileHugeMethods`); the `sinh + cosh + tanh`
    composite already reads 9,016 bytes. Test 5 measures it; row 776 is the way out.
 4. **Gather cost.** 4 gathers a lane through an `int[]` index map may cost more than the arithmetic
-   on Zen 3; row 772b decides before this row's port is timed.
+   on Zen 3; row 772b measured it (3.2): the gather pays at 256 bits.
 5. **The JDK moves.** The probe of 3.4 is the guard; a JDK whose stub changes turns the port off.
 6. **Licence and provenance.** A reader of HotSpot's stub could taint the port; the rule of 3.1
    names the only source, and the review of the port's PR checks that no constant came from
