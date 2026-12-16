@@ -1344,7 +1344,13 @@ public final class VarkaMathPortSuite {
       String bytes = new String(VarkaEmitterFixtures.emit(
           List.of(built.root()), 2, built.lits().length, baked.withLanesOverride(lanes)).bytes(),
           StandardCharsets.ISO_8859_1);
-      assertTrue(bytes.contains("D2L"), lanes + " long lanes: the k cast is one D2L");
+      // Below level 3 the k cast is VarkaConversionLowering's whole-range assembly, 64-bit
+      // integer ops and no convertShape, so no D2L name appears in the class; still no int
+      // species. Under wideConversionForm=MAGIC it is the assembly too, never the bounded form
+      // (its guard would decline a batch holding a lane the finish answers).
+      assertEquals(!baked.convertsFallBack(), bytes.contains("D2L"),
+          lanes + " long lanes: the k cast is one D2L where the host converts in hardware, and"
+              + " the assembly where it falls back");
       assertFalse(bytes.contains("D2I"), lanes + " long lanes: no int species");
       assertFalse(bytes.contains("I2L"), lanes + " long lanes: no widening through the int lane");
     }
@@ -1352,7 +1358,9 @@ public final class VarkaMathPortSuite {
     String unbaked = new String(VarkaEmitterFixtures.emit(
         List.of(built.root()), 2, built.lits().length,
         portBase().withValidityByWidth(false)).bytes(), StandardCharsets.ISO_8859_1);
-    assertTrue(unbaked.contains("D2L"), "an unbaked count heeds the runtime species and is D2L");
+    assertEquals(!portBase().convertsFallBack(), unbaked.contains("D2L"),
+        "an unbaked count heeds the runtime species and is D2L where the host converts in"
+            + " hardware");
   }
 
   // -------------------------------------------------------------------------------------------
