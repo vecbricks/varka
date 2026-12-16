@@ -423,3 +423,23 @@ Read off the dry runs (laptop, 256 and 512 bits; not measurements):
   row on this base), so they are left out there as well.
 
 Section 6.1's predictions stay unscored until the runs are committed.
+
+*16 December 2026, part 774b built* (branch `varka-774b`, on `varka-774c`): the shape dispatch of
+row 760's form for the finish, behind `mathPortDispatch` as `sinh`'s is (no new option, no new
+mechanism).
+
+* `VarkaMathIntelSinCos.dispatched` and `VarkaMathPort.sinCosDispatched`: the body is the main
+  path alone in every lane (no tiny arms), and the one-operand `MathFinish` takes the lanes
+  outside `2^-252 <= |x| < 90112` (the tiny arms, zero and subnormals included, NaN and the
+  infinities) to `Math.sin` or `Math.cos`, which the finish makes only where such a lane is. The
+  condition is two compares joined by `Or`. The bits are the blended port's and `Math`'s: the
+  only lanes that move are the tiny ones, which become the call.
+* `VarkaMathCompiler.dispatches` generalizes from `sinh` to `sin` and `cos` (so `sec` and `csc`):
+  under `mathPortDispatch`, with or without their own flag, where the options bake a double lane
+  count. Unlike `sinh` it has no `convertsFallBack()` gate: the reduction is `D2I` and `I2D`,
+  which x86 has at every level, so `isa=avx2` dispatches (a test compiles at `UseAVX` 2 and 3).
+* Why it was boxing: the blended body carries 107 vector call sites against the budget of 93, so
+  a vector holding a flagged lane left the inlined body; the dispatched body holds the main
+  path's calls only.
+* The measured allocation per pass, size and tests are in the pull request.
+
