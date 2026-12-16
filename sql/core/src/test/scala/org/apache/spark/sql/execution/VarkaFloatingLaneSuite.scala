@@ -531,7 +531,8 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
 
   // -----------------------------------------------------------------------------------------
   // Signum over the interval types, the year-month product by a floating factor (VARKA-342
-  // 5.6) and over a floating divisor (part 342q), and the day-time forms, which still decline.
+  // 5.6) and over a floating divisor (part 342q), the day-time product (part 342e) and the
+  // day-time quotient, which still declines.
   // -----------------------------------------------------------------------------------------
 
   private val intervals = "varka_float_intervals"
@@ -721,7 +722,8 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
       "unknown emit level") {
     // Planned only, not run: the fixture's ends overflow the quotients, which the row engine
     // raises on. The compiler suite pins the reason each declines with. The year-month forms
-    // fuse at every level, the day-time ones from level 2 (the tests above and below).
+    // fuse (the tests above hold them), and so do the day-time ones at a named emit level (the
+    // tests above and below); this session keeps the unknown one.
     for (e <- Seq("dt * x", "dt / x")) {
       val q = s"SELECT $e AS v FROM $intervals"
       withClue(q) {
