@@ -151,7 +151,8 @@ Before building more, we timed what each next step could reach (Figure 4).
 ![What is left](figures/svg/fig85-how-far-each-fix-could-go.svg)
 
 *Figure 4. Time a row on the EPYC 7763 for points anywhere on Earth. Blue arms give Spark's bits
-on every row; the red one does not.*
+on every row; the red one does not. The `stripCalls` arm is from its own run (Table 1), so its
+Spark reads 88.0 ns there against 90.0 here.*
 
 Two arms bound a fix. The Vector API's own `sin`, `cos` and `atan2` are about four times as fast
 on the 7763, but one row in seven differs from Spark's answer, by up to two units in the last
