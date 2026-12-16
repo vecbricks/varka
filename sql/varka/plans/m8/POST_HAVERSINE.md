@@ -131,8 +131,8 @@ each lane still calls the same function on the same value (Figure 3).
 *Figure 3. Time a row of Varka's default kernel over stock Spark's, before and after the change,
 for points anywhere on Earth. The 8-lane host went from 1.45 times Spark's time (86 ns against
 59) to 0.64 times (37 ns against 58); the 7763 from 1.18 (106 against 90) to 0.69 (62 against
-90); the two-lane Arm host from 0.95 (80 against 84) to 0.93 (58 against 62), on a different
-core (see below).*
+90); the two-lane Arm host, a Neoverse N2 both times, from 0.95 (80 against 84) to 0.89 (75
+against 84).*
 
 The kernel is now faster than Spark's own code on both EPYC hosts, at every width we ran: about
 1.45 times on the 7763, about 1.4 times on the 9V45 at 256 bits and about 1.55 times at 512 bits.
@@ -140,12 +140,9 @@ With `atan2` inline as well it reaches about 1.5 times on the 7763 and 1.8 times
 512 bits. The same change moved the per-lane `tanh` and `sinh` rows of the hyperbolic benchmark:
 `tanh` on ordinary data from 25.6 to 14.2 ns on the 7763 and from 21.8 to 8.5 on the 9V45.
 
-On the Arm host, at two lanes, the change moves little: the kernel took 0.95 of Spark's time
-before and 0.93 after, and with `atan2` inline 0.84 before and 0.84 after. Two lanes leave a chain
-of at most two calls to wait on, so there is little to unchain. The run after the change drew a Neoverse
-V3, not the N2 of the run before, and the runner's whole speed changed with it (Spark's own
-row took 84 ns on the N2 and 62 on the V3), so read the Arm pair as a ratio to Spark on each
-core, not as one core's before and after.
+On the Arm host, a Neoverse N2 at two lanes, the change moves less: the kernel took 0.95 of
+Spark's time before and 0.89 after, and with `atan2` inline 0.84 before and 0.83 after. Two lanes
+leave a chain of at most two calls to wait on, so there is little to unchain.
 
 ## What is left
 
@@ -176,8 +173,9 @@ runners: an AMD EPYC 7763 (four lanes), an EPYC 9V45 at 512 and, with `-XX:MaxVe
 every exact variant is checked against Spark's raw bits before timing. The runs before the change
 are runs 49104401035 (7763), 49104424465 (9V45, 512 bits), 49104443857 (9V45, 256 bits) and
 49104464754 (Neoverse N2), all on commit `7497070cc52`, before the change; the runs after it are
-49459922388, 49459926992, 49459931218 and 49466540178 (Arm, a Neoverse V3), on master after the
-change merged (`d4ea0ffd732`). The
+49459922388, 49459926992, 49459931218 and 49664821704 (Arm, a Neoverse N2, on a later master, `af301c3a42f`), on
+master after the change merged (`d4ea0ffd732`); a Neoverse V3 run of the same class
+(49466540178) is committed as `arm-2` and not used. The
 hyperbolic rows are `VarkaHyperbolicPortBenchmark` runs 49459935481 (7763) and 49459940483 (9V45)
 against its earlier files. Figure 4 is the 7763's run after the change, whose extra variants come
 from the same class; its before bar is the earlier run.
