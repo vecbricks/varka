@@ -52,8 +52,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wor
 /**
  * What a {@code TableLookup} costs in each of its two lowerings (VARKA-772): the Vector API's
  * gather, {@code DoubleVector.fromArray} with an index map after the index vector is spilled to an
- * {@code int[]}, and one scalar load a lane, set into a zero vector. It is the measurement that
- * sets {@code VarkaTableLookup.gatherPays} (row 774), and it times both forms at the host's
+ * {@code int[]}, and one scalar load a lane, set into a zero vector. It is the measurement behind
+ * {@code VarkaTableLookup.gatherPays} (VARKA-772 section 9), and it times both forms at the host's
  * preferred width so that the rule reads a result, not a guess.
  *
  * <p>A kernel does {@code n} lookups a lane, for {@code n} of 2, 3, 4 and 20, one section a

@@ -1950,22 +1950,26 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.COS)))),
       Row("tan(x)", "exact: a per-lane Math.tan call",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.TAN)))),
-      Row("asin(x)", "exact: a per-lane Math.asin call, as Spark's code makes; under "
-        + "mathPortAsin, e_asin.c's sequence as IR nodes, the same bits on JDK 25",
-        math = Some(MathCell(exactForms(2), portArm = true,
+      Row("asin(x)", "exact: e_asin.c's sequence as IR nodes by default (mathPortAsin, VARKA-357 "
+        + "12.6), the same bits on JDK 25; a per-lane Math.asin call, as Spark's code makes, "
+        + "where the port would box or not fit or mathPortAsin is off",
+        math = Some(MathCell(exactForms(1), portArm = true,
           operator = Some(VarkaMathBinding.Operator.ASIN)))),
-      Row("acos(x)", "exact: a per-lane Math.acos call, as Spark's code makes; under "
-        + "mathPortAcos, e_acos.c's sequence as IR nodes, the same bits on JDK 25",
-        math = Some(MathCell(exactForms(2), portArm = true,
+      Row("acos(x)", "exact: e_acos.c's sequence as IR nodes by default (mathPortAcos, VARKA-357 "
+        + "12.6), the same bits on JDK 25; a per-lane Math.acos call, as Spark's code makes, "
+        + "where the port would box or not fit or mathPortAcos is off",
+        math = Some(MathCell(exactForms(1), portArm = true,
           operator = Some(VarkaMathBinding.Operator.ACOS)))),
-      Row("atan(x)", "exact: a per-lane Math.atan call, as Spark's code makes; under "
-        + "mathPortAtan, s_atan.c's sequence as IR nodes, the same bits on JDK 25",
-        math = Some(MathCell(exactForms(2), portArm = true,
+      Row("atan(x)", "exact: s_atan.c's sequence as IR nodes by default (mathPortAtan, VARKA-357 "
+        + "12.6), the same bits on JDK 25; a per-lane Math.atan call, as Spark's code makes, "
+        + "where the port would box or not fit or mathPortAtan is off",
+        math = Some(MathCell(exactForms(1), portArm = true,
           operator = Some(VarkaMathBinding.Operator.ATAN)))),
       Row("atan2(x, x2)", "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make "
-        + "a -0.0 operand +0.0 before the call; under mathPortAtan2, e_atan2.c's quadrants and "
-        + "its atan as IR nodes, the same bits on JDK 25",
-        math = Some(MathCell(exactForms(2), portArm = true,
+        + "a -0.0 operand +0.0 before the call; by default (mathPortAtan2, VARKA-357 12.6) "
+        + "e_atan2.c's quadrants and its atan as IR nodes, the same bits on JDK 25, the "
+        + "per-lane call where the port would box or not fit or mathPortAtan2 is off",
+        math = Some(MathCell(exactForms(1), portArm = true,
           operator = Some(VarkaMathBinding.Operator.ATAN2)))),
 
       Row("sec(x)", "1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine "
