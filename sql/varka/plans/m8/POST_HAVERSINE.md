@@ -15,7 +15,7 @@ the change was.
 > vector breaks the wait and leaves the bits alone: the kernel is now about 1.45 times faster
 > than Spark on an EPYC 7763 and about 1.55 times faster on an EPYC 9V45. What is left is the
 > `sin` and `cos` calls; the `stripCalls` option moves them into loops of their own and reaches
-> 1.87 times on the 9V45 at 512 bits with the same bits, and only an exact vector `sin` and `cos`
+> 1.65 times on the 7763 and 1.87 times on the 9V45 at 512 bits with the same bits, and only an exact vector `sin` and `cos`
 > would take them into the kernel.
 
 ## A query people really run
@@ -161,13 +161,13 @@ as an option, `stripCalls`, and it answers Spark's bits on every row (the table)
 
 | ns a row, world (times as fast as Spark) | Spark | kernel | atan2 inline | `stripCalls` |
 |---|---|---|---|---|
+| EPYC 7763 | 88.0 | 62.0 (1.42) | 61.1 (1.44) | 53.2 (1.65) |
 | EPYC 9V45, 256-bit | 69.4 | 47.7 (1.45) | 42.2 (1.64) | 37.9 (1.83) |
 | EPYC 9V45, 512-bit | 55.9 | 36.3 (1.54) | 31.1 (1.80) | 29.9 (1.87) |
 | Neoverse N2 | 84.1 | 75.3 (1.12) | 69.9 (1.20) | 65.7 (1.28) |
 
 *Table 1. The strip runs are separate runs from Figure 3's, so the kernel column differs a little
-from it. The EPYC 7763 has no `stripCalls` run yet (the runner pool kept drawing other CPUs), so
-it is absent. `stripCalls` with `atan2` inline is not built yet.*
+from it. `stripCalls` with `atan2` inline is not built yet.*
 
 The calls that stay are `sin` and `cos`. On x86 they are Intel's library stubs, so an exact
 vector form has to reproduce their bits operation by operation, from the BSD-licensed copy of
@@ -185,7 +185,7 @@ are runs 49104401035 (7763), 49104424465 (9V45, 512 bits), 49104443857 (9V45, 25
 49104464754 (Neoverse N2), all on commit `7497070cc52`, before the change; the runs after it are
 49459922388, 49459926992, 49459931218 and 49664821704 (Arm, a Neoverse N2, on a later master, `af301c3a42f`), on
 master after the change merged (`d4ea0ffd732`); a Neoverse V3 run of the same class
-(49466540178) is committed as `arm-2` and not used. Table 1 is runs 49674696970 (9V45, 256 bits), 49744687363 (9V45, 512 bits) and 49674702780
+(49466540178) is committed as `arm-2` and not used. Table 1 is runs 49777757884 (7763), 49674696970 (9V45, 256 bits), 49744687363 (9V45, 512 bits) and 49674702780
 (Neoverse N2), all of the pull request that added `stripCalls`. The
 hyperbolic rows are `VarkaHyperbolicPortBenchmark` runs 49459935481 (7763) and 49459940483 (9V45)
 against its earlier files. Figure 4 is the 7763's run after the change, whose extra variants come
