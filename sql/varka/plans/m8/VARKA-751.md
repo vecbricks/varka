@@ -120,8 +120,9 @@ file `VarkaHyperbolicPortBenchmark-jdk25-runner-epyc7763-results.txt`, `Best Tim
 
 The rule: at least 1.3 on `ordinary` (5.63) and on `one pair in 64 special` (5.95), and the
 port at most 1.3 times the row path on `every pair special` (0.261). All three hold, so the
-default is on. The run is one 256-bit run where the rule's text reads two; the narrowest margin
-is a factor of five. The bit-check notes read 0 differing rows on every class.
+default is on. A second 256-bit run on an EPYC 7763 (run 49758321148, 16 December 2026,
+`...-runner-epyc7763-hypot-2-results.txt`) reads the same: 5.95, 6.30 and 0.254, so the rule
+holds over the two runs its text reads. The bit-check notes read 0 differing rows on every class.
 
 Predictions of 6.1: (1) holds, 5.63 against 3; (2) is wrong, the port is 1.63 times slower on
 `every pair special` than on `ordinary` (31 ms against 19), though still 3.84 times faster than

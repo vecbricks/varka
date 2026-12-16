@@ -1740,8 +1740,9 @@ rows, row path / vfdlibm / port:
 - `near the ratio 2^60` (no condition): 143 / 39 / 31, 4.613.
 
 All three conditions hold with a wide margin (5.6 and 5.9 against 1.3, 0.26 against 1.3), so the
-rule turns `mathPortHypot` on and its default is now true. The run is one 256-bit run, where
-the rule's text reads two; the narrowest margin, 0.26 against 1.3, is five times the threshold.
+rule turns `mathPortHypot` on and its default is now true. A second 256-bit run (49758321148,
+`...-runner-epyc7763-hypot-2-results.txt`) reads 5.95, 6.30 and 0.254, so both runs the rule
+reads agree; the narrowest margin, 0.25 against 1.3, is five times the threshold.
 The bit-check notes read 0 differing rows on all four classes, and the port allocates 320 B a pass
 (the row path and vfdlibm 0 B). At 512 bits there is no reading: the class dies in `exp`
 before `hypot` is reached on the EPYC 9V45 (finding below), so by item 4 that width takes the
