@@ -387,5 +387,4 @@ this order: (a) one dispatch of each demo workflow on the pull request's ref, wh
 outputs read are committed; (b) one `stop-after=build` dispatch, then the chains of step 2 in
 batches (512-bit date and `TIME` chains, the 256-bit date chain, the EPYC 7763 `TIME` pair); (c)
 the README requote and the `examples.scala:44` heading from the first 4.3.0 run, with step 4's
-rule in the same pull request; (d) P1, P2 and P4 scored. P3 is row 553's, now milestone 10's. The
-commands are in `/home/max/varka-ops/scratch/552-dispatch.txt`.
+rule in the same pull request; (d) P1, P2 and P4 scored. P3 is row 553's, now milestone 10's.

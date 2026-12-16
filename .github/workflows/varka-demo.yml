@@ -231,5 +231,5 @@ jobs:
       with:
         name: varka-demo-compiles-times-jdk25
         path: |
-          sql/varka/demo/compiles/times-spark-${{ env.STOCK_VERSION }}-jdk25-output.txt
+          sql/varka/demo/compiles/times-spark-*-jdk25-output.txt
           sql/varka/demo/compiles/times-jdk25.log
