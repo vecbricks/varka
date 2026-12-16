@@ -483,6 +483,13 @@ final class Slots {
   int stripStart = -1;
   int stripEnd = -1;
   int stripRow = -1;
+  /**
+   * The chunk's origin in the scratch and the bytes between its planes, longs; -1 unless
+   * {@link #strip}. A chunk of {@code n} rows holds its planes together, {@code n * 8} bytes
+   * apart (VARKA-784.md 3.3); see {@code VarkaStripEmitter.emitChunkLayout}.
+   */
+  int stripOrigin = -1;
+  int stripPlane = -1;
   /** The strip calls this body's outputs reach, by level: element {@code L - 1} is level L. */
   final List<List<Analysis.StripCall>> stripLevels = new ArrayList<>();
   /** The rows of one chunk; see {@code Analysis.stripChunk}. */
@@ -1306,6 +1313,10 @@ final class Slots {
       s.stripStart = slot++;
       s.stripEnd = slot++;
       s.stripRow = slot++;
+      s.stripOrigin = slot;
+      slot += 2;
+      s.stripPlane = slot;
+      slot += 2;
       s.stripChunk = analysis.stripChunk();
     }
     // The lookups' locals, last, so that a kernel without a lookup keeps every number.
