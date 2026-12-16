@@ -156,10 +156,9 @@ import org.apache.spark.sql.types.DataTypes;
  * {@code x} the second: {@link Atan2} for Spark, {@code VFdlibm.atan2}, and both Varka arms over
  * {@code y + 0.0} and {@code x + 0.0} as the compiler builds them, the call as
  * {@code MathBinary(ATAN2)} and the port as {@link VarkaMathPort#atan2}. Its inputs hold no
- * {@code -0.0}, so those sums change nothing and the bare-column arms agree with them. As of
- * 16 December 2026 {@code ATAN2} is the fourteenth {@code Fn}, after {@code HYPOT}: the committed
- * atan2 results files were drawn with it the thirteenth, so its seeded draws differ at this
- * ordinal and a rerun would redraw them.
+ * {@code -0.0}, so those sums change nothing and the bare-column arms agree with them. Since
+ * 16 December 2026 {@code ATAN2} is the fourteenth {@code Fn}, after {@code HYPOT}, and keeps
+ * seed 12, the one its committed results files were drawn with ({@code Fn.seed()}).
  *
  * <p><b>The kernels</b> are built as {@code VarkaMathPortBenchmark} builds its port, without the
  * SQL layer: the root over one {@code DOUBLE} column (two for {@code pow}), the port's constants
@@ -338,15 +337,27 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   private enum Fn {
     EXP(false), EXPM1(false), LOG(false), LOG10(false), LOG1P(false), POW(true),
     SINH(false), COSH(false), TANH(false), ASIN(false), ACOS(false), ATAN(false),
-    // The thirteenth function, added by VARKA-751 after the twelve so their ordinals, which seed
-    // their draws, stay. It has no per-lane call arm: hypot fuses only as its port.
-    HYPOT(true),
-    ATAN2(true);
+    // hypot (VARKA-751) and atan2 (VARKA-750) were each added as the thirteenth function on
+    // their own branches; both keep seed 12, the one their committed runs drew with, so the
+    // order here moves no draw. hypot has no per-lane call arm: it fuses only as its port.
+    HYPOT(true, 12),
+    ATAN2(true, 12);
 
     private final boolean binary;
+    private final int seed;
 
     Fn(boolean binary) {
+      this(binary, -1);
+    }
+
+    Fn(boolean binary, int seed) {
       this.binary = binary;
+      this.seed = seed;
+    }
+
+    /** The offset of this function's draws: its ordinal, or the seed it was measured with. */
+    int seed() {
+      return seed < 0 ? ordinal() : seed;
     }
 
     boolean binary() {
@@ -890,7 +901,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       classes.add(narrow());
       return classes;
     }
-    var rnd = new SplittableRandom(0x764L + fn.ordinal());
+    var rnd = new SplittableRandom(0x764L + fn.seed());
     if (fn == Fn.POW) {
       return powInputs(rnd);
     }
