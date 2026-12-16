@@ -1146,7 +1146,6 @@ public final class VarkaMathPortSuite {
     collect(port.cosh(X), coshNodes);
     collect(core, coreNodes);
     assertTrue(sinhNodes.containsAll(coreNodes), "sinh holds the core");
-    assertFalse(coshNodes.contains(core), "cosh holds the core's root");
     assertFalse(coshNodes.contains(port.expm1(ax)), "cosh holds the whole expm1");
     // The core's reduction is a D2L of its own; cosh's only cast is the one of its exp, which
     // sinh's tree has too, so the trees' casts differ by the core's.

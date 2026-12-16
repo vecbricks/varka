@@ -1467,7 +1467,7 @@ public final class VarkaMathPort {
 
   /**
    * The expansion of e_cosh.c, in the idiom of {@link #sinh}. {@code t = expm1(fabs(x))} is
-   * {@link #expm1Core} under expm1's tiny return, the only early return a lane that reads
+   * {@link #expm1Unreduced} under expm1's tiny return, the only early return a lane that reads
    * {@code t} can take (the comment at {@code t}). One {@link #exp} serves lines 71, 76 and
    * 82 over an operand blend (L24 b), and one division serves {@code (t*t)/(w+w)} below
    * {@code 0.5*ln2} and {@code half/t} up to 22. The window and the overflow are one signed
@@ -1487,7 +1487,7 @@ public final class VarkaMathPort {
     VarkaVectorIR bits = bits(x);
     VarkaVectorIR absBits = absBits(bits);
     VarkaVectorIR ax = fromBits(absBits);
-    // Lines 62-66: t = expm1(fabs(x)), as expm1's core and its tiny return (lines 177-179).
+    // Lines 62-66: t = expm1(fabs(x)), as expm1's unreduced lines and its tiny return (177-179).
     // cosh reads t only on the lanes of line 62, |x| < 0.5*ln2 (HX_COSH_SMALL): the other lanes
     // take half/e from the exp and the blends below, never t. On those lanes none of expm1's
     // other early returns of s_expm1.c can fire: lines 146-158 (the |x| >= 56*ln2 test, its

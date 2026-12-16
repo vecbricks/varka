@@ -104,7 +104,7 @@ exact by default (`PLAN.md` 1).
 `VarkaHyperbolicPortBenchmark`, section `cosh(x): vanilla Spark, vfdlibm 0.3.2, and Varka's call
 and port`, on the EPYC 7763 (256 bits, and 128), and the 9V45 (512 and 256 bits), the vfdlibm
 inline flag as committed runs use. Control: arm 2 (vfdlibm), arm 3 (the per-lane call).
-Commands: `/home/max/varka-ops/scratch/761-dispatch.txt`.
+Commands: in the pull request's description.
 
 ### 6.1 Predictions, registered before the run
 
@@ -123,13 +123,14 @@ Commands: `/home/max/varka-ops/scratch/761-dispatch.txt`.
 ## 7. Risks
 
 1. A tree a CSE pass shared before is now two trees in a composite `sinh(x) + cosh(x)`: bytes up
-   by the polynomial's size there (section 3.2); `VarkaEmittedBytesSuite` and the matrix show it.
+   by the polynomial's size there (section 3.2), not measured here; 770's probe read 5,555 bytes
+   for that pair with the core shared, against the 8,000-byte budget.
 2. The `exp`'s `D2L` remains: at level 2 it is the integer form (section 2), at the unknown level
    a test compiles at it boxes, as it did.
 
 ## 8. Sequencing
 
-One part: the plan, `expm1Unreduced`, the test, the regenerated registries, the row's dated
+One part: the plan, `expm1Unreduced`, the tests, the row's dated
 line, the dispatch commands.
 
 ## 9. Outcome
