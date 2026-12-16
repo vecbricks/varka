@@ -166,7 +166,9 @@ def width_suffixes(width, default):
     on a 128-bit-only host also `-128bit`, which some committed files use)."""
     if width == default:
         return [""] + (["-128bit"] if width == 16 else [])
-    return {16: ["-128bit"], 32: ["-256bit"]}.get(width, [])
+    if width == 16:
+        return ["-128bit"]
+    return ["-256bit"] if width == 32 and default > 32 else []
 
 
 def runner_target(path, is_committed, cpu_checked, java_options):
@@ -209,7 +211,8 @@ def runner_target(path, is_committed, cpu_checked, java_options):
     if not VECTOR_SIZE.search(java_options or "") and "UseAVX" in (java_options or ""):
         return None, (
             f"{path}: the run sets -XX:UseAVX and no -XX:MaxVectorSize, so its vector width is "
-            "not known here (-XX:UseAVX=0 forces 128 bits); pass -XX:MaxVectorSize=16 or =32"
+            "not known here (-XX:UseAVX=0 forces 128 bits); pass -XX:MaxVectorSize (16, 32 or the "
+            "host's default)"
         )
     sizes = VECTOR_SIZE.findall(java_options or "")
     width = int(sizes[-1]) if sizes else default
@@ -359,6 +362,8 @@ def restore_cases(sec):
     z5_plain = d + "PBenchmark-jdk25-results.txt"
     arm = d + "QBenchmark-jdk25-runner-arm-results.txt"
     arm_128 = d + "RBenchmark-jdk25-runner-arm-128bit-results.txt"
+    lone = d + "NBenchmark-jdk25-runner-epyc9v45-results.txt"
+    lone_plain = d + "NBenchmark-jdk25-results.txt"
     arm_plain = d + "QBenchmark-jdk25-results.txt"
     arm_128_plain = d + "RBenchmark-jdk25-results.txt"
     here = os.getcwd()
@@ -390,6 +395,7 @@ def restore_cases(sec):
                 z5_128,
                 arm,
                 arm_128,
+                lone,
             ):
                 write(path, committed_text)
             git("init", "-q", ".")
@@ -434,8 +440,7 @@ def restore_cases(sec):
                     restore(["b"], [], "Neoverse-N2", options)
                     assert read(written) == spliced and not os.path.exists(plain_name), options
                     git("checkout", "-q", "--", ".")
-            # A 9V45 run is refused into a 7763 class and the other way round; 9V45 has no 128bit
-            # width mixed up with the 7763's default.
+            # A run is refused into a class committed for another runner, whichever way round.
             for cpu, name in ((zen5, plain), (epyc, z5_plain), ("Neoverse-N2", z5_plain)):
                 write(name, run_text)
                 try:
@@ -443,6 +448,21 @@ def restore_cases(sec):
                     raise AssertionError(f"expected a refusal at {cpu!r}")
                 except SystemExit as e:
                     assert os.path.basename(name) in str(e), e
+                os.remove(name)
+            # A 9V45 or Arm run at a width its runner keeps no file for, a 9V45 class without
+            # the `-256bit` file, and UseAVX without a width.
+            for cpu, name, options in (
+                (zen5, z5_plain, "-XX:MaxVectorSize=8"),
+                (zen5, lone_plain, "-XX:MaxVectorSize=32"),
+                (zen5, z5_plain, "-XX:UseAVX=0"),
+                ("Neoverse-N2", arm_plain, "-XX:MaxVectorSize=32"),
+            ):
+                write(name, run_text)
+                try:
+                    restore(["b"], [], cpu, options)
+                    raise AssertionError(f"expected a refusal at {cpu!r} {options!r}")
+                except SystemExit as e:
+                    assert os.path.basename(name) in str(e), (options, e)
                 os.remove(name)
             # An unchecked CPU, another model, a width with no file and UseAVX without a width.
             for cpu, options in (
