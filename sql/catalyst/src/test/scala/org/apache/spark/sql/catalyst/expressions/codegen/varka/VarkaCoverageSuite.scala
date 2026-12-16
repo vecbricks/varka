@@ -831,8 +831,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("equal_null(d38, d38s38)", "the null-safe equality at DECIMAL(38, 20), d38 times 10^18"),
       Row("coalesce(d19, d38s38) >= d19", "a choice of two scales, each branch cast to "
         + "DECIMAL(38, 21)"),
-      Row("IF(b, d38s38, d19) >= d19", "the choice's branches cast to DECIMAL(38, 21)"),
-      Row("CASE WHEN b THEN d38s38 ELSE d19 END >= d19"),
+      Row("IF(d9 > 0.00, d38s38, d19) >= d19", "the choice's branches cast to DECIMAL(38, 21)"),
+      Row("CASE WHEN d9 > 0.00 THEN d38s38 ELSE d19 END >= d19"),
       Row("d38s0 BETWEEN d38s38 AND d3810", "two comparisons at DECIMAL(38, 0)"),
       Row("nullif(d38s38, d19) <=> d38s38", "if(d38s38 = d19, null, d38s38) compares at "
         + "DECIMAL(38, 21)"),
