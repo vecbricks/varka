@@ -594,18 +594,27 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * `intervalSecondsBound`), as each row's own values judge it. Spark's `try_multiply` is null
    * where the row engine raises; a null operand is unknown.
    */
-  private def dtProductDomain(factor: String): String = {
-    val product = s"try_multiply(dt, $factor)"
+  private def dtProductDomain(factor: String): String =
+    dtScaledDomain(factor, s"try_multiply(dt, $factor)")
+
+  /**
+   * The same for the quotient `dt / divisor`, through `try_divide`, which is null where the row
+   * engine raises: a zero divisor of either sign, a NaN, or a quotient past the long.
+   */
+  private def dtQuotientDomain(divisor: String): String =
+    dtScaledDomain(divisor, s"try_divide(dt, $divisor)")
+
+  private def dtScaledDomain(factor: String, result: String): String = {
     // The count's bound comes first and alone: the bounded L2D tests a valid count whatever the
     // factor holds, a null one included, so a count past the window is outside, not unknown.
     s"CAST(dt AS BIGINT) BETWEEN -$intervalSecondsBound AND $intervalSecondsBound AND " +
-      s"if(dt IS NULL OR $factor IS NULL, NULL, $product IS NOT NULL AND " +
-      s"CAST($product AS BIGINT) BETWEEN -$intervalSecondsBound AND $intervalSecondsBound)"
+      s"if(dt IS NULL OR $factor IS NULL, NULL, $result IS NOT NULL AND " +
+      s"CAST($result AS BIGINT) BETWEEN -$intervalSecondsBound AND $intervalSecondsBound)"
   }
 
   /**
    * The interval rows of the floating arithmetic family (VARKA-342): a year-month or day-time
-   * interval times a FLOAT or DOUBLE factor, and a year-month one over it. In a method, so the
+   * interval times a FLOAT or DOUBLE factor, and either over it. In a method, so the
    * suite's constructor stays within the JVM's 64 KB method limit.
    */
   private def intervalScalingRows: Seq[Row] = Seq(
@@ -629,7 +638,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       + "either sign declines its batch",
       domain = Some(ymQuotientDomain("x"))),
     Row("ym / f", "the float divisor widened exactly, then the same",
-      domain = Some(ymQuotientDomain("CAST(f AS DOUBLE)")))
+      domain = Some(ymQuotientDomain("CAST(f AS DOUBLE)"))),
+    Row("dt / x", "the long count's double quotient, rounded to the microseconds by HALF_UP as "
+      + "the product is; a zero divisor of either sign declines its batch, so each row's own "
+      + "quotient is the bound (Spark's try_divide is null where the row engine raises)",
+      domain = Some(dtQuotientDomain("x"))),
+    Row("dt / f", "the float divisor widened exactly, then the same",
+      domain = Some(dtQuotientDomain("f")))
   )
 
   /**

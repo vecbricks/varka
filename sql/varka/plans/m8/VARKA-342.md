@@ -1492,6 +1492,21 @@ twelve cells at 128, 256 and 512 bits, all 36 intrinsic with no allocation, and 
 else but the host's JDK build string (25.0.5.0.3 to 25.0.5.1). Prediction 4.2, laptop half:
 held. The census workflow on the EPYC 7763 and the Neoverse N2 is owed, its half of 4.2 with it.
 
+### 342f as built (16 December 2026)
+
+Branch `varka-342-dtdiv`, stacked on 342e: `dt / x` and `dt / f` fuse at every named emit level
+and decline at the unknown one, as `dt * x` does. `dayTimeDivide` hands a FLOAT or DOUBLE divisor
+to `floatingQuotient` over the long lane (`DIV` in `FAIL`: a zero divisor of either sign declines,
+so the row engine raises `INTERVAL_DIVIDED_BY_ZERO`); `floatingDecline` admits `DivideDTInterval`.
+Spark's `IntervalMathUtils.divide(micros, Double)` is `roundToLong(micros / num, HALF_UP)` after
+`checkDivisor(num == 0)`, a quotient past the long being
+`INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION` and a NaN quotient Guava's bare error. Two coverage
+rows (`dt / x`, `dt / f`) whose domain is `dtQuotientDomain`, the product's shape over
+`try_divide` (the count's whole-seconds bound first and alone), the census claim `dt_div_num`
+over `float` and `double`, `VarkaFloatingLaneSuite`'s zero, past-the-long and fitting divisors in
+both modes at level 2, and the compiler suite's levels. The emitter suite already ran both
+day-time forms (`checkDayTime`).
+
 ### 5.6 Step 4's second piece, the interval forms (20 November 2026)
 
 On part `varka-342d-interval-scaling`, cut from `varka-342c-census` (`c7b2d46faaa`) with

@@ -1789,8 +1789,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
-  test("`dt * x` by a double fuses at the named emit levels and declines at the " +
-      "unknown one, and `dt / x` declines") {
+  test("`dt * x` and `dt / x` by a double fuse at the named emit levels and decline at " +
+      "the unknown one") {
     // D2L and L2D are one call at level 3 and exact AVX2 forms below it; the defaults'
     // unknown level refuses both (VARKA-343, parts 343L and 343b2b).
     for (options <- Seq(VarkaMatrix.base.withUseAVX(2),
@@ -1800,8 +1800,14 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
     val unknown = declineReason(MultiplyDTInterval(dt, Literal(2.5d)), withLong)
     assert(VarkaMatrixRuns.isUnknownLevelDecline(unknown), unknown)
-    assert(declineReason(DivideDTInterval(dt, Literal(2.5d)), withLong) ===
-      "a day-time interval quotient by a floating factor (row 342, part 342q)")
+    // The quotient converts to and from the long lane as the product does.
+    assert(VarkaMatrixRuns.isUnknownLevelDecline(
+      declineReason(DivideDTInterval(dt, Literal(2.5d)), withLong)))
+    for (options <- Seq(VarkaMatrix.base.withUseAVX(2),
+        VarkaMatrix.base.withUseAVX(VarkaEmitOptions.AVX512_LEVEL))) {
+      assert(VarkaExpressionCompiler.compile(Seq(out(DivideDTInterval(dt, Literal(2.5d)))),
+        withLong, options).isPresent, s"level ${options.useAVX}")
+    }
   }
 
   test("a literal day shift fuses at the bound and declines one day past it") {

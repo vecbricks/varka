@@ -293,14 +293,14 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `ShortType` (`short`) | SHORT, INT | 77 | 58 | 3 | semantics 16 | 0 | 65 |
 | `IntegerType` (`int`) | INT | 92 | 73 | 3 | semantics 16 | 0 | 147 |
 | `LongType` (`bigint`) | LONG | 87 | 69 | 3 | semantics 15 | 0 | 124 |
-| `FloatType` (`float`) | FLOAT | 64 | 47 | 3 | plumbing 1, semantics 13 | 0 | 78 |
-| `DoubleType` (`double`) | DOUBLE | 100 | 82 | 3 | semantics 14, ulp 1 | 0 | 129 |
+| `FloatType` (`float`) | FLOAT | 64 | 48 | 3 | plumbing 1, semantics 12 | 0 | 79 |
+| `DoubleType` (`double`) | DOUBLE | 100 | 83 | 3 | semantics 13, ulp 1 | 0 | 130 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 66 | 8 | 38 | plumbing 1, semantics 19 | 3 | 185: 106 to precision 18, 79 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 62 | 51 | 1 | semantics 10 | 0 | 111 |
 | `TimestampNTZType` (`ntz`) | LONG | 53 | 52 | 0 | semantics 1 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 48 | 36 | 3 | semantics 9 | 0 | 49 |
 | `YearMonthIntervalType` (`ym`) | INT | 54 | 45 | 2 | semantics 7 | 1 | 51 |
-| `DayTimeIntervalType` (`dt`) | LONG | 57 | 46 | 2 | semantics 9 | 0 | 48 |
+| `DayTimeIntervalType` (`dt`) | LONG | 57 | 46 | 2 | semantics 9 | 0 | 50 |
 
 #### By family
 
@@ -319,7 +319,7 @@ One row per section of Spark's function registry, and per family of the operator
 | conversion, no registry entry | 1 | 0 | 1 | 1 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 332, 343, 350, 364, 365, 366, 368 |
 | predicate, no registry entry | 1 | 0 | 1 | 0 | bool, dec | 329, 341, 348, 359, 497 |
 | datetime, no registry entry | 9 | 8 | 8 | 0 | date | 39 |
-| interval, no registry entry | 10 | 6 | 10 | 0 | byte, short, int, bigint, float, double, dec, ym | 89, 103, 329, 342, 361, 363 |
+| interval, no registry entry | 10 | 6 | 10 | 0 | byte, short, int, bigint, dec, ym | 89, 103, 329, 342, 361, 363 |
 | internals, no registry entry | 1 | 0 | 0 | 0 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt | 330, 342 |
 
 #### Math functions
@@ -1436,6 +1436,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `dt * f` | `interval` | `CAST(dt AS BIGINT) BETWEEN -9.3E12 AND 9.3E12 AND if(dt IS NULL OR f IS NULL, NULL, try_multiply(dt, f) IS NOT NULL AND CAST(try_multiply(dt, f) AS BIGINT) BETWEEN -9.3E12 AND 9.3E12)` | the float factor widened exactly, then the same | not emitted: a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 | `ym / x` | `interval` | `CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN x = 0.0D THEN false ELSE CAST(ym AS INT) / x > -2147483648.0D - 0.5D AND CAST(ym AS INT) / x < 2147483647.0D + 0.5D END` | the double quotient, rounded to the months by HALF_UP; a zero divisor of either sign declines its batch | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `ym / f` | `interval` | `CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN CAST(f AS DOUBLE) = 0.0D THEN false ELSE CAST(ym AS INT) / CAST(f AS DOUBLE) > -2147483648.0D - 0.5D AND CAST(ym AS INT) / CAST(f AS DOUBLE) < 2147483647.0D + 0.5D END` | the float divisor widened exactly, then the same | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, other |
+| `dt / x` | `interval` | `CAST(dt AS BIGINT) BETWEEN -9.3E12 AND 9.3E12 AND if(dt IS NULL OR x IS NULL, NULL, try_divide(dt, x) IS NOT NULL AND CAST(try_divide(dt, x) AS BIGINT) BETWEEN -9.3E12 AND 9.3E12)` | the long count's double quotient, rounded to the microseconds by HALF_UP as the product is; a zero divisor of either sign declines its batch, so each row's own quotient is the bound (Spark's try_divide is null where the row engine raises) | not audited |
+| `dt / f` | `interval` | `CAST(dt AS BIGINT) BETWEEN -9.3E12 AND 9.3E12 AND if(dt IS NULL OR f IS NULL, NULL, try_divide(dt, f) IS NOT NULL AND CAST(try_divide(dt, f) AS BIGINT) BETWEEN -9.3E12 AND 9.3E12)` | the float divisor widened exactly, then the same | not audited |
 
 #### Floating remainder
 
@@ -1980,9 +1982,9 @@ operands (a row counts once for each type it reads):
 | `byte` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `date` | 132 | 17 | 0 | 0 | 1 | 0 | 114 |
 | `dec` | 196 | 1 | 50 | 72 | 1 | 2 | 70 |
-| `double` | 145 | 0 | 0 | 1 | 12 | 0 | 132 |
-| `dt` | 55 | 2 | 0 | 11 | 0 | 0 | 42 |
-| `float` | 79 | 0 | 0 | 0 | 0 | 0 | 79 |
+| `double` | 146 | 0 | 0 | 1 | 12 | 0 | 133 |
+| `dt` | 57 | 2 | 0 | 11 | 0 | 0 | 44 |
+| `float` | 80 | 0 | 0 | 0 | 0 | 0 | 80 |
 | `int` | 219 | 14 | 0 | 7 | 6 | 1 | 191 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 65 | 0 | 0 | 1 | 0 | 10 | 54 |
