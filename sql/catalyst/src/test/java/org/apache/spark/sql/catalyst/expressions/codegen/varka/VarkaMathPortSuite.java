@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
@@ -1336,31 +1337,70 @@ public final class VarkaMathPortSuite {
   }
 
   @Test
-  @DisplayName("the reduction's k is one D2L at every width, with no int species")
+  @DisplayName("the reduction's k is D2I then I2L where D2L is not an instruction (level 2), "
+      + "and one D2L elsewhere, with no int species there")
   void reductionCastShape() {
     Built built = SINH.build();
     var baked = portBase().withValidityByWidth(true);
-    for (int lanes : new int[] {2, 4, 8}) {
-      String bytes = new String(VarkaEmitterFixtures.emit(
-          List.of(built.root()), 2, built.lits().length, baked.withLanesOverride(lanes)).bytes(),
-          StandardCharsets.ISO_8859_1);
-      // Below level 3 the k cast is VarkaConversionLowering's whole-range assembly, 64-bit
-      // integer ops and no convertShape, so no D2L name appears in the class; still no int
-      // species. Under wideConversionForm=MAGIC it is the assembly too, never the bounded form
-      // (its guard would decline a batch holding a lane the finish answers).
-      assertEquals(!baked.convertsFallBack(), bytes.contains("D2L"),
-          lanes + " long lanes: the k cast is one D2L where the host converts in hardware, and"
-              + " the assembly where it falls back");
-      assertFalse(bytes.contains("D2I"), lanes + " long lanes: no int species");
-      assertFalse(bytes.contains("I2L"), lanes + " long lanes: no widening through the int lane");
+    for (int level : new int[] {2, 3}) {
+      for (int lanes : new int[] {2, 4, 8}) {
+        var options = baked.withLanesOverride(lanes).withUseAVX(level);
+        String bytes = new String(VarkaEmitterFixtures.emit(List.of(built.root()), 2,
+            built.lits().length, options).bytes(), StandardCharsets.ISO_8859_1);
+        String where = lanes + " long lanes, level " + level;
+        // Level 2: the Vector API runs D2L as its Java loop and C2 lowers none of it, so k is
+        // the C's int, D2I then I2L, two instructions on every AVX2 host (no AVX-512 there,
+        // where the int species of twice the long lane count answered wrong bits, row 716).
+        // Level 3 keeps the one D2L, which is native there.
+        assertEquals(options.convertsFallBack(), bytes.contains("D2I"), where + ": D2I");
+        assertEquals(options.convertsFallBack(), bytes.contains("I2L"), where + ": I2L");
+        assertEquals(!options.convertsFallBack(), bytes.contains("D2L"), where + ": D2L");
+      }
     }
-    // The claim is about a baked lane count, which validityByWidth off withholds: pin it on.
-    String unbaked = new String(VarkaEmitterFixtures.emit(
-        List.of(built.root()), 2, built.lits().length,
-        portBase().withValidityByWidth(false)).bytes(), StandardCharsets.ISO_8859_1);
-    assertEquals(!portBase().convertsFallBack(), unbaked.contains("D2L"),
-        "an unbaked count heeds the runtime species and is D2L where the host converts in"
-            + " hardware");
+  }
+
+  @Test
+  @DisplayName("a warmed port kernel allocates nothing a batch, for every one-operand port")
+  void warmedPortsAllocateNothing() {
+    assumeTrue(VarkaAllocationSampler.supported(), "thread allocation accounting unavailable");
+    assumeTrue(VarkaMatrixRuns.BASE.lanesOverride() == 0, "a lane count other than the host's");
+    assumeTrue(!VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host()),
+        "64-bit masks fall back on this host: the compiler keeps the call");
+    // At the unknown level the reduction is a D2L, which boxes on a host without AVX512DQ.
+    assumeTrue(portBase().convertsFallBack() || !VarkaHostIsa.conversionsFallBack(),
+        "an unknown level on a host with no D2L instruction: the D2L boxes");
+    var failures = new ArrayList<String>();
+    for (Fn fn : FUNCTIONS) {
+      try (Kernel k = new Kernel(fn.build(), 0); Arena arena = Arena.ofConfined()) {
+        int rows = 1024;
+        int batches = 2000;
+        var rnd = new SplittableRandom(0x761cL);
+        Col x = VarkaEmitterFixtures.makeLongInput(arena, rows, i -> false, i -> 0L, false);
+        Col y = VarkaEmitterFixtures.makeLongInput(arena, rows, i -> false, i -> 0L, false);
+        Output out = VarkaEmitterFixtures.makeLongOutput(arena, rows);
+        // The ordinary range of the function, with the rows of every other draw mixed in.
+        for (int i = 0; i < rows; i++) {
+          x.data().set(ValueLayout.JAVA_LONG, i * 8L, draw(fn, i % 4 == 0 ? 0 : 1, rnd));
+        }
+        long allocated = Long.MAX_VALUE;
+        for (int round = 0; round < 6
+            && VarkaAllocationSampler.suspect(allocated, rows * batches); round++) {
+          for (int b = 0; b < 20000; b++) {
+            k.run(x, y, out, rows);
+          }
+          long before = VarkaAllocationSampler.allocatedBytes();
+          for (int b = 0; b < batches; b++) {
+            k.run(x, y, out, rows);
+          }
+          allocated = VarkaAllocationSampler.allocatedBytes() - before;
+        }
+        if (VarkaAllocationSampler.suspect(allocated, rows * batches)) {
+          failures.add(fn.name() + ": " + allocated + " bytes over " + batches + " batches of "
+              + rows + " rows, " + (double) allocated / (rows * batches) + " a row");
+        }
+      }
+    }
+    assertEquals(List.of(), failures);
   }
 
   // -------------------------------------------------------------------------------------------

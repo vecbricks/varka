@@ -151,8 +151,22 @@ final class VarkaConversionLowering {
 
   /** Whether {@code n} takes an AVX2 form: Slots, the refusals and the emission all ask. */
   static boolean takesWideForm(Analysis analysis, ConvertLane n) {
-    return analysis.options.convertsFallBack() && (toLong(n)
+    return analysis.options.convertsFallBack() && (toLong(n) && !n.portK()
         || n.child().laneType() == LaneType.LONG && n.target().isFloating());
+  }
+
+  /**
+   * Whether {@code n} is a math port's reduction {@code k} where C2 does not lower {@code D2L}:
+   * it is {@code D2I} then {@code I2L}, as the C's {@code int k} is, two vector instructions on
+   * every AVX2 host in place of the whole-range assembly. The kept lanes have {@code |k| < 2^11},
+   * and the lanes where {@code D2I} saturates or sees a NaN are the ones the port's blends
+   * replace, as they replace the assembly's. It is not taken at level 3 and above, where
+   * {@code D2L} is one instruction and the int species of twice the long lane count, half of it
+   * padding, answered wrong bits on AVX-512 hosts (row 716, `VARKA-728`).
+   */
+  static boolean takesIntForm(Analysis analysis, ConvertLane n) {
+    return analysis.options.convertsFallBack() && toLong(n) && n.portK()
+        && n.child().laneType() == LaneType.DOUBLE;
   }
 
   /** Whether {@code n} converts a floating lane to the long one, {@code F2L} or {@code D2L}. */

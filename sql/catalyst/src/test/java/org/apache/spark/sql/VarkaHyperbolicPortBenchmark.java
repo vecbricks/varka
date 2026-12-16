@@ -163,7 +163,7 @@ import org.apache.spark.sql.types.DataTypes;
  * <p><b>The kernels</b> are built as {@code VarkaMathPortBenchmark} builds its port, without the
  * SQL layer: the root over one {@code DOUBLE} column (two for {@code pow}), the port's constants
  * in a {@link VarkaMathPort.Table}, emitted once by {@link VarkaLoopEmitter} under
- * {@link VarkaEmitOptions#DEFAULTS}. A timed case calls only the kernel's {@code run}, over the
+ * {@link #sessionOptions()}. A timed case calls only the kernel's {@code run}, over the
  * buffer in chunks of {@link #CHUNK} rows, Spark's batch size. The Spark arm is one row loop over
  * the same values; the library arm is one loop over the whole buffer.
  *
@@ -1658,8 +1658,23 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     claimCaseId(id);
     String name = "org.apache.spark.sql.varka.execution.VarkaHyperbolicBench" + id;
     byte[] bytes = VarkaLoopEmitter.emit(name, List.of(root), fn.binary() ? 2 : 1, lits.length,
-        null, null, VarkaEmitOptions.DEFAULTS);
+        null, null, sessionOptions());
     return new Kernel(fn, inline, defineKernel(loader, name, bytes), lits, bytes);
+  }
+
+  /**
+   * The emit options a session on this host resolves: {@code DEFAULTS} at the level this JVM's
+   * feature list gives, 2 where x86 lacks AVX512DQ (the EPYC 7763), 3 where it has it. The
+   * unknown level of bare {@code DEFAULTS} is not what a session runs: it keeps the port's
+   * reduction a {@code D2L}, which boxes on the 7763.
+   */
+  private static VarkaEmitOptions sessionOptions() {
+    var host = VarkaHostIsa.host();
+    if (host.conversionsFallBack()) {
+      return VarkaEmitOptions.DEFAULTS.withUseAVX(2);
+    }
+    return host.conversionsAreInstructions() && host.x86()
+        ? VarkaEmitOptions.DEFAULTS.withUseAVX(3) : VarkaEmitOptions.DEFAULTS;
   }
 
   /**
