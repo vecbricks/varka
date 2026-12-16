@@ -196,6 +196,52 @@ public final class VarkaTableLookupSuite {
     assertTrue(contains(loads.bytes(), "withLane"));
   }
 
+  @Test
+  @DisplayName("a warmed kernel allocates nothing a batch in either form: the gather's index "
+      + "spill is the thread's own array, not one a batch")
+  void warmedKernelAllocatesNothing() {
+    org.junit.jupiter.api.Assumptions.assumeTrue(VarkaAllocationSampler.supported(),
+        "thread allocation accounting unavailable");
+    var root = TableLookup.of(masked(15), table(16));
+    long[] values = rows(16, 1024, 3L);
+    for (TableLookupForm form : new TableLookupForm[] {TableLookupForm.GATHER,
+        TableLookupForm.AUTO}) {
+      var options = options(form, 0);
+      var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(
+          List.of(root), 1, 0, options));
+      try (Arena arena = Arena.ofConfined()) {
+        var in = VarkaEmitterFixtures.makeLongInput(arena, values.length, i -> false,
+            i -> values[i], false);
+        var out = VarkaEmitterFixtures.makeLongOutput(arena, values.length);
+        var kernel = loaded.kernel();
+        long[] data = {in.data().address()};
+        long[] validity = {in.validityAddress(values.length)};
+        int[] nulls = {in.nullCount()};
+        long[] outData = {out.data().address()};
+        long[] outValidity = {out.validity().address()};
+        int[] none = new int[0];
+        long[] lits = new long[0];
+        long scratch = VarkaEmitterTestSupport.scratch(kernel, values.length);
+        long allocated = Long.MAX_VALUE;
+        for (int round = 0; round < 6 && allocated != 0; round++) {
+          for (int b = 0; b < 20000; b++) {
+            kernel.run(data, validity, nulls, outData, outValidity, none, lits, values.length,
+                scratch);
+          }
+          long before = VarkaAllocationSampler.allocatedBytes();
+          for (int b = 0; b < 2000; b++) {
+            kernel.run(data, validity, nulls, outData, outValidity, none, lits, values.length,
+                scratch);
+          }
+          allocated = VarkaAllocationSampler.allocatedBytes() - before;
+        }
+        assertEquals(0, allocated, form + ": bytes over 2000 warmed batches");
+      } finally {
+        loaded.loader().release();
+      }
+    }
+  }
+
   private static boolean contains(byte[] bytes, String text) {
     return new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1).contains(text);
   }

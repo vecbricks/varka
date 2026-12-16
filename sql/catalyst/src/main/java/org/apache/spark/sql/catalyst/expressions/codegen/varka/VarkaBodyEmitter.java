@@ -224,7 +224,7 @@ final class VarkaBodyEmitter {
         analysis, s);
     emitInputState(cb, dense, analysis, s);
     emitSpecies(cb, analysis, s);
-    emitLookupSpill(cb, analysis, s);
+    emitLookupSpill(cb, s);
     emitLiterals(cb, analysis, s);
     emitDecimalZip(cb, analysis, s);
     if (s.guardAcc != null) {
@@ -660,22 +660,16 @@ final class VarkaBodyEmitter {
 
   /**
    * The {@code int[]} a gathering {@code TableLookup} spills its index vector into, once a body:
-   * as long as the int vector of the kernel's width, which holds twice the 64-bit lanes. A
-   * batch's body makes one array of at most 64 bytes, not one per lane group.
+   * the thread's own, {@link VarkaScratch#lookupSpill}, which holds the int vector of any width,
+   * so a warmed batch allocates nothing. The body fills it and gathers from it at once, and a
+   * thread runs one body at a time, so one array serves every body and kernel on the thread.
    */
-  private static void emitLookupSpill(CodeBuilder cb, Analysis analysis, Slots s) {
+  private static void emitLookupSpill(CodeBuilder cb, Slots s) {
     if (s.lookupSpill < 0) {
       return;
     }
-    if (analysis.lanes != 0) {
-      cb.loadConstant(2 * analysis.lanes);
-    } else {
-      cb.aload(s.species);
-      cb.invokeinterface(VECTOR_SPECIES, "length", SPECIES_LENGTH);
-      cb.iconst_1();
-      cb.ishl();
-    }
-    cb.newarray(java.lang.classfile.TypeKind.INT);
+    cb.invokestatic(ClassDesc.of(VarkaScratch.class.getName()), "lookupSpill",
+        MethodTypeDesc.of(ConstantDescs.CD_int.arrayType()));
     cb.astore(s.lookupSpill);
   }
 

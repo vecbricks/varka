@@ -69,5 +69,20 @@ public final class VarkaScratch {
     return buffer.address();
   }
 
+  /** The int lanes of the widest vector are 16 (512 bits); the array has room for four times. */
+  private static final int SPILL_INTS = 64;
+
+  private static final ThreadLocal<int[]> SPILL =
+      ThreadLocal.withInitial(() -> new int[SPILL_INTS]);
+
+  /**
+   * This thread's {@code int[]} for a gathering {@code TableLookup}'s index vector (VARKA-772):
+   * made once per thread and reused by every kernel body, so a warmed batch allocates nothing.
+   * Unlike the scratch above it is a few hundred bytes, so a task's thread may hold it.
+   */
+  public static int[] lookupSpill() {
+    return SPILL.get();
+  }
+
   private VarkaScratch() {}
 }
