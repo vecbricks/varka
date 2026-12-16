@@ -1933,7 +1933,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("atan2(x, x2)", "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make "
         + "a -0.0 operand +0.0 before the call; by default (mathPortAtan2, VARKA-357 12.6) "
         + "e_atan2.c's quadrants and its atan as IR nodes, the same bits on JDK 25, the "
-        + "per-lane call where the port would box or not fit or mathPortAtan2 is off",
+        + "per-lane call where the port would box or not fit or mathPortAtan2 is off; under "
+        + "mathPortDispatch, its general path with Math.atan2 finishing only the zero, "
+        + "infinite and NaN lanes",
         math = Some(MathCell(exactForms(1), portArm = true,
           operator = Some(VarkaMathBinding.Operator.ATAN2)))),
 

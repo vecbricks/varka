@@ -1704,7 +1704,9 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
    * option on, so the call over the flagged lanes is the finish the compiler writes and the
    * kernel is the one a query would run. {@code atan2}'s is emitted at the level a session on
    * this host resolves ({@link #sessionLevel()}); {@code sinh}'s keeps the unknown level its
-   * committed rows were taken at.
+   * committed rows were taken at. The level changes no byte of {@code atan2}'s kernel, which has
+   * no conversion (the emitter reads the level only through {@code convertsFallBack}), so arm 4
+   * and the call arm, at the default level, are the same code as a session would run.
    */
   private Kernel dispatchedKernel(Fn fn, VarkaGeneratedClassLoader loader) {
     var table = new VarkaMathPort.Table();

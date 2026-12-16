@@ -251,3 +251,6 @@ shape, method size, allocation) and two cases in `VarkaMathCompilerSuite`. Owed:
 9V45 reading of arm 6 against arm 4 and vfdlibm's `Atan2` (predicted at most 1.3x on common data, no
 gain or a loss on the every-special class); the part closes as a no-win if the ordinary class does
 not move.
+The option is shared: `mathPortDispatch` builds `sinh` and `atan2` both as their dispatched forms
+and overrides `mathPortAtan2=false`, so a default flip in 784c on `sinh`'s reading alone would
+flip `atan2`; 784c reads the two functions' tables apart, and splits the option if they differ.

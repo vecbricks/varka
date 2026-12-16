@@ -2235,9 +2235,7 @@ public final class VarkaMathPort {
     Cond nonFinite = new VarkaVectorIR.Or(
         new Compare(CompareOp.GE, lanes.ax(), lit(ATAN2_INF_BITS)),
         new Compare(CompareOp.GE, lanes.ay(), lit(ATAN2_INF_BITS)));
-    Cond zero = new VarkaVectorIR.Or(
-        new Compare(CompareOp.EQ, lanes.ax(), lit(0L)),
-        new Compare(CompareOp.EQ, lanes.ay(), lit(0L)));
+    Cond zero = new VarkaVectorIR.Or(lanes.xZero(), lanes.yZero());
     return new VarkaVectorIR.MathFinish(MathFn.ATAN2,
         at(new VarkaVectorIR.Or(nonFinite, zero), LaneType.DOUBLE), lanes.result(), y, x);
   }
