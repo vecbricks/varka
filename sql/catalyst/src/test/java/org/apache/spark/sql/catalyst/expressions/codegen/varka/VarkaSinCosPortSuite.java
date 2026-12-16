@@ -50,8 +50,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Tab
  * The vector ports of Intel's {@code sin} and {@code cos} (VARKA-774, part 774a2), emitted over
  * one {@code DOUBLE} column, against {@code Math} bit for bit (probe set,
  * window edges, sampled classes, null rows); three planted faults fail the comparison; no
- * {@code D2L}; every method under the byte budget; and no allocation per warmed batch. It is the
- * row's first vector gate and runs at the defaults and under {@code isa=avx2}, where a
+ * {@code D2L}; every method under the byte budget; and 0 bytes allocated per warmed batch. It is
+ * the row's first vector gate and runs at the defaults and under {@code isa=avx2}, where a
  * {@code D2L} would box. {@code varka.sincos.samples} is the volume of a class, 2^21 by default.
  */
 @VarkaSuite(ownJvm = true, watchdogMinutes = 20)
@@ -394,8 +394,7 @@ public final class VarkaSinCosPortSuite {
       int[] none = new int[0];
       long allocated = Long.MAX_VALUE;
       int batches = 2000;
-      for (int round = 0; round < 6
-          && VarkaAllocationSampler.suspect(allocated, rows * batches); round++) {
+      for (int round = 0; round < 6 && allocated != 0; round++) {
         long before = 0;
         for (int b = -20000; b < batches; b++) {
           if (b == 0) {
@@ -410,8 +409,7 @@ public final class VarkaSinCosPortSuite {
       System.out.println("VarkaSinCosPortSuite allocation: " + fn + " " + shape + ": "
           + allocated + " bytes over " + batches + " batches of " + rows + " rows, " + perRow
           + " a row (" + isa() + ")");
-      assertTrue(!VarkaAllocationSampler.suspect(allocated, rows * batches),
-          fn + " " + shape + ": " + perRow + " bytes a row");
+      assertEquals(0, allocated, fn + " " + shape + ": " + perRow + " bytes a row");
       return perRow;
     } finally {
       loaded.loader().release();
