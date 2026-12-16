@@ -111,3 +111,8 @@ Part 770a, built on `varka-770`. No timing is committed.
   `StrictMath` count is 0 of 16,384 rows for `sinh` and `cosh` and 7,352 for `tanh`, as on its
   other classes, since `Math.tanh` is Intel's stub on x86.
 - The composite class was built, then withdrawn (section 1); rows 775 and 776 hold its finding.
+
+**16 December 2026, built on `varka-760b-770`.** What was left is the narrow class's run on a
+native 512-bit host; the class is in the benchmark since 770a. No code is needed for it: the
+dispatch (the dispatch commands in the pull request) runs the hyperbolic sections alone through
+`-Dvarka.bench.functions=sinh,cosh,tanh`, which reaches the narrow class past `exp`'s section.
