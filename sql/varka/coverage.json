@@ -10173,7 +10173,7 @@
     "operands" : [ "Cast:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
     "domain" : "x BETWEEN -9.0E18 AND 9.0E18",
-    "note" : "the integer assembled from the bits at emit level 2; a value past the long range declines its batch",
+    "note" : "below emit level 3 the integer assembled from the bits (the truncated magic under wideConversionForm=MAGIC), at level 3 one conversion; ANSI declines a batch holding a value past the long range, LEGACY saturates",
     "verified" : "differential"
   }, {
     "sql" : "try_cast(x AS BIGINT)",
