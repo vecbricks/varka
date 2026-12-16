@@ -250,9 +250,9 @@ final class VarkaMathCompiler {
    * construction. The call stays in four cases.
    *
    * <ul>
-   *   <li>Where the function's flag is off. {@code sinh}'s is also on under
-   *   {@code mathPortDispatch}, which builds it as its shape-dispatched form
-   *   ({@link VarkaMathPort#sinhDispatched}).</li>
+   *   <li>Where the function's flag is off. {@code sinh}'s, {@code sin}'s and {@code cos}'s are
+   *   also on under {@code mathPortDispatch}, which builds them as their shape-dispatched forms
+   *   ({@link VarkaMathPort#sinhDispatched}, {@link VarkaMathPort#sinCosDispatched}).</li>
    *   <li>Where the port is not Spark's bits on this JVM
    *   ({@link VarkaMathPort#answersSparksCall(MathFn)}): a JDK feature version other than 25,
    *   or {@code tanh} on any host but aarch64, where {@code Math.tanh} is an Intel stub.
@@ -320,7 +320,8 @@ final class VarkaMathCompiler {
     return options.mathPortDispatch() && VarkaMathPort.bakesCallLanes(options)
         && switch (fn) {
           case SINH -> !options.convertsFallBack();
-          // The reduction is D2I and I2D, which x86 has at every level (VARKA-774).
+          // The reduction is D2I and I2D, which x86 has at every level; whether the Vector API
+          // runs them unboxed under UseAVX 2 is for CI's option matrix to show (VARKA-774).
           case SIN, COS -> true;
           default -> false;
         };
@@ -409,8 +410,9 @@ final class VarkaMathCompiler {
   }
 
   /**
-   * Whether the port flag of {@code fn} is on in {@code options}: {@code sinh}'s also where
-   * {@code mathPortDispatch} builds it as its dispatched form ({@link #dispatches}).
+   * Whether the port flag of {@code fn} is on in {@code options}: {@code sinh}'s, {@code sin}'s
+   * and {@code cos}'s also where {@code mathPortDispatch} builds it as its dispatched form
+   * ({@link #dispatches}).
    */
   private static boolean flagged(MathFn fn, VarkaEmitOptions options) {
     return switch (fn) {

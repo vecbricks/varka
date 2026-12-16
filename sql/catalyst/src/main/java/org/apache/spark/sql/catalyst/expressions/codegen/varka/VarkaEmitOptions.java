@@ -701,11 +701,12 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        not be Spark's bits ({@code JDK 25}, where {@code Math.hypot} is fdlibm's)
  *        ({@code VARKA-345.md} 2.1, {@code VARKA-751.md}).
  * @param mathPortDispatch whether the compiler builds the functions that have a dispatched
- *        form, {@code sinh} today, as it ({@code VarkaMathPort.sinhDispatched}), whether or not
- *        the function's own port flag is on: the port's ordinary body, with no overflow, window
+ *        form, {@code sinh}, {@code sin} and {@code cos} today, as it
+ *        ({@code VarkaMathPort.sinhDispatched}, {@code sinCosDispatched}), whether or not the
+ *        function's own port flag is on: the port's ordinary body, with no overflow, window
  *        or non-finite path, in every lane, and the library's call over only the lanes the body
  *        does not cover ({@code VarkaVectorIR.MathFinish}), where the blended port computes every
- *        path in every lane. Both answer {@code Math.sinh}'s bits wherever the compiler builds
+ *        path in every lane. Both answer {@code Math}'s bits wherever the compiler builds
  *        them, JDK 25. Read by the compiler when it builds the node, never by the emitter, so
  *        the forms are three trees and key apart by construction. False, the default, until the
  *        dispatched form measures faster on the EPYC runners ({@code VARKA-760.md}).

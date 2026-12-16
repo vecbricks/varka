@@ -400,20 +400,20 @@ public final class VarkaSinCosPortSuite {
   void everyMethodFitsTheHugeMethodLimit() {
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
       for (Built built : forms(fn)) {
-      for (int lanes = 2; lanes <= DoubleVector.SPECIES_MAX.length(); lanes *= 2) {
-        for (TableLookupForm form : TableLookupForm.values()) {
-          var options = portBase().withLanesOverride(lanes).withTableLookup(form);
-          if (Lane.emitLanes(options, Lane.DOUBLE) == 0) {
-            continue;
+        for (int lanes = 2; lanes <= DoubleVector.SPECIES_MAX.length(); lanes *= 2) {
+          for (TableLookupForm form : TableLookupForm.values()) {
+            var options = portBase().withLanesOverride(lanes).withTableLookup(form);
+            if (Lane.emitLanes(options, Lane.DOUBLE) == 0) {
+              continue;
+            }
+            var largest = VarkaEmittedClass.measure(VarkaEmitterFixtures.emit(
+                List.of(built.root()), 1, built.lits().length, options).bytes()).largestMethod();
+            System.out.println("VarkaSinCosPortSuite size: " + fn + " " + lanes + " lanes " + form
+                + ": " + largest.getKey() + " " + largest.getValue() + " bytes");
+            assertTrue(largest.getValue() < VarkaEmitBudget.HUGE_METHOD_LIMIT,
+                fn + " " + lanes + " lanes " + form + ": " + largest.getKey());
           }
-          var largest = VarkaEmittedClass.measure(VarkaEmitterFixtures.emit(
-              List.of(built.root()), 1, built.lits().length, options).bytes()).largestMethod();
-          System.out.println("VarkaSinCosPortSuite size: " + fn + " " + lanes + " lanes " + form
-              + ": " + largest.getKey() + " " + largest.getValue() + " bytes");
-          assertTrue(largest.getValue() < VarkaEmitBudget.HUGE_METHOD_LIMIT,
-              fn + " " + lanes + " lanes " + form + ": " + largest.getKey());
         }
-      }
       }
     }
   }
