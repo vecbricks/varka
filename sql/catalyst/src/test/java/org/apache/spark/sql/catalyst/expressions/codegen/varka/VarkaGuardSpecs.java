@@ -740,9 +740,7 @@ public final class VarkaGuardSpecs {
         }
         BigInteger v = values.value(g.child());
         if (v != null && g.laneType().isFloating()) {
-          // A floating range's bounds are IEEE values, which the bits do not order (VARKA-343),
-          // and the bounded D2L adds its window |x| <= 2^51 to the operand; a NaN lane is
-          // inside the window, which compares false on it (VarkaConversionLowering's MAGIC).
+          // IEEE bounds (VARKA-343) and the MAGIC D2L's window |x| <= 2^51; NaN is inside it.
           double d = g.laneType() == LaneType.FLOAT
               ? Float.intBitsToFloat(v.intValue()) : Double.longBitsToDouble(v.longValue());
           yield VarkaReference.outside(g, v.longValue()) || d < -0x1.0p51 || d > 0x1.0p51;

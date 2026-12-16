@@ -343,22 +343,14 @@ public final class VarkaMatrixRuns {
   /** The defaults at {@link #CREDIT_USE_AVX}: what the records compile under. */
   public static final VarkaEmitOptions CREDIT = credited(VarkaEmitOptions.DEFAULTS);
 
-  /**
-   * The bound of a floating cast to BIGINT's domain in this run: under
-   * {@code wideConversionForm=MAGIC} the bounded D2L's guard declines a batch with a lane past
-   * 2^51 (about 2.25E15), so the domain lies inside that window; otherwise the long range.
-   */
+  /** A BIGINT cast's domain bound in this run: inside MAGIC's 2^51 window, or the long's. */
   public static String bigintCastBound() {
-    // The run's own options (BASE, the matrix configuration), not CREDIT, which is the defaults.
-    return credited(BASE).wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC
-        ? "2.0E15" : "9.0E18";
+    var form = credited(BASE).wideConversionForm();
+    boolean magic = form == VarkaEmitOptions.WideConversionForm.MAGIC;
+    return magic ? "2.0E15" : "9.0E18";
   }
 
-  /**
-   * {@code domain} as the records write it, at the defaults' BIGINT cast bound, with this run's
-   * bound in its place: the records are generated at the defaults, and a harness that reads
-   * them under {@code MAGIC} needs the narrower window ({@link #bigintCastBound}).
-   */
+  /** {@code domain}, written at the defaults' bound, with this run's ({@link #bigintCastBound}). */
   public static String atRunBigintCastBound(String domain) {
     return domain.replace("9.0E18", bigintCastBound());
   }
