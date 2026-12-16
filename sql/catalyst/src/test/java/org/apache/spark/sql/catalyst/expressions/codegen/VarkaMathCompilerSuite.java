@@ -373,6 +373,8 @@ public final class VarkaMathCompilerSuite {
       case ATAN -> options.withMathPortAtan(on);
       case ATAN2 -> options.withMathPortAtan2(on);
       case POW -> options.withMathPortPow(on);
+      case SIN -> options.withMathPortSin(on);
+      case COS -> options.withMathPortCos(on);
       default -> throw new IllegalArgumentException("no port flag of " + fn);
     };
   }
@@ -404,6 +406,8 @@ public final class VarkaMathCompilerSuite {
         .withMathPortAtan2(false)
         .withMathPortHypot(false)
         .withMathPortDispatch(false)
+        .withMathPortSin(false)
+        .withMathPortCos(false)
         .withLanesOverride(base.lanesOverride() == 1 || base.lanesOverride() == 2
             ? 0 : base.lanesOverride());
   }
@@ -463,6 +467,29 @@ public final class VarkaMathCompilerSuite {
     }
     assertTrue(holds(p.get().outputs(), n -> callOf(n, fn)), sql + ": no call");
     assertFalse(holds(p.get().outputs(), VarkaMathCompilerSuite::portNode), sql + ": a port");
+  }
+
+  @Test
+  @DisplayName("mathPortSin and mathPortCos build sin, cos, sec and csc as the finish of Intel's "
+      + "port, and the call where the flag is off")
+  void sinAndCosTakeIntelsPort() {
+    VarkaEmitOptions base = portBase().withLanesOverride(4);
+    assumeTrue(VarkaMathPort.bakesCallLanes(base), "no baked double lane count");
+    for (MathFn fn : List.of(MathFn.SIN, MathFn.COS)) {
+      boolean exact = VarkaMathPort.answersSparksCall(fn);
+      for (String sql : List.of(name(fn) + "(x)", (fn == MathFn.SIN ? "csc" : "sec") + "(x)")) {
+        assertCall(fn, sql, flagOn(base, fn, false), VarkaAdmission.NO_HOST_REFUSAL);
+        if (exact) {
+          CompiledVarkaProjection p = compiled(sql, flagOn(base, fn, true),
+              VarkaAdmission.NO_HOST_REFUSAL).orElseThrow(() -> new AssertionError(sql));
+          assertTrue(holds(p.outputs(), n -> n instanceof MathFinish f && f.fn() == fn),
+              sql + ": no finish");
+          assertFalse(holds(p.outputs(), n -> callOf(n, fn)), sql + ": a call under the port");
+        } else {
+          assertCall(fn, sql, flagOn(base, fn, true), VarkaAdmission.NO_HOST_REFUSAL);
+        }
+      }
+    }
   }
 
   @Test

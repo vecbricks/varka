@@ -87,7 +87,8 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * each a {@link MathUnary} whose lanes call the method Spark's code calls (for the inverse
  * three, {@code java.lang.Math}'s, which on JDK 25 is fdlibm's); {@code asin}, {@code acos} and
  * {@code atan} take their fdlibm ports under {@code mathPortAsin}, {@code mathPortAcos} and
- * {@code mathPortAtan}
+ * {@code mathPortAtan}, and {@code sin} and {@code cos} Intel's ports under {@code mathPortSin}
+ * and {@code mathPortCos}, on an x86 JDK 25 whose probe agrees (row 774)
  * ({@link #portOrCall}); and {@code sec},
  * {@code csc} and {@code cot} as Spark writes them, {@code 1 / Math.cos(c)} and the rest: Java's
  * division of doubles, never Spark's {@code Divide}, so a zero divisor answers an infinity and is
@@ -187,8 +188,8 @@ final class VarkaMathCompiler {
       VarkaSlotTable literals,
       DeclineSink sink) {
     return switch (e) {
-      case Sin f -> () -> call(MathFn.SIN, f.child(), inputs, literals, sink);
-      case Cos f -> () -> call(MathFn.COS, f.child(), inputs, literals, sink);
+      case Sin f -> () -> portOrCall(MathFn.SIN, f.child(), inputs, literals, sink);
+      case Cos f -> () -> portOrCall(MathFn.COS, f.child(), inputs, literals, sink);
       case Tan f -> () -> call(MathFn.TAN, f.child(), inputs, literals, sink);
       case Asin f -> () -> portOrCall(MathFn.ASIN, f.child(), inputs, literals, sink);
       case Acos f -> () -> portOrCall(MathFn.ACOS, f.child(), inputs, literals, sink);
@@ -325,6 +326,7 @@ final class VarkaMathCompiler {
       DeclineSink sink) {
     VarkaEmitOptions options = sink.options();
     return flagged(fn, options) && VarkaMathPort.answersSparksCall(fn)
+        && (!VarkaMathPort.finishesByCall(fn) || VarkaMathPort.bakesCallLanes(options))
         && !sink.twoLaneMasksFallBack() && !bakesTwoLongLanes(options) && options.cse()
         && VarkaLoopEmitter.fitsBudgets(List.of(port.get()), numInputs, options);
   }
@@ -412,6 +414,8 @@ final class VarkaMathCompiler {
       case ACOS -> options.mathPortAcos();
       case ATAN -> options.mathPortAtan();
       case ATAN2 -> options.mathPortAtan2();
+      case SIN -> options.mathPortSin();
+      case COS -> options.mathPortCos();
       case POW -> options.mathPortPow();
       default -> false;
     };
@@ -627,7 +631,8 @@ final class VarkaMathCompiler {
    */
   private static Optional<VarkaVectorIR> reciprocal(MathFn fn, Expression x,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    return call(fn, x, inputs, literals, sink).map(v -> quotient(
-        VarkaNodeCompiler.doubleSlot(1.0, sink), v));
+    return operand(x, inputs, literals, sink).map(v -> quotient(
+        VarkaNodeCompiler.doubleSlot(1.0, sink),
+        fn == MathFn.TAN ? new MathUnary(fn, v) : mathValue(fn, v, inputs.size(), sink)));
   }
 }

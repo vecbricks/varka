@@ -739,6 +739,18 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        where {@link VarkaTableLookup#gatherPays} says it pays and the per-lane loads elsewhere;
  *        the other two force a form, which the differential and the benchmark need. No other
  *        node reads it.
+ * @param mathPortSin whether the compiler builds {@code sin} as Intel's port,
+ *        {@code VarkaMathPort.sin}: {@code s_sin.S}'s sequence as ordinary IR nodes inline in the
+ *        kernel, with the lanes at or above 90112, NaN and the infinities finished by the
+ *        per-lane {@code Math.sin} call, in place of that call in every lane (VARKA-774). The
+ *        answer is {@code Math.sin}'s on an x86 JDK 25 either way, so the choice is speed alone.
+ *        False, the default, until row 774's measurement decides it. The compiler builds the
+ *        port only where the host is x86 and the start-up probe finds the port's twin equal to
+ *        {@code Math.sin}, and where it would not box (the reduction is an int conversion,
+ *        never a {@code D2L}); the port is another tree, so it keys apart from the call.
+ * @param mathPortCos whether the compiler builds {@code cos} as Intel's port, as {@link
+ *        #mathPortSin} does {@code sin}, from {@code s_cos.S}. {@code sec} stays {@code 1 /
+ *        cos} over the call.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -824,7 +836,9 @@ public record VarkaEmitOptions(
     DecimalWideMulLow decimalWideMulLow,
     DecimalSignWord decimalSignWord,
     boolean stripCalls,
-    TableLookupForm tableLookup) {
+    TableLookupForm tableLookup,
+    boolean mathPortSin,
+    boolean mathPortCos) {
 
   /**
    * The three mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
@@ -1135,7 +1149,7 @@ public record VarkaEmitOptions(
           false, false, false, false, false,
           false, false, false, false, false,
           false, true, true, true, true, false, false,
-          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, false, TableLookupForm.AUTO);
+          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, false, TableLookupForm.AUTO, false, false);
 
   public VarkaEmitOptions {
     if (groupBudget < 1) {
@@ -1311,6 +1325,8 @@ public record VarkaEmitOptions(
       b.decimalSignWord = decimalSignWord;
       b.stripCalls = stripCalls;
       b.tableLookup = tableLookup;
+      b.mathPortSin = mathPortSin;
+      b.mathPortCos = mathPortCos;
     return b;
   }
 
@@ -1400,6 +1416,8 @@ public record VarkaEmitOptions(
     private DecimalSignWord decimalSignWord;
     private boolean stripCalls;
     private TableLookupForm tableLookup;
+    private boolean mathPortSin;
+    private boolean mathPortCos;
 
     private Builder() {
     }
@@ -1824,6 +1842,16 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder mathPortSin(boolean port) {
+      this.mathPortSin = port;
+      return this;
+    }
+
+    public Builder mathPortCos(boolean port) {
+      this.mathPortCos = port;
+      return this;
+    }
+
     public VarkaEmitOptions build() {
       return new VarkaEmitOptions(
           groupBudget, fusedCeiling, cse, shareChronoPrefix, denseValidityOnce,
@@ -1846,7 +1874,7 @@ public record VarkaEmitOptions(
           mathPortTanh, mathPortExp, mathPortExpm1, mathPortLog, mathPortLog10, mathPortLog1p,
           mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2, mathPortHypot,
           mathPortDispatch, decimalWideMulLow,
-          decimalSignWord, stripCalls, tableLookup);
+          decimalSignWord, stripCalls, tableLookup, mathPortSin, mathPortCos);
     }
   }
 
@@ -2212,6 +2240,16 @@ public record VarkaEmitOptions(
   /** How every {@code TableLookup} reads its table ({@link #tableLookup}). */
   public VarkaEmitOptions withTableLookup(TableLookupForm form) {
     return toBuilder().tableLookup(form).build();
+  }
+
+  /** Whether the compiler builds {@code sin} as its port ({@link #mathPortSin}). */
+  public VarkaEmitOptions withMathPortSin(boolean port) {
+    return toBuilder().mathPortSin(port).build();
+  }
+
+  /** Whether the compiler builds {@code cos} as its port ({@link #mathPortCos}). */
+  public VarkaEmitOptions withMathPortCos(boolean port) {
+    return toBuilder().mathPortCos(port).build();
   }
 
   public boolean isDefault() {

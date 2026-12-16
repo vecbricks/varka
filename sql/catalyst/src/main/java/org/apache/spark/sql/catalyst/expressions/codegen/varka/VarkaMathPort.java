@@ -2189,7 +2189,8 @@ public final class VarkaMathPort {
    * {@code COSH}, {@link #tanh} for {@code TANH}, {@link #asin} for {@code ASIN}, {@link #acos}
    * for {@code ACOS}, {@link #atan} for {@code ATAN}, {@link #exp} for {@code EXP},
    * {@link #expm1} for {@code EXPM1}, {@link #log} for {@code LOG}, {@link #log10} for
-   * {@code LOG10} and {@link #log1p} for {@code LOG1P}. Any other function has no port here.
+   * {@code LOG10}, {@link #log1p} for {@code LOG1P}, and {@link #sin} and {@link #cos} for
+   * {@code SIN} and {@code COS}. Any other function has no port here.
    * The logarithmic ports answer {@code StrictMath.log}'s, {@code log10}'s and {@code log1p}'s
    * bits, which the caller keeps under Spark's domain null ({@link VarkaMathDomain}).
    */
@@ -2206,8 +2207,25 @@ public final class VarkaMathPort {
       case LOG -> log(x);
       case LOG10 -> log10(x);
       case LOG1P -> log1p(x);
+      case SIN -> sin(x);
+      case COS -> cos(x);
       default -> throw VarkaErrors.illegalArgument("no port of " + fn);
     };
+  }
+
+  /**
+   * {@code Math.sin(x)} in every lane of the double node {@code x}: Intel's {@code s_sin.S} as IR
+   * nodes (VARKA-774), bit for bit the x86 JDK 25 stub's, with the lanes at or above 90112, NaN
+   * and the infinities finished by the per-lane call. It answers Spark's call only where
+   * {@link #answersSparksCall(MathFn)} says so.
+   */
+  public VarkaVectorIR sin(VarkaVectorIR x) {
+    return new VarkaIntelSinCosPort(this).sin(x, VarkaIntelSinCosPort.Fault.NONE);
+  }
+
+  /** {@code Math.cos(x)} in every lane of the double node {@code x}, as {@link #sin} is. */
+  public VarkaVectorIR cos(VarkaVectorIR x) {
+    return new VarkaIntelSinCosPort(this).cos(x, VarkaIntelSinCosPort.Fault.NONE);
   }
 
   /** The JDK feature version these ports were compared with Spark's methods on. */
@@ -2222,13 +2240,18 @@ public final class VarkaMathPort {
    * and the logarithm answer StrictMath's fdlibm bits. tanh on aarch64 only, where Math.tanh is
    * fdlibm; on x86 it is Intel's stub, and the port is no answer of Spark's there. m8/PLAN.md
    * 2.7.1 keeps every port off any other version. VARKA-345.md 2.1, VARKA-357.md 12.3.4,
-   * VARKA-358.md 12.3.5.
+   * VARKA-358.md 12.3.5. sin and cos on x86 only, and only where {@link VarkaMathProbe} finds
+   * the scalar twin of the port equal to Math on its fixed inputs (VARKA-774.md 3.4).
    */
   static boolean answersSparksCall(MathFn fn, int jdk, String arch) {
     return switch (fn) {
       case SINH, COSH, EXP, EXPM1, LOG, LOG10, LOG1P -> jdk == PORTS_EXACT_ON_JDK;
       case TANH -> jdk == PORTS_EXACT_ON_JDK && VarkaHostIsa.AARCH64.equals(arch);
       case ASIN, ACOS, ATAN, ATAN2, POW -> jdk == PORTS_EXACT_ON_JDK;
+      // Intel's library on an x86 JDK 25 that the start-up probe finds still answering the
+      // port's bits; on other hosts Math.sin and Math.cos are another algorithm (VARKA-774).
+      case SIN, COS -> jdk == PORTS_EXACT_ON_JDK && VarkaHostIsa.isX86(arch)
+          && VarkaIntelSinCos.probeSaysPort(fn);
       default -> false;
     };
   }
@@ -2272,6 +2295,14 @@ public final class VarkaMathPort {
   /** {@link #hypotAnswersSparksCall(int)} for the running JVM. */
   public static boolean hypotAnswersSparksCall() {
     return hypotAnswersSparksCall(Runtime.version().feature());
+  }
+
+  /**
+   * Whether the port of {@code fn} finishes its rare lanes by a per-lane call ({@link
+   * MathFinish}), which is unrolled over a baked lane count: {@code sin} and {@code cos}.
+   */
+  public static boolean finishesByCall(MathFn fn) {
+    return fn == MathFn.SIN || fn == MathFn.COS;
   }
 
   /** {@link #answersSparksCall(MathFn, int, String)} for the running JVM. */
