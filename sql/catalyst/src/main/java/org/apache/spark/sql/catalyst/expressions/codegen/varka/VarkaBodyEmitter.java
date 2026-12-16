@@ -1811,7 +1811,7 @@ final class VarkaBodyEmitter {
   }
 
   /**
-   * The arm conditions a stage of the scalar strip needs (VARKA-784.md 3.4): a stage walks its
+   * The arm conditions a stage of the scalar strip needs (VARKA-784.md 3.6): a stage walks its
    * calls' operands and not the {@code IfElse}es above them, which would have emitted a
    * single-chain guard's condition before its arm, so each guard under the operands has the
    * conditions of every chain it is qualified by emitted here first, a one-chain guard's too.

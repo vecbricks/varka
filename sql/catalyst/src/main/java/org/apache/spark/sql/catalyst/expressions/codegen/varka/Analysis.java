@@ -1345,7 +1345,9 @@ final class Analysis {
   /**
    * The kernel's strip calls, in topological order, or none: the option is off, or the kernel is
    * not one whose dense loop the strip rewrites (a baked lane count of a 64-bit lane, one lane,
-   * one int group an iteration). Which bodies run them is {@link Slots#strip}'s question.
+   * one int group an iteration), or a guard's arm condition holds a call of the level of the
+   * stage that walks the guard or above ({@link #stripConditionsAvailable}, VARKA-784.md 3.6).
+   * Which bodies run them is {@link Slots#strip}'s question.
    */
   Map<VarkaVectorIR, StripCall> stripPlan() {
     // The arm chains are filled once every root is analyzed; a plan made before is not kept.
@@ -1387,7 +1389,7 @@ final class Analysis {
    * The guards a stage of {@code call} walks: the nodes with a refusal under the call's operands,
    * not past a call of an earlier stage (that one's operands are walked by its own stage), in
    * topological order. The stage walks the call's operand alone, so the arm conditions each of
-   * these is qualified by (VARKA-784.md 3.4) are emitted at the start of the stage
+   * these is qualified by (VARKA-784.md 3.6) are emitted at the start of the stage
    * ({@code VarkaBodyEmitter.emitStageConditions}).
    */
   List<VarkaVectorIR> stripGuardsOf(StripCall call) {

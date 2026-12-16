@@ -142,11 +142,11 @@ chain of every guard it walks, a one-chain guard's too (`VarkaBodyEmitter.emitSt
 scalar loop has not filled yet. `Analysis.stripPlan` checks that for every guard of every stage
 (`stripConditionsAvailable`) and, where one fails, declines the strip for the whole kernel, which
 then answers in the lane form; a condition holding a call of a lower level is a load of a plane an
-earlier stage filled, and the haversine kernel with the `atan2` port (its branches are conditions
-on values that hold `sin` and `cos`, calls of level 1) is taken. The final loop is the ordinary walk, in which each call is a load: its
-conditions, blends and arm conditions are emitted as in the lane form. The masked body keeps the
-lane form (the word of a call's operand is not carried across the stages), so a batch with a null
-in a referenced column runs as before.
+earlier stage filled, and the haversine kernel with the `atan2` port (its branches are conditions on
+values that hold `sin` and `cos`, calls of level 1) is taken. The final loop is the ordinary walk,
+in which each call is a load: its conditions, blends and arm conditions are emitted as in the lane
+form. The masked body keeps the lane form (the word of a call's operand is not carried across the
+stages), so a batch with a null in a referenced column runs as before.
 
 ## 4. Files
 
@@ -226,8 +226,10 @@ number is taken on the laptop.
 - **784a** (`varka-784`, from master): the option and the strip behind it, dense LOOP bodies, the
   suite; default off; no generated file moves except what the option's table entry moves
   (`emitted_bytes.json` `option_arms` only if the entry is `Subject`-limited; expected none).
-- **784b** (after 784a): the masked body, which carries each call's validity word across the
-  stages; `MathFinish` if its calls prove frequent in the kernels the benchmarks hold.
+- **784b** (after 784a): the dense body of a kernel with a condition (3.6), which the haversine
+  kernel with the `atan2` port needs. Re-scoped on 16 December 2026 from "the masked body, which
+  carries each call's validity word across the stages; `MathFinish`": neither is built, since no
+  benchmark kernel runs them; a kernel with a null in a referenced column keeps the lane form.
 - **784c** (after 784b, a Sonnet-class part with the EPYC dispatches): the benchmark arm, the two
   committed runs, and the default flip in its last commit with the regenerated generated files.
 - **784d** (after 784c): row 783's fit refitted with the strip form; the row's done-when lists it.
@@ -255,7 +257,7 @@ carried across stages) is left to a row of its own if a benchmark kernel needs i
 (a call under an arm, a blend between two levels, a condition holding calls, a guard under an
 arm, the decline) at 2, 4 and 8 lanes against the lane form and `Math`, and the guard's status
 against the lane form's. The dry run of `VarkaHaversineBenchmark`: the strip arm of the call kernel
-takes the form (48 scratch bytes a row) and now also the port kernel (32 bytes a row), each bits
+takes the form (6 planes, 48 scratch bytes a row) and now also the port kernel (4 planes, 32
+bytes a row), each bits
 equal to stock Spark's on both classes; the call arm had been built under the defaults, where the
-port is on since row 750, and is built with `mathPortAtan2` off. Owed: the runs of 784c, whose
-dispatch lines are in `~/varka-ops/scratch/784b-dispatch.txt`.
+port is on since row 750, and is built with `mathPortAtan2` off. Owed: the runs of 784c.
