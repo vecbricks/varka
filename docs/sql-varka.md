@@ -293,8 +293,8 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `ShortType` (`short`) | SHORT, INT | 77 | 58 | 3 | semantics 16 | 0 | 65 |
 | `IntegerType` (`int`) | INT | 92 | 73 | 3 | semantics 16 | 0 | 147 |
 | `LongType` (`bigint`) | LONG | 87 | 69 | 3 | semantics 15 | 0 | 124 |
-| `FloatType` (`float`) | FLOAT | 64 | 46 | 3 | plumbing 1, semantics 14 | 0 | 77 |
-| `DoubleType` (`double`) | DOUBLE | 100 | 81 | 3 | semantics 15, ulp 1 | 0 | 128 |
+| `FloatType` (`float`) | FLOAT | 64 | 47 | 3 | plumbing 1, semantics 13 | 0 | 78 |
+| `DoubleType` (`double`) | DOUBLE | 100 | 82 | 3 | semantics 14, ulp 1 | 0 | 129 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 66 | 12 | 34 | plumbing 1, semantics 19 | 3 | 189: 106 to precision 18, 83 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 62 | 52 | 1 | semantics 9 | 0 | 111 |
 | `TimestampNTZType` (`ntz`) | LONG | 53 | 52 | 0 | semantics 1 | 0 | 81 |
@@ -1983,7 +1983,7 @@ operands (a row counts once for each type it reads):
 | `bool` | 44 | 0 | 0 | 1 | 14 | 0 | 29 |
 | `byte` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `date` | 132 | 17 | 0 | 0 | 1 | 0 | 114 |
-| `dec` | 196 | 1 | 50 | 72 | 1 | 2 | 70 |
+| `dec` | 200 | 1 | 52 | 76 | 1 | 0 | 70 |
 | `double` | 145 | 0 | 0 | 1 | 12 | 0 | 132 |
 | `dt` | 55 | 2 | 0 | 11 | 0 | 0 | 42 |
 | `float` | 79 | 0 | 0 | 0 | 0 | 0 | 79 |
