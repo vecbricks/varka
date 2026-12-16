@@ -352,8 +352,8 @@ The claim: for every double `x` with `|x| <= 2^51` (NaN excluded, as the guard e
 emitted sequence `l - ((s | 1) & nz & differ)` is `fp.to_sbv 64 RTZ x`, Java's `(long) x`; one
 check below 1 and one per binade of `|x|` from 1 to 2^52 (53 checks), a check that the binades
 cover the guard, that the guard declines NaN and both infinities, that the window is tight
-(`sat` at `0x1.0000000000002p+51` and `-0x1.0000000000001p+51`, `unsat` at
-`0x1.0000000000001p+51`), four `sat` checks that each step of the sequence is needed, the
+(`sat` at `0x1.0000000000002p+51` and `-0x1.0000000000001p+51`, where the form is off by one,
+`unsat` at `0x1.0000000000001p+51`), four `sat` checks that each step of the sequence is needed, the
 `F2L` checks (the float guard equals the double's, and the widening keeps the truncation), and
 a pin of the sequence at 20 sample doubles to the JVM's cast. The scalar twin of the arm
 (`magicTwin`, `twinSlices` and `twinsWhole` of `VarkaEmitterFloatToIntegralSuite`) is on master
@@ -1371,9 +1371,12 @@ started before January 2027.*
      least `1`; the tests `grep -c 'magicDeclines' $T/VarkaEmitterWideConversionSuite.java
      $T/VarkaEmitterFloatToIntegralSuite.java` prints `1` for each file.
   4. The window is the proof's: `grep -c 'MAGIC_WINDOW = 1L << 51'
-     $CG/varka/VarkaConversionLowering.java` prints `1`; a change of it or of `MAGIC` changes
-     the rendered `round_to_odd.smt2`, so `VarkaProofFilesSuite` fails until the proof is
-     regenerated and run.
+     $CG/varka/VarkaConversionLowering.java` prints `1`; a change of it, of `MAGIC` or of
+     `MAGIC_BITS` changes the rendered `round_to_odd.smt2`, so `VarkaProofFilesSuite` fails
+     until the proof is regenerated and run. The sequence itself (`d2lForm`) is a hand
+     transcription of `emitTruncatedMagic` and is not drift-checked: a change to the emitted
+     steps must change `d2lForm` by hand, and `avx2ToLong` under `MAGIC` and the twin catch one
+     that does not.
   The commit `163aac5ecd6` is not needed: the code is on master, so the "what to take" list
   below is the record of what #2193 took, and the leftovers are A.5.1's.
 - **What to take from `git diff fa1031645a7 163aac5ecd6`**, the hunks 343b2b left out: in

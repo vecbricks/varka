@@ -4126,15 +4126,22 @@ final class VarkaProofFiles {
         ;
         ; F2L is the same on (double) f, which is exact, under the guard read on the float.
         ;
+        ; The sequence is transcribed here by hand; only M, bits(M) and the window are read from
+        ; VarkaConversionLowering, so a change to them changes this file and fails
+        ; VarkaProofFilesSuite, while a change to the sequence itself is caught by the emitted
+        ; kernel's cells and the scalar twin of VarkaEmitterFloatToIntegralSuite, not here.
+        ;
         ; The claims: for every x with |x| <= 2^51 the answer is (long) x, which SMT-LIB writes
         ; fp.to_sbv 64 RTZ, in range here. It is stated per binade of |x| from 1 to 2^52 (the
         ; guard's end 2^51 is the first of the last) and below 1, where the answer is 0, since
         ; the whole range in one check takes about 40 s under either solver. The binades cover
         ; the guard: it admits no |x| whose bits reach 2^52's. The window is tight: at
-        ; 0x1.0000000000002p+51 and -0x1.0000000000001p+51 the form is one short of (long) x,
-        ; and at 0x1.0000000000001p+51 it is still right, so the guard sits one double inside the
-        ; form's end above zero. The guard declines NaN and both infinities. F2L: the guard read
-        ; on a float is the guard on its double, and the double has the float's truncation. Each
+        ; 0x1.0000000000002p+51 and -0x1.0000000000001p+51 the form is off by one from (long) x
+        ; (one short above zero, one beyond below it), and at 0x1.0000000000001p+51 it is still
+        ; right, so the guard sits one double inside the form's end above zero. The guard
+        ; declines NaN and both infinities. F2L is shown to reduce to D2L: the guard read on a
+        ; float is the guard on its double, and the double has the float's truncation (the
+        ; float guard's bounds are restated here, not read from the emitter). Each
         ; step is needed: without the step toward zero, with 0 for the 1 of s | 1, without the
         ; zero test and without the sign test, the answer is wrong. Last, the form at sample
         ; doubles (signed zeros, subnormals, ties) is the JVM's (long) x as Java computes it.
