@@ -143,8 +143,7 @@ scalar loop has not filled yet. `Analysis.stripPlan` checks that for every guard
 (`stripConditionsAvailable`) and, where one fails, declines the strip for the whole kernel, which
 then answers in the lane form; a condition holding a call of a lower level is a load of a plane an
 earlier stage filled, and the haversine kernel with the `atan2` port (its branches are conditions
-on values that hold `sin` and `cos`, calls of level 1, and none of its guards sits in a call's
-operand) is taken. The final loop is the ordinary walk, in which each call is a load: its
+on values that hold `sin` and `cos`, calls of level 1) is taken. The final loop is the ordinary walk, in which each call is a load: its
 conditions, blends and arm conditions are emitted as in the lane form. The masked body keeps the
 lane form (the word of a call's operand is not carried across the stages), so a batch with a null
 in a referenced column runs as before.
@@ -245,3 +244,18 @@ blends its branches with `IfElse` and `Cond` nodes, which 3.4 leaves in lane for
 the runs of 784c on the EPYC 7763, the 9V45 at 512 and at 256 bits and Arm, of which the port arm
 waits for 784b. The strip arms exist at the host's own species only (no `lanesOverride` 4 strip
 arm), so the 9V45's 256-bit reading is its `-XX:MaxVectorSize=32` run.
+
+16 December 2026 (later): 784b built on `varka-784b`. `Analysis.stripPlan` no longer declines a
+kernel holding a `Cond` or `IfElse`; it declines (whole kernel) only where a guard's arm condition
+holds a call the guard's stage has not filled (3.6), and each stage emits the conditions its guards
+need before its operands (`VarkaBodyEmitter.emitStageConditions`). The masked body, the epilogue
+and `MathFinish` keep the lane form, as 3.6 says; the masked-body strip (a call's validity word
+carried across stages) is left to a row of its own if a benchmark kernel needs it, and none does
+(the benchmarks run the dense body). `VarkaStripCallsSuite` holds nine shapes with a condition
+(a call under an arm, a blend between two levels, a condition holding calls, a guard under an
+arm, the decline) at 2, 4 and 8 lanes against the lane form and `Math`, and the guard's status
+against the lane form's. The dry run of `VarkaHaversineBenchmark`: the strip arm of the call kernel
+takes the form (48 scratch bytes a row) and now also the port kernel (32 bytes a row), each bits
+equal to stock Spark's on both classes; the call arm had been built under the defaults, where the
+port is on since row 750, and is built with `mathPortAtan2` off. Owed: the runs of 784c, whose
+dispatch lines are in `~/varka-ops/scratch/784b-dispatch.txt`.
