@@ -814,7 +814,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   // The records are written at the defaults; the sql harness swaps in its run's bound.
   private val bigintCastBound: String = VarkaMatrixRuns.bigintCastBound(VarkaMatrixRuns.CREDIT)
 
-  private val families: Seq[Family] = Seq(
+  // The coverage rows, split across `coverageRows1` .. `coverageRows8` (VARKA-751). One `Seq`
+  // holding every row compiles into this class's constructor, and a JVM method may not pass
+  // 64 KB of bytecode ("Method too large"). Each method below holds a run of whole families, in
+  // table order, and `families` concatenates them, so the order of the table is the order of
+  // the methods. To add a row, put it in the family it belongs to; to add a family, put it in
+  // the method before or after its neighbours in the table, and start a new `coverageRowsN`
+  // method (appended to `families`) when that one passes about 250 lines.
+
+  private def coverageRows1: Seq[Family] = Seq(
     Family("Day arithmetic", predicates = false, Seq(
       Row("date_add(d, 3)"),
       Row("date_add(d, i)", "a column offset with no bound: the day sum wraps as Spark's own "
@@ -1044,8 +1052,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("abs(l)", "`abs(Long.MinValue)` is out of range, and wraps back to itself in the legacy "
         + "mode", domain = Some(s"l > ${Long.MinValue}")),
       Row("try_add(l, l2)", "an overflowing lane is null, so the kernel declines nothing"),
-      Row("try_subtract(l, l2)", "an overflowing lane is null"))),
+      Row("try_subtract(l, l2)", "an overflowing lane is null")))
+  )
 
+  private def coverageRows2: Seq[Family] = Seq(
     Family("Bitwise and shifts", predicates = false, Seq(
       Row("i & 255"),
       Row("i | 4096"),
@@ -1279,8 +1289,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("nullif(s1, s2)"),
       Row("nullifzero(s1)"),
       Row("CASE WHEN s1 > s2 THEN s1 END"),
-      Row("zeroifnull(s1)", "an INT result, as the TINYINT twin"))),
+      Row("zeroifnull(s1)", "an INT result, as the TINYINT twin")))
+  )
 
+  private def coverageRows3: Seq[Family] = Seq(
     // The bitwise operations at a narrow type (VARKA-329, row 335b): one lanewise operation on
     // the narrow lane, whose result is sign-extended whenever its operands are, so none reduces.
     // `bit_count` is the int node over the sign extension, an INT result in the popcount of 64
@@ -1522,8 +1534,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CASE WHEN dt < dt2 THEN dt END"),
       Row("nullif(dt, dt2)"),
       Row("nvl2(dt2, dt, dt2)"),
-      Row("greatest(dt, NULL)"))),
+      Row("greatest(dt, NULL)")))
+  )
 
+  private def coverageRows4: Seq[Family] = Seq(
     // BETWEEN over a column is two comparisons and an AND once the optimizer has inlined its
     // `With`; over a computed operand the operand is a projection of its own below.
     Family("BETWEEN on every type", predicates = true, Seq(
@@ -1768,8 +1782,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "DECIMAL(11, 4)"),
       Row("d18 BETWEEN 0.00 AND d18b"),
       Row("equal_null(d9, d9s4)", "rewritten to d9 <=> d9s4 at DECIMAL(11, 4)"),
-      Row("equal_null(d18, d18b)"))),
+      Row("equal_null(d18, d18b)")))
+  )
 
+  private def coverageRows5: Seq[Family] = Seq(
     // DOUBLE and FLOAT on their own lanes (VARKA-341), in Spark's order: NaN equals NaN and is
     // above every other value, and -0.0 equals 0.0. A comparison is the IEEE compare corrected
     // for NaN, and every pick moves the bits, so a NaN's payload and a zero's sign pass
@@ -2013,7 +2029,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           operator = Some(VarkaMathBinding.Operator.POW)))),
       Row("IF(x2 IS NULL, 0.0D, pow(x, x2))", "a choice over the call, which reads the call's "
         + "validity, both operands' AND, inside the kernel",
-        math = Some(MathCell(exactForms.head, portArm = true))))),
+        math = Some(MathCell(exactForms.head, portArm = true)))))
+  )
+
+  private def coverageRows6: Seq[Family] = Seq(
     Family("Math functions as conditions", predicates = true, Seq(
       Row("sin(x) < 0.5D", "the call, then the floating compare in Spark's order",
         math = Some(MathCell(exactForms(2)))))),
@@ -2274,8 +2293,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("coalesce(d38, d19) = d38b"),
       Row("greatest(d38, d38b) > 0.00", "keeps the running pick where the next operand is null "
         + "or where both are valid and the pick is not smaller, once per word"),
-      Row("least(d38, d19) <= 0.00"))),
+      Row("least(d38, d19) <= 0.00")))
+  )
 
+  private def coverageRows7: Seq[Family] = Seq(
     // The lane pair's values as outputs (VARKA-359): the two words are written into Arrow's
     // sixteen-byte slot, row r's slot taking lane r of the low words and then of the high words,
     // by the store row 157 built for a long and its sign extension, here with a high word of the
@@ -2404,8 +2425,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("DECIMAL full multiply values", predicates = false,
       Seq(Row("d19 * d18b", "DECIMAL(38, 4): both words of the pair product in Arrow's "
         + "sixteen-byte slot")) ++ checkedMultiplyRows)
-    ) ++ cutFamilies ++ wideCutFamilies ++ splitFamilies ++ digitFamilies ++ guardedFamilies ++ Seq(
+  )
 
+  private def coverageRows8: Seq[Family] = Seq(
     // Decimal +, - and * whose result stays within 18 digits (VARKA-349), under a comparison:
     // a sum or difference is one long add or subtract of the operands rescaled to the result's
     // scale, a product one long multiply. Within 18 digits the exact result always fits Spark's
@@ -2567,6 +2589,17 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("extract(SECOND FROM t)", "a DECIMAL(8, 6), s * 10^6 + (n % 10^9) / 1000; Spark "
         + "rounds a Double back to six digits, which lands on the same value for every (s, g)")))
   )
+
+  private val families: Seq[Family] =
+    coverageRows1 ++
+    coverageRows2 ++
+    coverageRows3 ++
+    coverageRows4 ++
+    coverageRows5 ++
+    coverageRows6 ++
+    coverageRows7 ++
+    cutFamilies ++ wideCutFamilies ++ splitFamilies ++ digitFamilies ++ guardedFamilies ++
+    coverageRows8
 
   private def out(e: Expression): NamedExpression = Alias(e, "c")()
 
