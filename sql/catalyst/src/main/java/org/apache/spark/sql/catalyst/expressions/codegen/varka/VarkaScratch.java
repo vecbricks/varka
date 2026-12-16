@@ -20,6 +20,8 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 
+import jdk.incubator.vector.IntVector;
+
 import org.apache.spark.TaskContext;
 
 /**
@@ -35,6 +37,8 @@ import org.apache.spark.TaskContext;
  * kernel as a function of its arguments do, and are right to, since a buffer per test would be
  * the same allocation written forty times.
  *
+ * <p>It also holds the thread's {@code int[]} for a gathering table lookup's index vector.
+ *
  * <p><b>Not inside a Spark task</b> (VARKA-253). A task runs kernels for a living, so a caller
  * there owes the kernel its scratch, from the task's allocator; a task thread from an executor's
  * pool would otherwise keep the largest buffer it ever asked for, unseen, for the JVM's life.
@@ -46,6 +50,12 @@ import org.apache.spark.TaskContext;
 public final class VarkaScratch {
 
   private static final ThreadLocal<MemorySegment> BUFFER = new ThreadLocal<>();
+
+  /** The int lanes of the widest vector of this JVM: the spill holds one int vector. */
+  private static final int SPILL_INTS = IntVector.SPECIES_MAX.length();
+
+  private static final ThreadLocal<int[]> SPILL =
+      ThreadLocal.withInitial(() -> new int[SPILL_INTS]);
 
   /**
    * The address of this thread's buffer, of at least {@code bytesPerRow * rows} bytes.
@@ -68,12 +78,6 @@ public final class VarkaScratch {
     }
     return buffer.address();
   }
-
-  /** The int lanes of the widest vector are 16 (512 bits); the array has room for four times. */
-  private static final int SPILL_INTS = 64;
-
-  private static final ThreadLocal<int[]> SPILL =
-      ThreadLocal.withInitial(() -> new int[SPILL_INTS]);
 
   /**
    * This thread's {@code int[]} for a gathering {@code TableLookup}'s index vector (VARKA-772):
