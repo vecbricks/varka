@@ -209,7 +209,10 @@ Pull requests, each under 1000 counted lines:
 
 ## 9. Outcome
 
-*Filled at the close.*
+*Filled at the close.* A dated pre-close audit and the drafts of the changelog entry, row 354's
+text, the README lines and the `varka-m8` tag message are in
+`results/VARKA-354-close-audit.md` (16 December 2026, master `7f5d1ed5136`); it also lists the rows
+whose text is stale, the rows still open that no gate names, and the owner's questions.
 
 ## 10. Questions for the owner
 
