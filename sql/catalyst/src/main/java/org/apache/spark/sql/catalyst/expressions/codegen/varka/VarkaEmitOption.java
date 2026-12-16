@@ -800,14 +800,15 @@ public sealed interface VarkaEmitOption
           VarkaEmitOptions::mathPortAtan2, Builder::mathPortAtan2,
           new FlagTag("portAtan2", true), Subject.DEFAULTS, Optional.of(MathBinary.class)),
       // hypot's fdlibm port (VARKA-345.md 2.1, VARKA-751): e_hypot.c's sequence as IR nodes,
-      // which is hypot's only form, since it has no per-lane call: off, hypot stays the row path's.
+      // which is hypot's only form, since it has no per-lane call: on by default (row 751), off,
+      // hypot stays the row path's.
       // The compiler reads it where it decides whether to fuse the function, in the family that
       // builds the two-operand call nodes, so the option matrix runs it as a node the compiler
       // builds (VarkaMatrixRuns.COMPILED_NODE_KINDS), a MathBinary. Its tag keeps the default's
       // rendering empty.
-      new Flag("mathPortHypot", Reason.MACHINE, false,
+      new Flag("mathPortHypot", Reason.MACHINE, true,
           VarkaEmitOptions::mathPortHypot, Builder::mathPortHypot,
-          new FlagTag("portHypot", true), Subject.DEFAULTS, Optional.of(MathBinary.class)),
+          new FlagTag("noPortHypot", false), Subject.DEFAULTS, Optional.of(MathBinary.class)),
       // The shape dispatch of a math port (VARKA-760): sinh built as its ordinary body in every
       // lane and Math.sinh's call over the lanes the body does not cover, in place of the blended
       // port or the call, Math.sinh's bits either way on JDK 25. It stands for the function's own

@@ -26,7 +26,7 @@ import scala.util.Try
 import com.fasterxml.jackson.databind.ObjectMapper
 
 import org.apache.spark.SparkFunSuite
-import org.apache.spark.sql.catalyst.expressions.{Add, AddMonths, Alias, And, Attribute, AttributeReference, Cast, Coalesce, DateAdd, Expression, GreaterThan, Greatest, Hypot, InheritAnalysisRules, InSet, LastDay, Length, Literal, NamedExpression, Rand}
+import org.apache.spark.sql.catalyst.expressions.{Add, AddMonths, Alias, And, Attribute, AttributeReference, Cast, Coalesce, DateAdd, Expression, GreaterThan, Greatest, InheritAnalysisRules, InSet, LastDay, Length, Literal, NamedExpression, Rand}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CompiledVarkaPredicate,
   CompiledVarkaProjection, PartialVarkaProjection, VarkaConjunctSpec, VarkaDecline,
   VarkaExpressionCompiler, VarkaOutputSpec}
@@ -2002,6 +2002,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("exp(x) * 2.0D + 1.0D", "the arithmetic around the call in the kernel; under "
         + "mathPortExp the call is e_exp.c's sequence",
         math = Some(MathCell(exactForms.head, portArm = true))),
+      Row("hypot(x, x2)", "exact: e_hypot.c's sequence as IR nodes (mathPortHypot, on by "
+        + "default, VARKA-357 12.6), the same bits as StrictMath.hypot on JDK 25; hypot has no "
+        + "per-lane call, so it is the row path's where the port would box or not fit, "
+        + "mathPortHypot is off or the JDK is not 25",
+        math = Some(MathCell(exactForms(1), portArm = true,
+          operator = Some(VarkaMathBinding.Operator.HYPOT)))),
       Row("pow(x, x2)", "exact: a per-lane StrictMath.pow call, as Spark's code makes, "
         + "fdlibm's weak branch included; under mathPortPow, e_pow.c's common path as IR nodes "
         + "and its other lanes by a per-lane StrictMath.pow, the same bits on JDK 25",
@@ -2867,7 +2873,6 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // in the table, and leaving it here would hide it from every reader of the generated docs.
     val stillDeclining = matchedOnlyToDecline.keys.toSeq.sorted.filter { name =>
       val expr = name match {
-        case "Hypot" => Hypot(x, x)
         case other => fail(s"no expression built for $other")
       }
       VarkaExpressionCompiler.compile(Seq(out(expr)), columns, VarkaMatrixRuns.CREDIT).isPresent
@@ -3202,10 +3207,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * reading as "unsupported expression", which would send a reader looking in the wrong place.
    * The value is what blocks it. The test below keeps the list honest: anything here that
    * starts fusing fails, so this cannot become a place to park work that has since landed.
+   * Empty since row 751 turned hypot's port on: its row stands in the math family's table.
    */
-  private val matchedOnlyToDecline = Map(
-    "Hypot" ->
-      "its fdlibm port is built only behind mathPortHypot, off until row 751's measurement")
+  private val matchedOnlyToDecline = Map.empty[String, String]
 
   // --- how each row is verified (VARKA-490) ----------------------------------------------------
 

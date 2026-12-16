@@ -694,12 +694,12 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  * @param mathPortHypot whether the compiler fuses {@code hypot}, as its fdlibm port,
  *        {@code VarkaMathPort.hypot}: {@code e_hypot.c}'s sequence as ordinary IR nodes inline in
  *        the kernel, over the lane {@code SQRT}. {@code hypot} has no per-lane call arm, so the
- *        port is its only form: False, the default, leaves {@code hypot} to the row path, as
- *        every shape that holds it did before the port, until the port measures faster than the
- *        row path on the EPYC runners. Read by the compiler when it builds the node, never by
- *        the emitter. The compiler declines where the port would box, not fit the budgets, or
- *        not be Spark's bits ({@code JDK 25}, where {@code Math.hypot} is fdlibm's)
- *        ({@code VARKA-345.md} 2.1, {@code VARKA-751.md}).
+ *        port is its only form: True, the default, fuses it, as {@code VARKA-357.md} 12.6 reads
+ *        the EPYC runs against the row path (row 751); false leaves {@code hypot} to the row
+ *        path, as every shape that holds it did before the port. Read by the compiler when it
+ *        builds the node, never by the emitter. The compiler declines where the port would box,
+ *        not fit the budgets, or not be Spark's bits ({@code JDK 25}, where {@code Math.hypot}
+ *        is fdlibm's) ({@code VARKA-345.md} 2.1, {@code VARKA-751.md}).
  * @param mathPortDispatch whether the compiler builds the functions that have a dispatched
  *        form, {@code sinh} today, as it ({@code VarkaMathPort.sinhDispatched}), whether or not
  *        the function's own port flag is on: the port's ordinary body, with no overflow, window
@@ -1134,7 +1134,7 @@ public record VarkaEmitOptions(
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
           false, false, false, false, false,
           false, false, false, false, false,
-          false, false, false, false, false, false, false,
+          false, false, false, false, false, true, false,
           DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, false, TableLookupForm.AUTO);
 
   public VarkaEmitOptions {

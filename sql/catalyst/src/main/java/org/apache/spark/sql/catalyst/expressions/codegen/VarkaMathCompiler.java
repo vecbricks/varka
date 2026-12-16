@@ -98,7 +98,8 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * {@code mathPortAtan2} its fdlibm port ({@link #atan2}).
  *
  * <p>{@code hypot} (row 751) has no per-lane call arm: it fuses only as its fdlibm port, under
- * {@code mathPortHypot} ({@link #hypot}), and declines naming the reason otherwise.
+ * {@code mathPortHypot}, on by default ({@link #hypot}), and declines naming the reason
+ * otherwise.
  *
  * <p>Row 358's functions but {@code hypot} fuse the same way: {@code pow} as a two-operand call
  * ({@link MathBinary}) of {@code StrictMath.pow}, the method Spark's code names, fdlibm's weak
@@ -433,8 +434,8 @@ final class VarkaMathCompiler {
    * the shape here, each with its reason.
    *
    * <ul>
-   *   <li>Where {@code mathPortHypot} is off, which is the default until the port measures
-   *   faster than the row path on the EPYC runners.</li>
+   *   <li>Where {@code mathPortHypot} is off; it is on by default, since the port measures
+   *   faster than the row path on the EPYC runners ({@code VARKA-357.md} 12.6, row 751).</li>
    *   <li>Where the port is not Spark's bits on this JVM
    *   ({@link VarkaMathPort#hypotAnswersSparksCall()}), a JDK feature version other than 25,
    *   where {@code Math.hypot} is {@code StrictMath.hypot}; it reads the running JVM.</li>

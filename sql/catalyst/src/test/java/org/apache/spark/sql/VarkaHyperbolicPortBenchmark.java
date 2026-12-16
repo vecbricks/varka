@@ -141,9 +141,9 @@ import org.apache.spark.sql.types.DataTypes;
  * no per-lane call for it, since it fuses only as its port, so the row path is its baseline and
  * arm 1, {@link Hypot} compiled by Spark's own generator a row at a time, is what the port is
  * measured against. Its port arm is {@link VarkaMathPort#hypot(VarkaVectorIR, VarkaVectorIR)}
- * and {@code mathPortHypot} is off by default until this table decides it, so the section note
- * says the row measures the port's own cost. Its two-NaN lanes are compared as the library's
- * contract has them, either payload.
+ * and {@code mathPortHypot} was off until this table decided it (on since row 751), so the
+ * section note says the row measures the port's own cost. Its two-NaN lanes are compared as
+ * the library's contract has them, either payload.
  *
  * <p><b>The kernels</b> are built as {@code VarkaMathPortBenchmark} builds its port, without the
  * SQL layer: the root over one {@code DOUBLE} column (two for {@code pow}), the port's constants
