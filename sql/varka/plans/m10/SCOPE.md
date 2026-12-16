@@ -6443,7 +6443,7 @@ the census reason of the four forms no longer names the band.
 ### Item 142. Moved from milestone 8 on 14 December 2026
 
 The owner decided on 14 December 2026 which open rows of milestone 8 leave it (`m8/PLAN.md` 12.5):
-the 15 rows below, whole and unbuilt except where a branch is named, text and task numbers
+the 15 rows below (14 since 16 December 2026, when row 774 came back to milestone 8: its line says so), whole and unbuilt except where a branch is named, text and task numbers
 unchanged, on the precedent of item 140. Nine were filed on 12 and 13 December, after the close
 path, and no item of 1.1 names them: 773, 774, 776, 781, 782, 783, 786, 787 and 788. Rows 540, 543,
 574, 640 and row 618's leftover are the five of the close path's decision 5 of 27 November 2026
@@ -6460,7 +6460,7 @@ that the owner reversed: 128-bit performance or tooling arms that no item of 1.1
 | 623 | The `factorial` arm of row 623, which is item 140's line of row 344 (a table of 21 entries, null outside it); the row's census line stays done | `m8/VARKA-623.md` 6; item 140 above | the row's done-when is that arm, which 12.5 decision 1 already moved; `varka-623-factorial` (1 commit, 5 December 2026) is kept |
 | 640 | The wide `BIGINT` to `FLOAT` conversion benchmark across hosts: the mixed rung, the 128-bit form and the default per width | `m8/VARKA-640.md` 5; `results/VARKA-640-wide-conversion-runs.txt` | a 128-bit and AVX2 performance arm that no item of 1.1 needs, as 600b; 24 runs are committed, sixteen of them of 8 December; `varka-640-mixed-rung` (1 commit, 23 November 2026) is kept |
 | 773 | Exact x86 ports of `tanh` and `cbrt` from Intel's BSD-licensed source (bionic `s_tanh.S`, `s_cbrt.S`) | `m8/VARKA-771.md` 3.1, 3.3 | filed 12 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; waits on row 772, whose part 772a (#2152) is open; no branch |
-| 774 | Exact x86 ports of `sin` and `cos` (so `sec` and `csc`) from bionic's `s_sin.S` and `s_cos.S`, and the haversine class's committed run | `m10/VARKA-774.md`; `m8/VARKA-771.md` 3.1, 3.3 | filed 12 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; waits on rows 772 and 773; the haversine class it records against is built and measured (part 770b, #2163); no branch |
+| 774 | **Moved back to milestone 8 on 16 December 2026, by the owner's word of that day:** exact x86 ports of `sin` and `cos` (so `sec` and `csc`) from bionic's `s_sin.S` and `s_cos.S`, and the haversine class's committed run | `m8/VARKA-774.md`; `m8/VARKA-771.md` 3.1, 3.3 | left milestone 8 on 14 December 2026 (filed 12 December, after the close path, named by no item of `m8/PLAN.md` 1.1); back because the haversine post (row 782) waits for it and the owner wants the port in this milestone; row 773's licence layout and probe framework are built in 774's part 774a1, so row 773 no longer gates it and stays here; its plan moved to `m8/VARKA-774.md`; no branch |
 | 776 | One output whose method is over the 8,000-byte budget emitted as a chain of methods cut at shared nodes | `m8/VARKA-770.md` 3.4; `m6/VARKA-87.md` 2.2 | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; it starts only when a real query's kernel declines with "cannot be regrouped smaller", the named candidate being the haversine query once row 774's ports are inline; no branch |
 | 781 | Close the gaps that let a kernel box its vectors unseen: the 2-lane rule asserted, the budget flag guarded, no vector-typed emitted method, the width audit's int mask, the forced 2-lane gather declined | `results/VARKA-781-vector-boxing.md` | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; its part (5) waits on row 772a (#2152); no branch |
 | 782 | A side post: the haversine distance fused step by step, against stock Spark's codegen | `m8/VARKA-355.md` 3.3 | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; waits on row 774; part 770b's class and committed EPYC runs are merged (#2163); no branch |
@@ -6506,7 +6506,7 @@ it. **Done when** both paths intern their trees before any `equals` or hash walk
 wide filter of repeated deep trees (row 561's draws, 8 to 32 deep) on the split path and on
 `fitsAlone` in time linear in nodes, with every answer, decline and emitted byte unchanged.
 
-### Item 145. `exp` at two lanes in `VarkaHyperbolicPortBenchmark`
+### Item 145. `exp` does not settle in `VarkaHyperbolicPortBenchmark`, at two lanes and wider
 
 *Added 16 December 2026, found by row 751's builder, whose run log (outside the repository) read as
 below.* At `-XX:MaxVectorSize=16` the class fails in the section "exp, every row special" with
@@ -6514,9 +6514,13 @@ below.* At `-XX:MaxVectorSize=16` the class fails in the section "exp, every row
 sections run, so no 128-bit x86 reading of the class exists beyond `sinh`, `cosh` and `tanh`.
 `results/VARKA-781-vector-boxing.md` causes A and D and its rule 4 already record why 2-lane arms
 fail to settle on x86 (report "did not settle", not a number); this item asks whether `exp`'s arm
-is that case. **Done when** the record says which cause it is and the class either runs every
-section at 128 bits or skips the one with its reason named, and a 128-bit x86 run of the class is
-committed.
+is that case. *16 December 2026:* it is not two lanes alone. On the EPYC 9V45 the same section
+fails the same way at 256 bits (`benchmark.yml` run 49779781740, `-XX:MaxVectorSize=32`) and at
+512 bits (run 49746748480), before `hypot(x, y)` is reached, so the class gives no 9V45 reading of
+`hypot` (row 751 was decided on its two EPYC 7763 runs instead) and none of any section after
+`exp` on that host. **Done when** the record says which cause it is and the class either runs every
+section at 128 bits and on the 9V45 at 256 and 512 bits, or skips the failing arm with its reason
+named, and those runs of the class are committed.
 
 ### Item 146. The 128-bit table-lookup gather that boxes: what is left of row 781
 
@@ -6546,6 +6550,22 @@ green for this test. The step keeps `continue-on-error`, which the workflow give
 (the regeneration and the summary after it must run on a host where the invariant fails); only
 a per-test form of it may change. The test name and the run ids were read from the fork's run
 logs and the step's log, not from the repository.
+
+### Item 148. The date and `TIME` surfaces regenerated on runners against stock 4.3.0
+
+*Added 16 December 2026, the owner's word: milestone 8 finishes row 552 (the stock comparisons on
+4.3.0) on runners, and row 553, the surfaces, leaves it.* The design is `m8/VARKA-553.md` and is
+unchanged: the README's date surface and `TIME` surface are laptop files at a billion and half a
+billion rows with a stock 4.2.0 column; they are regenerated on `varka-surface-benchmark.yml` with
+`STOCK_VERSION` 4.3.0 at 1e8 rows in two shard sets, the 256-bit columns and the `-ymm` recheck on
+the AMD EPYC 7763 and the 512-bit figures with the "up to 39x" `TIME` headline on the AMD EPYC
+9V45, merged with `dev/varka_bench_merge.py`, every arm in one run, committed as new
+`*-spark-4.3.0-*` files beside the laptop files, which are then cited as the appendix. Until then
+the README quotes the laptop files with their dates and stock 4.2.0 on purpose, and the close
+names that as the gap of `m8/PLAN.md` 1.1 item 8. **First step:** row 552's step 1
+(`STOCK_VERSION` 4.3.0 in the three workflows) merged. **Done when** both surfaces' 4.3.0 stock
+files are committed with the Varka and engine-off files of the same runs, the README's surface
+tables quote them with their date, and `dev/varka_quote_check.py` passes.
 
 ## 5. Ordering
 

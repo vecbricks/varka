@@ -14,7 +14,7 @@ local commit and where the builder stops) bind each part in full. Revised again 
 (28 November 2026, after review 1 and the owner's answers of that day): each changed place
 says "Changed in fix round 2" or "fix round 2". Reworked the same day after the owner's
 decisions E1 (a), E2 (c) and E3 (a): each changed place says "rework", "reworked" or "after E2
-(c)" or "after E3 (a)"; no part of this row is full strength before January 2027 (A.8).*
+(c)" or "after E3 (a)"; no part of this row is full strength before January 2027 (A.8). Read A.5.1 (16 December 2026) first: it replaces what this file says of 343b2m and 343b2p being January parts that gate nothing.*
 
 ### A.1 What this row is, and which done-when clause holds it
 
@@ -316,6 +316,59 @@ its `conversionRefusal` hunk differ (review 1, F3), and there was no variant for
 The sizes of 343b2a1 and 343b2a2 are the branch's per-file counts (`git diff --numstat
 8e631d8ed41 varka-343b2a-r2`) split by hunk, plus the new guard suite and a short outcome
 note; the branch's own 77-line record is already in this file and is not copied again.
+
+#### A.5.1 The re-cut of 343b2m and 343b2p (16 December 2026)
+
+*Dated correction; the rows and sheets above are kept as written.* The owner answered on 16
+December 2026 that the truncated-magic arm is re-cut into parts 343b2m and 343b2p and built in
+milestone 8; row 343 reads **Started** again and both parts gate the close (`PLAN.md` 12.5, the
+note of 16 December 2026). Read the two rows of the table above (January 2027, "not a gate") as
+replaced by these:
+
+| part | scope | counted lines | model | waits on |
+| :--- | :--- | ---: | :--- | :--- |
+| 343b2p | the proof of the truncated magic `D2L` over `|x| <= 2^51`: a new section of `round_to_odd.smt2`, the marker line, the two sat checks that the window is tight (343b2p's sheet above, unchanged) | 150 | full strength, as its sheet says (the encoding of a double's bits under both solvers' limits); the sheet's class, not an answer of the owner | nothing; merges first |
+| 343b2m | what the arm still owes after #2193: the options-dependent weight pin (`TRUNCATED_MAGIC_CALLS` is defined and no weight reads it), the twelve findings of "Review findings deferred to 343b2m" re-read against master (the list is numbered 1 to 6 and 8 to 13), the C2 reading under `-XX:UseAVX=2`, and 343r's rule 4.4 scored on the EPYC runners | 150 (the sheet's figure, kept: the arm's code is already merged, and the findings are small edits and two tests) | full strength, as its sheet says; flagged: most of the work is now a Sonnet-class review list, which the owner or the lead may choose | 343b2p |
+
+What master holds, read on `origin/master` `1d284b77413`: #2193 merged the older branch pair, so the
+arm is built, not January's. `VarkaConversionLowering` has `emitTruncatedMagic`, `MAGIC_WINDOW = 1L
+<< 51`, `takesMagic` (`takesWideForm`, and a `DOUBLE` target or `D2L` that is not a port's `k`,
+under `wideConversionForm == MAGIC`) and `TRUNCATED_MAGIC_CALLS = 22`, which no weight reads
+(`VarkaVectorIR` weighs every `D2L` as `ASSEMBLY_CALLS`); `VarkaVectorWalk.emitValueRangeGuard`
+guards the child; the tests `avx2ToLong` and `magicDeclines` are in
+`VarkaEmitterFloatToIntegralSuite` and `VarkaEmitterWideConversionSuite`. The option is opt-in:
+`wideConversionForm` defaults to `XOR_SPLIT`. `round_to_odd.smt2` has no `D2L` section (the marker
+line of 343b2p counts 0), so a bounded lowering sits on master without its proof, against the
+house rule of VARKA-242: 343b2p goes first and the arm stays opt-in until it merges. Stale text
+above: 343b2m's B0 (`emitTruncatedMagic` counts 0, `163aac5ecd6` is a commit) and "what to take"
+hunks assume the arm is absent, and A.4.3's "built in January 2027 by 343b2m" is not so; the
+builder of 343b2m rewrites them against master first.
+
+**The window and the guard: E3 (a) changes neither.** E3 (a) moved where the arm is built, not
+what it is. The window stays `MAGIC_WINDOW = 1L << 51`, the guard stays `|x| <= 2^51`, inclusive,
+on the child at its own lane (`emitValueRangeGuard(..., -MAGIC_WINDOW, MAGIC_WINDOW)`), and a batch
+outside it, NaN and the infinities included, declines. The first doubles past the window that the
+form gets wrong are `0x1.0000000000002p+51` and `-0x1.0000000000001p+51`, so the guard sits one
+double inside the failure at the top; 343b2p's proof holds the constant as it is. So the test
+helpers that bind the window stay valid and unedited by this re-cut: `VarkaMatrixRuns.bigintCastBound`
+(`2.0E15` under `MAGIC`, `9.0E18` otherwise, below the window), `VarkaGuardSpecs` (a floating
+`D2L` child outside `|x| <= 2^51` declines, NaN inside), `VarkaTypeConformance`, the two wide
+conversion suites and `VarkaProofFiles.RTO_MAGIC_WINDOW` (shared with `L2D`'s window), and so do
+row 342's domains. The one change the re-cut can make that a domain would see is the weight pin,
+which moves the budget's grouping, not the window.
+
+**Questions for the owner, from the audit of 16 December 2026** (`results/VARKA-354-close-audit.md`
+section 5.5; asked, not decided):
+
+1. Clause 1 of the done-when ("every such pair fuses in the three modes"): 22 of the 26 pairs of
+   `casts.tsv` that name this row fuse in all three. `FLOAT` to `FLOAT` and `DOUBLE` to `DOUBLE`
+   are identities the analyzer removes, `DATE` to `FLOAT` and `DOUBLE` is always null (illegal
+   under ANSI and TRY) with no lowering, and `time_from_seconds` over a double has no kernel
+   (343b3). Build them, or read "such pair" without the four?
+2. Clause 2 (the `FLOAT` source over all 2^32 patterns): `VarkaEmitterFloatToIntegralSuite`'s
+   sweep has not run in CI (its `sweeps.tsv` line is newer than the last weekly run; the first is
+   19 December 2026) and does not sweep ANSI for the integral targets. Wait for the run, and add
+   the ANSI sweep, or read the clause as met by the slice that runs on every build?
 
 #### A.5.0 What every sheet of this row shares
 
@@ -1229,6 +1282,8 @@ cell. (c) `ASSEMBLY_CALLS = 37`: the budget test fails.
 
 #### Part 343b2p (January 2027, full strength; not a gate before then)
 
+*Replaced on 16 December 2026 by A.5.1: this part is milestone 8 work and gates the close; read A.5.1 before this sheet.*
+
 *The truncated magic's proof. Moved on 28 November 2026 by the owner's decisions E1 (a) and E3 (a):
 this proof and the arm it proves (343b2m) wait for a full-strength builder, back in January 2027.
 Neither gates the milestone 8 close: 343b2b builds the whole-range assembly, which owes no proof.
@@ -1270,6 +1325,8 @@ The text below is kept as written; read "343b2m" where it says "343b2b" about th
   under `sql/catalyst/src/main`.
 
 #### Part 343b2m (January 2027, full strength; not a gate before then)
+
+*Replaced on 16 December 2026 by A.5.1: the arm is on master (#2193), so B0 and the list of hunks below are stale and the part is the arm's leftovers; read A.5.1 before this sheet.*
 
 *The truncated magic arm of `D2L` and `F2L`. New on 28 November 2026 (the owner's decision E3
 (a)): the reference arm, which 343b2b no longer builds. Its code is on the branch and stays
