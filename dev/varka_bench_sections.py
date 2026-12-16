@@ -39,13 +39,14 @@ is named for its runner (below). A named section the new file does not have is a
 lists the titles it has, since a misspelt title would otherwise silently keep the old numbers.
 
 A class whose committed file is named for the runner that measured it
-(`<Class>-jdk25-runner-epyc7763-results.txt`, and `-128bit` for a run at -XX:MaxVectorSize=16)
-gets its run's numbers under the plain name, `<Class>-results.txt` on JDK 21 and
-`<Class>-jdk25-results.txt` on JDK 25. `restore` splices that file into the runner-named one the
-run stands for, which must be committed, and removes it (or puts it back to HEAD where it is
-tracked), but only when the run's CPU check passed against that runner's model (--cpu-checked,
-which the benchmark workflow passes with the run's --java-options); any other run of such a class
-is refused (VARKA-599).
+(`<Class>-jdk25-runner-epyc7763-results.txt`, with `-128bit` for a run at -XX:MaxVectorSize=16;
+on the 512-bit EPYC 9V45 the host's default width is unsuffixed and `-256bit` is =32; the Arm
+runner is `-arm`, plain or `-128bit`; see RUNNERS) gets its run's numbers under the plain name,
+`<Class>-results.txt` on JDK 21 and `<Class>-jdk25-results.txt` on JDK 25. `restore` splices that
+file into the runner-named one the run stands for, which must be committed, and removes it (or
+puts it back to HEAD where it is tracked), but only when the run's CPU check passed against that
+runner's model (--cpu-checked, which the benchmark workflow passes with the run's --java-options);
+any other run of such a class is refused (VARKA-599).
 
 Titles are matched exactly, ignoring surrounding space. The text before the first rule (the
 provenance header of a file that has one) belongs to no section and is always OLD's.
@@ -143,11 +144,29 @@ def changed_results():
     return out
 
 
-# The CPU models whose runs have committed files named for them, by every slug their names use,
-# the preferred spelling first.
-RUNNER_SLUGS = {"AMD EPYC 7763": ("epyc7763", "7763")}
+# The CPU models whose runs have committed files named for them: the slugs their names use, the
+# preferred spelling first, and the vector width in bytes a run has with no -XX:MaxVectorSize (the
+# host's own default). A file is named for the runner and, unless the run was at the host's default
+# width, for its width: `-128bit` at 16 bytes, `-256bit` at 32 bytes where the default is wider.
+# The Arm runner (Neoverse N2) has 128-bit vectors only; its committed files come both plain and
+# with `-128bit`, so a run there takes whichever of the two the class has.
+RUNNERS = {
+    "AMD EPYC 7763": (("epyc7763", "7763"), 32),
+    "AMD EPYC 9V45": (("epyc9v45", "9v45"), 64),
+    "Neoverse-N2": (("arm",), 16),
+}
+WIDTH_SUFFIXES = ("", "-128bit", "-256bit")
 PLAIN = re.compile(r"^(?P<stem>.*)-results\.txt$")
 VECTOR_SIZE = re.compile(r"-XX:MaxVectorSize=(\d+)")
+
+
+def width_suffixes(width, default):
+    """The file-name suffixes a run at `width` bytes may have, the preferred first; [] when no
+    runner-named file is kept at that width. A run at the host's default width is unsuffixed (and
+    on a 128-bit-only host also `-128bit`, which some committed files use)."""
+    if width == default:
+        return [""] + (["-128bit"] if width == 16 else [])
+    return {16: ["-128bit"], 32: ["-256bit"]}.get(width, [])
 
 
 def runner_target(path, is_committed, cpu_checked, java_options):
@@ -163,45 +182,43 @@ def runner_target(path, is_committed, cpu_checked, java_options):
     stem = m.group("stem")
     held = [
         slug
-        for slugs in RUNNER_SLUGS.values()
+        for slugs, _ in RUNNERS.values()
         for slug in slugs
-        if is_committed(f"{stem}-runner-{slug}-results.txt")
-        or is_committed(f"{stem}-runner-{slug}-128bit-results.txt")
+        if any(is_committed(f"{stem}-runner-{slug}{w}-results.txt") for w in WIDTH_SUFFIXES)
     ]
     if not held:
         return None, None
     checked = (cpu_checked or "").lower()
-    slug = next(
+    found = next(
         (
-            slug
-            for model, slugs in RUNNER_SLUGS.items()
+            (slug, default)
+            for model, (slugs, default) in RUNNERS.items()
             if model.lower() in checked
             for slug in slugs
             if slug in held
         ),
         None,
     )
-    if slug is None:
+    if found is None:
         return None, (
             f"{path}: the class's committed numbers are named for {held}, and this run's CPU "
             f"was checked against {cpu_checked or 'nothing'}; dispatch with expected-cpu set to "
             "that CPU"
         )
+    slug, default = found
     if not VECTOR_SIZE.search(java_options or "") and "UseAVX" in (java_options or ""):
         return None, (
             f"{path}: the run sets -XX:UseAVX and no -XX:MaxVectorSize, so its vector width is "
             "not known here (-XX:UseAVX=0 forces 128 bits); pass -XX:MaxVectorSize=16 or =32"
         )
     sizes = VECTOR_SIZE.findall(java_options or "")
-    width = sizes[-1] if sizes else "32"
-    if width == "32":
-        target = f"{stem}-runner-{slug}-results.txt"
-    elif width == "16":
-        target = f"{stem}-runner-{slug}-128bit-results.txt"
-    else:
+    width = int(sizes[-1]) if sizes else default
+    names = [f"{stem}-runner-{slug}{w}-results.txt" for w in width_suffixes(width, default)]
+    if not names:
         return None, f"{path}: no runner-named file is kept at -XX:MaxVectorSize={width}"
-    if not is_committed(target):
-        return None, f"{path}: {target} has no committed version to splice into"
+    target = next((n for n in names if is_committed(n)), None)
+    if target is None:
+        return None, f"{path}: {names[0]} has no committed version to splice into"
     return target, None
 
 
@@ -335,6 +352,15 @@ def restore_cases(sec):
     run_text = sec("a", "new a\n") + sec("b", "new b\n")
     spliced = "preamble\n" + sec("a", "old a\n") + sec("b", "new b\n")
     epyc = "AMD EPYC 7763"
+    zen5 = "AMD EPYC 9V45"
+    z5 = d + "PBenchmark-jdk25-runner-epyc9v45-results.txt"
+    z5_256 = d + "PBenchmark-jdk25-runner-epyc9v45-256bit-results.txt"
+    z5_128 = d + "PBenchmark-jdk25-runner-epyc9v45-128bit-results.txt"
+    z5_plain = d + "PBenchmark-jdk25-results.txt"
+    arm = d + "QBenchmark-jdk25-runner-arm-results.txt"
+    arm_128 = d + "RBenchmark-jdk25-runner-arm-128bit-results.txt"
+    arm_plain = d + "QBenchmark-jdk25-results.txt"
+    arm_128_plain = d + "RBenchmark-jdk25-results.txt"
     here = os.getcwd()
 
     def git(*args):
@@ -352,7 +378,19 @@ def restore_cases(sec):
         os.chdir(tmp)
         try:
             os.makedirs(d)
-            for path in (wide, narrow, other, legacy, fresh, bare):
+            for path in (
+                wide,
+                narrow,
+                other,
+                legacy,
+                fresh,
+                bare,
+                z5,
+                z5_256,
+                z5_128,
+                arm,
+                arm_128,
+            ):
                 write(path, committed_text)
             git("init", "-q", ".")
             git("add", "-A")
@@ -373,6 +411,39 @@ def restore_cases(sec):
                     if path != written:
                         assert read(path) == committed_text, (options, path)
                 git("checkout", "-q", "--", ".")
+            # The EPYC 9V45 (512-bit by default): no flag or 64 is the plain runner file, 32 the
+            # `-256bit` one, 16 the `-128bit` one (the failed 9V45 runs of VARKA hyperbolic port).
+            for options, written in (
+                ("", z5),
+                ("-XX:MaxVectorSize=64", z5),
+                ("--add-modules jdk.incubator.vector -XX:MaxVectorSize=32", z5_256),
+                ("-XX:MaxVectorSize=16", z5_128),
+            ):
+                write(z5_plain, run_text)
+                restore(["b"], [], zen5, options)
+                assert read(written) == spliced, (options, read(written))
+                assert not os.path.exists(z5_plain), options
+                for path in (z5, z5_256, z5_128):
+                    if path != written:
+                        assert read(path) == committed_text, (options, path)
+                git("checkout", "-q", "--", ".")
+            # The Arm runner: 128-bit only, its committed file plain or with `-128bit`.
+            for plain_name, written in ((arm_plain, arm), (arm_128_plain, arm_128)):
+                for options in ("", "-XX:MaxVectorSize=16"):
+                    write(plain_name, run_text)
+                    restore(["b"], [], "Neoverse-N2", options)
+                    assert read(written) == spliced and not os.path.exists(plain_name), options
+                    git("checkout", "-q", "--", ".")
+            # A 9V45 run is refused into a 7763 class and the other way round; 9V45 has no 128bit
+            # width mixed up with the 7763's default.
+            for cpu, name in ((zen5, plain), (epyc, z5_plain), ("Neoverse-N2", z5_plain)):
+                write(name, run_text)
+                try:
+                    restore(["b"], [], cpu, "")
+                    raise AssertionError(f"expected a refusal at {cpu!r}")
+                except SystemExit as e:
+                    assert os.path.basename(name) in str(e), e
+                os.remove(name)
             # An unchecked CPU, another model, a width with no file and UseAVX without a width.
             for cpu, options in (
                 ("", ""),
