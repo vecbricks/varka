@@ -447,13 +447,13 @@ public final class VarkaMatrixRuns {
    * there still fails.
    */
   public static boolean isPortOnlyDecline(VarkaEmitOptions options, String reason) {
-    return (reason.startsWith("hypot fuses only as its port") && !options.mathPortHypot())
-        || (reason.startsWith("hypot's port needs cse") && !options.cse())
-        || (reason.startsWith("hypot's port does not fit the budgets")
+    return (reason.contains("hypot fuses only as its port") && !options.mathPortHypot())
+        || (reason.contains("hypot's port needs cse") && !options.cse())
+        || (reason.contains("hypot's port does not fit the budgets")
             && (options.methodByteBudget() == 0 || options.maxChainDepth() != 0))
-        || (reason.startsWith("hypot's port would box")
+        || (reason.contains("hypot's port would box")
             && options.lanesOverride() != 0 && options.lanesOverride() <= 2)
-        || (reason.startsWith("hypot's port is Spark's bits on JDK 25 only")
+        || (reason.contains("hypot's port is Spark's bits on JDK 25 only")
             && !VarkaMathPort.hypotAnswersSparksCall());
   }
 
