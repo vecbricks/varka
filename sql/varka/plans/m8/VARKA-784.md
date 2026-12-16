@@ -261,3 +261,16 @@ takes the form (6 planes, 48 scratch bytes a row) and now also the port kernel (
 bytes a row), each bits
 equal to stock Spark's on both classes; the call arm had been built under the defaults, where the
 port is on since row 750, and is built with `mathPortAtan2` off. Owed: the runs of 784c.
+
+17 December 2026: the runs of the strip with 784b on the runners, `VarkaHaversineBenchmark` on
+`world, any two points`, ns a row (best of the iterations), committed beside the earlier runs:
+
+| Runner and width | Stock Spark | Kernel, `atan2` call | Kernel, `atan2` port | Strip, call | Strip, port | Run |
+| :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| EPYC 7763, 256 bits | 90.2 | 62.2 | 61.2 | 57.9 | 51.3 | `benchmark.yml` 49860826986, `-runner-epyc7763-784b-` |
+| EPYC 9V45, 512 bits | 69.5 | 45.1 | 39.1 | 36.8 | 36.4 | 49906255482, `-runner-epyc9v45-784b-` |
+| EPYC 9V45, 256 bits | 57.2 | 39.9 | 34.1 | 30.6 | 31.6 | 49915482553, `-runner-epyc9v45-256bit-784b-` |
+
+The strip is the fastest kernel on all three: 1.76, 1.91 and 1.87 times stock Spark. With the
+strip, `atan2`'s port gains on the 7763 (51.3 against 57.9) and is level with the call on the 9V45.
+These are the runs 784c reads before it turns `stripCalls` on by default.
