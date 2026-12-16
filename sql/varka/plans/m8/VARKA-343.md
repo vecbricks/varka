@@ -3110,10 +3110,8 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
 
 1. `VarkaFamily.java:91`: the `FLOATING_CAST` description still leaves the floating-to-integral
    casts to the row engine; correct it and regenerate the docs block.
-2. `VarkaFloatingCastCompiler.java:89`, `VarkaVectorIR.java:1426`, `VarkaIrGrammar.java:2587`:
-   they call BIGINT and F2L/D2L level-3-only; they are admitted at every level.
-3. `VarkaIrGrammar.java:2587`: `nextInt(isFloating ? 7 : 6)` drops the integral lanes' own
-   source conversion; use `isFloating ? 6 : 7`.
+2. `VarkaFloatingCastCompiler:89`, `VarkaVectorIR:1426`, `VarkaIrGrammar:2587`: not level-3-only.
+3. `VarkaIrGrammar.java:2587`: `nextInt(isFloating ? 7 : 6)` should be `isFloating ? 6 : 7`.
 4. `Analysis.java:1625`: "only a column" misses an int narrowed at its store (`narrowsAnIntAtRoot`).
 5. `VarkaCoverageSuite.scala:1908`: the BIGINT rows name 343b2b's bit assembly; the branch
    emits one `convertShape`, the Java loop below level 3.
