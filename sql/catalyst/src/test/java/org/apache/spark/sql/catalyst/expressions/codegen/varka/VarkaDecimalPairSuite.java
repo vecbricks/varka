@@ -848,6 +848,10 @@ public final class VarkaDecimalPairSuite {
     // cannot carry past the type: the cut cast of VarkaDecimalCompiler.cutsExactly.
     check("CAST(a AS DECIMAL(38, 2)) > 0", t, t, DEEP);
     check("CAST(a AS DECIMAL(38, 2)) = b", t, t, DEEP);
+    // A wide sum cut by one digit, DECIMAL(19, 2) to DECIMAL(19, 1), and a choice cut by two.
+    check("CAST(a + b AS DECIMAL(19, 1)) > 0.0", new DecimalType(18, 2), new DecimalType(18, 2),
+        DEEP);
+    check("CAST(IF(a < b, a, b) AS DECIMAL(36, 2)) < b", t, t, DEEP);
   }
 
   @Test
