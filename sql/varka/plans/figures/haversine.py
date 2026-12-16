@@ -53,6 +53,7 @@ ARMS = {
     "stock": "vanilla Spark, stock codegen",
     "call": "Varka kernel, atan2 the per-lane call  ",
     "port": "Varka kernel, atan2 the fdlibm port  ",
+    "stripk": "Varka kernel, stripCalls, atan2 the per-lane call",
     "strip": "scalar strip prototype",
     "vfdlibm": "vfdlibm atan2 vector",
     "strict": "scalar loop, StrictMath",
