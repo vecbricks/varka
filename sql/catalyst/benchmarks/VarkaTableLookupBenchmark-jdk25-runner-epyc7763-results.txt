@@ -1,0 +1,112 @@
+================================================================================================
+2 lookups a lane, tables up to 128 entries
+================================================================================================
+
+2 lookups a lane, tables of [64, 128] entries; 4 doubles a vector (256-bit); GATHER spills the index vector to an int[] and reads the table with DoubleVector.fromArray, LANES reads table[index.lane(k)] a lane into a zero vector; the kernel is the same IR, only the tableLookup option differs
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+2 lookups a lane, uniform seeded indices, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------
+Varka kernel, GATHER                                                              7              7           1        608.5           1.6       1.0X
+Varka kernel, LANES                                                               9             10           0        445.5           2.2       0.7X
+scalar Java loop, the table read                                                 46             46           2         91.4          10.9       0.2X
+
+check, uniform seeded indices: GATHER and LANES equal the Java table read on all 16384 rows, bit for bit
+allocated in one pass, uniform seeded indices: GATHER 1024 B, LANES 0 B
+tier, uniform seeded indices: GATHER settled after 9 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=3}; LANES settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, runDense=4}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+2 lookups a lane, clustered, runs of 32 rows share one word, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Varka kernel, GATHER                                                                                 7              7           1        614.5           1.6       1.0X
+Varka kernel, LANES                                                                                  9              9           0        445.0           2.2       0.7X
+scalar Java loop, the table read                                                                    46             46           1         91.4          10.9       0.1X
+
+check, clustered, runs of 32 rows share one word: GATHER and LANES equal the Java table read on all 16384 rows, bit for bit
+allocated in one pass, clustered, runs of 32 rows share one word: GATHER 1024 B, LANES 0 B
+tier, clustered, runs of 32 rows share one word: GATHER settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=3}; LANES settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, runDense=4}
+
+================================================================================================
+3 lookups a lane, tables up to 256 entries
+================================================================================================
+
+3 lookups a lane, tables of [64, 128, 256] entries; 4 doubles a vector (256-bit); GATHER spills the index vector to an int[] and reads the table with DoubleVector.fromArray, LANES reads table[index.lane(k)] a lane into a zero vector; the kernel is the same IR, only the tableLookup option differs
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+3 lookups a lane, uniform seeded indices, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------
+Varka kernel, GATHER                                                             10             10           0        414.1           2.4       1.0X
+Varka kernel, LANES                                                              14             14           0        293.3           3.4       0.7X
+scalar Java loop, the table read                                                 66             67           0         63.2          15.8       0.2X
+
+check, uniform seeded indices: GATHER and LANES equal the Java table read on all 16384 rows, bit for bit
+allocated in one pass, uniform seeded indices: GATHER 384 B, LANES 0 B
+tier, uniform seeded indices: GATHER settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}; LANES settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+3 lookups a lane, clustered, runs of 32 rows share one word, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Varka kernel, GATHER                                                                                10             10           0        414.7           2.4       1.0X
+Varka kernel, LANES                                                                                 14             14           0        293.0           3.4       0.7X
+scalar Java loop, the table read                                                                    66             67           1         63.1          15.8       0.2X
+
+check, clustered, runs of 32 rows share one word: GATHER and LANES equal the Java table read on all 16384 rows, bit for bit
+allocated in one pass, clustered, runs of 32 rows share one word: GATHER 384 B, LANES 0 B
+tier, clustered, runs of 32 rows share one word: GATHER settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}; LANES settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+
+================================================================================================
+4 lookups a lane, tables up to 256 entries
+================================================================================================
+
+4 lookups a lane, tables of [64, 128, 256, 32] entries; 4 doubles a vector (256-bit); GATHER spills the index vector to an int[] and reads the table with DoubleVector.fromArray, LANES reads table[index.lane(k)] a lane into a zero vector; the kernel is the same IR, only the tableLookup option differs
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+4 lookups a lane, uniform seeded indices, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------
+Varka kernel, GATHER                                                             13             14           0        315.7           3.2       1.0X
+Varka kernel, LANES                                                              19             19           1        220.5           4.5       0.7X
+scalar Java loop, the table read                                                 70             71           2         59.9          16.7       0.2X
+
+check, uniform seeded indices: GATHER and LANES equal the Java table read on all 16384 rows, bit for bit
+allocated in one pass, uniform seeded indices: GATHER 384 B, LANES 0 B
+tier, uniform seeded indices: GATHER settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}; LANES settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+4 lookups a lane, clustered, runs of 32 rows share one word, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Varka kernel, GATHER                                                                                13             14           0        315.5           3.2       1.0X
+Varka kernel, LANES                                                                                 19             19           0        220.3           4.5       0.7X
+scalar Java loop, the table read                                                                    71             71           1         59.5          16.8       0.2X
+
+check, clustered, runs of 32 rows share one word: GATHER and LANES equal the Java table read on all 16384 rows, bit for bit
+allocated in one pass, clustered, runs of 32 rows share one word: GATHER 384 B, LANES 0 B
+tier, clustered, runs of 32 rows share one word: GATHER settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}; LANES settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+
+================================================================================================
+20 lookups a lane, tables up to 32 entries
+================================================================================================
+
+20 lookups a lane, tables of [32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32] entries; 4 doubles a vector (256-bit); GATHER spills the index vector to an int[] and reads the table with DoubleVector.fromArray, LANES reads table[index.lane(k)] a lane into a zero vector; the kernel is the same IR, only the tableLookup option differs
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+20 lookups a lane, uniform seeded indices, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+Varka kernel, GATHER                                                              63             65           2         66.8          15.0       1.0X
+Varka kernel, LANES                                                               95             95           0         44.0          22.7       0.7X
+scalar Java loop, the table read                                                 204            205           3         20.6          48.6       0.3X
+
+check, uniform seeded indices: GATHER and LANES equal the Java table read on all 16384 rows, bit for bit
+allocated in one pass, uniform seeded indices: GATHER 384 B, LANES 0 B
+tier, uniform seeded indices: GATHER settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}; LANES settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+20 lookups a lane, clustered, runs of 32 rows share one word, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Varka kernel, GATHER                                                                                 63             64           1         66.8          15.0       1.0X
+Varka kernel, LANES                                                                                  95             96           1         44.1          22.7       0.7X
+scalar Java loop, the table read                                                                    200            200           1         21.0          47.6       0.3X
+
+check, clustered, runs of 32 rows share one word: GATHER and LANES equal the Java table read on all 16384 rows, bit for bit
+allocated in one pass, clustered, runs of 32 rows share one word: GATHER 384 B, LANES 0 B
+tier, clustered, runs of 32 rows share one word: GATHER settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}; LANES settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+
