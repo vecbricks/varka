@@ -288,7 +288,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 
 | Type | Lanes | Entries | Fused | In part | Left, by need | Declined | Coverage rows |
 | :--- | :--- | ---: | ---: | ---: | :--- | ---: | :--- |
-| `BooleanType` (`bool`) | bitmap | 40 | 32 | 3 | plumbing 2, semantics 3 | 0 | 47 |
+| `BooleanType` (`bool`) | bitmap | 40 | 32 | 3 | plumbing 2, semantics 3 | 0 | 45 |
 | `ByteType` (`byte`) | BYTE, INT | 77 | 58 | 3 | semantics 16 | 0 | 67 |
 | `ShortType` (`short`) | SHORT, INT | 77 | 58 | 3 | semantics 16 | 0 | 65 |
 | `IntegerType` (`int`) | INT | 92 | 73 | 3 | semantics 16 | 0 | 147 |
@@ -1874,8 +1874,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `d38s38 <=> d19` | `predicate` |  | the null-safe equality at DECIMAL(38, 21) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `equal_null(d38, d38s38)` | `predicate` |  | the null-safe equality at DECIMAL(38, 20), d38 times 10^18 | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `coalesce(d19, d38s38) >= d19` | `predicate`, `condition` |  | a choice of two scales, each branch cast to DECIMAL(38, 21) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
-| `IF(b, d38s38, d19) >= d19` | `predicate`, `condition` |  | the choice's branches cast to DECIMAL(38, 21) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
-| `CASE WHEN b THEN d38s38 ELSE d19 END >= d19` | `predicate`, `condition` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `IF(d9 > 0.00, d38s38, d19) >= d19` | `predicate`, `condition` |  | the choice's branches cast to DECIMAL(38, 21) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `CASE WHEN d9 > 0.00 THEN d38s38 ELSE d19 END >= d19` | `predicate`, `condition` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `d38s0 BETWEEN d38s38 AND d3810` | `predicate` |  | two comparisons at DECIMAL(38, 0) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `nullif(d38s38, d19) <=> d38s38` | `predicate`, `condition` |  | if(d38s38 = d19, null, d38s38) compares at DECIMAL(38, 21) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `nvl2(d38s38, d19, d3810) > d38b` | `predicate`, `condition` |  | if(d38s38 IS NOT NULL, d19, d3810) at DECIMAL(38, 10) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
@@ -2007,7 +2007,7 @@ operands (a row counts once for each type it reads):
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `bigint` | 136 | 0 | 0 | 11 | 0 | 2 | 123 |
-| `bool` | 46 | 0 | 0 | 1 | 14 | 0 | 31 |
+| `bool` | 44 | 0 | 0 | 1 | 14 | 0 | 29 |
 | `byte` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `date` | 132 | 17 | 0 | 0 | 1 | 0 | 114 |
 | `dec` | 219 | 1 | 52 | 76 | 1 | 0 | 89 |
