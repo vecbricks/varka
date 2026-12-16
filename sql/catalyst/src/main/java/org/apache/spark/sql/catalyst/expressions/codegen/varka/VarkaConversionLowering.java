@@ -140,8 +140,8 @@ final class VarkaConversionLowering {
   static final int WINDOWED_FAST_CALLS = 4;
   /** Both of {@link NarrowConversionForm#WINDOWED}'s arms, which share its method. */
   static final int WINDOWED_CALLS = WINDOW_CALLS + WINDOWED_FAST_CALLS + ODD_CALLS;
-  static final int ASSEMBLY_CALLS = 38;
-  static final int TRUNCATED_MAGIC_CALLS = 22;
+  static final int ASSEMBLY_CALLS = 41;
+  static final int TRUNCATED_MAGIC_CALLS = 23;
 
   /** {@link NarrowConversionForm#SCALAR}'s calls at {@code lanes} long lanes: a read and an
    *  insert a lane, and the zero vector. */

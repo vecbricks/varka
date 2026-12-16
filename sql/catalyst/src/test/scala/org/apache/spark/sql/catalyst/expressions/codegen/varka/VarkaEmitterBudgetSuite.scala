@@ -838,12 +838,15 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     assert(VarkaEmitBudget.weightOf(d2l) === VarkaConversionLowering.ASSEMBLY_CALLS)
     def ops(n: ConvertLane, options: VarkaEmitOptions): Int =
       vectorOps(emitMulti(Seq(n), 1, 0, options)._2)
-    for ((n, options) <- Seq(d2l -> magic, d2l -> avx2.withWideConversionForm(XOR_SPLIT),
-        f2l -> magic, k -> magic)) {
+    val rows = Seq(d2l -> magic, d2l -> avx2.withWideConversionForm(XOR_SPLIT),
+      f2l -> magic, f2l -> avx2.withWideConversionForm(XOR_SPLIT), k -> magic)
+    val off = rows.flatMap { case (n, options) =>
       val emits = ops(n, options) - ops(n, options.withUseAVX(3)) + 1
-      assert(weight(n, options) === emits,
-        s"$n weighs ${weight(n, options)} and emits $emits lane ops under $options")
+      Option.when(weight(n, options) != emits)(
+        s"${n.child.laneType}->LONG k=${n.portK} ${options.wideConversionForm}: weighs " +
+          s"${weight(n, options)}, emits $emits")
     }
+    assert(off.isEmpty, off.mkString("; "))
   }
 
   test("a scalar bigint conversion to float with no baked long lane count weighs the rounding " +
