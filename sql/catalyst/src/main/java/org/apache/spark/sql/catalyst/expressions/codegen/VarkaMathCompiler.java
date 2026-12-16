@@ -240,7 +240,10 @@ final class VarkaMathCompiler {
    * function's flag its fdlibm port, {@link VarkaMathPort#of}, fdlibm's sequence as IR nodes
    * inline in the kernel ({@code VARKA-357.md} 12.3, {@code VARKA-358.md}, {@code VARKA-345.md}
    * 2.1). It serves {@code sinh}, {@code cosh}, {@code tanh}, {@code asin}, {@code acos},
-   * {@code atan}, {@code exp} and {@code expm1}; {@code ln}, {@code log10} and {@code log1p}
+   * {@code atan}, {@code exp} and {@code expm1}, and under their flags {@code sin} and {@code cos}
+   * (Intel's ports, VARKA-774, on an x86 JDK 25 whose start-up probe agrees and where the width
+   * bakes a lane count, their finish being unrolled over it) and so {@code sec} and {@code csc};
+   * {@code ln}, {@code log10} and {@code log1p}
    * reach the same gate through {@link #logOf}, which builds the port inside the log family's
    * domain null ({@link #mathValue}). Where built, both answer the bits of Spark's call in every
    * lane ({@code VarkaMathPortSuite}, {@code VarkaMathExactSuite}), so the choice is speed alone,
@@ -633,6 +636,6 @@ final class VarkaMathCompiler {
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     return operand(x, inputs, literals, sink).map(v -> quotient(
         VarkaNodeCompiler.doubleSlot(1.0, sink),
-        fn == MathFn.TAN ? new MathUnary(fn, v) : mathValue(fn, v, inputs.size(), sink)));
+        mathValue(fn, v, inputs.size(), sink)));
   }
 }

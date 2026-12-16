@@ -110,7 +110,7 @@ final class VarkaMathProbe {
     List<Long> edges = new ArrayList<>();
     long[] limits = {
       0x0000000000000000L, 0x0000000000000001L, 0x000FFFFFFFFFFFFFL, 0x0010000000000000L,
-      // The top word of zero and subnormals ends at 0x0000FFFF; the next top word is 0x0001.
+      // The exponent field of zero and subnormals ends at 0x000FFFFFFFFFFFFF.
       0x0000FFFFFFFFFFFFL, 0x0001000000000000L,
       0x302FFFFFFFFFFFFFL, 0x3030000000000000L, 0x3030000000000001L,
       0x40F5000000000000L, 0x40F5FFFFFFFFFFFFL, 0x40F6000000000000L, 0x40F6000000000001L,

@@ -346,14 +346,14 @@ one) and the other tiny values (scaled by `2^55`); `s_cos.S` has one arm, `1 - |
 `S_hi + S_lo` is the sine itself, not twice it (the comment's "2 * 53-bit sin" reads as 53 bits
 twice); the script's check against `cos` and `sin` of `j*pi/32` found it.
 
-Not built: parts 774a2 to 774d. Section 6.1's predictions are scored here by 774c and 774d after the
+Not built: parts 774b to 774d. Section 6.1's predictions are scored here by 774c and 774d after the
 runs, and nothing above is rewritten to match them.
 
 *16 December 2026, part 774a2 built* (branch `varka-774a2`, on `varka-774a1`): the two ports behind
 `mathPortSin` and `mathPortCos`, off by default until 774d. What exists:
 
-* `VarkaMathIntelSinCosPort` (the IR) and `VarkaMathIntelSinCos` (its scalar twin, the operation order of
-  the `.S` files, which the start-up probe holds to `Math`); `VarkaMathPort.sin` and `cos`, and
+* `VarkaMathIntelSinCos`, the IR port and its scalar twin (the operation order of the `.S` files,
+  which the start-up probe holds to `Math`); `VarkaMathPort.sin` and `cos`, and
   `answersSparksCall(SIN|COS)` true only on an x86 JDK 25 whose probe found no difference, so the
   flags decline on aarch64 and on any other JDK by the existing gate. `sec` and `csc` ride the
   same ports (`reciprocal` in `VarkaMathCompiler`).

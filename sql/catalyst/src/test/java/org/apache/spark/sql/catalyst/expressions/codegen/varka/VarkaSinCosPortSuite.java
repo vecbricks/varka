@@ -307,7 +307,8 @@ public final class VarkaSinCosPortSuite {
   @Test
   @DisplayName("the scalar twin answers Math's bits on the same inputs, and the probe says yes")
   void twinAnswersMath() {
-    assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch")), "Math is not Intel's here");
+    assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch"))
+        && Runtime.version().feature() == 25, "Math is not Intel's here");
     long inputs = 0;
     long bad = 0;
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
