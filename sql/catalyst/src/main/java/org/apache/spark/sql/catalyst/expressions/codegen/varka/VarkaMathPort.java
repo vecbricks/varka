@@ -1385,14 +1385,7 @@ public final class VarkaMathPort {
     // Lines 58-59: h = 0.5 with x's sign bit (exp's L5).
     VarkaVectorIR h = fromBits(new BitOp(BitOpKind.OR,
         new BitOp(BitOpKind.AND, bits, lit(Long.MIN_VALUE)), lit(halfBits)));
-    // Line 64: t = expm1(fabs(x)), expm1's core (no early return holds below 22).
-    VarkaVectorIR t = expm1Core(ax, Fault.NONE);
-    Cond belowOne = hiBelow(absBits, oneWord);
-    // Lines 65-66 with one division: numerator t*t below 1 and t from 1, over t+one.
-    VarkaVectorIR q = div(blend(belowOne, mul(t, t), t), add(t, lit(ONE)));
-    VarkaVectorIR small = mul(h, blend(belowOne, sub(mul(lit(2.0), t), q), add(t, q)));
-    // Lines 62-63: |x| < 2^-28 returns x.
-    small = blend(hiBelow(absBits, HX_TINY), x, small);
+    VarkaVectorIR small = sinhBelow22(x, absBits, ax, h, oneWord);
     // Lines 70-77: one exp, over |x| below o_threshold's word and 0.5*|x| from it (L24 b).
     Cond belowFilter = hiBelow(absBits, HX_FILTER);
     VarkaVectorIR w = exp(blend(belowFilter, ax, mul(lit(0.5), ax)));
@@ -1404,6 +1397,47 @@ public final class VarkaMathPort {
     // Line 56: x+x for a non-finite x.
     large = blend(hiAtLeast(absBits, HX_NON_FINITE), add(x, x), large);
     return blend(hiBelow(absBits, limit), small, large);
+  }
+
+  /**
+   * Lines 62-66 of e_sinh.c, the lanes with {@code |x| < 22}: {@code ax} is {@code |x|}, {@code h}
+   * is 0.5 with {@code x}'s sign, and {@code oneWord} is line 65's split. Every operation is
+   * total, so a lane at or above 22 computes a value no one reads.
+   */
+  private VarkaVectorIR sinhBelow22(VarkaVectorIR x, VarkaVectorIR absBits, VarkaVectorIR ax,
+      VarkaVectorIR h, int oneWord) {
+    // Line 64: t = expm1(fabs(x)), expm1's core (no early return holds below 22).
+    VarkaVectorIR t = expm1Core(ax, Fault.NONE);
+    Cond belowOne = hiBelow(absBits, oneWord);
+    // Lines 65-66 with one division: numerator t*t below 1 and t from 1, over t+one.
+    VarkaVectorIR q = div(blend(belowOne, mul(t, t), t), add(t, lit(ONE)));
+    VarkaVectorIR small = mul(h, blend(belowOne, sub(mul(lit(2.0), t), q), add(t, q)));
+    // Lines 62-63: |x| < 2^-28 returns x.
+    return blend(hiBelow(absBits, HX_TINY), x, small);
+  }
+
+  /**
+   * {@code StrictMath.sinh(x)} in every lane of the double node {@code x}, bit for bit, as a shape
+   * dispatch (VARKA-760): the ordinary body of lines 62-66, with no overflow, window or
+   * non-finite path, in every lane, and {@code Math.sinh}'s call over the lanes with
+   * {@code |x| >= 22} or no finite value, which {@link MathFinish} makes only where one is. The
+   * call is the library's own method on those lanes, so the lanes the body does not cover are
+   * not this port's but the function's, and an {@code x} with none pays the ordinary body and
+   * one compare. A null {@code x} answers null, the finish's validity being the body's.
+   */
+  public VarkaVectorIR sinhDispatched(VarkaVectorIR x) {
+    if (x.laneType() != LaneType.DOUBLE) {
+      throw VarkaErrors.illegalArgument("sinh takes a DOUBLE operand, not " + x.laneType());
+    }
+    VarkaVectorIR bits = bits(x);
+    VarkaVectorIR absBits = absBits(bits);
+    VarkaVectorIR ax = fromBits(absBits);
+    VarkaVectorIR h = fromBits(new BitOp(BitOpKind.OR,
+        new BitOp(BitOpKind.AND, bits, lit(Long.MIN_VALUE)), lit(HALF_BITS)));
+    VarkaVectorIR ordinary = sinhBelow22(x, absBits, ax, h, HX_ONE);
+    // Line 56 and lines 61-81: |x| >= 22, the infinities and NaN are one compare.
+    return VarkaVectorIR.MathFinish.unary(MathFn.SINH,
+        at(hiAtLeast(absBits, HX_22), LaneType.DOUBLE), ordinary, x);
   }
 
   /** {@code StrictMath.cosh(x)} in every lane of the double node {@code x}, bit for bit. */

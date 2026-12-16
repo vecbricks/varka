@@ -700,6 +700,15 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        the emitter. The compiler declines where the port would box, not fit the budgets, or
  *        not be Spark's bits ({@code JDK 25}, where {@code Math.hypot} is fdlibm's)
  *        ({@code VARKA-345.md} 2.1, {@code VARKA-751.md}).
+ * @param mathPortDispatch whether the compiler builds the functions that have a dispatched
+ *        form, {@code sinh} today, as it ({@code VarkaMathPort.sinhDispatched}), whether or not
+ *        the function's own port flag is on: the port's ordinary body, with no overflow, window
+ *        or non-finite path, in every lane, and the library's call over only the lanes the body
+ *        does not cover ({@code VarkaVectorIR.MathFinish}), where the blended port computes every
+ *        path in every lane. Both answer {@code Math.sinh}'s bits wherever the compiler builds
+ *        them, JDK 25. Read by the compiler when it builds the node, never by the emitter, so
+ *        the forms are three trees and key apart by construction. False, the default, until the
+ *        dispatched form measures faster on the EPYC runners ({@code VARKA-760.md}).
  * @param decimalWideMulLow how a {@code WideMul}'s low word is lowered ({@code VARKA-361.md}
  *        2.1): {@link DecimalWideMulLow#LIMBS}, the default, from the limb network's own
  *        products, {@code (u << 32) | (p0 & M)}, every multiply a {@code vpmuludq} on x86;
@@ -811,6 +820,7 @@ public record VarkaEmitOptions(
     boolean mathPortAtan,
     boolean mathPortAtan2,
     boolean mathPortHypot,
+    boolean mathPortDispatch,
     DecimalWideMulLow decimalWideMulLow,
     DecimalSignWord decimalSignWord,
     boolean stripCalls,
@@ -1121,7 +1131,7 @@ public record VarkaEmitOptions(
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
           false, false, false, false, false,
           false, false, false, false, false,
-          false, false, false, false, false, false,
+          false, false, false, false, false, false, false,
           DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, false, TableLookupForm.AUTO);
 
   public VarkaEmitOptions {
@@ -1293,6 +1303,7 @@ public record VarkaEmitOptions(
       b.mathPortAtan = mathPortAtan;
       b.mathPortAtan2 = mathPortAtan2;
       b.mathPortHypot = mathPortHypot;
+      b.mathPortDispatch = mathPortDispatch;
       b.decimalWideMulLow = decimalWideMulLow;
       b.decimalSignWord = decimalSignWord;
       b.stripCalls = stripCalls;
@@ -1381,6 +1392,7 @@ public record VarkaEmitOptions(
     private boolean mathPortAtan;
     private boolean mathPortAtan2;
     private boolean mathPortHypot;
+    private boolean mathPortDispatch;
     private DecimalWideMulLow decimalWideMulLow;
     private DecimalSignWord decimalSignWord;
     private boolean stripCalls;
@@ -1784,6 +1796,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder mathPortDispatch(boolean dispatch) {
+      this.mathPortDispatch = dispatch;
+      return this;
+    }
+
     public Builder decimalWideMulLow(DecimalWideMulLow form) {
       this.decimalWideMulLow = form;
       return this;
@@ -1825,7 +1842,7 @@ public record VarkaEmitOptions(
           decimalLoad, decimalCheckShuffleFree, decimalIntLane, mathPortSinh, mathPortCosh,
           mathPortTanh, mathPortExp, mathPortExpm1, mathPortLog, mathPortLog10, mathPortLog1p,
           mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2, mathPortHypot,
-          decimalWideMulLow,
+          mathPortDispatch, decimalWideMulLow,
           decimalSignWord, stripCalls, tableLookup);
     }
   }
@@ -1905,6 +1922,10 @@ public record VarkaEmitOptions(
 
   public VarkaEmitOptions withMathPortHypot(boolean port) {
     return toBuilder().mathPortHypot(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortDispatch(boolean dispatch) {
+    return toBuilder().mathPortDispatch(dispatch).build();
   }
 
   public VarkaEmitOptions withChainCapLongBits(int bits) {

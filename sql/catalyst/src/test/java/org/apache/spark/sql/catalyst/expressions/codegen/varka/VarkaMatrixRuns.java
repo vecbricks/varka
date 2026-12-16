@@ -146,9 +146,9 @@ public final class VarkaMatrixRuns {
    * math port ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh},
    * {@code mathPortExp}, {@code mathPortExpm1}, {@code mathPortLog}, {@code mathPortLog10},
    * {@code mathPortLog1p}, {@code mathPortPow}, {@code mathPortAsin}, {@code mathPortAcos},
-   * {@code mathPortAtan}, {@code mathPortAtan2} and {@code mathPortHypot}) is a sequence of
-   * Vector API calls in place of a per-lane call (of the row path, for hypot): its int lanes
-   * add the half-width int species
+   * {@code mathPortAtan}, {@code mathPortAtan2}, {@code mathPortHypot} and
+   * {@code mathPortDispatch}) is a sequence of Vector API calls in place of a per-lane call (of the
+   * row path, for hypot): its int lanes add the half-width int species
    * to a 64-bit kernel, and its blends are masks, which box where C2 lowers none (VARKA-636).
    * The decimal int arm ({@code decimalIntLane}) drives a qualifying condition's kernel at the
    * int species in place of the long one, a second species in the JVM (VARKA-347 2.3). The strip
@@ -160,7 +160,7 @@ public final class VarkaMatrixRuns {
       "mathPortTanh", "mathPortExp", "mathPortExpm1", "mathPortLog", "mathPortLog10",
       "mathPortLog1p", "mathPortPow", "mathPortAsin", "mathPortAcos", "mathPortAtan",
       "mathPortAtan2",
-      "mathPortHypot",
+      "mathPortHypot", "mathPortDispatch",
       "decimalIntLane", "stripCalls");
 
   /** Whether {@code config} sets an option of {@link #C2_OPTIONS}. */
