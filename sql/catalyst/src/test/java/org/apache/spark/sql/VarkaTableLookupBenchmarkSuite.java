@@ -44,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * fails a pull request rather than a runner dispatch.
  *
  * <p>Its kernels are emitted from the matrix base ({@code VarkaMatrixRuns.BASE}), so the option
- * matrix reruns them under each configuration, with two options put back ({@link #base()}): the
+ * matrix reruns them under each configuration, with two options put back ({@code base()}): the
  * benchmark emits directly, past the compiler's decline, and these two make the emit refuse its
  * kernels by design. In its own JVM, as the table-lookup emitter suite is.
  */
@@ -64,7 +64,7 @@ public final class VarkaTableLookupBenchmarkSuite {
   private static VarkaEmitOptions base() {
     return VarkaMatrixRuns.BASE
         .withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget())
-        .withValidityByWidth(true);
+        .withValidityByWidth(VarkaEmitOptions.DEFAULTS.validityByWidth());
   }
 
   /** The lane counts of 64-bit species this host has: 2, 4 and 8 up to its widest vector. */
