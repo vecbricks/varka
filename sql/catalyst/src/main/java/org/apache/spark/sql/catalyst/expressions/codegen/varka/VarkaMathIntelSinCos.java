@@ -116,13 +116,12 @@ final class VarkaMathIntelSinCos {
 
   /** The probes of the running JVM, run once, when the first compile asks (VARKA-774.md 3.4). */
   private static final class Probes {
-    static final VarkaMathProbe.Verdict SIN = probe(VarkaMathIntelSinCos::sin, Math::sin);
-    static final VarkaMathProbe.Verdict COS = probe(VarkaMathIntelSinCos::cos, Math::cos);
+    static final boolean SIN = probe(VarkaMathIntelSinCos::sin, Math::sin);
+    static final boolean COS = probe(VarkaMathIntelSinCos::cos, Math::cos);
 
-    private static VarkaMathProbe.Verdict probe(DoubleUnaryOperator port,
-        DoubleUnaryOperator math) {
+    private static boolean probe(DoubleUnaryOperator port, DoubleUnaryOperator math) {
       return VarkaMathProbe.probe(System.getProperty("os.arch"), port, math,
-          VarkaMathProbe.sinCosInputs());
+          VarkaMathProbe.sinCosInputs()).usePort();
     }
   }
 
@@ -131,7 +130,7 @@ final class VarkaMathIntelSinCos {
    * on the running JVM: the twin and {@code Math} gave the same bits on every probe input.
    */
   static boolean probeSaysPort(MathFn fn) {
-    return (fn == MathFn.SIN ? Probes.SIN : Probes.COS).usePort();
+    return fn == MathFn.SIN ? Probes.SIN : Probes.COS;
   }
 
   /** Intel's {@code sin}: {@code Math.sin(x)} on an x86 JDK, bit for bit. */
