@@ -74,6 +74,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
@@ -305,6 +306,7 @@ final class VarkaVectorWalk {
       case Fma n -> emitFma(cb, n, dense, analysis, s, computed);
       case FloatRemainder n ->
           VarkaFloatRemainderLowering.emit(cb, n, dense, analysis, s, computed);
+      case TableLookup n -> emitTableLookup(cb, n, dense, analysis, s, computed);
       case MathBinary n -> emitMathBinary(cb, n, dense, analysis, s, computed);
       case MathFinish n -> emitMathFinish(cb, n, dense, analysis, s, computed);
       case RoundToIntegral n ->
@@ -1562,6 +1564,12 @@ final class VarkaVectorWalk {
    */
   private static void emitMathUnary(CodeBuilder cb, MathUnary n, boolean dense,
       Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    if (s.strip && analysis.stripPlan().containsKey(n)) {
+      // The scalar strip's result, which an earlier stage of the chunk wrote to the call's plane.
+      line(cb, analysis, n);
+      VarkaStripEmitter.emitResultLoad(cb, analysis.stripPlan().get(n), analysis, s);
+      return;
+    }
     emitValue(cb, n.child(), dense, analysis, s, computed);
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
@@ -1598,6 +1606,63 @@ final class VarkaVectorWalk {
       loadWord(cb, s, s.wordRef.get(n.c()));
       cb.land();
       storeWord(cb, s, s.wordRef.get(n));
+    }
+  }
+
+  /**
+   * {@code TableLookup}: lane {@code k} is {@code table[index[k]]}, the table the class's static
+   * {@code double[]}. The index is first clamped into the table unless the node's index is in
+   * range on every lane ({@link TableLookup#indexIsTotal}): a guard checks live lanes only, and
+   * a dead lane's index, a null row's or an epilogue's padding, is anything, which both forms
+   * would read. The gather spills the clamped vector to the body's {@code int[]} and loads
+   * through it, {@code DoubleVector.fromArray(species, table, 0, spill, 0)}; the per-lane form
+   * keeps the vector in a local and loads {@code table[index.lane(k)]} into lane {@code k} of a
+   * zero vector, unrolled over the baked lane count the kernel plan requires of it. The word is
+   * the index's: nothing here nulls a lane.
+   */
+  private static void emitTableLookup(CodeBuilder cb, TableLookup n, boolean dense,
+      Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    emitValue(cb, n.index(), dense, analysis, s, computed);
+    line(cb, analysis, n);
+    if (!n.indexIsTotal()) {
+      cb.loadConstant(0);
+      cb.invokevirtual(INT_VECTOR, "max", Lane.INT.lanewiseVI);
+      cb.loadConstant(n.table().size() - 1);
+      cb.invokevirtual(INT_VECTOR, "min", Lane.INT.lanewiseVI);
+    }
+    ClassDesc doubleArray = ConstantDescs.CD_double.arrayType();
+    ClassDesc intArray = ConstantDescs.CD_int.arrayType();
+    String table = analysis.lookupTables.get(n.table());
+    if (analysis.lookupGathers()) {
+      cb.aload(s.lookupSpill);
+      cb.iconst_0();
+      cb.invokevirtual(INT_VECTOR, "intoArray",
+          MethodTypeDesc.of(ConstantDescs.CD_void, intArray, ConstantDescs.CD_int));
+      emitConstantSpecies(cb, Lane.DOUBLE, analysis);
+      cb.getstatic(analysis.owner, table, doubleArray);
+      cb.iconst_0();
+      cb.aload(s.lookupSpill);
+      cb.iconst_0();
+      cb.invokestatic(DOUBLE_VECTOR, "fromArray", MethodTypeDesc.of(DOUBLE_VECTOR,
+          VECTOR_SPECIES, doubleArray, ConstantDescs.CD_int, intArray, ConstantDescs.CD_int));
+      return;
+    }
+    if (analysis.lanes == 0) {
+      throw VarkaErrors.illegalState("a per-lane table lookup needs a baked lane count");
+    }
+    cb.astore(s.lookupIndex);
+    emitConstantSpecies(cb, Lane.DOUBLE, analysis);
+    cb.invokestatic(DOUBLE_VECTOR, "zero",
+        MethodTypeDesc.of(DOUBLE_VECTOR, VECTOR_SPECIES));
+    for (int k = 0; k < analysis.lanes; k++) {
+      cb.loadConstant(k);
+      cb.getstatic(analysis.owner, table, doubleArray);
+      cb.aload(s.lookupIndex);
+      cb.loadConstant(k);
+      cb.invokevirtual(INT_VECTOR, "lane",
+          MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
+      cb.daload();
+      cb.invokevirtual(DOUBLE_VECTOR, "withLane", DOUBLE_WITH_LANE);
     }
   }
 
@@ -1654,6 +1719,11 @@ final class VarkaVectorWalk {
    */
   private static void emitMathBinary(CodeBuilder cb, MathBinary n, boolean dense,
       Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    if (s.strip && analysis.stripPlan().containsKey(n)) {
+      line(cb, analysis, n);
+      VarkaStripEmitter.emitResultLoad(cb, analysis.stripPlan().get(n), analysis, s);
+      return;
+    }
     int[] tmp = Objects.requireNonNull(s.binaryTmp.get(n), "the call's operand locals");
     emitValue(cb, n.left(), dense, analysis, s, computed);
     cb.astore(tmp[0]);
@@ -1690,7 +1760,8 @@ final class VarkaVectorWalk {
 
   /**
    * {@code MathFinish}: {@code [] -> [r]}, the vector {@code r} whose lane {@code k} is the scalar
-   * {@code fn(left.lane(k), right.lane(k))} where the finish's condition is known true and the
+   * {@code fn(left.lane(k), right.lane(k))}, or {@code fn(left.lane(k))} for a one-operand
+   * {@code fn}, where the finish's condition is known true and the
    * vector is valid, and the vector's own lane elsewhere. The operands go to scratch locals, so
    * the vector rides on the stack as the accumulator the calls rebuild, and every lane index is a
    * constant (a finish at a variable index boxes in the library). The calling lanes are one
@@ -1705,8 +1776,10 @@ final class VarkaVectorWalk {
     emitCond(cb, n.rare(), dense, analysis, s, computed);
     emitValue(cb, n.left(), dense, analysis, s, computed);
     cb.astore(tmp[1]);                                          // []
-    emitValue(cb, n.right(), dense, analysis, s, computed);
-    cb.astore(tmp[2]);                                          // []
+    if (n.fn().binary()) {
+      emitValue(cb, n.right(), dense, analysis, s, computed);
+      cb.astore(tmp[2]);                                        // []
+    }
     emitValue(cb, n.vector(), dense, analysis, s, computed);    // [acc]
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
@@ -1743,10 +1816,14 @@ final class VarkaVectorWalk {
       cb.aload(tmp[1]);
       cb.loadConstant(k);
       cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [acc, x]
-      cb.aload(tmp[2]);
-      cb.loadConstant(k);
-      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [acc, x, y]
-      cb.invokestatic(owner, n.fn().method(), DOUBLE_FN2);      // [acc, r]
+      if (n.fn().binary()) {
+        cb.aload(tmp[2]);
+        cb.loadConstant(k);
+        cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);     // [acc, x, y]
+        cb.invokestatic(owner, n.fn().method(), DOUBLE_FN2);    // [acc, r]
+      } else {
+        cb.invokestatic(owner, n.fn().method(), DOUBLE_FN);     // [acc, r]
+      }
       cb.loadConstant(k);                                       // [acc, r, k]
       cb.dup_x2();                                              // [acc, k, r, k]
       cb.pop();                                                 // [acc, k, r]
@@ -1757,7 +1834,7 @@ final class VarkaVectorWalk {
   }
 
   /** The other of {@code java.lang.Math} and {@code StrictMath}, for the planted fault. */
-  private static String otherClass(String owner) {
+  static String otherClass(String owner) {
     return owner.equals("java/lang/Math") ? "java/lang/StrictMath" : "java/lang/Math";
   }
 
@@ -2207,8 +2284,8 @@ final class VarkaVectorWalk {
   }
 
   /**
-   * {@link #emitRangeGuard} over the floating value on the stack, of {@code node}'s guard lane,
-   * against the values {@code [lo, hi]}: the bounded {@code D2L}'s window, NaN outside it.
+   * {@link #emitRangeGuard} of the floating value on the stack against {@code [lo, hi]}: the
+   * bounded {@code D2L}'s window, NaN outside it.
    */
   static void emitValueRangeGuard(CodeBuilder cb, VarkaVectorIR node, Integer word,
       int guardTmp, boolean dense, Analysis analysis, Slots s, double lo, double hi) {

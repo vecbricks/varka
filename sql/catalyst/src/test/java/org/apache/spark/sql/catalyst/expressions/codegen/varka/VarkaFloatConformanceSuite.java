@@ -51,4 +51,10 @@ public final class VarkaFloatConformanceSuite extends VarkaTypeConformance {
         values, new long[] {Float.floatToRawIntBits(1.0f), Float.floatToRawIntBits(-1.0f)},
         new PairForm("x + y", "+"));
   }
+
+  /** A cast to BIGINT runs inside the bounded D2L/F2L window ({@link #windowCastValues}). */
+  @Override
+  protected long[] castValues(String to) {
+    return windowCastValues(to, true);
+  }
 }

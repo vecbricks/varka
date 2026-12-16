@@ -8256,7 +8256,7 @@
     "casts" : [ ],
     "operands" : [ "MultiplyYMInterval:double", "MultiplyYMInterval:ym" ],
     "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
-    "domain" : "x BETWEEN -0.5D AND 0.5D",
+    "domain" : "CAST(ym AS INT) * x > -2147483648.0D - 0.5D AND CAST(ym AS INT) * x < 2147483647.0D + 0.5D",
     "note" : "the double product, guarded to the doubles whose HALF_UP fits the int, truncated by D2I and stepped away from zero at a half; outside the guard, NaN and the infinities among it, the batch declines, as Spark raises",
     "verified" : "differential"
   }, {
@@ -8268,7 +8268,7 @@
     "casts" : [ ],
     "operands" : [ "MultiplyYMInterval:float", "MultiplyYMInterval:ym" ],
     "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
-    "domain" : "f BETWEEN -0.5F AND 0.5F",
+    "domain" : "CAST(ym AS INT) * CAST(f AS DOUBLE) > -2147483648.0D - 0.5D AND CAST(ym AS INT) * CAST(f AS DOUBLE) < 2147483647.0D + 0.5D",
     "note" : "the float factor widened exactly, then the same rounding",
     "verified" : "differential"
   }, {
@@ -8292,8 +8292,8 @@
     "casts" : [ ],
     "operands" : [ "MultiplyDTInterval:double", "MultiplyDTInterval:dt" ],
     "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
-    "domain" : "x BETWEEN -0.5D AND 0.5D",
-    "note" : "the long count's double product, guarded to the doubles whose HALF_UP fits the long, truncated by D2L and stepped away from zero at a half",
+    "domain" : "if(dt IS NULL OR x IS NULL, NULL, try_multiply(dt, x) IS NOT NULL)",
+    "note" : "the long count's double product, guarded to the doubles whose HALF_UP fits the long, truncated by D2L and stepped away from zero at a half; each row's own product is the bound (Spark's try_multiply is null where the row engine raises), as a batch of one row sees it",
     "verified" : "differential"
   }, {
     "sql" : "dt * f",
@@ -8304,8 +8304,32 @@
     "casts" : [ ],
     "operands" : [ "MultiplyDTInterval:dt", "MultiplyDTInterval:float" ],
     "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
-    "domain" : "f BETWEEN -0.5F AND 0.5F",
+    "domain" : "if(dt IS NULL OR f IS NULL, NULL, try_multiply(dt, f) IS NOT NULL)",
     "note" : "the float factor widened exactly, then the same",
+    "verified" : "differential"
+  }, {
+    "sql" : "ym / x",
+    "executable" : "ym / x",
+    "family" : "Floating arithmetic over other types",
+    "form" : "projection",
+    "catalyst" : [ "DivideYMInterval" ],
+    "casts" : [ ],
+    "operands" : [ "DivideYMInterval:double", "DivideYMInterval:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN x = 0.0D THEN false ELSE CAST(ym AS INT) / x > -2147483648.0D - 0.5D AND CAST(ym AS INT) / x < 2147483647.0D + 0.5D END",
+    "note" : "the double quotient, rounded to the months by HALF_UP; a zero divisor of either sign declines its batch",
+    "verified" : "differential"
+  }, {
+    "sql" : "ym / f",
+    "executable" : "ym / f",
+    "family" : "Floating arithmetic over other types",
+    "form" : "projection",
+    "catalyst" : [ "DivideYMInterval" ],
+    "casts" : [ ],
+    "operands" : [ "DivideYMInterval:float", "DivideYMInterval:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN CAST(f AS DOUBLE) = 0.0D THEN false ELSE CAST(ym AS INT) / CAST(f AS DOUBLE) > -2147483648.0D - 0.5D AND CAST(ym AS INT) / CAST(f AS DOUBLE) < 2147483647.0D + 0.5D END",
+    "note" : "the float divisor widened exactly, then the same",
     "verified" : "differential"
   }, {
     "sql" : "x % 2.5D",
@@ -8932,7 +8956,7 @@
     "operands" : [ "Sinh:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane Math.sinh call, as Spark's code makes; under mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25",
+    "note" : "exact: a per-lane Math.sinh call, as Spark's code makes; under mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25; under mathPortDispatch, its |x| < 22 body with Math.sinh finishing only the other lanes",
     "verified" : "differential",
     "math_form" : "exact: per-lane Math call; port arm: fdlibm emitted as IR"
   }, {

@@ -204,3 +204,16 @@ pass, and `dev/varka_regen_generated.sh --all` changes no generated file.
 ## 9. Outcome
 
 Built 3 November 2026 on branch `varka-559-ir-hash`, as one pull request, not opened.
+
+*Added 15 December 2026 (row 630's follow-up, the `equals` walk of 2.3).* The hash sets of the
+admission walks (`Analysis.analyzed`, `columns`, the plan's `seen`) compare an equal pair that
+shares no object by `equals`, which walks every path between the copies: a projection whose
+entries each hold a lowered `pow` tree (`mathPortPow=true`) put equal copies into one set, and
+`VarkaCoverageCompositionFuzzSuite`'s "random projections over more columns than a kernel
+reads..." took 1149 s on master (past the option matrix's 20-minute `failAfter` on a loaded
+runner). `VarkaVectorIR.Interner` makes equal subtrees one object, `EntryPass.classify` interns
+each entry and `predicateOnce` the AND tree it hands the budgets and the emitter, so a set meets
+the pair as one object: 23 s for the same suite and output. The identity-keyed structures were
+checked: `Analysis.validityOnlyWidenings` is the only one that can read an interned node
+differently, and the plan refuses a narrow widening read as a value per root before it matters
+(`VarkaVectorIRSharingSuite`, `internedNarrowWideningStaysRefusedWhereReadAsAValue`).

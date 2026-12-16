@@ -16,8 +16,10 @@
  */
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -30,6 +32,7 @@ import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +61,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.YearMonthIntervalType;
@@ -287,6 +291,112 @@ public final class VarkaVectorIRSharingSuite {
   }
 
   @Test
+  @DisplayName("two entries' equal chains interned together are one object, in linear time")
+  void internedCopiesAreOneObject() {
+    // Two copies built apart at a depth where comparing them with equals walks every path (2^60
+    // of them): interned through one table they are the same object, and a hash set that meets
+    // the second finds the first by identity.
+    var interner = new VarkaVectorIR.Interner();
+    assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+      VarkaVectorIR one = interner.intern(coalesceChain(60, LaneType.LONG));
+      VarkaVectorIR two = interner.intern(coalesceChain(60, LaneType.LONG));
+      assertSame(one, two, "the two copies are one object");
+      var seen = new HashSet<VarkaVectorIR>();
+      for (VarkaVectorIR node : objectsUnder(one)) {
+        assertTrue(seen.add(node));
+      }
+      for (VarkaVectorIR node : objectsUnder(two)) {
+        assertFalse(seen.add(node));
+      }
+      // 4 nodes a level, the three columns, the two null tests and the root's compare.
+      assertEquals(4 * 60 + 3 + 2 + 1, seen.size());
+      assertEquals(0, interner.refusals(), "no node type refuses its rebuild");
+    }, () -> "interning two 60-level chains took over 20 s");
+  }
+
+  @Test
+  @DisplayName("interning gives equal narrow widenings of two entries one object, and the plan "
+      + "still refuses the entry that reads it as a value (Analysis.validityOnlyWidenings)")
+  void internedNarrowWideningStaysRefusedWhereReadAsAValue() {
+    // Analysis.validityOnlyWidenings is an identity set of the narrow widenings a long-lane null
+    // test reads for the word alone, and its lane rule admits a narrow node found in it. Entry A
+    // below tests such a chain; entry B reads an equal widening as a value. Built apart they are
+    // two objects, and B's read misses the set; interned they are one object, and a read of it
+    // would hit the set A filled. So the set cannot be what refuses B: the plan does, per root,
+    // before any Analysis (VarkaKernelPlan.loweredAtLong: a narrow widening has the role NONE,
+    // which no reader takes), and interning does not change what it sees of a root.
+    var column = new ColumnRef(0, LaneType.BYTE);
+    var other = new ColumnRef(1, LaneType.LONG);
+    var third = new ColumnRef(2, LaneType.LONG);
+    java.util.function.Supplier<VarkaVectorIR> chain = () -> new WidenLane(
+        new WidenLane(new WidenLane(column, LaneType.SHORT), LaneType.INT), LaneType.LONG);
+    VarkaVectorIR entryA = new VarkaVectorIR.Or(new IsNotNull(chain.get()),
+        new Compare(CompareOp.LT, other, third));
+    VarkaVectorIR entryB = new Compare(CompareOp.LT, chain.get(), other);
+    var options = VarkaEmitOptions.DEFAULTS;
+    String refusal = "a narrow value under a bigint kernel has no lowering";
+    // Without interning: A fuses alone, B is refused alone, and so is the pair.
+    assertEquals(java.util.Optional.empty(), VarkaKernelPlan.refusalOf(List.of(entryA), options));
+    assertEquals(java.util.Optional.of(refusal),
+        VarkaKernelPlan.refusalOf(List.of(entryB), options));
+    assertEquals(java.util.Optional.of(refusal),
+        VarkaKernelPlan.refusalOf(List.of(entryA, entryB), options));
+    // Interned through one table: the narrow widening of the two is one object, and the plan's
+    // answers do not move.
+    var interner = new VarkaVectorIR.Interner();
+    VarkaVectorIR a = interner.intern(entryA);
+    VarkaVectorIR b = interner.intern(entryB);
+    assertSame(narrowWidening(a), narrowWidening(b));
+    assertEquals(java.util.Optional.empty(), VarkaKernelPlan.refusalOf(List.of(a), options));
+    assertEquals(java.util.Optional.of(refusal), VarkaKernelPlan.refusalOf(List.of(b), options));
+    assertEquals(java.util.Optional.of(refusal),
+        VarkaKernelPlan.refusalOf(List.of(a, b), options));
+    assertEquals(0, interner.refusals());
+  }
+
+  @Test
+  @DisplayName("interning equal siblings into one object moves no emitted byte (Slots.sameNode "
+      + "skips one edge, not both)")
+  void internedEqualSiblingsEmitTheSameBytes() {
+    // Slots.sameNode and VarkaRangeAnalysis.restricted compare nodes by identity, to skip or
+    // bare one edge of a node, and an interned node whose two children are equal has them as one
+    // object. The skip walks clear the skipped edge at its first match, so the second edge to the
+    // object is followed, as it was for two objects; and the range guard runs before the
+    // interning. Add_months whose count is its date, under a calendar field, is the shape the
+    // walks' comments name.
+    var date = new ColumnRef(0);
+    java.util.function.Supplier<VarkaVectorIR> months = () ->
+        new VarkaVectorIR.AddMonths(new ColumnRef(0), new ColumnRef(0));
+    List<List<VarkaVectorIR>> shapes = List.of(
+        List.of(months.get()),
+        List.of(new VarkaVectorIR.Year(months.get()), new VarkaVectorIR.Year(months.get())),
+        List.of(new VarkaVectorIR.Greatest(months.get(), new VarkaVectorIR.AddMonths(date, date)),
+            new VarkaVectorIR.DayOfWeek(months.get())));
+    for (var options : List.of(VarkaMatrixRuns.BASE, VarkaEmitOptions.DEFAULTS)) {
+      for (List<VarkaVectorIR> roots : shapes) {
+        var interner = new VarkaVectorIR.Interner();
+        List<VarkaVectorIR> interned = roots.stream().map(interner::intern).toList();
+        byte[] raw = VarkaLoopEmitter.emit("Raw", roots, 1, 0, null, null, options);
+        byte[] shared = VarkaLoopEmitter.emit("Raw", interned, 1, 0, null, null, options);
+        assertArrayEquals(raw, shared, () -> "interning moved the bytes of " + roots);
+      }
+    }
+  }
+
+  /** The narrow widening, byte to short, under {@code root}'s first null test or compare. */
+  private static VarkaVectorIR narrowWidening(VarkaVectorIR root) {
+    VarkaVectorIR v = switch (root) {
+      case VarkaVectorIR.Or o -> ((IsNotNull) o.left()).child();
+      case Compare c -> c.left();
+      default -> throw new IllegalArgumentException(root.toString());
+    };
+    while (!(v instanceof WidenLane w && w.laneType() == LaneType.SHORT)) {
+      v = ((WidenLane) v).child();
+    }
+    return v;
+  }
+
+  @Test
   @DisplayName("every node with a child caches the hash its components give, last")
   void everyInnerNodeCachesItsHash() throws ReflectiveOperationException {
     var types = new ArrayList<Class<?>>();
@@ -359,6 +469,12 @@ public final class VarkaVectorIRSharingSuite {
     if (type == VarkaVectorIR.PairMul.class) {
       VarkaVectorIR column = new ColumnRef(0, LaneType.LONG);
       return new VarkaVectorIR.PairMul(column, column, column, column, 2, 0, false);
+    }
+    // A table lookup takes an index it can prove in range, never a leaf.
+    if (type == VarkaVectorIR.TableLookup.class) {
+      return VarkaVectorIR.TableLookup.of(new VarkaVectorIR.NarrowLane(new VarkaVectorIR.BitOp(
+          VarkaVectorIR.BitOpKind.AND, new ColumnRef(0, LaneType.LONG),
+          new VarkaVectorIR.WordConst(1))), 1.0, 2.0);
     }
     // The bits of a floating value take its canonicalisation, never a leaf.
     if (type == VarkaVectorIR.CanonicalBits.class) {

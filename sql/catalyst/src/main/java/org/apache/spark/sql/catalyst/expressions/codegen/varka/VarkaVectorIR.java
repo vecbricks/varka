@@ -31,6 +31,7 @@ import java.lang.reflect.RecordComponent;
 import java.math.BigInteger;
 import java.util.EnumSet;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Set;
@@ -102,6 +103,7 @@ public sealed interface VarkaVectorIR
             VarkaVectorIR.ConstDivide,
             VarkaVectorIR.BoundedDivide, VarkaVectorIR.BitOp, VarkaVectorIR.BitCount,
             VarkaVectorIR.MathUnary, VarkaVectorIR.Fma, VarkaVectorIR.FloatRemainder,
+            VarkaVectorIR.TableLookup,
             VarkaVectorIR.MathBinary, VarkaVectorIR.MathFinish, VarkaVectorIR.RoundToIntegral,
             VarkaVectorIR.RoundToScale, VarkaVectorIR.Cond,
             VarkaVectorIR.CanonicalFloat, VarkaVectorIR.CanonicalBits, VarkaVectorIR.HashStep,
@@ -206,6 +208,7 @@ public sealed interface VarkaVectorIR
       case BitCount n -> n.child().laneType();
       case MathUnary n -> n.child().laneType();
       case Fma n -> n.a().laneType();
+      case TableLookup n -> LaneType.DOUBLE;
       case FloatRemainder n -> n.dividend().laneType();
       case MathBinary n -> LaneType.DOUBLE;
       case MathFinish n -> LaneType.DOUBLE;
@@ -321,7 +324,7 @@ public sealed interface VarkaVectorIR
     return holdsReinterpret(root, new HashSet<>());
   }
 
-  /** Whether {@code root}'s tree holds a {@link MathFinish}, built by {@code pow}'s port only. */
+  /** Whether {@code root}'s tree holds a binary {@link MathFinish}, {@code pow}'s port's. */
   static boolean holdsFinish(VarkaVectorIR root) {
     return holdsFinish(root, new HashSet<>());
   }
@@ -330,7 +333,7 @@ public sealed interface VarkaVectorIR
     if (!seen.add(node)) {
       return false;
     }
-    if (node instanceof MathFinish) {
+    if (node instanceof MathFinish finish && finish.fn().binary()) {
       return true;
     }
     for (VarkaVectorIR child : childrenOf(node)) {
@@ -418,7 +421,7 @@ public sealed interface VarkaVectorIR
           DateDiff _, Greatest _, Least _, IfElse _, CondValue _, BoolOutput _, DayOfWeek _,
           WeekDay _, DayOfWeekIso _, ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _,
           DayOfYear _, LastDay _, TruncDate _, WeekOfYear _, ConstDivide _, BoundedDivide _,
-          BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _, MathBinary _,
+          BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _, TableLookup _, MathBinary _,
           MathFinish _, RoundToIntegral _, RoundToScale _, Compare _, NullSafeEqual _,
           BoolCompare _, CondIf _, BoolNullSafeEq _,
           And _, Or _, Not _, CrossLane _, InRanges _, CanonicalFloat _, CanonicalBits _,
@@ -472,7 +475,7 @@ public sealed interface VarkaVectorIR
           ThursdayOf _, Year _,
           Month _, DayOfMonth _, Quarter _, DayOfYear _, LastDay _, TruncDate _, WeekOfYear _,
           ConstDivide _, BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _,
-          MathBinary _, MathFinish _, RoundToIntegral _, RoundToScale _,
+          TableLookup _, MathBinary _, MathFinish _, RoundToIntegral _, RoundToScale _,
           Compare _, NullSafeEqual _, BoolCompare _, CondIf _, BoolNullSafeEq _, And _, Or _, Not _,
           CrossLane _, InRanges _, CanonicalFloat _, CanonicalBits _, HashStep _ -> {
         boolean any = false;
@@ -1462,8 +1465,7 @@ public sealed interface VarkaVectorIR
     /**
      * The conversion of a fdlibm math port's reduction accumulator to the long lane
      * ({@code VarkaMathPort.reduce}), marked so {@code VarkaKernelPlan} does not refuse it at
-     * the unknown emit level: the port reads the level's form itself and its D2L is correct at
-     * every level, one convertShape at 3 and the JVM's {@code convert} below it.
+     * the unknown emit level: the port reads the level's form itself.
      */
     public ConvertLane(VarkaVectorIR child, LaneType target, boolean portK) {
       this(child, target, portK, 0);
@@ -1475,8 +1477,7 @@ public sealed interface VarkaVectorIR
       // One lanewise op, the conversion; a long converted to a floating lane is one
       // convertShape at level 3, and below it the default AVX2 form; another L2F form the
       // options choose is weighed by VarkaEmitBudget.weightOf's overload, which reads them.
-      // A floating lane converted to the long one weighs the assembly under every arm, and an
-      // F2L one its exact F2D first.
+      // A floating lane converted to the long one weighs the assembly, an F2L one its F2D too.
       int weight = child.laneType() == LaneType.LONG
           ? (target == LaneType.FLOAT
               ? VarkaConversionLowering.ODD_CALLS : VarkaConversionLowering.SPLIT_CALLS)
@@ -2448,6 +2449,120 @@ public sealed interface VarkaVectorIR
   }
 
   /**
+   * A double read from a constant table at a per-lane index: lane {@code k} is
+   * {@code table[index[k]]}. It is the node an exact port of a library that reads constants by
+   * a lane's own bits needs (Intel's {@code tanh}, {@code cbrt}, {@code sin}, {@code cos}: two
+   * to twenty lookups a lane, VARKA-771 3.3). The table is part of the node, as
+   * {@link InRanges}' bounds are, held as the raw bits of its doubles so that two tables are
+   * equal exactly when every bit is, a NaN payload and a negative zero included, and so that a
+   * shape key separates two kernels that differ in one entry; a long read is the same table read
+   * through a {@link ReinterpretLane}. The class holds it in a static field, filled in its
+   * class initialiser.
+   *
+   * <p><b>The index is in range or the node cannot be built.</b> It is an {@code INT} lane value
+   * (a {@code BIGINT} index goes through a {@link NarrowLane}), and one of two forms proves it
+   * inside {@code [0, table.size())} on every lane, null and padding lanes included: a
+   * {@link NarrowLane} to {@code INT} over a {@link BitOp} {@code AND} with a {@link WordConst}
+   * of that range, which is in range whatever the lane holds, so the lowering adds no check; or
+   * a {@link GuardedRange} of mode {@code FAIL} inside that range, which declines the batch where
+   * a <i>live</i> lane is outside it. A dead lane of the second form may hold anything, and
+   * both lowerings read every lane, so the lowering clamps the index into the table first (a
+   * lane's value there is no value anyone reads); a guard bounds that does not fit the table is
+   * refused here.
+   *
+   * <p>The emitter lowers it either way, by {@link VarkaEmitOptions#tableLookup}: the Vector
+   * API's gather, {@code DoubleVector.fromArray} with an index map, whose map is an {@code int[]},
+   * so the index vector is spilled to an array first; or one scalar load a lane, unrolled over the
+   * baked lane count. The answers are the table's entries, so the forms are bit-identical. Valid
+   * where the index is.
+   */
+  record TableLookup(VarkaVectorIR index, List<Long> table, int hash) implements VarkaVectorIR {
+    /** The most entries one table holds, so that its initialiser fits a method's budget. */
+    public static final int MAX_ENTRIES = 960;
+
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
+    public TableLookup {
+      if (index.laneType() != LaneType.INT) {
+        throw VarkaErrors.illegalArgument("a table lookup takes an INT index, not "
+            + index.laneType() + ", from a " + index.getClass().getSimpleName());
+      }
+      table = List.copyOf(table);
+      if (table.isEmpty() || table.size() > MAX_ENTRIES) {
+        throw VarkaErrors.illegalArgument("a lookup table holds 1 to " + MAX_ENTRIES
+            + " entries, not " + table.size());
+      }
+      if (!inRange(index, table.size())) {
+        throw VarkaErrors.illegalArgument("a table lookup of " + table.size() + " entries needs"
+            + " an index that stays inside it: a narrowed AND with a constant of [0, "
+            + (table.size() - 1) + "], or a FAIL guard inside that range, not a "
+            + index.getClass().getSimpleName());
+      }
+      hash = hashOf(index, table);
+    }
+
+    public TableLookup(VarkaVectorIR index, List<Long> table) { this(index, table, 0); }
+    @Override public int hashCode() { return hash; }
+
+    /** A lookup in {@code values}, each held as its raw bits. */
+    public static TableLookup of(VarkaVectorIR index, double... values) {
+      List<Long> bits = new java.util.ArrayList<>(values.length);
+      for (double v : values) {
+        bits.add(Double.doubleToRawLongBits(v));
+      }
+      return new TableLookup(index, bits);
+    }
+
+    /** Entry {@code i} as a double. */
+    public double entry(int i) {
+      return Double.longBitsToDouble(table.get(i));
+    }
+
+    /**
+     * Whether the index is in range on every lane without a check: the narrowed AND form. The
+     * other form needs the lowering to clamp the dead lanes.
+     */
+    public boolean indexIsTotal() {
+      return totalIndex(index, table.size());
+    }
+
+    private static boolean inRange(VarkaVectorIR index, int size) {
+      return totalIndex(index, size)
+          || (index instanceof GuardedRange g && g.mode() == Overflow.FAIL && g.lo() >= 0
+              && g.hi() < size);
+    }
+
+    private static boolean totalIndex(VarkaVectorIR index, int size) {
+      if (!(index instanceof NarrowLane n) || n.target() != LaneType.INT
+          || !(n.child() instanceof BitOp b) || b.op() != BitOpKind.AND) {
+        return false;
+      }
+      return (b.left() instanceof WordConst l && l.value() >= 0 && l.value() < size)
+          || (b.right() instanceof WordConst r && r.value() >= 0 && r.value() < size);
+    }
+
+    /** The table as {@code hex,hex,...}, for the canonical form: every bit of every entry. */
+    String renderTable() {
+      StringBuilder out = new StringBuilder();
+      for (int i = 0; i < table.size(); i++) {
+        if (i > 0) {
+          out.append(',');
+        }
+        out.append(Long.toHexString(table.get(i)));
+      }
+      return out.toString();
+    }
+
+    @Override
+    public VarkaNodeProps props() {
+      // The spill, the gather and the clamp: a few lane calls, and a node that is valid where
+      // its index is.
+      return new VarkaNodeProps(NEVER, false, STRICT, indexIsTotal() ? 2 : 4,
+          getClass().getSimpleName() + (indexIsTotal() ? "/total" : "/clamped"),
+          FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+  }
+
+  /**
    * Java's floating remainder {@code dividend % divisor} over the double lane, Spark's
    * {@code %}, {@code mod} and {@code try_mod} and each step of its {@code pmod}: the truncating
    * remainder, exact, with the dividend's sign, a zero result included; NaN for a NaN operand or
@@ -2527,21 +2642,31 @@ public sealed interface VarkaVectorIR
   /**
    * A {@code DOUBLE} vector whose rare lanes a per-lane call finishes: a lane where
    * {@code vector} is null is null; a valid lane of {@code vector} where {@code rare} is known
-   * true is {@code fn(left[k], right[k])}, the call {@link MathBinary} makes; every other lane
-   * is {@code vector}'s. Its validity is the vector's, so no precondition ties {@code rare}'s
+   * true is {@code fn(left[k], right[k])}, the call {@link MathBinary} makes, or {@code
+   * fn(left[k])}, the call {@link MathUnary} makes, for a one-operand {@code fn}; every other
+   * lane is {@code vector}'s. Its validity is the vector's, so no precondition ties {@code rare}'s
    * operands to {@code left} and {@code right}: the lowering ANDs the known-true word with the
    * vector's, and a lane whose vector is null is never called. The node exists so that the call
    * is made only on the rare lanes, which an {@link IfElse} over a {@link MathBinary} arm would
    * not say: every reader of the IR (the reference evaluator, the range analysis, the SMT walk)
    * then sees that meaning. {@code fn} takes two operands; {@code vector}, {@code left} and
    * {@code right} are {@code DOUBLE}; {@code rare} is read at the {@code DOUBLE} lane.
+   *
+   * <p>A one-operand {@code fn} holds its one operand in both {@code left} and {@code right}
+   * ({@link #unary}), so every reader of the node sees the same four children. This is the
+   * shape dispatch of a port (VARKA-760): {@code vector} is the port's ordinary body, computed
+   * in every lane, and {@code rare} the lanes it is not valid on, which the call answers.
    */
   record MathFinish(MathFn fn, Cond rare, VarkaVectorIR vector, VarkaVectorIR left,
       VarkaVectorIR right, int hash) implements VarkaVectorIR {
     @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public MathFinish {
-      if (!fn.binary()) {
-        throw VarkaErrors.illegalArgument(fn + " takes one operand, a MathUnary's");
+      if (!fn.binary() && !left.equals(right)) {
+        throw VarkaErrors.illegalArgument(fn + " takes one operand: a finish holds it as both "
+            + "its left and its right");
+      }
+      if (!fn.laneCall()) {
+        throw VarkaErrors.illegalArgument(fn + " is a lanewise operator, which no call finishes");
       }
       if (vector.laneType() != LaneType.DOUBLE || left.laneType() != LaneType.DOUBLE
           || right.laneType() != LaneType.DOUBLE) {
@@ -2554,6 +2679,12 @@ public sealed interface VarkaVectorIR
             "a finish's condition is read at the DOUBLE lane, not " + rare.laneType());
       }
       hash = hashOf(fn, rare, vector, left, right);
+    }
+
+    /** A finish by the one-operand {@code fn}: its operand is both left and right. */
+    public static MathFinish unary(MathFn fn, Cond rare, VarkaVectorIR vector,
+        VarkaVectorIR operand) {
+      return new MathFinish(fn, rare, vector, operand, operand);
     }
 
     public MathFinish(MathFn fn, Cond rare, VarkaVectorIR vector, VarkaVectorIR left,
@@ -4020,6 +4151,7 @@ public sealed interface VarkaVectorIR
       case MathUnary n -> "(math:" + n.fn().name() + " " + kid.apply(n.child()) + ")";
       case Fma n -> "(fma " + kid.apply(n.a()) + " " + kid.apply(n.b()) + " "
           + kid.apply(n.c()) + ")";
+      case TableLookup n -> "(lookup " + kid.apply(n.index()) + " " + n.renderTable() + ")";
       case FloatRemainder n -> "(frem " + kid.apply(n.dividend()) + " "
           + kid.apply(n.divisor()) + ")";
       case MathBinary n -> "(math2:" + n.fn().name() + " " + kid.apply(n.left()) + " "
@@ -4161,6 +4293,8 @@ public sealed interface VarkaVectorIR
       case MathUnary n -> "(math:" + n.fn().name() + " " + lineOf.applyAsInt(n.child()) + ")";
       case Fma n -> "(fma " + lineOf.applyAsInt(n.a()) + " " + lineOf.applyAsInt(n.b()) + " "
           + lineOf.applyAsInt(n.c()) + ")";
+      case TableLookup n -> "(lookup " + lineOf.applyAsInt(n.index()) + " " + n.table().size()
+          + " entries)";
       case FloatRemainder n -> "(frem " + lineOf.applyAsInt(n.dividend()) + " "
           + lineOf.applyAsInt(n.divisor()) + ")";
       case MathBinary n -> "(math2:" + n.fn().name() + " " + lineOf.applyAsInt(n.left()) + " "
@@ -4490,6 +4624,81 @@ public sealed interface VarkaVectorIR
     return same;
   }
 
+  /**
+   * A table that makes equal nodes one object: {@link #intern} returns, for a node, the table's
+   * node of its structure, with every child interned first, so that two equal subtrees built
+   * apart - the same expression in two entries of a projection, or one lowering that builds a
+   * subtree twice - become one DAG.
+   *
+   * <p>A record's {@code equals} on two equal nodes that share no object walks every path
+   * between them, which at a fan-out of two a level doubles with every level (the
+   * {@link #sameStructure} note, VARKA-630); every hash set the planning walks keep meets such a
+   * pair when a node reaches the set a second time from another entry. Interned, the pair is one
+   * object and the set's identity test ends it. Each node is visited once and compared once, with
+   * children that are already the table's, so a comparison costs the node's own components.
+   *
+   * <p>One table serves one compile (an entry pass or a predicate pass). It is not rolled back
+   * when an entry is declined: it holds every node of every entry the pass classified, those of a
+   * declined entry too, and a later entry may share a node object with one. That is harmless,
+   * since the nodes are equal by structure, and the table is dropped with the pass. A node a
+   * constructor refuses over its interned children stays as it was and is not entered in the
+   * table, so a later equal node is not mistaken for it; {@link #refusals} counts them, and a
+   * test pins that no node type is refused.
+   *
+   * <p>The table is keyed by the node's class as well as its record: a one-child node hashes as
+   * its child does (the {@code CanonicalFloat} note), so {@code Year(x)}, {@code Month(x)} and
+   * {@code x} would share a bucket of the plain table.
+   */
+  final class Interner {
+    private final IdentityHashMap<VarkaVectorIR, VarkaVectorIR> done = new IdentityHashMap<>();
+    private final HashMap<Key, VarkaVectorIR> canonical = new HashMap<>();
+    private int refusals;
+
+    /** A node with its class, so that nodes that hash alike but differ in kind do not collide. */
+    private record Key(Class<?> type, VarkaVectorIR node) {
+    }
+
+    /** How many nodes a constructor refused to rebuild over interned children. */
+    int refusals() {
+      return refusals;
+    }
+
+    // The identity test is the point: a child the table already holds is unchanged.
+    @SuppressWarnings("ReferenceEquality")
+    public VarkaVectorIR intern(VarkaVectorIR node) {
+      VarkaVectorIR known = done.get(node);
+      if (known != null) {
+        return known;
+      }
+      VarkaVectorIR[] kids = childrenOf(node);
+      VarkaVectorIR rebuilt = node;
+      boolean refusedRebuild = false;
+      if (kids.length > 0) {
+        boolean changed = false;
+        for (int i = 0; i < kids.length; i++) {
+          VarkaVectorIR kid = intern(kids[i]);
+          changed |= kid != kids[i];
+          kids[i] = kid;
+        }
+        if (changed) {
+          try {
+            rebuilt = withChildren(node, kids);
+          } catch (IllegalArgumentException refused) {
+            rebuilt = node;
+            refusedRebuild = true;
+            refusals++;
+          }
+        }
+      }
+      VarkaVectorIR result = rebuilt;
+      if (!refusedRebuild) {
+        result = canonical.computeIfAbsent(new Key(rebuilt.getClass(), rebuilt), k -> k.node());
+      }
+      done.put(node, result);
+      return result;
+    }
+  }
+
   /** {@link #sameStructure} over two lists of the same length, in order. */
   static boolean sameStructure(List<VarkaVectorIR> a, List<VarkaVectorIR> b) {
     if (a.size() != b.size()) {
@@ -4571,6 +4780,7 @@ public sealed interface VarkaVectorIR
       case BitCount n -> new VarkaVectorIR[] {n.child()};
       case MathUnary n -> new VarkaVectorIR[] {n.child()};
       case Fma n -> new VarkaVectorIR[] {n.a(), n.b(), n.c()};
+      case TableLookup n -> new VarkaVectorIR[] {n.index()};
       case FloatRemainder n -> new VarkaVectorIR[] {n.dividend(), n.divisor()};
       case MathBinary n -> new VarkaVectorIR[] {n.left(), n.right()};
       case MathFinish n ->
@@ -4668,6 +4878,7 @@ public sealed interface VarkaVectorIR
       case BitCount n -> new BitCount(children[0]);
       case MathUnary n -> new MathUnary(n.fn(), children[0]);
       case Fma n -> new Fma(children[0], children[1], children[2]);
+      case TableLookup n -> new TableLookup(children[0], n.table());
       case FloatRemainder n -> new FloatRemainder(children[0], children[1]);
       case MathBinary n -> new MathBinary(n.fn(), children[0], children[1]);
       case MathFinish n ->

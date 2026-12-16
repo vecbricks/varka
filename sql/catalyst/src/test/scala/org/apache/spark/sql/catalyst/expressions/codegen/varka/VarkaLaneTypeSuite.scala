@@ -131,6 +131,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     // word constant are on the long lane by their records (VARKA-360).
     assert(everyIntNode.map(_.getClass).toSet + classOf[WidenLane] + classOf[MathUnary] +
       classOf[MathBinary] + classOf[MathFinish] + classOf[Fma] + classOf[FloatRemainder] +
+      classOf[TableLookup] +
       classOf[RoundToIntegral] + classOf[RoundToScale] +
       classOf[CanonicalFloat] +
       classOf[DecimalColumn] + classOf[DecimalWord] + classOf[WidenDecimal] +
@@ -526,6 +527,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "MathUnary" => new MathUnary(MathFn.SQRT, c)
         case "Fma" => new Fma(c, l, c)
         case "FloatRemainder" => new FloatRemainder(c, c)
+        case "TableLookup" => new TableLookup(new NarrowLane(new BitOp(BitOpKind.AND, c,
+          new WordConst(1, LaneType.LONG))), java.util.List.of(0L, 1L))
         case "MathBinary" => new MathBinary(MathFn.POW, c, c)
         case "MathFinish" =>
           new MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT, c, c), c, c, c)
@@ -582,6 +585,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     val atLong = buildable.filter(_._1 == LaneType.LONG).map(_._2).toSet
     val atInt = buildable.filter(_._1 == LaneType.INT).map(_._2).toSet
     assert(atInt + "MathUnary" + "MathBinary" + "MathFinish" + "Fma" + "FloatRemainder" +
+      "TableLookup" +
       "RoundToIntegral" + "RoundToScale" +
       "CanonicalFloat" ===
       types.map(_.getSimpleName).toSet - "DecimalWord" - "WideMul" - "WordConst" -
@@ -633,7 +637,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "DecimalColumn", "DecimalWord", "NullValue", "WidenDecimal", "InterleaveDecimal",
       "ConvertLane", "CrossLane",
       "HashStep", "CanonicalBits", "ReinterpretLane", "WideMul", "WordConst", "ScaleDown",
-      "PairMul"),
+      "PairMul", "TableLookup"),
       "the long lane serves the lane-generic subset, VARKA-88's division, VARKA-102's guard, " +
         "the two conversions, which build over the other lane's child whatever the row, " +
         "VARKA-335's bitwise operations, VARKA-336's null-safe equality, VARKA-460's " +

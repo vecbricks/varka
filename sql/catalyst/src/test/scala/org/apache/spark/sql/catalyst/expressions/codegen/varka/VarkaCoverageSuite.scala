@@ -269,6 +269,30 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     s"INTERVAL '${if (months < 0) "-" else ""}${magnitude / 12}-${magnitude % 12}' YEAR TO MONTH"
   }
 
+  /**
+   * The rows whose double product of the months and {@code factor} rounds HALF_UP into the int:
+   * the domain is each row's own product, not the factor alone, so a batch of one row holding a
+   * small month count and a large factor is inside it, as the guard answers it. NaN, which the
+   * comparison leaves false, and the infinities are outside.
+   */
+  private def ymProductDomain(factor: String): String =
+    s"CAST(ym AS INT) * $factor > ${Int.MinValue}.0D - 0.5D AND " +
+      s"CAST(ym AS INT) * $factor < ${Int.MaxValue}.0D + 0.5D"
+
+  /**
+   * The rows whose double quotient of the months by {@code divisor} rounds HALF_UP into the int:
+   * each row's own quotient, as {@link #ymProductDomain} does for the product, so a batch of one
+   * row with a large divisor is inside it as the guard answers it. A zero divisor (the quotient
+   * is infinite or NaN, and ANSI's {@code /} would raise on it, so it is cut out first), NaN and
+   * the infinite quotients are outside. A null count is unknown whatever the divisor, since
+   * Spark answers it null before dividing.
+   */
+  private def ymQuotientDomain(divisor: String): String = {
+    val q = s"CAST(ym AS INT) / $divisor"
+    s"CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN $divisor = 0.0D THEN false ELSE " +
+      s"$q > ${Int.MinValue}.0D - 0.5D AND $q < ${Int.MaxValue}.0D + 0.5D END"
+  }
+
   private val dayLimit = VarkaChrono.INTERVAL_DAY_LIMIT_DAYS
   private val minMonths = VarkaChrono.MONTH_ARITH_MIN_MONTHS
   private val maxMonths = VarkaChrono.MONTH_ARITH_MAX_MONTHS
@@ -565,6 +589,35 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_add(d3810, d3810b)", "TRY's store is the same"))))
 
   /**
+   * The interval rows of the floating arithmetic family (VARKA-342): a year-month or day-time
+   * interval times a FLOAT or DOUBLE factor, and a year-month one over it. In a method, so the
+   * suite's constructor stays within the JVM's 64 KB method limit.
+   */
+  private def intervalScalingRows: Seq[Row] = Seq(
+    Row("ym * x", "the double product, guarded to the doubles whose HALF_UP fits the int, "
+      + "truncated by D2I and stepped away from zero at a half; outside the guard, NaN and the "
+      + "infinities among it, the batch declines, as Spark raises",
+      domain = Some(ymProductDomain("x"))),
+    Row("ym * f", "the float factor widened exactly, then the same rounding",
+      domain = Some(ymProductDomain("CAST(f AS DOUBLE)"))),
+    Row("ym * 0.5D", "a literal factor, every odd month count a tie",
+      domain = Some(s"ym BETWEEN ${ymLiteral(Int.MinValue)} AND " +
+        s"${ymLiteral(Int.MaxValue)}")),
+    Row("dt * x", "the long count's double product, guarded to the doubles whose HALF_UP fits "
+      + "the long, truncated by D2L and stepped away from zero at a half; each row's own "
+      + "product is the bound (Spark's try_multiply is null where the row engine raises), as "
+      + "a batch of one row sees it",
+      domain = Some(tryDomain("try_multiply(dt, x)", "dt", "x"))),
+    Row("dt * f", "the float factor widened exactly, then the same",
+      domain = Some(tryDomain("try_multiply(dt, f)", "dt", "f"))),
+    Row("ym / x", "the double quotient, rounded to the months by HALF_UP; a zero divisor of "
+      + "either sign declines its batch",
+      domain = Some(ymQuotientDomain("x"))),
+    Row("ym / f", "the float divisor widened exactly, then the same",
+      domain = Some(ymQuotientDomain("CAST(f AS DOUBLE)")))
+  )
+
+  /**
    * Java's floating remainder (VARKA-346, part 346a): one floor and one FMA, exact while the
    * quotient's magnitude is below 2^53, past which the batch declines; the zero divisor is the
    * division's test, null under the legacy mode and TRY and raised under ANSI. In a method, so
@@ -784,6 +837,11 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(s"d38s0 BETWEEN -$guard AND $guard AND "
           + tryDomain("try_add(d38s0, d38s10)", "d38s0", "d38s10"))))))
   }
+
+  // Under wideConversionForm=MAGIC the BIGINT cast of a double or float is the bounded D2L, whose
+  // guard declines a batch past 2^51 (about 2.25E15), so its domain lies inside that window.
+  // The records are written at the defaults; the sql harness swaps in its run's bound.
+  private val bigintCastBound: String = VarkaMatrixRuns.bigintCastBound(VarkaMatrixRuns.CREDIT)
 
   private val families: Seq[Family] = Seq(
     Family("Day arithmetic", predicates = false, Seq(
@@ -1811,21 +1869,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("signum(ym)", "the months' sign as a double: (m > 0) - (m < 0) on the int lane, then "
         + "I2D, so a zero is +0.0 and a null null"),
       Row("signum(dt)", "the microseconds' sign on the long lane, narrowed to the int lane, then "
-        + "I2D: no conversion from a long"),
-      Row("ym * x", "the double product, guarded to the doubles whose HALF_UP fits the int, "
-        + "truncated by D2I and stepped away from zero at a half; outside the guard, NaN and the "
-        + "infinities among it, the batch declines, as Spark raises",
-        domain = Some("x BETWEEN -0.5D AND 0.5D")),
-      Row("ym * f", "the float factor widened exactly, then the same rounding",
-        domain = Some("f BETWEEN -0.5F AND 0.5F")),
-      Row("ym * 0.5D", "a literal factor, every odd month count a tie",
-        domain = Some(s"ym BETWEEN ${ymLiteral(Int.MinValue)} AND " +
-          s"${ymLiteral(Int.MaxValue)}")),
-      Row("dt * x", "the long count's double product, guarded to the doubles whose HALF_UP fits "
-        + "the long, truncated by D2L and stepped away from zero at a half",
-        domain = Some("x BETWEEN -0.5D AND 0.5D")),
-      Row("dt * f", "the float factor widened exactly, then the same",
-        domain = Some("f BETWEEN -0.5F AND 0.5F"))))) ++
+        + "I2D: no conversion from a long")) ++ intervalScalingRows)) ++
       remainderFamilies ++ Seq(
     // The rounding functions (VARKA-344): rint is the 2^52 construction, exact in every mode;
     // floor and ceil of a bigint are the operand and of an int its widening to a bigint, exact
@@ -1924,7 +1968,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("cbrt(x)", "exact: a per-lane Math.cbrt call, the host's answer as Spark's",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.CBRT)))),
       Row("sinh(x)", "exact: a per-lane Math.sinh call, as Spark's code makes; under "
-        + "mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25",
+        + "mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25; under "
+        + "mathPortDispatch, its |x| < 22 body with Math.sinh finishing only the other lanes",
         math = Some(MathCell(exactForms(2), portArm = true,
           operator = Some(VarkaMathBinding.Operator.SINH)))),
       Row("cosh(x)", "exact: a per-lane Math.cosh call, as Spark's code makes; under "
@@ -2114,11 +2159,11 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some("x BETWEEN -100.0D AND 100.0D")),
       Row("CAST(x AS BIGINT)", "the integer assembled from the bits at emit level 2; a value "
         + "past the long range declines its batch",
-        domain = Some("x BETWEEN -9.0E18 AND 9.0E18")),
+        domain = Some(s"x BETWEEN -$bigintCastBound AND $bigintCastBound")),
       Row("try_cast(x AS BIGINT)", "null past the long range and at a NaN; 2^63 saturates as "
         + "Spark reads Long.MaxValue"),
       Row("CAST(f AS BIGINT)", "the float widened exactly, then the same",
-        domain = Some("f BETWEEN -9.0E18F AND 9.0E18F")),
+        domain = Some(s"f BETWEEN -${bigintCastBound}F AND ${bigintCastBound}F")),
       Row("try_cast(f AS BIGINT)", "the float twin"))),
     // Conditions of two kinds in one kernel (VARKA-343 2.2.1): each condition off the meeting
     // lane - LONG, else DOUBLE, else INT, else FLOAT - crossed to it, by VectorMask.cast at one

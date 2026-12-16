@@ -78,6 +78,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Las
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
@@ -256,6 +257,19 @@ final class Analysis {
    */
   final Map<InRanges, String> rangeTables = new LinkedHashMap<>();
 
+  /**
+   * The static {@code double[]} each distinct {@link TableLookup} table is held in, by its bits,
+   * under the field name the class declares it under; filled by {@code analyze}, declared and
+   * initialised by the class builder beside {@link #rangeTables}, read by the emission. Two
+   * lookups of one table share a field.
+   */
+  final Map<List<Long>, String> lookupTables = new LinkedHashMap<>();
+
+  /** Whether some lookup of this kernel gathers, which gives each body its index spill. */
+  boolean lookupGathers() {
+    return !lookupTables.isEmpty() && VarkaTableLookup.gather(options, lanes);
+  }
+
   /** The class being built, which the range tables are fields of; set by the class builder. */
   java.lang.constant.ClassDesc owner;
   /**
@@ -286,7 +300,10 @@ final class Analysis {
    * a narrow widening has no lowering as a value under a long kernel, so an equal node read as a
    * value elsewhere is not admitted here. The guard against such a read is the plan's
    * ({@code VarkaKernelPlan.loweredAtLong}); the walk skips a node equal to one it analyzed, so
-   * this set is the second line, not the first.
+   * this set is the second line, not the first. Interning (VarkaVectorIR.Interner) makes equal
+   * widenings of two entries one object, so a value read of one in another entry would find it
+   * here; that read is refused before this walk, per root, by the plan, which gives a narrow
+   * widening no role a reader takes (VarkaVectorIRSharingSuite pins it).
    */
   private final Set<VarkaVectorIR> validityOnlyWidenings =
       Collections.newSetFromMap(new IdentityHashMap<>());
@@ -1057,6 +1074,7 @@ final class Analysis {
         case MathUnary n -> { }
         case Fma n -> { }
         case FloatRemainder n -> refuse(node, Refusal.REMAINDER_BAND);
+        case TableLookup n -> { }
         case MathBinary n -> { }
         case MathFinish n -> { }
         case RoundToScale n -> {
@@ -1302,12 +1320,88 @@ final class Analysis {
   }
 
   boolean hasScratch() {
-    return !materialized.isEmpty();
+    return !materialized.isEmpty() || !stripPlan().isEmpty();
   }
 
   /** What {@code VarkaFusedKernel.scratchBytesPerRow()} returns for this emission. */
   int scratchBytesPerRow() {
-    return materialized.size() * SCRATCH_VECTORS * (int) lane.byteStride;
+    return (materialized.size() * SCRATCH_VECTORS + stripPlanes()) * (int) lane.byteStride;
+  }
+
+  /**
+   * A per-lane call run as a scalar strip (VARKA-784): its {@code level}, one more than the
+   * highest level of a strip call below it, and its first {@code plane} of the strip's scratch,
+   * counted from the first plane after the materialized prefixes'. A two-operand call has two
+   * planes, the second its right operand's, and its result is written over the first.
+   */
+  record StripCall(VarkaVectorIR node, int level, int plane, boolean binary) {}
+
+  private Map<VarkaVectorIR, StripCall> stripCache = Map.of();
+  private int stripCacheNodes = -1;
+
+  /**
+   * The kernel's strip calls, in topological order, or none: the option is off, or the kernel is
+   * not one whose dense loop the strip rewrites (a baked lane count of a 64-bit lane, one lane,
+   * one int group an iteration). Which bodies run them is {@link Slots#strip}'s question.
+   */
+  Map<VarkaVectorIR, StripCall> stripPlan() {
+    if (stripCacheNodes == topoOrder.size()) {
+      return stripCache;
+    }
+    Map<VarkaVectorIR, StripCall> calls = new java.util.LinkedHashMap<>();
+    // Not in a kernel with a condition: a stage walks a call's operand alone, so a guard under an
+    // arm would meet the arm's condition unstored, and an arm condition holding a call would read
+    // a plane its scalar loop has not filled (VARKA-784.md 3.4).
+    if (options.stripCalls() && lanes != 0 && lane.bits == Long.SIZE && !mixed()
+        && narrowGroups() == 1 && topoOrder.stream().noneMatch(n -> n instanceof Cond)) {
+      Map<VarkaVectorIR, Integer> deepest = new HashMap<>();
+      int plane = 0;
+      for (VarkaVectorIR node : topoOrder) {
+        int below = 0;
+        for (VarkaVectorIR child : childrenOf(node)) {
+          below = Math.max(below, deepest.getOrDefault(child, 0));
+        }
+        boolean binary = node instanceof VarkaVectorIR.MathBinary;
+        boolean call = binary || (node instanceof VarkaVectorIR.MathUnary m && m.fn().laneCall());
+        if (call) {
+          calls.put(node, new StripCall(node, below + 1, plane, binary));
+          plane += binary ? 2 : 1;
+          below++;
+        }
+        deepest.put(node, below);
+      }
+    }
+    stripCache = calls;
+    stripCacheNodes = topoOrder.size();
+    return calls;
+  }
+
+  /** The planes of scratch the strip calls take, per row of the lane's stride. */
+  int stripPlanes() {
+    int planes = 0;
+    for (StripCall call : stripPlan().values()) {
+      planes += call.binary() ? 2 : 1;
+    }
+    return planes;
+  }
+
+  /**
+   * The rows of one chunk of the strip loop: the largest power of two whose planes, eight bytes a
+   * row each, fill at most {@link #STRIP_L1_BYTES}, and at least 64 rows (or the lane count, if
+   * larger). Baked into the loop, so a kernel's chunk is a fact of its shape.
+   */
+  int stripChunk() {
+    int perRow = 8 * Math.max(1, stripPlanes());
+    int rows = Integer.highestOneBit(Math.max(1, STRIP_L1_BYTES / perRow));
+    return Math.max(Math.max(rows, 64), Integer.highestOneBit(lanes));
+  }
+
+  /** Half of a 32 KiB L1 data cache, which a strip's planes may fill (VARKA-784.md 3.3). */
+  static final int STRIP_L1_BYTES = 16 * 1024;
+
+  /** The first plane of the strip's scratch: the planes of the materialized prefixes precede it. */
+  int stripBasePlane() {
+    return materialized.size() * SCRATCH_VECTORS;
   }
 
   int scratchParam() {
@@ -1829,9 +1923,15 @@ final class Analysis {
       // So does the fused multiply-add, over its three operands.
       case Fma n -> analyzeOp(node, false, n.a(), n.b(), n.c());
       case FloatRemainder n -> analyzeOp(node, false, n.dividend(), n.divisor());
+      case TableLookup n -> {
+        // One static table per distinct table, named in the order the tables are met.
+        lookupTables.computeIfAbsent(n.table(), k -> "TABLE" + lookupTables.size());
+        analyzeOp(node, false, n.index());
+      }
       // And the two-operand call, over both.
       case MathBinary n -> analyzeOp(node, false, n.left(), n.right());
       // The finish, over its vector, its condition and its two call operands.
+      // The rare condition is the second child: FINISH_RARE_CHILD.
       case MathFinish n -> analyzeOp(node, false, n.vector(), n.rare(), n.left(), n.right());
       case RoundToIntegral n -> analyzeOp(node, false, n.child());
       case RoundToScale n -> analyzeOp(node, false, n.child());
@@ -1986,15 +2086,18 @@ final class Analysis {
     }
   }
 
+  /** The position of a {@code MathFinish}'s rare condition among the children analyzeOp gets. */
+  private static final int FINISH_RARE_CHILD = 1;
+
   /**
-   * Whether {@code child} is {@code node}'s finish condition, the one child of a {@code MathFinish}
-   * that is a condition by design. The test is identity, not {@code equals}: a record compares by
-   * value, so a vector or an operand equal in value to the condition must still be checked.
+   * Whether the child at {@code index} is {@code node}'s finish condition, the one child of a
+   * {@code MathFinish} that is a condition by design. The test is the child's position, not its
+   * value or its identity: a vector or an operand equal to the condition must still be checked,
+   * and the interner (VarkaVectorIR.Interner) makes equal nodes one object, so identity would
+   * exempt an operand equal to the condition too.
    */
-  // Identity on purpose: the exempt child is that very node, not one equal to it in value.
-  @SuppressWarnings("ReferenceEquality")
-  private static boolean isFinishCondition(VarkaVectorIR node, VarkaVectorIR child) {
-    return node instanceof MathFinish f && child == f.rare();
+  private static boolean isFinishCondition(VarkaVectorIR node, int index) {
+    return node instanceof MathFinish && index == FINISH_RARE_CHILD;
   }
 
   /**
@@ -2012,7 +2115,8 @@ final class Analysis {
     long set = 0L;
     int maxChildHeight = 0;
     boolean childSkips = false;
-    for (VarkaVectorIR child : children) {
+    for (int index = 0; index < children.length; index++) {
+      VarkaVectorIR child = children[index];
       // Value children of value ops and of Compare must not be conditions; the ops whose
       // condition children are legal carry them in Cond-typed record fields already, except
       // IsNotNull and IsNull, whose one child is a column or a condition (their arm in analyze
@@ -2024,7 +2128,7 @@ final class Analysis {
           && !(node instanceof BoolCompare) && !(node instanceof CondIf)
           && !(node instanceof BoolNullSafeEq) && !(node instanceof CondValue)
           && !(node instanceof BoolOutput)
-          && !isFinishCondition(node, child)) {
+          && !isFinishCondition(node, index)) {
         requireValue(child, "child of " + node.getClass().getSimpleName());
       }
       // A boolean output writes the output's two bitmaps itself, so it is a root or nothing.

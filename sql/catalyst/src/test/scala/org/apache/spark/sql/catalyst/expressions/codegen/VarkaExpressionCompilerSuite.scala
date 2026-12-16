@@ -1675,9 +1675,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(declineReason(DivideYMInterval(ymm, Literal(2L)), withIntervals) ===
       "interval divisor of type bigint takes LongMath.divide, which the int lane does not " +
         "lower")
-    // A floating divisor is part 342q's.
-    assert(declineReason(DivideYMInterval(ymm, Literal(2.5d)), withIntervals) ===
-      quotientByFloatingReason)
+    // A floating divisor needs no emit level: I2D and D2I are exact at every one.
+    assert(VarkaExpressionCompiler.compile(
+      Seq(out(DivideYMInterval(ymm, Literal(2.5d)))), withIntervals).isPresent)
     assert(declineReason(DivideYMInterval(ymm, Literal(BigDecimal("2.5"))), withIntervals) ===
       "interval divisor of type decimal(2,1) is not an integral literal")
     assert(declineReason(DivideYMInterval(ymm, i), withIntervals) ===
@@ -1801,11 +1801,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val unknown = declineReason(MultiplyDTInterval(dt, Literal(2.5d)), withLong)
     assert(VarkaMatrixRuns.isUnknownLevelDecline(unknown), unknown)
     assert(declineReason(DivideDTInterval(dt, Literal(2.5d)), withLong) ===
-      quotientByFloatingReason)
+      "a day-time interval quotient by a floating factor (row 342, part 342q)")
   }
-
-  private val quotientByFloatingReason =
-    "an interval quotient by a floating factor (row 342, part 342q)"
 
   test("a literal day shift fuses at the bound and declines one day past it") {
     assert(fuses(Year(DateAdd(d, Literal(shiftHi)))))
@@ -3894,6 +3891,43 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(reasons(e, twoLane).isEmpty, e)
       assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
     }
+  }
+
+  test("a day-time interval cast to BIGINT declines at a sub-day end field on a two-lane host") {
+    // A sub-day end field guards its dividend to 2^52 microseconds before the constant division,
+    // and that guard's long-lane mask runs the Vector API's Java fallback at two lanes, where
+    // the cast ran slower than the row path, 0.60x and 0.50x (VARKA-729). The DAY end divides
+    // exactly with no guard, which measured a win there (VARKA-709), and keeps fusing.
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    val dts = Seq(
+      DayTimeIntervalType(DayTimeIntervalType.DAY, DayTimeIntervalType.SECOND),
+      DayTimeIntervalType(DayTimeIntervalType.DAY, DayTimeIntervalType.HOUR),
+      DayTimeIntervalType(DayTimeIntervalType.DAY, DayTimeIntervalType.MINUTE),
+      DayTimeIntervalType(DayTimeIntervalType.HOUR),
+      DayTimeIntervalType(DayTimeIntervalType.MINUTE, DayTimeIntervalType.SECOND),
+      DayTimeIntervalType(DayTimeIntervalType.MINUTE),
+      DayTimeIntervalType(DayTimeIntervalType.SECOND))
+      .zipWithIndex.map { case (t, k) => AttributeReference("dtx" + k, t)() }
+    val dayEnd = AttributeReference("dt_day",
+      DayTimeIntervalType(DayTimeIntervalType.DAY))()
+    def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), (withLong ++ dts) :+ dayEnd,
+        VarkaEmitOptions.DEFAULTS, admission).asScala.values.map(_.reason).toSeq
+    for (a <- dts) {
+      val e = Cast(a, LongType)
+      assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_DAY_TIME_CAST_REASON), e)
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+    // The narrower targets read the same quotient and add their own range guard, which the
+    // 128-bit baseline has not measured: they keep fusing at both widths.
+    for (target <- Seq(IntegerType, ShortType, ByteType)) {
+      val e = Cast(dts.head, target)
+      assert(reasons(e, twoLane).isEmpty, e)
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+    val day = Cast(dayEnd, LongType)
+    assert(reasons(day, twoLane).isEmpty)
+    assert(reasons(day, VarkaAdmission.NO_HOST_REFUSAL).isEmpty)
   }
 
   test("a two-lane admission refuses a checked bigint and a decimal boolean in one projection") {

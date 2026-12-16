@@ -39,6 +39,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.LongFunction;
+import java.util.stream.DoubleStream;
 import java.util.stream.LongStream;
 
 import org.junit.jupiter.api.DisplayName;
@@ -85,10 +86,10 @@ import org.apache.spark.sql.types.IntegralType;
  * <p>Whether a form must fuse is the registers' word, not this class's: a form whose census entry
  * (or, for a cast, its form pair in {@code casts_fused.tsv}, which the compiler writes) marks the
  * type fused today must compile and agree; one it does not mark must decline, and is owed to the
- * rows the register names. The one exception is the {@code BIGINT} casts to {@code FLOAT} and
- * {@code DOUBLE}, which the compiler admits by the options' {@code useAVX} level and which this
- * class owes at the unknown level, whatever the register, written at
- * {@code VarkaMatrixRuns.CREDIT}, says ({@link CastPair#fusedIn}). A check whose
+ * rows the register names. The one exception is the casts between {@code BIGINT} and
+ * {@code FLOAT} or {@code DOUBLE}, both ways, which the compiler admits by the options'
+ * {@code useAVX} level and which this class owes at the unknown level, whatever the register,
+ * written at {@code VarkaMatrixRuns.CREDIT}, says ({@link CastPair#fusedIn}). A check whose
  * forms all hold passes; one with an owed form is cancelled naming the owners, after its fused
  * forms have run. A type the census marks fused in part for an operator (one band of it, as a
  * decimal at one scale) may do either: the form is held to the answers where it fuses and owed
@@ -186,6 +187,26 @@ public abstract class VarkaTypeConformance {
    */
   protected long[] castValues(String to) {
     return null;
+  }
+
+  /**
+   * For a floating suite, a cast to BIGINT's values inside the bounded {@code D2L} or {@code F2L}
+   * window, {@code |x| <= 2^51}: a batch past it is declined (VARKA-343, 343b2b). {@code null}
+   * where the cast has no window.
+   */
+  protected static long[] windowCastValues(String to, boolean single) {
+    if (!to.equals("bigint") || !VarkaMatrixRuns.BASE.convertsFallBack()
+        || VarkaMatrixRuns.BASE.wideConversionForm()
+            != VarkaEmitOptions.WideConversionForm.MAGIC) {
+      return null;
+    }
+    double w = single ? (float) VarkaConversionLowering.MAGIC_WINDOW
+        : VarkaConversionLowering.MAGIC_WINDOW;
+    double down = single ? Math.nextDown((float) w) : Math.nextDown(w);
+    double tiny = single ? Float.MIN_VALUE : Double.MIN_VALUE;
+    return DoubleStream.of(0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 1.5, -1.5, 2.5, 1e5 + 0.5, w, -w,
+        down, -down, tiny).mapToLong(v -> single ? Float.floatToRawIntBits((float) v)
+            : Double.doubleToRawLongBits(v)).toArray();
   }
 
   /**
@@ -1305,9 +1326,14 @@ public abstract class VarkaTypeConformance {
       // level (VARKA-343, part 343L). A cast to FLOAT or DOUBLE from a BIGINT or a DECIMAL
       // fuses there and at level 3, and declines at the unknown level, the defaults', where
       // the kernel plan refuses it (VarkaKernelPlan.conversionRefusal); there it is owed,
-      // whatever the register says (VARKA-350's decimal arm, 350b1).
-      if ((source.equals(DataTypes.LongType) || source instanceof DecimalType)
-          && (target.equals(DataTypes.FloatType) || target.equals(DataTypes.DoubleType))
+      // whatever the register says (VARKA-350's decimal arm, 350b1). The reverse, a FLOAT or
+      // DOUBLE to BIGINT, is the same: it fuses at the credit level, AVX2's included (343b2b),
+      // and declines at the unknown one, which may be a host's without AVX512DQ.
+      boolean floating = target.equals(DataTypes.FloatType) || target.equals(DataTypes.DoubleType);
+      boolean fromFloating = source.equals(DataTypes.FloatType)
+          || source.equals(DataTypes.DoubleType);
+      if (((source.equals(DataTypes.LongType) || source instanceof DecimalType) && floating
+              || fromFloating && target.equals(DataTypes.LongType))
           && VarkaMatrixRuns.BASE.levelUnknown()) {
         return false;
       }

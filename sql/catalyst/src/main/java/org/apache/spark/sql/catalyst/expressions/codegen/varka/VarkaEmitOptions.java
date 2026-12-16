@@ -700,6 +700,15 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        the emitter. The compiler declines where the port would box, not fit the budgets, or
  *        not be Spark's bits ({@code JDK 25}, where {@code Math.hypot} is fdlibm's)
  *        ({@code VARKA-345.md} 2.1, {@code VARKA-751.md}).
+ * @param mathPortDispatch whether the compiler builds the functions that have a dispatched
+ *        form, {@code sinh} today, as it ({@code VarkaMathPort.sinhDispatched}), whether or not
+ *        the function's own port flag is on: the port's ordinary body, with no overflow, window
+ *        or non-finite path, in every lane, and the library's call over only the lanes the body
+ *        does not cover ({@code VarkaVectorIR.MathFinish}), where the blended port computes every
+ *        path in every lane. Both answer {@code Math.sinh}'s bits wherever the compiler builds
+ *        them, JDK 25. Read by the compiler when it builds the node, never by the emitter, so
+ *        the forms are three trees and key apart by construction. False, the default, until the
+ *        dispatched form measures faster on the EPYC runners ({@code VARKA-760.md}).
  * @param decimalWideMulLow how a {@code WideMul}'s low word is lowered ({@code VARKA-361.md}
  *        2.1): {@link DecimalWideMulLow#LIMBS}, the default, from the limb network's own
  *        products, {@code (u << 32) | (p0 & M)}, every multiply a {@code vpmuludq} on x86;
@@ -718,6 +727,18 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        words included; form C builds its own sign words, which row 362's {@code decimalWideSign}
  *        owns. The compiler's own sign extension is not under it, since the compiler reads no
  *        emit option.
+ * @param stripCalls whether a dense loop body that holds per-lane library calls
+ *        ({@link VarkaVectorIR.MathFn#laneCall}) runs its rows in chunks and, per chunk, writes
+ *        each call's operand vector to scratch, runs a scalar loop of the call over the rows, and
+ *        loads the results back as vectors, so the vector loop carries no lane extraction or
+ *        insertion ({@code VARKA-784.md} 3.1). False, the default, keeps the unrolled
+ *        per-lane form of {@code VarkaVectorWalk.emitMathLaneCall}; the bits are the same. Test
+ *        only: no session configuration sets it.
+ * @param tableLookup how a {@code TableLookup} reads its table (VARKA-772): see
+ *        {@link TableLookupForm}. {@link TableLookupForm#AUTO}, the default, takes the gather
+ *        where {@link VarkaTableLookup#gatherPays} says it pays and the per-lane loads elsewhere;
+ *        the other two force a form, which the differential and the benchmark need. No other
+ *        node reads it.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -799,8 +820,11 @@ public record VarkaEmitOptions(
     boolean mathPortAtan,
     boolean mathPortAtan2,
     boolean mathPortHypot,
+    boolean mathPortDispatch,
     DecimalWideMulLow decimalWideMulLow,
-    DecimalSignWord decimalSignWord) {
+    DecimalSignWord decimalSignWord,
+    boolean stripCalls,
+    TableLookupForm tableLookup) {
 
   /**
    * The three mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
@@ -891,6 +915,16 @@ public record VarkaEmitOptions(
    * against zero and a choice.
    */
   public enum DecimalSignWord { ASHR, NEG_LSHR, BLEND }
+
+  /**
+   * How a {@code TableLookup} reads its table ({@link VarkaEmitOptions#tableLookup}): {@link
+   * #GATHER} spills the index vector to an {@code int[]} and loads the lanes with the Vector
+   * API's indexed load; {@link #LANES} extracts each lane's index and loads its entry with a
+   * scalar load, unrolled over the baked lane count; {@link #AUTO} is whichever
+   * {@link VarkaTableLookup#gatherPays} names for the kernel. The answers are the table's entries
+   * under each.
+   */
+  public enum TableLookupForm { AUTO, GATHER, LANES }
 
   /**
    * The AVX2 forms of {@code L2D} ({@code VarkaConversionLowering}). {@link #XOR_SPLIT}, the
@@ -1100,8 +1134,8 @@ public record VarkaEmitOptions(
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
           false, false, false, false, false,
           false, false, false, false, false,
-          false, false, false, false, false, false,
-          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR);
+          false, false, false, false, false, false, false,
+          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, false, TableLookupForm.AUTO);
 
   public VarkaEmitOptions {
     if (groupBudget < 1) {
@@ -1155,6 +1189,9 @@ public record VarkaEmitOptions(
     }
     if (decimalSignWord == null) {
       throw VarkaErrors.illegalArgument("decimalSignWord must not be null");
+    }
+    if (tableLookup == null) {
+      throw VarkaErrors.illegalArgument("tableLookup must not be null");
     }
     if (floatingFault == null) {
       throw VarkaErrors.illegalArgument("floatingFault must not be null");
@@ -1269,8 +1306,11 @@ public record VarkaEmitOptions(
       b.mathPortAtan = mathPortAtan;
       b.mathPortAtan2 = mathPortAtan2;
       b.mathPortHypot = mathPortHypot;
+      b.mathPortDispatch = mathPortDispatch;
       b.decimalWideMulLow = decimalWideMulLow;
       b.decimalSignWord = decimalSignWord;
+      b.stripCalls = stripCalls;
+      b.tableLookup = tableLookup;
     return b;
   }
 
@@ -1355,8 +1395,11 @@ public record VarkaEmitOptions(
     private boolean mathPortAtan;
     private boolean mathPortAtan2;
     private boolean mathPortHypot;
+    private boolean mathPortDispatch;
     private DecimalWideMulLow decimalWideMulLow;
     private DecimalSignWord decimalSignWord;
+    private boolean stripCalls;
+    private TableLookupForm tableLookup;
 
     private Builder() {
     }
@@ -1756,6 +1799,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder mathPortDispatch(boolean dispatch) {
+      this.mathPortDispatch = dispatch;
+      return this;
+    }
+
     public Builder decimalWideMulLow(DecimalWideMulLow form) {
       this.decimalWideMulLow = form;
       return this;
@@ -1763,6 +1811,16 @@ public record VarkaEmitOptions(
 
     public Builder decimalSignWord(DecimalSignWord form) {
       this.decimalSignWord = form;
+      return this;
+    }
+
+    public Builder stripCalls(boolean strip) {
+      this.stripCalls = strip;
+      return this;
+    }
+
+    public Builder tableLookup(TableLookupForm form) {
+      this.tableLookup = form;
       return this;
     }
 
@@ -1787,8 +1845,8 @@ public record VarkaEmitOptions(
           decimalLoad, decimalCheckShuffleFree, decimalIntLane, mathPortSinh, mathPortCosh,
           mathPortTanh, mathPortExp, mathPortExpm1, mathPortLog, mathPortLog10, mathPortLog1p,
           mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2, mathPortHypot,
-          decimalWideMulLow,
-          decimalSignWord);
+          mathPortDispatch, decimalWideMulLow,
+          decimalSignWord, stripCalls, tableLookup);
     }
   }
 
@@ -1867,6 +1925,10 @@ public record VarkaEmitOptions(
 
   public VarkaEmitOptions withMathPortHypot(boolean port) {
     return toBuilder().mathPortHypot(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortDispatch(boolean dispatch) {
+    return toBuilder().mathPortDispatch(dispatch).build();
   }
 
   public VarkaEmitOptions withChainCapLongBits(int bits) {
@@ -2140,6 +2202,16 @@ public record VarkaEmitOptions(
   /** The form of every partial product's sign word ({@link #decimalSignWord}). */
   public VarkaEmitOptions withDecimalSignWord(DecimalSignWord form) {
     return toBuilder().decimalSignWord(form).build();
+  }
+
+  /** Whether per-lane calls run as a scalar strip ({@link #stripCalls}). */
+  public VarkaEmitOptions withStripCalls(boolean strip) {
+    return toBuilder().stripCalls(strip).build();
+  }
+
+  /** How every {@code TableLookup} reads its table ({@link #tableLookup}). */
+  public VarkaEmitOptions withTableLookup(TableLookupForm form) {
+    return toBuilder().tableLookup(form).build();
   }
 
   public boolean isDefault() {
