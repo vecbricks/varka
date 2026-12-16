@@ -964,7 +964,7 @@ final class VarkaDecimalCompiler {
       // A cast that lowers the scale and cannot round up past the type's digits: the cast
       // coercion puts it over the operand of the finer scale when the common type is cut at 38
       // digits (`DecimalPrecisionTypeCoercion.widerDecimalType`), HALF_UP, as Spark's
-      // Decimal.changePrecision rounds (`VARKA-359.md` 10.6).
+      // Decimal.changePrecision rounds (`VARKA-359.md` 10.10).
       case Cast c when c.child().dataType() instanceof DecimalType from
           && cutsExactly(from, type) -> cutCast(c, from, type, inputs, literals, sink);
       case Cast c when DataTypes.LongType.equals(c.child().dataType()) ->
@@ -2167,7 +2167,8 @@ final class VarkaDecimalCompiler {
    * and a pair by at most 18 ({@link #pairTimesWord}). Each keeps the operand's bound of
    * {@code P - 1} digits at {@code s}, since Spark's rule gives a sum {@code P} digits, and a
    * cast's keeps every digit, so no rescale wraps: the guard is the operand's own bound
-   * (`VARKA-360.md` 2.4, class U). A pair rescaled by more than 18 digits declines. An operand
+   * (`VARKA-360.md` 2.4, class U). A pair rescaled by more than 18 digits, which has 19 digits at
+   * most, is {@link #pairTimesTwoWords}'s where nothing caps it. An operand
    * of negative scale declines first, a constant included, which would fold at {@code s}
    * otherwise: the class declines a negative scale everywhere (the milestone plan's 2.8).
    */
