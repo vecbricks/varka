@@ -309,7 +309,7 @@ public final class VarkaStripCallsSuite {
 
   /**
    * Shapes with a condition (VARKA-784b): {@code planes} is the strip's scratch, 0 where the plan
-   * declines the kernel, as {@link #aConditionAtItsCallsLevelDeclines} holds.
+   * declines the kernel, as {@link #conditionAtItsCallsLevelDeclines} holds.
    */
   private static final List<Shape> COND_SHAPES = List.of(
       new Shape("if (x > y) sin(x) else cos(y)",
@@ -453,7 +453,7 @@ public final class VarkaStripCallsSuite {
   @Test
   @DisplayName("a guard whose arm condition holds a call of the stage's level keeps the per-lane "
       + "form: the condition's plane is not filled when the stage runs")
-  void aConditionAtItsCallsLevelDeclines() {
+  void conditionAtItsCallsLevelDeclines() {
     Shape shape = COND_SHAPES.get(COND_SHAPES.size() - 1);
     var loaded = VarkaEmitterFixtures.load(
         VarkaEmitterFixtures.emit(shape.roots(), 2, 0, options(4, true)));
