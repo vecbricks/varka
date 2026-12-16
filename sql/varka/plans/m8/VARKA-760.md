@@ -167,3 +167,15 @@ arm 4 (the blended port, 4.9), arm 3 (the per-lane call).
 ## 9. Outcome
 
 *Filled when the measurement lands.*
+
+**16 December 2026, part 760b, built on `varka-760b-770` (no timing committed).** The class
+gains arm 6, `sinhDispatched` emitted under `mathPortDispatch=true`, held bit for bit to
+`StrictMath` on every class and left out with a note where the compiler would not build it (no
+AVX512DQ, so the 7763 and any AVX2 host; a JDK other than 25). Arm 5, the preview, keeps its
+label and place instead of being replaced as 6 says: renaming it would move a committed case
+name. `-Dvarka.bench.functions=sinh,cosh,tanh` limits a run to those functions, drawn as the
+whole run draws them; with the workflow's `sections` input the three sections splice into the
+committed 9V45 file, past `exp`'s unsettled section (m10 item 145). `cosh` and `tanh` have no
+emitted form, so their scoring (arm 5 against arm 4, per section 6.1) comes from the same run.
+Left: the 9V45 runs at 512 and 256 bits (the dispatch commands in the pull request), the scoring, and the
+default.
