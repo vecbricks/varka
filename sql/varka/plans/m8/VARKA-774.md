@@ -438,8 +438,15 @@ mechanism).
   under `mathPortDispatch`, with or without their own flag, where the options bake a double lane
   count. Unlike `sinh` it has no `convertsFallBack()` gate: the reduction is `D2I` and `I2D`,
   which x86 has at every level, so `isa=avx2` dispatches (a test compiles at `UseAVX` 2 and 3).
-* Why it was boxing: the blended body carries 107 vector call sites against the budget of 93, so
-  a vector holding a flagged lane left the inlined body; the dispatched body holds the main
-  path's calls only.
-* The measured allocation per pass, size and tests are in the pull request.
-
+* What the dry runs showed, which corrects 774c's reading. The 24 to 36 MB a pass on the
+  special classes of 774c's dry runs were a harness artefact: the dry run settled a kernel on the
+  ordinary class alone, so a kernel whose finish holds a rare-lane branch carried it as a trap
+  and the first special lane deoptimized it into the interpreter, which boxes. With each class
+  settled before its allocation is read (this part's change to the dry run), the laptop's 256-bit
+  dry run reads 0 B on all four classes for the call, the blended port and the dispatched port
+  alike; `VarkaSinCosPortSuite`'s sampler (20,000 warm batches) read 0 B for the blended port
+  before this part. The dispatch is therefore not what removes an allocation; what it changes is
+  the body: the main path alone, no tiny arms, so a tiny or zero lane is a call. Whether that is
+  faster on the special classes is for 774c's EPYC runs, with `-Dvarka.bench.blendedSinCos=true`
+  as the before arm. CI's Build and option matrix verify the part; no local suite ran after the
+  last edit, and the 512-bit and `isa=avx2` dry runs were not taken.
