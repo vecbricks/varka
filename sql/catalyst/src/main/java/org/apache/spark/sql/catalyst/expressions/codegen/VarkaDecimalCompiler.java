@@ -966,7 +966,8 @@ final class VarkaDecimalCompiler {
       // digits (`DecimalPrecisionTypeCoercion.widerDecimalType`), HALF_UP, as Spark's
       // Decimal.changePrecision rounds (`VARKA-359.md` 10.10).
       case Cast c when c.child().dataType() instanceof DecimalType from
-          && cutsExactly(from, type) -> cutCast(c, from, type, inputs, literals, sink);
+          && cutsExactly(from, type) -> VarkaNodeCompiler.inFamily(VarkaFamily.DECIMAL_CAST,
+              () -> cutCast(c, from, type, inputs, literals, sink), c, sink);
       case Cast c when DataTypes.LongType.equals(c.child().dataType()) ->
           bigintPair(c, type, inputs, literals, sink);
       // A cut by one digit, the product within 128 bits or the sum or difference of one scale
