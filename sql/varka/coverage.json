@@ -8292,7 +8292,7 @@
     "casts" : [ ],
     "operands" : [ "MultiplyDTInterval:double", "MultiplyDTInterval:dt" ],
     "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
-    "domain" : "CAST(dt AS BIGINT) BETWEEN -9.3E12 AND 9.3E12 AND if(dt IS NULL OR x IS NULL, NULL, try_multiply(dt, x) IS NOT NULL AND CAST(try_multiply(dt, x) AS BIGINT) BETWEEN -9.3E12 AND 9.3E12)",
+    "domain" : "if(dt IS NULL OR x IS NULL, NULL, try_multiply(dt, x) IS NOT NULL)",
     "note" : "the long count's double product, guarded to the doubles whose HALF_UP fits the long, truncated by D2L and stepped away from zero at a half; each row's own product is the bound (Spark's try_multiply is null where the row engine raises), as a batch of one row sees it",
     "verified" : "differential"
   }, {
@@ -8304,7 +8304,7 @@
     "casts" : [ ],
     "operands" : [ "MultiplyDTInterval:dt", "MultiplyDTInterval:float" ],
     "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
-    "domain" : "CAST(dt AS BIGINT) BETWEEN -9.3E12 AND 9.3E12 AND if(dt IS NULL OR f IS NULL, NULL, try_multiply(dt, f) IS NOT NULL AND CAST(try_multiply(dt, f) AS BIGINT) BETWEEN -9.3E12 AND 9.3E12)",
+    "domain" : "if(dt IS NULL OR f IS NULL, NULL, try_multiply(dt, f) IS NOT NULL)",
     "note" : "the float factor widened exactly, then the same",
     "verified" : "differential"
   }, {
@@ -8340,8 +8340,8 @@
     "casts" : [ ],
     "operands" : [ "DivideDTInterval:double", "DivideDTInterval:dt" ],
     "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
-    "domain" : "CAST(dt AS BIGINT) BETWEEN -9.3E12 AND 9.3E12 AND if(dt IS NULL OR x IS NULL, NULL, try_divide(dt, x) IS NOT NULL AND CAST(try_divide(dt, x) AS BIGINT) BETWEEN -9.3E12 AND 9.3E12)",
-    "note" : "the long count's double quotient, rounded to the microseconds by HALF_UP as the product is; a zero divisor of either sign declines its batch, so each row's own quotient is the bound (Spark's try_divide is null where the row engine raises)",
+    "domain" : "if(dt IS NULL OR x IS NULL, NULL, try_divide(dt, x) IS NOT NULL)",
+    "note" : "the long count's double quotient, rounded to the microseconds by HALF_UP as the product is; a zero divisor of either sign declines its batch (Spark's try_divide is null where the row engine raises)",
     "verified" : "differential"
   }, {
     "sql" : "dt / f",
@@ -8352,7 +8352,7 @@
     "casts" : [ ],
     "operands" : [ "DivideDTInterval:dt", "DivideDTInterval:float" ],
     "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
-    "domain" : "CAST(dt AS BIGINT) BETWEEN -9.3E12 AND 9.3E12 AND if(dt IS NULL OR f IS NULL, NULL, try_divide(dt, f) IS NOT NULL AND CAST(try_divide(dt, f) AS BIGINT) BETWEEN -9.3E12 AND 9.3E12)",
+    "domain" : "if(dt IS NULL OR f IS NULL, NULL, try_divide(dt, f) IS NOT NULL)",
     "note" : "the float divisor widened exactly, then the same",
     "verified" : "differential"
   }, {
