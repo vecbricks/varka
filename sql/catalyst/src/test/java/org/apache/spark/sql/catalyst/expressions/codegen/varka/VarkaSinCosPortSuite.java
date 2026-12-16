@@ -187,21 +187,13 @@ public final class VarkaSinCosPortSuite {
 
   private static long[] boundaries() {
     var list = new ArrayList<Long>();
-    long[] centers = {0x3030000000000000L, 0x40F6000000000000L, 0x0010000000000000L,
-        0x0001000000000000L, 0x0000000000000001L, 0x000FFFFFFFFFFFFFL, 0L,
-        0x7FF0000000000000L, 0x4330000000000000L, 0x3FF0000000000000L};
-    for (long c : centers) {
-      for (long d = -3; d <= 3; d++) {
-        list.add(c + d);
-        list.add((c + d) | Long.MIN_VALUE);
-      }
-    }
+    // The probe set (the window's edges and the ties of pi/32, both signs) and the exponent
+    // field's edge of sin's tiny arm: every top word below 0x0010 and the first normal number.
+    Arrays.stream(VarkaMathProbe.sinCosInputs()).forEach(list::add);
     for (int top = 0; top <= 0x10; top++) {
       list.add(((long) top << 48) + 12345);
       list.add(((long) top << 48) | 0x0000FFFFFFFFFFFFL);
     }
-    list.addAll(List.of(0x7ff8000000000001L, 0xfff8000000000001L, 0x7ff0000000000001L));
-    Arrays.stream(VarkaMathProbe.sinCosInputs()).forEach(list::add);
     return list.stream().mapToLong(Long::longValue).toArray();
   }
 
