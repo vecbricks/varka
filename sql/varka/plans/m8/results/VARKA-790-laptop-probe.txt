@@ -1,0 +1,9 @@
+Row 790's laptop figures, transcribed from the builder's scratch log of 16 December 2026 for
+`VarkaTimeBucketTwoLaneProbe` (not re-run for this file; the EPYC 7763 figures are in
+`VarkaTimestampNtzArithmeticBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`
+and its `-2-` successor, run by `benchmark.yml`). Rates in M rows/s, higher is faster,
+time_bucket of a TIMESTAMP_NTZ by 15 minutes, two long lanes (-XX:MaxVectorSize=16).
+
+laptop, -XX:UseAVX=2 (stand-in for the EPYC): kernel 21.3 against row path 33.4 (0.6x);
+  as shipped, the form declined, 35.0 (the row path)
+laptop with AVX-512 conversions at two lanes: kernel 53.1 against row path 33.9 (1.6x)
