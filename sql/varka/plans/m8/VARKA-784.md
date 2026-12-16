@@ -107,10 +107,8 @@ Each is its own part or is left, and the lane form stays for it:
   than one lane group.
 - **`MathFinish`**: its calls are conditional on a mask and its vector is the accumulator; lane
   form, with its own row (the condition's lanes are few).
-- **Kernels with a condition** (`IfElse`, a `Cond` root or operand): a stage walks a call's
-  operand alone, so a guard under an arm would meet its arm's condition unstored, and an arm
-  condition holding a call would read a plane not yet filled (the review's two findings);
-  lane form. 784b walks the conditions each stage needs.
+- **Kernels with a condition** (`IfElse`, a `Cond` root or operand): taken since 784b, in the
+  dense body (3.6); the masked body and the epilogue keep the lane form.
 - **The planes' stride and the budget**: planes are `dataBytes` apart as the prefixes' are, so
   scratch grows with the batch while one chunk is touched, and a plane stride at a 4 KiB
   multiple may alias; the stages' re-walks are not priced in `VarkaEmitBudget`. Both are 784c's
@@ -129,6 +127,27 @@ Asserted in the new suite from the emitted bytes, not counted by hand: with the 
 dense loop method holds no `Vector.lane` or `Vector.withLane` invocation for a strip call, one
 `intoMemorySegment` a call operand and one `fromMemorySegment` a call result, and one
 `Math` invocation a call; with it off the bytes are the committed ones.
+
+### 3.6 784b: a kernel with a condition
+
+A stage walks a call's operand and not the `IfElse` above it, and the review of 784a found the two
+ways that goes wrong. Values do not: a blend is computed in the final loop, a call is made on
+every lane and a lane its arm does not select is never read. Guards do. (1) A guard under an arm
+(a checked division, say) condemns the batch only where the arm's condition holds, and the
+condition's mask is a local the walk of the `IfElse` stores before its arms; a stage that walks the
+guard without the `IfElse` read an unset local. So each stage first emits the conditions of every
+chain of every guard it walks, a one-chain guard's too (`VarkaBodyEmitter.emitStageConditions`,
+`Analysis.stripGuardsOf`), the same `emitChainConditions` the multi-chain guards already use.
+(2) A condition holding a call of the stage's level or above would be computed from a plane its
+scalar loop has not filled yet. `Analysis.stripPlan` checks that for every guard of every stage
+(`stripConditionsAvailable`) and, where one fails, declines the strip for the whole kernel, which
+then answers in the lane form; a condition holding a call of a lower level is a load of a plane an
+earlier stage filled, and the haversine kernel with the `atan2` port (its branches are conditions
+on values that hold `sin` and `cos`, calls of level 1, and none of its guards sits in a call's
+operand) is taken. The final loop is the ordinary walk, in which each call is a load: its
+conditions, blends and arm conditions are emitted as in the lane form. The masked body keeps the
+lane form (the word of a call's operand is not carried across the stages), so a batch with a null
+in a referenced column runs as before.
 
 ## 4. Files
 
