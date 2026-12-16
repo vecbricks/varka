@@ -336,7 +336,10 @@ public final class VarkaEmitterFloatToIntegralSuite {
       for (LaneType target : List.of(LaneType.BYTE, LaneType.SHORT, LaneType.INT,
           LaneType.LONG)) {
         var roots = List.<VarkaVectorIR>of(cast(column, target, Overflow.FAIL));
-        var options = (target == LaneType.LONG ? DQ : VarkaMatrixRuns.BASE).withLanesOverride(4);
+        var base = target == LaneType.LONG ? DQ : VarkaMatrixRuns.BASE;
+        // A narrow target widens a narrow column, which needs a baked int lane count, so the
+        // lane override (four lanes, to put the bad lane inside a vector) is for the wide ones.
+        var options = target.isNarrow() ? base : base.withLanesOverride(4);
         var emitted = VarkaEmitterFixtures.emit(roots, 1, 0, options);
         double[] b = VarkaTypes.castBounds(source, target);
         double[] outside = {outward(source, b[0], false), outward(source, b[1], true),
