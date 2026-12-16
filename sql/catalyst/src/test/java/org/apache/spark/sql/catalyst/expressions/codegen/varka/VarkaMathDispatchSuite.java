@@ -412,7 +412,11 @@ public final class VarkaMathDispatchSuite {
     // The body's reduction is a D2L, which the Vector API runs as its Java loop and boxes where
     // x86 lacks AVX512DQ (56 bytes a row of the dispatched body, 112 of the blended port, at
     // -XX:UseAVX=2); the compiler keeps the call there (VarkaMathCompiler.dispatches).
-    assumeTrue(!portBase().convertsFallBack(), "no D2L instruction: the compiler keeps the call");
+    // The options' level, and this JVM's own: a test compiles at the unknown level, where the
+    // dispatch is built, so a host without AVX512DQ (the EPYC 7763 runners) would box it here
+    // although a session there resolves level 2 and keeps the call.
+    assumeTrue(!portBase().convertsFallBack() && !VarkaHostIsa.conversionsFallBack(),
+        "no D2L instruction: the compiler keeps the call");
     assumeTrue(!VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host()),
         "the compiler keeps the call where 64-bit masks fall back");
     for (Shape shape : new Shape[] {Shape.ORDINARY, Shape.ONE_IN_64, Shape.EVERY_ROW_SPECIAL}) {
