@@ -28,6 +28,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TableLookupForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
@@ -43,14 +44,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * fails a pull request rather than a runner dispatch.
  *
  * <p>Its kernels are emitted from the matrix base ({@code VarkaMatrixRuns.BASE}), so the option
- * matrix reruns them under each configuration. In its own JVM, as the table-lookup emitter suite
- * is.
+ * matrix reruns them under each configuration, with two options put back ({@link #base()}): the
+ * benchmark emits directly, past the compiler's decline, and these two make the emit refuse its
+ * kernels by design. In its own JVM, as the table-lookup emitter suite is.
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaTableLookupBenchmarkSuite {
 
   /** Rows enough for several vectors at the widest lane count and a partial last chunk. */
   private static final int ROWS = VarkaTableLookupBenchmark.CHUNK + 357;
+
+  /**
+   * The matrix's configuration with what the benchmark's kernels need put back. {@code
+   * methodByteBudget} 0 caps a kernel at {@code MAX_FUSED_NODES} distinct ops, and the 20-lookup
+   * kernel is over it; the compiler declines such a kernel before it emits, but this emits
+   * directly. {@code validityByWidth} off bakes no lane count, and the per-lane form, unrolled
+   * over the lanes, refuses to emit without one. A query reaches neither: it is declined.
+   */
+  private static VarkaEmitOptions base() {
+    return VarkaMatrixRuns.BASE
+        .withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget())
+        .withValidityByWidth(true);
+  }
 
   /** The lane counts of 64-bit species this host has: 2, 4 and 8 up to its widest vector. */
   private static List<Integer> lanes() {
@@ -75,7 +90,7 @@ public final class VarkaTableLookupBenchmarkSuite {
         in64.set(ValueLayout.JAVA_LONG, i * 8L, in.words()[i]);
       }
       byte[] bytes = VarkaTableLookupBenchmark.emit(name, shape, VarkaTableLookupBenchmark
-          .options(VarkaMatrixRuns.BASE, form, lanes));
+          .options(base(), form, lanes));
       var drive = new VarkaTableLookupBenchmark.Drive(
           VarkaBenchmarkBase.defineKernel(loader, name, bytes), in64, out, validity, ROWS);
       // The option is a request: the class must hold the lowering that was asked for.
