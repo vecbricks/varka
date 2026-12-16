@@ -6103,6 +6103,8 @@ as the table's host key.
 
 ### Item 135. A hash-consed IR: one node per structure while planning
 
+*See also item 144, the paths #2205's interner leaves out.*
+
 *Added 11 November 2026 by the owner's word.* Row 559 (#1329) cached each IR node's structural hash,
 and the shared chains it measured, 25544 ms to plan at depth 16 before, plan in under 2 ms at depth
 20. Its plan (`m8/VARKA-559.md` 3.1) chose that over interning nodes at construction, option (ii),
@@ -6477,6 +6479,73 @@ Leftovers of rows marked done the same day come here too, since none is in its r
   files of `VarkaNarrowingBenchmark` and of `VarkaFilterNarrowingBenchmark`, and the 128-bit
   runner file of `VarkaLongLaneThroughputBenchmark`, which `dev/varka_bench_gate.py` refuses
   until it can model an arm that declines at two long lanes (`m8/VARKA-651.md` 11).
+
+### Item 143. The AVX2 form of `sinh`'s shape dispatch
+
+*Added 16 December 2026, from row 760's part 760a (#2166), with the owner's word that this follow-up
+would be filed.* #2166 builds `sinh`'s shape dispatch only where
+`VarkaEmitOptions.convertsFallBack()` is false: without AVX512DQ the port's reduction `D2L` runs
+as the Vector API's Java loop and boxes (56 bytes a row, `VarkaMathDispatchSuite` under
+`isa=avx2`). #2193 (row 343, part 343b2b) since merged a bounded MAGIC `D2L` for AVX2, but
+`VarkaConversionLowering.takesMagic` excludes `n.portK()`, so the port's `k` still takes the Java
+loop there, for a reason `takesMagic`'s javadoc gives: the magic form's guard declines a batch
+past 2^51, and the port's `k` sees NaN, infinite and huge lanes, which the port's finish answers.
+**Done when** the port's `k` has a form that handles those lanes bit for bit (the MAGIC form with
+the guard's decline answered by the existing assembly, or a magic-number `k`), the gate in 760a
+no longer excludes AVX2, and `VarkaMathDispatchSuite`
+under `isa=avx2` shows the dispatch built, no allocation per pass and every answer bit for bit.
+
+### Item 144. The IR interner on the paths it does not reach
+
+*Added 16 December 2026, from #2205 (the row 559 family).* The interner (item 135's start) now
+covers `EntryPass.classify`, but `PredicatePass` (the predicate split path: `conds` and the
+`andFold(piece)` roots) and `fitsAlone` do not intern, so the exponential `equals` walk between
+two disjoint equal DAGs can return on those paths for a wide filter that repeats deep trees.
+Item 135's spike would remove the need for this one; if it is built first, this item is closed by
+it. **Done when** both paths intern their trees before any `equals` or hash walk, and a test plans a
+wide filter of repeated deep trees (row 561's draws, 8 to 32 deep) on the split path and on
+`fitsAlone` in time linear in nodes, with every answer, decline and emitted byte unchanged.
+
+### Item 145. `exp` at two lanes in `VarkaHyperbolicPortBenchmark`
+
+*Added 16 December 2026, found by row 751's builder, whose run log (outside the repository) read as
+below.* At `-XX:MaxVectorSize=16` the class fails in the section "exp, every row special" with
+"the per-lane call arm did not settle: not settled after 30000 ms (C2 idle)", before the later
+sections run, so no 128-bit x86 reading of the class exists beyond `sinh`, `cosh` and `tanh`.
+`results/VARKA-781-vector-boxing.md` causes A and D and its rule 4 already record why 2-lane arms
+fail to settle on x86 (report "did not settle", not a number); this item asks whether `exp`'s arm
+is that case. **Done when** the record says which cause it is and the class either runs every
+section at 128 bits or skips the one with its reason named, and a 128-bit x86 run of the class is
+committed.
+
+### Item 146. The 128-bit table-lookup gather that boxes: what is left of row 781
+
+*Added 16 December 2026, from row 772's benchmark (#2212, open when this was filed).*
+`results/VARKA-781-vector-boxing.md` (cause B) already diagnoses it: at two doubles on x86 the
+library's `VectorIntrinsics.checkIndex` builds a 2-lane int mask, 240 B a lookup a vector, which
+matches the 3.9 to 39 MB a pass of `VarkaTableLookupBenchmark` at 128 bits (builders' local dry
+runs, not committed there). #2212's results report the same class on the EPYC 7763 at 128 bits: 608
+B a pass for per-lane loads against the gather's boxing, and the gather 24 to 30 times slower;
+those figures wait for #2212 to merge and are to be re-checked against its results file. `AUTO`
+does not pick the gather there, so no user path reaches it. What is left is 781's rule 2. **Done
+when** the forced 2-lane gather is declined (or the check is moved so it does not box), a test
+fails on the allocation, and the EPYC 128-bit reading of #2212 is cited from its merged file.
+
+### Item 147. The Arm census test red under `continue-on-error`
+
+*Added 16 December 2026, from `m8/VARKA-695.md` 3.3 question 3, which left it to the owner with
+no row.* **First step: the owner's decision, fix or narrow.** In `varka-width-audit.yml` the step
+"Take the census" runs `VarkaWidthAuditSuite`'s test "at the host's preferred width, every shape
+is emitted and C2 has a lowering for every Vector API call in it, the 64-bit converts below
+AVX-512 excepted", and it fails on every aarch64 run since #1672 (runs 49663659017 and
+49478574009); the step's `continue-on-error: true` keeps the run green, so the red is not read.
+Either the Arm host lacks a lowering the test expects (fix the emitter or the lowering), or the
+test's claim holds on x86 only (narrow it on aarch64 with the reason in a comment). **Done when**
+the owner has chosen, the test passes on aarch64 under the chosen claim, and the aarch64 run is
+green for this test. The step keeps `continue-on-error`, which the workflow gives a reason for
+(the regeneration and the summary after it must run on a host where the invariant fails); only
+a per-test form of it may change. The test name and the run ids were read from the fork's run
+logs and the step's log, not from the repository.
 
 ## 5. Ordering
 
