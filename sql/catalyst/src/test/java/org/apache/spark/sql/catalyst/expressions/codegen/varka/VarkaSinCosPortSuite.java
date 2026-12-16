@@ -309,23 +309,19 @@ public final class VarkaSinCosPortSuite {
   void twinAnswersMath() {
     assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch"))
         && Runtime.version().feature() == 25, "Math is not Intel's here");
-    long inputs = 0;
     long bad = 0;
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
       assertTrue(VarkaMathIntelSinCos.probeSaysPort(fn), fn + ": the probe found a difference");
       for (Shape shape : Shape.values()) {
         for (long b : draws(shape, SAMPLES, 0x774a3L + shape.ordinal())) {
           double x = Double.longBitsToDouble(b);
-          inputs++;
           long got = Double.doubleToRawLongBits(twin(fn).applyAsDouble(x));
           long want = Double.doubleToRawLongBits(math(fn).applyAsDouble(x));
           bad += got == want ? 0 : 1; // nan-compare: ok, raw bits
         }
       }
     }
-    System.out.println("VarkaSinCosPortSuite twin: " + inputs + " inputs, " + bad
-        + " differ from Math");
-    assertEquals(0, bad);
+    assertEquals(0, bad, "inputs where the twin differs from Math");
   }
 
   @Test
