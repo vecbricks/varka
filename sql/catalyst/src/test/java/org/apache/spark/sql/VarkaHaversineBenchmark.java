@@ -827,7 +827,7 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           "the stripCalls kernel with the atan2 call", new KernelDrive(strip, b), stripTaken,
           noStrip));
       slots.add(new Slot("Varka kernel, stripCalls, atan2 the fdlibm port",
-          "the stripCalls kernel with the atan2 port", 
+          "the stripCalls kernel with the atan2 port",
           portTaken ? new KernelDrive(stripPort, b) : null, stripPortTaken,
           portTaken ? noStrip : "the compiler kept the atan2 call"));
       if (narrow) {
