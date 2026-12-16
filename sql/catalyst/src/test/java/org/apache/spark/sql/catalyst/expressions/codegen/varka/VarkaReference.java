@@ -657,7 +657,8 @@ public final class VarkaReference {
         if (v.isEmpty() || !longCond(n.rare(), row, isNull, lits).isTrue()) {
           yield v;
         }
-        yield longValue(new MathBinary(n.fn(), n.left(), n.right()), row, isNull, lits);
+        yield longValue(n.fn().binary() ? new MathBinary(n.fn(), n.left(), n.right())
+            : new MathUnary(n.fn(), n.left()), row, isNull, lits);
       }
       // StrictMath's rint, never the lowering's construction, so the reference stays independent
       // of the code it checks, and the canonical NaN for a NaN, as Spark's MathUtils.rint.
