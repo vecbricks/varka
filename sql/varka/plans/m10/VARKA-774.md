@@ -80,6 +80,11 @@ gather-or-per-lane-load lowering. This row adds no node of its own. It waits on 
 on 772b's benchmark, which says whether four gathers a lane pay at 128, 256 and 512 bits on the
 EPYC 7763 (AVX2 gathers are slow on Zen 3).
 
+Answered 16 December 2026 (`m8/VARKA-772.md` 9): a four-lookup gather pays at 256 bits (the 7763
+1.43 times the per-lane loads, the 9V45 1.23) and at 512 bits (the 9V45 1.43), AVX2 on Zen 3
+included, and at 128 bits it loses by 30 times, so the port gathers only through `AUTO` and never
+forced to 128 bits.
+
 ### 3.3 The rare lanes
 
 `|x| >= 90112` (Payne-Hanek, a looping integer path), NaN and infinities stay a per-lane `Math`
