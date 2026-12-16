@@ -9,7 +9,8 @@ to rows 359, 360, 362, 363 or 337b. The census counts such an entry as unfused; 
 coverage is 40 of 68 entries over a lane pair, 46 of 68 up to 18
 digits. This file holds the
 parts of the row; part 777a is `+` and `-` (settled by 363c3's own census edit, below) and
-part 777b is `*` and `try_multiply`.
+part 777b is `*` and `try_multiply`; part 777c (9.1) is `abs`, `negative` and their
+`try_` forms.
 
 ## 2. Part 777a: `+` and `-`, settled by row 363
 
@@ -61,7 +62,7 @@ and conditionals on 359, `hash` and `xxhash64` on 337b (`m10/SCOPE.md` item 140)
 
 ## 5. Tests, and what each is for
 
-No test is added: the coverage rows above and the product sweep are the evidence, rerun here
+Parts 777a and 777b add no test (part 777c adds `VarkaDecimalSignSweepSuite`, 9.1): the coverage rows above and the product sweep are the evidence, rerun here
 (section 9).
 
 ## 6. The measurement
@@ -85,7 +86,7 @@ out), 107 fused for every admitted type, 162 for at least one; the lane-pair ban
 and the long band 46 of 66. `+`, `-`, `try_add` and `try_subtract` are `dec` by 363c3; `*` and
 `try_multiply` (not among the 24) keep `dec^` for the 4 classes at the cap, each declining in one
 shape only. No row owns lifting the cap: it is 11.3 decision 9's design, so this row names the
-sweep (row 741's count) as the blocker and files no part.
+sweep (row 741's count) as the blocker and files no part for `*`.
 
 ### 9.1 Part 777c, 16 December 2026: the sign functions, and what the probe found for the rest
 
@@ -113,7 +114,10 @@ entries and not for the rest:
   `dec^`. `in` as an output declines for a non-literal element. `*` keeps its four product
   classes at the chain cap (3.1), and `hash` and `xxhash64` wait on 337b.
 
-Census on this branch: 112 entries fused for every admitted type (107 before), of 180; the pair
-count is in the pull request. The cheapest next entries, each needing code: `between`, `ifnull`,
+Census on this branch: 112 entries fused for every admitted type (107 before), of 180, and 660
+pairs of 877 (655 before), against the target of 120 entries and 658 pairs: the pair threshold is
+met and the entry threshold is 8 short. The census counts at emit level 2, an x86 session's
+(`census_curated.txt`); on an x86 host with two 64-bit lanes or fewer the lane pair's outputs are
+refused for every entry (`results/VARKA-612-refused.txt`), `abs(d38)` and `+` among them. The cheapest next entries, each needing code: `between`, `ifnull`,
 `nvl`, `nvl2`, `nullif`, `nullifzero` and the comparisons and conditionals (one shared build:
 the wide rescale up past 18 digits and the rescale down, which closes 13 entries at once).
