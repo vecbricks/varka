@@ -31,7 +31,6 @@ import java.util.Locale;
 import java.util.SplittableRandom;
 import java.util.function.DoubleUnaryOperator;
 import java.util.function.IntPredicate;
-import java.util.function.IntToLongFunction;
 
 import jdk.incubator.vector.DoubleVector;
 import org.junit.jupiter.api.DisplayName;
@@ -64,7 +63,6 @@ public final class VarkaSinCosPortSuite {
 
   private static final ColumnRef X = new ColumnRef(0, LaneType.DOUBLE);
 
-  /** A port's root with its literal table. */
   private record Built(VarkaVectorIR root, long[] lits) {}
 
   private static Built build(MathFn fn, VarkaIntelSinCos.Fault fault) {
@@ -107,7 +105,6 @@ public final class VarkaSinCosPortSuite {
         + DoubleVector.SPECIES_PREFERRED.length() + " lanes";
   }
 
-  /** A kernel over column 0, loaded once and run batch by batch. */
   private static final class Kernel implements AutoCloseable {
     private final VarkaEmitterFixtures.Loaded loaded;
     private final long[] lits;
@@ -188,11 +185,10 @@ public final class VarkaSinCosPortSuite {
     }
   }
 
-  /** The words at the window's edges, the exponent-field edge of sin's tiny arms, 0 and NaN. */
   private static long[] boundaries() {
     var list = new ArrayList<Long>();
     long[] centers = {0x3030000000000000L, 0x40F6000000000000L, 0x0010000000000000L,
-        0x0001000000000000L, 0x0000000000000001L, 0x000FFFFFFFFFFFFFL, 0x0000000000000000L,
+        0x0001000000000000L, 0x0000000000000001L, 0x000FFFFFFFFFFFFFL, 0L,
         0x7FF0000000000000L, 0x4330000000000000L, 0x3FF0000000000000L};
     for (long c : centers) {
       for (long d = -3; d <= 3; d++) {
@@ -200,7 +196,6 @@ public final class VarkaSinCosPortSuite {
         list.add((c + d) | Long.MIN_VALUE);
       }
     }
-    // The subnormal band between the top word's zero and its exponent field's end.
     for (int top = 0; top <= 0x10; top++) {
       list.add(((long) top << 48) + 12345);
       list.add(((long) top << 48) | 0x0000FFFFFFFFFFFFL);
@@ -210,7 +205,6 @@ public final class VarkaSinCosPortSuite {
     return list.stream().mapToLong(Long::longValue).toArray();
   }
 
-  /** Runs {@code xs} through {@code kernel}, a batch at a time, into {@code got}. */
   private static void runAll(Kernel kernel, long[] xs, long[] got, IntPredicate isNull,
       boolean[] valid) {
     try (Arena arena = Arena.ofConfined()) {
