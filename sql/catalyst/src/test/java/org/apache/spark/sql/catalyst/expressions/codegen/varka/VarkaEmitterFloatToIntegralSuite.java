@@ -54,7 +54,8 @@ import org.apache.spark.sql.types.FloatExactNumeric$;
 /**
  * The conversions from a floating lane to an integral one (VARKA-343, `VARKA-343.md` 2.4):
  * {@code F2I} and {@code D2I}, one {@code convertShape} at every level, and {@code F2L} and
- * {@code D2L} where the level assures AVX512DQ; a narrow target as the int answer wrapped; and
+ * {@code D2L}, one at level 3 and below it the AVX2 forms (the assembly, the truncated magic
+ * under {@code wideConversionForm=MAGIC}); a narrow target as the int answer wrapped; and
  * the three modes, LEGACY the bare conversion, ANSI and TRY the conversion over a floating
  * {@link GuardedRange} of {@link VarkaTypes#castBounds}, failing and nulling. Each kernel is held
  * to the reference, Java's cast, over every width, length, null pattern and both bodies, at the
@@ -332,7 +333,8 @@ public final class VarkaEmitterFloatToIntegralSuite {
   void ansiDeclines() {
     for (LaneType source : List.of(LaneType.FLOAT, LaneType.DOUBLE)) {
       var column = new ColumnRef(0, source);
-      for (LaneType target : List.of(LaneType.INT, LaneType.LONG)) {
+      for (LaneType target : List.of(LaneType.BYTE, LaneType.SHORT, LaneType.INT,
+          LaneType.LONG)) {
         var roots = List.<VarkaVectorIR>of(cast(column, target, Overflow.FAIL));
         var options = (target == LaneType.LONG ? DQ : VarkaMatrixRuns.BASE).withLanesOverride(4);
         var emitted = VarkaEmitterFixtures.emit(roots, 1, 0, options);

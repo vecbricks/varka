@@ -93,8 +93,10 @@ was run. Each part's first command is the compile.
   5`, of `VarkaFusedKernel`) and the evaluator answers that batch on the row path.
 - An emit level is the options' `useAVX`: 3 where the host has AVX512DQ (or is aarch64), 2
   below, and unknown (`levelUnknown()`) for the defaults. `F2I` and `D2I` are one instruction
-  from AVX2 up. `F2L` and `D2L` are an instruction at level 3 only; below it they need a
-  software form (343b2b).
+  from AVX2 up. `F2L` and `D2L` are an instruction at level 3 only; below it they take a
+  software form (343b2b's assembly, the truncated magic under `wideConversionForm=MAGIC`), so
+  the kernel plan admits them at every named level and declines them at the unknown one,
+  where a host may lack AVX512DQ (`conversionRefusal`; intended, 343b2m).
 - `-0.0` casts to 0. A NaN's payload never reaches an integral answer.
 - A kernel has two bodies: the dense one (no nulls, reads no validity) and the masked one. The
   test helper `VarkaKernelChecks.runEachBodyMixedStatus` returns the status of the batch's own

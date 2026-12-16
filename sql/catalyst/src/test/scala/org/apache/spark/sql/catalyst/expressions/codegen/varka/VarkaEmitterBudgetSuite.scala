@@ -812,6 +812,40 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     }
   }
 
+  test("a floating conversion to bigint weighs the form the options choose: the assembly, or " +
+      "under MAGIC the truncated magic (VARKA-343)", PinsDefaults) {
+    // ConvertLane.props() holds the assembly's weight, the default's; weightOf under the options
+    // reads wideConversionForm, so a kernel's grouping sees the magic's 22 calls where the arm is
+    // taken and the assembly's 38 where it is not: under XOR_SPLIT and SPLIT, and for a math port's reduction k, which keeps the assembly under MAGIC. An F2L adds its
+    // F2D. The second half holds both counts to what the emitter writes.
+    import VarkaEmitOptions.WideConversionForm._
+    val avx2 = VarkaMatrix.base.withUseAVX(2)
+    val d2l = new ConvertLane(new ColumnRef(0, LaneType.DOUBLE), LaneType.LONG)
+    val f2l = new ConvertLane(new ColumnRef(0, LaneType.FLOAT), LaneType.LONG)
+    val k = new ConvertLane(new ColumnRef(0, LaneType.DOUBLE), LaneType.LONG, true)
+    def weight(n: ConvertLane, options: VarkaEmitOptions): Int =
+      VarkaEmitBudget.weightOf(n, options, options.narrowConversionForm())
+    val magic = avx2.withWideConversionForm(MAGIC)
+    assert(weight(d2l, magic) === VarkaConversionLowering.TRUNCATED_MAGIC_CALLS)
+    assert(weight(f2l, magic) === VarkaConversionLowering.TRUNCATED_MAGIC_CALLS + 1)
+    assert(weight(k, magic) === VarkaConversionLowering.ASSEMBLY_CALLS, "k keeps the assembly")
+    for (form <- Seq(SPLIT, XOR_SPLIT)) {
+      assert(weight(d2l, avx2.withWideConversionForm(form)) ===
+        VarkaConversionLowering.ASSEMBLY_CALLS)
+      assert(weight(f2l, avx2.withWideConversionForm(form)) ===
+        VarkaConversionLowering.ASSEMBLY_CALLS + 1)
+    }
+    assert(VarkaEmitBudget.weightOf(d2l) === VarkaConversionLowering.ASSEMBLY_CALLS)
+    def ops(n: ConvertLane, options: VarkaEmitOptions): Int =
+      vectorOps(emitMulti(Seq(n), 1, 0, options)._2)
+    for ((n, options) <- Seq(d2l -> magic, d2l -> avx2.withWideConversionForm(XOR_SPLIT),
+        f2l -> magic, k -> magic)) {
+      val emits = ops(n, options) - ops(n, options.withUseAVX(3)) + 1
+      assert(weight(n, options) === emits,
+        s"$n weighs ${weight(n, options)} and emits $emits lane ops under $options")
+    }
+  }
+
   test("a scalar bigint conversion to float with no baked long lane count weighs the rounding " +
       "to odd it emits", PinsDefaults) {
     // The scalar form reads each long lane at a constant index, so with no baked long lane count

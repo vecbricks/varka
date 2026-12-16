@@ -151,7 +151,12 @@ final class VarkaConversionLowering {
 
   /** Whether {@code n} takes an AVX2 form: Slots, the refusals and the emission all ask. */
   static boolean takesWideForm(Analysis analysis, ConvertLane n) {
-    return analysis.options.convertsFallBack() && (toLong(n)
+    return takesWideForm(analysis.options, n);
+  }
+
+  /** {@link #takesWideForm(Analysis, ConvertLane)} from the options the budget weighs with. */
+  static boolean takesWideForm(VarkaEmitOptions options, ConvertLane n) {
+    return options.convertsFallBack() && (toLong(n)
         || n.child().laneType() == LaneType.LONG && n.target().isFloating());
   }
 
@@ -166,9 +171,14 @@ final class VarkaConversionLowering {
    * infinite or huge on the lanes the port's finish answers, so it takes the assembly.
    */
   static boolean takesMagic(Analysis analysis, ConvertLane n) {
-    return takesWideForm(analysis, n)
+    return takesMagic(analysis.options, n);
+  }
+
+  /** {@link #takesMagic(Analysis, ConvertLane)} from the options the budget weighs with. */
+  static boolean takesMagic(VarkaEmitOptions options, ConvertLane n) {
+    return takesWideForm(options, n)
         && (n.target() == LaneType.DOUBLE || toLong(n) && !n.portK())
-        && analysis.options.wideConversionForm() == WideConversionForm.MAGIC;
+        && options.wideConversionForm() == WideConversionForm.MAGIC;
   }
 
   /**
