@@ -1975,6 +1975,15 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
           require(k == null || lanes(k) == lanes, "the kernels run at different lane counts");
         }
       }
+      // Arm 6 (VARKA-760b): sinh's dispatched port as the compiler emits it, where the compiler
+      // would build it on this host; otherwise a decline line says why and the arm is left out.
+      String dispatchDecline = dispatchDecline(lanes);
+      Kernel emittedKernel = pairs.stream().anyMatch(pair -> pair[1].fn() == Fn.SINH)
+          && dispatchDecline.isEmpty() ? dispatchedKernel(loader) : null;
+      if (emittedKernel != null) {
+        require(lanes(emittedKernel) == lanes, "the emitted dispatched kernel runs at another "
+            + "lane count");
+      }
       reportCaseIds();
       // The stock Spark projections: one catalyst expression a function, compiled by Spark's
       // own generator and reused for every class.
@@ -1987,15 +1996,6 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       List<ShapeDrive> shapes = new ArrayList<>(pairs.size());
       for (Kernel[] pair : pairs) {
         shapes.add(pair[1].fn().shaped() ? new ShapeDrive(pair[1], b) : null);
-      }
-      // Arm 6 (VARKA-760b): sinh's dispatched port as the compiler emits it, where the compiler
-      // would build it on this host; otherwise a decline line says why and the arm is left out.
-      String dispatchDecline = dispatchDecline(lanes);
-      Kernel emittedKernel = pairs.stream().anyMatch(pair -> pair[1].fn() == Fn.SINH)
-          && dispatchDecline.isEmpty() ? dispatchedKernel(loader) : null;
-      if (emittedKernel != null) {
-        require(lanes(emittedKernel) == lanes, "the emitted dispatched kernel runs at another "
-            + "lane count");
       }
       KernelDrive emittedDrive = emittedKernel == null ? null : new KernelDrive(emittedKernel, b);
       // The witness records from before any kernel runs, so it sees every compile of each.
@@ -2095,6 +2095,11 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
             if (shapes.get(f) != null) {
               shapes.get(f).drive();
             }
+            if (fn == Fn.SINH && emittedDrive != null) {
+              // Arm 6 has a data-dependent call over the flagged lanes: a loop compiled on the
+              // ordinary class alone would prune it and deoptimize on the first special class.
+              emittedDrive.driveChecked();
+            }
           }
         }
       }
@@ -2150,8 +2155,10 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       return List.of(Fn.values());
     }
     List<Fn> chosen = new ArrayList<>();
-    for (String name : names.split(",")) {
+    for (String name : names.split(",", -1)) {
       String want = name.strip();
+      require(!want.isEmpty(), "-D" + FUNCTIONS_PROPERTY + " holds an empty name: \"" + names
+          + "\"");
       Fn found = null;
       for (Fn fn : Fn.values()) {
         if (fn.lower().equals(want)) {

@@ -177,5 +177,5 @@ name. `-Dvarka.bench.functions=sinh,cosh,tanh` limits a run to those functions, 
 whole run draws them; with the workflow's `sections` input the three sections splice into the
 committed 9V45 file, past `exp`'s unsettled section (m10 item 145). `cosh` and `tanh` have no
 emitted form, so their scoring (arm 5 against arm 4, per section 6.1) comes from the same run.
-Left: the 9V45 runs at 512 and 256 bits (`scratch/760b-770-dispatch.txt`), the scoring, and the
+Left: the 9V45 runs at 512 and 256 bits (the dispatch commands in the pull request), the scoring, and the
 default.

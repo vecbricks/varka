@@ -114,5 +114,5 @@ Part 770a, built on `varka-770`. No timing is committed.
 
 **16 December 2026, built on `varka-760b-770`.** What was left is the narrow class's run on a
 native 512-bit host; the class is in the benchmark since 770a. No code is needed for it: the
-dispatch (`scratch/760b-770-dispatch.txt`) runs the hyperbolic sections alone through
+dispatch (the dispatch commands in the pull request) runs the hyperbolic sections alone through
 `-Dvarka.bench.functions=sinh,cosh,tanh`, which reaches the narrow class past `exp`'s section.
