@@ -135,6 +135,9 @@ declines the port there anyway) was seen in a local run at `-XX:MaxVectorSize=16
 not fixed here: see `VARKA-357.md` 12.6, "Finding, 16 December 2026". By 12.6 item 4 the
 unmeasured widths take the code's default.
 
+The section note in the results file still reads "off by default until this table decides it":
+it records the flag as it stood at the run, and a results file is regenerated, not edited.
+
 What moved: `mathPortHypot` defaults to true (`VarkaEmitOption`, `VarkaEmitOptions` and its
 `DEFAULTS`, its tag `noPortHypot`); `hypot(x, x2)` is a row of `VarkaCoverageSuite`'s math table
 and leaves `matchedOnlyToDecline` (now empty); the census entry is done; `emitted_bytes.json`,

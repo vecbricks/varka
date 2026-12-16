@@ -800,8 +800,8 @@ public sealed interface VarkaEmitOption
           VarkaEmitOptions::mathPortAtan2, Builder::mathPortAtan2,
           new FlagTag("noPortAtan2", false), Subject.DEFAULTS, Optional.of(MathBinary.class)),
       // hypot's fdlibm port (VARKA-345.md 2.1, VARKA-751): e_hypot.c's sequence as IR nodes,
-      // which is hypot's only form, since it has no per-lane call: on by default (row 751), off,
-      // hypot stays the row path's.
+      // which is hypot's only form, since it has no per-lane call: on by default (row 751); off
+      // leaves hypot to the row path.
       // The compiler reads it where it decides whether to fuse the function, in the family that
       // builds the two-operand call nodes, so the option matrix runs it as a node the compiler
       // builds (VarkaMatrixRuns.COMPILED_NODE_KINDS), a MathBinary. Its tag keeps the default's
