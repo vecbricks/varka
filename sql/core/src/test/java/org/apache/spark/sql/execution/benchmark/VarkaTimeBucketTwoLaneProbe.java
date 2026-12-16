@@ -23,13 +23,14 @@ import org.apache.spark.sql.VarkaBenchmark;
 
 /**
  * The probe of VARKA-790: where the time of {@code time_bucket(INTERVAL '15' MINUTE, ntz)} goes
- * at two long lanes. Each section times one query on the row path and with Varka, over the table
- * of {@link VarkaTimestampNtzArithmeticBaselineBenchmark}: the bucket, the same kernel's pieces
- * (a floor division by a day, a plain add, a width of one day that skips the second division),
- * so that a run at {@code -XX:MaxVectorSize=16} and one at the default width say which node costs
- * what; the third case is the kernel with the two-lane refusal switched off, so that the row
- * path, the shipped session and the kernel are timed side by side. It measures and asserts
- * nothing; the committed results of the baseline class score the outcome.
+ * at two long lanes. Over the table of {@link VarkaTimestampNtzArithmeticBaselineBenchmark} it
+ * times five queries: the 15-minute bucket, buckets of one day and two days, a cast to a date and
+ * a plain add of an hour, so that the bucket's two divisions can be read against queries with one
+ * or none. Each query runs three ways: the row path, the Varka session as shipped, and a Varka
+ * session with the two-lane refusal switched off, which runs the kernel where the shipped session
+ * declines it. A run at {@code -XX:MaxVectorSize=16}, with and without {@code -XX:UseAVX=2}, says
+ * which host the decline is for. It measures and asserts nothing; the committed results of the
+ * baseline class score the outcome.
  *
  * <pre>
  *   build/sbt 'sql/Test/runMain \
