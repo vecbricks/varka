@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.SplittableRandom;
@@ -209,12 +210,8 @@ public final class VarkaSinCosPortSuite {
       list.add(((long) top << 48) + 12345);
       list.add(((long) top << 48) | 0x0000FFFFFFFFFFFFL);
     }
-    list.add(0x7ff8000000000001L);
-    list.add(0xfff8000000000001L);
-    list.add(0x7ff0000000000001L);
-    for (long b : VarkaMathProbe.sinCosInputs()) {
-      list.add(b);
-    }
+    list.addAll(List.of(0x7ff8000000000001L, 0xfff8000000000001L, 0x7ff0000000000001L));
+    Arrays.stream(VarkaMathProbe.sinCosInputs()).forEach(list::add);
     return list.stream().mapToLong(Long::longValue).toArray();
   }
 
@@ -322,31 +319,23 @@ public final class VarkaSinCosPortSuite {
   @DisplayName("the scalar twin answers Math's bits on the same inputs, and the probe says yes")
   void twinAnswersMath() {
     assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch")), "Math is not Intel's here");
-    var firstFew = new ArrayList<String>();
     long inputs = 0;
-    int bad = 0;
+    long bad = 0;
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
       assertTrue(VarkaIntelSinCos.probeSaysPort(fn), fn + ": the probe found a difference");
-      DoubleUnaryOperator twin = twin(fn);
-      DoubleUnaryOperator math = math(fn);
       for (Shape shape : Shape.values()) {
         for (long b : draws(shape, SAMPLES, 0x774a3L + shape.ordinal())) {
           double x = Double.longBitsToDouble(b);
           inputs++;
-          long a = Double.doubleToRawLongBits(twin.applyAsDouble(x));
-          long m = Double.doubleToRawLongBits(math.applyAsDouble(x));
-          if (a != m) { // nan-compare: ok, raw bits
-            bad++;
-            if (firstFew.size() < 5) {
-              firstFew.add(fn + "(" + hex(b) + ")");
-            }
-          }
+          long got = Double.doubleToRawLongBits(twin(fn).applyAsDouble(x));
+          long want = Double.doubleToRawLongBits(math(fn).applyAsDouble(x));
+          bad += got == want ? 0 : 1; // nan-compare: ok, raw bits
         }
       }
     }
     System.out.println("VarkaSinCosPortSuite twin: " + inputs + " inputs, " + bad
         + " differ from Math");
-    assertEquals(0, bad, "mismatches: " + firstFew);
+    assertEquals(0, bad);
   }
 
   @Test
@@ -452,28 +441,26 @@ public final class VarkaSinCosPortSuite {
     try (Arena arena = Arena.ofConfined()) {
       int rows = 1024;
       long[] xs = draws(shape, rows, 0x774a6L);
-      IntToLongFunction value = i -> xs[i];
-      Col col = VarkaEmitterFixtures.makeLongInput(arena, rows, i -> false, value, false);
+      Col col = VarkaEmitterFixtures.makeLongInput(arena, rows, i -> false, i -> xs[i], false);
       Output out = VarkaEmitterFixtures.makeLongOutput(arena, rows);
       VarkaFusedKernel kernel = loaded.kernel();
-      long[] data = {col.data().address()};
-      long[] validity = {col.validityAddress(rows)};
+      long scratch = VarkaEmitterTestSupport.scratch(kernel, rows);
+      long[] in = {col.data().address()};
+      long[] inValidity = {col.validityAddress(rows)};
       int[] nulls = {col.nullCount()};
       long[] outData = {out.data().address()};
       long[] outValidity = {out.validity().address()};
-      int[] ints = new int[0];
-      long scratch = VarkaEmitterTestSupport.scratch(kernel, rows);
+      int[] none = new int[0];
       long allocated = Long.MAX_VALUE;
       int batches = 2000;
-      for (int round = 0; round < 6 && VarkaAllocationSampler.suspect(allocated,
-          rows * batches); round++) {
-        for (int b = 0; b < 20000; b++) {
-          kernel.run(data, validity, nulls, outData, outValidity, ints, built.lits(), rows,
-              scratch);
-        }
-        long before = VarkaAllocationSampler.allocatedBytes();
-        for (int b = 0; b < batches; b++) {
-          kernel.run(data, validity, nulls, outData, outValidity, ints, built.lits(), rows,
+      for (int round = 0; round < 6
+          && VarkaAllocationSampler.suspect(allocated, rows * batches); round++) {
+        long before = 0;
+        for (int b = -20000; b < batches; b++) {
+          if (b == 0) {
+            before = VarkaAllocationSampler.allocatedBytes();
+          }
+          kernel.run(in, inValidity, nulls, outData, outValidity, none, built.lits(), rows,
               scratch);
         }
         allocated = VarkaAllocationSampler.allocatedBytes() - before;
@@ -483,8 +470,7 @@ public final class VarkaSinCosPortSuite {
           + allocated + " bytes over " + batches + " batches of " + rows + " rows, " + perRow
           + " a row (" + isa() + ")");
       assertTrue(!VarkaAllocationSampler.suspect(allocated, rows * batches),
-          fn + " " + shape + ": " + allocated + " bytes over " + batches + " batches, "
-              + perRow + " a row");
+          fn + " " + shape + ": " + perRow + " bytes a row");
       return perRow;
     } finally {
       loaded.loader().release();
