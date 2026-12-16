@@ -66,7 +66,7 @@ jobs:
       matrix:
         java: [17, 21, 25]
     env:
-      STOCK_VERSION: 4.2.0
+      STOCK_VERSION: 4.3.0
     steps:
     - name: Checkout
       uses: actions/checkout@v6
@@ -125,7 +125,7 @@ jobs:
         "$SPARK/bin/spark-shell" --master 'local[1]' --conf spark.ui.enabled=false \
           --driver-java-options "-XX:+PrintCompilation" \
           -i method_size_cliff.scala > compile.log 2>&1
-        out="method_size_cliff-jdk${{ matrix.java }}-output.txt"
+        out="method_size_cliff-spark-${STOCK_VERSION}-jdk${{ matrix.java }}-output.txt"
         {
           echo "Output of method_size_cliff.scala on a GitHub-hosted runner, by varka-demo.yml."
           echo "run:     ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
@@ -148,7 +148,7 @@ jobs:
       with:
         name: varka-demo-jdk${{ matrix.java }}
         path: |
-          sql/varka/demo/method_size_cliff-jdk${{ matrix.java }}-output.txt
+          sql/varka/demo/method_size_cliff-spark-${{ env.STOCK_VERSION }}-jdk${{ matrix.java }}-output.txt
           sql/varka/demo/run.log
           sql/varka/demo/compile.log
 
@@ -156,7 +156,7 @@ jobs:
     if: ${{ inputs.demo != 'method_size_cliff' }}
     runs-on: ubuntu-latest
     env:
-      STOCK_VERSION: 4.2.0
+      STOCK_VERSION: 4.3.0
     steps:
     - name: Checkout
       uses: actions/checkout@v6
@@ -215,9 +215,9 @@ jobs:
         path: ~/stock-spark
         key: stock-spark-${{ env.STOCK_VERSION }}-hadoop3
 
-    # run.sh writes times-jdk25-output.txt beside the script, with the run, the CPU, the pin, and
-    # the Java and Spark versions in its header, and fails if the script did not finish, leaving
-    # spark-shell's log beside it as times-jdk25.log.
+    # run.sh writes times-spark-<release>-jdk25-output.txt beside the script, with the run, the
+    # CPU, the pin, and the Java and Spark versions in its header, and fails if the script did
+    # not finish, leaving spark-shell's log beside it as times-jdk25.log.
     - name: Run the times
       env:
         EXPECTED_CPU: ${{ inputs.expected-cpu }}
@@ -231,5 +231,5 @@ jobs:
       with:
         name: varka-demo-compiles-times-jdk25
         path: |
-          sql/varka/demo/compiles/times-jdk25-output.txt
+          sql/varka/demo/compiles/times-spark-${{ env.STOCK_VERSION }}-jdk25-output.txt
           sql/varka/demo/compiles/times-jdk25.log

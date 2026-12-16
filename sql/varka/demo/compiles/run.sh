@@ -62,7 +62,7 @@ run() {
   log="$(mktemp)"
   "$SPARK/bin/spark-shell" --conf spark.ui.enabled=false \
     --conf spark.ui.showConsoleProgress=false "$@" -i "$script" > "$log" 2>&1 < /dev/null || true
-  local out="$name-jdk$jdk-output.txt"
+  local out="$name-spark-$spark-jdk$jdk-output.txt"
   {
     echo "Output of $script ($*) on stock Spark, by run.sh."
     if [ -n "${GITHUB_RUN_ID:-}" ]; then
