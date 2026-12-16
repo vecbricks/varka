@@ -435,15 +435,16 @@ public final class VarkaMatrixRuns {
   }
 
   /**
-   * Whether {@code options} or this JVM's host explain a decline the compiler gave as
-   * {@code reason} for a function that fuses only as its port, with no per-lane call to keep
-   * (row 751's {@code hypot}): {@code mathPortHypot} off, {@code cse} off, {@code methodByteBudget}
-   * 0 or an explicit {@code maxChainDepth} (the port with its operands does not fit the budgets),
-   * {@code lanesOverride} at two 64-bit lanes or fewer, or a host that runs every 64-bit mask as
-   * the Vector API's Java fallback (x86 at 128 bits), where the port's blends would box. The row
-   * engine answers such a row, so a pool that draws the rows fusing alone leaves it out, as
-   * {@link #isUnbakedWidthDecline} leaves out a narrow value. The same reason under options and a
-   * host that explain none of it is not explained, so a test that admits it there still fails.
+   * Whether {@code options} or this JVM explain a decline the compiler gave as {@code reason}
+   * for a function that fuses only as its port, with no per-lane call to keep (row 751's
+   * {@code hypot}): {@code mathPortHypot} off, {@code cse} off, {@code methodByteBudget} 0 or an
+   * explicit {@code maxChainDepth} (the port with its operands does not fit the budgets),
+   * {@code lanesOverride} at two 64-bit lanes or fewer, where the port's blends would box, or a
+   * JVM other than JDK 25. A host whose 64-bit masks fall back is the compile's admission, which
+   * these suites leave off. The row engine answers such a row, so a pool that draws the rows
+   * fusing alone leaves it out, as {@link #isUnbakedWidthDecline} leaves out a narrow value. The
+   * same reason under options that explain none of it is not explained, so a test that admits it
+   * there still fails.
    */
   public static boolean isPortOnlyDecline(VarkaEmitOptions options, String reason) {
     return (reason.startsWith("hypot fuses only as its port") && !options.mathPortHypot())
@@ -451,8 +452,9 @@ public final class VarkaMatrixRuns {
         || (reason.startsWith("hypot's port does not fit the budgets")
             && (options.methodByteBudget() == 0 || options.maxChainDepth() != 0))
         || (reason.startsWith("hypot's port would box")
-            && ((options.lanesOverride() != 0 && options.lanesOverride() <= 2)
-                || VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host())));
+            && options.lanesOverride() != 0 && options.lanesOverride() <= 2)
+        || (reason.startsWith("hypot's port is Spark's bits on JDK 25 only")
+            && !VarkaMathPort.hypotAnswersSparksCall());
   }
 
   // ---------------------------------------------------------------------------------------------

@@ -100,7 +100,7 @@ class VarkaCoverageCompositionFuzzSuite
   // emit level refuses alone, a BIGINT conversion to a floating lane (VARKA-343, part 343L),
   // wherever the configuration names no level; so is a row that fuses only as its port (`hypot`,
   // row 751) where the options decline the port by design (`VarkaMatrixRuns.isPortOnlyDecline`:
-  // `mathPortHypot`, `cse` off, `methodByteBudget` 0, a 128-bit x86 host). Under a
+  // `mathPortHypot`, `cse` off, `methodByteBudget` 0). Under a
   // configuration that bakes the lane and names a level, the set is empty and every row is
   // drawn.
   private lazy val unbakedAlone: Set[String] =
