@@ -205,6 +205,8 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
  * <p>{@link #CTABLE} is the files' {@code Ctable}: 64 entries of four doubles, entry {@code j}
  * for the angle {@code j*pi/32}, in the order {@code [C_hl, S_hi, S_lo, sigma]}: {@code C_hl +
  * sigma} is the cosine, {@code S_hi + S_lo} the sine, and {@code sigma} a power of two.
+ *
+ * <p>The table is read-only data: a write to an element changes every port that reads it.
  */
 final class IntelSinCosTables {
   private IntelSinCosTables() {}"""
