@@ -123,7 +123,7 @@ public final class VarkaDecimalRescaleSweepSuite {
                 NamedExpression entry = VarkaSqlResolve.named(e, "o");
                 var d = VarkaExpressionCompiler.declines(
                     CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns),
-                    VarkaMatrixRuns.BASE);
+                    VarkaMatrixRuns.CREDIT);
                 if (!d.isEmpty()) {
                   note(declined, byReason, byForm, "out " + sql, ta, tb,
                       d.get(d.firstKey()).reason());
@@ -132,7 +132,7 @@ public final class VarkaDecimalRescaleSweepSuite {
                 forms++;
                 Expression ce = VarkaSqlResolve.parse(cond, seq(columns));
                 var specs = VarkaExpressionCompiler.explainPredicate(ce, seq(columns),
-                    VarkaMatrixRuns.BASE, VarkaAdmission.NO_HOST_REFUSAL);
+                    VarkaMatrixRuns.CREDIT, VarkaAdmission.NO_HOST_REFUSAL);
                 String reason = specs.get(0).decline().map(x -> x.reason()).orElse("fused");
                 if (!reason.equals("fused")) {
                   note(declined, byReason, byForm, "cond " + sql, ta, tb, reason);
@@ -177,7 +177,7 @@ public final class VarkaDecimalRescaleSweepSuite {
             VarkaSqlResolve.parse(sql, seq(columns)), "o");
         if (!VarkaExpressionCompiler.declines(
             CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns),
-            VarkaMatrixRuns.BASE).isEmpty()) {
+            VarkaMatrixRuns.CREDIT).isEmpty()) {
           declined++;
         }
       }
