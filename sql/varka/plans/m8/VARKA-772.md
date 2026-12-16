@@ -186,7 +186,7 @@ so on these two AMD parts the rule needs no vendor term; Intel and Arm (where `u
 so `AUTO` gathers) are not measured, and the tables are L1-resident, so a table that misses the
 cache is not measured either. At 128 bits the loads' win is not close. The 512-bit rows are by best
 time and the weakest reading (above), the 256-bit ones are firm. No code changes. Row 774: section
-3.2 of `m10/VARKA-774.md` has its answer, a four-lookup gather pays at 256 bits (7763 1.43, 9V45
+3.2 of `m8/VARKA-774.md` has its answer, a four-lookup gather pays at 256 bits (7763 1.43, 9V45
 1.23) and, by best time, at 512 bits (9V45 1.43), and must not be forced at 128. Whether `tan`'s 20
 lookups pay is for 774's own part to measure, on its real tables.
 

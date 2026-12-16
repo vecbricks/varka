@@ -322,3 +322,153 @@ sources (355's), with this close's documents-only pull request merging after it,
    publication on 11 December).
 8. **A newer stock feature release than 4.3.0.** `VARKA-354.md` 3 step 4 reads the Apache archive
    at the close; that is a network read, so the close's builder does it, not this draft.
+
+## 5. The census to the thresholds and row 343's done-when (16 December 2026)
+
+*Supersedes sections 1.1, 1.2, 1.6 and 2.1 to 2.4 where they differ, in particular their reading of the census target as a named gap and of row 343 as Done. Added 16 December 2026, on master `1d284b77413`, from `dev/varka_census.py --summary` run in this
+worktree. The owner's word of 16 December 2026 (relayed in the task that produced this section; no committed record yet): the census target is met in milestone 8, not closed with a
+named gap, and row 343 is re-cut into parts 343b2m and 343b2p of milestone 8. So this section files
+no `m10/SCOPE.md` item; it ranks what to build.*
+
+### 5.1 The condition, and why `dec` reads 8 of 66
+
+An entry counts as "fused for every type" when `census.tsv`'s `types` minus `fused_today` is empty.
+A type reaches `fused_today` only through a claim without the `^` mark in `census_curated.txt`; a
+claim marked `dec^` goes to `fused_in_part` and the count reads it as unfused (the header of
+`dev/varka_census.py`; row 777's text). The summary's two band lines (46 and 40 of 66) are another
+quantity: entries with any coverage row that reads a decimal column of the band, "an upper bound".
+Eight entries carry plain `dec` (`isnull`, `isnotnull`, `+`, `-`, `try_add`, `try_subtract`,
+`dt_times_num`, `dt_div_num`); 38 more carry `dec^`. The 13 December decision is applied: the four
+optimizer-only entries are out of the denominator (the summary lists them under "excluded"), so the
+figures are 180 entries and 877 pairs. The thresholds on those are 120 entries (two thirds) and 658
+pairs (three quarters, 657.75), one less than the 659 of `m8/PLAN.md` 12.1 and `VARKA-354.md`, which count 878 pairs (before the 13 December decision). Today 107 and
+655: **13 entries and 3 pairs short**. Each entry that lacks only `dec` closes one entry and one
+pair, so 13 such entries reach both thresholds (120 and 668).
+
+### 5.2 Entries by missing pairs (222 pairs unfused)
+
+Missing one pair: 29 entries. Two: 15. Three: 9. Four: 4. Five: 5. Six: 2. Seven: 5. Eleven to
+thirteen: 4 (`cast`, `try_cast`, `decimal`, `try_eval`). The 29 are the cheap ground:
+
+* 24 lack `dec` alone: `coalesce`, `if`, `ifnull`, `nullif`, `nullifzero`, `nvl`, `nvl2`, `when`,
+  `between`, `equal_null`, `<=>`, `=`, `==`, `>`, `>=`, `<`, `<=`, `abs`, `negative`, `try_abs`,
+  `try_negative`, `*`, `hash`, `xxhash64`.
+* 5 lack another type alone: `factorial` (`int`), `hypot` (`double`), `extract` (`dt`), `time`
+  (`time`), `date_minus_date` (`date`).
+
+### 5.3 Ranked build list
+
+| rank | group | entries and pairs closed | cost | what it needs |
+|---:|---|---|---|---|
+| 1 | `date_minus_date` | 1 and 1 | S | the coverage rows `d2 - d` and `datediff(d2, d)` exist and row 39 is Done; the entry's `fused_today` is empty, so the claim is the edit (check, then claim `date`) |
+| 2 | the comparisons: `<`, `<=`, `>`, `>=`, `=`, `==`, `<=>`, `equal_null` | 8 and 8 | S to M | wide-decimal rows exist for `<`, `>`, `>=`, `<=`, `=` and `<=>` in `coverage.json` (`<` has 15); the claim moves from `dec^` to `dec` once rows at more than one scale above 18 fuse (row 777's rule); `equal_null` first gains its `dec^` and a row, and `==` shares `=`'s class, so a row is optional |
+| 3 | `coalesce`, `if`, `when`, `abs`, `negative` | 5 and 5 | S | rows exist (`coalesce` 3, `CASE` 2, `abs` 2, `-d38` 2); one shared helper, a per-entry probe of the forms the `dec^` notes name (precisions 19 to 38, unequal scales) |
+| | **ranks 1 to 3: 14 entries (121), 14 pairs (669)** | | | reaches both thresholds with one entry of margin |
+| 4 | `ifnull`, `nvl`, `nvl2`, `nullif`, `nullifzero`, `between`, `try_abs`, `try_negative` | 8 and 8 | S each | rewritten by the optimizer to ranks 2 and 3's nodes; no wide-decimal row of their own yet (none for `between`, `nullif`), so a row each; margin to 129 |
+| 5 | `hypot` (#2216, open), `dt * x` (342e) and `dt / x` | 1 entry; 4 pairs | in flight | `hypot` fuses only when row 751's port default is on (the port is off by default); `dt * x` and `dt / x` close `double` and `float` of `dt_times_num` and `dt_div_num` (4 pairs), and the entries stay open for `bigint`, `byte`, `short` (row 103) |
+| 6 | `factorial` (1 entry), `extract` over `dt` (1), `time` cast alias (1) | 3 and 3 | M each | a 21-entry table lookup (item 140's 344c); `extract` fields over `dt` with row 103; the `time` narrowing forms, 3 of 6 fuse |
+| 7 | `in`, `in_set`, `greatest`, `least` | 4 and 8 | M | `bool` has no coverage row under them, plus `dec` as in rank 2 |
+| 8 | `hash`, `xxhash64` over `dec` above 18 | 2 and 2 | L | 337b: Murmur3 and XxHash64 over a variable-length byte array |
+| 9 | `*`, `try_multiply` over `dec` | 1 and 2 | not buildable | the 4 product classes at the chain cap; "no row lifts the cap" (`VARKA-777.md` 9) |
+| 10 | the rest: `gcd`, `lcm` (8 pairs, no lowering), the `mod` family (28), `div`, rounding, decimal seconds, interval factors, casts (54), `try_eval` (13) | many entries, 150 or more pairs | M to L | none is needed for the thresholds; the groups and their rows are in 5.4 |
+
+**The cheapest set** is ranks 1 to 3, all claim and coverage work over code that master holds: 14
+entries and 14 pairs, one pull request of the shape of row 777's part 777c, small. Its risk is the
+one `VARKA-777.md` 3.3 states: the 21 other entries "wait on 359's remainder", whose listed
+leftovers (the pair-load node, the planted faults, the op-count test) are an optimization and
+tests, not a fusion; a per-entry probe on a JVM decides, and an entry whose form declines moves to
+rank 4 or 6 in the count. Ranks 1 to 4 give 22 entries of margin. In flight and not counted in the
+cheapest set: 342e, the `dt / x` part and #2216 (open when read, 16 December).
+
+### 5.4 The 222 pairs by cause (for the record)
+
+| group | pairs | where it stands |
+|---|---:|---|
+| `dec` of entries marked `dec^` (ranks 2 to 4 but `equal_null`, `try_abs`, `try_negative`, `zeroifnull`, `in`, `greatest`, `least`: 24); `equal_null` and `in_set` carry no `dec^` yet (2) | 26 | 777, 359's remainder |
+| `dec` of `*`, `try_multiply` | 2 | chain cap |
+| `hash`, `xxhash64` over `dec` | 2 | 337b, item 140 |
+| `bool` under `in`, `in_set`, `greatest`, `least` | 4 | no row |
+| `zeroifnull` over `float` | 1 | declined under ANSI by row 578 |
+| `ceil`, `ceiling`, `floor`, `factorial`, `width_bucket` | 17 | 344b and 344c, item 140 |
+| `ceil`, `ceiling`, `floor`, `round`, `bround`, `truncate` over `dec` | 6 | m9 row 351 |
+| `round`, `bround`, `truncate` over `float`, `double` | 6 | row 346's declined band, item 97 |
+| `gcd`, `lcm` | 8 | no row, no lowering |
+| `hypot` | 1 | #2216 |
+| integral `div`, `mod`, `pmod`, `%`, `try_mod` | 20 | m9 row 30 |
+| `mod` family over `dec` | 4 | m9 row 577 |
+| `mod` family over `float`, `double` | 8 | item 141 |
+| `try_multiply` over `bigint`, `int` | 2 | m9 row 95 |
+| interval `div`, factors and quotients (`ym`, integral columns, `dec`) | 18 | m9 row 103; `dec` factors (2) no row |
+| `dt * x`, `dt / x` over `float`, `double` | 4 | 342e and the quotient part, in flight |
+| `try_add`, `try_subtract` over intervals, `try_eval` | 17 | item 125, m9 row 665 (names intervals only) |
+| decimal seconds and `dt` extracts (`make_time`, `time_from_seconds`, `make_timestamp_ntz`, `try_make_timestamp_ntz`, `make_dt_interval`, `extract`, `date_part`, `datepart`) | 21 | m9 rows 351 and 103; `time_from_seconds` over `float`, `double` and the integral types is row 343's scope sentence and 351's |
+| `date_minus_date` | 1 | rank 1 |
+| casts: the generic entries (35), the aliases over `date`, `dec`, `time` (18), `time` (1) | 54 | `casts.tsv`; m9 rows 364, 366, 103; the identity, `date` to number and `time` to integral pairs have no row |
+
+### 5.5 Row 343's done-when, clause by clause
+
+"Such a pair" is read as the 26 pairs of `casts.tsv` whose `rows` column names 343 (floating with
+integral, `BOOLEAN` and each other).
+
+1. **Every such pair fuses in the three modes: met in part.** 22 of the 26 read fused in LEGACY,
+   ANSI and TRY, `all` forms (`casts_fused.tsv`, `casts.tsv`; credited at emit level 2, 343L).
+   Unfused: `FLOAT` to `FLOAT` and `DOUBLE` to `DOUBLE`, identities that Spark's analyzer
+   removes (row 332's family, the same nine identity pairs), and `DATE` to `FLOAT` and `DOUBLE`,
+   always null under LEGACY and illegal under ANSI and TRY, with no lowering. Also outside the
+   clause but in the row's text: `time_from_seconds` over a double (census: no type fused).
+   A decision is owed for the four, to build or to read "such pair" without them.
+2. **A `FLOAT` source proven over all 2^32 patterns: met by tests whose whole run is scheduled,
+   observation owed for one.** `VarkaEmitterFloatingCastSuite` `sweepsWhole` (every `FLOAT` pattern
+   to `DOUBLE` and `BOOLEAN`, every `INT` to both) and `VarkaEmitterFloatToIntegralSuite`
+   `sweepsWhole` (every `FLOAT` pattern to the four integral types in LEGACY and TRY, `BIGINT` at
+   level 3 and both whole-range AVX2 arms), both opt-in under `-Dvarka.sweep=true`, a slice of
+   them on every build, both lines in `sql/varka/ci/sweeps.tsv` (job `varka-sweeps`, Saturday
+   02:00). The weekly run 48999130522 of 12 December (failure, from the AVX2 128-bit jobs) has
+   green jobs for `VarkaEmitterFloatingCastSuite` on both hosts and none for
+   `VarkaEmitterFloatToIntegralSuite`: its sweeps line came with `aac47654e1c` (10 December),
+   which is not in that run's head `4b24613856d`. The first scheduled run of it is the one of 19
+   December. ANSI is not swept for the integral targets (only LEGACY and TRY).
+3. **The round-to-odd truncation as an SMT bit-vector claim, exhausted through `binary16`: met.**
+   `sql/varka/proofs/round_to_odd.smt2` (rendered by `VarkaProofFiles`, checked by
+   `VarkaProofFilesSuite`; not on `NIGHTLY_ONLY`, so `dev/varka_prove.sh` runs it by default):
+   `L2F` is `(float) v` for every long, by Boldo and Melquiond's Theorem 3 per binade, the sticky
+   bit shown to be the rounding to odd, with its sat checks. The `binary16` exhaustion is the
+   half-width twin, `VarkaEmitterWideConversionSuite`'s `twinSlices` and `twinsWhole`: `round11` rounds to binary16's 11
+   bits, `roundToOddTwin` is checked over every int (every 97th on each build, all under
+   `-Dvarka.sweep=true`), green in run 48999130522 on x86 and Arm (`sweeps.tsv` line 30). The
+   proof file has no `D2L` section (see 5.6).
+4. **A split-and-add conversion kept as a named failing case: met.**
+   `VarkaEmitterWideConversionSuite.splitAndAddFails` asserts 4275361280 for the split-and-add
+   form against 4275361024 for the cast and the 16.0 to 17.0 percent misrounding over 200,000
+   draws in `[2^31, 2^32)`, and checks the kernel's `L2F` on the named cells; the cell also sits in
+   `VarkaEmitterFloatingCastSuite` (`4275361024f`) and in the differential harness.
+
+### 5.6 What 343b2m and 343b2p must contain
+
+The E3 (a) rework of 28 November planned both after 343b2b, as January parts. Master is ahead of
+that plan: #2193 (343b2b) merged the truncated-magic `D2L` and `F2L` anyway
+(`VarkaConversionLowering` holds `emitTruncatedMagic`, `TRUNCATED_MAGIC_CALLS` and
+`MAGIC_WINDOW = 1L << 51`; `VarkaVectorWalk.emitValueRangeGuard`; the option
+`wideConversionForm` has `MAGIC`, default `XOR_SPLIT`, so the arm is opt-in). So:
+
+* **343b2p, the proof, is wholly owed.** `round_to_odd.smt2` has no `D2L` section and the
+  marker line `; D2L's truncated magic inside |x| <= 2^51 (VARKA-343, part 343b2p)` is absent
+  (`grep -c` gives 0), against the house rule (VARKA-242) that a bounded lowering ships with its
+  proof. Content per `VARKA-343.md` 343b2p: for every `Float64` with `|x| <= 2^51`, the form equals
+  `fp.to_sbv 64 RTZ` of `x`, per binade, zero and subnormals included, under both solvers inside
+  300 s (else a file of its own on `NIGHTLY_ONLY`); and two sat checks that the window is tight
+  (the first failures at `0x1.0000000000002p+51` and `-0x1.0000000000001p+51`). Its B0 greps
+  have to be rewritten, since they assume the arm is absent.
+* **343b2m is mostly done by #2193; what is left is the review's list.** Take "Review findings
+  deferred to 343b2m" in `VARKA-343.md` by reference (items 1 to 6 and 8 to 13; the list has been
+  tightened by two commits since), each re-read against master before it is built, since #2193
+  changed the files they cite; add the owed C2 reading under `-XX:UseAVX=2` (`dev/varka_emit.sh
+  --asm`: `ymm` code, no call), 2.3's EPYC measurement of the assembly against the magic (rule
+  4.4), and the weight pin of the magic's lane calls. Item 143's `k` of the math port is a
+  separate follow-up (`takesMagic` excludes `portK()`).
+* **E3 (a) does not move the window or the guard.** The window stays 2^51 and the guard stays
+  `|x| <= 2^51` on the child, a batch outside it (NaN and the infinities included) declining; the
+  only change E3 (a) made is where the arm is built (343b2m, after its proof), and the code is in
+  master already. The proof of 343b2p holds `MAGIC_WINDOW` as the constant it is.
+* **Decision for the owner:** since the arm merged before its proof, either 343b2p goes first
+  with the arm kept opt-in (it is, by default), or the arm is withdrawn until the proof lands.
