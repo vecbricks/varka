@@ -1038,6 +1038,36 @@ text is not the C's, the claim rests on a lemma:
   (#195), so no `vfdlibm` test observes `one/x +- one` in the vector; 357b0's
   `l24NanLanesOfTheVectorForms` does, and the fixed vectors' eight NaN patterns hold it in
   Varka.
+- **`tanh`'s non-finite lanes without a division (row 791, 17 December 2026).** The first
+  expansion computed `recip = div(ONE, x)` for lines 61-63 and blended `recip + one` or `recip -
+  one` over the lanes with `ix >= 0x7ff00000`: a second division in every vector. It is gone, and
+  the lanes are answered as follows. *An infinity.* The C returns `one/x+one` for `jx >= 0` and
+  `one/x-one` below: `one/+inf` is `+0`, and `+0+one` is `1`; `one/-inf` is `-0`, and `-0-one` is
+  `-1`. The lane already holds those: `ix = 0x7ff00000` is at least the limit word `0x40360000`,
+  so line 79's blend gives `z = one - tiny`, which is `1.0`, and line 81's blend negates it under
+  `jx < 0`; the tiny blend (`ix < 0x3c800000`) does not take it. So the infinities need no
+  blend of their own, and the faults that move the limit (`THRESHOLD_MOVED` to 16) keep them
+  above it. *A NaN.* `one/x` has one NaN operand, `x`, and IEEE 754 returns it quieted, its sign
+  and payload kept (x86 `divsd` and AArch64 `fdiv` both do, and `StrictMath.tanh` computes the
+  same `one/x+one`); then `+-one` is an addition with one NaN operand, which returns it again. So
+  the lane is `x`'s bits with the quiet bit `0x0008000000000000` set, an `OR` on the bits, blended
+  over the lanes with `|bits| > 0x7ff0000000000000` (the NaNs alone: an infinity's bits equal the
+  bound). It is the same observation as L24 (c) (a NaN's payload is the hardware's, not proven by
+  the lemma), now held by Varka's fixed vectors alone: the infinities with their 64 neighbours
+  each way are NaNs of both signs and payloads 1 to 64, signalling ones among them, and
+  `VarkaMathPortSuite.fixedVectorsAnswerTheOracles` compares raw bits with `StrictMath.tanh`,
+  `VFdlibm.tanh` and the blended arm. Nothing is kept back: no lane of `tanh` needs more than
+  the one shared division.
+- **`asin`'s and `acos`'s third division (row 791).** For `|x| > 1`, an infinity or a NaN, the
+  C returns `(x-x)/(x-x)`; the port's `div(sub(x,x), sub(x,x))` was a third division in every
+  vector, where `vfdlibm`'s `Asin` and `Acos` finish those lanes per lane with `StrictMath`. It
+  is now `(x-x)*inf`, a multiplication by a literal `+infinity`, with the argument in
+  `VarkaMathPort.asin`'s javadoc: `d = x-x` is `+0` for a finite `x`, the default NaN for an
+  infinity and `x` quieted for a NaN; `0.0/0.0` and `0.0*inf` are both invalid operations with
+  the host's default NaN, and in the other two classes the division's two operands are the same
+  NaN and the multiplication's one, so each form returns that NaN quieted and no rule for two
+  different NaN payloads is read. The division stays where it cannot go: `|x| < 1`'s `p/q` and
+  the split range's `c` are the C's.
 
 The cross-check: every lane of each Varka kernel equals `StrictMath.<fn>` and `VFdlibm.<fn>` by
 raw bits on the same inputs (12.7), so a slip in either rendering shows before `StrictMath` is
