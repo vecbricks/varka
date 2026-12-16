@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
@@ -32,6 +33,7 @@ import java.util.function.IntPredicate;
 import jdk.incubator.vector.DoubleVector;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TableLookupForm;
@@ -197,11 +199,14 @@ public final class VarkaTableLookupSuite {
   }
 
   @Test
-  @DisplayName("a warmed kernel allocates nothing a batch in either form: the gather's index "
-      + "spill is the thread's own array, not one a batch")
-  void warmedKernelAllocatesNothing() {
-    org.junit.jupiter.api.Assumptions.assumeTrue(VarkaAllocationSampler.supported(),
-        "thread allocation accounting unavailable");
+  @Tag(VarkaSuite.C2_CODE)
+  @DisplayName("a warmed gathering kernel allocates nothing a batch: its index spill is the "
+      + "thread's own array")
+  void warmedGatherAllocatesNothing() {
+    assumeTrue(VarkaAllocationSampler.supported(), "thread allocation accounting unavailable");
+    // The gather boxes at 128 bits (VARKA-772.md section 9), and AUTO loads per lane there.
+    assumeTrue(DoubleVector.SPECIES_PREFERRED.length() >= VarkaTableLookup.GATHER_MIN_LANES,
+        "the gather is not the form at this width");
     var root = TableLookup.of(masked(15), table(16));
     long[] values = rows(16, 1024, 3L);
     for (TableLookupForm form : new TableLookupForm[] {TableLookupForm.GATHER,
