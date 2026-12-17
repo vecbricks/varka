@@ -54,6 +54,7 @@ ARMS = {
     "call": "Varka kernel, atan2 the per-lane call  ",
     "port": "Varka kernel, atan2 the fdlibm port  ",
     "stripk": "Varka kernel, stripCalls, atan2 the per-lane call",
+    "stripp": "Varka kernel, stripCalls, atan2 the fdlibm port",
     "strip": "scalar strip prototype",
     "vfdlibm": "vfdlibm atan2 vector",
     "strict": "scalar loop, StrictMath",
