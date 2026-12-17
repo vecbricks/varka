@@ -274,3 +274,16 @@ port is on since row 750, and is built with `mathPortAtan2` off. Owed: the runs 
 The strip is the fastest kernel on all three: 1.76, 1.91 and 1.87 times stock Spark. With the
 strip, `atan2`'s port gains on the 7763 (51.3 against 57.9) and is level with the call on the 9V45.
 These are the runs 784c reads before it turns `stripCalls` on by default.
+
+18 December 2026: part 784f, a fix on master after #2228 (`varka-784f`). Two things broke under the
+option matrix (run 50058383601). (1) `stripCalls=true`: a dense body answers a null test over a
+condition constant and does not enter what is under it (`Slots.emittedNodes`), but `Slots.plan`
+listed the strip calls of the body's full subtrees, so `(isNull (sin(x) < y))` got a stage that
+walked a column no reader of the body maps, and emission failed; the plan now lists the calls in
+the body's emitted set. (2) `guardUnderArm=false`: three `VarkaStripCallsSuite` tests assumed
+guards qualified by their arms. With the option off a guard condemns wherever it fails, in the lane
+form and the strip alike (status `DIVIDE_BY_ZERO` where the test expected 0), and a guard has no arm
+condition for the stage-level check to decline on, so the strip is taken (2 planes where the test
+expected 0). The emitter was right; the tests now derive those expectations from the run's option,
+and `guardUnderArmOff` holds the off form with the option pinned. `nullTestOverCallCondition` holds
+the first.

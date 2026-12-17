@@ -474,9 +474,10 @@ final class Slots {
   /**
    * Whether this body runs its per-lane calls as a scalar strip (VARKA-784.md 3.1): a dense loop
    * body of a kernel with strip calls ({@link Analysis#stripPlan}), at least one of which the
-   * body's outputs reach. A call node then emits the load of its result plane in every stage, and
-   * the loop is the chunk loop of {@code VarkaBodyEmitter.emitStripLoop}. False in the masked body
-   * and the epilogue, which keep the per-lane form.
+   * body emits (not every node its outputs' subtrees hold, {@link #emittedBody}). A call node
+   * then emits the load of its result plane in every stage, and the loop is the chunk loop of
+   * {@code VarkaBodyEmitter.emitStripLoop}. False in the masked body and the epilogue, which keep
+   * the per-lane form.
    */
   boolean strip;
   /** The strip's chunk start, chunk end and scalar loops' row, ints; -1 unless {@link #strip}. */
@@ -1287,8 +1288,11 @@ final class Slots {
     // into or load from a region. Last, so that every slot above keeps its number, and only in
     // the loop and epilogue methods, which are the bodies that run the vector walk.
     if (dense && mode == BodyMode.LOOP) {
+      // The calls this body emits, not its outputs' full subtrees: a dense body answers a null
+      // test over a condition constant and enters nothing under it, so a call there has no stage
+      // (its operand's column is mapped by no reader here) and no result load.
       for (Analysis.StripCall call : analysis.stripPlan().values()) {
-        if (tree.contains(call.node())) {
+        if (body.contains(call.node())) {
           while (s.stripLevels.size() < call.level()) {
             s.stripLevels.add(new ArrayList<>());
           }
