@@ -355,7 +355,8 @@ def read_options(root):
 
 
 def table_rest(root):
-    """The option table's file with the table, the imports and the comments taken out, which no
+    """The option table's file with the table, the named constants the table's entries are read
+    through, the imports and the comments taken out, which no
     option's entry covers; None when it cannot be read."""
     try:
         src = strip_comments(Path(root, OPTION_FILE).read_text(encoding="utf-8"))
@@ -365,7 +366,7 @@ def table_rest(root):
     body = balanced(src, m.end() - 1, "(", ")") if m else None
     if body is None:
         return None
-    src = src[: m.end()] + src[m.end() + len(body) :]
+    src = CONSTANT.sub("", src[: m.end()]) + src[m.end() + len(body) :]
     return " ".join(re.sub(r"^\s*import\s.*$", "", src, flags=re.M).split())
 
 
