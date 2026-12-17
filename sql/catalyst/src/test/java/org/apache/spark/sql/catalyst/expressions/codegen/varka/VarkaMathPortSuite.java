@@ -1380,6 +1380,13 @@ public final class VarkaMathPortSuite {
     // At the unknown level the reduction is a D2L, which boxes on a host without AVX512DQ.
     assumeTrue(portBase().convertsFallBack() || !VarkaHostIsa.conversionsFallBack(),
         "an unknown level on a host with no D2L instruction: the D2L boxes");
+    // The engine runs this before its first vector code, so that the JDK's shared Vector API
+    // templates are profiled as the many-operator methods they are. A test that loads kernels
+    // through the fixtures does not pass through the engine's entry points: without it the
+    // first kernels' operators shape the templates' profiles and trap counts, and a later
+    // kernel's compile can keep a virtual call that leaves a blend's box on the heap (an
+    // 80-byte double[8] an iteration, sampled at blendTemplate, on 4-core runners).
+    VarkaVectorTemplateWarmup.beforeVectorCode();
     var failures = new ArrayList<String>();
     for (Fn fn : FUNCTIONS) {
       try (Kernel k = new Kernel(fn.build(), 0); Arena arena = Arena.ofConfined()) {
