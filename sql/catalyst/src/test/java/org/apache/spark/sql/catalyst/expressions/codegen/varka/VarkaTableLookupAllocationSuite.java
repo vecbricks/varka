@@ -74,6 +74,13 @@ public final class VarkaTableLookupAllocationSuite {
     // The gather boxes at 128 bits (VARKA-772.md section 9), and AUTO loads per lane there.
     assumeTrue(DoubleVector.SPECIES_PREFERRED.length() >= VarkaTableLookup.GATHER_MIN_LANES,
         "the gather is not the form at this width");
+    // The engine runs this before its first vector code, so that the JDK's shared Vector API
+    // templates are profiled as the many-operator methods they are. A test that loads kernels
+    // through the fixtures does not pass through the engine's entry points: without it the
+    // first kernels' operators shape the templates' profiles, and a later kernel's compile can
+    // keep a virtual call that leaves a vector's box on the heap (80 bytes a batch at eight
+    // double lanes on the 4-core Intel runners).
+    VarkaVectorTemplateWarmup.beforeVectorCode();
     var root = TableLookup.of(masked(15), table(16));
     long[] values = rows(16, 1024, 3L);
     for (TableLookupForm form : new TableLookupForm[] {TableLookupForm.GATHER,
