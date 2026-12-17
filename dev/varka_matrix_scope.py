@@ -86,8 +86,13 @@ line. The run then plans the core list and the configurations of each option the
 whose entry or enum changed (its values), those that set it in any piece of their name; a removed
 option adds none. Each such option is named on stderr with its configurations. Every
 configuration runs, with a warning, when a table or `option-classes.tsv` cannot be read at either
-side, when an option's kind (flag, count, choice) or class changes, or when `VarkaMatrixRuns` or
-`VarkaMatrix`, which turn the table into configurations, changed. A value that lives in another
+side, when an option's kind (flag, count, choice) or class changes, when any `VarkaMatrix*` test
+source (the classes that turn the table into configurations and the harness each suite runs
+through) differs or is new, when `VarkaEmitOption.java` changes outside its table, or when an
+entry names a constant that cannot be read. An entry's named constants, its own file's and the
+options record's (`VarkaEmitOptions.USE_AVX_UNKNOWN`), are read through to a fixed point, so a
+change to one adds the entries that use it; a cycle, or a `VarkaEmitOptions.NAME` the record does
+not define as a constant, plans everything. A value that lives in another
 class, such as `VarkaEmitBudget.CALL_SITE_BUDGET`, is not read: a change there is not seen.
 Without the two flags (an older workflow) the option table's change plans every configuration.
 
@@ -252,6 +257,11 @@ MATRIX_FILES = (
 TABLE_START = re.compile(r"List<VarkaEmitOption>\s+TABLE\s*=\s*List\.of\(")
 ENTRY = re.compile(r"new\s+(Flag|Count|Choice)\b")
 CONSTANT = re.compile(r"\b(?:List<[^>]*>|int|long|String)\s+([A-Z][A-Z0-9_]*)\s*=\s*([^;]+);")
+# A constant of the options record that an entry names as `VarkaEmitOptions.NAME`.
+OPTIONS_CONSTANT = re.compile(
+    r"\bstatic\s+final\s+(?:int|long|String)\s+([A-Z][A-Z0-9_]*)\s*=\s*([^;]+);"
+)
+UNRESOLVED = re.compile(r"\bVarkaEmitOptions\.[A-Z][A-Z0-9_]*\b")
 
 
 def strip_comments(src):
@@ -318,6 +328,21 @@ def split_top(body):
     return [p.strip() for p in parts if p.strip()]
 
 
+def expand(text, constants):
+    """`text` with each constant name replaced by its value, again until nothing changes, so that
+    a constant built from another one is read through. `constants` maps a name to (its value, the
+    pattern that finds it). None when the passes do not settle within one more than the number
+    of constants, which is a cycle: the constants cannot be read."""
+    for _ in range(len(constants) + 1):
+        replaced = 0
+        for value, pattern in constants.values():
+            text, count = pattern.subn(lambda _: value, text)
+            replaced += count
+        if not replaced:
+            return text
+    return None
+
+
 def read_options(root):
     """The option table under the repository `root`: name -> (kind, signature), where the kind is
     `Flag`, `Count` or `Choice` and the signature is the entry's text, comments out, with the
@@ -333,16 +358,27 @@ def read_options(root):
     body = balanced(table_src, m.end() - 1, "(", ")") if m else None
     if body is None:
         return None
-    constants = dict(CONSTANT.findall(table_src[: m.start()]))
+    # A name is looked up bare in the table's own file and, for the options record's constants,
+    # also as `VarkaEmitOptions.NAME` (a bare name inside the record's own values).
+    constants = {
+        name: (value, re.compile(r"(?<![\w.])%s\b" % name))
+        for name, value in CONSTANT.findall(table_src[: m.start()])
+    }
+    for name, value in OPTIONS_CONSTANT.findall(options_src):
+        constants["VarkaEmitOptions." + name] = (
+            value,
+            re.compile(r"\bVarkaEmitOptions\.%s\b|(?<![\w.])%s\b" % (name, name)),
+        )
     out = {}
     for entry in split_top(body):
         kind = ENTRY.match(entry)
         name = re.search(r'"([^"]+)"', entry)
         if not kind or not name or name.group(1) in out:
             return None
-        text = entry
-        for const, value in constants.items():
-            text = re.sub(r"\b%s\b" % const, lambda _: value, text)
+        text = expand(entry, constants)
+        # A reference to a constant the record does not define in a form read here.
+        if text is None or UNRESOLVED.search(text):
+            return None
         if kind.group(1) == "Choice":
             enum = re.search(r",\s*(?:\w+\.)*(\w+)\.class\b", entry)
             at = enum and re.search(r"\benum\s+%s\s*\{" % enum.group(1), options_src)
@@ -380,6 +416,17 @@ def read_classes(root):
     return {r[0]: tuple(r[1:4]) for r in rows if len(r) >= 4} or None
 
 
+def matrix_files(root):
+    """The `VarkaMatrix*` sources under `root`: repository path -> bytes. The paths are those
+    the OPTIONS rule matches, in any module, and the build's outputs are not sources."""
+    out = {}
+    for path in sorted(Path(root, "sql").rglob("codegen/varka/VarkaMatrix*")):
+        rel = path.relative_to(root).as_posix()
+        if path.is_file() and re.search(r"/src/.*\.(java|scala)$", rel):
+            out[rel] = path.read_bytes()
+    return out
+
+
 def option_additions(base_root, head_root, configurations):
     """What the option table adds to the core list (VARKA-792): ({option: (why, [configuration])},
     None), or (None, why) when every configuration must run. An option the base lacks, or whose
@@ -399,13 +446,15 @@ def option_additions(base_root, head_root, configurations):
         return None, "option-classes.tsv cannot be read at the %s" % (
             "base" if base_classes is None else "head"
         )
-    for path in MATRIX_FILES:
-        try:
-            before = Path(base_root, path).read_bytes()
-            after = Path(head_root, path).read_bytes()
-        except OSError:
-            return None, "%s cannot be read at the base or the head" % os.path.basename(path)
-        if before != after:
+    # Every `VarkaMatrix*` file of the test sources: the two classes that build the
+    # configurations and the harness every suite runs through under each of them (skip lists,
+    # stale-entry failures, the reach record). OPTIONS names them all, so a file the base lacks,
+    # or one that differs, plans everything; none at the head means the tree is not understood.
+    before, after = matrix_files(base_root), matrix_files(head_root)
+    if not after:
+        return None, "no VarkaMatrix file can be read at the head"
+    for path in sorted(before.keys() | after.keys()):
+        if before.get(path) != after.get(path):
             return None, "%s changed, and it makes the configurations" % os.path.basename(path)
     added = {}
     for name, (kind, signature) in head.items():
@@ -573,9 +622,10 @@ class OptionTableSelfTest(unittest.TestCase):
         entries.append('new Choice<>("form", Reason.MACHINE, Form.class, Form.A, O::form, B::form)')
         files = {
             OPTION_FILE: 'interface X {\n  // a comment, new Flag("no")\n  List<Integer> SMALL ='
-            " List.of(8, 24);\n  List<VarkaEmitOption> TABLE = List.of(\n      %s);\n}\n"
-            % ",\n      ".join(entries),
-            OPTIONS_FILE: "class O { public enum Form { %s } }\n" % form,
+            " List.of(8, 24);\n  List<Integer> AUDIT = List.of(SMALL.get(0), 64);\n"
+            "  List<VarkaEmitOption> TABLE = List.of(\n      %s);\n}\n" % ",\n      ".join(entries),
+            OPTIONS_FILE: "class O { public static final int UNKNOWN = -1;"
+            " public enum Form { %s } }\n" % form,
             CLASSES_FILE: "# header\n"
             + "".join(
                 "%s\t%s\t-\t-\tr\tf\treason\n" % (n, (cls or {}).get(n, "global"))
@@ -583,6 +633,7 @@ class OptionTableSelfTest(unittest.TestCase):
             ),
             MATRIX_FILES[0]: "runs\n",
             MATRIX_FILES[1]: "matrix\n",
+            MATRIX_FILES[1].replace("VarkaMatrix.scala", "VarkaMatrixTests.scala"): "tests\n",
         }
         for path, text in files.items():
             target = Path(root, path)
@@ -694,6 +745,68 @@ class OptionTableSelfTest(unittest.TestCase):
         names, note, _ = self.select({}, {}, mutate=edit)
         self.assertEqual(names, [])
         self.assertIn("changed outside its table", note)
+
+    def test_a_changed_value_outside_the_enum_bodies_adds_the_entries_that_read_it(self):
+        # useAVX's values come from `VarkaEmitOptions.USE_AVX_UNKNOWN`: the entry's text stays.
+        counts = (("avx", "List.of(VarkaEmitOptions.UNKNOWN, 0)"),)
+
+        def edit(root):
+            path = Path(root, OPTIONS_FILE)
+            path.write_text(path.read_text().replace("UNKNOWN = -1", "UNKNOWN = -2"))
+
+        names, note, logged = self.select(
+            {"counts": counts}, {"counts": counts}, ["avx=-1", "avx=0", "cse=false"], edit
+        )
+        self.assertEqual((names, note), (["defaults", "cse=false", "avx=-1", "avx=0"], None))
+        self.assertEqual(logged, ["option avx (values changed) adds avx=-1; avx=0"])
+
+    def test_a_constant_of_the_options_file_the_table_cannot_read_plans_everything(self):
+        counts = (("avx", "List.of(VarkaEmitOptions.MISSING, 0)"),)
+        names, note, _ = self.select({"counts": counts}, {"counts": counts})
+        self.assertEqual(names, [])
+        self.assertIn("option table cannot be read", note)
+
+    def test_a_changed_matrix_harness_file_plans_every_configuration(self):
+        # Not one of the two classes that build the configurations: the harness every suite runs
+        # through under each of them.
+        tests = MATRIX_FILES[1].replace("VarkaMatrix.scala", "VarkaMatrixTests.scala")
+
+        def edit(root):
+            Path(root, tests).write_text("older tests\n", encoding="utf-8")
+
+        names, note, _ = self.select({}, {}, mutate=edit)
+        self.assertEqual(names, [])
+        self.assertIn("VarkaMatrixTests.scala changed", note)
+
+        def lose(root):
+            os.remove(os.path.join(root, tests))
+
+        # A file the base lacks (it is new) is a change too.
+        self.assertEqual(self.select({}, {}, mutate=lose)[0], [])
+
+    def test_a_constant_built_from_another_constant_reads_the_inner_one(self):
+        counts = (("budget", "AUDIT"),)
+
+        def edit(root):
+            path = Path(root, OPTION_FILE)
+            path.write_text(path.read_text().replace("8, 24", "8, 16"), encoding="utf-8")
+
+        names, _, _ = self.select({"counts": counts}, {"counts": counts}, mutate=edit)
+        self.assertEqual(names, ["defaults", "cse=false", "budget=8", "budget=24"])
+
+    def test_constants_that_refer_to_each_other_plan_every_configuration(self):
+        def edit(root):
+            path = Path(root, OPTION_FILE)
+            text = (
+                path.read_text()
+                .replace("List.of(8, 24)", "AUDIT")
+                .replace("List.of(SMALL.get(0), 64)", "SMALL")
+            )
+            path.write_text(text, encoding="utf-8")
+
+        names, note, _ = self.select({}, {}, mutate=edit)
+        self.assertEqual(names, [])
+        self.assertIn("option table cannot be read at the base", note)
 
     def test_a_missing_configurations_file_plans_every_configuration_and_says_so(self):
         with tempfile.TemporaryDirectory() as d:

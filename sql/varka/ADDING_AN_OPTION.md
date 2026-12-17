@@ -101,7 +101,9 @@ A pull request's matrix runs only the core configurations (`sql/varka/matrix/cor
 plus the configurations of each option the diff adds or whose entry or enum it changes (read at
 the merge base and at the head, `dev/varka_matrix_scope.py --select`), so a new option's
 configuration runs before it merges and the plan log names it; every configuration runs when a
-table cannot be read, an option's kind or class changes, or `VarkaMatrixRuns` changes. Recompute the core list when an option is added:
+table cannot be read, an option's kind or class changes, an entry names a constant the script
+cannot read, or any `VarkaMatrix*` test source (`VarkaMatrixRuns`, `VarkaMatrix`,
+`VarkaMatrixTests`, `VarkaMatrixSuite`) changes. Recompute the core list when an option is added:
 `dev/varka_matrix_yield.py cover CACHE --check sql/varka/matrix/core-configs.tsv`.
 
 An option that `VarkaMatrixRuns.configurations()` leaves out (one with `readOnlyBy` whose node

@@ -354,14 +354,16 @@ jobs:
             echo "== the diff's scope: $(cat target/varka-bins/kind)"
             # The option table's files at the base, for the plan step's reading of which options
             # the diff adds or changes (VARKA-792). A file the base lacks or the fetch fails on
-            # is left out, and the plan step then plans every configuration.
+            # is left out, and the plan step then plans every configuration. Every
+            # `VarkaMatrix*` source of the base is listed: the plan step compares them all with
+            # the head's, and a difference in any plans every configuration.
             rm -rf target/varka-bins/base
             for f in \
               sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaEmitOption.java \
               sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaEmitOptions.java \
               sql/varka/matrix/option-classes.tsv \
-              sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMatrixRuns.java \
-              sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMatrix.scala
+              $(git ls-tree -r --name-only "$base" -- sql \
+                | grep -E '/src/.*/codegen/varka/VarkaMatrix[^/]*\.(java|scala)$')
             do
               mkdir -p "target/varka-bins/base/$(dirname "$f")"
               git show "$base:$f" > "target/varka-bins/base/$f" 2> /dev/null \

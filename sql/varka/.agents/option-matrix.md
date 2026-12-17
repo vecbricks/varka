@@ -28,7 +28,9 @@ on vecbricks/varka. A pull request's run plans the core matrix, the configuratio
 `sql/varka/matrix/core-configs.tsv`, the cover of what failed on pull requests
 (`dev/varka_matrix_yield.py`, VARKA-780), plus, when its diff changes the option table, the
 configurations of each option it adds or whose values it changes (VARKA-792; the step log names
-them), and every configuration if the tables cannot be read or an option's class changes;
+them; the constants an entry names are read through, so a changed constant adds the entries
+that use it), and every configuration if the tables cannot be read, an option's class changes,
+any `VarkaMatrix*` test source differs, or `VarkaEmitOption.java` changes outside its table;
 master's dispatch plans every configuration, and a pull
 request asks for all of them with the input `matrix=full`. A `configs` input beats both, `;`
 between names when one holds a comma. On the fork a configuration

@@ -634,6 +634,8 @@ class Scope(unittest.TestCase):
             'git show "$base:$f" > "target/varka-bins/base/$f"',
             WORKFLOW.read_text(encoding="utf-8"),
         )
+        # Every `VarkaMatrix*` source of the base is written, which the script compares whole.
+        self.assertIn("codegen/varka/VarkaMatrix[^/]*", WORKFLOW.read_text(encoding="utf-8"))
         self.assertIn("sql/varka/matrix/core-configs.tsv", step["run"])
 
     def test_the_core_list_keeps_what_row_780_names(self):
