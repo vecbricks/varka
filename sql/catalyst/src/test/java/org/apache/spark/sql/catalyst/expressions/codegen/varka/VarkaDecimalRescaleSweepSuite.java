@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import jdk.incubator.vector.LongVector;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -49,7 +51,9 @@ import org.apache.spark.sql.types.DecimalType;
  * ordered pair of the 32 decimal types in {@link #TYPES}, as a projection's output and under a
  * comparison, with ANSI off and on and {@code allowPrecisionLoss} both ways. The suite fails on
  * a form the compiler declines. The census marks the entries {@code dec} (fused for every form)
- * on this sweep and the coverage rows, whose values the harness holds to Spark's.
+ * on this sweep and the coverage rows, whose values the harness holds to Spark's. At two long
+ * lanes (128-bit hardware) a form the chain cap declines, and that fuses at four, is counted and
+ * not failed: see {@link #real}.
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaDecimalRescaleSweepSuite {
@@ -109,6 +113,7 @@ public final class VarkaDecimalRescaleSweepSuite {
           var byReason = new TreeMap<String, Integer>();
           var byForm = new TreeMap<String, Integer>();
           int forms = 0;
+          atTwoLanes = 0;
           for (var ta : types) {
             for (var tb : types) {
               List<Attribute> columns = List.of(VarkaSqlResolve.column("a", ta),
@@ -119,23 +124,15 @@ public final class VarkaDecimalRescaleSweepSuite {
               List<String> own = tb.equals(types.get(0)) ? LITERALS : List.of();
               for (String sql : concat(OUTPUTS, own)) {
                 forms++;
-                Expression e = VarkaSqlResolve.parse(sql, seq(columns));
-                NamedExpression entry = VarkaSqlResolve.named(e, "o");
-                var d = VarkaExpressionCompiler.declines(
-                    CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns),
-                    VarkaMatrixRuns.CREDIT);
-                if (!d.isEmpty()) {
-                  note(declined, byReason, byForm, "out " + sql, ta, tb,
-                      d.get(d.firstKey()).reason());
+                var outReason = outDecline(sql, columns);
+                if (outReason != null) {
+                  note(declined, byReason, byForm, "out " + sql, ta, tb, outReason);
                 }
                 String cond = condition(sql);
                 forms++;
-                Expression ce = VarkaSqlResolve.parse(cond, seq(columns));
-                var specs = VarkaExpressionCompiler.explainPredicate(ce, seq(columns),
-                    VarkaMatrixRuns.CREDIT, VarkaAdmission.NO_HOST_REFUSAL);
-                String reason = specs.get(0).decline().map(x -> x.reason()).orElse("fused");
-                if (!reason.equals("fused")) {
-                  note(declined, byReason, byForm, "cond " + sql, ta, tb, reason);
+                String condReason = condDecline(cond, columns);
+                if (condReason != null) {
+                  note(declined, byReason, byForm, "cond " + sql, ta, tb, condReason);
                 }
               }
             }
@@ -151,6 +148,10 @@ public final class VarkaDecimalRescaleSweepSuite {
           for (String s : declined.subList(0, Math.min(5, declined.size()))) {
             System.out.println("  e.g. " + s);
           }
+          if (atTwoLanes > 0) {
+            System.out.println("  at " + HOST_LONG_LANES + " long lanes the row engine answers "
+                + atTwoLanes + " forms that fuse at four (the chain cap, see the class comment)");
+          }
           total[0] += declined.size();
           assertEquals(2 * (OUTPUTS.size() * types.size() * types.size()
               + LITERALS.size() * types.size()), forms);
@@ -160,6 +161,70 @@ public final class VarkaDecimalRescaleSweepSuite {
       }
     }
     assertTrue(total[0] == 0, () -> total[0] + " forms declined");
+  }
+
+  /** The host's long lane count: 128-bit hardware (x86 at 128 bits, Neoverse-N2) has two. */
+  private static final int HOST_LONG_LANES = LongVector.SPECIES_PREFERRED.length();
+
+  /** The reason an entry declines for when its kernel's chain is deeper than the lane allows. */
+  private static final String BUDGET = "exceeds the emitter's fused budget";
+
+  /** Forms declined at two long lanes only, as the budget, counted by the sweep's last pass. */
+  private static int atTwoLanes;
+
+  /**
+   * Why {@code sql} as an output declines, or null where it fuses or where it declines at two
+   * long lanes only (see {@link #real}).
+   */
+  private static String outDecline(String sql, List<Attribute> columns) {
+    var entry = VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, seq(columns)), "o");
+    var d = VarkaExpressionCompiler.declines(
+        CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns),
+        VarkaMatrixRuns.CREDIT);
+    String reason = d.isEmpty() ? null : d.get(d.firstKey()).reason();
+    if (reason == null || HOST_LONG_LANES > 2 || !reason.equals(BUDGET)) {
+      return reason;
+    }
+    var four = VarkaExpressionCompiler.declines(
+        CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns),
+        VarkaMatrixRuns.CREDIT.withLanesOverride(4));
+    return real(four.isEmpty() ? null : four.get(four.firstKey()).reason(), reason);
+  }
+
+  /** {@link #outDecline} for {@code cond} as a filter's condition. */
+  private static String condDecline(String cond, List<Attribute> columns) {
+    Expression ce = VarkaSqlResolve.parse(cond, seq(columns));
+    String reason = predicateReason(ce, columns, VarkaMatrixRuns.CREDIT);
+    if (reason == null || HOST_LONG_LANES > 2 || !reason.equals(BUDGET)) {
+      return reason;
+    }
+    return real(predicateReason(ce, columns, VarkaMatrixRuns.CREDIT.withLanesOverride(4)),
+        reason);
+  }
+
+  private static String predicateReason(Expression ce, List<Attribute> columns,
+      VarkaEmitOptions options) {
+    var specs = VarkaExpressionCompiler.explainPredicate(ce, seq(columns), options,
+        VarkaAdmission.NO_HOST_REFUSAL);
+    String reason = specs.get(0).decline().map(x -> x.reason()).orElse("fused");
+    return reason.equals("fused") ? null : reason;
+  }
+
+  /**
+   * At two long lanes a form that declines for the budget is the documented behaviour, not a
+   * miss, where it fuses at four lanes: an auto {@code maxChainDepth} is 16 for a long-lane tree
+   * at 128 bits and 64 from 256 ({@code VarkaEmitOptions}), and a rescale's wide constant
+   * multiply, cut and check are deeper than 16, as the {@code VarkaCoverageSuite} rows of
+   * VARKA-360c2 and VARKA-362b2 note ("fuses at four and eight long lanes only"); the row engine
+   * answers. A form that declines at four lanes too, or for another reason, is a miss at every
+   * width.
+   */
+  private static String real(String atFour, String atTwo) {
+    if (atFour == null) {
+      atTwoLanes++;
+      return null;
+    }
+    return atTwo + " (and at four long lanes: " + atFour + ")";
   }
 
   /** Prints how many {@link #INTEGRAL} forms decline, over the types, as an output. */
