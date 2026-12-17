@@ -323,4 +323,3 @@ test; it now takes the calls of the body's emitted set. Without `guardUnderArm` 
 qualifies a guard, so the strip is taken where the plan declined it, and a zero divisor condemns
 the batch in the lane form and the strip alike; `VarkaStripCallsSuite` states both expectations
 by the configuration.
-

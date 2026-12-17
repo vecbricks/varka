@@ -431,38 +431,42 @@ public final class VarkaStripCallsSuite {
   @DisplayName("a call under isNull or isNotNull of a condition answers the lane form's "
       + "validity and bits, whichever way the plan goes")
   void callsUnderNullTestsAnswerLikeTheLaneForm() {
-    for (int lanes : new int[] {2, 4, 8}) {
-      for (Shape shape : NULL_TEST_SHAPES) {
-        var strip = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
-            shape.columns(), 0, options(lanes, true)));
-        var plain = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
-            shape.columns(), 0, options(lanes, false)));
-        try {
-          assertEquals(8 * shape.planes(), strip.kernel().scratchBytesPerRow(), shape.name());
-          for (int length : new int[] {1, 9, 513, 1100}) {
-            for (IntPredicate isNull : PATTERNS) {
-              int outs = shape.roots().size();
-              boolean[][] validA = new boolean[outs][length];
-              boolean[][] validB = new boolean[outs][length];
-              long[][] a = runRaw(strip.kernel(), shape, length, isNull, validA,
-                  StripInputs.DEFAULT, 0);
-              long[][] b = runRaw(plain.kernel(), shape, length, isNull, validB,
-                  StripInputs.DEFAULT, 0);
-              for (int o = 0; o < outs; o++) {
-                for (int i = 0; i < length; i++) {
-                  String where = shape.name() + ", " + lanes + " lanes, length " + length
-                      + ", row " + i + ", output " + o;
-                  assertEquals(validB[o][i], validA[o][i], where + ": validity");
-                  if (validB[o][i] && !(shape.roots().get(o) instanceof Cond)) {
-                    assertEquals(b[o][i], a[o][i], where + ": bits against the lane form");
+    // Without whole-node sharing the grouping splits the outputs, and each group plans only the
+    // strip calls its own dense body emits (VARKA-784c): both settings are held here.
+    for (boolean share : new boolean[] {true, false}) {
+      for (int lanes : new int[] {2, 4, 8}) {
+        for (Shape shape : NULL_TEST_SHAPES) {
+          var strip = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
+              shape.columns(), 0, options(lanes, true).withShareWholeNodes(share)));
+          var plain = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
+              shape.columns(), 0, options(lanes, false)));
+          try {
+            assertEquals(8 * shape.planes(), strip.kernel().scratchBytesPerRow(), shape.name());
+            for (int length : new int[] {1, 9, 513, 1100}) {
+              for (IntPredicate isNull : PATTERNS) {
+                int outs = shape.roots().size();
+                boolean[][] validA = new boolean[outs][length];
+                boolean[][] validB = new boolean[outs][length];
+                long[][] a = runRaw(strip.kernel(), shape, length, isNull, validA,
+                    StripInputs.DEFAULT, 0);
+                long[][] b = runRaw(plain.kernel(), shape, length, isNull, validB,
+                    StripInputs.DEFAULT, 0);
+                for (int o = 0; o < outs; o++) {
+                  for (int i = 0; i < length; i++) {
+                    String where = shape.name() + ", " + lanes + " lanes, length " + length
+                        + ", row " + i + ", output " + o;
+                    assertEquals(validB[o][i], validA[o][i], where + ": validity");
+                    if (validB[o][i] && !(shape.roots().get(o) instanceof Cond)) {
+                      assertEquals(b[o][i], a[o][i], where + ": bits against the lane form");
+                    }
                   }
                 }
               }
             }
+          } finally {
+            strip.loader().release();
+            plain.loader().release();
           }
-        } finally {
-          strip.loader().release();
-          plain.loader().release();
         }
       }
     }
