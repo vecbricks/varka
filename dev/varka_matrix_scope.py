@@ -74,6 +74,23 @@ to the option table does. The list is `;`-ended, so that one combined name stays
 core list that cannot be read, or holds no name, runs every configuration, with a warning on
 stderr: a run of fewer configurations than asked must never be silent.
 
+  dev/varka_matrix_scope.py --select FILE MATRIX PR_RUN CONFIGS CHANGED \\
+      --base-tree DIR --configurations LISTING
+
+(VARKA-792) is how an `auto` run that changes the option table plans less than every
+configuration. DIR holds the base's copies of `VarkaEmitOption.java`, `VarkaEmitOptions.java`,
+`sql/varka/matrix/option-classes.tsv`, `VarkaMatrixRuns.java` and `VarkaMatrix.scala`, each under
+its repository path (the workflow's "Find the changed suites" step writes them with `git show`),
+the head's are the working tree's, and LISTING is the Build's list of configurations, one name a
+line. The run then plans the core list and the configurations of each option the base lacks or
+whose entry or enum changed (its values), those that set it in any piece of their name; a removed
+option adds none. Each such option is named on stderr with its configurations. Every
+configuration runs, with a warning, when a table or `option-classes.tsv` cannot be read at either
+side, when an option's kind (flag, count, choice) or class changes, or when `VarkaMatrixRuns` or
+`VarkaMatrix`, which turn the table into configurations, changed. A value that lives in another
+class, such as `VarkaEmitBudget.CALL_SITE_BUDGET`, is not read: a change there is not seen.
+Without the two flags (an older workflow) the option table's change plans every configuration.
+
   dev/varka_matrix_scope.py --selftest
 """
 
@@ -220,18 +237,198 @@ def config_list(text):
     return {c.strip() for c in parts if c.strip()}
 
 
-def select_configs(core_file, matrix, pr_run, configs, changed=()):
+# The files the option rule reads, as repository paths: the option table, the options record
+# whose enums are the choices' values, the options' classes (VARKA-721), and the two classes that
+# turn the table into configurations.
+_MAIN = "sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/"
+_TEST = "sql/catalyst/src/test/"
+OPTION_FILE = _MAIN + "VarkaEmitOption.java"
+OPTIONS_FILE = _MAIN + "VarkaEmitOptions.java"
+CLASSES_FILE = "sql/varka/matrix/option-classes.tsv"
+MATRIX_FILES = (
+    _TEST + "java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMatrixRuns.java",
+    _TEST + "scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMatrix.scala",
+)
+TABLE_START = re.compile(r"List<VarkaEmitOption>\s+TABLE\s*=\s*List\.of\(")
+ENTRY = re.compile(r"new\s+(Flag|Count|Choice)\b")
+CONSTANT = re.compile(r"\b(?:List<[^>]*>|int|long|String)\s+([A-Z][A-Z0-9_]*)\s*=\s*([^;]+);")
+
+
+def strip_comments(src):
+    """`src` without its line and block comments, string and character literals kept whole."""
+    out, i, n = [], 0, len(src)
+    while i < n:
+        c = src[i]
+        if c in "\"'":
+            j = i + 1
+            while j < n and src[j] != c:
+                j += 2 if src[j] == "\\" else 1
+            out.append(src[i : j + 1])
+            i = j + 1
+        elif src.startswith("//", i):
+            j = src.find("\n", i)
+            i = n if j < 0 else j
+        elif src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            out.append(" ")
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def balanced(src, start, open_ch, close_ch):
+    """The text between the `open_ch` at `start` and its match, or None; literals are skipped."""
+    depth, i, n = 0, start, len(src)
+    while i < n:
+        c = src[i]
+        if c in "\"'":
+            i += 1
+            while i < n and src[i] != c:
+                i += 2 if src[i] == "\\" else 1
+        elif c == open_ch:
+            depth += 1
+        elif c == close_ch:
+            depth -= 1
+            if depth == 0:
+                return src[start + 1 : i]
+        i += 1
+    return None
+
+
+def split_top(body):
+    """`body` split at its commas outside any bracket or literal."""
+    parts, depth, last, i, n = [], 0, 0, 0, len(body)
+    while i < n:
+        c = body[i]
+        if c in "\"'":
+            i += 1
+            while i < n and body[i] != c:
+                i += 2 if body[i] == "\\" else 1
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif c == "," and depth == 0:
+            parts.append(body[last:i])
+            last = i + 1
+        i += 1
+    parts.append(body[last:])
+    return [p.strip() for p in parts if p.strip()]
+
+
+def read_options(root):
+    """The option table under the repository `root`: name -> (kind, signature), where the kind is
+    `Flag`, `Count` or `Choice` and the signature is the entry's text, comments out, with the
+    table's named constants (`SMALL_BUDGETS`) replaced by their lists and a choice's enum by its
+    body: whatever fixes the values the matrix draws. None when a file is missing or the table
+    does not parse, so that no change is read from a table that was not understood."""
+    try:
+        table_src = strip_comments(Path(root, OPTION_FILE).read_text(encoding="utf-8"))
+        options_src = strip_comments(Path(root, OPTIONS_FILE).read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    m = TABLE_START.search(table_src)
+    body = balanced(table_src, m.end() - 1, "(", ")") if m else None
+    if body is None:
+        return None
+    constants = dict(CONSTANT.findall(table_src[: m.start()]))
+    out = {}
+    for entry in split_top(body):
+        kind = ENTRY.match(entry)
+        name = re.search(r'"([^"]+)"', entry)
+        if not kind or not name or name.group(1) in out:
+            return None
+        text = entry
+        for const, value in constants.items():
+            text = re.sub(r"\b%s\b" % const, value, text)
+        if kind.group(1) == "Choice":
+            enum = re.search(r",\s*(?:\w+\.)*(\w+)\.class\b", entry)
+            at = enum and re.search(r"\benum\s+%s\s*\{" % enum.group(1), options_src)
+            enum_body = balanced(options_src, at.end() - 1, "{", "}") if at else None
+            if enum_body is None:
+                return None
+            text += " enum " + enum_body
+        out[name.group(1)] = (kind.group(1), " ".join(text.split()))
+    return out or None
+
+
+def read_classes(root):
+    """`option-classes.tsv`'s option -> (scope, family, nodes), or None when it cannot be read."""
+    try:
+        lines = Path(root, CLASSES_FILE).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    rows = [line.split("\t") for line in lines if line and not line.startswith("#")]
+    return {r[0]: tuple(r[1:4]) for r in rows if len(r) >= 4} or None
+
+
+def option_additions(base_root, head_root, configurations):
+    """What the option table adds to the core list (VARKA-792): ({option: (why, [configuration])},
+    None), or (None, why) when every configuration must run. An option the base lacks, or whose
+    entry or enum changed, brings the configurations in `configurations` (the Build's list) that
+    set it, in any piece of their name; an option only the base has brings none. The whole matrix
+    runs when either side's table or classes cannot be read, when an option's kind (flag, count,
+    choice) or its class in `option-classes.tsv` changes, or when the classes that turn the table
+    into configurations changed."""
+    base, head = read_options(base_root), read_options(head_root)
+    if base is None or head is None:
+        side = "base" if base is None else "head"
+        return None, "the option table cannot be read at the " + side
+    base_classes, head_classes = read_classes(base_root), read_classes(head_root)
+    if base_classes is None or head_classes is None:
+        return None, "option-classes.tsv cannot be read at the %s" % (
+            "base" if base_classes is None else "head"
+        )
+    for path in MATRIX_FILES:
+        try:
+            before = Path(base_root, path).read_bytes()
+            after = Path(head_root, path).read_bytes()
+        except OSError:
+            return None, "%s cannot be read at the base or the head" % os.path.basename(path)
+        if before != after:
+            return None, "%s changed, and it makes the configurations" % os.path.basename(path)
+    added = {}
+    for name, (kind, signature) in head.items():
+        if name not in base:
+            added[name] = "new"
+        elif base[name][0] != kind or base_classes.get(name) != head_classes.get(name):
+            return None, "the class of option %s changed" % name
+        elif base[name][1] != signature:
+            added[name] = "values changed"
+    keyed = [(c, {p.split("=", 1)[0] for p in c.split(",")}) for c in configurations]
+    return {
+        name: (why, [c for c, keys in keyed if name in keys]) for name, why in added.items()
+    }, None
+
+
+def select_configs(core_file, matrix, pr_run, configs, changed=(), tables=None, log=None):
     """The configuration list a run plans, as `config_list` names it: `configs` as given, else
     the core list when `matrix` is `core`, or `auto` on a pull request's run, else none (every
     configuration). An `auto` run whose diff changes the option table (`changed` names the
-    matrix suite) plans every configuration: the core list has no line for a new option. Returns
-    the names and the note, or None for no note."""
+    matrix suite) plans the core list and the configurations of the options the diff adds or
+    changes (`option_additions`; `tables` is (base root, head root, configurations file)), and
+    every configuration when `tables` is missing or the additions cannot be told. `log` gets one
+    line naming which options added which configurations. Returns the names and the note, or
+    None for no note."""
     if config_list(configs):
         return sorted(config_list(configs)), None
     if matrix == "full" or (matrix != "core" and not pr_run):
         return [], None
+    extra = {}
     if matrix == "auto" and OPTIONS_SUITE in changed:
-        return [], "the diff changes the option table, so every configuration runs"
+        why = "the diff changes the option table and no base table was given"
+        if tables:
+            try:
+                names = Path(tables[2]).read_text(encoding="utf-8").split("\n")
+            except OSError as err:
+                names, why = None, "the configurations cannot be read (%s)" % err.strerror
+            else:
+                listed = [n.strip() for n in names if n.strip()]
+                extra, why = option_additions(tables[0], tables[1], listed)
+        if extra is None or not tables:
+            return [], "%s, so every configuration runs" % why
     try:
         with open(core_file, encoding="utf-8") as f:
             names = [line.split("#", 1)[0].strip() for line in f if line.split("#", 1)[0].strip()]
@@ -241,6 +438,13 @@ def select_configs(core_file, matrix, pr_run, configs, changed=()):
         why = "names no configuration"
     if not names:
         return [], "the core list %s %s, so every configuration runs" % (core_file, why)
+    if extra and log:
+        for option, (reason, got) in sorted(extra.items()):
+            log("option %s (%s) adds %s" % (option, reason, "; ".join(got) or "no configuration"))
+    elif tables and OPTIONS_SUITE in changed and matrix == "auto" and log:
+        log("the option table's options are unchanged: the core list only")
+    for _, (_, got) in sorted(extra.items()):
+        names += [c for c in got if c not in names]
     return names, None
 
 
@@ -320,6 +524,164 @@ class SelectSelfTest(unittest.TestCase):
             names, warning = self.select("auto", True, core=core)
             self.assertEqual(names, [])
             self.assertIn("so every configuration runs", warning)
+
+
+class OptionTableSelfTest(unittest.TestCase):
+    """The `--select` rule on a changed option table (VARKA-792), on scratch repositories."""
+
+    CORE = "defaults\ncse=false\n"
+    LISTING = [
+        "cse=false",
+        "budget=8",
+        "budget=24",
+        "form=B",
+        "cse=false,form=C",
+        "newFlag=true",
+        "newFlag=false",
+    ]
+
+    def tree(self, root, flags=("cse",), counts=(("budget", "SMALL"),), form="A, B", cls=None):
+        """A repository holding a table of the flags, the counts and one choice, and the files
+        around it; `cls` overrides an option's class line."""
+        entries = [
+            'new Flag("%s", Reason.REFERENCE, true, O::%s, B::%s, POSITIONAL)' % (n, n, n)
+            for n in flags
+        ]
+        entries += [
+            'new Count("%s", Reason.KNOB, 1, O::%s, B::%s, POSITIONAL, %s, List.of(1))'
+            % (n, n, n, values)
+            for n, values in counts
+        ]
+        entries.append('new Choice<>("form", Reason.MACHINE, Form.class, Form.A, O::form, B::form)')
+        files = {
+            OPTION_FILE: 'interface X {\n  // a comment, new Flag("no")\n  List<Integer> SMALL ='
+            " List.of(8, 24);\n  List<VarkaEmitOption> TABLE = List.of(\n      %s);\n}\n"
+            % ",\n      ".join(entries),
+            OPTIONS_FILE: "class O { public enum Form { %s } }\n" % form,
+            CLASSES_FILE: "# header\n"
+            + "".join(
+                "%s\t%s\t-\t-\tr\tf\treason\n" % (n, (cls or {}).get(n, "global"))
+                for n in [*flags, *(c for c, _ in counts), "form"]
+            ),
+            MATRIX_FILES[0]: "runs\n",
+            MATRIX_FILES[1]: "matrix\n",
+        }
+        for path, text in files.items():
+            target = Path(root, path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+
+    def select(self, base, head, listing=None, mutate=None):
+        """The names and note of an `auto` run on a pull request that changed the table, and the
+        lines it logged. `base` and `head` are `tree` arguments; `mutate(base_root)` then edits
+        the base."""
+        with tempfile.TemporaryDirectory() as d:
+            core = os.path.join(d, "core.tsv")
+            Path(core).write_text(self.CORE, encoding="utf-8")
+            listed = os.path.join(d, "configurations")
+            Path(listed).write_text("\n".join(listing or self.LISTING) + "\n", encoding="utf-8")
+            for side, kwargs in (("base", base), ("head", head)):
+                self.tree(os.path.join(d, side), **kwargs)
+            if mutate:
+                mutate(os.path.join(d, "base"))
+            logged = []
+            tables = (os.path.join(d, "base"), os.path.join(d, "head"), listed)
+            names, note = select_configs(
+                core, "auto", True, "", [OPTIONS_SUITE], tables, logged.append
+            )
+            return names, note, logged
+
+    def test_a_new_option_adds_the_configurations_that_set_it(self):
+        names, note, logged = self.select({}, {"flags": ("cse", "newFlag")})
+        self.assertEqual(names, ["defaults", "cse=false", "newFlag=true", "newFlag=false"])
+        self.assertIsNone(note)
+        self.assertEqual(logged, ["option newFlag (new) adds newFlag=true; newFlag=false"])
+
+    def test_a_new_option_no_configuration_sets_adds_none_and_says_so(self):
+        names, note, logged = self.select({}, {"flags": ("cse", "unlisted")})
+        self.assertEqual(names, ["defaults", "cse=false"])
+        self.assertIsNone(note)
+        self.assertEqual(logged, ["option unlisted (new) adds no configuration"])
+
+    def test_a_changed_value_list_adds_its_own_configurations_only(self):
+        head = {"counts": (("budget", "List.of(8, 24, 32)"),)}
+        names, note, logged = self.select({}, head)
+        self.assertEqual(names, ["defaults", "cse=false", "budget=8", "budget=24"])
+        self.assertEqual(logged, ["option budget (values changed) adds budget=8; budget=24"])
+
+    def test_a_named_constant_and_an_enum_count_as_value_lists(self):
+        head = {"form": "A, B, C"}
+        names, _, logged = self.select({}, head)
+        self.assertEqual(names, ["defaults", "cse=false", "form=B", "cse=false,form=C"])
+        self.assertEqual(len(logged), 1)
+
+        # SMALL's own definition changes, not the entry's text.
+        def edit(root):
+            path = Path(root, OPTION_FILE)
+            path.write_text(path.read_text().replace("8, 24", "8, 16"), encoding="utf-8")
+
+        names, _, _ = self.select({}, {}, mutate=edit)
+        self.assertEqual(names, ["defaults", "cse=false", "budget=8", "budget=24"])
+
+    def test_a_removed_option_adds_nothing(self):
+        names, note, logged = self.select({"flags": ("cse", "gone")}, {})
+        self.assertEqual(names, ["defaults", "cse=false"])
+        self.assertIsNone(note)
+        self.assertEqual(logged, ["the option table's options are unchanged: the core list only"])
+
+    def test_an_unchanged_table_plans_the_core_list_only(self):
+        names, note, _ = self.select({}, {})
+        self.assertEqual((names, note), (["defaults", "cse=false"], None))
+
+    def test_a_base_that_cannot_be_read_plans_every_configuration_and_says_so(self):
+        def lose(root):
+            os.remove(os.path.join(root, OPTION_FILE))
+
+        names, note, _ = self.select({}, {"flags": ("cse", "newFlag")}, mutate=lose)
+        self.assertEqual(names, [])
+        self.assertIn("option table cannot be read at the base, so every configuration runs", note)
+
+        def garble(root):
+            Path(root, OPTION_FILE).write_text("no table here\n", encoding="utf-8")
+
+        self.assertEqual(self.select({}, {}, mutate=garble)[0], [])
+
+        def lose_classes(root):
+            os.remove(os.path.join(root, CLASSES_FILE))
+
+        self.assertIn("option-classes.tsv", self.select({}, {}, mutate=lose_classes)[1])
+
+    def test_a_changed_class_or_kind_plans_every_configuration(self):
+        names, note, _ = self.select({}, {"cls": {"cse": "local"}})
+        self.assertEqual(names, [])
+        self.assertIn("the class of option cse changed", note)
+        # cse turns from a flag into a count: its kind.
+        names, note, _ = self.select({}, {"flags": (), "counts": (("cse", "SMALL"),)})
+        self.assertEqual(names, [])
+        self.assertIn("the class of option cse changed", note)
+
+    def test_a_changed_matrix_class_plans_every_configuration(self):
+        def edit(root):
+            Path(root, MATRIX_FILES[0]).write_text("older runs\n", encoding="utf-8")
+
+        names, note, _ = self.select({}, {}, mutate=edit)
+        self.assertEqual(names, [])
+        self.assertIn("VarkaMatrixRuns.java changed", note)
+
+    def test_a_run_without_the_base_tree_plans_every_configuration_as_before(self):
+        with tempfile.TemporaryDirectory() as d:
+            core = os.path.join(d, "core.tsv")
+            Path(core).write_text(self.CORE, encoding="utf-8")
+            names, note = select_configs(core, "auto", True, "", [OPTIONS_SUITE])
+        self.assertEqual(names, [])
+        self.assertIn("so every configuration runs", note)
+
+    def test_the_head_option_table_parses_whole(self):
+        # The repository's own table, so a change to its layout fails here and not in CI.
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        table = read_options(root)
+        self.assertIsNotNone(table)
+        self.assertEqual(set(table), set(read_classes(root)))
 
 
 class ConfigsSelfTest(unittest.TestCase):
@@ -592,6 +954,7 @@ def main(argv, cwd=None):
                 "SuitesSelfTest",
                 "ConfigsSelfTest",
                 "SelectSelfTest",
+                "OptionTableSelfTest",
                 "ScopeSelfTest",
                 "KindSelfTest",
             ],
@@ -615,16 +978,35 @@ def main(argv, cwd=None):
         print(kind(paths, deleted) if kept is not None else "full")
         return 0
     if argv[:1] == ["--select"]:
-        if len(argv) not in (5, 6):
+        args = list(argv)
+        flags = {}
+        for flag in ("--base-tree", "--configurations"):
+            if flag in args:
+                i = args.index(flag)
+                flags[flag] = args[i + 1] if i + 1 < len(args) else ""
+                del args[i : i + 2]
+        if len(args) not in (5, 6) or ("--base-tree" in flags) != ("--configurations" in flags):
             print(
-                "usage: dev/varka_matrix_scope.py --select FILE MATRIX PR_RUN CONFIGS",
+                "usage: dev/varka_matrix_scope.py --select FILE MATRIX PR_RUN CONFIGS [CHANGED]"
+                " [--base-tree DIR --configurations FILE]",
                 file=sys.stderr,
             )
             return 2
         changed = ()
-        if len(argv) == 6 and os.path.isfile(argv[5]):
-            changed = Path(argv[5]).read_text(encoding="utf-8").split()
-        names, warning = select_configs(argv[1], argv[2], argv[3] == "true", argv[4], changed)
+        if len(args) == 6 and os.path.isfile(args[5]):
+            changed = Path(args[5]).read_text(encoding="utf-8").split()
+        tables = None
+        if flags:
+            tables = (flags["--base-tree"], ".", flags["--configurations"])
+        names, warning = select_configs(
+            args[1],
+            args[2],
+            args[3] == "true",
+            args[4],
+            changed,
+            tables,
+            lambda line: print("::notice::" + line, file=sys.stderr),
+        )
         if warning:
             print("::warning::" + warning, file=sys.stderr)
         print("".join(n + ";" for n in names))

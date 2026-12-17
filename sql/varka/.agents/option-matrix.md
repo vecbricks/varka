@@ -26,7 +26,9 @@ the suites at the defaults only: its option configurations are checked by the
 `varka-option-matrix` workflow, dispatched on its branch on the fork or with `pr` and `sha`
 on vecbricks/varka. A pull request's run plans the core matrix, the configurations of
 `sql/varka/matrix/core-configs.tsv`, the cover of what failed on pull requests
-(`dev/varka_matrix_yield.py`, VARKA-780), unless its diff changes the option table; master's dispatch plans every configuration, and a pull
+(`dev/varka_matrix_yield.py`, VARKA-780), plus, when its diff changes the option table, the configurations of each option it adds or whose
+values it changes (VARKA-792; the step log names them), every configuration if the tables cannot
+be read or an option's class changes; master's dispatch plans every configuration, and a pull
 request asks for all of them with the input `matrix=full`. A `configs` input beats both, `;`
 between names when one holds a comma. On the fork a configuration
 runs a SQL test only where the Build of the same commit recorded that it moves

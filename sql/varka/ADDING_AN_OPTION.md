@@ -98,8 +98,10 @@ entry is there, in its comment; the rules below are those reasons, with the case
 | `sql/varka/matrix/skips.tsv` | a red matrix run shows a test that fails under its configuration by design: the test's subject is what the configuration turns off or outgrows (the lines of `guardDayProducers=false`, a priced check, and of `driverOutputTable=false`'s budget tests) | before the matrix has run it: the values of a `MACHINE` or `REFERENCE` option answer alike, so a failure under one is a bug until its message shows otherwise |
 
 A pull request's matrix runs only the core configurations (`sql/varka/matrix/core-configs.tsv`),
-except that a diff changing the option table runs them all, so a new option's configuration runs
-before it merges. Recompute the core list when an option is added: `dev/varka_matrix_yield.py
+plus the configurations of each option the diff adds or whose entry or enum it changes (read at
+the merge base and at the head, `dev/varka_matrix_scope.py --select`), so a new option's
+configuration runs before it merges and the plan log names it; every configuration runs when a
+table cannot be read, an option's kind or class changes, or `VarkaMatrixRuns` changes. Recompute the core list when an option is added: `dev/varka_matrix_yield.py
 cover CACHE --check sql/varka/matrix/core-configs.tsv`.
 
 An option that `VarkaMatrixRuns.configurations()` leaves out (one with `readOnlyBy` whose node
