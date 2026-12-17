@@ -93,9 +93,9 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * division of doubles, never Spark's {@code Divide}, so a zero divisor answers an infinity and is
  * no null, which is the floating division in {@code WRAP} over the call.
  *
- * <p>{@code atan2} (row 356) fuses as Spark writes it, a two-operand call of {@code Math.atan2}
- * over each operand plus {@code 0.0} ({@link VarkaMathDomain#atan2}), and under
- * {@code mathPortAtan2} its fdlibm port ({@link #atan2}).
+ * <p>{@code atan2} (row 356) fuses as its fdlibm port ({@link #atan2}), which {@code mathPortAtan2}
+ * turns on by default (row 750), and with the flag off as Spark writes it, a two-operand call of
+ * {@code Math.atan2} over each operand plus {@code 0.0} ({@link VarkaMathDomain#atan2}).
  *
  * <p>{@code hypot} (row 751) has no per-lane call arm: it fuses only as its fdlibm port, under
  * {@code mathPortHypot} ({@link #hypot}), and declines naming the reason otherwise.
@@ -247,7 +247,9 @@ final class VarkaMathCompiler {
    * tree, so it keys apart from the call by construction. The call stays in four cases.
    *
    * <ul>
-   *   <li>Where the function's flag is off.</li>
+   *   <li>Where the function's flag is off. {@code sinh}'s is also on under
+   *   {@code mathPortDispatch}, which builds it as its shape-dispatched form
+   *   ({@link VarkaMathPort#sinhDispatched}).</li>
    *   <li>Where the port is not Spark's bits on this JVM
    *   ({@link VarkaMathPort#answersSparksCall(MathFn)}): a JDK feature version other than 25,
    *   or {@code tanh} on any host but aarch64, where {@code Math.tanh} is an Intel stub.
@@ -282,8 +284,33 @@ final class VarkaMathCompiler {
   private static VarkaVectorIR mathValue(MathFn fn, VarkaVectorIR v, int numInputs,
       DeclineSink sink) {
     return portAllowed(fn,
-        () -> new VarkaMathPort(new VarkaMathPort.Table()).of(fn, v), numInputs, sink)
-        ? new VarkaMathPort(sink::longSlot).of(fn, v) : new MathUnary(fn, v);
+        () -> portOf(new VarkaMathPort(new VarkaMathPort.Table()), fn, v, sink.options()),
+        numInputs, sink)
+        ? portOf(new VarkaMathPort(sink::longSlot), fn, v, sink.options())
+        : new MathUnary(fn, v);
+  }
+
+  /**
+   * The port of {@code fn} over {@code v}: its shape-dispatched form (VARKA-760) where
+   * {@link #dispatches} says so, otherwise {@link VarkaMathPort#of}'s blended one.
+   */
+  private static VarkaVectorIR portOf(VarkaMathPort port, MathFn fn, VarkaVectorIR v,
+      VarkaEmitOptions options) {
+    return dispatches(fn, options) ? port.sinhDispatched(v) : port.of(fn, v);
+  }
+
+  /**
+   * Whether {@code fn} is built as its dispatched form: {@code sinh} under
+   * {@code mathPortDispatch}, where the width bakes the double lane count the finish's calls are
+   * unrolled over. An unbaked width keeps the blended port, which makes no call. Nor where the
+   * level has no D2L instruction ({@link VarkaEmitOptions#convertsFallBack()}, x86 without
+   * AVX512DQ): the body's reduction casts a double to a long, which the Vector API then runs as
+   * its Java loop and boxes (VARKA-760, 56 bytes a row under {@code -XX:UseAVX=2}), so the call
+   * the port replaces stays until the D2L has its AVX2 form (row 343, part 343b2).
+   */
+  private static boolean dispatches(MathFn fn, VarkaEmitOptions options) {
+    return fn == MathFn.SINH && options.mathPortDispatch()
+        && VarkaMathPort.bakesCallLanes(options) && !options.convertsFallBack();
   }
 
   /**
@@ -367,10 +394,13 @@ final class VarkaMathCompiler {
     return e instanceof Literal l && l.value() instanceof Double value ? value : null;
   }
 
-  /** Whether the port flag of {@code fn} is on in {@code options}. */
+  /**
+   * Whether the port flag of {@code fn} is on in {@code options}: {@code sinh}'s also where
+   * {@code mathPortDispatch} builds it as its dispatched form ({@link #dispatches}).
+   */
   private static boolean flagged(MathFn fn, VarkaEmitOptions options) {
     return switch (fn) {
-      case SINH -> options.mathPortSinh();
+      case SINH -> options.mathPortSinh() || dispatches(fn, options);
       case COSH -> options.mathPortCosh();
       case TANH -> options.mathPortTanh();
       case ASIN -> options.mathPortAsin();
@@ -450,8 +480,9 @@ final class VarkaMathCompiler {
   }
 
   /**
-   * Spark's {@code atan2(y, x)}: the per-lane call over each operand plus {@code 0.0}, or under
-   * {@code mathPortAtan2} its fdlibm port, {@link VarkaMathPort#atan2}, {@code e_atan2.c}'s
+   * Spark's {@code atan2(y, x)}: under {@code mathPortAtan2}, on by default since row 750, its
+   * fdlibm port, or the per-lane call over each operand plus {@code 0.0} with the flag off;
+   * the port is {@link VarkaMathPort#atan2}, {@code e_atan2.c}'s
    * quadrants and its {@code atan} as IR nodes over the same operands inline in the kernel
    * ({@code VARKA-357.md} 12.3). Where built, both answer the bits of {@code Math.atan2} in every
    * lane ({@code VarkaMathPortSuite}, {@code VarkaMathExactSuite}), so the choice is speed alone,

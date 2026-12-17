@@ -14,7 +14,7 @@ local commit and where the builder stops) bind each part in full. Revised again 
 (28 November 2026, after review 1 and the owner's answers of that day): each changed place
 says "Changed in fix round 2" or "fix round 2". Reworked the same day after the owner's
 decisions E1 (a), E2 (c) and E3 (a): each changed place says "rework", "reworked" or "after E2
-(c)" or "after E3 (a)"; no part of this row is full strength before January 2027 (A.8).*
+(c)" or "after E3 (a)"; no part of this row is full strength before January 2027 (A.8). Read A.5.1 (16 December 2026) first: it replaces what this file says of 343b2m and 343b2p being January parts that gate nothing.*
 
 ### A.1 What this row is, and which done-when clause holds it
 
@@ -316,6 +316,74 @@ its `conversionRefusal` hunk differ (review 1, F3), and there was no variant for
 The sizes of 343b2a1 and 343b2a2 are the branch's per-file counts (`git diff --numstat
 8e631d8ed41 varka-343b2a-r2`) split by hunk, plus the new guard suite and a short outcome
 note; the branch's own 77-line record is already in this file and is not copied again.
+
+#### A.5.1 The re-cut of 343b2m and 343b2p (16 December 2026)
+
+*Dated correction; the rows and sheets above are kept as written.* The owner answered on 16
+December 2026 that the truncated-magic arm is re-cut into parts 343b2m and 343b2p and built in
+milestone 8; row 343 reads **Started** again and both parts gate the close (`PLAN.md` 12.5, the
+note of 16 December 2026). Read the two rows of the table above (January 2027, "not a gate") as
+replaced by these:
+
+| part | scope | counted lines | model | waits on |
+| :--- | :--- | ---: | :--- | :--- |
+| 343b2p | the proof of the truncated magic `D2L` over `|x| <= 2^51`: a new section of `round_to_odd.smt2`, the marker line, the two sat checks that the window is tight (343b2p's sheet above, unchanged) | 150 | full strength, as its sheet says (the encoding of a double's bits under both solvers' limits); the sheet's class, not an answer of the owner | nothing; merges first |
+| 343b2m | what the arm still owes after #2193: the options-dependent weight pin (`TRUNCATED_MAGIC_CALLS` is defined and no weight reads it), the twelve findings of "Review findings deferred to 343b2m" re-read against master (the list is numbered 1 to 6 and 8 to 13), the C2 reading under `-XX:UseAVX=2`, and 343r's rule 4.4 scored on the EPYC runners | 150 (the sheet's figure, kept: the arm's code is already merged, and the findings are small edits and two tests) | full strength, as its sheet says; flagged: most of the work is now a Sonnet-class review list, which the owner or the lead may choose | 343b2p |
+
+What master holds, read on `origin/master` `1d284b77413`: #2193 merged the older branch pair, so the
+arm is built, not January's. `VarkaConversionLowering` has `emitTruncatedMagic`, `MAGIC_WINDOW = 1L
+<< 51`, `takesMagic` (`takesWideForm`, and a `DOUBLE` target or `D2L` that is not a port's `k`,
+under `wideConversionForm == MAGIC`) and `TRUNCATED_MAGIC_CALLS = 22`, which no weight reads
+(`VarkaVectorIR` weighs every `D2L` as `ASSEMBLY_CALLS`); `VarkaVectorWalk.emitValueRangeGuard`
+guards the child; the tests `avx2ToLong` and `magicDeclines` are in
+`VarkaEmitterFloatToIntegralSuite` and `VarkaEmitterWideConversionSuite`. The option is opt-in:
+`wideConversionForm` defaults to `XOR_SPLIT`. `round_to_odd.smt2` has no `D2L` section (the marker
+line of 343b2p counts 0), so a bounded lowering sits on master without its proof, against the
+house rule of VARKA-242: 343b2p goes first and the arm stays opt-in until it merges. Stale text
+above: 343b2m's B0 (`emitTruncatedMagic` counts 0, `163aac5ecd6` is a commit) and "what to take"
+hunks assume the arm is absent, and A.4.3's "built in January 2027 by 343b2m" is not so; the
+builder of 343b2m rewrites them against master first (343b2p's builder rewrote 343b2m's B0 on
+16 December 2026; its "what to take" list stays the record of #2193).
+
+**343b2p, built (16 December 2026, branch `varka-343b2p`).** `round_to_odd.smt2` holds the proof:
+a section opened by the marker line `; D2L's truncated magic inside |x| <= 2^51 (VARKA-343, part
+343b2p)`, rendered by `VarkaProofFiles.d2lMagic` from `MAGIC`, `MAGIC_BITS` and `MAGIC_WINDOW`.
+The claim: for every double `x` with `|x| <= 2^51` (NaN excluded, as the guard excludes it) the
+emitted sequence `l - ((s | 1) & nz & differ)` is `fp.to_sbv 64 RTZ x`, Java's `(long) x`; one
+check below 1 and one per binade of `|x|` from 1 to 2^52 (53 checks), a check that the binades
+cover the guard, that the guard declines NaN and both infinities, that the window is tight
+(`sat` at `0x1.0000000000002p+51` and `-0x1.0000000000001p+51`, where the form is off by one,
+`unsat` at `0x1.0000000000001p+51`), four `sat` checks that each step of the sequence is needed, the
+`F2L` checks (the float guard equals the double's, and the widening keeps the truncation), and
+a pin of the sequence at 20 sample doubles to the JVM's cast. The scalar twin of the arm
+(`magicTwin`, `twinSlices` and `twinsWhole` of `VarkaEmitterFloatToIntegralSuite`) is on master
+and unchanged: it is the exhaustion at half width.
+
+**The window and the guard: E3 (a) changes neither.** E3 (a) moved where the arm is built, not
+what it is. The window stays `MAGIC_WINDOW = 1L << 51`, the guard stays `|x| <= 2^51`, inclusive,
+on the child at its own lane (`emitValueRangeGuard(..., -MAGIC_WINDOW, MAGIC_WINDOW)`), and a batch
+outside it, NaN and the infinities included, declines. The first doubles past the window that the
+form gets wrong are `0x1.0000000000002p+51` and `-0x1.0000000000001p+51`, so the guard sits one
+double inside the failure at the top; 343b2p's proof holds the constant as it is. So the test
+helpers that bind the window stay valid and unedited by this re-cut: `VarkaMatrixRuns.bigintCastBound`
+(`2.0E15` under `MAGIC`, `9.0E18` otherwise, below the window), `VarkaGuardSpecs` (a floating
+`D2L` child outside `|x| <= 2^51` declines, NaN inside), `VarkaTypeConformance`, the two wide
+conversion suites and `VarkaProofFiles.RTO_MAGIC_WINDOW` (shared with `L2D`'s window), and so do
+row 342's domains. The one change the re-cut can make that a domain would see is the weight pin,
+which moves the budget's grouping, not the window.
+
+**Questions for the owner, from the audit of 16 December 2026** (`results/VARKA-354-close-audit.md`
+section 5.5; asked, not decided):
+
+1. Clause 1 of the done-when ("every such pair fuses in the three modes"): 22 of the 26 pairs of
+   `casts.tsv` that name this row fuse in all three. `FLOAT` to `FLOAT` and `DOUBLE` to `DOUBLE`
+   are identities the analyzer removes, `DATE` to `FLOAT` and `DOUBLE` is always null (illegal
+   under ANSI and TRY) with no lowering, and `time_from_seconds` over a double has no kernel
+   (343b3). Build them, or read "such pair" without the four?
+2. Clause 2 (the `FLOAT` source over all 2^32 patterns): `VarkaEmitterFloatToIntegralSuite`'s
+   sweep has not run in CI (its `sweeps.tsv` line is newer than the last weekly run; the first is
+   19 December 2026) and does not sweep ANSI for the integral targets. Wait for the run, and add
+   the ANSI sweep, or read the clause as met by the slice that runs on every build?
 
 #### A.5.0 What every sheet of this row shares
 
@@ -991,7 +1059,8 @@ lowering is built here, so house rule VARKA-242 owes no proof.*
 1. 343b2a2 is merged: `grep -c 'narrowsAnIntAtRoot' $CG/varka/VarkaKernelPlan.java` at least
    `2`, and `ls $T/VarkaEmitterFloatToIntegralSuite.java` lists the file.
 2. `grep -c 'emitAssembly\|emitTruncatedMagic\|ASSEMBLY_CALLS'
-   $CG/varka/VarkaConversionLowering.java`: `0`.
+   $CG/varka/VarkaConversionLowering.java`: `0`. *(A premise of the sheet as it was merged,
+   not of master: since #2193 the file holds both arms, and 343b2m's B0 reads it so.)*
 3. `grep -c 'conversion to BIGINT below emit level 3' $CG/varka/VarkaKernelPlan.java`: `1`
    (343b2a2's refusal of `F2L` and `D2L` wherever `levelUnknown() || convertsFallBack()`).
 4. `grep -c 'return node.props().weight();' $CG/varka/VarkaEmitBudget.java`: `1`.
@@ -1229,6 +1298,8 @@ cell. (c) `ASSEMBLY_CALLS = 37`: the budget test fails.
 
 #### Part 343b2p (January 2027, full strength; not a gate before then)
 
+*Replaced on 16 December 2026 by A.5.1: this part is milestone 8 work and gates the close; read A.5.1 before this sheet.*
+
 *The truncated magic's proof. Moved on 28 November 2026 by the owner's decisions E1 (a) and E3 (a):
 this proof and the arm it proves (343b2m) wait for a full-strength builder, back in January 2027.
 Neither gates the milestone 8 close: 343b2b builds the whole-range assembly, which owes no proof.
@@ -1271,6 +1342,8 @@ The text below is kept as written; read "343b2m" where it says "343b2b" about th
 
 #### Part 343b2m (January 2027, full strength; not a gate before then)
 
+*Replaced on 16 December 2026 by A.5.1: the arm is on master (#2193), so B0 and the list of hunks below are stale and the part is the arm's leftovers; read A.5.1 before this sheet.*
+
 *The truncated magic arm of `D2L` and `F2L`. New on 28 November 2026 (the owner's decision E3
 (a)): the reference arm, which 343b2b no longer builds. Its code is on the branch and stays
 there; this part is the list of what to take, after 343b2b and 343b2p have merged. Not to be
@@ -1284,14 +1357,33 @@ started before January 2027.*
   magic behind a guard `|x| <= 2^51` on the child that declines the batch (NaN and the
   infinities with it); `F2L` as `F2D`, then the same. Under `SPLIT` and `XOR_SPLIT` the
   assembly stays.
-- **B0:** 343b2b merged (`grep -c 'emitAssembly' $CG/varka/VarkaConversionLowering.java` at
-  least `2`, `grep -c 'emitTruncatedMagic' ...` `0`); `git cat-file -t 163aac5ecd6` prints
-  `commit`; 343b2p merged (`grep -c "D2L's truncated magic inside |x| <= 2^51 (VARKA-343, part
-  343b2p)" sql/varka/proofs/round_to_odd.smt2` at least `1`; if `0`, stop: house rule VARKA-242
-  wants the proof first).
+- **B0** (rewritten on 16 December 2026, 343b2p's builder, for a master that holds the arm:
+  #2193 merged it and the proof is the part before this one): from the worktree root, with `CG`
+  and `T` as in A.3.
+  1. 343b2p merged: `grep -c "D2L's truncated magic inside |x| <= 2^51 (VARKA-343, part
+     343b2p)" sql/varka/proofs/round_to_odd.smt2` prints `1`; if `0`, stop (house rule
+     VARKA-242 wants the proof first).
+  2. The arm is on master: `grep -c 'emitAssembly' $CG/varka/VarkaConversionLowering.java` at
+     least `2`, `grep -c 'emitTruncatedMagic' ...` at least `2`, and `grep -c
+     'TRUNCATED_MAGIC_CALLS' ...` `1` (defined, read by no weight: the leftover this part
+     owns).
+  3. The guard is on master: `grep -c 'emitValueRangeGuard' $CG/varka/VarkaVectorWalk.java` at
+     least `1`; the tests `grep -c 'magicDeclines' $T/VarkaEmitterWideConversionSuite.java
+     $T/VarkaEmitterFloatToIntegralSuite.java` prints `1` for each file.
+  4. The window is the proof's: `grep -c 'MAGIC_WINDOW = 1L << 51'
+     $CG/varka/VarkaConversionLowering.java` prints `1`; a change of it, of `MAGIC` or of
+     `MAGIC_BITS` changes the rendered `round_to_odd.smt2`, so `VarkaProofFilesSuite` fails
+     until the proof is regenerated and run. The sequence itself (`d2lForm`) is a hand
+     transcription of `emitTruncatedMagic` and is not drift-checked: a change to the emitted
+     steps must change `d2lForm` by hand, and `avx2ToLong` under `MAGIC` and the twin catch one
+     that does not.
+  The commit `163aac5ecd6` is not needed: the code is on master, so the "what to take" list
+  below is the record of what #2193 took, and the leftovers are A.5.1's.
 - **What to take from `git diff fa1031645a7 163aac5ecd6`**, the hunks 343b2b left out: in
   `VarkaConversionLowering` the class javadoc's second `<li>` (the magic), `TRUNCATED_MAGIC_CALLS =
-  22`, the `takesMagic` hunk (`n.target() == LaneType.DOUBLE || toLong(n)`, and its javadoc),
+  22`, the `takesMagic` hunk (`n.target() == LaneType.DOUBLE || toLong(n) && !n.portK()`: a math
+  port's reduction `k` takes the assembly under MAGIC too, since its guard would decline a
+  batch holding a lane the port's finish answers; and its javadoc),
   `scratch`'s `takesMagic(analysis, n) ? 4 : 6`, `emitToLong`'s guard block and its `magic` branch,
   `emitTruncatedMagic`; in `VarkaVectorWalk` the two hunks after `emitShapeConversion`
   (`emitRangeMask`'s floating arm passing `g.loValue()`, `g.hiValue()`; the new
@@ -3059,13 +3151,6 @@ to an integral one in the three modes, with `GuardedRange`'s floating bounds. Ro
 5. **The branch is `varka-343-conversions`**, the brief's name, and the stacked part
    `varka-343b2b-avx2`.
 
-- **Rebased onto master `8b323869c4c` (9 December 2026, branch A
-  `varka-343b2a2-avx2`)**: `VarkaEmitterFloatToIntegralSuite` passes with its seven tests,
-  and `try_cast(f AS SMALLINT)` joins the coverage family, whose rows are the branch's seven,
-  it and the four BIGINT rows. The LONG-conversion refusal and its level test travel with
-  343b2b, the AVX2 form that makes them true. The 343b2b and 342 commits stack on this
-  branch. The part is 986 counted lines.
-
 ### 343b2b as built (20 November 2026, branch `varka-343b2b-avx2`, stacked on 343b2a)
 
 `D2L` and `F2L` fuse at every named emit level: one `convertShape` at level 3, below it the AVX2
@@ -3104,6 +3189,36 @@ conversion on the runners. The unknown level still declines them, as it declines
   --asm`) to confirm both forms are `ymm` code with no call; and 2.3's measurement on the EPYC
   runners, the assembly against the truncated magic by 4.4's rule.
 
+- **Rebased onto master `8b323869c4c` (9 December 2026, branch B on A)**: both emitter suites
+  pass; the census holds the four BIGINT casts and `try_cast(f AS SMALLINT)`; E3(a) may move
+  the truncated-magic arm to 343b2m and 343b2p, for the owner to decide at the close.
+
+### Review findings deferred to 343b2m
+
+From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,000 cap), B
+(`varka-343b2b-avx2`, `af68df77aab`) and A's fix (`81b62bb9700`):
+
+1. `VarkaFamily.java:91`: the `FLOATING_CAST` description still leaves the floating-to-integral
+   casts to the row engine; correct it and regenerate the docs block.
+2. `VarkaFloatingCastCompiler:89`, `VarkaVectorIR:1426`, `VarkaIrGrammar:2587`: not level-3-only.
+3. `VarkaIrGrammar.java:2587`: `nextInt(isFloating ? 7 : 6)` should be `isFloating ? 6 : 7`.
+4. `Analysis.java:1625`: "only a column" misses an int narrowed at its store (`narrowsAnIntAtRoot`).
+5. `VarkaCoverageSuite.scala:1908`: the BIGINT rows name 343b2b's bit assembly; the branch
+   emits one `convertShape`, the Java loop below level 3.
+6. `VarkaWidthAuditSuite.scala:744`: the `filterNot` on `VarkaMatrixRuns.isUnknownLevelDecline`
+   hides every unknown-level decline; list the expected ones.
+8. `VarkaNodeCompiler.java:465`: the interval product/quotient message names the landed
+   floating-to-integral conversions as the missing piece; name the interval lowering (row 342).
+9. `VarkaKernelPlan.java:770`: `conversionRefusal` admits F2L/D2L at level 2 and the unknown
+   level, where `convertShape` runs its Java loop; say in A.2 that it is intended, or decline.
+10. `docs/sql-varka.md:1601`: the BIGINT cast row claims the bit assembly "at emit level 2"
+    and an unconditional decline; the decline is ANSI's alone (LEGACY saturates, TRY nulls).
+11. `VarkaEmitterFloatToIntegralSuite.java:318`: `ansiDeclines` covers INT and LONG only; add
+    BYTE and SHORT so a wrong bound on a narrow target fails end to end.
+12. `VarkaCoverageDifferentialSuite.scala:160`: a raising row skips `assertKernelsRan`, so a
+    declining kernel shows only in `numFallbackBatchesDeclined`.
+13. `VarkaEmitterFloatToIntegralSuite.java:47` (A's copy): the class javadoc still claims the
+    TRY and ANSI-decline cases, which run in this branch's copy; narrow it when next touched.
 
 ### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
 

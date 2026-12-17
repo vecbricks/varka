@@ -323,8 +323,9 @@ final class VarkaEmitBudget {
    * guard 107; {@code VarkaPowPortSuite}'s depth tests read the height as built), over
    * {@link #PORT_MAX_CHAIN_DEPTH}. Like that cap this one only keeps a runaway expansion from
    * being emitted; the method byte budget bounds the size. Only {@code VarkaMathPort.pow} builds
-   * a {@link VarkaVectorIR.MathFinish}, so a tree holds this port exactly when it holds one, and
-   * no other tree's cap moves.
+   * a two-operand {@link VarkaVectorIR.MathFinish}, so a tree holds this port exactly when it
+   * holds one, and no other tree's cap moves: {@code sinh}'s one-operand finish keeps the port
+   * cap.
    */
   public static final int POW_PORT_MAX_CHAIN_DEPTH = 128;
 
@@ -342,7 +343,7 @@ final class VarkaEmitBudget {
    * benchmark has measured, and {@code DOUBLE}: its vector is as wide as the long one, but the
    * 64-bit reading is of BIGINT arithmetic, not of floating operations. A tree that holds a port
    * takes {@link #PORT_MAX_CHAIN_DEPTH} by auto, whatever its lanes, and a tree that holds
-   * {@code pow}'s port, a {@link VarkaVectorIR.MathFinish}, takes
+   * {@code pow}'s port, a two-operand {@link VarkaVectorIR.MathFinish}, takes
    * {@link #POW_PORT_MAX_CHAIN_DEPTH}.
    *
    * <p>This is the cap of a value root, a projection's entry. A condition root, a filter's fold
@@ -896,7 +897,8 @@ final class VarkaEmitBudget {
    * 3 such a conversion weighs that form's calls, as the emitter writes it, so the rounding to
    * odd keeps its 24 calls and the windowed form, which holds both its arms, its 31 (VARKA-600).
    * The scalar form, which a kernel with no baked long lane count does not take, is weighed at
-   * {@link #SCALAR_WEIGHT_LANES}.
+   * {@link #SCALAR_WEIGHT_LANES}. A floating lane converted to the long one weighs the
+   * assembly under every arm, in {@code ConvertLane.props()}.
    */
   static int weightOf(VarkaVectorIR node, VarkaEmitOptions options, NarrowConversionForm narrow) {
     if (node instanceof ConvertLane n && n.child().laneType() == VarkaVectorIR.LaneType.LONG

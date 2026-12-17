@@ -26,7 +26,7 @@ import org.apache.spark.{SparkArithmeticException, SparkFunSuite}
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.analysis.BinaryArithmeticWithDatetimeResolver
 import org.apache.spark.sql.catalyst.analysis.FunctionRegistry
-import org.apache.spark.sql.catalyst.expressions.{Abs, AbsOrNull, Add, AddMonths, Alias, And, Attribute, AttributeReference, BoundReference, BRound, CaseWhen, Cast, Ceil, Coalesce, CollationAwareMurmur3Hash, Concat, CurrentTime, DateAdd, DateAddYMInterval, DateDiff, DateFromUnixDate, DateSub, DayOfMonth, DayOfWeek, DayOfYear, Divide, DivideDTInterval, DivideYMInterval, EqualNullSafe, EqualTo, EvalMode, Expression, Extract, ExtractANSIIntervalDays, ExtractANSIIntervalMonths, ExtractANSIIntervalYears, Floor, GreaterThan, GreaterThanOrEqual, Greatest, HoursOfTime, If, In, InheritAnalysisRules, InSet, IsNotNull, IsNull, KnownFloatingPointNormalized, LastDay, LeafExpression, Least, LessThan, LessThanOrEqual, Literal, MakeDate, MakeTime, MakeTimestampNTZ, MakeYMInterval, MinutesOfTime, Month, Multiply, MultiplyDTInterval, MultiplyYMInterval, Murmur3Hash, NamedExpression, NegateOrNull, NextDay, Not, NumericEvalContext, Nvl, Nvl2, Or, Quarter, Rand, Remainder, Rint, Round, RuntimeReplaceable, SecondsOfTime, SecondsOfTimeWithFraction, Subtract, SubtractDates, SubtractTimes, SubtractTimestamps, TimeAddInterval, TimeDiff, TimeExpression, TimeFromMicros, TimeFromMillis, TimeFromSeconds, TimestampAddInterval, TimeToMicros, TimeToMillis, TimeToSeconds, TimeTrunc, ToTime, Truncate, TruncDate, TryAbs, TryNegative, UnaryMinus, UnixDate, Upper, WeekDay, WeekOfYear, XxHash64, Year, YearOfWeek}
+import org.apache.spark.sql.catalyst.expressions.{Abs, AbsOrNull, Add, AddMonths, Alias, And, Attribute, AttributeReference, BoundReference, BRound, CaseWhen, Cast, Ceil, Coalesce, CollationAwareMurmur3Hash, Concat, CurrentTime, DateAdd, DateAddYMInterval, DateDiff, DateFromUnixDate, DateSub, DayOfMonth, DayOfWeek, DayOfYear, Divide, DivideDTInterval, DivideYMInterval, EqualNullSafe, EqualTo, EvalMode, Expression, Extract, ExtractANSIIntervalDays, ExtractANSIIntervalMonths, ExtractANSIIntervalYears, Floor, GreaterThan, GreaterThanOrEqual, Greatest, HoursOfTime, If, In, InheritAnalysisRules, InSet, IsNotNull, IsNull, KnownFloatingPointNormalized, LastDay, LeafExpression, Least, LessThan, LessThanOrEqual, Literal, MakeDate, MakeTime, MakeTimestampNTZ, MakeYMInterval, MinutesOfTime, Month, Multiply, MultiplyDTInterval, MultiplyYMInterval, Murmur3Hash, NamedExpression, NegateOrNull, NextDay, Not, NumericEvalContext, Nvl, Nvl2, Or, Quarter, Rand, Remainder, Rint, Round, RuntimeReplaceable, SecondsOfTime, SecondsOfTimeWithFraction, Subtract, SubtractDates, SubtractTimes, SubtractTimestamps, TimeAddInterval, TimeBucket, TimeDiff, TimeExpression, TimeFromMicros, TimeFromMillis, TimeFromSeconds, TimestampAddInterval, TimeToMicros, TimeToMillis, TimeToSeconds, TimeTrunc, ToTime, Truncate, TruncDate, TryAbs, TryNegative, UnaryMinus, UnixDate, Upper, WeekDay, WeekOfYear, XxHash64, Year, YearOfWeek}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{ForwardedOutput, FusedOutput, KernelOutput}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaChrono, VarkaDerivedKind, VarkaEmitOptions, VarkaEmitterHashSuite, VarkaEmitterTestSupport, VarkaLoopEmitter, VarkaMatrix, VarkaShapeCache, VarkaVectorIR}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaFamily, VarkaHostIsa, VarkaKernelPlan, VarkaKernelWarmup, VarkaShapeKey}
@@ -1675,9 +1675,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(declineReason(DivideYMInterval(ymm, Literal(2L)), withIntervals) ===
       "interval divisor of type bigint takes LongMath.divide, which the int lane does not " +
         "lower")
-    // A floating divisor is part 342q's.
-    assert(declineReason(DivideYMInterval(ymm, Literal(2.5d)), withIntervals) ===
-      quotientByFloatingReason)
+    // A floating divisor needs no emit level: I2D and D2I are exact at every one.
+    assert(VarkaExpressionCompiler.compile(
+      Seq(out(DivideYMInterval(ymm, Literal(2.5d)))), withIntervals).isPresent)
     assert(declineReason(DivideYMInterval(ymm, Literal(BigDecimal("2.5"))), withIntervals) ===
       "interval divisor of type decimal(2,1) is not an integral literal")
     assert(declineReason(DivideYMInterval(ymm, i), withIntervals) ===
@@ -1794,11 +1794,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       "a day-time interval product by a floating factor, which waits for the conversion to " +
         "the long lane below emit level 3 (part 343b2b)")
     assert(declineReason(DivideDTInterval(dt, Literal(2.5d)), withLong) ===
-      quotientByFloatingReason)
+      "a day-time interval quotient by a floating factor, which waits for the conversion to " +
+        "the long lane below emit level 3 (part 343b2b)")
   }
-
-  private val quotientByFloatingReason =
-    "an interval quotient by a floating factor (row 342, part 342q)"
 
   test("a literal day shift fuses at the bound and declines one day past it") {
     assert(fuses(Year(DateAdd(d, Literal(shiftHi)))))
@@ -3886,6 +3884,76 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     for (e <- Seq(Cast(ntz, TimeType()), Cast(ntz, TimeType(6)))) {
       assert(reasons(e, twoLane).isEmpty, e)
       assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+  }
+
+  test("a day-time interval cast to BIGINT declines at a sub-day end field on a two-lane host") {
+    // A sub-day end field guards its dividend to 2^52 microseconds before the constant division,
+    // and that guard's long-lane mask runs the Vector API's Java fallback at two lanes, where
+    // the cast ran slower than the row path, 0.60x and 0.50x (VARKA-729). The DAY end divides
+    // exactly with no guard, which measured a win there (VARKA-709), and keeps fusing.
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    val dts = Seq(
+      DayTimeIntervalType(DayTimeIntervalType.DAY, DayTimeIntervalType.SECOND),
+      DayTimeIntervalType(DayTimeIntervalType.DAY, DayTimeIntervalType.HOUR),
+      DayTimeIntervalType(DayTimeIntervalType.DAY, DayTimeIntervalType.MINUTE),
+      DayTimeIntervalType(DayTimeIntervalType.HOUR),
+      DayTimeIntervalType(DayTimeIntervalType.MINUTE, DayTimeIntervalType.SECOND),
+      DayTimeIntervalType(DayTimeIntervalType.MINUTE),
+      DayTimeIntervalType(DayTimeIntervalType.SECOND))
+      .zipWithIndex.map { case (t, k) => AttributeReference("dtx" + k, t)() }
+    val dayEnd = AttributeReference("dt_day",
+      DayTimeIntervalType(DayTimeIntervalType.DAY))()
+    def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), (withLong ++ dts) :+ dayEnd,
+        VarkaEmitOptions.DEFAULTS, admission).asScala.values.map(_.reason).toSeq
+    for (a <- dts) {
+      val e = Cast(a, LongType)
+      assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_DAY_TIME_CAST_REASON), e)
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+    // The narrower targets read the same quotient and add their own range guard, which the
+    // 128-bit baseline has not measured: they keep fusing at both widths.
+    for (target <- Seq(IntegerType, ShortType, ByteType)) {
+      val e = Cast(dts.head, target)
+      assert(reasons(e, twoLane).isEmpty, e)
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+    val day = Cast(dayEnd, LongType)
+    assert(reasons(day, twoLane).isEmpty)
+    assert(reasons(day, VarkaAdmission.NO_HOST_REFUSAL).isEmpty)
+  }
+
+  test("time_bucket of an NTZ value by two long divisions declines on a two-lane host whose " +
+      "conversions fall back") {
+    // A width under a day that divides it, or more than one whole day, divides by a long
+    // constant twice, which at two long lanes without AVX512DQ ran slower than the row path
+    // (VARKA-790). A day, a microsecond and a windowed width divide once or not at all and fuse
+    // everywhere, and a host with AVX512DQ (level 3) keeps the kernel at two lanes, 1.6x ahead.
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    def reasons(e: Expression, admission: VarkaAdmission,
+        options: VarkaEmitOptions = VarkaEmitOptions.DEFAULTS): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), withLong, options,
+        admission).asScala.values.map(_.reason).toSeq
+    def bucket(micros: Long): Expression = TimeBucket(
+      Literal.create(micros, DayTimeIntervalType()), ntz, Literal.create(0L, TimestampNTZType))
+    val minute = 60L * 1000000L
+    val day = 24L * 60 * minute
+    val avx2 = VarkaEmitOptions.DEFAULTS.withUseAVX(2)
+    val avx512 = VarkaEmitOptions.DEFAULTS.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
+    for (b <- Seq(15 * minute, minute, 1000000L, 2 * day, 7 * day)) {
+      // The unknown level, which the session resolves a fallback host at 128 bits to, and level 2.
+      for (o <- Seq(VarkaEmitOptions.DEFAULTS, avx2)) {
+        assert(reasons(bucket(b), twoLane, o) === Seq(VarkaKernelPlan.TWO_LANE_TIME_BUCKET_REASON),
+          b)
+      }
+      assert(reasons(bucket(b), twoLane, avx512).isEmpty, b)
+      assert(reasons(bucket(b), VarkaAdmission.NO_HOST_REFUSAL).isEmpty, b)
+      assert(reasons(bucket(b), VarkaAdmission.NO_HOST_REFUSAL, avx2).isEmpty, b)
+    }
+    for (b <- Seq(1L, day, 7 * minute + 1)) {
+      assert(reasons(bucket(b), twoLane).isEmpty, b)
+      assert(reasons(bucket(b), VarkaAdmission.NO_HOST_REFUSAL).isEmpty, b)
     }
   }
 

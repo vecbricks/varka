@@ -146,20 +146,22 @@ public final class VarkaMatrixRuns {
    * math port ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh},
    * {@code mathPortExp}, {@code mathPortExpm1}, {@code mathPortLog}, {@code mathPortLog10},
    * {@code mathPortLog1p}, {@code mathPortPow}, {@code mathPortAsin}, {@code mathPortAcos},
-   * {@code mathPortAtan}, {@code mathPortAtan2} and {@code mathPortHypot}) is a sequence of
-   * Vector API calls in place of a per-lane call (of the row path, for hypot): its int lanes
-   * add the half-width int species
+   * {@code mathPortAtan}, {@code mathPortAtan2}, {@code mathPortHypot} and
+   * {@code mathPortDispatch}) is a sequence of Vector API calls in place of a per-lane call (of the
+   * row path, for hypot): its int lanes add the half-width int species
    * to a 64-bit kernel, and its blends are masks, which box where C2 lowers none (VARKA-636).
    * The decimal int arm ({@code decimalIntLane}) drives a qualifying condition's kernel at the
-   * int species in place of the long one, a second species in the JVM (VARKA-347 2.3).
+   * int species in place of the long one, a second species in the JVM (VARKA-347 2.3). The strip
+   * ({@code stripCalls}, VARKA-784) rewrites the main loop into a chunk loop of stages over a
+   * scratch plane, and a scalar loop of library calls in place of unrolled lane reads.
    */
   public static final Set<String> C2_OPTIONS = Set.of("lanesOverride", "narrowHalfSpecies",
       "useAVX", "maskFromWord", "uncountedMainLoop", "mathPortSinh", "mathPortCosh",
       "mathPortTanh", "mathPortExp", "mathPortExpm1", "mathPortLog", "mathPortLog10",
       "mathPortLog1p", "mathPortPow", "mathPortAsin", "mathPortAcos", "mathPortAtan",
       "mathPortAtan2",
-      "mathPortHypot",
-      "decimalIntLane");
+      "mathPortHypot", "mathPortDispatch",
+      "decimalIntLane", "stripCalls");
 
   /** Whether {@code config} sets an option of {@link #C2_OPTIONS}. */
   public static boolean changesC2(String config) {
@@ -340,6 +342,17 @@ public final class VarkaMatrixRuns {
 
   /** The defaults at {@link #CREDIT_USE_AVX}: what the records compile under. */
   public static final VarkaEmitOptions CREDIT = credited(VarkaEmitOptions.DEFAULTS);
+
+  /** A BIGINT cast's domain bound under {@code o}: inside MAGIC's 2^51 window, or the long's. */
+  public static String bigintCastBound(VarkaEmitOptions o) {
+    boolean magic = o.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC;
+    return magic ? "2.0E15" : "9.0E18";
+  }
+
+  /** {@code domain}, recorded at the defaults' bound, with this run's ({@code BASE}'s) bound. */
+  public static String atRunBigintCastBound(String domain) {
+    return domain.replace(bigintCastBound(CREDIT), bigintCastBound(credited(BASE)));
+  }
 
   /**
    * Whether {@code reason} is the kernel plan's refusal of a conversion at the unknown level.

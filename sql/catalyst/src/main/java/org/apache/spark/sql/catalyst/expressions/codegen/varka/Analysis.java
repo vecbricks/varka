@@ -22,6 +22,7 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChron
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoLowering.tailReadsMarchMonth;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitBudget.*;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -300,7 +301,10 @@ final class Analysis {
    * a narrow widening has no lowering as a value under a long kernel, so an equal node read as a
    * value elsewhere is not admitted here. The guard against such a read is the plan's
    * ({@code VarkaKernelPlan.loweredAtLong}); the walk skips a node equal to one it analyzed, so
-   * this set is the second line, not the first.
+   * this set is the second line, not the first. Interning (VarkaVectorIR.Interner) makes equal
+   * widenings of two entries one object, so a value read of one in another entry would find it
+   * here; that read is refused before this walk, per root, by the plan, which gives a narrow
+   * widening no role a reader takes (VarkaVectorIRSharingSuite pins it).
    */
   private final Set<VarkaVectorIR> validityOnlyWidenings =
       Collections.newSetFromMap(new IdentityHashMap<>());
@@ -400,7 +404,8 @@ final class Analysis {
      * {@link GuardedRange}: the day guard's twin at either lane, with the bounds it carries - a
      * value the row engine throws on, or a date column outside the column bound (VARKA-379). A
      * {@code NULL}-mode guard is not one: it nulls its lane and declines nothing. And the
-     * bounded {@code L2D}'s window, a {@code ConvertLane}'s, checked on its long child.
+     * bounded {@code L2D}'s window and the truncated magic's for {@code D2L} and {@code F2L}, a
+     * {@code ConvertLane}'s, checked on its child.
      */
     VALUE_RANGE(Family.REARMED, true, VarkaFusedKernel.STATUS_VALUE_RANGE),
     /**
@@ -1316,12 +1321,167 @@ final class Analysis {
   }
 
   boolean hasScratch() {
-    return !materialized.isEmpty();
+    return !materialized.isEmpty() || !stripPlan().isEmpty();
   }
 
   /** What {@code VarkaFusedKernel.scratchBytesPerRow()} returns for this emission. */
   int scratchBytesPerRow() {
-    return materialized.size() * SCRATCH_VECTORS * (int) lane.byteStride;
+    return (materialized.size() * SCRATCH_VECTORS + stripPlanes()) * (int) lane.byteStride;
+  }
+
+  /**
+   * A per-lane call run as a scalar strip (VARKA-784): its {@code level}, one more than the
+   * highest level of a strip call below it, and its first {@code plane} of the strip's scratch,
+   * counted from the first plane after the materialized prefixes'. A two-operand call has two
+   * planes, the second its right operand's, and its result is written over the first.
+   */
+  record StripCall(VarkaVectorIR node, int level, int plane, boolean binary) {}
+
+  private Map<VarkaVectorIR, StripCall> stripCache = Map.of();
+  private int stripCacheNodes = -1;
+  private int stripCacheChains = -1;
+  private final Map<StripCall, List<VarkaVectorIR>> stripGuards = new HashMap<>();
+
+  /**
+   * The kernel's strip calls, in topological order, or none: the option is off, or the kernel is
+   * not one whose dense loop the strip rewrites (a baked lane count of a 64-bit lane, one lane,
+   * one int group an iteration), or a guard's arm condition holds a call of the level of the
+   * stage that walks the guard or above ({@link #stripConditionsAvailable}, VARKA-784.md 3.6).
+   * Which bodies run them is {@link Slots#strip}'s question.
+   */
+  Map<VarkaVectorIR, StripCall> stripPlan() {
+    // The arm chains are filled once every root is analyzed; a plan made before is not kept.
+    if (stripCacheNodes == topoOrder.size() && stripCacheChains == armChains.size()) {
+      return stripCache;
+    }
+    Map<VarkaVectorIR, StripCall> calls = new java.util.LinkedHashMap<>();
+    stripGuards.clear();
+    if (options.stripCalls() && lanes != 0 && lane.bits == Long.SIZE && !mixed()
+        && narrowGroups() == 1) {
+      Map<VarkaVectorIR, Integer> deepest = new HashMap<>();
+      int plane = 0;
+      for (VarkaVectorIR node : topoOrder) {
+        int below = 0;
+        for (VarkaVectorIR child : childrenOf(node)) {
+          below = Math.max(below, deepest.getOrDefault(child, 0));
+        }
+        boolean binary = node instanceof VarkaVectorIR.MathBinary;
+        boolean call = binary || (node instanceof VarkaVectorIR.MathUnary m && m.fn().laneCall());
+        if (call) {
+          calls.put(node, new StripCall(node, below + 1, plane, binary));
+          plane += binary ? 2 : 1;
+          below++;
+        }
+        deepest.put(node, below);
+      }
+      if (!stripConditionsAvailable(calls)) {
+        calls.clear();
+        stripGuards.clear();
+      }
+    }
+    stripCache = calls;
+    stripCacheNodes = topoOrder.size();
+    stripCacheChains = armChains.size();
+    return calls;
+  }
+
+  /**
+   * The guards a stage of {@code call} walks: the nodes with a refusal under the call's operands,
+   * not past a call of an earlier stage (that one's operands are walked by its own stage), in
+   * topological order. The stage walks the call's operand alone, so the arm conditions each of
+   * these is qualified by (VARKA-784.md 3.6) are emitted at the start of the stage
+   * ({@code VarkaBodyEmitter.emitStageConditions}).
+   */
+  List<VarkaVectorIR> stripGuardsOf(StripCall call) {
+    return stripGuardsOf(call, stripPlan());
+  }
+
+  private List<VarkaVectorIR> stripGuardsOf(StripCall call, Map<VarkaVectorIR, StripCall> calls) {
+    return stripGuards.computeIfAbsent(call, c -> {
+      Set<VarkaVectorIR> seen = new HashSet<>();
+      var stack = new ArrayDeque<VarkaVectorIR>(List.of(childrenOf(c.node())));
+      while (!stack.isEmpty()) {
+        VarkaVectorIR n = stack.pop();
+        if (!seen.add(n) || calls.containsKey(n)) {
+          continue;
+        }
+        stack.addAll(List.of(childrenOf(n)));
+      }
+      var guards = new ArrayList<VarkaVectorIR>();
+      for (VarkaVectorIR n : topoOrder) {
+        if (seen.contains(n) && refusals.containsKey(n)) {
+          guards.add(n);
+        }
+      }
+      return List.copyOf(guards);
+    });
+  }
+
+  /**
+   * Whether every stage can have the arm conditions its guards need: a stage runs before the
+   * scalar loops of its own level and above, so a condition that holds a call of its level or
+   * above would read a plane not filled yet. A kernel with one declines the strip, whole, as it
+   * does for a shape the strip does not rewrite; the lane form answers it.
+   */
+  private boolean stripConditionsAvailable(Map<VarkaVectorIR, StripCall> calls) {
+    for (StripCall call : calls.values()) {
+      Set<VarkaVectorIR> visited = new HashSet<>();
+      for (VarkaVectorIR guard : stripGuardsOf(call, calls)) {
+        if (!stripChainsAvailable(guard, call.level(), calls, visited)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private boolean stripChainsAvailable(VarkaVectorIR guard, int level,
+      Map<VarkaVectorIR, StripCall> calls, Set<VarkaVectorIR> visited) {
+    if (!visited.add(guard)) {
+      return true;
+    }
+    for (List<ArmStep> chain : armChainsOf(guard)) {
+      for (ArmStep step : chain) {
+        for (VarkaVectorIR inner : condReach(step.node().cond())) {
+          StripCall call = calls.get(inner);
+          if (call != null && call.level() >= level) {
+            return false;
+          }
+          if (refusals.containsKey(inner) && !stripChainsAvailable(inner, level, calls, visited)) {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  /** The planes of scratch the strip calls take, per row of the lane's stride. */
+  int stripPlanes() {
+    int planes = 0;
+    for (StripCall call : stripPlan().values()) {
+      planes += call.binary() ? 2 : 1;
+    }
+    return planes;
+  }
+
+  /**
+   * The rows of one chunk of the strip loop: the largest power of two whose planes, eight bytes a
+   * row each, fill at most {@link #STRIP_L1_BYTES}, and at least 64 rows (or the lane count, if
+   * larger). Baked into the loop, so a kernel's chunk is a fact of its shape.
+   */
+  int stripChunk() {
+    int perRow = 8 * Math.max(1, stripPlanes());
+    int rows = Integer.highestOneBit(Math.max(1, STRIP_L1_BYTES / perRow));
+    return Math.max(Math.max(rows, 64), Integer.highestOneBit(lanes));
+  }
+
+  /** Half of a 32 KiB L1 data cache, which a strip's planes may fill (VARKA-784.md 3.3). */
+  static final int STRIP_L1_BYTES = 16 * 1024;
+
+  /** The first plane of the strip's scratch: the planes of the materialized prefixes precede it. */
+  int stripBasePlane() {
+    return materialized.size() * SCRATCH_VECTORS;
   }
 
   int scratchParam() {
@@ -1851,6 +2011,7 @@ final class Analysis {
       // And the two-operand call, over both.
       case MathBinary n -> analyzeOp(node, false, n.left(), n.right());
       // The finish, over its vector, its condition and its two call operands.
+      // The rare condition is the second child: FINISH_RARE_CHILD.
       case MathFinish n -> analyzeOp(node, false, n.vector(), n.rare(), n.left(), n.right());
       case RoundToIntegral n -> analyzeOp(node, false, n.child());
       case RoundToScale n -> analyzeOp(node, false, n.child());
@@ -2005,15 +2166,18 @@ final class Analysis {
     }
   }
 
+  /** The position of a {@code MathFinish}'s rare condition among the children analyzeOp gets. */
+  private static final int FINISH_RARE_CHILD = 1;
+
   /**
-   * Whether {@code child} is {@code node}'s finish condition, the one child of a {@code MathFinish}
-   * that is a condition by design. The test is identity, not {@code equals}: a record compares by
-   * value, so a vector or an operand equal in value to the condition must still be checked.
+   * Whether the child at {@code index} is {@code node}'s finish condition, the one child of a
+   * {@code MathFinish} that is a condition by design. The test is the child's position, not its
+   * value or its identity: a vector or an operand equal to the condition must still be checked,
+   * and the interner (VarkaVectorIR.Interner) makes equal nodes one object, so identity would
+   * exempt an operand equal to the condition too.
    */
-  // Identity on purpose: the exempt child is that very node, not one equal to it in value.
-  @SuppressWarnings("ReferenceEquality")
-  private static boolean isFinishCondition(VarkaVectorIR node, VarkaVectorIR child) {
-    return node instanceof MathFinish f && child == f.rare();
+  private static boolean isFinishCondition(VarkaVectorIR node, int index) {
+    return node instanceof MathFinish && index == FINISH_RARE_CHILD;
   }
 
   /**
@@ -2031,7 +2195,8 @@ final class Analysis {
     long set = 0L;
     int maxChildHeight = 0;
     boolean childSkips = false;
-    for (VarkaVectorIR child : children) {
+    for (int index = 0; index < children.length; index++) {
+      VarkaVectorIR child = children[index];
       // Value children of value ops and of Compare must not be conditions; the ops whose
       // condition children are legal carry them in Cond-typed record fields already, except
       // IsNotNull and IsNull, whose one child is a column or a condition (their arm in analyze
@@ -2043,7 +2208,7 @@ final class Analysis {
           && !(node instanceof BoolCompare) && !(node instanceof CondIf)
           && !(node instanceof BoolNullSafeEq) && !(node instanceof CondValue)
           && !(node instanceof BoolOutput)
-          && !isFinishCondition(node, child)) {
+          && !isFinishCondition(node, index)) {
         requireValue(child, "child of " + node.getClass().getSimpleName());
       }
       // A boolean output writes the output's two bitmaps itself, so it is a root or nothing.

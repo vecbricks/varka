@@ -204,7 +204,22 @@ class VarkaCoverageCompositionFuzzSuite
    * the reason there would hide a regression.
    */
   private def isProjectionDecline(reason: String, c: VarkaCompositionCase): Boolean =
-    isCompositionDecline(reason, laneRule = !c.options.severalKernels())
+    isCompositionDecline(reason, laneRule = !c.options.severalKernels()) ||
+      isPortFallbackDecline(reason, c)
+
+  /**
+   * The decline of an entry whose fdlibm port fits the budgets alone and not beside the many
+   * columns of a wide projection (the check reads the kernel's input count,
+   * `VarkaMathCompiler.portAllowed`), so the compiler keeps the per-lane call, and these options
+   * bake no double lane count to unroll it over (`validityByWidth=false`, or a `lanesOverride`
+   * past the double lane's widest species): the reason is the call's, and the options explain
+   * it, as they do for a narrow value (`isUnbakedWidthDecline`). The pools hold the rows a
+   * configuration declines alone, so only a port on by default (rows 747 to 750: `asin`, `acos`,
+   * `atan`) reaches this, and a row with no port declines alone and never gets here.
+   */
+  private def isPortFallbackDecline(reason: String, c: VarkaCompositionCase): Boolean =
+    reason.startsWith(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL) &&
+      VarkaMatrixRuns.isUnbakedWidthDecline(c.options, reason)
 
   /**
    * The finding of a failed check on a line of its own, and the case after it: the signature of a

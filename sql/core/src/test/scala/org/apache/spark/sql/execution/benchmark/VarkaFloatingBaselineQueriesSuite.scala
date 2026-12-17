@@ -74,9 +74,7 @@ class VarkaFloatingBaselineQueriesSuite extends QueryTest with VarkaSharedSessio
       s"-D${VarkaSqlBenchmarkBase.FUSE_CHECK_PROPERTY}=false times the sections fused")
     withTable(100) {
       forEachTwoLaneRefusal { declines =>
-        // The DOUBLE cast to BIGINT fuses at the defaults' unknown level here, by the Vector
-        // API's Java loop, so the list passes true.
-        for (s <- VarkaFloatingBaselineBenchmark.sections(declines, true).asScala) {
+        for (s <- VarkaFloatingBaselineBenchmark.sections(declines, false).asScala) {
           withClue(s"${s.title}, refusal $declines") {
             VarkaSqlBenchmarkBase.requireSection(varkaSpark, s.title, s.query, s.fusion)
           }

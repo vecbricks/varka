@@ -285,6 +285,29 @@ public final class VarkaKernelPlan {
       + "than the row path there (VARKA-709)";
 
   /**
+   * The refusal of {@code time_bucket} of a TIMESTAMP_NTZ by a width that divides a day and is
+   * under it, or by whole days of more than one, at two long lanes on a host whose
+   * long-to-double conversions fall back, one without AVX512DQ (VARKA-790): the kernel divides by
+   * a long constant twice. A host with AVX512DQ keeps the kernel, which measured 1.6x ahead there.
+   */
+  public static final String TWO_LANE_TIME_BUCKET_REASON = "time_bucket of a TIMESTAMP_NTZ by a "
+      + "width under a day that divides it, or by more than one whole day, on an x86 host whose "
+      + "64-bit species have two lanes or fewer and whose long-to-double conversions fall back "
+      + "(no AVX512DQ): the fused form divides by a long constant twice, and that form ran "
+      + "slower than the row path there (VARKA-790)";
+
+  /**
+   * The refusal of a {@code CAST(dt AS BIGINT)} whose day-time interval end field is HOUR, MINUTE
+   * or SECOND, which guards its dividend to {@code 2^52} microseconds before the constant
+   * division, at two long lanes (VARKA-729).
+   */
+  public static final String TWO_LANE_DAY_TIME_CAST_REASON = "a day-time interval cast to BIGINT "
+      + "with an end field of HOUR, MINUTE or SECOND, on an x86 host whose 64-bit species have "
+      + "two lanes or fewer: the fused form guards the dividend's range with a long-lane mask, "
+      + "which C2 does not lower there, so the kernel would run the Vector API's Java fallback, "
+      + "and that form ran slower than the row path there (VARKA-729)";
+
+  /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector
    * API's Java fallback: {@link #twoLaneMasksFallBack(VarkaHostIsa.Reading, int)} of the reading
    * and this JVM's preferred long species. The lane count is the running JVM's own,
@@ -714,10 +737,10 @@ public final class VarkaKernelPlan {
    * unset session's, which may be such a host, {@code convertShape} would run as the Vector API's
    * Java loop and the entry declines. A floating source converted to the int lane, {@code F2I}
    * or {@code D2I}, is one {@code convertShape} at every level, intrinsic from AVX2 up; one
-   * converted to the long lane, {@code F2L} or {@code D2L}, is the Vector API's Java loop below
-   * level 3 and one {@code convertShape} there, and is admitted at every level. A boolean whose
-   * condition compares longs is not a conversion from a long: the compiler narrows its one or
-   * zero to the int lane first.
+   * converted to the long lane, {@code F2L} or {@code D2L}, has x86's AVX512DQ rule too, takes
+   * its AVX2 form below level 3 and declines at the unknown level. A boolean whose condition
+   * compares longs is not a conversion from a long: the compiler narrows its one or zero to the
+   * int lane first.
    *
    * <p>The test reads the options' {@code UseAVX} level and not the CPU: the level is part of
    * the shape key, and a plan that read the host would key one shape two ways. The feature
@@ -740,6 +763,11 @@ public final class VarkaKernelPlan {
         continue;
       }
       if (node instanceof ConvertLane c) {
+        if (c.target() == LaneType.LONG && options.levelUnknown() && !c.portK()) {
+          return Optional.of(new Refusal(Kind.CONVERSION, "a " + c.child().laneType()
+              + " conversion to BIGINT at an unknown emit level, which may be a host's without"
+              + " AVX512DQ (row 343)"));
+        }
         if (c.child().laneType() == LaneType.LONG && options.levelUnknown()) {
           return Optional.of(new Refusal(Kind.CONVERSION, "a BIGINT conversion to " + c.target()
               + " at an unknown emit level, which may be a host's without AVX512DQ (row 343)"));

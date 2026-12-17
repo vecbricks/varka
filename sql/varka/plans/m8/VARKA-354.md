@@ -209,7 +209,10 @@ Pull requests, each under 1000 counted lines:
 
 ## 9. Outcome
 
-*Filled at the close.*
+*Filled at the close.* A dated pre-close audit and the drafts of the changelog entry, row 354's
+text, the README lines and the `varka-m8` tag message are in
+`results/VARKA-354-close-audit.md` (16 December 2026, master `7f5d1ed5136`); it also lists the rows
+whose text is stale, the rows still open that no gate names, and the owner's questions.
 
 ## 10. Questions for the owner
 
@@ -232,3 +235,46 @@ Each item of `m8/PLAN.md` 1.1 is met or its gap is named in section 9, the censu
 matrix are current on the closing commit with the counts quoted as 180 and 878, the documents say
 milestone 8 is closed, the changelog entry and the `varka-m8` tag exist, and the worktrees and
 branches of merged pull requests are removed.
+
+## 12. The owner's answers of 16 December 2026, and the close's note for rows in flight
+
+The owner answered five questions of milestone 8's close on 16 December 2026; this section is their
+record, with the gate list they leave as its sixth item, and it corrects, by date, what sections 2, 3, 8, 10 and 11 say, which are kept as
+written (prediction 6.1 (1) is scored at the close, not rewritten).
+
+1. **1.1 item 2 reads met.** The census target (120 entries fused for every admitted type, 658
+   pairs: two thirds and three quarters of 180 and 877, since the 13 December decision took four
+   optimizer-only entries out of the denominator, so not 659 of 878) is met by building, not closed
+   with a named gap: the close waits for the cheapest missing entries to be built. The "named gap"
+   escape of this plan's done-when and step 2 no longer applies to item 2, and decision 1 of 27
+   November 2026 (`PLAN.md` 12.5) no longer holds for it; the other items keep it. The ranked build
+   list is the audit's of branch `varka-354-gaps` (`results/VARKA-354-close-audit.md` section 5), not
+   restated here; on master `1d284b77413` the census reads 107 entries and 655 pairs.
+2. **`hypot` (#2216, row 751)** merges after its second EPYC 7763 run, which is done; row 751 reads
+   **Done** at that merge, with the default of `mathPortHypot` and the figures the pull request
+   records. The close's item 5 clause reads from the merged row.
+3. **Rows 552 and 553.** Row 552 (stock Spark 4.3.0 comparisons) is finished in milestone 8, on
+   runners, and gates the close. Row 553 (the date and `TIME` surfaces against 4.3.0) moved to
+   milestone 10, `m10/SCOPE.md` item 148, so 1.1 item 8 is met in part at the close: the README's
+   two surface tables stay the dated laptop files with stock 4.2.0, and the changelog and 1.1's
+   record name that as the one gap, pointing at item 148. Step 2 (8) drops 553 from the rows it reads and names item 148 as item 8's gap; step 4 quotes the
+   README's surfaces from the dated laptop files, with their 4.2.0 column, instead of from row
+   553's files; section 8 no longer lists 553 among the rows the close waits for, and lists 552; "surface regeneration
+   is a row of its own (553 here)" in section 1 is now item 148.
+4. **Row 343 re-cut.** Parts 343b2m and 343b2p are milestone 8 work again and gate the close
+   (`VARKA-343.md` A.5.1); E3 (a) changes neither the 2^51 window nor its guard.
+5. **Row 774 is in milestone 8** and gates the close, with the parts of `VARKA-774.md` 8
+   (774a1, 774a2, 774b, 774c, 774d); the haversine post (row 782) waits for it. The close's
+   posts list reads 782 only if it is published before the tag.
+6. **The gates**, as the close-path note of `PLAN.md` 12.5 now reads: 342 (342e, the `dt / x` part,
+   342r), 343 (343b2m, 343b2p), 751 (#2216), 552, 774 (its parts), the census build list, 355 and
+   354.
+
+**What the rows held by branches in flight need**, written here because this change does not edit
+their text (the branches `varka-342e-dt`, `varka-342-dtdiv`, `varka-751-close` and
+`varka-782-haversine-post` do): row 342, when it lands, replaces its stale wait on 343b2b (merged
+as #2193) and reads **Done** with 342r's results named, or **Done in part** with `dt / x` named;
+row 751 reads **Done** at #2216's merge in the shape of rows 747 to 750; row 782, when its post
+merges, reads **Done** with the head's "Moved to milestone 10" sentence deleted, not kept (the
+mirror reads the first bold marker), and says that the post waited for row 774 and quotes 774d's
+numbers if 774 has landed.

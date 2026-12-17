@@ -61,4 +61,10 @@ public final class VarkaDoubleConformanceSuite extends VarkaTypeConformance {
         new long[] {Double.doubleToRawLongBits(1.0), Double.doubleToRawLongBits(-1.0)},
         new PairForm("x + y", "+"));
   }
+
+  /** A cast to BIGINT runs inside the bounded D2L/F2L window ({@link #windowCastValues}). */
+  @Override
+  protected long[] castValues(String to) {
+    return windowCastValues(to, false);
+  }
 }

@@ -771,34 +771,34 @@ public sealed interface VarkaEmitOption
       // reads it where it builds the function's MathUnary, so that node kind alone reads it,
       // and the option matrix runs it as a node the compiler builds
       // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the default's rendering empty.
-      new Flag("mathPortAsin", Reason.MACHINE, false,
+      new Flag("mathPortAsin", Reason.MACHINE, true,
           VarkaEmitOptions::mathPortAsin, Builder::mathPortAsin,
-          new FlagTag("portAsin", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+          new FlagTag("noPortAsin", false), Subject.DEFAULTS, Optional.of(MathUnary.class)),
       // acos's fdlibm port (VARKA-345.md 2.1, VARKA-748): e_acos.c's sequence as IR nodes in place
       // of the one-operand Math.acos call, Math.acos's bits either way on JDK 25. The compiler
       // reads it where it builds the function's MathUnary, so that node kind alone reads it,
       // and the option matrix runs it as a node the compiler builds
       // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the default's rendering empty.
-      new Flag("mathPortAcos", Reason.MACHINE, false,
+      new Flag("mathPortAcos", Reason.MACHINE, true,
           VarkaEmitOptions::mathPortAcos, Builder::mathPortAcos,
-          new FlagTag("portAcos", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+          new FlagTag("noPortAcos", false), Subject.DEFAULTS, Optional.of(MathUnary.class)),
       // atan's fdlibm port (VARKA-345.md 2.1, VARKA-749): s_atan.c's sequence as IR nodes in place
       // of the one-operand Math.atan call, Math.atan's bits either way on JDK 25. The compiler
       // reads it where it builds the function's MathUnary, so that node kind alone reads it,
       // and the option matrix runs it as a node the compiler builds
       // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the default's rendering empty.
-      new Flag("mathPortAtan", Reason.MACHINE, false,
+      new Flag("mathPortAtan", Reason.MACHINE, true,
           VarkaEmitOptions::mathPortAtan, Builder::mathPortAtan,
-          new FlagTag("portAtan", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+          new FlagTag("noPortAtan", false), Subject.DEFAULTS, Optional.of(MathUnary.class)),
       // atan2's fdlibm port (VARKA-345.md 2.1, VARKA-750): e_atan2.c's quadrants and its atan as
       // IR nodes in place of the two-operand Math.atan2 call over each operand plus 0.0,
       // Math.atan2's bits either way on JDK 25. The compiler reads it where it builds the
       // function's MathBinary, so that node kind alone reads it, and the option matrix runs it
       // as a node the compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the
       // default's rendering empty.
-      new Flag("mathPortAtan2", Reason.MACHINE, false,
+      new Flag("mathPortAtan2", Reason.MACHINE, true,
           VarkaEmitOptions::mathPortAtan2, Builder::mathPortAtan2,
-          new FlagTag("portAtan2", true), Subject.DEFAULTS, Optional.of(MathBinary.class)),
+          new FlagTag("noPortAtan2", false), Subject.DEFAULTS, Optional.of(MathBinary.class)),
       // hypot's fdlibm port (VARKA-345.md 2.1, VARKA-751): e_hypot.c's sequence as IR nodes,
       // which is hypot's only form, since it has no per-lane call: off, hypot stays the row path's.
       // The compiler reads it where it decides whether to fuse the function, in the family that
@@ -808,6 +808,15 @@ public sealed interface VarkaEmitOption
       new Flag("mathPortHypot", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortHypot, Builder::mathPortHypot,
           new FlagTag("portHypot", true), Subject.DEFAULTS, Optional.of(MathBinary.class)),
+      // The shape dispatch of a math port (VARKA-760): sinh built as its ordinary body in every
+      // lane and Math.sinh's call over the lanes the body does not cover, in place of the blended
+      // port or the call, Math.sinh's bits either way on JDK 25. It stands for the function's own
+      // port flag. The compiler reads it where it builds the function's MathUnary, so that node
+      // kind alone reads it, and the option matrix runs it as a node the compiler builds
+      // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the default's rendering empty.
+      new Flag("mathPortDispatch", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortDispatch, Builder::mathPortDispatch,
+          new FlagTag("portDispatch", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
       // A machine choice (`VARKA-361.md` 2.1, 361b): a WideMul's low word from its limb
       // products, one vpmuludq each on x86, or one long multiply, one evpmullq with AVX-512DQ
       // and C2's emulation without it; the runner's reading of the spike picks. Its tag keeps
@@ -825,6 +834,13 @@ public sealed interface VarkaEmitOption
       new Choice<>("decimalSignWord", Reason.MACHINE, DecimalSignWord.class,
           DecimalSignWord.ASHR, VarkaEmitOptions::decimalSignWord, Builder::decimalSignWord,
           new ChoiceTag("decimalSignWord="), Optional.of(WideMul.class)),
+      // The scalar strip of a per-lane library call (VARKA-784.md 3.1): a dense loop body runs
+      // its rows in chunks, each call's operands go to scratch and a scalar loop calls the
+      // function, against the unrolled lane form kept as the reference. Every answer is the same,
+      // so the fuzzer and the matrix draw it. Its tag keeps the default's rendering empty.
+      new Flag("stripCalls", Reason.REFERENCE, false,
+          VarkaEmitOptions::stripCalls, Builder::stripCalls,
+          new FlagTag("stripCalls", true)),
       // A machine choice (772): how a TableLookup reads its table, by the Vector API's gather
       // through a spilled int[] or by one scalar load a lane. Which wins depends on the host and
       // the width, so the default is AUTO, VarkaTableLookup.gatherPays, and both forced forms
