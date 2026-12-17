@@ -79,5 +79,15 @@ word to publish.
 `-arm-2`; it drew a Neoverse V3, the run before a N2). At two lanes the kernel is 0.93 of stock's
 time against 0.95 before; the draft and figure 83 say so and name the two cores.
 
+*17 December 2026:* by the owner's word of that day, the draft takes row 784b's runs
+(`-784b-` files: runs 49860826986, 49906255482, 49915482553) and is written for Spark developers
+arriving from LinkedIn. The strip (`stripCalls`) is the second fix, with its own section, a
+three-loop outline and figure 86 (`fig86-two-fixes-by-host.py`: before, first fix, second fix and
+the second fix with `atan2` as vector code, each bar against Spark in its own run, every bar
+after "before" from one run per host); figure 85 and Table 1 read the `-784b-` runs alone; new
+sections say what exactness costs and what carries over. Owed before publication, in the draft's
+`[OWED]` line: `stripCalls` on by default (#2241), a rerun of the three EPYC hosts after #2241's
+plane layout, and a Neoverse N2 run of the strip with `atan2` as vector code.
+
 Done when: published; every number from a committed file; the `[OWED]` markers resolved by the
 five runs above; the address recorded in row 782.

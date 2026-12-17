@@ -23,7 +23,7 @@ same run."""
 
 import re
 
-from haversine import AFTER, BEFORE, STOCK, WRONG, path, read
+from haversine import AFTER, BEFORE, MUTED, STOCK, STRIP, WRONG, path, read
 from rough import Rough, finish
 
 # Row 784b's run (benchmark.yml 49860826986): every arm after the fix, the strip's two included.
@@ -35,12 +35,12 @@ assert m, "lanewise exactness line"
 ROWS = int(m.group(1))
 
 RUNGS = [
-    (before["call"], "Varka kernel, before the fix", BEFORE, ""),
-    (d["call"], "Varka kernel, after the fix", AFTER, ""),
-    (d["port"], "the same, atan2 inline", AFTER, ""),
-    (d["stripk"], "stripCalls", AFTER, ""),
-    (d["stripp"], "stripCalls, atan2 inline", AFTER, ""),
-    (d["strip"], "hand-written: calls over a buffer", AFTER, "not the kernel"),
+    (before["call"], "Varka, before the fixes", BEFORE, ""),
+    (d["call"], "first fix", AFTER, ""),
+    (d["port"], "first fix + vector atan2", AFTER, ""),
+    (d["stripk"], "second fix", STRIP, ""),
+    (d["stripp"], "second fix + vector atan2", STRIP, ""),
+    (d["strip"], "the same loops by hand", MUTED, "not Varka"),
     (d["lanewise"], "Vector API's own sin, cos, atan2", WRONG, "%d of 8,192 rows differ" % ROWS),
 ]
 assert [t for t, *_ in RUNGS] == sorted((t for t, *_ in RUNGS), reverse=True)

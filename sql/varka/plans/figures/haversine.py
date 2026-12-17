@@ -15,7 +15,7 @@
 # limitations under the License.
 #
 
-"""The reader figures 82 to 85 share: the committed runs of VarkaHaversineBenchmark, one results
+"""The reader figures 82 to 86 share: the committed runs of VarkaHaversineBenchmark, one results
 file for each host, read for their Per Row(ns) column. Every number a figure draws comes from
 one of them; the script fails rather than draw an arm a run did not time."""
 
@@ -28,12 +28,24 @@ BENCH = os.path.join(ROOT, "sql", "catalyst", "benchmarks")
 M8 = os.path.join(ROOT, "sql", "varka", "plans", "m8")
 PREFIX = "VarkaHaversineBenchmark-jdk25-runner-"
 
-# One meaning for each colour in all four figures.
+# One meaning for each colour in all five figures.
 STOCK = "#343a40"  # stock Spark
 BEFORE = "#e8590c"  # Varka's kernel before the lane-read fix
-AFTER = "#1c7ed6"  # Varka's kernel after the fix, and every arm that answers Spark's bits
+AFTER = "#1c7ed6"  # Varka's kernel after the first fix, the lane reads; Spark's bits
+STRIP = "#2f9e44"  # Varka's kernel after the second fix, the calls' own loops; Spark's bits
 WRONG = "#c92a2a"  # not Spark's bits, and nothing else
-MUTED = "#5c5f66"
+MUTED = "#5c5f66"  # a reference that is not Varka's kernel, and notes
+
+# The one run of each host of HOSTS that times the lane form and the strip side by side, so
+# figure 86 draws every bar after "before" from it: row 784b's runs on the EPYC hosts, with the
+# strip of atan2 as vector code; on the Neoverse N2 the run of the pull request that added
+# stripCalls, before the strip took atan2's vector form (no "stripp" arm there).
+STRIP_RUNS = {
+    "EPYC 7763": "epyc7763-784b",
+    "EPYC 9V45, 256-bit": "epyc9v45-256bit-784b",
+    "EPYC 9V45, 512-bit": "epyc9v45-784b",
+    "Arm Neoverse N2": "arm-4",
+}
 
 # host label, file stem before the fix, file stem after it (None: no run after), lanes: from
 # each file's own "N lanes" header, asserted by read().
