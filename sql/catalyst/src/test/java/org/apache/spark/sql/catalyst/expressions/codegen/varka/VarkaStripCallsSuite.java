@@ -16,6 +16,7 @@
  */
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,6 +29,7 @@ import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntPredicate;
+import java.util.function.IntToDoubleFunction;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,10 +38,17 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtures.Col;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtures.Output;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 
 /**
  * {@code stripCalls} (VARKA-784): a dense loop body runs its per-lane library calls as a scalar
@@ -94,8 +103,24 @@ public final class VarkaStripCallsSuite {
       case ColumnRef c -> c.ordinal() == 0 ? x : y;
       case MathUnary u -> call(u.fn(), reference(u.child(), x, y), 0.0);
       case MathBinary b -> call(b.fn(), reference(b.left(), x, y), reference(b.right(), x, y));
+      case IfElse e -> holds(e.cond(), x, y) ? reference(e.thenNode(), x, y)
+          : reference(e.elseNode(), x, y);
+      case IntArith a -> reference(a.left(), x, y) / reference(a.right(), x, y);
       default -> throw new IllegalStateException("not a call shape: " + node);
     };
+  }
+
+  private static boolean holds(VarkaVectorIR cond, double x, double y) {
+    if (cond instanceof Compare c) {
+      double l = reference(c.left(), x, y);
+      double r = reference(c.right(), x, y);
+      return switch (c.op()) {
+        case GT -> l > r;
+        case LT -> l < r;
+        default -> throw new IllegalStateException("not in the suite's shapes: " + c.op());
+      };
+    }
+    throw new IllegalStateException("not a condition shape: " + cond);
   }
 
   private static double call(MathFn fn, double a, double b) {
@@ -119,13 +144,26 @@ public final class VarkaStripCallsSuite {
   /** Runs {@code shape} at {@code length} rows and returns every output's bits and validity. */
   private static long[][] run(VarkaFusedKernel kernel, Shape shape, int length,
       IntPredicate isNull, boolean[][] valid) {
+    return runRaw(kernel, shape, length, isNull, valid, StripInputs.DEFAULT, 0);
+  }
+
+  /** The two columns' values at row {@code i}. */
+  private record StripInputs(IntToDoubleFunction x, IntToDoubleFunction y) {
+    static final StripInputs DEFAULT = new StripInputs(
+        VarkaStripCallsSuite::inputX, VarkaStripCallsSuite::inputY);
+  }
+
+  /** {@link #run} answering {@code status}, which it asserts the kernel's to be. */
+  private static long[][] runRaw(VarkaFusedKernel kernel, Shape shape, int length,
+      IntPredicate isNull, boolean[][] valid, StripInputs in, int status) {
     try (Arena arena = Arena.ofConfined()) {
       Col[] cols = new Col[shape.columns()];
       for (int c = 0; c < cols.length; c++) {
         int column = c;
         cols[c] = VarkaEmitterFixtures.makeLongInput(arena, length,
             i -> isNull.test(i + column),
-            i -> Double.doubleToRawLongBits(column == 0 ? inputX(i) : inputY(i)), false);
+            i -> Double.doubleToRawLongBits(column == 0 ? in.x().applyAsDouble(i)
+                : in.y().applyAsDouble(i)), false);
       }
       int outs = shape.roots().size();
       Output[] outputs = new Output[outs];
@@ -144,9 +182,9 @@ public final class VarkaStripCallsSuite {
         srcValidity[c] = cols[c].validityAddress(length);
         nullCounts[c] = cols[c].nullCount();
       }
-      int status = kernel.run(src, srcValidity, nullCounts, dst, dstValidity, new int[0],
+      int got = kernel.run(src, srcValidity, nullCounts, dst, dstValidity, new int[0],
           new long[0], length, VarkaEmitterTestSupport.scratch(kernel, length));
-      assertEquals(0, status, shape.name() + ": the kernel declined a batch");
+      assertEquals(status, got, shape.name() + ": the kernel's status for the batch");
       long[][] bits = new long[outs][length];
       for (int o = 0; o < outs; o++) {
         for (int i = 0; i < length; i++) {
@@ -264,13 +302,161 @@ public final class VarkaStripCallsSuite {
     }
   }
 
+  private static final VarkaVectorIR COS_Y = new MathUnary(MathFn.COS, Y);
+  private static final VarkaVectorIR COS_X = new MathUnary(MathFn.COS, X);
+  private static final Compare X_GT_Y = new Compare(CompareOp.GT, X, Y);
+  private static final VarkaVectorIR X_OVER_Y = new IntArith(IntOp.DIV, Overflow.FAIL, X, Y);
+
+  /**
+   * Shapes with a condition (VARKA-784b): {@code planes} is the strip's scratch, 0 where the plan
+   * declines the kernel, as {@link #conditionAtItsCallsLevelDeclines} holds.
+   */
+  private static final List<Shape> COND_SHAPES = List.of(
+      new Shape("if (x > y) sin(x) else cos(y)",
+          List.of(new IfElse(X_GT_Y, SIN_X, COS_Y)), 2, 2),
+      new Shape("sin(if (x > y) x else y)",
+          List.of(new MathUnary(MathFn.SIN, new IfElse(X_GT_Y, X, Y))), 2, 1),
+      new Shape("if (sin(x) > cos(y)) x else y",
+          List.of(new IfElse(new Compare(CompareOp.GT, SIN_X, COS_Y), X, Y)), 2, 2),
+      new Shape("atan2(if (x > y) sin(x) else y, cos(x)), a blend between two levels",
+          List.of(new MathBinary(MathFn.ATAN2, new IfElse(X_GT_Y, SIN_X, Y), COS_X)), 2, 4),
+      new Shape("if (x > y) atan2(sin(x), y) else sin(cos(y)), a call under each arm",
+          List.of(new IfElse(X_GT_Y, new MathBinary(MathFn.ATAN2, SIN_X, Y),
+              new MathUnary(MathFn.SIN, COS_Y))), 2, 5),
+      new Shape("if (x > y) sin(x) else cos(y) and sin(x)",
+          List.of(new IfElse(X_GT_Y, SIN_X, COS_Y), SIN_X), 2, 2),
+      new Shape("sin(if (x > y) x / y else x), a guard under an arm",
+          List.of(new MathUnary(MathFn.SIN, new IfElse(X_GT_Y, X_OVER_Y, X))), 2, 1),
+      new Shape("if (sin(x) > y) sin(cos(x) / y) else x, a condition below the call's level",
+          List.of(new IfElse(new Compare(CompareOp.GT, SIN_X, Y),
+              new MathUnary(MathFn.SIN, new IntArith(IntOp.DIV, Overflow.FAIL, COS_X, Y)), X)),
+          2, 3),
+      new Shape("sin(x) > cos(y), a filter root",
+          List.of(new Compare(CompareOp.GT, SIN_X, COS_Y)), 2, 2),
+      new Shape("sin(if (x > y) x else x / y), a guard under the else arm",
+          List.of(new MathUnary(MathFn.SIN, new IfElse(X_GT_Y, X, X_OVER_Y))), 2, 1),
+      new Shape("if (x > y) sin(x / y) else cos(x / y), one guard under both arms, two chains",
+          List.of(new IfElse(X_GT_Y, new MathUnary(MathFn.SIN, X_OVER_Y),
+              new MathUnary(MathFn.COS, X_OVER_Y))), 2, 2),
+      new Shape("if (sin(x) > y) cos(x / y) else x, a condition at the call's level",
+          List.of(new IfElse(new Compare(CompareOp.GT, SIN_X, Y),
+              new MathUnary(MathFn.COS, X_OVER_Y), X)), 2, 0));
+
   @Test
-  @DisplayName("a kernel with a condition keeps the per-lane form, whatever the option")
-  void conditionsKeepTheLaneForm() {
-    var root = new VarkaVectorIR.IfElse(
-        new VarkaVectorIR.Compare(VarkaVectorIR.CompareOp.GT, X, Y), SIN_X, Y);
+  @DisplayName("a kernel with a condition answers the lane form's bits and validity and Math's, "
+      + "at every width, across chunk boundaries, with and without nulls")
+  void conditionsAnswerLikeTheLaneForm() {
+    for (int lanes : new int[] {2, 4, 8}) {
+      for (Shape shape : COND_SHAPES) {
+        var strip = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
+            shape.columns(), 0, options(lanes, true)));
+        var plain = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
+            shape.columns(), 0, options(lanes, false)));
+        try {
+          assertEquals(8 * shape.planes(), strip.kernel().scratchBytesPerRow(), shape.name());
+          for (int length : LENGTHS) {
+            for (IntPredicate isNull : PATTERNS) {
+              int outs = shape.roots().size();
+              boolean[][] validA = new boolean[outs][length];
+              boolean[][] validB = new boolean[outs][length];
+              // x / y is checked: a zero y raises, where the arm takes the division
+              StripInputs in = new StripInputs(VarkaStripCallsSuite::inputX, i -> inputY(i)
+                  + (inputY(i) == 0.0 ? 0.5 : 0.0));
+              long[][] a = runRaw(strip.kernel(), shape, length, isNull, validA, in, 0);
+              long[][] b = runRaw(plain.kernel(), shape, length, isNull, validB, in, 0);
+              for (int o = 0; o < outs; o++) {
+                for (int i = 0; i < length; i++) {
+                  String where = shape.name() + ", " + lanes + " lanes, length " + length
+                      + ", row " + i + ", output " + o;
+                  assertEquals(validB[o][i], validA[o][i], where + ": validity");
+                  // A filter root writes its selection to the validity bitmap and no data.
+                  if (validB[o][i] && !(shape.roots().get(o) instanceof Cond)) {
+                    assertEquals(b[o][i], a[o][i], where + ": bits against the lane form");
+                    if (!isNull.test(i) && !isNull.test(i + 1)) {
+                      assertEquals(Double.doubleToRawLongBits(reference(shape.roots().get(o),
+                          in.x().applyAsDouble(i), in.y().applyAsDouble(i))), a[o][i],
+                          where + ": bits against Math");
+                    }
+                  }
+                }
+              }
+            }
+          }
+        } finally {
+          strip.loader().release();
+          plain.loader().release();
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a guard under an arm condemns the batch only where the arm is taken, as in the "
+      + "lane form, with the strip's stages")
+  void guardUnderAnArmKeepsItsArm() {
+    int length = 1100;
+    // y is zero on every 50th row. The shapes divide in the then arm (index 6), the else arm
+    // (index 9) or both (index 10, whose guard has two chains and condemns wherever y is zero).
+    for (int index : new int[] {6, 9, 10}) {
+      Shape shape = COND_SHAPES.get(index);
+      for (boolean xPositive : new boolean[] {false, true}) {
+        // x > y holds on the zero rows exactly when x is positive: the then arm is taken there.
+        boolean armTaken = index == 10 || (index == 6) == xPositive;
+        StripInputs in = new StripInputs(i -> xPositive ? 1.0 + i % 7 : -1.0 - i % 7,
+            i -> i % 50 == 17 ? 0.0 : 0.25 * (i % 5) - 0.5);
+        int status = armTaken ? VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO : 0;
+        for (int lanes : new int[] {2, 4, 8}) {
+          var strip = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(), 2, 0,
+              options(lanes, true)));
+          var plain = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(), 2, 0,
+              options(lanes, false)));
+          try {
+            String where = shape.name() + ", " + lanes + " lanes, x positive " + xPositive;
+            assertTrue(strip.kernel().scratchBytesPerRow() > 0, where + ": the strip is taken");
+            long[][] a = runRaw(strip.kernel(), shape, length, i -> false,
+                new boolean[1][length], in, status);
+            long[][] b = runRaw(plain.kernel(), shape, length, i -> false,
+                new boolean[1][length], in, status);
+            if (!armTaken) {
+              assertArrayEquals(b[0], a[0], where + ": bits against the lane form");
+            }
+          } finally {
+            strip.loader().release();
+            plain.loader().release();
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("the dense loop of a kernel with a condition holds one library call a call node, "
+      + "the blend, and no lane extraction; the masked loop keeps the per-lane form")
+  void conditionLoopHasNoLaneTraffic() {
+    for (int lanes : new int[] {2, 4, 8}) {
+      Shape shape = COND_SHAPES.get(4);
+      byte[] strip = VarkaEmitterFixtures.emit(shape.roots(), 2, 0, options(lanes, true)).bytes();
+      String where = shape.name() + " at " + lanes + " lanes";
+      var dense = invokes(strip, "loopDense");
+      assertEquals(0, count(dense, "lane") + count(dense, "withLane"), where + ": lane traffic");
+      assertEquals(4, dense.stream().filter(i -> i.owner().asInternalName()
+          .equals("java/lang/Math") && !i.name().stringValue().equals("min")).count(),
+          where + ": one library call a node");
+      assertTrue(count(dense, "blend") > 0, where + ": the blend is kept");
+      var masked = invokes(strip, "loopMasked");
+      assertEquals(4L * lanes, masked.stream().filter(i -> i.owner().asInternalName()
+          .equals("java/lang/Math") && !i.name().stringValue().equals("min")).count(),
+          where + ": the masked loop keeps one call a lane");
+    }
+  }
+
+  @Test
+  @DisplayName("a guard whose arm condition holds a call of the stage's level keeps the per-lane "
+      + "form: the condition's plane is not filled when the stage runs")
+  void conditionAtItsCallsLevelDeclines() {
+    Shape shape = COND_SHAPES.get(COND_SHAPES.size() - 1);
     var loaded = VarkaEmitterFixtures.load(
-        VarkaEmitterFixtures.emit(List.of(root), 2, 0, options(4, true)));
+        VarkaEmitterFixtures.emit(shape.roots(), 2, 0, options(4, true)));
     try {
       assertEquals(0, loaded.kernel().scratchBytesPerRow());
     } finally {
