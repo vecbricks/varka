@@ -39,15 +39,22 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Tab
  * The gathering {@code TableLookup} allocates nothing a batch once warmed (VARKA-772): its index
  * spill is the thread's own {@code int[]}.
  *
- * <p>A class of its own, so in a JVM of its own: the Vector API's shared templates are profiled
- * over every species the JVM has run, and a warmed loop that shares them with a second species
- * can keep a payload array a batch. {@link VarkaTableLookupSuite}'s other tests run the kernels
- * at 2, 4 and 8 lanes, so this test must not share their JVM and keep its bound at zero; here
- * the preferred species is the only one the gather runs at, as the sibling no-allocation tests
- * ("at the preferred species alone") do.
+ * <p>"Warmed" means C2 has compiled every method a batch runs, which is a matter of time and not
+ * of batch count: the kernel's dense loop, its epilogue and its {@code run} are compiled one after
+ * the other off the batch's thread, and on a runner of four cores a loop of a fixed number of
+ * batches can end while the epilogue still runs as C1 code, which boxes 80 bytes a batch (the
+ * failure CI showed, reproduced locally at four processors with {@code -XX:+PrintCompilation}:
+ * the last round ended before the compile of {@code epilogueDense0} and {@code run} did). So the
+ * test drives batches in rounds until a round of 2000 reads zero, up to {@link #WARM_NANOS};
+ * the bound on the last round is zero and strict. A class of its own, so in a JVM of its own:
+ * the other table-lookup tests run the kernels at 2, 4 and 8 lanes and the compiles of this one
+ * should see this kernel's profile alone.
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaTableLookupAllocationSuite {
+
+  /** How long a form may take to reach C2 code before its zero reading is required. */
+  private static final long WARM_NANOS = 30_000_000_000L;
 
   @Test
   @Tag(VarkaSuite.C2_CODE)
@@ -78,8 +85,9 @@ public final class VarkaTableLookupAllocationSuite {
         int[] none = new int[0];
         long[] lits = new long[0];
         long scratch = VarkaEmitterTestSupport.scratch(kernel, values.length);
-        long allocated = Long.MAX_VALUE;
-        for (int round = 0; round < 6 && allocated != 0; round++) {
+        long allocated;
+        long deadline = System.nanoTime() + WARM_NANOS;
+        do {
           for (int b = 0; b < 20000; b++) {
             kernel.run(data, validity, nulls, outData, outValidity, none, lits, values.length,
                 scratch);
@@ -90,7 +98,7 @@ public final class VarkaTableLookupAllocationSuite {
                 scratch);
           }
           allocated = VarkaAllocationSampler.allocatedBytes() - before;
-        }
+        } while (allocated != 0 && System.nanoTime() < deadline);
         assertEquals(0, allocated, form + ": bytes over 2000 warmed batches");
       } finally {
         loaded.loader().release();

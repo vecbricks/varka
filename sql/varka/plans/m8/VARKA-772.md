@@ -97,8 +97,14 @@ and the last index, every lane count the host runs, a table with `-0.0` and NaN 
 unbounded index and a guard wider than the table are refused; a live lane outside the guard
 declines the batch; a dead lane outside it (a null row) does not throw; a planted wrong table is
 caught by the same comparison (the test of the test); a class with tables over the method
-budget is declined. `VarkaTableLookupAllocationSuite`, in a JVM of its own so that the preferred
-species is the only one the gather runs at, holds a warmed gathering kernel to zero bytes a batch.
+budget is declined. `VarkaTableLookupAllocationSuite`, in a JVM of its own, holds a warmed gathering kernel to zero
+bytes a batch. "Warmed" is C2 code for the dense loop, the epilogue and `run`, which is time and
+not a count of batches: the suite drives rounds of 22,000 batches until a round of 2,000 reads
+zero, for up to 30 seconds. A first version with six rounds failed on CI one run in five or six
+(80 B a batch; Intel Xeon 8573C and AMD EPYC 9V74 runners of four cores) and, at
+`-XX:ActiveProcessorCount=4` with `-XX:+PrintCompilation`, locally one run in six: the last round
+ended while `epilogueDense0` and `run` were still queued for C2, so the epilogue ran as C1 code,
+not the gather (the gather's own bytes were 0 where C2 had compiled the loop).
 The registry suites (`git grep -l -E 'getPermittedSubclasses|a node type was
 added' sql/catalyst/src/test`) and the push check's R1 name the record.
 
