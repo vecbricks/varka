@@ -312,5 +312,45 @@ waits for this row: its post cannot close before 774d hands it the numbers), eve
 
 ## 9. Outcome
 
-Not built. Section 6.1's predictions are scored here by 774c and 774d after the runs, and nothing
-above is rewritten to match them.
+*16 December 2026, part 774a1 built* (branch `varka-774a1`): the layout, the table script and the
+probe framework; no port, no option, no emitted code. What exists:
+
+* `sql/varka/third_party/intel-libm/`: `s_sin.S` and `s_cos.S` byte for byte (the sha256 of 3.7.1,
+  checked by `sha256sum -c` and by the script), `SOURCES.md` (provenance), `licenses/LICENSE-intel-libm.txt`,
+  entries in `LICENSE` and `LICENSE-binary`, and `intel-libm/*` in `dev/.rat-excludes`. No `NOTICE`
+  entry: Intel's terms ask only for the notice, which the licence file, the `.S` headers and the
+  generated Java carry. Row 773 adds `s_tanh.S` and `s_cbrt.S` to the directory.
+* `dev/varka_intel_table.py` (`--write`, `--check`, `--self-test`; `--check` runs in CI's docs
+  job) writes `IntelSinCosTables.java` beside the emitter: `CTABLE` (64 entries of four doubles,
+  `[C_hl, S_hi, S_lo, sigma]`) and every scalar the ports need (`P_1` to `P_3`, `PI32INV`, the
+  `SC_1` to `SC_4` lanes, `ONEHALF`, `ALL_ONES`, `TWO_POW_55`, `TWO_POW_M55`, `ONE`). Checks: the
+  hashes; the shared labels equal in both files; `P_1`'s immediate in `s_sin.S` equals `s_cos.S`'s
+  label; the table is 256 doubles and every entry agrees with `cos` and `sin` of `j*pi/32` within
+  1e-15 (`C_hl + sigma` is the cosine and `S_hi + S_lo` the sine). Its output has the same
+  constants, in the same order, as vfdlibm#221's generated table (compared on 17 constants and
+  256 table words).
+* `VarkaMathProbe` and `VarkaMathProbeSuite`: the fixed probe set (`sinCosInputs`, about 3 thousand
+  inputs: the edges below, then 6 by 256 draws: row 587's four kinds with its seed, not its exact
+  values, and two over `[-90112, 90112)` and `2^-252` to `2^17`) and `probe(osArch, port,
+  reference, inputs)`, whose verdict says no on any raw-bit difference and on any non-x86 host.
+  An empty set and a port that throws say no too. Tested by planting one wrong input, at the first, a
+  middle and the last position.
+
+**What reading the source confirmed and added.** The main path's test in both files is
+`(hi32(x) & 0x7FFF0000) - 0x30300000 <= 0x10C50000` unsigned: a test of the top 16 bits of `|x|`,
+which must lie in `[0x3030, 0x40F5]`, that is `2^-252 <= |x| < 90112` (`0x40F6000000000000`), as
+the files' comment and 3.1 say; the window is a top-16-bit test, so its edges are exact bit
+patterns, and the probe set holds both sides of each. Below the window the files split on the top
+16 bits: zero and subnormals (`top16 == 0`, where `s_sin.S` multiplies by a constant just under
+one) and the other tiny values (scaled by `2^55`); `s_cos.S` has one arm, `1 - |x|`. In the table,
+`S_hi + S_lo` is the sine itself, not twice it (the comment's "2 * 53-bit sin" reads as 53 bits
+twice); the script's check against `cos` and `sin` of `j*pi/32` found it.
+
+*16 December 2026, the pin moved* (branch `varka-vfdlibm-033`): vfdlibm 0.3.3, which adds
+`IntelSinCos.sin` and `IntelSinCos.cos` (vfdlibm#220), replaces 0.3.2 in `sql/catalyst/pom.xml` and in
+`VFDLIBM_VERSION` of `VarkaMathPortBenchmark` and `VarkaHyperbolicPortBenchmark` (`VarkaPowPortBenchmark`
+takes the first's). The committed results files keep 0.3.2 in their names and labels. This is the
+follow-up the vfdlibm side of the order in section 8 waited on; 774a2 now has its oracle.
+
+Not built: parts 774a2 to 774d. Section 6.1's predictions are scored here by 774c and 774d after the
+runs, and nothing above is rewritten to match them.

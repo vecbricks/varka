@@ -9105,6 +9105,19 @@
     "verified" : "differential",
     "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
+    "sql" : "hypot(x, x2)",
+    "executable" : "hypot(x, x2)",
+    "family" : "Math functions",
+    "form" : "projection",
+    "catalyst" : [ "Hypot" ],
+    "casts" : [ ],
+    "operands" : [ "Hypot:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
+    "domain" : "",
+    "note" : "exact: e_hypot.c's sequence as IR nodes (mathPortHypot, on by default, VARKA-357 12.6), the same bits as StrictMath.hypot on JDK 25; hypot has no per-lane call, so it is the row path's where the port would box or not fit, mathPortHypot is off or the JDK is not 25",
+    "verified" : "differential",
+    "math_form" : "exact: fdlibm port emitted as IR; port arm: fdlibm emitted as IR"
+  }, {
     "sql" : "pow(x, x2)",
     "executable" : "pow(x, x2)",
     "family" : "Math functions",
@@ -10173,7 +10186,7 @@
     "operands" : [ "Cast:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
     "domain" : "x BETWEEN -9.0E18 AND 9.0E18",
-    "note" : "the integer assembled from the bits at emit level 2; a value past the long range declines its batch",
+    "note" : "below emit level 3 the integer assembled from the bits (the truncated magic under wideConversionForm=MAGIC), at level 3 one conversion; ANSI declines a batch holding a value past the long range, LEGACY saturates",
     "verified" : "differential"
   }, {
     "sql" : "try_cast(x AS BIGINT)",
@@ -10630,7 +10643,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
     "domain" : "",
     "note" : "a decimal cannot overflow here, so `try_abs` is `abs`",
-    "verified" : "owed: row 777"
+    "verified" : "rendered: decimal_refinement.smt2"
   }, {
     "sql" : "try_negative(d9) < d9b",
     "executable" : "try_negative(d9) < d9b",
@@ -10642,7 +10655,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
     "domain" : "",
     "note" : "a decimal cannot overflow here, so it is `-d9`",
-    "verified" : "owed: row 777"
+    "verified" : "rendered: decimal_refinement.smt2"
   }, {
     "sql" : "greatest(d9, d9s4) > d9b",
     "executable" : "greatest(d9, d9s4) > d9b",
@@ -10968,6 +10981,30 @@
     "note" : "each word of -d38 where the high word is negative",
     "verified" : "proof: decimal128.smt2"
   }, {
+    "sql" : "try_abs(d38) >= d38b",
+    "executable" : "try_abs(d38) >= d38b",
+    "family" : "DECIMAL lane pair",
+    "form" : "predicate",
+    "catalyst" : [ "Abs", "GreaterThanOrEqual", "TryAbs" ],
+    "casts" : [ ],
+    "operands" : [ "Abs:dec", "GreaterThanOrEqual:dec", "TryAbs:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "a decimal cannot overflow, so `try_abs` is `abs`",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "try_negative(d38) < d38b",
+    "executable" : "try_negative(d38) < d38b",
+    "family" : "DECIMAL lane pair",
+    "form" : "predicate",
+    "catalyst" : [ "LessThan", "TryNegative", "UnaryMinus" ],
+    "casts" : [ ],
+    "operands" : [ "LessThan:dec", "TryNegative:dec", "UnaryMinus:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "a decimal cannot overflow, so it is `-d38`",
+    "verified" : "proof: decimal128.smt2"
+  }, {
     "sql" : "IF(d18 > 0.00, d38, d19) < d38b",
     "executable" : "IF(d18 > 0.00, d38, d19) < d38b",
     "family" : "DECIMAL lane pair",
@@ -11047,6 +11084,30 @@
     "catalyst" : [ "Abs" ],
     "casts" : [ ],
     "operands" : [ "Abs:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "try_abs(d38)",
+    "executable" : "try_abs(d38)",
+    "family" : "DECIMAL lane pair values",
+    "form" : "projection",
+    "catalyst" : [ "Abs", "TryAbs" ],
+    "casts" : [ ],
+    "operands" : [ "Abs:dec", "TryAbs:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "try_negative(d38)",
+    "executable" : "try_negative(d38)",
+    "family" : "DECIMAL lane pair values",
+    "form" : "projection",
+    "catalyst" : [ "TryNegative", "UnaryMinus" ],
+    "casts" : [ ],
+    "operands" : [ "TryNegative:dec", "UnaryMinus:dec" ],
     "switches" : [ ],
     "domain" : "",
     "note" : "",
