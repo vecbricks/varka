@@ -898,7 +898,9 @@ final class VarkaEmitBudget {
    * odd keeps its 24 calls and the windowed form, which holds both its arms, its 31 (VARKA-600).
    * The scalar form, which a kernel with no baked long lane count does not take, is weighed at
    * {@link #SCALAR_WEIGHT_LANES}. A floating lane converted to the long one weighs the
-   * assembly under every arm, in {@code ConvertLane.props()}.
+   * assembly under every arm, in {@code ConvertLane.props()}, so a math port's {@code k}, which
+   * is two conversions in its int form, is over-weighted on purpose and a budget may decline
+   * conservatively.
    */
   static int weightOf(VarkaVectorIR node, VarkaEmitOptions options, NarrowConversionForm narrow) {
     if (node instanceof ConvertLane n && n.child().laneType() == VarkaVectorIR.LaneType.LONG

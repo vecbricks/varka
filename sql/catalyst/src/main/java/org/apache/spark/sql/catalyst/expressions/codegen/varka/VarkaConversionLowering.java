@@ -77,7 +77,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  *   {@code -XX:UseAVX=2} at 128 and 256 bits ({@code plans/m8/results/VARKA-600}).</li>
  *   <li>{@code D2L}, and {@code F2L} after an exact {@code F2D}, under {@code SPLIT} and
  *   {@code XOR_SPLIT}: the integer assembled from the bits ({@link #emitAssembly}), whole-range
- *   and with no mask (`VARKA-343.md` 2.3).</li>
+ *   and with no mask (`VARKA-343.md` 2.3). A math port's reduction {@code k} is {@code D2I} then
+ *   {@code I2L} instead ({@link #takesIntForm}) where the kernel bakes two or four long
+ *   lanes.</li>
  *   <li>The same under {@link WideConversionForm#MAGIC}, except a math port's reduction {@code k}
  *   (which takes the assembly above): the truncated magic of {@link #emitTruncatedMagic},
  *   under a guard that declines a batch with a live lane past {@code |x| <= 2^51}, NaN and the
@@ -180,7 +182,8 @@ final class VarkaConversionLowering {
   /**
    * Whether {@code n} is a bounded form, the {@code L2D} or the {@code D2L} magic, whose guard
    * declines a batch past 2^51. A math port's reduction {@code k} never is: its argument is NaN,
-   * infinite or huge on the lanes the port's finish answers, so it takes the assembly.
+   * infinite or huge on the lanes the port's finish answers, so it takes the assembly or, at
+   * two or four baked long lanes, the int form ({@link #takesIntForm}).
    */
   static boolean takesMagic(Analysis analysis, ConvertLane n) {
     return takesWideForm(analysis, n)
