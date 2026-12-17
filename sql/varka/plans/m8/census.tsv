@@ -62,7 +62,7 @@ floor	FloorExpressionBuilder	mathExpressions	in		byte,short,int,bigint,float,dou
 factorial	Factorial	mathExpressions	in		int	bigint			semantics	344	a table of 21 entries, null outside it; unbuilt: no compiler arm matches Factorial, which declines a batch as an unsupported expression, and the arm is m10/SCOPE.md item 140's, under row 344 (VARKA-623.md 1 and 2)	
 gcd	Gcd	mathExpressions	in		byte,short,int,bigint	bigint		byte,short	semantics		new in the upstream sync of 5 December 2026 (SPARK-58965): a binary over the integral types whose result is LONG; an overflowing result is null outside ANSI and raises inside it, and no lowering exists	
 hex	Hex	mathExpressions	out	STRING input or output: owner's decision, 14 October 2026								
-hypot	Hypot	mathExpressions	in		double	double		double	ulp	367,358	Math	
+hypot	Hypot	mathExpressions	in		double	double	double	double	done	751	exact: e_hypot.c's sequence as IR nodes by default, no per-lane call, so the row path where the port does not fit (VARKA-751)	
 lcm	Lcm	mathExpressions	in		byte,short,int,bigint	bigint		byte,short	semantics		new in the upstream sync of 5 December 2026 (SPARK-58965): a binary over the integral types whose result is LONG; an overflowing result is null outside ANSI and raises inside it, and no lowering exists	
 log	Logarithm	mathExpressions	in		double	double	double	double	done	358	exact: StrictMath.log per lane under its null; with a base, Spark's quotient (VARKA-358)	
 log10	Log10	mathExpressions	in		double	double	double	double	done	358	exact: a per-lane StrictMath.log10 call under its null (VARKA-358)	
