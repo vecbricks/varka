@@ -109,7 +109,7 @@ import org.apache.spark.sql.types.DataTypes;
  *       and driven a row at a time. It is the first case of every table, so the {@code Relative}
  *       column reads against it. The log family's inputs stay in its domain, where Spark's
  *       generated null test never fires, so the arms compare values only.</li>
- *   <li>{@code vfdlibm 0.3.2 VFdlibm.<fn>, one call per vector}: the library's public entry over
+ *   <li>{@code vfdlibm 0.3.3 VFdlibm.<fn>, one call per vector}: the library's public entry over
  *       the same buffer, called directly and never through Varka's IR. It finishes the lanes
  *       outside its common range with one {@code StrictMath} call each, so a vector holding such
  *       a lane costs more.</li>
@@ -290,7 +290,7 @@ import org.apache.spark.sql.types.DataTypes;
 public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
 
   /** The vfdlibm release the labels name; setup checks the jar on the classpath is this one. */
-  static final String VFDLIBM_VERSION = "0.3.2";
+  static final String VFDLIBM_VERSION = "0.3.3";
 
   /** The JVM flag that inlines vfdlibm's bodies into the library arm's loops. */
   static final String INLINE_FLAG = "-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*";
