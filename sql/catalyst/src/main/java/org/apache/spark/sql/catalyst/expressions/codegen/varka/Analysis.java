@@ -265,7 +265,7 @@ final class Analysis {
    */
   final Map<List<Long>, String> lookupTables = new LinkedHashMap<>();
 
-  /** Whether some lookup of this kernel gathers, which gives each body its index spill. */
+  /** Whether some lookup of this kernel gathers, which gives each body the thread's spill. */
   boolean lookupGathers() {
     return !lookupTables.isEmpty() && VarkaTableLookup.gather(options, lanes);
   }

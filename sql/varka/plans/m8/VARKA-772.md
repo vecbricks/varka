@@ -51,8 +51,9 @@ both lowerings read every lane, so for the guarded form the lowering clamps the 
 table (`max(0)`, `min(size-1)`) first. Any other index is refused when the node is built.
 
 **Gather.** The (clamped) index vector is spilled with `IntVector.intoArray` into one `int[]`,
-the thread's own (`VarkaScratch.lookupSpill`, made once a thread: a warmed batch allocates
-nothing, at the price of a `ThreadLocal.get` a body), then `DoubleVector.fromArray(species, table, 0, spill, 0)`.
+the thread's own (`VarkaScratch.lookupSpill`, made once a thread, 16 ints or the host's widest
+int vector: a warmed batch allocates nothing, at the price of a `ThreadLocal.get` a body), then
+`DoubleVector.fromArray(species, table, 0, spill, 0)`.
 
 **Per-lane loads.** The index vector is kept in a local and lane `k` of a zero vector gets
 `table[index.lane(k)]` through `withLane`, unrolled over the baked lane count, so the kernel plan
