@@ -124,9 +124,10 @@ import org.apache.spark.sql.types.DataTypes;
  *       others.</li>
  *   <li>{@code the budget-lifted all-port kernel} (a diagnostic, VARKA-774): the kernel with
  *       the sin, cos and atan2 ports all on, built with {@code withMethodByteBudget(1 << 20)}
- *       so that the emitter's 8,000-byte method check ({@code VarkaEmitBudget}) does not decline
- *       it, and again at a 256-bit species on a host wider than 256 bits. At the default budget
- *       that kernel is over {@code HugeMethodLimit} and the compile keeps the {@code atan2} call;
+ *       and {@code withMaxChainDepth(256)}, so that neither the emitter's 8,000-byte method
+ *       check nor the ports' chain-depth cap of 64 ({@code VarkaEmitBudget}) declines it, and
+ *       again at a 256-bit species on a host wider than 256 bits. At the defaults the depth cap
+ *       keeps the {@code atan2} call;
  *       this arm shows what the kernel would cost with every function vectorized. It is a
  *       ceiling, never a shipped setting: HotSpot compiles a method over 8,000 bytes only with
  *       {@code -XX:-DontCompileHugeMethods}, so the arm is built and timed only when the JVM
@@ -885,7 +886,11 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       // ports cost once row 776 fits them. Built only where C2 would compile the oversized
       // method, so a normal run never times an interpreted one.
       boolean hugeOk = compilesHugeMethods();
-      VarkaEmitOptions lifted = trig.withMathPortAtan2(true).withMethodByteBudget(1 << 20);
+      // The port's own chain-depth cap (64 for a tree holding a port) is what keeps the atan2
+      // call: the atan2 port alone is 49 levels over the sin and cos ports' operands, so the
+      // ceiling lifts the depth cap as well as the byte budget.
+      VarkaEmitOptions lifted =
+          trig.withMathPortAtan2(true).withMethodByteBudget(1 << 20).withMaxChainDepth(256);
       Arm trigLift = trigTaken && hugeOk ? arm("the sin, cos and atan2 ports, budget lifted",
           lifted, loader) : null;
       boolean trigLiftTaken = trigLift != null && noTrigCalls(trigLift)
