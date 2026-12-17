@@ -6581,12 +6581,16 @@ plant not labelled `varka`, and the warmed arm a phase result that is not after 
 stays. Three questions are left: why the label rerun cannot observe a force the default session
 shows; whether the generator should avoid such compositions instead of the plant skipping them;
 and whether the AVX2 violation is a kernel reading or writing past its buffers, or the warm-up
-registering too little memory. **First step:** replay seed 20261008 iteration 91 alone, under the
-defaults and under `isa=avx2`, and record which rejection each run meets. **Done when** each
-question's answer is recorded in a plan file, a violation that proves to be a kernel's
-out-of-bounds access is fixed with a test that fails without the fix, and the skip either stays
-with its reason beside it in the suite or is removed because the generator no longer draws the
-composition.
+registering too little memory. **First step:** replay the recorded composition by its text, the
+select above with output 1 forced to decline, under the defaults and under `isa=avx2`, and record
+which rejection each run meets. Do not replay by seed and iteration: the fuzzer draws from
+`sql/varka/coverage.json`, which has changed since #2085 (merge `379acc25095`) merged part 363c2,
+so iteration 91 now draws another select. **Done when** each question's answer is recorded in a
+plan file; whatever proves wrong (a kernel reading or writing past its buffers, a warm-up
+registering too little, a label rerun that cannot see a forced decline) is fixed with a test that
+fails without the fix, or is filed as a row that owns the fix; and the skip either stays with its
+reason beside it in the suite or is removed because a rule in the generator excludes such
+compositions, not because the draw no longer happens to meet one.
 
 ## 5. Ordering
 
