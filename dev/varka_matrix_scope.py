@@ -342,7 +342,7 @@ def read_options(root):
             return None
         text = entry
         for const, value in constants.items():
-            text = re.sub(r"\b%s\b" % const, value, text)
+            text = re.sub(r"\b%s\b" % const, lambda _: value, text)
         if kind.group(1) == "Choice":
             enum = re.search(r",\s*(?:\w+\.)*(\w+)\.class\b", entry)
             at = enum and re.search(r"\benum\s+%s\s*\{" % enum.group(1), options_src)
@@ -352,6 +352,21 @@ def read_options(root):
             text += " enum " + enum_body
         out[name.group(1)] = (kind.group(1), " ".join(text.split()))
     return out or None
+
+
+def table_rest(root):
+    """The option table's file with the table, the imports and the comments taken out, which no
+    option's entry covers; None when it cannot be read."""
+    try:
+        src = strip_comments(Path(root, OPTION_FILE).read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    m = TABLE_START.search(src)
+    body = balanced(src, m.end() - 1, "(", ")") if m else None
+    if body is None:
+        return None
+    src = src[: m.end()] + src[m.end() + len(body) :]
+    return " ".join(re.sub(r"^\s*import\s.*$", "", src, flags=re.M).split())
 
 
 def read_classes(root):
@@ -376,6 +391,8 @@ def option_additions(base_root, head_root, configurations):
     if base is None or head is None:
         side = "base" if base is None else "head"
         return None, "the option table cannot be read at the " + side
+    if table_rest(base_root) != table_rest(head_root):
+        return None, "VarkaEmitOption.java changed outside its table"
     base_classes, head_classes = read_classes(base_root), read_classes(head_root)
     if base_classes is None or head_classes is None:
         return None, "option-classes.tsv cannot be read at the %s" % (
@@ -423,7 +440,7 @@ def select_configs(core_file, matrix, pr_run, configs, changed=(), tables=None, 
             try:
                 names = Path(tables[2]).read_text(encoding="utf-8").split("\n")
             except OSError as err:
-                names, why = None, "the configurations cannot be read (%s)" % err.strerror
+                extra, why = None, "the configurations cannot be read (%s)" % err.strerror
             else:
                 listed = [n.strip() for n in names if n.strip()]
                 extra, why = option_additions(tables[0], tables[1], listed)
@@ -442,7 +459,7 @@ def select_configs(core_file, matrix, pr_run, configs, changed=(), tables=None, 
         for option, (reason, got) in sorted(extra.items()):
             log("option %s (%s) adds %s" % (option, reason, "; ".join(got) or "no configuration"))
     elif tables and OPTIONS_SUITE in changed and matrix == "auto" and log:
-        log("the option table's options are unchanged: the core list only")
+        log("the option table's entries are unchanged: the core list only")
     for _, (_, got) in sorted(extra.items()):
         names += [c for c in got if c not in names]
     return names, None
@@ -627,7 +644,7 @@ class OptionTableSelfTest(unittest.TestCase):
         names, note, logged = self.select({"flags": ("cse", "gone")}, {})
         self.assertEqual(names, ["defaults", "cse=false"])
         self.assertIsNone(note)
-        self.assertEqual(logged, ["the option table's options are unchanged: the core list only"])
+        self.assertEqual(logged, ["the option table's entries are unchanged: the core list only"])
 
     def test_an_unchanged_table_plans_the_core_list_only(self):
         names, note, _ = self.select({}, {})
@@ -667,6 +684,26 @@ class OptionTableSelfTest(unittest.TestCase):
         names, note, _ = self.select({}, {}, mutate=edit)
         self.assertEqual(names, [])
         self.assertIn("VarkaMatrixRuns.java changed", note)
+
+    def test_code_outside_the_table_in_the_option_file_plans_every_configuration(self):
+        def edit(root):
+            path = Path(root, OPTION_FILE)
+            path.write_text(path.read_text().replace("interface X {", "interface X { int Y;"))
+
+        names, note, _ = self.select({}, {}, mutate=edit)
+        self.assertEqual(names, [])
+        self.assertIn("changed outside its table", note)
+
+    def test_a_missing_configurations_file_plans_every_configuration_and_says_so(self):
+        with tempfile.TemporaryDirectory() as d:
+            core = os.path.join(d, "core.tsv")
+            Path(core).write_text(self.CORE, encoding="utf-8")
+            for side in ("base", "head"):
+                self.tree(os.path.join(d, side))
+            tables = (os.path.join(d, "base"), os.path.join(d, "head"), os.path.join(d, "none"))
+            names, note = select_configs(core, "auto", True, "", [OPTIONS_SUITE], tables)
+        self.assertEqual(names, [])
+        self.assertIn("configurations cannot be read", note)
 
     def test_a_run_without_the_base_tree_plans_every_configuration_as_before(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1005,7 +1042,11 @@ def main(argv, cwd=None):
             args[4],
             changed,
             tables,
-            lambda line: print("::notice::" + line, file=sys.stderr),
+            # A new option no configuration sets is never run by this pull request: a warning.
+            lambda line: print(
+                "::%s::%s" % ("warning" if "no configuration" in line else "notice", line),
+                file=sys.stderr,
+            ),
         )
         if warning:
             print("::warning::" + warning, file=sys.stderr)
