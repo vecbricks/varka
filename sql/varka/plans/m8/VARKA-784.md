@@ -279,11 +279,11 @@ These are the runs 784c reads before it turns `stripCalls` on by default.
 option matrix (run 50058383601). (1) `stripCalls=true`: a dense body answers a null test over a
 condition constant and does not enter what is under it (`Slots.emittedNodes`), but `Slots.plan`
 listed the strip calls of the body's full subtrees, so `(isNull (sin(x) < y))` got a stage that
-walked a column no reader of the body maps, and emission failed; the plan now lists the calls in
-the body's emitted set. (2) `guardUnderArm=false`: three `VarkaStripCallsSuite` tests assumed
-guards qualified by their arms. With the option off a guard condemns wherever it fails, in the lane
-form and the strip alike (status `DIVIDE_BY_ZERO` where the test expected 0), and a guard has no arm
-condition for the stage-level check to decline on, so the strip is taken (2 planes where the test
-expected 0). The emitter was right; the tests now derive those expectations from the run's option,
-and `guardUnderArmOff` holds the off form with the option pinned. `nullTestOverCallCondition` holds
-the first.
+walked a column the body maps no data segment for (`elideUnreadLocals`), and emission failed; the
+plan now lists the calls in the body's emitted set. The kernel-wide plan still counts such a call's
+plane, so its scratch is a plane more than the body uses: left as it is. (2) `guardUnderArm=false`:
+three `VarkaStripCallsSuite` tests assume guards qualified by their arms, as the default has them.
+With the option off a guard condemns wherever it fails, in the lane form and the strip alike, and
+no arm condition is left for the stage-level check to decline on. The emitter is right there: the
+tests pin `guardUnderArm` on, and `guardUnderArmOff` holds the off form (status and bits against
+the lane form). `nullTestOverCallCondition` holds the first.
