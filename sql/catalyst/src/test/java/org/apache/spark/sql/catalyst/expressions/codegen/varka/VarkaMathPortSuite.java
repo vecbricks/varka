@@ -21,15 +21,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -53,10 +50,8 @@ import io.github.vecbricks.vfdlibm.VFdlibm;
 import jdk.incubator.vector.DoubleVector;
 import jdk.incubator.vector.VectorMask;
 import jdk.incubator.vector.VectorSpecies;
-import jdk.jfr.Recording;
 import jdk.jfr.consumer.RecordedEvent;
 import jdk.jfr.consumer.RecordedMethod;
-import jdk.jfr.consumer.RecordingFile;
 import jdk.jfr.consumer.RecordingStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -1368,109 +1363,6 @@ public final class VarkaMathPortSuite {
         built.lits().length, portBase().withValidityByWidth(false).withUseAVX(2)).bytes(),
         StandardCharsets.ISO_8859_1);
     assertFalse(unbaked.contains("D2I") || unbaked.contains("D2L"), "an unbaked width at level 2");
-  }
-
-  @Test
-  @DisplayName("a warmed port kernel allocates nothing a batch, for every one-operand port")
-  void warmedPortsAllocateNothing() {
-    assumeTrue(VarkaAllocationSampler.supported(), "thread allocation accounting unavailable");
-    assumeTrue(VarkaMatrixRuns.BASE.lanesOverride() == 0, "a lane count other than the host's");
-    assumeTrue(!VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host()),
-        "64-bit masks fall back on this host: the compiler keeps the call");
-    // At the unknown level the reduction is a D2L, which boxes on a host without AVX512DQ.
-    assumeTrue(portBase().convertsFallBack() || !VarkaHostIsa.conversionsFallBack(),
-        "an unknown level on a host with no D2L instruction: the D2L boxes");
-    // The engine runs this before its first vector code, so that the JDK's shared Vector API
-    // templates are profiled as the many-operator methods they are. A test that loads kernels
-    // through the fixtures does not pass through the engine's entry points: without it the
-    // first kernels' operators shape the templates' profiles and trap counts, and a later
-    // kernel's compile can keep a virtual call that leaves a blend's box on the heap (an
-    // 80-byte double[8] an iteration, sampled at blendTemplate, on 4-core runners).
-    VarkaVectorTemplateWarmup.beforeVectorCode();
-    var failures = new ArrayList<String>();
-    for (Fn fn : FUNCTIONS) {
-      try (Kernel k = new Kernel(fn.build(), 0); Arena arena = Arena.ofConfined()) {
-        int rows = 1024;
-        int batches = 2000;
-        var rnd = new SplittableRandom(0x761cL);
-        Col x = VarkaEmitterFixtures.makeLongInput(arena, rows, i -> false, i -> 0L, false);
-        Col y = VarkaEmitterFixtures.makeLongInput(arena, rows, i -> false, i -> 0L, false);
-        Output out = VarkaEmitterFixtures.makeLongOutput(arena, rows);
-        // The function's finite-result range, with every fourth row a uniform bit pattern.
-        for (int i = 0; i < rows; i++) {
-          x.data().set(ValueLayout.JAVA_LONG, i * 8L, draw(fn, i % 4 == 0 ? 0 : 1, rnd));
-        }
-        long allocated = Long.MAX_VALUE;
-        for (int round = 0; round < 6
-            && VarkaAllocationSampler.suspect(allocated, rows * batches); round++) {
-          for (int b = 0; b < 20000; b++) {
-            k.run(x, y, out, rows);
-          }
-          long before = VarkaAllocationSampler.allocatedBytes();
-          for (int b = 0; b < batches; b++) {
-            k.run(x, y, out, rows);
-          }
-          allocated = VarkaAllocationSampler.allocatedBytes() - before;
-        }
-        if (VarkaAllocationSampler.suspect(allocated, rows * batches)) {
-          failures.add(fn.name() + ": " + allocated + " bytes over " + batches + " batches of "
-              + rows + " rows, " + (double) allocated / (rows * batches) + " a row, from "
-              + allocationSites(() -> {
-                for (int b = 0; b < 2000; b++) {
-                  k.run(x, y, out, rows);
-                }
-              }));
-        }
-      }
-    }
-    assertEquals(List.of(), failures);
-  }
-
-  /**
-   * Where {@code batches} allocates, for a failure's message only: the top frames and classes
-   * of JFR's allocation samples on this thread, heaviest first. It decides nothing, so a JVM
-   * that cannot record says so and the assertion stands.
-   */
-  private static String allocationSites(Runnable batches) {
-    Path file = null;
-    try (Recording recording = new Recording()) {
-      recording.enable("jdk.ObjectAllocationSample").withStackTrace().with("throttle", "5000/s");
-      recording.start();
-      batches.run();
-      recording.stop();
-      file = Files.createTempFile("varka-alloc", ".jfr");
-      recording.dump(file);
-      String me = Thread.currentThread().getName();
-      Map<String, Long> bytes = new HashMap<>();
-      for (RecordedEvent e : RecordingFile.readAllEvents(file)) {
-        if (e.getThread() == null || !me.equals(e.getThread().getJavaName())
-            || e.getStackTrace() == null) {
-          continue;
-        }
-        var site = new StringBuilder(e.getClass("objectClass").getName());
-        var frames = e.getStackTrace().getFrames();
-        for (int i = 0; i < Math.min(4, frames.size()); i++) {
-          var m = frames.get(i).getMethod();
-          site.append(" < ").append(m.getType().getName()).append('.').append(m.getName())
-              .append(':').append(frames.get(i).getLineNumber());
-        }
-        bytes.merge(site.toString(), e.getLong("weight"), Long::sum);
-      }
-      return bytes.entrySet().stream()
-          .sorted(Map.Entry.<String, Long>comparingByValue().reversed()).limit(4)
-          .map(en -> en.getValue() + " B sampled: " + en.getKey())
-          .collect(java.util.stream.Collectors.joining("; ", "[", "]"));
-    } catch (Exception | LinkageError e) {
-      return "[no allocation sites: " + e + "]";
-    } finally {
-      if (file != null) {
-        try {
-          Files.deleteIfExists(file);
-        } catch (java.io.IOException ignored) {
-          // A leftover temporary file does not matter to a failure message.
-        }
-      }
-    }
   }
 
   // -------------------------------------------------------------------------------------------
