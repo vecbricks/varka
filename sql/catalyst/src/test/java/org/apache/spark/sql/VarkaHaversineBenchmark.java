@@ -788,7 +788,7 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       // Arm (f), VARKA-784: the two kernels with their per-lane calls run as a scalar strip loop
       // (stripCalls). The kernel takes the form only where its scratch holds the strip's planes.
       Arm strip = arm("the per-lane atan2 call, stripCalls",
-          VarkaEmitOptions.DEFAULTS.withStripCalls(true), loader);
+          VarkaEmitOptions.DEFAULTS.withStripCalls(true).withMathPortAtan2(false), loader);
       Arm stripPort = portTaken ? arm("the atan2 port, stripCalls",
           VarkaEmitOptions.DEFAULTS.withStripCalls(true).withMathPortAtan2(true), loader) : null;
       // The strip's planes are the scratch the same kernel does not need without the option.

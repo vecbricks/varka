@@ -1701,11 +1701,12 @@ final class VarkaBodyEmitter {
     // materialized prefix the body loads is not emitted here, and neither are its arm
     // conditions ({@code Slots.emittedBody}).
     s.setReach(s.emittedBody);
-    emitArmConditionsFirst(cb, dense, analysis, s, computed);
     if (stage != null) {
+      emitStageConditions(cb, dense, stage, analysis, s, computed);
       emitStripOperands(cb, dense, stage, analysis, s, computed);
       return;
     }
+    emitArmConditionsFirst(cb, dense, analysis, s, computed);
     for (int o : outputIdx) {
       VarkaVectorIR root = outputs.get(o);
       if (root instanceof Cond cond) {
@@ -1805,7 +1806,26 @@ final class VarkaBodyEmitter {
     Set<VarkaVectorIR> done = new HashSet<>();
     Set<VarkaVectorIR> inProgress = new HashSet<>();
     for (VarkaVectorIR node : analysis.topoOrder) {
-      emitChainConditions(cb, node, dense, analysis, s, computed, done, inProgress);
+      emitChainConditions(cb, node, dense, analysis, s, computed, done, inProgress, 2);
+    }
+  }
+
+  /**
+   * The arm conditions a stage of the scalar strip needs (VARKA-784.md 3.6): a stage walks its
+   * calls' operands and not the {@code IfElse}es above them, which would have emitted a
+   * single-chain guard's condition before its arm, so each guard under the operands has the
+   * conditions of every chain it is qualified by emitted here first, a one-chain guard's too.
+   * {@code Analysis.stripPlan} left the plan only where none of them holds a call the stage has
+   * not filled yet.
+   */
+  private static void emitStageConditions(CodeBuilder cb, boolean dense,
+      List<Analysis.StripCall> stage, Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    Set<VarkaVectorIR> done = new HashSet<>();
+    Set<VarkaVectorIR> inProgress = new HashSet<>();
+    for (Analysis.StripCall call : stage) {
+      for (VarkaVectorIR guard : analysis.stripGuardsOf(call)) {
+        emitChainConditions(cb, guard, dense, analysis, s, computed, done, inProgress, 1);
+      }
     }
   }
 
@@ -1820,12 +1840,12 @@ final class VarkaBodyEmitter {
    */
   private static void emitChainConditions(CodeBuilder cb, VarkaVectorIR node, boolean dense,
       Analysis analysis, Slots s, Set<VarkaVectorIR> computed, Set<VarkaVectorIR> done,
-      Set<VarkaVectorIR> inProgress) {
+      Set<VarkaVectorIR> inProgress, int minChains) {
     if (!analysis.refusals.containsKey(node) || !s.reaches(node) || done.contains(node)) {
       return;
     }
     List<List<Analysis.ArmStep>> chains = s.armChains(node, analysis);
-    if (chains.size() < 2) {
+    if (chains.size() < minChains) {
       done.add(node);
       return;
     }
@@ -1840,7 +1860,8 @@ final class VarkaBodyEmitter {
         if (!computed.contains(cond)) {
           for (VarkaVectorIR inner : analysis.condReachInOrder(cond)) {
             if (!computed.contains(inner)) {
-              emitChainConditions(cb, inner, dense, analysis, s, computed, done, inProgress);
+              emitChainConditions(cb, inner, dense, analysis, s, computed, done, inProgress,
+                  minChains);
             }
           }
         }
