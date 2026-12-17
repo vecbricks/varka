@@ -621,8 +621,21 @@ class Scope(unittest.TestCase):
         self.assertIn("inputs.pr != ''", step["env"]["PR_RUN"])
         self.assertIn("github.ref_name != 'master'", step["env"]["PR_RUN"])
         self.assertIn("--select", step["run"])
-        # The diff's changed suites decide a new option's run: the table's change plans all.
-        self.assertIn("target/varka-bins/changed)", step["run"])
+        # The diff's changed suites decide a new option's run. A change to the option table
+        # plans the core list and the configurations of the options it adds or changes
+        # (VARKA-792), read against the base's table files, and only from a head whose script
+        # takes `--base-tree`; an older head plans every configuration for such a change.
+        self.assertIn('target/varka-bins/changed "${select_tables[@]}")', step["run"])
+        self.assertIn("*--base-tree*", step["run"])
+        self.assertIn("--base-tree target/varka-bins/base", step["run"])
+        self.assertIn("--configurations target/varka-matrix/configurations", step["run"])
+        # The base's table files are written before the plan step, one `git show` a file.
+        self.assertIn(
+            'git show "$base:$f" > "target/varka-bins/base/$f"',
+            WORKFLOW.read_text(encoding="utf-8"),
+        )
+        # Every `VarkaMatrix*` source of the base is written, which the script compares whole.
+        self.assertIn("codegen/varka/VarkaMatrix[^/]*", WORKFLOW.read_text(encoding="utf-8"))
         self.assertIn("sql/varka/matrix/core-configs.tsv", step["run"])
 
     def test_the_core_list_keeps_what_row_780_names(self):
