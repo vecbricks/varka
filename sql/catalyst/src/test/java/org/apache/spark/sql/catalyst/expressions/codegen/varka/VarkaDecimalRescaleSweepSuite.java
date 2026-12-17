@@ -152,6 +152,10 @@ public final class VarkaDecimalRescaleSweepSuite {
             System.out.println("  at " + HOST_LONG_LANES + " long lanes the row engine answers "
                 + atTwoLanes + " forms that fuse at four (the chain cap, see the class comment)");
           }
+          if (HOST_LONG_LANES == 2) {
+            // Pinned so that the forms the row engine answers at 128 bits cannot grow unseen.
+            assertEquals(TWO_LANE_BUDGET_FORMS, atTwoLanes);
+          }
           total[0] += declined.size();
           assertEquals(2 * (OUTPUTS.size() * types.size() * types.size()
               + LITERALS.size() * types.size()), forms);
@@ -168,6 +172,9 @@ public final class VarkaDecimalRescaleSweepSuite {
 
   /** The reason an entry declines for when its kernel's chain is deeper than the lane allows. */
   private static final String BUDGET = "exceeds the emitter's fused budget";
+
+  /** Forms per mode that decline at two long lanes and fuse at four (x86 and Neoverse-N2). */
+  private static final int TWO_LANE_BUDGET_FORMS = 6898;
 
   /** Forms declined at two long lanes only, as the budget, counted by the sweep's last pass. */
   private static int atTwoLanes;
