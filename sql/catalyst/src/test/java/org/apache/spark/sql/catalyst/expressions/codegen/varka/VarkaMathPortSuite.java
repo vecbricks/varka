@@ -28,6 +28,8 @@ import java.lang.foreign.ValueLayout;
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -51,8 +53,10 @@ import io.github.vecbricks.vfdlibm.VFdlibm;
 import jdk.incubator.vector.DoubleVector;
 import jdk.incubator.vector.VectorMask;
 import jdk.incubator.vector.VectorSpecies;
+import jdk.jfr.Recording;
 import jdk.jfr.consumer.RecordedEvent;
 import jdk.jfr.consumer.RecordedMethod;
+import jdk.jfr.consumer.RecordingFile;
 import jdk.jfr.consumer.RecordingStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -1403,11 +1407,63 @@ public final class VarkaMathPortSuite {
         }
         if (VarkaAllocationSampler.suspect(allocated, rows * batches)) {
           failures.add(fn.name() + ": " + allocated + " bytes over " + batches + " batches of "
-              + rows + " rows, " + (double) allocated / (rows * batches) + " a row");
+              + rows + " rows, " + (double) allocated / (rows * batches) + " a row, from "
+              + allocationSites(() -> {
+                for (int b = 0; b < 2000; b++) {
+                  k.run(x, y, out, rows);
+                }
+              }));
         }
       }
     }
     assertEquals(List.of(), failures);
+  }
+
+  /**
+   * Where {@code batches} allocates, for a failure's message only: the top frames and classes
+   * of JFR's allocation samples on this thread, heaviest first. It decides nothing, so a JVM
+   * that cannot record says so and the assertion stands.
+   */
+  private static String allocationSites(Runnable batches) {
+    Path file = null;
+    try (Recording recording = new Recording()) {
+      recording.enable("jdk.ObjectAllocationSample").withStackTrace().with("throttle", "5000/s");
+      recording.start();
+      batches.run();
+      recording.stop();
+      file = Files.createTempFile("varka-alloc", ".jfr");
+      recording.dump(file);
+      String me = Thread.currentThread().getName();
+      Map<String, Long> bytes = new HashMap<>();
+      for (RecordedEvent e : RecordingFile.readAllEvents(file)) {
+        if (e.getThread() == null || !me.equals(e.getThread().getJavaName())
+            || e.getStackTrace() == null) {
+          continue;
+        }
+        var site = new StringBuilder(e.getClass("objectClass").getName());
+        var frames = e.getStackTrace().getFrames();
+        for (int i = 0; i < Math.min(4, frames.size()); i++) {
+          var m = frames.get(i).getMethod();
+          site.append(" < ").append(m.getType().getName()).append('.').append(m.getName())
+              .append(':').append(frames.get(i).getLineNumber());
+        }
+        bytes.merge(site.toString(), e.getLong("weight"), Long::sum);
+      }
+      return bytes.entrySet().stream()
+          .sorted(Map.Entry.<String, Long>comparingByValue().reversed()).limit(4)
+          .map(en -> en.getValue() + " B sampled: " + en.getKey())
+          .collect(java.util.stream.Collectors.joining("; ", "[", "]"));
+    } catch (Exception | LinkageError e) {
+      return "[no allocation sites: " + e + "]";
+    } finally {
+      if (file != null) {
+        try {
+          Files.deleteIfExists(file);
+        } catch (java.io.IOException ignored) {
+          // A leftover temporary file does not matter to a failure message.
+        }
+      }
+    }
   }
 
   // -------------------------------------------------------------------------------------------
