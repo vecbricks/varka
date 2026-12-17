@@ -6567,6 +6567,27 @@ names that as the gap of `m8/PLAN.md` 1.1 item 8. **First step:** row 552's step
 files are committed with the Varka and engine-off files of the same runs, the README's surface
 tables quote them with their date, and `dev/varka_quote_check.py` passes.
 
+### Item 149. The planted disagreement the label rerun cannot see: what is left of row 757
+
+*Added 17 December 2026, the owner's word: milestone 8 keeps part 363c2's skip, and row 757 leaves
+it.* At seed 20261008 iteration 91, `VarkaSparkFuzzSuite`'s planted test drew the select
+`d38 * d38b AS c0, d38 + d38b AS c1, CAST(b AS DOUBLE) AS c2` with output 1 forced to decline. The
+default session showed the planted disagreement, but VARKA-545's label rerun under codegen-off
+Spark found none and returned `unrepeated`. Under `isa=avx2` the same composition's warmed replay
+raised `VarkaMemoryViolation`: a 592-byte mapping at a 128-byte registered warm-up buffer
+(`warm-up memory 2`). Part 363c2 (`m8/VARKA-363.md` 10.8) made both draws take the next candidate
+past these rejections, at most 20 attempts and logged; the planted test still fails an observable
+plant not labelled `varka`, and the warmed arm a phase result that is not after the handover. That
+stays. Three questions are left: why the label rerun cannot observe a force the default session
+shows; whether the generator should avoid such compositions instead of the plant skipping them;
+and whether the AVX2 violation is a kernel reading or writing past its buffers, or the warm-up
+registering too little memory. **First step:** replay seed 20261008 iteration 91 alone, under the
+defaults and under `isa=avx2`, and record which rejection each run meets. **Done when** each
+question's answer is recorded in a plan file, a violation that proves to be a kernel's
+out-of-bounds access is fixed with a test that fails without the fix, and the skip either stays
+with its reason beside it in the suite or is removed because the generator no longer draws the
+composition.
+
 ## 5. Ordering
 
 The survey supports an order this time rather than an argument. Item 8 leads
