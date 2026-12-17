@@ -315,3 +315,12 @@ strip call whose stage read an operand column no dense body maps ("data segment 
 built"; `Math functions as conditions: sin(x) < 0.5D under IS NULL ...`). `Analysis.stripPlan` now
 declines the strip whole for such a kernel (`callsReachedDense`), and `VarkaStripCallsSuite` holds
 the shapes; `option-classes.tsv` also names `VarkaLoopEmitter.java` as a reader of `stripCalls()`.
+
+The matrix then found two more (784c, `shareWholeNodes=false` and `guardUnderArm=false`). Without
+whole-node sharing a kernel splits into several groups, and `Slots.plan` gave a group every strip
+call of the plan that its output tree held, though the dense body skips the condition under a null
+test; it now takes the calls of the body's emitted set. Without `guardUnderArm` no arm condition
+qualifies a guard, so the strip is taken where the plan declined it, and a zero divisor condemns
+the batch in the lane form and the strip alike; `VarkaStripCallsSuite` states both expectations
+by the configuration.
+

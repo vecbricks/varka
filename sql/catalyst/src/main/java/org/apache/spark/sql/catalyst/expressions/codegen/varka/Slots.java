@@ -1295,7 +1295,11 @@ final class Slots {
     // the loop and epilogue methods, which are the bodies that run the vector walk.
     if (dense && mode == BodyMode.LOOP) {
       for (Analysis.StripCall call : analysis.stripPlan().values()) {
-        if (tree.contains(call.node())) {
+        // The calls the body emits, not its tree's: a dense body does not enter the condition
+        // under a null test, so a call only that holds has no stage here, and its operand's
+        // column is not mapped (VARKA-784c). A kernel of several groups plans the call in the
+        // group that emits it.
+        if (body.contains(call.node())) {
           while (s.stripLevels.size() < call.level()) {
             s.stripLevels.add(new ArrayList<>());
           }
