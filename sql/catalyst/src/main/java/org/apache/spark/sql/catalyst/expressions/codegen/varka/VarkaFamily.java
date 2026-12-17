@@ -87,11 +87,13 @@ public enum VarkaFamily {
   /** {@code VarkaFloatingCastCompiler}. */
   FLOATING_CAST("floating casts", "floatingCast", "the casts to float from tinyint, smallint,"
       + " int, bigint and boolean, to double from tinyint, smallint, int, bigint and boolean, and"
-      + " between float and double; bigint to either at the default emit level, and the casts from"
-      + " a floating type to an integral one, are left to the row engine: a session naming a level"
-      + " fuses the bigint ones (level 3 in one instruction, below it by exact AVX2 forms), as does"
-      + " one asking for the host's on a CPU whose features are read: aarch64, or x86 with"
-      + " AVX512DQ or a long species of 256 bits or more"),
+      + " between float and double, and from float and double to tinyint, smallint, int and"
+      + " bigint (ANSI declines a batch holding a value past the type, TRY nulls it, LEGACY wraps"
+      + " or saturates); a cast between bigint and float or double at the default emit level is"
+      + " left to the row engine: a session naming a level fuses the bigint ones (level 3 in one"
+      + " instruction, below it by exact AVX2 forms), as does one asking for the host's on a CPU"
+      + " whose features are read: aarch64, or x86 with AVX512DQ or a long species of 256 bits"
+      + " or more"),
   /** {@code VarkaIntegralCastCompiler}, its condition arm reached from {@code compileCond}. */
   INTEGRAL_CAST("integral cast", "integralCast", "the casts among tinyint, smallint, int,"
       + " bigint and boolean that the int arithmetic family does not hold: the narrowings to"
