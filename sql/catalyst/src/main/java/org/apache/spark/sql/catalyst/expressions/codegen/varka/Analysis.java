@@ -22,6 +22,7 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChron
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoLowering.tailReadsMarchMonth;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitBudget.*;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -1338,22 +1339,25 @@ final class Analysis {
 
   private Map<VarkaVectorIR, StripCall> stripCache = Map.of();
   private int stripCacheNodes = -1;
+  private int stripCacheChains = -1;
+  private final Map<StripCall, List<VarkaVectorIR>> stripGuards = new HashMap<>();
 
   /**
    * The kernel's strip calls, in topological order, or none: the option is off, or the kernel is
    * not one whose dense loop the strip rewrites (a baked lane count of a 64-bit lane, one lane,
-   * one int group an iteration). Which bodies run them is {@link Slots#strip}'s question.
+   * one int group an iteration), or a guard's arm condition holds a call of the level of the
+   * stage that walks the guard or above ({@link #stripConditionsAvailable}, VARKA-784.md 3.6).
+   * Which bodies run them is {@link Slots#strip}'s question.
    */
   Map<VarkaVectorIR, StripCall> stripPlan() {
-    if (stripCacheNodes == topoOrder.size()) {
+    // The arm chains are filled once every root is analyzed; a plan made before is not kept.
+    if (stripCacheNodes == topoOrder.size() && stripCacheChains == armChains.size()) {
       return stripCache;
     }
     Map<VarkaVectorIR, StripCall> calls = new java.util.LinkedHashMap<>();
-    // Not in a kernel with a condition: a stage walks a call's operand alone, so a guard under an
-    // arm would meet the arm's condition unstored, and an arm condition holding a call would read
-    // a plane its scalar loop has not filled (VARKA-784.md 3.4).
+    stripGuards.clear();
     if (options.stripCalls() && lanes != 0 && lane.bits == Long.SIZE && !mixed()
-        && narrowGroups() == 1 && topoOrder.stream().noneMatch(n -> n instanceof Cond)) {
+        && narrowGroups() == 1) {
       Map<VarkaVectorIR, Integer> deepest = new HashMap<>();
       int plane = 0;
       for (VarkaVectorIR node : topoOrder) {
@@ -1370,10 +1374,86 @@ final class Analysis {
         }
         deepest.put(node, below);
       }
+      if (!stripConditionsAvailable(calls)) {
+        calls.clear();
+        stripGuards.clear();
+      }
     }
     stripCache = calls;
     stripCacheNodes = topoOrder.size();
+    stripCacheChains = armChains.size();
     return calls;
+  }
+
+  /**
+   * The guards a stage of {@code call} walks: the nodes with a refusal under the call's operands,
+   * not past a call of an earlier stage (that one's operands are walked by its own stage), in
+   * topological order. The stage walks the call's operand alone, so the arm conditions each of
+   * these is qualified by (VARKA-784.md 3.6) are emitted at the start of the stage
+   * ({@code VarkaBodyEmitter.emitStageConditions}).
+   */
+  List<VarkaVectorIR> stripGuardsOf(StripCall call) {
+    return stripGuardsOf(call, stripPlan());
+  }
+
+  private List<VarkaVectorIR> stripGuardsOf(StripCall call, Map<VarkaVectorIR, StripCall> calls) {
+    return stripGuards.computeIfAbsent(call, c -> {
+      Set<VarkaVectorIR> seen = new HashSet<>();
+      var stack = new ArrayDeque<VarkaVectorIR>(List.of(childrenOf(c.node())));
+      while (!stack.isEmpty()) {
+        VarkaVectorIR n = stack.pop();
+        if (!seen.add(n) || calls.containsKey(n)) {
+          continue;
+        }
+        stack.addAll(List.of(childrenOf(n)));
+      }
+      var guards = new ArrayList<VarkaVectorIR>();
+      for (VarkaVectorIR n : topoOrder) {
+        if (seen.contains(n) && refusals.containsKey(n)) {
+          guards.add(n);
+        }
+      }
+      return List.copyOf(guards);
+    });
+  }
+
+  /**
+   * Whether every stage can have the arm conditions its guards need: a stage runs before the
+   * scalar loops of its own level and above, so a condition that holds a call of its level or
+   * above would read a plane not filled yet. A kernel with one declines the strip, whole, as it
+   * does for a shape the strip does not rewrite; the lane form answers it.
+   */
+  private boolean stripConditionsAvailable(Map<VarkaVectorIR, StripCall> calls) {
+    for (StripCall call : calls.values()) {
+      Set<VarkaVectorIR> visited = new HashSet<>();
+      for (VarkaVectorIR guard : stripGuardsOf(call, calls)) {
+        if (!stripChainsAvailable(guard, call.level(), calls, visited)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private boolean stripChainsAvailable(VarkaVectorIR guard, int level,
+      Map<VarkaVectorIR, StripCall> calls, Set<VarkaVectorIR> visited) {
+    if (!visited.add(guard)) {
+      return true;
+    }
+    for (List<ArmStep> chain : armChainsOf(guard)) {
+      for (ArmStep step : chain) {
+        for (VarkaVectorIR inner : condReach(step.node().cond())) {
+          StripCall call = calls.get(inner);
+          if (call != null && call.level() >= level) {
+            return false;
+          }
+          if (refusals.containsKey(inner) && !stripChainsAvailable(inner, level, calls, visited)) {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
   }
 
   /** The planes of scratch the strip calls take, per row of the lane's stride. */
