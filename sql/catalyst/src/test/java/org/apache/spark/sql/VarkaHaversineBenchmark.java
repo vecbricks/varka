@@ -343,7 +343,7 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       var bean = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class);
       return bean != null
           && "false".equals(bean.getVMOption("DontCompileHugeMethods").getValue());
-    } catch (RuntimeException e) {
+    } catch (RuntimeException | LinkageError e) {
       return false;
     }
   }
@@ -871,6 +871,14 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           trig.withMathPortAtan2(true).withLanesOverride(4), loader) : null;
       boolean trig256Taken = narrow && trigTaken && !holds(trig256.fused().outputs().get(0),
           MathFn.SIN) && !holds(trig256.fused().outputs().get(0), MathFn.ATAN2);
+      Arm call256 = narrow ? arm("the per-lane atan2 call, 256-bit",
+          VarkaEmitOptions.DEFAULTS.withMathPortAtan2(false).withLanesOverride(4), loader)
+          : null;
+      Arm port256 = narrow ? arm("the atan2 port, 256-bit",
+          VarkaEmitOptions.DEFAULTS.withMathPortAtan2(true).withLanesOverride(4), loader) : null;
+      boolean port256Taken = narrow && !holds(port256.fused().outputs().get(0), MathFn.ATAN2);
+      require(!narrow || lanes(call256) == 4 && (!port256Taken || lanes(port256) == 4),
+          "a 256-bit arm does not run at four lanes");
       String noTrig = "the compiler kept the sin and cos calls (mathPortSin and mathPortCos "
           + "decline on this host)";
       // Diagnostic: the all-port kernel with the method check lifted, a ceiling for what the
@@ -893,14 +901,8 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           ? "the JVM runs with DontCompileHugeMethods on: a method over 8,000 bytes would stay "
               + "interpreted (add -XX:-DontCompileHugeMethods to extra-java-options)"
           : "the compiler kept a sin, cos or atan2 call although the budget is lifted";
-      Arm call256 = narrow ? arm("the per-lane atan2 call, 256-bit",
-          VarkaEmitOptions.DEFAULTS.withMathPortAtan2(false).withLanesOverride(4), loader)
-          : null;
-      Arm port256 = narrow ? arm("the atan2 port, 256-bit",
-          VarkaEmitOptions.DEFAULTS.withMathPortAtan2(true).withLanesOverride(4), loader) : null;
-      boolean port256Taken = narrow && !holds(port256.fused().outputs().get(0), MathFn.ATAN2);
-      require(!narrow || lanes(call256) == 4 && (!port256Taken || lanes(port256) == 4),
-          "a 256-bit arm does not run at four lanes");
+      require(!trigLift256Taken || lanes(trigLift256) == 4,
+          "the budget-lifted 256-bit arm does not run at four lanes");
       reportCaseIds();
       UnsafeProjection projection = sparkProjection();
       List<Inputs> classes = inputs();
@@ -977,7 +979,10 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
               + "vector runs every 64-bit mask as the Vector API's Java fallback, so a "
               + "session keeps the atan2 call and the row measures the port's own cost"
           : "";
-      String form = "haversine(form): arm 1 vanilla Spark, stock codegen ("
+      String form = "haversine(form): DontCompileHugeMethods "
+          + (hugeOk ? "off, so every row of this run compiles huge methods and is not "
+              + "comparable with a default run; " : "on; ")
+          + "arm 1 vanilla Spark, stock codegen ("
           + projection.getClass().getSimpleName() + "); arm 2 Varka kernel, atan2 the per-lane "
           + "call (mathPortAtan2 off), sin and cos per-lane calls; arm 3 Varka "
           + "kernel, atan2 the fdlibm port inline (mathPortAtan2 on), sin and cos per-lane "
