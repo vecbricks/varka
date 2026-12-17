@@ -638,6 +638,17 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
       (line.contains(" etype=byte ") || line.contains(" etype=short "))
 
   /**
+   * The shapes the defaults' unknown emit level declines, the known limit of a host that may lack
+   * AVX512DQ (VARKA-343): the BIGINT conversions to FLOAT and DOUBLE and the floating ones to
+   * BIGINT, over a bare column or under a decimal's widening. Any other shape declining for that
+   * reason is a new limit and fails, where the committed census does not record it.
+   */
+  private val unknownLevelShapes = Set(
+    "CAST(l AS FLOAT)", "CAST(l AS DOUBLE)", "CAST(d9 AS DOUBLE)",
+    "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
+    "CAST(x AS BIGINT)", "try_cast(x AS BIGINT)", "CAST(f AS BIGINT)", "try_cast(f AS BIGINT)")
+
+  /**
    * The declines the committed census records for one width, shape to the reason the file keeps
    * behind its `declined:` prefix, the same shape a live census's `declined` map has. Empty when
    * the file or the width is absent, and empty at 128 bits since the part-form widening load:
@@ -751,7 +762,9 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
     // A row only an x86 session's level fuses (VARKA-343, part 343L) declines at the
     // defaults' unknown level, which the audit emits at: the known limit, not a width's.
     val unexplained = unexplainedDeclines(census.declined, recorded)
-      .filterNot { case (_, reason) => VarkaMatrixRuns.isUnknownLevelDecline(reason) }
+      .filterNot { case (shape, reason) =>
+        unknownLevelShapes.contains(shape) && VarkaMatrixRuns.isUnknownLevelDecline(reason)
+      }
     assert(unexplained.isEmpty,
       s"on $cpuModel at ${census.preferredBits} bits (UseAVX ${census.useAVX}), the emitter " +
         s"declined ${census.declined.size} shape(s), and the committed census records " +

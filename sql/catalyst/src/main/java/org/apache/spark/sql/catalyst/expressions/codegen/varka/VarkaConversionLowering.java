@@ -140,8 +140,8 @@ final class VarkaConversionLowering {
   static final int WINDOWED_FAST_CALLS = 4;
   /** Both of {@link NarrowConversionForm#WINDOWED}'s arms, which share its method. */
   static final int WINDOWED_CALLS = WINDOW_CALLS + WINDOWED_FAST_CALLS + ODD_CALLS;
-  static final int ASSEMBLY_CALLS = 38;
-  static final int TRUNCATED_MAGIC_CALLS = 22;
+  static final int ASSEMBLY_CALLS = 41;
+  static final int TRUNCATED_MAGIC_CALLS = 23;
 
   /** {@link NarrowConversionForm#SCALAR}'s calls at {@code lanes} long lanes: a read and an
    *  insert a lane, and the zero vector. */
@@ -151,7 +151,12 @@ final class VarkaConversionLowering {
 
   /** Whether {@code n} takes an AVX2 form: Slots, the refusals and the emission all ask. */
   static boolean takesWideForm(Analysis analysis, ConvertLane n) {
-    return analysis.options.convertsFallBack() && (toLong(n)
+    return takesWideForm(analysis.options, n);
+  }
+
+  /** {@link #takesWideForm(Analysis, ConvertLane)} from the options the budget weighs with. */
+  static boolean takesWideForm(VarkaEmitOptions options, ConvertLane n) {
+    return options.convertsFallBack() && (toLong(n)
         || n.child().laneType() == LaneType.LONG && n.target().isFloating());
   }
 
@@ -166,9 +171,14 @@ final class VarkaConversionLowering {
    * infinite or huge on the lanes the port's finish answers, so it takes the assembly.
    */
   static boolean takesMagic(Analysis analysis, ConvertLane n) {
-    return takesWideForm(analysis, n)
+    return takesMagic(analysis.options, n);
+  }
+
+  /** {@link #takesMagic(Analysis, ConvertLane)} from the options the budget weighs with. */
+  static boolean takesMagic(VarkaEmitOptions options, ConvertLane n) {
+    return takesWideForm(options, n)
         && (n.target() == LaneType.DOUBLE || toLong(n) && !n.portK())
-        && analysis.options.wideConversionForm() == WideConversionForm.MAGIC;
+        && options.wideConversionForm() == WideConversionForm.MAGIC;
   }
 
   /**

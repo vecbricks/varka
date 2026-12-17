@@ -898,7 +898,8 @@ final class VarkaEmitBudget {
    * odd keeps its 24 calls and the windowed form, which holds both its arms, its 31 (VARKA-600).
    * The scalar form, which a kernel with no baked long lane count does not take, is weighed at
    * {@link #SCALAR_WEIGHT_LANES}. A floating lane converted to the long one weighs the
-   * assembly under every arm, in {@code ConvertLane.props()}.
+   * assembly, or the truncated magic under {@code wideConversionForm=MAGIC}; {@code
+   * ConvertLane.props()} holds the assembly's weight, the default's.
    */
   static int weightOf(VarkaVectorIR node, VarkaEmitOptions options, NarrowConversionForm narrow) {
     if (node instanceof ConvertLane n && n.child().laneType() == VarkaVectorIR.LaneType.LONG
@@ -908,6 +909,15 @@ final class VarkaEmitBudget {
         case WINDOWED -> VarkaConversionLowering.WINDOWED_CALLS;
         case SCALAR -> VarkaConversionLowering.scalarCalls(SCALAR_WEIGHT_LANES);
       };
+    }
+    // A floating lane converted to the long one weighs the assembly, or under wideConversionForm
+    // =MAGIC the truncated magic (a math port's reduction k keeps the assembly); an F2L one adds
+    // its F2D.
+    if (node instanceof ConvertLane n && VarkaConversionLowering.toLong(n)) {
+      return (VarkaConversionLowering.takesMagic(options, n)
+          ? VarkaConversionLowering.TRUNCATED_MAGIC_CALLS
+          : VarkaConversionLowering.ASSEMBLY_CALLS)
+          + (n.child().laneType() == VarkaVectorIR.LaneType.FLOAT ? 1 : 0);
     }
     // A floor or a ceiling to the long weighs the MAGIC arm's calls where it takes it: the
     // NaN blend, the window's two compares, the two IEEE operations, the bits' subtract, the

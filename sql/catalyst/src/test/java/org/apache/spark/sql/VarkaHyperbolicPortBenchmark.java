@@ -109,7 +109,7 @@ import org.apache.spark.sql.types.DataTypes;
  *       and driven a row at a time. It is the first case of every table, so the {@code Relative}
  *       column reads against it. The log family's inputs stay in its domain, where Spark's
  *       generated null test never fires, so the arms compare values only.</li>
- *   <li>{@code vfdlibm 0.3.2 VFdlibm.<fn>, one call per vector}: the library's public entry over
+ *   <li>{@code vfdlibm 0.3.3 VFdlibm.<fn>, one call per vector}: the library's public entry over
  *       the same buffer, called directly and never through Varka's IR. It finishes the lanes
  *       outside its common range with one {@code StrictMath} call each, so a vector holding such
  *       a lane costs more.</li>
@@ -167,9 +167,9 @@ import org.apache.spark.sql.types.DataTypes;
  * no per-lane call for it, since it fuses only as its port, so the row path is its baseline and
  * arm 1, {@link Hypot} compiled by Spark's own generator a row at a time, is what the port is
  * measured against. Its port arm is {@link VarkaMathPort#hypot(VarkaVectorIR, VarkaVectorIR)}
- * and {@code mathPortHypot} is off by default until this table decides it, so the section note
- * says the row measures the port's own cost. Its two-NaN lanes are compared as the library's
- * contract has them, either payload.
+ * and {@code mathPortHypot} was off until this table decided it (on since row 751), so the
+ * section note says the row measures the port's own cost. Its two-NaN lanes are compared as
+ * the library's contract has them, either payload.
  *
  * <p>{@code atan2} (VARKA-750) is the third two-operand form, {@code y} the first column and
  * {@code x} the second: {@link Atan2} for Spark, {@code VFdlibm.atan2}, and both Varka arms over
@@ -290,7 +290,7 @@ import org.apache.spark.sql.types.DataTypes;
 public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
 
   /** The vfdlibm release the labels name; setup checks the jar on the classpath is this one. */
-  static final String VFDLIBM_VERSION = "0.3.2";
+  static final String VFDLIBM_VERSION = "0.3.3";
 
   /** The JVM flag that inlines vfdlibm's bodies into the library arm's loops. */
   static final String INLINE_FLAG = "-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*";

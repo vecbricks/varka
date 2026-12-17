@@ -263,10 +263,11 @@ result can all be one of those types, and from the coverage table of the next se
 per fused spelling. An entry absent from the census is out of scope with a recorded reason: a
 `STRING`, a nested type, an aggregate or a nondeterministic function, say.
 
-**Math functions are exact by default.** Today Varka fuses twenty-five math functions: `sin`, `cos`,
+**Math functions are exact by default.** Today Varka fuses twenty-six math functions: `sin`, `cos`,
 `tan`, `sec`, `csc`, `cot`, `asin`, `acos`, `atan` and `atan2`; `sinh`, `cosh` and `tanh`; `asinh`, `acosh`
-and `atanh`; and `exp`, `expm1`, `cbrt`, `ln`, `log`, `log10`, `log1p`, `log2` and `pow`. The other
-one, `hypot`, declines to the row engine by default: its fdlibm port exists behind the emit option `mathPortHypot`, off until the port is measured (row 751). Every math function Varka fuses returns Spark's answer bit for bit. Spark computes `exp`,
+and `atanh`; and `exp`, `expm1`, `cbrt`, `ln`, `log`, `log10`, `log1p`, `log2`, `pow` and `hypot`.
+`hypot` fuses only as its fdlibm port, which the emit option `mathPortHypot` turns on by default (row 751); with
+it off, or where the port would box or not fit, it declines to the row engine. Every math function Varka fuses returns Spark's answer bit for bit. Spark computes `exp`,
 `log`, `pow` and their neighbours with `StrictMath`, fdlibm's answer on every host (`asinh`, `acosh` and `atanh` compose its `log` and `log1p` with the exact square root, so they too are the same on every host), and `sin`,
 `cos`, `tan`, `sinh`, `cosh`, `tanh` and `cbrt` with `Math`, which Java specifies only to within one ulp of the
 exact result: their last bit is the host JVM's choice inside that bound, and the default
@@ -294,7 +295,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `IntegerType` (`int`) | INT | 92 | 73 | 3 | semantics 16 | 0 | 147 |
 | `LongType` (`bigint`) | LONG | 87 | 69 | 3 | semantics 15 | 0 | 124 |
 | `FloatType` (`float`) | FLOAT | 64 | 47 | 3 | plumbing 1, semantics 13 | 0 | 78 |
-| `DoubleType` (`double`) | DOUBLE | 100 | 82 | 3 | semantics 14, ulp 1 | 0 | 129 |
+| `DoubleType` (`double`) | DOUBLE | 100 | 83 | 3 | semantics 14 | 0 | 130 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 66 | 12 | 34 | plumbing 1, semantics 19 | 3 | 189: 106 to precision 18, 83 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 62 | 52 | 1 | semantics 9 | 0 | 111 |
 | `TimestampNTZType` (`ntz`) | LONG | 53 | 52 | 0 | semantics 1 | 0 | 81 |
@@ -310,7 +311,7 @@ One row per section of Spark's function registry, and per family of the operator
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
 | conditional | 11 | 1 | 11 | 10 | float, dec | 329, 331, 338, 341, 348, 359, 778 |
 | predicate | 16 | 7 | 16 | 8 | bool, dec | 329, 331, 336, 338, 341, 347, 348, 359, 497 |
-| math | 62 | 40 | 52 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 358, 359, 360, 361, 362, 363, 367, 577 |
+| math | 62 | 41 | 53 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 360, 361, 362, 363, 577 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
 | datetime | 41 | 33 | 37 | 0 | byte, short, int, bigint, float, double, dec, time, dt | 103, 340, 343, 351 |
 | hash | 2 | 0 | 2 | 2 | dec | 337, 359, 368 |
@@ -328,7 +329,6 @@ The math functions that do not fuse yet, by the plan row that fuses them (the on
 
 | Functions | Row | Fused for | By default | Under the ulp contract |
 | :--- | :--- | :--- | :--- | :--- |
-| `hypot` | 358 | none | Spark's, bit for bit | exact; no contract |
 
 #### Casts by mode
 
@@ -1515,6 +1515,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `log(2.0D, x)` | `math` |  | a constant base: StrictMath.log(2.0) folded as the divisor; under mathPortLog x's logarithm is e_log.c's, under its null | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `log(x2, x)` | `math` |  | StrictMath.log(x) / StrictMath.log(x2), null where either is at or below 0.0; under mathPortLog both logarithms are e_log.c's, under the same nulls | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `exp(x) * 2.0D + 1.0D` | `floatingArithmetic`, `math` |  | the arithmetic around the call in the kernel; under mathPortExp the call is e_exp.c's sequence | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `hypot(x, x2)` | `math` |  | exact: e_hypot.c's sequence as IR nodes (mathPortHypot, on by default, VARKA-357 12.6), the same bits as StrictMath.hypot on JDK 25; hypot has no per-lane call, so it is the row path's where the port would box or not fit, mathPortHypot is off or the JDK is not 25 | exact: fdlibm port emitted as IR; port arm: fdlibm emitted as IR | not emitted: hypot's port would box its blends at two 64-bit lanes |
 | `pow(x, x2)` | `math` |  | exact: a per-lane StrictMath.pow call, as Spark's code makes, fdlibm's weak branch included; under mathPortPow, e_pow.c's common path as IR nodes and its other lanes by a per-lane StrictMath.pow, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `IF(x2 IS NULL, 0.0D, pow(x, x2))` | `predicate`, `condition`, `math` |  | a choice over the call, which reads the call's validity, both operands' AND, inside the kernel | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 
@@ -1638,7 +1639,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `try_cast(f AS SMALLINT)` | `floatingCast` |  | the short twin over a float, in a kernel of the int lane | vector |
 | `try_cast(f AS TINYINT)` | `floatingCast` |  | the byte twin over a float, in a kernel of the int lane | vector |
 | `CAST(x AS TINYINT)` | `floatingCast` | `x BETWEEN -100.0D AND 100.0D` | the int conversion stored as a byte from a double kernel | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
-| `CAST(x AS BIGINT)` | `floatingCast` | `x BETWEEN -9.0E18 AND 9.0E18` | the integer assembled from the bits at emit level 2; a value past the long range declines its batch | not emitted: a DOUBLE conversion to BIGINT at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
+| `CAST(x AS BIGINT)` | `floatingCast` | `x BETWEEN -9.0E18 AND 9.0E18` | below emit level 3 the integer assembled from the bits (the truncated magic under wideConversionForm=MAGIC), at level 3 one conversion; ANSI declines a batch holding a value past the long range, LEGACY saturates | not emitted: a DOUBLE conversion to BIGINT at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 | `try_cast(x AS BIGINT)` | `floatingCast` |  | null past the long range and at a NaN; 2^63 saturates as Spark reads Long.MaxValue | not emitted: a DOUBLE conversion to BIGINT at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 | `CAST(f AS BIGINT)` | `floatingCast` | `f BETWEEN -9.0E18F AND 9.0E18F` | the float widened exactly, then the same | not emitted: a FLOAT conversion to BIGINT at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 | `try_cast(f AS BIGINT)` | `floatingCast` |  | the float twin | not emitted: a FLOAT conversion to BIGINT at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
@@ -1985,8 +1986,8 @@ operands (a row counts once for each type it reads):
 | `date` | 132 | 17 | 0 | 0 | 1 | 0 | 114 |
 | `dec` | 200 | 1 | 52 | 76 | 1 | 0 | 70 |
 | `double` | 145 | 0 | 0 | 1 | 12 | 0 | 132 |
-| `dt` | 55 | 2 | 0 | 11 | 0 | 0 | 42 |
-| `float` | 79 | 0 | 0 | 0 | 0 | 0 | 79 |
+| `dt` | 53 | 2 | 0 | 11 | 0 | 0 | 40 |
+| `float` | 78 | 0 | 0 | 0 | 0 | 0 | 78 |
 | `int` | 219 | 14 | 0 | 7 | 6 | 1 | 191 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 65 | 0 | 0 | 1 | 0 | 10 | 54 |
@@ -2882,11 +2883,11 @@ coverage table, and regenerated by the same command:
 | `spark.sql.codegen.varka.family.condition.enabled` | `true` | The condition family: the conditionals IF, CASE WHEN and coalesce (the comparisons in their conditions are the predicate family's). |
 | `spark.sql.codegen.varka.family.intArithmetic.enabled` | `true` | The int arithmetic family: +, -, * and unary minus over int, bigint, tinyint and smallint operands and abs over bigint and the narrow two, checked under ANSI, greatest and least, the casts between int and bigint, and a tinyint or smallint widened to int. |
 | `spark.sql.codegen.varka.family.floatingArithmetic.enabled` | `true` | The floating arithmetic family: +, -, *, unary minus and abs over double and float operands, and /, try_divide, sqrt, signum, degrees and radians over double ones, signum over year-month and day-time intervals too, a zero divisor null under LEGACY and TRY and raised by the row engine under ANSI, and the canonicalisation of a double or float key (NormalizeNaNAndZero: -0.0 to 0.0, every NaN to the canonical NaN). |
-| `spark.sql.codegen.varka.family.floatingCast.enabled` | `true` | The floating casts family: the casts to float from tinyint, smallint, int, bigint and boolean, to double from tinyint, smallint, int, bigint and boolean, and between float and double; bigint to either at the default emit level, and the casts from a floating type to an integral one, are left to the row engine: a session naming a level fuses the bigint ones (level 3 in one instruction, below it by exact AVX2 forms), as does one asking for the host's on a CPU whose features are read: aarch64, or x86 with AVX512DQ or a long species of 256 bits or more. |
+| `spark.sql.codegen.varka.family.floatingCast.enabled` | `true` | The floating casts family: the casts to float from tinyint, smallint, int, bigint and boolean, to double from tinyint, smallint, int, bigint and boolean, and between float and double, and from float and double to tinyint, smallint, int and bigint (ANSI declines a batch holding a value past the type, TRY nulls it, LEGACY wraps or saturates); a cast between bigint and float or double at the default emit level is left to the row engine: a session naming a level fuses the bigint ones (level 3 in one instruction, below it by exact AVX2 forms), as does one asking for the host's on a CPU whose features are read: aarch64, or x86 with AVX512DQ or a long species of 256 bits or more. |
 | `spark.sql.codegen.varka.family.integralCast.enabled` | `true` | The integral cast family: the casts among tinyint, smallint, int, bigint and boolean that the int arithmetic family does not hold: the narrowings to tinyint and smallint (wrapping, or checked under ANSI), a tinyint or smallint widened to smallint or bigint, a number cast to boolean and a boolean cast to a number. |
 | `spark.sql.codegen.varka.family.decimalCast.enabled` | `true` | The decimal cast family: the casts of a decimal of precision 18 or less to tinyint, smallint, int, bigint, boolean, double (to precision 15, or at scale 0) and float (to precision 7, or at scale 0), and into such a decimal from another, from an integral type and from boolean, rounding half up where the scale drops (checked under ANSI, null on overflow under LEGACY and TRY); the widening rescale between two decimals that type coercion puts under a comparison is not the family's, its cast of an integral operand into a decimal is. |
 | `spark.sql.codegen.varka.family.rounding.enabled` | `true` | The rounding family: rint over a double; floor, ceil and ceiling over double, bigint and int operands; factorial over an int; and round, bround and truncate over tinyint, smallint and int at a constant scale, and over bigint at every constant scale. |
-| `spark.sql.codegen.varka.family.math.enabled` | `true` | The math family: the math functions over double operands (sin, cos, tan, asin, acos, atan, atan2, sec, csc, cot, sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, ln, log, log10, log1p, log2, pow, hypot and cbrt), each bit for bit Spark's unless spark.sql.codegen.varka.math.ulpContract.enabled is true; all fuse but hypot, which fuses only as its fdlibm port, behind its emit flag, and otherwise declines naming why. |
+| `spark.sql.codegen.varka.family.math.enabled` | `true` | The math family: the math functions over double operands (sin, cos, tan, asin, acos, atan, atan2, sec, csc, cot, sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, ln, log, log10, log1p, log2, pow, hypot and cbrt), each bit for bit Spark's unless spark.sql.codegen.varka.math.ulpContract.enabled is true; hypot fuses only as its fdlibm port, behind its emit flag, on by default, and otherwise declines naming why. |
 | `spark.sql.codegen.varka.family.hash.enabled` | `true` | The hash family: hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float, double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or less, Spark's seed folded through the children and a null child skipped; a float or double child is canonicalised by the floating arithmetic family and a boolean child cast to int by the integral cast family, whose switches it asks too. |
 
 <!-- END generated family switches -->

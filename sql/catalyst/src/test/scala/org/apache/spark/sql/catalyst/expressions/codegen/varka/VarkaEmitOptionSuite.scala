@@ -196,13 +196,13 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "decimalCheckShuffleFree=true", "decimalIntLane=true", "decimalWideMulLow=MULVL",
         "decimalSignWord=NEG_LSHR", "decimalSignWord=BLEND"))
     // And the built ports, whose call node is every such row's (VARKA-357 357b2, 357b5;
-    // VARKA-358, VARKA-345 2.1); off by default but asin, acos, atan and atan2 (VARKA-357.md 12.6),
-    // their tags keeping the defaults' rendering empty.
+    // VARKA-358, VARKA-345 2.1); off by default but asin, acos, atan, atan2 and hypot (VARKA-357.md
+    // 12.6, rows 747 to 751), their tags keeping the defaults' rendering empty.
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("mathPort")) ===
       Seq("mathPortSinh=true", "mathPortCosh=true", "mathPortTanh=true", "mathPortExp=true",
         "mathPortExpm1=true", "mathPortLog=true", "mathPortLog10=true", "mathPortLog1p=true",
         "mathPortPow=true", "mathPortAsin=false", "mathPortAcos=false", "mathPortAtan=false",
-        "mathPortAtan2=false", "mathPortHypot=true", "mathPortDispatch=true"))
+        "mathPortAtan2=false", "mathPortHypot=false", "mathPortDispatch=true"))
     assert(!VarkaEmitOptions.DEFAULTS.mathPortSinh())
     assert(!VarkaEmitOptions.DEFAULTS.mathPortCosh())
     assert(!VarkaEmitOptions.DEFAULTS.mathPortTanh())
@@ -216,7 +216,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(VarkaEmitOptions.DEFAULTS.mathPortAcos())
     assert(VarkaEmitOptions.DEFAULTS.mathPortAtan())
     assert(VarkaEmitOptions.DEFAULTS.mathPortAtan2())
-    assert(!VarkaEmitOptions.DEFAULTS.mathPortHypot())
+    assert(VarkaEmitOptions.DEFAULTS.mathPortHypot())
     assert(!VarkaEmitOptions.DEFAULTS.mathPortDispatch())
     assert(VarkaEmitOptions.DEFAULTS.withMathPortSinh(true).canonical().endsWith("|portSinh)"))
     assert(VarkaEmitOptions.DEFAULTS.withMathPortCosh(true).canonical().endsWith("|portCosh)"))
@@ -231,7 +231,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(VarkaEmitOptions.DEFAULTS.withMathPortAcos(false).canonical().endsWith("|noPortAcos)"))
     assert(VarkaEmitOptions.DEFAULTS.withMathPortAtan(false).canonical().endsWith("|noPortAtan)"))
     assert(VarkaEmitOptions.DEFAULTS.withMathPortAtan2(false).canonical().endsWith("|noPortAtan2)"))
-    assert(VarkaEmitOptions.DEFAULTS.withMathPortHypot(true).canonical().endsWith("|portHypot)"))
+    assert(VarkaEmitOptions.DEFAULTS.withMathPortHypot(false).canonical().endsWith("|noPortHypot)"))
     assert(VarkaEmitOptions.DEFAULTS.withMathPortDispatch(true).canonical()
       .endsWith("|portDispatch)"))
   }
