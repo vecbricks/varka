@@ -40,7 +40,7 @@ RUNGS = [
     (d["port"], "first fix + vector atan2", AFTER, ""),
     (d["stripk"], "second fix", STRIP, ""),
     (d["stripp"], "second fix + vector atan2", STRIP, ""),
-    (d["strip"], "the same loops by hand", MUTED, "not Varka"),
+    (d["strip"], "by hand, all three as calls", MUTED, "not Varka"),
     (d["lanewise"], "Vector API's own sin, cos, atan2", WRONG, "%d of 8,192 rows differ" % ROWS),
 ]
 assert [t for t, *_ in RUNGS] == sorted((t for t, *_ in RUNGS), reverse=True)

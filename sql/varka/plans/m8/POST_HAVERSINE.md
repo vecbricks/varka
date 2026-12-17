@@ -187,14 +187,16 @@ under the option `stripCalls` (Figure 4).
 
 *Figure 4. Time a row over stock Spark's in the same run, for points anywhere on Earth. "before"
 is the kernel before the first fix, from the earlier run; the other bars of each server come from
-one later run: the first fix, the second fix, and the second fix with `atan2` also in vector code
-(Varka's default for `atan2`). The Neoverse N2 has no run of that last form.*
+one later run, so its first-fix bars differ a little from Figure 3's: the first fix, the second
+fix, and the second fix with `atan2` also in vector code (Varka's default for `atan2`). The
+Neoverse N2 has no run of that last form.*
 
 With both fixes Varka takes a little over half of Spark's time on both EPYC servers: about 1.8
-times as fast on the 7763 and 1.8 to 1.9 times on the 9V45. On the 9V45 at 512 bits that is as
-fast as this form goes: a hand-written version of the same loops, which we wrote first as the
-target, takes the same time to within 1 percent. On the 7763 the hand-written loops are about 5
-percent faster.
+times as fast on the 7763 and 1.8 to 1.9 times on the 9V45. Before building the second fix we
+wrote its loops by hand, with all three functions as calls, as a target. Against the generated
+form with `atan2` also a call, the hand-written loops are within 2 percent on the 9V45 at 512 bits
+and about 3 percent at 256 bits, but about a fifth faster on the 7763, a gap we have not explained
+yet; there, computing `atan2` in vector code wins most of it back.
 
 ## What exactness costs
 
@@ -202,8 +204,8 @@ percent faster.
 
 *Figure 5. Time a row on the EPYC 7763, points anywhere on Earth, every bar but the first from one
 run. Orange is the kernel before the first fix, blue the first fix, green the second; grey is the
-hand-written version of the second fix's loops. Every bar but the red one gives Spark's bits on
-every row.*
+second fix's loops written by hand, with all three functions as calls. Every bar but the red one
+gives Spark's bits on every row.*
 
 What is left is the four `sin` and `cos` calls themselves. The Vector API has vector `sin`, `cos`
 and `atan2`, and a hand-written kernel that uses them runs about four times as fast as Spark on the
