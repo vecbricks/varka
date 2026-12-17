@@ -107,10 +107,8 @@ Each is its own part or is left, and the lane form stays for it:
   than one lane group.
 - **`MathFinish`**: its calls are conditional on a mask and its vector is the accumulator; lane
   form, with its own row (the condition's lanes are few).
-- **Kernels with a condition** (`IfElse`, a `Cond` root or operand): a stage walks a call's
-  operand alone, so a guard under an arm would meet its arm's condition unstored, and an arm
-  condition holding a call would read a plane not yet filled (the review's two findings);
-  lane form. 784b walks the conditions each stage needs.
+- **Kernels with a condition** (`IfElse`, a `Cond` root or operand): taken since 784b, in the
+  dense body (3.6); the masked body and the epilogue keep the lane form.
 - **The planes' stride and the budget**: planes are `dataBytes` apart as the prefixes' are, so
   scratch grows with the batch while one chunk is touched, and a plane stride at a 4 KiB
   multiple may alias; the stages' re-walks are not priced in `VarkaEmitBudget`. Both are 784c's
@@ -129,6 +127,26 @@ Asserted in the new suite from the emitted bytes, not counted by hand: with the 
 dense loop method holds no `Vector.lane` or `Vector.withLane` invocation for a strip call, one
 `intoMemorySegment` a call operand and one `fromMemorySegment` a call result, and one
 `Math` invocation a call; with it off the bytes are the committed ones.
+
+### 3.6 784b: a kernel with a condition
+
+A stage walks a call's operand and not the `IfElse` above it, and the review of 784a found the two
+ways that goes wrong. Values do not: a blend is computed in the final loop, a call is made on
+every lane and a lane its arm does not select is never read. Guards do. (1) A guard under an arm
+(a checked division, say) condemns the batch only where the arm's condition holds, and the
+condition's mask is a local the walk of the `IfElse` stores before its arms; a stage that walks the
+guard without the `IfElse` read an unset local. So each stage first emits the conditions of every
+chain of every guard it walks, a one-chain guard's too (`VarkaBodyEmitter.emitStageConditions`,
+`Analysis.stripGuardsOf`), the same `emitChainConditions` the multi-chain guards already use.
+(2) A condition holding a call of the stage's level or above would be computed from a plane its
+scalar loop has not filled yet. `Analysis.stripPlan` checks that for every guard of every stage
+(`stripConditionsAvailable`) and, where one fails, declines the strip for the whole kernel, which
+then answers in the lane form; a condition holding a call of a lower level is a load of a plane an
+earlier stage filled, and the haversine kernel with the `atan2` port (its branches are conditions on
+values that hold `sin` and `cos`, calls of level 1) is taken. The final loop is the ordinary walk,
+in which each call is a load: its conditions, blends and arm conditions are emitted as in the lane
+form. The masked body keeps the lane form (the word of a call's operand is not carried across the
+stages), so a batch with a null in a referenced column runs as before.
 
 ## 4. Files
 
@@ -208,8 +226,10 @@ number is taken on the laptop.
 - **784a** (`varka-784`, from master): the option and the strip behind it, dense LOOP bodies, the
   suite; default off; no generated file moves except what the option's table entry moves
   (`emitted_bytes.json` `option_arms` only if the entry is `Subject`-limited; expected none).
-- **784b** (after 784a): the masked body, which carries each call's validity word across the
-  stages; `MathFinish` if its calls prove frequent in the kernels the benchmarks hold.
+- **784b** (after 784a): the dense body of a kernel with a condition (3.6), which the haversine
+  kernel with the `atan2` port needs. Re-scoped on 16 December 2026 from "the masked body, which
+  carries each call's validity word across the stages; `MathFinish`": neither is built, since no
+  benchmark kernel runs them; a kernel with a null in a referenced column keeps the lane form.
 - **784c** (after 784b, a Sonnet-class part with the EPYC dispatches): the benchmark arm, the two
   committed runs, and the default flip in its last commit with the regenerated generated files.
 - **784d** (after 784c): row 783's fit refitted with the strip form; the row's done-when lists it.
@@ -226,3 +246,31 @@ blends its branches with `IfElse` and `Cond` nodes, which 3.4 leaves in lane for
 the runs of 784c on the EPYC 7763, the 9V45 at 512 and at 256 bits and Arm, of which the port arm
 waits for 784b. The strip arms exist at the host's own species only (no `lanesOverride` 4 strip
 arm), so the 9V45's 256-bit reading is its `-XX:MaxVectorSize=32` run.
+
+16 December 2026 (later): 784b built on `varka-784b`. `Analysis.stripPlan` no longer declines a
+kernel holding a `Cond` or `IfElse`; it declines (whole kernel) only where a guard's arm condition
+holds a call the guard's stage has not filled (3.6), and each stage emits the conditions its guards
+need before its operands (`VarkaBodyEmitter.emitStageConditions`). The masked body, the epilogue
+and `MathFinish` keep the lane form, as 3.6 says; the masked-body strip (a call's validity word
+carried across stages) is left to a row of its own if a benchmark kernel needs it, and none does
+(the benchmarks run the dense body). `VarkaStripCallsSuite` holds nine shapes with a condition
+(a call under an arm, a blend between two levels, a condition holding calls, a guard under an
+arm, the decline) at 2, 4 and 8 lanes against the lane form and `Math`, and the guard's status
+against the lane form's. The dry run of `VarkaHaversineBenchmark`: the strip arm of the call kernel
+takes the form (6 planes, 48 scratch bytes a row) and now also the port kernel (4 planes, 32
+bytes a row), each bits
+equal to stock Spark's on both classes; the call arm had been built under the defaults, where the
+port is on since row 750, and is built with `mathPortAtan2` off. Owed: the runs of 784c.
+
+17 December 2026: the runs of the strip with 784b on the runners, `VarkaHaversineBenchmark` on
+`world, any two points`, ns a row (best of the iterations), committed beside the earlier runs:
+
+| Runner and width | Stock Spark | Kernel, `atan2` call | Kernel, `atan2` port | Strip, call | Strip, port | Run |
+| :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| EPYC 7763, 256 bits | 90.2 | 62.2 | 61.2 | 57.9 | 51.3 | `benchmark.yml` 49860826986, `-runner-epyc7763-784b-` |
+| EPYC 9V45, 512 bits | 69.5 | 45.1 | 39.1 | 36.8 | 36.4 | 49906255482, `-runner-epyc9v45-784b-` |
+| EPYC 9V45, 256 bits | 57.2 | 39.9 | 34.1 | 30.6 | 31.6 | 49915482553, `-runner-epyc9v45-256bit-784b-` |
+
+The strip is the fastest kernel on all three: 1.76, 1.91 and 1.87 times stock Spark. With the
+strip, `atan2`'s port gains on the 7763 (51.3 against 57.9) and is level with the call on the 9V45.
+These are the runs 784c reads before it turns `stripCalls` on by default.
