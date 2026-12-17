@@ -38,13 +38,13 @@ What the emitter has today (read from `origin/master`, `ee7180d9a8c`):
 
 ### 3.1 The mechanism: loop fission by call depth
 
-Behind the new emit option `stripCalls` (default `false`), a dense loop body that holds per-lane
+Behind the new emit option `stripCalls` (default `true` from 784c), a dense loop body that holds per-lane
 calls runs its rows in chunks of `CH`, and per chunk, in stages:
 
 1. A call's **level** is 1 plus the highest level of a call below it (`sin(x)` 1,
    `atan2(sqrt(sin(x)), ...)` 2). For each level `L`, one *argument loop* walks the chunk's lane
    groups and, for each call of level `L` the body reaches, walks its operand(s) and stores the
-   vector to the call's plane (`intoMemorySegment` at `byteOffset + plane * dataBytes`). A call of a
+   vector to the call's plane (`intoMemorySegment` at the chunk's origin plus `plane` strides, 3.3). A call of a
    lower level met inside an operand is a load of its result (below), so a chain of calls needs
    one stage a level.
 2. Then, for each call of that level, one *scalar loop* over the chunk's rows:
