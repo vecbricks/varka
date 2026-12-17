@@ -1791,11 +1791,11 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("`dt * x` and `dt / x` by a double decline, each with its own reason") {
     assert(declineReason(MultiplyDTInterval(dt, Literal(2.5d)), withLong) ===
-      "a day-time interval product by a floating factor, which waits for the conversion to " +
-        "the long lane below emit level 3 (part 343b2b)")
+      "a day-time interval product by a floating factor, which waits for the interval " +
+        "lowering (row 342)")
     assert(declineReason(DivideDTInterval(dt, Literal(2.5d)), withLong) ===
-      "a day-time interval quotient by a floating factor, which waits for the conversion to " +
-        "the long lane below emit level 3 (part 343b2b)")
+      "a day-time interval quotient by a floating factor, which waits for the interval " +
+        "lowering (row 342)")
   }
 
   test("a literal day shift fuses at the bound and declines one day past it") {

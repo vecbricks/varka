@@ -1757,6 +1757,44 @@ All three conditions hold in both runs, so the rule turns `mathPortAtan2` on and
 now true. The `y/x` ratio class (2.372 then 2.279) is no rule condition. The bit-check notes read
 0 differing rows and the arms allocate 320 B a pass each.
 
+**Row 751 (`hypot`): the rule with the row path in the call's place** (16 December 2026).
+`hypot` has no per-lane call arm, so arm 1, the row path (`vanilla Spark, stock codegen`), is
+what the port is measured against, and the three conditions read as for `sinh`: the row path's
+best time is at least 1.3 times the port's on `ordinary` and on `one pair in 64 special`, and
+on `every pair special` the port's is at most 1.3 times the row path's. The `near the ratio 2^60`
+class decides nothing, as `atan2`'s ratio class does not. The sweep of 715b covers no `hypot`
+arm, so the probe's best times are the rule's input, as for `asin`. The decider is the EPYC 7763
+at 256 bits; the width where the rule was not run takes the code's default (item 4).
+
+**Verdict of row 751** (16 December 2026). Read from `VarkaHyperbolicPortBenchmark`'s `hypot`
+section on the EPYC 7763 at 256 bits (run 49670993546 of `refs/pull/2207/head`, commit
+`633294ee1d7`, committed as `...-runner-epyc7763-results.txt`), `Best Time(ms)` over 4,194,304
+rows, row path / vfdlibm / port:
+
+- `ordinary`: 107 / 24 / 19, row path over port 5.632.
+- `one pair in 64 special`: 113 / 25 / 19, 5.947.
+- `every pair special`: 119 / 36 / 31, port over row path 0.261.
+- `near the ratio 2^60` (no condition): 143 / 39 / 31, 4.613.
+
+All three conditions hold with a wide margin (5.6 and 5.9 against 1.3, 0.26 against 1.3), so the
+rule turns `mathPortHypot` on and its default is now true. A second 256-bit run (49758321148,
+`...-runner-epyc7763-hypot-2-results.txt`) reads 5.95, 6.30 and 0.254, so both runs the rule
+reads agree; the narrowest margin, 0.25 against 1.3, is five times the threshold.
+The bit-check notes read 0 differing rows on all four classes, and the port allocates 320 B a pass
+(the row path and vfdlibm 0 B). At 512 bits there is no reading: the class dies in `exp`
+before `hypot` is reached on the EPYC 9V45 (finding below), so by item 4 that width takes the
+default the code gives it, the port wherever the gate lets it be built, and at 128 bits on x86
+the compiler declines the port and the flag changes nothing.
+
+**Finding, 16 December 2026 (not fixed in row 751).** `VarkaHyperbolicPortBenchmark` throws
+`exp, every row special: the per-lane call arm did not settle: not settled after 30000 ms (the
+last drive 42076 us after 42285 us, C2 idle) after 25 drives` on the EPYC 9V45 at
+`-XX:MaxVectorSize=64` (run 49746748480, a dispatch of `refs/pull/2207/head` that passed the CPU
+check), and the same class died at the same section at two lanes on the EPYC 7763
+(`-XX:MaxVectorSize=16`) on a local run, so no `hypot` section is reached at 128 or 512 bits.
+The per-lane call arm's warm-up wants a drive after which C2 is idle; `exp`'s call arm does not
+reach it on the every-row-special table at those widths. No row owns it yet.
+
 ### 12.7 Tests and proofs
 
 | test | part | what it holds | the slip only it catches |
