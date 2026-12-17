@@ -40,10 +40,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtu
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CrossLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
@@ -377,6 +380,68 @@ public final class VarkaStripCallsSuite {
                           in.x().applyAsDouble(i), in.y().applyAsDouble(i))), a[o][i],
                           where + ": bits against Math");
                     }
+                  }
+                }
+              }
+            }
+          }
+        } finally {
+          strip.loader().release();
+          plain.loader().release();
+        }
+      }
+    }
+  }
+
+  private static final Cond SIN_X_LT_Y = new Compare(CompareOp.LT, SIN_X, Y);
+
+  /**
+   * Shapes with a null test over a call's condition (VARKA-784c): {@code isNull(sin(x) < y)}
+   * and {@code isNotNull} as a filter root, and a long {@code IfElse} whose condition is one
+   * crossed from the double lane. A dense body answers a null test over a condition constant and
+   * does not emit the condition, so a call only that condition holds declines the strip
+   * ({@code planes} 0, {@code Analysis.callsReachedDense}); one an output also holds keeps it.
+   */
+  private static final List<Shape> NULL_TEST_SHAPES = List.of(
+      new Shape("isNull(sin(x) < y), a filter root",
+          List.of(new IsNull(SIN_X_LT_Y)), 2, 0),
+      new Shape("isNotNull(sin(x) < y), a filter root",
+          List.of(new IsNotNull(SIN_X_LT_Y)), 2, 0),
+      new Shape("if (isNull(sin(x) < y)) a else b, the condition crossed to the long lane",
+          List.of(new IfElse(new CrossLane(new IsNull(SIN_X_LT_Y), LaneType.LONG),
+              new ColumnRef(2, LaneType.LONG), new ColumnRef(3, LaneType.LONG))), 4, 0),
+      // The call is also an output, so the dense body emits it and the strip is kept.
+      new Shape("sin(x) and isNull(sin(x) < y), the call reached by an output",
+          List.of(SIN_X, new IsNull(SIN_X_LT_Y)), 2, 1));
+
+  @Test
+  @DisplayName("a call under isNull or isNotNull of a condition answers the lane form's "
+      + "validity and bits, whichever way the plan goes")
+  void callsUnderNullTestsAnswerLikeTheLaneForm() {
+    for (int lanes : new int[] {2, 4, 8}) {
+      for (Shape shape : NULL_TEST_SHAPES) {
+        var strip = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
+            shape.columns(), 0, options(lanes, true)));
+        var plain = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
+            shape.columns(), 0, options(lanes, false)));
+        try {
+          assertEquals(8 * shape.planes(), strip.kernel().scratchBytesPerRow(), shape.name());
+          for (int length : new int[] {1, 9, 513, 1100}) {
+            for (IntPredicate isNull : PATTERNS) {
+              int outs = shape.roots().size();
+              boolean[][] validA = new boolean[outs][length];
+              boolean[][] validB = new boolean[outs][length];
+              long[][] a = runRaw(strip.kernel(), shape, length, isNull, validA,
+                  StripInputs.DEFAULT, 0);
+              long[][] b = runRaw(plain.kernel(), shape, length, isNull, validB,
+                  StripInputs.DEFAULT, 0);
+              for (int o = 0; o < outs; o++) {
+                for (int i = 0; i < length; i++) {
+                  String where = shape.name() + ", " + lanes + " lanes, length " + length
+                      + ", row " + i + ", output " + o;
+                  assertEquals(validB[o][i], validA[o][i], where + ": validity");
+                  if (validB[o][i] && !(shape.roots().get(o) instanceof Cond)) {
+                    assertEquals(b[o][i], a[o][i], where + ": bits against the lane form");
                   }
                 }
               }

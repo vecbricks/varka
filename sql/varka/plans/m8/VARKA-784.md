@@ -308,3 +308,10 @@ The three runs are x86 at 256 and 512 bits and predate 784c's layout and pricing
 Arm take the strip by default with no committed run of it, which the first dispatch after the merge
 owes. The other benchmarks' per-lane call arms (hyperbolic, pow port, stack sweep) are pinned to the
 lane form their committed results measured.
+
+17 December 2026 (784c, after CI's first Build): a dense body answers `isNull`/`isNotNull` of a
+condition constant and does not emit it, so a call held only by such a condition was planned as a
+strip call whose stage read an operand column no dense body maps ("data segment is read but not
+built"; `Math functions as conditions: sin(x) < 0.5D under IS NULL ...`). `Analysis.stripPlan` now
+declines the strip whole for such a kernel (`callsReachedDense`), and `VarkaStripCallsSuite` holds
+the shapes; `option-classes.tsv` also names `VarkaLoopEmitter.java` as a reader of `stripCalls()`.
