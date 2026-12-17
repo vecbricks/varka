@@ -24,9 +24,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.lang.foreign.Arena;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import jdk.incubator.vector.DoubleVector;
+import jdk.jfr.Recording;
+import jdk.jfr.consumer.RecordedEvent;
+import jdk.jfr.consumer.RecordingFile;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -99,9 +108,69 @@ public final class VarkaTableLookupAllocationSuite {
           }
           allocated = VarkaAllocationSampler.allocatedBytes() - before;
         } while (allocated != 0 && System.nanoTime() < deadline);
-        assertEquals(0, allocated, form + ": bytes over 2000 warmed batches");
+        String sites = allocated == 0 ? "" : ", allocated from " + allocationSites(() -> {
+          for (int b = 0; b < 2000; b++) {
+            kernel.run(data, validity, nulls, outData, outValidity, none, lits, values.length,
+                scratch);
+          }
+        }) + " on " + hostFacts();
+        assertEquals(0, allocated, form + ": bytes over 2000 warmed batches" + sites);
       } finally {
         loaded.loader().release();
+      }
+    }
+  }
+
+  /** The vector facts of the JVM, for a failure's message: the width the gather ran at. */
+  private static String hostFacts() {
+    return "preferred double lanes " + DoubleVector.SPECIES_PREFERRED.length()
+        + ", max vector bytes " + DoubleVector.SPECIES_MAX.vectorByteSize()
+        + ", cpus " + Runtime.getRuntime().availableProcessors();
+  }
+
+  /**
+   * Where {@code batches} allocates, for a failure's message only: the top frames and classes
+   * of JFR's allocation samples on this thread, heaviest first. It decides nothing, so a JVM
+   * that cannot record says so and the assertion stands.
+   */
+  private static String allocationSites(Runnable batches) {
+    Path file = null;
+    try (Recording recording = new Recording()) {
+      recording.enable("jdk.ObjectAllocationSample").withStackTrace().with("throttle", "5000/s");
+      recording.start();
+      batches.run();
+      recording.stop();
+      file = Files.createTempFile("varka-alloc", ".jfr");
+      recording.dump(file);
+      String me = Thread.currentThread().getName();
+      Map<String, Long> bytes = new HashMap<>();
+      for (RecordedEvent e : RecordingFile.readAllEvents(file)) {
+        if (e.getThread() == null || !me.equals(e.getThread().getJavaName())
+            || e.getStackTrace() == null) {
+          continue;
+        }
+        var site = new StringBuilder(e.getClass("objectClass").getName());
+        var frames = e.getStackTrace().getFrames();
+        for (int i = 0; i < Math.min(5, frames.size()); i++) {
+          var m = frames.get(i).getMethod();
+          site.append(" < ").append(m.getType().getName()).append('.').append(m.getName())
+              .append(':').append(frames.get(i).getLineNumber());
+        }
+        bytes.merge(site.toString(), e.getLong("weight"), Long::sum);
+      }
+      return bytes.entrySet().stream()
+          .sorted(Map.Entry.<String, Long>comparingByValue().reversed()).limit(4)
+          .map(en -> en.getValue() + " B sampled: " + en.getKey())
+          .collect(Collectors.joining("; ", "[", "]"));
+    } catch (Exception | LinkageError e) {
+      return "[no allocation sites: " + e + "]";
+    } finally {
+      if (file != null) {
+        try {
+          Files.deleteIfExists(file);
+        } catch (IOException ignored) {
+          // A leftover temporary file does not matter to a failure message.
+        }
       }
     }
   }

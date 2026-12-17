@@ -104,8 +104,17 @@ not a count of batches: the suite drives rounds of 22,000 batches until a round 
 zero, for up to 30 seconds. A first version with six rounds failed on CI one run in five or six
 (80 B a batch; Intel Xeon 8573C and AMD EPYC 9V74 runners of four cores) and, at
 `-XX:ActiveProcessorCount=4` with `-XX:+PrintCompilation`, locally one run in six: the last round
-ended while `epilogueDense0` and `run` were still queued for C2, so the epilogue ran as C1 code,
-not the gather (the gather's own bytes were 0 where C2 had compiled the loop).
+ended while `epilogueDense0` and `run` were still queued for C2. **That explanation is refuted
+for Intel.** With the rounds loop the forced `GATHER` form still read exactly 160000 B (80 B a
+batch, every batch) after 30 seconds on an Intel Xeon Platinum 8370C of four cores (Build run
+49946798281), so it is not warm-up. The cause is not found: 80 B is an `int[16]` or a
+`double[8]` once a batch, and the local laptop (AMD, AVX-512 ISA) reads 0. HotSpot's source
+(`vectorIntrinsics.cpp` `inline_vector_gather_scatter`, `x86.ad` `LoadVectorGather`) has no Intel
+term: both need `UseAVX >= 2` and an int index vector of the same lane count. A local run
+forced to C1 only allocates far more than 80 B, so a C1 epilogue is not the reading either. The
+test's failure message now carries a JFR `jdk.ObjectAllocationSample` summary of 2000 further
+batches (top frames and classes) and the host's lane count, so the next CI failure names the
+allocation; the assertion stays exactly 0. The fix waits on that reading.
 The registry suites (`git grep -l -E 'getPermittedSubclasses|a node type was
 added' sql/catalyst/src/test`) and the push check's R1 name the record.
 
