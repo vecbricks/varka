@@ -871,8 +871,8 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           && lanes(trigStrip) == lanes, "a sin and cos port arm runs at other lanes");
       Arm trig256 = narrow ? arm("the sin, cos and atan2 ports, 256-bit",
           trig.withMathPortAtan2(true).withLanesOverride(4), loader) : null;
-      boolean trig256Taken = narrow && trigTaken && !holds(trig256.fused().outputs().get(0),
-          MathFn.SIN) && !holds(trig256.fused().outputs().get(0), MathFn.ATAN2);
+      boolean trig256Taken = narrow && trigTaken && noTrigCalls(trig256)
+          && !holds(trig256.fused().outputs().get(0), MathFn.ATAN2);
       Arm call256 = narrow ? arm("the per-lane atan2 call, 256-bit",
           VarkaEmitOptions.DEFAULTS.withMathPortAtan2(false).withLanesOverride(4), loader)
           : null;
