@@ -59,7 +59,7 @@ e	EulerNumber	mathExpressions	out	a constant per query: folded to a literal befo
 exp	Exp	mathExpressions	in		double	double	double	double	done	358	exact: a per-lane StrictMath.exp call (VARKA-358)	
 expm1	Expm1	mathExpressions	in		double	double	double	double	done	358	exact: a per-lane StrictMath.expm1 call (VARKA-358)	
 floor	FloorExpressionBuilder	mathExpressions	in		byte,short,int,bigint,float,double,dec	bigint,dec	int,bigint	byte,short,float,double,dec	semantics	344,351,363	double and integral give bigint, decimal a decimal of scale 0; fused for int in `floor(i)`, the int under a cast to double	
-factorial	Factorial	mathExpressions	in		int	bigint			semantics	344	a table of 21 entries, null outside it; unbuilt: no compiler arm matches Factorial, which declines a batch as an unsupported expression, and the arm is m10/SCOPE.md item 140's, under row 344 (VARKA-623.md 1 and 2)	
+factorial	Factorial	mathExpressions	in		int	bigint	int		done	344	a table of 21 entries, null outside it, fused as a tree of comparisons (coverage row `factorial(i)`, exhaustive, #344b); the gather arm of plan row 344 is a speed-up, not a gap in what fuses	
 gcd	Gcd	mathExpressions	in		byte,short,int,bigint	bigint		byte,short	semantics		new in the upstream sync of 5 December 2026 (SPARK-58965): a binary over the integral types whose result is LONG; an overflowing result is null outside ANSI and raises inside it, and no lowering exists	
 hex	Hex	mathExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 hypot	Hypot	mathExpressions	in		double	double	double	double	done	751	exact: e_hypot.c's sequence as IR nodes by default, no per-lane call, so the row path where the port does not fit (VARKA-751)	
@@ -264,9 +264,9 @@ try_make_timestamp_ltz	TryMakeTimestampLTZExpressionBuilder	datetimeExpressions	
 make_interval	MakeInterval	datetimeExpressions	out	CALENDAR INTERVAL result: outside the type set								
 make_dt_interval	MakeDTInterval	datetimeExpressions	in		int,bigint,dec	dt		dec	semantics	351,103	seconds arrive as DECIMAL(18,6)	
 make_ym_interval	MakeYMInterval	datetimeExpressions	in		int	ym	int		done		fused in `make_ym_interval(year(d), month(d))`	
-extract	Extract	datetimeExpressions	in		date,ntz,time,ym,dt	byte,int,dec	date,ntz,time,ym	byte,dec,ntz	semantics	340,103,351	every field of ntz but SECOND, which gives a decimal and is row 351's (VARKA-340); fields over dt are new; SECOND over time gives a decimal (row 157)	
-date_part	DatePartExpressionBuilder	datetimeExpressions	in		date,ntz,time,ym,dt	byte,int,dec	date,ntz,ym	byte,dec,ntz	semantics	340,103,351	as extract	
-datepart	DatePartExpressionBuilder	datetimeExpressions	in		date,ntz,time,ym,dt	byte,int,dec	date,ntz,ym	byte,dec,ntz	semantics	340,103,351	as extract	
+extract	Extract	datetimeExpressions	in		date,ntz,time,ym,dt	byte,int,dec	date,ntz,time,ym,dt	byte,dec,ntz	done	340,103,351	every field over date, ym, time and dt (coverage rows `extract(DAY FROM dt)` to `extract(SECOND FROM dt)`, VARKA-778; the dt SECOND is a decimal output) and over ntz but SECOND; ntz's SECOND, a decimal, still declines and is row 351's (milestone 9), as for `second`	
+date_part	DatePartExpressionBuilder	datetimeExpressions	in		date,ntz,time,ym,dt	byte,int,dec	date,ntz,time,ym,dt	byte,dec,ntz	done	340,103,351	as extract: the same Extract node, the parser maps the name to it	
+datepart	DatePartExpressionBuilder	datetimeExpressions	in		date,ntz,time,ym,dt	byte,int,dec	date,ntz,time,ym,dt	byte,dec,ntz	done	340,103,351	as extract: the same Extract node, the parser maps the name to it	
 date_from_unix_date	DateFromUnixDate	datetimeExpressions	in		int	date	int		done		fused in `date_from_unix_date(unix_date(d))`	
 unix_date	UnixDate	datetimeExpressions	in		date	int	date		done			
 timestamp_seconds	SecondsToTimestamp	datetimeExpressions	out	TIMESTAMP with local time zone: owner's decision, 14 October 2026								
