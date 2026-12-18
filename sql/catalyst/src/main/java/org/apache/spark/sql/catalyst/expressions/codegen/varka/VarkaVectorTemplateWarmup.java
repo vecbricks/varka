@@ -673,6 +673,8 @@ final class VarkaVectorTemplateWarmup {
       IntVector b = IntVector.fromArray(s, ib, 0);
       VectorMask<Integer> m = a.compare(VectorOperators.GT, b);
       VectorMask<Integer> tail = s.indexInRange(0, s.length() / 2 + 1);
+      // The table lookup's index spill (VARKA-774): the vector into the thread's own int[].
+      int[] spill = new int[s.length()];
       long acc = 0;
       for (Unary op : UNARY) {
         acc += a.lanewise(op).lane(0) + a.lanewise(op, m).lane(1);
@@ -697,6 +699,8 @@ final class VarkaVectorTemplateWarmup {
             + a.add(4, m).lane(0) + a.sub(4).lane(0) + a.min(4).lane(0) + a.max(4).lane(0)
             + a.or(4).lane(0) + a.lanewise(VectorOperators.BIT_COUNT).lane(0)
             + a.withLane(1, 3).lane(1) + masks(s, m, tail, acc) + intWordMask(s, acc);
+        a.intoArray(spill, 0);
+        acc += spill[0];
         a.intoMemorySegment(seg, 0, ByteOrder.LITTLE_ENDIAN);
         a.intoMemorySegment(seg, 64, ByteOrder.LITTLE_ENDIAN, tail);
         acc += IntVector.fromMemorySegment(s, seg, 0, ByteOrder.LITTLE_ENDIAN).lane(0)
@@ -776,6 +780,12 @@ final class VarkaVectorTemplateWarmup {
       DoubleVector b = DoubleVector.fromArray(s, db, 0);
       VectorMask<Double> m = a.compare(VectorOperators.GT, b);
       VectorMask<Double> tail = s.indexInRange(0, s.length() / 2 + 1);
+      // The table lookup's gather (VARKA-774): the lanes' own indices into the double array, each
+      // lane reading its own element.
+      int[] gatherIndex = new int[s.length()];
+      for (int i = 0; i < gatherIndex.length; i++) {
+        gatherIndex[i] = gatherIndex.length - 1 - i;
+      }
       long acc = 0;
       for (int r = 0; r < THIN_CALLS_PER_ROUND; r++) {
         // The scalar forms are the ones the emitter calls (the magic division's floor); each is
@@ -788,6 +798,10 @@ final class VarkaVectorTemplateWarmup {
             + a.blend(Double.NaN, m).lane(0));
         // A hash reads a canonical double's bits as longs (VARKA-337).
         acc += a.viewAsIntegralLanes().lane(0);
+        // A table lookup (VARKA-774): the gather through an index array, and the per-lane form's
+        // zero vector, which its lanes are then written into with withLane (below).
+        acc += (long) (DoubleVector.fromArray(s, da, 0, gatherIndex, 0).lane(0)
+            + DoubleVector.zero(s).lane(0));
         for (Comparison op : DOUBLE_COMPARISONS) {
           acc += a.compare(op, b).toLong();
         }
