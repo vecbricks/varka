@@ -10221,8 +10221,8 @@
     "casts" : [ "double>bigint:try" ],
     "operands" : [ "Cast:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
-    "domain" : "x BETWEEN -2.0E15 AND 2.0E15",
-    "note" : "null past the long range and at a NaN; 2^63 saturates as Spark reads Long.MaxValue; the truncated magic declines a batch past 2^51",
+    "domain" : "x BETWEEN -2.0E15 AND 2.0E15 OR x >= 9.223372036854776E18 OR x < -9.223372036854776E18 OR isnan(x)",
+    "note" : "null past the long range and at a NaN; 2^63 saturates as Spark reads Long.MaxValue; the truncated magic declines a batch with a live lane between 2^51 and the long's end, and a lane past the long's end is null",
     "verified" : "differential"
   }, {
     "sql" : "CAST(f AS BIGINT)",
@@ -10245,7 +10245,7 @@
     "casts" : [ "float>bigint:try" ],
     "operands" : [ "Cast:float" ],
     "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
-    "domain" : "f BETWEEN -2.0E15F AND 2.0E15F",
+    "domain" : "f BETWEEN -2.0E15F AND 2.0E15F OR f >= 9.223372036854776E18F OR f < -9.223372036854776E18F OR isnan(f)",
     "note" : "the float twin",
     "verified" : "differential"
   }, {
