@@ -103,9 +103,18 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * A section: its title, its query, the SQL settings it runs under on both sessions, empty for a
    * cast whose answer does not depend on them, and how much of it the Varka session fuses today,
    * the {@link VarkaSqlBenchmarkBase.Fusion} class the run checks its plan against before it
-   * times anything.
+   * times anything, and {@code check}, what the run expects of the batches of a section that
+   * plans {@code WHOLE}: {@code KERNEL}, or {@code ALL_FALL_BACK} where the bounded forms'
+   * guard declines every batch of the table's values past {@code 2^51}.
    */
-  record Section(String title, String query, Map<String, String> conf, Fusion fusion) {}
+  record Section(String title, String query, Map<String, String> conf, Fusion fusion,
+      BatchCheck check) {
+
+    /** A section whose kernel, where it fuses whole, computes its batches. */
+    Section(String title, String query, Map<String, String> conf, Fusion fusion) {
+      this(title, query, conf, fusion, BatchCheck.KERNEL);
+    }
+  }
 
   /**
    * The table: {@code l} a {@code BIGINT}, {@code i} an {@code INT}, and {@code x}, {@code w} and
@@ -208,21 +217,41 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
   }
 
   /**
+   * Whether a session with these emit settings takes the bounded forms of {@code L2D} and
+   * {@code D2L} ({@code wideConversionForm=MAGIC}, the default since row 343's rule 4.4, below
+   * emit level 3): their guard declines a batch holding a value past {@code 2^51}, and this
+   * table's {@code l} and {@code w} reach past it in every batch, so the sections that cast them
+   * plan {@code WHOLE} and time the fallback (row 343, VARKA-343.md 10).
+   */
+  static boolean takesBoundedForms(VarkaSessionEmit emit) {
+    VarkaEmitOptions options = VarkaColumnarToRowExec$.MODULE$.emitOptions(emit);
+    return options.convertsFallBack()
+        && options.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC;
+  }
+
+  /**
    * Every section, in the order they run: each null density, then each cast. The boolean filter
    * is a condition in a kernel driven at 64 bits, which a session that refuses those
    * ({@code declinesLongConditions}, VARKA-503) leaves to the row path whole: the 128-bit
    * companion's host by default. The {@code BIGINT} casts fuse whole where the session's emit
    * level admits them ({@code fusesLongCasts}, as {@link #fusesLongCasts} answers it), and the
    * {@code DOUBLE} cast to {@code BIGINT} where it admits that ({@link #fusesToBigint}); the
-   * casts to {@code INT} fuse at every level (VARKA-343, part 343b2).
+   * casts to {@code INT} fuse at every level (VARKA-343, part 343b2). Where the session takes the
+   * bounded forms ({@code boundedForms}, {@link #takesBoundedForms}) the {@code BIGINT} to
+   * {@code DOUBLE} cast and the {@code try_cast} to {@code BIGINT} still plan {@code WHOLE}, but
+   * the table's values past {@code 2^51} make every batch fall back, which their batch check
+   * says (the {@code L2F} cast has no declining guard under its default form, so keeps its
+   * kernel check): the data spans the whole long range on purpose, and the check is not
+   * weakened.
    */
   static List<Section> sections(boolean declinesLongConditions, boolean fusesLongCasts,
-      boolean fusesToBigint) {
+      boolean fusesToBigint, boolean boundedForms) {
     List<Section> out = new ArrayList<>();
     Map<String, String> legacy = Map.of(SQLConf.ANSI_ENABLED().key(), "false");
     Map<String, String> ansi = Map.of(SQLConf.ANSI_ENABLED().key(), "true");
     Map<String, String> time = Map.of(SQLConf.TIME_TYPE_ENABLED().key(), "true");
     Fusion longCasts = fusesLongCasts ? Fusion.WHOLE : Fusion.NONE;
+    BatchCheck boundedCheck = boundedForms ? BatchCheck.ALL_FALL_BACK : BatchCheck.KERNEL;
     for (String nulls : new String[] {"", "_n"}) {
       String l = "l" + nulls;
       String i = "i" + nulls;
@@ -234,7 +263,7 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
       out.add(new Section("BIGINT CAST(l AS FLOAT)" + density,
           "SELECT CAST(" + l + " AS FLOAT)" + from, Map.of(), longCasts));
       out.add(new Section("BIGINT CAST(l AS DOUBLE)" + density,
-          "SELECT CAST(" + l + " AS DOUBLE)" + from, Map.of(), longCasts));
+          "SELECT CAST(" + l + " AS DOUBLE)" + from, Map.of(), longCasts, boundedCheck));
       out.add(new Section("INT CAST(i AS DOUBLE)" + density,
           "SELECT CAST(" + i + " AS DOUBLE)" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("DOUBLE CAST(w AS INT), LEGACY" + density,
@@ -243,7 +272,7 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
           "SELECT CAST(" + x + " AS INT)" + from, ansi, Fusion.WHOLE));
       out.add(new Section("DOUBLE try_cast(w AS BIGINT)" + density,
           "SELECT try_cast(" + w + " AS BIGINT)" + from, Map.of(),
-          fusesToBigint ? Fusion.WHOLE : Fusion.NONE));
+          fusesToBigint ? Fusion.WHOLE : Fusion.NONE, boundedCheck));
       out.add(new Section("DOUBLE CAST(x AS FLOAT)" + density,
           "SELECT CAST(" + x + " AS FLOAT)" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("DOUBLE filter coalesce(CAST(x AS BOOLEAN), false)" + density,
@@ -272,9 +301,10 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
       // The refusal and the emit level as the Varka session resolves them from the host.
       VarkaSessionEmit emit = VarkaSessionEmit.of(varka.sessionState().conf());
       List<Section> sections = sections(emit.declineTwoLaneConditions(), fusesLongCasts(emit),
-          fusesToBigint(emit));
+          fusesToBigint(emit), takesBoundedForms(emit));
       for (Section s : sections) {
-        withConf(varka, s.conf(), () -> requireBaseline(varka, s.title(), s.query(), s.fusion()));
+        withConf(varka, s.conf(), () -> requireBaseline(varka, s.title(), s.query(), s.fusion(),
+            s.check()));
       }
       for (Section s : sections) {
         section(s.title(), () -> withConf(baseline, s.conf(), () -> withConf(varka, s.conf(),

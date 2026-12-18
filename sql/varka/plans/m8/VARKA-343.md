@@ -3314,6 +3314,12 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
   species of 256 bits or more (`VarkaSessionEmit.MAGIC_MIN_LONG_BITS`), and at 128 bits it
   resolves the unknown level, which declines the conversion; the 128-bit rates are those of a
   host that names `useAVX=2` at 128 bits. The cause of the 128-bit rates is not read here.
+- **The floating cast baseline** (`VarkaFloatingCastBaselineBenchmark`, fork Build of #2261): its
+  table spans the whole long range on purpose (`l` and `w` past `2^53`), so under the default the
+  bounded `L2D` and `D2L` decline every batch. `BIGINT CAST(l AS DOUBLE)` and `DOUBLE try_cast(w
+  AS BIGINT)` still plan `WHOLE`, and now carry the batch check `ALL_FALL_BACK` where the session
+  takes the bounded forms (`takesBoundedForms`): the varka on arm times the row path, which the
+  results file notes, and the check is not weakened (a kernel batch there fails it).
 - **Found:** the scalar loop beats the magic by 1.27 in L2 and 1.09 past L3: row 796.
 
 ### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
