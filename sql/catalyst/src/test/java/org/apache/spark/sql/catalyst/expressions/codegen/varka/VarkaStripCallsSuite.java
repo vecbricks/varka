@@ -352,18 +352,6 @@ public final class VarkaStripCallsSuite {
           List.of(new IfElse(new Compare(CompareOp.GT, SIN_X, Y),
               new MathUnary(MathFn.COS, X_OVER_Y), X)), 2, 0));
 
-  /**
-   * The strip's planes {@code shape} is planned with under the matrix's configuration. The shape
-   * whose guard an arm condition qualifies by a call of the guarded call's level declines the
-   * strip only while {@code guardUnderArm} qualifies guards by their arms; with it off no arm
-   * condition is emitted at a stage, so the strip is taken, its two planes (a call of the
-   * condition and the call under the arm).
-   */
-  private static int plannedPlanes(Shape shape) {
-    boolean atLevel = shape == COND_SHAPES.get(COND_SHAPES.size() - 1);
-    return atLevel && !VarkaMatrixRuns.BASE.guardUnderArm() ? 2 : shape.planes();
-  }
-
   @Test
   @DisplayName("a kernel with a condition answers the lane form's bits and validity and Math's, "
       + "at every width, across chunk boundaries, with and without nulls")
@@ -375,7 +363,7 @@ public final class VarkaStripCallsSuite {
         var plain = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
             shape.columns(), 0, options(lanes, false)));
         try {
-          assertEquals(8 * plannedPlanes(shape), strip.kernel().scratchBytesPerRow(),
+          assertEquals(8 * shape.planes(), strip.kernel().scratchBytesPerRow(),
               shape.name());
           for (int length : LENGTHS) {
             for (IntPredicate isNull : PATTERNS) {
@@ -493,9 +481,9 @@ public final class VarkaStripCallsSuite {
         boolean armTaken = index == 10 || (index == 6) == xPositive;
         StripInputs in = new StripInputs(i -> xPositive ? 1.0 + i % 7 : -1.0 - i % 7,
             i -> i % 50 == 17 ? 0.0 : 0.25 * (i % 5) - 0.5);
-        // Without `guardUnderArm` the division's guard is not qualified by its arm, in the lane
-        // form and the strip alike: a zero y condemns the batch whichever arm a row takes.
-        boolean condemned = armTaken || !VarkaMatrixRuns.BASE.guardUnderArm();
+        // options() pins guardUnderArm on, so the guard is qualified by its arm whatever the
+        // matrix configuration is; guardUnderArmOff holds the off form.
+        boolean condemned = armTaken;
         int status = condemned ? VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO : 0;
         for (int lanes : new int[] {2, 4, 8}) {
           var strip = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(), 2, 0,
@@ -550,7 +538,7 @@ public final class VarkaStripCallsSuite {
     var loaded = VarkaEmitterFixtures.load(
         VarkaEmitterFixtures.emit(shape.roots(), 2, 0, options(4, true)));
     try {
-      assertEquals(8 * plannedPlanes(shape), loaded.kernel().scratchBytesPerRow());
+      assertEquals(8 * shape.planes(), loaded.kernel().scratchBytesPerRow());
     } finally {
       loaded.loader().release();
     }
