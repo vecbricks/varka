@@ -1313,7 +1313,8 @@ into A (72), B (64) and C (12). This part closes A and B. (Not 10.8's branch
   the arm of a cast within 18 digits does. A computed operand still declines (the cast
   compiler's "computed or boolean operand"): `VarkaDecimalPairSuite.bigintCastNullTestDeclines`
   expects that message now.
-* **C stays.** The 12 forms that exceed the budget are the chain-depth cap, a named residual.
+* **C stays.** The forms that exceed the budget (12 as outputs, 6 of them under a comparison
+  too) are the chain-depth cap, a named residual.
 
 **The sweep** (`VarkaDecimalRescaleSweepSuite`) asserts it: the integral forms, as an output and
 under a comparison, decline only for the budget and only `a = i`, `i < a` and `BETWEEN i AND l`,
@@ -1326,10 +1327,13 @@ under a comparison, decline only for the budget and only `a = i`, `i < a` and `B
 **Written from reading, not run**: no build or test was run when this was written; the suites to
 run are `VarkaDecimalRescaleSweepSuite`, `VarkaDecimalPairSuite`, `VarkaCoverageSuite`,
 `VarkaCastMatrixSuite` and the decimal suites, then `dev/varka_regen_generated.sh --all`. A
-standalone `CAST(i AS DECIMAL(20, 5))` as an output goes through `pair()` too, so the 18 rows of
-`casts_suites.tsv` for a `TINYINT`, `SMALLINT` or `INT` into `DECIMAL(20, 5)` and `DECIMAL(38, 18)`
-(the three suites) are expected to flip from declined to fused, with `casts.tsv`, the census and
-`coverage.json` after them. The count of 12 and 6 declines is the measurement of 10.10's probe;
+standalone `CAST(i AS DECIMAL(20, 5))` as an output goes through `pair()` too, so the 9 forms of
+`casts_fused.tsv` (a `TINYINT`, `SMALLINT` or `INT` into `DECIMAL(30, 4)`, `(20, 0)` and `(20, 5)`,
+declined in all three modes) and the 18 rows of `casts_suites.tsv` (the same sources into
+`DECIMAL(20, 5)` and `DECIMAL(38, 18)`, in the three suites) are expected to flip from declined to
+fused, with `casts.tsv`, the census, `coverage.json` and `emitted_bytes.json` after them;
+`VarkaCastMatrixSuite` fails on the stale `casts_fused.tsv` until `dev/varka_regen_generated.sh
+--all` runs. The count of 12 and 6 declines is the measurement of 10.10's probe;
 the two new forms are not measured, and a form of them that declines for the budget at some
 type would fail the sweep.
 
