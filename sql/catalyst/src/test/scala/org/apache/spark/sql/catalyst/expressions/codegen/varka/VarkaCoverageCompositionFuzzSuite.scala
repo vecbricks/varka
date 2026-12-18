@@ -1653,16 +1653,19 @@ class VarkaCoverageCompositionFuzzSuite
     val filters = VarkaCoverageRows.compositionFilters
     // The oracle is the types of the columns a row's resolved expression reads, not the filters'
     // regular expressions over its text.
-    val types = Map[String, DataType => Boolean](
-      "BOOLEAN" -> ((t: DataType) => t == BooleanType),
-      "TINYINT or SMALLINT" -> ((t: DataType) => t == ByteType || t == ShortType),
-      "DECIMAL" -> ((t: DataType) => t.isInstanceOf[DecimalType]))
+    // A narrow column beside a decimal one is the DECIMAL filter's row (VarkaCoverageRows).
+    val isDecimal = (t: DataType) => t.isInstanceOf[DecimalType]
+    val types = Map[String, Seq[DataType] => Boolean](
+      "BOOLEAN" -> ((ts: Seq[DataType]) => ts.contains(BooleanType)),
+      "TINYINT or SMALLINT" -> ((ts: Seq[DataType]) =>
+        ts.exists(t => t == ByteType || t == ShortType) && !ts.exists(isDecimal)),
+      "DECIMAL" -> ((ts: Seq[DataType]) => ts.exists(isDecimal)))
     assert(filters.map(_.name).toSet == types.keySet)
     var untyped = 0
     for (row <- rows) {
       val read = VarkaCoverageRows.resolve(row.executable, table.columns).references.toSeq
         .map(_.dataType)
-      val byType = types.collect { case (name, is) if read.exists(is) => name }.toSet
+      val byType = types.collect { case (name, is) if is(read) => name }.toSet
       val byFilter = filters.filter(_.reads(row.executable)).map(_.name).toSet
       assert(byFilter == byType, s"${row.executable}: filters $byFilter, column types $byType")
       // The per-filter counts below charge a row to the first filter that reads it, so they are

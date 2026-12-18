@@ -79,10 +79,16 @@ object VarkaCoverageRows {
    */
   case class Filter(name: String, owedBy: Option[String], reads: String => Boolean)
 
-  /** The composition fuzzer's filters, in the order a row left out is counted against them. */
+  /**
+   * The composition fuzzer's filters, in the order a row left out is counted against them. A row
+   * is owned by exactly one filter. A row that reads a narrow column beside a decimal one (an
+   * integral branch of a wide choice, VARKA-359c) is the decimal filter's: the narrow filter
+   * names the rows that read a narrow column and no decimal one.
+   */
   val compositionFilters: Seq[Filter] = Seq(
     Filter("BOOLEAN", Some("VARKA-352"), readsBoolean),
-    Filter("TINYINT or SMALLINT", Some("VARKA-352"), readsNarrow),
+    Filter("TINYINT or SMALLINT", Some("VARKA-352"),
+      e => readsNarrow(e) && !readsDecimal(e)),
     Filter("DECIMAL", Some("VARKA-352"), readsDecimal))
 
   case class Table(columns: Seq[Attribute], projections: Seq[Row], predicates: Seq[Row])
