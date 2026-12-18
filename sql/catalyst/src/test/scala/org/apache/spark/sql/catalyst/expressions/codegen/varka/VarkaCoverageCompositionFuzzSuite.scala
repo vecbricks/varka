@@ -1669,7 +1669,8 @@ class VarkaCoverageCompositionFuzzSuite
       val byFilter = filters.filter(_.reads(row.executable)).map(_.name).toSet
       assert(byFilter == byType, s"${row.executable}: filters $byFilter, column types $byType")
       // The per-filter counts below charge a row to the first filter that reads it, so they are
-      // the type counts only while a row reads at most one filtered type (m8/VARKA-602.md B7).
+      // ownership counts and a row must have one owner (m8/VARKA-602.md B7). They are the column
+      // type counts but for a narrow-and-decimal row, which the DECIMAL filter owns.
       assert(byFilter.size <= 1,
         s"${row.executable}: more than one filter reads the row: $byFilter")
       if (byType.isEmpty) untyped += 1
