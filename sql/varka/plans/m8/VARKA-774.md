@@ -494,3 +494,64 @@ the budget lifted against the `sin` and `cos` ports with the `atan2` call.
 The all-port kernel is no faster on any host and slower on two, so `atan2` stays a per-lane call
 beside the `sin` and `cos` ports, which is what row 774 ships (the owner's decision of 18 December
 2026); the cap is not raised for it.
+
+*18 December 2026, part 774d built* (branch `varka-774d`, on `varka-774b`): the defaults, the docs and
+the census, with the default **conditional on the committed runs**. Section 6.1's rule
+(`VARKA-357.md` 12.6) needs committed EPYC runs of the merged form, which do not exist yet. What
+exists is diagnostic, uncommitted (scratch of the builder, an older base) and covers the haversine
+kernel's ordinary class only, with the `atan2` call kept: the 7763 reads 97.0 ns a row for Spark
+and 48.2 with the ports, the 9V45 58.9 and 25.2 at 256 bits and 55.8 and 23.0 at 512 (25.1 with
+AVX-512 off). Those say the port wins on ordinary lanes; they say nothing about the one-in-64 and
+every-row-special classes, which the rule's third condition reads, and they are not a basis for any
+claim until committed. The flip is therefore built to what they predict and is **not confirmed**.
+It is the commit `Turn mathPortSin and mathPortCos on by default`, which drops cleanly (the docs
+paragraph, the seven coverage rows, the census notes and the tests that read the defaults go with
+it); the other commits stand without it.
+
+**The dispatches that confirm it** (after 774b merges; none is made here), each on the EPYC 7763
+and the EPYC 9V45 at 256 and, on the 9V45, 512 bits, and which form each times:
+
+| dispatch | form of the port it times |
+| --- | --- |
+| `VarkaStackSweepBenchmark`, the two 256-bit files the rule reads the medians of | the blended port (`VarkaMathPort::sin` and `cos`), the form the default ships |
+| `VarkaHaversineBenchmark` | the compiler's, under the options: the blended port at the defaults |
+| `VarkaHyperbolicPortBenchmark -Dvarka.bench.functions=sin,cos -Dvarka.bench.blendedSinCos=true` | the blended port, the shipped form |
+| the same without `blendedSinCos` | the shape-dispatched form (774b), the before and after pair |
+
+So the rule's medians are the blended form's. 774b's dispatch is meant for the every-row-special
+class, and the default here does not use it: `mathPortDispatch` is also `sinh`'s switch, and
+turning it on would build `sinh`'s port, which 12.6 refused. If the runs favour the dispatched form
+for `sin` and `cos`, that needs a per-function option or a compiler change, a decision for the
+owner, not a part of this one.
+
+What the part does:
+
+* `mathPortSin` and `mathPortCos` default to true (their tags `noPortSin` and `noPortCos`). The
+  compiler still keeps the call off an x86 JDK 25 whose probe agrees, and where the port would box
+  or not fit the budgets (`portAllowed`).
+* `VarkaHaversineBenchmark`'s control arms set the two flags off, so each arm's one difference is
+  the one it names; no benchmark arm changes meaning.
+* `sec` and `csc` fuse as `1 / cos` and `1 / sin` over the same ports, tested by
+  `VarkaMathCompilerSuite.theDefaultsBuildTheSinAndCosPorts` (a finish and no call at the defaults,
+  the call with the flag off). They were already fused as calls, so there is no new census entry
+  and no new coverage row: the existing rows `sin(x)`, `cos(x)`, `sec(x)`, `csc(x)`,
+  `sin(x) * 2.0D + cos(x2)`, `sin(i)` and `sin(x) < 0.5D` take a new form, `exact: Intel libm
+  port emitted as IR`, and their port-arm claim is tested by `VarkaCoverageSuite`'s port-arm test,
+  which now reads Intel's table lookup as a port mark (the fdlibm ports' mark, a bit
+  reinterpretation, is not in them), gives the two functions their own gate, and covers the
+  condition row through `compilePredicate`.
+* Docs: `docs/sql-varka.md`'s math paragraph and the seven coverage rows (hand-edited with
+  `coverage.json`; the regeneration decides); the census notes of `sin`, `cos`, `sec` and `csc`.
+* Owed to CI's regeneration, not edited by hand: `emitted_bytes.json`, `width_audit.json`, and the
+  128-bit lanes column of the seven coverage rows, which the emitted kernels decide.
+* **Call sites.** 774a2 recorded that a port body carries 107 vector call sites against the
+  budget of 93, so C1 refuses it. `VarkaEmitBudget.CALL_SITE_BUDGET`'s documentation says what the
+  emitter does with a method over it: it splits a group only while the group holds more than
+  `HEAVY_GROUP_OUTPUTS` outputs, never costs a kernel, and leaves a narrow group over the budget
+  to C2 ("a method C2 compiles in seconds still beats the row fallback"). A single `sin` or `cos`
+  is such a group, so the default costs a wait for C2 on a short query and nothing at steady state;
+  the benchmark runs time steady state after the settle and do not see the wait. It is not
+  compared with `asin` and `atan2`, which are on by default, and is not measured here.
+
+Haversine's closing figure (row 782) takes its numbers from the committed runs, not from this
+part; 774d hands it them after the runs and writes none of the post.
