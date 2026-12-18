@@ -287,3 +287,25 @@ With the option off a guard condemns wherever it fails, in the lane form and the
 no arm condition is left for the stage-level check to decline on. The emitter is right there: the
 tests pin `guardUnderArm` on, and `guardUnderArmOff` holds the off form (status and bits against
 the lane form). `nullTestOverCallCondition` holds the first.
+
+18 December 2026: the runs of part 784c, `VarkaHaversineBenchmark` at #2241's head `a74b46b679d`
+(the strip's per-chunk layout), on `world, any two points`, ns a row (best of the iterations),
+committed beside the 784b runs as `-784c-` (the runs are in each `-provenance.txt`):
+
+| Runner and width | Stock Spark | Strip, call | Strip, port | Hand strip | Call / hand | Port / hand | `benchmark.yml` run |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| EPYC 7763, 256 bits | 88.0 | 52.7 | 49.9 | 48.2 | 1.09 | 1.04 | 50004448004 |
+| EPYC 9V45, 512 bits | 63.9 | 34.8 | 32.2 | 31.7 | 1.10 | 1.02 | 50017071678 |
+| EPYC 9V45, 256 bits | 59.4 | 31.9 | 32.0 | 30.2 | 1.06 | 1.06 | 50174673449 |
+| Arm Neoverse N2, 128 bits | 83.4 | 64.4 | 57.1 | 58.0 | 1.11 | 0.98 | 50004465741 |
+
+The hand strip is the `scalar strip prototype` arm. Against 784b's runs the strip with the call
+moved, on the 7763 from 1.19 times the hand strip (57.9 over 48.5) to 1.09, on the 9V45 at 512
+bits from 1.02 (36.8 over 36.2) to 1.10, and at 256 bits from 1.03 (30.6 over 29.6) to 1.06. The
+7763 gained: the strip with the call is 5.2 ns a row faster than in 784b, the hand strip 0.3.
+On the 9V45 the ratio rose because the hand strip moved more than the kernel: at 512 bits the
+kernel is 2.0 ns faster and the hand strip 4.5 ns faster, at 256 bits the kernel is 1.3 ns slower
+and the hand strip 0.6 ns slower. These are other runs on shared runners, so those moves are
+partly the runs' spread. On Arm the strip with the port, 57.1 ns, is under the hand strip's
+58.0 and stock Spark's 83.4. The 7763's stock Spark row differs by 2.2 ns from 784b's (88.0 against 90.2), a
+measure of the spread between runs.
