@@ -371,9 +371,9 @@ runs, and nothing above is rewritten to match them.
 * **A correction to 3.1 and the probe's comment:** `s_sin.S` splits its tiny arms on the exponent
   field being zero (`shrl $20; cmpw $3325`), that is `|x| < 2^-1022`, not on a top word of zero:
   subnormals up to `0x000FFFFFFFFFFFFF` take `x * 0.111...1`.
-* The oracle is `Math` on x86 and the scalar twin. vfdlibm 0.3.2, which Varka pins, has no
-  `IntelSinCos`: the pin moves to 0.3.3, and `IntelSinCos` joins the tests and the benchmark's
-  vfdlibm arm, in a follow-up once that release is published.
+* The oracle is `Math` on x86 and the scalar twin. vfdlibm 0.3.2, which Varka pinned when this
+  part was built, has no `IntelSinCos`; the pin has since moved to 0.3.3 (above), and
+  `IntelSinCos` joins the tests and the benchmark's vfdlibm arm in a follow-up.
 * Registered op counts (3.8), `dev/varka_emit.sh` at 4 lanes: `sin` is 99 IR lines (finish
   included) and `cos` 93, each with four 64-entry lookups and six conversions; the dense loop
   method is 1,137 bytes for `sin` and 1,071 for `cos`, the masked one 1,359 and 1,244, with 84
@@ -388,5 +388,5 @@ runs, and nothing above is rewritten to match them.
   `VarkaSinCosPortSuite` and `VarkaTableLookupSuite` assert. That change to row 772's lowering is
   its own branch, `varka-772-spill`, between 774a1 and this part.
 * The template warm-up gained `IntVector.intoArray` (the spill), the indexed
-  `DoubleVector.fromArray` (the gather) and `DoubleVector.zero`: `VarkaWarmupReachSuite` named
-  the first two at 0 calls in the Build of #2248.
+  `DoubleVector.fromArray` (the gather) and `DoubleVector.zero` (the per-lane form's start):
+  `VarkaWarmupReachSuite` named the first two at 0 calls in the Build of #2248.
