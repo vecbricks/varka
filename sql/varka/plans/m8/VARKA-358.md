@@ -1582,7 +1582,7 @@ call needs a baked lane count" (`lanesOverride=16` with `validityByWidth=false` 
 lane's count unbaked). The probe emits at the benchmark base's default options, where the count
 is baked, so the port arm needs no gate; a dry run that throws this message means the options
 were changed: stop and report them, do not catch the exception. The library arm's label names
-`vfdlibm` as master pins it (`VarkaMathPortBenchmark.VFDLIBM_VERSION`, 0.3.2 since #1914): the
+`vfdlibm` as master pins it (`VarkaMathPortBenchmark.VFDLIBM_VERSION`, see the pom): the
 probe takes that constant, not a literal, which is what keeps its label and the pom's release in
 step. Part 358f2b (the four cap and depth tests, `varka-358f2b-cap-tests`) is separate
 and 358f4 does not wait for it.

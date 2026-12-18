@@ -74,6 +74,7 @@ final class VarkaDecimalRefinementFile {
       "d18 <=> d18b", "d18 >= 123456789012.34", "d9 IS NULL", "d9 IS NOT NULL", "d18 IS NULL",
       "d18 IS NOT NULL", "d9 < d9s4", "d9 = d9s4", "d9 <=> d9s4", "d16s9 >= d9s4", "d18 > 1.5",
       "d9 < 0.425", "d9 < 10000000.0125", "-d9 < d9b", "abs(d9) >= d9b",
+      "try_abs(d9) >= d9b", "try_negative(d9) < d9b",
       "greatest(d9, d9s4) > d9b", "coalesce(d9, d9b) IS NULL", "(-d18) IS NOT NULL",
       "CASE WHEN d9 < d9b THEN d9 ELSE d9s4 END > 0.0", "d9 IN (0.42, 0.00, -1.25)",
       "d9 IN (0.425, 1.5)", IN_SET, "d9 + d9b < d18", "d9 - d8 >= d9b", "d8 * d9 <= d9b",

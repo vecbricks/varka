@@ -20,6 +20,8 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 
+import jdk.incubator.vector.IntVector;
+
 import org.apache.spark.TaskContext;
 
 /**
@@ -35,6 +37,8 @@ import org.apache.spark.TaskContext;
  * kernel as a function of its arguments do, and are right to, since a buffer per test would be
  * the same allocation written forty times.
  *
+ * <p>It also holds the thread's {@code int[]} for a gathering table lookup's index vector.
+ *
  * <p><b>Not inside a Spark task</b> (VARKA-253). A task runs kernels for a living, so a caller
  * there owes the kernel its scratch, from the task's allocator; a task thread from an executor's
  * pool would otherwise keep the largest buffer it ever asked for, unseen, for the JVM's life.
@@ -46,6 +50,17 @@ import org.apache.spark.TaskContext;
 public final class VarkaScratch {
 
   private static final ThreadLocal<MemorySegment> BUFFER = new ThreadLocal<>();
+
+  /**
+   * The ints of the thread's spill: the widest int vector a kernel can bake, 16 lanes at 512 bits
+   * (a {@code lanesOverride} may bake a width the host does not run), or the host's widest.
+   */
+  private static final int BAKED_SPILL_INTS = 16;
+
+  // Sized inside the initialiser, so a thread that only asks for scratch rows never loads the
+  // Vector API.
+  private static final ThreadLocal<int[]> SPILL = ThreadLocal.withInitial(
+      () -> new int[Math.max(BAKED_SPILL_INTS, IntVector.SPECIES_MAX.length())]);
 
   /**
    * The address of this thread's buffer, of at least {@code bytesPerRow * rows} bytes.
@@ -67,6 +82,18 @@ public final class VarkaScratch {
       BUFFER.set(buffer);
     }
     return buffer.address();
+  }
+
+  /**
+   * This thread's {@code int[]} for a gathering {@code TableLookup}'s index vector (VARKA-772):
+   * made once per thread and reused by every kernel body, so a warmed batch allocates nothing.
+   * Unlike the scratch above it is a few hundred bytes, so a task's thread may hold it.
+   *
+   * <p>The array is valid only from a body's {@code intoArray} to its matching {@code fromArray}:
+   * nothing else may spill in between, and the body does not clear it.
+   */
+  public static int[] lookupSpill() {
+    return SPILL.get();
   }
 
   private VarkaScratch() {}

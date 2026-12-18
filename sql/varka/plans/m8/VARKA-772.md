@@ -50,9 +50,10 @@ index of two forms only: a `NarrowLane` to `INT` over a `BitOp` `AND` with a `Wo
 both lowerings read every lane, so for the guarded form the lowering clamps the index into the
 table (`max(0)`, `min(size-1)`) first. Any other index is refused when the node is built.
 
-**Gather.** The (clamped) index vector is spilled with `IntVector.intoArray` into one `int[]`
-made in each body's prologue (twice the 64-bit lane count: the int vector of the kernel's width;
-one array a body, not a lane group), then `DoubleVector.fromArray(species, table, 0, spill, 0)`.
+**Gather.** The (clamped) index vector is spilled with `IntVector.intoArray` into one `int[]`,
+the thread's own (`VarkaScratch.lookupSpill`, made once a thread, 16 ints or the host's widest
+int vector: a warmed batch allocates nothing, at the price of a `ThreadLocal.get` a body), then
+`DoubleVector.fromArray(species, table, 0, spill, 0)`.
 
 **Per-lane loads.** The index vector is kept in a local and lane `k` of a zero vector gets
 `table[index.lane(k)]` through `withLane`, unrolled over the baked lane count, so the kernel plan
@@ -97,7 +98,43 @@ and the last index, every lane count the host runs, a table with `-0.0` and NaN 
 unbounded index and a guard wider than the table are refused; a live lane outside the guard
 declines the batch; a dead lane outside it (a null row) does not throw; a planted wrong table is
 caught by the same comparison (the test of the test); a class with tables over the method
-budget is declined. The registry suites (`git grep -l -E 'getPermittedSubclasses|a node type was
+budget is declined. `gatherSpillsIntoTheThreadsArray` reads the emitted class (ASM) of a `GATHER`
+kernel at 2, 4 and 8 lanes, for an AND index, a guarded index and two lookups sharing one spill: no
+body makes an `int[]` (`NEWARRAY` of `T_INT`), and every body that gathers (a `fromArray` over an
+`int[]` index map) calls `VarkaScratch.lookupSpill`. Before the spill each such body began with
+`newarray int`, so the test fails on that emitter.
+
+The runtime test moved to row 795 (owner's decision, 18 December 2026) and is kept at commit
+`a9f396f45e6`: `VarkaTableLookupAllocationSuite`, test `warmedGatherAllocatesLessThanItsSpill`. It
+held a warmed gathering kernel to less than the spill's former size, 2 x (16 + 8 x lanes) bytes a
+batch (96 at four double lanes, 160 at eight), driving rounds of 22,000 batches until a round of
+2,000 read under the bound, for up to 30 seconds. It failed in option matrix run 50188058375 under
+`mathPortSinh=true`, and under `useAVX=2` with MAGIC and `useAVX=3`: 160 B a batch, the excess two
+`NativeMemorySegmentImpl` objects from `VarkaVectorSupport.ofAddress` (row 795's hazard), which no
+total-bytes bound separates from the spill's 96 B. What follows is what that test found.
+
+The 80 B is not the lookup's. Found locally with `-XX:ActiveProcessorCount=4` (the laptop reads
+512-bit vectors too, and failed one run in two to four): a JFR `jdk.ObjectAllocationSample` of a
+failing run names `NativeMemorySegmentImpl` allocated from `VarkaVectorSupport.setValid`
+(`asSlice`) and `ofAddress` (`reinterpret`), both called from `prepareOutputValidity`, which
+every kernel's `run` calls; nothing from the gather. They are two segment objects a batch
+(2 x 40 B), which C2 removes by escape analysis only if it inlines every call between their
+making and their last use. `-XX:CompileCommand=PrintInlining` shows `asSlice` and, in a body's
+prologue, `ofAddress` as "failed to inline: low call site frequency" or "too big": the object is
+made in the JDK's private `AbstractMemorySegmentImpl.reinterpretInternal` (61 bytes) or
+`asSliceNoCheck`, which C2 inlines only where the caller's call-site profile is hot, and the
+caller was compiled at tier 2, which keeps none, when C2 queued the body. With
+`-XX:CompileCommand=inline,jdk.internal.foreign.AbstractMemorySegmentImpl::reinterpretInternal`
+20 of 20 runs at 256 bits read zero. This is master's behaviour for every kernel, not a
+property of the gather, and it is row 795's ("A warmed kernel allocates nothing a batch, whatever
+C2 inlines"). So the moved test's bound was the spill's size, which 80 B of segments a batch
+passed at some widths and 160 B did not; row 795 owns a bound of zero.
+Two changes written for it do not ship with this part and are row 795's to take up or drop: the
+plan's fill step writing `setValid`'s bytes through one static all-memory segment, and the
+emitted bodies mapping their segments with `MemorySegment.ofAddress(...).reinterpret(...)`
+themselves, which removed the 512-bit failures measured (0 of 50 against 5 of 50) and none of
+the 256-bit ones.
+The registry suites (`git grep -l -E 'getPermittedSubclasses|a node type was
 added' sql/catalyst/src/test`) and the push check's R1 name the record.
 
 ## 6. The measurement
@@ -139,6 +176,9 @@ and the benchmark would pass the 1000 cap (`dev/varka_msg_check.py size`).
   `VarkaTableLookupBenchmark` and its small-scale suite (2, 3, 4 and 20 lookups a lane, each
   form, 128/256/512 bits), then the committed EPYC results, section 6's predictions scored
   and `gatherPays` set from them (section 9). Waits on 772a.
+* **772c** (built on `varka-772-spill`; #2230): the spill is the thread's own array, and
+  `VarkaTableLookupSuite` asserts from the emitted bytes that no body allocates an `int[]`. A
+  runtime allocation test, and zero bytes a batch whatever C2 inlines, are row 795's (section 5).
 
 ## 9. Outcome
 
@@ -186,7 +226,11 @@ so on these two AMD parts the rule needs no vendor term; Intel and Arm (where `u
 so `AUTO` gathers) are not measured, and the tables are L1-resident, so a table that misses the
 cache is not measured either. At 128 bits the loads' win is not close. The 512-bit rows are by best
 time and the weakest reading (above), the 256-bit ones are firm. No code changes. Row 774: section
-3.2 of `m10/VARKA-774.md` has its answer, a four-lookup gather pays at 256 bits (7763 1.43, 9V45
+3.2 of `m8/VARKA-774.md` has its answer, a four-lookup gather pays at 256 bits (7763 1.43, 9V45
 1.23) and, by best time, at 512 bits (9V45 1.43), and must not be forced at 128. Whether `tan`'s 20
 lookups pay is for 774's own part to measure, on its real tables.
 
+18 December 2026: part 772c ships the spill only: `VarkaScratch.lookupSpill()` replaces the
+`int[]` each body made, and `VarkaTableLookupSuite` asserts from the emitted bytes that no body
+allocates an `int[]` (section 5). The 80 B a batch left on some hosts is the kernels' segment
+objects, found by JFR, and is row 795's. Row 772 stays **Done**.

@@ -1,0 +1,11 @@
+benchmark:   *.VarkaHaversineBenchmark
+where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
+run:         https://github.com/vecbricks/varka/actions/runs/50017071678
+commit:      a74b46b679d (refs/pull/2241/head of vecbricks/varka)
+date:        2026-12-17T09:43:27Z
+inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=-XX:MaxVectorSize=64 -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1020-azure
+cpu:         AMD EPYC 9V45 96-Core Processor
+datapath:    54.8 / 109.7 / 221.1 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.00 (control), 512:256 = 2.02 (dev/varka_datapath.sh)
+pinned to:   none (the runner is not pinned)

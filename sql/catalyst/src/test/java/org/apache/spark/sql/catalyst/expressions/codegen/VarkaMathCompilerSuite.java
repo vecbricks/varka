@@ -472,20 +472,19 @@ public final class VarkaMathCompilerSuite {
     assumeTrue(VarkaMathPort.answersSparksCall(MathFn.SINH), "sinh's port is not exact here");
     assumeTrue(VarkaMathPort.bakesCallLanes(portBase()), "no baked double lane count");
     for (String sql : shapes(MathFn.SINH)) {
-      for (boolean own : new boolean[] {false, true}) {
-        VarkaEmitOptions on = portBase().withMathPortSinh(own).withMathPortDispatch(true)
-            .withUseAVX(3);
-        CompiledVarkaProjection p = compiled(sql, on, VarkaAdmission.NO_HOST_REFUSAL)
-            .orElseThrow(() -> new AssertionError(sql));
-        assertTrue(holds(p.outputs(), n -> n instanceof MathFinish f && f.fn() == MathFn.SINH),
-            sql + ": no finish");
-        assertFalse(holds(p.outputs(), n -> callOf(n, MathFn.SINH)), sql + ": a bare call");
+      // At level 2 as at 3: the reduction's k is a D2I, an instruction on every AVX2 host.
+      for (int level : new int[] {2, 3}) {
+        for (boolean own : new boolean[] {false, true}) {
+          VarkaEmitOptions on = portBase().withMathPortSinh(own).withMathPortDispatch(true)
+              .withUseAVX(level);
+          CompiledVarkaProjection p = compiled(sql, on, VarkaAdmission.NO_HOST_REFUSAL)
+              .orElseThrow(() -> new AssertionError(sql));
+          assertTrue(holds(p.outputs(), n -> n instanceof MathFinish f && f.fn() == MathFn.SINH),
+              sql + ": no finish at level " + level);
+          assertFalse(holds(p.outputs(), n -> callOf(n, MathFn.SINH)), sql + ": a bare call");
+        }
       }
       assertCall(MathFn.SINH, sql, portBase().withMathPortDispatch(false),
-          VarkaAdmission.NO_HOST_REFUSAL);
-      // Without a D2L instruction (UseAVX 2) the body's reduction would box: the call stays,
-      // as it does for the flag alone.
-      assertCall(MathFn.SINH, sql, portBase().withMathPortDispatch(true).withUseAVX(2),
           VarkaAdmission.NO_HOST_REFUSAL);
     }
     // cosh has no dispatched form: the flag leaves its call as it was.
@@ -685,17 +684,29 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
-  @DisplayName("at the defaults hypot declines naming its flag, with the contract off and on")
-  void hypotDeclinesAtTheDefaults() {
+  @DisplayName("with mathPortHypot off hypot declines naming its flag, with the contract off and "
+      + "on; the defaults have it on (VARKA-357.md 12.6, row 751)")
+  void hypotDeclinesWithItsFlagOff() {
     for (boolean contract : List.of(false, true)) {
-      VarkaEmitOptions options = portBase().withMathUlpContract(contract);
+      VarkaEmitOptions options = portBase().withMathUlpContract(contract).withMathPortHypot(false);
       assertFalse(options.mathPortHypot());
       for (String sql : HYPOT_SHAPES) {
         String why = declineReason(sql, options, VarkaAdmission.NO_HOST_REFUSAL);
         assertTrue(why.contains("mathPortHypot is off (row 751)"), sql + ": " + why);
       }
     }
-    assertFalse(VarkaEmitOptions.DEFAULTS.mathPortHypot());
+    assertTrue(VarkaEmitOptions.DEFAULTS.mathPortHypot());
+  }
+
+  /** The flag is on at the defaults: they build hypot's port, with no flag set. */
+  @Test
+  void theDefaultsBuildTheHypotPort() {
+    assumeTrue(VarkaMathPort.hypotAnswersSparksCall(), "hypot's port is not exact here");
+    VarkaEmitOptions defaults = VarkaEmitOptions.DEFAULTS.withLanesOverride(4);
+    assumeTrue(VarkaMathPort.bakesCallLanes(defaults), "no baked double lane count");
+    CompiledVarkaProjection p = compiled(HYPOT, defaults, VarkaAdmission.NO_HOST_REFUSAL)
+        .orElseThrow(() -> new AssertionError(HYPOT));
+    assertTrue(holds(p.outputs(), VarkaMathCompilerSuite::portNode), HYPOT);
   }
 
   @Test

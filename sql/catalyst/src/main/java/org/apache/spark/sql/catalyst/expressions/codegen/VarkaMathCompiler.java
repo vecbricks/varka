@@ -98,7 +98,8 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * {@code Math.atan2} over each operand plus {@code 0.0} ({@link VarkaMathDomain#atan2}).
  *
  * <p>{@code hypot} (row 751) has no per-lane call arm: it fuses only as its fdlibm port, under
- * {@code mathPortHypot} ({@link #hypot}), and declines naming the reason otherwise.
+ * {@code mathPortHypot}, on by default ({@link #hypot}), and declines naming the reason
+ * otherwise.
  *
  * <p>Row 358's functions but {@code hypot} fuse the same way: {@code pow} as a two-operand call
  * ({@link MathBinary}) of {@code StrictMath.pow}, the method Spark's code names, fdlibm's weak
@@ -302,15 +303,15 @@ final class VarkaMathCompiler {
   /**
    * Whether {@code fn} is built as its dispatched form: {@code sinh} under
    * {@code mathPortDispatch}, where the width bakes the double lane count the finish's calls are
-   * unrolled over. An unbaked width keeps the blended port, which makes no call. Nor where the
-   * level has no D2L instruction ({@link VarkaEmitOptions#convertsFallBack()}, x86 without
-   * AVX512DQ): the body's reduction casts a double to a long, which the Vector API then runs as
-   * its Java loop and boxes (VARKA-760, 56 bytes a row under {@code -XX:UseAVX=2}), so the call
-   * the port replaces stays until the D2L has its AVX2 form (row 343, part 343b2).
+   * unrolled over. An unbaked width keeps the blended port, which makes no call. It is built at
+   * level 2 as at level 3: where {@link VarkaEmitOptions#convertsFallBack()} holds the body's
+   * reduction forms {@code k} by {@code D2I} then {@code I2L}, two instructions on every AVX2
+   * host, where the {@code D2L} the Vector API runs as its Java loop boxed (VARKA-760, 56 bytes
+   * a row under {@code -XX:UseAVX=2}).
    */
   private static boolean dispatches(MathFn fn, VarkaEmitOptions options) {
     return fn == MathFn.SINH && options.mathPortDispatch()
-        && VarkaMathPort.bakesCallLanes(options) && !options.convertsFallBack();
+        && VarkaMathPort.bakesCallLanes(options);
   }
 
   /**
@@ -433,8 +434,8 @@ final class VarkaMathCompiler {
    * the shape here, each with its reason.
    *
    * <ul>
-   *   <li>Where {@code mathPortHypot} is off, which is the default until the port measures
-   *   faster than the row path on the EPYC runners.</li>
+   *   <li>Where {@code mathPortHypot} is off; it is on by default, since the port measures
+   *   faster than the row path on the EPYC runners ({@code VARKA-357.md} 12.6, row 751).</li>
    *   <li>Where the port is not Spark's bits on this JVM
    *   ({@link VarkaMathPort#hypotAnswersSparksCall()}), a JDK feature version other than 25,
    *   where {@code Math.hypot} is {@code StrictMath.hypot}; it reads the running JVM.</li>

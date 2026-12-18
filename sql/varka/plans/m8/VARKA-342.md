@@ -1494,21 +1494,22 @@ held. The census workflow on the EPYC 7763 and the Neoverse N2 is owed, its half
 
 ### 342f as built (16 December 2026)
 
-Part 342f is the day-time quotient the sheet's 342q left over: 342q built `ym / x` only.
-
-
-Branch `varka-342-dtdiv`, stacked on 342e: `dt / x` and `dt / f` fuse at every named emit level
-and decline at the unknown one, as `dt * x` does. `dayTimeDivide` hands a FLOAT or DOUBLE divisor
-to `floatingQuotient` over the long lane (`DIV` in `FAIL`: a zero divisor of either sign declines,
-so the row engine raises `INTERVAL_DIVIDED_BY_ZERO`); `floatingDecline` admits `DivideDTInterval`.
+Part 342f is the day-time quotient the sheet's 342q left over: 342q built `ym / x` only. Branch
+`varka-342-dtdiv`, stacked on 342e: `dt / x` and `dt / f` fuse at every named emit level and
+decline at the unknown one, as `dt * x` does. `dayTimeDivide` hands a FLOAT or DOUBLE divisor to
+`floatingQuotient` over the long lane (`DIV` in `FAIL`: a zero divisor of either sign declines, so
+the row engine raises `INTERVAL_DIVIDED_BY_ZERO`); `floatingDecline` admits `DivideDTInterval`.
 Spark's `IntervalMathUtils.divide(micros, Double)` is `roundToLong(micros / num, HALF_UP)` after
 `checkDivisor(num == 0)`, a quotient past the long being
 `INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION` and a NaN quotient Guava's bare error. Two coverage
 rows (`dt / x`, `dt / f`) whose domain is `dtQuotientDomain`, the product's shape over
-`try_divide` (the count's whole-seconds bound first and alone), the census claim `dt_div_num`
-over `float` and `double`, `VarkaFloatingLaneSuite`'s zero, past-the-long and fitting divisors in
-both modes at level 2, and the compiler suite's levels. The emitter suite already ran both
-day-time forms (`checkDayTime`).
+`try_divide` (the count's whole-seconds bound first and alone), the census claim `dt_div_num` over
+`float` and `double`, `VarkaFloatingLaneSuite`'s zero, past-the-long and fitting divisors in both
+modes at level 2, and the compiler suite's levels. The emitter suite already ran both day-time
+forms (`checkDayTime`). Added 18 December 2026, after merging master (342e's review fixes, #2223):
+the `dt / x` sections of `VarkaFloatingArithmeticBaselineBenchmark` are `WHOLE` at emit level 2 by
+their settings; the unknown-level decline test of the session suite now also assumes an unknown
+level, as the product's does. 342r measures them.
 
 ### 5.6 Step 4's second piece, the interval forms (20 November 2026)
 
@@ -1695,7 +1696,7 @@ at every named emit level by `floatingProduct` over the long lane, and decline a
 level (343L's known limit). `dayTimeMultiply` hands a floating factor to `floatingProduct`;
 `floatingDecline` admits `MultiplyDTInterval`; `VarkaEmitterIntervalScaleSuite` gains
 `dayTimeAtAvx2`; two coverage rows (`dt * x`, `dt * f`) and the census claim
-`dt_times_num` over `float` and `double`. The day-time quotient stays declined (342f).
+`dt_times_num` over `float` and `double`. The day-time quotient is 342f's.
 
 Updated 16 December 2026, after 343b2b (#2193) merged: the branch is `varka-342e-dt-product`, merged
 with master. It uses the merged `D2L` and `L2D` as they are, with no copy of its own; under

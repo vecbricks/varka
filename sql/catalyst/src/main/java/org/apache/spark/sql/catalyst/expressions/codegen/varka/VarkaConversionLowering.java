@@ -77,7 +77,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  *   {@code -XX:UseAVX=2} at 128 and 256 bits ({@code plans/m8/results/VARKA-600}).</li>
  *   <li>{@code D2L}, and {@code F2L} after an exact {@code F2D}, under {@code SPLIT} and
  *   {@code XOR_SPLIT}: the integer assembled from the bits ({@link #emitAssembly}), whole-range
- *   and with no mask (`VARKA-343.md` 2.3).</li>
+ *   and with no mask (`VARKA-343.md` 2.3). A math port's reduction {@code k} is {@code D2I} then
+ *   {@code I2L} instead ({@link #takesIntForm}) where the kernel bakes two or four long
+ *   lanes.</li>
  *   <li>The same under {@link WideConversionForm#MAGIC}, except a math port's reduction {@code k}
  *   (which takes the assembly above): the truncated magic of {@link #emitTruncatedMagic},
  *   under a guard that declines a batch with a live lane past {@code |x| <= 2^51}, NaN and the
@@ -140,8 +142,10 @@ final class VarkaConversionLowering {
   static final int WINDOWED_FAST_CALLS = 4;
   /** Both of {@link NarrowConversionForm#WINDOWED}'s arms, which share its method. */
   static final int WINDOWED_CALLS = WINDOW_CALLS + WINDOWED_FAST_CALLS + ODD_CALLS;
-  static final int ASSEMBLY_CALLS = 38;
-  static final int TRUNCATED_MAGIC_CALLS = 22;
+  static final int ASSEMBLY_CALLS = 41;
+  static final int TRUNCATED_MAGIC_CALLS = 23;
+  /** The int form of a math port's reduction {@code k}: {@code D2I} then {@code I2L}. */
+  static final int INT_FORM_CALLS = 2;
 
   /** {@link NarrowConversionForm#SCALAR}'s calls at {@code lanes} long lanes: a read and an
    *  insert a lane, and the zero vector. */
@@ -151,8 +155,35 @@ final class VarkaConversionLowering {
 
   /** Whether {@code n} takes an AVX2 form: Slots, the refusals and the emission all ask. */
   static boolean takesWideForm(Analysis analysis, ConvertLane n) {
-    return analysis.options.convertsFallBack() && (toLong(n)
+    return takesWideForm(analysis.options, n);
+  }
+
+  /** {@link #takesWideForm(Analysis, ConvertLane)} from the options the budget weighs with. */
+  static boolean takesWideForm(VarkaEmitOptions options, ConvertLane n) {
+    return options.convertsFallBack() && (toLong(n) && !takesIntForm(options, n)
         || n.child().laneType() == LaneType.LONG && n.target().isFloating());
+  }
+
+  /**
+   * Whether {@code n} is a math port's reduction {@code k} that takes {@code D2I} then
+   * {@code I2L}, as the C's {@code int k} is: two vector instructions on every AVX2 host in
+   * place of the whole-range assembly. The kept lanes have {@code |k| < 2^11}, and the lanes
+   * where {@code D2I} saturates or a NaN gives 0 are the ones the port's blends replace, as they
+   * replace the assembly's. Taken only where {@code D2L} is no instruction (level 2) and the
+   * kernel bakes two or four long lanes: the int species of the kernel's width is then 128 or
+   * 256 bits. At eight lanes it would be the 512-bit species of twice the long lane count, half
+   * of it padding, which answered wrong bits on AVX-512 hosts (row 716, {@code VARKA-728}), and
+   * an unbaked width may be that one, so both keep the assembly.
+   */
+  static boolean takesIntForm(Analysis analysis, ConvertLane n) {
+    return takesIntForm(analysis.options, n);
+  }
+
+  /** {@link #takesIntForm(Analysis, ConvertLane)} from the options alone. */
+  static boolean takesIntForm(VarkaEmitOptions options, ConvertLane n) {
+    int lanes = Lane.emitLanes(options, Lane.LONG);
+    return options.convertsFallBack() && toLong(n) && n.portK()
+        && n.child().laneType() == LaneType.DOUBLE && (lanes == 2 || lanes == 4);
   }
 
   /** Whether {@code n} converts a floating lane to the long one, {@code F2L} or {@code D2L}. */
@@ -163,12 +194,18 @@ final class VarkaConversionLowering {
   /**
    * Whether {@code n} is a bounded form, the {@code L2D} or the {@code D2L} magic, whose guard
    * declines a batch past 2^51. A math port's reduction {@code k} never is: its argument is NaN,
-   * infinite or huge on the lanes the port's finish answers, so it takes the assembly.
+   * infinite or huge on the lanes the port's finish answers, so it takes the assembly or, at
+   * two or four baked long lanes, the int form ({@link #takesIntForm}).
    */
   static boolean takesMagic(Analysis analysis, ConvertLane n) {
-    return takesWideForm(analysis, n)
+    return takesMagic(analysis.options, n);
+  }
+
+  /** {@link #takesMagic(Analysis, ConvertLane)} from the options the budget weighs with. */
+  static boolean takesMagic(VarkaEmitOptions options, ConvertLane n) {
+    return takesWideForm(options, n)
         && (n.target() == LaneType.DOUBLE || toLong(n) && !n.portK())
-        && analysis.options.wideConversionForm() == WideConversionForm.MAGIC;
+        && options.wideConversionForm() == WideConversionForm.MAGIC;
   }
 
   /**
