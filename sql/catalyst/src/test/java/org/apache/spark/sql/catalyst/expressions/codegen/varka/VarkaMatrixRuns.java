@@ -349,10 +349,38 @@ public final class VarkaMatrixRuns {
     return magic ? "2.0E15" : "9.0E18";
   }
 
-  /** {@code domain}, recorded at the defaults' bound, with this run's ({@code BASE}'s) bound. */
-  public static String atRunBigintCastBound(String domain) {
-    return domain.replace(bigintCastBound(CREDIT), bigintCastBound(credited(BASE)));
+  /**
+   * A day-time interval's whole-second bound under {@code o}, for a row that converts its
+   * microseconds to a double: inside MAGIC's 2^51-microsecond window (2.2E9 seconds), or past
+   * every interval (the long's 9.2E12 seconds).
+   */
+  public static String intervalSecondsBound(VarkaEmitOptions o) {
+    boolean magic = o.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC;
+    return magic ? "2.2E9" : "9.3E12";
   }
+
+  /**
+   * {@code domain}, recorded at the defaults' bounds, with this run's ({@code BASE}'s) bounds:
+   * the BIGINT cast's and the interval's seconds.
+   */
+  public static String atRunBigintCastBound(String domain) {
+    String at = domain.replace(bigintCastBound(CREDIT), bigintCastBound(credited(BASE)));
+    if (credited(BASE).wideConversionForm() != VarkaEmitOptions.WideConversionForm.MAGIC) {
+      return at;
+    }
+    // The day-time product's recorded domain is Spark's; under MAGIC the bounded L2D tests the
+    // count first, whatever the factor holds, and the D2L the product: the count's bound stands
+    // alone, so a count past the window beside a null factor is outside, not unknown.
+    String b = intervalSecondsBound(credited(BASE));
+    return DT_PRODUCT.matcher(at).replaceAll(m -> java.util.regex.Matcher.quoteReplacement(
+        "CAST(dt AS BIGINT) BETWEEN -" + b + " AND " + b + " AND if(dt IS NULL OR " + m.group(1)
+            + " IS NULL, NULL, try_multiply(dt, " + m.group(1) + ") IS NOT NULL AND CAST("
+            + "try_multiply(dt, " + m.group(1) + ") AS BIGINT) BETWEEN -" + b + " AND " + b
+            + ")"));
+  }
+
+  private static final java.util.regex.Pattern DT_PRODUCT = java.util.regex.Pattern.compile(
+      "if\\(dt IS NULL OR (\\w+) IS NULL, NULL, try_multiply\\(dt, \\1\\) IS NOT NULL\\)");
 
   /**
    * Whether {@code reason} is the kernel plan's refusal of a conversion at the unknown level.

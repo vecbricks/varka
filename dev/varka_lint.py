@@ -330,7 +330,7 @@ def rule_ci_module(ch):
 
 def option_names():
     """The emit options, and the matrix's other axes (arrowBatchSize, say)."""
-    names = set(re.findall(r'new\s+\w+\(\s*"(\w+)"', read(OPTIONS_FILE)))
+    names = set(re.findall(r'new\s+\w+(?:<>)?\(\s*"(\w+)"', read(OPTIONS_FILE)))
     names.update(re.findall(r'static final String \w+ = "(\w+)"', read(MATRIX_RUNS)))
     return names
 
