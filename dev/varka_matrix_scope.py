@@ -23,13 +23,12 @@ Five modes, all called by `.github/workflows/varka-option-matrix.yml`:
   dev/varka_matrix_scope.py BASE HEAD --suites
 
 prints the suites the diff from `BASE` to `HEAD` adds or changes (and those a changed skip-list
-line names), one per line, the list the
-workflow's "Find the changed suites" step hands to the planner's first stage. A change to the
-option table or the matrix's own classes names `VarkaMatrixSuite`, as `dev/varka_ops/pre-pr.sh`'s
-`pick_suites` does. A change to the proof renderer `VarkaProofFiles.java` names
-`VarkaProofFilesSuite` and the suites that call it, and one to a top-level
-`sql/varka/proofs/*.smt2` names `VarkaProofFilesSuite` (the local gate's picker does neither). A
-diff that fails names nothing, so no suite runs first.
+line names, or that name a changed benchmark class), one per line, the list the workflow's "Find
+the changed suites" step hands to the planner's first stage. A change to the option table or the
+matrix's own classes names `VarkaMatrixSuite`, as `dev/varka_ops/pre-pr.sh`'s `pick_suites` does.
+A change to the proof renderer `VarkaProofFiles.java` names `VarkaProofFilesSuite` and the suites
+that call it, and one to a top-level `sql/varka/proofs/*.smt2` names `VarkaProofFilesSuite` (the
+local gate's picker does neither). A diff that fails names nothing, so no suite runs first.
 
   dev/varka_matrix_scope.py BASE HEAD --kind
 
@@ -40,9 +39,11 @@ matrix's files), since then no configuration can turn a test red that the Build 
 `changed` when every other path is a suite, a proof the proof suite reads, or the skip list
 `sql/varka/matrix/skips.tsv` (`--suites` then names the suites its changed lines name), so that
 the changed suites' bins cover it. Benchmark-only paths (`BENCH`: `sql/varka/bench/`, the engine's
-JMH sources and results, a `*Benchmark` class under `src/test`, a `benchmarks/*.txt` result) count
-as documentation: no bin runs them. Anything else - a shared test helper, a test resource, data
-a suite reads, a deleted file - prints `full`, as do an empty diff and a diff that fails. The diff
+JMH sources and results, a `*Benchmark` class under `src/test` that no suite names, a
+`benchmarks/*.txt` result) count as documentation: no bin runs them. A benchmark class a suite
+names (`VarkaDecimalPairSpikeSuite` calls `VarkaDecimalPairSpikeBenchmark.checkAll`) is `changed`,
+and `--suites` names those suites. Anything else - a shared test helper, a test resource, data a
+suite reads, a deleted file - prints `full`, as do an empty diff and a diff that fails. The diff
 here counts deletions, which `--suites` leaves out.
 
   dev/varka_matrix_scope.py PLAN.json --scope changed|full|none
@@ -149,7 +150,8 @@ NONE = re.compile(r"\.md$|^docs/|^dev/|^\.github/")
 # Benchmark-only code and its results: the `sql/varka/bench` module and the engine's JMH sources
 # and results, a benchmark class under any `src/test`, and a `benchmarks/` results file. No bin
 # runs them (the matrix runs the `*Suite` classes of catalyst and core), so a diff of them alone
-# needs no matrix bin, as NONE's paths. The bench module's own `src/main` and `pom.xml` are
+# needs no matrix bin, as NONE's paths, except a `src/test` class that a suite names, which that
+# suite runs (`bench_users`). The bench module's own `src/main` and `pom.xml` are
 # exempt from FULL: only that module reads them.
 BENCH = re.compile(
     r"^sql/varka/bench/|^sql/varka/engine/(benchmarks/|src/jmh/)"
@@ -231,17 +233,53 @@ def skip_suites(base, head, cwd=None):
     return sorted(out)
 
 
-def kind(paths, deleted=()):
+def bench_users(base_ref, head, paths, cwd=None):
+    """The suites that name a changed benchmark class under `src/test`: {path: [suites]}, for the
+    paths a suite uses only. A suite may call a benchmark class's kernels (`checkAll`), so a
+    change to the class needs that suite's bins. A failed `git grep` that is not a plain
+    no-match names every path as used by an unknown suite (`[""]`): the safe side."""
+    out = {}
+    for path in paths:
+        if not BENCH.search(path) or "/src/test/" not in path:
+            continue
+        name = re.sub(r"\.(scala|java)$", "", path.rsplit("/", 1)[-1])
+        got = subprocess.run(
+            ["git", "grep", "-l", "-w", name, head, "--", "*Suite.scala", "*Suite.java"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+        )
+        if got.returncode not in (0, 1):
+            out[path] = [""]
+            continue
+        found = set()
+        for line in got.stdout.splitlines():
+            m = SUITE.match(line.split(":", 1)[-1])
+            if m:
+                found.add(m.group(1))
+        if found:
+            out[path] = sorted(found)
+    return out
+
+
+def kind(paths, deleted=(), used=()):
     """The scope `paths` need: `full`, `changed` or `none`. A failed diff (`None`), an empty one,
     and any deleted path outside NONE and BENCH are `full`: the changed suites cannot vouch for
-    them."""
-    if not paths or any(FULL.search(p) and not BENCH.search(p) for p in paths):
+    them. A benchmark class in `used` (a suite names it, see `bench_users`) is not benchmark-only:
+    its suites vouch for it, as for a suite, and a deleted one is `full`."""
+    used = set(used)
+
+    def bench(p):
+        return BENCH.search(p) and p not in used
+
+    if not paths or any(FULL.search(p) and not bench(p) for p in paths):
         return "full"
-    rest = [p for p in paths if not (NONE.search(p) or BENCH.search(p))]
+    rest = [p for p in paths if not (NONE.search(p) or bench(p))]
     if not rest:
         return "none"
     if any(
-        p in deleted or not (SUITE.match(p) or PROOF_FILES.search(p) or p == SKIPS) for p in rest
+        p in deleted or not (SUITE.match(p) or PROOF_FILES.search(p) or p == SKIPS or p in used)
+        for p in rest
     ):
         return "full"
     return "changed"
@@ -1003,6 +1041,40 @@ class SuitesSelfTest(unittest.TestCase):
         self.assertEqual(out.split(), ["BSuite", "CSuite"])
         self.assertEqual(skip_suites(head, "no-such-rev", cwd=self.repo), [])
 
+    def test_a_benchmark_class_adds_the_suites_that_name_it(self):
+        bench = self.cat + "PairBenchmark.java"
+        base = self.commit(
+            {
+                bench: "a",
+                self.cat + "PairSuite.java": "PairBenchmark.checkAll();",
+                self.core + "OtherSuite.java": "see PairBenchmarkNot only",
+                self.cat + "LoneBenchmark.java": "a",
+            }
+        )
+        head = self.commit({bench: "b", self.cat + "LoneBenchmark.java": "b"})
+        paths = changed_paths(base, head, cwd=self.repo)
+        used = bench_users(base, head, paths, cwd=self.repo)
+        self.assertEqual(used, {bench: ["PairSuite"]})
+        self.assertEqual(kind(paths, used=used), "changed")
+        out = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve()), base, head, "--suites"],
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+        ).stdout
+        self.assertEqual(out.split(), ["PairSuite"])
+        kinds = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve()), base, head, "--kind"],
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+        ).stdout
+        self.assertEqual(kinds.split(), ["changed"])
+        lone = changed_paths(
+            head, self.commit({self.cat + "LoneBenchmark.java": "c"}), cwd=self.repo
+        )
+        self.assertEqual(kind(lone, used=bench_users(base, "HEAD", lone, cwd=self.repo)), "none")
+
     def test_a_proof_change_adds_the_proof_files_suite_once(self):
         head = self.commit(
             {"sql/varka/proofs/decimal_scale.smt2": "a", "sql/varka/proofs/casts.smt2": "a"}
@@ -1163,6 +1235,12 @@ class KindSelfTest(unittest.TestCase):
         self.assertEqual(kind(paths + [suite]), "changed")
         self.assertEqual(kind([paths[6]], deleted={paths[6]}), "none")
 
+    def test_a_benchmark_class_a_suite_names_runs_with_that_suite(self):
+        path = "sql/catalyst/src/test/java/org/a/PairBenchmark.java"
+        self.assertEqual(kind([path], used={path}), "changed")
+        self.assertEqual(kind([path], deleted={path}, used={path}), "full")
+        self.assertEqual(kind([path, "a.md"]), "none")
+
     def test_what_looks_like_a_benchmark_but_is_not_stays_full(self):
         for path in (
             "sql/catalyst/src/main/java/org/a/JoinBenchmark.java",
@@ -1214,7 +1292,8 @@ def main(argv, cwd=None):
         paths = all_paths(args.base, args.head, cwd=cwd)
         kept = changed_paths(args.base, args.head, cwd=cwd) if paths is not None else None
         deleted = set(paths or []) - set(kept or [])
-        print(kind(paths, deleted) if kept is not None else "full")
+        used = bench_users(args.base, args.head, paths or [], cwd=cwd)
+        print(kind(paths, deleted, used) if kept is not None else "full")
         return 0
     if argv[:1] == ["--select"]:
         args = list(argv)
@@ -1266,6 +1345,8 @@ def main(argv, cwd=None):
         names = set(suites(paths or []))
         if SKIPS in (paths or []):
             names.update(skip_suites(args.base, args.head, cwd=cwd))
+        for users in bench_users(args.base, args.head, paths or [], cwd=cwd).values():
+            names.update(u for u in users if u)
         for name in sorted(names):
             print(name)
         return 0
