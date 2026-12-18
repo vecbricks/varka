@@ -317,6 +317,28 @@ public final class VarkaSinCosPortSuite {
   }
 
   @Test
+  @DisplayName("the reference's mixed-lane evaluation of a port tree keeps each lookup's "
+      + "narrowed AND index and answers Math's bits (VARKA-774, VarkaCoverageCompositionFuzzSuite)")
+  void mixedLaneReferenceKeepsTheLookupIndex() {
+    double[] xs = {0.7, -3.0, 1e-9, 12345.678, 1e300, Double.NaN};
+    for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
+      assumeTrue(VarkaMathPort.answersSparksCall(fn), fn + "'s port is not Math's bits here");
+      Built built = build(fn);
+      for (double x : xs) {
+        var got = VarkaReference.mixedValue(built.root(),
+            new long[] {Double.doubleToRawLongBits(x), 0L}, new boolean[] {false, false},
+            new int[0], built.lits());
+        assertTrue(got.isPresent(), fn + "(" + x + ") is null");
+        assertEquals(Double.doubleToRawLongBits(math(fn).applyAsDouble(x)), got.getAsLong(),
+            fn + "(" + x + ")");
+      }
+      var none = VarkaReference.mixedValue(built.root(), new long[] {0L, 0L},
+          new boolean[] {true, false}, new int[0], built.lits());
+      assertTrue(none.isEmpty(), fn + " of a null row is not null");
+    }
+  }
+
+  @Test
   @DisplayName("the tree is a finish of the port body, has no D2L and four total lookups")
   void treeShape() {
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
