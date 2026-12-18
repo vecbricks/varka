@@ -136,7 +136,8 @@ public final class VarkaCoverageHarnessSuite {
         rows.add(new Row(e.get("sql").asText(), e.get("executable").asText(),
             e.get("family").asText(), e.get("form").asText(),
             Optional.ofNullable(domain).map(JsonNode::asText).filter(d -> !d.isEmpty())
-                .map(VarkaMatrixRuns::atRunBigintCastBound).filter(d -> !d.isEmpty())));
+                .map(d -> VarkaMatrixRuns.atRunDomain(e.get("sql").asText(), d))
+                .filter(d -> !d.isEmpty())));
       }
       return rows;
     } catch (IOException e) {
@@ -770,6 +771,7 @@ public final class VarkaCoverageHarnessSuite {
     // The list is read only by guarded rows' tests, so an entry for a row the table lacks, or for
     // an unguarded row, could never go stale.
     var unread = VarkaDomains.TOTAL.keySet().stream()
+        .filter(sql -> !VarkaMatrixRuns.domainDropped(sql))
         .filter(sql -> guardedRows().stream().noneMatch(r -> r.sql().equals(sql))).toList();
     assertTrue(unread.isEmpty(), "total domains no guarded row's test reads: " + unread);
   }

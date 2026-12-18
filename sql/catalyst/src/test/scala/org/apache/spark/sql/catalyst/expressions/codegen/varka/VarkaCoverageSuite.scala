@@ -893,6 +893,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   // run's bound (XOR_SPLIT's is the long's).
   private val bigintCastBound: String = VarkaMatrixRuns.bigintCastBound(VarkaMatrixRuns.CREDIT)
 
+  // The long's end as a double, 2^63: a TRY cast nulls a lane at or past it (or below its negation,
+  // which is inside), so such a lane never meets the bounded form's window.
+  private val longEnd: String = "9.223372036854776E18"
+
   // The coverage rows, split across `coverageRows1` .. `coverageRows8` (VARKA-751). One `Seq`
   // holding every row compiles into this class's constructor, and a JVM method may not pass
   // 64 KB of bytecode ("Method too large"). Each method below holds a run of whole families, in
@@ -2247,12 +2251,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "holding a value past the long range, LEGACY saturates",
         domain = Some(s"x BETWEEN -$bigintCastBound AND $bigintCastBound")),
       Row("try_cast(x AS BIGINT)", "null past the long range and at a NaN; 2^63 saturates as "
-        + "Spark reads Long.MaxValue; the truncated magic declines a batch past 2^51",
-        domain = Some(s"x BETWEEN -$bigintCastBound AND $bigintCastBound")),
+        + "Spark reads Long.MaxValue; the truncated magic declines a batch with a live lane "
+        + "between 2^51 and the long's end, and a lane past the long's end is null",
+        domain = Some(s"x BETWEEN -$bigintCastBound AND $bigintCastBound OR x >= $longEnd "
+          + s"OR x < -$longEnd OR isnan(x)")),
       Row("CAST(f AS BIGINT)", "the float widened exactly, then the same",
         domain = Some(s"f BETWEEN -${bigintCastBound}F AND ${bigintCastBound}F")),
       Row("try_cast(f AS BIGINT)", "the float twin",
-        domain = Some(s"f BETWEEN -${bigintCastBound}F AND ${bigintCastBound}F")))),
+        domain = Some(s"f BETWEEN -${bigintCastBound}F AND ${bigintCastBound}F OR f >= ${longEnd}F "
+          + s"OR f < -${longEnd}F OR isnan(f)")))),
     // Conditions of two kinds in one kernel (VARKA-343 2.2.1): each condition off the meeting
     // lane - LONG, else DOUBLE, else INT, else FLOAT - crossed to it, by VectorMask.cast at one
     // width and through the mask's word between the widths; Spark's inferred null tests among

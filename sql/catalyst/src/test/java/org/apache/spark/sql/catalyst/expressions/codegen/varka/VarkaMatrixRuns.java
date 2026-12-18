@@ -343,9 +343,19 @@ public final class VarkaMatrixRuns {
   /** The defaults at {@link #CREDIT_USE_AVX}: what the records compile under. */
   public static final VarkaEmitOptions CREDIT = credited(VarkaEmitOptions.DEFAULTS);
 
+  /**
+   * Whether {@code o} takes the bounded forms: {@code wideConversionForm=MAGIC}, the default,
+   * where the converts fall back (levels 1 and 2). From level 3 one instruction converts every
+   * value and no window stands, whatever the option holds.
+   */
+  public static boolean boundedForms(VarkaEmitOptions o) {
+    return o.convertsFallBack()
+        && o.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC;
+  }
+
   /** A BIGINT cast's domain bound under {@code o}: inside MAGIC's 2^51 window, or the long's. */
   public static String bigintCastBound(VarkaEmitOptions o) {
-    boolean magic = o.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC;
+    boolean magic = boundedForms(o);
     return magic ? "2.0E15" : "9.0E18";
   }
 
@@ -355,29 +365,47 @@ public final class VarkaMatrixRuns {
    * every interval (the long's 9.2E12 seconds).
    */
   public static String intervalSecondsBound(VarkaEmitOptions o) {
-    boolean magic = o.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC;
+    boolean magic = boundedForms(o);
     return magic ? "2.2E9" : "9.3E12";
   }
 
   /**
    * The domain of a row that converts a long to a double and has no other guard: the bounded
    * {@code L2D}'s window, {@code |v| <= 2^51}. It stands under {@code wideConversionForm=MAGIC},
-   * the default; any other form converts every long, so {@link #atRunBigintCastBound} drops it.
+   * the default; any other form converts every long, so {@link #atRunDomain} drops it.
    */
   public static final String LONG_WINDOW_DOMAIN =
       "l BETWEEN -2251799813685248 AND 2251799813685247";
+
+  /**
+   * The rows whose one guard is the bounded forms' window: a long converted to a double, and a
+   * {@code try_cast} to {@code BIGINT}, whose own range guard only nulls a lane. Another form
+   * guards nothing there, so the recorded domain stands only where {@link #boundedForms} holds.
+   */
+  private static final Set<String> WINDOW_ONLY_ROWS =
+      Set.of("CAST(l AS DOUBLE)", "try_cast(x AS BIGINT)", "try_cast(f AS BIGINT)");
+
+  /**
+   * The row {@code sql}'s recorded {@code domain} as this run holds it: {@link
+   * #atRunBigintCastBound} of it, or empty where the row's only guard is a window this run's
+   * forms do not take.
+   */
+  public static String atRunDomain(String sql, String domain) {
+    return domainDropped(sql) ? "" : atRunBigintCastBound(domain);
+  }
+
+  /** Whether this run's forms leave the row {@code sql} with no guard, so with no domain. */
+  public static boolean domainDropped(String sql) {
+    return WINDOW_ONLY_ROWS.contains(sql) && !boundedForms(credited(BASE));
+  }
 
   /**
    * {@code domain}, recorded at the defaults' bounds, with this run's ({@code BASE}'s) bounds:
    * the BIGINT cast's and the interval's seconds.
    */
   public static String atRunBigintCastBound(String domain) {
-    if (domain.equals(LONG_WINDOW_DOMAIN)
-        && credited(BASE).wideConversionForm() != VarkaEmitOptions.WideConversionForm.MAGIC) {
-      return "";
-    }
     String at = domain.replace(bigintCastBound(CREDIT), bigintCastBound(credited(BASE)));
-    if (credited(BASE).wideConversionForm() != VarkaEmitOptions.WideConversionForm.MAGIC) {
+    if (!boundedForms(credited(BASE))) {
       return at;
     }
     // The day-time product's recorded domain is Spark's; under MAGIC the bounded L2D tests the

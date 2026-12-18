@@ -758,7 +758,13 @@ public final class VarkaGuardSpecs {
           // IEEE bounds (VARKA-343) and the MAGIC D2L's window |x| <= 2^51; NaN is inside it.
           double d = g.laneType() == LaneType.FLOAT
               ? Float.intBitsToFloat(v.intValue()) : Double.longBitsToDouble(v.longValue());
-          yield VarkaReference.outside(g, v.longValue()) || d < -0x1.0p51 || d > 0x1.0p51;
+          boolean pastWindow = d < -0x1.0p51 || d > 0x1.0p51;
+          // A nulling guard (TRY) clears a lane past the IEEE bounds before the window is
+          // tested, and the window binds live lanes only: such a lane answers with its null.
+          if (g.mode() == Overflow.NULL) {
+            yield !VarkaReference.outside(g, v.longValue()) && pastWindow;
+          }
+          yield VarkaReference.outside(g, v.longValue()) || pastWindow;
         }
         yield outside(v, b);
       }
