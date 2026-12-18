@@ -475,18 +475,20 @@ public final class VarkaMathDispatchSuite {
   @DisplayName("a finish of a one-operand call holds its operand twice, takes only a call, and "
       + "keeps the port's chain cap")
   void oneOperandFinishInvariants() {
-    VarkaVectorIR finish = dispatched().root();
-    var other = new ColumnRef(1, LaneType.DOUBLE);
-    MathFinish f = (MathFinish) finish;
-    assertThrows(RuntimeException.class,
-        () -> new MathFinish(MathFn.SINH, f.rare(), f.vector(), X, other));
-    assertThrows(RuntimeException.class,
-        () -> MathFinish.unary(MathFn.SQRT, f.rare(), f.vector(), X));
-    // The binary finish's 128-level cap is pow's alone: sinh's tree keeps the port cap.
-    assertEquals(VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH,
-        VarkaEmitBudget.chainDepthCap(portBase(), finish));
-    // Rebuilding a node over its own children is the node, the operand still held twice.
-    assertEquals(finish, VarkaVectorIR.withChildren(finish, VarkaVectorIR.childrenOf(finish)));
+    for (MathFn fn : new MathFn[] {MathFn.SINH, MathFn.EXP}) {
+      VarkaVectorIR finish = dispatched(fn).root();
+      var other = new ColumnRef(1, LaneType.DOUBLE);
+      MathFinish f = (MathFinish) finish;
+      assertThrows(RuntimeException.class,
+          () -> new MathFinish(fn, f.rare(), f.vector(), X, other));
+      assertThrows(RuntimeException.class,
+          () -> MathFinish.unary(MathFn.SQRT, f.rare(), f.vector(), X));
+      // The binary finish's 128-level cap is pow's alone: a one-operand tree keeps the port cap.
+      assertEquals(VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH,
+          VarkaEmitBudget.chainDepthCap(portBase(), finish), fn.toString());
+      // Rebuilding a node over its own children is the node, the operand still held twice.
+      assertEquals(finish, VarkaVectorIR.withChildren(finish, VarkaVectorIR.childrenOf(finish)));
+    }
   }
 
   @Test

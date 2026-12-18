@@ -2093,7 +2093,8 @@ otherwise than its sheet.
   literal order are the same: both share `expBody`). It rides the existing emit option
   `mathPortDispatch` (`VarkaMathCompiler.dispatches`), which now builds `sinh` and `exp`, each
   whether or not its own port flag is on, behind the same gate: JDK 25, a baked double lane
-  count, no 64-bit mask fallback, `cse`, the budgets, and a level with a D2L instruction. No new
+  count, no 64-bit mask fallback, `cse` and the budgets, at level 2 as at 3 (master's VARKA-761c
+  forms the reduction's k as `D2I` then `I2L` there, so the `D2L` that boxed is gone). No new
   option, so `option-classes.tsv` gains the selector `!MathFn.EXP` on the existing row.
   `exp` of a literal is folded by Catalyst before Varka sees it, so no literal guard of
   `pow`'s kind exists; a vector with every lane rare pays the common path and the calls, as
@@ -2103,6 +2104,6 @@ otherwise than its sheet.
 
   What this part did not do: it built, ran and measured nothing locally (the owner moved
   verification to CI on 17 December 2026); the Build and the option matrix are its verification,
-  and the EPYC 7763 and 9V45 benchmark runs are dispatched after merge. Under `-XX:UseAVX=2` the
-  reduction's `D2L` boxes until `varka-port-int-k` lands, so the compiler keeps the call there
-  and the 0 B check at level 2 waits for it; `reduce` is not touched.
+  and the EPYC 7763 and 9V45 benchmark runs are dispatched after merge. The compiler builds the
+  finish at level 2 as at 3, and the 0 B check at level 2 is `expAllocatesNothing`'s;
+  `reduce` is not touched.

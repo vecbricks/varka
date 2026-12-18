@@ -533,6 +533,8 @@ public final class VarkaMathCompilerSuite {
       + "body, with or without their own port flag, and without it to the call")
   void dispatchSelectsTheFinish() {
     assumeTrue(VarkaMathPort.bakesCallLanes(portBase()), "no baked double lane count");
+    assumeTrue(VarkaMathPort.answersSparksCall(MathFn.SINH)
+        || VarkaMathPort.answersSparksCall(MathFn.EXP), "neither port is Spark's bits here");
     for (MathFn fn : List.of(MathFn.SINH, MathFn.EXP)) {
       if (!VarkaMathPort.answersSparksCall(fn)) {
         continue;

@@ -311,8 +311,10 @@ final class VarkaMathCompiler {
    * {@link VarkaEmitOptions#convertsFallBack()} holds the body's reduction forms {@code k} by
    * {@code D2I} then {@code I2L}, two instructions on every AVX2 host, where the {@code D2L} the
    * Vector API runs as its Java loop boxed (VARKA-760, 56 bytes a row under
-   * {@code -XX:UseAVX=2}). {@code atan2}'s dispatched form is
-   * decided in {@link #dispatchesAtan2}.
+   * {@code -XX:UseAVX=2}). Neither has a guard on an operand literal ({@code exp} of a literal
+   * is folded by Catalyst, and {@code sinh}'s dispatch pays a vector of rare lanes the common
+   * path and the calls). {@code atan2}'s dispatched form does not pass through here:
+   * {@link #dispatchesAtan2} decides it, with its literal guard.
    */
   private static boolean dispatches(MathFn fn, VarkaEmitOptions options) {
     return (fn == MathFn.SINH || fn == MathFn.EXP) && options.mathPortDispatch()

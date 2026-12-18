@@ -500,8 +500,8 @@ public final class VarkaMathPort {
    * <p>Two compares are the IEEE forms the IR has, with the same masks as the library's: the
    * library's {@code x > O_THRESHOLD} is {@code O_THRESHOLD < x}, and its {@code IS_NAN} test is
    * {@code !(x == x)}, both false or true at exactly the same lanes, NaN included. The cast's
-   * {@code k} is {@link #reduce}'s: one {@code D2L} at every width, and {@code (double)k} by
-   * {@link #dk} without {@code L2D}.
+   * {@code k} is {@link #reduce}'s: one {@code D2L}, or {@code D2I} then {@code I2L} at a known
+   * level 2 as that method says, and {@code (double)k} by {@link #dk} without {@code L2D}.
    *
    * <p>A null {@code x} answers null because the arm each blend chooses for it reads {@code x}:
    * a condition over {@code x} is unknown there, so the lane takes the {@code otherwise} arm,
