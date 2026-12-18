@@ -482,9 +482,9 @@ public final class VarkaStripCallsSuite {
         StripInputs in = new StripInputs(i -> xPositive ? 1.0 + i % 7 : -1.0 - i % 7,
             i -> i % 50 == 17 ? 0.0 : 0.25 * (i % 5) - 0.5);
         // options() pins guardUnderArm on, so the guard is qualified by its arm whatever the
-        // matrix configuration is; guardUnderArmOff holds the off form.
-        boolean condemned = armTaken;
-        int status = condemned ? VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO : 0;
+        // matrix configuration is, and only a taken arm condemns; guardUnderArmOff holds the
+        // off form.
+        int status = armTaken ? VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO : 0;
         for (int lanes : new int[] {2, 4, 8}) {
           var strip = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(), 2, 0,
               options(lanes, true)));
@@ -497,7 +497,7 @@ public final class VarkaStripCallsSuite {
                 new boolean[1][length], in, status);
             long[][] b = runRaw(plain.kernel(), shape, length, i -> false,
                 new boolean[1][length], in, status);
-            if (!condemned) {
+            if (!armTaken) {
               assertArrayEquals(b[0], a[0], where + ": bits against the lane form");
             }
           } finally {
