@@ -224,7 +224,7 @@ final class VarkaDecimalCastCompiler {
   }
 
   /** The lane of {@code TINYINT}, {@code SMALLINT}, {@code INT} or {@code BIGINT}. */
-  private static Optional<LaneType> integralLane(DataType type) {
+  static Optional<LaneType> integralLane(DataType type) {
     if (DataTypes.ByteType.equals(type) || DataTypes.ShortType.equals(type)
         || DataTypes.IntegerType.equals(type) || DataTypes.LongType.equals(type)) {
       return VarkaTypes.lane(type);
@@ -360,7 +360,7 @@ final class VarkaDecimalCastCompiler {
   }
 
   /** An integral operand on the long lane: the long itself, or the value sign-extended. */
-  private static Optional<VarkaVectorIR> integralOperand(Cast c, LaneType lane,
+  static Optional<VarkaVectorIR> integralOperand(Cast c, LaneType lane,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     Optional<VarkaVectorIR> compiled = lane == LaneType.INT
         ? VarkaNodeCompiler.intOperand(c.child(), inputs, literals, sink)
@@ -454,6 +454,32 @@ final class VarkaDecimalCastCompiler {
       return VarkaDecimalCompiler.keepsDigits(f, to) || !canOverflow(f, to);
     }
     return claimsIntoDecimal(c) && !sourceCanOverflow(from, to);
+  }
+
+  /**
+   * Whether {@code c} is a cast of a {@code TINYINT}, {@code SMALLINT}, {@code INT} or
+   * {@code BIGINT} into a decimal wider than 18 digits whose integral digits hold every value of
+   * the source (3, 5, 10 and 19 of them): the cast keeps every digit in every eval mode, so
+   * Spark emits no check for it, it cannot null a valid row, and its pair is the source widened
+   * to a long and rescaled ({@code VarkaDecimalCompiler.integralPair}).
+   */
+  static boolean integralIntoWide(Cast c) {
+    if (!(c.dataType() instanceof DecimalType to) || to.precision() <= MAX_PRECISION) {
+      return false;
+    }
+    return integralLane(c.child().dataType()).map(lane ->
+        to.precision() - to.scale() >= valueDigits(lane)).orElse(false);
+  }
+
+  /** The most digits a value of the integral {@code lane} has, {@code Long.MIN_VALUE}'s 19. */
+  static int valueDigits(LaneType lane) {
+    return switch (lane) {
+      case BYTE -> 3;
+      case SHORT -> 5;
+      case INT -> 10;
+      case LONG -> 19;
+      case FLOAT, DOUBLE -> throw VarkaErrors.illegalArgument("no integral type on " + lane);
+    };
   }
 
   /**

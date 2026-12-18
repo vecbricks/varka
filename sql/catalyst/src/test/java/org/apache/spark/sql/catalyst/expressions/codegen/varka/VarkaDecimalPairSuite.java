@@ -1201,11 +1201,12 @@ public final class VarkaDecimalPairSuite {
   }
 
   @Test
-  @DisplayName("the null test of a BIGINT cast into the pair declines: its validity is left to the "
-      + "row engine")
+  @DisplayName("the null test of a computed BIGINT's cast into the pair declines: its validity "
+      + "is left to the row engine")
   void bigintCastNullTestDeclines() {
     var whole = new DecimalType(18, 0);
-    assertEquals("the validity of a cast to a decimal from a BIGINT is left to the row engine "
+    // The operand is a cast of a decimal, no column, so the column's own validity is not there.
+    assertEquals("the validity of a cast into a decimal from a computed or boolean operand "
         + "(VARKA-350)",
         decline("CAST(CAST(a AS BIGINT) AS DECIMAL(20, 0)) IS NULL", whole, whole));
   }

@@ -840,13 +840,32 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "if(d38s38 IS NOT NULL, d19, d3810) at DECIMAL(38, 10)"),
       Row("ifnull(d38s38, d19) >= d19"),
       Row("nvl(d38s38, d3810) >= d3810"),
-      Row("nullifzero(d38s38) >= d38s38"))),
+      Row("nullifzero(d38s38) >= d38s38"),
+      // An integral column beside a wide decimal (VARKA-359c): the common type is wider than 18
+      // digits, so the column's cast is the pair of the long widened and rescaled, and its
+      // validity is the column's, which a choice and a coalesce read. No guard in any mode.
+      Row("coalesce(d3810, i) >= d3810", "an INT column cast to DECIMAL(38, 10): the int "
+        + "widened, times 10^10"),
+      Row("coalesce(d19, y1) >= d19", "a TINYINT column cast to DECIMAL(19, 2)"),
+      Row("IF(d9 > 0.00, s1, d38) >= d38", "a SMALLINT branch cast to DECIMAL(38, 2)"),
+      Row("CASE WHEN d9 > 0.00 THEN i ELSE d19 END >= d19", "an INT branch cast to "
+        + "DECIMAL(19, 2)"),
+      Row("nvl2(d38b, i, d3810) > d38b", "if(d38b IS NOT NULL, i, d3810) at DECIMAL(38, 10)"),
+      Row("coalesce(l, d19) >= d19", "a BIGINT head, whose 19 digits fit the DECIMAL(22, 2) "
+        + "common type: valid where the column is"),
+      Row("ifnull(l, d3810) >= d3810", "a BIGINT head cast to DECIMAL(38, 10)"))),
     Family("DECIMAL rescale and cut values", predicates = false, Seq(
       Row("coalesce(d38s38, d19)", "DECIMAL(38, 21): d19 times 10^19, d38s38 cut by 17 digits"),
       Row("IF(d18 > 0.00, d38s0, d3810)", "DECIMAL(38, 0): d3810 cut by 10 digits"),
       Row("CASE WHEN d38 < 0.00 THEN d38s38 ELSE d19 END", "each branch cast to DECIMAL(38, 21)"),
       Row("ifnull(d38s38, d19)"),
-      Row("nvl2(d38s38, d19, d3810)", "DECIMAL(38, 10)"))))
+      Row("nvl2(d38s38, d19, d3810)", "DECIMAL(38, 10)"),
+      Row("coalesce(d3810, i)", "an INT column beside DECIMAL(38, 10): the int widened, times "
+        + "10^10 (VARKA-359c)"),
+      Row("IF(d18 > 0.00, s1, d38)", "a SMALLINT branch cast to DECIMAL(38, 2)"),
+      Row("CASE WHEN d38 < 0.00 THEN y1 ELSE d19 END", "a TINYINT branch cast to DECIMAL(19, 2)"),
+      Row("ifnull(l, d19)", "a BIGINT head cast to DECIMAL(22, 2), valid where the column is"),
+      Row("nvl2(d38b, i, d3810)", "an INT branch cast to DECIMAL(38, 10)"))))
 
   // Under wideConversionForm=MAGIC the BIGINT cast of a double or float is the bounded D2L, whose
   // guard declines a batch past 2^51 (about 2.25E15), so its domain lies inside that window.

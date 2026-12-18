@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -35,7 +36,6 @@ import scala.runtime.BoxedUnit;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Expression;
-import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataTypes;
@@ -81,13 +81,29 @@ public final class VarkaDecimalRescaleSweepSuite {
       "CASE WHEN c THEN a END");
 
   /**
-   * Forms over {@code a} beside an int and a bigint column. Reported, not asserted: they are
-   * outside the census's claim, and a few decline at the emitter's budget (a cut of 28 digits
-   * beside an int rescaled by 10^28) or for a choice's integral branch (VARKA-350).
+   * Forms over {@code a} beside an int and a bigint column. Asserted (VARKA-359c) to decline only
+   * at the emitter's budget, and only for {@link #BUDGET_FORMS}: an {@code INT} cast straight
+   * into a wide choice type ({@code coalesce(a, i)}, {@code CASE}, {@code nvl2}) and a
+   * {@code BIGINT} head of {@code coalesce} or {@code ifnull} fuse.
    */
   private static final List<String> INTEGRAL = List.of("a = i", "i < a", "a >= l", "l <=> a",
       "equal_null(a, l)", "coalesce(a, i)", "coalesce(l, a)", "if(c, a, l)",
-      "CASE WHEN c THEN i ELSE a END", "a BETWEEN i AND l", "ifnull(l, a)", "nvl2(c, a, i)");
+      "CASE WHEN c THEN i ELSE a END", "a BETWEEN i AND l", "ifnull(l, a)", "nvl2(c, a, i)",
+      "coalesce(a, y)", "if(c, s, a)");
+
+  /**
+   * The integral forms that still decline, as the chain-depth cap: a comparison of the widest
+   * scales beside an int, whose cut and rescale chain is deeper than the cap allows at every
+   * width (the residual {@code VARKA-359.md} 10.10 names, group C).
+   */
+  private static final List<String> BUDGET_FORMS = List.of("a = i", "i < a",
+      "a BETWEEN i AND l");
+
+  /** Output forms of {@link #BUDGET_FORMS} that decline, per mode, over the 32 types. */
+  private static final int INTEGRAL_BUDGET_OUTPUTS = 12;
+
+  /** Condition forms of {@link #BUDGET_FORMS} that decline, per mode, over the 32 types. */
+  private static final int INTEGRAL_BUDGET_CONDITIONS = 6;
 
   /** A form that is no boolean is compared with {@code a}, as a condition's operand. */
   private static String condition(String sql) {
@@ -159,7 +175,7 @@ public final class VarkaDecimalRescaleSweepSuite {
           total[0] += declined.size();
           assertEquals(2 * (OUTPUTS.size() * types.size() * types.size()
               + LITERALS.size() * types.size()), forms);
-          reportIntegral(types, ansi, loss);
+          checkIntegral(types, ansi, loss);
           return BoxedUnit.UNIT;
         });
       }
@@ -234,29 +250,47 @@ public final class VarkaDecimalRescaleSweepSuite {
     return atTwo + " (and at four long lanes: " + atFour + ")";
   }
 
-  /** Prints how many {@link #INTEGRAL} forms decline, over the types, as an output. */
-  private static void reportIntegral(List<DecimalType> types, boolean ansi, boolean loss) {
-    int declined = 0;
+  /**
+   * Holds the {@link #INTEGRAL} forms, as an output and under a comparison, to fusing but for
+   * {@link #BUDGET_FORMS}, which may decline for the budget and no other reason, and counts
+   * them against {@link #INTEGRAL_BUDGET_OUTPUTS} and {@link #INTEGRAL_BUDGET_CONDITIONS}.
+   */
+  private static void checkIntegral(List<DecimalType> types, boolean ansi, boolean loss) {
+    var stray = new ArrayList<String>();
+    int outputs = 0;
+    int conditions = 0;
     int forms = 0;
     for (var ta : types) {
       List<Attribute> columns = List.of(VarkaSqlResolve.column("a", ta),
           VarkaSqlResolve.column("c", DataTypes.BooleanType),
           VarkaSqlResolve.column("i", DataTypes.IntegerType),
-          VarkaSqlResolve.column("l", DataTypes.LongType));
+          VarkaSqlResolve.column("l", DataTypes.LongType),
+          VarkaSqlResolve.column("y", DataTypes.ByteType),
+          VarkaSqlResolve.column("s", DataTypes.ShortType));
       for (String sql : INTEGRAL) {
-        forms++;
-        NamedExpression entry = VarkaSqlResolve.named(
-            VarkaSqlResolve.parse(sql, seq(columns)), "o");
-        if (!VarkaExpressionCompiler.declines(
-            CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns),
-            VarkaMatrixRuns.CREDIT).isEmpty()) {
-          declined++;
+        forms += 2;
+        String out = outDecline(sql, columns);
+        String cond = condDecline(condition(sql), columns);
+        if (out != null) {
+          outputs++;
+        }
+        if (cond != null) {
+          conditions++;
+        }
+        for (String reason : Arrays.asList(out, cond)) {
+          if (reason != null && !(BUDGET_FORMS.contains(sql) && reason.startsWith(BUDGET))) {
+            stray.add(sql + " over " + ta.simpleString() + ": " + reason);
+          }
         }
       }
     }
-    System.out.println("  integral column beside a decimal, as an output (not asserted): ANSI "
-        + ansi + ", allowPrecisionLoss " + loss + ": " + forms + " forms, " + declined
-        + " declined");
+    System.out.println("  integral column beside a decimal: ANSI " + ansi
+        + ", allowPrecisionLoss " + loss + ": " + forms + " forms, " + outputs
+        + " outputs and " + conditions + " conditions decline");
+    assertTrue(stray.isEmpty(), () -> stray.size() + " integral forms decline outside the "
+        + "chain-depth cap, first " + stray.subList(0, Math.min(5, stray.size())));
+    assertEquals(INTEGRAL_BUDGET_OUTPUTS, outputs);
+    assertEquals(INTEGRAL_BUDGET_CONDITIONS, conditions);
   }
 
   private static List<String> concat(List<String> a, List<String> b) {
