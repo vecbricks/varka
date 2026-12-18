@@ -61,8 +61,8 @@
 # a common thing to say and has nothing to do with discarding a results file.
 #
 # --benchmark math runs Maths, the math surface (VARKA-633), writing
-# MathSurface-<label>-results.txt over its own table, varka_doubles: two DOUBLE columns, x
-# in [-10, 10) and u in (-1, 1). Its entries are the math functions Varka fuses, each held
+# MathSurface-<label>-results.txt over its own table, varka_doubles: three DOUBLE columns, x
+# in [-10, 10), u in (-1, 1) and p in (0, 20). Its entries are the math functions Varka fuses, each held
 # to --expect-fused on the Varka arm, so a stock arm times Spark's own call of the function
 # against Varka's kernel.
 #

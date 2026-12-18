@@ -78,7 +78,9 @@ public class MathsTest {
   @Test
   public void theTableHasTheShapeTheEntriesAssume() {
     Row r = spark.sql("SELECT count(*), count(x), count(u), min(x), max(x), min(u), max(u), "
-        + "count(CASE WHEN x IS NULL AND u IS NULL THEN 1 END) FROM varka_doubles").first();
+        + "count(CASE WHEN x IS NULL AND u IS NULL THEN 1 END), count(p), min(p), max(p), "
+        + "count(CASE WHEN p IS NULL AND (x IS NULL OR u IS NULL) THEN 1 END) "
+        + "FROM varka_doubles").first();
     assertEquals(1_000L, r.getLong(0));
     assertEquals(967L, r.getLong(1), "every 31st x is null: ids 0, 31, ..., 992");
     assertEquals(968L, r.getLong(2), "every 31st u is null: ids 15, 46, ..., 976");
@@ -86,9 +88,32 @@ public class MathsTest {
     assertTrue(r.getDouble(4) < 10.0 && r.getDouble(4) > 9.0, "x reaches near 10");
     assertTrue(r.getDouble(5) > -1.0 && r.getDouble(6) < 1.0, "u is inside (-1, 1)");
     assertEquals(0L, r.getLong(7), "no row has both columns null");
+    assertEquals(968L, r.getLong(8), "every 31st p is null: ids 7, 38, ..., 969");
+    assertTrue(r.getDouble(9) > 0.0 && r.getDouble(9) < 1.0, "p reaches near 0, above it");
+    assertTrue(r.getDouble(10) < 20.0 && r.getDouble(10) > 19.0, "p reaches near 20");
+    assertEquals(0L, r.getLong(11), "p's null rows are x's and u's non-null rows");
     Row finite = spark.sql("SELECT count(*) FROM varka_doubles "
-        + "WHERE isnan(x) OR isnan(u) OR abs(x) = double('inf')").first();
+        + "WHERE isnan(x) OR isnan(u) OR isnan(p) OR abs(x) = double('inf')").first();
     assertEquals(0L, finite.getLong(0));
+  }
+
+  /**
+   * Every entry's operand is inside the domain where Spark answers, so no row of a logarithm
+   * is the null of a non-positive operand and none of {@code exp} overflows: each projection's
+   * non-null count equals its operand's. The nine trigonometric entries before them are
+   * left out: their committed files fix them, and {@code sec(x)} or {@code cot(x)} is infinite
+   * at an {@code x} of zero, which is Spark's answer, not a domain error.
+   */
+  @Test
+  public void everyEntryAnswersEveryNonNullOperand() {
+    for (Surface.Entry e : Maths.ENTRIES.subList(9, Maths.ENTRIES.size())) {
+      String operand = e.label().substring(e.label().indexOf('(') + 1, e.label().length() - 1);
+      Row r = spark.sql("SELECT count(" + e.projection() + "), count(" + operand + "), "
+          + "count(CASE WHEN isnan(" + e.projection() + ") OR abs(" + e.projection()
+          + ") = double('inf') THEN 1 END) FROM varka_doubles").first();
+      assertEquals(r.getLong(1), r.getLong(0), e.label());
+      assertEquals(0L, r.getLong(2), e.label());
+    }
   }
 
   @Test
