@@ -311,10 +311,10 @@ public final class VarkaDecimalArithmeticSuite {
         // g * g is DECIMAL(41, 2), capped to (38, 2) with the scale kept: 362b's column sum.
         VarkaSqlResolve.column("g", new DecimalType(20, 1)));
     for (String[] pair : new String[][] {
-        // x + y is the lane pair's (VARKA-360), so over it only the wide form is owed: the
-        // lowering cast is rows 350's and 363's; its negation and choices fuse
-        // (VarkaDecimalPairSuite.wideSumsAndDifferences).
-        {"CAST(x + y AS DECIMAL(19, 1)) > 0.0", "rows 350, 359 and 363"},
+        // x + y is the lane pair's (VARKA-360), whose cast down by one digit keeps every
+        // integral digit and cannot overflow, so it fuses (VarkaDecimalPairSuite
+        // .wideCastDownNamesTheWideRows); the cast of d, DECIMAL(20, 2), to DECIMAL(19, 1) keeps
+        // 18 integral digits of 18, where a rounding carry passes them: rows 350's and 363's.
         {"CAST(d AS DECIMAL(19, 1)) > 0.0", "rows 350, 359 and 363"}}) {
       String reason = predicateDecline(pair[0], columns);
       assertTrue(reason.contains(pair[1]), () -> pair[0] + ": " + reason);

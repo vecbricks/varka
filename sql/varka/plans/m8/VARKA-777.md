@@ -121,3 +121,7 @@ met and the entry threshold is 8 short. The census counts at emit level 2, an x8
 refused for every entry (`results/VARKA-612-refused.txt`), `abs(d38)` and `+` among them. The cheapest next entries, each needing code: `between`, `ifnull`,
 `nvl`, `nvl2`, `nullif`, `nullifzero` and the comparisons and conditionals (one shared build:
 the wide rescale up past 18 digits and the rescale down, which closes 13 entries at once).
+
+*16 December 2026, later:* that shared build is `VARKA-359.md` 10.10, on `varka-census-rescale`: the
+wide rescale up past 18 digits and the rescale down with `HALF_UP` (Spark's comparison does round
+the finer operand), and 17 entries moved to `dec`, 129 of 180.

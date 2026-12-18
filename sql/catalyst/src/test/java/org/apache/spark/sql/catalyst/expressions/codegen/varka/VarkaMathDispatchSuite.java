@@ -24,7 +24,10 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.SplittableRandom;
@@ -60,8 +63,7 @@ public final class VarkaMathDispatchSuite {
   private record Built(VarkaVectorIR root, long[] lits) {}
 
   private static Built dispatched() {
-    var table = new VarkaMathPort.Table();
-    return new Built(new VarkaMathPort(table).sinhDispatched(X), table.values());
+    return dispatched(MathFn.SINH);
   }
 
   private static Built cosh() {
@@ -69,9 +71,21 @@ public final class VarkaMathDispatchSuite {
     return new Built(new VarkaMathPort(table).cosh(X), table.values());
   }
 
-  private static Built blended() {
+  private static Built dispatched(MathFn fn) {
     var table = new VarkaMathPort.Table();
-    return new Built(new VarkaMathPort(table).sinh(X), table.values());
+    var port = new VarkaMathPort(table);
+    return new Built(fn == MathFn.EXP ? port.expDispatched(X) : port.sinhDispatched(X),
+        table.values());
+  }
+
+  private static Built blended(MathFn fn) {
+    var table = new VarkaMathPort.Table();
+    return new Built(new VarkaMathPort(table).of(fn, X), table.values());
+  }
+
+  /** The call Spark's code makes, which the kernel must match bit for bit. */
+  private static double strict(MathFn fn, double x) {
+    return fn == MathFn.EXP ? StrictMath.exp(x) : StrictMath.sinh(x);
   }
 
   /**
@@ -213,14 +227,15 @@ public final class VarkaMathDispatchSuite {
    * blended kernel over {@code xs}, with a null every {@code nullEvery} rows when it is above
    * zero; the first few are listed.
    */
-  private static int mismatches(String where, long[] xs, int nullEvery, List<String> firstFew) {
+  private static int mismatches(MathFn fn, String where, long[] xs, int nullEvery,
+      List<String> firstFew) {
     long[] fast = new long[xs.length];
     long[] blend = new long[xs.length];
     boolean[] fastValid = new boolean[xs.length];
     boolean[] blendValid = new boolean[xs.length];
     IntPredicate isNull = i -> nullEvery > 0 && i % nullEvery == 3;
-    try (Kernel dispatch = new Kernel(dispatched(), portBase());
-        Kernel blended = new Kernel(blended(), portBase())) {
+    try (Kernel dispatch = new Kernel(dispatched(fn), portBase());
+        Kernel blended = new Kernel(blended(fn), portBase())) {
       runAll(dispatch, xs, fast, isNull, fastValid);
       runAll(blended, xs, blend, isNull, blendValid);
     }
@@ -233,7 +248,7 @@ public final class VarkaMathDispatchSuite {
         ok = !fastValid[i] && !blendValid[i];
         why = "a null row answered valid";
       } else {
-        long strict = Double.doubleToRawLongBits(StrictMath.sinh(Double.longBitsToDouble(xs[i])));
+        long strict = Double.doubleToRawLongBits(strict(fn, Double.longBitsToDouble(xs[i])));
         ok = fastValid[i] && fast[i] == strict && fast[i] == blend[i];
         why = "StrictMath " + hex(strict) + ", blended " + hex(blend[i]) + ", dispatched "
             + hex(fast[i]);
@@ -241,7 +256,7 @@ public final class VarkaMathDispatchSuite {
       if (!ok) {
         bad++;
         if (firstFew.size() < 5) {
-          firstFew.add(where + ": sinh(" + hex(xs[i]) + "): " + why);
+          firstFew.add(where + ": " + fn + "(" + hex(xs[i]) + "): " + why);
         }
       }
     }
@@ -262,7 +277,7 @@ public final class VarkaMathDispatchSuite {
       for (int i = 0; i < xs.length; i++) {
         xs[i] = shape.draw(rnd);
       }
-      bad += mismatches(shape.name(), xs, 0, firstFew);
+      bad += mismatches(MathFn.SINH, shape.name(), xs, 0, firstFew);
     }
     assertEquals(0, bad, "mismatches: " + firstFew);
   }
@@ -279,7 +294,7 @@ public final class VarkaMathDispatchSuite {
     for (int i = 0; i < xs.length; i++) {
       xs[i] = edges[(i + i / edges.length) % edges.length];
     }
-    int bad = mismatches("boundaries", xs, 0, firstFew);
+    int bad = mismatches(MathFn.SINH, "boundaries", xs, 0, firstFew);
     // A null row beside special and ordinary rows: null stays null, and no lane's call or body
     // reads the poison a null lane holds.
     long[] mixed = new long[BATCH * 8];
@@ -287,13 +302,147 @@ public final class VarkaMathDispatchSuite {
     for (int i = 0; i < mixed.length; i++) {
       mixed[i] = Shape.ONE_IN_64.draw(rnd);
     }
-    bad += mismatches("nulls", mixed, 5, firstFew);
+    bad += mismatches(MathFn.SINH, "nulls", mixed, 5, firstFew);
     assertEquals(0, bad, "mismatches: " + firstFew);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // exp's dispatch (VARKA-358g)
+  // -------------------------------------------------------------------------------------------
+
+  /**
+   * exp's input classes: ordinary, one row in 64 rare, every row rare (overflow, underflow, the
+   * subnormal scale-back, the infinities and NaN), tiny, and every bit pattern.
+   */
+  private static long expDraw(Shape shape, SplittableRandom rnd) {
+    return switch (shape) {
+      case ONE_IN_64 -> rnd.nextInt(64) == 0 ? expRare(rnd)
+          : Double.doubleToRawLongBits(rnd.nextDouble(-10.0, 10.0));
+      case EVERY_ROW_SPECIAL -> expRare(rnd);
+      default -> shape.draw(rnd);
+    };
+  }
+
+  private static long expRare(SplittableRandom rnd) {
+    return switch (rnd.nextInt(6)) {
+      case 0 -> Double.doubleToRawLongBits(Double.POSITIVE_INFINITY);
+      case 1 -> Double.doubleToRawLongBits(Double.NEGATIVE_INFINITY);
+      case 2 -> Double.doubleToRawLongBits(Double.NaN) | (rnd.nextLong() & 0x7_ffff_ffff_ffffL)
+          | (rnd.nextBoolean() ? Long.MIN_VALUE : 0L);
+      case 3 -> Double.doubleToRawLongBits(rnd.nextDouble(709.0, 800.0));
+      case 4 -> Double.doubleToRawLongBits(-rnd.nextDouble(708.0, 760.0));
+      default -> Double.doubleToRawLongBits(
+          (rnd.nextBoolean() ? 1.0 : -1.0) * rnd.nextDouble(800.0, Double.MAX_VALUE));
+    };
+  }
+
+  /** The words at and around exp's thresholds: overflow, underflow, k = -1021, the reductions. */
+  private static long[] expBoundaries() {
+    var list = new ArrayList<Long>();
+    double[] centers = {709.782712893384, -745.1332191019411, -708.3964185322641, 0x1p-28,
+        0.34657359027997264, 1.0397207708399179, -708.0507,
+        -1021.5 * 0.6931471805599453, 1.0, 0.0, 22.0, 700.0, -700.0, -708.0, -709.0,
+        -746.0, Double.MIN_NORMAL, Double.MIN_VALUE, Double.MAX_VALUE, Double.POSITIVE_INFINITY};
+    for (double c : centers) {
+      long bits = Double.doubleToRawLongBits(c);
+      for (long d = -3; d <= 3; d++) {
+        list.add(bits + d);
+        list.add((bits + d) | Long.MIN_VALUE);
+      }
+    }
+    list.add(Double.doubleToRawLongBits(Double.NaN));
+    list.add(0x7ff0000000000001L);
+    list.add(0xfff8000000000001L);
+    return list.stream().mapToLong(Long::longValue).toArray();
+  }
+
+  @Test
+  @DisplayName("the dispatched exp kernel answers StrictMath's bits, and the blended port's, on "
+      + "every input class, at the thresholds and under null rows")
+  void expAnswersEveryClassBitForBit() {
+    assumeTrue(VarkaMathPort.answersSparksCall(MathFn.EXP), "exp's port is not exact here");
+    assumeTrue(VarkaMathPort.bakesCallLanes(portBase()), "no baked double lane count");
+    var firstFew = new ArrayList<String>();
+    int bad = 0;
+    var rnd = new SplittableRandom(0x358aL);
+    for (Shape shape : Shape.values()) {
+      long[] xs = new long[BATCH * 64];
+      for (int i = 0; i < xs.length; i++) {
+        xs[i] = expDraw(shape, rnd);
+      }
+      bad += mismatches(MathFn.EXP, shape.name(), xs, 0, firstFew);
+    }
+    long[] edges = expBoundaries();
+    long[] xs = new long[edges.length * 16];
+    for (int i = 0; i < xs.length; i++) {
+      xs[i] = edges[(i + i / edges.length) % edges.length];
+    }
+    bad += mismatches(MathFn.EXP, "boundaries", xs, 0, firstFew);
+    long[] mixed = new long[BATCH * 8];
+    for (int i = 0; i < mixed.length; i++) {
+      mixed[i] = expDraw(Shape.ONE_IN_64, rnd);
+    }
+    bad += mismatches(MathFn.EXP, "nulls", mixed, 5, firstFew);
+    assertEquals(0, bad, "mismatches: " + firstFew);
+  }
+
+  @Test
+  @DisplayName("the dispatched exp is a finish of the common path over the one operand, with no "
+      + "special-case blend under it, and fits the budgets and the method limit")
+  void expRootIsTheFinish() {
+    assumeTrue(VarkaMathPort.bakesCallLanes(portBase()), "no baked double lane count");
+    Built built = dispatched(MathFn.EXP);
+    assertTrue(built.root() instanceof MathFinish f && f.fn() == MathFn.EXP
+        && f.left().equals(X) && f.right().equals(X), "not a one-operand finish");
+    assertTrue(!holdsCall(built.root()), "a call below the finish");
+    assertTrue(VarkaLoopEmitter.fitsBudgets(List.of(built.root()), 1, portBase()),
+        "the dispatched exp does not fit the budgets");
+    // Fewer nodes than the blended port's: no subnormal, overflow, underflow or non-finite blend.
+    assertTrue(distinctNodes(built.root()) < distinctNodes(blended(MathFn.EXP).root()),
+        "no smaller than the blended port");
+    byte[] bytes = VarkaEmitterFixtures.emit(List.of(built.root()), 1, built.lits().length,
+        portBase()).bytes();
+    var largest = VarkaEmittedClass.measure(bytes).largestMethod();
+    assertTrue(largest.getValue() < VarkaEmitBudget.HUGE_METHOD_LIMIT,
+        largest.getKey() + " is " + largest.getValue() + " bytes");
+  }
+
+  @Test
+  @DisplayName("a warmed dispatched exp kernel allocates nothing a batch, on ordinary rows and "
+      + "on rows with a call")
+  void expAllocatesNothing() {
+    assumeTrue(VarkaAllocationSampler.supported(), "thread allocation accounting unavailable");
+    assumeTrue(VarkaMathPort.answersSparksCall(MathFn.EXP), "exp's port is not exact here");
+    assumeTrue(VarkaMathPort.bakesCallLanes(portBase()), "no baked double lane count");
+    assumeTrue(VarkaMatrixRuns.BASE.lanesOverride() == 0, "a lane count other than the host's");
+    // The body's reduction is D2I then I2L at a known level 2 and the D2L at an unknown level,
+    // which boxes where x86 lacks AVX512DQ (see allocatesNothing).
+    assumeTrue(portBase().convertsFallBack() || !VarkaHostIsa.conversionsFallBack(),
+        "an unknown level on a host with no D2L instruction: the D2L boxes");
+    assumeTrue(!VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host()),
+        "the compiler keeps the call where 64-bit masks fall back");
+    for (Shape shape : new Shape[] {Shape.ORDINARY, Shape.ONE_IN_64, Shape.EVERY_ROW_SPECIAL}) {
+      allocatedPerRow(dispatched(MathFn.EXP), shape, MathFn.EXP);
+    }
   }
 
   // -------------------------------------------------------------------------------------------
   // The shape
   // -------------------------------------------------------------------------------------------
+
+  /** The number of distinct nodes under {@code root}, itself included. */
+  private static int distinctNodes(VarkaVectorIR root) {
+    var seen = new HashSet<VarkaVectorIR>();
+    var todo = new ArrayDeque<VarkaVectorIR>();
+    todo.add(root);
+    while (!todo.isEmpty()) {
+      VarkaVectorIR node = todo.poll();
+      if (seen.add(node)) {
+        Collections.addAll(todo, VarkaVectorIR.childrenOf(node));
+      }
+    }
+    return seen.size();
+  }
 
   /** Whether a {@link MathUnary} call is anywhere under {@code node}. */
   private static boolean holdsCall(VarkaVectorIR node) {
@@ -326,18 +475,20 @@ public final class VarkaMathDispatchSuite {
   @DisplayName("a finish of a one-operand call holds its operand twice, takes only a call, and "
       + "keeps the port's chain cap")
   void oneOperandFinishInvariants() {
-    VarkaVectorIR finish = dispatched().root();
-    var other = new ColumnRef(1, LaneType.DOUBLE);
-    MathFinish f = (MathFinish) finish;
-    assertThrows(RuntimeException.class,
-        () -> new MathFinish(MathFn.SINH, f.rare(), f.vector(), X, other));
-    assertThrows(RuntimeException.class,
-        () -> MathFinish.unary(MathFn.SQRT, f.rare(), f.vector(), X));
-    // The binary finish's 128-level cap is pow's alone: sinh's tree keeps the port cap.
-    assertEquals(VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH,
-        VarkaEmitBudget.chainDepthCap(portBase(), finish));
-    // Rebuilding a node over its own children is the node, the operand still held twice.
-    assertEquals(finish, VarkaVectorIR.withChildren(finish, VarkaVectorIR.childrenOf(finish)));
+    for (MathFn fn : new MathFn[] {MathFn.SINH, MathFn.EXP}) {
+      VarkaVectorIR finish = dispatched(fn).root();
+      var other = new ColumnRef(1, LaneType.DOUBLE);
+      MathFinish f = (MathFinish) finish;
+      assertThrows(RuntimeException.class,
+          () -> new MathFinish(fn, f.rare(), f.vector(), X, other));
+      assertThrows(RuntimeException.class,
+          () -> MathFinish.unary(MathFn.SQRT, f.rare(), f.vector(), X));
+      // The binary finish's 128-level cap is pow's alone: a one-operand tree keeps the port cap.
+      assertEquals(VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH,
+          VarkaEmitBudget.chainDepthCap(portBase(), finish), fn.toString());
+      // Rebuilding a node over its own children is the node, the operand still held twice.
+      assertEquals(finish, VarkaVectorIR.withChildren(finish, VarkaVectorIR.childrenOf(finish)));
+    }
   }
 
   @Test
@@ -361,11 +512,12 @@ public final class VarkaMathDispatchSuite {
    * The bytes a warmed kernel allocates a row over {@code shape}, the smallest of a few windows,
    * or -1 where the sampler is unavailable.
    */
-  private static double allocatedPerRow(Built built, Shape shape) {
-    return allocatedPerRow(built, shape, portBase());
+  private static double allocatedPerRow(Built built, Shape shape, MathFn fn) {
+    return allocatedPerRow(built, shape, fn, portBase());
   }
 
-  private static double allocatedPerRow(Built built, Shape shape, VarkaEmitOptions options) {
+  private static double allocatedPerRow(Built built, Shape shape, MathFn fn,
+      VarkaEmitOptions options) {
     var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(
         List.of(built.root()), 1, built.lits().length, options));
     try (Arena arena = Arena.ofConfined()) {
@@ -373,7 +525,7 @@ public final class VarkaMathDispatchSuite {
       var rnd = new SplittableRandom(0x760cL);
       long[] xs = new long[rows];
       for (int i = 0; i < rows; i++) {
-        xs[i] = shape.draw(rnd);
+        xs[i] = fn == MathFn.EXP ? expDraw(shape, rnd) : shape.draw(rnd);
       }
       IntToLongFunction value = i -> xs[i];
       Col col = VarkaEmitterFixtures.makeLongInput(arena, rows, i -> false, value, false);
@@ -418,18 +570,17 @@ public final class VarkaMathDispatchSuite {
     assumeTrue(VarkaMathPort.answersSparksCall(MathFn.SINH), "sinh's port is not exact here");
     assumeTrue(VarkaMathPort.bakesCallLanes(portBase()), "no baked double lane count");
     assumeTrue(VarkaMatrixRuns.BASE.lanesOverride() == 0, "a lane count other than the host's");
-    // The body's reduction is a D2L, which the Vector API runs as its Java loop and boxes where
-    // x86 lacks AVX512DQ (56 bytes a row of the dispatched body, 112 of the blended port, at
-    // -XX:UseAVX=2); the compiler keeps the call there (VarkaMathCompiler.dispatches).
-    // The options' level, and this JVM's own: a test compiles at the unknown level, where the
-    // dispatch is built, so a host without AVX512DQ (the EPYC 7763 runners) would box it here
-    // although a session there resolves level 2 and keeps the call.
-    assumeTrue(!portBase().convertsFallBack() && !VarkaHostIsa.conversionsFallBack(),
-        "no D2L instruction: the compiler keeps the call");
+    // The body's reduction is D2I then I2L at a known level 2, which allocates nothing at
+    // -XX:UseAVX=2 (its D2L boxed there: 56 bytes a row of the dispatched body, 112 of the
+    // blended port). A test compiles at the unknown level when the matrix names none, where
+    // the reduction is the D2L, so a host without AVX512DQ (the EPYC 7763 runners) would box it
+    // here although a session there resolves level 2.
+    assumeTrue(portBase().convertsFallBack() || !VarkaHostIsa.conversionsFallBack(),
+        "an unknown level on a host with no D2L instruction: the D2L boxes");
     assumeTrue(!VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host()),
         "the compiler keeps the call where 64-bit masks fall back");
     for (Shape shape : new Shape[] {Shape.ORDINARY, Shape.ONE_IN_64, Shape.EVERY_ROW_SPECIAL}) {
-      allocatedPerRow(dispatched(), shape);
+      allocatedPerRow(dispatched(), shape, MathFn.SINH);
     }
   }
 
@@ -447,7 +598,7 @@ public final class VarkaMathDispatchSuite {
     VarkaEmitOptions options = VarkaHostIsa.conversionsFallBack()
         ? portBase().withUseAVX(2) : portBase();
     for (Shape shape : new Shape[] {Shape.ORDINARY, Shape.ONE_IN_64}) {
-      allocatedPerRow(cosh(), shape, options);
+      allocatedPerRow(cosh(), shape, MathFn.COSH, options);
     }
   }
 }
