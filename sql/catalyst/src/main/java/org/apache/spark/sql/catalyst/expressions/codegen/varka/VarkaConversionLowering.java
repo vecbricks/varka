@@ -144,6 +144,8 @@ final class VarkaConversionLowering {
   static final int WINDOWED_CALLS = WINDOW_CALLS + WINDOWED_FAST_CALLS + ODD_CALLS;
   static final int ASSEMBLY_CALLS = 41;
   static final int TRUNCATED_MAGIC_CALLS = 23;
+  /** The int form of a math port's reduction {@code k}: {@code D2I} then {@code I2L}. */
+  static final int INT_FORM_CALLS = 2;
 
   /** {@link NarrowConversionForm#SCALAR}'s calls at {@code lanes} long lanes: a read and an
    *  insert a lane, and the zero vector. */
