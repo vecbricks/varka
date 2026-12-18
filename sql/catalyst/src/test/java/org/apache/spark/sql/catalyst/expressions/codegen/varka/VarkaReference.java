@@ -528,6 +528,17 @@ public final class VarkaReference {
   // ---------------------------------------------------------------------------------------------
 
   /**
+   * The lookup's entry at {@code index}, null where the index is null; an index outside the table,
+   * which a dead lane of a FAIL guard may hold and no live lane does, answers null too.
+   */
+  private static OptionalLong lookupBits(TableLookup t, OptionalLong index) {
+    if (index.isEmpty() || index.getAsLong() < 0 || index.getAsLong() >= t.table().size()) {
+      return OptionalLong.empty();
+    }
+    return OptionalLong.of(t.table().get((int) index.getAsLong()));
+  }
+
+  /**
    * The reference at the long lane, for the subset VARKA-85 ships there: the two leaves, the
    * arithmetic and its three overflow modes, the negate, the hull ops and the conditional.
    *
@@ -635,11 +646,9 @@ public final class VarkaReference {
       case Fma n -> doubleFma(n, row, isNull, lits);
       case FloatRemainder n -> doubleRemainder(n, row, isNull, lits);
       case TableLookup n -> {
-        // The entry's bits at the index, null where the index is. An index outside the table is
-        // a bug of the test's own tree: the node's constructor admits only an index the table
-        // holds, or one a guard declines the batch on.
-        var i = longValue(n.index(), row, isNull, lits);
-        yield i.isEmpty() ? i : OptionalLong.of(n.table().get(Math.toIntExact(i.getAsLong())));
+        // The entry's bits at the index, null where the index is (or a dead lane's, outside
+        // the table, which a FAIL guard lets through unread).
+        yield lookupBits(n, longValue(n.index(), row, isNull, lits));
       }
       case MathBinary n -> {
         var l = longValue(n.left(), row, isNull, lits);
@@ -1263,6 +1272,13 @@ public final class VarkaReference {
             ? OptionalLong.of(narrow(n.target().isNarrow() ? n.target() : LaneType.INT,
                 (int) v.getAsLong()))
             : v, n.target().isNarrow() ? n.target() : LaneType.INT);
+      }
+      // A lookup is its entry at the index's answer, standing as a column. Rebuilt over the
+      // flattened index it would not be a lookup at all: the node admits only an index whose
+      // narrowing it can see (a narrowed AND, a FAIL guard), and the flattening above has
+      // already replaced that narrowing with a column.
+      if (node instanceof TableLookup t) {
+        return column(lookupBits(t, mixedOf(t.index(), intLits, longLits)), t.laneType());
       }
       // A crossing is its child's answer, read at the child's own lane and standing in the tree
       // as a constant of the crossing's lane, as a conversion stands as a column.
