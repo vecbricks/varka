@@ -317,12 +317,12 @@ public final class VarkaSinCosPortSuite {
   }
 
   @Test
-  @DisplayName("the reference's mixed-lane evaluation keeps each lookup's narrowed index and "
-      + "answers Math's bits (the composition fuzzer's shape)")
+  @DisplayName("the reference's mixed-lane evaluation of a port tree keeps each lookup's "
+      + "narrowed AND index and answers Math's bits (VARKA-774, VarkaCoverageCompositionFuzzSuite)")
   void mixedLaneReferenceKeepsTheLookupIndex() {
     double[] xs = {0.7, -3.0, 1e-9, 12345.678, 1e300, Double.NaN};
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
-      assumePortRuns(fn);
+      assumeTrue(VarkaMathPort.answersSparksCall(fn), fn + "'s port is not Math's bits here");
       Built built = build(fn);
       for (double x : xs) {
         var got = VarkaReference.mixedValue(built.root(),
