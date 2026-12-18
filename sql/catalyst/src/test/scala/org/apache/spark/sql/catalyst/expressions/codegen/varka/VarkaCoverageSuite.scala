@@ -589,6 +589,44 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_add(d3810, d3810b)", "TRY's store is the same"))))
 
   /**
+   * The rows whose product `dt * factor` Spark answers, as each row's own values judge it:
+   * Spark's `try_multiply` is null where the row engine raises, and a null operand is unknown.
+   * Under `wideConversionForm=MAGIC` the harness adds the bounded L2D and D2L window to it for
+   * its own run (`VarkaMatrixRuns.atRunBigintCastBound`); the recorded domain is Spark's alone.
+   */
+  private def dtProductDomain(factor: String): String =
+    s"if(dt IS NULL OR $factor IS NULL, NULL, try_multiply(dt, $factor) IS NOT NULL)"
+
+  /**
+   * The interval rows of the floating arithmetic family (VARKA-342): a year-month or day-time
+   * interval times a FLOAT or DOUBLE factor, and a year-month one over it. In a method, so the
+   * suite's constructor stays within the JVM's 64 KB method limit.
+   */
+  private def intervalScalingRows: Seq[Row] = Seq(
+    Row("ym * x", "the double product, guarded to the doubles whose HALF_UP fits the int, "
+      + "truncated by D2I and stepped away from zero at a half; outside the guard, NaN and the "
+      + "infinities among it, the batch declines, as Spark raises",
+      domain = Some(ymProductDomain("x"))),
+    Row("ym * f", "the float factor widened exactly, then the same rounding",
+      domain = Some(ymProductDomain("CAST(f AS DOUBLE)"))),
+    Row("ym * 0.5D", "a literal factor, every odd month count a tie",
+      domain = Some(s"ym BETWEEN ${ymLiteral(Int.MinValue)} AND " +
+        s"${ymLiteral(Int.MaxValue)}")),
+    Row("dt * x", "the long count's double product, guarded to the doubles whose HALF_UP fits "
+      + "the long, truncated by D2L and stepped away from zero at a half; each row's own "
+      + "product is the bound (Spark's try_multiply is null where the row engine raises), as "
+      + "a batch of one row sees it",
+      domain = Some(dtProductDomain("x"))),
+    Row("dt * f", "the float factor widened exactly, then the same",
+      domain = Some(dtProductDomain("f"))),
+    Row("ym / x", "the double quotient, rounded to the months by HALF_UP; a zero divisor of "
+      + "either sign declines its batch",
+      domain = Some(ymQuotientDomain("x"))),
+    Row("ym / f", "the float divisor widened exactly, then the same",
+      domain = Some(ymQuotientDomain("CAST(f AS DOUBLE)")))
+  )
+
+  /**
    * Java's floating remainder (VARKA-346, part 346a): one floor and one FMA, exact while the
    * quotient's magnitude is below 2^53, past which the batch declines; the zero divisor is the
    * division's test, null under the legacy mode and TRY and raised under ANSI. In a method, so
@@ -808,6 +846,45 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(s"d38s0 BETWEEN -$guard AND $guard AND "
           + tryDomain("try_add(d38s0, d38s10)", "d38s0", "d38s10"))))))
   }
+
+  /**
+   * The common type of two scales is cast over each operand (VARKA-359's remainder): the operand
+   * of the smaller scale times {@code 10^k}, {@code k} past 18 by the constant's two words, and,
+   * where the integral digits and the larger scale pass 38, the finer operand's scale cut
+   * {@code HALF_UP}, so 0.5 equals 1 beside a scale of 0. In a method, so the suite's constructor
+   * stays within the JVM's 64 KB method limit.
+   */
+  private def rescaleFamilies: Seq[Family] = Seq(
+    Family("DECIMAL rescale and cut", predicates = true, Seq(
+      // The common type of two scales is cast over each operand (VARKA-359's remainder): the
+      // operand of the smaller scale times 10^k, k past 18 by the constant's two words, and,
+      // where the integral digits and the larger scale pass 38, the finer operand's scale cut
+      // HALF_UP, so 0.5 equals 1 beside a scale of 0.
+      Row("d19 < d38s38", "DECIMAL(38, 21): d19 times 10^19 by two constant words, d38s38 "
+        + "cut by 17 digits and rounded HALF_UP"),
+      Row("d38s38 = d38s0", "DECIMAL(38, 0): d38s38 cut by all 38 digits, so it equals 0 "
+        + "below one half and 1 from it"),
+      Row("d3810 >= d38s0", "DECIMAL(38, 0): d3810 cut by 10 digits"),
+      Row("d38s38 <=> d19", "the null-safe equality at DECIMAL(38, 21)"),
+      Row("equal_null(d38, d38s38)", "the null-safe equality at DECIMAL(38, 20), d38 times 10^18"),
+      Row("coalesce(d19, d38s38) >= d19", "a choice of two scales, each branch cast to "
+        + "DECIMAL(38, 21)"),
+      Row("IF(d9 > 0.00, d38s38, d19) >= d19", "the choice's branches cast to DECIMAL(38, 21)"),
+      Row("CASE WHEN d9 > 0.00 THEN d38s38 ELSE d19 END >= d19"),
+      Row("d38s0 BETWEEN d38s38 AND d3810", "two comparisons at DECIMAL(38, 0)"),
+      Row("nullif(d38s38, d19) <=> d38s38", "if(d38s38 = d19, null, d38s38) compares at "
+        + "DECIMAL(38, 21)"),
+      Row("nvl2(d38s38, d19, d3810) > d38b",
+        "if(d38s38 IS NOT NULL, d19, d3810) at DECIMAL(38, 10)"),
+      Row("ifnull(d38s38, d19) >= d19"),
+      Row("nvl(d38s38, d3810) >= d3810"),
+      Row("nullifzero(d38s38) >= d38s38"))),
+    Family("DECIMAL rescale and cut values", predicates = false, Seq(
+      Row("coalesce(d38s38, d19)", "DECIMAL(38, 21): d19 times 10^19, d38s38 cut by 17 digits"),
+      Row("IF(d18 > 0.00, d38s0, d3810)", "DECIMAL(38, 0): d3810 cut by 10 digits"),
+      Row("CASE WHEN d38 < 0.00 THEN d38s38 ELSE d19 END", "each branch cast to DECIMAL(38, 21)"),
+      Row("ifnull(d38s38, d19)"),
+      Row("nvl2(d38s38, d19, d3810)", "DECIMAL(38, 10)"))))
 
   // Under wideConversionForm=MAGIC the BIGINT cast of a double or float is the bounded D2L, whose
   // guard declines a batch past 2^51 (about 2.25E15), so its domain lies inside that window.
@@ -1857,21 +1934,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("signum(ym)", "the months' sign as a double: (m > 0) - (m < 0) on the int lane, then "
         + "I2D, so a zero is +0.0 and a null null"),
       Row("signum(dt)", "the microseconds' sign on the long lane, narrowed to the int lane, then "
-        + "I2D: no conversion from a long"),
-      Row("ym * x", "the double product, guarded to the doubles whose HALF_UP fits the int, "
-        + "truncated by D2I and stepped away from zero at a half; outside the guard, NaN and the "
-        + "infinities among it, the batch declines, as Spark raises",
-        domain = Some(ymProductDomain("x"))),
-      Row("ym * f", "the float factor widened exactly, then the same rounding",
-        domain = Some(ymProductDomain("CAST(f AS DOUBLE)"))),
-      Row("ym * 0.5D", "a literal factor, every odd month count a tie",
-        domain = Some(s"ym BETWEEN ${ymLiteral(Int.MinValue)} AND " +
-          s"${ymLiteral(Int.MaxValue)}")),
-      Row("ym / x", "the double quotient, rounded to the months by HALF_UP; a zero divisor of "
-        + "either sign declines its batch",
-        domain = Some(ymQuotientDomain("x"))),
-      Row("ym / f", "the float divisor widened exactly, then the same",
-        domain = Some(ymQuotientDomain("CAST(f AS DOUBLE)")))))) ++
+        + "I2D: no conversion from a long")) ++ intervalScalingRows)) ++
       remainderFamilies ++ Seq(
     // The rounding functions (VARKA-344): rint is the 2^52 construction, exact in every mode;
     // floor and ceil of a bigint are the operand and of an int its widening to a bigint, exact
@@ -1950,7 +2013,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("atan2(x, x2)", "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make "
         + "a -0.0 operand +0.0 before the call; by default (mathPortAtan2, VARKA-357 12.6) "
         + "e_atan2.c's quadrants and its atan as IR nodes, the same bits on JDK 25, the "
-        + "per-lane call where the port would box or not fit or mathPortAtan2 is off",
+        + "per-lane call where the port would box or not fit or mathPortAtan2 is off; under "
+        + "mathPortDispatch, its general path with Math.atan2 finishing only the zero, "
+        + "infinite and NaN lanes",
         math = Some(MathCell(exactForms(1), portArm = true,
           operator = Some(VarkaMathBinding.Operator.ATAN2)))),
 
@@ -1964,7 +2029,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("sin(i)", "the int converted exactly, then the call",
         math = Some(MathCell(exactForms(2)))),
       Row("exp(x)", "exact: a per-lane StrictMath.exp call, as Spark's code makes; under "
-        + "mathPortExp, e_exp.c's sequence as IR nodes, the same bits on JDK 25",
+        + "mathPortExp, e_exp.c's sequence as IR nodes, the same bits on JDK 25; under "
+        + "mathPortDispatch, its common path with StrictMath.exp finishing only the overflow, "
+        + "underflow, subnormal and non-finite lanes",
         math = Some(MathCell(exactForms.head, portArm = true,
           operator = Some(VarkaMathBinding.Operator.EXP)))),
       Row("expm1(x)", "exact: a per-lane StrictMath.expm1 call; under mathPortExpm1, "
@@ -2607,6 +2674,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     coverageRows6 ++
     coverageRows7 ++
     cutFamilies ++ wideCutFamilies ++ splitFamilies ++ digitFamilies ++ guardedFamilies ++
+    rescaleFamilies ++
     coverageRows8
 
   private def out(e: Expression): NamedExpression = Alias(e, "c")()

@@ -425,11 +425,18 @@ public final class VarkaMathPort {
    * the far form's values exactly (L2, L10); and {@code (xsb==0 ? 0.5 : -0.5)} is 0.5 with
    * {@code x}'s sign bit (L5). The cast is one {@code D2L}, Java's {@code (long)} of the double,
    * which truncates toward zero as the C's {@code (int)} does: every lane whose result is kept
-   * has {@code |kArg|} below {@code 2^31}, and a lane the filter answers has a {@code k} no
-   * caller reads, so {@code D2L}'s longer range changes no kept answer. Below AVX512DQ the vector
-   * API answers {@code D2L} as its Java loop, so the int species of twice the long lane count,
-   * half of it padding, is not built at any width. {@code t = (double)k} is the magic sum
-   * {@code dk} reads without {@code L2D} (L7).
+   * has {@code |kArg|} below {@code 2^11} ({@code exp} keeps the lanes below {@code o_threshold},
+   * 709.78; {@code expm1} those below its filter; {@code sinh}, {@code cosh} and {@code tanh}
+   * call {@code expm1Core} where {@code |x|}, or {@code 2|x|} for tanh, is below 22, and the
+   * exp that {@code sinh} and {@code cosh} also run keeps {@code |x|} below 710.5, so
+   * {@code |k|} is at most about 1024; the other lanes are blended over), so {@code D2L}'s
+   * longer range changes no kept answer. Where
+   * C2 does not lower {@code D2L} (level 2, {@link VarkaEmitOptions#convertsFallBack()}) and the
+   * kernel bakes two or four long lanes, the emitter forms it as {@code D2I} then {@code I2L},
+   * the C's own {@code int k} ({@code VarkaConversionLowering.takesIntForm}); at eight lanes or
+   * an unbaked width it keeps the whole-range assembly. A NaN gives 0 and a huge lane
+   * saturates under {@code D2I}, and those are the lanes a later blend replaces.
+   * {@code t = (double)k} is the magic sum {@code dk} reads without {@code L2D} (L7).
    */
   Reduction reduce(VarkaVectorIR x, VarkaVectorIR bits, VarkaVectorIR absBits, double ln2hi) {
     Cond reduced = hiAbove(absBits, HX_HALF_LN2);
@@ -493,8 +500,8 @@ public final class VarkaMathPort {
    * <p>Two compares are the IEEE forms the IR has, with the same masks as the library's: the
    * library's {@code x > O_THRESHOLD} is {@code O_THRESHOLD < x}, and its {@code IS_NAN} test is
    * {@code !(x == x)}, both false or true at exactly the same lanes, NaN included. The cast's
-   * {@code k} is {@link #reduce}'s: one {@code D2L} at every width, and {@code (double)k} by
-   * {@link #dk} without {@code L2D}.
+   * {@code k} is {@link #reduce}'s: one {@code D2L}, or {@code D2I} then {@code I2L} at a known
+   * level 2 as that method says, and {@code (double)k} by {@link #dk} without {@code L2D}.
    *
    * <p>A null {@code x} answers null because the arm each blend chooses for it reads {@code x}:
    * a condition over {@code x} is unknown there, so the lane takes the {@code otherwise} arm,
@@ -503,6 +510,39 @@ public final class VarkaMathPort {
    * {@code addExponent(y, k)}, whose {@code y} reads {@code x}.
    */
   VarkaVectorIR exp(VarkaVectorIR x, Fault fault) {
+    ExpBody b = expBody(x, fault, true);
+    VarkaVectorIR result = b.result();
+    // The filter, lines 117-125, in the C's order of precedence: overflow to +inf (huge*huge),
+    // underflow to +0 (twom1000*twom1000), and the non-finite lanes last: x+x for a NaN, x for
+    // +inf and 0.0 for -inf.
+    Cond filterAtDouble = at(b.filter(), LaneType.DOUBLE);
+    result = blend(new VarkaVectorIR.And(filterAtDouble,
+        new Compare(CompareOp.IEEE_LT, lit(O_THRESHOLD), x)), lit(Double.POSITIVE_INFINITY),
+        result);
+    result = blend(new VarkaVectorIR.And(filterAtDouble,
+        new Compare(CompareOp.IEEE_LT, x, lit(U_THRESHOLD))), lit(0.0), result);
+    Cond isNaN = new Not(new Compare(CompareOp.IEEE_EQ, x, x));
+    VarkaVectorIR special = blend(isNaN, add(x, x),
+        blend(new Compare(CompareOp.LT, bits(x), lit(0L)), lit(0.0), x));
+    return blend(b.nonFinite(), special, result);
+  }
+
+  /**
+   * What {@link #expBody} leaves to its callers: {@code result} is the lanes' answer through the
+   * {@code |x| < 2^-28} blend, {@code filter} the lanes line 117's test sends to the C's rare
+   * paths, {@code belowNormal} those whose scale-back is the subnormal one ({@code k < -1021}),
+   * and {@code nonFinite} the NaN and infinite lanes; the last is null unless the body was built
+   * blended.
+   */
+  private record ExpBody(VarkaVectorIR result, Cond filter, Cond belowNormal, Cond nonFinite) {}
+
+  /**
+   * The body {@link #exp} and {@link #expDispatched} share, through the {@code |x| < 2^-28}
+   * blend. Blended, it also computes the subnormal scale-back in every lane and blends it, and
+   * builds the non-finite test; dispatched, it does neither, and a lane in {@code filter} or
+   * {@code belowNormal} holds a value no one reads.
+   */
+  private ExpBody expBody(VarkaVectorIR x, Fault fault, boolean blended) {
     if (x.laneType() != LaneType.DOUBLE) {
       throw VarkaErrors.illegalArgument("exp takes a DOUBLE operand, not " + x.laneType());
     }
@@ -516,7 +556,7 @@ public final class VarkaMathPort {
     // non-finite ones; the near band, line 129, needs no test (L2).
     Cond filter = hiAtLeast(absBits, HX_FILTER);
     Cond isTiny = hiBelow(absBits, HX_TINY);
-    Cond nonFinite = hiAtLeast(absBits, HX_NON_FINITE);
+    Cond nonFinite = blended ? hiAtLeast(absBits, HX_NON_FINITE) : null;
 
     // Lines 128-142 in the far form for every lane: k = (int)(invln2*x+halF[xsb]); t = k;
     // hi = x - t*ln2HI[0]; lo = t*ln2LO[0].
@@ -539,23 +579,30 @@ public final class VarkaMathPort {
     // Lines 149-155, the scale-back: k >= -1021 adds k to y's exponent; below, k + 1000, then
     // the product with twom1000. Lines 139-141: |x| < 2**-28 returns one+x (L4).
     VarkaVectorIR result = addExponent(y, k);
-    VarkaVectorIR subnormal = mul(addExponent(y, add(k, lit(1000L))), lit(TWOM1000));
-    result = blend(new Compare(CompareOp.LT, k, lit(kMin)), subnormal, result);
+    VarkaVectorIR subnormal = blended
+        ? mul(addExponent(y, add(k, lit(1000L))), lit(TWOM1000)) : null;
+    Cond belowNormal = new Compare(CompareOp.LT, k, lit(kMin));
+    if (blended) {
+      result = blend(belowNormal, subnormal, result);
+    }
     result = blend(isTiny, add(lit(ONE), x), result);
+    return new ExpBody(result, filter, belowNormal, nonFinite);
+  }
 
-    // The filter, lines 117-125, in the C's order of precedence: overflow to +inf (huge*huge),
-    // underflow to +0 (twom1000*twom1000), and the non-finite lanes last: x+x for a NaN, x for
-    // +inf and 0.0 for -inf.
-    Cond filterAtDouble = at(filter, LaneType.DOUBLE);
-    result = blend(new VarkaVectorIR.And(filterAtDouble,
-        new Compare(CompareOp.IEEE_LT, lit(O_THRESHOLD), x)), lit(Double.POSITIVE_INFINITY),
-        result);
-    result = blend(new VarkaVectorIR.And(filterAtDouble,
-        new Compare(CompareOp.IEEE_LT, x, lit(U_THRESHOLD))), lit(0.0), result);
-    Cond isNaN = new Not(new Compare(CompareOp.IEEE_EQ, x, x));
-    VarkaVectorIR special = blend(isNaN, add(x, x),
-        blend(new Compare(CompareOp.LT, bits, lit(0L)), lit(0.0), x));
-    return blend(nonFinite, special, result);
+  /**
+   * {@code StrictMath.exp(x)} in every lane of the double node {@code x}, bit for bit, as a shape
+   * dispatch (VARKA-358g), {@code vfdlibm}'s {@code Exp} finish arm: the common path in every
+   * lane ({@link #expBody}, with no subnormal scale-back, overflow, underflow or non-finite
+   * blend), and {@code StrictMath.exp}'s call over the lanes it does not answer, the lanes with
+   * {@code |x| >= 709.78...} (line 117's filter: overflow, underflow, the infinities, NaN) or
+   * {@code k < -1021} (the subnormal scale-back), which {@link MathFinish} makes only where one
+   * is. A vector with none pays the common path and one compare. A null {@code x} answers null,
+   * the finish's validity being the body's.
+   */
+  public VarkaVectorIR expDispatched(VarkaVectorIR x) {
+    ExpBody b = expBody(x, Fault.NONE, false);
+    return VarkaVectorIR.MathFinish.unary(MathFn.EXP,
+        at(new VarkaVectorIR.Or(b.filter(), b.belowNormal()), LaneType.DOUBLE), b.result(), x);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -2136,6 +2183,63 @@ public final class VarkaMathPort {
   }
 
   /**
+   * The lanes both forms of atan2 share, e_atan2.c's lines 67-122: the conditions the special
+   * lanes read, the two operands' magnitude bits, and {@code result}, the general path's answer
+   * (line 114's {@code atan(fabs(y/x))}, the shortcuts of lines 112-113, the quadrants of lines
+   * 115-122). The blended form blends the special lanes over {@code result}; the dispatched form
+   * (VARKA-784e) takes it as is and finishes the special lanes by the call.
+   */
+  private record Atan2Lanes(Cond nan, Cond negX, Cond negY, Cond yZero, Cond xZero, Cond xInf,
+      Cond yInf, Cond case1, Cond case2, Cond case3, VarkaVectorIR ax, VarkaVectorIR ay,
+      VarkaVectorIR result) {}
+
+  /** The shared half of {@link #atan2(VarkaVectorIR, VarkaVectorIR, Fault)}, in the C's order. */
+  private Atan2Lanes atan2General(VarkaVectorIR y, VarkaVectorIR x, Fault fault) {
+    double piLo = fault == Fault.ATAN2_DROP_PI_LO ? 0.0 : ATAN2_PI_LO;
+    VarkaVectorIR xb = bits(x);
+    VarkaVectorIR yb = bits(y);
+    VarkaVectorIR ax = absBits(xb);
+    VarkaVectorIR ay = absBits(yb);
+    // Lines 67-72: the NaN test is `(absBits > infinity's bits)` for each operand (L3's compare).
+    Cond nan = new VarkaVectorIR.Or(
+        new Compare(CompareOp.GT, ax, lit(ATAN2_INF_BITS)),
+        new Compare(CompareOp.GT, ay, lit(ATAN2_INF_BITS)));
+    // Line 75: m's two sign bits, read once as the operands' signs.
+    Cond negX = new Compare(CompareOp.LT, xb, lit(0L));
+    Cond negY = new Compare(CompareOp.LT, yb, lit(0L));
+    // Lines 78 and 87: `(iy|ly)==0` and `(ix|lx)==0`, the zeros of either sign.
+    Cond yZero = new Compare(CompareOp.EQ, ay, lit(0L));
+    Cond xZero = new Compare(CompareOp.EQ, ax, lit(0L));
+    // Lines 90 and 108: `ix == 0x7ff00000` and `iy == 0x7ff00000`, after the NaN test.
+    Cond xInf = new Compare(CompareOp.EQ, ax, lit(ATAN2_INF_BITS));
+    Cond yInf = new Compare(CompareOp.EQ, ay, lit(ATAN2_INF_BITS));
+    // Line 114: z = atan(fabs(y/x)); the quotient's magnitude, its bits' sign cleared.
+    VarkaVectorIR q = fault == Fault.ATAN2_SWAP_ARGUMENT ? div(x, y) : div(y, x);
+    VarkaVectorIR z = atan(fromBits(absBits(bits(q))), Fault.NONE);
+    // Line 111: k = (iy - ix) >> 20, on the high words of |y| and |x|; the long lane wraps as
+    // the C's int does and the shift is the C's arithmetic one.
+    VarkaVectorIR k = sar(sub(ushr(ay, lit(32L)), ushr(ax, lit(32L))), lit(20L));
+    Cond kHigh = new Compare(CompareOp.GT, k, lit(ATAN2_K_MAX));
+    Cond kLow = new Compare(CompareOp.LT, k, lit(-ATAN2_K_MAX));
+    // Lines 112-113: |y/x| > 2^60 takes the constant; |y|/x < -2^60, x negative, takes zero.
+    z = blend(kHigh, lit(ATAN2_Z_HIGH), z);
+    z = blend(new VarkaVectorIR.And(negX, kLow), lit(0.0), z);
+    // Lines 115-122: the quadrant, m = 2*sign(x)+sign(y); z - pi_lo one operation, shared.
+    Cond case1 = new VarkaVectorIR.And(negY, new Not(negX));
+    Cond case2 = new VarkaVectorIR.And(new Not(negY), negX);
+    Cond case3 = new VarkaVectorIR.And(negY, negX);
+    VarkaVectorIR w = sub(z, lit(piLo));
+    VarkaVectorIR result = z;
+    result = blend(fault == Fault.ATAN2_QUADRANT_SWAPPED ? case2 : case1,
+        new IntNeg(Overflow.WRAP, z), result);
+    result = blend(fault == Fault.ATAN2_QUADRANT_SWAPPED ? case1 : case2,
+        sub(lit(PI), w), result);
+    result = blend(case3, sub(w, lit(PI)), result);
+    return new Atan2Lanes(nan, negX, negY, yZero, xZero, xInf, yInf, case1, case2, case3, ax, ay,
+        result);
+  }
+
+  /**
    * The expansion of e_atan2.c, in the idiom of {@link #atan}: every branch is computed in every
    * lane and a blend keeps each lane's, from the last of the C's tests to the first, so the first
    * that matches wins as in the C. The general path is line 114's {@code atan(fabs(y/x))}, the
@@ -2164,51 +2268,23 @@ public final class VarkaMathPort {
       throw VarkaErrors.illegalArgument("atan2 takes DOUBLE operands, not " + y.laneType()
           + " and " + x.laneType());
     }
-    double piLo = fault == Fault.ATAN2_DROP_PI_LO ? 0.0 : ATAN2_PI_LO;
-    VarkaVectorIR xb = bits(x);
-    VarkaVectorIR yb = bits(y);
-    VarkaVectorIR ax = absBits(xb);
-    VarkaVectorIR ay = absBits(yb);
-    // Lines 67-72: the NaN test is `(absBits > infinity's bits)` for each operand (L3's compare).
-    Cond nan = new VarkaVectorIR.Or(
-        new Compare(CompareOp.GT, ax, lit(ATAN2_INF_BITS)),
-        new Compare(CompareOp.GT, ay, lit(ATAN2_INF_BITS)));
-    // Line 75: m's two sign bits, read once as the operands' signs.
-    Cond negX = new Compare(CompareOp.LT, xb, lit(0L));
-    Cond negY = new Compare(CompareOp.LT, yb, lit(0L));
-    // Lines 78 and 87: `(iy|ly)==0` and `(ix|lx)==0`, the zeros of either sign.
-    Cond yZero = new Compare(CompareOp.EQ, ay, lit(0L));
-    Cond xZero = new Compare(CompareOp.EQ, ax, lit(0L));
-    // Lines 90 and 108: `ix == 0x7ff00000` and `iy == 0x7ff00000`, after the NaN test.
-    Cond xInf = new Compare(CompareOp.EQ, ax, lit(ATAN2_INF_BITS));
-    Cond yInf = new Compare(CompareOp.EQ, ay, lit(ATAN2_INF_BITS));
+    Atan2Lanes lanes = atan2General(y, x, fault);
+    Cond nan = lanes.nan();
+    Cond negX = lanes.negX();
+    Cond negY = lanes.negY();
+    Cond yZero = lanes.yZero();
+    Cond xZero = lanes.xZero();
+    Cond xInf = lanes.xInf();
+    Cond yInf = lanes.yInf();
+    Cond case1 = lanes.case1();
+    Cond case2 = lanes.case2();
+    Cond case3 = lanes.case3();
+    VarkaVectorIR result = lanes.result();
     // The gates that keep a null operand's lane null in the single-operand tests below: a
     // tautology that is true on every valid lane, NaN included, and unknown on a null one. It
     // reads the value, so a computed operand is no special case for the emitter.
     Cond xKnown = known(x);
     Cond yKnown = known(y);
-    // Line 114: z = atan(fabs(y/x)); the quotient's magnitude, its bits' sign cleared.
-    VarkaVectorIR q = fault == Fault.ATAN2_SWAP_ARGUMENT ? div(x, y) : div(y, x);
-    VarkaVectorIR z = atan(fromBits(absBits(bits(q))), Fault.NONE);
-    // Line 111: k = (iy - ix) >> 20, on the high words of |y| and |x|; the long lane wraps as
-    // the C's int does and the shift is the C's arithmetic one.
-    VarkaVectorIR k = sar(sub(ushr(ay, lit(32L)), ushr(ax, lit(32L))), lit(20L));
-    Cond kHigh = new Compare(CompareOp.GT, k, lit(ATAN2_K_MAX));
-    Cond kLow = new Compare(CompareOp.LT, k, lit(-ATAN2_K_MAX));
-    // Lines 112-113: |y/x| > 2^60 takes the constant; |y|/x < -2^60, x negative, takes zero.
-    z = blend(kHigh, lit(ATAN2_Z_HIGH), z);
-    z = blend(new VarkaVectorIR.And(negX, kLow), lit(0.0), z);
-    // Lines 115-122: the quadrant, m = 2*sign(x)+sign(y); z - pi_lo one operation, shared.
-    Cond case1 = new VarkaVectorIR.And(negY, new Not(negX));
-    Cond case2 = new VarkaVectorIR.And(new Not(negY), negX);
-    Cond case3 = new VarkaVectorIR.And(negY, negX);
-    VarkaVectorIR w = sub(z, lit(piLo));
-    VarkaVectorIR result = z;
-    result = blend(fault == Fault.ATAN2_QUADRANT_SWAPPED ? case2 : case1,
-        new IntNeg(Overflow.WRAP, z), result);
-    result = blend(fault == Fault.ATAN2_QUADRANT_SWAPPED ? case1 : case2,
-        sub(lit(PI), w), result);
-    result = blend(case3, sub(w, lit(PI)), result);
     // Line 108: y infinite -> +-(pi_o_2 + tiny) by y's sign; gated by x's validity.
     VarkaVectorIR pio2 = blend(negY, lit(ATAN2_N_PI_O_2), lit(ATAN2_PI_O_2_P));
     result = blend(new VarkaVectorIR.And(yInf, at(xKnown, LaneType.LONG)), pio2, result);
@@ -2229,6 +2305,53 @@ public final class VarkaMathPort {
     result = blend(new VarkaVectorIR.And(yZero, at(xKnown, LaneType.LONG)), zero, result);
     // Lines 71-73: x + y for a NaN in either argument.
     return blend(nan, add(x, y), result);
+  }
+
+  /**
+   * {@code StrictMath.atan2(y, x)} in every lane of the double nodes {@code y} and {@code x}, bit
+   * for bit, as a shape dispatch (VARKA-784e): the general path of lines 67-122 in every lane,
+   * with none of the special lanes' blends (lines 71-108), and {@code Math.atan2}'s call over the
+   * lanes those blends answer, which {@link VarkaVectorIR.MathFinish} makes only where one is.
+   * This is vfdlibm's guarded arm ({@code Atan2.atan2Guarded}: the special blends behind one
+   * {@code anyTrue}) in the one form this IR has, a finish. The call is the library's own method
+   * on those lanes, so a lane of two NaNs of different payloads answers {@code Math.atan2}'s
+   * payload and not one the port picks, and the lanes the body does not cover are the
+   * function's, not this port's.
+   *
+   * <p>The rare lanes are the C's special ones: a NaN or an infinity in either operand
+   * ({@code |bits| >= 0x7ff0...}, which holds for the infinities and for every NaN) or a zero in
+   * either. Where a lane is not rare the body answers it, so a vector with none pays the body
+   * and four compares. A null operand answers null: the finish's validity is the body's, whose
+   * every chain of blends ends in the quotient, null where either operand is.
+   */
+  public VarkaVectorIR atan2Dispatched(VarkaVectorIR y, VarkaVectorIR x) {
+    if (y.laneType() != LaneType.DOUBLE || x.laneType() != LaneType.DOUBLE) {
+      throw VarkaErrors.illegalArgument("atan2 takes DOUBLE operands, not " + y.laneType()
+          + " and " + x.laneType());
+    }
+    Atan2Lanes lanes = atan2General(y, x, Fault.NONE);
+    Cond nonFinite = new VarkaVectorIR.Or(
+        new Compare(CompareOp.GE, lanes.ax(), lit(ATAN2_INF_BITS)),
+        new Compare(CompareOp.GE, lanes.ay(), lit(ATAN2_INF_BITS)));
+    Cond zero = new VarkaVectorIR.Or(lanes.xZero(), lanes.yZero());
+    return new VarkaVectorIR.MathFinish(MathFn.ATAN2,
+        at(new VarkaVectorIR.Or(nonFinite, zero), LaneType.DOUBLE), lanes.result(), y, x);
+  }
+
+  /**
+   * Whether an operand known as a literal makes {@link #atan2Dispatched}'s finish call in every
+   * lane whatever the other operand is ({@code null} for one the compiler does not know): a zero
+   * of either sign, an infinity or a NaN, each of which is a special lane. The dispatched form
+   * would then cost the call and its body too, so the compiler keeps the blended port, which a
+   * literal of that kind folds to a few blends. The operands are the {@code + 0.0} sums, and
+   * {@code -0.0 + 0.0} is a zero too.
+   */
+  public static boolean atan2FinishesEveryLane(@Nullable Double y, @Nullable Double x) {
+    return isAtan2Special(y) || isAtan2Special(x);
+  }
+
+  private static boolean isAtan2Special(@Nullable Double v) {
+    return v != null && (v == 0.0 || v.isNaN() || v.isInfinite());
   }
 
   // -------------------------------------------------------------------------------------------

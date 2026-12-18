@@ -496,9 +496,9 @@ final class Slots {
   /** The rows of one chunk; see {@code Analysis.stripChunk}. */
   int stripChunk;
   /**
-   * The {@code int[]} a gathering {@link TableLookup} spills its index vector into: one a body,
-   * made in its prologue and shared by every lookup, and -1 where the body has none. Allocated
-   * after every other slot, so no other local moves.
+   * The {@code int[]} a gathering {@link TableLookup} spills its index vector into: the
+   * thread's own ({@code VarkaScratch.lookupSpill}), shared by every lookup, and -1 where the
+   * body has none. Allocated after every other slot, so no other local moves.
    */
   int lookupSpill = -1;
   /**

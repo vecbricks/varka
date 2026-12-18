@@ -248,9 +248,9 @@ final class VarkaMathCompiler {
    * tree, so it keys apart from the call by construction. The call stays in four cases.
    *
    * <ul>
-   *   <li>Where the function's flag is off. {@code sinh}'s is also on under
-   *   {@code mathPortDispatch}, which builds it as its shape-dispatched form
-   *   ({@link VarkaMathPort#sinhDispatched}).</li>
+   *   <li>Where the function's flag is off. {@code sinh}'s and {@code exp}'s are also on
+   *   under {@code mathPortDispatch}, which builds it as its shape-dispatched form
+   *   ({@link VarkaMathPort#sinhDispatched}, {@link VarkaMathPort#expDispatched}).</li>
    *   <li>Where the port is not Spark's bits on this JVM
    *   ({@link VarkaMathPort#answersSparksCall(MathFn)}): a JDK feature version other than 25,
    *   or {@code tanh} on any host but aarch64, where {@code Math.tanh} is an Intel stub.
@@ -297,21 +297,28 @@ final class VarkaMathCompiler {
    */
   private static VarkaVectorIR portOf(VarkaMathPort port, MathFn fn, VarkaVectorIR v,
       VarkaEmitOptions options) {
-    return dispatches(fn, options) ? port.sinhDispatched(v) : port.of(fn, v);
+    if (!dispatches(fn, options)) {
+      return port.of(fn, v);
+    }
+    return fn == MathFn.EXP ? port.expDispatched(v) : port.sinhDispatched(v);
   }
 
   /**
-   * Whether {@code fn} is built as its dispatched form: {@code sinh} under
-   * {@code mathPortDispatch}, where the width bakes the double lane count the finish's calls are
-   * unrolled over. An unbaked width keeps the blended port, which makes no call. Nor where the
-   * level has no D2L instruction ({@link VarkaEmitOptions#convertsFallBack()}, x86 without
-   * AVX512DQ): the body's reduction casts a double to a long, which the Vector API then runs as
-   * its Java loop and boxes (VARKA-760, 56 bytes a row under {@code -XX:UseAVX=2}), so the call
-   * the port replaces stays until the D2L has its AVX2 form (row 343, part 343b2).
+   * Whether {@code fn} is built as its dispatched form: {@code sinh} (VARKA-760) and {@code exp}
+   * (VARKA-358g) under {@code mathPortDispatch}, where the width bakes the double lane count
+   * the finish's calls are unrolled over. An unbaked width keeps the blended port, which makes
+   * no call. It is built at level 2 as at level 3: where
+   * {@link VarkaEmitOptions#convertsFallBack()} holds the body's reduction forms {@code k} by
+   * {@code D2I} then {@code I2L}, two instructions on every AVX2 host, where the {@code D2L} the
+   * Vector API runs as its Java loop boxed (VARKA-760, 56 bytes a row under
+   * {@code -XX:UseAVX=2}). Neither has a guard on an operand literal ({@code exp} of a literal
+   * is folded by Catalyst, and {@code sinh}'s dispatch pays a vector of rare lanes the common
+   * path and the calls). {@code atan2}'s dispatched form does not pass through here:
+   * {@link #dispatchesAtan2} decides it, with its literal guard.
    */
   private static boolean dispatches(MathFn fn, VarkaEmitOptions options) {
-    return fn == MathFn.SINH && options.mathPortDispatch()
-        && VarkaMathPort.bakesCallLanes(options) && !options.convertsFallBack();
+    return (fn == MathFn.SINH || fn == MathFn.EXP) && options.mathPortDispatch()
+        && VarkaMathPort.bakesCallLanes(options);
   }
 
   /**
@@ -396,8 +403,9 @@ final class VarkaMathCompiler {
   }
 
   /**
-   * Whether the port flag of {@code fn} is on in {@code options}: {@code sinh}'s also where
-   * {@code mathPortDispatch} builds it as its dispatched form ({@link #dispatches}).
+   * Whether the port flag of {@code fn} is on in {@code options}: {@code sinh}'s and
+   * {@code exp}'s also where {@code mathPortDispatch} builds it as its dispatched form
+   * ({@link #dispatches}).
    */
   private static boolean flagged(MathFn fn, VarkaEmitOptions options) {
     return switch (fn) {
@@ -405,7 +413,7 @@ final class VarkaMathCompiler {
       case COSH -> options.mathPortCosh();
       case TANH -> options.mathPortTanh();
       case ASIN -> options.mathPortAsin();
-      case EXP -> options.mathPortExp();
+      case EXP -> options.mathPortExp() || dispatches(fn, options);
       case EXPM1 -> options.mathPortExpm1();
       case LOG -> options.mathPortLog();
       case LOG10 -> options.mathPortLog10();
@@ -506,6 +514,10 @@ final class VarkaMathCompiler {
    *   stays there too.</li>
    * </ul>
    *
+   * Under {@code mathPortDispatch} the port is built as its dispatched form instead
+   * ({@link #dispatchesAtan2}): the general path in every lane and {@code Math.atan2} over the
+   * zero, infinite and NaN lanes only (VARKA-784e), the same bits.
+   *
    * Where the width bakes no double lane count neither form can be emitted, both being unrolled
    * over it, so the whole shape declines by the emitter's own reason, as {@code pow}'s gate does.
    * The {@code + 0.0} sums are kept either way: the port takes {@code mathPortAtan2}'s operands as
@@ -536,14 +548,41 @@ final class VarkaMathCompiler {
       // emitter refuses (VARKA-358.md 12.3.5).
       return sink.decline(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL, f.left());
     }
-    if (!flagged(MathFn.ATAN2, options) || !VarkaMathPort.answersSparksCall(MathFn.ATAN2)
+    boolean dispatched = dispatchesAtan2(options, f);
+    if (!(flagged(MathFn.ATAN2, options) || dispatched)
+        || !VarkaMathPort.answersSparksCall(MathFn.ATAN2)
         || sink.twoLaneMasksFallBack() || bakesTwoLongLanes(options) || !options.cse()
         || !VarkaLoopEmitter.fitsBudgets(
-            List.of(new VarkaMathPort(new VarkaMathPort.Table()).atan2(yPlus, xPlus)),
+            List.of(atan2Of(new VarkaMathPort(new VarkaMathPort.Table()), dispatched, yPlus,
+                xPlus)),
             inputs.size(), options)) {
       return Optional.of(new MathBinary(MathFn.ATAN2, yPlus, xPlus));
     }
-    return Optional.of(new VarkaMathPort(sink::longSlot).atan2(yPlus, xPlus));
+    return Optional.of(atan2Of(new VarkaMathPort(sink::longSlot), dispatched, yPlus, xPlus));
+  }
+
+  /**
+   * The port of {@code atan2} over the operands: its shape-dispatched form (VARKA-784e) where
+   * {@code dispatched}, otherwise {@link VarkaMathPort#atan2}'s blended one.
+   */
+  private static VarkaVectorIR atan2Of(VarkaMathPort port, boolean dispatched,
+      VarkaVectorIR y, VarkaVectorIR x) {
+    return dispatched ? port.atan2Dispatched(y, x) : port.atan2(y, x);
+  }
+
+  /**
+   * Whether {@code atan2} is built as its dispatched form ({@link VarkaMathPort#atan2Dispatched}):
+   * under {@code mathPortDispatch}, where the width bakes the double lane count the finish's calls
+   * are unrolled over (an unbaked width has declined the shape already), and where no operand
+   * literal makes the finish call in every lane ({@link VarkaMathPort#atan2FinishesEveryLane}),
+   * which the blended port, a few blends over a constant, answers at less. The option stands for
+   * {@code mathPortAtan2}, as it does for {@code sinh}'s flag, so the form is built with the
+   * flag off too; the port's other gates ({@link #portAllowed}'s set) apply to it as to the
+   * blended one. No level keeps the call, as with {@code sinh}'s (VARKA-761c).
+   */
+  private static boolean dispatchesAtan2(VarkaEmitOptions options, Atan2 f) {
+    return options.mathPortDispatch() && VarkaMathPort.bakesCallLanes(options)
+        && !VarkaMathPort.atan2FinishesEveryLane(literalValue(f.left()), literalValue(f.right()));
   }
 
   /** The double operand of a math function, compiled; a value on another lane declines. */

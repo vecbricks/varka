@@ -173,26 +173,36 @@ public final class VarkaDecimalValueSuite {
   }
 
   @Test
-  @DisplayName("a cast that lowers the scale of a wide choice whose branch is rescaled up declines "
-      + "naming rows 350 and 364, alone or under coercion's rescale")
-  void loweringCastOfAWideRescaleDeclines() {
+  @DisplayName("a cast that lowers the scale of a wide choice whose branch is rescaled up fuses "
+      + "where its rounding cannot overflow, and declines naming rows 350 and 364 where it can")
+  void loweringCastOfAWideRescale() {
     // IF(c > 0.0, a, b) is DECIMAL(20, 4), its a branch rescaled up; the cast to DECIMAL(20, 2)
-    // lowers that by two digits of scale. Against d it is the side as written; against c
-    // coercion casts it up again to DECIMAL(22, 4).
+    // lowers that by two digits of scale and gains integral digits, so it cannot overflow
+    // (VarkaDecimalCompiler.cutsExactly) and fuses; DECIMAL(19, 3) lowers it by one digit of
+    // scale and keeps 16 integral digits, where a rounding carry can pass them, so it declines.
+    // Against d it is the side as written; against c coercion casts it up again to
+    // DECIMAL(22, 4).
     List<Attribute> columns = List.of(VarkaSqlResolve.column("a", new DecimalType(18, 2)),
         VarkaSqlResolve.column("b", new DecimalType(9, 4)),
         VarkaSqlResolve.column("c", new DecimalType(9, 4)),
         VarkaSqlResolve.column("d", new DecimalType(9, 2)));
-    String lowered = "CAST(IF(c > 0.0, a, b) AS DECIMAL(20, 2))";
-    for (String sql : List.of(lowered + " < d", "d < " + lowered, lowered + " < c",
-        "-" + lowered + " < d")) {
-      Expression e = VarkaSqlResolve.parse(sql, seq(columns));
-      List<VarkaConjunctSpec> specs =
-          VarkaExpressionCompiler.explainPredicate(e, seq(columns), VarkaMatrixRuns.BASE,
-              VarkaAdmission.NO_HOST_REFUSAL);
-      assertEquals(1, specs.size());
-      String reason = specs.get(0).decline().map(d -> d.reason()).orElse("fused");
-      assertTrue(reason.contains("rows 350 and 364's"), () -> sql + " declined: " + reason);
+    for (String target : List.of("DECIMAL(20, 2)", "DECIMAL(19, 3)")) {
+      boolean fuses = target.equals("DECIMAL(20, 2)");
+      String lowered = "CAST(IF(c > 0.0, a, b) AS " + target + ")";
+      for (String sql : List.of(lowered + " < d", "d < " + lowered, lowered + " < c",
+          "-" + lowered + " < d")) {
+        Expression e = VarkaSqlResolve.parse(sql, seq(columns));
+        List<VarkaConjunctSpec> specs =
+            VarkaExpressionCompiler.explainPredicate(e, seq(columns), VarkaDecimalPairSuite.DEEP,
+                VarkaAdmission.NO_HOST_REFUSAL);
+        assertEquals(1, specs.size());
+        String reason = specs.get(0).decline().map(d -> d.reason()).orElse("fused");
+        if (fuses) {
+          assertEquals("fused", reason, sql);
+        } else {
+          assertTrue(reason.contains("rows 350 and 364's"), () -> sql + " declined: " + reason);
+        }
+      }
     }
   }
 

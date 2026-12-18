@@ -2081,3 +2081,29 @@ otherwise than its sheet.
   the pre-#1981 files, whose citation glob `VarkaStackSweepBenchmark-jdk25-runner-epyc7763*`
   also matches these; each needs a follow-up that scopes its claim to the files it read or reads
   the post-#1981 ones. This part records the readings, not their cause.
+
+- **358g** (17 December 2026, built on `varka-358g` from `origin/master` `8c6d129807b`; PR number
+  in the pull request): a finish arm for `exp`, as vfdlibm's `Exp` has one (the comparison of
+  16 December 2026, section 2.1 and fix 4). `VarkaMathPort.expDispatched` builds e_exp.c's
+  common path in every lane (the far reduction, the polynomial, the tail, the exponent add and
+  the `|x| < 2^-28` blend) and finishes the lanes the common path does not answer, those with
+  `|x| >= 709.78...` (line 117's filter: overflow, underflow, the infinities, NaN) or
+  `k < -1021` (the subnormal scale-back), per lane with `StrictMath.exp` through the
+  `MathFinish` of 358f1, one `toLong` test a vector. The blended `exp` is unchanged (its tree and
+  literal order are the same: both share `expBody`). It rides the existing emit option
+  `mathPortDispatch` (`VarkaMathCompiler.dispatches`), which now builds `sinh` and `exp`, each
+  whether or not its own port flag is on, behind the same gate: JDK 25, a baked double lane
+  count, no 64-bit mask fallback, `cse` and the budgets, at level 2 as at 3 (master's VARKA-761c
+  forms the reduction's k as `D2I` then `I2L` there, so the `D2L` that boxed is gone). No new
+  option, so `option-classes.tsv` gains the selector `!MathFn.EXP` on the existing row.
+  `exp` of a literal is folded by Catalyst before Varka sees it, so no literal guard of
+  `pow`'s kind exists; a vector with every lane rare pays the common path and the calls, as
+  `sinh`'s dispatch does (`VARKA-760.md` 3.2), and the benchmark's every-row-special class
+  measures it. `VarkaHyperbolicPortBenchmark`'s arm 6 now covers `exp`, emitted at the level a
+  session on the host resolves.
+
+  What this part did not do: it built, ran and measured nothing locally (the owner moved
+  verification to CI on 17 December 2026); the Build and the option matrix are its verification,
+  and the EPYC 7763 and 9V45 benchmark runs are dispatched after merge. The compiler builds the
+  finish at level 2 as at 3, and the 0 B check at level 2 is `expAllocatesNothing`'s;
+  `reduce` is not touched.
