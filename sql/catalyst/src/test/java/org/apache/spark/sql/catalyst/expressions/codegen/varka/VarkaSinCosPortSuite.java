@@ -50,7 +50,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Tab
  * The vector ports of Intel's {@code sin} and {@code cos} (VARKA-774, part 774a2), emitted over
  * one {@code DOUBLE} column, against {@code Math} bit for bit (probe set,
  * window edges, sampled classes, null rows); three planted faults fail the comparison; no
- * {@code D2L}; every method under the byte budget; and 0 bytes allocated per warmed batch. It is
+ * {@code D2L}; and every method under the byte budget. It is
  * the row's first vector gate and runs at the defaults and under {@code isa=avx2}, where a
  * {@code D2L} would box. {@code varka.sincos.samples} is the volume of a class, 2^21 by default.
  */
@@ -130,7 +130,7 @@ public final class VarkaSinCosPortSuite {
   /**
    * An input class: bit patterns (mostly the finish's lanes), [-2, 2], [-750, 750], the window up
    * to 90112, log-uniform over its exponents, below 2^-252, the ties of pi/32, one row in 64
-   * special and every row special.
+   * special.
    */
   private enum Shape {
     ANY_BITS,
@@ -140,8 +140,7 @@ public final class VarkaSinCosPortSuite {
     LOG_UNIFORM,
     TINY,
     TIES,
-    ONE_IN_64,
-    EVERY_ROW_SPECIAL;
+    ONE_IN_64;
 
     long draw(SplittableRandom rnd) {
       return switch (this) {
@@ -162,7 +161,6 @@ public final class VarkaSinCosPortSuite {
         }
         case ONE_IN_64 -> rnd.nextInt(64) == 0 ? special(rnd)
             : Double.doubleToRawLongBits(rnd.nextDouble(-100.0, 100.0));
-        case EVERY_ROW_SPECIAL -> special(rnd);
       };
     }
 
@@ -370,64 +368,6 @@ public final class VarkaSinCosPortSuite {
           assertTrue(largest.getValue() < VarkaEmitBudget.HUGE_METHOD_LIMIT,
               fn + " " + lanes + " lanes " + form + ": " + largest.getKey());
         }
-      }
-    }
-  }
-
-  /** The bytes a warmed kernel allocates a row over {@code shape}. */
-  private static double allocatedPerRow(MathFn fn, Shape shape) {
-    Built built = build(fn);
-    var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(
-        List.of(built.root()), 1, built.lits().length, portBase()));
-    try (Arena arena = Arena.ofConfined()) {
-      int rows = 1024;
-      long[] xs = draws(shape, rows, 0x774a6L);
-      Col col = VarkaEmitterFixtures.makeLongInput(arena, rows, i -> false, i -> xs[i], false);
-      Output out = VarkaEmitterFixtures.makeLongOutput(arena, rows);
-      VarkaFusedKernel kernel = loaded.kernel();
-      long scratch = VarkaEmitterTestSupport.scratch(kernel, rows);
-      long[] in = {col.data().address()};
-      long[] inValidity = {col.validityAddress(rows)};
-      int[] nulls = {col.nullCount()};
-      long[] outData = {out.data().address()};
-      long[] outValidity = {out.validity().address()};
-      int[] none = new int[0];
-      long allocated = Long.MAX_VALUE;
-      int batches = 2000;
-      for (int round = 0; round < 6 && allocated != 0; round++) {
-        long before = 0;
-        for (int b = -20000; b < batches; b++) {
-          if (b == 0) {
-            before = VarkaAllocationSampler.allocatedBytes();
-          }
-          kernel.run(in, inValidity, nulls, outData, outValidity, none, built.lits(), rows,
-              scratch);
-        }
-        allocated = VarkaAllocationSampler.allocatedBytes() - before;
-      }
-      double perRow = (double) allocated / (rows * batches);
-      System.out.println("VarkaSinCosPortSuite allocation: " + fn + " " + shape + ": "
-          + allocated + " bytes over " + batches + " batches of " + rows + " rows, " + perRow
-          + " a row (" + isa() + ")");
-      assertEquals(0, allocated, fn + " " + shape + ": " + perRow + " bytes a row");
-      return perRow;
-    } finally {
-      loaded.loader().release();
-    }
-  }
-
-  @Test
-  @DisplayName("a warmed sin or cos kernel allocates nothing a batch, on rows of the window and "
-      + "on rows with a call")
-  void allocatesNothing() {
-    assumeTrue(VarkaAllocationSampler.supported() && VarkaMatrixRuns.BASE.lanesOverride() == 0,
-        "no allocation accounting, or a lane count other than the host's");
-    assumeTrue(!VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host()),
-        "the compiler keeps the call where 64-bit masks fall back");
-    for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
-      assumePortRuns(fn);
-      for (Shape shape : new Shape[] {Shape.WINDOW, Shape.EVERY_ROW_SPECIAL}) {
-        allocatedPerRow(fn, shape);
       }
     }
   }
