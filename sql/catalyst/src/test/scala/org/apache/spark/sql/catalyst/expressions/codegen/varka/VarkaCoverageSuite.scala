@@ -2174,8 +2174,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_cast(f AS TINYINT)", "the byte twin over a float, in a kernel of the int lane"),
       Row("CAST(x AS TINYINT)", "the int conversion stored as a byte from a double kernel",
         domain = Some("x BETWEEN -100.0D AND 100.0D")),
-      Row("CAST(x AS BIGINT)", "the integer assembled from the bits at emit level 2; a value "
-        + "past the long range declines its batch",
+      Row("CAST(x AS BIGINT)", "below emit level 3 the integer assembled from the bits "
+        + "(the truncated magic under wideConversionForm=MAGIC), at level 3 one conversion; ANSI "
+        + "declines a batch holding a value past the long range, LEGACY saturates",
         domain = Some(s"x BETWEEN -$bigintCastBound AND $bigintCastBound")),
       Row("try_cast(x AS BIGINT)", "null past the long range and at a NaN; 2^63 saturates as "
         + "Spark reads Long.MaxValue"),

@@ -66,6 +66,11 @@ public final class VarkaMathDispatchSuite {
     return dispatched(MathFn.SINH);
   }
 
+  private static Built cosh() {
+    var table = new VarkaMathPort.Table();
+    return new Built(new VarkaMathPort(table).cosh(X), table.values());
+  }
+
   private static Built dispatched(MathFn fn) {
     var table = new VarkaMathPort.Table();
     var port = new VarkaMathPort(table);
@@ -505,8 +510,13 @@ public final class VarkaMathDispatchSuite {
    * or -1 where the sampler is unavailable.
    */
   private static double allocatedPerRow(Built built, Shape shape, MathFn fn) {
+    return allocatedPerRow(built, shape, fn, portBase());
+  }
+
+  private static double allocatedPerRow(Built built, Shape shape, MathFn fn,
+      VarkaEmitOptions options) {
     var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(
-        List.of(built.root()), 1, built.lits().length, portBase()));
+        List.of(built.root()), 1, built.lits().length, options));
     try (Arena arena = Arena.ofConfined()) {
       int rows = 1024;
       var rnd = new SplittableRandom(0x760cL);
@@ -569,6 +579,24 @@ public final class VarkaMathDispatchSuite {
         "the compiler keeps the call where 64-bit masks fall back");
     for (Shape shape : new Shape[] {Shape.ORDINARY, Shape.ONE_IN_64, Shape.EVERY_ROW_SPECIAL}) {
       allocatedPerRow(dispatched(), shape, MathFn.SINH);
+    }
+  }
+
+  @Test
+  @DisplayName("a warmed cosh port kernel allocates nothing a batch (VARKA-761): the unreduced "
+      + "small range casts nothing, and the exp's reduction takes the level's own form")
+  void coshPortAllocatesNothing() {
+    assumeTrue(VarkaAllocationSampler.supported(), "thread allocation accounting unavailable");
+    assumeTrue(VarkaMathPort.answersSparksCall(MathFn.COSH), "cosh's port is not exact here");
+    assumeTrue(VarkaMatrixRuns.BASE.lanesOverride() == 0, "a lane count other than the host's");
+    assumeTrue(!VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host()),
+        "the compiler keeps the call where 64-bit masks fall back");
+    // A session on a host without AVX512DQ resolves level 2, where D2L has its integer form;
+    // a test's own level is unknown, so it names the level a session there would.
+    VarkaEmitOptions options = VarkaHostIsa.conversionsFallBack()
+        ? portBase().withUseAVX(2) : portBase();
+    for (Shape shape : new Shape[] {Shape.ORDINARY, Shape.ONE_IN_64}) {
+      allocatedPerRow(cosh(), shape, MathFn.COSH, options);
     }
   }
 }
