@@ -233,6 +233,12 @@ number is taken on the laptop.
 - **784c** (after 784b, a Sonnet-class part with the EPYC dispatches): the benchmark arm, the two
   committed runs, and the default flip in its last commit with the regenerated generated files.
 - **784d** (after 784c): row 783's fit refitted with the strip form; the row's done-when lists it.
+- **784e** (`varka-784e`, from master, independent of 784a to 784d; owner's word of 17 December
+  2026): `atan2`'s special cases behind a guard. `VarkaMathPort.atan2Dispatched` is the general
+  path of e_atan2.c (lines 67-122) in every lane and a `MathFinish` over the lanes with a zero, an
+  infinity or a NaN in either operand, built under `mathPortDispatch` as `sinh`'s is
+  (`VarkaMathCompiler.dispatchesAtan2`); arm 6 of `VarkaHyperbolicPortBenchmark` times it on the
+  EPYC 7763 and the 9V45. An honest no-win closes the part.
 
 ## 9. Outcome
 
@@ -275,6 +281,29 @@ The strip is the fastest kernel on all three: 1.76, 1.91 and 1.87 times stock Sp
 strip, `atan2`'s port gains on the 7763 (51.3 against 57.9) and is level with the call on the 9V45.
 These are the runs 784c reads before it turns `stripCalls` on by default.
 
+784e: built on `varka-784e`, 17 December 2026, not yet measured. The form: `atan2Dispatched` is the
+shared general path (`atan2General`: the quotient's `atan`, the shortcuts of lines 112-113 and the
+quadrants of lines 115-122, which the blended form and this one build from the same code, so the
+blended tree and its literal table do not move) under a finish whose rare condition is four
+compares and three ors (`|x|` or `|y|` at or above the infinity's bits, or either zero), where the
+blended form carries twelve blends of constants. The finish calls `Math.atan2` per rare lane, so a
+lane of two NaNs of different payloads answers Spark's payload, not the port's. The compiler builds
+it where `mathPortDispatch` is on (the option stands for `mathPortAtan2`, as for `sinh`), the width
+bakes a double lane count, and no operand literal is a zero, an infinity or a NaN
+(`atan2FinishesEveryLane`: the finish would call in every lane, so the blended port stays). The body
+has no double-to-long cast, so no level keeps the call (nor does any for `sinh`'s since
+VARKA-761c). A tree holding a binary
+finish takes `pow`'s chain-depth cap (`holdsFinish`), 128, in place of the port cap. Data with a
+special operand in every row still pays the body and the calls, which no compile-time test can
+tell. Tests: `VarkaAtan2DispatchSuite` (every class, the edge pairs in every lane position, nulls,
+shape, method size, allocation) and two cases in `VarkaMathCompilerSuite`. Owed: the EPYC 7763 and
+9V45 reading of arm 6 against arm 4 and vfdlibm's `Atan2` (predicted at most 1.3x on common data, no
+gain or a loss on the every-special class); the part closes as a no-win if the ordinary class does
+not move.
+The option is shared: `mathPortDispatch` builds `sinh` and `atan2` both as their dispatched forms
+and overrides `mathPortAtan2=false`, so a default flip in 784c on `sinh`'s reading alone would
+flip `atan2`; 784c reads the two functions' tables apart, and splits the option if they differ.
+
 18 December 2026: part 784f, a fix on master after #2228 (`varka-784f`). Two things broke under the
 option matrix (run 50058383601). (1) `stripCalls=true`: a dense body answers a null test over a
 condition constant and does not enter what is under it (`Slots.emittedNodes`), but `Slots.plan`
@@ -287,3 +316,27 @@ With the option off a guard condemns wherever it fails, in the lane form and the
 no arm condition is left for the stage-level check to decline on. The emitter is right there: the
 tests pin `guardUnderArm` on, and `guardUnderArmOff` holds the off form (status and bits against
 the lane form). `nullTestOverCallCondition` holds the first.
+
+18 December 2026: the runs of part 784c (made on 17 December), `VarkaHaversineBenchmark` at #2241's head `a74b46b679d`
+(the strip's per-chunk layout), on `world, any two points`, ns a row (best of the iterations),
+committed beside the 784b runs as `-784c-` (the runs are in each `-provenance.txt`):
+
+| Runner and width | Stock Spark | Strip, call | Strip, port | Hand strip | Call / hand | Port / hand | `benchmark.yml` run |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| EPYC 7763, 256 bits | 88.0 | 52.7 | 49.9 | 48.2 | 1.09 | 1.04 | 50004448004 |
+| EPYC 9V45, 512 bits | 63.9 | 34.8 | 32.2 | 31.7 | 1.10 | 1.02 | 50017071678 |
+| EPYC 9V45, 256 bits | 59.4 | 31.9 | 32.0 | 30.2 | 1.06 | 1.06 | 50174673449 |
+| Arm Neoverse N2, 128 bits | 83.4 | 64.4 | 57.1 | 58.0 | 1.11 | 0.98 | 50004465741 |
+
+The hand strip is the `scalar strip prototype` arm. Against 784b's runs the strip with the call
+moved, on the 7763 from 1.19 times the hand strip (57.9 over 48.5) to 1.09, on the 9V45 at 512
+bits from 1.02 (36.8 over 36.2) to 1.10, and at 256 bits from 1.03 (30.6 over 29.6) to 1.06.
+The 784b runs are of #2228's heads and these of #2241's, so each move mixes the layout with the
+runs' spread on shared runners, and only the spread is measured here: the 7763's stock Spark
+row differs by 2.2 ns from 784b's (88.0 against 90.2). On the 7763 the strip with the call is
+5.2 ns a row faster than in 784b and the hand strip 0.3. On the 9V45 at 512 bits the ratio rose
+because the hand strip got 4.5 ns faster and the kernel 2.0; at 256 bits because the kernel got
+1.3 ns slower and the hand strip 0.6. On Arm the strip with the port, 57.1 ns, is under the hand
+strip's 58.0 and stock Spark's 83.4. The runs were made on 17 December (the 9V45 256-bit run
+at 22:50 UTC, the others by 09:43). #2241 must merge, or these be read again on master, before
+784d fits row 783 against them.
