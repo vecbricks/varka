@@ -425,11 +425,12 @@ Read off the dry runs (laptop, 256 and 512 bits; not measurements):
   26 MB at 512) on the one-in-64 and every-row-special classes**, which hold `Math` finish
   lanes: the blended finish boxes on a vector with a flagged lane. That is what 774b's shape
   dispatch is for, and 774d's rule would fail the port on those classes until it lands.
-* Risk 3 came true: the kernel with all five ports (four `sin` and `cos`, one `atan2`) is
-  9,570 bytes in its masked loop, over the 8,000-byte method budget, so the compile keeps the
-  `atan2` call and the all-port haversine arms are left out with a note. The arms that run are
+* The kernel with all five ports (four `sin` and `cos`, one `atan2`) keeps the `atan2` call at
+  the defaults, so the all-port haversine arms are left out with a note. The arms that run are
   the `sin` and `cos` ports with the `atan2` call; the prediction of 24 to 40 ns for all ports
-  cannot be measured before row 776.
+  cannot be measured before row 776. *This bullet first said the cause was the 8,000-byte method
+  budget (a 9,570-byte masked loop); the 774b ceiling runs below correct it: the cause is the
+  ports' chain-depth cap.*
 * The `stripCalls` arms (existing and new) were not taken in the dry run (scratch of 0 bytes a
   row on this base), so they are left out there as well.
 
@@ -461,3 +462,25 @@ mechanism).
   faster on the special classes is for 774c's EPYC runs, with `-Dvarka.bench.blendedSinCos=true`
   as the before arm. CI's Build and option matrix verify the part; no local suite ran after the
   last edit, and the 512-bit and `isa=avx2` dry runs were not taken.
+
+*18 December 2026, why the all-port kernel keeps the `atan2` call* (part 774b's ceiling arms,
+`VarkaHaversineBenchmark`, the budget-lifted all-port kernel): what declines the `atan2` port in
+the kernel with the `sin` and `cos` ports is the ports' chain-depth cap of 64
+(`VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH`), not the 8,000-byte method budget. The `atan2` port alone
+is 49 levels over operands that hold the `sin` and `cos` ports, so the tree passes 64 before any
+method is sized. The arm is built with `withMethodByteBudget(1 << 20)` and
+`withMaxChainDepth(256)`, and timed only on a JVM with `-XX:-DontCompileHugeMethods`, since a
+method over 8,000 bytes is otherwise never compiled. It is a ceiling, not a setting.
+
+The runs (vecbricks/varka benchmark runs on #2248): the all-port kernel with the depth cap and
+the budget lifted against the `sin` and `cos` ports with the `atan2` call.
+
+| run | host | all ports, lifted | `sin`/`cos` ports and `atan2` call |
+| --- | --- | ---: | ---: |
+| 50182671202 | EPYC 7763 | 274 ms | 205 ms |
+| 50187436896 | EPYC 9V45, 512 bits (noisy) | 258 ms | 96 ms |
+| 50184199750 | EPYC 9V45, 256 bits | 109 ms | 107 ms |
+
+The all-port kernel is no faster on any host and slower on two, so `atan2` stays a per-lane call
+beside the `sin` and `cos` ports, which is what row 774 ships (the owner's decision); the cap is
+not raised for it.
