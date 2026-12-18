@@ -88,7 +88,7 @@ public class MathsTest {
     assertTrue(r.getDouble(4) < 10.0 && r.getDouble(4) > 9.0, "x reaches near 10");
     assertTrue(r.getDouble(5) > -1.0 && r.getDouble(6) < 1.0, "u is inside (-1, 1)");
     assertEquals(0L, r.getLong(7), "no row has both columns null");
-    assertEquals(968L, r.getLong(8), "every 31st p is null: ids 7, 38, ..., 969");
+    assertEquals(968L, r.getLong(8), "every 31st p is null: ids 7, 38, ..., 968");
     assertTrue(r.getDouble(9) > 0.0 && r.getDouble(9) < 1.0, "p reaches near 0, above it");
     assertTrue(r.getDouble(10) < 20.0 && r.getDouble(10) > 19.0, "p reaches near 20");
     assertEquals(0L, r.getLong(11), "p's null rows are x's and u's non-null rows");

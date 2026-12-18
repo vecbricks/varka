@@ -623,7 +623,9 @@ public final class DateSurfaceBenchmark {
    * row (a non-positive one is Spark's null, a different path), and 95 percent of them lie
    * between 1 and 20. Its nulls are at row 7 of each 31, away from {@code x}'s and
    * {@code u}'s. It was added after the first committed math files, which never read it;
-   * {@code x} and {@code u} are unchanged, so those files stay comparable.
+   * {@code x} and {@code u} are unchanged, so those files stay comparable in value; the cached
+   * table is 50 percent wider (24 bytes a row of data against 16), and the driver's residency
+   * guard fails a run whose table no longer fits, so the first runner run reads it.
    */
   static void buildDoublesTable(SparkSession spark, long rows, int partitions,
       StorageLevel level) {
