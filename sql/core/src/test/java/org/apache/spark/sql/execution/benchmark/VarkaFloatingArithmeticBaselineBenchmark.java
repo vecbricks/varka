@@ -51,10 +51,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * alone are {@code WHOLE}, since row 342's floating arithmetic fuses them (`VARKA-342.md` 5.1),
  * and so are {@code ym * x} (5.6) and {@code dt / x} (VARKA-342, part 342f). The day-time
  * quotient converts to and from the long lane, which the emitter's default level, the unknown
- * one, declines, so its sections set emit level 2, an x86 session's, where it fuses. A row that
- * fuses more
- * of a section sets its new class, so that its fusion cannot turn a baseline section into a
- * fused one unnoticed.
+ * one, declines, so its sections set emit level 2, an x86 session's, where it fuses; the
+ * committed results predate that and time its sections unfused until part 342r re-measures
+ * them. A row that fuses more of a section sets its new class, so that its fusion cannot turn
+ * a baseline section into a fused one unnoticed.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
