@@ -308,11 +308,13 @@ final class VarkaEmitBudget {
    * The auto cap of an output whose tree holds an fdlibm port ({@code VarkaMathPort},
    * `VARKA-345.md` 10.2). A port's depth is its C function's operation sequence, which no
    * rebalancing shortens: {@code exp}'s is 36 levels, its polynomial alone ten, over the double,
-   * long and int lanes, so it hit {@link #MAX_CHAIN_DEPTH}. The cap only keeps a runaway
-   * expansion from being emitted at all; the method byte budget is what bounds a port's size, as
+   * long and int lanes, so it hit {@link #MAX_CHAIN_DEPTH}. The cap keeps a runaway
+   * expansion from being emitted at all; the method byte budget bounds a port's size, as
    * it does every method's. The ports alone build {@link VarkaVectorIR.ReinterpretLane}, a
-   * value's raw bits at the other lane, so a tree holds a port exactly when it holds that node,
-   * and no SQL shape or fuzz draw reaches this cap.
+   * value's raw bits at the other lane, so a tree holds a port exactly when it holds that node.
+   * No single SQL function reaches this cap, but ports composed in one tree do: the {@code atan2}
+   * port is 49 levels over operands that hold the {@code sin} and {@code cos} ports, which is why
+   * the haversine kernel keeps the {@code atan2} call ({@code VARKA-774.md}).
    */
   public static final int PORT_MAX_CHAIN_DEPTH = 64;
 

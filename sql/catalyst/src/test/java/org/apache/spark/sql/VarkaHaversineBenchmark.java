@@ -883,9 +883,9 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           "a 256-bit arm does not run at four lanes");
       String noTrig = "the compiler kept the sin and cos calls (mathPortSin and mathPortCos "
           + "decline on this host)";
-      // Diagnostic: the all-port kernel with the method check lifted, a ceiling for what the
-      // ports cost once row 776 fits them. Built only where C2 would compile the oversized
-      // method, so a normal run never times an interpreted one.
+      // Diagnostic: the all-port kernel with the method check and the depth cap lifted, a
+      // ceiling for what the ports cost once both limits are out of the way. Built only where C2
+      // would compile the oversized method, so a normal run never times an interpreted one.
       boolean hugeOk = compilesHugeMethods();
       // The port's own chain-depth cap (64 for a tree holding a port) is what keeps the atan2
       // call: the atan2 port alone is 49 levels over the sin and cos ports' operands, so the
@@ -906,7 +906,7 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       String noLift = !trigTaken ? noTrig : !hugeOk
           ? "the JVM runs with DontCompileHugeMethods on: a method over 8,000 bytes would stay "
               + "interpreted (add -XX:-DontCompileHugeMethods to extra-java-options)"
-          : "the compiler kept a sin, cos or atan2 call although the budget is lifted";
+          : "the compiler kept a sin, cos or atan2 call although the budget and cap are lifted";
       require(!trigLift256Taken || lanes(trigLift256) == 4,
           "the budget-lifted 256-bit arm does not run at four lanes");
       reportCaseIds();

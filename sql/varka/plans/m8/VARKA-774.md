@@ -463,21 +463,26 @@ mechanism).
 *18 December 2026, why the all-port kernel keeps the `atan2` call* (part 774b's ceiling arms,
 `VarkaHaversineBenchmark`, the budget-lifted all-port kernel): what declines the `atan2` port in
 the kernel with the `sin` and `cos` ports is the ports' chain-depth cap of 64
-(`VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH`), not the 8,000-byte method budget. The `atan2` port alone
+(`VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH`), which the port gate checks first. The `atan2` port alone
 is 49 levels over operands that hold the `sin` and `cos` ports, so the tree passes 64 before any
-method is sized. The arm is built with `withMethodByteBudget(1 << 20)` and
-`withMaxChainDepth(256)`, and timed only on a JVM with `-XX:-DontCompileHugeMethods`, since a
-method over 8,000 bytes is otherwise never compiled. It is a ceiling, not a setting.
+method is sized. The all-port kernel the first dry run measured, 9,570 bytes in its masked loop
+(how that build got past the cap is not recorded), is over the 8,000-byte method budget too, so
+lifting the cap alone would meet the budget next; no run lifts one limit alone. Prediction 4
+(section 6.1, the kernel stays under 8,000 bytes) is scored by this: with the cap lifted the
+kernel is over it, and what row 776's chain would have to fit is both limits. The arm is built
+with `withMethodByteBudget(1 << 20)` and `withMaxChainDepth(256)`, and timed only on a JVM with
+`-XX:-DontCompileHugeMethods`, since a method over 8,000 bytes is otherwise never compiled. It is
+a ceiling, not a setting.
 
 The runs (vecbricks/varka benchmark runs on #2248): the all-port kernel with the depth cap and
 the budget lifted against the `sin` and `cos` ports with the `atan2` call.
 
-| run | host | all ports, lifted | `sin`/`cos` ports and `atan2` call |
+| run | host | all ports, lifted (ms) | `sin`/`cos` ports and `atan2` call (ms) |
 | --- | --- | ---: | ---: |
 | 50182671202 | EPYC 7763 | 274 ms | 205 ms |
 | 50187436896 | EPYC 9V45, 512 bits (noisy) | 258 ms | 96 ms |
 | 50184199750 | EPYC 9V45, 256 bits | 109 ms | 107 ms |
 
 The all-port kernel is no faster on any host and slower on two, so `atan2` stays a per-lane call
-beside the `sin` and `cos` ports, which is what row 774 ships (the owner's decision); the cap is
-not raised for it.
+beside the `sin` and `cos` ports, which is what row 774 ships (the owner's decision of 18 December
+2026); the cap is not raised for it.
