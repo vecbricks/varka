@@ -2074,7 +2074,8 @@ here:** any emitted code.
   section below (about 60 counted lines), results files (not counted), about 40 plan lines.
 - **It measures the assembly only** (*reworked on 28 November 2026 after E3 (a)*): the
   truncated magic is not built before January 2027 (343b2m), so 4.4's rule (the assembly within
-  1.5 times the magic) is not scored here; it moves to 343b2m's results. (343b2m merged as #2239 on master; its scoring run is still owed, 18 December 2026.)
+  1.5 times the magic) is not scored here; it moves to 343b2m's results.
+  (343b2m merged as #2239 on master; its scoring run is still owed, 18 December 2026.)
 - **First, a correction** (fix round): `VarkaWideConversionBenchmark` (catalyst,
   `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaWideConversionBenchmark.java`) times
   `L2D` and `L2F` only. So this part adds a second section to it, "a double cast to bigint by
@@ -2091,7 +2092,9 @@ here:** any emitted code.
   faster than 39.8 ns a row at 256 bits; `time_from_seconds` at least three times) from
   `python3 dev/varka_bench_diff.py --git master <file> --control "spark row path"`; and the
   new section's assembly over the scalar loop, by minimums, recorded as a number with no rule
-  attached. 4.4: "not scored, the magic arm is January's (343b2m)". (Superseded by A.5.1: 343b2m is merged, #2239; 4.4 is scored on an EPYC 7763 run still owed on 18 December 2026.)
+  attached. 4.4: "not scored, the magic arm is January's (343b2m)".
+  (Superseded by A.5.1: 343b2m is merged, #2239; 4.4 is scored on an EPYC 7763 run still owed on
+  18 December 2026.)
 - **At 128 bits** the benchmark sessions resolve their level from the host
   (`fusesLongCasts`' javadoc), and the EPYC 7763 under `-XX:MaxVectorSize=16` resolves the
   unknown level (`VarkaSessionEmit.MAGIC_MIN_LONG_BITS`, 256): there the `BIGINT` sections and
@@ -2126,7 +2129,8 @@ under 15 s (a registered guess: it compiles 3 kernels at 3 widths per test).
 *Reworked on 28 November 2026 after E1 (a), E2 (c) and E3 (a).* Before January 2027 every part
 is Sonnet-class: 343L, 343b2a1, 343b2a2, 343b2b, 343b3, 343t, 343r. 343L changes test code and
 captions only, each edit written out; the code of the others is written out or on a branch, and
-its hard parts are checked in A.4. (Superseded by A.5.1 of 16 December 2026 for 343b2p and 343b2m, both merged.) January 2027, full strength, not gates before then: 343b2p
+its hard parts are checked in A.4. (Superseded by A.5.1 of 16 December 2026 for 343b2p and
+343b2m, both merged.) January 2027, full strength, not gates before then: 343b2p
 (the encoding of a double's bits in the floating-point theory, under both solvers' limits) and
 343b2m (a bounded lowering with its guard on the child, after its proof). The earlier text, "343L
 at full strength", held for the answer (b), which E2 (c) replaced.
@@ -2201,7 +2205,8 @@ the answers.*
 4. **The truncated magic and its proof** (decisions E3 (a) and E1 (a), 28 November 2026): 343b2b
    builds only the exact assembly of `D2L` and `F2L` below level 3; the magic arm (343b2m) and
    its proof (343b2p) move to January 2027, when a full-strength builder is back, and gate
-   nothing before then. 343r measures the assembly only. (A.5.1, 16 December 2026, supersedes the move to January for 343b2p and 343b2m, both merged; 343b3 and 343r are not decided by it.)
+   nothing before then. 343r measures the assembly only. (A.5.1, 16 December 2026, supersedes the
+   move to January for 343b2p and 343b2m, both merged; 343b3 and 343r are not decided by it.)
 
 ### A.13 What only a JVM settles
 
