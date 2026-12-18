@@ -97,6 +97,9 @@ before `case class Table(...)`, add the block below followed by one blank line:
     Filter("DECIMAL", Some("VARKA-352"), readsDecimal))
 ```
 
+(Since VARKA-359c the narrow filter is `readsNarrow(e) && !readsDecimal(e)`: a row of a narrow
+and a decimal column belongs to the DECIMAL filter alone.)
+
 Nothing else in `R` changes.
 
 **`S` (`VarkaCoverageCompositionFuzzSuite.scala`)**:

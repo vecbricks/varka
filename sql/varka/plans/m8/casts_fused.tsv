@@ -17,9 +17,9 @@ byte	bigint	TINYINT	BIGINT	fused	fused	fused
 byte	float	TINYINT	FLOAT	fused	fused	fused
 byte	double	TINYINT	DOUBLE	fused	fused	fused
 byte	dec	TINYINT	DECIMAL(10,2)	fused	fused	fused
-byte	dec	TINYINT	DECIMAL(30,4)	declined	declined	declined
-byte	dec	TINYINT	DECIMAL(20,0)	declined	declined	declined
-byte	dec	TINYINT	DECIMAL(20,5)	declined	declined	declined
+byte	dec	TINYINT	DECIMAL(30,4)	fused	fused	fused
+byte	dec	TINYINT	DECIMAL(20,0)	fused	fused	fused
+byte	dec	TINYINT	DECIMAL(20,5)	fused	fused	fused
 byte	dec	TINYINT	DECIMAL(7,4)	fused	fused	fused
 byte	ym	TINYINT	INTERVAL YEAR	fused	fused	fused
 byte	ym	TINYINT	INTERVAL YEAR TO MONTH	fused	fused	fused
@@ -41,9 +41,9 @@ short	bigint	SMALLINT	BIGINT	fused	fused	fused
 short	float	SMALLINT	FLOAT	fused	fused	fused
 short	double	SMALLINT	DOUBLE	fused	fused	fused
 short	dec	SMALLINT	DECIMAL(10,2)	fused	fused	fused
-short	dec	SMALLINT	DECIMAL(30,4)	declined	declined	declined
-short	dec	SMALLINT	DECIMAL(20,0)	declined	declined	declined
-short	dec	SMALLINT	DECIMAL(20,5)	declined	declined	declined
+short	dec	SMALLINT	DECIMAL(30,4)	fused	fused	fused
+short	dec	SMALLINT	DECIMAL(20,0)	fused	fused	fused
+short	dec	SMALLINT	DECIMAL(20,5)	fused	fused	fused
 short	dec	SMALLINT	DECIMAL(7,4)	fused	fused	fused
 short	ym	SMALLINT	INTERVAL YEAR	fused	fused	fused
 short	ym	SMALLINT	INTERVAL YEAR TO MONTH	fused	fused	fused
@@ -65,9 +65,9 @@ int	bigint	INT	BIGINT	fused	fused	fused
 int	float	INT	FLOAT	fused	fused	fused
 int	double	INT	DOUBLE	fused	fused	fused
 int	dec	INT	DECIMAL(10,2)	fused	fused	fused
-int	dec	INT	DECIMAL(30,4)	declined	declined	declined
-int	dec	INT	DECIMAL(20,0)	declined	declined	declined
-int	dec	INT	DECIMAL(20,5)	declined	declined	declined
+int	dec	INT	DECIMAL(30,4)	fused	fused	fused
+int	dec	INT	DECIMAL(20,0)	fused	fused	fused
+int	dec	INT	DECIMAL(20,5)	fused	fused	fused
 int	dec	INT	DECIMAL(7,4)	fused	fused	fused
 int	ym	INT	INTERVAL YEAR	fused	fused	fused
 int	ym	INT	INTERVAL YEAR TO MONTH	fused	fused	fused
