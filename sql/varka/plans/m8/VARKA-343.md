@@ -3286,6 +3286,31 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
   run: `/home/max/varka-ops/scratch/343b2m-dispatch.txt` (EPYC 7763, 256 and 128 bits). The rule
   is scored from its results.
 
+### 343d: rule 4.4 scored, the default flips to `MAGIC` (18 December 2026, branch `varka-343d`)
+
+- **The run.** `vecbricks/varka` `benchmark.yml` run 50305420766 on master `689e1f8ddcc`,
+  `VarkaWideConversionBenchmark`, EPYC 7763, 256 bits, section "a double cast to bigint by the AVX2
+  forms" (files `VarkaWideConversionBenchmark-jdk25-runner-epyc7763-3-*`). Rates in M rows/s:
+
+  | rung | the assembly | the truncated magic | a scalar loop | magic over assembly |
+  | :--- | ---: | ---: | ---: | ---: |
+  | 16384 rows, in L2 | 1033.8 | 1793.1 | 2277.8 | 1.73 |
+  | 262144 rows, in L3 | 942.5 | 1641.1 | 2048.4 | 1.74 |
+  | 8388608 rows, past L3 | 865.0 | 1261.3 | 1369.2 | 1.46 |
+
+- **The rule, 4.4:** the assembly within 1.5 times the magic; the default flips only if the ratio
+  passes 1.3 at 256 bits. The magic leads the assembly by 1.73 and 1.74 in the two cache-resident
+  rungs and by 1.46 past L3, so the assembly is not within 1.5 where the kernels are compute-bound
+  and the ratio passes 1.3 at every rung. **Verdict: flip.** `wideConversionForm` defaults to
+  `MAGIC` (owner's word of 18 December 2026); `XOR_SPLIT`, the whole-range arm, is the matrix's
+  other arm, `SPLIT` the third. The cost, which rule 4.4 weighs: under the default a batch with
+  a live lane past `|v| <= 2^51` (a `BIGINT` cast or `L2D` over a long that large) declines to the
+  row engine, so the coverage domain of `CAST(x AS BIGINT)` is `x BETWEEN -2.0E15 AND 2.0E15`.
+- **The 128-bit companion run** is owed: the dispatch is in flight (log
+  `~/varka-ops/logs/bench-d2l343-128.log`); the rule reads 256 bits, so its result does not move
+  the verdict.
+- **Found:** the scalar loop beats the magic by 1.27 in L2 and 1.09 past L3: row 796.
+
 ### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
 
 - **Built:** the floating `GuardedRange` of A.4.1 at the IR (`floating`, `loValue`, `hiValue`, the
