@@ -447,7 +447,11 @@ final class VarkaNodeCompiler {
         // A floating value into a decimal of 18 digits or fewer is the decimal cast family's
         // (VARKA-346, part 346c), which declines it as an output by its own reason.
         || (e instanceof Cast fc && isFloating(fc.child().dataType())
-            && fc.dataType() instanceof DecimalType fd && fd.precision() <= 18)) {
+            && fc.dataType() instanceof DecimalType fd && fd.precision() <= 18)
+        // time_from_seconds over a floating value (VARKA-343, part 343b3): one guard on the
+        // product in nanoseconds, then D2L.
+        || (e instanceof StaticInvoke si && VarkaTimeCompiler.isTimeTarget(si)
+            && "timeFromSeconds".equals(si.functionName()))) {
       return Optional.empty();
     }
     String what = switch (e) {
