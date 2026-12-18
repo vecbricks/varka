@@ -285,8 +285,9 @@ is merged (#2152), so the table node exists. Each part's branch line reads ``**B
   (`sql/varka/ADDING_AN_OPTION.md` step 5), tests 1 to 5 with vfdlibm#220 as the oracle beside
   `Math`. About 560 counted lines (the ports 220, the options and registry lists 80, the tests
   260). Large. Branch `varka-774a2-sin-cos`. Waits on 774a1 and vfdlibm#220.
-  **Its first vector gate, before anything else is measured:** bit identity with `Math` and zero
-  allocation per batch, under `isa=avx2` as well as the defaults. The headline host, the EPYC
+  **Its first vector gate, before anything else is measured:** bit identity with `Math` (the zero-allocation
+  half of this gate moved to row 795 on 18 December, see section 9), under `isa=avx2` as well as
+  the defaults. The headline host, the EPYC
   7763, has no AVX512DQ, where a `D2L` in the reduction boxes, which sank #2166's dispatch; the
   reduction's `N` (`x = N*(pi/32) + r`, `|N|` at most about 917,000 for `|x| < 90112`) therefore
   takes an int conversion (`D2I`), never `D2L`, and the gate fails the port that boxes.
@@ -385,7 +386,7 @@ runs, and nothing above is rewritten to match them.
   Intel-derived file and the gate suite); a split would put the flags after the port.
 * The gather's `int[]` index spill was a new array a body call (96 to 256 bytes a batch); it is
   now one array a thread (`VarkaScratch.lookupSpill`), so a warmed batch allocates 0 bytes, which
-  `VarkaSinCosPortSuite` and `VarkaTableLookupSuite` assert. That change to row 772's lowering is
+  `VarkaTableLookupSuite` asserts (`VarkaSinCosPortSuite`'s test moved to row 795, section 9). That change to row 772's lowering is
   its own branch, `varka-772-spill`, between 774a1 and this part.
 * The template warm-up gained `IntVector.intoArray` (the spill), the indexed
   `DoubleVector.fromArray` (the gather) and `DoubleVector.zero` (the per-lane form's start):
@@ -494,3 +495,23 @@ the budget lifted against the `sin` and `cos` ports with the `atan2` call.
 The all-port kernel is no faster on any host and slower on two, so `atan2` stays a per-lane call
 beside the `sin` and `cos` ports, which is what row 774 ships (the owner's decision of 18 December
 2026); the cap is not raised for it.
+
+*18 December 2026, the warmed sin and cos allocation test moved to row 795.* By the owner's word
+of 18 December (as for #2230's and #2233's tests), `VarkaSinCosPortSuite`'s "a warmed sin or cos
+kernel allocates nothing a batch, on rows of the window and on rows with a call" is out of 774a2
+and owned by row 795. It is kept at commit `35dd8c6ca51`, in
+`sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaSinCosPortSuite.java`
+(the test `allocatesNothing` and its helper `allocatedPerRow`, with the `EVERY_ROW_SPECIAL` shape).
+The evidence is option matrix run 50300921207 (vecbricks/varka), bin b004, configuration
+`denseValidityOnce=false,validityByBitmap=false,validityOrFirst=false` on an EPYC 9V74 at 512 bits:
+"SIN WINDOW: 160000 bytes over 2000 batches of 1024 rows, 0.078125 a row
+(conversionsFallBack=true)". That is a fixed 80 bytes a batch, the per-batch `MemorySegment`
+residue that row 795 owns, not the port. The "zero allocation per batch" gate in the part's
+description above and the sentence in the 774a1 outcome that `VarkaSinCosPortSuite` asserts it
+are therefore row 795's to close; the suite's other tests are unchanged.
+Only the `SIN WINDOW` result of that run is recorded here: the every-row-special shape's result is
+not, so the per-lane-call lanes of sin and cos have no allocation guard until row 795 restores the
+test. Row 795's text does not yet list it among its held-back tests; its next edit adds
+`VarkaSinCosPortSuite.allocatesNothing`, kept at `35dd8c6ca51`, and counts it in "Done when".
+In 774b the moved test also ran the dispatched form (`forms(fn)`) and the `ONE_IN_64` shape; that
+version is at `62164e0a475` (774b's head before this move).
