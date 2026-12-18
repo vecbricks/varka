@@ -294,8 +294,8 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `ShortType` (`short`) | SHORT, INT | 77 | 61 | 0 | semantics 16 | 0 | 67 |
 | `IntegerType` (`int`) | INT | 92 | 77 | 0 | semantics 15 | 0 | 152 |
 | `LongType` (`bigint`) | LONG | 87 | 69 | 3 | semantics 15 | 0 | 127 |
-| `FloatType` (`float`) | FLOAT | 64 | 47 | 3 | plumbing 1, semantics 13 | 0 | 78 |
-| `DoubleType` (`double`) | DOUBLE | 100 | 83 | 3 | semantics 14 | 0 | 130 |
+| `FloatType` (`float`) | FLOAT | 64 | 47 | 3 | plumbing 1, semantics 13 | 0 | 79 |
+| `DoubleType` (`double`) | DOUBLE | 100 | 83 | 3 | semantics 14 | 0 | 131 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 66 | 29 | 18 | plumbing 1, semantics 18 | 3 | 220: 106 to precision 18, 114 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 62 | 52 | 1 | semantics 9 | 0 | 111 |
 | `TimestampNTZType` (`ntz`) | LONG | 53 | 49 | 3 | semantics 1 | 0 | 81 |
@@ -1976,6 +1976,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `time_to_micros(t2)` | `time` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `time_from_millis(time_to_millis(t2))` | `time` | `time_to_millis(t2) BETWEEN 0 AND 86399999` | the count is guarded to the day's worth of its unit, where the multiply is exact; a count outside declines the batch and the row engine raises Spark's error, as for t + dt - so the count here is one that is inside the day by construction | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `time_from_micros(time_to_micros(t))` | `time` | `time_to_micros(t) BETWEEN 0 AND 86399999999` | the same guard over the microsecond count | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_from_seconds(x)` | `time` | `x >= 0.0D AND x < 86400.0D` | the seconds times 10^9 in the double lane, one guard on the product for Spark's three raises, then D2L | not emitted: a DOUBLE conversion to BIGINT at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
+| `time_from_seconds(f)` | `time` | `f >= 0.0F AND f < 86400.0F` | the float widened exactly, then the same | not emitted: a DOUBLE conversion to BIGINT at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 | `time_from_millis(l)` | `time` | `l BETWEEN 0 AND 86399999` | a bigint column as the count, under the same guard | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `time_from_micros(l)` | `time` | `l BETWEEN 0 AND 86399999999` | the microsecond form over a bigint column | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `time_from_millis(i)` | `time` | `i BETWEEN 0 AND 86399999` | an int column, widened to the long lane before the guard | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
@@ -2017,9 +2019,9 @@ operands (a row counts once for each type it reads):
 | `byte` | 69 | 0 | 0 | 1 | 0 | 10 | 58 |
 | `date` | 132 | 17 | 0 | 0 | 1 | 0 | 114 |
 | `dec` | 231 | 1 | 52 | 76 | 1 | 0 | 101 |
-| `double` | 146 | 0 | 0 | 1 | 12 | 0 | 133 |
+| `double` | 147 | 0 | 0 | 1 | 12 | 0 | 134 |
 | `dt` | 55 | 2 | 0 | 11 | 0 | 0 | 42 |
-| `float` | 79 | 0 | 0 | 0 | 0 | 0 | 79 |
+| `float` | 80 | 0 | 0 | 0 | 0 | 0 | 80 |
 | `int` | 225 | 14 | 0 | 7 | 6 | 1 | 197 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
