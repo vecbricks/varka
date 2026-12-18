@@ -470,6 +470,8 @@ public final class VarkaMathPort {
   static final int HX_TINY = 0x3e300000;
   /** {@code hx >= 0x7ff00000}: NaN or an infinity. */
   static final int HX_NON_FINITE = 0x7ff00000;
+  /** The quiet bit of a double NaN: the bit {@code one/x +- one} sets in a NaN {@code x}. */
+  static final long QUIET_BIT = 0x0008000000000000L;
   /** The smallest k whose scale-back is a plain exponent add; below it the result is tiny. */
   static final long K_MIN_NORMAL = -1021;
   /** The raw bits of 0.5, {@code halF[0]}; {@code halF[1]} is the same with the sign bit set. */
@@ -1512,12 +1514,13 @@ public final class VarkaMathPort {
    * {@code -two*fabs(x)} below it, and lines 72 and 75 are one division, {@code two} or
    * {@code -t} over {@code t+two} (L23 of {@code vfdlibm}'s {@code PROOFS.md}, parts a and b).
    * The core's early returns hold for no lane the C keeps {@code t} on, {@code 2^-55 <= |x| < 22}
-   * ({@code VARKA-357.md} 12.3.2). The non-finite lanes' {@code one/x +- one} is computed in the
-   * vector (L24 c, observed).
+   * ({@code VARKA-357.md} 12.3.2). The non-finite lanes' {@code one/x +- one} needs no division
+   * (VARKA-791, {@code VARKA-357.md} 12.3.2): an infinity is answered by the saturation and the
+   * sign, a NaN by the integer blend {@code bits | quiet bit}, below.
    *
    * <p>A null {@code x} answers null as {@link #sinh}'s does: every chain of {@code otherwise}
-   * arms ends in {@code one/x +- one} or in a value computed from {@code x}, and the saturation's
-   * literal sits in a {@code then} arm.
+   * arms ends in a value computed from {@code x}, and the saturation's literal sits in a
+   * {@code then} arm.
    */
   VarkaVectorIR tanh(VarkaVectorIR x, Fault fault) {
     if (x.laneType() != LaneType.DOUBLE) {
@@ -1545,10 +1548,18 @@ public final class VarkaMathPort {
     VarkaVectorIR result = blend(negative, new IntNeg(Overflow.WRAP, z, false), z);
     // Lines 68-69: |x| < 2^-55 returns x*(one+x).
     result = blend(hiBelow(absBits, HX_TINY_55), mul(x, add(lit(ONE), x)), result);
-    // Lines 61-63: one/x+one, or one/x-one where jx < 0, for a non-finite x (L24 c).
-    VarkaVectorIR recip = div(lit(ONE), x);
-    return blend(hiAtLeast(absBits, HX_NON_FINITE),
-        blend(negative, sub(recip, lit(ONE)), add(recip, lit(ONE))), result);
+    // Lines 61-63: one/x+one for jx >= 0, one/x-one below, for a non-finite x, with no division
+    // (VARKA-791). An infinity: 1/+inf+1 is 1 and 1/-inf-1 is -1, and the lane already holds
+    // them, because ix >= 0x7ff00000 is past the limit 22 (line 79's 1.0, then line 81's sign
+    // under jx < 0) and past the tiny bound; the limit is 22 or, in the fault, 16, always far
+    // below the non-finite word. A NaN: one/x is x's NaN quieted (the one NaN
+    // operand propagates, its sign and payload kept), and +-one leaves it, so the lane is x's
+    // bits with the quiet bit set, by an integer OR. That holds on a host whose division quiets a
+    // NaN and keeps its sign and payload (x86 and AArch64, which CI runs); it is observed, not
+    // proven (L24 (c)), and the fixed vectors hold it for NaNs of both signs, quiet or not.
+    VarkaVectorIR quieted = fromBits(new BitOp(BitOpKind.OR, bits, lit(QUIET_BIT)));
+    return blend(new Compare(CompareOp.GT, absBits, lit(fromHiBits(HX_NON_FINITE))),
+        quieted, result);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1592,8 +1603,23 @@ public final class VarkaMathPort {
    * second division is computed on every lane, and its root's low word is cleared by the C's own
    * AND on the bits (lines 105-106). The rare lanes, {@code |x| >= 1}, the infinities and the
    * NaNs, are answered in the vector by lines 80-84: exactly {@code +-1} takes
-   * {@code x*pio2_hi+x*pio2_lo}, anything else {@code (x-x)/(x-x)}. The sign is line 113's,
+   * {@code x*pio2_hi+x*pio2_lo}, anything else the C's {@code (x-x)/(x-x)}, here as
+   * {@code (x-x)*inf}, the same bits with no third division (below). The sign is line 113's,
    * {@code hx > 0 ? t : -t}, one blend of the value and its exact negation.
+   *
+   * <p>Why {@code (x-x)*inf} is {@code (x-x)/(x-x)} in every lane of {@code |x| > 1}, an
+   * infinity or a NaN, the C's answer there (e_asin.c line 84, e_acos.c line 76; VARKA-791).
+   * Let {@code d = x-x}, one operation, as in the C. (a) A finite {@code x}: {@code d} is
+   * {@code +0.0} (round to nearest, equal operands), and {@code 0.0/0.0} and {@code 0.0*inf}
+   * are both invalid operations, whose result is the host's default NaN, the one
+   * {@code StrictMath} returns there. (b) An infinity: {@code d} is that default NaN, and
+   * {@code NaN/NaN} and {@code NaN*inf} each return their one NaN operand, quieted; the
+   * division's two operands are the same value, so no choice between payloads arises. (c) A NaN
+   * {@code x}: {@code d} is {@code x} quieted, and both forms return it again, for the same
+   * reason. The multiplication has one NaN operand at most, so no host rule for two NaNs of
+   * different payloads is read. {@code VarkaMathPortSuite}'s fixed vectors hold each class
+   * (finite above 1, both infinities, NaNs of both signs and several payloads, quiet and
+   * signalling) and compare raw bits with {@code StrictMath}.
    *
    * <p>A null {@code x} answers null: every condition reads {@code x}, so it is unknown there
    * and each blend takes its {@code otherwise} arm, and every chain of those ends in a value
@@ -1646,10 +1672,11 @@ public final class VarkaMathPort {
     VarkaVectorIR result = blend(small, first, signed);
     // Lines 86-87: |x| < 2^-27 returns x (huge+x > one holds for every such x).
     result = blend(tiny, x, result);
-    // Lines 80-84: exactly +-1 is x*pio2_hi+x*pio2_lo; above it, and a NaN, (x-x)/(x-x).
+    // Lines 80-84: exactly +-1 is x*pio2_hi+x*pio2_lo; above it, and a NaN, (x-x)/(x-x),
+    // which is (x-x)*inf in every lane, bit for bit (asin's javadoc).
     VarkaVectorIR edge = blend(new Compare(CompareOp.EQ, absBits, lit(fromHiBits(HX_ONE))),
         add(mul(x, lit(PIO2_HI)), mul(x, lit(PIO2_LO))),
-        div(sub(x, x), sub(x, x)));
+        mul(sub(x, x), lit(Double.POSITIVE_INFINITY)));
     return blend(rare, edge, result);
   }
 
@@ -1681,7 +1708,9 @@ public final class VarkaMathPort {
    * divides a second time, for {@code c}, and clears the root's low word with the C's own AND on
    * the bits (lines 96-98). The rare lanes, {@code |x| >= 1}, the infinities and the NaNs, are
    * answered in the vector by lines 71-76: exactly {@code +-1} takes {@code 0.0} or
-   * {@code pi+2.0*pio2_lo}, anything else {@code (x-x)/(x-x)}.
+   * {@code pi+2.0*pio2_lo}, anything else the C's {@code (x-x)/(x-x)}, here as
+   * {@code (x-x)*inf}, the same bits with no third division, by the argument in {@link
+   * #asin(VarkaVectorIR, Fault)}.
    *
    * <p>A null {@code x} answers null: every condition reads {@code x}, so it is unknown there
    * and each blend takes its {@code otherwise} arm, and every chain of those ends in a value
@@ -1728,10 +1757,11 @@ public final class VarkaMathPort {
     VarkaVectorIR result = blend(negative, second, third);
     result = blend(small, first, result);
     result = blend(tiny, lit(PIO2_HI + PIO2_LO), result);
-    // Lines 71-76: exactly +-1 takes 0.0 or pi+2.0*pio2_lo; above it, and a NaN, (x-x)/(x-x).
+    // Lines 71-76: exactly +-1 takes 0.0 or pi+2.0*pio2_lo; above it, and a NaN, (x-x)/(x-x),
+    // which is (x-x)*inf in every lane, bit for bit (asin's javadoc).
     VarkaVectorIR edge = blend(new Compare(CompareOp.EQ, absBits, lit(fromHiBits(HX_ONE))),
         blend(negative, lit(PI + 2.0 * PIO2_LO), lit(0.0)),
-        div(sub(x, x), sub(x, x)));
+        mul(sub(x, x), lit(Double.POSITIVE_INFINITY)));
     return blend(rare, edge, result);
   }
 
