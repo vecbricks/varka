@@ -54,7 +54,8 @@ import org.apache.spark.sql.types.FloatExactNumeric$;
 /**
  * The conversions from a floating lane to an integral one (VARKA-343, `VARKA-343.md` 2.4):
  * {@code F2I} and {@code D2I}, one {@code convertShape} at every level, and {@code F2L} and
- * {@code D2L} where the level assures AVX512DQ; a narrow target as the int answer wrapped; and
+ * {@code D2L}, one at level 3 and below it the AVX2 forms (the assembly, the truncated magic
+ * under {@code wideConversionForm=MAGIC}); a narrow target as the int answer wrapped; and
  * the three modes, LEGACY the bare conversion, ANSI and TRY the conversion over a floating
  * {@link GuardedRange} of {@link VarkaTypes#castBounds}, failing and nulling. Each kernel is held
  * to the reference, Java's cast, over every width, length, null pattern and both bodies, at the
@@ -330,11 +331,24 @@ public final class VarkaEmitterFloatToIntegralSuite {
   @Test
   @DisplayName("ANSI: a live lane past a bound or NaN declines the batch, a null one does not")
   void ansiDeclines() {
+    assertAnsiDeclines(List.of(LaneType.INT, LaneType.LONG));
+  }
+
+  @Test
+  @DisplayName("ANSI: a narrow target declines at its own bounds, so a wrong one fails end to end")
+  void ansiDeclinesNarrow() {
+    assertAnsiDeclines(List.of(LaneType.BYTE, LaneType.SHORT));
+  }
+
+  private static void assertAnsiDeclines(List<LaneType> targets) {
     for (LaneType source : List.of(LaneType.FLOAT, LaneType.DOUBLE)) {
       var column = new ColumnRef(0, source);
-      for (LaneType target : List.of(LaneType.INT, LaneType.LONG)) {
+      for (LaneType target : targets) {
         var roots = List.<VarkaVectorIR>of(cast(column, target, Overflow.FAIL));
-        var options = (target == LaneType.LONG ? DQ : VarkaMatrixRuns.BASE).withLanesOverride(4);
+        var base = target == LaneType.LONG ? DQ : VarkaMatrixRuns.BASE;
+        // A narrow target's lanes are the defaults', as the other narrow tests run them: the
+        // override of four, which puts the bad lane inside a vector, is for the wide ones.
+        var options = target.isNarrow() ? base : base.withLanesOverride(4);
         var emitted = VarkaEmitterFixtures.emit(roots, 1, 0, options);
         double[] b = VarkaTypes.castBounds(source, target);
         double[] outside = {outward(source, b[0], false), outward(source, b[1], true),

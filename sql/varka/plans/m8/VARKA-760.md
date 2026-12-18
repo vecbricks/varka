@@ -179,3 +179,55 @@ committed 9V45 file, past `exp`'s unsettled section (m10 item 145). `cosh` and `
 emitted form, so their scoring (arm 5 against arm 4, per section 6.1) comes from the same run.
 Left: the 9V45 runs at 512 and 256 bits (the dispatch commands in the pull request), the scoring, and the
 default.
+
+**17 December 2026, the EPYC 9V45 run at 512 bits (committed; no default scored).**
+`VarkaHyperbolicPortBenchmark` with `-Dvarka.bench.functions=sinh,cosh,tanh` at
+`-XX:MaxVectorSize=64`, `benchmark.yml` run 49928967256 (the head of pull request 2226), on an AMD
+EPYC 9V45, 512 bits (`-runner-epyc9v45-760b-results.txt` and its `-provenance.txt`, beside the
+earlier `-runner-epyc9v45-` run). ns a row; `sinh` has arm 6, the emitted dispatched port, and
+`cosh` and `tanh` have no emitted form:
+
+| `sinh` class | vfdlibm, arm 2 | Per-lane call, arm 3 | Blended port, arm 4 | Preview, arm 5 | Emitted, arm 6 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| ordinary x in [-10, 10) | 2.7 | 9.6 | 4.6 | 2.7 | 2.3 |
+| one row in 64 special | 2.7 | 9.5 | 4.8 | 3.7 | 2.4 |
+| every row special | 6.6 | 2.9 | 7.8 | 11.0 | 5.9 |
+| narrow x in (-1, 1) | 2.6 | 8.0 | 4.9 | 3.0 | 2.5 |
+
+| Function and class | vfdlibm, arm 2 | Per-lane call, arm 3 | Blended port, arm 4 | Preview, arm 5 |
+| :--- | ---: | ---: | ---: | ---: |
+| `cosh`, ordinary | 1.6 | 7.4 | 4.3 | 3.4 |
+| `cosh`, one row in 64 special | 1.9 | 7.3 | 4.6 | 4.4 |
+| `cosh`, every row special | 9.1 | 4.0 | 7.3 | 13.3 |
+| `cosh`, narrow | 1.6 | 6.2 | 4.4 | 3.4 |
+| `tanh`, ordinary | 3.1 | 8.9 | 2.7 | 2.8 |
+| `tanh`, one row in 64 special | 3.2 | 8.9 | 2.7 | 3.5 |
+| `tanh`, every row special | 7.7 | 1.9 | 6.8 | 9.8 |
+| `tanh`, narrow | 3.0 | 8.7 | 2.7 | 2.9 |
+
+The narrow class (`|x| < 1`) is in both tables, so row 770's narrow-class run on a native 512-bit
+host (512:256 of 2.00 in the provenance's datapath line) is this run.
+
+The same head ran on an AMD EPYC 7763 (256 bits, no AVX512DQ, so no arm 6), `benchmark.yml` run
+49835042640 (`-runner-epyc7763-760b-results.txt`; the file also keeps the sections committed
+earlier, under their older titles). ns a row, after row 789's independent per-lane calls:
+
+| Function and class | vfdlibm, arm 2 | Per-lane call, arm 3 | Blended port, arm 4 | Preview, arm 5 |
+| :--- | ---: | ---: | ---: | ---: |
+| `sinh`, ordinary | 9.0 | 19.7 | 35.8 | 23.2 |
+| `sinh`, one row in 64 special | 9.2 | 20.9 | 36.3 | 25.5 |
+| `sinh`, every row special | 19.9 | 6.5 | 48.0 | 64.5 |
+| `sinh`, narrow | 9.1 | 17.9 | 34.8 | 22.8 |
+| `cosh`, ordinary | 6.7 | 15.0 | 36.7 | 34.7 |
+| `cosh`, one row in 64 special | 7.1 | 15.0 | 37.0 | 36.6 |
+| `cosh`, every row special | 20.7 | 9.4 | 48.8 | 66.4 |
+| `cosh`, narrow | 6.7 | 12.1 | 36.7 | 34.7 |
+| `tanh`, ordinary | 10.7 | 14.3 | 18.1 | 22.2 |
+| `tanh`, one row in 64 special | 11.0 | 14.2 | 18.4 | 23.2 |
+| `tanh`, every row special | 18.8 | 4.0 | 29.1 | 44.6 |
+| `tanh`, narrow | 10.7 | 13.8 | 18.1 | 22.3 |
+
+Allocation reads 0 B a pass for every `sinh` arm on all four classes. This commits the readings
+and scores nothing: the `sinh` default waits for the numbers of row 761c (pull request 2233), and
+the 256-bit run on the 9V45 is owed (its first dispatch failed in the splice step, not on the CPU
+check).
