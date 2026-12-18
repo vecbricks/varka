@@ -780,8 +780,7 @@ final class VarkaVectorTemplateWarmup {
       DoubleVector b = DoubleVector.fromArray(s, db, 0);
       VectorMask<Double> m = a.compare(VectorOperators.GT, b);
       VectorMask<Double> tail = s.indexInRange(0, s.length() / 2 + 1);
-      // The table lookup's gather (VARKA-774): the lanes' own indices into the double array, each
-      // lane reading its own element.
+      // The table lookup's gather (VARKA-774): an index map into the double array.
       int[] gatherIndex = new int[s.length()];
       for (int i = 0; i < gatherIndex.length; i++) {
         gatherIndex[i] = gatherIndex.length - 1 - i;
@@ -798,8 +797,7 @@ final class VarkaVectorTemplateWarmup {
             + a.blend(Double.NaN, m).lane(0));
         // A hash reads a canonical double's bits as longs (VARKA-337).
         acc += a.viewAsIntegralLanes().lane(0);
-        // A table lookup (VARKA-774): the gather through an index array, and the per-lane form's
-        // zero vector, which its lanes are then written into with withLane (below).
+        // A table lookup (VARKA-774): the gather, and the per-lane form's zero vector.
         acc += (long) (DoubleVector.fromArray(s, da, 0, gatherIndex, 0).lane(0)
             + DoubleVector.zero(s).lane(0));
         for (Comparison op : DOUBLE_COMPARISONS) {

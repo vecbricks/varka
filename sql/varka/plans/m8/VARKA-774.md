@@ -387,9 +387,6 @@ runs, and nothing above is rewritten to match them.
   now one array a thread (`VarkaScratch.lookupSpill`), so a warmed batch allocates 0 bytes, which
   `VarkaSinCosPortSuite` and `VarkaTableLookupSuite` assert. That change to row 772's lowering is
   its own branch, `varka-772-spill`, between 774a1 and this part.
-* The template warm-up gained the calls the lookup's lowering makes and no earlier kernel did:
-  `IntVector.intoArray(int[], int)` (the spill), `DoubleVector.fromArray(species, double[], int,
-  int[], int)` (the gather) and `DoubleVector.zero` (the per-lane form's start).
-  `VarkaWarmupReachSuite` named the first two, at 0 calls, in the Build of the stacked draft
-  (#2248): the corpus's `sin(x)` kernels reach them under the options with a sin or cos port.
-  `DoubleVector.zero` is added with them for the per-lane form, which no run has reached yet.
+* The template warm-up gained `IntVector.intoArray` (the spill), the indexed
+  `DoubleVector.fromArray` (the gather) and `DoubleVector.zero`: `VarkaWarmupReachSuite` named
+  the first two at 0 calls in the Build of #2248.
