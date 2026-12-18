@@ -398,3 +398,17 @@ runs, and nothing above is rewritten to match them.
   classes on every host (the 64-bit species builds no index vector), and the shape compiled in
   every probe at the three widths and in the three suites' sbt run
   (`VARKA-389.md` 8.4a is the mechanism's family).
+
+*18 December 2026, the warmed sin and cos allocation test moved to row 795.* By the owner's word
+of 18 December (as for #2230's and #2233's tests), `VarkaSinCosPortSuite`'s "a warmed sin or cos
+kernel allocates nothing a batch, on rows of the window and on rows with a call" is out of 774a2
+and owned by row 795. It is kept at commit `35dd8c6ca51`, in
+`sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaSinCosPortSuite.java`
+(the test `allocatesNothing` and its helper `allocatedPerRow`, with the `EVERY_ROW_SPECIAL` shape).
+The evidence is option matrix run 50300921207 (vecbricks/varka), bin b004, configuration
+`denseValidityOnce=false,validityByBitmap=false,validityOrFirst=false` on an EPYC 9V74 at 512 bits:
+"SIN WINDOW: 160000 bytes over 2000 batches of 1024 rows, 0.078125 a row
+(conversionsFallBack=true)". That is a fixed 80 bytes a batch, the per-batch `MemorySegment`
+residue that row 795 owns, not the port. The "zero allocation per batch" gate in the part's
+description above and the sentence in the 774a1 outcome that `VarkaSinCosPortSuite` asserts it
+are therefore row 795's to close; the suite's other tests are unchanged.
