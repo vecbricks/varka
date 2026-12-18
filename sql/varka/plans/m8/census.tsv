@@ -264,9 +264,9 @@ try_make_timestamp_ltz	TryMakeTimestampLTZExpressionBuilder	datetimeExpressions	
 make_interval	MakeInterval	datetimeExpressions	out	CALENDAR INTERVAL result: outside the type set								
 make_dt_interval	MakeDTInterval	datetimeExpressions	in		int,bigint,dec	dt		dec	semantics	351,103	seconds arrive as DECIMAL(18,6)	
 make_ym_interval	MakeYMInterval	datetimeExpressions	in		int	ym	int		done		fused in `make_ym_interval(year(d), month(d))`	
-extract	Extract	datetimeExpressions	in		date,ntz,time,ym,dt	byte,int,dec	date,ntz,time,ym,dt	byte,dec,ntz	done	340,103,351	every field over date, ym, time and dt (coverage rows `extract(DAY FROM dt)` to `extract(SECOND FROM dt)`, VARKA-778; the dt SECOND is a decimal output) and over ntz but SECOND; ntz's SECOND, a decimal, still declines and is row 351's (milestone 9), as for `second`	
-date_part	DatePartExpressionBuilder	datetimeExpressions	in		date,ntz,time,ym,dt	byte,int,dec	date,ntz,time,ym,dt	byte,dec,ntz	done	340,103,351	as extract: the same Extract node, the parser maps the name to it	
-datepart	DatePartExpressionBuilder	datetimeExpressions	in		date,ntz,time,ym,dt	byte,int,dec	date,ntz,time,ym,dt	byte,dec,ntz	done	340,103,351	as extract: the same Extract node, the parser maps the name to it	
+extract	Extract	datetimeExpressions	in		date,ntz,time,ym,dt	byte,int,dec	date,time,ym,dt	byte,dec,ntz	semantics	340,103,351	every field over date, ym, time and dt (coverage rows `extract(DAY FROM dt)` to `extract(SECOND FROM dt)`, VARKA-778; the dt SECOND is a decimal output) and over ntz but SECOND; ntz's SECOND, a decimal, still declines and is row 351's (milestone 9), as for `second`	ntz
+date_part	DatePartExpressionBuilder	datetimeExpressions	in		date,ntz,time,ym,dt	byte,int,dec	date,time,ym,dt	byte,dec,ntz	semantics	340,103,351	as extract: the same Extract node, the parser maps the name to it	ntz
+datepart	DatePartExpressionBuilder	datetimeExpressions	in		date,ntz,time,ym,dt	byte,int,dec	date,time,ym,dt	byte,dec,ntz	semantics	340,103,351	as extract: the same Extract node, the parser maps the name to it	ntz
 date_from_unix_date	DateFromUnixDate	datetimeExpressions	in		int	date	int		done		fused in `date_from_unix_date(unix_date(d))`	
 unix_date	UnixDate	datetimeExpressions	in		date	int	date		done			
 timestamp_seconds	SecondsToTimestamp	datetimeExpressions	out	TIMESTAMP with local time zone: owner's decision, 14 October 2026								
