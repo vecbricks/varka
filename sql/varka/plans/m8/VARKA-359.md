@@ -1330,16 +1330,15 @@ which is C; at every other type `coalesce(a, i)`,
 (`VarkaCoverageSuite.rescaleFamilies`: seven conditions and five values with an `INT`, `BIGINT`,
 `SMALLINT` and `TINYINT` column) hold the values to Spark's.
 
-**Written from reading, not run**: no build or test was run when this was written; the suites to
-run are `VarkaDecimalRescaleSweepSuite`, `VarkaDecimalPairSuite`, `VarkaCoverageSuite`,
-`VarkaCastMatrixSuite` and the decimal suites, then `dev/varka_regen_generated.sh --all`. A
-standalone `CAST(i AS DECIMAL(20, 5))` as an output goes through `pair()` too, so the 9 forms of
-`casts_fused.tsv` (a `TINYINT`, `SMALLINT` or `INT` into `DECIMAL(30, 4)`, `(20, 0)` and `(20, 5)`,
-declined in all three modes) and the 18 rows of `casts_suites.tsv` (the same sources into
-`DECIMAL(20, 5)` and `DECIMAL(38, 18)`, in the three suites) are expected to flip from declined to
-fused, with `casts.tsv`, the census, `coverage.json` and `emitted_bytes.json` after them;
-`VarkaCastMatrixSuite` fails on the stale `casts_fused.tsv` until `dev/varka_regen_generated.sh
---all` runs. The counts of 22 and 16 are measured (the sweep, 18 December 2026).
+**Run** (18 December 2026, on the laptop): `VarkaDecimalRescaleSweepSuite`,
+`VarkaDecimalPairSuite` and `VarkaCoverageSuite` pass, and `dev/varka_regen_generated.sh --all`
+was run. A standalone `CAST(i AS DECIMAL(20, 5))` as an output goes through `pair()` too, so the
+9 forms of `casts_fused.tsv` (a `TINYINT`, `SMALLINT` or `INT` into `DECIMAL(30, 4)`, `(20, 0)`
+and `(20, 5)`, declined in all three modes) and the 18 rows of `casts_suites.tsv` (the same
+sources into `DECIMAL(20, 5)` and `DECIMAL(38, 18)`, in the three suites) flipped from declined
+to fused, with `casts.tsv`, the census, `coverage.json` and `emitted_bytes.json` after them. The
+counts of 22 and 16 are measured by the sweep at the laptop's lane count; CI's four-lane runners
+read the same.
 
 ## 11. 359a, the build plan (1 November 2026)
 

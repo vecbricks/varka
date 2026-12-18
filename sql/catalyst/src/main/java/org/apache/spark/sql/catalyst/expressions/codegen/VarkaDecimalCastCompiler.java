@@ -471,7 +471,11 @@ final class VarkaDecimalCastCompiler {
         to.precision() - to.scale() >= valueDigits(lane)).orElse(false);
   }
 
-  /** The most digits a value of the integral {@code lane} has, {@code Long.MIN_VALUE}'s 19. */
+  /**
+   * The most digits a value of the integral {@code lane} has, {@code Long.MIN_VALUE}'s 19. Unlike
+   * {@link #integralDigits}, which gives {@code BIGINT} the 20 of {@code DecimalType.forType},
+   * this is the true count, for a target the value must fit.
+   */
   static int valueDigits(LaneType lane) {
     return switch (lane) {
       case BYTE -> 3;
