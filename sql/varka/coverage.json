@@ -8284,6 +8284,30 @@
     "note" : "a literal factor, every odd month count a tie",
     "verified" : "differential"
   }, {
+    "sql" : "dt * x",
+    "executable" : "dt * x",
+    "family" : "Floating arithmetic over other types",
+    "form" : "projection",
+    "catalyst" : [ "MultiplyDTInterval" ],
+    "casts" : [ ],
+    "operands" : [ "MultiplyDTInterval:double", "MultiplyDTInterval:dt" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "if(dt IS NULL OR x IS NULL, NULL, try_multiply(dt, x) IS NOT NULL)",
+    "note" : "the long count's double product, guarded to the doubles whose HALF_UP fits the long, truncated by D2L and stepped away from zero at a half; each row's own product is the bound (Spark's try_multiply is null where the row engine raises), as a batch of one row sees it",
+    "verified" : "differential"
+  }, {
+    "sql" : "dt * f",
+    "executable" : "dt * f",
+    "family" : "Floating arithmetic over other types",
+    "form" : "projection",
+    "catalyst" : [ "MultiplyDTInterval" ],
+    "casts" : [ ],
+    "operands" : [ "MultiplyDTInterval:dt", "MultiplyDTInterval:float" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "if(dt IS NULL OR f IS NULL, NULL, try_multiply(dt, f) IS NOT NULL)",
+    "note" : "the float factor widened exactly, then the same",
+    "verified" : "differential"
+  }, {
     "sql" : "ym / x",
     "executable" : "ym / x",
     "family" : "Floating arithmetic over other types",
