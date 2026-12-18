@@ -358,8 +358,10 @@ option matrix (run 50058383601). (1) `stripCalls=true`: a dense body answers a n
 condition constant and does not enter what is under it (`Slots.emittedNodes`), but `Slots.plan`
 listed the strip calls of the body's full subtrees, so `(isNull (sin(x) < y))` got a stage that
 walked a column the body maps no data segment for (`elideUnreadLocals`), and emission failed; the
-plan now lists the calls in the body's emitted set. The kernel-wide plan still counts such a call's
-plane, so its scratch is a plane more than the body uses: left as it is. (2) `guardUnderArm=false`:
+plan now lists the calls in the body's emitted set. In the merged code 784c's
+`Analysis.callsReachedDense` supersedes the rest: a call no output's dense body reaches makes the
+plan decline the strip whole, and the plane of a call that another group reaches
+(`shareWholeNodes=false`) is still counted, scratch a plane more than the body uses. (2) `guardUnderArm=false`:
 three `VarkaStripCallsSuite` tests assume guards qualified by their arms, as the default has them.
 With the option off a guard condemns wherever it fails, in the lane form and the strip alike, and
 no arm condition is left for the stage-level check to decline on. The emitter is right there: the

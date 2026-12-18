@@ -1298,8 +1298,9 @@ final class Slots {
       // The calls this body emits, not its outputs' full subtrees: a dense body answers a null
       // test over a condition constant and enters nothing under it, so a call there has no stage
       // and no result load (its operand's column may have no data segment here, under
-      // elideUnreadLocals). The kernel's plan still counts such a call's plane: scratch left
-      // unused, not a wrong answer.
+      // elideUnreadLocals). A call reached by no output's dense body at all makes the plan decline
+      // the strip (Analysis.callsReachedDense); the plan still counts the plane of a call another
+      // output's group reaches (shareWholeNodes=false): scratch left unused, not a wrong answer.
       for (Analysis.StripCall call : analysis.stripPlan().values()) {
         if (body.contains(call.node())) {
           while (s.stripLevels.size() < call.level()) {
