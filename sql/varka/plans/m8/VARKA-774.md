@@ -537,7 +537,7 @@ What the part does:
   and no new coverage row: the existing rows `sin(x)`, `cos(x)`, `sec(x)`, `csc(x)`,
   `sin(x) * 2.0D + cos(x2)`, `sin(i)` and `sin(x) < 0.5D` take a new form, `exact: Intel libm
   port emitted as IR`, and their port-arm claim is tested by `VarkaCoverageSuite`'s port-arm test,
-  which now reads Intel's table lookup as a port mark (the fdlibm ports' mark, a bit
+  which now reads the finish of `sin` or `cos` as the Intel port mark (the fdlibm ports' mark, a bit
   reinterpretation, is not in them), gives the two functions their own gate, and covers the
   condition row through `compilePredicate`.
 * Docs: `docs/sql-varka.md`'s math paragraph and the seven coverage rows (hand-edited with

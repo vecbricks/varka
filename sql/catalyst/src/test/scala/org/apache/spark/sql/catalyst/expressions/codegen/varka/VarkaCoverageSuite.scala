@@ -2895,10 +2895,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       .withMathPortLog10(true).withMathPortLog1p(true).withMathPortPow(true)
       .withMathPortAsin(true).withMathPortAcos(true).withMathPortAtan(true)
       .withMathPortAtan2(true)
-    // Intel's sin and cos read no lane's bits: their mark is the table lookup of the reduction
-    // (row 774), which no other port or call form holds.
+    // Intel's sin and cos read no lane's bits: their mark is the finish of their own function
+    // (row 774), which no call form and no other port holds.
+    def intelFinish(ir: VarkaVectorIR): Boolean = ir match {
+      case f: VarkaVectorIR.MathFinish =>
+        f.fn == VarkaVectorIR.MathFn.SIN || f.fn == VarkaVectorIR.MathFn.COS
+      case _ => false
+    }
     def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
-      ir.isInstanceOf[VarkaVectorIR.TableLookup] || VarkaVectorIR.childrenOf(ir).exists(holdsPort)
+      intelFinish(ir) || VarkaVectorIR.childrenOf(ir).exists(holdsPort)
     // Every family, the one condition row included, which compiles as a filter's condition.
     val findings = families.flatMap(f => f.rows.map(f -> _)).filter(_._2.math.isDefined)
       .flatMap { case (family, row) =>

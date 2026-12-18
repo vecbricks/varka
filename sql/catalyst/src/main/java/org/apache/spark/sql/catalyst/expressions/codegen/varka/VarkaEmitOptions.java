@@ -743,8 +743,9 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  * @param mathPortSin whether the compiler builds {@code sin} as Intel's port,
  *        {@code VarkaMathPort.sin}: {@code s_sin.S}'s sequence as IR nodes, the lanes at or above
  *        90112, NaN and the infinities finished by the per-lane call (VARKA-774). {@code
- *        Math.sin}'s answer on an x86 JDK 25 either way. True, the default, builds it, as
- *        {@code VARKA-357.md} 12.6 reads the EPYC runs (row 774d); false keeps the per-lane call.
+ *        Math.sin}'s answer on an x86 JDK 25 either way. True, the default, builds it,
+ *        provisionally: row 774d turns it on ahead of the committed EPYC runs that
+ *        {@code VARKA-357.md} 12.6's rule reads, which confirm or drop it; false keeps the call.
  *        Built only where the start-up probe agrees, the port would not box and it fits the
  *        budgets, so any other host or shape keeps the call under the default too.
  * @param mathPortCos the same for {@code cos} from {@code s_cos.S}; {@code sec} and {@code csc}
