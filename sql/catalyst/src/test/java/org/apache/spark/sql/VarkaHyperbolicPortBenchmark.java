@@ -2158,7 +2158,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
                 + BUFFER_ROWS + " rows give the same bits inside each group; "
                 + groupsNote(fn, in, differ));
             System.out.println("dry run, " + allocation(fn, sparks.get(f), b, call, port, shape,
-                in));
+                emitted, in));
             if (shape != null) {
               System.out.println("dry run, arm 5 dispatch, " + name + ", " + in.label() + ": "
                   + fastVectors(fn, in.xs()) + " of " + BUFFER_ROWS / SPECIES.length()
