@@ -82,9 +82,10 @@ public final class VarkaDecimalRescaleSweepSuite {
 
   /**
    * Forms over {@code a} beside an int and a bigint column. Asserted (VARKA-359c) to decline only
-   * at the emitter's budget, and only for {@link #BUDGET_FORMS}: an {@code INT} cast straight
-   * into a wide choice type ({@code coalesce(a, i)}, {@code CASE}, {@code nvl2}) and a
-   * {@code BIGINT} head of {@code coalesce} or {@code ifnull} fuse.
+   * at the emitter's budget, and only for {@link #BUDGET_FORMS} and {@link #WIDEST_SCALE_FORMS}:
+   * an {@code INT}, {@code SMALLINT} or {@code TINYINT} cast straight into a wide choice type
+   * ({@code coalesce(a, i)}, {@code CASE}, {@code nvl2}) and a {@code BIGINT} head of
+   * {@code coalesce} or {@code ifnull} fuse at every other type.
    */
   private static final List<String> INTEGRAL = List.of("a = i", "i < a", "a >= l", "l <=> a",
       "equal_null(a, l)", "coalesce(a, i)", "coalesce(l, a)", "if(c, a, l)",
@@ -99,11 +100,23 @@ public final class VarkaDecimalRescaleSweepSuite {
   private static final List<String> BUDGET_FORMS = List.of("a = i", "i < a",
       "a BETWEEN i AND l");
 
-  /** Output forms of {@link #BUDGET_FORMS} that decline, per mode, over the 32 types. */
-  private static final int INTEGRAL_BUDGET_OUTPUTS = 12;
+  /**
+   * The choice forms of a {@code TINYINT}, {@code SMALLINT} or {@code INT} column beside
+   * {@code DECIMAL(38, 37)} and {@code DECIMAL(38, 38)}, the two types whose cut by 9 or more
+   * digits stands beside the column widened into the long chain. That tree holds two lanes, and
+   * a tree of two lanes keeps the cap of 16 ({@code VarkaEmitBudget.chainDepthCap}): the same
+   * forms fuse under an explicit {@code maxChainDepth} of 64, which is why a {@code BIGINT}
+   * head (one lane, 64 at 256 bits) fuses at the same types. The cap, the same as
+   * {@link #BUDGET_FORMS}'s, not a missing arm.
+   */
+  private static final List<String> WIDEST_SCALE_FORMS = List.of("coalesce(a, i)",
+      "CASE WHEN c THEN i ELSE a END", "nvl2(c, a, i)", "coalesce(a, y)", "if(c, s, a)");
 
-  /** Condition forms of {@link #BUDGET_FORMS} that decline, per mode, over the 32 types. */
-  private static final int INTEGRAL_BUDGET_CONDITIONS = 6;
+  /** Output forms that decline for the cap, per mode, over the 32 types: 12 and 5 forms by 2. */
+  private static final int INTEGRAL_BUDGET_OUTPUTS = 22;
+
+  /** Condition forms that decline for the cap, per mode, over the 32 types: 6 and 5 by 2. */
+  private static final int INTEGRAL_BUDGET_CONDITIONS = 16;
 
   /** A form that is no boolean is compared with {@code a}, as a condition's operand. */
   private static String condition(String sql) {
@@ -278,7 +291,10 @@ public final class VarkaDecimalRescaleSweepSuite {
           conditions++;
         }
         for (String reason : Arrays.asList(out, cond)) {
-          if (reason != null && !(BUDGET_FORMS.contains(sql) && reason.startsWith(BUDGET))) {
+          boolean cap = reason != null && reason.startsWith(BUDGET)
+              && (BUDGET_FORMS.contains(sql)
+                  || WIDEST_SCALE_FORMS.contains(sql) && ta.scale() >= 37);
+          if (reason != null && !cap) {
             stray.add(sql + " over " + ta.simpleString() + ": " + reason);
           }
         }

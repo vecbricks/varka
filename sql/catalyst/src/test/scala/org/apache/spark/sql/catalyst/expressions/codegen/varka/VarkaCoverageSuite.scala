@@ -888,7 +888,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("IF(d9 > 0.00, s1, d38) >= d38", "a SMALLINT branch cast to DECIMAL(38, 2)"),
       Row("CASE WHEN d9 > 0.00 THEN i ELSE d19 END >= d19", "an INT branch cast to "
         + "DECIMAL(19, 2)"),
-      Row("nvl2(d38b, i, d3810) > d38b", "if(d38b IS NOT NULL, i, d3810) at DECIMAL(38, 10)"),
+      Row("nvl2(d38b, i, d3810) > d3810",
+        "if(d38b IS NOT NULL, i, d3810) at DECIMAL(38, 10), compared at its own scale"),
       Row("coalesce(l, d19) >= d19", "a BIGINT head, whose 19 digits fit the DECIMAL(22, 2) "
         + "common type: valid where the column is"),
       Row("ifnull(l, d3810) >= d3810", "a BIGINT head cast to DECIMAL(38, 10)"))),
