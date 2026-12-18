@@ -360,10 +360,22 @@ public final class VarkaMatrixRuns {
   }
 
   /**
+   * The domain of a row that converts a long to a double and has no other guard: the bounded
+   * {@code L2D}'s window, {@code |v| <= 2^51}. It stands under {@code wideConversionForm=MAGIC},
+   * the default; any other form converts every long, so {@link #atRunBigintCastBound} drops it.
+   */
+  public static final String LONG_WINDOW_DOMAIN =
+      "l BETWEEN -2251799813685248 AND 2251799813685247";
+
+  /**
    * {@code domain}, recorded at the defaults' bounds, with this run's ({@code BASE}'s) bounds:
    * the BIGINT cast's and the interval's seconds.
    */
   public static String atRunBigintCastBound(String domain) {
+    if (domain.equals(LONG_WINDOW_DOMAIN)
+        && credited(BASE).wideConversionForm() != VarkaEmitOptions.WideConversionForm.MAGIC) {
+      return "";
+    }
     String at = domain.replace(bigintCastBound(CREDIT), bigintCastBound(credited(BASE)));
     if (credited(BASE).wideConversionForm() != VarkaEmitOptions.WideConversionForm.MAGIC) {
       return at;

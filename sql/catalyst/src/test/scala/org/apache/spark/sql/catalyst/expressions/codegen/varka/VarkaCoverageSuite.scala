@@ -2208,8 +2208,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(CAST(l AS INT) AS FLOAT)", "the bigint narrowed to INT, checked under ANSI, then "
         + "I2F, a float value in a long kernel",
         domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue}")),
-      Row("CAST(l AS DOUBLE)", "the long split into exact halves at emit level 2, one "
-        + "convertShape at level 3; declined at an unknown level"),
+      Row("CAST(l AS DOUBLE)", "the bounded magic at emit level 2, a batch past 2^51 declined "
+        + "(the long split into exact halves under wideConversionForm=XOR_SPLIT), one "
+        + "convertShape at level 3; declined at an unknown level",
+        domain = Some(VarkaMatrixRuns.LONG_WINDOW_DOMAIN)),
       Row("CAST(l AS FLOAT)", "rounded to odd without a mask at emit level 2, one "
         + "convertShape at level 3; declined at an unknown level"),
       // A choice's condition of the other kind than its values, crossed to their lane (2.2.1).
@@ -2245,10 +2247,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "holding a value past the long range, LEGACY saturates",
         domain = Some(s"x BETWEEN -$bigintCastBound AND $bigintCastBound")),
       Row("try_cast(x AS BIGINT)", "null past the long range and at a NaN; 2^63 saturates as "
-        + "Spark reads Long.MaxValue"),
+        + "Spark reads Long.MaxValue; the truncated magic declines a batch past 2^51",
+        domain = Some(s"x BETWEEN -$bigintCastBound AND $bigintCastBound")),
       Row("CAST(f AS BIGINT)", "the float widened exactly, then the same",
         domain = Some(s"f BETWEEN -${bigintCastBound}F AND ${bigintCastBound}F")),
-      Row("try_cast(f AS BIGINT)", "the float twin"))),
+      Row("try_cast(f AS BIGINT)", "the float twin",
+        domain = Some(s"f BETWEEN -${bigintCastBound}F AND ${bigintCastBound}F")))),
     // Conditions of two kinds in one kernel (VARKA-343 2.2.1): each condition off the meeting
     // lane - LONG, else DOUBLE, else INT, else FLOAT - crossed to it, by VectorMask.cast at one
     // width and through the mask's word between the widths; Spark's inferred null tests among
@@ -2557,7 +2561,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(d9 AS BIGINT)", "the unscaled long divided by 10^2, truncating toward zero as "
         + "Decimal.toLong does, one constant division"),
       Row("CAST(d9 AS DOUBLE)", "the unscaled long as a double and one division by 10^2, both "
-        + "exact for nine digits, which fit the target's significand (VARKA-350)"),
+        + "exact for nine digits, which fit the target's significand (VARKA-350); the bounded "
+        + "L2D's window test never fires, nine digits being far inside 2^51",
+        domain = Some("abs(d9) * 100 < 2251799813685248")),
       Row("CAST(d16s9 AS BIGINT)", "at sixteen digits the magnitude is shifted right by 9 and "
         + "divided by 5^9, and the sign put back"),
       Row("CAST(d18 AS BIGINT)", "at (18, 2) the magnitude is guarded below 2^54 before its "

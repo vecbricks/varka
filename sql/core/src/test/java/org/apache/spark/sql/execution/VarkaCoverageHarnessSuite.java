@@ -136,7 +136,7 @@ public final class VarkaCoverageHarnessSuite {
         rows.add(new Row(e.get("sql").asText(), e.get("executable").asText(),
             e.get("family").asText(), e.get("form").asText(),
             Optional.ofNullable(domain).map(JsonNode::asText).filter(d -> !d.isEmpty())
-                .map(VarkaMatrixRuns::atRunBigintCastBound)));
+                .map(VarkaMatrixRuns::atRunBigintCastBound).filter(d -> !d.isEmpty())));
       }
       return rows;
     } catch (IOException e) {
