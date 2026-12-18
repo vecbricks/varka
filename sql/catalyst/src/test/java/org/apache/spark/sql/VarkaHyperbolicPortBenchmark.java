@@ -137,8 +137,9 @@ import org.apache.spark.sql.types.DataTypes;
  *       compiler's own form of arm 5's idea: the slim body in every lane and {@code Math.sinh}'s
  *       call over the lanes with {@code |x| >= 22} or non-finite, one drive loop. It is held to
  *       {@code StrictMath} bit for bit over every class like the other arms, and left out, with
- *       a note naming the reason, on a host where the compiler would not build it: no AVX512DQ
- *       (its double-to-long cast would box), a JDK other than 25, or two 64-bit lanes on x86.
+ *       a note naming the reason, on a host where the compiler would not build it: a JDK other
+ *       than 25, or two 64-bit lanes on x86. Without AVX512DQ it is built at level 2, where the
+ *       reduction's k is D2I then I2L.
  *       Arm 5 stays beside it, so the gap between the preview and the emitted code is on the
  *       page; {@code cosh} and {@code tanh} have no emitted form and keep arm 5 alone.</li>
  * </ul>
@@ -182,7 +183,7 @@ import org.apache.spark.sql.types.DataTypes;
  * <p><b>The kernels</b> are built as {@code VarkaMathPortBenchmark} builds its port, without the
  * SQL layer: the root over one {@code DOUBLE} column (two for {@code pow}), the port's constants
  * in a {@link VarkaMathPort.Table}, emitted once by {@link VarkaLoopEmitter} under
- * {@link VarkaEmitOptions#DEFAULTS}. A timed case calls only the kernel's {@code run}, over the
+ * {@link #sessionOptions()}. A timed case calls only the kernel's {@code run}, over the
  * buffer in chunks of {@link #CHUNK} rows, Spark's batch size. The Spark arm is one row loop over
  * the same values; the library arm is one loop over the whole buffer.
  *
@@ -1683,7 +1684,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     claimCaseId(id);
     String name = "org.apache.spark.sql.varka.execution.VarkaHyperbolicBench" + id;
     byte[] bytes = VarkaLoopEmitter.emit(name, List.of(root), fn.binary() ? 2 : 1, lits.length,
-        null, null, VarkaEmitOptions.DEFAULTS);
+        null, null, sessionOptions());
     return new Kernel(fn, inline, false, defineKernel(loader, name, bytes), lits, bytes);
   }
 
@@ -1701,7 +1702,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     claimCaseId(id);
     String name = "org.apache.spark.sql.varka.execution.VarkaHyperbolicBench" + id;
     byte[] bytes = VarkaLoopEmitter.emit(name, List.of(root), 1, lits.length, null, null,
-        VarkaEmitOptions.DEFAULTS.withMathPortDispatch(true));
+        sessionOptions().withMathPortDispatch(true));
     return new Kernel(Fn.SINH, true, true, defineKernel(loader, name, bytes), lits, bytes);
   }
 
@@ -1714,15 +1715,26 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     if (!VarkaMathPort.answersSparksCall(MathFn.SINH)) {
       return "the port is not Spark's bits on JDK " + Runtime.version().feature();
     }
-    if (VarkaHostIsa.conversionsFallBack()) {
-      return "the host has no D2L instruction (no AVX512DQ), so the dispatch's double-to-long "
-          + "cast runs as the Vector API's Java loop and boxes, and the compiler keeps Math.sinh";
-    }
     if (lanes <= 2 && VarkaHostIsa.isX86(System.getProperty("os.arch"))) {
       return "x86 at " + lanes + " doubles a vector runs every 64-bit mask as the Vector API's "
           + "Java fallback, so the compiler keeps Math.sinh";
     }
     return "";
+  }
+
+  /**
+   * The emit options a session on this host resolves: {@code DEFAULTS} at the level this JVM's
+   * feature list gives, 2 where x86 lacks AVX512DQ (the EPYC 7763), 3 where it has it. The
+   * unknown level of bare {@code DEFAULTS} is not what a session runs: it keeps the port's
+   * reduction a {@code D2L}, which boxes on the 7763.
+   */
+  private static VarkaEmitOptions sessionOptions() {
+    var host = VarkaHostIsa.host();
+    if (host.conversionsFallBack()) {
+      return VarkaEmitOptions.DEFAULTS.withUseAVX(2);
+    }
+    return host.conversionsAreInstructions() && host.x86()
+        ? VarkaEmitOptions.DEFAULTS.withUseAVX(3) : VarkaEmitOptions.DEFAULTS;
   }
 
   /**

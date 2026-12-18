@@ -914,23 +914,27 @@ public final class VarkaMathPortSuite {
    * Every threshold of e_asin.c in both signs with its 64 neighbours each way: {@code 2^-27}
    * (line 86), {@code 0.5} (line 85), {@code 0.975} (line 101) and {@code 1.0} (line 80), the
    * split's moved word {@code 0x3FFF3333} and {@code 0.975} itself, which is the split's own
-   * lane; {@code +-1} and the special values are in {@code fixedVectors} already.
+   * lane; {@code +-1} and the special values are in {@code fixedVectors} already. The lanes
+   * {@code (x-x)*inf} answers in place of the C's division (VARKA-791) are every finite magnitude
+   * above 1 ({@code 2}, {@code 2^66}, {@code 1e300}), and the infinities with their neighbours,
+   * which are NaNs of both signs and payloads 1 to 64.
    */
   static long[] asinFixedVectors() {
     return fixedVectors(fromHi(VarkaMathPort.HX_ASIN_TINY), fromHi(VarkaMathPort.HX_HALF),
         fromHi(VarkaMathPort.HX_ASIN_SPLIT), fromHi(VarkaMathPort.HX_ONE),
-        fromHi(0x3FFF3333), 0.975, -0.975);
+        fromHi(0x3FFF3333), 0.975, -0.975, 2.0, 0x1p66, 1e300, Double.POSITIVE_INFINITY);
   }
 
   /**
    * Every threshold of e_acos.c in both signs with its 64 neighbours each way: {@code 2^-57}'s
    * word {@code 0x3c600000} (line 79), {@code 0.5} (line 78) and {@code 1.0} (line 71), the
    * half-moved fault's word {@code 0x3fe80000}; {@code +-1} and the special values are in
-   * {@code fixedVectors} already.
+   * {@code fixedVectors} already, and the lanes of {@code (x-x)*inf} are as asin's (VARKA-791).
    */
   static long[] acosFixedVectors() {
     return fixedVectors(fromHi(VarkaMathPort.HX_ACOS_TINY), fromHi(VarkaMathPort.HX_HALF),
-        fromHi(VarkaMathPort.HX_ONE), fromHi(0x3fe80000));
+        fromHi(VarkaMathPort.HX_ONE), fromHi(0x3fe80000), 2.0, 0x1p66, 1e300,
+        Double.POSITIVE_INFINITY);
   }
 
   /**
@@ -985,12 +989,17 @@ public final class VarkaMathPortSuite {
    * (line 68), {@code 2.0} and {@code 16.0} (the faults' words), {@code 22} (line 67), and the
    * {@code x} whose {@code 2x} is at expm1's edges of {@code k}, {@code ln2/4}, {@code 3 ln2/4},
    * {@code 39 ln2/4}, {@code 111 ln2/4} and {@code 113 ln2/4}; {@code 1.0} and the special
-   * values are in {@code fixedVectors} already.
+   * values are in {@code fixedVectors} already. The non-finite lanes have no division of their
+   * own (VARKA-791): the infinities ride the saturation and the sign, and the NaNs are the bits
+   * with the quiet bit set, so the infinity with its neighbours (NaNs of both signs and payloads
+   * 1 to 64, then the largest finite doubles) is here, with {@code 1e300} and {@code 19.06},
+   * where the second form first rounds to 1.
    */
   static long[] tanhFixedVectors() {
     double ln2 = Math.log(2.0);
     return fixedVectors(fromHi(VarkaMathPort.HX_TINY_55), 2.0, 16.0, fromHi(VarkaMathPort.HX_22),
-        ln2 / 4, 3 * ln2 / 4, 39 * ln2 / 4, 111 * ln2 / 4, 113 * ln2 / 4);
+        ln2 / 4, 3 * ln2 / 4, 39 * ln2 / 4, 111 * ln2 / 4, 113 * ln2 / 4,
+        Double.POSITIVE_INFINITY, 1e300, 19.06);
   }
 
   /**
@@ -1133,8 +1142,9 @@ public final class VarkaMathPortSuite {
   }
 
   @Test
-  @DisplayName("sinh's and cosh's trees hold one expm1Core node, shared under CSE")
-  void sinhAndCoshShareTheExpm1Core() {
+  @DisplayName("cosh builds t on the unreduced lines of expm1, so its tree holds no expm1Core "
+      + "node and none of the reduction's casts; sinh's tree still holds the core")
+  void coshHoldsNoExpm1Core() {
     var port = new VarkaMathPort(new VarkaMathPort.Table());
     var ax = VarkaMathPort.fromBits(port.absBits(VarkaMathPort.bits(X)));
     VarkaVectorIR core = port.expm1Core(ax, VarkaMathPort.Fault.NONE);
@@ -1145,17 +1155,51 @@ public final class VarkaMathPortSuite {
     collect(port.cosh(X), coshNodes);
     collect(core, coreNodes);
     assertTrue(sinhNodes.containsAll(coreNodes), "sinh holds the core");
-    assertTrue(coshNodes.containsAll(coreNodes), "cosh holds the core");
-    // The whole expm1 holds the core as a subtree, so only its own root tells it from the core
-    // under the tiny return, which is all cosh reads.
     assertFalse(coshNodes.contains(port.expm1(ax)), "cosh holds the whole expm1");
-    var both = new HashSet<>(sinhNodes);
-    both.addAll(coshNodes);
-    // The shared nodes are counted once: the union is smaller than the two trees by at least
-    // the core's nodes.
-    assertTrue(both.size() <= sinhNodes.size() + coshNodes.size() - coreNodes.size(),
-        "union " + both.size() + " of " + sinhNodes.size() + " and " + coshNodes.size()
-            + " with a core of " + coreNodes.size());
+    // The core's reduction is a D2L of its own; cosh's only cast is the one of its exp, which
+    // sinh's tree has too, so the trees' casts differ by the core's.
+    assertEquals(1, casts(coshNodes), "cosh's casts: its exp's");
+    assertEquals(2, casts(sinhNodes), "sinh's casts: its exp's and the core's");
+  }
+
+  private static long casts(Set<VarkaVectorIR> nodes) {
+    return nodes.stream().filter(n -> n instanceof VarkaVectorIR.ConvertLane).count();
+  }
+
+  /** The nodes of {@code root} that divide, a lane's {@code IntArith} of {@code DIV}. */
+  private static long divisions(VarkaVectorIR root) {
+    var seen = new HashSet<VarkaVectorIR>();
+    collect(root, seen);
+    return seen.stream()
+        .filter(n -> n instanceof VarkaVectorIR.IntArith a && a.op() == VarkaVectorIR.IntOp.DIV)
+        .count();
+  }
+
+  @Test
+  @DisplayName("tanh divides once beyond its expm1 core, asin and acos twice: the extra "
+      + "divisions stay removed (VARKA-791)")
+  void removedDivisionsStayRemoved() {
+    // tanh's one division is the shared q; the rest are the divisions of expm1's core.
+    var core = new VarkaMathPort(new VarkaMathPort.Table())
+        .expm1Core(X, VarkaMathPort.Fault.NONE);
+    assertEquals(divisions(core) + 1, divisions(TANH.build().root()),
+        "tanh: expm1's core plus the one shared q");
+    assertEquals(2, divisions(ASIN.build().root()), "asin: p/q and the split range's c");
+    assertEquals(2, divisions(ACOS.build().root()), "acos: p/q and the split range's c");
+  }
+
+  @Test
+  @DisplayName("on this host 0.0/0.0 and 0.0*inf are the same NaN, and 1/NaN is the NaN quieted")
+  void invalidOperationsAgree() {
+    double zero = Double.longBitsToDouble(bits(0.0) ^ (System.nanoTime() & 0L));
+    double inf = Double.POSITIVE_INFINITY;
+    assertEquals(bits(zero / zero), bits(zero * inf));
+    for (long nan : new long[] {0x7ff0000000000001L, 0xfff0000000000001L, 0x7ff8000000000001L,
+        0xfff800000000beefL}) {
+      double v = Double.longBitsToDouble(nan);
+      assertEquals(nan | 0x0008000000000000L, bits(1.0 / v + 1.0));
+      assertEquals(nan | 0x0008000000000000L, bits(1.0 / v - 1.0));
+    }
   }
 
   @Test
@@ -1336,31 +1380,33 @@ public final class VarkaMathPortSuite {
   }
 
   @Test
-  @DisplayName("the reduction's k is one D2L at every width, with no int species")
+  @DisplayName("the reduction's k is D2I then I2L at level 2 with two or four baked lanes, "
+      + "the assembly at eight or unbaked, and one D2L at level 3")
   void reductionCastShape() {
     Built built = SINH.build();
     var baked = portBase().withValidityByWidth(true);
-    for (int lanes : new int[] {2, 4, 8}) {
-      String bytes = new String(VarkaEmitterFixtures.emit(
-          List.of(built.root()), 2, built.lits().length, baked.withLanesOverride(lanes)).bytes(),
-          StandardCharsets.ISO_8859_1);
-      // Below level 3 the k cast is VarkaConversionLowering's whole-range assembly, 64-bit
-      // integer ops and no convertShape, so no D2L name appears in the class; still no int
-      // species. Under wideConversionForm=MAGIC it is the assembly too, never the bounded form
-      // (its guard would decline a batch holding a lane the finish answers).
-      assertEquals(!baked.convertsFallBack(), bytes.contains("D2L"),
-          lanes + " long lanes: the k cast is one D2L where the host converts in hardware, and"
-              + " the assembly where it falls back");
-      assertFalse(bytes.contains("D2I"), lanes + " long lanes: no int species");
-      assertFalse(bytes.contains("I2L"), lanes + " long lanes: no widening through the int lane");
+    for (int level : new int[] {2, 3}) {
+      for (int lanes : new int[] {2, 4, 8}) {
+        var options = baked.withLanesOverride(lanes).withUseAVX(level);
+        String bytes = new String(VarkaEmitterFixtures.emit(List.of(built.root()), 2,
+            built.lits().length, options).bytes(), StandardCharsets.ISO_8859_1);
+        String where = lanes + " long lanes, level " + level;
+        // Level 2 at 128 or 256 bits: the Vector API runs D2L as its Java loop, so k is the C's
+        // int, D2I then I2L, two instructions on every AVX2 host. At eight lanes the int
+        // species would be the 512-bit one of twice the long lane count, which answered wrong
+        // bits on AVX-512 hosts (row 716), so k keeps the assembly: no D2L name, no int
+        // species. Level 3 keeps the one D2L, which is native there.
+        boolean intForm = level == 2 && lanes != 8;
+        assertEquals(intForm, bytes.contains("D2I"), where + ": D2I");
+        assertEquals(intForm, bytes.contains("I2L"), where + ": I2L");
+        assertEquals(level == 3, bytes.contains("D2L"), where + ": D2L");
+      }
     }
-    // The claim is about a baked lane count, which validityByWidth off withholds: pin it on.
-    String unbaked = new String(VarkaEmitterFixtures.emit(
-        List.of(built.root()), 2, built.lits().length,
-        portBase().withValidityByWidth(false)).bytes(), StandardCharsets.ISO_8859_1);
-    assertEquals(!portBase().convertsFallBack(), unbaked.contains("D2L"),
-        "an unbaked count heeds the runtime species and is D2L where the host converts in"
-            + " hardware");
+    // An unbaked width may be 512 bits: the assembly again at level 2.
+    String unbaked = new String(VarkaEmitterFixtures.emit(List.of(built.root()), 2,
+        built.lits().length, portBase().withValidityByWidth(false).withUseAVX(2)).bytes(),
+        StandardCharsets.ISO_8859_1);
+    assertFalse(unbaked.contains("D2I") || unbaked.contains("D2L"), "an unbaked width at level 2");
   }
 
   // -------------------------------------------------------------------------------------------

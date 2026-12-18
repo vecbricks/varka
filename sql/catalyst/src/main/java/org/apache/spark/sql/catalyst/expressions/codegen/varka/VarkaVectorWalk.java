@@ -379,6 +379,9 @@ final class VarkaVectorWalk {
         line(cb, analysis, node);
         if (VarkaConversionLowering.takesWideForm(analysis, n)) {
           VarkaConversionLowering.emit(cb, n, dense, analysis, s);
+        } else if (VarkaConversionLowering.takesIntForm(analysis, n)) {
+          emitShapeConversion(cb, Lane.DOUBLE, Lane.INT, analysis);
+          emitShapeConversion(cb, Lane.INT, Lane.LONG, analysis);
         } else {
           emitShapeConversion(cb, analysis.laneOf(n.child()), analysis.laneOf(node), analysis);
         }
@@ -1614,7 +1617,7 @@ final class VarkaVectorWalk {
    * {@code double[]}. The index is first clamped into the table unless the node's index is in
    * range on every lane ({@link TableLookup#indexIsTotal}): a guard checks live lanes only, and
    * a dead lane's index, a null row's or an epilogue's padding, is anything, which both forms
-   * would read. The gather spills the clamped vector to the body's {@code int[]} and loads
+   * would read. The gather spills the clamped vector to the thread's {@code int[]} and loads
    * through it, {@code DoubleVector.fromArray(species, table, 0, spill, 0)}; the per-lane form
    * keeps the vector in a local and loads {@code table[index.lane(k)]} into lane {@code k} of a
    * zero vector, unrolled over the baked lane count the kernel plan requires of it. The word is
