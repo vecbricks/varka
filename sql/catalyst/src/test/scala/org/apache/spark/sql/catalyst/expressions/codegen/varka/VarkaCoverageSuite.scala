@@ -2035,7 +2035,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("sin(i)", "the int converted exactly, then the call",
         math = Some(MathCell(exactForms(2)))),
       Row("exp(x)", "exact: a per-lane StrictMath.exp call, as Spark's code makes; under "
-        + "mathPortExp, e_exp.c's sequence as IR nodes, the same bits on JDK 25",
+        + "mathPortExp, e_exp.c's sequence as IR nodes, the same bits on JDK 25; under "
+        + "mathPortDispatch, its common path with StrictMath.exp finishing only the overflow, "
+        + "underflow, subnormal and non-finite lanes",
         math = Some(MathCell(exactForms.head, portArm = true,
           operator = Some(VarkaMathBinding.Operator.EXP)))),
       Row("expm1(x)", "exact: a per-lane StrictMath.expm1 call; under mathPortExpm1, "
