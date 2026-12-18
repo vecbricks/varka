@@ -847,6 +847,45 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           + tryDomain("try_add(d38s0, d38s10)", "d38s0", "d38s10"))))))
   }
 
+  /**
+   * The common type of two scales is cast over each operand (VARKA-359's remainder): the operand
+   * of the smaller scale times {@code 10^k}, {@code k} past 18 by the constant's two words, and,
+   * where the integral digits and the larger scale pass 38, the finer operand's scale cut
+   * {@code HALF_UP}, so 0.5 equals 1 beside a scale of 0. In a method, so the suite's constructor
+   * stays within the JVM's 64 KB method limit.
+   */
+  private def rescaleFamilies: Seq[Family] = Seq(
+    Family("DECIMAL rescale and cut", predicates = true, Seq(
+      // The common type of two scales is cast over each operand (VARKA-359's remainder): the
+      // operand of the smaller scale times 10^k, k past 18 by the constant's two words, and,
+      // where the integral digits and the larger scale pass 38, the finer operand's scale cut
+      // HALF_UP, so 0.5 equals 1 beside a scale of 0.
+      Row("d19 < d38s38", "DECIMAL(38, 21): d19 times 10^19 by two constant words, d38s38 "
+        + "cut by 17 digits and rounded HALF_UP"),
+      Row("d38s38 = d38s0", "DECIMAL(38, 0): d38s38 cut by all 38 digits, so it equals 0 "
+        + "below one half and 1 from it"),
+      Row("d3810 >= d38s0", "DECIMAL(38, 0): d3810 cut by 10 digits"),
+      Row("d38s38 <=> d19", "the null-safe equality at DECIMAL(38, 21)"),
+      Row("equal_null(d38, d38s38)", "the null-safe equality at DECIMAL(38, 20), d38 times 10^18"),
+      Row("coalesce(d19, d38s38) >= d19", "a choice of two scales, each branch cast to "
+        + "DECIMAL(38, 21)"),
+      Row("IF(d9 > 0.00, d38s38, d19) >= d19", "the choice's branches cast to DECIMAL(38, 21)"),
+      Row("CASE WHEN d9 > 0.00 THEN d38s38 ELSE d19 END >= d19"),
+      Row("d38s0 BETWEEN d38s38 AND d3810", "two comparisons at DECIMAL(38, 0)"),
+      Row("nullif(d38s38, d19) <=> d38s38", "if(d38s38 = d19, null, d38s38) compares at "
+        + "DECIMAL(38, 21)"),
+      Row("nvl2(d38s38, d19, d3810) > d38b",
+        "if(d38s38 IS NOT NULL, d19, d3810) at DECIMAL(38, 10)"),
+      Row("ifnull(d38s38, d19) >= d19"),
+      Row("nvl(d38s38, d3810) >= d3810"),
+      Row("nullifzero(d38s38) >= d38s38"))),
+    Family("DECIMAL rescale and cut values", predicates = false, Seq(
+      Row("coalesce(d38s38, d19)", "DECIMAL(38, 21): d19 times 10^19, d38s38 cut by 17 digits"),
+      Row("IF(d18 > 0.00, d38s0, d3810)", "DECIMAL(38, 0): d3810 cut by 10 digits"),
+      Row("CASE WHEN d38 < 0.00 THEN d38s38 ELSE d19 END", "each branch cast to DECIMAL(38, 21)"),
+      Row("ifnull(d38s38, d19)"),
+      Row("nvl2(d38s38, d19, d3810)", "DECIMAL(38, 10)"))))
+
   // Under wideConversionForm=MAGIC the BIGINT cast of a double or float is the bounded D2L, whose
   // guard declines a batch past 2^51 (about 2.25E15), so its domain lies inside that window.
   // The records are written at the defaults; the sql harness swaps in its run's bound.
@@ -2631,6 +2670,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     coverageRows6 ++
     coverageRows7 ++
     cutFamilies ++ wideCutFamilies ++ splitFamilies ++ digitFamilies ++ guardedFamilies ++
+    rescaleFamilies ++
     coverageRows8
 
   private def out(e: Expression): NamedExpression = Alias(e, "c")()
