@@ -9105,6 +9105,19 @@
     "verified" : "differential",
     "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
+    "sql" : "hypot(x, x2)",
+    "executable" : "hypot(x, x2)",
+    "family" : "Math functions",
+    "form" : "projection",
+    "catalyst" : [ "Hypot" ],
+    "casts" : [ ],
+    "operands" : [ "Hypot:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
+    "domain" : "",
+    "note" : "exact: e_hypot.c's sequence as IR nodes (mathPortHypot, on by default, VARKA-357 12.6), the same bits as StrictMath.hypot on JDK 25; hypot has no per-lane call, so it is the row path's where the port would box or not fit, mathPortHypot is off or the JDK is not 25",
+    "verified" : "differential",
+    "math_form" : "exact: fdlibm port emitted as IR; port arm: fdlibm emitted as IR"
+  }, {
     "sql" : "pow(x, x2)",
     "executable" : "pow(x, x2)",
     "family" : "Math functions",
@@ -10173,7 +10186,7 @@
     "operands" : [ "Cast:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
     "domain" : "x BETWEEN -9.0E18 AND 9.0E18",
-    "note" : "the integer assembled from the bits at emit level 2; a value past the long range declines its batch",
+    "note" : "below emit level 3 the integer assembled from the bits (the truncated magic under wideConversionForm=MAGIC), at level 3 one conversion; ANSI declines a batch holding a value past the long range, LEGACY saturates",
     "verified" : "differential"
   }, {
     "sql" : "try_cast(x AS BIGINT)",

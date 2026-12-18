@@ -467,11 +467,11 @@ final class VarkaNodeCompiler {
       // and is asked again as its child.
       // The day-time quotient rounds to the long as the product does.
       case DivideDTInterval _ -> "a day-time interval quotient by a floating factor, which "
-          + "waits for the conversion to the long lane below emit level 3 (part 343b2b)";
-      // The day-time product rounds to the long, whose conversion below emit level 3 is the
-      // AVX2 form of part 343b2b.
+          + "waits for the interval lowering (row 342)";
+      // The day-time product rounds to the long; the conversion to the long lane is built
+      // (row 343), and what remains is the interval lowering.
       case MultiplyDTInterval _ -> "a day-time interval product by a floating factor, which "
-          + "waits for the conversion to the long lane below emit level 3 (part 343b2b)";
+          + "waits for the interval lowering (row 342)";
       // Signum passes above over each type it takes. The arithmetic the family lowers passes too
       // and every other BinaryArithmetic takes no floating operand once types are coerced, so
       // this arm is met only by a tree the analyzer has not coerced.
