@@ -88,7 +88,7 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * three, {@code java.lang.Math}'s, which on JDK 25 is fdlibm's); {@code asin}, {@code acos} and
  * {@code atan} take their fdlibm ports under {@code mathPortAsin}, {@code mathPortAcos} and
  * {@code mathPortAtan}, and {@code sin} and {@code cos} Intel's ports under {@code mathPortSin}
- * and {@code mathPortCos}, on an x86 JDK 25 whose probe agrees (row 774)
+ * and {@code mathPortCos}, on by default on an x86 JDK 25 whose probe agrees (row 774d)
  * ({@link #portOrCall}); and {@code sec},
  * {@code csc} and {@code cot} as Spark writes them, {@code 1 / Math.cos(c)} and the rest: Java's
  * division of doubles, never Spark's {@code Divide}, so a zero divisor answers an infinity and is

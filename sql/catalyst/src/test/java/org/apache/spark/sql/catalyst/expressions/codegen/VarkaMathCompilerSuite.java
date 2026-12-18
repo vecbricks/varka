@@ -240,6 +240,30 @@ public final class VarkaMathCompilerSuite {
         VarkaAdmission.NO_HOST_REFUSAL);
   }
 
+  /**
+   * Row 774d turned the sin and cos flags on: the defaults build Intel's ports for {@code sin},
+   * {@code cos}, {@code sec} and {@code csc}, off the call, with no flag set. Each shape is
+   * checked against its own function's gate, as the port is built only where the start-up probe
+   * agrees (an x86 JDK 25), and the call comes back with the flag off.
+   */
+  @Test
+  void theDefaultsBuildTheSinAndCosPorts() {
+    VarkaEmitOptions defaults = VarkaEmitOptions.DEFAULTS.withLanesOverride(4);
+    assumeTrue(VarkaMathPort.bakesCallLanes(defaults), "no baked double lane count");
+    assertTrue(defaults.mathPortSin() && defaults.mathPortCos());
+    for (MathFn fn : List.of(MathFn.SIN, MathFn.COS)) {
+      assumeTrue(VarkaMathPort.answersSparksCall(fn), fn + "'s port is not exact here");
+      for (String sql : List.of(name(fn) + "(x)", (fn == MathFn.SIN ? "csc" : "sec") + "(x)")) {
+        CompiledVarkaProjection p = compiled(sql, defaults, VarkaAdmission.NO_HOST_REFUSAL)
+            .orElseThrow(() -> new AssertionError(sql));
+        assertTrue(holds(p.outputs(), n -> n instanceof MathFinish f && f.fn() == fn),
+            sql + ": no finish");
+        assertFalse(holds(p.outputs(), n -> callOf(n, fn)), sql + ": a call under the port");
+        assertCall(fn, sql, flagOn(defaults, fn, false), VarkaAdmission.NO_HOST_REFUSAL);
+      }
+    }
+  }
+
   @Test
   @DisplayName("atan2's flag builds its fdlibm port; the two-lane mask keeps the call and a "
       + "width that bakes no lane count declines, as pow's")

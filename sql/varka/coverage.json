@@ -8761,9 +8761,9 @@
     "operands" : [ "Sin:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane Math.sin call, the host's answer as Spark's",
+    "note" : "exact: s_sin.S's sequence as IR nodes by default (mathPortSin, VARKA-774 774d), the same bits as Math.sin on an x86 JDK 25 whose probe agrees; a per-lane Math.sin call, the host's answer as Spark's, elsewhere and where the port would box or not fit or mathPortSin is off",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR"
   }, {
     "sql" : "cos(x)",
     "executable" : "cos(x)",
@@ -8774,9 +8774,9 @@
     "operands" : [ "Cos:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane Math.cos call",
+    "note" : "exact: s_cos.S's sequence as IR nodes by default (mathPortCos, VARKA-774 774d), the same bits as Math.cos on an x86 JDK 25 whose probe agrees; a per-lane Math.cos call elsewhere and where the port would box or not fit or mathPortCos is off",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR"
   }, {
     "sql" : "tan(x)",
     "executable" : "tan(x)",
@@ -8852,9 +8852,9 @@
     "operands" : [ "Sec:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine is an infinity and no null",
+    "note" : "1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine is an infinity and no null; the cosine is mathPortCos's port by default",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR"
   }, {
     "sql" : "csc(x)",
     "executable" : "csc(x)",
@@ -8865,9 +8865,9 @@
     "operands" : [ "Csc:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "1 / Math.sin(x): csc(0.0) is +inf and csc(-0.0) -inf",
+    "note" : "1 / Math.sin(x): csc(0.0) is +inf and csc(-0.0) -inf; the sine is mathPortSin's port by default",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR"
   }, {
     "sql" : "cot(x)",
     "executable" : "cot(x)",
@@ -8891,9 +8891,9 @@
     "operands" : [ "Add:double", "Cos:double", "Multiply:double", "Sin:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled", "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "the arithmetic around the calls in the kernel",
+    "note" : "the arithmetic around the calls in the kernel; both are the ports by default",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR"
   }, {
     "sql" : "sin(i)",
     "executable" : "sin(i)",
@@ -8904,9 +8904,9 @@
     "operands" : [ "Cast:int", "Sin:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled", "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "the int converted exactly, then the call",
+    "note" : "the int converted exactly, then the call or, by default, the port",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR"
   }, {
     "sql" : "exp(x)",
     "executable" : "exp(x)",
@@ -9177,9 +9177,9 @@
     "operands" : [ "LessThan:double", "Sin:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "the call, then the floating compare in Spark's order",
+    "note" : "the call or, by default, the port, then the floating compare in Spark's order",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR"
   }, {
     "sql" : "hash(i)",
     "executable" : "hash(i)",
