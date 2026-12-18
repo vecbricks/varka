@@ -194,13 +194,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     else s"CASE WHEN x IS NOT NULL THEN $y <> 0.0D AND $band END"
   }
 
-  /** The doubles Spark's ANSI floor and ceil to a bigint pass: `[-2^63, 2^63 - 1024]`, with a
-   *  NaN inside, which `MathUtils.doubleToLong` sends to 0. */
-  private val roundingDomain: String = {
-    val lo = -Math.scalb(1.0, 63)
-    val hi = Math.nextDown(Math.scalb(1.0, 63))
-    s"CASE WHEN x IS NOT NULL THEN (x >= $lo AND x <= $hi) OR isnan(x) END"
-  }
+  /**
+   * The doubles `floor(x)` and `ceil(x)` to a bigint answer at the defaults: inside the bounded
+   * form's window (`VarkaMatrixRuns.ROUNDING_WINDOW_DOMAIN`), which the harness swaps for the
+   * long window (`ROUNDING_WHOLE_DOMAIN`) where the run's forms take no window.
+   */
+  private val roundingDomain: String = VarkaMatrixRuns.ROUNDING_WINDOW_DOMAIN
 
   /**
    * One documented expression. `sql` is both what the table prints and what the check
@@ -1954,7 +1953,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "the canonical NaN for every NaN"),
       Row("floor(x)", "Spark's floor to a bigint: the 2^52 construction's integer, moved one "
         + "down where it passed the operand, then Java's (long), which sends NaN to 0 and "
-        + "saturates an infinity; under ANSI the double-to-long window declines the rest",
+        + "saturates an infinity; the bounded form declines a batch past 2^51, ANSI's "
+        + "double-to-long window the rest",
         domain = Some(roundingDomain)),
       Row("ceil(x)", "floor's mirror: the correction moves one up where the integer fell short",
         domain = Some(roundingDomain)),
@@ -2253,12 +2253,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_cast(x AS BIGINT)", "null past the long range and at a NaN; 2^63 saturates as "
         + "Spark reads Long.MaxValue; the truncated magic declines a batch with a live lane "
         + "between 2^51 and the long's end, and a lane past the long's end is null",
-        domain = Some(s"x BETWEEN -$bigintCastBound AND $bigintCastBound OR x >= $longEnd "
+        domain = Some(s"x BETWEEN -$bigintCastBound AND $bigintCastBound OR x > $longEnd "
           + s"OR x < -$longEnd OR isnan(x)")),
       Row("CAST(f AS BIGINT)", "the float widened exactly, then the same",
         domain = Some(s"f BETWEEN -${bigintCastBound}F AND ${bigintCastBound}F")),
       Row("try_cast(f AS BIGINT)", "the float twin",
-        domain = Some(s"f BETWEEN -${bigintCastBound}F AND ${bigintCastBound}F OR f >= ${longEnd}F "
+        domain = Some(s"f BETWEEN -${bigintCastBound}F AND ${bigintCastBound}F OR f > ${longEnd}F "
           + s"OR f < -${longEnd}F OR isnan(f)")))),
     // Conditions of two kinds in one kernel (VARKA-343 2.2.1): each condition off the meeting
     // lane - LONG, else DOUBLE, else INT, else FLOAT - crossed to it, by VectorMask.cast at one

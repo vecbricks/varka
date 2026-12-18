@@ -706,17 +706,18 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
     // x86 session's level: these sessions keep the unknown one (VARKA-343, part 343L). Under
     // wideConversionForm=MAGIC, the default since row 343's rule 4.4, the bounded conversions
     // decline every batch of this fixture, which holds the long's ends past their 2^51 window,
-    // so that arm's claim is the answer alone; VarkaCoverageHarnessSuite holds that window row
-    // by row, and XOR_SPLIT, the whole-range arm the matrix still runs, claims the fusion.
+    // so that arm's claim is the fusion of the plan and the answer; VarkaCoverageHarnessSuite
+    // holds that window row by row, and XOR_SPLIT, the whole-range arm the matrix still runs,
+    // also claims that a kernel ran.
     val magic = VarkaMatrixRuns.BASE.wideConversionForm() ==
       VarkaEmitOptions.WideConversionForm.MAGIC
     withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, "2") {
       val q = "SELECT dt * x AS a, x * dt AS b, dt * CAST(x AS FLOAT) AS c, " +
         s"dt * 0.5D AS d FROM $intervals WHERE x BETWEEN -1.0D AND 1.0D"
       val actual = varkaSpark.sql(q)
+      assertFused(actual.queryExecution.executedPlan)
       checkAnswer(actual, spark.sql(q))
       if (!magic) {
-        assertFused(actual.queryExecution.executedPlan)
         assertKernelsRan(actual.queryExecution.executedPlan)
       }
     }

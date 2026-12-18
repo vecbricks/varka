@@ -313,13 +313,6 @@ public final class VarkaDomains {
           "a narrow value under a DOUBLE kernel has no lowering (row 343)"));
 
   /**
-   * Rows whose outside partition is empty by construction - the guard's bound is the column
-   * type's own range, or the guarded value cannot reach the bound from any value of the column -
-   * with the reason. Checked both ways: an unlisted row with no row outside fails, so the check
-   * cannot pass on a partition that selects nothing, and a listed row with rows outside fails as
-   * stale.
-   */
-  /**
    * The bounded D2L's window under TRY: a live lane between 2^51 and the long's end declines the
    * batch, and the fixture's floating columns hold no such value, so no batch of it reaches the
    * window (the TRY cast suites' sweeps and the differential harness hold it).
@@ -327,6 +320,13 @@ public final class VarkaDomains {
   private static final String TRY_WINDOW_UNREACHED = "the fixture's floating columns hold no "
       + "value between the window 2^51 and the long's end, so no batch meets the guard";
 
+  /**
+   * Rows whose outside partition is empty by construction - the guard's bound is the column
+   * type's own range, or the guarded value cannot reach the bound from any value of the column -
+   * with the reason. Checked both ways: an unlisted row with no row outside fails, so the check
+   * cannot pass on a partition that selects nothing, and a listed row with rows outside fails as
+   * stale.
+   */
   static final Map<String, String> TOTAL = Map.ofEntries(
       Map.entry("ym * 0.5D", "half of an int month count rounds to an int, so the guard never "
           + "fires on any month count"),

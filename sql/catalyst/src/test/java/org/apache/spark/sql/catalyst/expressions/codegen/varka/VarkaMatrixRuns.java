@@ -386,11 +386,30 @@ public final class VarkaMatrixRuns {
       Set.of("CAST(l AS DOUBLE)", "try_cast(x AS BIGINT)", "try_cast(f AS BIGINT)");
 
   /**
+   * The domain of {@code floor(x)} and {@code ceil(x)} to a bigint under the bounded forms: the
+   * doubles inside {@code |x| < 2^51}, with a NaN, which the emission blends to 0 before the
+   * window.
+   */
+  public static final String ROUNDING_WINDOW_DOMAIN = "CASE WHEN x IS NOT NULL THEN "
+      + "(x > -2.251799813685248E15 AND x < 2.251799813685248E15) OR isnan(x) END";
+
+  /**
+   * The same under any other form: the doubles Spark's ANSI floor and ceil to a bigint pass,
+   * {@code [-2^63, 2^63 - 1024]}, with a NaN inside, which {@code MathUtils.doubleToLong} sends
+   * to 0.
+   */
+  public static final String ROUNDING_WHOLE_DOMAIN = "CASE WHEN x IS NOT NULL THEN "
+      + "(x >= -9.223372036854776E18 AND x <= 9.223372036854775E18) OR isnan(x) END";
+
+  /**
    * The row {@code sql}'s recorded {@code domain} as this run holds it: {@link
    * #atRunBigintCastBound} of it, or empty where the row's only guard is a window this run's
    * forms do not take.
    */
   public static String atRunDomain(String sql, String domain) {
+    if (domain.equals(ROUNDING_WINDOW_DOMAIN) && !boundedForms(credited(BASE))) {
+      return ROUNDING_WHOLE_DOMAIN;
+    }
     return domainDropped(sql) ? "" : atRunBigintCastBound(domain);
   }
 
