@@ -1165,7 +1165,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       String line = name + "(form): arm 4 is VarkaMathPort." + name + ", Intel's algorithm "
           + "(VARKA-774) as its shape-dispatched form (the compiler's under mathPortDispatch), "
           + "behind mathPort" + Character.toUpperCase(name.charAt(0))
-          + name.substring(1) + ", off by default until row 774d decides it; the oracle is "
+          + name.substring(1) + ", whose default row 774d sets; the oracle is "
           + "Math." + name + ", which is Intel's stub on an x86 JDK 25 and the port is built "
           + "only there";
       if (!VarkaMathPort.answersSparksCall(mathFn(fn))) {
