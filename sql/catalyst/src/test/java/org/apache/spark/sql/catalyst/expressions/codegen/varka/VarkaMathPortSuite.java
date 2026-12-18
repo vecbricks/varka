@@ -1380,31 +1380,33 @@ public final class VarkaMathPortSuite {
   }
 
   @Test
-  @DisplayName("the reduction's k is one D2L at every width, with no int species")
+  @DisplayName("the reduction's k is D2I then I2L at level 2 with two or four baked lanes, "
+      + "the assembly at eight or unbaked, and one D2L at level 3")
   void reductionCastShape() {
     Built built = SINH.build();
     var baked = portBase().withValidityByWidth(true);
-    for (int lanes : new int[] {2, 4, 8}) {
-      String bytes = new String(VarkaEmitterFixtures.emit(
-          List.of(built.root()), 2, built.lits().length, baked.withLanesOverride(lanes)).bytes(),
-          StandardCharsets.ISO_8859_1);
-      // Below level 3 the k cast is VarkaConversionLowering's whole-range assembly, 64-bit
-      // integer ops and no convertShape, so no D2L name appears in the class; still no int
-      // species. Under wideConversionForm=MAGIC it is the assembly too, never the bounded form
-      // (its guard would decline a batch holding a lane the finish answers).
-      assertEquals(!baked.convertsFallBack(), bytes.contains("D2L"),
-          lanes + " long lanes: the k cast is one D2L where the host converts in hardware, and"
-              + " the assembly where it falls back");
-      assertFalse(bytes.contains("D2I"), lanes + " long lanes: no int species");
-      assertFalse(bytes.contains("I2L"), lanes + " long lanes: no widening through the int lane");
+    for (int level : new int[] {2, 3}) {
+      for (int lanes : new int[] {2, 4, 8}) {
+        var options = baked.withLanesOverride(lanes).withUseAVX(level);
+        String bytes = new String(VarkaEmitterFixtures.emit(List.of(built.root()), 2,
+            built.lits().length, options).bytes(), StandardCharsets.ISO_8859_1);
+        String where = lanes + " long lanes, level " + level;
+        // Level 2 at 128 or 256 bits: the Vector API runs D2L as its Java loop, so k is the C's
+        // int, D2I then I2L, two instructions on every AVX2 host. At eight lanes the int
+        // species would be the 512-bit one of twice the long lane count, which answered wrong
+        // bits on AVX-512 hosts (row 716), so k keeps the assembly: no D2L name, no int
+        // species. Level 3 keeps the one D2L, which is native there.
+        boolean intForm = level == 2 && lanes != 8;
+        assertEquals(intForm, bytes.contains("D2I"), where + ": D2I");
+        assertEquals(intForm, bytes.contains("I2L"), where + ": I2L");
+        assertEquals(level == 3, bytes.contains("D2L"), where + ": D2L");
+      }
     }
-    // The claim is about a baked lane count, which validityByWidth off withholds: pin it on.
-    String unbaked = new String(VarkaEmitterFixtures.emit(
-        List.of(built.root()), 2, built.lits().length,
-        portBase().withValidityByWidth(false)).bytes(), StandardCharsets.ISO_8859_1);
-    assertEquals(!portBase().convertsFallBack(), unbaked.contains("D2L"),
-        "an unbaked count heeds the runtime species and is D2L where the host converts in"
-            + " hardware");
+    // An unbaked width may be 512 bits: the assembly again at level 2.
+    String unbaked = new String(VarkaEmitterFixtures.emit(List.of(built.root()), 2,
+        built.lits().length, portBase().withValidityByWidth(false).withUseAVX(2)).bytes(),
+        StandardCharsets.ISO_8859_1);
+    assertFalse(unbaked.contains("D2I") || unbaked.contains("D2L"), "an unbaked width at level 2");
   }
 
   // -------------------------------------------------------------------------------------------

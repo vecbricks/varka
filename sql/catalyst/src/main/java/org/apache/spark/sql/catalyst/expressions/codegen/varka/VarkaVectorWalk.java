@@ -379,6 +379,9 @@ final class VarkaVectorWalk {
         line(cb, analysis, node);
         if (VarkaConversionLowering.takesWideForm(analysis, n)) {
           VarkaConversionLowering.emit(cb, n, dense, analysis, s);
+        } else if (VarkaConversionLowering.takesIntForm(analysis, n)) {
+          emitShapeConversion(cb, Lane.DOUBLE, Lane.INT, analysis);
+          emitShapeConversion(cb, Lane.INT, Lane.LONG, analysis);
         } else {
           emitShapeConversion(cb, analysis.laneOf(n.child()), analysis.laneOf(node), analysis);
         }
