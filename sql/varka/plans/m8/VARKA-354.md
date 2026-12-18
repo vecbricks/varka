@@ -270,6 +270,10 @@ written (prediction 6.1 (1) is scored at the close, not rewritten).
    342r), 343 (343b2m, 343b2p), 751 (#2216), 552, 774 (its parts), the census build list, 355 and
    354.
 
+On 18 December 2026 the census on master reads 131 entries fused for every admitted type and 683
+pairs, against the 120 and 658 of item 1: met, and row 751 is done (#2216). The gates left are 342
+(the `dt / x` part, 342r), 343 (343b2m's scoring run), 552, 774, 355 and 354.
+
 **What the rows held by branches in flight need**, written here because this change does not edit
 their text (the branches `varka-342e-dt`, `varka-342-dtdiv`, `varka-751-close` and
 `varka-782-haversine-post` do): row 342, when it lands, replaces its stale wait on 343b2b (merged
