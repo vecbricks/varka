@@ -937,6 +937,63 @@ final class VarkaEmitBudget {
     return node.props().weight();
   }
 
+  // ---------------------------------------------------------------------------------------------
+  // What the scalar strip's stages cost a method (VARKA-784c).
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Whether the scalar strip runs {@code node} as a call of its own: the test
+   * {@code Analysis.stripPlan} makes per node, without the kernel-wide conditions.
+   */
+  static boolean isStripCall(VarkaVectorIR node) {
+    return node instanceof MathBinary || (node instanceof MathUnary m && m.fn().laneCall());
+  }
+
+  /**
+   * The strip level of {@code node}: the highest level of a strip call in its subtree, itself
+   * included, as {@code Analysis.stripPlan} numbers them (a call is one above the highest call
+   * below it). {@code memo} keeps the answers across nodes.
+   */
+  static int stripLevel(VarkaVectorIR node, Map<VarkaVectorIR, Integer> memo) {
+    Integer known = memo.get(node);
+    if (known != null) {
+      return known;
+    }
+    int below = 0;
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      below = Math.max(below, stripLevel(child, memo));
+    }
+    int level = isStripCall(node) ? below + 1 : below;
+    memo.put(node, level);
+    return level;
+  }
+
+  /**
+   * The walks the strip makes of the tree under {@code root}: into {@code reached}, for each
+   * node, the set of walks that emit it, where walk 0 is the final loop's (which stops at a call,
+   * a load of its plane) and walk {@code L} is the stage of level {@code L}, whose argument loop
+   * walks the operands of every call of that level, again stopping at a call below. A node
+   * under two walks is emitted twice (VARKA-784.md 3.1: "a node shared by two stages is walked
+   * again in each"), and one walk emits it once however often the tree reaches it.
+   * {@code memo} is {@link #stripLevel}'s.
+   */
+  static void stripWalks(VarkaVectorIR root, Map<VarkaVectorIR, Integer> memo,
+      Map<VarkaVectorIR, Set<Integer>> reached) {
+    stripReach(root, 0, memo, reached);
+  }
+
+  private static void stripReach(VarkaVectorIR node, int walk, Map<VarkaVectorIR, Integer> memo,
+      Map<VarkaVectorIR, Set<Integer>> reached) {
+    if (!reached.computeIfAbsent(node, k -> new HashSet<>()).add(walk)) {
+      return;
+    }
+    // A call met in a walk is a load of its result; its own operands belong to its stage.
+    int next = isStripCall(node) ? stripLevel(node, memo) : walk;
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      stripReach(child, next, memo, reached);
+    }
+  }
+
   /** Whether {@code node} runs a civil-from-days decomposition, and so weighs
    * {@link #CHRONO_PREFIX_WEIGHT} plus a tail: one of the extractions in the IR's sealed
    * {@link Chrono} family, whose membership makes weighing a new extraction total without touching
