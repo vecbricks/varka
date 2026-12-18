@@ -3330,7 +3330,9 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
   `width_audit.json` and `VARKA-612-refused.txt` moved with the two rows. `VarkaWidthAuditSuite`
   first failed on them, since their `D2L` declines at the unknown level the audit emits at; the
   two shapes join `unknownLevelShapes`, the audit's list of that known limit (the `CAST(x AS
-  BIGINT)` rows are on it), and the audit is not weakened. The census claim is `float,double`
+  BIGINT)` rows are on it), and the audit is not weakened. `grep -c '"sql" : "time_from_seconds(' coverage.json` prints 2, and
+  `emitted_bytes.json` holds the four added shapes (two rows at two widths, each `<declined>` at
+  the oracle's unknown level). The census claim is `float,double`
   and `python3 dev/varka_census.py --check` passes with both operand types.
 - **Not here:** the decimal argument (row 351); the measurement (343r).
 

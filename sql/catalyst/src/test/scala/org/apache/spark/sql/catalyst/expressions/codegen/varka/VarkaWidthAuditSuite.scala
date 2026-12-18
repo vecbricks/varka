@@ -757,9 +757,11 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
     // A decline at the preferred width would mean a coverage row the default emission cannot
     // serve on the host it runs on, which no width choice explains - unless the committed
     // census records that decline for this width. Since the part-form widening load (VARKA-329)
-    // the only ones recorded are the BIGINT conversions to FLOAT and DOUBLE, which only an x86
-    // session's level fuses (VARKA-343, part 343L) and the defaults' unknown level, the one the
-    // audit emits at, declines: the known limit, not a width's. Every other decline fails.
+    // the only ones recorded are `unknownLevelShapes`' (the BIGINT conversions to FLOAT and
+    // DOUBLE, the floating ones to BIGINT and time_from_seconds over a floating value),
+    // which only an x86 session's level fuses (VARKA-343, part 343L) and the defaults' unknown
+    // level, the one the audit emits at, declines: the known limit, not a width's. Every other
+    // decline fails.
     val recorded = recordedDeclines(census.preferredBits)
     // A row only an x86 session's level fuses (VARKA-343, part 343L) declines at the
     // defaults' unknown level, which the audit emits at: the known limit, not a width's.
