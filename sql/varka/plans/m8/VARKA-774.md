@@ -390,3 +390,10 @@ runs, and nothing above is rewritten to match them.
 * The template warm-up gained `IntVector.intoArray` (the spill), the indexed
   `DoubleVector.fromArray` (the gather) and `DoubleVector.zero` (the per-lane form's start):
   `VarkaWarmupReachSuite` named the first two at 0 calls in the Build of #2248.
+  The gather alone released `VarkaKernelWarmupSuite`'s wide shape in #2248's Build: on the laptop
+  the shape was released in every probe with the gather (sbt twice, direct probes at 16, 32 and
+  64 bytes) and compiled in the two runs without it, with or without the spill and the zero.
+  Its half-width index class is a second receiver class in the shared int templates. The warm-up
+  now calls the gather at all four double widths, three or more index classes on every host, and
+  the shape compiled in every probe at the three widths and in the three suites' sbt run
+  (`VARKA-389.md` 8.4a is the mechanism's family).
