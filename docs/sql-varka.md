@@ -292,16 +292,16 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `BooleanType` (`bool`) | bitmap | 40 | 32 | 3 | plumbing 2, semantics 3 | 0 | 45 |
 | `ByteType` (`byte`) | BYTE, INT | 77 | 58 | 3 | semantics 16 | 0 | 67 |
 | `ShortType` (`short`) | SHORT, INT | 77 | 58 | 3 | semantics 16 | 0 | 65 |
-| `IntegerType` (`int`) | INT | 92 | 73 | 3 | semantics 16 | 0 | 147 |
+| `IntegerType` (`int`) | INT | 92 | 74 | 3 | semantics 15 | 0 | 147 |
 | `LongType` (`bigint`) | LONG | 87 | 69 | 3 | semantics 15 | 0 | 124 |
-| `FloatType` (`float`) | FLOAT | 64 | 46 | 3 | plumbing 1, semantics 14 | 0 | 77 |
-| `DoubleType` (`double`) | DOUBLE | 100 | 82 | 3 | semantics 15 | 0 | 129 |
+| `FloatType` (`float`) | FLOAT | 64 | 47 | 3 | plumbing 1, semantics 13 | 0 | 78 |
+| `DoubleType` (`double`) | DOUBLE | 100 | 83 | 3 | semantics 14 | 0 | 130 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 66 | 12 | 34 | plumbing 1, semantics 19 | 3 | 189: 106 to precision 18, 83 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 62 | 52 | 1 | semantics 9 | 0 | 111 |
-| `TimestampNTZType` (`ntz`) | LONG | 53 | 52 | 0 | semantics 1 | 0 | 81 |
-| `TimeType` (`time`) | LONG | 48 | 36 | 3 | semantics 9 | 0 | 49 |
+| `TimestampNTZType` (`ntz`) | LONG | 53 | 49 | 3 | semantics 1 | 0 | 81 |
+| `TimeType` (`time`) | LONG | 48 | 38 | 3 | semantics 7 | 0 | 49 |
 | `YearMonthIntervalType` (`ym`) | INT | 54 | 45 | 2 | semantics 7 | 1 | 51 |
-| `DayTimeIntervalType` (`dt`) | LONG | 57 | 46 | 2 | semantics 9 | 0 | 46 |
+| `DayTimeIntervalType` (`dt`) | LONG | 57 | 49 | 2 | semantics 6 | 0 | 48 |
 
 #### By family
 
@@ -311,9 +311,9 @@ One row per section of Spark's function registry, and per family of the operator
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
 | conditional | 11 | 1 | 11 | 10 | float, dec | 329, 331, 338, 341, 348, 359, 778 |
 | predicate | 16 | 7 | 16 | 8 | bool, dec | 329, 331, 336, 338, 341, 347, 348, 359, 497 |
-| math | 62 | 41 | 53 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 360, 361, 362, 363, 577 |
+| math | 62 | 42 | 54 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 360, 361, 362, 363, 577 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
-| datetime | 41 | 33 | 37 | 0 | byte, short, int, bigint, float, double, dec, time, dt | 103, 340, 343, 351 |
+| datetime | 41 | 33 | 37 | 3 | byte, short, int, bigint, float, double, dec, ntz | 103, 340, 343, 351 |
 | hash | 2 | 0 | 2 | 2 | dec | 337, 359, 368 |
 | conversion | 11 | 1 | 10 | 10 | bool, byte, short, int, bigint, float, double, dec, date, time, ym, dt | 28, 332, 338, 340, 343, 350, 364, 365, 366, 368 |
 | misc | 2 | 2 | 2 | 0 |  |  |
@@ -1432,6 +1432,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `ym * x` | `interval` | `CAST(ym AS INT) * x > -2147483648.0D - 0.5D AND CAST(ym AS INT) * x < 2147483647.0D + 0.5D` | the double product, guarded to the doubles whose HALF_UP fits the int, truncated by D2I and stepped away from zero at a half; outside the guard, NaN and the infinities among it, the batch declines, as Spark raises | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `ym * f` | `interval` | `CAST(ym AS INT) * CAST(f AS DOUBLE) > -2147483648.0D - 0.5D AND CAST(ym AS INT) * CAST(f AS DOUBLE) < 2147483647.0D + 0.5D` | the float factor widened exactly, then the same rounding | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, other |
 | `ym * 0.5D` | `interval` | `ym BETWEEN INTERVAL '-178956970-8' YEAR TO MONTH AND INTERVAL '178956970-7' YEAR TO MONTH` | a literal factor, every odd month count a tie | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, other |
+| `dt * x` | `interval` | `if(dt IS NULL OR x IS NULL, NULL, try_multiply(dt, x) IS NOT NULL)` | the long count's double product, guarded to the doubles whose HALF_UP fits the long, truncated by D2L and stepped away from zero at a half; each row's own product is the bound (Spark's try_multiply is null where the row engine raises), as a batch of one row sees it | not emitted: a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
+| `dt * f` | `interval` | `if(dt IS NULL OR f IS NULL, NULL, try_multiply(dt, f) IS NOT NULL)` | the float factor widened exactly, then the same | not emitted: a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 | `ym / x` | `interval` | `CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN x = 0.0D THEN false ELSE CAST(ym AS INT) / x > -2147483648.0D - 0.5D AND CAST(ym AS INT) / x < 2147483647.0D + 0.5D END` | the double quotient, rounded to the months by HALF_UP; a zero divisor of either sign declines its batch | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `ym / f` | `interval` | `CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN CAST(f AS DOUBLE) = 0.0D THEN false ELSE CAST(ym AS INT) / CAST(f AS DOUBLE) > -2147483648.0D - 0.5D AND CAST(ym AS INT) / CAST(f AS DOUBLE) < 2147483647.0D + 0.5D END` | the float divisor widened exactly, then the same | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, other |
 
@@ -1983,9 +1985,9 @@ operands (a row counts once for each type it reads):
 | `byte` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `date` | 132 | 17 | 0 | 0 | 1 | 0 | 114 |
 | `dec` | 200 | 1 | 52 | 76 | 1 | 0 | 70 |
-| `double` | 145 | 0 | 0 | 1 | 12 | 0 | 132 |
-| `dt` | 53 | 2 | 0 | 11 | 0 | 0 | 40 |
-| `float` | 78 | 0 | 0 | 0 | 0 | 0 | 78 |
+| `double` | 146 | 0 | 0 | 1 | 12 | 0 | 133 |
+| `dt` | 55 | 2 | 0 | 11 | 0 | 0 | 42 |
+| `float` | 79 | 0 | 0 | 0 | 0 | 0 | 79 |
 | `int` | 219 | 14 | 0 | 7 | 6 | 1 | 191 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 65 | 0 | 0 | 1 | 0 | 10 | 54 |

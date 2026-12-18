@@ -303,15 +303,15 @@ final class VarkaMathCompiler {
   /**
    * Whether {@code fn} is built as its dispatched form: {@code sinh} under
    * {@code mathPortDispatch}, where the width bakes the double lane count the finish's calls are
-   * unrolled over. An unbaked width keeps the blended port, which makes no call. Nor where the
-   * level has no D2L instruction ({@link VarkaEmitOptions#convertsFallBack()}, x86 without
-   * AVX512DQ): the body's reduction casts a double to a long, which the Vector API then runs as
-   * its Java loop and boxes (VARKA-760, 56 bytes a row under {@code -XX:UseAVX=2}), so the call
-   * the port replaces stays until the D2L has its AVX2 form (row 343, part 343b2).
+   * unrolled over. An unbaked width keeps the blended port, which makes no call. It is built at
+   * level 2 as at level 3: where {@link VarkaEmitOptions#convertsFallBack()} holds the body's
+   * reduction forms {@code k} by {@code D2I} then {@code I2L}, two instructions on every AVX2
+   * host, where the {@code D2L} the Vector API runs as its Java loop boxed (VARKA-760, 56 bytes
+   * a row under {@code -XX:UseAVX=2}).
    */
   private static boolean dispatches(MathFn fn, VarkaEmitOptions options) {
     return fn == MathFn.SINH && options.mathPortDispatch()
-        && VarkaMathPort.bakesCallLanes(options) && !options.convertsFallBack();
+        && VarkaMathPort.bakesCallLanes(options);
   }
 
   /**
@@ -570,7 +570,7 @@ final class VarkaMathCompiler {
    * which the blended port, a few blends over a constant, answers at less. The option stands for
    * {@code mathPortAtan2}, as it does for {@code sinh}'s flag, so the form is built with the
    * flag off too; the port's other gates ({@link #portAllowed}'s set) apply to it as to the
-   * blended one. Unlike {@code sinh}'s, the body has no D2L, so no level keeps the call.
+   * blended one. No level keeps the call, as with {@code sinh}'s (VARKA-761c).
    */
   private static boolean dispatchesAtan2(VarkaEmitOptions options, Atan2 f) {
     return options.mathPortDispatch() && VarkaMathPort.bakesCallLanes(options)

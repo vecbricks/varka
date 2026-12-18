@@ -281,8 +281,8 @@ public final class VarkaMathCompilerSuite {
     assumeTrue(VarkaMathPort.bakesCallLanes(portBase()), "no baked double lane count");
     Predicate<VarkaVectorIR> finish = n -> n instanceof MathFinish f && f.fn() == MathFn.ATAN2;
     // Columns, and a literal that is no special lane: the finish, whether or not the function's
-    // own flag is on, and at the levels without a D2L too (the body has none, so no level keeps
-    // the call as sinh's does).
+    // own flag is on, and at the levels without a D2L too (the body has none, and no level keeps
+    // the call, as for sinh).
     for (String sql : List.of("atan2(x, y)", "atan2(x, 2.0D)", "atan2(2.0D, x)")) {
       for (boolean own : new boolean[] {false, true}) {
         for (int level : new int[] {2, 3}) {
@@ -535,20 +535,19 @@ public final class VarkaMathCompilerSuite {
     assumeTrue(VarkaMathPort.answersSparksCall(MathFn.SINH), "sinh's port is not exact here");
     assumeTrue(VarkaMathPort.bakesCallLanes(portBase()), "no baked double lane count");
     for (String sql : shapes(MathFn.SINH)) {
-      for (boolean own : new boolean[] {false, true}) {
-        VarkaEmitOptions on = portBase().withMathPortSinh(own).withMathPortDispatch(true)
-            .withUseAVX(3);
-        CompiledVarkaProjection p = compiled(sql, on, VarkaAdmission.NO_HOST_REFUSAL)
-            .orElseThrow(() -> new AssertionError(sql));
-        assertTrue(holds(p.outputs(), n -> n instanceof MathFinish f && f.fn() == MathFn.SINH),
-            sql + ": no finish");
-        assertFalse(holds(p.outputs(), n -> callOf(n, MathFn.SINH)), sql + ": a bare call");
+      // At level 2 as at 3: the reduction's k is a D2I, an instruction on every AVX2 host.
+      for (int level : new int[] {2, 3}) {
+        for (boolean own : new boolean[] {false, true}) {
+          VarkaEmitOptions on = portBase().withMathPortSinh(own).withMathPortDispatch(true)
+              .withUseAVX(level);
+          CompiledVarkaProjection p = compiled(sql, on, VarkaAdmission.NO_HOST_REFUSAL)
+              .orElseThrow(() -> new AssertionError(sql));
+          assertTrue(holds(p.outputs(), n -> n instanceof MathFinish f && f.fn() == MathFn.SINH),
+              sql + ": no finish at level " + level);
+          assertFalse(holds(p.outputs(), n -> callOf(n, MathFn.SINH)), sql + ": a bare call");
+        }
       }
       assertCall(MathFn.SINH, sql, portBase().withMathPortDispatch(false),
-          VarkaAdmission.NO_HOST_REFUSAL);
-      // Without a D2L instruction (UseAVX 2) the body's reduction would box: the call stays,
-      // as it does for the flag alone.
-      assertCall(MathFn.SINH, sql, portBase().withMathPortDispatch(true).withUseAVX(2),
           VarkaAdmission.NO_HOST_REFUSAL);
     }
     // cosh has no dispatched form: the flag leaves its call as it was.

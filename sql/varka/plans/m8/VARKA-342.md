@@ -1670,6 +1670,24 @@ and `VarkaAnsiForm`'s Guava rule accepts `IntervalMathUtils` as the frame past t
 What ran: the compiler, coverage, composition-fuzz, floating-lane, harness-parity, harness,
 differential and baseline-queries suites, all passing.
 
+### 342e as built (14 December 2026)
+
+Branch `varka-342e-dt-product`, stacked on 342d and 343b2b: `dt * x`, `x * dt` and `dt * f` fuse
+at every named emit level by `floatingProduct` over the long lane, and decline at the unknown
+level (343L's known limit). `dayTimeMultiply` hands a floating factor to `floatingProduct`;
+`floatingDecline` admits `MultiplyDTInterval`; `VarkaEmitterIntervalScaleSuite` gains
+`dayTimeAtAvx2`; two coverage rows (`dt * x`, `dt * f`) and the census claim
+`dt_times_num` over `float` and `double`. The quotients stay declined (342q).
+
+Updated 16 December 2026, after 343b2b (#2193) merged: the branch is `varka-342e-dt-product`, merged
+with master. It uses the merged `D2L` and `L2D` as they are, with no copy of its own; under
+`wideConversionForm=MAGIC` both are the bounded forms, which decline a batch past 2^51. The
+coverage rows `dt * x` and `dt * f` therefore take `dtProductDomain`: the count's whole seconds
+and the product's inside `VarkaMatrixRuns.intervalSecondsBound` (swapped per run as the BIGINT
+cast's bound is), each row judged by its own values, so `arrowBatchSize=1` holds. The count's
+bound stands alone first, since the L2D tests a valid count whatever the factor holds.
+`VarkaGuardSpecs` gained the bounded `L2D`'s window as a guard spec.
+
 ### 5.6 Step 4's second piece, the interval forms (20 November 2026)
 
 On part `varka-342d-interval-scaling`, cut from `varka-342c-census` (`c7b2d46faaa`) with
