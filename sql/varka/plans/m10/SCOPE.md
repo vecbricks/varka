@@ -6482,6 +6482,8 @@ Leftovers of rows marked done the same day come here too, since none is in its r
 
 ### Item 143. The AVX2 form of `sinh`'s shape dispatch
 
+*Superseded on 16 December 2026 by row 761's part 761c: the port's `k` is formed at level 2 by `D2I` then `I2L`, instructions on every AVX2 host, so no AVX2 form of `D2L` is needed for it and the gate named below is lifted.*
+
 *Added 16 December 2026, from row 760's part 760a (#2166), with the owner's word that this follow-up
 would be filed.* #2166 builds `sinh`'s shape dispatch only where
 `VarkaEmitOptions.convertsFallBack()` is false: without AVX512DQ the port's reduction `D2L` runs

@@ -899,7 +899,9 @@ final class VarkaEmitBudget {
    * The scalar form, which a kernel with no baked long lane count does not take, is weighed at
    * {@link #SCALAR_WEIGHT_LANES}. A floating lane converted to the long one weighs the
    * assembly, or the truncated magic under {@code wideConversionForm=MAGIC}; {@code
-   * ConvertLane.props()} holds the assembly's weight, the default's.
+   * ConvertLane.props()} holds the assembly's weight, the default's. A math port's {@code k}
+   * weighs its two conversions where it takes the int form ({@code
+   * VarkaConversionLowering.takesIntForm}), as the emitter writes it.
    */
   static int weightOf(VarkaVectorIR node, VarkaEmitOptions options, NarrowConversionForm narrow) {
     if (node instanceof ConvertLane n && n.child().laneType() == VarkaVectorIR.LaneType.LONG
@@ -913,6 +915,9 @@ final class VarkaEmitBudget {
     // A floating lane converted to the long one weighs the assembly, or under wideConversionForm
     // =MAGIC the truncated magic (a math port's reduction k keeps the assembly); an F2L one adds
     // its F2D.
+    if (node instanceof ConvertLane n && VarkaConversionLowering.takesIntForm(options, n)) {
+      return VarkaConversionLowering.INT_FORM_CALLS;
+    }
     if (node instanceof ConvertLane n && VarkaConversionLowering.toLong(n)) {
       return (VarkaConversionLowering.takesMagic(options, n)
           ? VarkaConversionLowering.TRUNCATED_MAGIC_CALLS

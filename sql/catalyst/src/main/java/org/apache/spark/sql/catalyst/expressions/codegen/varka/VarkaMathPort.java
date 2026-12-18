@@ -425,11 +425,18 @@ public final class VarkaMathPort {
    * the far form's values exactly (L2, L10); and {@code (xsb==0 ? 0.5 : -0.5)} is 0.5 with
    * {@code x}'s sign bit (L5). The cast is one {@code D2L}, Java's {@code (long)} of the double,
    * which truncates toward zero as the C's {@code (int)} does: every lane whose result is kept
-   * has {@code |kArg|} below {@code 2^31}, and a lane the filter answers has a {@code k} no
-   * caller reads, so {@code D2L}'s longer range changes no kept answer. Below AVX512DQ the vector
-   * API answers {@code D2L} as its Java loop, so the int species of twice the long lane count,
-   * half of it padding, is not built at any width. {@code t = (double)k} is the magic sum
-   * {@code dk} reads without {@code L2D} (L7).
+   * has {@code |kArg|} below {@code 2^11} ({@code exp} keeps the lanes below {@code o_threshold},
+   * 709.78; {@code expm1} those below its filter; {@code sinh}, {@code cosh} and {@code tanh}
+   * call {@code expm1Core} where {@code |x|}, or {@code 2|x|} for tanh, is below 22, and the
+   * exp that {@code sinh} and {@code cosh} also run keeps {@code |x|} below 710.5, so
+   * {@code |k|} is at most about 1024; the other lanes are blended over), so {@code D2L}'s
+   * longer range changes no kept answer. Where
+   * C2 does not lower {@code D2L} (level 2, {@link VarkaEmitOptions#convertsFallBack()}) and the
+   * kernel bakes two or four long lanes, the emitter forms it as {@code D2I} then {@code I2L},
+   * the C's own {@code int k} ({@code VarkaConversionLowering.takesIntForm}); at eight lanes or
+   * an unbaked width it keeps the whole-range assembly. A NaN gives 0 and a huge lane
+   * saturates under {@code D2I}, and those are the lanes a later blend replaces.
+   * {@code t = (double)k} is the magic sum {@code dk} reads without {@code L2D} (L7).
    */
   Reduction reduce(VarkaVectorIR x, VarkaVectorIR bits, VarkaVectorIR absBits, double ln2hi) {
     Cond reduced = hiAbove(absBits, HX_HALF_LN2);
