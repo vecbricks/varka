@@ -44,6 +44,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Com
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
@@ -90,11 +92,18 @@ public final class VarkaStripCallsSuite {
   /**
    * The matrix's configuration with a baked lane count put back: the strip is planned over the
    * baked lanes of the drive lane, so the arm with {@code validityByWidth} off is not run as such
-   * here; {@link #unbakedLanesDecline} holds that the planner declines it instead.
+   * here; {@link #unbakedLanesDecline} holds that the planner declines it instead. The shapes with
+   * a condition hold guards qualified by their arms, so {@code guardUnderArm} is pinned on;
+   * {@link #guardUnderArmOff} holds the other form.
    */
   private static VarkaEmitOptions options(int lanes, boolean strip) {
-    return VarkaMatrixRuns.BASE.toBuilder().validityByWidth(true).lanesOverride(lanes)
-        .stripCalls(strip).build();
+    return VarkaMatrixRuns.BASE.toBuilder().validityByWidth(true).guardUnderArm(true)
+        .lanesOverride(lanes).stripCalls(strip).build();
+  }
+
+  /** {@link #options(int, boolean)} with the guard-under-arm option pinned. */
+  private static VarkaEmitOptions options(int lanes, boolean strip, boolean guardUnderArm) {
+    return options(lanes, strip).withGuardUnderArm(guardUnderArm);
   }
 
   /** The reference answer of {@code node} at one row: the scalar {@code Math} method itself. */
@@ -461,6 +470,141 @@ public final class VarkaStripCallsSuite {
       assertEquals(0, loaded.kernel().scratchBytesPerRow());
     } finally {
       loaded.loader().release();
+    }
+  }
+
+  /** A null test over a call's condition: the shapes whose dense body skips what is under it. */
+  private static final Compare SIN_X_LT_Y = new Compare(CompareOp.LT, SIN_X, Y);
+
+  private static final List<Shape> NULL_TEST_SHAPES = List.of(
+      new Shape("isNull(sin(x) < y), a filter root", List.of(new IsNull(SIN_X_LT_Y)), 2, 1),
+      new Shape("isNotNull(sin(x) < y), a filter root",
+          List.of(new IsNotNull(SIN_X_LT_Y)), 2, 1),
+      new Shape("if (isNull(sin(x) < y)) x else y",
+          List.of(new IfElse(new IsNull(SIN_X_LT_Y), X, Y)), 2, 1),
+      new Shape("if (isNotNull(sin(x) < y)) x else y, and sin(x)",
+          List.of(new IfElse(new IsNotNull(SIN_X_LT_Y), X, Y), SIN_X), 2, 1));
+
+  @Test
+  @DisplayName("a null test over a condition holding a call emits under stripCalls and answers the "
+      + "lane form's bits and validity: the dense body, which answers it constant, has no stage "
+      + "for the call")
+  void nullTestOverCallCondition() {
+    for (int lanes : new int[] {2, 4, 8}) {
+      for (Shape shape : NULL_TEST_SHAPES) {
+        var strip = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
+            shape.columns(), 0, options(lanes, true)));
+        var plain = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
+            shape.columns(), 0, options(lanes, false)));
+        try {
+          assertEquals(8 * shape.planes(), strip.kernel().scratchBytesPerRow(), shape.name());
+          for (int length : new int[] {1, 100, 1025, 4100}) {
+            for (IntPredicate isNull : PATTERNS) {
+              int outs = shape.roots().size();
+              boolean[][] validA = new boolean[outs][length];
+              boolean[][] validB = new boolean[outs][length];
+              long[][] a = runRaw(strip.kernel(), shape, length, isNull, validA,
+                  StripInputs.DEFAULT, 0);
+              long[][] b = runRaw(plain.kernel(), shape, length, isNull, validB,
+                  StripInputs.DEFAULT, 0);
+              for (int o = 0; o < outs; o++) {
+                boolean filter = shape.roots().get(o) instanceof Cond;
+                for (int i = 0; i < length; i++) {
+                  String where = shape.name() + ", " + lanes + " lanes, length " + length
+                      + ", row " + i + ", output " + o;
+                  assertEquals(validB[o][i], validA[o][i], where + ": validity");
+                  if (validB[o][i] && !filter) {
+                    assertEquals(b[o][i], a[o][i], where + ": bits against the lane form");
+                  }
+                }
+              }
+            }
+          }
+        } finally {
+          strip.loader().release();
+          plain.loader().release();
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("with guardUnderArm off a guard under an arm condemns wherever it fails, and a "
+      + "guard's arm condition holding a call of its level no longer declines the strip")
+  void guardUnderArmOff() {
+    int length = 1100;
+    // y is zero on every 50th row, whichever arm those rows take.
+    StripInputs zeros = new StripInputs(i -> 1.0 + i % 7, i -> i % 50 == 17 ? 0.0 : 0.5);
+    for (int index : new int[] {6, 9, 10}) {
+      Shape shape = COND_SHAPES.get(index);
+      for (int lanes : new int[] {2, 4, 8}) {
+        var strip = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(), 2, 0,
+            options(lanes, true, false)));
+        var plain = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(), 2, 0,
+            options(lanes, false, false)));
+        try {
+          String where = shape.name() + ", " + lanes + " lanes";
+          assertTrue(strip.kernel().scratchBytesPerRow() > 0, where + ": the strip is taken");
+          runRaw(strip.kernel(), shape, length, i -> false, new boolean[1][length], zeros,
+              VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO);
+          runRaw(plain.kernel(), shape, length, i -> false, new boolean[1][length], zeros,
+              VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO);
+        } finally {
+          strip.loader().release();
+          plain.loader().release();
+        }
+      }
+    }
+    // Every shape, y never zero: the strip answers the lane form's bits and validity.
+    StripInputs nonZero = new StripInputs(VarkaStripCallsSuite::inputX, i -> inputY(i)
+        + (inputY(i) == 0.0 ? 0.5 : 0.0));
+    for (Shape shape : COND_SHAPES) {
+      var strip = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
+          shape.columns(), 0, options(4, true, false)));
+      var plain = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
+          shape.columns(), 0, options(4, false, false)));
+      try {
+        int outs = shape.roots().size();
+        boolean[][] validA = new boolean[outs][length];
+        boolean[][] validB = new boolean[outs][length];
+        long[][] a = runRaw(strip.kernel(), shape, length, i -> i % 5 == 3, validA, nonZero, 0);
+        long[][] b = runRaw(plain.kernel(), shape, length, i -> i % 5 == 3, validB, nonZero, 0);
+        for (int o = 0; o < outs; o++) {
+          assertArrayEquals(validB[o], validA[o], shape.name() + ": validity");
+          if (!(shape.roots().get(o) instanceof Cond)) {
+            for (int i = 0; i < length; i++) {
+              if (validB[o][i]) {
+                assertEquals(b[o][i], a[o][i], shape.name() + ", row " + i + ": bits");
+              }
+            }
+          }
+        }
+      } finally {
+        strip.loader().release();
+        plain.loader().release();
+      }
+    }
+    // The last shape holds a call in the arm condition of a guard, at the guard's own level.
+    Shape level = COND_SHAPES.get(COND_SHAPES.size() - 1);
+    for (int lanes : new int[] {2, 4, 8}) {
+      var strip = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(level.roots(), 2, 0,
+          options(lanes, true, false)));
+      var plain = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(level.roots(), 2, 0,
+          options(lanes, false, false)));
+      try {
+        assertEquals(16, strip.kernel().scratchBytesPerRow(), level.name());
+        StripInputs in = new StripInputs(VarkaStripCallsSuite::inputX, i -> inputY(i)
+            + (inputY(i) == 0.0 ? 0.5 : 0.0));
+        boolean[][] validA = new boolean[1][length];
+        boolean[][] validB = new boolean[1][length];
+        long[][] a = runRaw(strip.kernel(), level, length, i -> false, validA, in, 0);
+        long[][] b = runRaw(plain.kernel(), level, length, i -> false, validB, in, 0);
+        assertArrayEquals(b[0], a[0], level.name() + ": bits against the lane form");
+        assertArrayEquals(validB[0], validA[0], level.name() + ": validity against the lane form");
+      } finally {
+        strip.loader().release();
+        plain.loader().release();
+      }
     }
   }
 
