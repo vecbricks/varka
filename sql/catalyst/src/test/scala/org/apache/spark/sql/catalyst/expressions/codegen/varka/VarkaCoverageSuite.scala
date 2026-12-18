@@ -591,8 +591,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   /**
    * The rows whose product `dt * factor` Spark answers, as each row's own values judge it:
    * Spark's `try_multiply` is null where the row engine raises, and a null operand is unknown.
-   * Under `wideConversionForm=MAGIC` the harness adds the bounded L2D and D2L window to it for
-   * its own run (`VarkaMatrixRuns.atRunBigintCastBound`); the recorded domain is Spark's alone.
+   * Under `wideConversionForm=MAGIC`, the default, the harness adds the bounded L2D and D2L
+   * window to it for its own run (`VarkaMatrixRuns.atRunBigintCastBound`); the recorded domain
+   * is Spark's alone.
    */
   private def dtProductDomain(factor: String): String =
     s"if(dt IS NULL OR $factor IS NULL, NULL, try_multiply(dt, $factor) IS NOT NULL)"
@@ -886,9 +887,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("ifnull(d38s38, d19)"),
       Row("nvl2(d38s38, d19, d3810)", "DECIMAL(38, 10)"))))
 
-  // Under wideConversionForm=MAGIC the BIGINT cast of a double or float is the bounded D2L, whose
-  // guard declines a batch past 2^51 (about 2.25E15), so its domain lies inside that window.
-  // The records are written at the defaults; the sql harness swaps in its run's bound.
+  // Under wideConversionForm=MAGIC, the default, the BIGINT cast of a double or float is the
+  // bounded D2L, whose guard declines a batch past 2^51 (about 2.25E15), so its domain lies
+  // inside that window. The records are written at the defaults; the sql harness swaps in its
+  // run's bound (XOR_SPLIT's is the long's).
   private val bigintCastBound: String = VarkaMatrixRuns.bigintCastBound(VarkaMatrixRuns.CREDIT)
 
   // The coverage rows, split across `coverageRows1` .. `coverageRows8` (VARKA-751). One `Seq`
@@ -2237,9 +2239,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_cast(f AS TINYINT)", "the byte twin over a float, in a kernel of the int lane"),
       Row("CAST(x AS TINYINT)", "the int conversion stored as a byte from a double kernel",
         domain = Some("x BETWEEN -100.0D AND 100.0D")),
-      Row("CAST(x AS BIGINT)", "below emit level 3 the integer assembled from the bits "
-        + "(the truncated magic under wideConversionForm=MAGIC), at level 3 one conversion; ANSI "
-        + "declines a batch holding a value past the long range, LEGACY saturates",
+      Row("CAST(x AS BIGINT)", "below emit level 3 the truncated magic, a "
+        + "batch past 2^51 declined (the integer assembled from the bits under "
+        + "wideConversionForm=XOR_SPLIT), at level 3 one conversion; ANSI declines a batch "
+        + "holding a value past the long range, LEGACY saturates",
         domain = Some(s"x BETWEEN -$bigintCastBound AND $bigintCastBound")),
       Row("try_cast(x AS BIGINT)", "null past the long range and at a NaN; 2^63 saturates as "
         + "Spark reads Long.MaxValue"),
