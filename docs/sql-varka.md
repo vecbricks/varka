@@ -294,8 +294,8 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `ShortType` (`short`) | SHORT, INT | 77 | 61 | 0 | semantics 16 | 0 | 67 |
 | `IntegerType` (`int`) | INT | 92 | 77 | 0 | semantics 15 | 0 | 152 |
 | `LongType` (`bigint`) | LONG | 87 | 69 | 3 | semantics 15 | 0 | 127 |
-| `FloatType` (`float`) | FLOAT | 64 | 47 | 3 | plumbing 1, semantics 13 | 0 | 79 |
-| `DoubleType` (`double`) | DOUBLE | 100 | 83 | 3 | semantics 14 | 0 | 131 |
+| `FloatType` (`float`) | FLOAT | 64 | 48 | 3 | plumbing 1, semantics 12 | 0 | 79 |
+| `DoubleType` (`double`) | DOUBLE | 100 | 84 | 3 | semantics 13 | 0 | 131 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 66 | 29 | 18 | plumbing 1, semantics 18 | 3 | 220: 106 to precision 18, 114 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 62 | 52 | 1 | semantics 9 | 0 | 111 |
 | `TimestampNTZType` (`ntz`) | LONG | 53 | 49 | 3 | semantics 1 | 0 | 81 |
@@ -313,7 +313,7 @@ One row per section of Spark's function registry, and per family of the operator
 | predicate | 16 | 15 | 16 | 1 | bool, dec | 329, 341, 348, 359, 497 |
 | math | 62 | 42 | 54 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 360, 361, 362, 363, 577 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
-| datetime | 41 | 33 | 37 | 3 | byte, short, int, bigint, float, double, dec, ntz | 103, 340, 343, 351 |
+| datetime | 41 | 33 | 38 | 3 | byte, short, int, bigint, dec, ntz | 103, 340, 343, 351 |
 | hash | 2 | 0 | 2 | 2 | dec | 337, 359, 368 |
 | conversion | 11 | 1 | 11 | 10 | bool, bigint, float, double, dec, date, time, ym, dt | 28, 332, 338, 340, 343, 350, 364, 365, 366, 368 |
 | misc | 2 | 2 | 2 | 0 |  |  |

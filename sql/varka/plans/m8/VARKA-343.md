@@ -3326,15 +3326,12 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
   `validityByWidth=false` and `lanesOverride=16` (the lines of the narrow `time_from_*` rows)
   leave them fused, the chain is shorter than the 128-bit long-lane cap of 16, and the `MAGIC`
   window is not reached. A matrix line that proves otherwise is a skip to add then.
-- **Owed after the regeneration (no local JVM, 18 December 2026):** `coverage.json`,
-  `docs/sql-varka.md`, `emitted_bytes.json` and `census.tsv` regenerate once the two coverage
-  rows compile (`dev/varka_regen_generated.sh --all`). The census claim is NOT yet in
-  `census_curated.txt`: the pre-commit census check refuses `float,double` while `coverage.json`
-  has no `TimeFromSeconds` row over those operands. After the regeneration, change line 163's
-  fourth field to `float,double` (`time_from_seconds|NUM|time|float,double|semantics|351,343|...`)
-  and rerun `python3 dev/varka_census.py`; if Spark casts the float to a double in the plan, the
-  check says so and the claim is `double` alone. Expected: `grep -c '"sql" : "time_from_seconds('
-  sql/varka/coverage.json` prints 2 and the bytes check reports 0 shapes moved, 4 added.
+- **Regenerated (18 December 2026):** `coverage.json`, `docs/sql-varka.md`, `emitted_bytes.json`,
+  `width_audit.json` and `VARKA-612-refused.txt` moved with the two rows. `VarkaWidthAuditSuite`
+  first failed on them, since their `D2L` declines at the unknown level the audit emits at; the
+  two shapes join `unknownLevelShapes`, the audit's list of that known limit (the `CAST(x AS
+  BIGINT)` rows are on it), and the audit is not weakened. The census claim is `float,double`
+  and `python3 dev/varka_census.py --check` passes with both operand types.
 - **Not here:** the decimal argument (row 351); the measurement (343r).
 
 ### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
