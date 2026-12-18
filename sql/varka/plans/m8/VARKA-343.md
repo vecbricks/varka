@@ -3310,8 +3310,9 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
   `|x| <= 2^51` guard on the child of every `D2L` under `MAGIC`; here it never declines what the
   floating guard admits, and a batch the floating guard declines is declined before it. So the
   arm needs no window guard of its own (unlike `dt * x`, whose product reaches the long's ends and
-  whose test carries `MAGIC`'s skip line), and the session test and the two coverage rows hold
-  under `SPLIT`, `XOR_SPLIT` and `MAGIC` alike. The level: `D2L` declines at the unknown emit
+  whose test carries `MAGIC`'s skip line), and the session test (the default form) and the two
+  coverage rows (the option matrix's `wideConversionForm=MAGIC` run, with no skip line) hold under
+  every form. The level: `D2L` declines at the unknown emit
   level (343L's known limit), so the session test sets `useAVX=2`, and the benchmark section
   reads `fusesToBigint`.
 - **Tests.** One test of `VarkaFloatingLaneSuite`, both ANSI modes: the edges of the day and

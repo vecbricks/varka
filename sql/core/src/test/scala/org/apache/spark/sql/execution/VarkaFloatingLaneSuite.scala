@@ -725,17 +725,18 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
   // errors a declined batch raises, as the user sees them
   test("time_from_seconds over a DOUBLE and a FLOAT fuses at the edges of the day, and a value " +
       "outside it declines its batch and raises the row engine's error") {
-    def raisesAlike(session: String, q: String): Unit = withClue(q) {
+    def raisesAlike(label: String, q: String): Unit = withClue(q) {
       val actual = varkaSpark.sql(q)
       assertFused(actual.queryExecution.executedPlan)
       val got = intercept[Exception](actual.collect())
       val want = intercept[Exception](spark.sql(q).collect())
-      assert(rootCause(got).getClass === rootCause(want).getClass, session)
-      assert(rootCause(got).getMessage === rootCause(want).getMessage, session)
+      assert(rootCause(got).getClass === rootCause(want).getClass, label)
+      assert(rootCause(got).getMessage === rootCause(want).getMessage, label)
     }
     // D2L fuses at a named level; the shared sessions keep the unknown one (343L hand-off
-    // item 7). Every value is inside the day, so the bounded D2L's own window (wideConversionForm
-    // = MAGIC) never declines what the test expects to fuse.
+    // item 7). Every value is inside the day, so the bounded D2L's own window
+    // (wideConversionForm=MAGIC) never declines what the test expects to fuse; this session
+    // runs the default form, and the option matrix runs it under MAGIC with no skip line.
     withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, "2") {
       withBothConf(SQLConf.TIME_TYPE_ENABLED.key, "true") {
         // Spark admits a FLOAT argument; without that the FLOAT half has nothing to fuse.

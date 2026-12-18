@@ -396,8 +396,9 @@ final class VarkaNodeCompiler {
    * equals NaN and is greater than every other value and {@code -0.0} equals {@code 0.0}, not
    * the vector compare's or {@code max}'s. The arithmetic the floating family lowers is named
    * here too, as are the floating casts family's pairs, a floating value's cast to BOOLEAN and
-   * a year-month interval times or over a floating factor and a day-time interval times one;
-   * the other casts, the remainders and the day-time quotient by a floating factor are not. So
+   * a year-month interval times or over a floating factor, a day-time interval times one and
+   * time_from_seconds over a floating value; the other casts, the remainders and the day-time
+   * quotient by a floating factor are not. So
    * the list is of what is served, not of what is refused, and a node no one has thought of
    * declines.
    * Both compile entries ask it before any arm claims, so no arm sees a floating operand it was
