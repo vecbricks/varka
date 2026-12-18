@@ -26,15 +26,24 @@ import java.util.List;
  * adds its line here, and every entry is held to {@code --expect-fused} on the fork, so a
  * function that does not fuse cannot be timed under Varka's name.
  *
- * <p>The nine are the trigonometric functions of VARKA-356, each lane passed to the method
+ * <p>The first nine are the trigonometric functions of VARKA-356, each lane passed to the method
  * Spark's own code calls ({@code Math} for {@code sin}, {@code cos} and {@code tan},
  * {@code StrictMath} for the inverse three), the reciprocals Java's {@code /} over the call.
+ * Their entries, and so their committed files, are unchanged by what follows. The next seven are
+ * the exponential and logarithm families of rows 357 and 358, each a {@code StrictMath} call
+ * per lane on Spark's side: {@code exp} and {@code expm1} over {@code x}, whose largest value
+ * {@code exp(10)} is finite, and {@code log}, {@code ln}, {@code log10} and {@code log2} over
+ * {@code p}, positive on every row, so no entry measures the null a non-positive operand
+ * makes. {@code log1p} reads {@code u}, which is above {@code -1} on every row and so off
+ * Spark's null for {@code x <= -1}, and negative on half the rows, where the function's
+ * small-argument branch is. {@code log(p)} and {@code ln(p)} are one function under two
+ * spellings, and both are listed so the surface names each as a query writes it.
  *
  * <p>The table is {@code varka_doubles} ({@code DateSurfaceBenchmark.TableShape#DOUBLES}):
- * {@code x} in {@code [-10, 10)} and {@code u} in {@code (-1, 1)}, the domain of {@code asin}
- * and {@code acos}, each with every 31st row null. Both are hashes of the row id, as in
- * {@code VarkaMathBaselineBenchmark}, so every batch reaches both ends of its range and no value
- * is NaN, infinite or huge.
+ * {@code x} in {@code [-10, 10)}, {@code u} in {@code (-1, 1)}, the domain of {@code asin} and
+ * {@code acos}, and {@code p} in {@code (0, 20)}, each with every 31st row null. All are hashes
+ * of the row id, as in {@code VarkaMathBaselineBenchmark}, so every batch reaches both ends of
+ * its range and no value is NaN, infinite or huge.
  */
 public final class Maths {
 
@@ -47,7 +56,14 @@ public final class Maths {
       Surface.Entry.projection("atan(x)"),
       Surface.Entry.projection("sec(x)"),
       Surface.Entry.projection("csc(x)"),
-      Surface.Entry.projection("cot(x)"));
+      Surface.Entry.projection("cot(x)"),
+      Surface.Entry.projection("exp(x)"),
+      Surface.Entry.projection("expm1(x)"),
+      Surface.Entry.projection("log(p)"),
+      Surface.Entry.projection("ln(p)"),
+      Surface.Entry.projection("log10(p)"),
+      Surface.Entry.projection("log2(p)"),
+      Surface.Entry.projection("log1p(u)"));
 
   private Maths() {}
 }

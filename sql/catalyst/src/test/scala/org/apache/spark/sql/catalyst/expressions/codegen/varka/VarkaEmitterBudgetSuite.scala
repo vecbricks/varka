@@ -816,10 +816,11 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       "under MAGIC the truncated magic (VARKA-343)", PinsDefaults) {
     // ConvertLane.props() holds the assembly's weight, the default's; weightOf under the options
     // reads wideConversionForm, so a kernel's grouping sees the truncated magic's calls where the
-    // arm is taken and the assembly's where it is not: under XOR_SPLIT and SPLIT, and for a math
-    // port's reduction k, which keeps the assembly under MAGIC. An F2L adds its F2D. The last
-    // loop holds both counts to what the emitter writes, counted as the L2D forms above are: the
-    // level-2 kernel's lane calls less the level-3 kernel's, plus that kernel's one conversion.
+    // arm is taken and the assembly's where it is not: under XOR_SPLIT and SPLIT. A math port's
+    // reduction k never takes the magic: it weighs its int form or the assembly. An F2L adds
+    // its F2D. The last loop holds both counts to what the emitter writes, counted as the L2D
+    // forms above are: the level-2 kernel's lane calls less the level-3 kernel's, plus that
+    // kernel's one conversion.
     import VarkaEmitOptions.WideConversionForm._
     val avx2 = VarkaMatrix.base.withUseAVX(2)
     val d2l = new ConvertLane(new ColumnRef(0, LaneType.DOUBLE), LaneType.LONG)
@@ -830,7 +831,15 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     val magic = avx2.withWideConversionForm(MAGIC)
     assert(weight(d2l, magic) === VarkaConversionLowering.TRUNCATED_MAGIC_CALLS)
     assert(weight(f2l, magic) === VarkaConversionLowering.TRUNCATED_MAGIC_CALLS + 1)
-    assert(weight(k, magic) === VarkaConversionLowering.ASSEMBLY_CALLS, "k keeps the assembly")
+    // A math port's k takes the int form (D2I then I2L, VARKA-761c) where the kernel bakes two
+    // or four long lanes, and the assembly otherwise, MAGIC or not.
+    assert(weight(k, magic) === (if (VarkaConversionLowering.takesIntForm(magic, k)) {
+      VarkaConversionLowering.INT_FORM_CALLS
+    } else {
+      VarkaConversionLowering.ASSEMBLY_CALLS
+    }), "k weighs the form it takes")
+    assert(weight(k, magic.withLanesOverride(8)) === VarkaConversionLowering.ASSEMBLY_CALLS,
+      "k keeps the assembly at eight long lanes")
     for (form <- Seq(SPLIT, XOR_SPLIT)) {
       assert(weight(d2l, avx2.withWideConversionForm(form)) ===
         VarkaConversionLowering.ASSEMBLY_CALLS)
