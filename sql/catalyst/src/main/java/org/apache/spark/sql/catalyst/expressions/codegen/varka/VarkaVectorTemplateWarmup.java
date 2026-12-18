@@ -77,10 +77,12 @@ import org.apache.spark.internal.SparkLoggerFactory;
  *
  * <p><b>What it does not do.</b> It computes nothing the engine uses and it cannot undo a trap a
  * template has already recorded, which is why it runs before any of the engine's vector code. It
- * feeds the templates receivers of the preferred species only. A call that throws (an
- * unsupported shape on some CPU) ends the warm-up there: the int, long and double groups run in
- * that order, the float one next, then the two narrow ones, the conversions last, and the rest
- * stay cold.
+ * feeds the templates receivers of the preferred species only, but for the table lookup's
+ * gather, whose index vector is the half-width int class of the preferred double species
+ * (VARKA-774). A call that throws (an unsupported shape on some CPU) ends the warm-up there:
+ * the gather runs first and a throw from it is ignored, then the int, long and double groups run
+ * in that order, the float one next, then the two narrow ones, the conversions last, and the
+ * rest stay cold.
  *
  * <p><b>Paced on C2's queue, and heavy enough on the wrappers.</b> HotSpot's tiered policy compiles
  * a method due for its profiling tier at tier 2 instead, C1 code with counters and no profiling,
@@ -644,7 +646,11 @@ final class VarkaVectorTemplateWarmup {
       queuePeak = queueBefore;
       long waited = awaitC2Queue(PACE_BUDGET_MILLIS);
       for (int round = 0; round < ROUNDS; round++) {
-        acc += gathers(ds, da, gatherIndex);
+        try {
+          acc += gathers(ds, da, gatherIndex);
+        } catch (RuntimeException e) {
+          // A shape whose gather throws is left cold; it must not cut off the groups after it.
+        }
         acc += ints(is, ia, ib, segment);
         acc += longs(ls, la, lb, segment);
         acc += doubles(ds, da, db, segment);
@@ -677,10 +683,11 @@ final class VarkaVectorTemplateWarmup {
      * The table lookup's gather (VARKA-774). Its index vector is an {@code IntVector} of the
      * double species' {@code indexShape()}, half its width, so the call sends a second int class
      * through the shared int templates ({@code fromArray}, {@code add}, {@code lanewise}). It
-     * runs first in a round, before {@link #ints} can take those templates to a standalone C2
-     * compile that has seen only the preferred int class: a later new receiver deoptimises the
-     * compile and adds a decompile count to the template, which a wide kernel's compile sums once
-     * per inlined copy (VARKA-389, 8.4a).
+     * runs first in a round, so that the index class is in those templates' profile before the
+     * rounds' int calls can take them to a standalone C2 compile: a new receiver met after that
+     * compile deoptimises it and adds a decompile count to the template, which a wide kernel's
+     * compile sums once per inlined copy (VARKA-389, 8.4a). It warms the preferred species'
+     * index class only.
      */
     private static long gathers(VectorSpecies<Double> s, double[] da, int[] gatherIndex) {
       long acc = 0;
