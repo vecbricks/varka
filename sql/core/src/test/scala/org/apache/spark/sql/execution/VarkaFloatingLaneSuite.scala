@@ -676,19 +676,25 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
   private def rootCause(t: Throwable): Throwable =
     if (t.getCause == null || (t.getCause eq t)) t else rootCause(t.getCause)
 
-  test("a day-time quotient, and its product at the unknown level, plan no Varka node") {
-    // Planned only, not run: the fixture's ends overflow the quotients, which the row engine
-    // raises on. The compiler suite pins the reason each declines with. The year-month forms
-    // fuse (the tests above hold them), and so does the day-time product at a named emit level
-    // (the test below); this session keeps the unknown one. A matrix configuration that names
-    // a level (useAVX=2, 3) is a named level, where the product fuses: the claim is the unknown
-    // level's alone.
+  test("a day-time quotient plans no Varka node") {
+    // Planned only, not run: the fixture's ends overflow the quotient, which the row engine
+    // raises on. The compiler suite pins the reason it declines with (part 342q); it declines
+    // at every emit level, so this holds under every matrix configuration.
+    val q = s"SELECT dt / x AS v FROM $intervals"
+    withClue(q) {
+      assertNotFused(varkaSpark.sql(q).queryExecution.executedPlan)
+    }
+  }
+
+  test("a day-time product at the unknown level plans no Varka node") {
+    // The year-month forms fuse (the tests above hold them), and so does the day-time product at
+    // a named emit level (the test below); this session keeps the unknown one. A matrix
+    // configuration that names a level (useAVX=2, 3) is a named level, where the product fuses:
+    // the claim is the unknown level's alone.
     assume(VarkaMatrixRuns.BASE.levelUnknown(), "the configuration names an emit level")
-    for (e <- Seq("dt * x", "dt / x")) {
-      val q = s"SELECT $e AS v FROM $intervals"
-      withClue(q) {
-        assertNotFused(varkaSpark.sql(q).queryExecution.executedPlan)
-      }
+    val q = s"SELECT dt * x AS v FROM $intervals"
+    withClue(q) {
+      assertNotFused(varkaSpark.sql(q).queryExecution.executedPlan)
     }
   }
 
