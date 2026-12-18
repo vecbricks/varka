@@ -100,7 +100,7 @@ def read(stem, ceilings=False, lanes=None):
                         continue
                     if key == "port" and "per-lane call" in line:
                         continue
-                    if key in ("call", "port") and "256-bit species" in line:
+                    if key in ("call", "port", "intel") and "256-bit species" in line:
                         continue
                     out[cls][key] = float(line.split()[-2])
                     break

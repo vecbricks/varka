@@ -48,7 +48,7 @@ Every benchmark, plan result and the emitter.
 | file | what |
 |---|---|
 | `m8/POST_HAVERSINE.md` | the draft |
-| `figures/fig82-*.py` to `fig85-*.py`, `figures/svg/` | the figures |
+| `figures/fig82-*.py` to `fig87-*.py`, `figures/svg/` | the figures (fig87 waits for the rerun) |
 | `m8/PLAN.md`, `m10/SCOPE.md` | the row moves back |
 
 ## 5. Tests, and what each is for
@@ -97,4 +97,5 @@ its owed items are gone. Owed, in the draft's `[OWED]` line: the rerun on master
 (the 774 numbers are diagnostic, on an old base) and #2254's file on master.
 
 Done when: published; every number from a committed file; the `[OWED]` markers resolved by the
-five runs above; the address recorded in row 782.
+rerun on master after row 774 merges (three EPYC hosts, `-774` files, which draw fig87) and by
+#2254's Arm file on master; the address recorded in row 782.
