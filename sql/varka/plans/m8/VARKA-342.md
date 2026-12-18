@@ -1495,7 +1495,7 @@ held. The census workflow on the EPYC 7763 and the Neoverse N2 is owed, its half
 ### 342f as built (16 December 2026)
 
 Part 342f is the day-time quotient the sheet's 342q left over: 342q built `ym / x` only. Branch
-`varka-342-dtdiv`, stacked on 342e: `dt / x` and `dt / f` fuse at every named emit level and
+`varka-342-dtdiv`, over master after 342e (#2223): `dt / x` and `dt / f` fuse at every named emit level and
 decline at the unknown one, as `dt * x` does. `dayTimeDivide` hands a FLOAT or DOUBLE divisor to
 `floatingQuotient` over the long lane (`DIV` in `FAIL`: a zero divisor of either sign declines, so
 the row engine raises `INTERVAL_DIVIDED_BY_ZERO`); `floatingDecline` admits `DivideDTInterval`.
