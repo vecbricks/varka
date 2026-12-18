@@ -2283,7 +2283,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     String args = fn == Fn.ATAN2 ? "atan2(y, x)"
         : fn.lower() + (fn.binary() ? "(x, y)" : "(x)");
     return args + ": vanilla Spark, "
-        + (fn.hasLibrary() ? "vfdlibm " + VFDLIBM_VERSION : "no vfdlibm")
+        + (fn.hasLibrary() ? "vfdlibm " + VFDLIBM_VERSION : "no vfdlibm arm")
         + (fn.hasCall() ? ", and Varka's call and port" : ", and Varka's port");
   }
 
@@ -2299,7 +2299,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
         + projection.getClass().getSimpleName() + "); "
         + (fn.hasLibrary() ? "arm 2 vfdlibm " + VFDLIBM_VERSION + " VFdlibm." + name
             + ", one call per vector; "
-            : "no arm 2, vfdlibm " + VFDLIBM_VERSION + " having no Intel " + name + "; ")
+            : "no arm 2, no vfdlibm arm for " + name + "; ")
         + (fn.hasCall() ? "arm 3 Varka kernel, the per-lane call; "
             : "no arm 3, there being no per-lane call; ")
         + "arm 4 Varka kernel, the port inline" + (fn.intel() ? " (Intel's algorithm, held to "
