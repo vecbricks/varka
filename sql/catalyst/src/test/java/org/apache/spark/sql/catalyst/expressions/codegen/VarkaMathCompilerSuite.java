@@ -739,17 +739,29 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
-  @DisplayName("at the defaults hypot declines naming its flag, with the contract off and on")
-  void hypotDeclinesAtTheDefaults() {
+  @DisplayName("with mathPortHypot off hypot declines naming its flag, with the contract off and "
+      + "on; the defaults have it on (VARKA-357.md 12.6, row 751)")
+  void hypotDeclinesWithItsFlagOff() {
     for (boolean contract : List.of(false, true)) {
-      VarkaEmitOptions options = portBase().withMathUlpContract(contract);
+      VarkaEmitOptions options = portBase().withMathUlpContract(contract).withMathPortHypot(false);
       assertFalse(options.mathPortHypot());
       for (String sql : HYPOT_SHAPES) {
         String why = declineReason(sql, options, VarkaAdmission.NO_HOST_REFUSAL);
         assertTrue(why.contains("mathPortHypot is off (row 751)"), sql + ": " + why);
       }
     }
-    assertFalse(VarkaEmitOptions.DEFAULTS.mathPortHypot());
+    assertTrue(VarkaEmitOptions.DEFAULTS.mathPortHypot());
+  }
+
+  /** The flag is on at the defaults: they build hypot's port, with no flag set. */
+  @Test
+  void theDefaultsBuildTheHypotPort() {
+    assumeTrue(VarkaMathPort.hypotAnswersSparksCall(), "hypot's port is not exact here");
+    VarkaEmitOptions defaults = VarkaEmitOptions.DEFAULTS.withLanesOverride(4);
+    assumeTrue(VarkaMathPort.bakesCallLanes(defaults), "no baked double lane count");
+    CompiledVarkaProjection p = compiled(HYPOT, defaults, VarkaAdmission.NO_HOST_REFUSAL)
+        .orElseThrow(() -> new AssertionError(HYPOT));
+    assertTrue(holds(p.outputs(), VarkaMathCompilerSuite::portNode), HYPOT);
   }
 
   @Test

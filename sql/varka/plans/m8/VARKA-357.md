@@ -963,10 +963,11 @@ constants, each with its C words in a comment as the file's other constants have
       VarkaVectorIR result = blend(negative, new IntNeg(Overflow.WRAP, z), z);
       // Lines 68-69: |x| < 2^-55 returns x*(one+x).
       result = blend(hiBelow(absBits, HX_TINY_55), mul(x, add(lit(ONE), x)), result);
-      // Lines 61-63: one/x+one, or one/x-one where jx < 0, for a non-finite x (L24 c).
-      VarkaVectorIR recip = div(lit(ONE), x);
-      return blend(hiAtLeast(absBits, HX_NON_FINITE),
-          blend(negative, sub(recip, lit(ONE)), add(recip, lit(ONE))), result);
+      // Lines 61-63, no division (row 791, 12.3.2): an infinity is the saturation and the
+      // sign above, a NaN is its bits with the quiet bit set.
+      VarkaVectorIR quieted = fromBits(new BitOp(BitOpKind.OR, bits, lit(QUIET_BIT)));
+      return blend(new Compare(CompareOp.GT, absBits, lit(fromHiBits(HX_NON_FINITE))),
+          quieted, result);
     }
 
 Each has a public `sinh(x)`, `cosh(x)`, `tanh(x)` calling it with `Fault.NONE`, as `exp(x)`
@@ -1032,12 +1033,48 @@ text is not the C's, the claim rests on a lemma:
   not lemma parts: `one - tiny` is a constant, `1.0`, the double the C computes (Varka folds it
   when the tree is built), and the sign an exact negation of `z` under `jx < 0`, with the tiny
   lanes blended over it.
-- **A NaN lane** keeps `x+x`, `x*x` or `one/x +- one` computed in the vector, not a call: as
+- **A NaN lane** keeps `x+x`, `x*x` (and, until row 791, `one/x +- one`) computed in the vector, not a call: as
   L22 (c), the payload is observed, not proven, and 357b0's L24 (c) records the observation for
   all three. `vfdlibm`'s `Tanh` finishes its non-finite lanes per lane with `StrictMath.tanh`
   (#195), so no `vfdlibm` test observes `one/x +- one` in the vector; 357b0's
   `l24NanLanesOfTheVectorForms` does, and the fixed vectors' eight NaN patterns hold it in
   Varka.
+- **A host assumption (row 791).** `tanh`'s NaN lane is now fixed bits, `x | quiet bit`, where
+  the vector used to compute `one/x +- one` on the host itself. It equals `StrictMath` wherever
+  `1.0/NaN` returns the NaN quieted with its sign and payload (x86 SSE and AVX, AArch64 without
+  default-NaN mode), the two hosts CI runs; a host that returns the canonical NaN would differ.
+  `asin` and `acos` likewise assume `0.0/0.0` and `0.0*inf` give the same default NaN, which
+  `VarkaMathPortSuite.invalidOperationsAgree` checks on the running host.
+- **`tanh`'s non-finite lanes without a division (row 791, 17 December 2026).** The first
+  expansion computed `recip = div(ONE, x)` for lines 61-63 and blended `recip + one` or `recip -
+  one` over the lanes with `ix >= 0x7ff00000`: a second division in every vector. It is gone, and
+  the lanes are answered as follows. *An infinity.* The C returns `one/x+one` for `jx >= 0` and
+  `one/x-one` below: `one/+inf` is `+0`, and `+0+one` is `1`; `one/-inf` is `-0`, and `-0-one` is
+  `-1`. The lane already holds those: `ix = 0x7ff00000` is at least the limit word `0x40360000`,
+  so line 79's blend gives `z = one - tiny`, which is `1.0`, and line 81's blend negates it under
+  `jx < 0`; the tiny blend (`ix < 0x3c800000`) does not take it. So the infinities need no
+  blend of their own, and the faults that move the limit (`THRESHOLD_MOVED` to 16) keep them
+  above it. *A NaN.* `one/x` has one NaN operand, `x`, and IEEE 754 returns it quieted, its sign
+  and payload kept (x86 `divsd` and AArch64 `fdiv` both do, and `StrictMath.tanh` computes the
+  same `one/x+one`); then `+-one` is an addition with one NaN operand, which returns it again. So
+  the lane is `x`'s bits with the quiet bit `0x0008000000000000` set, an `OR` on the bits, blended
+  over the lanes with `|bits| > 0x7ff0000000000000` (the NaNs alone: an infinity's bits equal the
+  bound). It is the same observation as L24 (c) (a NaN's payload is the hardware's, not proven by
+  the lemma), now held by Varka's fixed vectors alone: the infinities with their 64 neighbours
+  each way are NaNs of both signs and payloads 1 to 64, signalling ones among them, and
+  `VarkaMathPortSuite.fixedVectorsAnswerTheOracles` compares raw bits with `StrictMath.tanh`,
+  `VFdlibm.tanh` and the blended arm. Nothing is kept back: no lane of `tanh` needs more than
+  the one shared division.
+- **`asin`'s and `acos`'s third division (row 791).** For `|x| > 1`, an infinity or a NaN, the
+  C returns `(x-x)/(x-x)`; the port's `div(sub(x,x), sub(x,x))` was a third division in every
+  vector, where `vfdlibm`'s `Asin` and `Acos` finish those lanes per lane with `StrictMath`. It
+  is now `(x-x)*inf`, a multiplication by a literal `+infinity`, with the argument in
+  `VarkaMathPort.asin`'s javadoc: `d = x-x` is `+0` for a finite `x`, the default NaN for an
+  infinity and `x` quieted for a NaN; `0.0/0.0` and `0.0*inf` are both invalid operations with
+  the host's default NaN, and in the other two classes the division's two operands are the same
+  NaN and the multiplication's one, so each form returns that NaN quieted and no rule for two
+  different NaN payloads is read. The division stays where it cannot go: `|x| < 1`'s `p/q` and
+  the split range's `c` are the C's.
 
 The cross-check: every lane of each Varka kernel equals `StrictMath.<fn>` and `VFdlibm.<fn>` by
 raw bits on the same inputs (12.7), so a slip in either rendering shows before `StrictMath` is
@@ -1132,8 +1169,8 @@ Every `build/sbt` line runs as BUILD_SHEETS section 3 says, under the lock, with
    passes each lane the C's argument (L13 H1, H2), and `exp`'s whole arm then answers
    `StrictMath.exp` of it.
    (c) *observed*: the non-finite lanes' `x+x` and `x*x` (sinh, cosh) and `one/x+one` and
-   `one/x-one` (tanh, line 61-63's forms, which `Tanh` finishes per lane but Varka computes in
-   the vector) keep the NaN's payload and sign as `StrictMath` does, by the evidence pattern of
+   `one/x-one` (tanh, line 61-63's forms, which `Tanh` finishes per lane; Varka's is an integer
+   OR of the quiet bit since row 791, 12.3.2) keep the NaN's payload and sign as `StrictMath` does, by the evidence pattern of
    L22 (c); Varka's fixed vectors hold its eight NaN patterns.
    **Encoding.** None, as L22.
 2. `ProofsTest`: `l24WindowIsOneCompare` (the C's two-word test against the one compare on the
@@ -1720,6 +1757,44 @@ All three conditions hold in both runs, so the rule turns `mathPortAtan2` on and
 now true. The `y/x` ratio class (2.372 then 2.279) is no rule condition. The bit-check notes read
 0 differing rows and the arms allocate 320 B a pass each.
 
+**Row 751 (`hypot`): the rule with the row path in the call's place** (16 December 2026).
+`hypot` has no per-lane call arm, so arm 1, the row path (`vanilla Spark, stock codegen`), is
+what the port is measured against, and the three conditions read as for `sinh`: the row path's
+best time is at least 1.3 times the port's on `ordinary` and on `one pair in 64 special`, and
+on `every pair special` the port's is at most 1.3 times the row path's. The `near the ratio 2^60`
+class decides nothing, as `atan2`'s ratio class does not. The sweep of 715b covers no `hypot`
+arm, so the probe's best times are the rule's input, as for `asin`. The decider is the EPYC 7763
+at 256 bits; the width where the rule was not run takes the code's default (item 4).
+
+**Verdict of row 751** (16 December 2026). Read from `VarkaHyperbolicPortBenchmark`'s `hypot`
+section on the EPYC 7763 at 256 bits (run 49670993546 of `refs/pull/2207/head`, commit
+`633294ee1d7`, committed as `...-runner-epyc7763-results.txt`), `Best Time(ms)` over 4,194,304
+rows, row path / vfdlibm / port:
+
+- `ordinary`: 107 / 24 / 19, row path over port 5.632.
+- `one pair in 64 special`: 113 / 25 / 19, 5.947.
+- `every pair special`: 119 / 36 / 31, port over row path 0.261.
+- `near the ratio 2^60` (no condition): 143 / 39 / 31, 4.613.
+
+All three conditions hold with a wide margin (5.6 and 5.9 against 1.3, 0.26 against 1.3), so the
+rule turns `mathPortHypot` on and its default is now true. A second 256-bit run (49758321148,
+`...-runner-epyc7763-hypot-2-results.txt`) reads 5.95, 6.30 and 0.254, so both runs the rule
+reads agree; the narrowest margin, 0.25 against 1.3, is five times the threshold.
+The bit-check notes read 0 differing rows on all four classes, and the port allocates 320 B a pass
+(the row path and vfdlibm 0 B). At 512 bits there is no reading: the class dies in `exp`
+before `hypot` is reached on the EPYC 9V45 (finding below), so by item 4 that width takes the
+default the code gives it, the port wherever the gate lets it be built, and at 128 bits on x86
+the compiler declines the port and the flag changes nothing.
+
+**Finding, 16 December 2026 (not fixed in row 751).** `VarkaHyperbolicPortBenchmark` throws
+`exp, every row special: the per-lane call arm did not settle: not settled after 30000 ms (the
+last drive 42076 us after 42285 us, C2 idle) after 25 drives` on the EPYC 9V45 at
+`-XX:MaxVectorSize=64` (run 49746748480, a dispatch of `refs/pull/2207/head` that passed the CPU
+check), and the same class died at the same section at two lanes on the EPYC 7763
+(`-XX:MaxVectorSize=16`) on a local run, so no `hypot` section is reached at 128 or 512 bits.
+The per-lane call arm's warm-up wants a drive after which C2 is idle; `exp`'s call arm does not
+reach it on the every-row-special table at those widths. No row owns it yet.
+
 ### 12.7 Tests and proofs
 
 | test | part | what it holds | the slip only it catches |
@@ -1752,7 +1827,7 @@ fuzzer draws no port (`VARKA-358.md` section 10, question 3).
    in one kernel. Settled by 357b1's depth test and by the emit at the default byte budget. If
    a function fails them, 12.5.2's paragraph applies and the compiler keeps its call anyway
    (12.3.4 item 4), so no answer is at risk.
-2. **NaN payloads in blended NaN lanes** (`x+x`, `x*x`, `one/x +- one`): observed, not proven
+2. **NaN payloads in blended NaN lanes** (`x+x`, `x*x`, and tanh's quiet-bit OR): observed, not proven
    (357b0's L24 (c)). Held by the fixed vectors' eight NaN patterns at three widths, and in
    `vfdlibm` by 357b0's `l24NanLanesOfTheVectorForms`: `vfdlibm`'s `Tanh` finishes those lanes
    per lane (#195), so no `TanhTest` observes them.

@@ -119,3 +119,9 @@ Review (`/code-review high`), triaged:
 - Not done, for the lead: `VarkaDecimalBaselineQueriesSuite` (844.8 to 999.4 s in `sql 1 or 2`)
   has the same 20-minute `failAfter` with 1.2x headroom, and the two censuses hand-roll the
   property swap that `withSparkTimeoutAtLeast` now does. Both are rows of their own.
+
+Closed 17 December 2026, scoring 6.1's third prediction from the uploaded JUnit reports of master's
+own Builds: run `49470273573` (job `152289660785`, `sql 3 of 3`, a four-core Intel Xeon Platinum
+8573C) passes the main test in 1421.1 s, past the old 20-minute cap and inside the new 40-minute
+one; run `49475343791` (job `152307318911`) passes it in about 26 minutes. Prediction 3 held, read from
+the report, because a scoped run prints no per-test line.

@@ -107,7 +107,7 @@ class VarkaMathBaselineQueriesSuite extends QueryTest with VarkaSharedSessions {
     assert(e.getLong(5) === rows / 10 && e.getLong(6) === rows / 10 && e.getLong(7) === rows / 10)
     assert(e.getLong(8) === 0 && e.getLong(9) === 0)
 
-    val sections = VarkaMathBaselineBenchmark.sections().asScala.toSeq
+    val sections = VarkaMathBaselineBenchmark.sections(false).asScala.toSeq
     assert(sections.size === 62, sections.map(_.title).mkString("sections:\n", "\n", ""))
     assert(sections.map(_.title).distinct.size === sections.size)
     for (s <- sections) {
@@ -134,8 +134,10 @@ class VarkaMathBaselineQueriesSuite extends QueryTest with VarkaSharedSessions {
     // emitter's default options, so the classes pin the defaults, and an option matrix
     // configuration, under which a section may fuse differently, cancels the test; so does the
     // run that lifts the benchmark's check.
-    // The classes hold with the two-lane condition refusal (VARKA-503) off, as the shared
-    // sessions leave it, and on, as the benchmark's 128-bit companion runs, so both are checked.
+    // The classes are checked with the two-lane condition refusal (VARKA-503) off, as the shared
+    // sessions leave it, and on, as the benchmark's 128-bit companion runs. hypot's differs: its
+    // port has no per-lane call, so it declines under the refusal (VARKA-636), and the listing
+    // for each setting is the one the benchmark picks from its session's resolved refusal.
     assume(VarkaSqlBenchmarkBase.fuseCheck(),
       s"-D${VarkaSqlBenchmarkBase.FUSE_CHECK_PROPERTY}=false times the sections fused")
     forEachTwoLaneRefusal { declines =>
@@ -145,7 +147,7 @@ class VarkaMathBaselineQueriesSuite extends QueryTest with VarkaSharedSessions {
       // declines, so the same filter with it on proves the setting took effect.
       assert(VarkaSqlBenchmarkBase.fusedPlan(varkaSpark, s"SELECT x FROM $view WHERE x < y")
         .isPresent === !declines)
-      for (s <- VarkaMathBaselineBenchmark.sections().asScala) {
+      for (s <- VarkaMathBaselineBenchmark.sections(declines).asScala) {
         withClue(s"${s.title}, refusal $declines") {
           VarkaSqlBenchmarkBase.requireSection(varkaSpark, s.title, s.query, s.fusion)
         }

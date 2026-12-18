@@ -51,11 +51,16 @@ public final class VarkaScratch {
 
   private static final ThreadLocal<MemorySegment> BUFFER = new ThreadLocal<>();
 
-  /** The int lanes of the widest vector of this JVM: the spill holds one int vector. */
-  private static final int SPILL_INTS = IntVector.SPECIES_MAX.length();
+  /**
+   * The ints of the thread's spill: the widest int vector a kernel can bake, 16 lanes at 512 bits
+   * (a {@code lanesOverride} may bake a width the host does not run), or the host's widest.
+   */
+  private static final int BAKED_SPILL_INTS = 16;
 
-  private static final ThreadLocal<int[]> SPILL =
-      ThreadLocal.withInitial(() -> new int[SPILL_INTS]);
+  // Sized inside the initialiser, so a thread that only asks for scratch rows never loads the
+  // Vector API.
+  private static final ThreadLocal<int[]> SPILL = ThreadLocal.withInitial(
+      () -> new int[Math.max(BAKED_SPILL_INTS, IntVector.SPECIES_MAX.length())]);
 
   /**
    * The address of this thread's buffer, of at least {@code bytesPerRow * rows} bytes.
@@ -83,6 +88,9 @@ public final class VarkaScratch {
    * This thread's {@code int[]} for a gathering {@code TableLookup}'s index vector (VARKA-772):
    * made once per thread and reused by every kernel body, so a warmed batch allocates nothing.
    * Unlike the scratch above it is a few hundred bytes, so a task's thread may hold it.
+   *
+   * <p>The array is valid only from a body's {@code intoArray} to its matching {@code fromArray}:
+   * nothing else may spill in between, and the body does not clear it.
    */
   public static int[] lookupSpill() {
     return SPILL.get();

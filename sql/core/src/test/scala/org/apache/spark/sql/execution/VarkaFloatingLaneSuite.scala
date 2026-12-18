@@ -25,7 +25,7 @@ import org.apache.spark.sql.catalyst.expressions.{Add, Alias, Attribute, Attribu
   BindReferences, Cast, Coalesce, Expression, GreaterThan, Greatest, IsNotNull, Literal}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaEmitOptions, VarkaHostIsa,
-  VarkaSameAnswer, VarkaTestWatchdog}
+  VarkaMatrixRuns, VarkaSameAnswer, VarkaTestWatchdog}
 import org.apache.spark.sql.catalyst.plans.logical.Project
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{DataType, DateType, DayTimeIntervalType, DoubleType,
@@ -531,7 +531,8 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
 
   // -----------------------------------------------------------------------------------------
   // Signum over the interval types, the year-month product by a floating factor (VARKA-342
-  // 5.6) and over a floating divisor (part 342q), and the day-time forms, which still decline.
+  // 5.6) and over a floating divisor (part 342q), the day-time product (part 342e) and the
+  // day-time quotient, which still declines.
   // -----------------------------------------------------------------------------------------
 
   private val intervals = "varka_float_intervals"
@@ -675,15 +676,46 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
   private def rootCause(t: Throwable): Throwable =
     if (t.getCause == null || (t.getCause eq t)) t else rootCause(t.getCause)
 
-  test("a day-time product or quotient by a floating factor plans no Varka node") {
-    // Planned only, not run: the fixture's ends overflow the quotients, which the row engine
-    // raises on. The compiler suite pins the reason each declines with. The year-month forms
-    // fuse (the tests above hold them).
-    for (e <- Seq("dt * x", "dt / x")) {
-      val q = s"SELECT $e AS v FROM $intervals"
-      withClue(q) {
-        assertNotFused(varkaSpark.sql(q).queryExecution.executedPlan)
-      }
+  test("a day-time quotient plans no Varka node") {
+    // Planned only, not run: the fixture's ends overflow the quotient, which the row engine
+    // raises on. The compiler suite pins the reason it declines with (part 342q); it declines
+    // at every emit level, so this holds under every matrix configuration.
+    val q = s"SELECT dt / x AS v FROM $intervals"
+    withClue(q) {
+      assertNotFused(varkaSpark.sql(q).queryExecution.executedPlan)
+    }
+  }
+
+  test("a day-time product at the unknown level plans no Varka node") {
+    // The year-month forms fuse (the tests above hold them), and so does the day-time product at
+    // a named emit level (the test below); this session keeps the unknown one. A matrix
+    // configuration that names a level (useAVX=2, 3) is a named level, where the product fuses:
+    // the claim is the unknown level's alone.
+    assume(VarkaMatrixRuns.BASE.levelUnknown(), "the configuration names an emit level")
+    val q = s"SELECT dt * x AS v FROM $intervals"
+    withClue(q) {
+      assertNotFused(varkaSpark.sql(q).queryExecution.executedPlan)
+    }
+  }
+
+  // varka-session-lint: allow the day-time product's one path test, through the cached scan
+  test("dt * x and dt * f fuse at emit level 2 and round to the microseconds as the row " +
+      "engine does") {
+    // The factors at most one in magnitude, since the fixture holds the long's ends, past
+    // which Spark raises; the cells themselves are VarkaEmitterIntervalScaleSuite's. An
+    // x86 session's level: these sessions keep the unknown one (VARKA-343, part 343L). Under
+    // wideConversionForm=MAGIC the bounded conversions decline every batch of this fixture,
+    // which holds the long's ends past their 2^51 window; VarkaCoverageHarnessSuite holds that
+    // window row by row, so the claim here is the other forms'.
+    assume(VarkaMatrixRuns.BASE.wideConversionForm() != VarkaEmitOptions.WideConversionForm.MAGIC,
+      "MAGIC declines this fixture's batches by its window")
+    withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, "2") {
+      val q = "SELECT dt * x AS a, x * dt AS b, dt * CAST(x AS FLOAT) AS c, " +
+        s"dt * 0.5D AS d FROM $intervals WHERE x BETWEEN -1.0D AND 1.0D"
+      val actual = varkaSpark.sql(q)
+      assertFused(actual.queryExecution.executedPlan)
+      checkAnswer(actual, spark.sql(q))
+      assertKernelsRan(actual.queryExecution.executedPlan)
     }
   }
 

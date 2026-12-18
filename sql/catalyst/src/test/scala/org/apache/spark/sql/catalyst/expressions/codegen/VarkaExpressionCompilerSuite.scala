@@ -28,7 +28,7 @@ import org.apache.spark.sql.catalyst.analysis.BinaryArithmeticWithDatetimeResolv
 import org.apache.spark.sql.catalyst.analysis.FunctionRegistry
 import org.apache.spark.sql.catalyst.expressions.{Abs, AbsOrNull, Add, AddMonths, Alias, And, Attribute, AttributeReference, BoundReference, BRound, CaseWhen, Cast, Ceil, Coalesce, CollationAwareMurmur3Hash, Concat, CurrentTime, DateAdd, DateAddYMInterval, DateDiff, DateFromUnixDate, DateSub, DayOfMonth, DayOfWeek, DayOfYear, Divide, DivideDTInterval, DivideYMInterval, EqualNullSafe, EqualTo, EvalMode, Expression, Extract, ExtractANSIIntervalDays, ExtractANSIIntervalMonths, ExtractANSIIntervalYears, Floor, GreaterThan, GreaterThanOrEqual, Greatest, HoursOfTime, If, In, InheritAnalysisRules, InSet, IsNotNull, IsNull, KnownFloatingPointNormalized, LastDay, LeafExpression, Least, LessThan, LessThanOrEqual, Literal, MakeDate, MakeTime, MakeTimestampNTZ, MakeYMInterval, MinutesOfTime, Month, Multiply, MultiplyDTInterval, MultiplyYMInterval, Murmur3Hash, NamedExpression, NegateOrNull, NextDay, Not, NumericEvalContext, Nvl, Nvl2, Or, Quarter, Rand, Remainder, Rint, Round, RuntimeReplaceable, SecondsOfTime, SecondsOfTimeWithFraction, Subtract, SubtractDates, SubtractTimes, SubtractTimestamps, TimeAddInterval, TimeBucket, TimeDiff, TimeExpression, TimeFromMicros, TimeFromMillis, TimeFromSeconds, TimestampAddInterval, TimeToMicros, TimeToMillis, TimeToSeconds, TimeTrunc, ToTime, Truncate, TruncDate, TryAbs, TryNegative, UnaryMinus, UnixDate, Upper, WeekDay, WeekOfYear, XxHash64, Year, YearOfWeek}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{ForwardedOutput, FusedOutput, KernelOutput}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaChrono, VarkaDerivedKind, VarkaEmitOptions, VarkaEmitterHashSuite, VarkaEmitterTestSupport, VarkaLoopEmitter, VarkaMatrix, VarkaShapeCache, VarkaVectorIR}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaChrono, VarkaDerivedKind, VarkaEmitOptions, VarkaEmitterHashSuite, VarkaEmitterTestSupport, VarkaLoopEmitter, VarkaMatrix, VarkaMatrixRuns, VarkaShapeCache, VarkaVectorIR}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaFamily, VarkaHostIsa, VarkaKernelPlan, VarkaKernelWarmup, VarkaShapeKey}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.isStage
@@ -1789,13 +1789,19 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
-  test("`dt * x` and `dt / x` by a double decline, each with its own reason") {
-    assert(declineReason(MultiplyDTInterval(dt, Literal(2.5d)), withLong) ===
-      "a day-time interval product by a floating factor, which waits for the conversion to " +
-        "the long lane below emit level 3 (part 343b2b)")
+  test("`dt * x` by a double fuses at the named emit levels and declines at the " +
+      "unknown one, and `dt / x` declines") {
+    // D2L and L2D are one call at level 3 and exact AVX2 forms below it; the defaults'
+    // unknown level refuses both (VARKA-343, parts 343L and 343b2b).
+    for (options <- Seq(VarkaMatrix.base.withUseAVX(2),
+        VarkaMatrix.base.withUseAVX(VarkaEmitOptions.AVX512_LEVEL))) {
+      assert(VarkaExpressionCompiler.compile(Seq(out(MultiplyDTInterval(dt, Literal(2.5d)))),
+        withLong, options).isPresent, s"level ${options.useAVX}")
+    }
+    val unknown = declineReason(MultiplyDTInterval(dt, Literal(2.5d)), withLong)
+    assert(VarkaMatrixRuns.isUnknownLevelDecline(unknown), unknown)
     assert(declineReason(DivideDTInterval(dt, Literal(2.5d)), withLong) ===
-      "a day-time interval quotient by a floating factor, which waits for the conversion to " +
-        "the long lane below emit level 3 (part 343b2b)")
+      "a day-time interval quotient by a floating factor (row 342, part 342q)")
   }
 
   test("a literal day shift fuses at the bound and declines one day past it") {

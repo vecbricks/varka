@@ -346,6 +346,12 @@ one) and the other tiny values (scaled by `2^55`); `s_cos.S` has one arm, `1 - |
 `S_hi + S_lo` is the sine itself, not twice it (the comment's "2 * 53-bit sin" reads as 53 bits
 twice); the script's check against `cos` and `sin` of `j*pi/32` found it.
 
+*16 December 2026, the pin moved* (branch `varka-vfdlibm-033`): vfdlibm 0.3.3, which adds
+`IntelSinCos.sin` and `IntelSinCos.cos` (vfdlibm#220), replaces 0.3.2 in `sql/catalyst/pom.xml` and in
+`VFDLIBM_VERSION` of `VarkaMathPortBenchmark` and `VarkaHyperbolicPortBenchmark` (`VarkaPowPortBenchmark`
+takes the first's). The committed results files keep 0.3.2 in their names and labels. This is the
+follow-up the vfdlibm side of the order in section 8 waited on; 774a2 now has its oracle.
+
 Not built: parts 774b to 774d. Section 6.1's predictions are scored here by 774c and 774d after the
 runs, and nothing above is rewritten to match them.
 

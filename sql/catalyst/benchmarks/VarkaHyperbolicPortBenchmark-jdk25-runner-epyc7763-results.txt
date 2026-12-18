@@ -124,3 +124,55 @@ Math.tanh and StrictMath differ on 0 of 16384 rows, every row special (0 is the 
 allocated in one pass, tanh, every row special: Math 0 B, vfdlibm 0 B, per-lane call kernel 0 B, port kernel 917504 B
 tier of the tanh kernels, every row special: per-lane call settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}; port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
 
+================================================================================================
+hypot(x, y): vanilla Spark, vfdlibm 0.3.2, and Varka's port
+================================================================================================
+
+4 doubles a vector (256-bit) for the Varka kernels and vfdlibm alike; vfdlibm from vfdlibm-0.3.2.jar, its bodies inlined by -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*
+hypot(x, y)(form): arm 1 vanilla Spark, stock codegen (SpecificUnsafeProjection); arm 2 vfdlibm 0.3.2 VFdlibm.hypot, one call per vector; no arm 3, there being no per-lane call; arm 4 Varka kernel, the port inline; 4 doubles a vector (256-bit)
+hypot(form): there is no arm 3, since hypot has no per-lane call and fuses only as its port: arm 1, the row path, is the baseline, and arm 4 is VarkaMathPort.hypot, behind mathPortHypot, off by default until this table decides it (row 751)
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+hypot, ordinary, |x| in 2^[-20, 20) and |y| within three binades, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                                                            107            108           2         39.2          25.5       1.0X
+vfdlibm 0.3.2 VFdlibm.hypot, one call per vector                                                         24             25           1        172.4           5.8       4.4X
+Varka kernel, the port inline                                                                            19             19           0        221.2           4.5       5.6X
+
+vanilla Spark's per-row call and StrictMath differ on 0 of 16384 rows, ordinary, |x| in 2^[-20, 20) and |y| within three binades (0 is the reading on JDK 25)
+allocated in one pass, hypot, ordinary, |x| in 2^[-20, 20) and |y| within three binades: vanilla Spark 0 B, vfdlibm 0 B, no per-lane call kernel, port kernel 320 B
+tier of the hypot kernels, ordinary, |x| in 2^[-20, 20) and |y| within three binades: port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+hypot, near the ratio 2^60, the scalings at 2^500 and 2^-500 and the subnormals, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                                                                           143            143           0         29.3          34.1       1.0X
+vfdlibm 0.3.2 VFdlibm.hypot, one call per vector                                                                        39             39           0        107.4           9.3       3.7X
+Varka kernel, the port inline                                                                                           31             31           1        135.5           7.4       4.6X
+
+vanilla Spark's per-row call and StrictMath differ on 0 of 16384 rows, near the ratio 2^60, the scalings at 2^500 and 2^-500 and the subnormals (0 is the reading on JDK 25)
+allocated in one pass, hypot, near the ratio 2^60, the scalings at 2^500 and 2^-500 and the subnormals: vanilla Spark 0 B, vfdlibm 0 B, no per-lane call kernel, port kernel 320 B
+tier of the hypot kernels, near the ratio 2^60, the scalings at 2^500 and 2^-500 and the subnormals: port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+hypot, one pair in 64 special, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                         113            115           4         37.1          27.0       1.0X
+vfdlibm 0.3.2 VFdlibm.hypot, one call per vector                      25             25           0        170.1           5.9       4.6X
+Varka kernel, the port inline                                         19             19           0        218.3           4.6       5.9X
+
+vanilla Spark's per-row call and StrictMath differ on 0 of 16384 rows, one pair in 64 special (0 is the reading on JDK 25)
+allocated in one pass, hypot, one pair in 64 special: vanilla Spark 0 B, vfdlibm 0 B, no per-lane call kernel, port kernel 320 B
+tier of the hypot kernels, one pair in 64 special: port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+hypot, every pair special, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                     119            119           1         35.4          28.3       1.0X
+vfdlibm 0.3.2 VFdlibm.hypot, one call per vector                  36             37           0        114.9           8.7       3.3X
+Varka kernel, the port inline                                     31             32           0        134.1           7.5       3.8X
+
+vanilla Spark's per-row call and StrictMath differ on 0 of 16384 rows, every pair special (0 is the reading on JDK 25)
+allocated in one pass, hypot, every pair special: vanilla Spark 0 B, vfdlibm 0 B, no per-lane call kernel, port kernel 320 B
+tier of the hypot kernels, every pair special: port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+

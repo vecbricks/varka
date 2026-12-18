@@ -29,7 +29,7 @@ import org.apache.spark.SparkThrowable
 import org.apache.spark.sql.{DataFrame, QueryTest, Row, SparkSession, SQLQueryTestHelper}
 import org.apache.spark.sql.catalyst.analysis.{UnresolvedAlias, UnresolvedAttribute}
 import org.apache.spark.sql.catalyst.expressions.{Alias, Literal, NamedExpression}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaMatrixRuns, VarkaTestWatchdog}
 import org.apache.spark.sql.catalyst.plans.logical.{OneRowRelation, Project}
 import org.apache.spark.sql.types.{BooleanType, DataType, DateType, DayTimeIntervalType, IntegerType, LongType, TimeType, YearMonthIntervalType}
 
@@ -262,6 +262,11 @@ class VarkaGoldenCorpusSuite extends QueryTest with VarkaSharedSessions with SQL
 
   test("sql/varka/golden_corpus.json carries every file's entries") {
     assume(results.size == files.size, "run with every file's test to compare the whole file")
+    // The golden is recorded at the unknown emit level (the default). A configuration that names
+    // a level (useAVX=2, 3) fuses the day-time interval times a floating factor, which the
+    // unknown level's kernel plan declines, so its plan verdicts differ by design; the
+    // per-statement agreement tests above still hold in every configuration.
+    assume(VarkaMatrixRuns.BASE.levelUnknown(), "the configuration names an emit level")
     val rendered = renderCorpus(files.map(f => f -> results(f)))
     val path = getWorkspaceFilePath("sql", "varka", "golden_corpus.json")
     if (regenerate) {
