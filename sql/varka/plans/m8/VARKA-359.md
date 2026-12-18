@@ -1250,7 +1250,9 @@ an output and as a condition, and `nullifzero` for 32 of 32 types), 1216 under r
 digits"; the forms beside a literal, an `INT` or a `BIGINT` column added 406 declines in 1280
 (not split by kind). After, 0 of the 35328 forms of a decimal beside a decimal or a literal.
 148 of 384 forms of a decimal beside an `INT` or `BIGINT` column still decline, as an output,
-three ways (the probe logs `census-rescale-probe-after3.log` and `-credit.log`):
+three ways (the probe logs `census-rescale-probe-after3.log` and `-credit.log`, kept in
+`~/varka-ops/scratch/`; the probe also counts 142 declines of the same forms under a comparison,
+so 290 forms a mode decline in all):
 
 * **A, 72**: an `INT` cast straight into a wide choice type, `coalesce(a, i)`,
   `CASE WHEN c THEN i ELSE a END` and `nvl2(c, a, i)`, 24 types each (the common type is wider
@@ -1258,17 +1260,20 @@ three ways (the probe logs `census-rescale-probe-after3.log` and `-credit.log`):
   `VarkaDecimalCompiler` has arms for decimal and `BIGINT` children only.
 * **B, 64**: `coalesce(l, a)` and `ifnull(l, a)` with a `BIGINT` head, 32 types each. The
   reason is "the validity of a cast to a decimal from a BIGINT is left to the row engine
-  (VARKA-350)": `valid()` declines every `Cast` from `BIGINT`, though a cast that keeps all its
-  digits cannot null a valid row.
+  (VARKA-350)": `claimsIntoDecimal` holds only a target within 18 digits, so a cast into a wide
+  type is not `unguardedIntoDecimal` and `valid()` reaches its `BIGINT` arm, which declines,
+  though a cast that keeps all its digits cannot null a valid row.
 * **C, 12**: `a = i` and `i < a` beside `DECIMAL(38, 37)` and `DECIMAL(38, 38)`, and
-  `BETWEEN i AND l` over eight types. The reason is "exceeds the emitter's fused budget", the
-  long lane's chain-depth cap.
+  `BETWEEN i AND l` over eight types. The reason is "exceeds the emitter's fused budget", which
+  reads as the long lane's chain-depth cap (no `maxChainDepth` measurement yet). `a >= l`,
+  `l <=> a` and `equal_null(a, l)` fuse in the forms probed.
 
-A and B are owed by part 359c (an arm in `pair()` and a case in `valid()`). C is a named
+A and B are owed by a new part 359c (an arm in `pair()` and a case in `valid()`; not the
+branch `varka-359c-decimal128-conformance` of 10.8, which was 359b's third part). C is a named
 residual, the chain-depth cap, recorded the way the `+` and `-` entries record "row 360's cap".
 The census notes said "a choice's integral branch is VARKA-350's" for every one of the 17
-entries, which is wrong for the nine comparison entries: for them the cause is C. The notes now
-carry the split.
+entries, which is wrong for the comparison entries: for the forms probed the cause is C, and the
+notes now carry the split.
 
 **Entries moved from `dec^` to `dec`**: `=`, `==`, `<=>`, `<`, `<=`, `>`, `>=`, `equal_null`
 (which gains it), `coalesce`, `if`, `when`, `ifnull`, `nvl`, `nvl2`, `nullif`, `nullifzero`,
