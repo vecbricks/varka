@@ -324,7 +324,10 @@ public sealed interface VarkaVectorIR
     return holdsReinterpret(root, new HashSet<>());
   }
 
-  /** Whether {@code root}'s tree holds a binary {@link MathFinish}, {@code pow}'s port's. */
+  /**
+   * Whether {@code root}'s tree holds a binary {@link MathFinish}, {@code pow}'s port's or
+   * {@code atan2}'s dispatched form's.
+   */
   static boolean holdsFinish(VarkaVectorIR root) {
     return holdsFinish(root, new HashSet<>());
   }
