@@ -325,8 +325,8 @@ final class VarkaEmitBudget {
    * being emitted; the method byte budget bounds the size. Only {@code VarkaMathPort.pow} and
    * {@code VarkaMathPort.atan2Dispatched} (VARKA-784e, built under {@code mathPortDispatch}, a
    * body far below this cap) build a two-operand {@link VarkaVectorIR.MathFinish}, so a tree
-   * holds this port when it holds one, and no other tree's cap moves: {@code sinh}'s and
-   * {@code exp}'s one-operand finishes keep the port cap.
+   * holds this port when it holds one, and no other tree's cap moves: {@code sinh}'s,
+   * {@code exp}'s, {@code sin}'s and {@code cos}'s one-operand finishes keep the port cap.
    */
   public static final int POW_PORT_MAX_CHAIN_DEPTH = 128;
 
