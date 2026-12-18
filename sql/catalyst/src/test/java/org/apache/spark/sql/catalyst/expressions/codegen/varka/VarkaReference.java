@@ -1264,6 +1264,15 @@ public final class VarkaReference {
                 (int) v.getAsLong()))
             : v, n.target().isNarrow() ? n.target() : LaneType.INT);
       }
+      // A lookup is its entry at the index's answer, standing as a column. Rebuilt over the
+      // flattened index it would not be a lookup at all: the node admits only an index whose
+      // narrowing it can see (a narrowed AND, a FAIL guard), and the flattening above has
+      // already replaced that narrowing with a column.
+      if (node instanceof TableLookup t) {
+        OptionalLong i = mixedOf(t.index(), intLits, longLits);
+        return column(i.isPresent()
+            ? OptionalLong.of(t.table().get(Math.toIntExact(i.getAsLong()))) : i, t.laneType());
+      }
       // A crossing is its child's answer, read at the child's own lane and standing in the tree
       // as a constant of the crossing's lane, as a conversion stands as a column.
       if (node instanceof CrossLane x) {
