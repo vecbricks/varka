@@ -1142,8 +1142,9 @@ public final class VarkaMathPortSuite {
   }
 
   @Test
-  @DisplayName("sinh's and cosh's trees hold one expm1Core node, shared under CSE")
-  void sinhAndCoshShareTheExpm1Core() {
+  @DisplayName("cosh builds t on the unreduced lines of expm1, so its tree holds no expm1Core "
+      + "node and none of the reduction's casts; sinh's tree still holds the core")
+  void coshHoldsNoExpm1Core() {
     var port = new VarkaMathPort(new VarkaMathPort.Table());
     var ax = VarkaMathPort.fromBits(port.absBits(VarkaMathPort.bits(X)));
     VarkaVectorIR core = port.expm1Core(ax, VarkaMathPort.Fault.NONE);
@@ -1154,17 +1155,15 @@ public final class VarkaMathPortSuite {
     collect(port.cosh(X), coshNodes);
     collect(core, coreNodes);
     assertTrue(sinhNodes.containsAll(coreNodes), "sinh holds the core");
-    assertTrue(coshNodes.containsAll(coreNodes), "cosh holds the core");
-    // The whole expm1 holds the core as a subtree, so only its own root tells it from the core
-    // under the tiny return, which is all cosh reads.
     assertFalse(coshNodes.contains(port.expm1(ax)), "cosh holds the whole expm1");
-    var both = new HashSet<>(sinhNodes);
-    both.addAll(coshNodes);
-    // The shared nodes are counted once: the union is smaller than the two trees by at least
-    // the core's nodes.
-    assertTrue(both.size() <= sinhNodes.size() + coshNodes.size() - coreNodes.size(),
-        "union " + both.size() + " of " + sinhNodes.size() + " and " + coshNodes.size()
-            + " with a core of " + coreNodes.size());
+    // The core's reduction is a D2L of its own; cosh's only cast is the one of its exp, which
+    // sinh's tree has too, so the trees' casts differ by the core's.
+    assertEquals(1, casts(coshNodes), "cosh's casts: its exp's");
+    assertEquals(2, casts(sinhNodes), "sinh's casts: its exp's and the core's");
+  }
+
+  private static long casts(Set<VarkaVectorIR> nodes) {
+    return nodes.stream().filter(n -> n instanceof VarkaVectorIR.ConvertLane).count();
   }
 
   /** The nodes of {@code root} that divide, a lane's {@code IntArith} of {@code DIV}. */
