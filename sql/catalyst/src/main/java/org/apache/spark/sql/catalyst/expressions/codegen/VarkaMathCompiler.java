@@ -250,7 +250,7 @@ final class VarkaMathCompiler {
    * <ul>
    *   <li>Where the function's flag is off. {@code sinh}'s and {@code exp}'s are also on
    *   under {@code mathPortDispatch}, which builds it as its shape-dispatched form
-   *   ({@link VarkaMathPort#sinhDispatched}).</li>
+   *   ({@link VarkaMathPort#sinhDispatched}, {@link VarkaMathPort#expDispatched}).</li>
    *   <li>Where the port is not Spark's bits on this JVM
    *   ({@link VarkaMathPort#answersSparksCall(MathFn)}): a JDK feature version other than 25,
    *   or {@code tanh} on any host but aarch64, where {@code Math.tanh} is an Intel stub.

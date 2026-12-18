@@ -471,7 +471,9 @@ public final class VarkaMathCompilerSuite {
   void dispatchSelectsTheFinish() {
     assumeTrue(VarkaMathPort.bakesCallLanes(portBase()), "no baked double lane count");
     for (MathFn fn : List.of(MathFn.SINH, MathFn.EXP)) {
-      assumeTrue(VarkaMathPort.answersSparksCall(fn), fn + "'s port is not exact here");
+      if (!VarkaMathPort.answersSparksCall(fn)) {
+        continue;
+      }
       for (String sql : shapes(fn)) {
         for (boolean own : new boolean[] {false, true}) {
           VarkaEmitOptions on = flagOn(portBase(), fn, own).withMathPortDispatch(true)
