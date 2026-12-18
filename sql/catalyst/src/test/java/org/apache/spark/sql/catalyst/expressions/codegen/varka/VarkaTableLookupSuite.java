@@ -64,6 +64,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wor
 @VarkaSuite(ownJvm = true)
 public final class VarkaTableLookupSuite {
 
+  private static final String DOUBLE_VECTOR = Type.getInternalName(DoubleVector.class);
+
   private static final ColumnRef BITS = new ColumnRef(0, LaneType.LONG);
 
   /** Entries that tell their index and a few bit patterns a double compare would merge. */
@@ -236,7 +238,8 @@ public final class VarkaTableLookupSuite {
             }
             if (insn instanceof MethodInsnNode call) {
               // The gather's index map: DoubleVector.fromArray(species, double[], int, int[], int).
-              gathers |= call.name.equals("fromArray") && call.desc.contains("[I");
+              gathers |= call.owner.equals(DOUBLE_VECTOR) && call.name.equals("fromArray")
+                  && call.desc.endsWith("[DI[II)Ljdk/incubator/vector/DoubleVector;");
               takesSpill |= call.owner.equals(spill) && call.name.equals("lookupSpill");
             }
           }
