@@ -710,7 +710,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        wherever the compiler builds them, JDK 25. Read by the compiler when it builds the
  *        node, never by the emitter, so the forms are three trees and key apart by
  *        construction. False, the default, until the dispatched form measures faster on the
- *        EPYC runners ({@code VARKA-760.md}).
+ *        EPYC runners ({@code VARKA-760.md}). {@code atan2} has one too (VARKA-784e,
+ *        {@code VarkaMathPort.atan2Dispatched}): its general path in every lane and
+ *        {@code Math.atan2} over the zero, infinite and NaN lanes only, kept off where an
+ *        operand literal is one of those.
  * @param decimalWideMulLow how a {@code WideMul}'s low word is lowered ({@code VARKA-361.md}
  *        2.1): {@link DecimalWideMulLow#LIMBS}, the default, from the limb network's own
  *        products, {@code (u << 32) | (p0 & M)}, every multiply a {@code vpmuludq} on x86;

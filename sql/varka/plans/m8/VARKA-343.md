@@ -14,7 +14,7 @@ local commit and where the builder stops) bind each part in full. Revised again 
 (28 November 2026, after review 1 and the owner's answers of that day): each changed place
 says "Changed in fix round 2" or "fix round 2". Reworked the same day after the owner's
 decisions E1 (a), E2 (c) and E3 (a): each changed place says "rework", "reworked" or "after E2
-(c)" or "after E3 (a)"; no part of this row is full strength before January 2027 (A.8). Read A.5.1 (16 December 2026) first: it replaces what this file says of 343b2m and 343b2p being January parts that gate nothing.*
+(c)" or "after E3 (a)"; no part of this row is full strength before January 2027 (A.8), which A.5.1 (16 December 2026) supersedes for 343b2p and 343b2m, both merged (#2225, #2239). Read A.5.1 (16 December 2026) first: it replaces what this file says of 343b2m and 343b2p being January parts that gate nothing.*
 
 ### A.1 What this row is, and which done-when clause holds it
 
@@ -284,7 +284,7 @@ adds its `BIGINT` coverage rows once, credited at emit level 2.
 *Reworked on 28 November 2026 after the owner's decisions E1 (a), E2 (c) and E3 (a):* 343L is
 a Sonnet-class part that changes no production code (A.4.5); 343b2b builds the assembly alone;
 the truncated magic (343b2m) and its proof (343b2p) are January 2027 parts at full strength,
-not gates before then. No part of this row is full strength before January. Every sheet that
+not gates before then. No part of this row is full strength before January. A.5.1 (16 December 2026) supersedes this for 343b2p and 343b2m, both merged (#2225, #2239). Every sheet that
 depends on 343L has the premise `grep -c 'public static final VarkaEmitOptions CREDIT ='
 $T/VarkaMatrixRuns.java` printing `1`; if it prints `0`, 343L has not merged: stop and report,
 do not adapt the sheet. The fix-round-2 paragraph below is kept as the record; its premise
@@ -312,8 +312,8 @@ its `conversionRefusal` hunk differ (review 1, F3), and there was no variant for
 | 343b3 | `[VARKA-343] Fuse time_from_seconds over a floating value` | 330 | Sonnet-class | master; not on master (checked 5 December 2026) | 343b2b |
 | 343t | `[VARKA-343] Exhaust the split and the rounding to odd at half width` | 120 | Sonnet-class | master, merged as #1900 (`03edf84db66`) | nothing |
 | 343r | `[VARKA-343] Results: the floating casts on their kernels` | 100 | Sonnet-class | master; not on master (checked 5 December 2026) | 343b3 |
-| 343b2p | `[VARKA-343] Prove the truncated magic D2L inside its window` | 150 | January 2027, full strength; not a gate before then | master; not on master (checked 5 December 2026) | nothing |
-| 343b2m | `[VARKA-343] Take D2L and F2L by the truncated magic under wideConversionForm=MAGIC` | 150 | January 2027, full strength; not a gate before then | `varka-343b2b-r2`; not on master (checked 5 December 2026) | 343b2b, 343b2p |
+| 343b2p | `[VARKA-343] Prove the truncated magic D2L inside its window` | 150 | January 2027, full strength; not a gate before then (superseded by A.5.1; merged #2225) | master; not on master (checked 5 December 2026) | nothing |
+| 343b2m | `[VARKA-343] Take D2L and F2L by the truncated magic under wideConversionForm=MAGIC` | 150 | January 2027, full strength; not a gate before then (superseded by A.5.1; merged #2239) | `varka-343b2b-r2`; not on master (checked 5 December 2026) | 343b2b, 343b2p |
 
 The sizes of 343b2a1 and 343b2a2 are the branch's per-file counts (`git diff --numstat
 8e631d8ed41 varka-343b2a-r2`) split by hunk, plus the new guard suite and a short outcome
@@ -1300,7 +1300,7 @@ cell. (c) `ASSEMBLY_CALLS = 37`: the budget test fails.
 
 #### Part 343b2p (January 2027, full strength; not a gate before then)
 
-*Replaced on 16 December 2026 by A.5.1: this part is milestone 8 work and gates the close; read A.5.1 before this sheet.*
+*Replaced on 16 December 2026 by A.5.1: this part is milestone 8 work and gates the close; read A.5.1 before this sheet. The "January 2027" text below is superseded by A.5.1 (merged #2225, 18 December 2026).*
 
 *The truncated magic's proof. Moved on 28 November 2026 by the owner's decisions E1 (a) and E3 (a):
 this proof and the arm it proves (343b2m) wait for a full-strength builder, back in January 2027.
@@ -1344,7 +1344,7 @@ The text below is kept as written; read "343b2m" where it says "343b2b" about th
 
 #### Part 343b2m (January 2027, full strength; not a gate before then)
 
-*Replaced on 16 December 2026 by A.5.1: the arm is on master (#2193), so B0 and the list of hunks below are stale and the part is the arm's leftovers; read A.5.1 before this sheet.*
+*Replaced on 16 December 2026 by A.5.1: the arm is on master (#2193), so B0 and the list of hunks below are stale and the part is the arm's leftovers; read A.5.1 before this sheet. The "January 2027" text below is superseded by A.5.1 (merged #2239, 18 December 2026).*
 
 *The truncated magic arm of `D2L` and `F2L`. New on 28 November 2026 (the owner's decision E3
 (a)): the reference arm, which 343b2b no longer builds. Its code is on the branch and stays
@@ -2075,6 +2075,7 @@ here:** any emitted code.
 - **It measures the assembly only** (*reworked on 28 November 2026 after E3 (a)*): the
   truncated magic is not built before January 2027 (343b2m), so 4.4's rule (the assembly within
   1.5 times the magic) is not scored here; it moves to 343b2m's results.
+  (343b2m merged as #2239 on master; its scoring run is still owed, 18 December 2026.)
 - **First, a correction** (fix round): `VarkaWideConversionBenchmark` (catalyst,
   `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaWideConversionBenchmark.java`) times
   `L2D` and `L2F` only. So this part adds a second section to it, "a double cast to bigint by
@@ -2092,6 +2093,8 @@ here:** any emitted code.
   `python3 dev/varka_bench_diff.py --git master <file> --control "spark row path"`; and the
   new section's assembly over the scalar loop, by minimums, recorded as a number with no rule
   attached. 4.4: "not scored, the magic arm is January's (343b2m)".
+  (Superseded by A.5.1: 343b2m is merged, #2239; 4.4 is scored on an EPYC 7763 run still owed on
+  18 December 2026.)
 - **At 128 bits** the benchmark sessions resolve their level from the host
   (`fusesLongCasts`' javadoc), and the EPYC 7763 under `-XX:MaxVectorSize=16` resolves the
   unknown level (`VarkaSessionEmit.MAGIC_MIN_LONG_BITS`, 256): there the `BIGINT` sections and
@@ -2126,7 +2129,8 @@ under 15 s (a registered guess: it compiles 3 kernels at 3 widths per test).
 *Reworked on 28 November 2026 after E1 (a), E2 (c) and E3 (a).* Before January 2027 every part
 is Sonnet-class: 343L, 343b2a1, 343b2a2, 343b2b, 343b3, 343t, 343r. 343L changes test code and
 captions only, each edit written out; the code of the others is written out or on a branch, and
-its hard parts are checked in A.4. January 2027, full strength, not gates before then: 343b2p
+its hard parts are checked in A.4. (Superseded by A.5.1 of 16 December 2026 for 343b2p and
+343b2m, both merged.) January 2027, full strength, not gates before then: 343b2p
 (the encoding of a double's bits in the floating-point theory, under both solvers' limits) and
 343b2m (a bounded lowering with its guard on the child, after its proof). The earlier text, "343L
 at full strength", held for the answer (b), which E2 (c) replaced.
@@ -2201,7 +2205,8 @@ the answers.*
 4. **The truncated magic and its proof** (decisions E3 (a) and E1 (a), 28 November 2026): 343b2b
    builds only the exact assembly of `D2L` and `F2L` below level 3; the magic arm (343b2m) and
    its proof (343b2p) move to January 2027, when a full-strength builder is back, and gate
-   nothing before then. 343r measures the assembly only.
+   nothing before then. 343r measures the assembly only. (A.5.1, 16 December 2026, supersedes the
+   move to January for 343b2p and 343b2m, both merged; 343b3 and 343r are not decided by it.)
 
 ### A.13 What only a JVM settles
 

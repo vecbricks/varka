@@ -322,10 +322,11 @@ final class VarkaEmitBudget {
    * {@code y}, and its expansion stands 109 levels high over two columns (the vector 106, the
    * guard 107; {@code VarkaPowPortSuite}'s depth tests read the height as built), over
    * {@link #PORT_MAX_CHAIN_DEPTH}. Like that cap this one only keeps a runaway expansion from
-   * being emitted; the method byte budget bounds the size. Only {@code VarkaMathPort.pow} builds
-   * a two-operand {@link VarkaVectorIR.MathFinish}, so a tree holds this port exactly when it
-   * holds one, and no other tree's cap moves: {@code sinh}'s one-operand finish keeps the port
-   * cap.
+   * being emitted; the method byte budget bounds the size. Only {@code VarkaMathPort.pow} and
+   * {@code VarkaMathPort.atan2Dispatched} (VARKA-784e, built under {@code mathPortDispatch}, a
+   * body far below this cap) build a two-operand {@link VarkaVectorIR.MathFinish}, so a tree
+   * holds this port when it holds one, and no other tree's cap moves: {@code sinh}'s one-operand
+   * finish keeps the port cap.
    */
   public static final int POW_PORT_MAX_CHAIN_DEPTH = 128;
 
@@ -343,8 +344,8 @@ final class VarkaEmitBudget {
    * benchmark has measured, and {@code DOUBLE}: its vector is as wide as the long one, but the
    * 64-bit reading is of BIGINT arithmetic, not of floating operations. A tree that holds a port
    * takes {@link #PORT_MAX_CHAIN_DEPTH} by auto, whatever its lanes, and a tree that holds
-   * {@code pow}'s port, a two-operand {@link VarkaVectorIR.MathFinish}, takes
-   * {@link #POW_PORT_MAX_CHAIN_DEPTH}.
+   * {@code pow}'s port or {@code atan2}'s dispatched form, a two-operand
+   * {@link VarkaVectorIR.MathFinish}, takes {@link #POW_PORT_MAX_CHAIN_DEPTH}.
    *
    * <p>This is the cap of a value root, a projection's entry. A condition root, a filter's fold
    * of conjuncts, is held to it conjunct by conjunct ({@link #chainDepthExcess}).
@@ -899,7 +900,9 @@ final class VarkaEmitBudget {
    * The scalar form, which a kernel with no baked long lane count does not take, is weighed at
    * {@link #SCALAR_WEIGHT_LANES}. A floating lane converted to the long one weighs the
    * assembly, or the truncated magic under {@code wideConversionForm=MAGIC}; {@code
-   * ConvertLane.props()} holds the assembly's weight, the default's.
+   * ConvertLane.props()} holds the assembly's weight, the default's. A math port's {@code k}
+   * weighs its two conversions where it takes the int form ({@code
+   * VarkaConversionLowering.takesIntForm}), as the emitter writes it.
    */
   static int weightOf(VarkaVectorIR node, VarkaEmitOptions options, NarrowConversionForm narrow) {
     if (node instanceof ConvertLane n && n.child().laneType() == VarkaVectorIR.LaneType.LONG
@@ -913,6 +916,9 @@ final class VarkaEmitBudget {
     // A floating lane converted to the long one weighs the assembly, or under wideConversionForm
     // =MAGIC the truncated magic (a math port's reduction k keeps the assembly); an F2L one adds
     // its F2D.
+    if (node instanceof ConvertLane n && VarkaConversionLowering.takesIntForm(options, n)) {
+      return VarkaConversionLowering.INT_FORM_CALLS;
+    }
     if (node instanceof ConvertLane n && VarkaConversionLowering.toLong(n)) {
       return (VarkaConversionLowering.takesMagic(options, n)
           ? VarkaConversionLowering.TRUNCATED_MAGIC_CALLS
