@@ -291,7 +291,8 @@ lane of two NaNs of different payloads answers Spark's payload, not the port's. 
 it where `mathPortDispatch` is on (the option stands for `mathPortAtan2`, as for `sinh`), the width
 bakes a double lane count, and no operand literal is a zero, an infinity or a NaN
 (`atan2FinishesEveryLane`: the finish would call in every lane, so the blended port stays). The body
-has no double-to-long cast, so no level keeps the call (nor does any for `sinh`'s since VARKA-761c). A tree holding a binary
+has no double-to-long cast, so no level keeps the call (nor does any for `sinh`'s since
+VARKA-761c). A tree holding a binary
 finish takes `pow`'s chain-depth cap (`holdsFinish`), 128, in place of the port cap. Data with a
 special operand in every row still pays the body and the calls, which no compile-time test can
 tell. Tests: `VarkaAtan2DispatchSuite` (every class, the edge pairs in every lane position, nulls,

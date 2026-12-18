@@ -1755,7 +1755,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
    * unknown level of bare {@code DEFAULTS} is not what a session runs: it keeps the port's
    * reduction a {@code D2L}, which boxes on the 7763.
    */
-  private static sessionOptions() {
+  private static VarkaEmitOptions sessionOptions() {
     var host = VarkaHostIsa.host();
     if (host.conversionsFallBack()) {
       return VarkaEmitOptions.DEFAULTS.withUseAVX(2);
