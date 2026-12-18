@@ -309,8 +309,8 @@ One row per section of Spark's function registry, and per family of the operator
 
 | Family | Entries | Every type | Some type | In part | Types owed | Rows |
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
-| conditional | 11 | 1 | 11 | 10 | float, dec | 329, 331, 338, 341, 348, 359, 778 |
-| predicate | 16 | 7 | 16 | 8 | bool, dec | 329, 331, 336, 338, 341, 347, 348, 359, 497 |
+| conditional | 11 | 10 | 11 | 1 | float, dec | 348, 359, 778 |
+| predicate | 16 | 15 | 16 | 1 | bool, dec | 329, 341, 348, 359, 497 |
 | math | 62 | 42 | 54 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 360, 361, 362, 363, 577 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
 | datetime | 41 | 33 | 37 | 3 | byte, short, int, bigint, float, double, dec, ntz | 103, 340, 343, 351 |
