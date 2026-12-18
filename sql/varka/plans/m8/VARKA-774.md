@@ -394,6 +394,7 @@ runs, and nothing above is rewritten to match them.
   the shape was released in every probe with the gather (sbt twice, direct probes at 16, 32 and
   64 bytes) and compiled in the two runs without it, with or without the spill and the zero.
   Its half-width index class is a second receiver class in the shared int templates. The warm-up
-  now calls the gather at all four double widths, three or more index classes on every host, and
-  the shape compiled in every probe at the three widths and in the three suites' sbt run
+  now calls the gather at the preferred width and at 128, 256 and 512 bits, three or more index
+  classes on every host (the 64-bit species builds no index vector), and the shape compiled in
+  every probe at the three widths and in the three suites' sbt run
   (`VARKA-389.md` 8.4a is the mechanism's family).

@@ -78,7 +78,7 @@ import org.apache.spark.internal.SparkLoggerFactory;
  * <p><b>What it does not do.</b> It computes nothing the engine uses and it cannot undo a trap a
  * template has already recorded, which is why it runs before any of the engine's vector code. It
  * feeds the templates receivers of the preferred species only, but for the table lookup's
- * gather, which it calls at every double width (VARKA-774; see {@code gathers}). A call that
+ * gather, which it calls at several double widths (VARKA-774; see {@code gathers}). A call that
  * throws (an unsupported shape on some CPU) ends the warm-up there: a gather that throws is
  * ignored, then the int, long and double groups run in that order, the float one next, then the
  * two narrow ones, the conversions last, and the rest stay cold.
@@ -635,8 +635,8 @@ final class VarkaVectorTemplateWarmup {
         fa[i] = 0.5f * i - 1;
         fb[i] = i + 1;
       }
-      int[] gatherIndex = new int[8];
-      double[] gatherData = new double[8];
+      int[] gatherIndex = new int[Math.max(8, ds.length())];
+      double[] gatherData = new double[gatherIndex.length];
       for (int i = 0; i < gatherIndex.length; i++) {
         gatherIndex[i] = gatherIndex.length - 1 - i;
         gatherData[i] = i + 0.5;
@@ -647,7 +647,7 @@ final class VarkaVectorTemplateWarmup {
       queuePeak = queueBefore;
       long waited = awaitC2Queue(PACE_BUDGET_MILLIS);
       for (int round = 0; round < ROUNDS; round++) {
-        acc += gathers(gatherData, gatherIndex);
+        acc += gathers(ds, gatherData, gatherIndex);
         acc += ints(is, ia, ib, segment);
         acc += longs(ls, la, lb, segment);
         acc += doubles(ds, da, db, segment);
@@ -676,35 +676,30 @@ final class VarkaVectorTemplateWarmup {
       return acc;
     }
 
-    /** The double widths the gather is called at; see {@link #gathers}. */
-    private static final List<VectorSpecies<Double>> GATHER_SPECIES = List.of(
-        DoubleVector.SPECIES_64, DoubleVector.SPECIES_128, DoubleVector.SPECIES_256,
-        DoubleVector.SPECIES_512);
-
     /**
-     * The table lookup's gather (VARKA-774), called at every double width. Its index vector is an
-     * {@code IntVector} of the double species' {@code indexShape()}, half its width, so each width
-     * sends one more int class through the shared int templates ({@code fromArray}, {@code add},
-     * {@code lanewise}). With the preferred width alone, those templates' call sites see two
-     * receiver classes, the kernels' and the index's, and a wide kernel compiled then boxes in
-     * every loop and is released (the cause is read from the bisect, not from a JIT log: the
-     * gather alone fails, with or without the spill and the zero; the class is the bimorphic
-     * profile the working reading names). {@code VarkaKernelWarmupSuite}'s wide shape failed that
-     * way on one laptop at 16, 32 and 64 bytes of vector in every probe, and in the CI Build of
-     * #2248; with three classes it compiled in every probe. Three or more classes make the sites
-     * megamorphic, as the operator classes already do, and the kernel compiles; every width is
-     * called so that a host of any datapath sees at least three. A width the CPU cannot make
-     * throws and is skipped.
+     * The table lookup's gather (VARKA-774), called at the preferred double width and at each of
+     * the 128-, 256- and 512-bit ones. Its index vector is an {@code IntVector} of the double
+     * species' {@code indexShape()}, half its width, so each width sends one more int class
+     * through the shared int templates ({@code fromArray}, {@code add}, {@code lanewise}). With
+     * the preferred width alone those templates' call sites see two receiver classes, the
+     * kernels' and the index's, and a wide kernel compiled from that profile boxes in every loop
+     * and is released ({@code VarkaKernelWarmupSuite}'s wide shape pins this; the plan's note
+     * has the probes). Three or more classes make the sites megamorphic, as the operator classes
+     * already do. The three fixed widths give three index classes on a host of any datapath:
+     * the 64-bit species is not called, as its one lane builds no index vector. A host narrower
+     * than a width runs that call through the Vector API's non-intrinsic path, which still
+     * builds the index class; the catch only guards a call that fails.
      */
-    private static long gathers(double[] data, int[] index) {
+    private static long gathers(VectorSpecies<Double> preferred, double[] data, int[] index) {
       long acc = 0;
       for (int r = 0; r < THIN_CALLS_PER_ROUND; r++) {
-        for (VectorSpecies<Double> s : GATHER_SPECIES) {
-          try {
-            acc += (long) DoubleVector.fromArray(s, data, 0, index, 0).lane(0);
-          } catch (RuntimeException e) {
-            // A species this CPU cannot make is left cold.
-          }
+        try {
+          acc += (long) DoubleVector.fromArray(preferred, data, 0, index, 0).lane(0)
+              + (long) DoubleVector.fromArray(DoubleVector.SPECIES_128, data, 0, index, 0).lane(0)
+              + (long) DoubleVector.fromArray(DoubleVector.SPECIES_256, data, 0, index, 0).lane(0)
+              + (long) DoubleVector.fromArray(DoubleVector.SPECIES_512, data, 0, index, 0).lane(0);
+        } catch (RuntimeException e) {
+          // A gather that fails is left cold; it must not cut off the groups after it.
         }
       }
       return acc;
