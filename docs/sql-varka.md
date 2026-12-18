@@ -301,7 +301,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `TimestampNTZType` (`ntz`) | LONG | 53 | 52 | 0 | semantics 1 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 48 | 36 | 3 | semantics 9 | 0 | 49 |
 | `YearMonthIntervalType` (`ym`) | INT | 54 | 45 | 2 | semantics 7 | 1 | 51 |
-| `DayTimeIntervalType` (`dt`) | LONG | 57 | 46 | 2 | semantics 9 | 0 | 46 |
+| `DayTimeIntervalType` (`dt`) | LONG | 57 | 46 | 2 | semantics 9 | 0 | 48 |
 
 #### By family
 
@@ -1432,6 +1432,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `ym * x` | `interval` | `CAST(ym AS INT) * x > -2147483648.0D - 0.5D AND CAST(ym AS INT) * x < 2147483647.0D + 0.5D` | the double product, guarded to the doubles whose HALF_UP fits the int, truncated by D2I and stepped away from zero at a half; outside the guard, NaN and the infinities among it, the batch declines, as Spark raises | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `ym * f` | `interval` | `CAST(ym AS INT) * CAST(f AS DOUBLE) > -2147483648.0D - 0.5D AND CAST(ym AS INT) * CAST(f AS DOUBLE) < 2147483647.0D + 0.5D` | the float factor widened exactly, then the same rounding | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, other |
 | `ym * 0.5D` | `interval` | `ym BETWEEN INTERVAL '-178956970-8' YEAR TO MONTH AND INTERVAL '178956970-7' YEAR TO MONTH` | a literal factor, every odd month count a tie | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, other |
+| `dt * x` | `interval` | `if(dt IS NULL OR x IS NULL, NULL, try_multiply(dt, x) IS NOT NULL)` | the long count's double product, guarded to the doubles whose HALF_UP fits the long, truncated by D2L and stepped away from zero at a half; each row's own product is the bound (Spark's try_multiply is null where the row engine raises), as a batch of one row sees it | not emitted: a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
+| `dt * f` | `interval` | `if(dt IS NULL OR f IS NULL, NULL, try_multiply(dt, f) IS NOT NULL)` | the float factor widened exactly, then the same | not emitted: a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 | `ym / x` | `interval` | `CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN x = 0.0D THEN false ELSE CAST(ym AS INT) / x > -2147483648.0D - 0.5D AND CAST(ym AS INT) / x < 2147483647.0D + 0.5D END` | the double quotient, rounded to the months by HALF_UP; a zero divisor of either sign declines its batch | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `ym / f` | `interval` | `CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN CAST(f AS DOUBLE) = 0.0D THEN false ELSE CAST(ym AS INT) / CAST(f AS DOUBLE) > -2147483648.0D - 0.5D AND CAST(ym AS INT) / CAST(f AS DOUBLE) < 2147483647.0D + 0.5D END` | the float divisor widened exactly, then the same | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, other |
 
@@ -2011,11 +2013,11 @@ operands (a row counts once for each type it reads):
 | `bool` | 44 | 0 | 0 | 1 | 14 | 0 | 29 |
 | `byte` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `date` | 132 | 17 | 0 | 0 | 1 | 0 | 114 |
-| `dec` | 219 | 1 | 52 | 76 | 1 | 0 | 89 |
-| `double` | 145 | 0 | 0 | 1 | 12 | 0 | 132 |
-| `dt` | 53 | 2 | 0 | 11 | 0 | 0 | 40 |
-| `float` | 78 | 0 | 0 | 0 | 0 | 0 | 78 |
-| `int` | 220 | 14 | 0 | 7 | 6 | 1 | 192 |
+| `dec` | 200 | 1 | 52 | 76 | 1 | 0 | 70 |
+| `double` | 146 | 0 | 0 | 1 | 12 | 0 | 133 |
+| `dt` | 55 | 2 | 0 | 11 | 0 | 0 | 42 |
+| `float` | 79 | 0 | 0 | 0 | 0 | 0 | 79 |
+| `int` | 219 | 14 | 0 | 7 | 6 | 1 | 191 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 65 | 0 | 0 | 1 | 0 | 10 | 54 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
