@@ -36,7 +36,7 @@ CASE = re.compile(
 )
 ARMS = [
     ("vanilla Spark, stock codegen", "arm1"),
-    ("vfdlibm 0.3.2 VFdlibm.", "arm2"),
+    ("vfdlibm 0.3.", "arm2"),
     ("Varka kernel, the per-lane call", "arm3"),
     ("Varka kernel, the port inline", "arm4"),
 ]
