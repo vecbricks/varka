@@ -634,12 +634,17 @@ final class VarkaVectorTemplateWarmup {
         fa[i] = 0.5f * i - 1;
         fb[i] = i + 1;
       }
+      int[] gatherIndex = new int[ds.length()];
+      for (int i = 0; i < gatherIndex.length; i++) {
+        gatherIndex[i] = gatherIndex.length - 1 - i;
+      }
       MemorySegment segment = Arena.ofAuto().allocate(BYTES, 64);
       long acc = 0;
       queueBefore = c2QueueLengthNow();
       queuePeak = queueBefore;
       long waited = awaitC2Queue(PACE_BUDGET_MILLIS);
       for (int round = 0; round < ROUNDS; round++) {
+        acc += gathers(ds, da, gatherIndex);
         acc += ints(is, ia, ib, segment);
         acc += longs(ls, la, lb, segment);
         acc += doubles(ds, da, db, segment);
@@ -665,6 +670,23 @@ final class VarkaVectorTemplateWarmup {
         waited += awaitC2Queue(PACE_BUDGET_MILLIS - waited);
       }
       waitedMillis = waited;
+      return acc;
+    }
+
+    /**
+     * The table lookup's gather (VARKA-774). Its index vector is an {@code IntVector} of the
+     * double species' {@code indexShape()}, half its width, so the call sends a second int class
+     * through the shared int templates ({@code fromArray}, {@code add}, {@code lanewise}). It
+     * runs first in a round, before {@link #ints} can take those templates to a standalone C2
+     * compile that has seen only the preferred int class: a later new receiver deoptimises the
+     * compile and adds a decompile count to the template, which a wide kernel's compile sums once
+     * per inlined copy (VARKA-389, 8.4a).
+     */
+    private static long gathers(VectorSpecies<Double> s, double[] da, int[] gatherIndex) {
+      long acc = 0;
+      for (int r = 0; r < THIN_CALLS_PER_ROUND; r++) {
+        acc += (long) DoubleVector.fromArray(s, da, 0, gatherIndex, 0).lane(0);
+      }
       return acc;
     }
 
@@ -780,11 +802,6 @@ final class VarkaVectorTemplateWarmup {
       DoubleVector b = DoubleVector.fromArray(s, db, 0);
       VectorMask<Double> m = a.compare(VectorOperators.GT, b);
       VectorMask<Double> tail = s.indexInRange(0, s.length() / 2 + 1);
-      // The table lookup's gather (VARKA-774): an index map into the double array.
-      int[] gatherIndex = new int[s.length()];
-      for (int i = 0; i < gatherIndex.length; i++) {
-        gatherIndex[i] = gatherIndex.length - 1 - i;
-      }
       long acc = 0;
       for (int r = 0; r < THIN_CALLS_PER_ROUND; r++) {
         // The scalar forms are the ones the emitter calls (the magic division's floor); each is
@@ -797,9 +814,8 @@ final class VarkaVectorTemplateWarmup {
             + a.blend(Double.NaN, m).lane(0));
         // A hash reads a canonical double's bits as longs (VARKA-337).
         acc += a.viewAsIntegralLanes().lane(0);
-        // A table lookup (VARKA-774): the gather, and the per-lane form's zero vector.
-        acc += (long) (DoubleVector.fromArray(s, da, 0, gatherIndex, 0).lane(0)
-            + DoubleVector.zero(s).lane(0));
+        // The per-lane table lookup's zero vector (VARKA-774).
+        acc += (long) DoubleVector.zero(s).lane(0);
         for (Comparison op : DOUBLE_COMPARISONS) {
           acc += a.compare(op, b).toLong();
         }
