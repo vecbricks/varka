@@ -1313,12 +1313,18 @@ into A (72), B (64) and C (12). This part closes A and B. (Not 10.8's branch
   the arm of a cast within 18 digits does. A computed operand still declines (the cast
   compiler's "computed or boolean operand"): `VarkaDecimalPairSuite.bigintCastNullTestDeclines`
   expects that message now.
-* **C stays.** The forms that exceed the budget (12 as outputs, 6 of them under a comparison
-  too) are the chain-depth cap, a named residual.
+* **C stays, and widens.** The forms that exceed the budget are the chain-depth cap, a named
+  residual: the 12 outputs (6 of them under a comparison too) of 10.10, and, measured by this
+  part's sweep, the choices of a `TINYINT`, `SMALLINT` or `INT` column (`coalesce(a, i)`,
+  `CASE`, `nvl2`, `coalesce(a, y)`, `if(c, s, a)`) beside `DECIMAL(38, 37)` and `(38, 38)`: 10
+  more outputs and 10 more conditions a mode, 22 and 16 in all. Their tree holds the int lane
+  widened into the long chain, which keeps the cap of 16 (`VarkaEmitBudget.chainDepthCap`), and
+  they fuse at an explicit `maxChainDepth` of 64; a `BIGINT` head is one lane and takes 64.
 
 **The sweep** (`VarkaDecimalRescaleSweepSuite`) asserts it: the integral forms, as an output and
-under a comparison, decline only for the budget and only `a = i`, `i < a` and `BETWEEN i AND l`,
-12 outputs and 6 conditions a mode over the 32 types, which is C; `coalesce(a, i)`,
+under a comparison, decline only for the budget: `a = i`, `i < a` and `BETWEEN i AND l`, and the
+choices above at the two widest scales, 22 outputs and 16 conditions a mode over the 32 types,
+which is C; at every other type `coalesce(a, i)`,
 `coalesce(l, a)`, `CASE`, `nvl2`, `ifnull`, `if`, and the new `coalesce(a, y)` and
 `if(c, s, a)` over a `TINYINT` and a `SMALLINT` column fuse. Twelve coverage rows
 (`VarkaCoverageSuite.rescaleFamilies`: seven conditions and five values with an `INT`, `BIGINT`,
@@ -1333,9 +1339,7 @@ declined in all three modes) and the 18 rows of `casts_suites.tsv` (the same sou
 `DECIMAL(20, 5)` and `DECIMAL(38, 18)`, in the three suites) are expected to flip from declined to
 fused, with `casts.tsv`, the census, `coverage.json` and `emitted_bytes.json` after them;
 `VarkaCastMatrixSuite` fails on the stale `casts_fused.tsv` until `dev/varka_regen_generated.sh
---all` runs. The count of 12 and 6 declines is the measurement of 10.10's probe;
-the two new forms are not measured, and a form of them that declines for the budget at some
-type would fail the sweep.
+--all` runs. The counts of 22 and 16 are measured (the sweep, 18 December 2026).
 
 ## 11. 359a, the build plan (1 November 2026)
 
