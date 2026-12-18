@@ -556,17 +556,22 @@ public final class VarkaStripCallsSuite {
     }
   }
 
-  /** A null test over a call's condition: the shapes whose dense body skips what is under it. */
-  private static final Compare SIN_X_LT_Y = new Compare(CompareOp.LT, SIN_X, Y);
+  /**
+   * A null test over a call's condition: the shapes whose dense body skips what is under it (part
+   * 784f). Where the call is reached only there, part 784c's plan takes no strip
+   * ({@code Analysis.callsReachedDense}), so those shapes plan no plane; the last one also returns
+   * {@code sin(x)}, so its call is reached and keeps its plane.
+   */
+  private static final Compare SIN_X_LT_Y_DENSE = new Compare(CompareOp.LT, SIN_X, Y);
 
-  private static final List<Shape> NULL_TEST_SHAPES = List.of(
-      new Shape("isNull(sin(x) < y), a filter root", List.of(new IsNull(SIN_X_LT_Y)), 2, 1),
+  private static final List<Shape> DENSE_NULL_TEST_SHAPES = List.of(
+      new Shape("isNull(sin(x) < y), a filter root", List.of(new IsNull(SIN_X_LT_Y_DENSE)), 2, 0),
       new Shape("isNotNull(sin(x) < y), a filter root",
-          List.of(new IsNotNull(SIN_X_LT_Y)), 2, 1),
+          List.of(new IsNotNull(SIN_X_LT_Y_DENSE)), 2, 0),
       new Shape("if (isNull(sin(x) < y)) x else y",
-          List.of(new IfElse(new IsNull(SIN_X_LT_Y), X, Y)), 2, 1),
+          List.of(new IfElse(new IsNull(SIN_X_LT_Y_DENSE), X, Y)), 2, 0),
       new Shape("if (isNotNull(sin(x) < y)) x else y, and sin(x)",
-          List.of(new IfElse(new IsNotNull(SIN_X_LT_Y), X, Y), SIN_X), 2, 1));
+          List.of(new IfElse(new IsNotNull(SIN_X_LT_Y_DENSE), X, Y), SIN_X), 2, 1));
 
   @Test
   @DisplayName("a null test over a condition holding a call emits under stripCalls and answers the "
@@ -574,7 +579,7 @@ public final class VarkaStripCallsSuite {
       + "for the call")
   void nullTestOverCallCondition() {
     for (int lanes : new int[] {2, 4, 8}) {
-      for (Shape shape : NULL_TEST_SHAPES) {
+      for (Shape shape : DENSE_NULL_TEST_SHAPES) {
         var strip = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
             shape.columns(), 0, options(lanes, true)));
         var plain = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
