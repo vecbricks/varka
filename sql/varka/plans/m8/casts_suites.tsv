@@ -28,8 +28,8 @@ VarkaCastWithAnsiOffSuite	byte	bigint	TINYINT	BIGINT	legacy	fused
 VarkaCastWithAnsiOffSuite	byte	bool	TINYINT	BOOLEAN	legacy	fused	
 VarkaCastWithAnsiOffSuite	byte	byte	TINYINT	TINYINT	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	byte	dec	TINYINT	DECIMAL(10,0)	legacy	fused	
-VarkaCastWithAnsiOffSuite	byte	dec	TINYINT	DECIMAL(20,5)	legacy	declined	a decimal wider than 18 digits is row 359's
-VarkaCastWithAnsiOffSuite	byte	dec	TINYINT	DECIMAL(38,18)	legacy	declined	a decimal wider than 18 digits is row 359's
+VarkaCastWithAnsiOffSuite	byte	dec	TINYINT	DECIMAL(20,5)	legacy	fused	
+VarkaCastWithAnsiOffSuite	byte	dec	TINYINT	DECIMAL(38,18)	legacy	fused	
 VarkaCastWithAnsiOffSuite	byte	double	TINYINT	DOUBLE	legacy	fused	
 VarkaCastWithAnsiOffSuite	byte	float	TINYINT	FLOAT	legacy	fused	
 VarkaCastWithAnsiOffSuite	byte	int	TINYINT	INT	legacy	fused	
@@ -247,10 +247,10 @@ VarkaCastWithAnsiOffSuite	int	bool	INT	BOOLEAN	legacy	fused
 VarkaCastWithAnsiOffSuite	int	byte	INT	TINYINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	dec	INT	DECIMAL(10,0)	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	dec	INT	DECIMAL(2,0)	legacy	fused	
-VarkaCastWithAnsiOffSuite	int	dec	INT	DECIMAL(20,5)	legacy	declined	a decimal wider than 18 digits is row 359's
+VarkaCastWithAnsiOffSuite	int	dec	INT	DECIMAL(20,5)	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	dec	INT	DECIMAL(3,0)	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	dec	INT	DECIMAL(3,1)	legacy	fused	
-VarkaCastWithAnsiOffSuite	int	dec	INT	DECIMAL(38,18)	legacy	declined	a decimal wider than 18 digits is row 359's
+VarkaCastWithAnsiOffSuite	int	dec	INT	DECIMAL(38,18)	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	double	INT	DOUBLE	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	dt	INT	INTERVAL DAY	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	dt	INT	INTERVAL HOUR	legacy	fused	
@@ -287,8 +287,8 @@ VarkaCastWithAnsiOffSuite	short	bigint	SMALLINT	BIGINT	legacy	fused
 VarkaCastWithAnsiOffSuite	short	bool	SMALLINT	BOOLEAN	legacy	fused	
 VarkaCastWithAnsiOffSuite	short	byte	SMALLINT	TINYINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	short	dec	SMALLINT	DECIMAL(10,0)	legacy	fused	
-VarkaCastWithAnsiOffSuite	short	dec	SMALLINT	DECIMAL(20,5)	legacy	declined	a decimal wider than 18 digits is row 359's
-VarkaCastWithAnsiOffSuite	short	dec	SMALLINT	DECIMAL(38,18)	legacy	declined	a decimal wider than 18 digits is row 359's
+VarkaCastWithAnsiOffSuite	short	dec	SMALLINT	DECIMAL(20,5)	legacy	fused	
+VarkaCastWithAnsiOffSuite	short	dec	SMALLINT	DECIMAL(38,18)	legacy	fused	
 VarkaCastWithAnsiOffSuite	short	double	SMALLINT	DOUBLE	legacy	fused	
 VarkaCastWithAnsiOffSuite	short	float	SMALLINT	FLOAT	legacy	fused	
 VarkaCastWithAnsiOffSuite	short	int	SMALLINT	INT	legacy	fused	
@@ -377,8 +377,8 @@ VarkaCastWithAnsiOnSuite	byte	bigint	TINYINT	BIGINT	ansi	fused
 VarkaCastWithAnsiOnSuite	byte	bool	TINYINT	BOOLEAN	ansi	fused	
 VarkaCastWithAnsiOnSuite	byte	byte	TINYINT	TINYINT	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	byte	dec	TINYINT	DECIMAL(10,0)	ansi	fused	
-VarkaCastWithAnsiOnSuite	byte	dec	TINYINT	DECIMAL(20,5)	ansi	declined	a decimal wider than 18 digits is row 359's
-VarkaCastWithAnsiOnSuite	byte	dec	TINYINT	DECIMAL(38,18)	ansi	declined	a decimal wider than 18 digits is row 359's
+VarkaCastWithAnsiOnSuite	byte	dec	TINYINT	DECIMAL(20,5)	ansi	fused	
+VarkaCastWithAnsiOnSuite	byte	dec	TINYINT	DECIMAL(38,18)	ansi	fused	
 VarkaCastWithAnsiOnSuite	byte	double	TINYINT	DOUBLE	ansi	fused	
 VarkaCastWithAnsiOnSuite	byte	float	TINYINT	FLOAT	ansi	fused	
 VarkaCastWithAnsiOnSuite	byte	int	TINYINT	INT	ansi	fused	
@@ -532,9 +532,9 @@ VarkaCastWithAnsiOnSuite	int	bigint	INT	BIGINT	ansi	fused
 VarkaCastWithAnsiOnSuite	int	bool	INT	BOOLEAN	ansi	fused	
 VarkaCastWithAnsiOnSuite	int	byte	INT	TINYINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	int	dec	INT	DECIMAL(10,0)	ansi	fused	
-VarkaCastWithAnsiOnSuite	int	dec	INT	DECIMAL(20,5)	ansi	declined	a decimal wider than 18 digits is row 359's
+VarkaCastWithAnsiOnSuite	int	dec	INT	DECIMAL(20,5)	ansi	fused	
 VarkaCastWithAnsiOnSuite	int	dec	INT	DECIMAL(3,0)	ansi	fused	
-VarkaCastWithAnsiOnSuite	int	dec	INT	DECIMAL(38,18)	ansi	declined	a decimal wider than 18 digits is row 359's
+VarkaCastWithAnsiOnSuite	int	dec	INT	DECIMAL(38,18)	ansi	fused	
 VarkaCastWithAnsiOnSuite	int	double	INT	DOUBLE	ansi	fused	
 VarkaCastWithAnsiOnSuite	int	float	INT	FLOAT	ansi	fused	
 VarkaCastWithAnsiOnSuite	int	int	INT	INT	ansi	declined	unsupported expression
@@ -564,8 +564,8 @@ VarkaCastWithAnsiOnSuite	short	bigint	SMALLINT	BIGINT	ansi	fused
 VarkaCastWithAnsiOnSuite	short	bool	SMALLINT	BOOLEAN	ansi	fused	
 VarkaCastWithAnsiOnSuite	short	byte	SMALLINT	TINYINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	short	dec	SMALLINT	DECIMAL(10,0)	ansi	fused	
-VarkaCastWithAnsiOnSuite	short	dec	SMALLINT	DECIMAL(20,5)	ansi	declined	a decimal wider than 18 digits is row 359's
-VarkaCastWithAnsiOnSuite	short	dec	SMALLINT	DECIMAL(38,18)	ansi	declined	a decimal wider than 18 digits is row 359's
+VarkaCastWithAnsiOnSuite	short	dec	SMALLINT	DECIMAL(20,5)	ansi	fused	
+VarkaCastWithAnsiOnSuite	short	dec	SMALLINT	DECIMAL(38,18)	ansi	fused	
 VarkaCastWithAnsiOnSuite	short	double	SMALLINT	DOUBLE	ansi	fused	
 VarkaCastWithAnsiOnSuite	short	float	SMALLINT	FLOAT	ansi	fused	
 VarkaCastWithAnsiOnSuite	short	int	SMALLINT	INT	ansi	fused	
@@ -640,8 +640,8 @@ VarkaTryCastSuite	byte	bigint	TINYINT	BIGINT	try	fused
 VarkaTryCastSuite	byte	bool	TINYINT	BOOLEAN	try	fused	
 VarkaTryCastSuite	byte	byte	TINYINT	TINYINT	try	declined	unsupported expression
 VarkaTryCastSuite	byte	dec	TINYINT	DECIMAL(10,0)	try	fused	
-VarkaTryCastSuite	byte	dec	TINYINT	DECIMAL(20,5)	try	declined	a decimal wider than 18 digits is row 359's
-VarkaTryCastSuite	byte	dec	TINYINT	DECIMAL(38,18)	try	declined	a decimal wider than 18 digits is row 359's
+VarkaTryCastSuite	byte	dec	TINYINT	DECIMAL(20,5)	try	fused	
+VarkaTryCastSuite	byte	dec	TINYINT	DECIMAL(38,18)	try	fused	
 VarkaTryCastSuite	byte	double	TINYINT	DOUBLE	try	fused	
 VarkaTryCastSuite	byte	float	TINYINT	FLOAT	try	fused	
 VarkaTryCastSuite	byte	int	TINYINT	INT	try	fused	
@@ -796,9 +796,9 @@ VarkaTryCastSuite	int	bigint	INT	BIGINT	try	fused
 VarkaTryCastSuite	int	bool	INT	BOOLEAN	try	fused	
 VarkaTryCastSuite	int	byte	INT	TINYINT	try	fused	
 VarkaTryCastSuite	int	dec	INT	DECIMAL(10,0)	try	fused	
-VarkaTryCastSuite	int	dec	INT	DECIMAL(20,5)	try	declined	a decimal wider than 18 digits is row 359's
+VarkaTryCastSuite	int	dec	INT	DECIMAL(20,5)	try	fused	
 VarkaTryCastSuite	int	dec	INT	DECIMAL(3,0)	try	fused	
-VarkaTryCastSuite	int	dec	INT	DECIMAL(38,18)	try	declined	a decimal wider than 18 digits is row 359's
+VarkaTryCastSuite	int	dec	INT	DECIMAL(38,18)	try	fused	
 VarkaTryCastSuite	int	double	INT	DOUBLE	try	fused	
 VarkaTryCastSuite	int	float	INT	FLOAT	try	fused	
 VarkaTryCastSuite	int	int	INT	INT	try	declined	unsupported expression
@@ -828,8 +828,8 @@ VarkaTryCastSuite	short	bigint	SMALLINT	BIGINT	try	fused
 VarkaTryCastSuite	short	bool	SMALLINT	BOOLEAN	try	fused	
 VarkaTryCastSuite	short	byte	SMALLINT	TINYINT	try	fused	
 VarkaTryCastSuite	short	dec	SMALLINT	DECIMAL(10,0)	try	fused	
-VarkaTryCastSuite	short	dec	SMALLINT	DECIMAL(20,5)	try	declined	a decimal wider than 18 digits is row 359's
-VarkaTryCastSuite	short	dec	SMALLINT	DECIMAL(38,18)	try	declined	a decimal wider than 18 digits is row 359's
+VarkaTryCastSuite	short	dec	SMALLINT	DECIMAL(20,5)	try	fused	
+VarkaTryCastSuite	short	dec	SMALLINT	DECIMAL(38,18)	try	fused	
 VarkaTryCastSuite	short	double	SMALLINT	DOUBLE	try	fused	
 VarkaTryCastSuite	short	float	SMALLINT	FLOAT	try	fused	
 VarkaTryCastSuite	short	int	SMALLINT	INT	try	fused	
