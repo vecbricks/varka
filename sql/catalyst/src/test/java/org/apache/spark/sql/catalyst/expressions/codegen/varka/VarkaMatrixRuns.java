@@ -350,10 +350,38 @@ public final class VarkaMatrixRuns {
     return magic ? "2.0E15" : "9.0E18";
   }
 
-  /** {@code domain}, recorded at the defaults' bound, with this run's ({@code BASE}'s) bound. */
-  public static String atRunBigintCastBound(String domain) {
-    return domain.replace(bigintCastBound(CREDIT), bigintCastBound(credited(BASE)));
+  /**
+   * A day-time interval's whole-second bound under {@code o}, for a row that converts its
+   * microseconds to a double: inside MAGIC's 2^51-microsecond window (2.2E9 seconds), or past
+   * every interval (the long's 9.2E12 seconds).
+   */
+  public static String intervalSecondsBound(VarkaEmitOptions o) {
+    boolean magic = o.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC;
+    return magic ? "2.2E9" : "9.3E12";
   }
+
+  /**
+   * {@code domain}, recorded at the defaults' bounds, with this run's ({@code BASE}'s) bounds:
+   * the BIGINT cast's and the interval's seconds.
+   */
+  public static String atRunBigintCastBound(String domain) {
+    String at = domain.replace(bigintCastBound(CREDIT), bigintCastBound(credited(BASE)));
+    if (credited(BASE).wideConversionForm() != VarkaEmitOptions.WideConversionForm.MAGIC) {
+      return at;
+    }
+    // The day-time product's recorded domain is Spark's; under MAGIC the bounded L2D tests the
+    // count first, whatever the factor holds, and the D2L the product: the count's bound stands
+    // alone, so a count past the window beside a null factor is outside, not unknown.
+    String b = intervalSecondsBound(credited(BASE));
+    return DT_PRODUCT.matcher(at).replaceAll(m -> java.util.regex.Matcher.quoteReplacement(
+        "CAST(dt AS BIGINT) BETWEEN -" + b + " AND " + b + " AND if(dt IS NULL OR " + m.group(1)
+            + " IS NULL, NULL, try_multiply(dt, " + m.group(1) + ") IS NOT NULL AND CAST("
+            + "try_multiply(dt, " + m.group(1) + ") AS BIGINT) BETWEEN -" + b + " AND " + b
+            + ")"));
+  }
+
+  private static final java.util.regex.Pattern DT_PRODUCT = java.util.regex.Pattern.compile(
+      "if\\(dt IS NULL OR (\\w+) IS NULL, NULL, try_multiply\\(dt, \\1\\) IS NOT NULL\\)");
 
   /**
    * Whether {@code reason} is the kernel plan's refusal of a conversion at the unknown level.
@@ -433,6 +461,29 @@ public final class VarkaMatrixRuns {
         // A per-lane math call is unrolled over the double lanes, so it needs them baked too.
         || (reason.startsWith(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL)
             && Lane.emitLanes(options, Lane.DOUBLE) == 0);
+  }
+
+  /**
+   * Whether {@code options} or this JVM explain a decline the compiler gave as {@code reason}
+   * for a function that fuses only as its port, with no per-lane call to keep (row 751's
+   * {@code hypot}): {@code mathPortHypot} off, {@code cse} off, {@code methodByteBudget} 0 or an
+   * explicit {@code maxChainDepth} (the port with its operands does not fit the budgets),
+   * {@code lanesOverride} at two 64-bit lanes or fewer, where the port's blends would box, or a
+   * JVM other than JDK 25. A host whose 64-bit masks fall back is the compile's admission, which
+   * these suites leave off. The row engine answers such a row, so a pool that draws the rows
+   * fusing alone leaves it out, as {@link #isUnbakedWidthDecline} leaves out a narrow value. The
+   * same reason under options that explain none of it is not explained, so a test that admits it
+   * there still fails.
+   */
+  public static boolean isPortOnlyDecline(VarkaEmitOptions options, String reason) {
+    return (reason.contains("hypot fuses only as its port") && !options.mathPortHypot())
+        || (reason.contains("hypot's port needs cse") && !options.cse())
+        || (reason.contains("hypot's port does not fit the budgets")
+            && (options.methodByteBudget() == 0 || options.maxChainDepth() != 0))
+        || (reason.contains("hypot's port would box")
+            && options.lanesOverride() != 0 && options.lanesOverride() <= 2)
+        || (reason.contains("hypot's port is Spark's bits on JDK 25 only")
+            && !VarkaMathPort.hypotAnswersSparksCall());
   }
 
   // ---------------------------------------------------------------------------------------------
