@@ -390,6 +390,14 @@ runs, and nothing above is rewritten to match them.
 * The template warm-up gained `IntVector.intoArray` (the spill), the indexed
   `DoubleVector.fromArray` (the gather) and `DoubleVector.zero` (the per-lane form's start):
   `VarkaWarmupReachSuite` named the first two at 0 calls in the Build of #2248.
+  The gather alone released `VarkaKernelWarmupSuite`'s wide shape in #2248's Build: on the laptop
+  the shape was released in every probe with the gather (sbt twice, direct probes at 16, 32 and
+  64 bytes) and compiled in the two runs without it, with or without the spill and the zero.
+  Its half-width index class is a second receiver class in the shared int templates. The warm-up
+  now calls the gather at the preferred width and at 128, 256 and 512 bits, three or more index
+  classes on every host (the 64-bit species builds no index vector), and the shape compiled in
+  every probe at the three widths and in the three suites' sbt run
+  (`VARKA-389.md` 8.4a is the mechanism's family).
 
 *16 December 2026, part 774c built* (branch `varka-774c`, on `varka-774a2`): the harness arms,
 no committed run yet (the EPYC runs are dispatched on the pull request, `774c-dispatch.txt`).
