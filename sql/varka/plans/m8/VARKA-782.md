@@ -89,5 +89,12 @@ sections say what exactness costs and what carries over. Owed before publication
 `[OWED]` line: `stripCalls` on by default (#2241), a rerun of the three EPYC hosts after #2241's
 plane layout, and a Neoverse N2 run of the strip with `atan2` as vector code.
 
+*18 December 2026:* by the owner's word, the draft leads with row 774's exact vector `sin` and
+`cos` (a new third step, Figure 6, `fig87-exact-vector-sin-cos.py`, a stub that stops until the
+master rerun's `-774` files are committed), says `atan2` stays a per-lane call, and compares the
+strip with the Arm N2 run of #2254. The `stripCalls` default (#2241) is held until 774 ships, so
+its owed items are gone. Owed, in the draft's `[OWED]` line: the rerun on master after 774 merges
+(the 774 numbers are diagnostic, on an old base) and #2254's file on master.
+
 Done when: published; every number from a committed file; the `[OWED]` markers resolved by the
 five runs above; the address recorded in row 782.

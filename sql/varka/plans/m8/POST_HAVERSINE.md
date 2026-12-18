@@ -3,9 +3,10 @@
 We compiled a query people really run, the great-circle distance between two points, into SIMD
 code that works on eight rows at a time. On a 512-bit AMD EPYC server it took about one and a half
 times as long per row as the plain Java that Spark generates for the same query. Two changes in
-how our code calls `Math.sin` and its relatives turned that around: it now takes a little over
-half of Spark's time, and every row still has exactly the bits Spark returns. This post is about
-why vector code lost to a row-at-a-time loop, and what fixed it.
+how our code calls `Math.sin` and its relatives turned that around, and a third, a vector `sin`
+and `cos` that returns `Math`'s bits, finished it: Varka now takes under half of Spark's time on
+the EPYC servers (OWED, see the end), and every row still has exactly the bits Spark returns. This
+post is about why vector code lost to a row-at-a-time loop, and what fixed it.
 
 Varka is our fork of Apache Spark that compiles SQL expressions into Java Vector API code
 ([vecbricks/varka](https://github.com/vecbricks/varka)). Its rule is that a query returns the same
@@ -17,10 +18,10 @@ bits with Varka as without it, so every speedup below keeps Spark's answer on ev
 > - Our first vector code made the calls one after another, each waiting for the last, and lost
 >   to Spark's own generated code on both x86 servers we tried, by up to one and a half times.
 > - Two fixes: keep the calls independent, then give them loops of their own outside the vector
->   loop. Varka is now about 1.8 to 1.9 times as fast as Spark on two AMD EPYC servers, bit for
->   bit.
+>   loop. Varka was then about 1.8 to 1.9 times as fast as Spark on two AMD EPYC servers.
 > - Giving up exactness would buy more, four to eleven times, but one row in seven would change.
->   We keep the bits; what is left is a vector `sin` and `cos` that gives Spark's answers.
+>   Instead we ported the JVM's own `sin` and `cos` to vector code, keeping Spark's bits: 2.0 to
+>   2.4 times as fast as Spark on the EPYC servers (OWED).
 
 ## A query people really run
 
@@ -79,8 +80,8 @@ project_value_48 = java.lang.Math.atan2(
 Five calls to `Math` a row (`s2` is a second `sin` of the same shape). On x86 the JVM runs `sin`
 and `cos` as Intel's hand-tuned library routines. The calls of one row do not depend on those of
 the next, so the CPU, which runs instructions out of order, overlaps consecutive calls. Spark takes
-about 90 ns a row on the EPYC 7763 and 56 to 70 ns on the EPYC 9V45; the 9V45 cloud machines
-differ from run to run, so every comparison below is made within one run.
+about 90 ns a row on the EPYC 7763 and 56 to 70 on the EPYC 9V45, whose cloud machines differ from
+run to run, so every comparison below is made within one run.
 
 ## Our first kernel was slower
 
@@ -89,13 +90,11 @@ eight rows per step, one row in each *lane* of a vector register. The arithmetic
 became vector instructions. Java has no vector `sin` that returns `Math.sin`'s bits, so the five
 calls stayed `Math` calls inside the kernel, one for each lane. Every row matched Spark's bits.
 
-It was slower on both x86 servers, and by more as the vectors got wider. On the 7763, at four
-lanes, it took about a fifth longer than Spark. On the 9V45 it took about a third longer at four
-lanes and about one and a half times as long at eight. On the Arm Neoverse N2, at two lanes, it
-was level. Computing `atan2` in vector code instead, with a port of the fdlibm library's `atan2`
-that gives the same bits, removed one call a lane and helped, but did not turn the loss around.
-
-The trend with the lane count is the clue.
+It was slower on both x86 servers, and by more as the vectors got wider: a fifth longer than
+Spark on the 7763 at four lanes, a third longer on the 9V45 at four and one and a half times as
+long at eight. On the Arm Neoverse N2, at two lanes, it was level. A port of fdlibm's `atan2`
+that gives the same bits removed one call a lane but did not turn the loss around. The trend
+with the lane count is the clue.
 
 ## Why: the calls waited for each other
 
@@ -118,11 +117,10 @@ are independent and the CPU overlaps them (Figure 2).
 every read comes from the untouched source vector.*
 
 It was not the number of calls (five a row in both), not the library (the same routines) and not
-memory allocation (none). A small probe on a laptop showed the chain at work: at four lanes the
-chained form ran 1.4 to 1.8 times as long as a plain loop of the same calls, and the same code
-with independent reads 0.85 to 1.1 times. Wider vectors make longer chains, which is the trend
-above. Laptop timings are noisy, about 25 percent, so these show the mechanism rather than
-measure it.
+memory allocation (none). A laptop probe showed the chain at work: at four lanes the chained form
+ran 1.4 to 1.8 times as long as a plain loop of the same calls, and the same code with independent
+reads 0.85 to 1.1 times. Wider vectors make longer chains, which is the trend above. Laptop
+timings are noisy, about 25 percent, so these show the mechanism rather than measure it.
 
 ## The first fix: read every lane from the source
 
@@ -145,12 +143,10 @@ against 90); the two-lane Arm host, a Neoverse N2 both times, from 0.95 (80 agai
 against 84).*
 
 The kernel now beats Spark's own code on both EPYC servers at every vector width we ran, by about
-1.4 to 1.55 times. With `atan2` in vector code too, which Varka now does by default, it reaches
-about 1.5 times on the 7763 and 1.8 times on the 9V45 at 512 bits. The fix is not haversine's
-alone: every per-lane call gets it, and in our benchmark of the hyperbolic functions the per-lane
-`tanh` went from about 26 to 14 ns a row on the 7763 and from 22 to under 9 on the 9V45.
-
-On the Arm server, a Neoverse N2 with two lanes, the fix moves less, from 0.95 of Spark's time
+1.4 to 1.55 times; with `atan2` in vector code too, which Varka does by default, about 1.5 times
+on the 7763 and 1.8 on the 9V45 at 512 bits. The fix is not haversine's alone: every per-lane
+call gets it, and the per-lane `tanh` went from about 26 to 14 ns a row on the 7763 and from 22 to
+under 9 on the 9V45. On the two-lane Arm Neoverse N2 the fix moves less, from 0.95 of Spark's time
 to 0.89: a two-lane vector has a chain of at most two calls, so there is little to unchain.
 
 ## The second fix: calls in loops of their own
@@ -181,7 +177,7 @@ The middle loop is the shape the CPU likes best: independent calls, back to back
 own row loop. The arithmetic around the calls stays vector code, and each row still calls the
 same function on the same value, so the bits do not change. A call whose argument needs another
 call's result, like `atan2` when it is a call, waits for a second round. Varka builds this form
-under the option `stripCalls` (Figure 4).
+under the option `stripCalls`, which is not yet its default (Figure 4).
 
 ![Two fixes, server by server](figures/svg/fig86-two-fixes-by-host.svg)
 
@@ -192,13 +188,19 @@ fix, and the second fix with `atan2` also in vector code (Varka's default for `a
 Neoverse N2 has no run of that last form.*
 
 With both fixes Varka takes a little over half of Spark's time on both EPYC servers: about 1.8
-times as fast on the 7763 and 1.8 to 1.9 times on the 9V45. Before building the second fix we
-wrote its loops by hand, with all three functions as calls, as a target. Against the generated
-form with `atan2` also a call, the hand-written loops are within 2 percent on the 9V45 at 512 bits
-and about 3 percent at 256 bits, but about a fifth faster on the 7763, a gap we have not explained
-yet; there, computing `atan2` in vector code wins most of it back.
+times as fast on the 7763 and 1.8 to 1.9 times on the 9V45. As a target we had written the
+second fix's loops by hand, all three functions as calls. They are the best that scalar calls
+can do, and the generated form comes within 3 percent of them on the 9V45, though not on the 7763,
+where they are a fifth faster.
 
-## What exactness costs
+## The third step: Math's own sin and cos in vector code
+
+After the strip, what is left is the four `sin` and `cos` calls a row, still scalar. The Vector
+API has vector `sin`, `cos` and `atan2`, and a hand-written kernel that uses them runs about four
+times as fast as Spark on the 7763 and eleven times on the 9V45 at 512 bits. But they are
+different functions: one row in seven comes out different from Spark's answer, in its last few
+bits (Figure 5, red). A query whose digits change when Varka is switched on would be a bug in
+Varka, so we do not use them.
 
 ![How far each fix went](figures/svg/fig85-how-far-each-fix-could-go.svg)
 
@@ -207,23 +209,40 @@ run. Orange is the kernel before the first fix, blue the first fix, green the se
 second fix's loops written by hand, with all three functions as calls. Every bar but the red one
 gives Spark's bits on every row.*
 
-What is left is the four `sin` and `cos` calls themselves. The Vector API has vector `sin`, `cos`
-and `atan2`, and a hand-written kernel that uses them runs about four times as fast as Spark on the
-7763 and eleven times on the 9V45 at 512 bits. But they are different functions: one row in seven
-comes out different from Spark's answer, in its last few bits (Figure 5, red). A query whose
-digits change when Varka is switched on would be a bug in Varka, so we do not use them.
+What we need is a vector `sin` and `cos` that computes what Spark's do, operation by operation.
+On x86 the JVM's are Intel's library routines, which use only separately rounded adds,
+subtracts and multiplies, with no fused multiply-add, so the same operations in the same order on
+a vector give the same bits. Intel's BSD-licensed copy of the routines gave `Math`'s bits on all
+5,242,896 inputs we tried for each function, and row 774 ports it to the Vector API. The port
+checks itself against `Math` when the compiler starts and steps aside if they disagree, since a
+later JDK may change its routines.
 
-To have the speed and the bits, a vector `sin` and `cos` must compute exactly what Spark's do,
-operation by operation. On x86 Spark's are Intel's library routines, of which a BSD-licensed copy
-exists, and porting that copy to the Vector API is the step we are working on now.
+The kernel with the port, `atan2` still a per-lane call, is the fastest form that gives Spark's
+bits: 2.0 times as fast as Spark on the 7763, 2.3 on the 9V45 at 256 bits and 2.4 at 512 bits
+(OWED, Figure 6). It also beats the hand-written strip of `Math` calls, 23 ns a row against 30
+on the 9V45, and ties it on the 7763. One call a row is left, and it stays: a kernel with every
+port, `atan2`
+too, tied the 9V45 at 256 bits and lost on the 7763, even with the size caps lifted.
+
+![Exact vector sin and cos, host by host](figures/svg/fig87-exact-vector-sin-cos.svg)
+
+*Figure 6 (OWED: drawn by `figures/fig87-exact-vector-sin-cos.py` from the master rerun's files;
+no SVG yet). Time a row over stock Spark's in the same run, on each EPYC server: the first fix,
+the hand-written loops, and the kernel with the exact `sin` and `cos`.*
+
+On Arm the port does not apply: HotSpot's `sin` and `cos` there are fused-multiply-add routines,
+so their bits are not reachable by vector code of this kind, and the best exact form stays the
+strip. On the Neoverse N2, with `atan2` in vector code, it takes 57 ns a row against 58 for the
+hand-written loops and 83 for Spark, 1.46 times as fast (OWED until the run's file is on master).
 
 ## What carries over
 
 Haversine is not special. Any expression that calls a library function with no exact vector form
-runs that call once per lane inside vector code, and both fixes live in the code generator, not
+runs that call once per lane inside vector code, and the fixes live in the code generator, not
 in a haversine special case: the first applies to every such call, the second to the calls in the
-kernel's main loop. The lesson is broader than Varka: vector code is only as fast as the scalar
-work it cannot vectorize, so keep that work independent, and keep it out of the vector loop.
+kernel's main loop, the third to every `sin` and `cos`. The lesson is broader than Varka: vector
+code is only as fast as the scalar
+work it cannot vectorize, so keep that work independent and out of the vector loop.
 
 ## How these were measured
 
@@ -261,18 +280,20 @@ hyperbolic rows are `VarkaHyperbolicPortBenchmark` runs 49459935481 (7763) and 4
 against its earlier files.
 
 The baseline is Spark's `UnsafeProjection` over the same Catalyst tree in the same build, which is
-the Java Spark generates for a projection and calls `Math`. The code excerpt above is different: it
-is the `debugCodegen()` output of the same expression, read from a Parquet file, on a separate
-vanilla Spark 5.0.0-SNAPSHOT build (`spark-catalyst_2.13-5.0.0-SNAPSHOT.jar`, checkout
-`d95f1e070bc`), not the benchmarked build; the real code also tests each column for null, and the
-excerpt drops those tests. The two-line Java equivalents are the change to the emitter's per-lane
-call (`emitMathLaneCall`) written as the Java it makes, checked against `javap -c -p` of the class
-the emitter writes for `sin(x)` over a `DOUBLE` column at 256 bits. The laptop probe is in
+the Java Spark generates for a projection and calls `Math`. The code excerpt above is the
+`debugCodegen()` output of the same expression on a separate vanilla Spark 5.0.0-SNAPSHOT build
+(checkout `d95f1e070bc`); the real code also tests each column for null, and the excerpt drops
+those tests. The two-line Java equivalents are the emitter's per-lane call (`emitMathLaneCall`)
+written as the Java it makes, checked against `javap -c -p`. The laptop probe is in
 `results/VARKA-789-chained-lane-calls.md`. The three-loop outline is the idea, not the generated
-code, which keeps the arguments in planes of the kernel's scratch memory and walks each chunk in one
-stage for each level of nested calls.
+code, which keeps the arguments in planes of the kernel's scratch memory.
 
-[OWED: `stripCalls` turns on by default with #2241; the post then calls the second fix Varka's
-default. After #2241, whose plane layout changes the strip's timing, a rerun of the three EPYC
-hosts for Table 1 and Figures 4 and 5, and a Neoverse N2 run of the second fix with `atan2` in
-vector code.]
+[OWED: rerun on master after 774 merges. The 2.0, 2.3 and 2.4 times, the 23 against 30 ns and the
+tie on the 7763 come from diagnostic runs on an old base (draft PR #2248; scratch, not committed:
+7763 97 ns for Spark against 48, 9V45 at 256 bits 59 against 25, at 512 bits 56 against 23).
+Figure 6 (`fig87`) and a Table 1 column for the port take their values from that rerun's committed
+files on the three EPYC hosts, which also refreshes Table 1 and Figures 4 and 5. The `atan2` remark
+rests on scratch runs (109 against 107 ms at 256 bits on the 9V45, 274 against 205 on the 7763).
+The Neoverse N2 numbers are in PR #2254's file `VarkaHaversineBenchmark-jdk25-runner-arm-784c-
+results.txt` (branch `varka-784c-results`); quote them with their run once it is on master, and
+Figure 4 gains the N2's `atan2` bar. No form is called Varka's default until #2241 ships.]
