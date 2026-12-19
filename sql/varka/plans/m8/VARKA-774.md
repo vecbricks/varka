@@ -431,15 +431,70 @@ Read off the dry runs (laptop, 256 and 512 bits; not measurements):
   26 MB at 512) on the one-in-64 and every-row-special classes**, which hold `Math` finish
   lanes: the blended finish boxes on a vector with a flagged lane. That is what 774b's shape
   dispatch is for, and 774d's rule would fail the port on those classes until it lands.
-* Risk 3 came true: the kernel with all five ports (four `sin` and `cos`, one `atan2`) is
-  9,570 bytes in its masked loop, over the 8,000-byte method budget, so the compile keeps the
-  `atan2` call and the all-port haversine arms are left out with a note. The arms that run are
+* The kernel with all five ports (four `sin` and `cos`, one `atan2`) keeps the `atan2` call at
+  the defaults, so the all-port haversine arms are left out with a note. The arms that run are
   the `sin` and `cos` ports with the `atan2` call; the prediction of 24 to 40 ns for all ports
-  cannot be measured before row 776.
+  cannot be measured before row 776. *This bullet first said the cause was the 8,000-byte method
+  budget (a 9,570-byte masked loop); the 774b ceiling runs below correct it: the cause is the
+  ports' chain-depth cap.*
 * The `stripCalls` arms (existing and new) were not taken in the dry run (scratch of 0 bytes a
   row on this base), so they are left out there as well.
 
 Section 6.1's predictions stay unscored until the runs are committed.
+
+*16 December 2026, part 774b built* (branch `varka-774b`, on `varka-774c`): the shape dispatch of
+row 760's form for the finish, behind `mathPortDispatch` as `sinh`'s is (no new option, no new
+mechanism).
+
+* `VarkaMathIntelSinCos.dispatched` and `VarkaMathPort.sinCosDispatched`: the body is the main
+  path alone in every lane (no tiny arms), and the one-operand `MathFinish` takes the lanes
+  outside `2^-252 <= |x| < 90112` (the tiny arms, zero and subnormals included, NaN and the
+  infinities) to `Math.sin` or `Math.cos`, which the finish makes only where such a lane is. The
+  condition is two compares joined by `Or`. The bits are the blended port's and `Math`'s: the
+  only lanes that move are the tiny ones, which become the call.
+* `VarkaMathCompiler.dispatches` generalizes from `sinh` to `sin` and `cos` (so `sec` and `csc`):
+  under `mathPortDispatch`, with or without their own flag, where the options bake a double lane
+  count. Unlike `sinh` it has no `convertsFallBack()` gate: the reduction is `D2I` and `I2D`,
+  which x86 has at every level, so `isa=avx2` dispatches (a test compiles at `UseAVX` 2 and 3).
+* What the dry runs showed, which corrects 774c's reading. The 24 to 36 MB a pass on the
+  special classes of 774c's dry runs were a harness artefact: the dry run settled a kernel on the
+  ordinary class alone, so a kernel whose finish holds a rare-lane branch carried it as a trap
+  and the first special lane deoptimized it into the interpreter, which boxes. With each class
+  settled before its allocation is read (this part's change to the dry run), the laptop's 256-bit
+  dry run reads 0 B on all four classes for the call, the blended port and the dispatched port
+  alike; `VarkaSinCosPortSuite`'s sampler (20,000 warm batches) read 0 B for the blended port
+  before this part. The dispatch is therefore not what removes an allocation; what it changes is
+  the body: the main path alone, no tiny arms, so a tiny or zero lane is a call. Whether that is
+  faster on the special classes is for 774c's EPYC runs, with `-Dvarka.bench.blendedSinCos=true`
+  as the before arm. CI's Build and option matrix verify the part; no local suite ran after the
+  last edit, and the 512-bit and `isa=avx2` dry runs were not taken.
+
+*18 December 2026, why the all-port kernel keeps the `atan2` call* (part 774b's ceiling arms,
+`VarkaHaversineBenchmark`, the budget-lifted all-port kernel): what declines the `atan2` port in
+the kernel with the `sin` and `cos` ports is the ports' chain-depth cap of 64
+(`VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH`), which the port gate checks first. The `atan2` port alone
+is 49 levels over operands that hold the `sin` and `cos` ports, so the tree passes 64 before any
+method is sized. The all-port kernel the first dry run measured, 9,570 bytes in its masked loop
+(how that build got past the cap is not recorded), is over the 8,000-byte method budget too, so
+lifting the cap alone would meet the budget next; no run lifts one limit alone. Prediction 4
+(section 6.1, the kernel stays under 8,000 bytes) is scored by this: with the cap lifted the
+kernel is over it, and what row 776's chain would have to fit is both limits. The arm is built
+with `withMethodByteBudget(1 << 20)` and `withMaxChainDepth(256)`, and timed only on a JVM with
+`-XX:-DontCompileHugeMethods`, since a method over 8,000 bytes is otherwise never compiled. It is
+a ceiling, not a setting.
+
+The runs (vecbricks/varka benchmark runs on #2248): the all-port kernel with the depth cap and
+the budget lifted against the `sin` and `cos` ports with the `atan2` call.
+
+| run | host | all ports, lifted (ms) | `sin`/`cos` ports and `atan2` call (ms) |
+| --- | --- | ---: | ---: |
+| 50182671202 | EPYC 7763 | 274 ms | 205 ms |
+| 50187436896 | EPYC 9V45, 512 bits (noisy) | 258 ms | 96 ms |
+| 50184199750 | EPYC 9V45, 256 bits | 109 ms | 107 ms |
+
+The all-port kernel is no faster on any host and slower on two, so `atan2` stays a per-lane call
+beside the `sin` and `cos` ports, which is what row 774 ships (the owner's decision of 18 December
+2026); the cap is not raised for it.
 
 *18 December 2026, the warmed sin and cos allocation test moved to row 795.* By the owner's word
 of 18 December (as for #2230's and #2233's tests), `VarkaSinCosPortSuite`'s "a warmed sin or cos
@@ -458,3 +513,5 @@ Only the `SIN WINDOW` result of that run is recorded here: the every-row-special
 not, so the per-lane-call lanes of sin and cos have no allocation guard until row 795 restores the
 test. Row 795's text does not yet list it among its held-back tests; its next edit adds
 `VarkaSinCosPortSuite.allocatesNothing`, kept at `35dd8c6ca51`, and counts it in "Done when".
+In 774b the moved test also ran the dispatched form (`forms(fn)`) and the `ONE_IN_64` shape; that
+version is at `62164e0a475` (774b's head before this move).

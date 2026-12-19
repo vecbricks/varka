@@ -1178,7 +1178,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     }
     if (fn.intel()) {
       String line = name + "(form): arm 4 is VarkaMathPort." + name + ", Intel's algorithm "
-          + "(VARKA-774), behind mathPort" + Character.toUpperCase(name.charAt(0))
+          + "(VARKA-774) as its shape-dispatched form (the compiler's under mathPortDispatch), "
+          + "behind mathPort" + Character.toUpperCase(name.charAt(0))
           + name.substring(1) + ", off by default until row 774d decides it; the oracle is "
           + "Math." + name + ", which is Intel's stub on an x86 JDK 25 and the port is built "
           + "only there";
@@ -1769,8 +1770,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
         case LOG1P -> port.log1p(x);
         case POW -> port.pow(x, y);
         case HYPOT -> port.hypot(x, y);
-        case SIN -> port.sin(x);
-        case COS -> port.cos(x);
+        case SIN -> BLENDED_SIN_COS ? port.sin(x) : port.sinCosDispatched(MathFn.SIN, x);
+        case COS -> BLENDED_SIN_COS ? port.cos(x) : port.sinCosDispatched(MathFn.COS, x);
         case SINH -> port.sinh(x);
         case COSH -> port.cosh(x);
         case TANH -> port.tanh(x);
@@ -2210,6 +2211,17 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
                 + portResult.text());
           }
           for (Inputs in : fnClasses) {
+            // Settle on each class: a kernel with a rare-lane path (the finish of sin, cos and
+            // pow) compiled on the ordinary class holds that path as a trap, and the first
+            // special lane deoptimizes it into the interpreter, which boxes until C2 returns.
+            // That is a warm-up cost, not the steady code's allocation the reading is of.
+            if (in != fnClasses.get(0)) {
+              b.fill(in);
+              if (call != null) {
+                settle(call, passes);
+              }
+              settle(port, passes);
+            }
             int differ = checkBits(fn, sparks.get(f), b, call, port, shape,
                 portResult.settled(), emitted, in);
             System.out.println("dry run, " + title(fn) + ", " + in.label() + ": "
@@ -2352,6 +2364,12 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     chosen.sort(null);
     return chosen;
   }
+
+  /**
+   * {@code -Dvarka.bench.blendedSinCos=true} builds arm 4 of {@code sin} and {@code cos} as the
+   * blended port, the form before the shape dispatch (VARKA-774b), for a before-and-after run.
+   */
+  private static final boolean BLENDED_SIN_COS = Boolean.getBoolean("varka.bench.blendedSinCos");
 
   /** The system property that limits a run to some functions ({@link #selected}). */
   static final String FUNCTIONS_PROPERTY = "varka.bench.functions";

@@ -589,6 +589,33 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
+  @DisplayName("under mathPortDispatch sin and cos compile to the finish of the main path alone "
+      + "at every x86 level, UseAVX 2 included, with or without their own flag")
+  void dispatchSelectsSinCosFinish() {
+    for (MathFn fn : List.of(MathFn.SIN, MathFn.COS)) {
+      assumeTrue(VarkaMathPort.answersSparksCall(fn), fn + "'s port is not exact here");
+      assumeTrue(VarkaMathPort.bakesCallLanes(portBase()), "no baked double lane count");
+      String sql = name(fn) + "(x)";
+      for (boolean own : new boolean[] {false, true}) {
+        for (int level : new int[] {2, 3}) {
+          VarkaEmitOptions on = flagOn(portBase(), fn, own).withMathPortDispatch(true)
+              .withUseAVX(level);
+          CompiledVarkaProjection p = compiled(sql, on, VarkaAdmission.NO_HOST_REFUSAL)
+              .orElseThrow(() -> new AssertionError(sql));
+          // The dispatched form's finish condition is the window's two ends, an Or; the
+          // blended form's is the upper end alone.
+          assertTrue(p.outputs().get(0) instanceof MathFinish f && f.fn() == fn
+              && f.rare() instanceof VarkaVectorIR.CrossLane c
+              && c.child() instanceof VarkaVectorIR.Or, sql + ": not the dispatched finish");
+          assertFalse(holds(p.outputs(), n -> callOf(n, fn)), sql + ": a bare call");
+        }
+      }
+      assertCall(fn, sql, portBase().withMathPortDispatch(false),
+          VarkaAdmission.NO_HOST_REFUSAL);
+    }
+  }
+
+  @Test
   @DisplayName("under its flag each one-operand ported function, and pow, compiles to its fdlibm "
       + "port where the port is Spark's bits, and without it to the call")
   void portFlagSelectsTheForm() {
