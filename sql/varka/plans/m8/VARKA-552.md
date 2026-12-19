@@ -455,9 +455,9 @@ answered for the chains). The README keeps its two surface tables and their para
 4.2.0 on purpose; row 553's re-measurement (scope item 148) requotes them. The Arm question was
 not taken: no Arm host is in this row. (3) The September Varka and engine-off chain files were
 replaced in place; the stock 4.2.0 files and the September Varka and engine-off files (in git
-history) are what the 4.2.0 comparisons above read. (4) Left undone, for the owner to place:
+history) are what the 4.2.0 comparisons above read. (4) Left to row 799, by the owner's word of 19 December 2026:
 `silent-giveups/examples.scala:44`'s `transform` heading is not rewritten (it needs the output of
 a silent-giveups run read, which this part, results and docs only, did not download), and the
 demo's `method_size_cliff.scala` `require` still refuses on 4.3.0 (P4), so `varka-demo.yml`'s three
-jobs stay red until its rungs move past 52 entries; no row owns either.
+jobs stay red until its rungs move past 52 entries.
 
