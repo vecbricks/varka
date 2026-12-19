@@ -61,7 +61,7 @@ site, where an uncached segment is free whenever C2 inlines `reinterpretInternal
 2. The guarantee that holds whatever C2 inlines is the all-memory segment: one static
    `MemorySegment.NULL.reinterpret(Long.MAX_VALUE)` read at `address + offset`, which makes no
    object a batch. It gives up the sized segment's bounds check and so the memory sanitizer's
-   (VARKA-263) footing, which `VARKA-772.md` 5 left to the owner; part 795b asks for it.
+   (VARKA-263) footing, which `VARKA-772.md` 5 left to the owner; part 795b2 asks for it.
 3. The production sampler allows 4096 B and one byte a row a batch
    (`VarkaAllocationSampler.FIXED_ALLOWANCE_BYTES`), so 80 B a batch never warns a user. The
    hazard is the tests' zero, and the row's choice is between a guarantee and a tolerance the
@@ -97,6 +97,132 @@ mapping, 795c the blend, 795d the three tests). `VarkaAllocationSampler`'s allow
 ### 3.3 Registered op counts
 
 None: the emitter is untouched, so `emitted_bytes.json` must not move.
+
+### 3.4 Parts 795b1 and 795b2: the all-memory segment in production
+
+*Written 20 December 2026 on master `21aa7e06759`, with no JVM.* **The owner's decision, by the
+owner's answer 15(a) of 20 December 2026:** (1) bodies read and write through one static all-memory
+segment, `MemorySegment.NULL.reinterpret(Long.MAX_VALUE)`, at `address + offset`, so no segment
+object is made a batch; (2) the sized segments stay under the memory sanitizer (VARKA-263), so a
+sanitizer run keeps its bounds check; (3) a per-site output segment cache, as an optimisation
+behind (1), held per thread or per kernel instance and never in the shared kernel class's state.
+Three later answers of 20 December 2026 changed it: **21(a)** splits the work in two pull
+requests; **22(a)** drops (3), the per-site cache, because the all-memory form holds no segment
+object to cache (3.5); **23(a)** takes (2) back, as below.
+
+**Split, by 21(a).** The work changes about thirty access sites in four emitter files, `Slots`,
+the engine's validity helpers, the option plumbing and its hand-kept lists: over a pull request's
+1000 counted lines. So **795b1** (branch `varka-795b1`, from master) is the plan and the engine's
+address forms with their test, which nothing yet calls; **795b2** is the emitter, the option and
+the suites, built on 795b1. Branch `varka-795b` holds both, 795b1's commits first.
+
+**Merge hold.** 795b2 merges only after its benchmark pair, the segment `fill` against the store
+loops of `zeroAddr` and `setValidAddr` (risk (d)), shows no slowdown: the lead's condition, which
+the owner accepted.
+
+**The switch.** A boolean emit option `allMemorySegment` (`Reason.REFERENCE`, drawn in general,
+tag `sizedSegments` when false; the default is `true`). Both values
+are emitted by one code path: *the sized form is the reference variant and its bytes are the
+emitter's today's, byte for byte.* The form a body takes is `allMemory(analysis)` =
+`options.allMemorySegment() && options.misdescribeDataBytes() == 0`, read at emit time. **By the
+owner's answer 23(a) the sanitizer does not choose the form**, because the option matrix runs
+every test JVM with `-Dvarka.sanitizeMemory=true` (`dev/varka_matrix.sh`): keyed to the sanitizer,
+the all-memory form would run in no matrix configuration, and `VarkaEmittedBytesSuite` in the
+matrix would hash the sized form against the committed all-memory bytes. **The cost:** in the
+default configuration an all-memory body's reads are not bounds-checked under the sanitizer;
+writes that overrun are still caught by the canaries past each buffer Varka allocates, and the
+engine helpers keep their `checkMapped`/`ofAddress` checks. The matrix runs `allMemorySegment=false`
+as one of its configurations (the option is drawn in general, so `VarkaMatrixRuns.configurations`
+lists it, and `emissionKey` leaves it distinct from the defaults), so the sized form is read under
+the sanitizer there. The planted `misdescribeDataBytes` fault keeps the sized form, since its
+fault is a wrong size of that segment.
+
+**What changes in an all-memory body.**
+
+* Each segment local (`srcSeg`, `srcValSeg`, `dstSeg`, `dstValSeg`, `scratchSeg`) holds the
+  buffer's address as a `long`, two slots wide, where today it holds a `MemorySegment`. Mapping
+  is `param[index]` stored, with no `ofAddress`. The no-null path's `aconst_null` is `0L`.
+* An access that was `aload seg; <offset>; get/into/from` is
+  `getstatic AllMemory.SEGMENT; lload base; <offset>; ladd; get/into/from`. One funnel in
+  `VarkaBodyEmitter` (`pushSegment`, `addBase`) is every site's way in, so the sized form is the
+  same calls with `aload` and no `ladd`.
+* A validity helper that derives its byte offset from a row takes the base address, not a
+  segment: the engine gains a sibling of each, named with the suffix `Addr` (`validityBitsAt16Addr`,
+  `orPartialValidityBitsAtAddr`, `putValidityWordAddr`, ...), with a `long` first where the
+  original has a `MemorySegment`; the emitter calls the sibling by `VarkaBodyEmitter.bitmapName`
+  and the descriptor of the original with its first parameter changed to `long`
+  (`bitmapForm`). A suffix and not an overload, so that `VarkaVectorSupportWidthTest`'s lookup of
+  a helper by name still finds one method. `byteAt`, `shortAt`, `putByteAt` and `putShortAt` take
+  a segment and an offset already, and get the static segment and an absolute offset.
+* A helper that sized a segment (`zero`, `setValid`, `copyColumnValidity`, `and`/`or` column
+  validity and their `Into` forms) gets an address form that writes by loops and
+  `MemorySegment.copy` over the static segment: no `asSlice`, no `ofAddress`, no `fill`, none of
+  which is free of an object or of the whole of memory. `zeroAddr` takes the byte count the
+  emitter pushes (the whole-word or the nominal size, as the segment it replaces was mapped at).
+  The table driver's `prepareOutputValidity` and `zeroBitOutputData` run in both forms, so they
+  are rewritten onto the address forms for both, each mapping they make checked by the
+  sanitizer's `checkMapped` as `ofAddress` checked it; the sized column helpers stay for the
+  sized bodies.
+* `misdescribeDataBytes` (a planted wrong segment size) keeps the sized form, since its fault is
+  caught by the segment's bounds: `VarkaBodyEmitter.allMemory` reads it beside the option.
+* Not built here: `TruncLevelLeaf`, `WeekdayLeaf`, `SelectionVectorOps` and `VarkaKernelWarmup`
+  map their own segments through `VarkaSegments.map`; a kernel that calls one still makes that
+  segment a batch. `allMemorySegment` is not in `C2_OPTIONS`: its reference value must not run
+  the allocation tests (`C2Code`) the default holds to zero.
+
+**Files.** `VarkaVectorSupport.java` (engine; `AllMemory` holder, overloads), `VarkaBodyEmitter`,
+`VarkaVectorWalk`, `VarkaStripEmitter`, `VarkaChronoLowering`, `Slots`, `VarkaDescriptors`,
+`VarkaEmitOptions`, `VarkaEmitOption`, `sql/varka/matrix/option-classes.tsv`, the test readers of
+the emitted stream that key on `ofAddress` (`VarkaUnreadLocalsTrim`, `VarkaEmitDump`,
+`VarkaEmitterTestSupport`), `VarkaEmitOptionSuite`, a new engine test of the address forms
+(`VarkaVectorSupportAddressFormTest`), and this plan.
+
+**Tests.** The address forms equal the segment forms on every length 0 to 200 and every lane width
+(the engine test); the option's two values emit and answer alike (the fuzzer draws it; the matrix
+runs `allMemorySegment=false`); a planted mapping fault keeps a body
+sized (`VarkaMemorySanitizerEndToEndSuite` runs unchanged and must pass).
+
+**The price tables.** `VarkaEmitCostSuite`'s committed tables are read off emitted classes, so
+they move with the bytes: the lead runs `VARKA_COST_REGEN=true build/sbt 'catalyst/testOnly
+*VarkaEmitCostSuite'` and `dev/varka_regen_generated.sh --all`, and the plan says what moved.
+
+**Registered op counts.** At the default an unpinned body drops one `invokestatic ofAddress` and
+adds one `getstatic` per access, so each kernel's op count falls by the mapping calls it had and
+its emitted bytes grow by about 3 B per access (`getstatic` 3, `lload` 2 against `aload` 1 or 2,
+`ladd` 1, less the call's 3). `emitted_bytes.json` moves for every row; it is regenerated by the
+lead (`dev/varka_regen_generated.sh --all`). The sized arm is the old bytes and is pinned.
+
+**What the owner's choice gives up.** A sized segment raised `IndexOutOfBoundsException` on an
+emitter or mapping bug, which the kernel's fallback turned into a row-engine answer; the all-memory
+segment has no bound, so the same bug reads or writes memory, and only the sanitizer (off in
+production) restores the check. This is the loss `VARKA-772.md` 5 left to the owner and answer
+15(a) accepts. The table driver (`prepareOutputValidity`, `zeroBitOutputData`) writes by address in
+both values of the option, so `allMemorySegment=false` is the reference form of the *bodies*, with
+the sanitizer's check on its mappings.
+
+**Coverage.** Every lane, sanitized or not, emits the all-memory form at the defaults and the
+sized form under `allMemorySegment=false`; `VarkaAllMemorySegmentSuite` pins both forms.
+`VarkaUnreadLocalsTrim` counts reference stores only, so the VARKA-239
+census no longer sees an unread buffer local in the all-memory form (a `long`); the sized form's
+assertions are unchanged. `zeroAddr` and `setValidAddr` are store loops where the segment forms
+were `fill`: the benchmark pair on CI prices them (risk (d)).
+
+**Risks.** (a) No JVM: a verifier clash (a long local read as a reference at a merge) shows in the
+Build as a `VerifyError` in every kernel; the `0L` for `aconst_null` and the two-slot width are the
+two places. (b) A test that expects a segment bounds error with the sanitizer off now reads
+memory: it must pin `allMemorySegment=false` or run sanitized; none is weakened. (c) A kernel's
+slot numbers move under the new default (two-wide locals), which `emitted_bytes.json` records.
+(d) C2 folds a constant segment's checks, so the loop's cost should not rise: benchmark on CI
+(`skills/benchmarking.md`) before the cache is built.
+
+**Size.** 795b1 counts about 700 lines, 795b2 about 500.
+
+### 3.5 The per-site cache: dropped
+
+Dropped by the owner's answer 22(a) of 20 December 2026. After 795b2 an output site's `address`
+and `size` are `long`s in the body and the body keeps no segment object, so the cache would have
+nothing to hold in the all-memory form; it could only cache the sized segment of the reference
+variant, which no production run takes.
 
 ## 4. Files
 
@@ -159,9 +285,13 @@ the owner's word on the bounds check (section 2, point 2).
 * **795a** (this part, branch `varka-795`, from master): the plan and the probe. Size about 280
   counted lines. Builder: Sonnet-class. Done when the Build compiles it and the dispatch above
   prints the four lines.
-* **795b**: the lead's decision on the all-memory segment (section 2, point 2), then its build
-  behind a `VarkaEmitOptions` switch with the sized segment kept as the reference variant, and
-  `emitted_bytes.json` regenerated.
+* **795b1** (branch `varka-795b1`, from master; builder Sonnet-class): the engine's address forms
+  and their test (3.4, the owner's answer 21(a)). Nothing calls them yet, so no generated file
+  moves.
+* **795b2** (branch `varka-795b`, 795b1's commits first): the all-memory segment behind the
+  `allMemorySegment` option, the sized segment as the reference value (the owner's answers 15(a)
+  and 23(a)), `emitted_bytes.json` regenerated. It merges after 795b1 and after its benchmark pair
+  shows no slowdown (3.4, "Merge hold"). The per-site cache is dropped (3.5).
 * **795c**: the blend: `-XX:CompileCommand=PrintInlining` and `PrintIntrinsics` on the failing
   configurations of run 50141307589, naming the kernels whose compile keeps the call, then
   whether `VarkaVectorTemplateWarmup` or the emitted shape makes C2 intrinsify it.
@@ -172,5 +302,17 @@ the owner's word on the bounds check (section 2, point 2).
 ## 9. Outcome
 
 795 built on `varka-795` (part 795a): the plan and the probe, written on 19 December 2026 with no
-JVM. The measurement is owed: the dispatch of section 6, which the lead makes. Predictions 1 to 3
-are unscored until its lines are read.
+JVM. 795a's measurement is option matrix run 50537621983 on vecbricks/varka (PR #2281, merged),
+which printed, identically in all 25 configurations:
+`VARKA-795 output sites: batches=400 kernelBatches=400 rows=1024 dataAddressRepeats=399
+validityAddressRepeats=399 sizeRepeats=399`.
+
+Predictions (section 6.1), scored on 20 December 2026: **1 holds** (the data address repeats on
+399 of 399 pairs of kernel batches, 100%, over the 90% bar); **2 holds** (the validity address
+repeats as often, 399); **3 holds** (`sizeRepeats` 399 is `kernelBatches` minus one). By 6.1's rule
+a per-site cache is worth building as an optimisation behind the all-memory segment.
+
+795b1 built on `varka-795b1` and 795b2 on `varka-795b` (20 December 2026, with no JVM), by the
+owner's answers 15(a), 21(a) and 23(a) of 20 December 2026: the all-memory segment in production,
+the sized one the option's reference value and not chosen by the sanitizer; the per-site cache is
+dropped by 22(a) (3.4, 3.5).
