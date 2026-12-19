@@ -308,11 +308,15 @@ in it `dev/varka_precommit.sh --install-hook`.
    - every `target/varka-avx2-128` becomes `target/varka-arm`, in 7 places: the platform `dir`,
      `--out`, the summary's `grep` and the four upload paths;
    - `- name: Run this share under AVX2 at 128 bits` becomes `- name: Run this share on Arm`;
-   - in that step's `run:`, delete the line
-     `--jvm-arg -XX:UseAVX=2 --jvm-arg -XX:MaxVectorSize=16 || status=$?` and end the line
-     before it, `--split 2 -j 2 --split-weights sql/varka/ci/suite-times.tsv \`, with
-     ` || status=$?` in place of its trailing ` \`, so it reads
-     `--split 2 -j 2 --split-weights sql/varka/ci/suite-times.tsv || status=$?`;
+   - in that step's `run:`, the line
+     `--platform isa=w128 --jvm-arg -XX:UseAVX=2 --jvm-arg -XX:MaxVectorSize=16 || status=$?`
+     becomes `--platform isa=arm || status=$?`, so `skips.tsv`'s `isa=arm` lines apply as they
+     do in the option matrix's `isa=arm` bins (the x86 job's `--platform isa=w128` came on
+     19 December 2026, after its runs ignored the `isa=w128` lines);
+   - in the run step's comment, the closing sentences about `VarkaEmittedBytesSuite` and
+     `--platform isa=w128` become: `VarkaEmittedBytesSuite is left out too: it pins the
+     production bytes at the host's width, which on this runner is two long lanes. --platform
+     isa=arm names the run as the matrix's isa=arm bins do, so skips.tsv's isa=arm lines apply.`;
    - `echo "## AVX2 at 128 bits: $MODULE $PART, exit $status"` becomes
      `echo "## On Arm: $MODULE $PART, exit $status"`;
    - `name: varka-avx2-128-${{ strategy.job-index }}` becomes
