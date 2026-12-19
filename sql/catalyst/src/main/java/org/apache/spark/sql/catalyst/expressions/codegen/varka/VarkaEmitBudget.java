@@ -903,8 +903,11 @@ final class VarkaEmitBudget {
    * odd keeps its 24 calls and the windowed form, which holds both its arms, its 31 (VARKA-600).
    * The scalar form, which a kernel with no baked long lane count does not take, is weighed at
    * {@link #SCALAR_WEIGHT_LANES}. A floating lane converted to the long one weighs the
-   * assembly, or the truncated magic under {@code wideConversionForm=MAGIC}; {@code
-   * ConvertLane.props()} holds the assembly's weight, the default's. A math port's {@code k}
+   * assembly, or the truncated magic under {@code wideConversionForm=MAGIC}, or under {@code
+   * SCALAR} the scalar form's calls at {@link #SCALAR_WEIGHT_LANES} (the caller passes {@code
+   * VarkaConversionLowering.weighedOptions}, which turns it into the assembly's weight where the
+   * kernel bakes no long lane count); {@code ConvertLane.props()} holds the assembly's weight,
+   * the default's. A math port's {@code k}
    * weighs its two conversions where it takes the int form ({@code
    * VarkaConversionLowering.takesIntForm}), as the emitter writes it.
    */
@@ -922,6 +925,12 @@ final class VarkaEmitBudget {
     // its F2D.
     if (node instanceof ConvertLane n && VarkaConversionLowering.takesIntForm(options, n)) {
       return VarkaConversionLowering.INT_FORM_CALLS;
+    }
+    // Under wideConversionForm=SCALAR a D2L or F2L is a read, a cast and an insert a lane,
+    // weighed at SCALAR_WEIGHT_LANES as the L2F one is; an F2L adds its F2D.
+    if (node instanceof ConvertLane n && VarkaConversionLowering.takesScalarForm(options, n)) {
+      return VarkaConversionLowering.scalarCalls(SCALAR_WEIGHT_LANES)
+          + (n.child().laneType() == VarkaVectorIR.LaneType.FLOAT ? 1 : 0);
     }
     if (node instanceof ConvertLane n && VarkaConversionLowering.toLong(n)) {
       return (VarkaConversionLowering.takesMagic(options, n)

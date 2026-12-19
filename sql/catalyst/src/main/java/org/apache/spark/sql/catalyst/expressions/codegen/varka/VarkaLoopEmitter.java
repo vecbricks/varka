@@ -1822,6 +1822,8 @@ public final class VarkaLoopEmitter {
     private final VarkaVectorIR.LaneType lane;
     /** The long to float form the emission takes, which such a conversion weighs. */
     private final VarkaEmitOptions.NarrowConversionForm narrow;
+    /** The options a node weighs under: the emission's, with a form it cannot take replaced. */
+    private final VarkaEmitOptions weighing;
     private final Set<VarkaVectorIR> nodes;
     private final Set<VarkaVectorIR> prefixes;
     /** The group's op total. */
@@ -1852,6 +1854,7 @@ public final class VarkaLoopEmitter {
       this.lane = plan.drive();
       this.narrow = VarkaConversionLowering.narrowForm(options, plan.lanesOf(Lane.LONG),
           plan.lanesOf(Lane.FLOAT));
+      this.weighing = VarkaConversionLowering.weighedOptions(options, plan.lanesOf(Lane.LONG));
       this.nodes = nodes;
       this.prefixes = prefixes;
       this.ops = ops;
@@ -1925,7 +1928,7 @@ public final class VarkaLoopEmitter {
       if (tally != null) {
         tally.node(node);
       }
-      int weight = weightOf(node, options, narrow);
+      int weight = weightOf(node, weighing, narrow);
       if (node instanceof VarkaVectorIR.DecimalWord w && nodes.contains(w.sibling())) {
         // The column's shared load is the first word's, which weighs it whole.
         weight -= DECIMAL_PAIR_LOAD_WEIGHT;

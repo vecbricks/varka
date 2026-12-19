@@ -85,6 +85,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  *   (which takes the assembly above): the truncated magic of {@link #emitTruncatedMagic},
  *   under a guard that declines a batch with a live lane past {@code |x| <= 2^51}, NaN and the
  *   infinities among them.</li>
+ *   <li>{@code D2L}, and {@code F2L} after an exact {@code F2D}, under {@link
+ *   WideConversionForm#SCALAR} (VARKA-796): each double lane read, converted by Java's
+ *   {@code d2l} and inserted into a zero long vector, which is the cast itself, whole-range and
+ *   with no guard ({@link #emitScalarToLong}). Where the kernel bakes no long lane count the
+ *   lanes have no constant index to name, and the assembly gives the same answer.</li>
  * </ul>
  */
 final class VarkaConversionLowering {
@@ -210,6 +215,38 @@ final class VarkaConversionLowering {
   }
 
   /**
+   * Whether {@code n} is a {@code D2L} or {@code F2L} that {@link WideConversionForm#SCALAR}
+   * converts a lane at a time, as far as the options say: a math port's reduction {@code k}
+   * keeps the assembly or its int form, as it does under every form but one. The emission
+   * also needs a baked long lane count ({@link #takesScalarLanes}); the grouping, which holds
+   * no plan, weighs the options {@link #weighedOptions} returns.
+   */
+  static boolean takesScalarForm(VarkaEmitOptions options, ConvertLane n) {
+    return takesWideForm(options, n) && toLong(n) && !n.portK()
+        && options.wideConversionForm() == WideConversionForm.SCALAR;
+  }
+
+  /**
+   * Whether this emission converts {@code n} a lane at a time: {@link #takesScalarForm}, with a
+   * baked long lane count to name each lane's constant index. Slots, the scratch count and the
+   * emission all ask this, so they agree.
+   */
+  static boolean takesScalarLanes(Analysis analysis, ConvertLane n) {
+    return analysis.lanesOf(Lane.LONG) > 0 && takesScalarForm(analysis.options, n);
+  }
+
+  /**
+   * The options the grouping weighs a kernel's conversions under, for a plan that bakes
+   * {@code longs} long lanes: {@link WideConversionForm#SCALAR} where none is baked emits the
+   * assembly, which the XOR split's weight is, so the weight reads that value and does not count
+   * the scalar form's calls the kernel never emits.
+   */
+  static VarkaEmitOptions weighedOptions(VarkaEmitOptions options, int longs) {
+    return longs == 0 && options.wideConversionForm() == WideConversionForm.SCALAR
+        ? options.withWideConversionForm(WideConversionForm.XOR_SPLIT) : options;
+  }
+
+  /**
    * The L2F form this emission builds: {@code narrowConversionForm}, except that
    * {@link NarrowConversionForm#SCALAR} reads and inserts each long lane at a constant index,
    * which needs a baked long lane count no larger than the float species', and without one it
@@ -235,15 +272,18 @@ final class VarkaConversionLowering {
 
   /**
    * How many scratch locals {@code n}'s form parks values in: the assembly's six and the
-   * truncated magic's four for a conversion to the long lane; for {@code L2F}, the rounding to
-   * odd's four, which the windowed form shares, and the scalar form's one long vector; none for
-   * {@code L2D}.
+   * truncated magic's four for a conversion to the long lane, and the scalar form's one double
+   * vector; for {@code L2F}, the rounding to odd's four, which the windowed form shares, and the
+   * scalar form's one long vector; none for {@code L2D}.
    */
   static int scratch(Analysis analysis, ConvertLane n) {
     if (!takesWideForm(analysis, n)) {
       return 0;
     }
     if (toLong(n)) {
+      if (takesScalarLanes(analysis, n)) {
+        return 1;
+      }
       return takesMagic(analysis, n) ? 4 : 6;
     }
     if (n.target() != LaneType.FLOAT) {
@@ -286,7 +326,8 @@ final class VarkaConversionLowering {
         emitMagic(cb, "add", MAGIC_BITS, MAGIC);
       }
       case SPLIT -> emitSplit(cb);
-      case XOR_SPLIT -> emitXorSplit(cb);
+      // L2D has no scalar form: the whole-range split, as the other arm of the option takes.
+      case XOR_SPLIT, SCALAR -> emitXorSplit(cb);
     }
   }
 
@@ -313,7 +354,9 @@ final class VarkaConversionLowering {
     if (n.child().laneType() == LaneType.FLOAT) {
       VarkaVectorWalk.emitShapeConversion(cb, Lane.FLOAT, Lane.DOUBLE, analysis);
     }
-    if (magic) {
+    if (takesScalarLanes(analysis, n)) {
+      emitScalarToLong(cb, tmp[0], analysis);
+    } else if (magic) {
       emitTruncatedMagic(cb, tmp);
     } else {
       emitAssembly(cb, tmp);
@@ -595,6 +638,26 @@ final class VarkaConversionLowering {
       cb.invokevirtual(LONG_VECTOR, "lane", LONG_LANE);
       cb.l2f();                                                 // [f, k, (float) v.lane(k)]
       cb.invokevirtual(Lane.FLOAT.vector, "withLane", FLOAT_WITH_LANE);
+    }
+  }
+
+  /**
+   * {@code [d] -> [(long) d]} by {@link WideConversionForm#SCALAR}: the long species of the
+   * kernel's width, zero, with lane {@code k} replaced by {@code (long) d.lane(k)} for every
+   * lane. Java's cast is Spark's, saturating and sending NaN to 0, so no guard is needed.
+   */
+  private static void emitScalarToLong(CodeBuilder cb, int d, Analysis analysis) {
+    cb.astore(d);
+    cb.getstatic(Lane.LONG.vector, Lane.LONG.speciesField(analysis.lanesOf(Lane.LONG)),
+        VECTOR_SPECIES);
+    cb.invokestatic(Lane.LONG.vector, "zero", LONG_ZERO);
+    for (int k = 0; k < analysis.lanesOf(Lane.LONG); k++) {
+      cb.loadConstant(k);                                       // [l, k]
+      cb.aload(d);
+      cb.loadConstant(k);
+      cb.invokevirtual(Lane.DOUBLE.vector, "lane", DOUBLE_LANE);
+      cb.d2l();                                                 // [l, k, (long) d.lane(k)]
+      cb.invokevirtual(Lane.LONG.vector, "withLane", LONG_WITH_LANE);
     }
   }
 

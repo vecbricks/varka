@@ -117,6 +117,9 @@ final class VarkaDescriptors {
   /** {@code DoubleVector DoubleVector.withLane(int, double)}: one lane replaced. */
   static final MethodTypeDesc DOUBLE_WITH_LANE =
       MethodTypeDesc.of(DOUBLE_VECTOR, ConstantDescs.CD_int, ConstantDescs.CD_double);
+  /** {@code LongVector LongVector.withLane(int, long)}: one lane replaced. */
+  static final MethodTypeDesc LONG_WITH_LANE =
+      MethodTypeDesc.of(LONG_VECTOR, ConstantDescs.CD_int, ConstantDescs.CD_long);
   /** {@code double DoubleVector.lane(int)}: one lane read. */
   static final MethodTypeDesc DOUBLE_LANE =
       MethodTypeDesc.of(ConstantDescs.CD_double, ConstantDescs.CD_int);

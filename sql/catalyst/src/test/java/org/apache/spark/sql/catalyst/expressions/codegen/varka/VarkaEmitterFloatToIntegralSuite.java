@@ -55,7 +55,8 @@ import org.apache.spark.sql.types.FloatExactNumeric$;
  * The conversions from a floating lane to an integral one (VARKA-343, `VARKA-343.md` 2.4):
  * {@code F2I} and {@code D2I}, one {@code convertShape} at every level, and {@code F2L} and
  * {@code D2L}, one at level 3 and below it the AVX2 forms (the assembly, the truncated magic
- * under {@code wideConversionForm=MAGIC}); a narrow target as the int answer wrapped; and
+ * under {@code wideConversionForm=MAGIC}, a cast a lane under {@code SCALAR}); a narrow target as
+ * the int answer wrapped; and
  * the three modes, LEGACY the bare conversion, ANSI and TRY the conversion over a floating
  * {@link GuardedRange} of {@link VarkaTypes#castBounds}, failing and nulling. Each kernel is held
  * to the reference, Java's cast, over every width, length, null pattern and both bodies, at the
@@ -407,12 +408,16 @@ public final class VarkaEmitterFloatToIntegralSuite {
 
   // The AVX2 forms of D2L and F2L
 
-  /** Level 2, an AVX2 host's, under each arm of {@code wideConversionForm}. */
+  /**
+   * Level 2, an AVX2 host's, under each arm of {@code wideConversionForm}; the magic stays third
+   * and the scalar lanes (VARKA-796) are last, which {@code magicDeclines} indexes by.
+   */
   private static List<VarkaEmitOptions> avx2Arms() {
     var avx2 = VarkaMatrixRuns.BASE.withUseAVX(2);
     return List.of(avx2.withWideConversionForm(WideConversionForm.XOR_SPLIT),
         avx2.withWideConversionForm(WideConversionForm.SPLIT),
-        avx2.withWideConversionForm(WideConversionForm.MAGIC));
+        avx2.withWideConversionForm(WideConversionForm.MAGIC),
+        avx2.withWideConversionForm(WideConversionForm.SCALAR));
   }
 
   @Test
