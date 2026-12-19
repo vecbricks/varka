@@ -417,7 +417,7 @@ give the fused sections; the sections of the others are listed by value alone.
 | `VarkaTimestampNtzArithmeticBaselineBenchmark` (14, 16 Dec) | `time_bucket` at 15 minutes 0.6X, 0.5X; `+ INTERVAL '1' MONTH` with nulls 1.1X | `time_bucket` declined by VARKA-790 after the file |
 | `VarkaTimestampNtzFieldsBaselineBenchmark` (7 Dec) | `hour(ntz)` 1.0X; `year(ntz)`, `hour(ntz)`, `CAST(tm AS TIMESTAMP_NTZ)` with nulls 1.0X | within the noise bar |
 | `VarkaDecimalBaselineBenchmark` (27 Nov) | DECIMAL(9, 2) casts, choices, sums, differences and products 0.2X to 0.4X | declined at two lanes by VARKA-597 after the file |
-| `VarkaRoundingBaselineBenchmark` (5 Nov, no fusion notes) | `round(x, 2)` 0.8X, `bround(x, 2)` 0.6X, `truncate(x, 2)` 0.9X (nulls 0.6X, 0.5X, 0.7X) | taken before row 346 fused them (4 Dec), so the varka arm was unfused and still read under the row path: the file says what a declined plan costs there, and the section needs a rerun before it is evidence |
+| `VarkaRoundingBaselineBenchmark` (sections replaced 7 Dec) | `round(x, 2)` 0.8X, `bround(x, 2)` 0.6X, `truncate(x, 2)` 0.9X (nulls 0.6X, 0.5X, 0.7X) | its rounding sections were replaced on 7 December from run 47801506431, row 346's fused measurement, so these are a fused reading; row 800 owns them |
 | `VarkaBooleanOutputBenchmark` | `(d < d2) AND (l < l2)` filter control, no nulls 0.8X | a filter declined at two lanes (VARKA-503); both arms the row path, so 0.8X is the file's own spread |
 | `VarkaCountBenchmark` | `COUNT(*)` over the filter, 85% selected, 0.8X | a count against Janino, not a fused projection; not read further |
 | `VarkaFloatingArithmeticBaselineBenchmark`, `VarkaFloatingCastBaselineBenchmark` (19 Dec) | the forms above | 798a |
