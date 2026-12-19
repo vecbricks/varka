@@ -497,9 +497,11 @@ class VarkaCoverageCompositionFuzzSuite
   }
 
   /**
-   * Whether a floating range guard of `roots` has a lower bound above -1, as `time_from_seconds`'
-   * product does (VARKA-343, part 343b3): its batch is declined by any negative value, so the
-   * last attempt's range-guarded draw leaves out -2.5 (`floatingInput`'s `nonNegative`).
+   * Whether a floating range guard of `roots` has a lower bound above -2.5, the negative value the
+   * last attempt's range-guarded draw holds, as `time_from_seconds`' product does (VARKA-343,
+   * part 343b3): the draw then leaves -2.5 out (`floatingInput`'s `nonNegative`). It is tuned
+   * for that row, a guard on the input times a positive constant: a guard over a negated or
+   * shifted input, or an unrelated floating input of the same kernel, is not told apart.
    */
   private def nonNegativeGuard(roots: Seq[VarkaVectorIR]): Boolean = {
     val walked = scala.collection.mutable.Set.empty[VarkaVectorIR]
@@ -507,7 +509,7 @@ class VarkaCoverageCompositionFuzzSuite
     def walk(node: VarkaVectorIR): Unit = if (!found && walked.add(node)) {
       node match {
         case g: VarkaVectorIR.GuardedRange
-            if g.child.laneType().isFloating() && g.loValue() > -1.0 => found = true
+            if g.child.laneType().isFloating() && g.loValue() > -2.5 => found = true
         case _ =>
       }
       if (!found) VarkaVectorIR.childrenOf(node).foreach(walk)
@@ -1071,7 +1073,7 @@ class VarkaCoverageCompositionFuzzSuite
       val dataType = columns(plan.inputOrdinals.get(i)).dataType
       floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded, nonNegative)
         .getOrElse(
-        if (isLong) drawLong(rnd, dataType, scale) else intInput(plan, i, scale, rnd))
+          if (isLong) drawLong(rnd, dataType, scale) else intInput(plan, i, scale, rnd))
     }
     // The null flags the histories run: none (the other body's run, which reads every value),
     // the batch's own, and `quiet-null`'s column 0 all-null.
