@@ -15,7 +15,7 @@
 # limitations under the License.
 #
 
-"""Figure 82: the opening measurement, one filtered count over two DOUBLE columns on stock Spark
+"""Figure 84: the opening measurement, one filtered count over two DOUBLE columns on stock Spark
 4.3.0 and on Varka. Every number is read from the two committed result files
 `CountSurface-spark-4.3.0-jdk25-zen3-results.txt` and `CountSurface-varka-jdk25-zen3-results.txt`
 under sql/varka/bench/benchmarks/: the best wall time and the best executor time of their
@@ -80,5 +80,5 @@ r.note(
     size=17,
 )
 r.h = y + 34
-finish(r, "fig82-pi-count")
-print("fig82", s_wall, v_wall, s_exec, v_exec)
+finish(r, "fig84-pi-count")
+print("fig84", s_wall, v_wall, s_exec, v_exec)

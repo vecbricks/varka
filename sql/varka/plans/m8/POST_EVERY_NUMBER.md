@@ -18,7 +18,7 @@ and 11 times faster by the executor's own time, on a runner whose wider vector u
 > every input, proved by a solver, or sampled and fuzzed. Everything else stays with Spark, and
 > each case has a written reason.
 
-![One filtered count on stock Spark 4.3.0 and on Varka](figures/svg/fig82-pi-count.svg)
+![One filtered count on stock Spark 4.3.0 and on Varka](figures/svg/fig84-pi-count.svg)
 
 *Figure 1. The count of rows with `x*x + y*y < 1`, 100 million `DOUBLE` rows, one core: best wall
 time and best executor time, stock Spark 4.3.0 against Varka.*
@@ -32,21 +32,20 @@ Spark, down to NaN, negative zero and the overflow of a narrowing cast.
 Spark registers 605 function names and applies 28 operators implicitly. The **census** is the
 list of those that a vector kernel could serve at all: 180 entries once strings, aggregates,
 nested types and a few others are set aside, each for a stated reason. Crossing each entry with
-the types it admits gives 877 **pairs**. A pair is **fused** when a kernel computes it and its
+the types it admits gives 877 **pairs**. A pair is **fused** when a kernel computes it on an x86 host at the default emit level and its
 answers, nulls and errors equal Spark's under both ANSI and legacy mode.
 
 ![Fused pairs per type](figures/svg/fig70-share-per-type.svg)
 
-*Figure 2. Fused pairs over admitted pairs, per type. `DECIMAL` trails because it counts only when
-both of its forms fuse.*
+*Figure 2. Fused pairs over admitted pairs, per type. `DECIMAL` trails because a pair counts only
+when every form of the type fuses.*
 
 Every type but one sits between 77% and 92%. `TIMESTAMP_NTZ` is highest at 49 of 53: underneath it
 is a 64-bit count of microseconds, so the integer lanes serve it. `DECIMAL` is the outlier at 29
 of 66, because it is two types in one. Up to 18 digits a decimal is a single `long` scaled by a
 power of ten. Above 18 it is a 128-bit value, carried as a pair of 64-bit lanes with its own
-multiply and division. Of the 66 functions that take a `DECIMAL`, 46 fuse for the narrow form and
-43 for the wide one, but the census credits a function only when both do, because a query cannot
-choose its band; the schema chooses it.
+multiply and division. Another 18 of its pairs fuse for one form or scale and not another; the
+census counts such a pair as unfused, since a query cannot choose its band and the schema does.
 
 Longer expressions tell the same story. On a runner with a
 512-bit vector unit, chains of date functions run a median 10 times faster than on stock Spark
@@ -77,10 +76,10 @@ known edges and run through the fuzzers.
 ## Where the width allows, every value
 
 Exhaustion is not only for casts. A function of one `TINYINT` has 256 inputs and one of a
-`SMALLINT` 65,536; both fit in a test that runs in seconds. Across the 1,378 coverage rows (a row
-counts once for each type it reads), 35 are checked over every input and 222 are proved; 1,094 are
-held by the differential suites alone, which compare kernel and Spark on generated and edge data;
-27 are owed.
+`SMALLINT` 65,536; both fit in a test that runs in seconds. Of the 1,089 coverage rows, 31 are
+checked over every input, 183 are proved, 851 are held by the differential suites alone, which
+compare kernel and Spark on generated and edge data, and 24 are owed. Figure 4 counts a row once
+for each type it reads, 1,378 in all.
 
 ![How each coverage row is verified, per type](figures/svg/fig72-verification-by-type.svg)
 
@@ -105,7 +104,7 @@ The **math functions** are exact by default. Where Spark calls `java.lang.Math`,
 the same method per lane, so the bits are Java's own, and the kernel still beats Spark's per-row
 call.
 
-![Nine math functions, stock Spark 4.3.0 over Varka](figures/svg/fig83-math-vs-stock.svg)
+![Nine math functions, stock Spark 4.3.0 over Varka](figures/svg/fig85-math-vs-stock.svg)
 
 *Figure 5. Wall time of stock Spark 4.3.0 over Varka's for nine functions over 100 million
 `DOUBLE` rows, at the runner's 256-bit and 128-bit vector widths. The runner's 512-bit unit is no
@@ -155,7 +154,8 @@ are committed beside it. The figure scripts read these files and stop when a tot
   time the second figure. The older "0.8X to 10.2X" is against the fork's own Janino arm and is
   not used.
 - Figures 2 to 4: `sql/varka/plans/m8/census.tsv`, `casts.tsv`, `sql/varka/coverage.json` and
-  the generated tables of `docs/sql-varka.md`, on master `1af8b25f90b`.
+  the generated tables of `docs/sql-varka.md`, on this branch's merge of master `1af8b25f90b`; `dev/varka_census.py --summary` reads 696 of 877
+  and 106 legal casts there.
 - Figure 5: `MathSurface-{spark-4.3.0,varka}-jdk25-zen3[-128bit]-results.txt`, runs 45149410366
   (256 bits) and 45149428408 (128 bits), 23 November 2026, one core, 100 million rows; the
   ratios are of the Best Time column.

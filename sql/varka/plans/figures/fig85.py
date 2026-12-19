@@ -15,7 +15,7 @@
 # limitations under the License.
 #
 
-"""Figure 83: nine math functions over 100 million DOUBLE rows, stock Spark 4.3.0's wall time
+"""Figure 85: nine math functions over 100 million DOUBLE rows, stock Spark 4.3.0's wall time
 over Varka's, at the runner's 256-bit and 128-bit vector widths. Read from the four committed
 files `MathSurface-{spark-4.3.0,varka}-jdk25-zen3[-128bit]-results.txt` under
 sql/varka/bench/benchmarks/: the best wall time of each function's "projection, columnar
@@ -87,7 +87,7 @@ r.note(
     40, base + 8, "datapath ratio 256:512 is 1.00 on this runner: no AVX-512 is credited", size=17
 )
 r.h = base + 50
-finish(r, "fig83-math-vs-stock")
+finish(r, "fig85-math-vs-stock")
 print(
-    "fig83", {k: round(v, 2) for k, v in wide.items()}, {k: round(v, 2) for k, v in narrow.items()}
+    "fig85", {k: round(v, 2) for k, v in wide.items()}, {k: round(v, 2) for k, v in narrow.items()}
 )
