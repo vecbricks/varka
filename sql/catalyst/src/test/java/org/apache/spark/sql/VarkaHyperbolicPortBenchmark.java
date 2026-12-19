@@ -150,7 +150,12 @@ import org.apache.spark.sql.types.DataTypes;
  *       operand. It is the compiler's form of vfdlibm's guarded {@code Atan2} arm, held to
  *       {@code StrictMath} bit for bit over the four {@code atan2} classes beside the port
  *       inline (arm 4, the blended form) it is meant to beat, and its note says where the
- *       compiler would not build it (a JDK other than 25, or two 64-bit lanes on x86).</li>
+ *       compiler would not build it (a JDK other than 25, or two 64-bit lanes on x86).
+ *       {@code exp} has the same arm (VARKA-358g): {@link VarkaMathPort#expDispatched}, the
+ *       common path in every lane and {@code StrictMath.exp} over the overflow, underflow,
+ *       subnormal and non-finite lanes, as vfdlibm's {@code Exp} finish arm. It is emitted at
+ *       the level a session on this host resolves, 3 or, with no AVX512DQ, 2, where the
+ *       reduction's k is D2I then I2L.</li>
  * </ul>
  *
  * <p>VARKA-770 adds a narrow class, {@code x} in {@code (-1, 1)}, after the three classes of
@@ -1699,11 +1704,12 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
 
   /**
    * The shape-dispatched port of {@code fn} as the compiler builds it under
-   * {@code mathPortDispatch}: {@code sinh}'s {@link VarkaMathPort#sinhDispatched} (VARKA-760) or
+   * {@code mathPortDispatch}: {@code sinh}'s {@link VarkaMathPort#sinhDispatched} (VARKA-760),
+   * {@code exp}'s {@link VarkaMathPort#expDispatched} (VARKA-358g) or
    * {@code atan2}'s {@link VarkaMathPort#atan2Dispatched} over {@code y + 0.0} and
    * {@code x + 0.0} (VARKA-784e), emitted by {@link VarkaLoopEmitter} under the defaults with the
    * option on, so the call over the flagged lanes is the finish the compiler writes and the
-   * kernel is the one a query would run. Both are emitted at the level a session on
+   * kernel is the one a query would run. All are emitted at the level a session on
    * this host resolves ({@link #sessionOptions()}).
    */
   private Kernel dispatchedKernel(Fn fn, VarkaGeneratedClassLoader loader) {
@@ -1718,6 +1724,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       root = new VarkaMathPort(table).atan2Dispatched(
           new IntArith(IntOp.ADD, Overflow.WRAP, x, zero),
           new IntArith(IntOp.ADD, Overflow.WRAP, y, zero));
+    } else if (fn == Fn.EXP) {
+      root = new VarkaMathPort(table).expDispatched(x);
     } else {
       require(fn == Fn.SINH, fn.lower() + " has no emitted dispatched form");
       root = new VarkaMathPort(table).sinhDispatched(x);
@@ -1733,12 +1741,13 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
 
   /**
    * Why the compiler would not build {@code fn}'s dispatched form on this host, or empty where it
-   * would: the gate of {@code VarkaMathCompiler.dispatches} (sinh) or {@code dispatchesAtan2} and
-   * {@code portAllowed}, read from the host instead of a session's options.
+   * would: the gate of {@code VarkaMathCompiler.dispatches} (sinh, exp) or
+   * {@code dispatchesAtan2} and {@code portAllowed}, read from the host instead of a session's
+   * options.
    */
   private static String dispatchDecline(Fn fn, int lanes) {
-    MathFn mathFn = fn == Fn.ATAN2 ? MathFn.ATAN2 : MathFn.SINH;
-    String call = "Math." + fn.lower();
+    MathFn mathFn = fn == Fn.ATAN2 ? MathFn.ATAN2 : fn == Fn.EXP ? MathFn.EXP : MathFn.SINH;
+    String call = (fn == Fn.EXP ? "StrictMath." : "Math.") + fn.lower();
     if (!VarkaMathPort.answersSparksCall(mathFn)) {
       return "the port is not Spark's bits on JDK " + Runtime.version().feature();
     }
@@ -2014,14 +2023,14 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
           require(k == null || lanes(k) == lanes, "the kernels run at different lane counts");
         }
       }
-      // Arm 6 (VARKA-760b, VARKA-784e): the dispatched port of sinh and of atan2 as the
-      // compiler emits it, where the compiler would build it on this host; otherwise a decline
-      // line says why and the arm is left out.
+      // Arm 6 (VARKA-760b, VARKA-784e, VARKA-358g): the dispatched port of sinh, exp and
+      // atan2 as the compiler emits it, where the compiler would build it on this host;
+      // otherwise a decline line says why and the arm is left out.
       Map<Fn, String> dispatchDeclines = new EnumMap<>(Fn.class);
       Map<Fn, Kernel> emittedKernels = new EnumMap<>(Fn.class);
       for (Kernel[] pair : pairs) {
         Fn fn = pair[1].fn();
-        if (fn == Fn.SINH || fn == Fn.ATAN2) {
+        if (fn == Fn.SINH || fn == Fn.EXP || fn == Fn.ATAN2) {
           String decline = dispatchDecline(fn, lanes);
           dispatchDeclines.put(fn, decline);
           if (decline.isEmpty()) {
@@ -2191,6 +2200,15 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
               + "path in every lane and Math.atan2's call over the lanes with a zero, an "
               + "infinity or a NaN in either operand, as the compiler builds it"
           : "atan2(form): arm 6, the emitted shape-dispatched port, is left out: " + decline;
+    }
+    if (fn == Fn.EXP) {
+      return built
+          ? "exp(form): arm 6 Varka kernel, the emitted finish port: expDispatched emitted with "
+              + "mathPortDispatch=true at the level a session on this host resolves ("
+              + sessionOptions().useAVX() + "), the common path in every lane and "
+              + "StrictMath.exp's call over the lanes with |x| >= 709.78 (overflow, underflow, "
+              + "non-finite) or a subnormal scale-back, as vfdlibm's Exp finish arm"
+          : "exp(form): arm 6, the emitted finish port, is left out: " + decline;
     }
     return built
         ? "sinh(form): arm 6 Varka kernel, the emitted shape-dispatched port: sinhDispatched "

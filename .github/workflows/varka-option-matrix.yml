@@ -69,7 +69,7 @@ on:
       configs:
         description: "change nothing but the configurations these set: a list of the matrix's
           configurations (for example defaults,cse=false,useAVX=3), `;` between them when one
-          is combined (useAVX=2,wideConversionForm=MAGIC). Blank runs the configurations
+          is combined (useAVX=2,wideConversionForm=XOR_SPLIT). Blank runs the configurations
           `matrix` names"
         required: false
         default: ''

@@ -624,9 +624,12 @@ public sealed interface VarkaEmitOption
       // or a ceiling's MAGIC form (`VARKA-344.md` 2.3), read below level 3 alone, so it runs
       // over useAVX=2. readOnlyBy names ConvertLane, the node the steering already reaches;
       // a floor or ceiling to the long takes the arm through the option matrix's coverage-row
-      // corpus (VarkaRoundingLowering.takesMagic). Its tag keeps the default rendering empty.
+      // corpus (VarkaRoundingLowering.takesMagic). MAGIC is the default since row 343's rule 4.4
+      // scored it (D2L's truncated magic 1.7 times the assembly at 256 bits on the EPYC 7763);
+      // XOR_SPLIT, the whole-range form, is the arm kept behind the option. Its tag keeps the
+      // default rendering empty.
       new Choice<>("wideConversionForm", Reason.MACHINE, WideConversionForm.class,
-          WideConversionForm.XOR_SPLIT, VarkaEmitOptions::wideConversionForm,
+          WideConversionForm.MAGIC, VarkaEmitOptions::wideConversionForm,
           Builder::wideConversionForm, new ChoiceTag("wideConversionForm="),
           Optional.of(ConvertLane.class), new Subject(o -> o.withUseAVX(2))),
       // The same for L2F's form (VARKA-583): its sign and its arm by part 343b1's shifts, the
@@ -809,13 +812,14 @@ public sealed interface VarkaEmitOption
       new Flag("mathPortHypot", Reason.MACHINE, true,
           VarkaEmitOptions::mathPortHypot, Builder::mathPortHypot,
           new FlagTag("noPortHypot", false), Subject.DEFAULTS, Optional.of(MathBinary.class)),
-      // The shape dispatch of a math port (VARKA-760): sinh built as its ordinary body in every
-      // lane and Math.sinh's call over the lanes the body does not cover, in place of the blended
-      // port or the call, Math.sinh's bits either way on JDK 25. It stands for the function's own
-      // port flag. The compiler reads it where it builds the function's MathUnary, so that node
-      // kind alone reads it, and the option matrix runs it as a node the compiler builds
-      // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the default's rendering empty.
-      // atan2 (VARKA-784e) is built the same way, as a finish over MathFn.ATAN2's call.
+      // The shape dispatch of a math port (VARKA-760, VARKA-358g): sinh and exp built as their
+      // ordinary body in every lane and the library's call over the lanes the body does not
+      // cover, in place of the blended port or the call, the call's bits either way on JDK 25.
+      // It stands for the function's own port flag. The compiler reads it where it builds the
+      // function's MathUnary, which is its anchor, and the option matrix runs it as a node the
+      // compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the default's
+      // rendering empty. atan2 (VARKA-784e) is built the same way, as a finish over
+      // MathFn.ATAN2's MathBinary call; its node is the construct the tsv's ! selector names.
       new Flag("mathPortDispatch", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortDispatch, Builder::mathPortDispatch,
           new FlagTag("portDispatch", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),

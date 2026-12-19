@@ -520,7 +520,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        {@link DecimalStore}. No other root reads it, so every shape without a decimal output
  *        emits the same bytes under either value.
  * @param wideConversionForm the form of {@code L2D}, and of {@code D2L} and {@code F2L}, where
- *        {@link #convertsFallBack()} holds: see {@link WideConversionForm}.
+ *        {@link #convertsFallBack()} holds: see {@link WideConversionForm}. {@code MAGIC} is the
+ *        default (row 343, rule 4.4: the truncated magic {@code D2L} measures 1.7 times the
+ *        assembly at 256 bits on the EPYC 7763); its forms hold only inside {@code |v| <= 2^51},
+ *        under a guard that declines a batch past it.
  * @param roundToOddByShifts how {@code L2F}'s form where {@link #convertsFallBack()} holds takes
  *        its sign and picks its arm ({@code VarkaConversionLowering}, VARKA-583). False, the
  *        default, by a logical shift and a negation for the sign and a subtraction, a shift and
@@ -701,17 +704,19 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        not fit the budgets, or not be Spark's bits ({@code JDK 25}, where {@code Math.hypot}
  *        is fdlibm's) ({@code VARKA-345.md} 2.1, {@code VARKA-751.md}).
  * @param mathPortDispatch whether the compiler builds the functions that have a dispatched
- *        form, {@code sinh} today, as it ({@code VarkaMathPort.sinhDispatched}), whether or not
- *        the function's own port flag is on: the port's ordinary body, with no overflow, window
- *        or non-finite path, in every lane, and the library's call over only the lanes the body
- *        does not cover ({@code VarkaVectorIR.MathFinish}), where the blended port computes every
- *        path in every lane. Both answer {@code Math.sinh}'s bits wherever the compiler builds
- *        them, JDK 25. Read by the compiler when it builds the node, never by the emitter, so
- *        the forms are three trees and key apart by construction. False, the default, until the
- *        dispatched form measures faster on the EPYC runners ({@code VARKA-760.md}).
- *        {@code atan2} has one too (VARKA-784e, {@code VarkaMathPort.atan2Dispatched}): its
- *        general path in every lane and {@code Math.atan2} over the zero, infinite and NaN lanes
- *        only, kept off where an operand literal is one of those.
+ *        form, {@code sinh} and {@code exp} today, as it ({@code VarkaMathPort.sinhDispatched},
+ *        {@code VarkaMathPort.expDispatched}), whether or not the function's own port flag is
+ *        on: the port's ordinary body, with no overflow, window or non-finite path, in every
+ *        lane, and the library's call over only the lanes the body does not cover
+ *        ({@code VarkaVectorIR.MathFinish}), where the blended port computes every path in every
+ *        lane. Both answer the call's bits ({@code Math.sinh}'s, {@code StrictMath.exp}'s)
+ *        wherever the compiler builds them, JDK 25. Read by the compiler when it builds the
+ *        node, never by the emitter, so the forms are three trees and key apart by
+ *        construction. False, the default, until the dispatched form measures faster on the
+ *        EPYC runners ({@code VARKA-760.md}). {@code atan2} has one too (VARKA-784e,
+ *        {@code VarkaMathPort.atan2Dispatched}): its general path in every lane and
+ *        {@code Math.atan2} over the zero, infinite and NaN lanes only, kept off where an
+ *        operand literal is one of those.
  * @param decimalWideMulLow how a {@code WideMul}'s low word is lowered ({@code VARKA-361.md}
  *        2.1): {@link DecimalWideMulLow#LIMBS}, the default, from the limb network's own
  *        products, {@code (u << 32) | (p0 & M)}, every multiply a {@code vpmuludq} on x86;
@@ -930,16 +935,16 @@ public record VarkaEmitOptions(
   public enum TableLookupForm { AUTO, GATHER, LANES }
 
   /**
-   * The AVX2 forms of {@code L2D} ({@code VarkaConversionLowering}). {@link #XOR_SPLIT}, the
-   * default (VARKA-583), and {@link #SPLIT}, part 343b1's, are exact over every long: both
+   * The AVX2 forms of {@code L2D} ({@code VarkaConversionLowering}). {@link #XOR_SPLIT}
+   * (VARKA-583) and {@link #SPLIT}, part 343b1's, are exact over every long: both
    * convert the high and the low word apart and add them, the first by a logical shift and an
    * XOR into a magic number whose ulp is {@code 2^32}, the second by an arithmetic shift, which
-   * AVX2 has no 64-bit instruction for, and a multiply. {@link #MAGIC} is exact for
-   * {@code |v| <= 2^51} under a guard that declines a batch past it. The two the default does
-   * not take are arms kept to be measured against it. The option also picks {@code D2L}'s and
-   * {@code F2L}'s form: the integer assembled from the bits under {@link #SPLIT} and
-   * {@link #XOR_SPLIT}, whole-range, and the truncated magic under {@link #MAGIC}, behind the
-   * same window (`VARKA-343.md` 2.3).
+   * AVX2 has no 64-bit instruction for, and a multiply. {@link #MAGIC}, the
+   * default (row 343, rule 4.4), is exact for {@code |v| <= 2^51} under a guard that declines a
+   * batch past it. The two the default does not take are arms kept to be measured against it.
+   * The option also picks {@code D2L}'s and {@code F2L}'s form: the integer assembled from the
+   * bits under {@link #SPLIT} and {@link #XOR_SPLIT}, whole-range, and the truncated magic under
+   * {@link #MAGIC}, behind the same window (`VARKA-343.md` 2.3).
    */
   public enum WideConversionForm { SPLIT, MAGIC, XOR_SPLIT }
 
@@ -1132,7 +1137,7 @@ public record VarkaEmitOptions(
           true, true, true, true,
           VarkaEmitBudget.CALL_SITE_BUDGET, VarkaEmitBudget.HEAVY_GROUP_OUTPUTS,
           true, true, true, true, true, true, true, 0, 0, 0, false, false, false, 0, false,
-          false, false, false, DecimalStore.REARRANGE, WideConversionForm.XOR_SPLIT, false,
+          false, false, false, DecimalStore.REARRANGE, WideConversionForm.MAGIC, false,
           NarrowConversionForm.ROUND_TO_ODD, false, NarrowGroupStore.MASKED, FloatingFault.NONE,
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
           false, false, false, false, false,

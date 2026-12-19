@@ -752,18 +752,22 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
     // The factors at most one in magnitude, since the fixture holds the long's ends, past
     // which Spark raises; the cells themselves are VarkaEmitterIntervalScaleSuite's. An
     // x86 session's level: these sessions keep the unknown one (VARKA-343, part 343L). Under
-    // wideConversionForm=MAGIC the bounded conversions decline every batch of this fixture,
-    // which holds the long's ends past their 2^51 window; VarkaCoverageHarnessSuite holds that
-    // window row by row, so the claim here is the other forms'.
-    assume(VarkaMatrixRuns.BASE.wideConversionForm() != VarkaEmitOptions.WideConversionForm.MAGIC,
-      "MAGIC declines this fixture's batches by its window")
+    // wideConversionForm=MAGIC, the default since row 343's rule 4.4, the bounded conversions
+    // decline every batch of this fixture, which holds the long's ends past their 2^51 window,
+    // so that arm's claim is the fusion of the plan and the answer; VarkaCoverageHarnessSuite
+    // holds that window row by row, and XOR_SPLIT, the whole-range arm the matrix still runs,
+    // also claims that a kernel ran.
+    val magic = VarkaMatrixRuns.BASE.wideConversionForm() ==
+      VarkaEmitOptions.WideConversionForm.MAGIC
     withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, "2") {
       val q = "SELECT dt * x AS a, x * dt AS b, dt * CAST(x AS FLOAT) AS c, " +
         s"dt * 0.5D AS d FROM $intervals WHERE x BETWEEN -1.0D AND 1.0D"
       val actual = varkaSpark.sql(q)
       assertFused(actual.queryExecution.executedPlan)
       checkAnswer(actual, spark.sql(q))
-      assertKernelsRan(actual.queryExecution.executedPlan)
+      if (!magic) {
+        assertKernelsRan(actual.queryExecution.executedPlan)
+      }
     }
   }
 
