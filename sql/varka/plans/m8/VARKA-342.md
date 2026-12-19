@@ -1727,8 +1727,7 @@ M rows/s and "x" is "varka on" over the row path in the same file, no nulls.
   and 7.9x at 128.
 - **Section 4, prediction 4 (a column division and `sqrt`, 256 bits at least 3x): right at 256
   bits; the 128-bit half is owed** (its run, `VarkaFloatingArithmeticBaselineBenchmark` at
-  `-XX:MaxVectorSize=16`, failed its CPU probe on an EPYC 9V74 in run 50469877266 and its retry
-  has not come back). 256 bits: `x / y` LEGACY 67.3 against 18.4 (14.9 against 54.2 ns), 3.6x;
+  `-XX:MaxVectorSize=16`, failed its CPU probe on an EPYC 9V74 in run 50469877266). 256 bits: `x / y` LEGACY 67.3 against 18.4 (14.9 against 54.2 ns), 3.6x;
   ANSI 74.1 against 19.8 (13.5 against 50.5 ns), 3.7x; `sqrt(abs(x))` 119.8 against 26.5 (8.4
   against 37.8 ns), 4.5x. The division is the nearest to its bound (3.6x against 3).
 - **A.7 (2), `ym * x` at least 2x and `dt / x` at least 1.5x at 256 bits: right.** `ym * x`
@@ -1736,7 +1735,8 @@ M rows/s and "x" is "varka on" over the row path in the same file, no nulls.
   53.7 ns), 5.6x, both far over the bounds (one in ten null: 5.8x and 4.1x).
 - **A.7 (3) (both within 0.7 to 1.5x at 128 bits) and the two-lane rule (`ym * x` at 128 bits
   under the row path: file the row): owed** with the 128-bit arithmetic run; nothing is
-  decided from a missing file. A.7 (1) and (4) are not read from these files.
+  decided from a missing file. The committed 128-bit arithmetic files stay the October ones,
+  from before the forms fused (about 1.0x everywhere), until that run is committed. A.7 (1) and (4) are not read from these files.
 - **The other sections of the arithmetic file at 256 bits, no prediction:** `x / 3.0D` 105.1
   against 25.6 (4.1x), `try_divide` 106.9 against 20.8 (5.1x), `-x` 141.5 against 27.7 (5.1x),
   `signum` 141.0 against 27.3 (5.2x), `degrees` 150.9 against 27.7 (5.4x). The row paths moved
@@ -1744,11 +1744,14 @@ M rows/s and "x" is "varka on" over the row path in the same file, no nulls.
   was a row path on both arms before #2258, so "varka on" went from 15.7 to 103.5).
 - **Against master's files** (`varka_bench_diff.py --git master --control "spark row path"`):
   the arithmetic file's controls are within 12% at 256 bits (bar that `dt / x`), so its "varka
-  on" changes (+250% to +576% with no nulls) are the code's, #2258's and the earlier parts'. The
+  on" changes (+250% to +560% with no nulls) are the code's, #2258's and the earlier parts'. The
   256-bit floating file's controls moved +4% to +17% (the chains +4% and +13%, `FLOAT` to
   `DOUBLE` +16%, all as rates): that host's row path ran faster than the October one, so quote the ratio of
   "varka on" over the row path in the same file, not the change. At 128 bits the controls moved
-  -4% to +10%.
+  -4% to +10%. The 256-bit floating run's datapath control reads 47.2 / 93.0 / 90.5 (512:256 = 0.97), a host a
+  little faster than the others (45 / 90 / 90), which fits its quicker row path.
+  Not scored and unchanged from the October file: at 128 bits `x % w`, `x % 2.5`, `pmod(x, w)`
+  and `FLOAT f % wf` run at 0.1x to 0.3x of the row path, and `DOUBLE choice` at 0.6x to 0.8x.
 
 ### 5.6 Step 4's second piece, the interval forms (20 November 2026)
 

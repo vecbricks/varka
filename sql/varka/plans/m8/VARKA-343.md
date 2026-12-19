@@ -3386,13 +3386,13 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
   | `VarkaWideConversionBenchmark` | [50447241457](https://github.com/vecbricks/varka/actions/runs/50447241457) | [50447241868](https://github.com/vecbricks/varka/actions/runs/50447241868) |
 
   The eight files replace `...-runner-epyc7763-{results,provenance}.txt` and `...-128bit-...` of
-  the two classes. The two `VarkaFloatingBaselineBenchmark` runs are **owed**: they are
-  dispatched after #2258 merges (they serve row 342r too), so this commit scores what the two
-  classes cover and nothing else. Row 343 stays **Started**.
-- **Owed: the floating baseline runs after #2258.** `FLOAT` to `DOUBLE` at least 5 times faster
+  the two classes. The two `VarkaFloatingBaselineBenchmark` runs were owed then (dispatched after
+  #2258, for row 342r too) and are scored below, in "343r's two owed cells". Row 343 stays
+  **Started**.
+- **Owed then, scored below: the floating baseline runs after #2258.** `FLOAT` to `DOUBLE` at least 5 times faster
   than 38.4 ns a row (4.3), `DOUBLE` to `BIGINT` under ANSI at least 3 times faster than 39.8 ns
   (the `DOUBLE cast to BIGINT` section of that class) live in `VarkaFloatingBaselineBenchmark`.
-  Not scored here.
+  Not scored in this entry.
 - **4.3 at 256 bits, "varka on" over "spark row path (varka off)", same file** (the rate in M
   rows/s of the file; the control rows moved at most 4% apart from `BIGINT CAST(l AS FLOAT)`,
   whose row path ran faster than in master's file, 20.5 to 23.3 M rows/s, which lowers that
@@ -3472,8 +3472,9 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
   27.5); one in ten null 6.8x and 6.5x. `DOUBLE` to `BIGINT` at least 3x at 256 bits: **right**,
   120.7 against 27.9 (8.3 against 35.9 ns; 39.8 before), 4.3x, and 5.1x with one in ten null; at
   128 bits 1.0x (25.9 against 25.9, 38.5 ns), by design, the unknown level keeps the `BIGINT`
-  sections on the row path. The sheet says "under ANSI": the section's mode is the benchmark
-  session's own, which this entry did not read.
+  sections on the row path. The sheet says "under ANSI": `VarkaSqlBenchmarkBase` and the class
+  pin no ANSI setting (read 19 December 2026), so the section runs at the session default, which
+  is ANSI on in Spark 4 unless `SPARK_ANSI_SQL_MODE=false` is set, and the runner sets neither.
 
 ### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
 
