@@ -605,7 +605,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
       case x: ConvertLane => go(x.child(), armed)
       case x: ReinterpretLane => go(x.child(), armed)
       // A typed null reads nothing, so no row is declined on its account.
-      case _: ColumnRef | _: DecimalColumn | _: DecimalWord | _: VarkaVectorIR.DecimalPair |
+      case _: ColumnRef | _: DecimalColumn | _: DecimalWord | _: DecimalPair |
         _: LiteralSlot | _: NullValue => true
       case c: Cond => goCond(c, armed)
     }
