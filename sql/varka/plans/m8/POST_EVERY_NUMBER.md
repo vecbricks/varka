@@ -2,8 +2,8 @@
 
 *DRAFT, 19 December 2026, for the owner's edit. Census numbers are read from master at the
 commit named in the closing section and move until the census freeze. Text in square brackets
-beginning `OWED` is a number or a link this draft does not have yet; each is listed at the end
-of the closing section.*
+beginning `OWED` is a number or a link this draft does not have yet; each stays where it
+stands until it is filled or cut.*
 
 Stock Spark 4.3.0 counts the rows of a hundred-million-row table where `x*x + y*y < 1`, the heart
 of a Monte Carlo estimate of pi, in 2,066 milliseconds on one core. Varka counts them in 235. The
@@ -63,12 +63,12 @@ proof kind.
 ![How each cast is known to be right](figures/svg/fig71-cast-proofs.svg)
 
 *Figure 3. The 106 legal casts, by how each is held to Spark: every input tried (sources of 32
-bits or fewer), the integer rule proved by an SMT solver (64-bit sources), or sampled and fuzzed.*
+bits or fewer), the integer rule proved by an SMT solver (wider sources), or sampled and fuzzed.*
 
 **Exhaustion** covers 62, every cast from a type of 32 bits or fewer. Every input, all four billion
 of them for a 32-bit source, goes through the kernel and through Spark, and the answers are
-compared. **SMT** covers 32 casts from the 64-bit types (`BIGINT`, `DECIMAL`, `TIME`,
-`TIMESTAMP_NTZ` and the day-time interval): a solver is given the kernel's integer rule and
+compared. **SMT** covers 32 casts whose source is a `BIGINT`, `DECIMAL`, `TIME`,
+`TIMESTAMP_NTZ` or day-time interval: a solver is given the kernel's integer rule and
 Spark's, asked for an input where they differ, and shows that none exists. The remaining 12,
 eight of them from `DOUBLE`, have no rule a solver can state neatly, so they are sampled at their
 known edges and run through the fuzzers.
@@ -111,13 +111,13 @@ call.
 wider than its 256-bit one, so no AVX-512 is in these bars.*
 
 At 256 bits the kernels run 1.6 to 2.1 times faster than stock, and at 128 bits 2.1 to 2.7 times:
-the vector unit matters less than the call avoided. These files predate Varka's own sin and cos
+Varka's own time is lower at 128 bits, a difference this post does not explain. These files predate Varka's own sin and cos
 ports and the `sec` and `csc` built on them, and cover no `exp`, `expm1` or logarithm. [OWED:
 a `MathSurface` rerun of stock 4.3.0 and Varka on the EPYC 7763 runner after row 774's last part,
 with `exp`, `expm1` and the logarithms in the entry list, to replace Figure 5 or sit beside it.]
-Faster vector ports of the fdlibm algorithms exist behind flags, each held bit for bit to Java's
-reference over millions of inputs; a port is the default only where it is measured faster, which
-at 256 bits it often is not. That story is in the posts on [the math on the host](POST_MATH_HOST.md) and
+Faster vector ports of the fdlibm algorithms exist behind flags, each held bit for bit to fdlibm's
+reference (`StrictMath`) over millions of inputs; a port is the default only where it answers
+Spark's bits on the host and is measured faster, which at 256 bits it often is not. That story is in the posts on [the math on the host](POST_MATH_HOST.md) and
 [AVX-512](POST_AVX512.md).
 
 The floating casts show the same pattern against the row path of the same build: `INT` to

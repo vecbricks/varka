@@ -364,6 +364,15 @@ and `VarkaFloatingBaseline*` at 256 and 128 bits, run 19 December) are on master
 files the post's first OWED names; the post does not use them yet, and whether the arithmetic
 family earns a sentence is the owner's cut.
 
+*What this branch still owes before publication (found in the review of 19 December).* The
+committed SVGs of figures 70, 72 and 74 were drawn from older census numbers (fig70 reads 653 of
+877, `DECIMAL` 8 of 66; fig72 reads 1045 rows) and must be rendered again; `fig84-pi-count.svg` and
+`fig85-math-vs-stock.svg`, which the post embeds, are not committed at all. Rendering needs
+fontTools, absent here, so none was drawn. Figures 73 and 74 are not in the post (it draws 84, 70,
+71, 72, 85): keep or cut them at the owner's edit. The post's remaining `[OWED]` marks (the final
+counts, the fuzz record, a `MathSurface` rerun with `exp`, the haversine address, the pointers)
+are for the owner's edit.
+
 *The pointers (step 6).* Neither Goldberg's text nor the Handbook is in the repository
 (`sql/varka/papers/` holds eight notes, none of them); no download was made. All eight pointers
 of 2.11 (Goldberg D.3.2, D.3.5, D.4.1.4, D.4.3, D.5.2, D.7; Handbook 2.6.1, 4.2) are
