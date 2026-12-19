@@ -2313,9 +2313,9 @@ On 18 December 2026 the census on master reads 131 entries fused for every admit
 On 19 December 2026 these gates are done: 342's `dt / x` and `dt / f` part (342f, #2258, 19 December), 343's
 343b2p (#2225, 16 December) and 343b2m (#2239, 17 December), whose rule 4.4 is scored and whose default
 flipped to `MAGIC` (#2261, 19 December), and 552 (#2269, 19 December), row 751 having been done since #2216 (17 December).
-343b3 (#2264) and the first four runs of 343r (#2267) merged on 19 December; rows 798 and 799 were filed from them.
+343b3 (#2264) and the first four runs of 343r (#2267) merged on 19 December; row 798 was filed from them, and row 799 from 552.
 Owed before the close: 342r's results (runs partly in); 343r's two floating-baseline runs and the scoring of its
-rule 4.3; row 774 (774a2 #2271 open, then 774c, 774b #2248, then 774d and the reruns); 782 (the haversine post, after 774d);
+rule 4.3; row 774 (774a2 #2271 open, then 774c, 774b #2248, then 774d and the reruns); 782 (the haversine post, after 774d; the close reads it only if it is published before the tag);
 355 (the m8 post); #2241 (784c), not a gate; and the owner's question whether 343b3 and 343r gate the close, undecided
 (`VARKA-343.md` A.5.1 leaves it open), so row 343 reads **Done in part** at the close unless he adds them.
 

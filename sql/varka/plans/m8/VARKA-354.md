@@ -209,7 +209,8 @@ Pull requests, each under 1000 counted lines:
 
 ## 9. Outcome
 
-*Filled at the close; the gates' state on 19 December 2026 is in section 12.* A dated pre-close audit and the drafts of the changelog entry, row 354's
+*Filled at the close; the gates' state on 19 December 2026 is in section 12.*
+A dated pre-close audit and the drafts of the changelog entry, row 354's
 text, the README lines and the `varka-m8` tag message are in
 `results/VARKA-354-close-audit.md` (16 December 2026, master `7f5d1ed5136`); it also lists the rows
 whose text is stale, the rows still open that no gate names, and the owner's questions.
@@ -283,14 +284,14 @@ pairs, against the 120 and 658 of item 1: met, and row 751 is done (#2216). The 
 | 552 | done | #2269, 19 December (chain sets A to D against stock 4.3.0, README requoted); row 799 filed from it | nothing for the gate |
 | 342 | `dt / x`, `dt / f` done | #2258, 19 December | Owed: 342r's four EPYC 7763 results (partly in), then row 342 reads Done |
 | 343b2p, 343b2m | done; rule 4.4 scored, `wideConversionForm` defaults to `MAGIC` | #2225, #2239, #2261 | nothing |
-| 343b3, 343r | 343b3 merged (#2264, 19 December); 343r's cast and wide runs merged (#2267, 19 December); rows 798 filed | #2264, #2267 | Owed: 343r's two floating-baseline runs and the scoring of 4.3's FLOAT to DOUBLE and DOUBLE to BIGINT cells; owner question Q1 (do they gate?) is open |
+| 343b3, 343r | 343b3 merged (#2264, 19 December); 343r's cast and wide runs merged (#2267, 19 December); rows 798 filed | #2264, #2267 | Owed: 343r's two floating-baseline runs and the scoring of 4.3's FLOAT to DOUBLE and DOUBLE to BIGINT cells; whether they gate the close is the owner's open question (not in section 10; the checklist's Q1) |
 | 774 | open | #2271 (774a2) | Owed: 774c, 774b (#2248), runs, 774d, the reruns |
 | 782 | open | none | Owed: the haversine post after 774d |
 | 355 | open | none | Owed: the post sources, numbers last |
 
 #2241 (784c) is open and gates nothing. Row 354 stays **Started**.
 
-**What the rows held by branches in flight need** (as of 16 December; on 18 December 751 and 342e are merged, so
+**What the rows held by branches in flight need** (as of 16 December; on 19 December #2258 merged, so only 342r's results and 782 are pending and row 342 reads **Done** when 342r lands; on 18 December 751 and 342e are merged, so
 only 342's `dt / x` part and 782 are still pending), written here because this change does not edit
 their text (the branches `varka-342e-dt`, `varka-342-dtdiv`, `varka-751-close` and
 `varka-782-haversine-post` do): row 342, when it lands, replaces its stale wait on 343b2b (merged
