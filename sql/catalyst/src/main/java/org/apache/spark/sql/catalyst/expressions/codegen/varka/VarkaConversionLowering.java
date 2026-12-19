@@ -217,7 +217,7 @@ final class VarkaConversionLowering {
   /**
    * Whether {@code n} is a {@code D2L} or {@code F2L} that {@link WideConversionForm#SCALAR}
    * converts a lane at a time, as far as the options say: a math port's reduction {@code k}
-   * keeps the assembly or its int form, as it does under every form but one. The emission
+   * keeps the assembly or its int form, as it does under every form. The emission
    * also needs a baked long lane count ({@link #takesScalarLanes}); the grouping, which holds
    * no plan, weighs the options {@link #weighedOptions} returns.
    */

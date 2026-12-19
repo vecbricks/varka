@@ -900,6 +900,8 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       val options = scalar.withLanesOverride(lanes)
       assert(emits(d2l, options) === VarkaConversionLowering.scalarCalls(lanes),
         s"the scalar D2L emits ${emits(d2l, options)} lane ops at $lanes long lanes")
+      assert(emits(f2l, options) === VarkaConversionLowering.scalarCalls(lanes) + 1,
+        s"the scalar F2L emits ${emits(f2l, options)} lane ops at $lanes long lanes")
     }
     assert(VarkaEmitBudget.weightOf(d2l, scalar, scalar.narrowConversionForm()) ===
       VarkaConversionLowering.scalarCalls(VarkaEmitBudget.SCALAR_WEIGHT_LANES))

@@ -523,8 +523,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        {@link #convertsFallBack()} holds: see {@link WideConversionForm}. {@code MAGIC} is the
  *        default (row 343, rule 4.4: the truncated magic {@code D2L} measures 1.7 times the
  *        assembly at 256 bits on the EPYC 7763); its forms hold only inside {@code |v| <= 2^51},
- *        under a guard that declines a batch past it. {@code SCALAR} is an arm kept to be
- *        measured (VARKA-796).
+ *        under a guard that declines a batch past it. {@code SCALAR} (VARKA-796) is an arm kept
+ *        to be measured: whole-range, a cast a lane for {@code D2L} and {@code F2L}, and the XOR
+ *        split's form for {@code L2D}, so a {@code CAST(l AS DOUBLE)} result under it is the XOR
+ *        split's.
  * @param roundToOddByShifts how {@code L2F}'s form where {@link #convertsFallBack()} holds takes
  *        its sign and picks its arm ({@code VarkaConversionLowering}, VARKA-583). False, the
  *        default, by a logical shift and a negation for the sign and a subtraction, a shift and

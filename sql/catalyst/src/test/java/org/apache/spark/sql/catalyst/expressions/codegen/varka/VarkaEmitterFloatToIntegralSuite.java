@@ -617,9 +617,9 @@ public final class VarkaEmitterFloatToIntegralSuite {
    */
   private static void sweeps(int every) {
     var targets = List.of(LaneType.BYTE, LaneType.SHORT, LaneType.INT, LaneType.LONG,
-        LaneType.LONG, LaneType.LONG);
+        LaneType.LONG, LaneType.LONG, LaneType.LONG);
     var levels = List.of(VarkaMatrixRuns.BASE, VarkaMatrixRuns.BASE, VarkaMatrixRuns.BASE, DQ,
-        avx2Arms().get(0), avx2Arms().get(1));
+        avx2Arms().get(0), avx2Arms().get(1), avx2Arms().get(3));
     for (int t = 0; t < targets.size(); t++) {
       LaneType target = targets.get(t);
       var options = levels.get(t);

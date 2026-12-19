@@ -74,6 +74,13 @@ decision made once, by the one method.
   declines, `declineTwoLaneConditions`) are others' rows; this part reads neither and edits
   neither.
 - `L2F`'s `NarrowConversionForm.SCALAR` and its helpers.
+- The hand-kept lists of `ADDING_AN_OPTION.md` step 5, by its rules: `option-classes.tsv`'s
+  `wideConversionForm` row gains the new reading methods in its reason (the option, its scope and
+  its reader files stay); `C2_OPTIONS` stays (the form is bytes on the species the kernel has, and
+  the option is already read under `useAVX=2`); `FULL` in `VarkaTestReach` stays (only the
+  compiler and the emitter read it); `pairGroups` stays (one node's form); `skips.tsv` gets
+  nothing before a matrix run says so. `docs/sql-varka.md`'s coverage notes stay: they name the
+  default and the arm that matters to a session, and `SCALAR` is test-only.
 - Every generated file is left to CI to say stale: the new value adds the arm
   `wideConversionForm=SCALAR over useAVX=2` to `sql/varka/emitted_bytes.json`'s `option_arms`
   (`dev/varka_regen_generated.sh --all` writes it, and the lead runs it when CI names the file;
@@ -163,5 +170,17 @@ beat the magic.
 
 ## 9. Outcome
 
-796a built on `varka-796`; CI verifies it (no JVM was run when it was written). The run, the
-predictions' scores and the second part are owed.
+796a built on `varka-796`; CI verifies it, since no JVM was run when it was written.
+
+- **Built:** `wideConversionForm=SCALAR` for `D2L` and `F2L` (3.1), with its weight and the
+  grouping's `weighedOptions`; the benchmark arm `cast(x AS bigint), scalar lanes`; the tests of
+  section 5, `avx2ToLong` and the exhaustive float sweeps over the arm, the budget test at lane
+  counts 2, 4 and 8 for both conversions and without a baked count, and the matrix list.
+- **What differed from section 3:** `SCALAR` has no form of its own for `L2D`, a floor or a
+  ceiling, and the XOR split is its `L2D`, so its matrix configuration runs `L2D` kernels
+  identical to `XOR_SPLIT`'s; the bytes differ for `D2L` and `F2L` only (the option's `@param`
+  says so). The review's findings were the generated files owed (`emitted_bytes.json` and
+  `config-suite-seconds.tsv` gain the arm when regenerated), the sweeps and the `F2L` count
+  missing from the tests, and the `@param` text, all fixed but the generated files.
+- **Owed:** the regeneration (`dev/varka_regen_generated.sh --all`), the run of
+  `VarkaWideConversionBenchmark` at 256 and 128 bits on an EPYC 7763, and 6.1's scores.
