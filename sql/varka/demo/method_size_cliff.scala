@@ -27,9 +27,10 @@
 // with its size in bytes, and the ones past 8000 bytes never appear.
 //
 // Written for stock Apache Spark 4.2.0 and 4.3.0. Spark's code generator changes between releases,
-// so each release's crossing falls at its own entry count: between 48 and 52 entries on 4.2.0, and
-// between 52 and 56 on 4.3.0, where 52 entries are 7799 bytes. The script refuses a release whose
-// crossing it has not bracketed, rather than print a table with no step in it.
+// so each release line's crossing falls at its own entry count: between 48 and 52 entries on 4.2,
+// and past 52 on 4.3, where 52 entries are 7799 bytes and 56 are the rung that must cross. The
+// script refuses a release whose crossing its rungs do not bracket, rather than print a table with
+// no step in it.
 
 import org.apache.spark.sql.DataFrame
 import org.apache.spark.sql.execution.debug.codegenStringSeq
@@ -68,12 +69,13 @@ def nsPerRow(n: Int, hugeMethodLimit: Option[Int]): Double = {
   }
 }
 
-// Each release's rungs: the second is the last below 8000 bytes, the third the first above it.
+// Each release line's rungs (patch releases share their line's code generator): the second is the
+// last below 8000 bytes, the third the first above it.
 val releaseRungs = Map(
-  "4.2.0" -> Seq(44, 48, 52, 56),
-  "4.3.0" -> Seq(48, 52, 56, 60))
-val rungs = releaseRungs.getOrElse(spark.version,
-  sys.error(s"this script has no rungs for Spark ${spark.version}; add the release to " +
+  "4.2" -> Seq(44, 48, 52, 56),
+  "4.3" -> Seq(48, 52, 56, 60))
+val rungs = releaseRungs.getOrElse(spark.version.split('.').take(2).mkString("."),
+  sys.error(s"this script has no rungs for Spark ${spark.version}; add its release line to " +
     s"releaseRungs after reading where its crossing of $huge bytes falls"))
 val (below, above) = (rungs(1), rungs(2))
 val bytes = rungs.map(n => n -> methodBytes(n)).toMap

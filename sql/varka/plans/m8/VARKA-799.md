@@ -51,13 +51,13 @@ What the check would have rejected: a heading that the 4.3.0 plan contradicts. O
 
 ### 3.1 The mechanism
 
-- `method_size_cliff.scala` keeps a map from `spark.version` to its four rungs: 4.2.0 as now
-  (44, 48, 52, 56), 4.3.0 (48, 52, 56, 60). The second rung must be at most 8000 bytes and the
+- `method_size_cliff.scala` keeps a map from the release line of `spark.version` (`4.2`, `4.3`; a patch release shares its
+  line's code generator) to its four rungs: 4.2 as now (44, 48, 52, 56), 4.3 (48, 52, 56, 60). The second rung must be at most 8000 bytes and the
   third above it, the `require`'s condition, unchanged in strength; its message names the release
   and the rungs. A release not in the map stops with an error naming the map, so a new release is
   added after its crossing is read.
-- `examples.scala:44`'s heading says what 4.3.0 prints: "transform has generated code in 4.3.0
-  (SPARK-37019): its projection stays in the stage".
+- `examples.scala:44`'s heading is chosen by release: on 4.2 the old text, on later releases "transform has generated
+  code in 4.3.0 (SPARK-37019): its projection stays in the stage", so the script is true on both.
 - The 4.3.0 outputs are committed beside the 4.2.0 ones, which keep their names as the posts'
   evidence.
 
@@ -117,9 +117,9 @@ None. The table `method_size_cliff` prints is a demo's, not a benchmark's.
 
 ## 8. Sequencing
 
-Part 799 is one part, `799`, built on `varka-799`, with three commits: this sheet; the two
+Part 799 is one part, `799`, built on `varka-799`, with four commits: this sheet; the two
 script edits; the 4.3.0 outputs that exist (`compiles-times` and the seven silent-giveups
-scripts).
+scripts); the row's cell.
 
 ### 8.1 What the lead dispatches, to finish the row
 
@@ -144,6 +144,10 @@ Builders may not dispatch. After the push, in this order:
 4. Read the six outputs: step 1's prediction 1 is scored from them.
 
 ## 9. Outcome
+
+The claim of section 2 that the `examples` headings besides `transform`, and the aggregate headings of `silent` and
+`rewrite` still hold rests on run 50488123278's artifacts; the `examples` outputs that would put it
+in the repository are among the six owed.
 
 799 built on `varka-799`. Not yet measured: the six outputs of 8.1 are owed, and this section is
 completed when they land, with the committed files each number traces to.
