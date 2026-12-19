@@ -8332,6 +8332,30 @@
     "note" : "the float divisor widened exactly, then the same",
     "verified" : "differential"
   }, {
+    "sql" : "dt / x",
+    "executable" : "dt / x",
+    "family" : "Floating arithmetic over other types",
+    "form" : "projection",
+    "catalyst" : [ "DivideDTInterval" ],
+    "casts" : [ ],
+    "operands" : [ "DivideDTInterval:double", "DivideDTInterval:dt" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "if(dt IS NULL OR x IS NULL, NULL, try_divide(dt, x) IS NOT NULL)",
+    "note" : "the long count's double quotient, rounded to the microseconds by HALF_UP as the product is; a zero divisor of either sign declines its batch (Spark's try_divide is null where the row engine raises)",
+    "verified" : "differential"
+  }, {
+    "sql" : "dt / f",
+    "executable" : "dt / f",
+    "family" : "Floating arithmetic over other types",
+    "form" : "projection",
+    "catalyst" : [ "DivideDTInterval" ],
+    "casts" : [ ],
+    "operands" : [ "DivideDTInterval:dt", "DivideDTInterval:float" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "if(dt IS NULL OR f IS NULL, NULL, try_divide(dt, f) IS NOT NULL)",
+    "note" : "the float divisor widened exactly, then the same",
+    "verified" : "differential"
+  }, {
     "sql" : "x % 2.5D",
     "executable" : "x % 2.5D",
     "family" : "Floating remainder",

@@ -598,8 +598,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     s"if(dt IS NULL OR $factor IS NULL, NULL, try_multiply(dt, $factor) IS NOT NULL)"
 
   /**
+   * The same for the quotient `dt / divisor`, through `try_divide`, which is null where the row
+   * engine raises: a zero divisor of either sign, a NaN, or a quotient past the long. The
+   * harness adds MAGIC's window to it for its own run, as for the product.
+   */
+  private def dtQuotientDomain(divisor: String): String =
+    s"if(dt IS NULL OR $divisor IS NULL, NULL, try_divide(dt, $divisor) IS NOT NULL)"
+
+  /**
    * The interval rows of the floating arithmetic family (VARKA-342): a year-month or day-time
-   * interval times a FLOAT or DOUBLE factor, and a year-month one over it. In a method, so the
+   * interval times a FLOAT or DOUBLE factor, and either over it. In a method, so the
    * suite's constructor stays within the JVM's 64 KB method limit.
    */
   private def intervalScalingRows: Seq[Row] = Seq(
@@ -623,7 +631,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       + "either sign declines its batch",
       domain = Some(ymQuotientDomain("x"))),
     Row("ym / f", "the float divisor widened exactly, then the same",
-      domain = Some(ymQuotientDomain("CAST(f AS DOUBLE)")))
+      domain = Some(ymQuotientDomain("CAST(f AS DOUBLE)"))),
+    Row("dt / x", "the long count's double quotient, rounded to the microseconds by HALF_UP as "
+      + "the product is; a zero divisor of either sign declines its batch (Spark's try_divide is "
+      + "null where the row engine raises)",
+      domain = Some(dtQuotientDomain("x"))),
+    Row("dt / f", "the float divisor widened exactly, then the same",
+      domain = Some(dtQuotientDomain("f")))
   )
 
   /**

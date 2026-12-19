@@ -431,15 +431,29 @@ public final class VarkaMatrixRuns {
     // count first, whatever the factor holds, and the D2L the product: the count's bound stands
     // alone, so a count past the window beside a null factor is outside, not unknown.
     String b = intervalSecondsBound(credited(BASE));
-    return DT_PRODUCT.matcher(at).replaceAll(m -> java.util.regex.Matcher.quoteReplacement(
+    return withWindow(DT_PRODUCT, "try_multiply", withWindow(DT_QUOTIENT, "try_divide", at, b),
+        b);
+  }
+
+  /**
+   * {@code domain} with each day-time row's Spark-only clause over {@code function} replaced by
+   * the clause inside MAGIC's window of {@code b} whole seconds: the count's bound first and
+   * alone, then the result's.
+   */
+  private static String withWindow(java.util.regex.Pattern pattern, String function,
+      String domain, String b) {
+    return pattern.matcher(domain).replaceAll(m -> java.util.regex.Matcher.quoteReplacement(
         "CAST(dt AS BIGINT) BETWEEN -" + b + " AND " + b + " AND if(dt IS NULL OR " + m.group(1)
-            + " IS NULL, NULL, try_multiply(dt, " + m.group(1) + ") IS NOT NULL AND CAST("
-            + "try_multiply(dt, " + m.group(1) + ") AS BIGINT) BETWEEN -" + b + " AND " + b
+            + " IS NULL, NULL, " + function + "(dt, " + m.group(1) + ") IS NOT NULL AND CAST("
+            + function + "(dt, " + m.group(1) + ") AS BIGINT) BETWEEN -" + b + " AND " + b
             + ")"));
   }
 
   private static final java.util.regex.Pattern DT_PRODUCT = java.util.regex.Pattern.compile(
       "if\\(dt IS NULL OR (\\w+) IS NULL, NULL, try_multiply\\(dt, \\1\\) IS NOT NULL\\)");
+
+  private static final java.util.regex.Pattern DT_QUOTIENT = java.util.regex.Pattern.compile(
+      "if\\(dt IS NULL OR (\\w+) IS NULL, NULL, try_divide\\(dt, \\1\\) IS NOT NULL\\)");
 
   /**
    * Whether {@code reason} is the kernel plan's refusal of a conversion at the unknown level.

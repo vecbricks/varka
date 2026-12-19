@@ -384,7 +384,8 @@ public final class VarkaAnsiForm {
     String ymQuotientGuard = "the quotient's zero-divisor test and HALF_UP guard decline the "
         + "extremes batch from the fixture's zero, NaN and infinite lanes, which the position's "
         + "own condition rejected (VARKA-342.md A.5)";
-    for (String sql : List.of("ym * x", "ym * f", "dt * x", "dt * f", "ym / x", "ym / f")) {
+    for (String sql : List.of("ym * x", "ym * f", "dt * x", "dt * f", "ym / x", "ym / f", "dt / x",
+        "dt / f")) {
       String why = sql.contains("/") ? ymQuotientGuard : ymProductGuard;
       out.put(sql + "\t" + CASE_ARM, why);
       out.put(sql + "\t" + COALESCE_TAIL, why);

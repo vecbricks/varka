@@ -294,14 +294,14 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `ShortType` (`short`) | SHORT, INT | 77 | 61 | 0 | semantics 16 | 0 | 67 |
 | `IntegerType` (`int`) | INT | 92 | 77 | 0 | semantics 15 | 0 | 152 |
 | `LongType` (`bigint`) | LONG | 87 | 69 | 3 | semantics 15 | 0 | 127 |
-| `FloatType` (`float`) | FLOAT | 64 | 48 | 3 | plumbing 1, semantics 12 | 0 | 79 |
-| `DoubleType` (`double`) | DOUBLE | 100 | 84 | 3 | semantics 13 | 0 | 131 |
+| `FloatType` (`float`) | FLOAT | 64 | 49 | 3 | plumbing 1, semantics 11 | 0 | 80 |
+| `DoubleType` (`double`) | DOUBLE | 100 | 85 | 3 | semantics 12 | 0 | 132 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 66 | 29 | 18 | plumbing 1, semantics 18 | 3 | 220: 106 to precision 18, 114 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 62 | 52 | 1 | semantics 9 | 0 | 111 |
 | `TimestampNTZType` (`ntz`) | LONG | 53 | 49 | 3 | semantics 1 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 48 | 38 | 3 | semantics 7 | 0 | 49 |
 | `YearMonthIntervalType` (`ym`) | INT | 54 | 45 | 2 | semantics 7 | 1 | 51 |
-| `DayTimeIntervalType` (`dt`) | LONG | 57 | 49 | 2 | semantics 6 | 0 | 48 |
+| `DayTimeIntervalType` (`dt`) | LONG | 57 | 49 | 2 | semantics 6 | 0 | 50 |
 
 #### By family
 
@@ -320,7 +320,7 @@ One row per section of Spark's function registry, and per family of the operator
 | conversion, no registry entry | 1 | 0 | 1 | 1 | bool, bigint, float, double, dec, time, ym, dt | 332, 343, 350, 364, 365, 366, 368 |
 | predicate, no registry entry | 1 | 0 | 1 | 0 | bool, dec | 329, 341, 348, 359, 497 |
 | datetime, no registry entry | 9 | 9 | 9 | 0 |  |  |
-| interval, no registry entry | 10 | 6 | 10 | 0 | byte, short, int, bigint, float, double, dec, ym | 89, 103, 329, 342, 361, 363 |
+| interval, no registry entry | 10 | 6 | 10 | 0 | byte, short, int, bigint, dec, ym | 89, 103, 329, 342, 361, 363 |
 | internals, no registry entry | 1 | 0 | 0 | 0 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt | 330, 342 |
 
 #### Math functions
@@ -1427,6 +1427,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `dt * f` | `interval` | `if(dt IS NULL OR f IS NULL, NULL, try_multiply(dt, f) IS NOT NULL)` | the float factor widened exactly, then the same | not emitted: a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 | `ym / x` | `interval` | `CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN x = 0.0D THEN false ELSE CAST(ym AS INT) / x > -2147483648.0D - 0.5D AND CAST(ym AS INT) / x < 2147483647.0D + 0.5D END` | the double quotient, rounded to the months by HALF_UP; a zero divisor of either sign declines its batch | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `ym / f` | `interval` | `CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN CAST(f AS DOUBLE) = 0.0D THEN false ELSE CAST(ym AS INT) / CAST(f AS DOUBLE) > -2147483648.0D - 0.5D AND CAST(ym AS INT) / CAST(f AS DOUBLE) < 2147483647.0D + 0.5D END` | the float divisor widened exactly, then the same | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, other |
+| `dt / x` | `interval` | `if(dt IS NULL OR x IS NULL, NULL, try_divide(dt, x) IS NOT NULL)` | the long count's double quotient, rounded to the microseconds by HALF_UP as the product is; a zero divisor of either sign declines its batch (Spark's try_divide is null where the row engine raises) | not emitted: a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
+| `dt / f` | `interval` | `if(dt IS NULL OR f IS NULL, NULL, try_divide(dt, f) IS NOT NULL)` | the float divisor widened exactly, then the same | not emitted: a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 
 #### Floating remainder
 
@@ -2019,9 +2021,9 @@ operands (a row counts once for each type it reads):
 | `byte` | 69 | 0 | 0 | 1 | 0 | 10 | 58 |
 | `date` | 132 | 17 | 0 | 0 | 1 | 0 | 114 |
 | `dec` | 231 | 1 | 52 | 76 | 1 | 0 | 101 |
-| `double` | 147 | 0 | 0 | 1 | 12 | 0 | 134 |
-| `dt` | 55 | 2 | 0 | 11 | 0 | 0 | 42 |
-| `float` | 80 | 0 | 0 | 0 | 0 | 0 | 80 |
+| `double` | 148 | 0 | 0 | 1 | 12 | 0 | 135 |
+| `dt` | 57 | 2 | 0 | 11 | 0 | 0 | 44 |
+| `float` | 81 | 0 | 0 | 0 | 0 | 0 | 81 |
 | `int` | 225 | 14 | 0 | 7 | 6 | 1 | 197 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
