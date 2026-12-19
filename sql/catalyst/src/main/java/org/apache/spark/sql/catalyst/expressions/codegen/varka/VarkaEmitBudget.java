@@ -308,11 +308,15 @@ final class VarkaEmitBudget {
    * The auto cap of an output whose tree holds an fdlibm port ({@code VarkaMathPort},
    * `VARKA-345.md` 10.2). A port's depth is its C function's operation sequence, which no
    * rebalancing shortens: {@code exp}'s is 36 levels, its polynomial alone ten, over the double,
-   * long and int lanes, so it hit {@link #MAX_CHAIN_DEPTH}. The cap only keeps a runaway
-   * expansion from being emitted at all; the method byte budget is what bounds a port's size, as
+   * long and int lanes, so it hit {@link #MAX_CHAIN_DEPTH}. The cap keeps a runaway
+   * expansion from being emitted at all; the method byte budget bounds a port's size, as
    * it does every method's. The ports alone build {@link VarkaVectorIR.ReinterpretLane}, a
-   * value's raw bits at the other lane, so a tree holds a port exactly when it holds that node,
-   * and no SQL shape or fuzz draw reaches this cap.
+   * value's raw bits at the other lane, so a tree holds a port exactly when it holds that node.
+   * No single SQL function reaches this cap, but ports composed in one tree do: the
+   * blended {@code atan2} port is 49 levels over operands that hold the {@code sin} and
+   * {@code cos} ports, which is why the haversine kernel keeps the {@code atan2} call
+   * ({@code VARKA-774.md}); under {@code mathPortDispatch} its finish form takes
+   * {@link #POW_PORT_MAX_CHAIN_DEPTH}.
    */
   public static final int PORT_MAX_CHAIN_DEPTH = 64;
 
@@ -325,8 +329,8 @@ final class VarkaEmitBudget {
    * being emitted; the method byte budget bounds the size. Only {@code VarkaMathPort.pow} and
    * {@code VarkaMathPort.atan2Dispatched} (VARKA-784e, built under {@code mathPortDispatch}, a
    * body far below this cap) build a two-operand {@link VarkaVectorIR.MathFinish}, so a tree
-   * holds this port when it holds one, and no other tree's cap moves: {@code sinh}'s and
-   * {@code exp}'s one-operand finishes keep the port cap.
+   * holds this port when it holds one, and no other tree's cap moves: {@code sinh}'s,
+   * {@code exp}'s, {@code sin}'s and {@code cos}'s one-operand finishes keep the port cap.
    */
   public static final int POW_PORT_MAX_CHAIN_DEPTH = 128;
 
