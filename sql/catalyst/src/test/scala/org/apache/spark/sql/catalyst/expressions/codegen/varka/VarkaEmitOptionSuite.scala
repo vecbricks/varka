@@ -127,7 +127,9 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     // The scalar strip of per-lane calls (VARKA-784): the same kind of reference arm.
     assert(reasonOf("stripCalls") === Reason.REFERENCE)
     assert(VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named("stripCalls")))
-    assert(VarkaEmitOptions.DEFAULTS.withStripCalls(true).canonical().endsWith("|stripCalls)"))
+    assert(VarkaEmitOptions.DEFAULTS.stripCalls)
+    assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("laneCalls"))
+    assert(VarkaEmitOptions.DEFAULTS.withStripCalls(false).canonical().endsWith("|laneCalls)"))
     assert(table.filter(_.reason == Reason.KNOB).map(_.name) ===
       Seq("groupBudget", "fusedCeiling", "lanesOverride", "methodByteBudget", "callSiteBudget",
         "heavyGroupOutputs", "maxChainDepth"))

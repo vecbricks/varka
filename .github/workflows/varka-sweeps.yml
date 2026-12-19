@@ -273,13 +273,17 @@ jobs:
       # alone, without the sanitizer and with retries (dev/varka_scoped_suites.sh), since beside
       # another JVM on four cores their first compiles land late, a failure that says nothing
       # about the lowering this job checks. The sql run adds ArrowCachedBatchSerializerSuite, as
-      # the Build's does, in the one share that holds it.
+      # the Build's does, in the one share that holds it. VarkaEmittedBytesSuite is left out too:
+      # it pins the production bytes at the host's width, so it cannot pass at two long lanes once
+      # a coverage row declines there, and no option matrix runs it at 128 bits. --platform
+      # isa=w128 names the run as the matrix's isa=w128 bins do, so skips.tsv's isa=w128 lines
+      # (the coverage rows the chain cap declines at two lanes) apply here as they do there.
       run: |
         set -o pipefail
         extra=()
         [ "$MODULE" = sql ] && extra=(--extra-suite \
           sql:org.apache.spark.sql.execution.columnar.ArrowCachedBatchSerializerSuite)
-        timing='^(VarkaAssemblySuite|VarkaTierWitnessSuite|VarkaWarmupEndToEndSuite)$'
+        timing='^(VarkaAssemblySuite|VarkaTierWitnessSuite|VarkaWarmupEndToEndSuite|VarkaEmittedBytesSuite)$'
         listed=$(./dev/varka_matrix.sh --defaults --list-suites --module "$MODULE" "${extra[@]}") \
           || { echo "::error::the suites of $MODULE did not list"; exit 1; }
         mapfile -t all < <(grep -oE '[^.]+$' <<< "$listed" | grep -vE "$timing")
@@ -295,7 +299,7 @@ jobs:
         ./dev/varka_matrix.sh --defaults --skip-build --build-dir target/varka-sweeps \
           --out target/varka-avx2-128 --module "$MODULE" --suites "$mine" "${mine_extra[@]}" \
           --split 2 -j 2 --split-weights sql/varka/ci/suite-times.tsv \
-          --jvm-arg -XX:UseAVX=2 --jvm-arg -XX:MaxVectorSize=16 || status=$?
+          --platform isa=w128 --jvm-arg -XX:UseAVX=2 --jvm-arg -XX:MaxVectorSize=16 || status=$?
         {
           echo "## AVX2 at 128 bits: $MODULE $PART, exit $status"
           grep -h -E "FAILED|^failed " target/varka-avx2-128/runs/*/*/run.log | head -20 || true

@@ -583,7 +583,7 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
     claimCaseId(id);
     String name = "org.apache.spark.sql.varka.execution.VarkaStackSweepBench" + id;
     byte[] bytes = VarkaLoopEmitter.emit(name, List.of(root), 1, lits.length, null, null,
-        VarkaEmitOptions.DEFAULTS);
+        VarkaEmitOptions.DEFAULTS.withStripCalls(false));
     return new Kernel(arm, defineKernel(loader, name, bytes), lits, bytes);
   }
 
@@ -597,7 +597,7 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
     claimCaseId(id);
     String name = "org.apache.spark.sql.varka.execution.VarkaStackSweepPowBench" + id;
     byte[] bytes = VarkaLoopEmitter.emit(name, List.of(root), 2, lits.length, null, null,
-        VarkaEmitOptions.DEFAULTS);
+        VarkaEmitOptions.DEFAULTS.withStripCalls(false));
     return new PairKernel(arm, defineKernel(loader, name, bytes), lits, bytes);
   }
 
