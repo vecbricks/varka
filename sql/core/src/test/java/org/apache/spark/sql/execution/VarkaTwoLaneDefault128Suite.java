@@ -71,9 +71,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * <p>The projections the refusal covers are checked the same way: a projection entry that reads
  * a decimal column (VARKA-597), a checked day-time interval entry (VARKA-612), a day-time
  * quotient that divides twice and {@code make_timestamp_ntz} over a date column (VARKA-710), a
- * truncating {@code CAST(ntz AS TIME(3))} (VARKA-709), and {@code CAST(dt AS BIGINT)} at a
- * sub-day end field (VARKA-729), each beside an entry that stays fused,
- * so that the node and its {@code EXPLAIN} remain.
+ * truncating {@code CAST(ntz AS TIME(3))} (VARKA-709), {@code CAST(dt AS BIGINT)} at a
+ * sub-day end field (VARKA-729), and {@code signum(x)}, the ANSI and {@code try_cast} casts of a
+ * {@code DOUBLE} and an interval scaled by a {@code DOUBLE} (VARKA-798), each beside an entry
+ * that stays fused, so that the node and its {@code EXPLAIN} remain.
  *
  * <p>On a JVM that is not x86 the flags are ignored and nothing is refused; the session's default
  * is checked false there and the queries are not run.
@@ -164,14 +165,17 @@ public final class VarkaTwoLaneDefault128Suite {
    * since Arrow carries every day-time interval as DAY TO SECOND; {@code t}, a {@code TIME}
    * between 01:00 and 22:59:59, so {@code t + dts} stays in
    * the day; {@code ntz}, a {@code TIMESTAMP_NTZ} within 20000 days after 2020; {@code d}, a date
-   * between 1970 and 2024; and {@code dtn}, {@code tn}, {@code ntzn}, {@code dn} and
-   * {@code daysn}, the same with
-   * one row in ten null.
+   * between 1970 and 2024; {@code ym}, a year-month interval under a hundred years; {@code x}, a
+   * {@code DOUBLE} between 1 and 4, never zero and far inside the int and the interval types; and
+   * {@code dtn}, {@code tn}, {@code ntzn}, {@code dn}, {@code daysn}, {@code ymn} and
+   * {@code xn}, the same with one row in ten null.
    */
   private static String checksTableSql() {
     return """
-        select dt, dt2, dts, days, t, ntz, d,
+        select dt, dt2, dts, days, t, ntz, d, ym, x,
                case when id %% 10 = 1 then null else dt end as dtn,
+               case when id %% 10 = 2 then null else ym end as ymn,
+               case when id %% 10 = 4 then null else x end as xn,
                case when id %% 10 = 9 then null else days end as daysn,
                case when id %% 10 = 3 then null else t end as tn,
                case when id %% 10 = 5 then null else ntz end as ntzn,
@@ -190,7 +194,9 @@ public final class VarkaTwoLaneDefault128Suite {
                      timestamp_ntz'2020-01-01 00:00:00'
                          + make_dt_interval(cast(pmod(hash(id, 9), 20000) as int), 0, 0, 0)
                          as ntz,
-                     date_from_unix_date(cast(pmod(hash(id, 10), 20000) as int)) as d
+                     date_from_unix_date(cast(pmod(hash(id, 10), 20000) as int)) as d,
+                     interval '1' month * cast(pmod(hash(id, 12), 1200) as int) as ym,
+                     (pmod(hash(id, 13), 3000000) + 1) / 1000000D + 1.0D as x
               from range(0, %d))""".formatted(ROWS);
   }
 
@@ -509,6 +515,60 @@ public final class VarkaTwoLaneDefault128Suite {
       assertTrue(explained.contains(VarkaKernelPlan.TWO_LANE_DAY_TIME_CAST_REASON), explained);
       SQLMetric batches = node.metrics().get("numVarkaBatches").get();
       assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
+    }
+  }
+
+  @Test
+  @DisplayName("signum, the ANSI and try_cast casts of a DOUBLE and an interval scaled by a "
+      + "DOUBLE are the row path's at the default, the arithmetic beside them fuses")
+  void doubleLaneMaskFormsDecline() {
+    // The 128-bit run measured each of these slower than the row path or no faster: signum at 0.2
+    // times, the ANSI cast to INT at 0.97 and 0.66, ym * x at 0.69 and 0.58 and dt / x at 0.23
+    // and 0.13. Each is built from double-lane masks, which C2 does not lower at two 64-bit
+    // lanes (VARKA-798). The plain double arithmetic beside them has no mask and stays fused.
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    String ansi = SQLConf.ANSI_ENABLED().key();
+    // The ANSI cast is the query's own mode, so both sessions are set to it, and put back.
+    varka.conf().set(ansi, "true");
+    off.conf().set(ansi, "true");
+    try {
+      for (String n : List.of("", "n")) {
+        String x = "x" + n;
+        String query = "SELECT signum(" + x + ") AS a, ym" + n + " * " + x + " AS b, dt" + n
+            + " / " + x + " AS c, CAST(" + x + " AS INT) AS d, try_cast(" + x + " AS INT) AS e, "
+            + x + " * 2.0D AS f, -" + x + " AS g, abs(" + x + ") AS h, " + x + " + 1.0D AS i, "
+            + x + " / 3.0D AS j, sqrt(" + x + ") AS k FROM two_lane_checks";
+        Dataset<Row> actual = varka.sql(query);
+        List<String> got = sorted(actual.collectAsList());
+        assertEquals(sorted(off.sql(query).collectAsList()), got, query);
+        SparkPlan plan = actual.queryExecution().executedPlan();
+        String clue = query + "\n" + plan.treeString();
+        List<SparkPlan> projections = new ArrayList<>();
+        collectProjections(plan, projections);
+        assertEquals(1, projections.size(), clue);
+        SparkPlan node = projections.get(0);
+        PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
+            ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
+            .orElseThrow(() -> new AssertionError("no classification: " + clue));
+        assertEquals(Set.of(0, 1, 2, 3, 4), partial.declines().keySet(), clue);
+        assertEquals(VarkaKernelPlan.TWO_LANE_SIGNUM_REASON,
+            partial.declines().get(0).reason(), clue);
+        for (int declined = 1; declined <= 4; declined++) {
+          assertEquals(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON,
+              partial.declines().get(declined).reason(), clue);
+        }
+        for (int fused = 5; fused <= 10; fused++) {
+          assertTrue(partial.specs().get(fused) instanceof VarkaOutputSpec.FusedOutput, clue);
+        }
+        String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
+        assertTrue(explained.contains(VarkaKernelPlan.TWO_LANE_SIGNUM_REASON), explained);
+        assertTrue(explained.contains(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON), explained);
+        SQLMetric batches = node.metrics().get("numVarkaBatches").get();
+        assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
+      }
+    } finally {
+      varka.conf().unset(ansi);
+      off.conf().unset(ansi);
     }
   }
 

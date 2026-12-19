@@ -21,6 +21,7 @@ import java.util.Optional;
 import javax.annotation.Nullable;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
@@ -127,6 +128,12 @@ final class VarkaFloatingCastCompiler {
    * int answer wrapped by a {@link NarrowLane}, which is JLS 5.1.3's {@code (byte) (int) v}. Under
    * ANSI and TRY the conversion reads a {@link GuardedRange} of {@link VarkaTypes#castBounds}, in
    * the mode {@code FAIL} or {@code NULL}: inside the bounds Spark's answer is the LEGACY one.
+   * A {@code DOUBLE} source's guard is two compares and mask logic on the double lane, which C2
+   * does not lower at two 64-bit lanes on x86, so on a host the session counts as two-lane
+   * ({@link DeclineSink#declinesTwoLaneChecks}) the guarded cast declines before its operand is
+   * compiled: the ANSI {@code CAST(x AS INT)} read 0.97 and 0.66 times the row path there
+   * (VARKA-798). A {@code FLOAT} source has four lanes at the same width and keeps fusing, as
+   * does the wrapping LEGACY cast.
    */
   private static Optional<VarkaVectorIR> toIntegral(
       Cast c, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
@@ -134,6 +141,9 @@ final class VarkaFloatingCastCompiler {
     LaneType source = DataTypes.FloatType.equals(c.child().dataType())
         ? LaneType.FLOAT : LaneType.DOUBLE;
     Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode());
+    if (mode != Overflow.WRAP && source == LaneType.DOUBLE && sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON, c);
+    }
     Optional<VarkaVectorIR> x = VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
     if (x.isEmpty()) {
       return x;

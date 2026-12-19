@@ -3969,6 +3969,40 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
+  test("signum, a floating range guard and an interval scaled by a double decline on a " +
+      "two-lane host") {
+    // The 128-bit baseline read signum at 0.2 times the row path, the ANSI cast of a DOUBLE to
+    // an INT at 0.97 and 0.66, ym * x at 0.69 and 0.58 and dt / x at 0.23 and 0.13 (VARKA-798):
+    // each is built from double-lane masks, which C2 does not lower at two 64-bit lanes. The
+    // wrapping LEGACY cast has no guard and a FLOAT source has four lanes, so both keep fusing.
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    val x = AttributeReference("x", DoubleType)()
+    val f = AttributeReference("f", FloatType)()
+    val output: Seq[Attribute] = withLong ++ Seq(ymm, ymy, ym, x, f)
+    def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), output, VarkaEmitOptions.DEFAULTS,
+        admission).asScala.values.map(_.reason).toSeq
+    val signum = org.apache.spark.sql.catalyst.expressions.Signum(x)
+    assert(reasons(signum, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_SIGNUM_REASON))
+    assert(reasons(signum, VarkaAdmission.NO_HOST_REFUSAL).isEmpty)
+    val guarded = Seq(
+      Cast(x, IntegerType, None, EvalMode.ANSI), Cast(x, IntegerType, None, EvalMode.TRY),
+      Cast(x, ShortType, None, EvalMode.ANSI), Cast(x, LongType, None, EvalMode.TRY),
+      MultiplyYMInterval(ym, x), MultiplyYMInterval(ym, f), DivideYMInterval(ym, x),
+      MultiplyDTInterval(dt, x), DivideDTInterval(dt, x), DivideDTInterval(dt, f))
+    for (e <- guarded) {
+      assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON), e)
+      assert(!reasons(e, VarkaAdmission.NO_HOST_REFUSAL)
+        .contains(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON), e)
+    }
+    // The cast with no guard, the float source and the integral factor are not the guard's.
+    assert(reasons(Cast(x, IntegerType, None, EvalMode.LEGACY), twoLane).isEmpty)
+    assert(!reasons(Cast(f, IntegerType, None, EvalMode.ANSI), twoLane)
+      .contains(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON))
+    assert(reasons(MultiplyDTInterval(dt, Literal(3)), twoLane)
+      === Seq(VarkaKernelPlan.TWO_LANE_CHECK_REASON))
+  }
+
   test("a two-lane admission refuses a checked bigint and a decimal boolean in one projection") {
     // The two refusals share the session's one setting but reach the projection compile by two
     // roads: the checked operation through the entry pass's decline sink (VARKA-104), the

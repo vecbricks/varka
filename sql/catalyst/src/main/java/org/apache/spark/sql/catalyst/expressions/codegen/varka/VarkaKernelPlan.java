@@ -308,6 +308,28 @@ public final class VarkaKernelPlan {
       + "and that form ran slower than the row path there (VARKA-729)";
 
   /**
+   * The refusal of {@code signum(x)} over a {@code DOUBLE} at two long lanes (VARKA-798): the
+   * value is NaN tests, compares and blends, all masks of the double lane.
+   */
+  public static final String TWO_LANE_SIGNUM_REASON = "signum of a DOUBLE, on an x86 host whose "
+      + "64-bit species have two lanes or fewer: its value is built from NaN tests, compares and "
+      + "blends of double-lane masks, which C2 does not lower there, so the kernel would run the "
+      + "Vector API's Java fallback, and that form ran slower than the row path there, 0.2 times "
+      + "(VARKA-798)";
+
+  /**
+   * The refusal of a range guard on a {@code DOUBLE} lane at two long lanes (VARKA-798): an ANSI
+   * or {@code try_cast} of a {@code DOUBLE} to an integral type, and an interval scaled by a
+   * floating factor, {@code ym * x}, {@code dt * x}, {@code ym / x} and {@code dt / x}.
+   */
+  public static final String TWO_LANE_FLOATING_GUARD_REASON = "a range guard on a DOUBLE lane (an "
+      + "ANSI or try_cast of a DOUBLE to an integral type, an interval scaled by a floating "
+      + "factor), on an x86 host whose 64-bit species have two lanes or fewer: the guard's "
+      + "compares and mask logic are double-lane masks, which C2 does not lower there, so the "
+      + "kernel would run the Vector API's Java fallback, and those forms ran no faster than the "
+      + "row path there (VARKA-798)";
+
+  /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector
    * API's Java fallback: {@link #twoLaneMasksFallBack(VarkaHostIsa.Reading, int)} of the reading
    * and this JVM's preferred long species. The lane count is the running JVM's own,

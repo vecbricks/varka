@@ -132,8 +132,11 @@ final class DeclineSink {
    * VARKA-710 (a day-time interval divided by a literal whose reciprocal's denominator is not a
    * power of two, {@code make_timestamp_ntz} over a date that is not a literal), a
    * {@code TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision (VARKA-709) and a
-   * day-time interval cast to {@code BIGINT} at a sub-day end field (VARKA-729)
-   * decline on a host whose 64-bit species have two lanes ({@link #declinesTwoLaneChecks}).
+   * day-time interval cast to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms
+   * of VARKA-798 ({@code signum} of a {@code DOUBLE}, a range guard on a {@code DOUBLE} lane: an
+   * ANSI or {@code try_cast} of a {@code DOUBLE} to an integral type, an interval scaled by a
+   * floating factor) decline on a host whose 64-bit species have two lanes
+   * ({@link #declinesTwoLaneChecks}).
    */
   DeclineSink(Seq<Attribute> childOutput, VarkaEmitOptions options, VarkaAdmission admission) {
     this.childOutput = childOutput;
@@ -174,7 +177,9 @@ final class DeclineSink {
    * forms of VARKA-710 (a day-time interval divided by a literal whose reciprocal's denominator
    * is not a power of two, {@code make_timestamp_ntz} over a date that is not a literal), a
    * {@code TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision (VARKA-709) and a
-   * day-time interval cast to {@code BIGINT} at a sub-day end field (VARKA-729), on an
+   * day-time interval cast to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms
+   * of VARKA-798 ({@code signum} of a {@code DOUBLE}, a range guard on a {@code DOUBLE} lane),
+   * on an
    * x86 host whose 64-bit species have two lanes or fewer (VARKA-104, the setting row 503 keys
    * its filter refusal on). A check's overflow test is a long-lane mask, which C2 does not lower
    * there, so the kernel would run the Vector API's Java fallback; a wrapping operation, a check

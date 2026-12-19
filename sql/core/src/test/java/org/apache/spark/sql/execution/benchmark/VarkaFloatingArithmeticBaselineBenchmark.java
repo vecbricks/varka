@@ -22,6 +22,7 @@ import java.util.Map;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
+import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -55,6 +56,14 @@ import org.apache.spark.sql.internal.SQLConf;
  * committed results predate that and time its sections unfused until part 342r re-measures
  * them. A row that fuses more of a section sets its new class, so that its fusion cannot turn
  * a baseline section into a fused one unnoticed.
+ *
+ * <p>A session that declines two-lane checks ({@code declinesTwoLaneChecks}, the 128-bit
+ * companion's host by default) leaves {@code signum(x)}, {@code ym * x} and {@code dt / x} to
+ * the row path, so those sections are {@code NONE} there and both arms of each time the row
+ * path: each read under the row path at two 64-bit lanes, 0.2 times, 0.69 and 0.23, for want of
+ * a mask C2 lowers there (VARKA-798). The division {@code x / y} stays fused under ANSI at both
+ * densities: dense it ran 1.9 times the row path, and a compile cannot tell the batches that
+ * carry a null, which the kernel's masked body serves, from those that do not.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -125,9 +134,15 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
               from %s)""".formatted(ids);
   }
 
-  /** Every section, in the order they run: each null density, then each form. */
-  static List<Section> sections() {
+  /**
+   * Every section, in the order they run: each null density, then each form, with the classes a
+   * session plans them at when it does or does not decline two-lane checks (VARKA-798): the
+   * three forms built from double-lane masks that read under the row path there are {@code NONE}
+   * where it does.
+   */
+  static List<Section> sections(boolean declinesTwoLaneChecks) {
     List<Section> out = new ArrayList<>();
+    Fusion masked = declinesTwoLaneChecks ? Fusion.NONE : Fusion.WHOLE;
     Map<String, String> legacy = Map.of(SQLConf.ANSI_ENABLED().key(), "false");
     Map<String, String> ansi = Map.of(SQLConf.ANSI_ENABLED().key(), "true");
     for (String nulls : new String[] {"", "n"}) {
@@ -149,14 +164,14 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
           "SELECT sqrt(abs(" + x + "))" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("DOUBLE -x" + density, "SELECT -" + x + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("DOUBLE signum(x)" + density,
-          "SELECT signum(" + x + ")" + from, Map.of(), Fusion.WHOLE));
+          "SELECT signum(" + x + ")" + from, Map.of(), masked));
       out.add(new Section("DOUBLE degrees(x)" + density,
           "SELECT degrees(" + x + ")" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("year-month interval ym * x" + density,
-          "SELECT " + ym + " * " + x + from, Map.of(), Fusion.WHOLE));
+          "SELECT " + ym + " * " + x + from, Map.of(), masked));
       out.add(new Section("day-time interval dt / x" + density,
           "SELECT " + dt + " / " + x + from,
-          Map.of(SQLConf.VARKA_EMIT_USE_AVX().key(), "2"), Fusion.WHOLE));
+          Map.of(SQLConf.VARKA_EMIT_USE_AVX().key(), "2"), masked));
     }
     return out;
   }
@@ -175,10 +190,14 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
         session.sql(tableSql(NUM_ROWS)).createOrReplaceTempView(VIEW);
         VarkaArrowSessions.cache(session, VIEW);
       }
-      for (Section s : sections()) {
+      // Each section fuses as its class lists it at the refusal the Varka session resolves from
+      // its host, and a WHOLE one runs every batch as a kernel.
+      List<Section> sections = sections(
+          VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions());
+      for (Section s : sections) {
         withConf(varka, s.conf(), () -> requireBaseline(varka, s.title(), s.query(), s.fusion()));
       }
-      for (Section s : sections()) {
+      for (Section s : sections) {
         section(s.title(), () -> withConf(baseline, s.conf(), () -> withConf(varka, s.conf(),
             () -> {
               VarkaBenchmark benchmark = benchmark(
