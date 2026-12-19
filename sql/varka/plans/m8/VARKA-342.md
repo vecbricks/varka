@@ -1711,7 +1711,8 @@ bound stands alone first, since the L2D tests a valid count whatever the factor 
 
 Runs on the EPYC 7763 runners (`cpu: AMD EPYC 7763 64-Core Processor`), `benchmark.yml` on
 master, no `pr` input; the provenance `inputs:` lines show no `-Dvarka.baseline.fuseCheck=false`
-on any of the four (master declares `dt / x` `WHOLE` since #2258, so the check held without it). The provenance of
+on any of the four (master declares `dt / x` `WHOLE` since #2258, so the check held without
+it). The provenance of
 `VarkaFloatingArithmeticBaselineBenchmark` at 256 bits: run 50474227531, commit `2af48c4cd1f`;
 of `VarkaFloatingBaselineBenchmark`: 256 bits run 50463610847 (commit `225b3fff37a`, the merge
 of #2258), 128 bits (`-XX:MaxVectorSize=16`) run 50467253821 (commit `2af48c4cd1f`); of
@@ -1735,8 +1736,8 @@ M rows/s and "x" is "varka on" over the row path in the same file, no nulls.
   (8.4 against 37.8 ns), 4.5x. The division is the nearest to its bound (3.6x against 3). 128
   bits: `x / y` LEGACY 38.0 against 18.5 (26.3 against 54.1 ns), 2.05x; ANSI 37.1 against 19.8
   (27.0 against 50.6 ns), 1.87x; both above 1.2. The prediction expected the fallback zero
-  test to cost the division its vector gain; it does not at two 64-bit lanes with no nulls, where the division still doubles. (`sqrt(abs(x))`
-  has no 128-bit bound: 100.2 against 26.3, 3.8x.) One in ten null at 128 bits: LEGACY 46.3
+  test to cost the division its vector gain; it does not at two 64-bit lanes
+  with no nulls, where the division still doubles. (`sqrt(abs(x))` has no 128-bit bound: 100.2 against 26.3, 3.8x.) One in ten null at 128 bits: LEGACY 46.3
   against 21.1, 2.2x; ANSI 22.2 against 21.7, 1.0x, the one division section that gains nothing.
 - **A.7 (2), `ym * x` at least 2x and `dt / x` at least 1.5x at 256 bits: right.** `ym * x`
   111.3 against 20.3 (9.0 against 49.2 ns), 5.5x; `dt / x` 103.5 against 18.6 (9.7 against
