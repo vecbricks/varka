@@ -123,7 +123,7 @@ class VarkaFloatingArithmeticBaselineQueriesSuite extends QueryTest with VarkaSh
     // under which a section may fuse differently, cancels the test; so does the run that lifts
     // the benchmark's check.
     // The benchmark lists its classes at the two-lane refusal the host resolves (VARKA-503):
-    // signum, ym * x and dt / x are NONE with it on, as the 128-bit companion runs (VARKA-798),
+    // signum and ym * x are NONE with it on, as the 128-bit companion runs (VARKA-798),
     // and WHOLE with it off, as the shared sessions leave it, so both lists are checked here.
     assume(VarkaSqlBenchmarkBase.fuseCheck(),
       s"-D${VarkaSqlBenchmarkBase.FUSE_CHECK_PROPERTY}=false times the sections fused")

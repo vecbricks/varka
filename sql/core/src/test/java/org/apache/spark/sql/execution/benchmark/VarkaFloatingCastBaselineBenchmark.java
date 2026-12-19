@@ -66,11 +66,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * ({@link #fusesLongCasts}): a named level fuses them, as the 256-bit runners and the laptop
  * resolve, and the unnamed one declines them, as the 128-bit runners resolve. So is
  * {@code time_from_seconds(s)} (part 343b3), whose last step is a {@code DOUBLE} to {@code BIGINT}
- * conversion: {@code WHOLE} where {@link #fusesToBigint} holds. The guarded casts of a
- * {@code DOUBLE}, {@code CAST(x AS INT)} under ANSI and {@code try_cast(w AS BIGINT)}, are
- * {@code NONE} where the session declines two-lane checks, as the same refusal says
- * ({@code declinesLongConditions}): their range guard is double-lane masks, which C2 does not
- * lower at two 64-bit lanes, and the ANSI cast read 0.97 and 0.66 times the row path there
+ * conversion: {@code WHOLE} where {@link #fusesToBigint} holds. The ANSI {@code CAST(x AS INT)}
+ * of a {@code DOUBLE} is {@code NONE} where the session declines two-lane checks, as the same
+ * refusal says ({@code declinesLongConditions}): its range guard is double-lane masks, which C2
+ * does not lower at two 64-bit lanes, and it read 0.97 and 0.66 times the row path there
  * (VARKA-798). Every other section is {@code NONE}. The filter's condition is the cast under
  * {@code coalesce} rather than the bare cast: from a bare {@code WHERE CAST(x AS BOOLEAN)} the
  * optimizer infers {@code x IS NOT NULL}, since the cast is null-intolerant, and that conjunct
@@ -244,11 +243,10 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * {@code DOUBLE} cast to {@code BIGINT} and {@code time_from_seconds(s)} where it admits that
    * ({@link #fusesToBigint}); the casts to {@code INT} fuse at every level (VARKA-343, part
    * 343b2). A session that declines two-lane checks ({@code declinesLongConditions}) leaves the
-   * guarded {@code DOUBLE} casts, the ANSI cast to {@code INT} and the {@code try_cast} to
-   * {@code BIGINT}, to the row path (VARKA-798). Where the session takes the bounded forms
-   * ({@code boundedForms}, {@link #takesBoundedForms}) the {@code BIGINT} to
-   * {@code DOUBLE} cast and, where the session does not decline two-lane checks, the
-   * {@code try_cast} to {@code BIGINT} still plan {@code WHOLE}, but
+   * ANSI cast of a {@code DOUBLE} to {@code INT} to the row path (VARKA-798). Where the session
+   * takes the bounded forms ({@code boundedForms}, {@link #takesBoundedForms}) the
+   * {@code BIGINT} to {@code DOUBLE} cast and the {@code try_cast} to {@code BIGINT} still plan
+   * {@code WHOLE}, but
    * the table's values past {@code 2^51} make every batch fall back, which their batch check
    * says (the {@code L2F} cast has no declining guard under its default form, so keeps its
    * kernel check): the data spans the whole long range on purpose, and the check is not
@@ -284,7 +282,7 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
           declinesLongConditions ? Fusion.NONE : Fusion.WHOLE));
       out.add(new Section("DOUBLE try_cast(w AS BIGINT)" + density,
           "SELECT try_cast(" + w + " AS BIGINT)" + from, Map.of(),
-          fusesToBigint && !declinesLongConditions ? Fusion.WHOLE : Fusion.NONE, boundedCheck));
+          fusesToBigint ? Fusion.WHOLE : Fusion.NONE, boundedCheck));
       out.add(new Section("DOUBLE CAST(x AS FLOAT)" + density,
           "SELECT CAST(" + x + " AS FLOAT)" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("DOUBLE filter coalesce(CAST(x AS BOOLEAN), false)" + density,

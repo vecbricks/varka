@@ -114,105 +114,115 @@ fused kernel that uses a mask at two 64-bit lanes on AVX2: the width audit (rows
 One part: the fix (option 1 for the dense body, or option 3 by the owner's word), after a model of
 two-lane `min` and `max`. Nothing here is built.
 
-### 8.1 Build sheet: 798a (20 December 2026)
+### 8.1 Build sheet: 798a (19 December 2026)
 
-**Branch:** `varka-798a` from master. **Title:** `[VARKA-798] Decline signum, double guards and interval scaling at two lanes`.
-**Builder:** Sonnet-class; no local JVM (CI verifies). Follows `plans/README.md`, "A part's build
-sheet", and the setting 798a reuses: `declineTwoLaneConditions` (`VarkaAdmission`, read in a compile
-as `DeclineSink.declinesTwoLaneChecks`, on x86 with two 64-bit lanes or fewer).
+**Branch:** `varka-798a` from master. **Title:** `[VARKA-798] Decline signum, double guards and
+interval scaling at two lanes`. **Builder:** Sonnet-class; no local JVM (CI verifies). It reuses
+the setting that declines the BOOLEAN filter, `declineTwoLaneConditions` (`VarkaAdmission`; a
+compile reads it as `DeclineSink.declinesTwoLaneChecks`: x86 with two 64-bit lanes or fewer).
 
-**Premises, each read on master before the edit.** `DeclineSink.declinesTwoLaneChecks` exists and
-is the one flag the checked-`BIGINT`, day-time and decimal declines read (`VarkaNodeCompiler`,
-`VarkaIntervalCompiler.twoLaneMeasured`, `VarkaTimeCompiler`). `VarkaFloatingCompiler.signum` builds
-the `IfElse` of compares; `VarkaFloatingCastCompiler.toIntegral` builds the `GuardedRange.floating`
-under ANSI and TRY; `VarkaIntervalCompiler.floatingScaled` is the one body of `ym * x`, `ym / x`,
-`dt * x` and `dt / x`, built on `scaledHalfUp`'s guard and rounding compares. The benchmark's
-`dt / x` sections pin `emit.useAVX=2`. `VarkaSessionEmit.resolve` is read below.
+**Premises, each read on master before the edit.** `DeclineSink.declinesTwoLaneChecks` is the one
+flag the checked-`BIGINT`, day-time and decimal declines read (`VarkaNodeCompiler`,
+`VarkaIntervalCompiler.twoLaneMeasured`, `VarkaTimeCompiler`). `VarkaFloatingCompiler.signum`
+builds the `IfElse` of compares; `VarkaFloatingCastCompiler.toIntegral` builds the
+`GuardedRange.floating` under ANSI and TRY; `VarkaIntervalCompiler.floatingScaled` is the one body
+of `ym * x`, `ym / x`, `dt * x` and `dt / x`, built on `scaledHalfUp`'s guard and rounding
+compares. The benchmark's `dt / x` sections pin `emit.useAVX=2`.
 
 **What a default two-lane session does with `dt / x` (read from code, not run).** The default
-`emit.useAVX=-2` resolves from the host (`VarkaSessionEmit.resolve`): `FALLBACK_LEVEL` (2) only where
-the host's conversions fall back (no AVX512DQ) *and* its long species is at least 256 bits
-(`MAGIC_MIN_LONG_BITS`); at 128 bits the same host resolves to the unknown level, -1, and a host with
-AVX512DQ resolves to level 3 whatever the width. So a default session at two lanes never resolves
-level 2. At -1 `VarkaKernelPlan.conversionRefusal` refuses the kernel's `D2L` and `L2D`
-(`dt / x` holds both), so on the EPYC 7763 a user who sets nothing already runs `dt / x` on the row
-path, and the 0.23 times is the benchmark's pin. At level 3 (an AVX512DQ host held to 128 bits, as
-the laptop is under `-XX:MaxVectorSize=16`) the kernel fuses and runs the same guard and rounding
-compares as `ym * x`, which no run has timed. 798a therefore declines at the one body, for every
-level: on the EPYC it changes the reason a user reads and not the plan, and at level 3 it removes
-a kernel that has the cause of the measured loss and no measurement of its own. `ym / x` and
-`dt * x` share the body and decline with it; neither has a 128-bit section.
+`emit.useAVX=-2` resolves from the host (`VarkaSessionEmit.resolve`): level 2 only where the
+host's conversions fall back (no AVX512DQ) *and* its long species is at least 256 bits
+(`MAGIC_MIN_LONG_BITS`); at 128 bits that host resolves to the unknown level, -1; and a host with
+AVX512DQ resolves to level 3 at any width. So a default session at two lanes never resolves level
+2. At -1 `VarkaKernelPlan.conversionRefusal` refuses the `D2L` and `L2D` that `dt / x` holds, so on
+the EPYC 7763 a user who sets nothing already runs `dt / x` on the row path, and the 0.23 times is
+the benchmark's pin. **798a therefore declines nothing for `dt / x`**, as the row says. The finding
+the lead may want: at level 3 (an AVX512DQ host held to 128 bits, as the laptop is under
+`-XX:MaxVectorSize=16`) the kernel fuses and runs the guard and rounding compares of `ym * x`, which
+no run has timed; and the benchmark's `dt / x` section stays `WHOLE` at its pinned level, so the
+committed 128-bit file keeps reading 0.23 times and 0.13 for it. Dropping the pin at two lanes
+(the section then reads `NONE`) or declining at level 3 is the owner's to choose.
+
+**What is declined, and what is not.** Only the forms a 128-bit run measured, as VARKA-612 and
+VARKA-729 did: `signum(x)` over a `DOUBLE` (0.2 times); the ANSI `CAST(x AS INT)` of a `DOUBLE`
+(0.97, 0.66); `ym * x` with a `DOUBLE` factor (0.69, 0.58). Left fusing, unmeasured at 128 bits:
+`try_cast` of a `DOUBLE`, the ANSI cast to a narrow type or to `BIGINT`, a `FLOAT` source (four
+lanes at that width), `ym / x` (a division may hide the masks, as the ANSI `x / y`'s does), `ym * f`
+with a `FLOAT` factor, `dt * x`, `signum` of an interval, and the other builders of a double guard
+(`time_from_seconds`, the rounding functions, the decimal cast's bound).
 
 **ANSI `x / y` stays.** Its loss is with nulls only (dense 1.9 times, with nulls 1.02), and the
 kernel's dense or masked body is chosen per batch when the plan runs (`runDense` or `runMasked`,
 `VarkaMethodNames`), by the batch's validity, so a compile has no way to tell the batches that carry
 a null: a nullable column with no null in a batch runs the dense body. A decline would take the
-dense gain with it, and 798b's mask-free zero test is the fix. Nothing is built for it here.
+dense gain with it; 798b's mask-free zero test is the fix.
 
-**Steps** (files; every line a hand-written source or test line):
+**Steps.**
 
 1. `VarkaKernelPlan`: `TWO_LANE_SIGNUM_REASON` and `TWO_LANE_FLOATING_GUARD_REASON`, beside
    `TWO_LANE_DAY_TIME_CAST_REASON`.
 2. `VarkaFloatingCompiler.signum`: decline at the top where `declinesTwoLaneChecks()`.
-   `VarkaFloatingCastCompiler.toIntegral`: decline at the top where the mode is not `WRAP`, the
-   source is `DOUBLE` and the flag holds (a `FLOAT` source has four lanes at 128 bits and keeps
-   fusing, as does the LEGACY cast). `VarkaIntervalCompiler.floatingScaled`: decline at the top
-   where the flag holds. Each declines before it compiles an operand, so it leaves no slot behind.
+   `VarkaFloatingCastCompiler.toIntegral`: decline at the top where the mode is `FAIL`, the source
+   `DOUBLE`, the target `INT`. `VarkaIntervalCompiler.floatingScaled`: decline at the top for the
+   int lane, `MUL` and a `DOUBLE` factor. Each declines before it compiles an operand, so it leaves
+   no slot behind.
 3. The lists that name the forms: `DeclineSink` (two comments), `VarkaExpressionCompiler.compilePartial`,
    `VarkaAdmission` (two), the `declineTwoLaneConditions` doc in `SQLConf`. No hand-kept list of
    `ADDING_AN_EXPRESSION.md` or `ADDING_AN_OPTION.md` changes; no IR node is added, so none of the
    suites that walk every node type is named.
-4. Tests: `VarkaExpressionCompilerSuite` (the compile's reasons with the admission on and off),
-   `VarkaTwoLaneDefault128Suite.doubleLaneMaskFormsDecline` (a projection of the five declined
-   forms beside six that stay fused, on a JVM at 128 bits, answers against Spark, `EXPLAIN` holds both
-   reasons), and the two baseline benchmarks' `sections(boolean)` with their queries suites, which
-   check the classes with the refusal off and on.
-5. No test source uses a form as a declined example. `git grep -n -i 'MultiplyYMInterval\|DivideDTInterval'
-   -- 'sql/*/src/test'` finds suites that either call `scaledHalfUp` directly
-   (`VarkaEmitterIntervalScaleSuite`), compile with no host refusal (the compiler suite's other
-   tests, `VarkaEmitterIntervalCastSuite`), or evaluate Spark's own expression
-   (`IntervalExpressionsSuite`, `VarkaHarnessParitySuite`); every session suite of sql/core sets the
-   refusal off but `VarkaTwoLaneDefault128Suite`.
+4. Tests: `VarkaExpressionCompilerSuite` (the compile's reasons with the admission on and off, and
+   the forms that keep fusing), `VarkaTwoLaneDefault128Suite.doubleLaneMaskFormsDecline` (a projection
+   of the three declined forms beside six that stay fused, on a JVM at 128 bits, answers against
+   Spark, `EXPLAIN` holds both reasons), and the two baseline benchmarks' `sections(boolean)` with
+   their queries suites, which check the classes with the refusal off and on (the `NONE` class
+   skips the batch check, `VarkaSqlBenchmarkBase.requireSection`).
+5. No test source uses a form as a declined example. `git grep -n -i 'signum' -- sql/catalyst/src/test
+   sql/core/src/test` (a pathspec with a glob in the middle, `'sql/*/src/test'`, matches nothing on
+   this tree) finds emitter suites that compile with no host refusal, `VarkaFloatingLaneSuite`, whose
+   sessions set the refusal off, and the two benchmarks' suites. `MultiplyYMInterval` is called by
+   `VarkaEmitterIntervalScaleSuite` through `scaledHalfUp`, which is not changed, and by Spark's own
+   `eval` in `IntervalExpressionsSuite` and `VarkaHarnessParitySuite`.
 
 **CI runs** (no local run): `catalyst/testOnly *VarkaExpressionCompilerSuite`; `sql/testOnly
 *VarkaTwoLaneDefault128Suite *VarkaFloatingArithmeticBaselineQueriesSuite
-*VarkaFloatingCastBaselineQueriesSuite`; the gate's compile of both Test trees. Generated files owed,
-regenerated by `dev/varka_regen_generated.sh --all` when CI reports them stale: `docs/sql-varka.md`'s
-coverage blocks (their "not emitted" column gains the two reasons), the two-lane census
-`results/VARKA-612-refused.txt`, `width_audit.json`.
+*VarkaFloatingCastBaselineQueriesSuite`. Generated files that go stale, and that
+`dev/varka_regen_generated.sh --all` rewrites, so the first Build's generated-file checks are red
+until it has run: the coverage blocks of `docs/sql-varka.md` (their "not emitted" column gains the
+two reasons), the two-lane census `results/VARKA-612-refused.txt`, `width_audit.json`.
 
 **The 128-bit run the lead dispatches after the pull request** (`benchmark.yml`, EPYC 7763,
-`extra-java-options=-XX:MaxVectorSize=16`, no `fuseCheck=false`): `VarkaFloatingArithmeticBaselineBenchmark`
-(all 20 sections; `signum(x)`, `ym * x`, `dt / x` at both densities must read `NONE` and about 1.0X,
-and `DOUBLE x / y, ANSI` at both densities stay as they were, 1.9X and 1.0X) and
-`VarkaFloatingCastBaselineBenchmark` (all 18; `DOUBLE CAST(x AS INT), ANSI` at both densities about
-1.0X). Commit both 128-bit result files and their provenance files over the 19 December ones.
+`extra-java-options=-XX:MaxVectorSize=16`, no `fuseCheck=false`):
+`VarkaFloatingArithmeticBaselineBenchmark` (all 20 sections: `signum(x)` and `ym * x` at both
+densities read `NONE` and about 1.0X; `DOUBLE x / y, ANSI` and `dt / x` read as before, 1.9X and 1.0X,
+0.2X and 0.1X) and `VarkaFloatingCastBaselineBenchmark` (all 18: `DOUBLE CAST(x AS INT), ANSI` at
+both densities about 1.0X). Commit both result files and their provenance over the 19 December ones.
 
-**What the sweep of the 128-bit EPYC 7763 files found** (reading only; `git ls-files
-'sql/*/benchmarks/*epyc7763*128bit*results.txt'`, the sections that note "fuses whole" and read 1.12X
-or less for "varka on"). Not 798a's: no row is opened here.
+**What the sweep of the 128-bit EPYC 7763 files found** (reading only: every file of `git ls-files
+'sql/*/benchmarks/*epyc7763*128bit*results.txt'` was scanned for "varka on" at 1.12X or less; the
+catalyst microbenchmarks have no row-path arm and were not read). The files that note "fuses whole"
+give the fused sections; the sections of the others are listed by value alone.
 
 | file (run date) | sections at or under 1.0X | read |
 | :--- | :--- | :--- |
-| `VarkaFloatingBaselineBenchmark` (19 Dec) | `DOUBLE choice` 0.8X dense, 0.6X nulls; `x % w` 0.2X, `x % 2.5` 0.3X, `pmod(x, w)` 0.1X, `f % wf` 0.2X, both densities | masks (a choice's blend, a remainder's guard); not covered, the one set the sweep found that is fresh and fused |
-| `VarkaMathBaselineBenchmark` (9 Dec) | `log`, `log2`, `log(2.0, p)` 1.0X; `log10`, `ln`, `log1p` 0.9X; `log(c, p)` 0.6X; `asinh` 0.4X, `acosh` 0.5X (nulls 0.3X, 0.4X) | ports at two lanes (rows 357, 358); `VARKA-636` keeps a per-lane call there |
-| `VarkaDayTimeIntervalBaselineBenchmark` (7 and 9 Dec) | `dt * 1.5` 0.9X with nulls, 1.1X dense; `dt / 2` 1.1X; `extract(DAY FROM dt)` 1.0X, 1.1X | within the 10% noise bar; not declined |
-| `VarkaIntegralCastBaselineBenchmark` -2 (5 Dec) | `CAST(dt AS BIGINT)` 0.6X, 0.5X | already declined by VARKA-729 after this file |
+| `VarkaFloatingBaselineBenchmark` (19 Dec) | `DOUBLE choice` 0.8X dense, 0.6X nulls; `x % w` 0.2X, `x % 2.5` 0.3X, `pmod(x, w)` 0.1X, `f % wf` 0.2X (nulls the same) | masks (a choice's blend, a remainder's guard); fresh, fused, not covered: a row for the owner |
+| `VarkaMathBaselineBenchmark` (9 Dec) | `log`, `log2`, `log(2.0, p)` 1.0X; `log10`, `ln`, `log1p` 0.9X; `log(c, p)` 0.6X; `asinh` 0.4X, `acosh` 0.5X (nulls 0.3X, 0.4X) | ports at two lanes (rows 357, 358; VARKA-636 keeps a per-lane call there) |
+| `VarkaDayTimeIntervalBaselineBenchmark` (7, 9 Dec) | `dt * 1.5` 0.9X with nulls, 1.1X dense; `dt / 2` 1.1X; `extract(DAY FROM dt)` 1.0X, 1.1X | within the 10% noise bar; not declined |
+| `VarkaIntegralCastBaselineBenchmark` -2 (5 Dec) | `CAST(dt AS BIGINT)` 0.6X, 0.5X | declined by VARKA-729 after the file |
 | `VarkaTimestampNtzArithmeticBaselineBenchmark` (14, 16 Dec) | `time_bucket` at 15 minutes 0.6X, 0.5X; `+ INTERVAL '1' MONTH` with nulls 1.1X | `time_bucket` declined by VARKA-790 after the file |
 | `VarkaTimestampNtzFieldsBaselineBenchmark` (7 Dec) | `hour(ntz)` 1.0X; `year(ntz)`, `hour(ntz)`, `CAST(tm AS TIMESTAMP_NTZ)` with nulls 1.0X | within the noise bar |
-| `VarkaDecimalBaselineBenchmark` (27 Nov) | DECIMAL(9, 2) casts, choices, sums, differences, products 0.2X to 0.4X | declined at two lanes by VARKA-597 after the file |
+| `VarkaDecimalBaselineBenchmark` (27 Nov) | DECIMAL(9, 2) casts, choices, sums, differences and products 0.2X to 0.4X | declined at two lanes by VARKA-597 after the file |
+| `VarkaRoundingBaselineBenchmark` (5 Nov, no fusion notes) | `round(x, 2)` 0.8X, `bround(x, 2)` 0.6X, `truncate(x, 2)` 0.9X (nulls 0.6X, 0.5X, 0.7X) | taken before row 346 fused them (4 Dec), so the varka arm was unfused and still read under the row path: the file says what a declined plan costs there, and the section needs a rerun before it is evidence |
+| `VarkaBooleanOutputBenchmark` | `(d < d2) AND (l < l2)` filter control, no nulls 0.8X | a filter declined at two lanes (VARKA-503); both arms the row path, so 0.8X is the file's own spread |
+| `VarkaCountBenchmark` | `COUNT(*)` over the filter, 85% selected, 0.8X | a count against Janino, not a fused projection; not read further |
 | `VarkaFloatingArithmeticBaselineBenchmark`, `VarkaFloatingCastBaselineBenchmark` (19 Dec) | the forms above | 798a |
 
-`VarkaRoundingBaselineBenchmark` (5 Nov) reads `round`, `bround`, `truncate` of a double 0.5X to
-0.9X, but the file predates rows 344 and 346 fusing (both arms were the row path), so it is no
-evidence. Guards on a double that 798a does not touch and no 128-bit run times: `time_from_seconds`
-(`VarkaTimeCompiler`, a `GuardedRange.floating` of the nanoseconds), the rounding functions
-(`VarkaRoundingCompiler`) and the decimal cast's bound (`VarkaDecimalCastCompiler`); they build the
-guard directly and not through `toIntegral`, so the decline does not reach them. A 128-bit run of the
-rounding and `time_from_seconds` sections is the next reading, the owner's to ask for.
+Unread in the sense that they hold no fused section under 1.0X by this scan: `VarkaBigintArithmetic`
+(its 1.0X sections are the declined checked forms), `VarkaIntArithmetic`, `VarkaIntegralDivision`,
+`VarkaFilterBenchmark`, `VarkaTimestampNtzBaselineBenchmark`. Guards on a double that 798a does not
+touch and no 128-bit run times at a fused form: `time_from_seconds` (`VarkaTimeCompiler`), the
+rounding functions (`VarkaRoundingCompiler`) and the decimal cast's bound (`VarkaDecimalCastCompiler`).
 
-**Size:** about 150 counted lines (code 30, tests 100, benchmarks 20); the sheet and the plan cell are
-text and count too, 120.
+**Size:** 360 counted lines of source and tests, plus this text.
 
 ## 9. Outcome
 

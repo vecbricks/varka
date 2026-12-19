@@ -318,16 +318,16 @@ public final class VarkaKernelPlan {
       + "(VARKA-798)";
 
   /**
-   * The refusal of a range guard on a {@code DOUBLE} lane at two long lanes (VARKA-798): an ANSI
-   * or {@code try_cast} of a {@code DOUBLE} to an integral type, and an interval scaled by a
-   * floating factor, {@code ym * x}, {@code dt * x}, {@code ym / x} and {@code dt / x}.
+   * The refusal of a range guard on a {@code DOUBLE} lane at two long lanes (VARKA-798): the
+   * ANSI {@code CAST(x AS INT)} of a {@code DOUBLE} and a year-month interval multiplied by a
+   * {@code DOUBLE}, {@code ym * x}.
    */
-  public static final String TWO_LANE_FLOATING_GUARD_REASON = "a range guard on a DOUBLE lane (an "
-      + "ANSI or try_cast of a DOUBLE to an integral type, an interval scaled by a floating "
-      + "factor), on an x86 host whose 64-bit species have two lanes or fewer: the guard's "
-      + "compares and mask logic are double-lane masks, which C2 does not lower there, so the "
-      + "kernel would run the Vector API's Java fallback, and those forms ran no faster than the "
-      + "row path there (VARKA-798)";
+  public static final String TWO_LANE_FLOATING_GUARD_REASON = "a range guard on a DOUBLE lane (the "
+      + "ANSI cast of a DOUBLE to INT, a year-month interval multiplied by a DOUBLE), on an x86 "
+      + "host whose 64-bit species have two lanes or fewer: the guard's compares and mask logic "
+      + "are double-lane masks, which C2 does not lower there, so the kernel would run the "
+      + "Vector API's Java fallback, and those forms read no faster than the row path there, "
+      + "0.97 and 0.69 times (VARKA-798)";
 
   /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector

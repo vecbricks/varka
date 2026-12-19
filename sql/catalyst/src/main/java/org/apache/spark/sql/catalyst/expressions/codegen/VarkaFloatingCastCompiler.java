@@ -130,10 +130,11 @@ final class VarkaFloatingCastCompiler {
    * the mode {@code FAIL} or {@code NULL}: inside the bounds Spark's answer is the LEGACY one.
    * A {@code DOUBLE} source's guard is two compares and mask logic on the double lane, which C2
    * does not lower at two 64-bit lanes on x86, so on a host the session counts as two-lane
-   * ({@link DeclineSink#declinesTwoLaneChecks}) the guarded cast declines before its operand is
-   * compiled: the ANSI {@code CAST(x AS INT)} read 0.97 and 0.66 times the row path there
-   * (VARKA-798). A {@code FLOAT} source has four lanes at the same width and keeps fusing, as
-   * does the wrapping LEGACY cast.
+   * ({@link DeclineSink#declinesTwoLaneChecks}) the ANSI cast to {@code INT} declines before its
+   * operand is compiled: it read 0.97 and 0.66 times the row path there (VARKA-798). The forms
+   * no 128-bit run has timed keep fusing: the {@code try_cast}, the other targets and the
+   * {@code FLOAT} source, which has four lanes at the same width; so does the wrapping LEGACY
+   * cast, which has no guard.
    */
   private static Optional<VarkaVectorIR> toIntegral(
       Cast c, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
@@ -141,7 +142,8 @@ final class VarkaFloatingCastCompiler {
     LaneType source = DataTypes.FloatType.equals(c.child().dataType())
         ? LaneType.FLOAT : LaneType.DOUBLE;
     Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode());
-    if (mode != Overflow.WRAP && source == LaneType.DOUBLE && sink.declinesTwoLaneChecks()) {
+    if (mode == Overflow.FAIL && source == LaneType.DOUBLE && target == LaneType.INT
+        && sink.declinesTwoLaneChecks()) {
       return sink.decline(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON, c);
     }
     Optional<VarkaVectorIR> x = VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);

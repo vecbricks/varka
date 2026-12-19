@@ -164,8 +164,8 @@ public final class VarkaExpressionCompiler {
    * {@code make_timestamp_ntz} over a date that is not a literal), a {@code TIMESTAMP_NTZ}
    * cast to a {@code TIME} below microsecond precision (VARKA-709) and a day-time interval cast
    * to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms of VARKA-798
-   * ({@code signum} of a {@code DOUBLE}, a range guard on a {@code DOUBLE} lane), through the
-   * same sink.
+   * ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE} to {@code INT},
+   * {@code ym * x}), through the same sink.
    */
   public static Optional<PartialVarkaProjection> compilePartial(
       Seq<NamedExpression> projectList, Seq<Attribute> childOutput, VarkaEmitOptions options,

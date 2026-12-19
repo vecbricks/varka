@@ -58,12 +58,14 @@ import org.apache.spark.sql.internal.SQLConf;
  * a baseline section into a fused one unnoticed.
  *
  * <p>A session that declines two-lane checks ({@code declinesTwoLaneChecks}, the 128-bit
- * companion's host by default) leaves {@code signum(x)}, {@code ym * x} and {@code dt / x} to
- * the row path, so those sections are {@code NONE} there and both arms of each time the row
- * path: each read under the row path at two 64-bit lanes, 0.2 times, 0.69 and 0.23, for want of
- * a mask C2 lowers there (VARKA-798). The division {@code x / y} stays fused under ANSI at both
- * densities: dense it ran 1.9 times the row path, and a compile cannot tell the batches that
- * carry a null, which the kernel's masked body serves, from those that do not.
+ * companion's host by default) leaves {@code signum(x)} and {@code ym * x} to the row path, so
+ * those sections are {@code NONE} there and both arms of each time the row path: each read under
+ * it at two 64-bit lanes, 0.2 and 0.69 times, for want of a mask C2 lowers there (VARKA-798).
+ * The division {@code x / y} stays fused under ANSI at both densities: dense it ran 1.9 times
+ * the row path, and a compile cannot tell the batches that carry a null, which the kernel's
+ * masked body serves, from those that do not. {@code dt / x} stays {@code WHOLE} too, at the
+ * emit level 2 its section pins: a default session at two lanes never resolves level 2, so the
+ * 0.23 times the committed 128-bit file reads is this section's own, not a user's.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -137,7 +139,7 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
   /**
    * Every section, in the order they run: each null density, then each form, with the classes a
    * session plans them at when it does or does not decline two-lane checks (VARKA-798): the
-   * three forms built from double-lane masks that read under the row path there are {@code NONE}
+   * two forms built from double-lane masks that read under the row path there are {@code NONE}
    * where it does.
    */
   static List<Section> sections(boolean declinesTwoLaneChecks) {
@@ -171,7 +173,7 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
           "SELECT " + ym + " * " + x + from, Map.of(), masked));
       out.add(new Section("day-time interval dt / x" + density,
           "SELECT " + dt + " / " + x + from,
-          Map.of(SQLConf.VARKA_EMIT_USE_AVX().key(), "2"), masked));
+          Map.of(SQLConf.VARKA_EMIT_USE_AVX().key(), "2"), Fusion.WHOLE));
     }
     return out;
   }

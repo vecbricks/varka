@@ -72,9 +72,9 @@ import org.apache.spark.sql.internal.SQLConf;
  * a decimal column (VARKA-597), a checked day-time interval entry (VARKA-612), a day-time
  * quotient that divides twice and {@code make_timestamp_ntz} over a date column (VARKA-710), a
  * truncating {@code CAST(ntz AS TIME(3))} (VARKA-709), {@code CAST(dt AS BIGINT)} at a
- * sub-day end field (VARKA-729), and {@code signum(x)}, the ANSI and {@code try_cast} casts of a
- * {@code DOUBLE} and an interval scaled by a {@code DOUBLE} (VARKA-798), each beside an entry
- * that stays fused, so that the node and its {@code EXPLAIN} remain.
+ * sub-day end field (VARKA-729), and {@code signum(x)}, the ANSI {@code CAST(x AS INT)} of a
+ * {@code DOUBLE} and {@code ym * x} (VARKA-798), each beside an entry that stays fused, so that
+ * the node and its {@code EXPLAIN} remain.
  *
  * <p>On a JVM that is not x86 the flags are ignored and nothing is refused; the session's default
  * is checked false there and the queries are not run.
@@ -519,13 +519,14 @@ public final class VarkaTwoLaneDefault128Suite {
   }
 
   @Test
-  @DisplayName("signum, the ANSI and try_cast casts of a DOUBLE and an interval scaled by a "
-      + "DOUBLE are the row path's at the default, the arithmetic beside them fuses")
+  @DisplayName("signum, the ANSI cast of a DOUBLE to INT and ym * x are the row path's at the "
+      + "default, the arithmetic beside them fuses")
   void doubleLaneMaskFormsDecline() {
     // The 128-bit run measured each of these slower than the row path or no faster: signum at 0.2
-    // times, the ANSI cast to INT at 0.97 and 0.66, ym * x at 0.69 and 0.58 and dt / x at 0.23
-    // and 0.13. Each is built from double-lane masks, which C2 does not lower at two 64-bit
-    // lanes (VARKA-798). The plain double arithmetic beside them has no mask and stays fused.
+    // times, the ANSI cast to INT at 0.97 and 0.66 and ym * x at 0.69 and 0.58. Each is built
+    // from double-lane masks, which C2 does not lower at two 64-bit lanes (VARKA-798). The plain
+    // double arithmetic beside them has no mask and stays fused. dt / x is not here: this
+    // host's default level declines its long conversions whatever the refusal says.
     assumeTrue(varka != null, "not x86: the refusal does not apply");
     String ansi = SQLConf.ANSI_ENABLED().key();
     // The ANSI cast is the query's own mode, so both sessions are set to it, and put back.
@@ -534,10 +535,9 @@ public final class VarkaTwoLaneDefault128Suite {
     try {
       for (String n : List.of("", "n")) {
         String x = "x" + n;
-        String query = "SELECT signum(" + x + ") AS a, ym" + n + " * " + x + " AS b, dt" + n
-            + " / " + x + " AS c, CAST(" + x + " AS INT) AS d, try_cast(" + x + " AS INT) AS e, "
-            + x + " * 2.0D AS f, -" + x + " AS g, abs(" + x + ") AS h, " + x + " + 1.0D AS i, "
-            + x + " / 3.0D AS j, sqrt(" + x + ") AS k FROM two_lane_checks";
+        String query = "SELECT signum(" + x + ") AS a, ym" + n + " * " + x + " AS b, CAST(" + x
+            + " AS INT) AS c, " + x + " * 2.0D AS d, -" + x + " AS e, abs(" + x + ") AS f, " + x
+            + " + 1.0D AS g, " + x + " / 3.0D AS h, sqrt(" + x + ") AS i FROM two_lane_checks";
         Dataset<Row> actual = varka.sql(query);
         List<String> got = sorted(actual.collectAsList());
         assertEquals(sorted(off.sql(query).collectAsList()), got, query);
@@ -550,14 +550,14 @@ public final class VarkaTwoLaneDefault128Suite {
         PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
             ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
             .orElseThrow(() -> new AssertionError("no classification: " + clue));
-        assertEquals(Set.of(0, 1, 2, 3, 4), partial.declines().keySet(), clue);
+        assertEquals(Set.of(0, 1, 2), partial.declines().keySet(), clue);
         assertEquals(VarkaKernelPlan.TWO_LANE_SIGNUM_REASON,
             partial.declines().get(0).reason(), clue);
-        for (int declined = 1; declined <= 4; declined++) {
+        for (int declined = 1; declined <= 2; declined++) {
           assertEquals(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON,
               partial.declines().get(declined).reason(), clue);
         }
-        for (int fused = 5; fused <= 10; fused++) {
+        for (int fused = 3; fused <= 8; fused++) {
           assertTrue(partial.specs().get(fused) instanceof VarkaOutputSpec.FusedOutput, clue);
         }
         String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
