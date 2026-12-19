@@ -64,37 +64,47 @@ Every figure here comes from a committed file under
 [`sql/varka/bench/benchmarks/`](sql/varka/bench/benchmarks), each carrying its
 own CPU, JDK, kernel, row count, cache residency and vector-datapath probe, so
 a claim can be checked without rerunning anything. Both runs compare four
-distributions on identical data: stock Spark 4.2.0 on JDK 17, stock 4.2.0 on
+distributions on identical data: stock Spark 4.3.0 on JDK 17, stock 4.3.0 on
 JDK 25, this fork with the engine **off**, and this fork with the engine **on**.
 The engine-off column is the control that separates "Varka" from "a fork of
-Spark that happens to be newer".
+Spark that happens to be newer". The two chain tables below are measured against
+4.3.0, the newest feature release, on GitHub runners at one commit
+(`689e1f8ddcc`); the two surface tables are dated laptop files that still quote
+stock **4.2.0**, on purpose, until they are re-measured against 4.3.0 on runners
+(`sql/varka/plans/m10/SCOPE.md` item 148). The chain files of 4.2.0 stay
+committed as the record. The runners' kernel moved from 6.17 to 7.0 between
+the two sets, which each file's provenance records.
 
 ### Chained expressions, on a verified 512-bit machine
 
 `DateChain-*-results.txt`. Twelve expressions three and four operations deep,
 mixing all three types Varka covers in one int32 lane - DATE, INT and the
 year-month interval - over 200M Arrow-cached rows, one partition, table fully
-resident. AMD EPYC 9V45, JDK 25, datapath probe **2.01** (a genuine 512-bit
+resident. AMD EPYC 9V45, JDK 25, datapath probe **2.05** (a genuine 512-bit
 unit, not a double-pumped one), worst per-row fixed cost 3.5% of wall time.
 
-| Expression | ns/row | vs stock 4.2 (JDK 25) |
+| Expression | ns/row | vs stock 4.3 (JDK 25) |
 | :--- | ---: | ---: |
-| `datediff(add_months(last_day(date_add(d, i)), i) + ymy, last_day(d + ym))` | 7.4 | **14.2x** |
-| `weekofyear(add_months(last_day(d + ymm), i) + ymy)` | 10.1 | **13.2x** |
-| `quarter(next_day(add_months(last_day(date_add(d, i)), i) + ymy, 'MONDAY'))` | 7.5 | **11.7x** |
+| `datediff(add_months(last_day(date_add(d, i)), i) + ymy, last_day(d + ym))` | 7.6 | **14.5x** |
+| `weekofyear(add_months(last_day(d + ymm), i) + ymy)` | 10.2 | **13.0x** |
+| `make_ym_interval(year(add_months(last_day(date_add(d, i)), i) + ymy), month(d + ymm) + i)` | 9.4 | **11.5x** |
 | `dayofweek(add_months(last_day(date_add(d, i)), i) + ymy)` | 7.2 | **11.3x** |
-| `make_ym_interval(year(add_months(last_day(date_add(d, i)), i) + ymy), month(d + ymm) + i)` | 9.6 | **10.9x** |
-| `year(add_months(last_day(date_add(d, i)), i) + ymy)` | 7.5 | **9.4x** |
-| all twelve | 6.9 - 11.2 | **9.4x - 14.2x**, median 10.2x |
+| `quarter(next_day(add_months(last_day(date_add(d, i)), i) + ymy, 'MONDAY'))` | 7.8 | **11.3x** |
+| `year(add_months(last_day(date_add(d, i)), i) + ymy)` | 7.4 | **9.4x** |
+| all twelve | 7.0 - 11.7 | **9.4x - 14.5x**, median 10.4x |
 
-Against the fork with the engine off the same twelve read 9.5x to 14.2x, so the
-speedup is the engine and not the fork.
+Against the fork with the engine off the same twelve read 9.6x to 15.0x, so the
+speedup is the engine and not the fork. Against stock 4.2.0 the committed
+September files read 9.4x to 14.2x, median 10.2x: the 4.3.0 release moved the
+stock arm by less than 5% on every entry (median -0.8%).
 
 ### The date surface: one entry per supported expression
 
 `DateSurface-*-results.txt`. Every date expression the engine covers, written
 the way a reader would write it, over 1B Arrow-cached rows on an AMD Ryzen AI 9
 HX PRO 370 (JDK 25). This is the coverage document, and it commits the losses.
+Its stock column is Spark **4.2.0**, on purpose: the file predates the switch to
+4.3.0 and has not been re-measured.
 
 | Case | vs stock 4.2 (JDK 25) |
 | :--- | ---: |
@@ -150,7 +160,10 @@ in the row for the vector loop to have saved.
 One row is quoted against the engine-off column instead of stock:
 `trunc(d, 'QUARTER')` reads 30.5x against stock 4.2.0 but **21.5x** against this
 fork's own row engine, because the fork tracks Spark master and its `truncDate`
-is faster than 4.2.0's. That difference is upstream Spark's, not Varka's.
+is faster than 4.2.0's. That difference is upstream Spark's, not Varka's. (This
+paragraph quotes 4.2.0 on purpose: 4.3.0 carries the same `truncDate`, SPARK-56769,
+so against 4.3.0 the two baselines should agree, and the surface's re-measurement
+will say.)
 It and the two interval rows above are the only rows of the 63 where the two
 baselines disagree by more than 20%.
 
@@ -159,21 +172,26 @@ baselines disagree by more than 20%.
 `TimeChain-*-results.txt`. Twelve chained `TIME` expressions three to five
 operations deep - truncations, differences, interval addition and the
 hour/minute/second extracts - over 100M Arrow-cached rows, one partition, table
-fully resident. AMD EPYC 9V45, JDK 25, datapath probe **1.97**.
+fully resident. AMD EPYC 9V45, JDK 25, datapath probe **2.01**.
 
-| Expression | ns/row | vs stock 4.2 (JDK 25) |
+| Expression | ns/row | vs stock 4.3 (JDK 25) |
 | :--- | ---: | ---: |
-| `time_diff('MILLISECOND', greatest(time_trunc('MINUTE', t + dt) + dt2, t2), least(...))` | 4.2 | **46.9x** |
-| `time_diff('HOUR', time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', ...))` | 3.7 | **46.3x** |
-| `least(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2) + dt2, time_trunc('HOUR', t) + dt)` | 3.9 | **44.8x** |
-| `hour(least(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2) + dt2, ...))` | 4.3 | **41.8x** |
-| `minute(least(time_trunc('MINUTE', t + dt), time_trunc('SECOND', t2) + dt2))` | 4.2 | **29.8x** |
-| `if(l > l2, time_diff('MINUTE', time_trunc('HOUR', t) + dt, t2), time_diff('SECOND', ...))` | 4.5 | **19.6x** |
-| all twelve | 3.7 - 5.5 | **19.6x - 46.9x**, median 31.8x |
+| `time_diff('MILLISECOND', greatest(time_trunc('MINUTE', t + dt) + dt2, t2), least(...))` | 4.0 | **36.9x** |
+| `greatest(time_trunc('MINUTE', t + dt), time_trunc('MINUTE', t2) + dt2) - least(...)` | 4.1 | **36.0x** |
+| `time_diff('HOUR', time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', ...))` | 4.0 | **33.1x** |
+| `least(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2) + dt2, time_trunc('HOUR', t) + dt)` | 4.1 | **31.7x** |
+| `hour(least(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2) + dt2, ...))` | 4.3 | **30.5x** |
+| `if(l > l2, time_diff('MINUTE', time_trunc('HOUR', t) + dt, t2), time_diff('SECOND', ...))` | 4.7 | **17.7x** |
+| all twelve | 4.0 - 5.6 | **17.7x - 36.9x**, median 28.0x |
 
 By executor time, which excludes the job's fixed cost, the same twelve read
-21.0x to 53.2x with a median of **34.9x**. Against the fork with the engine off
-they read 17.5x to 36.4x, median 25.9x.
+19.1x to 40.4x with a median of **30.0x**. Against the fork with the engine off,
+by executor time, they read 18.4x to 41.0x, median 28.6x. Against stock 4.2.0
+the committed September files read 19.6x to 46.9x, median 31.8x: unlike the date
+chains, the stock `TIME` arm is 6% to 36% faster on 4.3.0 (median 23%) at
+the same row count, so the ratio fell although Varka's own rate did not (the
+engine-off arm moved by -2.6% at the median). The 4.2.0 files were taken in
+September on another runner kernel, so the release is not the only difference.
 
 These are one of two sets of files taken above this project's 5% fixed-cost
 ceiling. The other is the count surface's counted row (`benchmark=count`, VARKA-650): its
@@ -182,7 +200,9 @@ files were taken with the bound lifted to 30 and each prints its own share. A cl
 constant is about 36 ms, Varka does 0.42 s of work per
 iteration here, and no row count both fits 15 GiB and keeps the constant under
 5% - so the bound was lifted to 11% and each file records the bound it was held
-to. The constant inflates every arm alike, so it drags the ratio *down*: the
+to. The 4.3.0 set was accepted by the owner on 19 December 2026 although one
+Varka row's share is 11.7% against the 11% bound (the median of the twelve rows
+is 9.0%; `VARKA-552.md` 10 lists each). The constant inflates every arm alike, so it drags the ratio *down*: the
 wall column above is the conservative one, which is why the executor figures are
 reported beside it rather than instead of it.
 
@@ -191,7 +211,8 @@ reported beside it rather than instead of it.
 `TimeSurface-*-results.txt`. Every `TIME` and day-time interval expression the
 engine covers, over 500M Arrow-cached rows on an AMD Ryzen AI 9 HX PRO 370
 (JDK 25), with `spark.sql.timeType.enabled=true` on every arm. As with the date
-surface this is the coverage document, and it commits the losses.
+surface this is the coverage document, and it commits the losses; its stock column
+is Spark **4.2.0**, on purpose, since the file has not been re-measured on 4.3.0.
 
 | Case | vs stock 4.2 (JDK 25) |
 | :--- | ---: |
@@ -261,32 +282,29 @@ row to need only 200M.
 
 ### What the 512-bit datapath is worth
 
-Less than the lane count suggests. Comparing the same chains on a 256-bit
-machine and the 512-bit one, Varka gains 2.07x - but the three scalar arms gain
-1.78x, 1.78x and 1.84x on the same pair of machines, which is the machine
-generation and not the vector width. Subtracting that leaves roughly **1.14x**
+Less than the lane count suggests. Comparing the same date chains on a 256-bit
+machine (an AMD EPYC 7763, Zen 3, `avx avx2` only) and the 512-bit one, at the
+same row count and commit, Varka gains 1.80x - but the three scalar arms gain
+1.58x, 1.60x and 1.59x on the same pair of machines, which is the machine
+generation and not the vector width. Subtracting that leaves roughly **1.13x**
 attributable to the wider datapath: these kernels are limited by the dependency
 chains between their operations rather than by how many vector operations issue
 per cycle. A same-machine confirmation at `MaxVectorSize` 32 against 64 is
-future work.
+future work. (Each figure is the geometric mean of the twelve entries' rate
+ratios, from `DateChain-*-zen3-results.txt` and `DateChain-*-results.txt`.)
 
-**On `TIME` the answer is the other way round, and the reason is the division.**
-The same twelve `TIME` chains ran on an AMD EPYC 7763 - Zen 3, `avx avx2` only -
-at the same row count and commit. The three scalar arms gain 1.64x, 1.76x and
-1.80x between the machines, the same generation effect as above; Varka gains
-**14.6x**. Divide the machine out and **8.3x is the kernel's**, which is two
-things multiplied: the lane count doubles, four 64-bit lanes to eight, and the
-division lowering changes, because a machine without AVX-512 falls back to a
-fourteen-operation magic sequence where one with it emits a three-operation
-conversion through double lanes. Two times 4.7 is 9.4 predicted against 8.3
-measured. The same effect is visible on one machine: the `TIME` surface's
-division rows under `-XX:UseAVX=2` run at 0.09 to 0.16 of their full-width rate
-on the same laptop.
-
-So the width is worth 1.14x on date chains and the lowering is worth 4.7x on
-`TIME` chains, and both are honest. A date chain is a dependency chain of cheap
-operations and waits on latency; a `TIME` chain *is* its divisions, so the
-instruction the hardware offers for them decides the rate.
+**On `TIME` the same comparison reads higher.** The same twelve `TIME` chains
+ran on the 7763 at the same row count and commit. The three scalar arms gain
+1.69x, 1.64x and 1.66x between the machines, the same generation effect as
+above; Varka gains **3.01x**, so roughly **1.8x** is the width and the lowering
+together. That is far below the 14.6x the September files read (a 256-bit file
+taken at an earlier commit, `f87091eaa35`), which is not reproduced: the
+September `-zen3` Varka file is 4.6 times slower than this one on the same
+machine type. The cause of the earlier gap is not measured here, so the earlier
+account of the division lowering as worth 4.7x on a machine without AVX-512 is
+withdrawn from this README; the `TIME` surface's division rows under
+`-XX:UseAVX=2` still run at 0.09 to 0.16 of their full-width rate on the same
+laptop, which is a measurement of that surface and not of these chains.
 
 ### Reproducing it
 
@@ -309,8 +327,8 @@ sed -i 's/rootLogger.level = info/rootLogger.level = warn/g' conf/log4j2.propert
 ./build/mvn -f sql/varka/engine/pom.xml -DskipTests package
 
 # A stock release to compare against.
-curl -sSLO https://archive.apache.org/dist/spark/spark-4.2.0/spark-4.2.0-bin-hadoop3.tgz
-tar xf spark-4.2.0-bin-hadoop3.tgz
+curl -sSLO https://archive.apache.org/dist/spark/spark-4.3.0/spark-4.3.0-bin-hadoop3.tgz
+tar xf spark-4.3.0-bin-hadoop3.tgz
 
 # All five distributions, one after another, into sql/varka/bench/benchmarks/.
 # Each argument is LABEL=SPARK_HOME:JAVA_HOME with an optional trailing token.
@@ -322,8 +340,8 @@ tar xf spark-4.2.0-bin-hadoop3.tgz
 J17=/usr/lib/jvm/java-17-openjdk-amd64
 J25=/usr/lib/jvm/java-25-openjdk-amd64
 dev/varka_bench_surface.sh --benchmark chains --rows 200000000 \
-  spark-4.2.0-jdk17=$PWD/spark-4.2.0-bin-hadoop3:$J17 \
-  spark-4.2.0-jdk25=$PWD/spark-4.2.0-bin-hadoop3:$J25 \
+  spark-4.3.0-jdk17=$PWD/spark-4.3.0-bin-hadoop3:$J17 \
+  spark-4.3.0-jdk25=$PWD/spark-4.3.0-bin-hadoop3:$J25 \
   varka-off-jdk25=$PWD:$J25 \
   varka-cache-jdk25=$PWD:$J25:arrow-cache \
   varka-jdk25=$PWD:$J25:varka
@@ -357,7 +375,7 @@ if it did not.
 Ratios between two files, and the tables above:
 
 ```bash
-dev/varka_bench_diff.py sql/varka/bench/benchmarks/DateChain-spark-4.2.0-jdk25-results.txt \
+dev/varka_bench_diff.py sql/varka/bench/benchmarks/DateChain-spark-4.3.0-jdk25-results.txt \
                         sql/varka/bench/benchmarks/DateChain-varka-jdk25-results.txt
 ```
 
