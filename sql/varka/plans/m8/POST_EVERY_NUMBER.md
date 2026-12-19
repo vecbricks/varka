@@ -1,122 +1,169 @@
 # One engine, every number
 
-*DRAFT, 14 December 2026. Numbers read from the census on master `f1c0dcc34fc`; they move until the
-data is frozen after the last gate rows merge.*
+*DRAFT, 19 December 2026, for the owner's edit. Census numbers are read from master at the
+commit named in the closing section and move until the census freeze. Text in square brackets
+beginning `OWED` is a number or a link this draft does not have yet; each is listed at the end
+of the closing section.*
 
-Of the 66 of Spark's scalar functions that take a `DECIMAL`, 46 have a fused coverage row for
-decimals of up to 18 digits, and 40 for wider ones. Yet the census credits only 8 of them as fused
-for `DECIMAL`. The gap is a rule, not a bug: an entry counts for a type only when every form of
-that type fuses, and a decimal has two forms that are built nothing alike. That rule is why this
-post can say "every number" without hedging.
+Stock Spark 4.3.0 counts the rows of a hundred-million-row table where `x*x + y*y < 1`, the heart
+of a Monte Carlo estimate of pi, in 2,066 milliseconds on one core. Varka counts them in 235. The
+answer is the same row count, 78,542,650, to the last digit. That is 8.8 times faster by the clock
+and 11 times faster by the executor's own time, on a runner whose wider vector unit plays no part.
 
 > **In short**
 >
-> Varka compiles Spark's scalar expressions into vector kernels. Over thirteen numeric and temporal
-> types it now answers 653 of 877 (function, type) pairs exactly as Spark does, 74%. Every cast
-> between the types is either tried on every input, proved by a solver, or sampled and fuzzed.
-> Everything else stays with Spark, and each case has a written reason.
+> Varka compiles Spark's scalar expressions into vector kernels. Over thirteen numeric and
+> temporal types it now answers 696 of 877 (function, type) pairs exactly as Spark does, 79%
+> [OWED: final counts, after the census freeze]. Every cast between the types is either tried on
+> every input, proved by a solver, or sampled and fuzzed. Everything else stays with Spark, and
+> each case has a written reason.
+
+![One filtered count on stock Spark 4.3.0 and on Varka](figures/svg/fig82-pi-count.svg)
+
+*Figure 1. The count of rows with `x*x + y*y < 1`, 100 million `DOUBLE` rows, one core: best wall
+time and best executor time, stock Spark 4.3.0 against Varka.*
+
+A speedup is worth nothing if the answers differ. The rest of this post is about the other half of
+that sentence: which of Spark's expressions get a kernel, and how we know each kernel answers like
+Spark, down to NaN, negative zero and the overflow of a narrowing cast.
 
 ## What fuses?
 
 Spark registers 605 function names and applies 28 operators implicitly. The **census** is the
 list of those that a vector kernel could serve at all: 180 entries once strings, aggregates,
-nested types and a few others are set aside, each for a stated reason. Crossing each entry with the
-types it admits gives 877 **pairs**. A pair is **fused** when a kernel computes it and its
+nested types and a few others are set aside, each for a stated reason. Crossing each entry with
+the types it admits gives 877 **pairs**. A pair is **fused** when a kernel computes it and its
 answers, nulls and errors equal Spark's under both ANSI and legacy mode.
 
 ![Fused pairs per type](figures/svg/fig70-share-per-type.svg)
 
-*Figure 1. Fused pairs over admitted pairs, per type, on today's master. `TIMESTAMP_NTZ` is
-nearly complete, and `DECIMAL` trails the rest because it counts only when both of its forms fuse.*
+*Figure 2. Fused pairs over admitted pairs, per type. `DECIMAL` trails because it counts only when
+both of its forms fuse.*
 
-The 32- and 64-bit integers sit near 80%. `TIMESTAMP_NTZ`, new in this round, is at 52 of 53:
-underneath it is a 64-bit count of microseconds. `FLOAT` sits lowest after `DECIMAL`, at 45 of 64.
-[The reason per type is read from the census's `need` column at the freeze.]
+Every type but one sits between 77% and 92%. `TIMESTAMP_NTZ` is highest at 49 of 53: underneath it
+is a 64-bit count of microseconds, so the integer lanes serve it. `DECIMAL` is the outlier at 29
+of 66, because it is two types in one. Up to 18 digits a decimal is a single `long` scaled by a
+power of ten. Above 18 it is a 128-bit value, carried as a pair of 64-bit lanes with its own
+multiply and division. Of the 66 functions that take a `DECIMAL`, 46 fuse for the narrow form and
+43 for the wide one, but the census credits a function only when both do, because a query cannot
+choose its band; the schema chooses it.
 
-`DECIMAL` is the outlier because it is two types in one. Up to 18 digits a decimal is a single
-`long` scaled by a power of ten, and the integer lanes serve it. Above 18 digits it is a 128-bit
-value, which the kernel carries as a pair of 64-bit lanes with its own multiply and division. The
-census will not credit `DECIMAL` for a function that fuses in one band only. A query cannot choose
-its band; the schema chooses it.
+Longer expressions tell the same story. On a runner with a
+512-bit vector unit, chains of date functions run a median 10 times faster than on stock Spark
+4.3.0, and chains over `TIME` a median 28 times; on the 256-bit runner, 9 and 15 times. [OWED:
+row 342r's floating arithmetic files, four EPYC 7763 dispatches at 256 and 128 bits; the share of
+the census's largest family has no timing in this post until they land.]
 
 ## How is a cast known to be right?
 
 A cast is a small function that is easy to get subtly wrong: the rounding of `CAST(2.5 AS INT)`,
-the overflow of a narrowing cast under ANSI, the halfway case of a `DOUBLE` cast to `DECIMAL`. Among the
-thirteen types, 106 of the 169 ordered pairs are legal casts in Spark. Each one has a proof kind.
+the overflow of a narrowing cast under ANSI, the halfway case of a `DOUBLE` cast to `DECIMAL`.
+Among the thirteen types, 106 of the 169 ordered pairs are legal casts in Spark. Each one has a
+proof kind.
 
 ![How each cast is known to be right](figures/svg/fig71-cast-proofs.svg)
 
-*Figure 2. The 106 legal casts, by how each is held to Spark: every input tried (sources of 32 bits
-or fewer), the integer rule proved by an SMT solver (64-bit sources), or sampled and fuzzed.*
+*Figure 3. The 106 legal casts, by how each is held to Spark: every input tried (sources of 32
+bits or fewer), the integer rule proved by an SMT solver (64-bit sources), or sampled and fuzzed.*
 
-**Exhaustion** covers 62, every cast from a type of 32 bits or fewer: `BOOLEAN`, `TINYINT`,
-`SMALLINT`, `INT`, `FLOAT`, `DATE` and the year-month interval. Every input, all four billion of
-them for a 32-bit source, goes through the kernel and through Spark, and the answers are compared.
-**SMT** covers 32 casts from the 64-bit types (`BIGINT`, `DECIMAL`, `TIME`, `TIMESTAMP_NTZ` and the
-day-time interval): a solver is given the kernel's integer rule and Spark's, asked for an input
-where they differ, and shows that none exists; sampled regions and the fuzzer check the rest. The
-remaining 12, eight of them from `DOUBLE`, have no rule a solver can state neatly, so they are
-sampled at their known edges and run through the fuzzers.
+**Exhaustion** covers 62, every cast from a type of 32 bits or fewer. Every input, all four billion
+of them for a 32-bit source, goes through the kernel and through Spark, and the answers are
+compared. **SMT** covers 32 casts from the 64-bit types (`BIGINT`, `DECIMAL`, `TIME`,
+`TIMESTAMP_NTZ` and the day-time interval): a solver is given the kernel's integer rule and
+Spark's, asked for an input where they differ, and shows that none exists. The remaining 12,
+eight of them from `DOUBLE`, have no rule a solver can state neatly, so they are sampled at their
+known edges and run through the fuzzers.
 
 ## Where the width allows, every value
 
-Exhaustion is not only for casts. A function of one `TINYINT` has 256 inputs, and a function of
-one `SMALLINT` has 65,536; both fit in a test that runs in seconds. [To write from `coverage.json`'s
-`verified` field at the freeze: how many coverage rows per type are checked over every value, how
-many by a proof, how many by sampling.]
+Exhaustion is not only for casts. A function of one `TINYINT` has 256 inputs and one of a
+`SMALLINT` 65,536; both fit in a test that runs in seconds. Across the 1,378 coverage rows (a row
+counts once for each type it reads), 35 are checked over every input and 222 are proved; 1,094 are
+held by the differential suites alone, which compare kernel and Spark on generated and edge data;
+27 are owed.
 
 ![How each coverage row is verified, per type](figures/svg/fig72-verification-by-type.svg)
 
-*Figure 3. The coverage rows of each type by how each is verified: every input tried, proved by a
+*Figure 4. The coverage rows of each type by how each is verified: every input tried, proved by a
 solver, held by the differential suites alone, or owed to a later row.*
+
+The proved share is highest for `DECIMAL`, 129 of 231 rows, where the 128-bit arithmetic is the
+easiest to get wrong.
 
 ## Floating point, where exhaustion stops
 
-`DOUBLE` has 2^64 inputs, so nothing tries them all. Three things hold the floating pairs instead.
+`DOUBLE` has 2^64 inputs, so nothing tries them all. Three things hold the floating pairs.
 
 The **edges** are listed and always run: NaN and its many bit patterns, both zeros, the
 subnormals, the largest finite values, and the halfway points where rounding direction matters.
 The **fuzzers** generate expressions, not only values: one builds random expression trees inside
 the compiler, the other writes random SQL and runs it through Spark with and without Varka. Both
-compare every row, every null and every error.
+compare every row, every null and every error. [OWED: a committed fuzz record to quote draws from,
+or this sentence stays without a count.]
 
 The **math functions** are exact by default. Where Spark calls `java.lang.Math`, the kernel calls
-the same method per lane, so the bits are Java's own. Faster vector ports of the fdlibm algorithms
-exist behind flags, each held bit for bit to Java's reference library over millions of inputs, and
-a port becomes the default only on a host where it is measured faster.
+the same method per lane, so the bits are Java's own, and the kernel still beats Spark's per-row
+call.
 
-![The floating casts and how each is held](figures/svg/fig73-floating-casts.svg)
+![Nine math functions, stock Spark 4.3.0 over Varka](figures/svg/fig83-math-vs-stock.svg)
 
-*Figure 4. The 30 legal casts with `FLOAT` or `DOUBLE` at either end: every input tried where the
-source has 32 bits or fewer, sampled at the edges and fuzzed where it is a `DOUBLE`, or a 64-bit
-integer or decimal rounding to floating point.*
+*Figure 5. Wall time of stock Spark 4.3.0 over Varka's for nine functions over 100 million
+`DOUBLE` rows, at the runner's 256-bit and 128-bit vector widths. The runner's 512-bit unit is no
+wider than its 256-bit one, so no AVX-512 is in these bars.*
+
+At 256 bits the kernels run 1.6 to 2.1 times faster than stock, and at 128 bits 2.1 to 2.7 times:
+the vector unit matters less than the call avoided. These files predate Varka's own sin and cos
+ports and the `sec` and `csc` built on them, and cover no `exp`, `expm1` or logarithm. [OWED:
+a `MathSurface` rerun of stock 4.3.0 and Varka on the EPYC 7763 runner after row 774's last part,
+with `exp`, `expm1` and the logarithms in the entry list, to replace Figure 5 or sit beside it.]
+Faster vector ports of the fdlibm algorithms exist behind flags, each held bit for bit to Java's
+reference over millions of inputs; a port is the default only where it is measured faster, which
+at 256 bits it often is not. That story is in the posts on [the math on the host](POST_MATH_HOST.md) and
+[AVX-512](POST_AVX512.md).
+
+The floating casts show the same pattern against the row path of the same build: `INT` to
+`DOUBLE` is 5 times faster, `DOUBLE` to `FLOAT` 6, `DOUBLE` to `INT` under legacy mode 6 and under
+ANSI 5, `BIGINT` to `FLOAT` 3.5. Two forms gain little, `BIGINT` to `DOUBLE` at 1.3 and `try_cast`
+of `DOUBLE` to `BIGINT` at 1.1, because on that data the kernel's guard declines every batch and
+the timing is Spark's own fallback path. A form that falls back says so in the plan, and the
+benchmark prints it beside the number.
 
 ## What stays Spark's, and why
 
-224 pairs do not fuse. None of them fails silently: a kernel that cannot answer a query
-**declines**, Spark's own code runs, and the plan records why. The reasons fall into a few
-classes:
+181 pairs do not fuse. None fails silently: a kernel that cannot answer a query **declines**,
+Spark's own code runs, and the plan records why. Of the 181, 41 are one form of a type that
+fuses while the other does not (18 of them `DECIMAL`), 128 are owed to a named piece of work
+whose rule is not built yet, and 12 are owed for plumbing, a last-bit question, or with no
+piece of work named. Every reason is in the support table, generated from the same census, so a
+reader can look up any function and type and see whether it fuses and, if not, why.
 
-* **Later work.** A function whose lowering is planned and not built yet, such as an interval
-  divided by a fraction.
-* **A declined band.** Shapes the kernel could compute but where a measurement showed it would be
-  slower than Spark's row path, such as 128-bit decimals on hosts with only two 64-bit lanes.
-* **A decision.** Cases where matching Spark exactly would need a choice the project has not made,
-  such as a decimal division whose result scale differs between Spark versions.
-
-![The unfused pairs by reason class](figures/svg/fig74-unfused-by-reason.svg)
-
-*Figure 5. The 224 pairs that do not fuse, by the class of their reason: one form of the type
-fuses and the other does not, or the pair is owed to a named row.*
-
-Every one of those reasons is in the support table, generated from the same census, so a reader
-can look up any function and type and see whether it fuses and, if not, why not.
+The haversine distance, a query that mixes most of the families above, has its own post.
+[OWED: the haversine post's address; it waits for the sin and cos ports.]
 
 ## How these were measured
 
 The census is a committed file, regenerated from Spark's function registry and Varka's coverage
-rows. A check fails the build when the file is stale. The cast matrix, its proofs and the coverage
-rows are committed beside it. Every number in this post is read from those files by the scripts
-that draw the figures. [The closing section's links, provenance and the reading pointers (Goldberg;
-the Handbook of Floating-Point Arithmetic) are written at the freeze.]
+rows; a check fails the build when it is stale. The cast matrix, its proofs and the coverage rows
+are committed beside it. The figure scripts read these files and stop when a total moves.
+
+- Figure 1: `sql/varka/bench/benchmarks/CountSurface-spark-4.3.0-jdk25-zen3-results.txt` and
+  `CountSurface-varka-jdk25-zen3-results.txt`, one run (10 December 2026, an AMD EPYC 7763 GitHub
+  runner, JDK 25, one core, 1.5 GiB cached input, 78.5% of rows selected, equal checksums). The
+  benchmark times the filtered count, not the division by n. The Varka arm is at 256 bits and the
+  runner's datapath ratio of 512 to 256 is 1.00, so 8.8 is not an AVX-512 number. 22.5% of the
+  Varka wall time is fixed cost outside the executor, so wall time is the headline and executor
+  time the second figure. The older "0.8X to 10.2X" is against the fork's own Janino arm and is
+  not used.
+- Figures 2 to 4: `sql/varka/plans/m8/census.tsv`, `casts.tsv`, `sql/varka/coverage.json` and
+  the generated tables of `docs/sql-varka.md`, on master `1af8b25f90b`.
+- Figure 5: `MathSurface-{spark-4.3.0,varka}-jdk25-zen3[-128bit]-results.txt`, runs 45149410366
+  (256 bits) and 45149428408 (128 bits), 23 November 2026, one core, 100 million rows; the
+  ratios are of the Best Time column.
+- Chains: `DateChain-*` and `TimeChain-*` in the same directory, the four sets of
+  `VARKA-552.md` section 10 (runs 50307440110, 50307481303, 50307518212, 50307555108); the
+  medians are of twelve entries each, stock 4.3.0's rate against Varka's wall rate.
+- The port finding (a port is not the default where it is slower): `sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc7763-twelve-2-results.txt`, run 49329214971, 14 December 2026.
+- Floating casts: `sql/core/benchmarks/VarkaFloatingCastBaselineBenchmark-jdk25-runner-epyc7763-results.txt`,
+  run 50456176407, 19 December 2026; the comparison is Varka on against the same build's row path.
+- Reading for the floating-point ground under the casts and the math: [OWED: Goldberg and the
+  Handbook of Floating-Point Arithmetic section numbers, which the owner supplies from the texts].
