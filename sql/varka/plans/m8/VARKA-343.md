@@ -306,14 +306,14 @@ its `conversionRefusal` hunk differ (review 1, F3), and there was no variant for
 | part | title | size, counted | builder | starts from | waits on |
 | :--- | :--- | ---: | :--- | :--- | :--- |
 | 343L | `[VARKA-343] Credit the cast matrix and the coverage table at an x86 session's emit level` | 190 | Sonnet-class | master, merged as #1923 (`ee49ade795d`) | nothing (Q1 answered (c), 28 November 2026) |
-| 343b2a1 | `[VARKA-343] Guard a floating value's range, NaN outside` | 380 | Sonnet-class | master; the part merged as #1902 (`66fb475e2fa`), from code written out below and on `varka-343b2a-r2` (the branch itself is not merged) | nothing |
+| 343b2a1 | `[VARKA-343] Guard a floating value's range, NaN outside` | 380 | Sonnet-class | master; the part merged as #1902 (`66fb475e2fa`), from code written out below and on `varka-343b2a-r2` (its code merged as #1902; the branch itself is not) | nothing |
 | 343b2a2 | `[VARKA-343] Cast FLOAT and DOUBLE to the integral types in three modes` | 780 | Sonnet-class | master after 343b2a1 and 343L; `varka-343b2a-r2`; merged as #2060 (`06fce825700`, 11 December 2026) | 343b2a1, 343L |
 | 343b2b | `[VARKA-343] Convert DOUBLE and FLOAT to BIGINT on AVX2 by the integer assembled from the bits` | 560 | Sonnet-class | `varka-343b2b-r2`; merged as #2060 and #2193 (`b08d56d8873`, 16 December 2026) | 343b2a2 (so 343L) |
 | 343b3 | `[VARKA-343] Fuse time_from_seconds over a floating value` | 330 | Sonnet-class | master; merged as #2264 (`76d379b9e55`, 19 December 2026) | 343b2b |
 | 343t | `[VARKA-343] Exhaust the split and the rounding to odd at half width` | 120 | Sonnet-class | master, merged as #1900 (`03edf84db66`) | nothing |
 | 343r | `[VARKA-343] Results: the floating casts on their kernels` | 100 | Sonnet-class | master; merged as #2267 (`2af48c4cd1f`, 19 December 2026) | 343b3 |
-| 343b2p | `[VARKA-343] Prove the truncated magic D2L inside its window` | 150 | January 2027, full strength; not a gate before then (superseded by A.5.1; merged #2225) | master; not on master (checked 5 December 2026) | nothing |
-| 343b2m | `[VARKA-343] Take D2L and F2L by the truncated magic under wideConversionForm=MAGIC` | 150 | January 2027, full strength; not a gate before then (superseded by A.5.1; merged #2239) | `varka-343b2b-r2`; not on master (checked 5 December 2026) | 343b2b, 343b2p |
+| 343b2p | `[VARKA-343] Prove the truncated magic D2L inside its window` | 150 | January 2027, full strength; not a gate before then (superseded by A.5.1; merged #2225) | master; merged as #2225 (`905bad576b9`, 16 December 2026) | nothing |
+| 343b2m | `[VARKA-343] Take D2L and F2L by the truncated magic under wideConversionForm=MAGIC` | 150 | January 2027, full strength; not a gate before then (superseded by A.5.1; merged #2239) | `varka-343b2b-r2`; merged as #2239 (`24c91a71ebe`, 17 December 2026) | 343b2b, 343b2p |
 
 The sizes of 343b2a1 and 343b2a2 are the branch's per-file counts (`git diff --numstat
 8e631d8ed41 varka-343b2a-r2`) split by hunk, plus the new guard suite and a short outcome
@@ -3481,14 +3481,16 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
 Row 343 closed on 19 December 2026, read on `origin/master` `4ad7dca6f37`; no JVM was run for it.
 Section 9's clauses, one by one:
 
-- **Every pair of `casts.tsv` that names this row fuses in each mode Spark allows it, or is
-  declined with its reason: met.** 22 of the 26 fuse in LEGACY, ANSI and TRY (`casts_fused.tsv`,
+- **Every pair of `casts.tsv` that names this row fuses in each mode Spark allows it, "the `DATE`
+  pairs through 333's leaf" (section 9 as written): met, read through the owner's answer (a) of
+  28 November 2026, which declines the two `DATE` pairs, so the clause is read without that leaf.** 22 of the 26 fuse in LEGACY, ANSI and TRY (`casts_fused.tsv`,
   credited at emit level 2, 343L). The other four are the audit's question 1 (`results/VARKA-354-close-audit.md`
   5.5), answered by decisions already taken: `FLOAT` to `FLOAT` and `DOUBLE` to `DOUBLE` are
   identities the analyzer removes, which row 332's rule counts fused and `casts.tsv` lists as
   `identity`; `DATE` to `FLOAT` and `DOUBLE` are always null and decline with their reason, the
   owner's answer (a) of 28 November 2026 to A.12 question 2 (`VarkaNodeCompiler.floatingDecline`: "a
-  cast of DATE to a floating type, always null (row 343)"). `time_from_seconds` over a `DOUBLE` or
+  cast of DATE to a floating type, always null (row 343)"; the longer reason A.12 names, and the reword
+  343b2a2's step 4 planned, was not made). `time_from_seconds` over a `DOUBLE` or
   `FLOAT` fuses (#2264, 343b3).
 - **A `FLOAT` source over all 2^32 patterns, an `INT` source over all 2^32 values: met.** The
   audit's question 2 asked for the first scheduled run of `VarkaEmitterFloatToIntegralSuite`'s
@@ -3510,13 +3512,13 @@ Section 9's clauses, one by one:
 - **The PR build and the option matrix pass:** read at each pull request's merge (the row's pull
   requests below); not read again here.
 - **No existing shape's bytes move: met, with one move recorded.** The check of A.5.0 over each
-  merge and its first parent, on `lanes` (shapes), not on `option_arms`: 0 moved in #1242, #1311,
+  merge and its first parent, on `lanes` (shapes), not on `option_arms`: 0 moved in `lanes` in #1242, #1311,
   #1317, #1328, #1338, #1385, #1386, #1393, #1401, #1424, #1446, #1450, #1900, #1902, #1923, #2060,
   #2225, #2239, #2261, #2264 and #2267; shapes added by those that add: 8, 6, 32, 36, 4, 24 and 4.
   #2193 moved 8: the `CAST(x AS BIGINT)`, `try_cast(x AS BIGINT)`, `CAST(f AS BIGINT)` and
   `try_cast(f AS BIGINT)` rows at both widths, from the nine methods #2060 added to the single
   `<declined>` entry, by its commit `df73aec5583` "Write the coverage records at the defaults'
-  bound; swap only in the harness": a deliberate change of what the record holds for rows the
+  bound; swap only in the harness" (in the merge's diff, whose regenerated `emitted_bytes.json` shows the eight): a deliberate change of what the record holds for rows the
   defaults' bound declines, not a drift of an emitted body. The row's own part moved its own
   shapes, so prediction 4.1 holds for every part but that one's.
 - **The measurement is committed with its predictions scored: met, one reading partial.**
@@ -3526,8 +3528,8 @@ Section 9's clauses, one by one:
   magic's window, and the two-lane rule at 128 bits, row 798; 4.4 flips the default to `MAGIC`).
   4.1 is the bytes line above. 4.5, test time: the sweep jobs above ran `FloatToIntegral` 271 s
   and `FloatingCast` 30 s on x86 against the 133 s registered for the 19 sweeps together, **wrong**
-  by a factor of 2.3 for the two (the 19 are not all in one job and the sweeps tsv held "not yet
-  timed"); the twins' 24 s are inside 40 s, **right**; no other part of 4.5 was timed in CI.
+  by a factor of 2.3 or more for the two, a lower bound (the 19 are not all in one job and the sweeps tsv held "not yet
+  timed"; `sql/varka/ci/sweeps.tsv` still says so and "7 s" for `WideConversion`: a follow-up edit of its three notes); `WideConversion`'s twin at 24 s is inside 40 s, **right** for that one of the four; no other part of 4.5 was timed in CI.
   4.2, the census of intrinsics: read on the two hosts that have a committed census
   (`results/VARKA-376-census-epyc-7763.json`, `-neoverse-n2.json`): on the EPYC 7763 `D2L`, `L2D`
   and `L2F` fall back (`F`) at 128 and 256 bits and `F2I`, `D2I` are intrinsic, right; on the
@@ -3545,8 +3547,10 @@ Found, recorded and not filed (the owner's call): (1) at emit level 3 a floating
 in "343b2m as built"; (2) the `AVX2 at 128 bits` jobs of the scheduled run 50460692623 are red
 (the 12 December run also had them): the failing tests read DECIMAL coverage rows that do not
 fuse at that platform (`d38 - d9s4 < 0` and others), not a floating cast; #2266 (row 359, merged
-19 December 2026) skips narrow decimal rows under `lanesOverride=16`, and whether it clears these is
-read at the next scheduled run; the 128-bit rates of the truncated magic
+19 December 2026 before that run started, head `76d379b9e55` includes it) skips narrow decimal rows
+under `lanesOverride=16` and did not clear them: catalyst 0/3 and 1/3 and sql 0/3, 1/3 and 2/3 failed
+on the same DECIMAL rows, and the `emitted_bytes.json` pins with them; the owner decides whether this
+becomes a row; the 128-bit rates of the truncated magic
 (about 20 M rows/s) have no cause read here, and no session meets them.
 
 ### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
