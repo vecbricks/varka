@@ -381,14 +381,14 @@ per step 6 a pointer that cannot be read is dropped, not cited from memory.
 
 ## 10. Questions for the owner
 
-1. **The headline: the census share alone, or with a per-type benchmark** (`m8/PLAN.md` section 7
+1. *Answered 19 December 2026 by the owner: the share alone, as recommended.* **The headline: the census share alone, or with a per-type benchmark** (`m8/PLAN.md` section 7
    question 1, left to the owner). Recommended: the share alone, the runners' committed per-type
    baseline files linked from the closing section. The post's claim is coverage and how it is
    known (2.11: "built from the census rather than from a benchmark"), a benchmark half would need
    fresh runner dispatches at the close that only the owner starts, and the committed baselines
    are before-and-after files whose sections decline as often as they fuse. The plan is written on
    this answer; the other adds one section, one figure from those files and about 300 words.
-2. **The address** `one-engine-every-number`. Recommended as the title's words; the owner has named
+2. *Answered 19 December 2026 by the owner: `one-engine-every-number`, as recommended.* **The address** `one-engine-every-number`. Recommended as the title's words; the owner has named
    the earlier addresses by their titles.
 
 ## 11. Done when
