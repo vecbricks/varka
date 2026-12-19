@@ -6600,14 +6600,14 @@ compositions, not because the draw no longer happens to meet one.
 
 The rows of milestone 8 that do not gate its close were read on 19 December 2026 (`m8/PLAN.md`
 12.5), on the precedent of items 140 and 142: text and task numbers unchanged, each row still in
-`m8/PLAN.md` with a note at its head. The moves are proposed by the triage and in force when the
-owner merges it. Two rows move whole, and one row's leftovers move with its `Done in part` mark.
+`m8/PLAN.md` with a note at its head. The moves are by the owner's answers of 19 December 2026.
+Two rows move whole (793 and 797), and one row's named gap moves (row 359's 12 forms).
 
 | task | what it is | where its design is | why it left milestone 8 |
 | ---: | :--- | :--- | :--- |
-| 359 | What row 359 leaves after #2256 and #2266: the pair-load node (a row in every exhaustive switch over the IR, its own pull request), the planted faults for row 504 as committed test flags, and the op-count test | `m8/VARKA-359.md` | the row's done-when holds without them (the comparisons, choices, picks, negation and `abs` fuse at every precision from 19 to 38); the node's only proof is `emitted_bytes.json` byte-identical and the row's own text says "never a pair node" |
-| 765 | The accelerator comparison's committed results files: each arm's file with its CPU, JDK, Spark, plugin version, URL and sha256, the A/A pair bounding the noise, and the exact error of an arm that cannot run | `m8/VARKA-765.md` | a side study that no item of `m8/PLAN.md` 1.1 and no post names; the workflow (`varka-accelerator-benchmark.yml`) and the template are merged (#2113, #2134, #2190); nothing is in flight |
-| 794 | A distance join computes each side's cosine once per input row, not once per pair: the measurement first, then an optimizer rule only if it pays | `m8/PLAN.md` row 794 | filed 17 December 2026 and not started; by its own text it does not move the haversine post's numbers; no branch |
+| 359 | The 12 forms the chain-depth cap declines, a named gap: the 12 outputs (6 of them under a comparison too) of group C, which fuse at an explicit `maxChainDepth` of 64 and decline at the cap of 16 | `m8/VARKA-359.md` 10, "Part 359c" ("C stays, and widens") and 10.10 | the census names each with its reason; the row's other leftovers (the pair-load node, the planted faults for row 504, the op-count test) stay in milestone 8 |
+| 793 | A batch whose arguments the ports' finish cannot meet runs the `sin` and `cos` ports without testing for it: the ceiling against 774b's dispatched form, then a per-batch scan and a bounded kernel | `m8/PLAN.md` row 793 | the haversine post's ceiling figures come from row 785's committed files, so the dispatch-test cost is not needed for the close; no branch |
+| 797 | At emit level 2 with a 128-bit long species the truncated magic `D2L` runs about 25 times slower than the assembly: the cause, then a fix or a width-dependent default | `m8/PLAN.md` row 797 | part 798a showed that a default session at two lanes never reaches that kernel; the benchmark-pinned loss stays unexplained and overlaps rows 798 and 800; no branch |
 
 ## 5. Ordering
 
