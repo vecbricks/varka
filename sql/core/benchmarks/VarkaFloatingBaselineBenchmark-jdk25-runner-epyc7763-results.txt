@@ -1,360 +1,390 @@
+DOUBLE comparison, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE arithmetic chain, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE cast to BIGINT, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE choice, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE comparison with a literal, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE comparison, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE arithmetic chain, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE cast to BIGINT, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE choice, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE comparison with a literal, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+FLOAT comparison, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+FLOAT arithmetic chain, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+FLOAT cast to DOUBLE, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+FLOAT choice, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+FLOAT comparison with a literal, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+FLOAT comparison, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+FLOAT arithmetic chain, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+FLOAT cast to DOUBLE, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+FLOAT choice, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+FLOAT comparison with a literal, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE x % w, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE x % 2.5, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE pmod(x, w), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE cast to DECIMAL(10, 2), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+FLOAT f % wf, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE x % w, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE x % 2.5, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE pmod(x, w), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE cast to DECIMAL(10, 2), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+FLOAT f % wf, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
 ================================================================================================
 DOUBLE comparison, no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE comparison, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                            104            112           6         19.2          52.0       1.0X
-varka on                                                               93            101           7         21.5          46.6       1.1X
+spark row path (varka off)                                             90             99           6         22.3          44.9       1.0X
+varka on                                                               44             55           9         45.3          22.1       2.0X
 
 
 ================================================================================================
 DOUBLE arithmetic chain, no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE arithmetic chain, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                  116            119           4         17.3          57.9       1.0X
-varka on                                                                    115            120           4         17.4          57.6       1.0X
+spark row path (varka off)                                                  111            118           6         18.0          55.5       1.0X
+varka on                                                                     21             31           8         93.5          10.7       5.2X
 
 
 ================================================================================================
 DOUBLE cast to BIGINT, no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE cast to BIGINT, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                 80             83           3         25.1          39.8       1.0X
-varka on                                                                   80             82           2         25.1          39.8       1.0X
+spark row path (varka off)                                                 72             77           4         27.9          35.9       1.0X
+varka on                                                                   17             21           5        120.7           8.3       4.3X
 
 
 ================================================================================================
 DOUBLE choice, no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE choice, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 --------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                         96            100           4         20.9          47.8       1.0X
-varka on                                                           95             98           3         21.1          47.5       1.0X
-
-
-================================================================================================
-DOUBLE comparison, one row in ten null
-================================================================================================
-
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
-AMD EPYC 7763 64-Core Processor
-DOUBLE comparison, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                        80             86           8         25.0          40.1       1.0X
-varka on                                                                          78             80           2         25.8          38.8       1.0X
-
-
-================================================================================================
-DOUBLE arithmetic chain, one row in ten null
-================================================================================================
-
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
-AMD EPYC 7763 64-Core Processor
-DOUBLE arithmetic chain, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                             113            115           2         17.8          56.3       1.0X
-varka on                                                                               112            114           1         17.9          55.8       1.0X
-
-
-================================================================================================
-DOUBLE cast to BIGINT, one row in ten null
-================================================================================================
-
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
-AMD EPYC 7763 64-Core Processor
-DOUBLE cast to BIGINT, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
----------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                            79             83           3         25.3          39.6       1.0X
-varka on                                                                              78             81           2         25.5          39.2       1.0X
-
-
-================================================================================================
-DOUBLE choice, one row in ten null
-================================================================================================
-
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
-AMD EPYC 7763 64-Core Processor
-DOUBLE choice, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
--------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                    94             96           2         21.2          47.2       1.0X
-varka on                                                                      94             97           2         21.2          47.2       1.0X
-
-
-================================================================================================
-FLOAT comparison, no nulls
-================================================================================================
-
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
-AMD EPYC 7763 64-Core Processor
-FLOAT comparison, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                            84             87           5         23.7          42.2       1.0X
-varka on                                                              85             86           2         23.6          42.4       1.0X
-
-
-================================================================================================
-FLOAT arithmetic chain, no nulls
-================================================================================================
-
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
-AMD EPYC 7763 64-Core Processor
-FLOAT arithmetic chain, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                 115            118           3         17.5          57.3       1.0X
-varka on                                                                   114            118           8         17.5          57.2       1.0X
-
-
-================================================================================================
-FLOAT cast to DOUBLE, no nulls
-================================================================================================
-
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
-AMD EPYC 7763 64-Core Processor
-FLOAT cast to DOUBLE, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
----------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                77             78           2         26.1          38.4       1.0X
-varka on                                                                  76             79           3         26.2          38.2       1.0X
-
-
-================================================================================================
-FLOAT choice, no nulls
-================================================================================================
-
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
-AMD EPYC 7763 64-Core Processor
-FLOAT choice, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
--------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                        97            102          18         20.7          48.3       1.0X
-varka on                                                          97             99           2         20.6          48.4       1.0X
-
-
-================================================================================================
-FLOAT comparison, one row in ten null
-================================================================================================
-
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
-AMD EPYC 7763 64-Core Processor
-FLOAT comparison, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
-----------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                       77             79           2         25.9          38.6       1.0X
-varka on                                                                         77             79           2         25.9          38.6       1.0X
-
-
-================================================================================================
-FLOAT arithmetic chain, one row in ten null
-================================================================================================
-
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
-AMD EPYC 7763 64-Core Processor
-FLOAT arithmetic chain, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
-----------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                            111            112           2         18.1          55.3       1.0X
-varka on                                                                              111            112           1         18.1          55.4       1.0X
-
-
-================================================================================================
-FLOAT cast to DOUBLE, one row in ten null
-================================================================================================
-
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
-AMD EPYC 7763 64-Core Processor
-FLOAT cast to DOUBLE, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
---------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                           76             78           2         26.1          38.2       1.0X
-varka on                                                                             76             85          23         26.2          38.2       1.0X
-
-
-================================================================================================
-FLOAT choice, one row in ten null
-================================================================================================
-
-OpenJDK 64-Bit Server VM 25.0.5+8-LTS on Linux 6.17.0-1022-azure
-AMD EPYC 7763 64-Core Processor
-FLOAT choice, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
-------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                   95             99           2         21.0          47.7       1.0X
-varka on                                                                     97             99           2         20.7          48.4       1.0X
+spark row path (varka off)                                         85             90           5         23.4          42.7       1.0X
+varka on                                                           16             21           5        124.2           8.0       5.3X
 
 
 ================================================================================================
 DOUBLE comparison with a literal, no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE comparison with a literal, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                            46             49           3         43.4          23.1       1.0X
-varka on                                                                              19             24           4        106.9           9.4       2.5X
+spark row path (varka off)                                                            41             46           6         48.5          20.6       1.0X
+varka on                                                                              16             20           5        122.5           8.2       2.5X
+
+
+================================================================================================
+DOUBLE comparison, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+DOUBLE comparison, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                        69             73           3         29.0          34.5       1.0X
+varka on                                                                          32             34           3         61.8          16.2       2.1X
+
+
+================================================================================================
+DOUBLE arithmetic chain, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+DOUBLE arithmetic chain, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                              99            105          11         20.1          49.6       1.0X
+varka on                                                                                15             19           5        133.4           7.5       6.6X
+
+
+================================================================================================
+DOUBLE cast to BIGINT, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+DOUBLE cast to BIGINT, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                            68             71           3         29.5          33.9       1.0X
+varka on                                                                              13             15           3        151.2           6.6       5.1X
+
+
+================================================================================================
+DOUBLE choice, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+DOUBLE choice, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                    83             86           3         24.2          41.4       1.0X
+varka on                                                                      14             19           5        138.2           7.2       5.7X
 
 
 ================================================================================================
 DOUBLE comparison with a literal, one row in ten null
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE comparison with a literal, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                       42             48           7         47.6          21.0       1.0X
-varka on                                                                                         21             24           3         94.0          10.6       2.0X
+spark row path (varka off)                                                                       36             39           3         55.0          18.2       1.0X
+varka on                                                                                         19             21           5        106.8           9.4       1.9X
+
+
+================================================================================================
+FLOAT comparison, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+FLOAT comparison, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                            73             78           4         27.6          36.3       1.0X
+varka on                                                              15             18           3        130.8           7.6       4.7X
+
+
+================================================================================================
+FLOAT arithmetic chain, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+FLOAT arithmetic chain, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                 101            107           4         19.7          50.6       1.0X
+varka on                                                                    12             16           5        172.9           5.8       8.8X
+
+
+================================================================================================
+FLOAT cast to DOUBLE, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+FLOAT cast to DOUBLE, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                66             70           5         30.3          33.0       1.0X
+varka on                                                                  10             13           4        194.2           5.1       6.4X
+
+
+================================================================================================
+FLOAT choice, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+FLOAT choice, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                        85             92           8         23.6          42.3       1.0X
+varka on                                                          11             13           3        190.1           5.3       8.0X
 
 
 ================================================================================================
 FLOAT comparison with a literal, no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 FLOAT comparison with a literal, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 --------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                           44             46           2         45.5          22.0       1.0X
-varka on                                                                             11             14           3        179.4           5.6       3.9X
+spark row path (varka off)                                                           37             40           3         53.7          18.6       1.0X
+varka on                                                                             10             13           4        201.9           5.0       3.8X
+
+
+================================================================================================
+FLOAT comparison, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+FLOAT comparison, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                       67             71           4         29.7          33.6       1.0X
+varka on                                                                         21             23           3         96.7          10.3       3.3X
+
+
+================================================================================================
+FLOAT arithmetic chain, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+FLOAT arithmetic chain, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                             98            103           4         20.4          48.9       1.0X
+varka on                                                                               11             14           3        179.1           5.6       8.8X
+
+
+================================================================================================
+FLOAT cast to DOUBLE, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+FLOAT cast to DOUBLE, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                           66             71           3         30.2          33.2       1.0X
+varka on                                                                             10             12           3        206.3           4.8       6.8X
+
+
+================================================================================================
+FLOAT choice, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+FLOAT choice, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                   87             92           4         23.0          43.5       1.0X
+varka on                                                                     11             14           4        185.3           5.4       8.1X
 
 
 ================================================================================================
 FLOAT comparison with a literal, one row in ten null
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 FLOAT comparison with a literal, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                      43             45           3         46.7          21.4       1.0X
-varka on                                                                                        14             16           3        140.9           7.1       3.0X
+spark row path (varka off)                                                                      37             41           5         53.9          18.5       1.0X
+varka on                                                                                        13             16           4        152.3           6.6       2.8X
 
 
 ================================================================================================
 DOUBLE x % w, no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE x % w, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                        98            101           4         20.4          48.9       1.0X
-varka on                                                          24             27           3         82.2          12.2       4.0X
+spark row path (varka off)                                        88             91           3         22.7          44.0       1.0X
+varka on                                                          17             20           4        114.5           8.7       5.0X
 
 
 ================================================================================================
 DOUBLE x % 2.5, no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE x % 2.5, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                          78             80           3         25.6          39.1       1.0X
-varka on                                                            22             25           4         89.7          11.1       3.5X
+spark row path (varka off)                                          69             72           3         29.0          34.4       1.0X
+varka on                                                            15             18           3        129.8           7.7       4.5X
 
 
 ================================================================================================
 DOUBLE pmod(x, w), no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE pmod(x, w), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                            105            109           8         19.1          52.3       1.0X
-varka on                                                               29             32           4         69.9          14.3       3.7X
+spark row path (varka off)                                             93             98           4         21.4          46.6       1.0X
+varka on                                                               23             26           4         87.2          11.5       4.1X
 
 
 ================================================================================================
 DOUBLE cast to DECIMAL(10, 2), no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE cast to DECIMAL(10, 2), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                        199            202           2         10.1          99.5       1.0X
-varka on                                                                           22             26           5         90.9          11.0       9.0X
+spark row path (varka off)                                                        182            195           7         11.0          91.2       1.0X
+varka on                                                                           17             21           4        115.7           8.6      10.5X
 
 
 ================================================================================================
 FLOAT f % wf, no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 FLOAT f % wf, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                       100            105           6         19.9          50.2       1.0X
-varka on                                                          20             24           4         98.1          10.2       4.9X
+spark row path (varka off)                                        89             95           3         22.4          44.6       1.0X
+varka on                                                          16             19           4        125.1           8.0       5.6X
 
 
 ================================================================================================
 DOUBLE x % w, one row in ten null
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE x % w, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                   97            100           4         20.5          48.7       1.0X
-varka on                                                                     25             27           4         81.6          12.3       4.0X
+spark row path (varka off)                                                   87             90           3         23.0          43.4       1.0X
+varka on                                                                     19             21           3        102.9           9.7       4.5X
 
 
 ================================================================================================
 DOUBLE x % 2.5, one row in ten null
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE x % 2.5, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 --------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                     78             83           5         25.8          38.8       1.0X
-varka on                                                                       19             22           4        106.5           9.4       4.1X
+spark row path (varka off)                                                     71             74           3         28.3          35.4       1.0X
+varka on                                                                       15             17           3        134.9           7.4       4.8X
 
 
 ================================================================================================
 DOUBLE pmod(x, w), one row in ten null
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE pmod(x, w), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -----------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                       103            107           6         19.4          51.5       1.0X
-varka on                                                                          33             35           4         61.2          16.3       3.1X
+spark row path (varka off)                                                        93             97           4         21.6          46.3       1.0X
+varka on                                                                          27             29           3         73.0          13.7       3.4X
 
 
 ================================================================================================
 DOUBLE cast to DECIMAL(10, 2), one row in ten null
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE cast to DECIMAL(10, 2), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                   190            193           2         10.5          94.9       1.0X
-varka on                                                                                      22             24           3         91.5          10.9       8.7X
+spark row path (varka off)                                                                   176            182           5         11.3          88.2       1.0X
+varka on                                                                                      18             20           3        114.0           8.8      10.1X
 
 
 ================================================================================================
 FLOAT f % wf, one row in ten null
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 FLOAT f % wf, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                   97            102          10         20.7          48.4       1.0X
-varka on                                                                     24             26           3         84.0          11.9       4.1X
+spark row path (varka off)                                                   88             94           5         22.7          44.1       1.0X
+varka on                                                                     19             23           4        105.3           9.5       4.6X
 
 
