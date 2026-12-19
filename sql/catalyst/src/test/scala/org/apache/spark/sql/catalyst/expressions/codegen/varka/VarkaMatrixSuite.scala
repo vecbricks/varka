@@ -68,7 +68,7 @@ class VarkaMatrixSuite extends SparkFunSuite with VarkaTestWatchdog {
     // wideConversionForm, roundToOddByShifts and narrowConversionForm are read.
     val levels = VarkaMatrix.configurations.filter(_.startsWith("useAVX="))
     assert(levels === Seq("useAVX=2", "useAVX=3", "useAVX=2,wideConversionForm=SPLIT",
-      "useAVX=2,wideConversionForm=MAGIC", "useAVX=2,roundToOddByShifts=true",
+      "useAVX=2,wideConversionForm=XOR_SPLIT", "useAVX=2,roundToOddByShifts=true",
       "useAVX=2,narrowConversionForm=WINDOWED", "useAVX=2,narrowConversionForm=SCALAR"))
     val configs = VarkaMatrix.configurations
     assert(configs.distinct === configs)
@@ -187,6 +187,7 @@ class VarkaMatrixSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(!VarkaMatrixRuns.changesC2("narrowGroupStore=COMBINED"))
     assert(VarkaMatrixRuns.changesC2("lanesOverride=4,narrowGroupStore=COMBINED"))
     assert(VarkaMatrixRuns.changesC2("uncountedMainLoop=true"))
+    assert(VarkaMatrixRuns.changesC2("stripCalls=true"))
     assert(VarkaMatrixRuns.changesC2("mathPortSinh=true"))
     assert(VarkaMatrixRuns.changesC2("mathPortCosh=true"))
     assert(VarkaMatrixRuns.changesC2("mathPortTanh=true"))
@@ -196,11 +197,12 @@ class VarkaMatrixSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(VarkaMatrixRuns.changesC2("mathPortLog10=true"))
     assert(VarkaMatrixRuns.changesC2("mathPortLog1p=true"))
     assert(VarkaMatrixRuns.changesC2("mathPortPow=true"))
-    assert(VarkaMatrixRuns.changesC2("mathPortAsin=true"))
-    assert(VarkaMatrixRuns.changesC2("mathPortAcos=true"))
-    assert(VarkaMatrixRuns.changesC2("mathPortAtan=true"))
-    assert(VarkaMatrixRuns.changesC2("mathPortAtan2=true"))
-    assert(VarkaMatrixRuns.changesC2("mathPortHypot=true"))
+    assert(VarkaMatrixRuns.changesC2("mathPortAsin=false"))
+    assert(VarkaMatrixRuns.changesC2("mathPortAcos=false"))
+    assert(VarkaMatrixRuns.changesC2("mathPortAtan=false"))
+    assert(VarkaMatrixRuns.changesC2("mathPortAtan2=false"))
+    assert(VarkaMatrixRuns.changesC2("mathPortHypot=false"))
+    assert(VarkaMatrixRuns.changesC2("mathPortDispatch=true"))
     assert(VarkaMatrixRuns.changesC2("decimalIntLane=true"))
     assert(VarkaMatrixRuns.changesC2("cse=false,lanesOverride=16"))
     assert(!VarkaMatrixRuns.changesC2("cse=false"))

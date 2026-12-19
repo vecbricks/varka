@@ -69,7 +69,7 @@ on:
       configs:
         description: "change nothing but the configurations these set: a list of the matrix's
           configurations (for example defaults,cse=false,useAVX=3), `;` between them when one
-          is combined (useAVX=2,wideConversionForm=MAGIC). Blank runs the configurations
+          is combined (useAVX=2,wideConversionForm=XOR_SPLIT). Blank runs the configurations
           `matrix` names"
         required: false
         default: ''
@@ -352,6 +352,23 @@ jobs:
             ./dev/varka_matrix_scope.py "$base" "$HEAD_SHA" --kind > target/varka-bins/kind \
               || echo full > target/varka-bins/kind
             echo "== the diff's scope: $(cat target/varka-bins/kind)"
+            # The option table's files at the base, for the plan step's reading of which options
+            # the diff adds or changes (VARKA-792). A file the base lacks or the fetch fails on
+            # is left out, and the plan step then plans every configuration. Every
+            # `VarkaMatrix*` source of the base is listed: the plan step compares them all with
+            # the head's, and a difference in any plans every configuration.
+            rm -rf target/varka-bins/base
+            for f in \
+              sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaEmitOption.java \
+              sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaEmitOptions.java \
+              sql/varka/matrix/option-classes.tsv \
+              $(git ls-tree -r --name-only "$base" -- sql \
+                | grep -E '/src/.*/codegen/varka/VarkaMatrix[^/]*\.(java|scala)$')
+            do
+              mkdir -p "target/varka-bins/base/$(dirname "$f")"
+              git show "$base:$f" > "target/varka-bins/base/$f" 2> /dev/null \
+                || rm -f "target/varka-bins/base/$f"
+            done
           else
             echo "::warning::The changed suites were not listed, so none runs first."
             : > target/varka-bins/changed
@@ -389,9 +406,19 @@ jobs:
         # The configurations to plan (VARKA-780): the explicit list, else the core matrix of a
         # pull request's run, else none named, which is every configuration. A head whose
         # planner cannot take the list leaves it to the filter after the plan, below.
+        # A change to the option table plans the core list and the configurations of the options
+        # it adds or changes (VARKA-792), from the base's files the step above wrote and the
+        # Build's list of configurations. A head whose script lacks `--base-tree` plans every
+        # configuration for such a change, as before.
+        scope_help=$(python3 dev/varka_matrix_scope.py --help 2>/dev/null || true)
+        select_tables=()
+        if [[ "$scope_help" == *--base-tree* ]]; then
+          select_tables=(--base-tree target/varka-bins/base \
+            --configurations target/varka-matrix/configurations)
+        fi
         selected=$(python3 dev/varka_matrix_scope.py --select \
           sql/varka/matrix/core-configs.tsv "${MATRIX:-auto}" "${PR_RUN:-false}" "${CONFIGS:-}" \
-          target/varka-bins/changed) \
+          target/varka-bins/changed "${select_tables[@]}") \
           || selected=""
         planner_configs=()
         if [ -n "$selected" ] && [[ "$help" == *--configs* ]]; then

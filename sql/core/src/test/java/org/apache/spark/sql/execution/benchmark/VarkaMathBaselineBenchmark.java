@@ -23,6 +23,7 @@ import java.util.regex.Pattern;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
+import org.apache.spark.sql.execution.VarkaSessionEmit;
 
 /**
  * The baseline for the math functions before Varka fuses them (VARKA-345): Spark's row path over
@@ -65,7 +66,10 @@ import org.apache.spark.sql.VarkaBenchmark;
  * are {@code cbrt}, {@code exp}, {@code expm1}, every logarithm, both {@code pow} sections and
  * {@code exp(x) * 2 + 1} (VARKA-358); every other section is {@code NONE}, its function
  * declining (VARKA-345.md 0, item 12). A row that fuses a section sets its new class, so that
- * its fusion cannot turn a baseline section into a fused one unnoticed.
+ * its fusion cannot turn a baseline section into a fused one unnoticed. Most sections now
+ * plan {@code WHOLE} (see {@code FORMS}); {@code hypot} (VARKA-751) is {@code WHOLE} where the
+ * session's 64-bit masks do not fall back and {@code NONE} where they do (128-bit hosts), and
+ * both classes assume JDK 25 and the default emit options, which the check pins.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -164,11 +168,18 @@ public class VarkaMathBaselineBenchmark extends VarkaSqlBenchmarkBase {
   /**
    * A function: its title, its expression, with the placeholders {@code X}, {@code Y} and
    * {@code P} standing for the columns of one null density, its {@link Fusion} class, the same
-   * at both densities, and the rows in ten its function nulls by its domain.
+   * at both densities, the rows in ten its function nulls by its domain, and its class where the
+   * session's host runs every 64-bit mask as the Vector API's Java fallback
+   * ({@code twoLaneFusion}, VARKA-636): a function with no per-lane call to keep declines there.
    */
-  private record Form(String title, String expr, Fusion fusion, int domainNullTenths) {
+  private record Form(String title, String expr, Fusion fusion, int domainNullTenths,
+      Fusion twoLaneFusion) {
     Form(String title, String expr, Fusion fusion) {
-      this(title, expr, fusion, 0);
+      this(title, expr, fusion, 0, fusion);
+    }
+
+    Form(String title, String expr, Fusion fusion, int domainNullTenths) {
+      this(title, expr, fusion, domainNullTenths, fusion);
     }
 
     /** The expression over the columns whose names end in {@code suffix}. */
@@ -197,7 +208,9 @@ public class VarkaMathBaselineBenchmark extends VarkaSqlBenchmarkBase {
       new Form("DOUBLE pow(p, y)", "pow(P, Y)", Fusion.WHOLE),
       new Form("DOUBLE atan2(y, x)", "atan2(Y, X)", Fusion.WHOLE),
       new Form("DOUBLE sinh(x)", "sinh(X)", Fusion.WHOLE),
-      new Form("DOUBLE hypot(x, y)", "hypot(X, Y)", Fusion.NONE),
+      // hypot fuses only as its port, which has no per-lane call to fall back to, so it declines
+      // where the host's 64-bit masks fall back (VARKA-751, VARKA-636).
+      new Form("DOUBLE hypot(x, y)", "hypot(X, Y)", Fusion.WHOLE, 0, Fusion.NONE),
       new Form("DOUBLE sec(x)", "sec(X)", Fusion.WHOLE),
       // WHOLE: exp fuses (VARKA-358), and the DOUBLE `*` and `+` around it with it.
       new Form("DOUBLE exp(x) * 2 + 1", "exp(X) * 2 + 1", Fusion.WHOLE),
@@ -221,15 +234,21 @@ public class VarkaMathBaselineBenchmark extends VarkaSqlBenchmarkBase {
       new Form("DOUBLE ln(q), one row in ten non-positive", "ln(Q)", Fusion.WHOLE, 1),
       new Form("DOUBLE pow(p, 3.0)", "pow(P, 3.0D)", Fusion.WHOLE));
 
-  /** Every section, in the order they run: each null density, then each function. */
-  static List<Section> sections() {
+  /**
+   * Every section, in the order they run: each null density, then each function. With
+   * {@code twoLaneMasksFallBack} true, the session's two-lane refusal is on and a function with no
+   * per-lane call ({@code hypot}) is listed with its {@code twoLaneFusion}; otherwise every
+   * section is listed with its {@code fusion}. Only the classes differ, not the queries.
+   */
+  static List<Section> sections(boolean twoLaneMasksFallBack) {
     List<Section> out = new ArrayList<>();
     for (boolean nullInputs : new boolean[] {false, true}) {
       String nulls = nullInputs ? "_n" : "";
       String density = ", " + (nullInputs ? "one row in ten null" : "no nulls");
       for (Form f : FORMS) {
         out.add(new Section(f.title() + density, "SELECT " + f.over(nulls) + " AS a FROM " + VIEW,
-            f.fusion(), nullInputs, f.columns(), f.domainNullTenths()));
+            twoLaneMasksFallBack ? f.twoLaneFusion() : f.fusion(), nullInputs, f.columns(),
+            f.domainNullTenths()));
       }
     }
     return out;
@@ -249,10 +268,13 @@ public class VarkaMathBaselineBenchmark extends VarkaSqlBenchmarkBase {
         session.sql(tableSql(NUM_ROWS)).createOrReplaceTempView(VIEW);
         VarkaArrowSessions.cache(session, VIEW);
       }
-      for (Section s : sections()) {
+      // The classes at the two-lane setting the Varka session resolves for this host.
+      List<Section> sections = sections(
+          VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions());
+      for (Section s : sections) {
         requireBaseline(varka, s.title(), s.query(), s.fusion());
       }
-      for (Section s : sections()) {
+      for (Section s : sections) {
         section(s.title(), () -> {
           VarkaBenchmark benchmark = benchmark(
               s.title() + " over " + NUM_ROWS + " Arrow-cached rows", NUM_ROWS)

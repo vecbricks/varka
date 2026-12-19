@@ -124,6 +124,10 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named("uncountedMainLoop")))
     assert(VarkaEmitOptions.DEFAULTS.withUncountedMainLoop(true).canonical()
       .endsWith("|uncountedMainLoop)"))
+    // The scalar strip of per-lane calls (VARKA-784): the same kind of reference arm.
+    assert(reasonOf("stripCalls") === Reason.REFERENCE)
+    assert(VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named("stripCalls")))
+    assert(VarkaEmitOptions.DEFAULTS.withStripCalls(true).canonical().endsWith("|stripCalls)"))
     assert(table.filter(_.reason == Reason.KNOB).map(_.name) ===
       Seq("groupBudget", "fusedCeiling", "lanesOverride", "methodByteBudget", "callSiteBudget",
         "heavyGroupOutputs", "maxChainDepth"))
@@ -168,6 +172,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "mathPortAtan" -> classOf[VarkaVectorIR.MathUnary],
         "mathPortAtan2" -> classOf[VarkaVectorIR.MathBinary],
         "mathPortHypot" -> classOf[VarkaVectorIR.MathBinary],
+        "mathPortDispatch" -> classOf[VarkaVectorIR.MathUnary],
         "decimalWideMulLow" -> classOf[VarkaVectorIR.WideMul],
         "decimalSignWord" -> classOf[VarkaVectorIR.WideMul],
         "tableLookup" -> classOf[VarkaVectorIR.TableLookup]))
@@ -177,7 +182,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "mathPortTanh", "mathPortExp", "mathPortExpm1", "mathPortLog", "mathPortLog10",
         "mathPortLog1p", "mathPortPow", "mathPortAsin", "mathPortAcos", "mathPortAtan",
         "mathPortAtan2",
-        "mathPortHypot",
+        "mathPortHypot", "mathPortDispatch",
         "decimalWideMulLow",
         "decimalSignWord", "tableLookup")) {
       assert(reasonOf(name) === Reason.MACHINE, name)
@@ -191,13 +196,13 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "decimalCheckShuffleFree=true", "decimalIntLane=true", "decimalWideMulLow=MULVL",
         "decimalSignWord=NEG_LSHR", "decimalSignWord=BLEND"))
     // And the built ports, whose call node is every such row's (VARKA-357 357b2, 357b5;
-    // VARKA-358, VARKA-345 2.1); off by default, their tags keeping the defaults' rendering
-    // empty.
+    // VARKA-358, VARKA-345 2.1); off by default but asin, acos, atan, atan2 and hypot (VARKA-357.md
+    // 12.6, rows 747 to 751), their tags keeping the defaults' rendering empty.
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("mathPort")) ===
       Seq("mathPortSinh=true", "mathPortCosh=true", "mathPortTanh=true", "mathPortExp=true",
         "mathPortExpm1=true", "mathPortLog=true", "mathPortLog10=true", "mathPortLog1p=true",
-        "mathPortPow=true", "mathPortAsin=true", "mathPortAcos=true", "mathPortAtan=true",
-        "mathPortAtan2=true", "mathPortHypot=true"))
+        "mathPortPow=true", "mathPortAsin=false", "mathPortAcos=false", "mathPortAtan=false",
+        "mathPortAtan2=false", "mathPortHypot=false", "mathPortDispatch=true"))
     assert(!VarkaEmitOptions.DEFAULTS.mathPortSinh())
     assert(!VarkaEmitOptions.DEFAULTS.mathPortCosh())
     assert(!VarkaEmitOptions.DEFAULTS.mathPortTanh())
@@ -207,11 +212,12 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(!VarkaEmitOptions.DEFAULTS.mathPortLog10())
     assert(!VarkaEmitOptions.DEFAULTS.mathPortLog1p())
     assert(!VarkaEmitOptions.DEFAULTS.mathPortPow())
-    assert(!VarkaEmitOptions.DEFAULTS.mathPortAsin())
-    assert(!VarkaEmitOptions.DEFAULTS.mathPortAcos())
-    assert(!VarkaEmitOptions.DEFAULTS.mathPortAtan())
-    assert(!VarkaEmitOptions.DEFAULTS.mathPortAtan2())
-    assert(!VarkaEmitOptions.DEFAULTS.mathPortHypot())
+    assert(VarkaEmitOptions.DEFAULTS.mathPortAsin())
+    assert(VarkaEmitOptions.DEFAULTS.mathPortAcos())
+    assert(VarkaEmitOptions.DEFAULTS.mathPortAtan())
+    assert(VarkaEmitOptions.DEFAULTS.mathPortAtan2())
+    assert(VarkaEmitOptions.DEFAULTS.mathPortHypot())
+    assert(!VarkaEmitOptions.DEFAULTS.mathPortDispatch())
     assert(VarkaEmitOptions.DEFAULTS.withMathPortSinh(true).canonical().endsWith("|portSinh)"))
     assert(VarkaEmitOptions.DEFAULTS.withMathPortCosh(true).canonical().endsWith("|portCosh)"))
     assert(VarkaEmitOptions.DEFAULTS.withMathPortTanh(true).canonical().endsWith("|portTanh)"))
@@ -221,11 +227,13 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(VarkaEmitOptions.DEFAULTS.withMathPortLog10(true).canonical().endsWith("|portLog10)"))
     assert(VarkaEmitOptions.DEFAULTS.withMathPortLog1p(true).canonical().endsWith("|portLog1p)"))
     assert(VarkaEmitOptions.DEFAULTS.withMathPortPow(true).canonical().endsWith("|portPow)"))
-    assert(VarkaEmitOptions.DEFAULTS.withMathPortAsin(true).canonical().endsWith("|portAsin)"))
-    assert(VarkaEmitOptions.DEFAULTS.withMathPortAcos(true).canonical().endsWith("|portAcos)"))
-    assert(VarkaEmitOptions.DEFAULTS.withMathPortAtan(true).canonical().endsWith("|portAtan)"))
-    assert(VarkaEmitOptions.DEFAULTS.withMathPortAtan2(true).canonical().endsWith("|portAtan2)"))
-    assert(VarkaEmitOptions.DEFAULTS.withMathPortHypot(true).canonical().endsWith("|portHypot)"))
+    assert(VarkaEmitOptions.DEFAULTS.withMathPortAsin(false).canonical().endsWith("|noPortAsin)"))
+    assert(VarkaEmitOptions.DEFAULTS.withMathPortAcos(false).canonical().endsWith("|noPortAcos)"))
+    assert(VarkaEmitOptions.DEFAULTS.withMathPortAtan(false).canonical().endsWith("|noPortAtan)"))
+    assert(VarkaEmitOptions.DEFAULTS.withMathPortAtan2(false).canonical().endsWith("|noPortAtan2)"))
+    assert(VarkaEmitOptions.DEFAULTS.withMathPortHypot(false).canonical().endsWith("|noPortHypot)"))
+    assert(VarkaEmitOptions.DEFAULTS.withMathPortDispatch(true).canonical()
+      .endsWith("|portDispatch)"))
   }
 
   test("an option is found by name, and an enum constant by its name or not at all") {

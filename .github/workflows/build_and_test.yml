@@ -1867,6 +1867,11 @@ jobs:
       run: ./dev/varka_generated_merge.py --check
     - name: The generated files' merge driver
       run: python3 dev/varka_generated_merge.py --self-test
+    # The table of Intel's sin and cos is read off the committed .S files by script (VARKA-774),
+    # so it is read again and compared with the committed Java; the self-test plants a fault in
+    # each check.
+    - name: The Intel sin and cos table matches its sources
+      run: python3 dev/varka_intel_table.py --check && python3 dev/varka_intel_table.py --self-test
     # Every lane and Spark type is wired at the sites no compiler checks (VARKA-474 2.3): per
     # lane its admission, the template warm-up, a fuzz-grammar leaf and a benchmark; per type a
     # coverage column, the width audit and the census; a gap a later row owns printed as owed.

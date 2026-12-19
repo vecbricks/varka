@@ -379,6 +379,9 @@ final class VarkaVectorWalk {
         line(cb, analysis, node);
         if (VarkaConversionLowering.takesWideForm(analysis, n)) {
           VarkaConversionLowering.emit(cb, n, dense, analysis, s);
+        } else if (VarkaConversionLowering.takesIntForm(analysis, n)) {
+          emitShapeConversion(cb, Lane.DOUBLE, Lane.INT, analysis);
+          emitShapeConversion(cb, Lane.INT, Lane.LONG, analysis);
         } else {
           emitShapeConversion(cb, analysis.laneOf(n.child()), analysis.laneOf(node), analysis);
         }
@@ -1202,8 +1205,8 @@ final class VarkaVectorWalk {
    * emitted at and emits nothing, and any other pair is a lowering this emitter has not built.
    * {@code L2F} and {@code L2D} come here at level 3 alone, where x86 has AVX512DQ, the level an
    * aarch64 host resolves to as well; below it they take {@link VarkaConversionLowering}'s
-   * forms. {@code F2L} and {@code D2L} have the same rule on x86, and the kernel plan admits
-   * them at every level, by the Vector API's Java loop below level 3; {@code F2I} and
+   * forms. {@code F2L} and {@code D2L} have the same rule on x86: here at level 3, and below it
+   * the assembly or the truncated magic of {@link VarkaConversionLowering}; {@code F2I} and
    * {@code D2I} are intrinsic from AVX2 up, NaN to 0 and saturating as Java's cast.
    * The one form of the conversion: a long kernel's narrowing store converts through it too
    * ({@code VarkaBodyEmitter.emitNarrowStore}), into the low half of the int species.
@@ -1220,11 +1223,11 @@ final class VarkaVectorWalk {
         : from == Lane.LONG && to == Lane.FLOAT ? "L2F"
         : from == Lane.LONG && to == Lane.DOUBLE ? "L2D"
         : from == Lane.DOUBLE && to == Lane.LONG ? "D2L"
-        : from == Lane.FLOAT && to == Lane.LONG ? "F2L"
         : from == Lane.FLOAT && to == Lane.DOUBLE ? "F2D"
         : from == Lane.DOUBLE && to == Lane.FLOAT ? "D2F"
         : from == Lane.FLOAT && to == Lane.INT ? "F2I"
         : from == Lane.DOUBLE && to == Lane.INT ? "D2I"
+        : from == Lane.FLOAT && to == Lane.LONG ? "F2L"
         : null;
     if (op == null) {
       throw VarkaErrors.illegalArgument(
@@ -1564,6 +1567,12 @@ final class VarkaVectorWalk {
    */
   private static void emitMathUnary(CodeBuilder cb, MathUnary n, boolean dense,
       Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    if (s.strip && analysis.stripPlan().containsKey(n)) {
+      // The scalar strip's result, which an earlier stage of the chunk wrote to the call's plane.
+      line(cb, analysis, n);
+      VarkaStripEmitter.emitResultLoad(cb, analysis.stripPlan().get(n), analysis, s);
+      return;
+    }
     emitValue(cb, n.child(), dense, analysis, s, computed);
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
@@ -1608,7 +1617,7 @@ final class VarkaVectorWalk {
    * {@code double[]}. The index is first clamped into the table unless the node's index is in
    * range on every lane ({@link TableLookup#indexIsTotal}): a guard checks live lanes only, and
    * a dead lane's index, a null row's or an epilogue's padding, is anything, which both forms
-   * would read. The gather spills the clamped vector to the body's {@code int[]} and loads
+   * would read. The gather spills the clamped vector to the thread's {@code int[]} and loads
    * through it, {@code DoubleVector.fromArray(species, table, 0, spill, 0)}; the per-lane form
    * keeps the vector in a local and loads {@code table[index.lane(k)]} into lane {@code k} of a
    * zero vector, unrolled over the baked lane count the kernel plan requires of it. The word is
@@ -1713,6 +1722,11 @@ final class VarkaVectorWalk {
    */
   private static void emitMathBinary(CodeBuilder cb, MathBinary n, boolean dense,
       Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    if (s.strip && analysis.stripPlan().containsKey(n)) {
+      line(cb, analysis, n);
+      VarkaStripEmitter.emitResultLoad(cb, analysis.stripPlan().get(n), analysis, s);
+      return;
+    }
     int[] tmp = Objects.requireNonNull(s.binaryTmp.get(n), "the call's operand locals");
     emitValue(cb, n.left(), dense, analysis, s, computed);
     cb.astore(tmp[0]);
@@ -1749,7 +1763,8 @@ final class VarkaVectorWalk {
 
   /**
    * {@code MathFinish}: {@code [] -> [r]}, the vector {@code r} whose lane {@code k} is the scalar
-   * {@code fn(left.lane(k), right.lane(k))} where the finish's condition is known true and the
+   * {@code fn(left.lane(k), right.lane(k))}, or {@code fn(left.lane(k))} for a one-operand
+   * {@code fn}, where the finish's condition is known true and the
    * vector is valid, and the vector's own lane elsewhere. The operands go to scratch locals, so
    * the vector rides on the stack as the accumulator the calls rebuild, and every lane index is a
    * constant (a finish at a variable index boxes in the library). The calling lanes are one
@@ -1764,8 +1779,10 @@ final class VarkaVectorWalk {
     emitCond(cb, n.rare(), dense, analysis, s, computed);
     emitValue(cb, n.left(), dense, analysis, s, computed);
     cb.astore(tmp[1]);                                          // []
-    emitValue(cb, n.right(), dense, analysis, s, computed);
-    cb.astore(tmp[2]);                                          // []
+    if (n.fn().binary()) {
+      emitValue(cb, n.right(), dense, analysis, s, computed);
+      cb.astore(tmp[2]);                                        // []
+    }
     emitValue(cb, n.vector(), dense, analysis, s, computed);    // [acc]
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
@@ -1802,10 +1819,14 @@ final class VarkaVectorWalk {
       cb.aload(tmp[1]);
       cb.loadConstant(k);
       cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [acc, x]
-      cb.aload(tmp[2]);
-      cb.loadConstant(k);
-      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [acc, x, y]
-      cb.invokestatic(owner, n.fn().method(), DOUBLE_FN2);      // [acc, r]
+      if (n.fn().binary()) {
+        cb.aload(tmp[2]);
+        cb.loadConstant(k);
+        cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);     // [acc, x, y]
+        cb.invokestatic(owner, n.fn().method(), DOUBLE_FN2);    // [acc, r]
+      } else {
+        cb.invokestatic(owner, n.fn().method(), DOUBLE_FN);     // [acc, r]
+      }
       cb.loadConstant(k);                                       // [acc, r, k]
       cb.dup_x2();                                              // [acc, k, r, k]
       cb.pop();                                                 // [acc, k, r]
@@ -1816,7 +1837,7 @@ final class VarkaVectorWalk {
   }
 
   /** The other of {@code java.lang.Math} and {@code StrictMath}, for the planted fault. */
-  private static String otherClass(String owner) {
+  static String otherClass(String owner) {
     return owner.equals("java/lang/Math") ? "java/lang/StrictMath" : "java/lang/Math";
   }
 
@@ -2266,6 +2287,16 @@ final class VarkaVectorWalk {
   }
 
   /**
+   * {@link #emitRangeGuard} of the floating value on the stack against {@code [lo, hi]}: the
+   * bounded {@code D2L}'s window, NaN outside it.
+   */
+  static void emitValueRangeGuard(CodeBuilder cb, VarkaVectorIR node, Integer word,
+      int guardTmp, boolean dense, Analysis analysis, Slots s, double lo, double hi) {
+    emitFloatingRangeMask(cb, guardTmp, guardLane(node, analysis), lo, hi);
+    emitGuardCollect(cb, node, word, dense, analysis, s);
+  }
+
+  /**
    * {@link #emitRangeMask} at a floating lane: the lanes not inside {@code [lo, hi]}, as the
    * complement of {@code v >= lo & v <= hi} under IEEE, so that a NaN, which compares false to
    * either bound, is outside, where {@code v < lo | v > hi} would let it through. The bounds are
@@ -2276,12 +2307,17 @@ final class VarkaVectorWalk {
    */
   private static void emitFloatingRangeMask(CodeBuilder cb, GuardedRange node, int guardTmp,
       Lane lane) {
+    emitFloatingRangeMask(cb, guardTmp, lane, node.loValue(), node.hiValue());
+  }
+
+  private static void emitFloatingRangeMask(CodeBuilder cb, int guardTmp, Lane lane, double lo,
+      double hi) {
     cb.dup();
     cb.astore(guardTmp);
     for (int k = 0; k < 2; k++) {
       cb.aload(guardTmp);
       cb.getstatic(VECTOR_OPERATORS, k == 0 ? "GE" : "LE", VO_COMPARISON);
-      double bound = k == 0 ? node.loValue() : node.hiValue();
+      double bound = k == 0 ? lo : hi;
       if (lane.laneType == VarkaVectorIR.LaneType.FLOAT) {
         cb.loadConstant((float) bound);
       } else {

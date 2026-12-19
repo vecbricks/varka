@@ -28,7 +28,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 
 /**
- * The AVX2 forms of {@code L2D} and {@code L2F} (`VARKA-343.md` 2.3), for a level below 3
+ * The AVX2 forms of {@code L2D}, {@code L2F}, {@code F2L} and {@code D2L} (`VARKA-343.md`
+ * 2.3), for a level below 3
  * ({@link VarkaEmitOptions#convertsFallBack()}): C2 on x86 lowers those conversions only with
  * AVX512DQ, so without it {@code convertShape} runs as the Vector API's Java loop. Each form is
  * 64-bit integer operations, reinterpretations and IEEE double arithmetic, and gives Java's
@@ -38,7 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  * for {@code |n| <= 2^51}.
  *
  * <ul>
- *   <li>{@code L2D}, {@link WideConversionForm#XOR_SPLIT}, the default (VARKA-583): the high
+ *   <li>{@code L2D}, {@link WideConversionForm#XOR_SPLIT} (VARKA-583): the high
  *   word {@code v >>> 32}, XOR-ed into the bits of {@code 2^84 + 2^63}, is the double
  *   {@code 2^84 + (hi + 2^31) * 2^32}, where {@code hi = v >> 32}: the XOR flips the word's sign
  *   bit, which adds {@code 2^31} to a signed word, and {@code 2^84}'s ulp is {@code 2^32}, so no
@@ -49,8 +50,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  *   <li>{@code L2D}, {@link WideConversionForm#SPLIT}, part 343b1's: {@code v >> 32} and
  *   {@code v & 0xFFFFFFFF} convert exactly, the first scaled by {@code 2^32}, and their sum is
  *   the one rounding of {@code v}.</li>
- *   <li>{@code L2D}, {@link WideConversionForm#MAGIC}: {@code bitsToDouble(v + bits(M)) - M}
- *   under a guard that declines a batch with a live lane past {@code |v| <= 2^51}.</li>
+ *   <li>{@code L2D}, {@link WideConversionForm#MAGIC}, the default (row 343, rule 4.4):
+ *   {@code bitsToDouble(v + bits(M)) - M} under a guard that declines a batch with a live lane
+ *   past {@code |v| <= 2^51}.</li>
  *   <li>{@code L2F}: the magnitude {@code m = |v|}, {@code 2^63} at {@code Long.MIN_VALUE}, is
  *   converted exactly below {@code 2^52} and above it rounded to odd at the bit {@code 2^12}
  *   (truncated, a sticky bit or-ed in for what was cut), then {@code D2F}: rounding to odd at
@@ -74,6 +76,15 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  *   converted by Java's {@code l2f} and inserted into a zero float vector, which is the cast
  *   itself. C2 intrinsifies the read, the insert and the window test's reduction under
  *   {@code -XX:UseAVX=2} at 128 and 256 bits ({@code plans/m8/results/VARKA-600}).</li>
+ *   <li>{@code D2L}, and {@code F2L} after an exact {@code F2D}, under {@code SPLIT} and
+ *   {@code XOR_SPLIT}: the integer assembled from the bits ({@link #emitAssembly}), whole-range
+ *   and with no mask (`VARKA-343.md` 2.3). A math port's reduction {@code k} is {@code D2I} then
+ *   {@code I2L} instead ({@link #takesIntForm}) where the kernel bakes two or four long
+ *   lanes.</li>
+ *   <li>The same under {@link WideConversionForm#MAGIC}, except a math port's reduction {@code k}
+ *   (which takes the assembly above): the truncated magic of {@link #emitTruncatedMagic},
+ *   under a guard that declines a batch with a live lane past {@code |x| <= 2^51}, NaN and the
+ *   infinities among them.</li>
  * </ul>
  */
 final class VarkaConversionLowering {
@@ -115,6 +126,14 @@ final class VarkaConversionLowering {
    */
   static final int WINDOW_SHIFT = Long.numberOfTrailingZeros(MAGIC_WINDOW) + 1;
 
+  // D2L's exponent field, its bias (the 52 bits below the point) and the largest left shift of
+  // m, 2^52 <= m < 2^53, that stays below 2^63.
+  static final long EXPONENT_MASK = 0x7FFL;
+  static final long EXPONENT_BIAS = 1075L;
+  static final long MAX_LEFT_SHIFT = 10L;
+  /** The bits of {@code +Infinity}, above which a magnitude's bits are a NaN's. */
+  static final long INFINITY_BITS = Double.doubleToRawLongBits(Double.POSITIVE_INFINITY);
+
   /** The lane calls of each form, which {@code VarkaEmitBudget.weightOf} weighs them by. */
   static final int SPLIT_CALLS = 10;
   static final int XOR_SPLIT_CALLS = 8;
@@ -124,6 +143,10 @@ final class VarkaConversionLowering {
   static final int WINDOWED_FAST_CALLS = 4;
   /** Both of {@link NarrowConversionForm#WINDOWED}'s arms, which share its method. */
   static final int WINDOWED_CALLS = WINDOW_CALLS + WINDOWED_FAST_CALLS + ODD_CALLS;
+  static final int ASSEMBLY_CALLS = 41;
+  static final int TRUNCATED_MAGIC_CALLS = 23;
+  /** The int form of a math port's reduction {@code k}: {@code D2I} then {@code I2L}. */
+  static final int INT_FORM_CALLS = 2;
 
   /** {@link NarrowConversionForm#SCALAR}'s calls at {@code lanes} long lanes: a read and an
    *  insert a lane, and the zero vector. */
@@ -133,14 +156,57 @@ final class VarkaConversionLowering {
 
   /** Whether {@code n} takes an AVX2 form: Slots, the refusals and the emission all ask. */
   static boolean takesWideForm(Analysis analysis, ConvertLane n) {
-    return n.child().laneType() == LaneType.LONG && n.target().isFloating()
-        && analysis.options.convertsFallBack();
+    return takesWideForm(analysis.options, n);
   }
 
-  /** Whether {@code n} is the bounded {@code L2D}, whose guard declines a batch past 2^51. */
+  /** {@link #takesWideForm(Analysis, ConvertLane)} from the options the budget weighs with. */
+  static boolean takesWideForm(VarkaEmitOptions options, ConvertLane n) {
+    return options.convertsFallBack() && (toLong(n) && !takesIntForm(options, n)
+        || n.child().laneType() == LaneType.LONG && n.target().isFloating());
+  }
+
+  /**
+   * Whether {@code n} is a math port's reduction {@code k} that takes {@code D2I} then
+   * {@code I2L}, as the C's {@code int k} is: two vector instructions on every AVX2 host in
+   * place of the whole-range assembly. The kept lanes have {@code |k| < 2^11}, and the lanes
+   * where {@code D2I} saturates or a NaN gives 0 are the ones the port's blends replace, as they
+   * replace the assembly's. Taken only where {@code D2L} is no instruction (level 2) and the
+   * kernel bakes two or four long lanes: the int species of the kernel's width is then 128 or
+   * 256 bits. At eight lanes it would be the 512-bit species of twice the long lane count, half
+   * of it padding, which answered wrong bits on AVX-512 hosts (row 716, {@code VARKA-728}), and
+   * an unbaked width may be that one, so both keep the assembly.
+   */
+  static boolean takesIntForm(Analysis analysis, ConvertLane n) {
+    return takesIntForm(analysis.options, n);
+  }
+
+  /** {@link #takesIntForm(Analysis, ConvertLane)} from the options alone. */
+  static boolean takesIntForm(VarkaEmitOptions options, ConvertLane n) {
+    int lanes = Lane.emitLanes(options, Lane.LONG);
+    return options.convertsFallBack() && toLong(n) && n.portK()
+        && n.child().laneType() == LaneType.DOUBLE && (lanes == 2 || lanes == 4);
+  }
+
+  /** Whether {@code n} converts a floating lane to the long one, {@code F2L} or {@code D2L}. */
+  static boolean toLong(ConvertLane n) {
+    return n.child().laneType().isFloating() && n.target() == LaneType.LONG;
+  }
+
+  /**
+   * Whether {@code n} is a bounded form, the {@code L2D} or the {@code D2L} magic, whose guard
+   * declines a batch past 2^51. A math port's reduction {@code k} never is: its argument is NaN,
+   * infinite or huge on the lanes the port's finish answers, so it takes the assembly or, at
+   * two or four baked long lanes, the int form ({@link #takesIntForm}).
+   */
   static boolean takesMagic(Analysis analysis, ConvertLane n) {
-    return takesWideForm(analysis, n) && n.target() == LaneType.DOUBLE
-        && analysis.options.wideConversionForm() == WideConversionForm.MAGIC;
+    return takesMagic(analysis.options, n);
+  }
+
+  /** {@link #takesMagic(Analysis, ConvertLane)} from the options the budget weighs with. */
+  static boolean takesMagic(VarkaEmitOptions options, ConvertLane n) {
+    return takesWideForm(options, n)
+        && (n.target() == LaneType.DOUBLE || toLong(n) && !n.portK())
+        && options.wideConversionForm() == WideConversionForm.MAGIC;
   }
 
   /**
@@ -168,11 +234,19 @@ final class VarkaConversionLowering {
   }
 
   /**
-   * How many scratch locals {@code n}'s form parks values in: the rounding to odd's four, which
-   * the windowed form shares, the scalar form's one long vector, and none for {@code L2D}.
+   * How many scratch locals {@code n}'s form parks values in: the assembly's six and the
+   * truncated magic's four for a conversion to the long lane; for {@code L2F}, the rounding to
+   * odd's four, which the windowed form shares, and the scalar form's one long vector; none for
+   * {@code L2D}.
    */
   static int scratch(Analysis analysis, ConvertLane n) {
-    if (!takesWideForm(analysis, n) || n.target() != LaneType.FLOAT) {
+    if (!takesWideForm(analysis, n)) {
+      return 0;
+    }
+    if (toLong(n)) {
+      return takesMagic(analysis, n) ? 4 : 6;
+    }
+    if (n.target() != LaneType.FLOAT) {
       return 0;
     }
     return switch (narrowForm(analysis)) {
@@ -181,8 +255,12 @@ final class VarkaConversionLowering {
     };
   }
 
-  /** {@code [v] -> [d]}, a float filling the low half of its species. */
+  /** {@code [v] -> [d]}, a float filling the low half of its species, or a long. */
   static void emit(CodeBuilder cb, ConvertLane n, boolean dense, Analysis analysis, Slots s) {
+    if (toLong(n)) {
+      emitToLong(cb, n, dense, analysis, s);
+      return;
+    }
     if (n.target() == LaneType.FLOAT) {
       int[] tmp = s.convertTmp.get(n);
       if (tmp == null) {
@@ -210,6 +288,196 @@ final class VarkaConversionLowering {
       case SPLIT -> emitSplit(cb);
       case XOR_SPLIT -> emitXorSplit(cb);
     }
+  }
+
+  /**
+   * {@code [x] -> [(long) x]} for {@code D2L} or {@code F2L}: a float child is widened exactly
+   * first; under {@code MAGIC} the child is guarded, at its own lane, by {@code |x| <= 2^51}.
+   */
+  private static void emitToLong(CodeBuilder cb, ConvertLane n, boolean dense, Analysis analysis,
+      Slots s) {
+    int[] tmp = s.convertTmp.get(n);
+    if (tmp == null) {
+      throw VarkaErrors.illegalState("a D2L form with no scratch planned: " + n);
+    }
+    boolean magic = takesMagic(analysis, n);
+    if (magic) {
+      Integer guardTmp = s.guardTmp.get(n);
+      if (guardTmp == null) {
+        // Refused by name: without its scratch the window's check would be dropped silently.
+        throw VarkaErrors.illegalState("a bounded D2L with no guard scratch planned: " + n);
+      }
+      VarkaVectorWalk.emitValueRangeGuard(cb, n, dense ? null : s.wordRef.get(n.child()),
+          guardTmp, dense, analysis, s, -MAGIC_WINDOW, MAGIC_WINDOW);
+    }
+    if (n.child().laneType() == LaneType.FLOAT) {
+      VarkaVectorWalk.emitShapeConversion(cb, Lane.FLOAT, Lane.DOUBLE, analysis);
+    }
+    if (magic) {
+      emitTruncatedMagic(cb, tmp);
+    } else {
+      emitAssembly(cb, tmp);
+    }
+  }
+
+  /**
+   * {@code [d] -> [(long) d]}, {@link WideConversionForm#SPLIT} and {@link
+   * WideConversionForm#XOR_SPLIT}'s {@code D2L}: the integer assembled from the bits, with no
+   * mask, so C2 has nothing to lower at two 64-bit lanes. The exponent {@code e = ((b >>> 52) &
+   * 0x7FF) - 1075} and the significand {@code m} with its implicit bit give {@code m << e} for
+   * {@code 0 <= e <= 10} and {@code m >>> -e} below (the right count raised to 63 where it
+   * passes 63, as the Vector API reads a count modulo 64); then the sign {@code (r ^ s) - s};
+   * and where {@code e > 10} the saturated {@code Long.MAX_VALUE ^ s}, 0 for a NaN, blended in
+   * by integer masks. A subnormal or zero has {@code e = -1075} and gives 0.
+   */
+  private static void emitAssembly(CodeBuilder cb, int[] t) {
+    int b = t[0];
+    int e = t[1];
+    int m = t[2];
+    int neg = t[3];
+    int c = t[4];
+    int left = t[5];
+    cb.invokevirtual(VECTOR, "reinterpretAsLongs", REINTERPRET_L);
+    cb.astore(b);
+    // e = ((b >>> 52) & 0x7FF) - 1075, the power of two of m's last bit.
+    cb.aload(b);
+    emitShift(cb, "LSHR", SMALL_BITS);
+    emitScalar(cb, "and", EXPONENT_MASK);
+    emitScalar(cb, "sub", EXPONENT_BIAS);
+    cb.astore(e);
+    // m = (b & (2^52 - 1)) | 2^52.
+    cb.aload(b);
+    emitScalar(cb, "and", TWO_52_INT - 1);
+    emitScalar(cb, "or", TWO_52_INT);
+    cb.astore(m);
+    // neg, all ones where e < 0: -(e >>> 63).
+    cb.aload(e);
+    emitShift(cb, "LSHR", Long.SIZE - 1);
+    emitNeg(cb);
+    cb.astore(neg);
+    // left = m << (e & ~neg), the count 0 where e < 0.
+    cb.aload(m);
+    cb.getstatic(VECTOR_OPERATORS, "LSHL", VO_BINARY);
+    cb.aload(e);
+    emitWith(cb, "AND", neg);
+    emitWith(cb, "XOR", e);
+    cb.invokevirtual(LONG_VECTOR, "lanewise", Lane.LONG.integral().lanewiseBinaryV());
+    cb.astore(left);
+    // c = -e & neg, the right count, 0 where e >= 0; raised to 63 where it passes 63.
+    cb.aload(e);
+    emitNeg(cb);
+    emitWith(cb, "AND", neg);
+    cb.astore(c);
+    cb.aload(c);
+    emitNeg(cb);
+    emitScalar(cb, "add", Long.SIZE - 1);
+    emitShift(cb, "LSHR", Long.SIZE - 1);
+    emitNeg(cb);
+    emitScalar(cb, "and", Long.SIZE - 1);
+    emitWith(cb, "OR", c);
+    cb.astore(c);
+    // mag = left ^ ((left ^ (m >>> c)) & neg).
+    cb.aload(m);
+    cb.getstatic(VECTOR_OPERATORS, "LSHR", VO_BINARY);
+    cb.aload(c);
+    cb.invokevirtual(LONG_VECTOR, "lanewise", Lane.LONG.integral().lanewiseBinaryV());
+    emitWith(cb, "XOR", left);
+    emitWith(cb, "AND", neg);
+    emitWith(cb, "XOR", left);
+    cb.astore(m);
+    // s = -(b >>> 63), all ones where d is negative; r = (mag ^ s) - s.
+    cb.aload(b);
+    emitShift(cb, "LSHR", Long.SIZE - 1);
+    emitNeg(cb);
+    cb.astore(neg);
+    cb.aload(m);
+    emitWith(cb, "XOR", neg);
+    cb.aload(neg);
+    cb.invokevirtual(LONG_VECTOR, "sub", Lane.LONG.lanewiseVV);
+    cb.astore(m);
+    // sat = (Long.MAX_VALUE ^ s) & notNaN, notNaN = ((bits(inf) - (b & MAX)) >>> 63) - 1.
+    cb.aload(b);
+    emitScalar(cb, "and", Long.MAX_VALUE);
+    emitNeg(cb);
+    emitScalar(cb, "add", INFINITY_BITS);
+    emitShift(cb, "LSHR", Long.SIZE - 1);
+    emitScalar(cb, "sub", 1L);
+    cb.aload(neg);
+    cb.getstatic(VECTOR_OPERATORS, "XOR", VO_ASSOCIATIVE);
+    cb.loadConstant(Long.MAX_VALUE);
+    cb.invokevirtual(LONG_VECTOR, "lanewise", LONG_LANEWISE_BINARY);
+    cb.invokevirtual(LONG_VECTOR, "and", Lane.LONG.lanewiseVV);
+    cb.astore(c);
+    // big = -((10 - e) >>> 63), all ones where e > 10; r ^ ((r ^ sat) & big).
+    cb.aload(e);
+    emitNeg(cb);
+    emitScalar(cb, "add", MAX_LEFT_SHIFT);
+    emitShift(cb, "LSHR", Long.SIZE - 1);
+    emitNeg(cb);
+    cb.astore(e);
+    cb.aload(m);
+    emitWith(cb, "XOR", c);
+    emitWith(cb, "AND", e);
+    emitWith(cb, "XOR", m);
+  }
+
+  /**
+   * {@code [x] -> [(long) x]} for {@code |x| <= 2^51}, the reference arm: {@code r = (x + M) -
+   * M} is {@code rint(x)}, and {@code l = bits(r + M) - bits(M)} that integer as a long. The cast
+   * truncates where {@code r} rounds, so {@code l} moves one toward zero where {@code x - r} is
+   * not zero and its sign is not {@code x}'s: {@code l - ((s | 1) & nz & differ)}, {@code s}
+   * all ones for a negative {@code x}.
+   */
+  private static void emitTruncatedMagic(CodeBuilder cb, int[] t) {
+    int x = t[0];
+    int r = t[1];
+    int l = t[2];
+    int d = t[3];
+    cb.astore(x);
+    cb.aload(x);
+    cb.loadConstant(MAGIC);
+    cb.invokevirtual(DOUBLE_VECTOR, "add", LANEWISE_VD);
+    cb.loadConstant(MAGIC);
+    cb.invokevirtual(DOUBLE_VECTOR, "sub", LANEWISE_VD);
+    cb.astore(r);
+    // l = bits(r + M) - bits(M).
+    cb.aload(r);
+    cb.loadConstant(MAGIC);
+    cb.invokevirtual(DOUBLE_VECTOR, "add", LANEWISE_VD);
+    cb.invokevirtual(VECTOR, "reinterpretAsLongs", REINTERPRET_L);
+    emitScalar(cb, "sub", MAGIC_BITS);
+    cb.astore(l);
+    // d = bits(x - r).
+    cb.aload(x);
+    cb.aload(r);
+    cb.invokevirtual(DOUBLE_VECTOR, "sub", Lane.DOUBLE.lanewiseVV);
+    cb.invokevirtual(VECTOR, "reinterpretAsLongs", REINTERPRET_L);
+    cb.astore(d);
+    // The doubles are done with: x's bits take its slot, and r's the mask being built.
+    cb.aload(x);
+    cb.invokevirtual(VECTOR, "reinterpretAsLongs", REINTERPRET_L);
+    cb.astore(x);
+    // nz = -(((d & MAX) + MAX) >>> 63), all ones where x - r is not zero.
+    cb.aload(d);
+    emitScalar(cb, "and", Long.MAX_VALUE);
+    emitScalar(cb, "add", Long.MAX_VALUE);
+    emitShift(cb, "LSHR", Long.SIZE - 1);
+    emitNeg(cb);
+    // differ = -((d ^ bits(x)) >>> 63), all ones where the two signs differ.
+    cb.aload(d);
+    emitWith(cb, "XOR", x);
+    emitShift(cb, "LSHR", Long.SIZE - 1);
+    emitNeg(cb);
+    cb.invokevirtual(LONG_VECTOR, "and", Lane.LONG.lanewiseVV);
+    cb.astore(r);
+    // s | 1 is -1 where x is negative and 1 elsewhere: the step toward zero is l minus it.
+    cb.aload(l);
+    cb.aload(x);
+    emitShift(cb, "LSHR", Long.SIZE - 1);
+    emitNeg(cb);
+    emitScalar(cb, "or", 1L);
+    emitWith(cb, "AND", r);
+    cb.invokevirtual(LONG_VECTOR, "sub", Lane.LONG.lanewiseVV);
   }
 
   /** {@code [n] -> [bitsToDouble(n op bits) - magic]}, {@code op} {@code add} or {@code or}. */

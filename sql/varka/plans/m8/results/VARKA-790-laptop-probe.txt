@@ -1,0 +1,24 @@
+Row 790's laptop probe figures: `VarkaTimeBucketTwoLaneProbe` on the builder's laptop (AMD Ryzen AI 9 HX PRO 370,
+OpenJDK 25.0.5.1, Linux 7.0.0-48-generic) at 16 December 2026 on `varka-790` at 7abec006cf3, #2210's
+merged head. The result tables are copied verbatim from the scratch logs `790-probe16.log` (-XX:MaxVectorSize=16,
+AVX-512 conversions at two lanes) and `790-probe-avx2-after.log` (-XX:MaxVectorSize=16 -XX:UseAVX=2, the stand-in
+for the EPYC 7763), which are not committed. The command lines were not recorded beside the logs. The EPYC 7763
+scoring is in `VarkaTimestampNtzArithmeticBaselineBenchmark-jdk25-runner-epyc7763-128bit-2-results.txt`.
+Rates in M rows/s, higher is faster.
+
+=== 790-probe16.log (AVX-512)
+  Stopped after 44 iterations, 2012 ms
+OpenJDK 64-Bit Server VM 25.0.5.1+2-1-26.04.1-Ubuntu on Linux 7.0.0-48-generic
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+time_bucket 15 minutes over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+time_bucket 15 minutes, row path                                  59             67           4         33.9          29.5       1.0X
+time_bucket 15 minutes, varka                                     38             46           5         53.1          18.8       1.6X
+
+=== 790-probe-avx2-after.log (-XX:UseAVX=2)
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+time_bucket 15 minutes over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+time_bucket 15 minutes, row path                                  60             67           5         33.4          30.0       1.0X
+time_bucket 15 minutes, varka                                     57             59           2         35.0          28.5       1.0X
+time_bucket 15 minutes, varka kernel (refusal off)                94            104           8         21.3          47.0       0.6X

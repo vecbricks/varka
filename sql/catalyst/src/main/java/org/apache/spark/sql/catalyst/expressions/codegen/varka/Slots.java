@@ -472,9 +472,26 @@ final class Slots {
    */
   int scratchSeg = -1;
   /**
-   * The {@code int[]} a gathering {@link TableLookup} spills its index vector into: one a body,
-   * made in its prologue and shared by every lookup, and -1 where the body has none. Allocated
-   * after every other slot, so no other local moves.
+   * Whether this body runs its per-lane calls as a scalar strip (VARKA-784.md 3.1): a dense loop
+   * body of a kernel with strip calls ({@link Analysis#stripPlan}), at least one of which the
+   * body emits (not every node its outputs' subtrees hold, {@link #emittedBody}). A call node
+   * then emits the load of its result plane in every stage, and the loop is the chunk loop of
+   * {@code VarkaBodyEmitter.emitStripLoop}. False in the masked body and the epilogue, which keep
+   * the per-lane form.
+   */
+  boolean strip;
+  /** The strip's chunk start, chunk end and scalar loops' row, ints; -1 unless {@link #strip}. */
+  int stripStart = -1;
+  int stripEnd = -1;
+  int stripRow = -1;
+  /** The strip calls this body's outputs reach, by level: element {@code L - 1} is level L. */
+  final List<List<Analysis.StripCall>> stripLevels = new ArrayList<>();
+  /** The rows of one chunk; see {@code Analysis.stripChunk}. */
+  int stripChunk;
+  /**
+   * The {@code int[]} a gathering {@link TableLookup} spills its index vector into: the
+   * thread's own ({@code VarkaScratch.lookupSpill}), shared by every lookup, and -1 where the
+   * body has none. Allocated after every other slot, so no other local moves.
    */
   int lookupSpill = -1;
   /**
@@ -1143,8 +1160,9 @@ final class Slots {
               && VarkaDivisionLowering.takesMulHiDivide(analysis, n)) {
             s.constDivideTmp.put(node, new int[] {slot++});
           }
-          // A conversion's AVX2 form parks its long and the values it reads more than once; only a
-          // conversion from the long lane below level 3 takes any, so no other numbering moves.
+          // A conversion's AVX2 form parks its long and the values it reads more than once; only
+          // a conversion to or from the long lane below level 3 takes any, so no other numbering
+          // moves.
           if (node instanceof ConvertLane n && VarkaConversionLowering.scratch(analysis, n) > 0) {
             int[] tmp = new int[VarkaConversionLowering.scratch(analysis, n)];
             for (int k = 0; k < tmp.length; k++) {
@@ -1269,9 +1287,32 @@ final class Slots {
     // A materialized prefix's scratch segment (VARKA-198), in a body whose calendar nodes store
     // into or load from a region. Last, so that every slot above keeps its number, and only in
     // the loop and epilogue methods, which are the bodies that run the vector walk.
+    if (dense && mode == BodyMode.LOOP) {
+      // The calls this body emits, not its outputs' full subtrees: a dense body answers a null
+      // test over a condition constant and enters nothing under it, so a call there has no stage
+      // and no result load (its operand's column may have no data segment here, under
+      // elideUnreadLocals). The kernel's plan still counts such a call's plane: scratch left
+      // unused, not a wrong answer.
+      for (Analysis.StripCall call : analysis.stripPlan().values()) {
+        if (body.contains(call.node())) {
+          while (s.stripLevels.size() < call.level()) {
+            s.stripLevels.add(new ArrayList<>());
+          }
+          s.stripLevels.get(call.level() - 1).add(call);
+        }
+      }
+      s.strip = !s.stripLevels.isEmpty();
+    }
     if (analysis.hasScratch() && vectorWalk
-        && analysis.materialized.values().stream().anyMatch(m -> m.groups().contains(group))) {
+        && (s.strip
+            || analysis.materialized.values().stream().anyMatch(m -> m.groups().contains(group)))) {
       s.scratchSeg = slot++;
+    }
+    if (s.strip) {
+      s.stripStart = slot++;
+      s.stripEnd = slot++;
+      s.stripRow = slot++;
+      s.stripChunk = analysis.stripChunk();
     }
     // The lookups' locals, last, so that a kernel without a lookup keeps every number.
     if (vectorWalk && !analysis.lookupTables.isEmpty()) {

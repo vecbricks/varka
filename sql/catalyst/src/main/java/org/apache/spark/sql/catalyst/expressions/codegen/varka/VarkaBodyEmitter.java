@@ -224,7 +224,7 @@ final class VarkaBodyEmitter {
         analysis, s);
     emitInputState(cb, dense, analysis, s);
     emitSpecies(cb, analysis, s);
-    emitLookupSpill(cb, analysis, s);
+    emitLookupSpill(cb, s);
     emitLiterals(cb, analysis, s);
     emitDecimalZip(cb, analysis, s);
     if (s.guardAcc != null) {
@@ -448,7 +448,8 @@ final class VarkaBodyEmitter {
     }
     cb.lload(analysis.scratchParam());
     cb.lload(s.dataBytes);
-    cb.loadConstant((long) analysis.materialized.size() * Analysis.SCRATCH_VECTORS);
+    cb.loadConstant((long) analysis.materialized.size() * Analysis.SCRATCH_VECTORS
+        + analysis.stripPlanes());
     cb.lmul();
     cb.invokestatic(SUPPORT, "ofAddress", OF_ADDRESS);
     cb.astore(s.scratchSeg);
@@ -659,22 +660,16 @@ final class VarkaBodyEmitter {
 
   /**
    * The {@code int[]} a gathering {@code TableLookup} spills its index vector into, once a body:
-   * as long as the int vector of the kernel's width, which holds twice the 64-bit lanes. A
-   * batch's body makes one array of at most 64 bytes, not one per lane group.
+   * the thread's own, {@link VarkaScratch#lookupSpill}, which holds the int vector of any width,
+   * so a warmed batch allocates nothing. The body fills it and gathers from it at once, and a
+   * thread runs one body at a time, so one array serves every body and kernel on the thread.
    */
-  private static void emitLookupSpill(CodeBuilder cb, Analysis analysis, Slots s) {
+  private static void emitLookupSpill(CodeBuilder cb, Slots s) {
     if (s.lookupSpill < 0) {
       return;
     }
-    if (analysis.lanes != 0) {
-      cb.loadConstant(2 * analysis.lanes);
-    } else {
-      cb.aload(s.species);
-      cb.invokeinterface(VECTOR_SPECIES, "length", SPECIES_LENGTH);
-      cb.iconst_1();
-      cb.ishl();
-    }
-    cb.newarray(java.lang.classfile.TypeKind.INT);
+    cb.invokestatic(ClassDesc.of(VarkaScratch.class.getName()), "lookupSpill",
+        MethodTypeDesc.of(ConstantDescs.CD_int.arrayType()));
     cb.astore(s.lookupSpill);
   }
 
@@ -945,6 +940,10 @@ final class VarkaBodyEmitter {
     // a part. A narrowing load that spans more than one group reads its whole species once
     // an iteration, so the loop computes that many groups, each from the load's own part.
     int groups = analysis.narrowGroups();
+    if (s.strip) {
+      emitStripLoop(cb, dense, outputs, outputIdx, analysis, s);
+      return;
+    }
     cb.loadConstant(0);
     cb.istore(s.iVar);
     Label loopTop = cb.newLabel();
@@ -967,6 +966,89 @@ final class VarkaBodyEmitter {
     s.rowGroup = 0;
     cb.goto_(loopTop);
     cb.labelBinding(loopEnd);
+  }
+
+  /**
+   * The main loop of a body that runs its per-lane calls as a scalar strip (VARKA-784.md 3.1):
+   * the rows in chunks of {@code s.stripChunk}, and per chunk, for each level of call from the
+   * calls on plain data upward, a loop over the chunk's lane groups that stores the level's
+   * operands to scratch, then one scalar loop a call over the chunk's rows; last, the ordinary
+   * lane-group loop over the chunk, in which a call is the load of its result. {@code loopBound}
+   * and the chunk are multiples of the lane count, so a chunk ends on a lane group.
+   */
+  private static void emitStripLoop(CodeBuilder cb, boolean dense, List<VarkaVectorIR> outputs,
+      List<Integer> outputIdx, Analysis analysis, Slots s) {
+    Label top = cb.newLabel();
+    Label done = cb.newLabel();
+    cb.loadConstant(0);
+    cb.istore(s.stripStart);
+    cb.labelBinding(top);
+    cb.iload(s.stripStart);
+    cb.iload(s.loopBound);
+    cb.if_icmpge(done);
+    cb.iload(s.stripStart);
+    cb.loadConstant(s.stripChunk);
+    cb.iadd();
+    cb.iload(s.loopBound);
+    cb.invokestatic(MATH, "min", MATH_INT_PAIR);
+    cb.istore(s.stripEnd);
+    for (List<Analysis.StripCall> stage : s.stripLevels) {
+      emitChunkLaneGroups(cb, dense, outputs, outputIdx, stage, analysis, s);
+      for (Analysis.StripCall call : stage) {
+        VarkaStripEmitter.emitScalarLoop(cb, call, analysis, s);
+      }
+    }
+    emitChunkLaneGroups(cb, dense, outputs, outputIdx, null, analysis, s);
+    cb.iload(s.stripEnd);
+    cb.istore(s.stripStart);
+    cb.goto_(top);
+    cb.labelBinding(done);
+    cb.iload(s.loopBound);
+    cb.istore(s.iVar);
+  }
+
+  /** The lane groups of the chunk {@code [stripStart, stripEnd)}, each {@code emitLaneGroup}. */
+  private static void emitChunkLaneGroups(CodeBuilder cb, boolean dense,
+      List<VarkaVectorIR> outputs, List<Integer> outputIdx, List<Analysis.StripCall> stage,
+      Analysis analysis, Slots s) {
+    Label top = cb.newLabel();
+    Label end = cb.newLabel();
+    cb.iload(s.stripStart);
+    cb.istore(s.iVar);
+    cb.labelBinding(top);
+    cb.iload(s.iVar);
+    cb.iload(s.stripEnd);
+    cb.if_icmpge(end);
+    emitLaneGroup(cb, dense, outputs, outputIdx, stage, analysis, s);
+    cb.iload(s.iVar);
+    cb.iload(s.lanes);
+    emitUncountedStride(cb, analysis);
+    cb.iadd();
+    cb.istore(s.iVar);
+    cb.goto_(top);
+    cb.labelBinding(end);
+  }
+
+  /**
+   * One stage's work in a lane group: each call's operand vector, walked as the body walks any
+   * node (a call of an earlier stage inside it being the load of its result), stored to the
+   * call's plane; a two-operand call stores its left operand to its first plane and its right to
+   * the next.
+   */
+  private static void emitStripOperands(CodeBuilder cb, boolean dense,
+      List<Analysis.StripCall> stage, Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    for (Analysis.StripCall call : stage) {
+      if (call.node() instanceof VarkaVectorIR.MathBinary b) {
+        emitValue(cb, b.left(), dense, analysis, s, computed);
+        VarkaStripEmitter.emitOperandStore(cb, call.plane(), analysis, s);
+        emitValue(cb, b.right(), dense, analysis, s, computed);
+        VarkaStripEmitter.emitOperandStore(cb, call.plane() + 1, analysis, s);
+      } else {
+        emitValue(cb, ((VarkaVectorIR.MathUnary) call.node()).child(), dense, analysis, s,
+            computed);
+        VarkaStripEmitter.emitOperandStore(cb, call.plane(), analysis, s);
+      }
+    }
   }
 
   /**
@@ -1532,6 +1614,19 @@ final class VarkaBodyEmitter {
    */
   private static void emitLaneGroup(CodeBuilder cb, boolean dense,
       List<VarkaVectorIR> outputs, List<Integer> outputIdx, Analysis analysis, Slots s) {
+    emitLaneGroup(cb, dense, outputs, outputIdx, null, analysis, s);
+  }
+
+  /**
+   * {@link #emitLaneGroup} up to the point where a stage of the scalar strip (VARKA-784.md 3.1)
+   * diverges: with {@code stage} non-null the group does not walk its outputs but each of the
+   * stage's calls' operands, storing them to the call's planes ({@link #emitStripOperands}). The
+   * start of the group, its offset and walk state, is the same, so every stage computes its nodes
+   * afresh.
+   */
+  private static void emitLaneGroup(CodeBuilder cb, boolean dense,
+      List<VarkaVectorIR> outputs, List<Integer> outputIdx, List<Analysis.StripCall> stage,
+      Analysis analysis, Slots s) {
     int numInputs = analysis.numInputs;
 
     // byteOffset = (long) i * 4.
@@ -1600,6 +1695,11 @@ final class VarkaBodyEmitter {
     // materialized prefix the body loads is not emitted here, and neither are its arm
     // conditions ({@code Slots.emittedBody}).
     s.setReach(s.emittedBody);
+    if (stage != null) {
+      emitStageConditions(cb, dense, stage, analysis, s, computed);
+      emitStripOperands(cb, dense, stage, analysis, s, computed);
+      return;
+    }
     emitArmConditionsFirst(cb, dense, analysis, s, computed);
     for (int o : outputIdx) {
       VarkaVectorIR root = outputs.get(o);
@@ -1700,7 +1800,26 @@ final class VarkaBodyEmitter {
     Set<VarkaVectorIR> done = new HashSet<>();
     Set<VarkaVectorIR> inProgress = new HashSet<>();
     for (VarkaVectorIR node : analysis.topoOrder) {
-      emitChainConditions(cb, node, dense, analysis, s, computed, done, inProgress);
+      emitChainConditions(cb, node, dense, analysis, s, computed, done, inProgress, 2);
+    }
+  }
+
+  /**
+   * The arm conditions a stage of the scalar strip needs (VARKA-784.md 3.6): a stage walks its
+   * calls' operands and not the {@code IfElse}es above them, which would have emitted a
+   * single-chain guard's condition before its arm, so each guard under the operands has the
+   * conditions of every chain it is qualified by emitted here first, a one-chain guard's too.
+   * {@code Analysis.stripPlan} left the plan only where none of them holds a call the stage has
+   * not filled yet.
+   */
+  private static void emitStageConditions(CodeBuilder cb, boolean dense,
+      List<Analysis.StripCall> stage, Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    Set<VarkaVectorIR> done = new HashSet<>();
+    Set<VarkaVectorIR> inProgress = new HashSet<>();
+    for (Analysis.StripCall call : stage) {
+      for (VarkaVectorIR guard : analysis.stripGuardsOf(call)) {
+        emitChainConditions(cb, guard, dense, analysis, s, computed, done, inProgress, 1);
+      }
     }
   }
 
@@ -1715,12 +1834,12 @@ final class VarkaBodyEmitter {
    */
   private static void emitChainConditions(CodeBuilder cb, VarkaVectorIR node, boolean dense,
       Analysis analysis, Slots s, Set<VarkaVectorIR> computed, Set<VarkaVectorIR> done,
-      Set<VarkaVectorIR> inProgress) {
+      Set<VarkaVectorIR> inProgress, int minChains) {
     if (!analysis.refusals.containsKey(node) || !s.reaches(node) || done.contains(node)) {
       return;
     }
     List<List<Analysis.ArmStep>> chains = s.armChains(node, analysis);
-    if (chains.size() < 2) {
+    if (chains.size() < minChains) {
       done.add(node);
       return;
     }
@@ -1735,7 +1854,8 @@ final class VarkaBodyEmitter {
         if (!computed.contains(cond)) {
           for (VarkaVectorIR inner : analysis.condReachInOrder(cond)) {
             if (!computed.contains(inner)) {
-              emitChainConditions(cb, inner, dense, analysis, s, computed, done, inProgress);
+              emitChainConditions(cb, inner, dense, analysis, s, computed, done, inProgress,
+                  minChains);
             }
           }
         }

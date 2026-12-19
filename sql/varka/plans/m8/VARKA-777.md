@@ -9,7 +9,8 @@ to rows 359, 360, 362, 363 or 337b. The census counts such an entry as unfused; 
 coverage is 40 of 68 entries over a lane pair, 46 of 68 up to 18
 digits. This file holds the
 parts of the row; part 777a is `+` and `-` (settled by 363c3's own census edit, below) and
-part 777b is `*` and `try_multiply`.
+part 777b is `*` and `try_multiply`; part 777c (9.1) is `abs`, `negative` and their
+`try_` forms.
 
 ## 2. Part 777a: `+` and `-`, settled by row 363
 
@@ -61,7 +62,7 @@ and conditionals on 359, `hash` and `xxhash64` on 337b (`m10/SCOPE.md` item 140)
 
 ## 5. Tests, and what each is for
 
-No test is added: the coverage rows above and the product sweep are the evidence, rerun here
+Parts 777a and 777b add no test (part 777c adds `VarkaDecimalSignSweepSuite`, 9.1): the coverage rows above and the product sweep are the evidence, rerun here
 (section 9).
 
 ## 6. The measurement
@@ -85,4 +86,42 @@ out), 107 fused for every admitted type, 162 for at least one; the lane-pair ban
 and the long band 46 of 66. `+`, `-`, `try_add` and `try_subtract` are `dec` by 363c3; `*` and
 `try_multiply` (not among the 24) keep `dec^` for the 4 classes at the cap, each declining in one
 shape only. No row owns lifting the cap: it is 11.3 decision 9's design, so this row names the
-sweep (row 741's count) as the blocker and files no part.
+sweep (row 741's count) as the blocker and files no part for `*`.
+
+### 9.1 Part 777c, 16 December 2026: the sign functions, and what the probe found for the rest
+
+The owner's word of 16 December 2026 is that milestone 8 closes only when its census target is
+met (120 entries fused for every admitted type, 658 of 877 pairs). The close audit
+(`results/VARKA-354-close-audit.md` section 5) named 13 entries lacking only `dec` as the
+cheapest set, on the reading that the remainder of row 359 is an optimization plus tests, not a
+fusion blocker. A JVM probe of that reading (every `DECIMAL(p, s)` pair over p in
+{1, 9, 18, 19, 20, 28, 38} and five scales each, 32 types and 1024 ordered pairs, under both
+`allowPrecisionLoss` settings, each form as an output and as a condition) found it holds for four
+entries and not for the rest:
+
+* `abs`, `negative` (the negation), `try_abs`, `try_negative` take one operand and no coercion:
+  all 1024 forms fuse in both settings. `VarkaDecimalSignSweepSuite` now compiles all four over
+  every one of the 779 types, as an output and under a comparison, ANSI off and on, and fails on a
+  decline. These four became `dec` (the `^` mark, "fused in part", is gone), with coverage rows
+  at both bands (`try_abs(d38)`, `try_negative(d38)` and the two comparison forms added; the
+  `d9` `try_` rows that were `Owed(777)` are rendered into `decimal_refinement.smt2`).
+  `date_minus_date`, whose coverage row `d2 - d` is differential, claims `date`.
+* The eight comparisons, `equal_null`, `coalesce`, `if` and `when` decline 260 of the 1024 forms
+  (25 percent): a pair whose common type needs a rescale up of a wide operand by more than 18
+  digits (`DECIMAL(19, 0)` against `DECIMAL(19, 19)`), or a cast down that cuts a scale
+  (`DECIMAL(1, 1)` against `DECIMAL(38, 0)`; the reasons name rows 350, 359 and 363). Both are
+  code, a wide rescale up and a rescale down with Spark's rounding, not a claim, so they keep
+  `dec^`. `in` as an output declines for a non-literal element. `*` keeps its four product
+  classes at the chain cap (3.1), and `hash` and `xxhash64` wait on 337b.
+
+Census on this branch: 112 entries fused for every admitted type (107 before), of 180, and 660
+pairs of 877 (655 before), against the target of 120 entries and 658 pairs: the pair threshold is
+met and the entry threshold is 8 short. The census counts at emit level 2, an x86 session's
+(`census_curated.txt`); on an x86 host with two 64-bit lanes or fewer the lane pair's outputs are
+refused for every entry (`results/VARKA-612-refused.txt`), `abs(d38)` and `+` among them. The cheapest next entries, each needing code: `between`, `ifnull`,
+`nvl`, `nvl2`, `nullif`, `nullifzero` and the comparisons and conditionals (one shared build:
+the wide rescale up past 18 digits and the rescale down, which closes 13 entries at once).
+
+*16 December 2026, later:* that shared build is `VARKA-359.md` 10.10, on `varka-census-rescale`: the
+wide rescale up past 18 digits and the rescale down with `HALF_UP` (Spark's comparison does round
+the finer operand), and 17 entries moved to `dec`, 129 of 180.

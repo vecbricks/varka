@@ -1201,6 +1201,145 @@ over it on the `IN` lists and range checks reads smaller across the sync.
    rerun); a last run of `VarkaDecimalPairSuite` on the stack's head covers the review's fixes
    (the dense bodies, the union reason, the `IN` cap).
 
+### 10.10 The comparisons and conditionals across two scales (16 December 2026)
+
+*Branch `varka-census-rescale`, on `varka-census-14`.* The owner's word of 16 December 2026 is
+that milestone 8 closes only when 120 entries are fused for every admitted type; the census
+build read 112. `VARKA-777.md` 9.1 found the lever: the eight comparisons, `equal_null`,
+`coalesce`, `if` and `when` declined 260 of 1024 decimal pairs. This row owns it, since 10.5
+marked those entries `dec^` for the rescale "rows 360 and 363 bring", and 360 and 363 are Done:
+what they did not build is the two forms below, over a comparison's or a choice's cast.
+
+**What Spark does.** Type coercion casts each operand to
+`DecimalPrecisionTypeCoercion.widerDecimalType(p1, s1, p2, s2)` (`DecimalPrecisionTypeCoercion
+.scala` 141 and 203; `TypeCoercionHelper.scala` 300 for `IF`, `CASE`, `coalesce`): scale
+`S = max(s1, s2)`, range `max(p1 - s1, p2 - s2)`, precision `S + range` cut to 38 by
+`DecimalType.boundedPreferIntegralDigits` (`DecimalType.scala` 152), which keeps every integral
+digit and lowers the scale by the excess. So a comparison does round: the operand of the finer
+scale goes through `Cast`, `Decimal.changePrecision`, `HALF_UP`, and `0.5 = 1` holds for
+`DECIMAL(1, 1)` against `DECIMAL(38, 0)`. The cast cannot overflow: the operand with the most
+integral digits is never the one cut (`p <= 38` gives `range + s <= 38`, so its scale is at most
+the cut scale), and any other has fewer integral digits than the type, so a rounding carry fits.
+The result type of a choice is that type, and its value is the cast branch: the same casts, so
+ANSI, LEGACY and TRY agree, and no check is live.
+
+**What was missing.** Two casts the pair path declined, naming rows 350, 359 and 363:
+
+1. *A wide operand rescaled up by more than 18 digits* (`DECIMAL(19, 0)` against
+   `DECIMAL(19, 19)`): `atScale` declined at `k > 18`. At `k >= 19` the product `x * 10^k` holds
+   at most 38 digits, so `x` has 19, one word past a long: `pairTimesTwoWords` multiplies the
+   pair by the constant's two words `ch * 2^64 + cl` (the low word of `xl * cl`; the high word the
+   unsigned high half of `xl * cl`, with the two sign corrections of the signed `WideMul`, plus
+   the low halves of `xh * cl` and `xl * ch`), as `longTimesTwoWords` does for a long.
+2. *A cut scale* (`DECIMAL(1, 1)` against `DECIMAL(38, 0)`, `DECIMAL(38, 10)` against
+   `DECIMAL(38, 2)`): `cutCast` for a cast with `to.scale < from.scale` and
+   `!canOverflow(from, to)`, `cutsExactly`. A value within 18 digits is the long division of the
+   cast within 18 digits (`roundedHalfUp`) and its sign extension; a wide one is `rounded`, the
+   `ScaleDown` of 363's cut sum (`k` from 1 to 38). The same cast written by hand,
+   `CAST(d38s10 AS DECIMAL(38, 2))`, fuses too; one that can overflow, `AS DECIMAL(18, 2)`,
+   keeps its decline naming 350, 359 and 363.
+
+**Declines, before and after** (`VarkaDecimalRescaleSweepSuite`: the 32 types of precision 1, 9,
+18, 19, 20, 28 and 38 at five scales each, 1024 ordered pairs; 17 forms per pair, each as an
+output and under a comparison; eight decimal-literal forms; at the census's emit level, ANSI off
+and on, `allowPrecisionLoss` both ways, so four runs of 35328 forms, each of the four giving the
+same count): before, on a first version of the sweep with the 17 pair forms alone, 8512 of 34816
+declined per run (24.4 percent: 264 of the 1024 pairs for each of the 16 two-operand forms, as
+an output and as a condition, and `nullifzero` for 32 of 32 types), 1216 under rows 350 and 359,
+6608 under rows 350, 359 and 363 and 688 under "a wide decimal rescaled by more than 18
+digits"; the forms beside a literal, an `INT` or a `BIGINT` column added 406 declines in 1280
+(not split by kind). After, 0 of the 35328 forms of a decimal beside a decimal or a literal.
+148 of 384 forms of a decimal beside an `INT` or `BIGINT` column still decline, as an output,
+three ways (the probe logs `census-rescale-probe-after3.log` and `-credit.log`, kept in
+`~/varka-ops/scratch/`; the probe also counts 142 declines of the same forms under a comparison,
+so 290 forms a mode decline in all):
+
+* **A, 72**: an `INT` cast straight into a wide choice type, `coalesce(a, i)`,
+  `CASE WHEN c THEN i ELSE a END` and `nvl2(c, a, i)`, 24 types each (the common type is wider
+  than 18 digits). The reason is "a decimal wider than 18 digits is row 359's": `pair()` in
+  `VarkaDecimalCompiler` has arms for decimal and `BIGINT` children only.
+* **B, 64**: `coalesce(l, a)` and `ifnull(l, a)` with a `BIGINT` head, 32 types each. The
+  reason is "the validity of a cast to a decimal from a BIGINT is left to the row engine
+  (VARKA-350)": `claimsIntoDecimal` holds only a target within 18 digits, so a cast into a wide
+  type is not `unguardedIntoDecimal` and `valid()` reaches its `BIGINT` arm, which declines,
+  though a cast that keeps all its digits cannot null a valid row.
+* **C, 12**: `a = i` and `i < a` beside `DECIMAL(38, 37)` and `DECIMAL(38, 38)`, and
+  `BETWEEN i AND l` over eight types. The reason is "exceeds the emitter's fused budget", which
+  reads as the long lane's chain-depth cap (no `maxChainDepth` measurement yet). `a >= l`,
+  `l <=> a` and `equal_null(a, l)` fuse in the forms probed.
+
+A and B are owed by a new part 359c (an arm in `pair()` and a case in `valid()`; not the
+branch `varka-359c-decimal128-conformance` of 10.8, which was 359b's third part). C is a named
+residual, the chain-depth cap, recorded the way the `+` and `-` entries record "row 360's cap".
+The census notes said "a choice's integral branch is VARKA-350's" for every one of the 17
+entries, which is wrong for the comparison entries: for the forms probed the cause is C, and the
+notes now carry the split.
+
+**Entries moved from `dec^` to `dec`**: `=`, `==`, `<=>`, `<`, `<=`, `>`, `>=`, `equal_null`
+(which gains it), `coalesce`, `if`, `when`, `ifnull`, `nvl`, `nvl2`, `nullif`, `nullifzero`,
+`between`: 17 entries, 112 to 129 of 180, the target 120. `in`, `greatest`, `least`,
+`zeroifnull`, `*`, `try_multiply`, `hash` and `xxhash64` keep `dec^`: not swept here.
+
+**Tests.** `VarkaDecimalRescaleSweepSuite` fails on a decline; `VarkaDecimalRescaleSuite` holds
+15 pairs (a rescale of 19 to 37 digits of a narrow and of a 19-digit operand, cuts of 1 to 38
+digits, narrow and wide) to Spark's own evaluation over the word edges and either side of every
+rounding tie, as 14 conditions and 5 outputs, ANSI off and on, `allowPrecisionLoss` both ways, at
+1, 2, 4 and 8 lanes; dropping `pairTimesTwoWords`'s correction for a negative `cl` fails it. Two
+tests of `VarkaDecimalPairSuite` that expected the decline now expect the fusion. The coverage
+rows (`VarkaCoverageSuite.rescaleFamilies`) add 14 conditions and 5 outputs.
+
+### Part 359c: an integral column beside a wide decimal in a choice (18 December 2026)
+
+Built on `varka-census-rescale` (#2231), whose census notes split the 148 declined forms of 10.10
+into A (72), B (64) and C (12). This part closes A and B. (Not 10.8's branch
+`varka-359c-decimal128-conformance`, which was 359b's third part; this one is `varka-359c`.)
+
+* **A, an `INT` cast into a wide choice type.** `pair()` had arms for a decimal child and a
+  `BIGINT` child only, so `coalesce(a, i)`, `CASE WHEN c THEN i ELSE a END` and `nvl2(c, a, i)`
+  declined "a decimal wider than 18 digits is row 359's". It gains `integralPair`, for a
+  `TINYINT`, `SMALLINT` or `INT` child: the column widened to a long
+  (`VarkaDecimalCastCompiler.integralOperand`, the arm that builds the cast within 18 digits),
+  then the long's pair as `bigintPair` builds it (`longPair`: itself and its sign at scale 0,
+  `wideRescale` to 18 digits of scale, `longTimesTwoWords` past that, up to 28 digits for an `INT`
+  in a `DECIMAL(38, 28)`). The arm is taken only where the type's integral digits hold every
+  value of the source (`integralIntoWide`: `p - s >= 3, 5, 10`), as the `BIGINT` arm holds its
+  19: `pair()` meets a hand-written `CAST(i AS DECIMAL(25, 22))` too, which can overflow and
+  keeps its decline. A cast that keeps every digit cannot overflow, so ANSI, LEGACY and TRY give
+  one answer and no guard is emitted.
+* **B, a `BIGINT` head.** `claimsIntoDecimal` holds only a target within 18 digits, so a cast into
+  a wide type was never `unguardedIntoDecimal` and `valid()` reached its `BIGINT` arm, which
+  declined for every cast. A new arm ahead of it takes `integralIntoWide(c)` (any integral
+  column) and returns `VarkaDecimalCastCompiler.operandValid`, the column's own validity, as
+  the arm of a cast within 18 digits does. A computed operand still declines (the cast
+  compiler's "computed or boolean operand"): `VarkaDecimalPairSuite.bigintCastNullTestDeclines`
+  expects that message now.
+* **C stays, and widens.** The forms that exceed the budget are the chain-depth cap, a named
+  residual: the 12 outputs (6 of them under a comparison too) of 10.10, and, measured by this
+  part's sweep, the choices of a `TINYINT`, `SMALLINT` or `INT` column (`coalesce(a, i)`,
+  `CASE`, `nvl2`, `coalesce(a, y)`, `if(c, s, a)`) beside `DECIMAL(38, 37)` and `(38, 38)`: 10
+  more outputs and 10 more conditions a mode, 22 and 16 in all. Their tree holds the int lane
+  widened into the long chain, which keeps the cap of 16 (`VarkaEmitBudget.chainDepthCap`), and
+  they fuse at an explicit `maxChainDepth` of 64; a `BIGINT` head is one lane and takes 64.
+
+**The sweep** (`VarkaDecimalRescaleSweepSuite`) asserts it: the integral forms, as an output and
+under a comparison, decline only for the budget: `a = i`, `i < a` and `BETWEEN i AND l`, and the
+choices above at the two widest scales, 22 outputs and 16 conditions a mode over the 32 types,
+which is C; at every other type `coalesce(a, i)`,
+`coalesce(l, a)`, `CASE`, `nvl2`, `ifnull`, `if`, and the new `coalesce(a, y)` and
+`if(c, s, a)` over a `TINYINT` and a `SMALLINT` column fuse. Twelve coverage rows
+(`VarkaCoverageSuite.rescaleFamilies`: seven conditions and five values with an `INT`, `BIGINT`,
+`SMALLINT` and `TINYINT` column) hold the values to Spark's.
+
+**Run** (18 December 2026, on the laptop): `VarkaDecimalRescaleSweepSuite`,
+`VarkaDecimalPairSuite` and `VarkaCoverageSuite` pass, and `dev/varka_regen_generated.sh --all`
+was run. A standalone `CAST(i AS DECIMAL(20, 5))` as an output goes through `pair()` too, so the
+9 forms of `casts_fused.tsv` (a `TINYINT`, `SMALLINT` or `INT` into `DECIMAL(30, 4)`, `(20, 0)`
+and `(20, 5)`, declined in all three modes) and the 18 rows of `casts_suites.tsv` (the same
+sources into `DECIMAL(20, 5)` and `DECIMAL(38, 18)`, in the three suites) flipped from declined
+to fused, with `casts.tsv`, the census, `coverage.json` and `emitted_bytes.json` after them. The
+counts of 22 and 16 are measured by the sweep at the laptop's lane count; CI's four-lane runners
+read the same.
+
 ## 11. 359a, the build plan (1 November 2026)
 
 Written from master at `239995f4fe4` before the laptop's reading of the spike, so that 359a can

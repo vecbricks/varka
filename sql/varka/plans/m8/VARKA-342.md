@@ -1492,6 +1492,25 @@ twelve cells at 128, 256 and 512 bits, all 36 intrinsic with no allocation, and 
 else but the host's JDK build string (25.0.5.0.3 to 25.0.5.1). Prediction 4.2, laptop half:
 held. The census workflow on the EPYC 7763 and the Neoverse N2 is owed, its half of 4.2 with it.
 
+### 342f as built (16 December 2026)
+
+Part 342f is the day-time quotient the sheet's 342q left over: 342q built `ym / x` only. Branch
+`varka-342-dtdiv`, over master after 342e (#2223): `dt / x` and `dt / f` fuse at every named emit level and
+decline at the unknown one, as `dt * x` does. `dayTimeDivide` hands a FLOAT or DOUBLE divisor to
+`floatingQuotient` over the long lane (`DIV` in `FAIL`: a zero divisor of either sign declines, so
+the row engine raises `INTERVAL_DIVIDED_BY_ZERO`); `floatingDecline` admits `DivideDTInterval`.
+Spark's `IntervalMathUtils.divide(micros, Double)` is `roundToLong(micros / num, HALF_UP)` after
+`checkDivisor(num == 0)`, a quotient past the long being
+`INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION` and a NaN quotient Guava's bare error. Two coverage
+rows (`dt / x`, `dt / f`) whose domain is `dtQuotientDomain`, the product's shape over
+`try_divide` (the count's whole-seconds bound first and alone), the census claim `dt_div_num` over
+`float` and `double`, `VarkaFloatingLaneSuite`'s zero, past-the-long and fitting divisors in both
+modes at level 2, and the compiler suite's levels. The emitter suite already ran both day-time
+forms (`checkDayTime`). Added 18 December 2026, after merging master (342e's review fixes, #2223):
+the `dt / x` sections of `VarkaFloatingArithmeticBaselineBenchmark` are `WHOLE` at emit level 2 by
+their settings; the unknown-level decline test of the session suite now also assumes an unknown
+level, as the product's does. 342r measures them.
+
 ### 5.6 Step 4's second piece, the interval forms (20 November 2026)
 
 On part `varka-342d-interval-scaling`, cut from `varka-342c-census` (`c7b2d46faaa`) with
@@ -1645,6 +1664,48 @@ Taken from `varka-342-interval-scaling` (`51ba791722f`, `41dd4d2577a`, `3d209359
 domain note, and rebuilt on master without row 343's 343b2b. The quotients' decline now names part
 342q. `dt * x` keeps declining on master's text, which names 343b2b; the suite's day-time
 test at level 3 builds the IR only.
+
+### 342q as built (14 December 2026)
+
+Branch `varka-342q`, stacked on `varka-342-intervals`, the year-month quotient only. `ym / x` and
+`ym / f` fuse: `floatingScaled` is the body of `floatingProduct` over an `IntOp`, and
+`floatingQuotient` hands it `DIV`, whose `FAIL` mode declines a batch with a zero divisor of
+either sign, so the row engine raises `INTERVAL_DIVIDED_BY_ZERO` with the query's context. Two
+coverage rows (`ym / x`, `ym / f`), the census claim `ym_div_num` over `float` and `double`, the
+`INTERVAL_DIVIDED_BY_ZERO` line of `expected_errors.tsv`, and the session test of the zero, the
+past-the-int and the fitting divisor in both modes. `dt / x` and `dt / f` wait for 343b2b, as
+`dt * x` does: the day-time quotient rounds to the long, whose conversion below emit level 3 is
+343b2b's, so `floatingDecline` keeps declining it with a reason that names 343b2b, and the
+benchmark's `dt / x` sections stay as they are. Left for the part that builds `dt * x` after
+343b2b merges: the `dt / x` arm (`floatingQuotient` with `LaneType.LONG`), its two coverage rows
+and the `dt_div_num` claim, the level-2 session test, and the benchmark's `WHOLE` sections.
+
+Two corrections to the sheet, found by the harness suites. The coverage domains of `ym / x` and
+`ym / f` carry `AND NOT isnan(x)`: Spark orders NaN above every number, so `x >= 1.5D` admits a
+NaN divisor, whose batch the guard declines. And a quotient past the int is not Guava's bare
+error: `IntervalMathUtils.divide` wraps it as `INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION`
+(only a NaN quotient is bare), so `expected_errors.tsv` names that condition for the family too
+and `VarkaAnsiForm`'s Guava rule accepts `IntervalMathUtils` as the frame past the math classes.
+What ran: the compiler, coverage, composition-fuzz, floating-lane, harness-parity, harness,
+differential and baseline-queries suites, all passing.
+
+### 342e as built (14 December 2026)
+
+Branch `varka-342e-dt-product`, stacked on 342d and 343b2b: `dt * x`, `x * dt` and `dt * f` fuse
+at every named emit level by `floatingProduct` over the long lane, and decline at the unknown
+level (343L's known limit). `dayTimeMultiply` hands a floating factor to `floatingProduct`;
+`floatingDecline` admits `MultiplyDTInterval`; `VarkaEmitterIntervalScaleSuite` gains
+`dayTimeAtAvx2`; two coverage rows (`dt * x`, `dt * f`) and the census claim
+`dt_times_num` over `float` and `double`. The day-time quotient is 342f's.
+
+Updated 16 December 2026, after 343b2b (#2193) merged: the branch is `varka-342e-dt-product`, merged
+with master. It uses the merged `D2L` and `L2D` as they are, with no copy of its own; under
+`wideConversionForm=MAGIC` both are the bounded forms, which decline a batch past 2^51. The
+coverage rows `dt * x` and `dt * f` therefore take `dtProductDomain`: the count's whole seconds
+and the product's inside `VarkaMatrixRuns.intervalSecondsBound` (swapped per run as the BIGINT
+cast's bound is), each row judged by its own values, so `arrowBatchSize=1` holds. The count's
+bound stands alone first, since the L2D tests a valid count whatever the factor holds.
+`VarkaGuardSpecs` gained the bounded `L2D`'s window as a guard spec.
 
 ### 5.6 Step 4's second piece, the interval forms (20 November 2026)
 

@@ -137,3 +137,4 @@ spark-logo.svg
 spark-logo-rev.svg
 .nojekyll
 jdk25-long-to-mask-fix.diff
+intel-libm/*

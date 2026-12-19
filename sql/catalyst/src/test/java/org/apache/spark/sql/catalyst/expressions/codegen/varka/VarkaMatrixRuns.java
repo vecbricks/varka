@@ -146,20 +146,22 @@ public final class VarkaMatrixRuns {
    * math port ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh},
    * {@code mathPortExp}, {@code mathPortExpm1}, {@code mathPortLog}, {@code mathPortLog10},
    * {@code mathPortLog1p}, {@code mathPortPow}, {@code mathPortAsin}, {@code mathPortAcos},
-   * {@code mathPortAtan}, {@code mathPortAtan2} and {@code mathPortHypot}) is a sequence of
-   * Vector API calls in place of a per-lane call (of the row path, for hypot): its int lanes
-   * add the half-width int species
+   * {@code mathPortAtan}, {@code mathPortAtan2}, {@code mathPortHypot} and
+   * {@code mathPortDispatch}) is a sequence of Vector API calls in place of a per-lane call (of the
+   * row path, for hypot): its int lanes add the half-width int species
    * to a 64-bit kernel, and its blends are masks, which box where C2 lowers none (VARKA-636).
    * The decimal int arm ({@code decimalIntLane}) drives a qualifying condition's kernel at the
-   * int species in place of the long one, a second species in the JVM (VARKA-347 2.3).
+   * int species in place of the long one, a second species in the JVM (VARKA-347 2.3). The strip
+   * ({@code stripCalls}, VARKA-784) rewrites the main loop into a chunk loop of stages over a
+   * scratch plane, and a scalar loop of library calls in place of unrolled lane reads.
    */
   public static final Set<String> C2_OPTIONS = Set.of("lanesOverride", "narrowHalfSpecies",
       "useAVX", "maskFromWord", "uncountedMainLoop", "mathPortSinh", "mathPortCosh",
       "mathPortTanh", "mathPortExp", "mathPortExpm1", "mathPortLog", "mathPortLog10",
       "mathPortLog1p", "mathPortPow", "mathPortAsin", "mathPortAcos", "mathPortAtan",
       "mathPortAtan2",
-      "mathPortHypot",
-      "decimalIntLane");
+      "mathPortHypot", "mathPortDispatch",
+      "decimalIntLane", "stripCalls");
 
   /** Whether {@code config} sets an option of {@link #C2_OPTIONS}. */
   public static boolean changesC2(String config) {
@@ -342,6 +344,118 @@ public final class VarkaMatrixRuns {
   public static final VarkaEmitOptions CREDIT = credited(VarkaEmitOptions.DEFAULTS);
 
   /**
+   * Whether {@code o} takes the bounded forms: {@code wideConversionForm=MAGIC}, the default,
+   * where the converts fall back (levels 1 and 2). From level 3 one instruction converts every
+   * value and no window stands, whatever the option holds.
+   */
+  public static boolean boundedForms(VarkaEmitOptions o) {
+    return o.convertsFallBack()
+        && o.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC;
+  }
+
+  /** A BIGINT cast's domain bound under {@code o}: inside MAGIC's 2^51 window, or the long's. */
+  public static String bigintCastBound(VarkaEmitOptions o) {
+    boolean magic = boundedForms(o);
+    return magic ? "2.0E15" : "9.0E18";
+  }
+
+  /**
+   * A day-time interval's whole-second bound under {@code o}, for a row that converts its
+   * microseconds to a double: inside MAGIC's 2^51-microsecond window (2.2E9 seconds), or past
+   * every interval (the long's 9.2E12 seconds).
+   */
+  public static String intervalSecondsBound(VarkaEmitOptions o) {
+    boolean magic = boundedForms(o);
+    return magic ? "2.2E9" : "9.3E12";
+  }
+
+  /**
+   * The domain of a row that converts a long to a double and has no other guard: the bounded
+   * {@code L2D}'s window, {@code |v| <= 2^51}. It stands under {@code wideConversionForm=MAGIC},
+   * the default; any other form converts every long, so {@link #atRunDomain} drops it.
+   */
+  public static final String LONG_WINDOW_DOMAIN =
+      "l BETWEEN -2251799813685248 AND 2251799813685247";
+
+  /**
+   * The rows whose one guard is the bounded forms' window: a long converted to a double, and a
+   * {@code try_cast} to {@code BIGINT}, whose own range guard only nulls a lane. Another form
+   * guards nothing there, so the recorded domain stands only where {@link #boundedForms} holds.
+   */
+  private static final Set<String> WINDOW_ONLY_ROWS =
+      Set.of("CAST(l AS DOUBLE)", "try_cast(x AS BIGINT)", "try_cast(f AS BIGINT)");
+
+  /**
+   * The domain of {@code floor(x)} and {@code ceil(x)} to a bigint under the bounded forms: the
+   * doubles inside {@code |x| < 2^51}, with a NaN, which the emission blends to 0 before the
+   * window.
+   */
+  public static final String ROUNDING_WINDOW_DOMAIN = "CASE WHEN x IS NOT NULL THEN "
+      + "(x > -2.251799813685248E15 AND x < 2.251799813685248E15) OR isnan(x) END";
+
+  /**
+   * The same under any other form: the doubles Spark's ANSI floor and ceil to a bigint pass,
+   * {@code [-2^63, 2^63 - 1024]}, with a NaN inside, which {@code MathUtils.doubleToLong} sends
+   * to 0.
+   */
+  public static final String ROUNDING_WHOLE_DOMAIN = "CASE WHEN x IS NOT NULL THEN "
+      + "(x >= -9.223372036854776E18 AND x <= 9.223372036854775E18) OR isnan(x) END";
+
+  /**
+   * The row {@code sql}'s recorded {@code domain} as this run holds it: {@link
+   * #atRunBigintCastBound} of it, or empty where the row's only guard is a window this run's
+   * forms do not take.
+   */
+  public static String atRunDomain(String sql, String domain) {
+    if (domain.equals(ROUNDING_WINDOW_DOMAIN) && !boundedForms(credited(BASE))) {
+      return ROUNDING_WHOLE_DOMAIN;
+    }
+    return domainDropped(sql) ? "" : atRunBigintCastBound(domain);
+  }
+
+  /** Whether this run's forms leave the row {@code sql} with no guard, so with no domain. */
+  public static boolean domainDropped(String sql) {
+    return WINDOW_ONLY_ROWS.contains(sql) && !boundedForms(credited(BASE));
+  }
+
+  /**
+   * {@code domain}, recorded at the defaults' bounds, with this run's ({@code BASE}'s) bounds:
+   * the BIGINT cast's and the interval's seconds.
+   */
+  public static String atRunBigintCastBound(String domain) {
+    String at = domain.replace(bigintCastBound(CREDIT), bigintCastBound(credited(BASE)));
+    if (!boundedForms(credited(BASE))) {
+      return at;
+    }
+    // The day-time product's recorded domain is Spark's; under MAGIC the bounded L2D tests the
+    // count first, whatever the factor holds, and the D2L the product: the count's bound stands
+    // alone, so a count past the window beside a null factor is outside, not unknown.
+    String b = intervalSecondsBound(credited(BASE));
+    return withWindow(DT_PRODUCT, "try_multiply", withWindow(DT_QUOTIENT, "try_divide", at, b),
+        b);
+  }
+
+  /**
+   * {@code domain} with each day-time row's Spark-only clause over {@code function} replaced by
+   * the clause inside MAGIC's window of {@code b} whole seconds: the count's bound first and
+   * alone, then the result's.
+   */
+  private static String withWindow(java.util.regex.Pattern pattern, String function,
+      String domain, String b) {
+    return pattern.matcher(domain).replaceAll(m -> java.util.regex.Matcher.quoteReplacement(
+        "CAST(dt AS BIGINT) BETWEEN -" + b + " AND " + b + " AND if(dt IS NULL OR " + m.group(1)
+            + " IS NULL, NULL, " + function + "(dt, " + m.group(1) + ") IS NOT NULL AND CAST("
+            + function + "(dt, " + m.group(1) + ") AS BIGINT) BETWEEN -" + b + " AND " + b
+            + ")"));
+  }
+
+  private static final java.util.regex.Pattern DT_PRODUCT = java.util.regex.Pattern.compile(
+      "if\\(dt IS NULL OR (\\w+) IS NULL, NULL, try_multiply\\(dt, \\1\\) IS NOT NULL\\)");
+
+  private static final java.util.regex.Pattern DT_QUOTIENT = java.util.regex.Pattern.compile(
+      "if\\(dt IS NULL OR (\\w+) IS NULL, NULL, try_divide\\(dt, \\1\\) IS NOT NULL\\)");
+
+  /**
    * Whether {@code reason} is the kernel plan's refusal of a conversion at the unknown level.
    */
   public static boolean isUnknownLevelDecline(String reason) {
@@ -419,6 +533,29 @@ public final class VarkaMatrixRuns {
         // A per-lane math call is unrolled over the double lanes, so it needs them baked too.
         || (reason.startsWith(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL)
             && Lane.emitLanes(options, Lane.DOUBLE) == 0);
+  }
+
+  /**
+   * Whether {@code options} or this JVM explain a decline the compiler gave as {@code reason}
+   * for a function that fuses only as its port, with no per-lane call to keep (row 751's
+   * {@code hypot}): {@code mathPortHypot} off, {@code cse} off, {@code methodByteBudget} 0 or an
+   * explicit {@code maxChainDepth} (the port with its operands does not fit the budgets),
+   * {@code lanesOverride} at two 64-bit lanes or fewer, where the port's blends would box, or a
+   * JVM other than JDK 25. A host whose 64-bit masks fall back is the compile's admission, which
+   * these suites leave off. The row engine answers such a row, so a pool that draws the rows
+   * fusing alone leaves it out, as {@link #isUnbakedWidthDecline} leaves out a narrow value. The
+   * same reason under options that explain none of it is not explained, so a test that admits it
+   * there still fails.
+   */
+  public static boolean isPortOnlyDecline(VarkaEmitOptions options, String reason) {
+    return (reason.contains("hypot fuses only as its port") && !options.mathPortHypot())
+        || (reason.contains("hypot's port needs cse") && !options.cse())
+        || (reason.contains("hypot's port does not fit the budgets")
+            && (options.methodByteBudget() == 0 || options.maxChainDepth() != 0))
+        || (reason.contains("hypot's port would box")
+            && options.lanesOverride() != 0 && options.lanesOverride() <= 2)
+        || (reason.contains("hypot's port is Spark's bits on JDK 25 only")
+            && !VarkaMathPort.hypotAnswersSparksCall());
   }
 
   // ---------------------------------------------------------------------------------------------

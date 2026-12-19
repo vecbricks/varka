@@ -143,7 +143,8 @@ class VarkaFloatingCastBaselineQueriesSuite extends QueryTest with VarkaSharedSe
         assert(legacy.getLong(5) > rows / 4 && legacy.getLong(6) === legacy.getLong(5))
       }
 
-      val sections = VarkaFloatingCastBaselineBenchmark.sections(false, false, false).asScala.toSeq
+      val sections = VarkaFloatingCastBaselineBenchmark.sections(false, false, false, false)
+        .asScala.toSeq
       assert(sections.size === 2 * resultTypes.size)
       for ((s, index) <- sections.zipWithIndex) {
         withClue(s.title) {
@@ -205,16 +206,22 @@ class VarkaFloatingCastBaselineQueriesSuite extends QueryTest with VarkaSharedSe
           val emit = VarkaSessionEmit.of(varkaSpark.sessionState.conf)
           assert(VarkaFloatingCastBaselineBenchmark.fusesLongCasts(emit) === fuses,
             s"level $level")
-          // D2L fuses at every level, by the Vector API's Java loop below level 3.
-          val toBigint = true
+          // D2L fuses at the named levels, by its AVX2 form at 2, as the BIGINT sources do.
+          val toBigint = level != -1
           assert(VarkaFloatingCastBaselineBenchmark.fusesToBigint(emit) === toBigint,
             s"level $level")
+          // Level 2 takes the bounded forms, whose guard declines every batch of this table's
+          // values past 2^51; the sections that cast them check that they fall back whole.
+          val bounded = level == 2
+          assert(VarkaFloatingCastBaselineBenchmark.takesBoundedForms(emit) === bounded,
+            s"level $level")
           forEachTwoLaneRefusal { declines =>
-            for (s <- VarkaFloatingCastBaselineBenchmark.sections(declines, fuses, toBigint)
-                .asScala) {
+            for (s <- VarkaFloatingCastBaselineBenchmark.sections(declines, fuses, toBigint,
+                bounded).asScala) {
               withClue(s"${s.title}, level $level, refusal $declines") {
                 withSettings(s) {
-                  VarkaSqlBenchmarkBase.requireSection(varkaSpark, s.title, s.query, s.fusion)
+                  VarkaSqlBenchmarkBase.requireSection(varkaSpark, s.title, s.query, s.fusion,
+                    s.check)
                 }
               }
             }
