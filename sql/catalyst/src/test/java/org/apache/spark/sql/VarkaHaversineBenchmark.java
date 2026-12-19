@@ -100,12 +100,14 @@ import org.apache.spark.sql.types.DataTypes;
  *   <li>{@code vanilla Spark, stock codegen}: Spark's own {@link UnsafeProjection} of the
  *       Catalyst tree, one row at a time.</li>
  *   <li>{@code Varka kernel, atan2 the per-lane call}: the tree compiled by
- *       {@link VarkaExpressionCompiler} under {@code DEFAULTS.withMathPortAtan2(false)}, so
- *       {@code atan2} is a {@code Math.atan2} call a lane (the flag is on at the
+ *       {@link VarkaExpressionCompiler} under
+ *       {@code DEFAULTS.withStripCalls(false).withMathPortAtan2(false)}, so {@code atan2} is a
+ *       {@code Math.atan2} call a lane (the port flag and the strip are on at the
  *       defaults); the control arms also set {@code withMathPortSin(false)} and
  *       {@code withMathPortCos(false)}, so their {@code sin} and {@code cos} stay calls.</li>
  *   <li>{@code Varka kernel, atan2 the fdlibm port}: the same tree under
- *       {@code DEFAULTS.withMathPortAtan2(true)}: {@code atan2} is vector work inline in the
+ *       {@code DEFAULTS.withStripCalls(false).withMathPortAtan2(true)}: {@code atan2} is vector
+ *       work inline in the
  *       kernel. Where the compile keeps the call (a JDK other than 25), the arm is left out
  *       with a note. At two lanes on x86 (as under {@code -XX:MaxVectorSize=16}) a session
  *       would keep the call, but the options do not say so, so the arm is built and timed, and
@@ -815,8 +817,8 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
     try (Arena arena = Arena.ofConfined()) {
       // The control arms keep the sin and cos calls whatever the defaults of mathPortSin and
       // mathPortCos are (row 774d), so each arm's one difference stays the one it names.
-      VarkaEmitOptions calls = VarkaEmitOptions.DEFAULTS.withMathPortSin(false)
-          .withMathPortCos(false);
+      VarkaEmitOptions calls = VarkaEmitOptions.DEFAULTS.withStripCalls(false)
+          .withMathPortSin(false).withMathPortCos(false);
       Arm call = arm("the per-lane atan2 call", calls.withMathPortAtan2(false), loader);
       Arm port = arm("the atan2 port", calls.withMathPortAtan2(true), loader);
       require(holds(call.fused().outputs().get(0), MathFn.ATAN2),

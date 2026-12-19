@@ -739,9 +739,12 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        ({@link VarkaVectorIR.MathFn#laneCall}) runs its rows in chunks and, per chunk, writes
  *        each call's operand vector to scratch, runs a scalar loop of the call over the rows, and
  *        loads the results back as vectors, so the vector loop carries no lane extraction or
- *        insertion ({@code VARKA-784.md} 3.1). False, the default, keeps the unrolled
- *        per-lane form of {@code VarkaVectorWalk.emitMathLaneCall}; the bits are the same. Test
- *        only: no session configuration sets it.
+ *        insertion ({@code VARKA-784.md} 3.1). True, the default (VARKA-784c: the committed EPYC
+ *        7763 and 9V45 runs of {@code VarkaHaversineBenchmark} read the strip fastest at 256 and
+ *        512 bits), takes it; false keeps the unrolled per-lane form of
+ *        {@code VarkaVectorWalk.emitMathLaneCall}, the reference the strip is checked against;
+ *        the bits are the same. No session configuration sets it: the lane form is reachable
+ *        through this option alone, in tests and benchmarks.
  * @param tableLookup how a {@code TableLookup} reads its table (VARKA-772): see
  *        {@link TableLookupForm}. {@link TableLookupForm#AUTO}, the default, takes the gather
  *        where {@link VarkaTableLookup#gatherPays} says it pays and the per-lane loads elsewhere;
@@ -1155,7 +1158,7 @@ public record VarkaEmitOptions(
           false, false, false, false, false,
           false, false, false, false, false,
           false, true, true, true, true, true, false,
-          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, false, TableLookupForm.AUTO, true, true);
+          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, true, TableLookupForm.AUTO, true, true);
 
   public VarkaEmitOptions {
     if (groupBudget < 1) {

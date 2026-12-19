@@ -6332,9 +6332,10 @@ Milestone 8's open rows were read against its done-when list on 27 November 2026
 decided the same day what its close needs (`m8/PLAN.md` 12.5). The 34 rows below gate no item of
 that list and moved here whole, or with what is left of them, on the precedent of item 138: text
 and task numbers unchanged, each row still in `m8/PLAN.md` with a note at its head that says what
-of it is merged and stays done. Two more lines are parts of rows that stay behind: the unbuilt
+of it is merged and stays done. Three more lines are parts of rows that stay behind: the unbuilt
 parts of rows 344 and 337, which the owner's decision 1 moved under the named gap of the census
-target. A third line, the eight `PORT` arms of row 345, moved here by decision 3 and has since
+target, and the unbuilt 349c of row 349, which follows row 157 and joined them on 19 December 2026.
+A fourth line, the eight `PORT` arms of row 345, moved here by decision 3 and has since
 returned whole to milestone 8 (`sinh` and `cosh` on 28 November 2026, `pow` on 29 November 2026,
 and `hypot`, `asin`, `acos`, `atan` and `atan2` on 10 December 2026; row 345's line maps each port
 to its m8 row). Unlike item 138, no plan file moves with this item: each stays at
@@ -6361,6 +6362,7 @@ Row 356's three lines are parts of a row that closed in milestone 8 (`m8/VARKA-3
 | 345 | The eight `PORT` arms with no Varka expansion: `pow`, `hypot`, `asin`, `acos`, `atan`, `atan2`, `sinh` and `cosh` (*28 November 2026*: `sinh` and `cosh` leave this item, back in milestone 8 as row 357's part 357b with a `tanh` port, by the owner's word of that day, `m8/VARKA-357.md` 12; six arms stay here; *29 November 2026*: `pow` leaves as well, back in milestone 8 as row 358's part 358f, by the owner's answer 2(b) of that day, `m8/VARKA-358.md` 12; five arms stay here, `hypot`, `asin`, `acos`, `atan` and `atan2`; *10 December 2026*: `hypot`, `asin`, `acos`, `atan` and `atan2` leave as well, back in milestone 8 as rows 747 to 751 (`asin` 747, `acos` 748, `atan` 749, `atan2` 750, `hypot` 751), by the owner's word of that day, `m8/PLAN.md` 12; no arm of this row stays here) | `m8/VARKA-345.md` 2.1; `m8/PLAN.md` 13.2 item 4 | the owner's decision 3: a port is an option arm and moves no census pair, and item 5 is read as met without them; `vfdlibm` 0.3.1 holds the library half of all eight; row 345 stayed in milestone 8 for `log1p`'s port, which merged as #1877, and all eight arms have since returned there |
 | 347 | The cache layout of 2.6: DECIMAL(p <= 18) cached as 8-byte longs, every reader of the cache changed; due by the owner's rule of 27 October 2026 (`BIGINT` load-only over the best form: 1.67 and 4.41 at 256 bits, 74.12 and 259.44 at 128 bits) | `m8/VARKA-347.md` 2.6, 11.3 decision 3 | a row of its own by the owner's answer to question 1 of section 8 |
 | 347 | A condition-shaped measurement of `decimalIntLane`, the int arm for literal-free conditions over decimals of up to 9 digits, then its default | `m8/VARKA-347.md` 11.3 decision 4 | `VarkaDecimalLoadBenchmark` times the int arm under value chains only, so no committed number can flip it |
+| 349 | 349c: the projections' rows, the `decimalMulIntInputs` reading and measurement | `m8/VARKA-349.md` 5, 10 | the owner's word of 19 December 2026: it follows row 157, which is here; 349a and the baseline merged and the row stays done in part; unbuilt, branch `varka-349c-projections` (8 commits, 20 November 2026) is kept |
 | 352 | The TLP oracle's raise rule under ANSI and its second pool of values | `m8/VARKA-352.md` 2.4 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
 | 352 | The fuzzers' cross-mode properties: one tree under LEGACY, ANSI and TRY, its answers held to each other | `m8/VARKA-352.md` 2.6 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
 | 352 | The IR fuzzer's cast productions between every pair of types | `m8/VARKA-352.md` 2.5 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
@@ -6593,6 +6595,19 @@ registering too little, a label rerun that cannot see a forced decline) is fixed
 fails without the fix, or is filed as a row that owns the fix; and the skip either stays with its
 reason beside it in the suite or is removed because a rule in the generator excludes such
 compositions, not because the draw no longer happens to meet one.
+
+### Item 150. Moved from milestone 8 on 19 December 2026
+
+The rows of milestone 8 that do not gate its close were read on 19 December 2026 (`m8/PLAN.md`
+12.5), on the precedent of items 140 and 142: text and task numbers unchanged, each row still in
+`m8/PLAN.md` with a note at its head. The moves are by the owner's answers of 19 December 2026.
+Two rows move whole (793 and 797), and one row's named gap moves (row 359's 12 forms).
+
+| task | what it is | where its design is | why it left milestone 8 |
+| ---: | :--- | :--- | :--- |
+| 359 | The forms the chain-depth cap declines, a named gap: group C, the 12 outputs (6 of them under a comparison too) of 10.10 and the 10 more that 359c's sweep measured (22 outputs and 16 conditions a mode), which fuse at an explicit `maxChainDepth` of 64 and decline at the cap of 16 | `m8/VARKA-359.md` 10, "Part 359c" ("C stays, and widens": the 22 and 16) and 10.10 (the 12) | the census names each with its reason; the row's other leftovers (the pair-load node, the planted faults for row 504, the op-count test) stay in milestone 8 |
+| 793 | A batch whose arguments the ports' finish cannot meet runs the `sin` and `cos` ports without testing for it: the ceiling against 774b's dispatched form, then a per-batch scan and a bounded kernel | `m8/PLAN.md` row 793 | the haversine post's ceiling figures come from row 785's committed files, so the dispatch-test cost is not needed for the close; no branch |
+| 797 | At emit level 2 with a 128-bit long species the truncated magic `D2L` runs about 25 times slower than the assembly: the cause, then a fix or a width-dependent default | `m8/PLAN.md` row 797 | by the owner's reading of part 798a (not merged; `m8/VARKA-798.md` 6.5 on master says it is from notes) a default session at two lanes never reaches that kernel; the benchmark-pinned loss stays unexplained and overlaps rows 798 and 800; no branch |
 
 ## 5. Ordering
 
