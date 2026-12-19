@@ -71,8 +71,11 @@ Spark that happens to be newer". The two chain tables below are measured against
 4.3.0, the newest feature release, on GitHub runners at one commit
 (`689e1f8ddcc`); the two surface tables are dated laptop files that still quote
 stock **4.2.0**, on purpose, until they are re-measured against 4.3.0 on runners
-(`sql/varka/plans/m10/SCOPE.md` item 148). The chain files of 4.2.0 stay
-committed as the record. The runners' kernel moved from 6.17 to 7.0 between
+(`sql/varka/plans/m10/SCOPE.md` item 148). The stock 4.2.0 chain files stay
+committed as the record; the September Varka and engine-off chain files were
+replaced in place by the December ones and are in git history (`git show
+2af48c4cd1f:sql/varka/bench/benchmarks/<file>`), which is where the "September"
+Varka figures below come from. The runners' kernel moved from 6.17 to 7.0 between
 the two sets, which each file's provenance records.
 
 ### Chained expressions, on a verified 512-bit machine
@@ -187,20 +190,19 @@ fully resident. AMD EPYC 9V45, JDK 25, datapath probe **2.01**.
 By executor time, which excludes the job's fixed cost, the same twelve read
 19.1x to 40.4x with a median of **30.0x**. Against the fork with the engine off,
 by executor time, they read 18.4x to 41.0x, median 28.6x. Against stock 4.2.0
-the committed September files read 19.6x to 46.9x, median 31.8x: unlike the date
+the September files read 19.5x to 47.1x, median 32.1x: unlike the date
 chains, the stock `TIME` arm is 6% to 36% faster on 4.3.0 (median 23%) at
 the same row count, so the ratio fell although Varka's own rate did not (the
 engine-off arm moved by -2.6% at the median). The 4.2.0 files were taken in
 September on another runner kernel, so the release is not the only difference.
 
-These are one of two sets of files taken above this project's 5% fixed-cost
-ceiling. The other is the count surface's counted row (`benchmark=count`, VARKA-650): its
+The `TIME` chains, on both machines, are taken above this project's 5% fixed-cost
+ceiling, as is the count surface's counted row (`benchmark=count`, VARKA-650): its
 fused count leaves the job constant at 22.5% of a 235 ms wall time at 1e8 rows, so its four
 files were taken with the bound lifted to 30 and each prints its own share. A cloud runner's
-constant is about 36 ms, Varka does 0.42 s of work per
+constant is about 36 ms, Varka does about 0.4 s of work per
 iteration here, and no row count both fits 15 GiB and keeps the constant under
-5% - so the bound was lifted to 11% and each file records the bound it was held
-to. The 4.3.0 set was accepted by the owner on 19 December 2026 although one
+5% - so the bound was lifted to 11% and each file prints the share of every row. The 4.3.0 set was accepted by the owner on 19 December 2026 although one
 Varka row's share is 11.7% against the 11% bound (the median of the twelve rows
 is 9.0%; `VARKA-552.md` 10 lists each). The constant inflates every arm alike, so it drags the ratio *down*: the
 wall column above is the conservative one, which is why the executor figures are

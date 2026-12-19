@@ -443,14 +443,21 @@ of September; the flat threshold is 3%):
   files); the new crossing is a finding for the script's owner.
 
 Other findings. (1) The 256-bit `TIME` chains moved: the September `TimeChain-varka-jdk25-zen3`
-file (commit `f87091eaa35`) read Varka 14.6x over its stock arm; set D reads 14.6x again over
-4.3.0, but the Varka arm itself is 4.6 times faster than the September file, and the stock arms
-gained 20% to 28% (median, JDK 17 and JDK 25). The README's account of a division lowering worth 4.7x between the machines
+file (commit `f87091eaa35`) read Varka about 4.0x over its stock arm (median 3.96); set D reads
+14.6x over 4.3.0: the Varka arm itself is 4.6 times faster than the September file, and the stock
+arms gained 20% to 28% (median, JDK 17 and JDK 25). (The 14.6x of the old README was the gain of
+Varka between the two machines, not a ratio to stock.) The README's account of a division lowering worth 4.7x between the machines
 rested on the September file and is not reproduced: A to C and B to D give the datapath section's
 new figures (date: Varka 1.80x against scalar arms 1.58x to 1.60x; `TIME`: Varka 3.01x against
 1.64x to 1.69x). Its cause is not diagnosed. (2) The 4.2.0-compiled bench driver ran the
 chain and `TIME` paths on the 4.3.0 distribution with no linkage failure (decision 7
 answered for the chains). The README keeps its two surface tables and their paragraphs on stock
 4.2.0 on purpose; row 553's re-measurement (scope item 148) requotes them. The Arm question was
-not taken: no Arm host is in this row.
+not taken: no Arm host is in this row. (3) The September Varka and engine-off chain files were
+replaced in place; the stock 4.2.0 files and the September Varka and engine-off files (in git
+history) are what the 4.2.0 comparisons above read. (4) Left undone, for the owner to place:
+`silent-giveups/examples.scala:44`'s `transform` heading is not rewritten (it needs the output of
+a silent-giveups run read, which this part, results and docs only, did not download), and the
+demo's `method_size_cliff.scala` `require` still refuses on 4.3.0 (P4), so `varka-demo.yml`'s three
+jobs stay red until its rungs move past 52 entries; no row owns either.
 
