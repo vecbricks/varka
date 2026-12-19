@@ -3465,8 +3465,15 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
 - **The row owed by the two-lane miss.** The sheet's rule files a row for the 128-bit `DOUBLE
   CAST(x AS INT)`, ANSI loss (the one-in-ten-null case, 0.66 times, is the clear one): row 798,
   filed 19 December 2026 by the owner's word of that day.
-- **Still owed by 343r:** the two `VarkaFloatingBaselineBenchmark` runs and the scoring of 4.3's
-  `FLOAT` to `DOUBLE` and `DOUBLE` to `BIGINT` cells against them.
+- **343r's two owed cells, scored 19 December 2026** from `VarkaFloatingBaselineBenchmark` (run
+  50463610847 at 256 bits, 50467253821 at 128 bits, both on an EPYC 7763; no nulls):
+  `FLOAT` to `DOUBLE` at least 5x at 256 bits: **right**, 194.2 against 30.3 M rows/s (5.1 against
+  33.0 ns a row; 38.4 ns before), 6.4x, and 6.0x at 128 bits (165.0 against
+  27.5); one in ten null 6.8x and 6.5x. `DOUBLE` to `BIGINT` at least 3x at 256 bits: **right**,
+  120.7 against 27.9 (8.3 against 35.9 ns; 39.8 before), 4.3x, and 5.1x with one in ten null; at
+  128 bits 1.0x (25.9 against 25.9, 38.5 ns), by design, the unknown level keeps the `BIGINT`
+  sections on the row path. The sheet says "under ANSI": the section's mode is the benchmark
+  session's own, which this entry did not read.
 
 ### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
 
