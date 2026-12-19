@@ -1,0 +1,18 @@
+Output of method_size_cliff.scala on a GitHub-hosted runner, by varka-demo.yml.
+run:     https://github.com/MaxGekk/spark/actions/runs/50511534006
+commit:  6dcf92c7b94
+cpu:     Intel(R) Xeon(R) 6973P-C
+java:    openjdk version "17.0.21.1" 2026-11-17 LTS
+spark:   4.3.0
+
+entries  largest method       ns per row, defaults   ns per row, hugeMethodLimit=8000
+48       7135 bytes                         1079.5                             1023.6
+52       7799 bytes                         1090.8                             1074.6
+56       8567 bytes *                       3671.6                             1338.6
+60       9335 bytes *                       3906.5                             1418.1
+
+* past 8000 bytes: HotSpot will not compile the method. At 56 entries it is 8567 bytes (Spark 4.3.0, Java 17.0.21.1).
+
+Sizes of project_doConsume the JIT compiled (-XX:+PrintCompilation), with counts:
+      6 (7135 bytes)
+      4 (7799 bytes)
