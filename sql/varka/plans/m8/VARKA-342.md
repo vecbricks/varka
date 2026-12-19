@@ -797,7 +797,7 @@ request stays under 1000 changed lines"; the census claims are hand-curated in
 
 ### A.11 Outcome
 
-To be written when the row closes.
+Section 10 holds it (closed 19 December 2026).
 
 ### A.12 Questions for the owner
 
@@ -1511,33 +1511,6 @@ the `dt / x` sections of `VarkaFloatingArithmeticBaselineBenchmark` are `WHOLE` 
 their settings; the unknown-level decline test of the session suite now also assumes an unknown
 level, as the product's does. 342r measures them.
 
-### The readings 342r owed (19 December 2026, the row's close)
-
-Read on the laptop (the master of #2273 plus #2276's results), JDK 25, local; none needs a runner.
-
-- **3.2's `--asm` check: right, no `vfmadd`.** `dev/varka_emit.sh "(x * y) + z" --columns
-  x:double,y:double,z:double --asm` (hsdis from `~/hsdis`, so the log holds instructions, not a
-  hex dump), shape hash `5ce31adde78cf05e`, 50000 rounds. At the laptop's own level (emit level 3,
-  AVX-512, preferred species 512 bits) the C2 compilation of `loopDense0` has 11 `vmulpd` and 11
-  `vaddpd` on `zmm` registers (`vmulpd %zmm0, %zmm1, %zmm0` then `vaddpd (%r10), %zmm0, %zmm0`)
-  and no `vfmadd`, `vfnmadd` or `vfmsub` in the whole log. Pinned to the EPYC 7763's level with
-  `--jvm-arg=-XX:UseAVX=2 --jvm-arg=-XX:MaxVectorSize=32` (preferred species 256 bits) it has 7
-  `vmulpd` and 7 `vaddpd` on `ymm` and again no FMA. The multiply and the add stay two
-  instructions at both levels, which is what 3.2's `0.0` (an FMA gives `-2^-54`) needs. The 128-bit species (`--width=16`) was not read.
-- **A.7 (1), no committed shape's bytes move in any part: right.** The bytes check of
-  `VARKA-343.md` A.5.0 over each merge's first parent and the merge itself
-  (`git show <merge>^1:sql/varka/emitted_bytes.json` against `<merge>:...`): #2192 (342d,
-  `42603da1ce5`) 0 moved, 6 added; #2203 (342q, `cc0c5d2d408`) 0 moved, 4 added; #2223 (342e,
-  `8c9ede163b2`) 0 moved, 4 added; #2258 (342f, `225b3fff37a`) 0 moved, 4 added. The added counts
-  are the ones each part's commands named.
-- **A.7 (4), `VarkaEmitterIntervalScaleSuite` under 60 s in its own JVM: right.** `catalyst/testOnly
-  *VarkaEmitterIntervalScaleSuite`: 5 tests passed (the prediction counted 4), "Test run finished
-  ... 4.0s"; sbt's whole command took 127 s the first time, compiling the branch, and 14 s with the
-  classes built. The prediction's 44 s was the branch's figure for a four-test run.
-- **Findings:** none new. The open findings are the ones the 342r results name: the two-lane rule
-  fired for `ym * x` at 128 bits (0.69x) and is not yet built or filed, and `signum` at 128 bits
-  runs 0.2x of the row path. This reading adds no row.
-
 ### 5.6 Step 4's second piece, the interval forms (20 November 2026)
 
 On part `varka-342d-interval-scaling`, cut from `varka-342c-census` (`c7b2d46faaa`) with
@@ -1674,7 +1647,14 @@ committed with its predictions scored.
 
 ## 10. Outcome
 
-(Written when the work lands.)
+Row 342 closed on 19 December 2026. Built and merged: the plan (#1068), the row path's baseline
+(#1228), floating arithmetic over `DOUBLE` and `FLOAT` (#1248), `signum` over intervals and the
+forms over a cast (#1425), the `Fma` node, the fuzz sequences and the census (#1631), `ym * x`
+(#2192), `ym / x` (#2203), `dt * x` (#2223), `dt / x` (#2258); measured: the four EPYC 7763 runs of
+342r (#2273, #2276), scored in "342r results"; and read: the `--asm` check, A.7 (1) and (4), in
+"The readings 342r owed". The pull requests' own option matrices were read at their merges and
+not again here. Open, recorded, not filed as rows: the two-lane rule for `ym * x` at 128 bits and
+`signum` at 128 bits (342r results).
 
 *Added 28 November 2026 from branch `varka-342de-r` (`688414d4e10`), unchanged: the
 record of the interval forms as built there (5.6, decisions 8 to 10; 5.7, the day-time product,
@@ -1805,6 +1785,39 @@ M rows/s and "x" is "varka on" over the row path in the same file, no nulls.
   little faster than the others (45 / 90 / 90), which fits its quicker row path.
   Not scored and unchanged from the October file: at 128 bits `x % w`, `x % 2.5`, `pmod(x, w)`
   and `FLOAT f % wf` run at 0.1x to 0.3x of the row path, and `DOUBLE choice` at 0.6x to 0.8x.
+
+### The readings 342r owed (19 December 2026, the row's close)
+
+Read on the laptop (the master of #2273 plus #2276's results), JDK 25, local; none needs a runner.
+
+- **3.2's `--asm` check: right, no `vfmadd`.** `dev/varka_emit.sh "(x * y) + z" --columns
+  x:double,y:double,z:double --asm` (hsdis from `~/hsdis`, so the log holds instructions, not a
+  hex dump), shape hash `5ce31adde78cf05e`, 50000 rounds. At the laptop's own level (emit level 3,
+  AVX-512, preferred species 512 bits) the C2 compilation of `loopDense0` has 11 `vmulpd` and 11
+  `vaddpd` on `zmm` registers (`vmulpd %zmm0, %zmm1, %zmm0` then `vaddpd (%r10), %zmm0, %zmm0`)
+  and no `vfmadd`, `vfnmadd` or `vfmsub` in the whole log. Pinned to the EPYC 7763's level with
+  `--jvm-arg=-XX:UseAVX=2 --jvm-arg=-XX:MaxVectorSize=32` (preferred species 256 bits) it has 7
+  `vmulpd` and 7 `vaddpd` on `ymm` and again no FMA. At the 128-bit species (`--width=16`, the
+  laptop's level 3, preferred species 128 bits) it has 7 and 7 on `xmm`, no FMA. The multiply
+  and the add stay two instructions at 128, 256 and 512 bits, which is what 3.2's `0.0` (an FMA
+  gives `-2^-54`) needs.
+- **A.7 (1), no committed shape's bytes move in any part: right for the four parts A.7 was
+  registered over.** The bytes check of `VARKA-343.md` A.5.0 over each merge and its first parent
+  (`git show <merge>^1:sql/varka/emitted_bytes.json` against `<merge>:...`): #2192 (342d,
+  `42603da1ce5`) 0 moved, 6 added; #2203 (342q, `cc0c5d2d408`) 0 moved, 4 added; #2223 (342e,
+  `8c9ede163b2`) 0 moved, 4 added; #2258 (342f, `225b3fff37a`) 0 moved, 4 added. The added counts
+  are the ones each part's commands named. The row's earlier pull requests, which predate A.7,
+  by the same check: #1228 0 moved, 0 added; #1425 0 moved, 26 added; #1631 0 moved, 0 added; #1248
+  moved 6 digests, the `blocks` lists of the fuzz sequences `fuzz`, `fuzz_long` and `fuzz_mixed` at
+  two widths, and added 52 shapes: those are the blocks holding a shape with a guard that the
+  arm-chain walk moved, recorded in 5.1 where it merged, a deliberate move and not a drift.
+- **A.7 (4), `VarkaEmitterIntervalScaleSuite` under 60 s in its own JVM: right.** `catalyst/testOnly
+  *VarkaEmitterIntervalScaleSuite`: 5 tests passed (the prediction counted 4), "Test run finished
+  ... 4.0s"; sbt's whole command took 127 s the first time, compiling the branch, and 14 s with the
+  classes built. The prediction's 44 s was the branch's figure for a four-test run.
+- **Findings:** none new. The open findings are the ones the 342r results name: the two-lane rule
+  fired for `ym * x` at 128 bits (0.69x) and is not yet built or filed, and `signum` at 128 bits
+  runs 0.2x of the row path. This reading adds no row.
 
 ### 5.6 Step 4's second piece, the interval forms (20 November 2026)
 
