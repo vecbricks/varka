@@ -1163,6 +1163,26 @@ public final class VarkaDecimalPairSuite {
   }
 
   @Test
+  @DisplayName("an INT widened into the pair answers as Spark's, stored and compared, at a scale "
+      + "of 0, 5 and 28, and one with fewer integral digits than an INT's ten declines")
+  void intWidens() {
+    var nine = new DecimalType(9, 0);
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> {
+        for (String sql : List.of("CAST(CAST(a AS INT) AS DECIMAL(20, 0))",
+            "CAST(CAST(a AS INT) AS DECIMAL(20, 5))", "CAST(CAST(a AS INT) AS DECIMAL(38, 28))")) {
+          checkStored(sql, nine, nine, DEEP);
+        }
+        check("CAST(CAST(a AS INT) AS DECIMAL(20, 5)) < b", nine, nine, DEEP);
+      });
+    }
+    // Nine integral digits cannot hold an INT's ten, so the cast can overflow and keeps its
+    // decline, as a BIGINT's with fewer than 19 does.
+    assertNotEquals("fused",
+        outputDecline("CAST(CAST(a AS INT) AS DECIMAL(25, 16))", nine, nine));
+  }
+
+  @Test
   @DisplayName("an infallible rescaling cast into a wide decimal answers as Spark's stored and "
       + "compared, and one that lowers the scale of a wide value declines naming rows 350 and 364")
   void rescalingCasts() {
@@ -1201,11 +1221,12 @@ public final class VarkaDecimalPairSuite {
   }
 
   @Test
-  @DisplayName("the null test of a BIGINT cast into the pair declines: its validity is left to the "
-      + "row engine")
+  @DisplayName("the null test of a computed BIGINT's cast into the pair declines: its validity "
+      + "is left to the row engine")
   void bigintCastNullTestDeclines() {
     var whole = new DecimalType(18, 0);
-    assertEquals("the validity of a cast to a decimal from a BIGINT is left to the row engine "
+    // The operand is a cast of a decimal, no column, so the column's own validity is not there.
+    assertEquals("the validity of a cast into a decimal from a computed or boolean operand "
         + "(VARKA-350)",
         decline("CAST(CAST(a AS BIGINT) AS DECIMAL(20, 0)) IS NULL", whole, whole));
   }

@@ -313,6 +313,14 @@ public final class VarkaDomains {
           "a narrow value under a DOUBLE kernel has no lowering (row 343)"));
 
   /**
+   * The bounded D2L's window under TRY: a live lane between 2^51 and the long's end declines the
+   * batch, and the fixture's floating columns hold no such value, so no batch of it reaches the
+   * window (the TRY cast suites' sweeps and the differential harness hold it).
+   */
+  private static final String TRY_WINDOW_UNREACHED = "the fixture's floating columns hold no "
+      + "value between the window 2^51 and the long's end, so no batch meets the guard";
+
+  /**
    * Rows whose outside partition is empty by construction - the guard's bound is the column
    * type's own range, or the guarded value cannot reach the bound from any value of the column -
    * with the reason. Checked both ways: an unlisted row with no row outside fails, so the check
@@ -337,6 +345,10 @@ public final class VarkaDomains {
       Map.entry("CAST(time_to_millis(t) AS INT) > i",
           "a day's milliseconds, under 86400000, always fit an int"),
       Map.entry("hour(t) + 1", "an hour is at most 23, so the checked add cannot overflow"),
+      Map.entry("try_cast(x AS BIGINT)", TRY_WINDOW_UNREACHED),
+      Map.entry("try_cast(f AS BIGINT)", TRY_WINDOW_UNREACHED),
+      Map.entry("CAST(d9 AS DOUBLE)", "a nine-digit decimal's unscaled long is under 10^9, far "
+          + "inside the bounded L2D's window of 2^51"),
       Map.entry("round(x, 2)", BAND_ABSENT),
       Map.entry("bround(x, 2)", BAND_ABSENT),
       Map.entry("truncate(x, 2)", BAND_ABSENT),

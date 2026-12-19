@@ -1,0 +1,159 @@
+label:          spark-4.3.0-jdk17-zen3
+spark:          4.3.0
+commit:         689e1f8ddcc
+cores:          1
+datapath:       90.5 lane-ops/ns at 256 bits, 90.4 at 512 bits, ratio 1.00
+canary:         OFF
+host:           runnervmee2he
+spark home:     /home/runner/stock-spark/spark-4.3.0-bin-hadoop3
+run:            https://github.com/vecbricks/varka/actions/runs/50307518212/attempts/9
+date:           2026-12-18T14:54:26Z
+jdk:            OpenJDK 64-Bit Server VM 17.0.21.1+2-LTS
+kernel:         7.0.0-1024-azure
+cpu:            AMD EPYC 7763 64-Core Processor
+cpu flags:      avx avx2
+MaxVectorSize:  32
+power:          governor=n/a epp=n/a
+load at start:  1.70
+rows:           200000000
+partitions:     1
+cache:          1 of 1 partitions cached, 1.2 GiB in memory, 0.0 GiB on disk, Memory Deserialized 1x Replicated
+input:          cache
+table columns:  all (6)
+benchmark:      chains
+shard:          0/1
+entries:        12
+methodology:    5+ iterations over 2s windows after 2s warm-up; wall time by nanoTime, executor time as the sum of TaskMetrics.executorRunTime over the iteration
+
+make_ym_interval(year(add_months(last_day(date_add(d, i)), i) + ymy), month(d + ymm) + i) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                                          38325          38435         144          5.2         191.6       1.0X
+
+make_ym_interval(year(add_months(last_day(date_add(d, i)), i) + ymy), month(d + ymm) + i) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                                                         38249          38361         138          5.2         191.2       1.0X
+# plan: projection, columnar consumer plain
+# checksum: projection rows=200000000 nonnull=193548387 fold=96272031877551896
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.2%
+
+datediff(add_months(last_day(date_add(d, i)), i) + ymy, last_day(d + ym)) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                          37298          37440         140          5.4         186.5       1.0X
+
+datediff(add_months(last_day(date_add(d, i)), i) + ymy, last_day(d + ym)) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                                         37246          37388         138          5.4         186.2       1.0X
+# plan: projection, columnar consumer plain
+# checksum: projection rows=200000000 nonnull=193548387 fold=96132947400630858
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.1%
+
+weekofyear(add_months(last_day(d + ymm), i) + ymy) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                   44212          44237          31          4.5         221.1       1.0X
+
+weekofyear(add_months(last_day(d + ymm), i) + ymy) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                  44142          44185          34          4.5         220.7       1.0X
+# plan: projection, columnar consumer plain
+# checksum: projection rows=200000000 nonnull=193548387 fold=87040356186502547
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.2%
+
+quarter(add_months(last_day(date_add(d, i) + ym), i) + ymm) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                            39087          39287         204          5.1         195.4       1.0X
+
+quarter(add_months(last_day(date_add(d, i) + ym), i) + ymm) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                           39054          39248         203          5.1         195.3       1.0X
+# plan: projection, columnar consumer plain
+# checksum: projection rows=200000000 nonnull=193548387 fold=93189348560310836
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.1%
+
+quarter(next_day(add_months(last_day(date_add(d, i)), i) + ymy, 'MONDAY')) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                           30701          30726          20          6.5         153.5       1.0X
+
+quarter(next_day(add_months(last_day(date_add(d, i)), i) + ymy, 'MONDAY')) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                                          30664          30693          22          6.5         153.3       1.0X
+# plan: projection, columnar consumer plain
+# checksum: projection rows=200000000 nonnull=193548387 fold=92153938097517986
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.1%
+
+dayofyear(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                         27183          27227          53          7.4         135.9       1.0X
+
+dayofyear(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                        27153          27194          53          7.4         135.8       1.0X
+# plan: projection, columnar consumer plain
+# checksum: projection rows=200000000 nonnull=193548387 fold=99686818179178261
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.1%
+
+dayofyear(add_months(last_day(date_add(d, i)), 1) + ymy) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                         25298          25323          18          7.9         126.5       1.0X
+
+dayofyear(add_months(last_day(date_add(d, i)), 1) + ymy) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                        25264          25291          18          7.9         126.3       1.0X
+# plan: projection, columnar consumer plain
+# checksum: projection rows=200000000 nonnull=193548387 fold=84255866168925767
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.1%
+
+month(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                     26653          26765         149          7.5         133.3       1.0X
+
+month(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                    26624          26735         147          7.5         133.1       1.0X
+# plan: projection, columnar consumer plain
+# checksum: projection rows=200000000 nonnull=193548387 fold=102827745809765773
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.1%
+
+year(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                    26642          26847         300          7.5         133.2       1.0X
+
+year(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                   26613          26815         293          7.5         133.1       1.0X
+# plan: projection, columnar consumer plain
+# checksum: projection rows=200000000 nonnull=193548387 fold=98660467404233529
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.1%
+
+year(add_months(last_day(date_add(d, i) + ym), i)) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                   27626          27697          66          7.2         138.1       1.0X
+
+year(add_months(last_day(date_add(d, i) + ym), i)) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                  27601          27669          64          7.2         138.0       1.0X
+# plan: projection, columnar consumer plain
+# checksum: projection rows=200000000 nonnull=193548387 fold=98610478820947718
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.1%
+
+dayofweek(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                         29439          29486          30          6.8         147.2       1.0X
+
+dayofweek(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                        29412          29456          29          6.8         147.1       1.0X
+# plan: projection, columnar consumer plain
+# checksum: projection rows=200000000 nonnull=193548387 fold=87160644445349597
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.1%
+
+datediff(add_months(last_day(date_add(d, i)), i) + ymy, d) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                           24394          24442          70          8.2         122.0       1.0X
+
+datediff(add_months(last_day(date_add(d, i)), i) + ymy, d) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                          24370          24415          70          8.2         121.9       1.0X
+# plan: projection, columnar consumer plain
+# checksum: projection rows=200000000 nonnull=193548387 fold=96381186610019002
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.1%
+

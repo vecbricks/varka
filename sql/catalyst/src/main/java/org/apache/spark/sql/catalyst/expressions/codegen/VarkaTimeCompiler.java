@@ -66,6 +66,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
@@ -1049,6 +1050,9 @@ final class VarkaTimeCompiler {
       }
       case "timeFromSeconds" -> {
         if (args.size() == 1) {
+          if (VarkaFloatingCompiler.floatingLane(args.get(0).dataType()).isPresent()) {
+            return timeFromFloatingSeconds(args.get(0), inputs, literals, sink);
+          }
           return timeFromUnits(
               args.get(0), DateTimeConstants.NANOS_PER_SECOND, inputs, literals, sink);
         }
@@ -1264,6 +1268,39 @@ final class VarkaTimeCompiler {
         n.get(), 0L, (DateTimeConstants.NANOS_PER_DAY - 1) / nanosPerUnit);
     return Optional.of(new IntArith(
         IntOp.MUL, Overflow.WRAP, guarded, sink.longSlot(nanosPerUnit)));
+  }
+
+  /**
+   * {@code time_from_seconds} over a {@code FLOAT} or {@code DOUBLE} value (VARKA-343, part
+   * 343b3, {@code VARKA-343.md} A.4.4): Spark's {@code (long) (x * 1e9)}, raising on NaN, on an
+   * infinity and where the nanoseconds leave {@code [0, NANOS_PER_DAY)}, in every mode.
+   * {@code (long) p} is in that range exactly where {@code -1 < p < 8.64e13}, so one floating
+   * guard on the product declines every batch Spark raises on, and the row engine raises on it.
+   * Inside the guard {@code |p| < 2^47}, under the bounded {@code D2L}'s window of {@code 2^51}
+   * as well, so the conversion is exact under every {@code wideConversionForm}; the bounded
+   * form's own guard on its child never declines what this one admits.
+   */
+  private static Optional<VarkaVectorIR> timeFromFloatingSeconds(
+      Expression seconds,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    Optional<VarkaVectorIR> x = VarkaNodeCompiler.compileNode(seconds, inputs, literals, sink);
+    if (x.isEmpty()) {
+      return x;
+    }
+    VarkaVectorIR s = x.get();
+    if (s.laneType() == LaneType.FLOAT) {
+      s = new ConvertLane(s, LaneType.DOUBLE);
+    } else if (s.laneType() != LaneType.DOUBLE) {
+      return sink.decline("a " + seconds.dataType().simpleString() + " operand on the "
+          + s.laneType() + " lane", seconds);
+    }
+    VarkaVectorIR p = new IntArith(IntOp.MUL, Overflow.WRAP, s,
+        VarkaNodeCompiler.doubleSlot((double) DateTimeConstants.NANOS_PER_SECOND, sink));
+    VarkaVectorIR g = GuardedRange.floating(p, Math.nextUp(-1.0),
+        Math.nextDown((double) DateTimeConstants.NANOS_PER_DAY), Overflow.FAIL);
+    return Optional.of(new ConvertLane(g, LaneType.LONG));
   }
 
   /**
