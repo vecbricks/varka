@@ -1288,6 +1288,58 @@ rounding tie, as 14 conditions and 5 outputs, ANSI off and on, `allowPrecisionLo
 tests of `VarkaDecimalPairSuite` that expected the decline now expect the fusion. The coverage
 rows (`VarkaCoverageSuite.rescaleFamilies`) add 14 conditions and 5 outputs.
 
+### Part 359c: an integral column beside a wide decimal in a choice (18 December 2026)
+
+Built on `varka-census-rescale` (#2231), whose census notes split the 148 declined forms of 10.10
+into A (72), B (64) and C (12). This part closes A and B. (Not 10.8's branch
+`varka-359c-decimal128-conformance`, which was 359b's third part; this one is `varka-359c`.)
+
+* **A, an `INT` cast into a wide choice type.** `pair()` had arms for a decimal child and a
+  `BIGINT` child only, so `coalesce(a, i)`, `CASE WHEN c THEN i ELSE a END` and `nvl2(c, a, i)`
+  declined "a decimal wider than 18 digits is row 359's". It gains `integralPair`, for a
+  `TINYINT`, `SMALLINT` or `INT` child: the column widened to a long
+  (`VarkaDecimalCastCompiler.integralOperand`, the arm that builds the cast within 18 digits),
+  then the long's pair as `bigintPair` builds it (`longPair`: itself and its sign at scale 0,
+  `wideRescale` to 18 digits of scale, `longTimesTwoWords` past that, up to 28 digits for an `INT`
+  in a `DECIMAL(38, 28)`). The arm is taken only where the type's integral digits hold every
+  value of the source (`integralIntoWide`: `p - s >= 3, 5, 10`), as the `BIGINT` arm holds its
+  19: `pair()` meets a hand-written `CAST(i AS DECIMAL(25, 22))` too, which can overflow and
+  keeps its decline. A cast that keeps every digit cannot overflow, so ANSI, LEGACY and TRY give
+  one answer and no guard is emitted.
+* **B, a `BIGINT` head.** `claimsIntoDecimal` holds only a target within 18 digits, so a cast into
+  a wide type was never `unguardedIntoDecimal` and `valid()` reached its `BIGINT` arm, which
+  declined for every cast. A new arm ahead of it takes `integralIntoWide(c)` (any integral
+  column) and returns `VarkaDecimalCastCompiler.operandValid`, the column's own validity, as
+  the arm of a cast within 18 digits does. A computed operand still declines (the cast
+  compiler's "computed or boolean operand"): `VarkaDecimalPairSuite.bigintCastNullTestDeclines`
+  expects that message now.
+* **C stays, and widens.** The forms that exceed the budget are the chain-depth cap, a named
+  residual: the 12 outputs (6 of them under a comparison too) of 10.10, and, measured by this
+  part's sweep, the choices of a `TINYINT`, `SMALLINT` or `INT` column (`coalesce(a, i)`,
+  `CASE`, `nvl2`, `coalesce(a, y)`, `if(c, s, a)`) beside `DECIMAL(38, 37)` and `(38, 38)`: 10
+  more outputs and 10 more conditions a mode, 22 and 16 in all. Their tree holds the int lane
+  widened into the long chain, which keeps the cap of 16 (`VarkaEmitBudget.chainDepthCap`), and
+  they fuse at an explicit `maxChainDepth` of 64; a `BIGINT` head is one lane and takes 64.
+
+**The sweep** (`VarkaDecimalRescaleSweepSuite`) asserts it: the integral forms, as an output and
+under a comparison, decline only for the budget: `a = i`, `i < a` and `BETWEEN i AND l`, and the
+choices above at the two widest scales, 22 outputs and 16 conditions a mode over the 32 types,
+which is C; at every other type `coalesce(a, i)`,
+`coalesce(l, a)`, `CASE`, `nvl2`, `ifnull`, `if`, and the new `coalesce(a, y)` and
+`if(c, s, a)` over a `TINYINT` and a `SMALLINT` column fuse. Twelve coverage rows
+(`VarkaCoverageSuite.rescaleFamilies`: seven conditions and five values with an `INT`, `BIGINT`,
+`SMALLINT` and `TINYINT` column) hold the values to Spark's.
+
+**Run** (18 December 2026, on the laptop): `VarkaDecimalRescaleSweepSuite`,
+`VarkaDecimalPairSuite` and `VarkaCoverageSuite` pass, and `dev/varka_regen_generated.sh --all`
+was run. A standalone `CAST(i AS DECIMAL(20, 5))` as an output goes through `pair()` too, so the
+9 forms of `casts_fused.tsv` (a `TINYINT`, `SMALLINT` or `INT` into `DECIMAL(30, 4)`, `(20, 0)`
+and `(20, 5)`, declined in all three modes) and the 18 rows of `casts_suites.tsv` (the same
+sources into `DECIMAL(20, 5)` and `DECIMAL(38, 18)`, in the three suites) flipped from declined
+to fused, with `casts.tsv`, the census, `coverage.json` and `emitted_bytes.json` after them. The
+counts of 22 and 16 are measured by the sweep at the laptop's lane count; CI's four-lane runners
+read the same.
+
 ## 11. 359a, the build plan (1 November 2026)
 
 Written from master at `239995f4fe4` before the laptop's reading of the spike, so that 359a can

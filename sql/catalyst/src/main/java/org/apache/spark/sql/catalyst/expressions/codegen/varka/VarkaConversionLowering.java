@@ -39,7 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  * for {@code |n| <= 2^51}.
  *
  * <ul>
- *   <li>{@code L2D}, {@link WideConversionForm#XOR_SPLIT}, the default (VARKA-583): the high
+ *   <li>{@code L2D}, {@link WideConversionForm#XOR_SPLIT} (VARKA-583): the high
  *   word {@code v >>> 32}, XOR-ed into the bits of {@code 2^84 + 2^63}, is the double
  *   {@code 2^84 + (hi + 2^31) * 2^32}, where {@code hi = v >> 32}: the XOR flips the word's sign
  *   bit, which adds {@code 2^31} to a signed word, and {@code 2^84}'s ulp is {@code 2^32}, so no
@@ -50,8 +50,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  *   <li>{@code L2D}, {@link WideConversionForm#SPLIT}, part 343b1's: {@code v >> 32} and
  *   {@code v & 0xFFFFFFFF} convert exactly, the first scaled by {@code 2^32}, and their sum is
  *   the one rounding of {@code v}.</li>
- *   <li>{@code L2D}, {@link WideConversionForm#MAGIC}: {@code bitsToDouble(v + bits(M)) - M}
- *   under a guard that declines a batch with a live lane past {@code |v| <= 2^51}.</li>
+ *   <li>{@code L2D}, {@link WideConversionForm#MAGIC}, the default (row 343, rule 4.4):
+ *   {@code bitsToDouble(v + bits(M)) - M} under a guard that declines a batch with a live lane
+ *   past {@code |v| <= 2^51}.</li>
  *   <li>{@code L2F}: the magnitude {@code m = |v|}, {@code 2^63} at {@code Long.MIN_VALUE}, is
  *   converted exactly below {@code 2^52} and above it rounded to odd at the bit {@code 2^12}
  *   (truncated, a sticky bit or-ed in for what was cut), then {@code D2F}: rounding to odd at

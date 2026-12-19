@@ -60,6 +60,13 @@ README appears in a committed results file, now or in its history; the ones
 that predate the tool are in `dev/varka_quote_allowlist.txt` with a reason
 each, and that list only shrinks. It is a step of the gate.
 
+**A comparison with stock Spark is with its newest feature release.** A new release is
+switched by a row of the milestone in flight: the workflows' `STOCK_VERSION`, the comparisons
+re-measured on the runners, the README requoted from the new files, and the old release's files
+kept as the record (a README line that still quotes the old release says so on purpose). A row
+planned before the switch and not yet run measures against the new release. Row 552 switched
+the chains from 4.2.0 to 4.3.0 (`plans/m8/VARKA-552.md`).
+
 A regeneration ends with the requote: `dev/varka_bench_diff.py --git HEAD <file>
 --requote` lists, under each moved row, every document line that quotes its old
 number, and the regeneration is done when that list is empty or every line left
