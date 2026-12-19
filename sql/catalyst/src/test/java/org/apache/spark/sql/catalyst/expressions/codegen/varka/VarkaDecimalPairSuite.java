@@ -1493,6 +1493,23 @@ public final class VarkaDecimalPairSuite {
   }
 
   @Test
+  @DisplayName("the planted fault: with the low words compared signed, an ordering of two wide "
+      + "columns fails against Spark on the word edges, where it passes without the fault")
+  void plantedSignedLowCompareFails() {
+    var t = new DecimalType(38, 2);
+    for (String op : List.of("<", "<=", ">", ">=")) {
+      String sql = "a " + op + " b";
+      check(sql, t, t);
+      var failure = assertThrows(AssertionError.class,
+          () -> VarkaPairFaults.run(VarkaPairFaults.Fault.ULT_AS_SIGNED, () -> check(sql, t, t)),
+          () -> sql + " must fail with the low words compared signed");
+      // A mismatch of answers names its row; a shape that stopped fusing would not.
+      assertTrue(String.valueOf(failure.getMessage()).contains(", row "),
+          () -> sql + " failed, but not on an answer: " + failure.getMessage());
+    }
+  }
+
+  @Test
   @DisplayName("class K declines a pair rescaled past 18 digits, and reads a 64-bit operand "
       + "rescaled by 37 behind a guard at 9")
   void cappedRescalePastEighteenDeclines() {

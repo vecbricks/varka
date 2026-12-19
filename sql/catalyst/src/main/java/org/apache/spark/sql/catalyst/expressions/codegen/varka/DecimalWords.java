@@ -130,8 +130,11 @@ public record DecimalWords(long lo, long hi) {
   /** {@code LT(x.hi, y.hi) | (EQ(x.hi, y.hi) & low(x.lo, y.lo))}, {@code low} unsigned. */
   private static Cond lessThan(CompareOp low, VarkaVectorIR xLo, VarkaVectorIR xHi,
       VarkaVectorIR yLo, VarkaVectorIR yHi) {
+    // A test plants the signed low compare here (VarkaPairFaults); no other path sets it.
+    CompareOp lowOp = !VarkaPairFaults.planted(VarkaPairFaults.Fault.ULT_AS_SIGNED) ? low
+        : low == CompareOp.ULT ? CompareOp.LT : CompareOp.LE;
     return new Or(new Compare(CompareOp.LT, xHi, yHi), new And(new Compare(CompareOp.EQ, xHi,
-        yHi), new Compare(low, xLo, yLo)));
+        yHi), new Compare(lowOp, xLo, yLo)));
   }
 
   // ---- Negation and abs over a value's words (`m8/VARKA-359.md` 2.5) -----------------------

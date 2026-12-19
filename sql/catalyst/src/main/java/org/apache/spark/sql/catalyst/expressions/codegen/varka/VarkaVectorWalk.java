@@ -1047,7 +1047,9 @@ final class VarkaVectorWalk {
       emitDecimalSlotLoads(cb, s, w.ordinal(), tmp);
       emitRearrange(cb, tmp, s.decimalShuffle[0]);
       cb.astore(lo);
-      emitRearrange(cb, tmp, s.decimalShuffle[1]);
+      // A test plants the high word taken from the low word's rearrange (VarkaPairFaults).
+      emitRearrange(cb, tmp, s.decimalShuffle[
+          VarkaPairFaults.planted(VarkaPairFaults.Fault.HIGH_FROM_LOW_REARRANGE) ? 0 : 1]);
       cb.astore(hi);
       if (analysis.options.dropDecimalBound()) {
         // The fault injector dropDecimalBound leaves the digit check out (VARKA-348 3 item 1):
@@ -1055,7 +1057,7 @@ final class VarkaVectorWalk {
         // accumulator and its inventories are those of the sound kernel.
         emitWordCompare(cb, hi, "LT", Long.MIN_VALUE);
       } else {
-        DecimalWords bound = w.bound();
+        DecimalWords bound = VarkaPairFaults.checkBound(w.bound());
         DecimalWords negated = bound.negate();
         // v > B
         emitWordCompare(cb, hi, "GT", bound.hi());
