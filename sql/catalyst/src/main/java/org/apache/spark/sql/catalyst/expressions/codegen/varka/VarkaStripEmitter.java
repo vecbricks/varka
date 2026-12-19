@@ -36,9 +36,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
  * The leaves of the scalar strip (VARKA-784.md 3.1): where a strip call's planes are in the
  * scratch, the vector stores and loads that move its operands and result between a vector and a
  * plane, and the scalar loop that calls the function over a chunk's rows. The loop around them,
- * the stages of a chunk, is {@code VarkaBodyEmitter.emitStripLoop}. A plane is {@code dataBytes}
- * bytes of the body's one scratch segment, eight bytes a row, and the strip's planes follow the
- * materialized prefixes' ({@link Analysis#stripBasePlane}).
+ * the stages of a chunk, is {@code VarkaBodyEmitter.emitStripLoop}. A chunk's planes are
+ * eight bytes a row, together in one block of the body's scratch segment
+ * ({@link #emitChunkLayout}), and the strip's region follows the materialized prefixes'
+ * ({@link Analysis#stripBasePlane}).
  */
 final class VarkaStripEmitter {
 
@@ -58,7 +59,7 @@ final class VarkaStripEmitter {
     Lane lane = Lane.DOUBLE;
     cb.aload(s.species(lane));
     cb.aload(s.scratchSeg);
-    emitVectorOffset(cb, call.plane(), analysis, s);
+    emitVectorOffset(cb, call.plane(), s);
     cb.getstatic(BYTE_ORDER, "LITTLE_ENDIAN", BYTE_ORDER);
     cb.invokestatic(lane.vector, "fromMemorySegment", lane.fromMemorySegmentDense);
   }
@@ -67,28 +68,64 @@ final class VarkaStripEmitter {
   static void emitOperandStore(CodeBuilder cb, int plane, Analysis analysis, Slots s) {
     Lane lane = Lane.DOUBLE;
     cb.aload(s.scratchSeg);
-    emitVectorOffset(cb, plane, analysis, s);
+    emitVectorOffset(cb, plane, s);
     cb.getstatic(BYTE_ORDER, "LITTLE_ENDIAN", BYTE_ORDER);
     cb.invokevirtual(lane.vector, "intoMemorySegment", lane.intoMemorySegmentDense);
   }
 
-  /** {@code byteOffset + (base + plane) * dataBytes}: the lane group's place in the plane. */
-  private static void emitVectorOffset(CodeBuilder cb, int plane, Analysis analysis, Slots s) {
-    cb.lload(s.byteOffset);
+  /**
+   * At the start of a chunk, once {@code stripEnd} is set: where the chunk's planes are. The
+   * chunk's rows {@code [start, end)} are one block of {@code planes * (end - start) * 8} bytes
+   * at {@code start * planes * 8} bytes into the strip's region, its planes {@code (end - start)
+   * * 8} bytes apart, so the planes a chunk touches are contiguous: at most one chunk's
+   * {@code STRIP_L1_BYTES}, whatever the batch's length, and, as the stride is the chunk's and no
+   * longer the batch's, a plane's rows do not share a cache set with the next plane's across a
+   * long batch. The blocks of all the chunks fill the region, {@code planes * dataBytes}, as the
+   * planes did, so {@code scratchBytesPerRow} is as it was. Two longs: {@code stripPlane}, the
+   * stride between planes, and {@code stripOrigin}, which a row's byte offset ({@code row * 8})
+   * is added to, so that plane 0 of row {@code start} is at the block's start.
+   */
+  static void emitChunkLayout(CodeBuilder cb, Analysis analysis, Slots s) {
+    int planes = Math.max(1, analysis.stripPlanes());
+    cb.iload(s.stripEnd);
+    cb.iload(s.stripStart);
+    cb.isub();
+    cb.i2l();
+    cb.loadConstant(analysis.lane.byteStride);
+    cb.lmul();
+    cb.lstore(s.stripPlane);
+    cb.loadConstant((long) analysis.stripBasePlane());
     cb.lload(s.dataBytes);
-    cb.loadConstant((long) analysis.stripBasePlane() + plane);
+    cb.lmul();
+    cb.iload(s.stripStart);
+    cb.i2l();
+    cb.loadConstant((long) (planes - 1) * analysis.lane.byteStride);
+    cb.lmul();
+    cb.ladd();
+    cb.lstore(s.stripOrigin);
+  }
+
+  /** {@code byteOffset + origin + plane * stripPlane}: the lane group's place in the plane. */
+  private static void emitVectorOffset(CodeBuilder cb, int plane, Slots s) {
+    cb.lload(s.byteOffset);
+    cb.lload(s.stripOrigin);
+    cb.ladd();
+    cb.lload(s.stripPlane);
+    cb.loadConstant((long) plane);
     cb.lmul();
     cb.ladd();
   }
 
-  /** {@code row * stride + (base + plane) * dataBytes}: the row's place in the plane. */
+  /** {@code row * stride + origin + plane * stripPlane}: the row's place in the plane. */
   private static void emitRowOffset(CodeBuilder cb, int plane, Analysis analysis, Slots s) {
     cb.iload(s.stripRow);
     cb.i2l();
     cb.loadConstant(analysis.lane.byteStride);
     cb.lmul();
-    cb.lload(s.dataBytes);
-    cb.loadConstant((long) analysis.stripBasePlane() + plane);
+    cb.lload(s.stripOrigin);
+    cb.ladd();
+    cb.lload(s.stripPlane);
+    cb.loadConstant((long) plane);
     cb.lmul();
     cb.ladd();
   }
