@@ -812,13 +812,13 @@ public sealed interface VarkaEmitOption
       new Flag("mathPortHypot", Reason.MACHINE, true,
           VarkaEmitOptions::mathPortHypot, Builder::mathPortHypot,
           new FlagTag("noPortHypot", false), Subject.DEFAULTS, Optional.of(MathBinary.class)),
-      // The shape dispatch of a math port (VARKA-760, VARKA-358g): sinh and exp built as their
-      // ordinary body in every lane and the library's call over the lanes the body does not
-      // cover, in place of the blended port or the call, the call's bits either way on JDK 25.
-      // It stands for the function's own port flag. The compiler reads it where it builds the
-      // function's MathUnary, which is its anchor, and the option matrix runs it as a node the
-      // compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the default's
-      // rendering empty. atan2 (VARKA-784e) is built the same way, as a finish over
+      // The shape dispatch of a math port (VARKA-760, VARKA-358g, VARKA-774): sinh, exp, sin and
+      // cos built as their ordinary body in every lane and the library's call over the lanes the
+      // body does not cover, in place of the blended port or the call, the call's bits either way
+      // on JDK 25. It stands for the function's own port flag. The compiler reads it where it
+      // builds the function's MathUnary, which is its anchor, and the option matrix runs it as a
+      // node the compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the
+      // default's rendering empty. atan2 (VARKA-784e) is built the same way, as a finish over
       // MathFn.ATAN2's MathBinary call; its node is the construct the tsv's ! selector names.
       new Flag("mathPortDispatch", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortDispatch, Builder::mathPortDispatch,
@@ -854,7 +854,16 @@ public sealed interface VarkaEmitOption
       // it, so no general draw has it; the tests build a shape with a lookup and set it.
       new Choice<>("tableLookup", Reason.MACHINE, TableLookupForm.class, TableLookupForm.AUTO,
           VarkaEmitOptions::tableLookup, Builder::tableLookup, new ChoiceTag("tableLookup="),
-          Optional.of(TableLookup.class)));
+          Optional.of(TableLookup.class)),
+      // Intel's sin and cos as ports (VARKA-774): IR nodes in place of the per-lane Math call,
+      // Math's bits either way on an x86 JDK 25 whose start-up probe agrees. The compiler reads
+      // each where it builds the function's MathUnary. Off until row 774 measures the default.
+      new Flag("mathPortSin", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortSin, Builder::mathPortSin,
+          new FlagTag("portSin", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      new Flag("mathPortCos", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortCos, Builder::mathPortCos,
+          new FlagTag("portCos", true), Subject.DEFAULTS, Optional.of(MathUnary.class)));
 
   /** The option with this name. */
   static VarkaEmitOption named(String name) {

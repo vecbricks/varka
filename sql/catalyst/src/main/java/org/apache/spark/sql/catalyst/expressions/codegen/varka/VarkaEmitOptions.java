@@ -704,19 +704,19 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        not fit the budgets, or not be Spark's bits ({@code JDK 25}, where {@code Math.hypot}
  *        is fdlibm's) ({@code VARKA-345.md} 2.1, {@code VARKA-751.md}).
  * @param mathPortDispatch whether the compiler builds the functions that have a dispatched
- *        form, {@code sinh} and {@code exp} today, as it ({@code VarkaMathPort.sinhDispatched},
- *        {@code VarkaMathPort.expDispatched}), whether or not the function's own port flag is
- *        on: the port's ordinary body, with no overflow, window or non-finite path, in every
- *        lane, and the library's call over only the lanes the body does not cover
- *        ({@code VarkaVectorIR.MathFinish}), where the blended port computes every path in every
- *        lane. Both answer the call's bits ({@code Math.sinh}'s, {@code StrictMath.exp}'s)
- *        wherever the compiler builds them, JDK 25. Read by the compiler when it builds the
- *        node, never by the emitter, so the forms are three trees and key apart by
- *        construction. False, the default, until the dispatched form measures faster on the
- *        EPYC runners ({@code VARKA-760.md}). {@code atan2} has one too (VARKA-784e,
- *        {@code VarkaMathPort.atan2Dispatched}): its general path in every lane and
- *        {@code Math.atan2} over the zero, infinite and NaN lanes only, kept off where an
- *        operand literal is one of those.
+ *        form, {@code sinh}, {@code exp}, {@code sin} and {@code cos} today, as it
+ *        ({@code VarkaMathPort.sinhDispatched}, {@code expDispatched}, {@code sinCosDispatched}),
+ *        whether or not the function's own port flag is on: the port's ordinary body, with no
+ *        overflow, window or non-finite path, in every lane, and the library's call over only the
+ *        lanes the body does not cover ({@code VarkaVectorIR.MathFinish}), where the blended port
+ *        computes every path in every lane. Both answer the call's bits ({@code Math.sinh}'s,
+ *        {@code StrictMath.exp}'s, {@code Math.sin}'s and {@code Math.cos}'s) wherever the
+ *        compiler builds them, JDK 25. Read by the compiler when it builds the node, never by the
+ *        emitter, so the forms are three trees and key apart by construction. False, the default,
+ *        until the dispatched form measures faster on the EPYC runners ({@code VARKA-760.md}).
+ *        {@code atan2} has one too (VARKA-784e, {@code VarkaMathPort.atan2Dispatched}): its
+ *        general path in every lane and {@code Math.atan2} over the zero, infinite and NaN lanes
+ *        only, kept off where an operand literal is one of those.
  * @param decimalWideMulLow how a {@code WideMul}'s low word is lowered ({@code VARKA-361.md}
  *        2.1): {@link DecimalWideMulLow#LIMBS}, the default, from the limb network's own
  *        products, {@code (u << 32) | (p0 & M)}, every multiply a {@code vpmuludq} on x86;
@@ -747,6 +747,13 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        where {@link VarkaTableLookup#gatherPays} says it pays and the per-lane loads elsewhere;
  *        the other two force a form, which the differential and the benchmark need. No other
  *        node reads it.
+ * @param mathPortSin whether the compiler builds {@code sin} as Intel's port,
+ *        {@code VarkaMathPort.sin}: {@code s_sin.S}'s sequence as IR nodes, the lanes at or above
+ *        90112, NaN and the infinities finished by the per-lane call (VARKA-774). {@code
+ *        Math.sin}'s answer on an x86 JDK 25 either way. False, the default, until row 774
+ *        measures it; built only where the start-up probe agrees.
+ * @param mathPortCos the same for {@code cos} from {@code s_cos.S}; {@code sec} and {@code csc}
+ *        ride the two ports as {@code 1 / cos} and {@code 1 / sin}.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -832,7 +839,9 @@ public record VarkaEmitOptions(
     DecimalWideMulLow decimalWideMulLow,
     DecimalSignWord decimalSignWord,
     boolean stripCalls,
-    TableLookupForm tableLookup) {
+    TableLookupForm tableLookup,
+    boolean mathPortSin,
+    boolean mathPortCos) {
 
   /**
    * The three mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
@@ -1143,7 +1152,7 @@ public record VarkaEmitOptions(
           false, false, false, false, false,
           false, false, false, false, false,
           false, true, true, true, true, true, false,
-          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, false, TableLookupForm.AUTO);
+          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, false, TableLookupForm.AUTO, false, false);
 
   public VarkaEmitOptions {
     if (groupBudget < 1) {
@@ -1319,6 +1328,8 @@ public record VarkaEmitOptions(
       b.decimalSignWord = decimalSignWord;
       b.stripCalls = stripCalls;
       b.tableLookup = tableLookup;
+      b.mathPortSin = mathPortSin;
+      b.mathPortCos = mathPortCos;
     return b;
   }
 
@@ -1408,6 +1419,8 @@ public record VarkaEmitOptions(
     private DecimalSignWord decimalSignWord;
     private boolean stripCalls;
     private TableLookupForm tableLookup;
+    private boolean mathPortSin;
+    private boolean mathPortCos;
 
     private Builder() {
     }
@@ -1832,6 +1845,16 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder mathPortSin(boolean port) {
+      this.mathPortSin = port;
+      return this;
+    }
+
+    public Builder mathPortCos(boolean port) {
+      this.mathPortCos = port;
+      return this;
+    }
+
     public VarkaEmitOptions build() {
       return new VarkaEmitOptions(
           groupBudget, fusedCeiling, cse, shareChronoPrefix, denseValidityOnce,
@@ -1854,7 +1877,7 @@ public record VarkaEmitOptions(
           mathPortTanh, mathPortExp, mathPortExpm1, mathPortLog, mathPortLog10, mathPortLog1p,
           mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2, mathPortHypot,
           mathPortDispatch, decimalWideMulLow,
-          decimalSignWord, stripCalls, tableLookup);
+          decimalSignWord, stripCalls, tableLookup, mathPortSin, mathPortCos);
     }
   }
 
@@ -2220,6 +2243,16 @@ public record VarkaEmitOptions(
   /** How every {@code TableLookup} reads its table ({@link #tableLookup}). */
   public VarkaEmitOptions withTableLookup(TableLookupForm form) {
     return toBuilder().tableLookup(form).build();
+  }
+
+  /** Whether the compiler builds {@code sin} as its port ({@link #mathPortSin}). */
+  public VarkaEmitOptions withMathPortSin(boolean port) {
+    return toBuilder().mathPortSin(port).build();
+  }
+
+  /** Whether the compiler builds {@code cos} as its port ({@link #mathPortCos}). */
+  public VarkaEmitOptions withMathPortCos(boolean port) {
+    return toBuilder().mathPortCos(port).build();
   }
 
   public boolean isDefault() {
