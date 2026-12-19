@@ -853,8 +853,11 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       // keeps the call where the port is not Spark's bits on this host (not an x86 JDK 25, or a
       // probe that found a difference) or would box, so an arm is taken only where no sin or
       // cos call is left in its tree.
-      VarkaEmitOptions trig = VarkaEmitOptions.DEFAULTS.withMathPortSin(true)
-          .withMathPortCos(true);
+      // stripCalls is on at the defaults (row 784): the trig arms start with it off, so the
+      // per-lane atan2 call arm keeps its call and the stripCalls arm below differs in that one
+      // option.
+      VarkaEmitOptions trig = VarkaEmitOptions.DEFAULTS.withStripCalls(false)
+          .withMathPortSin(true).withMathPortCos(true);
       Arm trigCall = arm("the sin and cos ports, the per-lane atan2 call",
           trig.withMathPortAtan2(false), loader);
       boolean trigTaken = !holds(trigCall.fused().outputs().get(0), MathFn.SIN)
