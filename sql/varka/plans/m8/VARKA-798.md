@@ -17,14 +17,14 @@ No code changed.
 config key reaches the session through `SparkConf`). Its output lists the same eight fused
 sections as the EPYC file ("fuses whole on the varka on arm"), and the kernels bake
 `DoubleVector.SPECIES_128` (two lanes) and `IntVector.SPECIES_128`. The laptop's rates are
-higher than the EPYC's, the ratios the same: ANSI 38.4 against the row path's 39.9 M rows/s
-(1.0X), LEGACY 140.4 against 36.7 (3.8X). Command:
+higher than the EPYC's and the ratios the same: ANSI about 1.0X the row path, LEGACY about 3.8X
+(exploration only, not committed). Command:
 `flock ~/varka-ops/heavy.lock build/sbt -batch "project sql" 'set Test/javaOptions ++= Seq(...)' "Test/runMain org.apache.spark.sql.execution.benchmark.VarkaFloatingCastBaselineBenchmark"`.
 
 **The kernels differ by the guard.** The class dump (`spark.sql.codegen.varka.classDumpDirectory`,
 `javap -c -p`) of the ANSI kernel's `loopDense0`, two rows an iteration, holds per iteration:
 
-    DoubleVector.compare(GE, -2.147483649E9)   DoubleVector.compare(LE, 2.147483648E9)
+    DoubleVector.compare(GE, -2.1474836489999995E9)   DoubleVector.compare(LE, 2.1474836479999998E9)
     VectorMask.and   VectorMask.not   VectorMask.or (into the loop-carried mask)
     convertShape(D2I, IntVector.SPECIES_128, 0)   IntVector.intoMemorySegment
 
@@ -59,8 +59,9 @@ loads, convert and store inline); not a scalar fallback of the batch (the plan i
 kernel runs). Not measured: an allocation count (JFR). The mask fallback is the inference from
 the failed intrinsics, not a counted allocation; a first fix measures it by its rate.
 
-**The null case.** The masked body (`loopMasked0`) adds `VectorMask.fromLong` of the validity
-word and a mask `and` per iteration, more unsupported mask ops, so the loss is larger (0.66 times).
+**The null case (inferred, not read).** No `PrintIntrinsics` of `loopMasked0` was taken. The masked body (`loopMasked0`) adds `VectorMask.fromLong` of the validity
+word and a mask `and` per iteration, which would be more unsupported mask ops, so the larger loss (0.66
+times) is expected; the first fix's measurement settles it.
 
 ## 3. Cause
 
@@ -68,7 +69,9 @@ The ANSI form's range guard (`GuardedRange` over a double, `VarkaVectorWalk.emit
 two `compare`s, `and`, `not`, `or` into the accumulator, `anyTrue` after the loop) is built from
 `VectorMask` operations, and C2 on x86 without AVX512 does not intrinsify any mask operation at
 two 64-bit lanes. The conversion itself is fast (the LEGACY sibling is 4.9 times the row path).
-The same limit makes the BOOLEAN filter at two lanes slow, which `declineTwoLaneConditions`
+The limit is already on record (`VARKA-503.md` 1; `skills/vector-api-and-width.md`, "Masks at
+two 64-bit lanes have no lowering on x86"); what is new is that the ANSI cast guard is built
+on it. The same limit makes the BOOLEAN filter at two lanes slow, which `declineTwoLaneConditions`
 already declines.
 
 ## 4. Proposed fix options
@@ -77,14 +80,16 @@ already declines.
    guarded column's lane-wise min and max in two vectors (`Analysis.accumulatesRange`,
    `VarkaVectorWalk.emitRangeAccumulate`, today for the int-lane day guard alone) and compares
    them once after the loop. `DoubleVector.min` and `max` propagate NaN, and two doubles are
-   plain `vminpd`-class ops that do intrinsify, so a NaN or an out-of-range lane still declines
+   expected to intrinsify at two lanes (not checked: no `PrintIntrinsics` read of `min` at
+   `vlen=2`; Java's NaN and -0.0 rules may lower to a compare-and-blend, so model it first, as
+   `plans/m8/results/VARKA-600/NarrowL2F600.java` models the mask-free ops), so a NaN or an out-of-range lane still declines
    the batch. Extend `guardsStoredValues` to a floating column guard, with `Overflow.FAIL`. Cost
    to settle: a null row's stored value would condemn the batch (the day guard accepts this,
    `Analysis.guardsStoredValues`: slower, never wrong), so the masked body needs the same
    decision; a value under a null is not promised to be in range (not checked here), so a one-in-ten null
    column could decline batches, and the null case would need the validity applied by a blend, which is
    a mask op again. Expected effect: the dense section goes to the LEGACY kernel's rate plus two
-   vector ops (about 4x the row path); the null section is the open question.
+   vector ops (a guess of about 4x the row path, to be modelled); the null section is the open question.
 2. **Compare on the long lane (small).** Reinterpret the doubles as longs and test the range
    with lane-wise integer arithmetic into a vector accumulator, avoiding `VectorMask`. A 64-bit
    integer compare is a mask op too, so this needs the arithmetic form (sign bit of a
@@ -94,9 +99,23 @@ already declines.
    `declineTwoLaneConditions` does for the BOOLEAN filter. Expected effect: 1.0X at both
    densities instead of 0.97 and 0.66, no loss, no gain.
 
+Arm's two-lane species (NEON, `isa=arm` at 128 bits) is not read here: option 3's host test must
+say whether the loss shows there before it reuses `declineTwoLaneConditions`.
+
 ## 5. Next step
 
 Build option 1 for the dense body, measure on the EPYC 7763 at 128 bits (`benchmark.yml`, extra
 Java option `-XX:MaxVectorSize=16`), and decide the masked body by that run; ask for option 3's
 word if the null density cannot reach 3 times the row path. The same limit holds for every other
-fused kernel that uses a mask at two 64-bit lanes on AVX2: a census of them is a candidate row.
+fused kernel that uses a mask at two 64-bit lanes on AVX2: the width audit (rows 374 and 376) already holds the per-cell census, so check it before filing one.
+
+## 8. Sequencing
+
+One part: the fix (option 1 for the dense body, or option 3 by the owner's word), after a model of
+two-lane `min` and `max`. Nothing here is built.
+
+## 9. Outcome
+
+19 December 2026: the cause is named (section 3) from a reproduction at the EPYC's level, the
+class dump, `PrintInlining` and `PrintIntrinsics` of the dense loop and HotSpot's source; the
+null case's share, the allocation count and the Arm reading are not measured. No code changed.
