@@ -854,7 +854,16 @@ public sealed interface VarkaEmitOption
       // it, so no general draw has it; the tests build a shape with a lookup and set it.
       new Choice<>("tableLookup", Reason.MACHINE, TableLookupForm.class, TableLookupForm.AUTO,
           VarkaEmitOptions::tableLookup, Builder::tableLookup, new ChoiceTag("tableLookup="),
-          Optional.of(TableLookup.class)));
+          Optional.of(TableLookup.class)),
+      // Intel's sin and cos as ports (VARKA-774): IR nodes in place of the per-lane Math call,
+      // Math's bits either way on an x86 JDK 25 whose start-up probe agrees. The compiler reads
+      // each where it builds the function's MathUnary. Off until row 774 measures the default.
+      new Flag("mathPortSin", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortSin, Builder::mathPortSin,
+          new FlagTag("portSin", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      new Flag("mathPortCos", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortCos, Builder::mathPortCos,
+          new FlagTag("portCos", true), Subject.DEFAULTS, Optional.of(MathUnary.class)));
 
   /** The option with this name. */
   static VarkaEmitOption named(String name) {

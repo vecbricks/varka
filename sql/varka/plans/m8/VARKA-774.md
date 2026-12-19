@@ -285,8 +285,9 @@ is merged (#2152), so the table node exists. Each part's branch line reads ``**B
   (`sql/varka/ADDING_AN_OPTION.md` step 5), tests 1 to 5 with vfdlibm#220 as the oracle beside
   `Math`. About 560 counted lines (the ports 220, the options and registry lists 80, the tests
   260). Large. Branch `varka-774a2-sin-cos`. Waits on 774a1 and vfdlibm#220.
-  **Its first vector gate, before anything else is measured:** bit identity with `Math` and zero
-  allocation per batch, under `isa=avx2` as well as the defaults. The headline host, the EPYC
+  **Its first vector gate, before anything else is measured:** bit identity with `Math` (the zero-allocation
+  half of this gate moved to row 795 on 18 December, see section 9), under `isa=avx2` as well as
+  the defaults. The headline host, the EPYC
   7763, has no AVX512DQ, where a `D2L` in the reduction boxes, which sank #2166's dispatch; the
   reduction's `N` (`x = N*(pi/32) + r`, `|N|` at most about 917,000 for `|x| < 90112`) therefore
   takes an int conversion (`D2I`), never `D2L`, and the gate fails the port that boxes.
@@ -352,5 +353,67 @@ twice); the script's check against `cos` and `sin` of `j*pi/32` found it.
 takes the first's). The committed results files keep 0.3.2 in their names and labels. This is the
 follow-up the vfdlibm side of the order in section 8 waited on; 774a2 now has its oracle.
 
-Not built: parts 774a2 to 774d. Section 6.1's predictions are scored here by 774c and 774d after the
+Not built: parts 774b to 774d. Section 6.1's predictions are scored here by 774c and 774d after the
 runs, and nothing above is rewritten to match them.
+
+*16 December 2026, part 774a2 built* (branch `varka-774a2`, on `varka-774a1`): the two ports behind
+`mathPortSin` and `mathPortCos`, off by default until 774d. What exists:
+
+* `VarkaMathIntelSinCos`, the IR port and its scalar twin (the operation order of the `.S` files,
+  which the start-up probe holds to `Math`); `VarkaMathPort.sin` and `cos`, and
+  `answersSparksCall(SIN|COS)` true only on an x86 JDK 25 whose probe found no difference, so the
+  flags decline on aarch64 and on any other JDK by the existing gate. `sec` and `csc` ride the
+  same ports (`reciprocal` in `VarkaMathCompiler`).
+* The shape: the reduction `N` is one `D2I` and its double one `I2D` (no `D2L`); the index is
+  `NarrowLane(AND(WidenLane(N), 63))` (for `cos`, `N + 16` before the mask), shared by four
+  `TableLookup`s of 64 entries (the table's four columns), so `TableLookup.indexIsTotal` holds and
+  `VarkaTableLookup` decides the gather (AUTO). The tiny arms are blends; the root is `MathFinish`
+  by `Math.sin` or `Math.cos` on `|x| >= 90112`, NaN and the infinities.
+* **A correction to 3.1 and the probe's comment:** `s_sin.S` splits its tiny arms on the exponent
+  field being zero (`shrl $20; cmpw $3325`), that is `|x| < 2^-1022`, not on a top word of zero:
+  subnormals up to `0x000FFFFFFFFFFFFF` take `x * 0.111...1`.
+* The oracle is `Math` on x86 and the scalar twin. vfdlibm 0.3.2, which Varka pinned when this
+  part was built, has no `IntelSinCos`; the pin has since moved to 0.3.3 (above), and
+  `IntelSinCos` joins the tests and the benchmark's vfdlibm arm in a follow-up.
+* Registered op counts (3.8), `dev/varka_emit.sh` at 4 lanes: `sin` is 99 IR lines (finish
+  included) and `cos` 93, each with four 64-entry lookups and six conversions; the dense loop
+  method is 1,137 bytes for `sin` and 1,071 for `cos`, the masked one 1,359 and 1,244, with 84
+  and 78 `DoubleVector` calls, and the class's `<clinit>`, which fills the four tables, is 1,684.
+  Each method is far under the 8,000-byte budget at 2, 4 and 8 lanes in both lookup forms (the
+  largest, `sin` at 8 lanes with per-lane loads, 1,937). A body carries 107 vector call sites
+  against the call-site budget of 93, so C1 refuses it: a fact for 774b and 774d.
+* Size: this part is about 1,000 counted lines, over the 600 aimed at (the licence headers of the
+  Intel-derived file and the gate suite); a split would put the flags after the port.
+* The gather's `int[]` index spill was a new array a body call (96 to 256 bytes a batch); it is
+  now one array a thread (`VarkaScratch.lookupSpill`), so a warmed batch allocates 0 bytes, which
+  `VarkaTableLookupSuite` asserts (`VarkaSinCosPortSuite`'s test moved to row 795, section 9). That change to row 772's lowering is
+  its own branch, `varka-772-spill`, between 774a1 and this part.
+* The template warm-up gained `IntVector.intoArray` (the spill), the indexed
+  `DoubleVector.fromArray` (the gather) and `DoubleVector.zero` (the per-lane form's start):
+  `VarkaWarmupReachSuite` named the first two at 0 calls in the Build of #2248.
+  The gather alone released `VarkaKernelWarmupSuite`'s wide shape in #2248's Build: on the laptop
+  the shape was released in every probe with the gather (sbt twice, direct probes at 16, 32 and
+  64 bytes) and compiled in the two runs without it, with or without the spill and the zero.
+  Its half-width index class is a second receiver class in the shared int templates. The warm-up
+  now calls the gather at the preferred width and at 128, 256 and 512 bits, three or more index
+  classes on every host (the 64-bit species builds no index vector), and the shape compiled in
+  every probe at the three widths and in the three suites' sbt run
+  (`VARKA-389.md` 8.4a is the mechanism's family).
+
+*18 December 2026, the warmed sin and cos allocation test moved to row 795.* By the owner's word
+of 18 December (as for #2230's and #2233's tests), `VarkaSinCosPortSuite`'s "a warmed sin or cos
+kernel allocates nothing a batch, on rows of the window and on rows with a call" is out of 774a2
+and owned by row 795. It is kept at commit `35dd8c6ca51`, in
+`sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaSinCosPortSuite.java`
+(the test `allocatesNothing` and its helper `allocatedPerRow`, with the `EVERY_ROW_SPECIAL` shape).
+The evidence is option matrix run 50300921207 (vecbricks/varka), bin b004, configuration
+`denseValidityOnce=false,validityByBitmap=false,validityOrFirst=false` on an EPYC 9V74 at 512 bits:
+"SIN WINDOW: 160000 bytes over 2000 batches of 1024 rows, 0.078125 a row
+(conversionsFallBack=true)". That is a fixed 80 bytes a batch, the per-batch `MemorySegment`
+residue that row 795 owns, not the port. The "zero allocation per batch" gate in the part's
+description above and the sentence in the 774a1 outcome that `VarkaSinCosPortSuite` asserts it
+are therefore row 795's to close; the suite's other tests are unchanged.
+Only the `SIN WINDOW` result of that run is recorded here: the every-row-special shape's result is
+not, so the per-lane-call lanes of sin and cos have no allocation guard until row 795 restores the
+test. Row 795's text does not yet list it among its held-back tests; its next edit adds
+`VarkaSinCosPortSuite.allocatesNothing`, kept at `35dd8c6ca51`, and counts it in "Done when".

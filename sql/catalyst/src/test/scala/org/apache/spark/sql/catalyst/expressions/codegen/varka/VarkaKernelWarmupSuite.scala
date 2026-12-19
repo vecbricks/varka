@@ -220,6 +220,9 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
     // C2's cutoff and was released at the deadline on every machine (`VARKA-389.md` 8.4a). The
     // probe's wide shape is the benchmark's at sixteen entries, four groups of four outputs; the
     // JVM is the probe's own, so no earlier suite can have warmed the templates first.
+    // The template warm-up's table-lookup gathers (VARKA-774) are what this shape guards: its
+    // `gathers` calls the gather at three widths beside the preferred one, and a gather at the
+    // preferred width alone released this shape (`VARKA-774.md`, 774a2's notes).
     val run = warmUpInFork(Nulls.SOME_NULLS, wide = true)
     assumeOneSpecies(run.support)
     assume(run.support("sampler") == "true", "thread allocation accounting unavailable")
