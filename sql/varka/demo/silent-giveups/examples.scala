@@ -41,7 +41,7 @@ show("max of a string plans a sort aggregate, outside any stage",
   "select g, max(s) AS last_s from t group by g")
 show("map_filter has no generated code: its projection leaves the stage",
   "select id, map_filter(m, (k, v) -> v > 10) AS big from t")
-show("transform has none in 4.2 either (SPARK-37019 adds it in 4.3.0)",
+show("transform has generated code in 4.3.0 (SPARK-37019): its projection stays in the stage",
   "select id, transform(array(id, id + 1), x -> x * 2) AS twice from t")
 
 val cheap99 = (1 to 99).map(k => s"id + $k AS c$k").mkString(", ")
