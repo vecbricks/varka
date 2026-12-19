@@ -1426,6 +1426,11 @@ that read `childrenOf` accept one until the analysis refuses it by name, which i
 node and the cost of a node that no tree holds; and the lane-type recipe emits the word that
 projects the pair, since a pair is no root.
 
+**The owner's answers (20 December 2026).** By the owner's answers 19(b) and 20(a) of 20 December
+2026: CI proves this part (19(b)), and the `guardScratch` and CSE exemptions and the per-word
+entries of `Analysis.refusals` stay on the words in this pull request (20(a)); moving them to the
+pair, which re-keys the dozen refusal consumers, is a later part only if the owner wants it.
+
 **Proof, owed to CI** (the builder ran nothing): `emitted_bytes.json` and `coverage.json`
 unchanged after `dev/varka_regen_generated.sh --all`; `VarkaDecimalWordSuite`,
 `VarkaDecimalPairSuite`, `VarkaTwoLaneConditionSuite`, `VarkaEmitterBudgetSuite`,
