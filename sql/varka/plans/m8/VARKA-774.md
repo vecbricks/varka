@@ -400,6 +400,47 @@ runs, and nothing above is rewritten to match them.
   every probe at the three widths and in the three suites' sbt run
   (`VARKA-389.md` 8.4a is the mechanism's family).
 
+*16 December 2026, part 774c built* (branch `varka-774c`, on `varka-774a2`): the harness arms,
+no committed run yet (the EPYC runs are dispatched on the pull request, `774c-dispatch.txt`).
+
+* `VarkaHyperbolicPortBenchmark` gains `SIN` and `COS` as its fifteenth and sixteenth `Fn` (seeds
+  14 and 15; no earlier function's draw moves): Spark's `Sin` and `Cos`, the per-lane `Math` call
+  kernel and the port (`VarkaMathPort.sin` and `cos`), with `Math` as the oracle in place of
+  `StrictMath` (on x86 JDK 25 `Math.sin` is Intel's stub) and no vfdlibm arm (vfdlibm 0.3.3's
+  `IntelSinCos` is not wired in). The four classes are `ordinary x in [-10, 10)`, the window
+  `[-90112, 90112)` (every lane on the main path), one row in 64 special and every row special,
+  a special lane being tiny, subnormal, zero, a window edge, `|x| >= 90112`, NaN or an
+  infinity. Every arm is held to `Math` bit for bit after the settle and before timing, and each
+  arm's allocation in a pass is printed, as for the other functions. The function filter
+  `-Dvarka.bench.functions=` (VARKA-760b's, on master) limits a run to `sin,cos`.
+* `VarkaStackSweepBenchmark` sweeps `sin` and `cos`, port and call, beside its control on the
+  three classes 12.6 reads (ordinary, one in 64 special, every row special:
+  `VarkaHyperbolicPortBenchmark.sinCosRuleInputs()`), and the rule's inputs section gives the
+  call's median over the port's for each.
+* `VarkaHaversineBenchmark` gains the Intel ports (`withMathPortSin` and `withMathPortCos` on)
+  with the `atan2` call, with the `atan2` port, with the `atan2` call under `stripCalls`, and the
+  all-port kernel at a 256-bit species on a host wider than 256 bits. An arm is taken only where
+  no `sin` or `cos` call is left in the compiled tree, and is held to vanilla Spark's raw bits.
+
+Read off the dry runs (laptop, 256 and 512 bits; not measurements):
+
+* Every `sin` and `cos` arm is bit-identical to `Math` on all four classes, and the haversine
+  kernel with the `sin` and `cos` ports and the `atan2` call is bit-identical to Spark on both
+  classes. Allocation in a warmed pass: 0 bytes for Spark, the call kernel and the port on the
+  ordinary and window classes, **but the port allocates 33 to 36 MB a pass at 256 bits (24 to
+  26 MB at 512) on the one-in-64 and every-row-special classes**, which hold `Math` finish
+  lanes: the blended finish boxes on a vector with a flagged lane. That is what 774b's shape
+  dispatch is for, and 774d's rule would fail the port on those classes until it lands.
+* Risk 3 came true: the kernel with all five ports (four `sin` and `cos`, one `atan2`) is
+  9,570 bytes in its masked loop, over the 8,000-byte method budget, so the compile keeps the
+  `atan2` call and the all-port haversine arms are left out with a note. The arms that run are
+  the `sin` and `cos` ports with the `atan2` call; the prediction of 24 to 40 ns for all ports
+  cannot be measured before row 776.
+* The `stripCalls` arms (existing and new) were not taken in the dry run (scratch of 0 bytes a
+  row on this base), so they are left out there as well.
+
+Section 6.1's predictions stay unscored until the runs are committed.
+
 *18 December 2026, the warmed sin and cos allocation test moved to row 795.* By the owner's word
 of 18 December (as for #2230's and #2233's tests), `VarkaSinCosPortSuite`'s "a warmed sin or cos
 kernel allocates nothing a batch, on rows of the window and on rows with a call" is out of 774a2
