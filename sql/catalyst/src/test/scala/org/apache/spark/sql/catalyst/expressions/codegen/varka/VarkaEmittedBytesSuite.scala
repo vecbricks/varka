@@ -1070,7 +1070,7 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
       val options = a.arm(VarkaMatrix.base)
       VarkaMatrixRuns.emissionKey(options) != options
     }
-    assert(folded.map(_.name).toSet === Set("useAVX=0", "useAVX=1"))
+    assert(folded.map(_.name).toSet === Set("useAVX=1"))
     folded.foreach { a =>
       val key = (o: VarkaEmitOptions) => VarkaMatrixRuns.emissionKey(a.arm(o))
       widths.foreach { w =>
@@ -1084,6 +1084,12 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
       assert(armDigest(_.withUseAVX(level), w) !== armDigest(identity, w),
         s"useAVX=$level emits the defaults' bytes at $w lanes")
     }
+    // Level 0 keys apart from level 2 by the table reads: a gather needs AVX2 (VARKA-774), so
+    // below it a TableLookup is one load a lane, and the oracle holds such rows.
+    assert(widths.exists(w =>
+      armDigest(_.withUseAVX(VarkaMatrixRuns.NO_GATHER_USE_AVX), w) !==
+        armDigest(_.withUseAVX(level), w)),
+      s"useAVX=0 emits level $level's bytes at every width")
     // Level 3 keys apart from the unknown level by the BIGINT conversions to and from the
     // floating lanes it admits. The oracle holds such rows (VARKA-343, part 343L), which the
     // unknown level records as refused, so the two emit the same bytes over the shapes both
