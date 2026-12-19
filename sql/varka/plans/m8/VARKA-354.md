@@ -209,7 +209,7 @@ Pull requests, each under 1000 counted lines:
 
 ## 9. Outcome
 
-*Filled at the close.* A dated pre-close audit and the drafts of the changelog entry, row 354's
+*Filled at the close; the gates' state on 19 December 2026 is in section 12.* A dated pre-close audit and the drafts of the changelog entry, row 354's
 text, the README lines and the `varka-m8` tag message are in
 `results/VARKA-354-close-audit.md` (16 December 2026, master `7f5d1ed5136`); it also lists the rows
 whose text is stale, the rows still open that no gate names, and the owner's questions.
@@ -273,6 +273,22 @@ written (prediction 6.1 (1) is scored at the close, not rewritten).
 On 18 December 2026 the census on master reads 131 entries fused for every admitted type and 683
 pairs, against the 120 and 658 of item 1: met, and row 751 is done (#2216). The gates left are 342
 (the `dt / x` part, 342r), 343 (343b2m's scoring run), 552, 774, 355 and 354.
+
+**State on 19 December 2026**, each gate as recorded (merge dates from GitHub, UTC):
+
+| gate | state | PR | still owed |
+|---|---|---|---|
+| census build list (item 2) | done: 131 entries, 683 pairs against 120 and 658 | #2255, #2231 | rerun on the tagged commit (step 3) |
+| 751 | done | #2216, 17 December | nothing |
+| 552 | done | #2269, 19 December (chain sets A to D against stock 4.3.0, README requoted); row 799 filed from it | nothing for the gate |
+| 342 | `dt / x`, `dt / f` done | #2258, 19 December | Owed: 342r's four EPYC 7763 results (partly in), then row 342 reads Done |
+| 343b2p, 343b2m | done; rule 4.4 scored, `wideConversionForm` defaults to `MAGIC` | #2225, #2239, #2261 | nothing |
+| 343b3, 343r | 343b3 merged (#2264, 19 December); 343r's cast and wide runs merged (#2267, 19 December); rows 798 filed | #2264, #2267 | Owed: 343r's two floating-baseline runs and the scoring of 4.3's FLOAT to DOUBLE and DOUBLE to BIGINT cells; owner question Q1 (do they gate?) is open |
+| 774 | open | #2271 (774a2) | Owed: 774c, 774b (#2248), runs, 774d, the reruns |
+| 782 | open | none | Owed: the haversine post after 774d |
+| 355 | open | none | Owed: the post sources, numbers last |
+
+#2241 (784c) is open and gates nothing. Row 354 stays **Started**.
 
 **What the rows held by branches in flight need** (as of 16 December; on 18 December 751 and 342e are merged, so
 only 342's `dt / x` part and 782 are still pending), written here because this change does not edit
