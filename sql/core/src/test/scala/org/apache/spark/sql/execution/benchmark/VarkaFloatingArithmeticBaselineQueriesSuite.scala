@@ -129,10 +129,9 @@ class VarkaFloatingArithmeticBaselineQueriesSuite extends QueryTest with VarkaSh
     withTable {
       val view = VarkaFloatingArithmeticBaselineBenchmark.VIEW
       forEachTwoLaneRefusal { declines =>
-        // Every section is NONE, so a check that could not see a Varka node anywhere would pass
-        // each of them; a comparison of the two DOUBLE columns fuses with the refusal off, and
-        // fails such a check here. A filter driven at the DOUBLE lane is what the refusal
-        // declines, so the same filter with it on proves the setting took effect.
+        // A probe that the check sees a Varka node at all: a comparison of the two DOUBLE
+        // columns fuses with the refusal off. A filter driven at the DOUBLE lane is what the
+        // refusal declines, so the same filter with it on proves the setting took effect.
         assert(VarkaSqlBenchmarkBase.fusedPlan(varkaSpark, s"SELECT x FROM $view WHERE x < y")
           .isPresent === !declines)
         for (s <- VarkaFloatingArithmeticBaselineBenchmark.sections().asScala) {

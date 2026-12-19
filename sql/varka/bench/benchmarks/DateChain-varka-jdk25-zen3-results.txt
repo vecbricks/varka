@@ -1,0 +1,159 @@
+label:          varka-jdk25-zen3
+spark:          5.0.0-SNAPSHOT
+commit:         689e1f8ddcc
+cores:          1
+datapath:       90.5 lane-ops/ns at 256 bits, 90.4 at 512 bits, ratio 1.00
+canary:         OFF
+host:           runnervmee2he
+spark home:     /home/runner/work/varka/varka
+run:            https://github.com/vecbricks/varka/actions/runs/50307518212/attempts/9
+date:           2026-12-18T17:00:49Z
+jdk:            OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS
+kernel:         7.0.0-1024-azure
+cpu:            AMD EPYC 7763 64-Core Processor
+cpu flags:      avx avx2
+MaxVectorSize:  32
+power:          governor=n/a epp=n/a
+load at start:  1.18
+rows:           200000000
+partitions:     1
+cache:          1 of 1 partitions cached, 4.6 GiB in memory, 0.0 GiB on disk, Memory Deserialized 1x Replicated
+input:          cache
+table columns:  all (6)
+benchmark:      chains
+shard:          0/1
+entries:        12
+methodology:    5+ iterations over 2s windows after 2s warm-up; wall time by nanoTime, executor time as the sum of TaskMetrics.executorRunTime over the iteration
+
+make_ym_interval(year(add_months(last_day(date_add(d, i)), i) + ymy), month(d + ymm) + i) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                                           3687           3777          74         54.2          18.4       1.0X
+
+make_ym_interval(year(add_months(last_day(date_add(d, i)), i) + ymy), month(d + ymm) + i) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                                                          3609           3674          53         55.4          18.0       1.0X
+# plan: projection, columnar consumer Varka (kernel 120000 batches, fallback 0)
+# checksum: projection rows=200000000 nonnull=193548387 fold=96272031877551896
+# fixed share (wall - executor) / wall: projection, columnar consumer 2.1%
+
+datediff(add_months(last_day(date_add(d, i)), i) + ymy, last_day(d + ym)) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                           3483           3516          21         57.4          17.4       1.0X
+
+datediff(add_months(last_day(date_add(d, i)), i) + ymy, last_day(d + ym)) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                                          3429           3450          13         58.3          17.1       1.0X
+# plan: projection, columnar consumer Varka (kernel 120000 batches, fallback 0)
+# checksum: projection rows=200000000 nonnull=193548387 fold=96132947400630858
+# fixed share (wall - executor) / wall: projection, columnar consumer 1.5%
+
+weekofyear(add_months(last_day(d + ymm), i) + ymy) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                    3695           3715          13         54.1          18.5       1.0X
+
+weekofyear(add_months(last_day(d + ymm), i) + ymy) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                   3649           3659           9         54.8          18.2       1.0X
+# plan: projection, columnar consumer Varka (kernel 120000 batches, fallback 0)
+# checksum: projection rows=200000000 nonnull=193548387 fold=87040356186502547
+# fixed share (wall - executor) / wall: projection, columnar consumer 1.3%
+
+quarter(add_months(last_day(date_add(d, i) + ym), i) + ymm) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                             3506           3509           2         57.0          17.5       1.0X
+
+quarter(add_months(last_day(date_add(d, i) + ym), i) + ymm) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                            3449           3457           6         58.0          17.2       1.0X
+# plan: projection, columnar consumer Varka (kernel 120000 batches, fallback 0)
+# checksum: projection rows=200000000 nonnull=193548387 fold=93189348560310836
+# fixed share (wall - executor) / wall: projection, columnar consumer 1.6%
+
+quarter(next_day(add_months(last_day(date_add(d, i)), i) + ymy, 'MONDAY')) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                            2716           2740          35         73.6          13.6       1.0X
+
+quarter(next_day(add_months(last_day(date_add(d, i)), i) + ymy, 'MONDAY')) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                                           2666           2675          14         75.0          13.3       1.0X
+# plan: projection, columnar consumer Varka (kernel 120000 batches, fallback 0)
+# checksum: projection rows=200000000 nonnull=193548387 fold=92153938097517986
+# fixed share (wall - executor) / wall: projection, columnar consumer 1.9%
+
+dayofyear(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                          2720           2741          17         73.5          13.6       1.0X
+
+dayofyear(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                         2675           2692          15         74.8          13.4       1.0X
+# plan: projection, columnar consumer Varka (kernel 120000 batches, fallback 0)
+# checksum: projection rows=200000000 nonnull=193548387 fold=99686818179178261
+# fixed share (wall - executor) / wall: projection, columnar consumer 1.7%
+
+dayofyear(add_months(last_day(date_add(d, i)), 1) + ymy) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                          2614           2631          19         76.5          13.1       1.0X
+
+dayofyear(add_months(last_day(date_add(d, i)), 1) + ymy) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                         2569           2582          14         77.9          12.8       1.0X
+# plan: projection, columnar consumer Varka (kernel 120000 batches, fallback 0)
+# checksum: projection rows=200000000 nonnull=193548387 fold=84255866168925767
+# fixed share (wall - executor) / wall: projection, columnar consumer 1.7%
+
+month(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                      2574           2588          20         77.7          12.9       1.0X
+
+month(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                     2531           2544          19         79.0          12.7       1.0X
+# plan: projection, columnar consumer Varka (kernel 120000 batches, fallback 0)
+# checksum: projection rows=200000000 nonnull=193548387 fold=102827745809765773
+# fixed share (wall - executor) / wall: projection, columnar consumer 1.7%
+
+year(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                     2653           2669          16         75.4          13.3       1.0X
+
+year(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                    2614           2624          14         76.5          13.1       1.0X
+# plan: projection, columnar consumer Varka (kernel 120000 batches, fallback 0)
+# checksum: projection rows=200000000 nonnull=193548387 fold=98660467404233529
+# fixed share (wall - executor) / wall: projection, columnar consumer 1.5%
+
+year(add_months(last_day(date_add(d, i) + ym), i)) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                    2597           2605          10         77.0          13.0       1.0X
+
+year(add_months(last_day(date_add(d, i) + ym), i)) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                   2555           2561           5         78.3          12.8       1.0X
+# plan: projection, columnar consumer Varka (kernel 120000 batches, fallback 0)
+# checksum: projection rows=200000000 nonnull=193548387 fold=98610478820947718
+# fixed share (wall - executor) / wall: projection, columnar consumer 1.6%
+
+dayofweek(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                          2491           2510          22         80.3          12.5       1.0X
+
+dayofweek(add_months(last_day(date_add(d, i)), i) + ymy) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                         2444           2452          12         81.8          12.2       1.0X
+# plan: projection, columnar consumer Varka (kernel 120000 batches, fallback 0)
+# checksum: projection rows=200000000 nonnull=193548387 fold=87160644445349597
+# fixed share (wall - executor) / wall: projection, columnar consumer 1.9%
+
+datediff(add_months(last_day(date_add(d, i)), i) + ymy, d) over 200000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                            2439           2459          33         82.0          12.2       1.0X
+
+datediff(add_months(last_day(date_add(d, i)), i) + ymy, d) over 200000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+projection, columnar consumer                                                                           2398           2400           2         83.4          12.0       1.0X
+# plan: projection, columnar consumer Varka (kernel 120000 batches, fallback 0)
+# checksum: projection rows=200000000 nonnull=193548387 fold=96381186610019002
+# fixed share (wall - executor) / wall: projection, columnar consumer 1.7%
+

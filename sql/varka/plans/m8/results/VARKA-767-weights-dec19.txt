@@ -1,0 +1,39 @@
+Row 767: the Varka suite weights refreshed again, 19 December 2026.
+
+Runs used: MaxGekk/spark, workflow build_main.yml, all green, artifacts
+varka-scoped-junit-<module>-<i>of<n>, all seven jobs present, 267 suite reports each:
+  50426394263  19 December 2026, 01:37 UTC      branch varka-343b3-time-seconds
+  50435116562  19 December, 03:01 UTC               branch varka-359c-lanes16
+  50446199569  19 December, 04:58 UTC               branch varka-342-dtdiv
+  50457228851  19 December, 06:58 UTC               branch varka-342-dtdiv
+  50461427537  19 December, 07:45 UTC               branch varka-343r-results
+  50473515750  19 December, 09:58 UTC               branch varka-552b-results
+
+Command:
+  dev/varka_suite_shards.py --update-weights sql/varka/ci/suite-times.tsv <one directory a run>
+
+A suite now takes the median of the runs. Not recorded: the runner class each job drew
+(m10/VARKA-516.md step (a) asks for weights from EPYC 7763 jobs alone); the median reduces
+the runner's effect and does not remove it.
+
+The suites that swing most, seconds over the six runs in the order above:
+  VarkaSparkFuzzSuite               1201 1895  997 2568 1252 3078   median 1573.6 (always sql 3)
+  VarkaCoverageHarnessSuite         3247 2433 3183 1921 2352 2457   median 2444.8 (sql 1)
+  VarkaWidthAuditSuite              1490 1297 1716 1977 1279 1623   median 1556.4
+  VarkaMathExactSuite                659  582  628  623 1048  796
+  VarkaDecimalBaselineQueriesSuite   979  932 1140 1305  959 1259
+
+Head start: unused. "Varka option matrix classes" is its own job (3-4 minutes); sql 1 runs
+no extra step.
+
+Job loads, seconds of JUnit time, the six runs' measured suite times placed by each plan, mean
+over the runs:
+  sql       old file  2737 2099 2932   mean of the slowest 3357
+  sql       new file  2599 2690 2479   mean of the slowest 3180
+  catalyst  old file  2161 1972 2044 1715   mean of the slowest 2356
+  catalyst  new file  1947 2036 1955 1955   mean of the slowest 2148
+Planned loads: sql 1788 x3 -> 2445 2411 2411; catalyst 1725 x4 -> 1922 x4.
+Weights from five runs placed against the sixth, each left out in turn: mean slowest sql 3304,
+catalyst 2216.
+
+VarkaCoverageHarnessSuite alone is 2444.8 s, the sql floor: no placement goes below it.

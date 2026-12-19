@@ -1492,6 +1492,25 @@ twelve cells at 128, 256 and 512 bits, all 36 intrinsic with no allocation, and 
 else but the host's JDK build string (25.0.5.0.3 to 25.0.5.1). Prediction 4.2, laptop half:
 held. The census workflow on the EPYC 7763 and the Neoverse N2 is owed, its half of 4.2 with it.
 
+### 342f as built (16 December 2026)
+
+Part 342f is the day-time quotient the sheet's 342q left over: 342q built `ym / x` only. Branch
+`varka-342-dtdiv`, over master after 342e (#2223): `dt / x` and `dt / f` fuse at every named emit level and
+decline at the unknown one, as `dt * x` does. `dayTimeDivide` hands a FLOAT or DOUBLE divisor to
+`floatingQuotient` over the long lane (`DIV` in `FAIL`: a zero divisor of either sign declines, so
+the row engine raises `INTERVAL_DIVIDED_BY_ZERO`); `floatingDecline` admits `DivideDTInterval`.
+Spark's `IntervalMathUtils.divide(micros, Double)` is `roundToLong(micros / num, HALF_UP)` after
+`checkDivisor(num == 0)`, a quotient past the long being
+`INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION` and a NaN quotient Guava's bare error. Two coverage
+rows (`dt / x`, `dt / f`) whose domain is `dtQuotientDomain`, the product's shape over
+`try_divide` (the count's whole-seconds bound first and alone), the census claim `dt_div_num` over
+`float` and `double`, `VarkaFloatingLaneSuite`'s zero, past-the-long and fitting divisors in both
+modes at level 2, and the compiler suite's levels. The emitter suite already ran both day-time
+forms (`checkDayTime`). Added 18 December 2026, after merging master (342e's review fixes, #2223):
+the `dt / x` sections of `VarkaFloatingArithmeticBaselineBenchmark` are `WHOLE` at emit level 2 by
+their settings; the unknown-level decline test of the session suite now also assumes an unknown
+level, as the product's does. 342r measures them.
+
 ### 5.6 Step 4's second piece, the interval forms (20 November 2026)
 
 On part `varka-342d-interval-scaling`, cut from `varka-342c-census` (`c7b2d46faaa`) with
@@ -1677,7 +1696,7 @@ at every named emit level by `floatingProduct` over the long lane, and decline a
 level (343L's known limit). `dayTimeMultiply` hands a floating factor to `floatingProduct`;
 `floatingDecline` admits `MultiplyDTInterval`; `VarkaEmitterIntervalScaleSuite` gains
 `dayTimeAtAvx2`; two coverage rows (`dt * x`, `dt * f`) and the census claim
-`dt_times_num` over `float` and `double`. The quotients stay declined (342q).
+`dt_times_num` over `float` and `double`. The day-time quotient is 342f's.
 
 Updated 16 December 2026, after 343b2b (#2193) merged: the branch is `varka-342e-dt-product`, merged
 with master. It uses the merged `D2L` and `L2D` as they are, with no copy of its own; under
@@ -1687,6 +1706,52 @@ and the product's inside `VarkaMatrixRuns.intervalSecondsBound` (swapped per run
 cast's bound is), each row judged by its own values, so `arrowBatchSize=1` holds. The count's
 bound stands alone first, since the L2D tests a valid count whatever the factor holds.
 `VarkaGuardSpecs` gained the bounded `L2D`'s window as a guard spec.
+
+### 342r results (19 December 2026, 256 bits; the 128-bit arithmetic run owed)
+
+Runs on the EPYC 7763 runners (`cpu: AMD EPYC 7763 64-Core Processor`), `benchmark.yml` on
+master, no `pr` input, `-Dvarka.baseline.fuseCheck=false` on each (master declares `dt / x`
+`WHOLE` since #2258, so the check held either way). The provenance of
+`VarkaFloatingArithmeticBaselineBenchmark` at 256 bits: run 50474227531, commit `2af48c4cd1f`;
+of `VarkaFloatingBaselineBenchmark`: 256 bits run 50463610847 (commit `225b3fff37a`, the merge
+of #2258), 128 bits (`-XX:MaxVectorSize=16`) run 50467253821 (commit `2af48c4cd1f`). Rates are
+M rows/s and "x" is "varka on" over the row path in the same file, no nulls.
+
+- **Section 4, prediction 3 (the chain, 256 bits at least 4x, 128 bits at least 2x): right.**
+  256 bits: the `DOUBLE` chain 93.5 against 18.0 (10.7 against 55.5 ns a row), 5.2x; the `FLOAT`
+  chain 172.9 against 19.7 (5.8 against 50.6 ns), 8.8x. 128 bits: `DOUBLE` 82.2 against 17.1
+  (12.2 against 58.5 ns), 4.8x; `FLOAT` 140.6 against 17.4 (7.1 against 57.5 ns), 8.1x. The
+  row path against the 57.9 and 57.3 ns of the prediction: `DOUBLE` 55.5 (-4%), `FLOAT` 50.6
+  (-12%, past 10%: the row path ran faster than at registration, so the 8.8x is against a
+  quicker control than the prediction's). One in ten null: 6.6x and 8.8x at 256 bits, 6.0x
+  and 7.9x at 128.
+- **Section 4, prediction 4 (a column division and `sqrt`, 256 bits at least 3x): right at 256
+  bits; the 128-bit half is owed** (its run, `VarkaFloatingArithmeticBaselineBenchmark` at
+  `-XX:MaxVectorSize=16`, failed its CPU probe on an EPYC 9V74 in run 50469877266). 256 bits: `x / y` LEGACY 67.3 against 18.4 (14.9 against 54.2 ns), 3.6x;
+  ANSI 74.1 against 19.8 (13.5 against 50.5 ns), 3.7x; `sqrt(abs(x))` 119.8 against 26.5 (8.4
+  against 37.8 ns), 4.5x. The division is the nearest to its bound (3.6x against 3).
+- **A.7 (2), `ym * x` at least 2x and `dt / x` at least 1.5x at 256 bits: right.** `ym * x`
+  111.3 against 20.3 (9.0 against 49.2 ns), 5.5x; `dt / x` 103.5 against 18.6 (9.7 against
+  53.7 ns), 5.6x, both far over the bounds (one in ten null: 5.8x and 4.1x).
+- **A.7 (3) (both within 0.7 to 1.5x at 128 bits) and the two-lane rule (`ym * x` at 128 bits
+  under the row path: file the row): owed** with the 128-bit arithmetic run; nothing is
+  decided from a missing file. The committed 128-bit arithmetic files stay the October ones,
+  from before the forms fused (about 1.0x everywhere), until that run is committed. A.7 (1) and (4) are not read from these files.
+- **The other sections of the arithmetic file at 256 bits, no prediction:** `x / 3.0D` 105.1
+  against 25.6 (4.1x), `try_divide` 106.9 against 20.8 (5.1x), `-x` 141.5 against 27.7 (5.1x),
+  `signum` 141.0 against 27.3 (5.2x), `degrees` 150.9 against 27.7 (5.4x). The row paths moved
+  -0.2% to +5.5% against master's files, except `dt / x` with no nulls at +17.5% (a rate; the section
+  was a row path on both arms before #2258, so "varka on" went from 15.7 to 103.5).
+- **Against master's files** (`varka_bench_diff.py --git master --control "spark row path"`):
+  the arithmetic file's controls are within 12% at 256 bits (bar that `dt / x`), so its "varka
+  on" changes (+250% to +560% with no nulls) are the code's, #2258's and the earlier parts'. The
+  256-bit floating file's controls moved +4% to +17% (the chains +4% and +13%, `FLOAT` to
+  `DOUBLE` +16%, all as rates): that host's row path ran faster than the October one, so quote the ratio of
+  "varka on" over the row path in the same file, not the change. At 128 bits the controls moved
+  -4% to +10%. The 256-bit floating run's datapath control reads 47.2 / 93.0 / 90.5 (512:256 = 0.97), a host a
+  little faster than the others (45 / 90 / 90), which fits its quicker row path.
+  Not scored and unchanged from the October file: at 128 bits `x % w`, `x % 2.5`, `pmod(x, w)`
+  and `FLOAT f % wf` run at 0.1x to 0.3x of the row path, and `DOUBLE choice` at 0.6x to 0.8x.
 
 ### 5.6 Step 4's second piece, the interval forms (20 November 2026)
 

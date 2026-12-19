@@ -388,3 +388,79 @@ outputs read are committed; (b) one `stop-after=build` dispatch, then the chains
 batches (512-bit date and `TIME` chains, the 256-bit date chain, the EPYC 7763 `TIME` pair); (c)
 the README requote and the `examples.scala:44` heading from the first 4.3.0 run, with step 4's
 rule in the same pull request; (d) P1, P2 and P4 scored. P3 is row 553's, now milestone 10's.
+
+*19 December 2026, row 552, part 552b (chain results, README requote, rule).* The four chain
+sets were measured by `varka-surface-benchmark.yml` at one commit, `689e1f8ddcc`, each run
+holding all four arms in one job (`create-commit=false`; files committed by hand after their
+provenance was read). Verified in every file: `commit:`, `rows:`, `cpu:` and the datapath ratio
+identical across the four files of a set and the commit identical across the four sets; `spark:
+4.3.0` on both stock arms; the checksum lines equal across the four arms of each set.
+
+| set | run | files | CPU | rows | datapath ratio | taken |
+| :--- | :--- | :--- | :--- | ---: | ---: | :--- |
+| A, date chains | 50307440110, attempt 2 | `DateChain-*` | AMD EPYC 9V45 | 2e8 | 2.05 | 18 December |
+| B, `TIME` chains | 50307481303, attempt 7 | `TimeChain-*` | AMD EPYC 9V45 | 1e8 | 2.01 | 19 December |
+| C, date chains | 50307518212, attempt 9 | `DateChain-*-zen3-*` | AMD EPYC 7763 | 2e8 | 1.00 | 18 December |
+| D, `TIME` chains | 50307555108, attempt 1 | `TimeChain-*-zen3-*` | AMD EPYC 7763 | 1e8 | 1.00 | 18 December |
+
+2e8 rows were resident on the 7763 (set C ran at the 512-bit run's row count, so the pair
+matches). The four sets' worst per-row fixed share of a Varka row: A 3.5%, C 2.1%, D 6.2% (all
+under the bound of 5, 5 and 11), and B 11.7%. **Set B's acceptance (the owner, 19 December
+2026):** the workflow's fixed-share check failed attempt 7 because one Varka row's share is 11.7%
+against the cap of 11, and the owner accepted the set. Set B's twelve Varka rows read 5.3% (the
+`CASE WHEN time_trunc('MINUTE', t + dt) < ...` row), 8.1% (`if(l > l2, ...)`), 8.2% (`CASE WHEN l <
+l2 ...`), 8.5% (`greatest(time_diff('SECOND', ...)`), 8.6% (`time_diff('MILLISECOND', ...)`), 8.9%
+(`least(...)`), 9.0% (`minute(least(...))`), 9.0% (`time_diff('HOUR', ...)`), 9.4%
+(`second(greatest(...))`), 9.4% (`if(l IS NULL, ...)`), 11.0% (`greatest(...) - least(...)`) and
+11.7% (`hour(least(...))`); the median is 9.0%. The stock and engine-off arms of set B are all at
+or under 0.6%. A constant that inflates every arm alike drags a ratio down, so set B's wall ratios
+are the conservative reading, as the README says.
+
+Scores, from the files (the stock arm's JDK 25 wall rate, 4.3.0 against the committed 4.2.0 files
+of September; the flat threshold is 3%):
+
+- **P1 (the stock 4.3.0 ratios fall or hold, and the two baselines narrow): held in part.** On the
+  date chains the Varka-over-stock ratio holds: median 10.4x against 10.2x, per entry 9 of 12
+  within 3%, 2 fell and 1 rose by more than 3%; the baselines hold at 1.02 against 1.01 (stock over
+  engine-off, median). On the `TIME` chains every one of the twelve ratios fell (median 28.0x
+  against 32.1x; by 8% to 30% per entry) and the baselines narrowed from 0.80 to 0.98 (median
+  stock over engine-off, set B), which is the prediction. The cause is the stock `TIME` arm, 6% to
+  36% faster on 4.3.0 (median 23%), not the Varka arm (-2.1% at the median). The 256-bit date
+  chain has no 4.2.0 file to compare with (item 5 of section 0). Not isolated from the release:
+  the September files were taken on runner kernel 6.17 and these on 7.0.
+- **P2 (the `next_day` entry moves most, and the date chains' stock rate rises by no more than
+  the flat threshold on most entries): missed in its first clause, held in its second.** The
+  `quarter(next_day(...))` entry moved 0.0% (11.4 to 11.4 M rows/s). The stock arm's rate did not
+  rise on any date chain: -4.2% to +0.7%, median -0.8%, and 9 of 12 entries within 3%; the three
+  that moved 3% or more all moved down (-3.1%, -4.2%, -4.2%), none is `next_day`. SPARK-57909's
+  read-back help is not visible at this resolution.
+- **P4 (the method-size cliff's crossing is still between 48 and 52 entries): missed.** The three
+  `method_size_cliff` jobs of `varka-demo.yml` run 49878629914 (16 December, master merge commit
+  `725608719af`) failed in the step "Run the demo" on the script's `require`; the step output of
+  the JDK 21 job reads "on Spark 4.3.0 the method is 7135 bytes at 48 entries and 7799 at 52, so
+  the crossing of 8000 bytes is not between them". On 4.3.0 the crossing is above 52 entries. The
+  demo's rungs were not moved and its outputs were not committed here (the demo is not this part's
+  files); the new crossing is a finding for the script's owner.
+
+Other findings. (1) The 256-bit `TIME` chains moved: the September `TimeChain-varka-jdk25-zen3`
+file (commit `f87091eaa35`) read Varka about 4.0x over its stock arm (median 3.96); set D reads
+14.6x over 4.3.0: the Varka arm itself is 4.6 times faster than the September file, and the stock
+arms gained 20% to 28% (median, JDK 17 and JDK 25). (The 14.6x of the old README was the gain of
+Varka between the two machines, not a ratio to stock.) The README's account of a division lowering worth 4.7x between the machines
+rested on the September file and is not reproduced: A to C and B to D give the datapath section's
+new figures (date: Varka 1.80x against scalar arms 1.58x to 1.60x; `TIME`: Varka 3.01x against
+1.64x to 1.69x). Its cause is not diagnosed. (2) The 4.2.0-compiled bench driver ran the
+chain and `TIME` paths on the 4.3.0 distribution with no linkage failure (decision 7
+answered for the chains). The README keeps its two surface tables and their paragraphs on stock
+4.2.0 on purpose; row 553's re-measurement (scope item 148) requotes them. The Arm question was
+not taken: no Arm host is in this row. (3) The September Varka and engine-off chain files were
+replaced in place; the stock 4.2.0 files and the September Varka and engine-off files (in git
+history) are what the 4.2.0 comparisons above read. (4) Left to row 799, by the owner's word of 19 December 2026:
+`silent-giveups/examples.scala:44`'s `transform` heading is not rewritten (it needs the output of
+a silent-giveups run read, which this part, results and docs only, did not download), and the
+demo's `method_size_cliff.scala` `require` still refuses on 4.3.0 (P4), so `varka-demo.yml`'s three
+jobs stay red until its rungs move past 52 entries. No 4.3.0 output of either demo workflow is
+committed yet, `compiles/times-spark-4.3.0-jdk25-output.txt` included; row 799 owns them, the
+rungs (kept passing on 4.2.0, which the milestone 6 post's recipe runs) and every silent-giveups
+heading SPARK-58210 or SPARK-37019 may move.
+
