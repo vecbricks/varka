@@ -1511,6 +1511,33 @@ the `dt / x` sections of `VarkaFloatingArithmeticBaselineBenchmark` are `WHOLE` 
 their settings; the unknown-level decline test of the session suite now also assumes an unknown
 level, as the product's does. 342r measures them.
 
+### The readings 342r owed (19 December 2026, the row's close)
+
+Read on the laptop (the master of #2273 plus #2276's results), JDK 25, local; none needs a runner.
+
+- **3.2's `--asm` check: right, no `vfmadd`.** `dev/varka_emit.sh "(x * y) + z" --columns
+  x:double,y:double,z:double --asm` (hsdis from `~/hsdis`, so the log holds instructions, not a
+  hex dump), shape hash `5ce31adde78cf05e`, 50000 rounds. At the laptop's own level (emit level 3,
+  AVX-512, preferred species 512 bits) the C2 compilation of `loopDense0` has 11 `vmulpd` and 11
+  `vaddpd` on `zmm` registers (`vmulpd %zmm0, %zmm1, %zmm0` then `vaddpd (%r10), %zmm0, %zmm0`)
+  and no `vfmadd`, `vfnmadd` or `vfmsub` in the whole log. Pinned to the EPYC 7763's level with
+  `--jvm-arg=-XX:UseAVX=2 --jvm-arg=-XX:MaxVectorSize=32` (preferred species 256 bits) it has 7
+  `vmulpd` and 7 `vaddpd` on `ymm` and again no FMA. The multiply and the add stay two
+  instructions at both levels, which is what 3.2's `0.0` (an FMA gives `-2^-54`) needs. The 128-bit species (`--width=16`) was not read.
+- **A.7 (1), no committed shape's bytes move in any part: right.** The bytes check of
+  `VARKA-343.md` A.5.0 over each merge's first parent and the merge itself
+  (`git show <merge>^1:sql/varka/emitted_bytes.json` against `<merge>:...`): #2192 (342d,
+  `42603da1ce5`) 0 moved, 6 added; #2203 (342q, `cc0c5d2d408`) 0 moved, 4 added; #2223 (342e,
+  `8c9ede163b2`) 0 moved, 4 added; #2258 (342f, `225b3fff37a`) 0 moved, 4 added. The added counts
+  are the ones each part's commands named.
+- **A.7 (4), `VarkaEmitterIntervalScaleSuite` under 60 s in its own JVM: right.** `catalyst/testOnly
+  *VarkaEmitterIntervalScaleSuite`: 5 tests passed (the prediction counted 4), "Test run finished
+  ... 4.0s"; sbt's whole command took 127 s the first time, compiling the branch, and 14 s with the
+  classes built. The prediction's 44 s was the branch's figure for a four-test run.
+- **Findings:** none new. The open findings are the ones the 342r results name: the two-lane rule
+  fired for `ym * x` at 128 bits (0.69x) and is not yet built or filed, and `signum` at 128 bits
+  runs 0.2x of the row path. This reading adds no row.
+
 ### 5.6 Step 4's second piece, the interval forms (20 November 2026)
 
 On part `varka-342d-interval-scaling`, cut from `varka-342c-census` (`c7b2d46faaa`) with
@@ -1761,7 +1788,8 @@ M rows/s and "x" is "varka on" over the row path in the same file, no nulls.
   within the 10% host-drift bar), so the changes in "varka on" are the code's. Master moved
   between the arithmetic runs (`2af48c4cd1f` to `60801f4bdd3`): the changes in between touch the
   math ports, the emit options and the vector warm-up, not the floating or interval lowerings.
-  A.7 (1) and (4), and the `--asm` check of 3.2, are not read from these files and stay owed.
+  A.7 (1) and (4), and the `--asm` check of 3.2, are not read from these files; they are read
+  in "The readings 342r owed" below.
 - **The other sections of the arithmetic file at 256 bits, no prediction:** `x / 3.0D` 105.1
   against 25.6 (4.1x), `try_divide` 106.9 against 20.8 (5.1x), `-x` 141.5 against 27.7 (5.1x),
   `signum` 141.0 against 27.3 (5.2x), `degrees` 150.9 against 27.7 (5.4x). The row paths moved
