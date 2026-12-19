@@ -1707,14 +1707,17 @@ cast's bound is), each row judged by its own values, so `arrowBatchSize=1` holds
 bound stands alone first, since the L2D tests a valid count whatever the factor holds.
 `VarkaGuardSpecs` gained the bounded `L2D`'s window as a guard spec.
 
-### 342r results (19 December 2026, 256 bits; the 128-bit arithmetic run owed)
+### 342r results (19 December 2026, all four runs)
 
 Runs on the EPYC 7763 runners (`cpu: AMD EPYC 7763 64-Core Processor`), `benchmark.yml` on
 master, no `pr` input, `-Dvarka.baseline.fuseCheck=false` on each (master declares `dt / x`
 `WHOLE` since #2258, so the check held either way). The provenance of
 `VarkaFloatingArithmeticBaselineBenchmark` at 256 bits: run 50474227531, commit `2af48c4cd1f`;
 of `VarkaFloatingBaselineBenchmark`: 256 bits run 50463610847 (commit `225b3fff37a`, the merge
-of #2258), 128 bits (`-XX:MaxVectorSize=16`) run 50467253821 (commit `2af48c4cd1f`). Rates are
+of #2258), 128 bits (`-XX:MaxVectorSize=16`) run 50467253821 (commit `2af48c4cd1f`); of
+`VarkaFloatingArithmeticBaselineBenchmark` at 128 bits (`-XX:MaxVectorSize=16`, an EPYC 7763 with
+`datapath` 256:128 = 2.01, no fuse-check flag: every section is declared `WHOLE`) run 50494500943,
+commit `60801f4bdd3`, 19 December 2026. Rates are
 M rows/s and "x" is "varka on" over the row path in the same file, no nulls.
 
 - **Section 4, prediction 3 (the chain, 256 bits at least 4x, 128 bits at least 2x): right.**
@@ -1725,18 +1728,37 @@ M rows/s and "x" is "varka on" over the row path in the same file, no nulls.
   (-12%, past 10%: the row path ran faster than at registration, so the 8.8x is against a
   quicker control than the prediction's). One in ten null: 6.6x and 8.8x at 256 bits, 6.0x
   and 7.9x at 128.
-- **Section 4, prediction 4 (a column division and `sqrt`, 256 bits at least 3x): right at 256
-  bits; the 128-bit half is owed** (its run, `VarkaFloatingArithmeticBaselineBenchmark` at
-  `-XX:MaxVectorSize=16`, failed its CPU probe on an EPYC 9V74 in run 50469877266). 256 bits: `x / y` LEGACY 67.3 against 18.4 (14.9 against 54.2 ns), 3.6x;
-  ANSI 74.1 against 19.8 (13.5 against 50.5 ns), 3.7x; `sqrt(abs(x))` 119.8 against 26.5 (8.4
-  against 37.8 ns), 4.5x. The division is the nearest to its bound (3.6x against 3).
+- **Section 4, prediction 4 (a column division and `sqrt`, 256 bits at least 3x; at 128 bits the
+  division within 20% either way): right at 256 bits, wrong at 128 (the division ran faster than
+  the band, not slower).** 256 bits: `x / y` LEGACY 67.3 against 18.4 (14.9 against 54.2 ns),
+  3.6x; ANSI 74.1 against 19.8 (13.5 against 50.5 ns), 3.7x; `sqrt(abs(x))` 119.8 against 26.5
+  (8.4 against 37.8 ns), 4.5x. The division is the nearest to its bound (3.6x against 3). 128
+  bits: `x / y` LEGACY 38.0 against 18.5 (26.3 against 54.1 ns), 2.05x; ANSI 37.1 against 19.8
+  (27.0 against 50.6 ns), 1.87x; both above 1.2. The prediction expected the fallback zero test to cost the division its vector gain; it
+  does not at two 64-bit lanes with no nulls, where the division still doubles. (`sqrt(abs(x))`
+  has no 128-bit bound: 100.2 against 26.3, 3.8x.) One in ten null at 128 bits: LEGACY 46.3
+  against 21.1, 2.2x; ANSI 22.2 against 21.7, 1.0x, the one division section that gains nothing.
 - **A.7 (2), `ym * x` at least 2x and `dt / x` at least 1.5x at 256 bits: right.** `ym * x`
   111.3 against 20.3 (9.0 against 49.2 ns), 5.5x; `dt / x` 103.5 against 18.6 (9.7 against
   53.7 ns), 5.6x, both far over the bounds (one in ten null: 5.8x and 4.1x).
-- **A.7 (3) (both within 0.7 to 1.5x at 128 bits) and the two-lane rule (`ym * x` at 128 bits
-  under the row path: file the row): owed** with the 128-bit arithmetic run; nothing is
-  decided from a missing file. The committed 128-bit arithmetic files stay the October ones,
-  from before the forms fused (about 1.0x everywhere), until that run is committed. A.7 (1) and (4) are not read from these files.
+- **A.7 (3) (both within 0.7 to 1.5x at 128 bits): wrong for `ym * x` by a hair; `dt / x` is
+  recorded, not ruled on (E2 (c)).** `ym * x` at 128 bits, no nulls: 13.4 against 19.3 (74.7
+  against 51.9 ns), 0.69x, under the 0.7 floor (the file prints 0.7X). `dt / x`: 4.2 against 18.5
+  (236.7 against 54.1 ns), 0.23x, a rate the prediction's band would not hold either. One in ten
+  null: `ym * x` 10.9 against 18.7 (0.58x), `dt / x` 2.5 against 19.4 (0.13x). The prediction named
+  the cause, masks at two 64-bit lanes that fall back on x86, and the loss is bigger than the
+  band allowed.
+- **The two-lane rule: triggered.** "varka on" of `ym * x` at 128 bits with no nulls (13.4) is
+  under the row path (19.3), 0.69x. The rule's change is in `floatingScaled`: `if
+  (sink.declinesTwoLaneChecks()) return sink.decline(VarkaKernelPlan.TWO_LANE_CHECK_REASON,
+  whole);`. It is recorded here and not yet built or filed as a row (the owner's call).
+- **Misses at 128 bits, no prediction covers them (recorded, no row opened):** `signum(x)` 5.6
+  against 27.2 (0.2x, October's file had it at 1.0x on the row path; one in ten null 4.8 against
+  25.5, 0.2x), and `dt / x` and `ym * x` above. Every other section gains: `x / 3.0D` 94.1 against
+  25.2 (3.7x), `try_divide` 44.6 against 20.9 (2.1x), `-x` 128.2 against 27.3 (4.7x), `degrees`
+  137.6 against 27.4 (5.0x). The row paths moved -2.3% to +8.5% against master's October file (all
+  within the 10% host-drift bar), so the changes in "varka on" are the code's.
+  A.7 (1) and (4), and the `--asm` check of 3.2, are not read from these files and stay owed.
 - **The other sections of the arithmetic file at 256 bits, no prediction:** `x / 3.0D` 105.1
   against 25.6 (4.1x), `try_divide` 106.9 against 20.8 (5.1x), `-x` 141.5 against 27.7 (5.1x),
   `signum` 141.0 against 27.3 (5.2x), `degrees` 150.9 against 27.7 (5.4x). The row paths moved
