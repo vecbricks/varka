@@ -327,6 +327,49 @@ the fallback's call granularity, a rare vector going through the emitted kernel 
 time, so every-row-special arm 5 is 1.49x to 1.55x the blended port and is not a codegen shape's cost; and
 it is one host and one run, like every row of the four-arm table above.
 
+### Numbers refreshed 19 December 2026
+
+*Merged `origin/master` `4ad7dca6f37` (no conflict) and read every number of the post against it,
+no JVM run. The census files (`census.tsv`, `casts.tsv`, `casts_fused.tsv`, `coverage.json`, the
+generated blocks of `docs/sql-varka.md`) last changed on master at `b2442e13249`, before the
+post's last refresh, and no benchmark file the post cites changed since; so no number moved.
+Row 355's "131 entries and 683 pairs" is the state of 18 December: 131 is the entries fused for
+every admitted type (the post does not quote it) and 683 the fused pairs then, 696 now.
+The post's one edit is the master commit its "How these were measured" names.*
+
+| number in the post | old | new | file |
+|---|---|---|---|
+| registered names, operators, entries in scope | 605, 28, 180 | 605, 28, 180 | `dev/varka_census.py --summary` over `m8/census.tsv` |
+| pairs, fused, share | 877, 696, 79% | 877, 696, 79% | same |
+| per-type range, `TIMESTAMP_NTZ`, `DECIMAL` | 77 to 92%, 49 of 53, 29 of 66 | same | same |
+| `DECIMAL` pairs fusing for one form | 18 | 18 | `census.tsv` `fused_in_part` |
+| unfused, in part, owed to a rule, other | 181, 41, 128, 12 | 181, 41, 128, 12 (4 plumbing, 8 no row) | `census.tsv`, `figures/data/unfused-by-reason.tsv` |
+| casts: legal of ordered; by proof | 106 of 169; 62, 32, 12 | same | `m8/casts.tsv` |
+| sampled casts from `DOUBLE`; 32 SMT sources | 8 of 12; BIGINT, DECIMAL, TIME, NTZ, day-time | same (BIGINT 8, DECIMAL 8, TIME 7, day-time 6, NTZ 3) | `casts.tsv` |
+| coverage rows; every input, proved, differential, owed | 1,089; 31, 183, 851, 24 | same | `coverage.json` `verified`; proved is refinement 32 + rendered 52 + proof 99 |
+| rows counted once per type read; `DECIMAL` proved | 1,378; 129 of 231 | same | `docs/sql-varka.md` verification block, `figures/data/verification-by-type.tsv` |
+| Figure 1: wall, executor, rows | 2,066 / 235 ms, 8.8x, 11x, 78,542,650 | same (2008 / 182 ms executor, 11.0x) | `bench/benchmarks/CountSurface-{spark-4.3.0,varka}-jdk25-zen3-results.txt` |
+| Figure 1 fixed share, selectivity, cache | 22.5%, 78.5%, 1.5 GiB | same | same |
+| Figure 5: speedup at 256 and 128 bits | 1.6 to 2.1, 2.1 to 2.7 | 1.57 to 2.11, 2.05 to 2.67 | `MathSurface-{spark-4.3.0,varka}-jdk25-zen3[-128bit]-results.txt` |
+| chain medians, date and `TIME`, 512 and 256 bits | 10, 28; 9, 15 | 10.4, 27.9; 9.4, 14.6 | `DateChain-*`, `TimeChain-*` (non-zen3 and zen3 files) |
+| floating casts against the row path | 5, 6, 6, 5, 3.5; 1.3, 1.1 | 5.0, 6.1, 5.6, 4.6, 3.5; 1.3, 1.1 | `VarkaFloatingCastBaselineBenchmark-jdk25-runner-epyc7763-results.txt` |
+
+The data files of figures 70 to 74 (`unfused-by-reason.tsv`, `verification-by-type.tsv`) were
+recomputed from their inputs by the scripts' own data steps in a scratch script, without
+rendering, and equal the committed files; figures 70, 71 and 85 read their inputs at render time.
+Figure 73's data is not in the post.
+
+*Landed since the draft:* the floating arithmetic baselines (`VarkaFloatingArithmeticBaseline*`
+and `VarkaFloatingBaseline*` at 256 and 128 bits, run 19 December) are on master. They are the
+files the post's first OWED names; the post does not use them yet, and whether the arithmetic
+family earns a sentence is the owner's cut.
+
+*The pointers (step 6).* Neither Goldberg's text nor the Handbook is in the repository
+(`sql/varka/papers/` holds eight notes, none of them); no download was made. All eight pointers
+of 2.11 (Goldberg D.3.2, D.3.5, D.4.1.4, D.4.3, D.5.2, D.7; Handbook 2.6.1, 4.2) are
+**unverified**. The post names none of them, only its OWED line, so nothing wrong is published;
+per step 6 a pointer that cannot be read is dropped, not cited from memory.
+
 ## 10. Questions for the owner
 
 1. **The headline: the census share alone, or with a per-type benchmark** (`m8/PLAN.md` section 7

@@ -154,8 +154,8 @@ are committed beside it. The figure scripts read these files and stop when a tot
   time the second figure. The older "0.8X to 10.2X" is against the fork's own Janino arm and is
   not used.
 - Figures 2 to 4: `sql/varka/plans/m8/census.tsv`, `casts.tsv`, `sql/varka/coverage.json` and
-  the generated tables of `docs/sql-varka.md`, on this branch's merge of master `1af8b25f90b`; `dev/varka_census.py --summary` reads 696 of 877
-  and 106 legal casts there.
+  the generated tables of `docs/sql-varka.md`, on this branch's merge of master `4ad7dca6f37` (the files last changed at `b2442e13249`);
+  `dev/varka_census.py --summary` reads 696 of 877 and 106 legal casts there.
 - Figure 5: `MathSurface-{spark-4.3.0,varka}-jdk25-zen3[-128bit]-results.txt`, runs 45149410366
   (256 bits) and 45149428408 (128 bits), 23 November 2026, one core, 100 million rows; the
   ratios are of the Best Time column.
