@@ -797,7 +797,7 @@ request stays under 1000 changed lines"; the census claims are hand-curated in
 
 ### A.11 Outcome
 
-To be written when the row closes.
+Section 10 holds it (closed 19 December 2026).
 
 ### A.12 Questions for the owner
 
@@ -1647,7 +1647,14 @@ committed with its predictions scored.
 
 ## 10. Outcome
 
-(Written when the work lands.)
+Row 342 closed on 19 December 2026. Built and merged: the plan (#1068), the row path's baseline
+(#1228), floating arithmetic over `DOUBLE` and `FLOAT` (#1248), `signum` over intervals and the
+forms over a cast (#1425), the `Fma` node, the fuzz sequences and the census (#1631), `ym * x`
+(#2192), `ym / x` (#2203), `dt * x` (#2223), `dt / x` (#2258); measured: the four EPYC 7763 runs of
+342r (#2273, #2276), scored in "342r results"; and read: the `--asm` check, A.7 (1) and (4), in
+"The readings 342r owed". The pull requests' own option matrices were read at their merges and
+not again here. Open, recorded, not filed as rows: the two-lane rule for `ym * x` at 128 bits and
+`signum` at 128 bits (342r results).
 
 *Added 28 November 2026 from branch `varka-342de-r` (`688414d4e10`), unchanged: the
 record of the interval forms as built there (5.6, decisions 8 to 10; 5.7, the day-time product,
@@ -1706,6 +1713,111 @@ and the product's inside `VarkaMatrixRuns.intervalSecondsBound` (swapped per run
 cast's bound is), each row judged by its own values, so `arrowBatchSize=1` holds. The count's
 bound stands alone first, since the L2D tests a valid count whatever the factor holds.
 `VarkaGuardSpecs` gained the bounded `L2D`'s window as a guard spec.
+
+### 342r results (19 December 2026, all four runs)
+
+Runs on the EPYC 7763 runners (`cpu: AMD EPYC 7763 64-Core Processor`), `benchmark.yml` on
+master, no `pr` input; the provenance `inputs:` lines show no `-Dvarka.baseline.fuseCheck=false`
+on any of the four (master declares `dt / x` `WHOLE` since #2258, so the check held without
+it). The provenance of
+`VarkaFloatingArithmeticBaselineBenchmark` at 256 bits: run 50474227531, commit `2af48c4cd1f`;
+of `VarkaFloatingBaselineBenchmark`: 256 bits run 50463610847 (commit `225b3fff37a`, the merge
+of #2258), 128 bits (`-XX:MaxVectorSize=16`) run 50467253821 (commit `2af48c4cd1f`); of
+`VarkaFloatingArithmeticBaselineBenchmark` at 128 bits (`-XX:MaxVectorSize=16`, an EPYC 7763 with
+`datapath` 256:128 = 2.01, no fuse-check flag: every section is declared `WHOLE`) run 50494500943,
+commit `60801f4bdd3`, 19 December 2026. Rates are
+M rows/s and "x" is "varka on" over the row path in the same file, no nulls.
+
+- **Section 4, prediction 3 (the chain, 256 bits at least 4x, 128 bits at least 2x): right.**
+  256 bits: the `DOUBLE` chain 93.5 against 18.0 (10.7 against 55.5 ns a row), 5.2x; the `FLOAT`
+  chain 172.9 against 19.7 (5.8 against 50.6 ns), 8.8x. 128 bits: `DOUBLE` 82.2 against 17.1
+  (12.2 against 58.5 ns), 4.8x; `FLOAT` 140.6 against 17.4 (7.1 against 57.5 ns), 8.1x. The
+  row path against the 57.9 and 57.3 ns of the prediction: `DOUBLE` 55.5 (-4%), `FLOAT` 50.6
+  (-12%, past 10%: the row path ran faster than at registration, so the 8.8x is against a
+  quicker control than the prediction's). One in ten null: 6.6x and 8.8x at 256 bits, 6.0x
+  and 7.9x at 128.
+- **Section 4, prediction 4 (a column division and `sqrt`, 256 bits at least 3x; at 128 bits the
+  division within 20% either way): right at 256 bits, wrong at 128 (the division ran faster than
+  the band, not slower).** 256 bits: `x / y` LEGACY 67.3 against 18.4 (14.9 against 54.2 ns),
+  3.6x; ANSI 74.1 against 19.8 (13.5 against 50.5 ns), 3.7x; `sqrt(abs(x))` 119.8 against 26.5
+  (8.4 against 37.8 ns), 4.5x. The division is the nearest to its bound (3.6x against 3). 128
+  bits: `x / y` LEGACY 38.0 against 18.5 (26.3 against 54.1 ns), 2.05x; ANSI 37.1 against 19.8
+  (27.0 against 50.6 ns), 1.87x; both above 1.2. The prediction expected the fallback zero
+  test to cost the division its vector gain; it does not at two 64-bit lanes
+  with no nulls, where the division still doubles. (`sqrt(abs(x))` has no 128-bit bound: 100.2 against 26.3, 3.8x.) One in ten null at 128 bits: LEGACY 46.3
+  against 21.1, 2.2x; ANSI 22.2 against 21.7, 1.0x, the one division section that gains nothing.
+- **A.7 (2), `ym * x` at least 2x and `dt / x` at least 1.5x at 256 bits: right.** `ym * x`
+  111.3 against 20.3 (9.0 against 49.2 ns), 5.5x; `dt / x` 103.5 against 18.6 (9.7 against
+  53.7 ns), 5.6x, both far over the bounds (one in ten null: 5.8x and 4.1x).
+- **A.7 (3) (both within 0.7 to 1.5x at 128 bits): wrong for `ym * x` by a hair; `dt / x` is
+  recorded, not ruled on (E2 (c)).** `ym * x` at 128 bits, no nulls: 13.4 against 19.3 (74.7
+  against 51.9 ns), 0.69x, under the 0.7 floor (the file prints 0.7X). `dt / x`: 4.2 against 18.5
+  (236.7 against 54.1 ns), 0.23x, a rate the prediction's band would not hold either. One in ten
+  null: `ym * x` 10.9 against 18.7 (0.58x), `dt / x` 2.5 against 19.4 (0.13x). The prediction named
+  the cause, masks at two 64-bit lanes that fall back on x86, and the loss is bigger than the
+  band allowed.
+- **The two-lane rule: triggered.** "varka on" of `ym * x` at 128 bits with no nulls (13.4) is
+  under the row path (19.3), 0.69x. The rule's change is in `floatingScaled`: `if
+  (sink.declinesTwoLaneChecks()) return sink.decline(VarkaKernelPlan.TWO_LANE_CHECK_REASON,
+  whole);`. It is recorded here and not yet built: row 798's part 798a takes it (19 December 2026).
+- **Misses at 128 bits, no prediction covers them (recorded, no row opened):** `signum(x)` 5.6
+  against 27.2 (0.2x, October's file had it at 1.0x on the row path; one in ten null 4.8 against
+  25.5, 0.2x), and `dt / x` and `ym * x` above. Every other section gains: `x / 3.0D` 94.1 against
+  25.2 (3.7x), `try_divide` 44.6 against 20.9 (2.1x), `-x` 128.2 against 27.3 (4.7x), `degrees`
+  137.6 against 27.4 (5.0x). The row paths moved -2.3% to +8.5% against master's October file (all
+  within the 10% host-drift bar), so the changes in "varka on" are the code's. Master moved
+  between the arithmetic runs (`2af48c4cd1f` to `60801f4bdd3`): the changes in between touch the
+  math ports, the emit options and the vector warm-up, not the floating or interval lowerings.
+  A.7 (1) and (4), and the `--asm` check of 3.2, are not read from these files; they are read
+  in "The readings 342r owed" below.
+- **The other sections of the arithmetic file at 256 bits, no prediction:** `x / 3.0D` 105.1
+  against 25.6 (4.1x), `try_divide` 106.9 against 20.8 (5.1x), `-x` 141.5 against 27.7 (5.1x),
+  `signum` 141.0 against 27.3 (5.2x), `degrees` 150.9 against 27.7 (5.4x). The row paths moved
+  -0.2% to +5.5% against master's files, except `dt / x` with no nulls at +17.5% (a rate; the section
+  was a row path on both arms before #2258, so "varka on" went from 15.7 to 103.5).
+- **Against master's files** (`varka_bench_diff.py --git master --control "spark row path"`):
+  the arithmetic file's controls are within 12% at 256 bits (bar that `dt / x`), so its "varka
+  on" changes (+250% to +560% with no nulls) are the code's, #2258's and the earlier parts'. The
+  256-bit floating file's controls moved +4% to +17% (the chains +4% and +13%, `FLOAT` to
+  `DOUBLE` +16%, all as rates): that host's row path ran faster than the October one, so quote the ratio of
+  "varka on" over the row path in the same file, not the change. At 128 bits the controls moved
+  -4% to +10%. The 256-bit floating run's datapath control reads 47.2 / 93.0 / 90.5 (512:256 = 0.97), a host a
+  little faster than the others (45 / 90 / 90), which fits its quicker row path.
+  Not scored and unchanged from the October file: at 128 bits `x % w`, `x % 2.5`, `pmod(x, w)`
+  and `FLOAT f % wf` run at 0.1x to 0.3x of the row path, and `DOUBLE choice` at 0.6x to 0.8x.
+
+### The readings 342r owed (19 December 2026, the row's close)
+
+Read on the laptop (the master of #2273 plus #2276's results), JDK 25, local; none needs a runner.
+
+- **3.2's `--asm` check: right, no `vfmadd`.** `dev/varka_emit.sh "(x * y) + z" --columns
+  x:double,y:double,z:double --asm` (hsdis from `~/hsdis`, so the log holds instructions, not a
+  hex dump), shape hash `5ce31adde78cf05e`, 50000 rounds. At the laptop's own level (emit level 3,
+  AVX-512, preferred species 512 bits) the C2 compilation of `loopDense0` has 11 `vmulpd` and 11
+  `vaddpd` on `zmm` registers (`vmulpd %zmm0, %zmm1, %zmm0` then `vaddpd (%r10), %zmm0, %zmm0`)
+  and no `vfmadd`, `vfnmadd` or `vfmsub` in the whole log. Pinned to the EPYC 7763's level with
+  `--jvm-arg=-XX:UseAVX=2 --jvm-arg=-XX:MaxVectorSize=32` (preferred species 256 bits) it has 7
+  `vmulpd` and 7 `vaddpd` on `ymm` and again no FMA. At the 128-bit species (`--width=16`, the
+  laptop's level 3, preferred species 128 bits) it has 7 and 7 on `xmm`, no FMA. The multiply
+  and the add stay two instructions at 128, 256 and 512 bits, which is what 3.2's `0.0` (an FMA
+  gives `-2^-54`) needs.
+- **A.7 (1), no committed shape's bytes move in any part: right for the four parts A.7 was
+  registered over.** The bytes check of `VARKA-343.md` A.5.0 over each merge and its first parent
+  (`git show <merge>^1:sql/varka/emitted_bytes.json` against `<merge>:...`): #2192 (342d,
+  `42603da1ce5`) 0 moved, 6 added; #2203 (342q, `cc0c5d2d408`) 0 moved, 4 added; #2223 (342e,
+  `8c9ede163b2`) 0 moved, 4 added; #2258 (342f, `225b3fff37a`) 0 moved, 4 added. The added counts
+  are the ones each part's commands named. The row's earlier pull requests, which predate A.7,
+  by the same check: #1228 0 moved, 0 added; #1425 0 moved, 26 added; #1631 0 moved, 0 added; #1248
+  moved 6 digests, the `blocks` lists of the fuzz sequences `fuzz`, `fuzz_long` and `fuzz_mixed` at
+  two widths, and added 52 shapes: those are the blocks holding a shape with a guard that the
+  arm-chain walk moved, recorded in 5.1 where it merged, a deliberate move and not a drift.
+- **A.7 (4), `VarkaEmitterIntervalScaleSuite` under 60 s in its own JVM: right.** `catalyst/testOnly
+  *VarkaEmitterIntervalScaleSuite`: 5 tests passed (the prediction counted 4), "Test run finished
+  ... 4.0s"; sbt's whole command took 127 s the first time, compiling the branch, and 14 s with the
+  classes built. The prediction's 44 s was the branch's figure for a four-test run.
+- **Findings:** none new. The open findings are the ones the 342r results name: the two-lane rule
+  fired for `ym * x` at 128 bits (0.69x) and is not yet built or filed, and `signum` at 128 bits
+  runs 0.2x of the row path. This reading adds no row.
 
 ### 5.6 Step 4's second piece, the interval forms (20 November 2026)
 

@@ -484,6 +484,13 @@ final class Slots {
   int stripStart = -1;
   int stripEnd = -1;
   int stripRow = -1;
+  /**
+   * The chunk's origin in the scratch and the bytes between its planes, longs; -1 unless
+   * {@link #strip}. A chunk of {@code n} rows holds its planes together, {@code n * 8} bytes
+   * apart (VARKA-784.md 3.3); see {@code VarkaStripEmitter.emitChunkLayout}.
+   */
+  int stripOrigin = -1;
+  int stripPlane = -1;
   /** The strip calls this body's outputs reach, by level: element {@code L - 1} is level L. */
   final List<List<Analysis.StripCall>> stripLevels = new ArrayList<>();
   /** The rows of one chunk; see {@code Analysis.stripChunk}. */
@@ -1291,8 +1298,9 @@ final class Slots {
       // The calls this body emits, not its outputs' full subtrees: a dense body answers a null
       // test over a condition constant and enters nothing under it, so a call there has no stage
       // and no result load (its operand's column may have no data segment here, under
-      // elideUnreadLocals). The kernel's plan still counts such a call's plane: scratch left
-      // unused, not a wrong answer.
+      // elideUnreadLocals). A call reached by no output's dense body at all makes the plan decline
+      // the strip (Analysis.callsReachedDense); the plan still counts the plane of a call another
+      // output's group reaches (shareWholeNodes=false): scratch left unused, not a wrong answer.
       for (Analysis.StripCall call : analysis.stripPlan().values()) {
         if (body.contains(call.node())) {
           while (s.stripLevels.size() < call.level()) {
@@ -1312,6 +1320,10 @@ final class Slots {
       s.stripStart = slot++;
       s.stripEnd = slot++;
       s.stripRow = slot++;
+      s.stripOrigin = slot;
+      slot += 2;
+      s.stripPlane = slot;
+      slot += 2;
       s.stripChunk = analysis.stripChunk();
     }
     // The lookups' locals, last, so that a kernel without a lookup keeps every number.

@@ -360,6 +360,9 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     val monthStep = monthStepOps(VarkaMatrix.base)
     // The long lane's division weighs its larger form, the magic one AVX2 hosts emit.
     val avx2 = VarkaMatrix.base.withUseAVX(2)
+    // The weight of a per-lane call is its lane form's extracts and inserts, which the scalar strip
+    // (on by default, VARKA-784c) does not emit; the strip's re-walks are priced apart.
+    val laneForm8 = VarkaMatrix.base.withLanesOverride(8).withStripCalls(false)
     // (node, inputs, literals, options); every input and literal the shape takes is read.
     val rows = Seq[(VarkaVectorIR, Int, Int, VarkaEmitOptions)](
       (new AddDays(c, l), 1, 1, VarkaMatrix.base),
@@ -382,7 +385,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new BitCount(lc), 1, 0, VarkaMatrix.base),
       (new MathUnary(MathFn.SQRT, dc), 1, 0, VarkaMatrix.base),
       // A per-lane call weighs its larger form, an extract and an insert of each of eight lanes.
-      (new MathUnary(MathFn.SIN, dc), 1, 0, VarkaMatrix.base.withLanesOverride(8)),
+      (new MathUnary(MathFn.SIN, dc), 1, 0, laneForm8),
       (new Fma(dc, dc, dc), 1, 0, VarkaMatrix.base),
       (new FloatRemainder(dc, dc), 1, 0, VarkaMatrix.base),
       // A lookup gathers at four lanes or more: the spill and the load, and a clamp of a guarded
@@ -392,11 +395,10 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (VarkaVectorIR.TableLookup.of(new GuardedRange(new NarrowLane(lc), 0, 1), 1.0, 2.0), 1, 0,
         VarkaMatrix.base.withLanesOverride(4)),
       // A two-operand call extracts both operands' lanes and inserts the result's: 24 at eight.
-      (new MathBinary(MathFn.POW, dc, dc1), 2, 0, VarkaMatrix.base.withLanesOverride(8)),
+      (new MathBinary(MathFn.POW, dc, dc1), 2, 0, laneForm8),
       // A finish weighs a call's lanes (the tests of each lane's bit are scalar ops): 24 at eight.
       (new MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT, dc, dc1),
-        new MathBinary(MathFn.POW, dc, dc1), dc, dc1), 2, 0,
-        VarkaMatrix.base.withLanesOverride(8)),
+        new MathBinary(MathFn.POW, dc, dc1), dc, dc1), 2, 0, laneForm8),
       (new RoundToIntegral(RoundMode.RINT, dc), 1, 0, VarkaMatrix.base),
       // An operand that is never a NaN, or already the canonical one, takes no NaN blend.
       (new RoundToIntegral(RoundMode.RINT, new ConvertLane(c, LaneType.DOUBLE)), 1, 0,

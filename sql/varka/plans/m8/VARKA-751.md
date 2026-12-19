@@ -45,7 +45,7 @@ is gated by `known(x) and known(y)`, else `x + y`, so `hypot(NULL, Inf)` is NULL
 `VarkaMathCompiler` gets `case Hypot` (owner row 751) with no per-lane arm: it declines, naming
 why, when the flag is off, the JDK is not 25 (`hypotAnswersSparksCall`), the masks would box at
 two 64-bit lanes, `cse` is off, or the port does not fit the budgets. `mathPortHypot` is a
-`VarkaEmitOption.Flag` (`Reason.MACHINE`, tag `portHypot`, read by `MathBinary`, the matrix
+`VarkaEmitOption.Flag` (`Reason.MACHINE`, tag `portHypot` (`noPortHypot` since the default flipped to true), read by `MathBinary`, the matrix
 anchor), in `option-classes.tsv` and `VarkaMatrixRuns.C2_OPTIONS`.
 
 ### 3.3 What is deliberately unchanged

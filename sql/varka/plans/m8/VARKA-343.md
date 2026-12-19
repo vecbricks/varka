@@ -306,14 +306,14 @@ its `conversionRefusal` hunk differ (review 1, F3), and there was no variant for
 | part | title | size, counted | builder | starts from | waits on |
 | :--- | :--- | ---: | :--- | :--- | :--- |
 | 343L | `[VARKA-343] Credit the cast matrix and the coverage table at an x86 session's emit level` | 190 | Sonnet-class | master, merged as #1923 (`ee49ade795d`) | nothing (Q1 answered (c), 28 November 2026) |
-| 343b2a1 | `[VARKA-343] Guard a floating value's range, NaN outside` | 380 | Sonnet-class | master; the part merged as #1902 (`66fb475e2fa`), from code written out below and on `varka-343b2a-r2` (the branch itself is not merged) | nothing |
-| 343b2a2 | `[VARKA-343] Cast FLOAT and DOUBLE to the integral types in three modes` | 780 | Sonnet-class | master after 343b2a1 and 343L; `varka-343b2a-r2`; not on master (checked 5 December 2026) | 343b2a1, 343L |
-| 343b2b | `[VARKA-343] Convert DOUBLE and FLOAT to BIGINT on AVX2 by the integer assembled from the bits` | 560 | Sonnet-class | `varka-343b2b-r2`; not on master (checked 5 December 2026) | 343b2a2 (so 343L) |
-| 343b3 | `[VARKA-343] Fuse time_from_seconds over a floating value` | 330 | Sonnet-class | master; built on `varka-343b3-time-seconds` (18 December 2026) | 343b2b |
+| 343b2a1 | `[VARKA-343] Guard a floating value's range, NaN outside` | 380 | Sonnet-class | master; the part merged as #1902 (`66fb475e2fa`), from code written out below and on `varka-343b2a-r2` (its code merged as #1902; the branch itself is not) | nothing |
+| 343b2a2 | `[VARKA-343] Cast FLOAT and DOUBLE to the integral types in three modes` | 780 | Sonnet-class | master after 343b2a1 and 343L; `varka-343b2a-r2`; merged as #2060 (`06fce825700`, 11 December 2026) | 343b2a1, 343L |
+| 343b2b | `[VARKA-343] Convert DOUBLE and FLOAT to BIGINT on AVX2 by the integer assembled from the bits` | 560 | Sonnet-class | `varka-343b2b-r2`; merged as #2060 and #2193 (`b08d56d8873`, 16 December 2026) | 343b2a2 (so 343L) |
+| 343b3 | `[VARKA-343] Fuse time_from_seconds over a floating value` | 330 | Sonnet-class | master; merged as #2264 (`76d379b9e55`, 19 December 2026) | 343b2b |
 | 343t | `[VARKA-343] Exhaust the split and the rounding to odd at half width` | 120 | Sonnet-class | master, merged as #1900 (`03edf84db66`) | nothing |
-| 343r | `[VARKA-343] Results: the floating casts on their kernels` | 100 | Sonnet-class | master; not on master (checked 5 December 2026) | 343b3 |
-| 343b2p | `[VARKA-343] Prove the truncated magic D2L inside its window` | 150 | January 2027, full strength; not a gate before then (superseded by A.5.1; merged #2225) | master; not on master (checked 5 December 2026) | nothing |
-| 343b2m | `[VARKA-343] Take D2L and F2L by the truncated magic under wideConversionForm=MAGIC` | 150 | January 2027, full strength; not a gate before then (superseded by A.5.1; merged #2239) | `varka-343b2b-r2`; not on master (checked 5 December 2026) | 343b2b, 343b2p |
+| 343r | `[VARKA-343] Results: the floating casts on their kernels` | 100 | Sonnet-class | master; merged as #2267 (`2af48c4cd1f`, 19 December 2026) | 343b3 |
+| 343b2p | `[VARKA-343] Prove the truncated magic D2L inside its window` | 150 | January 2027, full strength; not a gate before then (superseded by A.5.1; merged #2225) | master; merged as #2225 (`905bad576b9`, 16 December 2026) | nothing |
+| 343b2m | `[VARKA-343] Take D2L and F2L by the truncated magic under wideConversionForm=MAGIC` | 150 | January 2027, full strength; not a gate before then (superseded by A.5.1; merged #2239) | `varka-343b2b-r2`; merged as #2239 (`24c91a71ebe`, 17 December 2026) | 343b2b, 343b2p |
 
 The sizes of 343b2a1 and 343b2a2 are the branch's per-file counts (`git diff --numstat
 8e631d8ed41 varka-343b2a-r2`) split by hunk, plus the new guard suite and a short outcome
@@ -2075,7 +2075,7 @@ here:** any emitted code.
 - **It measures the assembly only** (*reworked on 28 November 2026 after E3 (a)*): the
   truncated magic is not built before January 2027 (343b2m), so 4.4's rule (the assembly within
   1.5 times the magic) is not scored here; it moves to 343b2m's results.
-  (343b2m merged as #2239 on master; its scoring run is still owed, 18 December 2026.)
+  (343b2m merged as #2239 on master; 4.4 was scored on 18 December 2026, run 50305420766, section 10 "343d", and again in "343r as built".)
 - **First, a correction** (fix round): `VarkaWideConversionBenchmark` (catalyst,
   `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaWideConversionBenchmark.java`) times
   `L2D` and `L2F` only. So this part adds a second section to it, "a double cast to bigint by
@@ -2093,8 +2093,8 @@ here:** any emitted code.
   `python3 dev/varka_bench_diff.py --git master <file> --control "spark row path"`; and the
   new section's assembly over the scalar loop, by minimums, recorded as a number with no rule
   attached. 4.4: "not scored, the magic arm is January's (343b2m)".
-  (Superseded by A.5.1: 343b2m is merged, #2239; 4.4 is scored on an EPYC 7763 run still owed on
-  18 December 2026.)
+  (Superseded by A.5.1: 343b2m is merged, #2239; 4.4 is scored on EPYC 7763 runs, section 10
+  "343d" and "343r as built".)
 - **At 128 bits** the benchmark sessions resolve their level from the host
   (`fusesLongCasts`' javadoc), and the EPYC 7763 under `-XX:MaxVectorSize=16` resolves the
   unknown level (`VarkaSessionEmit.MAGIC_MIN_LONG_BITS`, 256): there the `BIGINT` sections and
@@ -2165,7 +2165,7 @@ pull request (`BUILD_SHEETS.md` 7).
 
 ### A.11 Outcome
 
-To be written when the row closes.
+Section 10 holds it ("The close", 19 December 2026).
 
 ### A.12 Questions for the owner
 
@@ -3386,13 +3386,13 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
   | `VarkaWideConversionBenchmark` | [50447241457](https://github.com/vecbricks/varka/actions/runs/50447241457) | [50447241868](https://github.com/vecbricks/varka/actions/runs/50447241868) |
 
   The eight files replace `...-runner-epyc7763-{results,provenance}.txt` and `...-128bit-...` of
-  the two classes. The two `VarkaFloatingBaselineBenchmark` runs are **owed**: they are
-  dispatched after #2258 merges (they serve row 342r too), so this commit scores what the two
-  classes cover and nothing else. Row 343 stays **Started**.
-- **Owed: the floating baseline runs after #2258.** `FLOAT` to `DOUBLE` at least 5 times faster
+  the two classes. The two `VarkaFloatingBaselineBenchmark` runs were owed then (dispatched after
+  #2258, for row 342r too) and are scored below, in "343r's two owed cells". Row 343 stays
+  **Started**.
+- **Owed then, scored below: the floating baseline runs after #2258.** `FLOAT` to `DOUBLE` at least 5 times faster
   than 38.4 ns a row (4.3), `DOUBLE` to `BIGINT` under ANSI at least 3 times faster than 39.8 ns
   (the `DOUBLE cast to BIGINT` section of that class) live in `VarkaFloatingBaselineBenchmark`.
-  Not scored here.
+  Not scored in this entry.
 - **4.3 at 256 bits, "varka on" over "spark row path (varka off)", same file** (the rate in M
   rows/s of the file; the control rows moved at most 4% apart from `BIGINT CAST(l AS FLOAT)`,
   whose row path ran faster than in master's file, 20.5 to 23.3 M rows/s, which lowers that
@@ -3465,8 +3465,93 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
 - **The row owed by the two-lane miss.** The sheet's rule files a row for the 128-bit `DOUBLE
   CAST(x AS INT)`, ANSI loss (the one-in-ten-null case, 0.66 times, is the clear one): row 798,
   filed 19 December 2026 by the owner's word of that day.
-- **Still owed by 343r:** the two `VarkaFloatingBaselineBenchmark` runs and the scoring of 4.3's
-  `FLOAT` to `DOUBLE` and `DOUBLE` to `BIGINT` cells against them.
+- **343r's two owed cells, scored 19 December 2026** from `VarkaFloatingBaselineBenchmark` (run
+  50463610847 at 256 bits, 50467253821 at 128 bits, both on an EPYC 7763; no nulls):
+  `FLOAT` to `DOUBLE` at least 5x at 256 bits: **right**, 194.2 against 30.3 M rows/s (5.1 against
+  33.0 ns a row; 38.4 ns before), 6.4x, and 6.0x at 128 bits (165.0 against
+  27.5); one in ten null 6.8x and 6.5x. `DOUBLE` to `BIGINT` at least 3x at 256 bits: **right**,
+  120.7 against 27.9 (8.3 against 35.9 ns; 39.8 before), 4.3x, and 5.1x with one in ten null; at
+  128 bits 1.0x (25.9 against 25.9, 38.5 ns), by design, the unknown level keeps the `BIGINT`
+  sections on the row path. The sheet says "under ANSI": `VarkaSqlBenchmarkBase` and the class
+  pin no ANSI setting (read 19 December 2026), so the section runs at the session default, which
+  is ANSI on in Spark 4 unless `SPARK_ANSI_SQL_MODE=false` is set, and the runner sets neither.
+
+### The close (19 December 2026)
+
+Row 343 closed on 19 December 2026, read on `origin/master` `4ad7dca6f37`; no JVM was run for it.
+Section 9's clauses, one by one:
+
+- **Every pair of `casts.tsv` that names this row fuses in each mode Spark allows it, "the `DATE`
+  pairs through 333's leaf" (section 9 as written): met, read through the owner's answer (a) of
+  28 November 2026, which declines the two `DATE` pairs, so the clause is read without that leaf.** 22 of the 26 fuse in LEGACY, ANSI and TRY (`casts_fused.tsv`,
+  credited at emit level 2, 343L). The other four are the audit's question 1 (`results/VARKA-354-close-audit.md`
+  5.5), answered by decisions already taken: `FLOAT` to `FLOAT` and `DOUBLE` to `DOUBLE` are
+  identities the analyzer removes, which row 332's rule counts fused and `casts.tsv` lists as
+  `identity`; `DATE` to `FLOAT` and `DOUBLE` are always null and decline with their reason, the
+  owner's answer (a) of 28 November 2026 to A.12 question 2 (`VarkaNodeCompiler.floatingDecline`: "a
+  cast of DATE to a floating type, always null (row 343)"; the longer reason A.12 names, and the reword
+  343b2a2's step 4 planned, was not made). `time_from_seconds` over a `DOUBLE` or
+  `FLOAT` fuses (#2264, 343b3).
+- **A `FLOAT` source over all 2^32 patterns, an `INT` source over all 2^32 values: met.** The
+  audit's question 2 asked for the first scheduled run of `VarkaEmitterFloatToIntegralSuite`'s
+  sweep. `varka-sweeps.yml` run 50460692623 (scheduled, 19 December 2026, head `76d379b9e55`) has
+  the sweep jobs of `VarkaEmitterFloatToIntegralSuite`, `VarkaEmitterFloatingCastSuite` and
+  `VarkaEmitterWideConversionSuite` green on `ubuntu-latest` and `ubuntu-24.04-arm`, as had the
+  dispatch of 16 December (run 49768655244, head `1d284b77413`) for the first of them. The sweep
+  step took, x86 and Arm: `FloatToIntegral` 271 s and 134 s, `FloatingCast` 30 s and 30 s,
+  `WideConversion` 24 s and 14 s. The integral targets are swept in LEGACY and TRY, not ANSI, which
+  the clause does not ask for (3.1's ANSI is held by the cells and the harness); no ANSI sweep is built.
+- **The round-to-odd truncation as a bit-vector claim under both solvers, exhausted through
+  `binary16`: met** (343b1's proofs, #1386; the half-width twin, #1900; the truncated magic's proof
+  #2225, with its window tight).
+- **The split-and-add form as a named failing case: met** (`VarkaEmitterWideConversionSuite.splitAndAddFails`).
+- **The `DOUBLE` and `BIGINT` sources over 3.5's regions and the fuzzer, on both hosts' forms:
+  met** (343a5, #1393 and #1401; 343b2b, #2060 and #2193, the sweeps under both whole-range arms).
+- **2.4's and 2.6's cells pass: met** (343b2a2, #2060; 343b3, #2264, its session test in both ANSI
+  modes).
+- **The PR build and the option matrix pass:** read at each pull request's merge (the row's pull
+  requests below); not read again here.
+- **No existing shape's bytes move: met, with one move recorded.** The check of A.5.0 over each
+  merge and its first parent, on `lanes` (shapes), not on `option_arms`: 0 moved in `lanes` in #1242, #1311,
+  #1317, #1328, #1338, #1385, #1386, #1393, #1401, #1424, #1446, #1450, #1900, #1902, #1923, #2060,
+  #2225, #2239, #2261, #2264 and #2267; shapes added by those that add: 8, 6, 32, 36, 4, 24 and 4.
+  #2193 moved 8: the `CAST(x AS BIGINT)`, `try_cast(x AS BIGINT)`, `CAST(f AS BIGINT)` and
+  `try_cast(f AS BIGINT)` rows at both widths, from the nine methods #2060 added to the single
+  `<declined>` entry, by its commit `df73aec5583` "Write the coverage records at the defaults'
+  bound; swap only in the harness" (in the merge's diff, whose regenerated `emitted_bytes.json` shows the eight): a deliberate change of what the record holds for rows the
+  defaults' bound declines, not a drift of an emitted body. The row's own part moved its own
+  shapes, so prediction 4.1 holds for every part but that one's.
+- **The measurement is committed with its predictions scored: met, one reading partial.**
+  4.3 and 4.4 are scored in "343d" and "343r as built" (right: `INT` to `DOUBLE` 5.0x, `BIGINT` to
+  `FLOAT` 3.5x, `time_from_seconds` 5.7x, `DOUBLE` to `INT` ANSI 4.6x, `FLOAT` to `DOUBLE` 6.4x,
+  `DOUBLE` to `BIGINT` 4.3x; wrong: `DOUBLE try_cast(w AS BIGINT)` 1.1x, whose table lies past the
+  magic's window, and the two-lane rule at 128 bits, row 798; 4.4 flips the default to `MAGIC`).
+  4.1 is the bytes line above. 4.5, test time: the sweep jobs above ran `FloatToIntegral` 271 s
+  and `FloatingCast` 30 s on x86 against the 133 s registered for the 19 sweeps together, **wrong**
+  by a factor of 2.3 or more for the two, a lower bound (the 19 are not all in one job and the sweeps tsv held "not yet
+  timed"; `sql/varka/ci/sweeps.tsv` still says so and "7 s" for `WideConversion`: a follow-up edit of its three notes); `WideConversion`'s twin at 24 s is inside 40 s, **right** for that one of the four; no other part of 4.5 was timed in CI.
+  4.2, the census of intrinsics: read on the two hosts that have a committed census
+  (`results/VARKA-376-census-epyc-7763.json`, `-neoverse-n2.json`): on the EPYC 7763 `D2L`, `L2D`
+  and `L2F` fall back (`F`) at 128 and 256 bits and `F2I`, `D2I` are intrinsic, right; on the
+  Neoverse N2 all five are intrinsic, right. **Not read:** the laptop's cells at 512, 256 and 128
+  bits and the double `ADD`, `SUB`, `MUL` and shift entries; no census of the laptop is committed.
+  No clause of the done-when waits on them.
+- **The 343b2m review list and the C2 reading:** the twelve findings were read in "343b2m as built"
+  and the `--asm` reading of the truncated magic is `results/VARKA-343-c2-reading.txt`.
+
+The row's pull requests: #1071, #1242, #1311, #1317, #1328, #1338, #1385, #1386, #1393, #1401,
+#1424, #1446, #1450, #1827, #1900, #1902, #1923, #2060, #2193, #2225, #2239, #2261, #2264 and #2267.
+
+Found, recorded and not filed (the owner's call): (1) at emit level 3 a floating-to-long
+`ConvertLane` is one instruction and `weightOf` still weighs it as the assembly (41 calls), noted
+in "343b2m as built"; (2) the `AVX2 at 128 bits` jobs of the scheduled run 50460692623 are red
+(the 12 December run also had them): the failing tests read DECIMAL coverage rows that do not
+fuse at that platform (`d38 - d9s4 < 0` and others), not a floating cast; #2266 (row 359, merged
+19 December 2026 before that run started, head `76d379b9e55` includes it) skips narrow decimal rows
+under `lanesOverride=16` and did not clear them: catalyst 0/3 and 1/3 and sql 0/3, 1/3 and 2/3 failed
+on the same DECIMAL rows, and the `emitted_bytes.json` pins with them; the owner decides whether this
+becomes a row; the 128-bit rates of the truncated magic
+(about 20 M rows/s) have no cause read here, and no session meets them.
 
 ### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
 

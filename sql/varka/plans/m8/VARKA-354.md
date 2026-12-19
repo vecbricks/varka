@@ -209,7 +209,7 @@ Pull requests, each under 1000 counted lines:
 
 ## 9. Outcome
 
-*Filled at the close; the gates' state on 19 December 2026 is in section 12.*
+*Filled at the close; the gates' state on 20 December 2026 is in section 12.*
 A dated pre-close audit and the drafts of the changelog entry, row 354's
 text, the README lines and the `varka-m8` tag message are in
 `results/VARKA-354-close-audit.md` (16 December 2026, master `7f5d1ed5136`); it also lists the rows
@@ -275,25 +275,31 @@ On 18 December 2026 the census on master reads 131 entries fused for every admit
 pairs, against the 120 and 658 of item 1: met, and row 751 is done (#2216). The gates left are 342
 (the `dt / x` part, 342r), 343 (343b2m's scoring run), 552, 774, 355 and 354.
 
-**State on 19 December 2026**, each gate as recorded (merge dates from GitHub, UTC):
+**State on 20 December 2026**, each gate read against master `21aa7e06759` (merge dates from GitHub, UTC):
 
-| gate | state | PR | still owed |
+| gate | state | PR (merge commit) | still owed |
 |---|---|---|---|
-| census build list (item 2) | done: 131 entries, 683 pairs against 120 and 658 | #2255, #2231 | rerun on the tagged commit (step 3) |
-| 751 | done | #2216, 17 December | nothing |
-| 552 | done | #2269, 19 December (chain sets A to D against stock 4.3.0, README requoted); row 799 filed from it | nothing for the gate |
-| 342 | `dt / x`, `dt / f` done | #2258, 19 December | Owed: 342r's four EPYC 7763 results (partly in), then row 342 reads Done |
-| 343b2p, 343b2m | done; rule 4.4 scored, `wideConversionForm` defaults to `MAGIC` | #2225, #2239, #2261 | nothing |
-| 343b3, 343r | 343b3 merged (#2264, 19 December); 343r's cast and wide runs merged (#2267, 19 December); rows 798 filed | #2264, #2267 | both are gates by the owner's word of 19 December 2026; 343b3 done; Owed: 343r's two floating-baseline runs and the scoring of 4.3's FLOAT to DOUBLE and DOUBLE to BIGINT cells, with 342r's results pull request, then row 343 reads Done |
-| 774 | open | #2271 (774a2) | Owed: 774c, 774b (#2248), runs, 774d, the reruns |
+| census build list (item 2) | closed: 131 entries, 683 pairs against 120 and 658 | #2255 (`62e82a0b770`), #2231 (`df25f4af2d7`) | rerun on the tagged commit (step 3) |
+| 751 | closed, row **Done** | #2216 (`6eb42c156e4`, 17 December) | nothing |
+| 552 | closed, row **Done** (chain sets A to D against stock 4.3.0, README requoted); row 799 filed from it, merged as #2280 | #2269 (`1af8b25f90b`, 19 December) | nothing |
+| 342 | closed, row **Done**: `dt / x` and `dt / f` (#2258, `225b3fff37a`), 342r's results (#2273 `d454e28824b`, #2276 `6fc94c5f06e`), the instruction reading | #2277 (`333aeacc049`, 19 December) | nothing |
+| 343 (343b2p, 343b2m, 343b3, 343r) | closed, row **Done**; 343b3 and 343r are gates by the owner's word of 19 December 2026; rule 4.4 scored, `wideConversionForm` defaults to `MAGIC` | #2225 (`905bad576b9`), #2239 (`24c91a71ebe`), #2261 (`1af524f53b6`), #2264 (`76d379b9e55`), #2267 (`2af48c4cd1f`), close #2287 (`7d9497f10ab`, 19 December) | nothing |
+| 774 | open: 774a1 (#2219 `9ea3d6698b8`), 774a2 (#2271 `924cb1e0bb2`), 774c (#2274 `8a68c1a73a1`) and 774b (#2248 `658729b7ed2`) merged; the row's own text on master is stale | 774d is #2279 (open) | Owed: #2279's merge (`mathPortSin` and `mathPortCos` on by default), the reruns, then row 774 reads Done |
 | 782 | open | none | Owed: the haversine post after 774d |
-| 355 | open | none | Owed: the post sources, numbers last |
+| 355 | open, **Planned** | none | Owed: the post sources (branch `varka-355-figures`, to be refreshed to master), numbers last |
 
-By the owner's word of 19 December 2026 343b3 and 343r count as close gates (the checklist's Q1), so row 343 closes **Done**, not **Done in part**.
+Not gates, merged since 16 December: #2241 (784c, `stripCalls` on by default, `21aa7e06759`), #2277,
+#2280 (799, `c198419a559`), #2281 (795a, `36a83f0bf0f`), #2286 (the triage of 19 December: row 359
+**Done in part**, rows 793 and 797 moved to `m10/SCOPE.md` item 150; `6017d5eccab`) and #2288
+(sweeps, `56ae59172ab`).
 
-#2241 (784c) is open and gates nothing. Row 354 stays **Started**.
+Open work, none of it a gate by any recorded word: 796a (#2282), 798a (#2283), 359d (#2289) and
+359e (#2291), 794a (#2290), 795b (being built) and 765 (accelerator runs in flight); by the owner's
+answer 1(b) of 19 December 2026 rows 359 (its leftovers), 765 and 794 stay owed in milestone 8.
 
-**What the rows held by branches in flight need** (as of 16 December; on 19 December #2258 merged, so only 342r's results and 782 are pending and row 342 reads **Done** when 342r lands; on 18 December 751 and 342e are merged, so
+Row 354 stays **Started**.
+
+**What the rows held by branches in flight need** (as of 16 December; on 19 December #2277 and #2287 merged, so rows 342 and 343 read **Done** and only 774d and 782 are pending; on 18 December 751 and 342e are merged, so
 only 342's `dt / x` part and 782 are still pending), written here because this change does not edit
 their text (the branches `varka-342e-dt`, `varka-342-dtdiv`, `varka-751-close` and
 `varka-782-haversine-post` do): row 342, when it lands, replaces its stale wait on 343b2b (merged

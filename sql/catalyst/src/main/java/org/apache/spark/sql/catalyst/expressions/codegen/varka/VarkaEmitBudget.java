@@ -308,11 +308,15 @@ final class VarkaEmitBudget {
    * The auto cap of an output whose tree holds an fdlibm port ({@code VarkaMathPort},
    * `VARKA-345.md` 10.2). A port's depth is its C function's operation sequence, which no
    * rebalancing shortens: {@code exp}'s is 36 levels, its polynomial alone ten, over the double,
-   * long and int lanes, so it hit {@link #MAX_CHAIN_DEPTH}. The cap only keeps a runaway
-   * expansion from being emitted at all; the method byte budget is what bounds a port's size, as
+   * long and int lanes, so it hit {@link #MAX_CHAIN_DEPTH}. The cap keeps a runaway
+   * expansion from being emitted at all; the method byte budget bounds a port's size, as
    * it does every method's. The ports alone build {@link VarkaVectorIR.ReinterpretLane}, a
-   * value's raw bits at the other lane, so a tree holds a port exactly when it holds that node,
-   * and no SQL shape or fuzz draw reaches this cap.
+   * value's raw bits at the other lane, so a tree holds a port exactly when it holds that node.
+   * No single SQL function reaches this cap, but ports composed in one tree do: the
+   * blended {@code atan2} port is 49 levels over operands that hold the {@code sin} and
+   * {@code cos} ports, which is why the haversine kernel keeps the {@code atan2} call
+   * ({@code VARKA-774.md}); under {@code mathPortDispatch} its finish form takes
+   * {@link #POW_PORT_MAX_CHAIN_DEPTH}.
    */
   public static final int PORT_MAX_CHAIN_DEPTH = 64;
 
@@ -325,8 +329,8 @@ final class VarkaEmitBudget {
    * being emitted; the method byte budget bounds the size. Only {@code VarkaMathPort.pow} and
    * {@code VarkaMathPort.atan2Dispatched} (VARKA-784e, built under {@code mathPortDispatch}, a
    * body far below this cap) build a two-operand {@link VarkaVectorIR.MathFinish}, so a tree
-   * holds this port when it holds one, and no other tree's cap moves: {@code sinh}'s and
-   * {@code exp}'s one-operand finishes keep the port cap.
+   * holds this port when it holds one, and no other tree's cap moves: {@code sinh}'s,
+   * {@code exp}'s, {@code sin}'s and {@code cos}'s one-operand finishes keep the port cap.
    */
   public static final int POW_PORT_MAX_CHAIN_DEPTH = 128;
 
@@ -935,6 +939,63 @@ final class VarkaEmitBudget {
       return 10;
     }
     return node.props().weight();
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // What the scalar strip's stages cost a method (VARKA-784c).
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Whether the scalar strip runs {@code node} as a call of its own: the test
+   * {@code Analysis.stripPlan} makes per node, without the kernel-wide conditions.
+   */
+  static boolean isStripCall(VarkaVectorIR node) {
+    return node instanceof MathBinary || (node instanceof MathUnary m && m.fn().laneCall());
+  }
+
+  /**
+   * The strip level of {@code node}: the highest level of a strip call in its subtree, itself
+   * included, as {@code Analysis.stripPlan} numbers them (a call is one above the highest call
+   * below it). {@code memo} keeps the answers across nodes.
+   */
+  static int stripLevel(VarkaVectorIR node, Map<VarkaVectorIR, Integer> memo) {
+    Integer known = memo.get(node);
+    if (known != null) {
+      return known;
+    }
+    int below = 0;
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      below = Math.max(below, stripLevel(child, memo));
+    }
+    int level = isStripCall(node) ? below + 1 : below;
+    memo.put(node, level);
+    return level;
+  }
+
+  /**
+   * The walks the strip makes of the tree under {@code root}: into {@code reached}, for each
+   * node, the set of walks that emit it, where walk 0 is the final loop's (which stops at a call,
+   * a load of its plane) and walk {@code L} is the stage of level {@code L}, whose argument loop
+   * walks the operands of every call of that level, again stopping at a call below. A node
+   * under two walks is emitted twice (VARKA-784.md 3.1: "a node shared by two stages is walked
+   * again in each"), and one walk emits it once however often the tree reaches it.
+   * {@code memo} is {@link #stripLevel}'s.
+   */
+  static void stripWalks(VarkaVectorIR root, Map<VarkaVectorIR, Integer> memo,
+      Map<VarkaVectorIR, Set<Integer>> reached) {
+    stripReach(root, 0, memo, reached);
+  }
+
+  private static void stripReach(VarkaVectorIR node, int walk, Map<VarkaVectorIR, Integer> memo,
+      Map<VarkaVectorIR, Set<Integer>> reached) {
+    if (!reached.computeIfAbsent(node, k -> new HashSet<>()).add(walk)) {
+      return;
+    }
+    // A call met in a walk is a load of its result; its own operands belong to its stage.
+    int next = isStripCall(node) ? stripLevel(node, memo) : walk;
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      stripReach(child, next, memo, reached);
+    }
   }
 
   /** Whether {@code node} runs a civil-from-days decomposition, and so weighs

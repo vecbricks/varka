@@ -1,0 +1,31 @@
+Row 798, second reading, 19 December 2026: the laptop's rates (exploration only, not benchmark.yml numbers).
+Pinned to the EPYC's kernel: -XX:MaxVectorSize=16 -XX:UseAVX=2 and -Dspark.sql.codegen.varka.emit.useAVX=-1
+(the `dt / x` section sets emit level 2 in its own conf). VarkaFloatingArithmeticBaselineBenchmark with its
+sections filtered by a scratch system property (not committed), six sections in one JVM, no JIT flags.
+The sections 'fuse whole on the varka on arm'. The runs that took the PrintIntrinsics lists ran one section
+a JVM under -XX:+PrintCompilation -XX:+PrintInlining -XX:+PrintIntrinsics, which slows a kernel; their
+tables are not quoted anywhere.
+
+DOUBLE x / y, ANSI, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+spark row path (varka off)                                              59             64           3         34.1          29.3       1.0X
+varka on                                                                36             42           7         56.2          17.8       1.6X
+
+DOUBLE signum(x), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+spark row path (varka off)                                            47             49           2         42.9          23.3       1.0X
+varka on                                                             219            221           2          9.1         109.3       0.2X
+
+year-month interval ym * x, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+spark row path (varka off)                                                      66             68           1         30.4          32.9       1.0X
+varka on                                                                        81             85           5         24.6          40.7       0.8X
+
+day-time interval dt / x, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+spark row path (varka off)                                                    65             70           3         30.8          32.5       1.0X
+varka on                                                                     328            331           2          6.1         164.1       0.2X
+
+DOUBLE x / y, ANSI, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+spark row path (varka off)                                                         56             61           3         35.7          28.0       1.0X
+varka on                                                                           58             60           2         34.3          29.1       1.0X
+
+DOUBLE signum(x), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+spark row path (varka off)                                                       49             53           5         41.2          24.3       1.0X
+varka on                                                                        240            244           2          8.3         120.1       0.2X
