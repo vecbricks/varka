@@ -376,10 +376,12 @@ class VarkaCoverageCompositionFuzzSuite
    * (`rangeGuarded`, the floating cast into a decimal, VARKA-346) declines on a finite draw past
    * the target's digits, so on the last attempt it draws only the zeros, 1.5 and -2.5, as the
    * int and long draws step towards zero; a NaN and the infinities answer null and are inside
-   * the row's domain.
+   * the row's domain. A range guard whose lower bound is above -1 (`nonNegativeGuard`: the
+   * seconds of a TIME, VARKA-343) also declines -2.5, so there the draw is 1.5 and the zeros.
    */
   private def floatingInput(dataType: DataType, rnd: Random, scale: Int,
-      divisor: Boolean, banded: Boolean = false, rangeGuarded: Boolean = false): Option[Long] =
+      divisor: Boolean, banded: Boolean = false, rangeGuarded: Boolean = false,
+      nonNegative: Boolean = false): Option[Long] =
     dataType match {
     case DoubleType =>
       val all = Seq(java.lang.Double.NaN, -0.0, 0.0, Double.PositiveInfinity,
@@ -387,7 +389,7 @@ class VarkaCoverageCompositionFuzzSuite
         1.5, -2.5).map(java.lang.Double.doubleToRawLongBits) ++
         Seq(0x7ff8000000000001L, 0xfff8000000000000L, 0x7ff0000000000001L, rnd.nextLong())
       val specials = if (scale == 2 && rangeGuarded) {
-        all.slice(1, 3) ++ all.slice(8, 10)
+        all.slice(1, 3) ++ all.slice(8, if (nonNegative) 9 else 10)
       } else if (scale == 2 && banded) {
         all.take(5) ++ all.slice(8, 10)
       } else {
@@ -405,7 +407,7 @@ class VarkaCoverageCompositionFuzzSuite
         1.5f, -2.5f).map(java.lang.Float.floatToRawIntBits) ++
         Seq(0x7fc00001, 0xffc00000, 0x7f800001, rnd.nextInt())
       val specials = if (scale == 2 && rangeGuarded) {
-        all.slice(1, 3) ++ all.slice(8, 10)
+        all.slice(1, 3) ++ all.slice(8, if (nonNegative) 9 else 10)
       } else if (scale == 2 && banded) {
         all.take(5) ++ all.slice(8, 10)
       } else {
@@ -486,6 +488,26 @@ class VarkaCoverageCompositionFuzzSuite
       node match {
         case g: VarkaVectorIR.GuardedRange
             if VarkaVectorIR.lanesIn(g.child).asScala.exists(_.isFloating()) => found = true
+        case _ =>
+      }
+      if (!found) VarkaVectorIR.childrenOf(node).foreach(walk)
+    }
+    roots.foreach(walk)
+    found
+  }
+
+  /**
+   * Whether a floating range guard of `roots` has a lower bound above -1, as `time_from_seconds`'
+   * product does (VARKA-343, part 343b3): its batch is declined by any negative value, so the
+   * last attempt's range-guarded draw leaves out -2.5 (`floatingInput`'s `nonNegative`).
+   */
+  private def nonNegativeGuard(roots: Seq[VarkaVectorIR]): Boolean = {
+    val walked = scala.collection.mutable.Set.empty[VarkaVectorIR]
+    var found = false
+    def walk(node: VarkaVectorIR): Unit = if (!found && walked.add(node)) {
+      node match {
+        case g: VarkaVectorIR.GuardedRange
+            if g.child.laneType().isFloating() && g.loValue() > -1.0 => found = true
         case _ =>
       }
       if (!found) VarkaVectorIR.childrenOf(node).foreach(walk)
@@ -670,10 +692,11 @@ class VarkaCoverageCompositionFuzzSuite
     val divisors = failDivisorInputs(roots)
     val banded = remainders(roots).nonEmpty
     val rangeGuarded = floatingRangeGuards(roots)
+    val nonNegative = nonNegativeGuard(roots)
     val redraws = if (banded) (0 until numInputs).toSet else divisors
     def intValue(i: Int, scale: Int): Int =
       floatingInput(inputs(plan.inputOrdinals.get(i)).dataType, rnd, scale, divisors(i),
-        banded, rangeGuarded)
+        banded, rangeGuarded, nonNegative)
         .map(_.toInt).getOrElse(intInput(plan, i, scale, rnd))
     // The long harness at every 64-bit lane: a DOUBLE's rows and literals are its bits.
     // The null flags the kernel's two bodies read: none, and the batch's own.
@@ -684,7 +707,7 @@ class VarkaCoverageCompositionFuzzSuite
     def attempt(scale: Int): Boolean = if (plan.lane(opts).bits() == java.lang.Long.SIZE) {
       def longValue(i: Int, scale: Int): Long = {
         val dataType = inputs(plan.inputOrdinals.get(i)).dataType
-        floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded)
+        floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded, nonNegative)
           .getOrElse(drawLong(rnd, dataType, scale))
       }
       val data = Array.tabulate(numInputs)(i => Array.fill(length)(longValue(i, scale)))
@@ -1042,10 +1065,12 @@ class VarkaCoverageCompositionFuzzSuite
     val divisors = failDivisorInputs(plan.outputs.asScala.toSeq)
     val banded = remainders(plan.outputs.asScala.toSeq).nonEmpty
     val rangeGuarded = floatingRangeGuards(plan.outputs.asScala.toSeq)
+    val nonNegative = nonNegativeGuard(plan.outputs.asScala.toSeq)
     val redraws = if (banded) (0 until n).toSet else divisors
     def value(i: Int, scale: Int): Long = {
       val dataType = columns(plan.inputOrdinals.get(i)).dataType
-      floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded).getOrElse(
+      floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded, nonNegative)
+        .getOrElse(
         if (isLong) drawLong(rnd, dataType, scale) else intInput(plan, i, scale, rnd))
     }
     // The null flags the histories run: none (the other body's run, which reads every value),
