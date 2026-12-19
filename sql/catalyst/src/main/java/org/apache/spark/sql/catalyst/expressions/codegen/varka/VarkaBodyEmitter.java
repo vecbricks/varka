@@ -992,6 +992,7 @@ final class VarkaBodyEmitter {
     cb.iload(s.loopBound);
     cb.invokestatic(MATH, "min", MATH_INT_PAIR);
     cb.istore(s.stripEnd);
+    VarkaStripEmitter.emitChunkLayout(cb, analysis, s);
     for (List<Analysis.StripCall> stage : s.stripLevels) {
       emitChunkLaneGroups(cb, dense, outputs, outputIdx, stage, analysis, s);
       for (Analysis.StripCall call : stage) {

@@ -332,6 +332,8 @@ final class Analysis {
    * planSlots' schedule: a word reference planned here always sees concrete child
    * references, which the validity aliasing depends on. */
   final List<VarkaVectorIR> topoOrder = new ArrayList<>();
+  /** The kernel's outputs, set by {@link #collectArmContexts}; the strip plan walks from them. */
+  private List<VarkaVectorIR> roots = List.of();
   /**
    * Each distinct node's 1-based position in {@link #topoOrder}, which is the line number
    * the emitted {@code LineNumberTable} attributes its instructions to. The
@@ -678,6 +680,7 @@ final class Analysis {
    * inside the condition of an arm one of its chains runs through.
    */
   void collectArmContexts(List<VarkaVectorIR> outputs) {
+    roots = List.copyOf(outputs);
     for (VarkaVectorIR root : outputs) {
       assignArmChain(root, List.of());
     }
@@ -1374,7 +1377,7 @@ final class Analysis {
         }
         deepest.put(node, below);
       }
-      if (!stripConditionsAvailable(calls)) {
+      if (!stripConditionsAvailable(calls) || !callsReachedDense(calls)) {
         calls.clear();
         stripGuards.clear();
       }
@@ -1433,6 +1436,31 @@ final class Analysis {
       }
     }
     return true;
+  }
+
+  /**
+   * Whether the dense body emits every call of {@code calls}. A dense body does not enter the
+   * condition under a null test over a condition, which it answers constant
+   * ({@code Slots.emittedNodes}), so a call only such a condition holds is emitted by no dense
+   * body, and its stage would read the call's operand columns, which that body does not map
+   * (VARKA-784c). A kernel with one declines the strip, whole, and the lane form answers it.
+   */
+  private boolean callsReachedDense(Map<VarkaVectorIR, StripCall> calls) {
+    if (roots.isEmpty()) {
+      return true; // the roots are not set yet: no plan is final before them
+    }
+    Set<VarkaVectorIR> reached = new HashSet<>();
+    var walk = new ArrayDeque<VarkaVectorIR>(roots);
+    while (!walk.isEmpty()) {
+      VarkaVectorIR n = walk.pop();
+      if (!reached.add(n)
+          || (n instanceof VarkaVectorIR.IsNotNull t && t.overCondition())
+          || (n instanceof VarkaVectorIR.IsNull t && t.overCondition())) {
+        continue;
+      }
+      walk.addAll(List.of(childrenOf(n)));
+    }
+    return reached.containsAll(calls.keySet());
   }
 
   private boolean stripChainsAvailable(VarkaVectorIR guard, int level,
