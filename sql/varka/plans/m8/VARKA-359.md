@@ -1367,8 +1367,9 @@ own result is a side effect on parked locals, and nothing consumes it as a value
 
 **What master holds (checked 20 December 2026).** The side state, as it stands on `21aa7e06759`:
 
-- `VarkaVectorIR.DecimalWord(ordinal, Word, precision)`, with `low()` and `sibling()`; 36 sites
-  construct it by three arguments (compiler 3, tests 33 across 15 files).
+- `VarkaVectorIR.DecimalWord(ordinal, Word, precision)`, with `low()` and `sibling()`; 43 sites
+  in 14 files
+  construct it by three arguments (the compiler, the tests and one coverage harness).
 - `Slots.decimalTmp` (planned at `Slots.java` "if (node instanceof DecimalWord w && ...)"),
   `Slots.pairLoaded` (cleared with `emittedUnshared` in `VarkaBodyEmitter`), the exemptions in the
   shared-slot test and `guardScratch`, `Analysis.armChainsOf`, the null-test child rule
@@ -1387,9 +1388,9 @@ own result is a side effect on parked locals, and nothing consumes it as a value
 2. *A word that carries a child is a different record.* `VarkaVectorIRSharingSuite` requires every
    record with a `VarkaVectorIR` component to end in `int hash` and return it from `hashCode`
    (VARKA-559); `DecimalWord(DecimalPair pair, Word word, int hash)` with a three-argument
-   constructor and `ordinal()`, `precision()`, `bound()` kept leaves the 36 construction sites
+   constructor and `ordinal()`, `precision()`, `bound()` kept leaves the 43 construction sites
    alone.
-3. *The channels a walked pair reaches.* If `childrenOf(DecimalWord)` returns the pair, 51 sites
+3. *The channels a walked pair reaches.* If `childrenOf(DecimalWord)` returns the pair, about 50 lines
    that walk `childrenOf` see it: the budget (`VarkaEmitBudget` node count and height,
    `VarkaLoopEmitter.budgetWalk` where the word must stay height 0, `GroupOps` weights and the
    cost model's tally feature `DecimalWord/<word>`), the validity pass (`Analysis.wordOwner`,
@@ -1406,15 +1407,16 @@ own result is a side effect on parked locals, and nothing consumes it as a value
    per walked node, so the refusal stays on the two words, the `guardScratch` and CSE exemptions
    stay on the word, and what the pair holds is the key of `decimalTmp` and `pairLoaded`, the
    load-check-park code, the bound and the weight. That is four of the seven items. Making it a
-   `VarkaVectorIR` adds an arm to each of the 17 exhaustive switches of the main tree and the
+   `VarkaVectorIR` adds an arm to each of each exhaustive switch of the main tree (about 17) and the
    test suites listed below for a node no tree contains, so it would be a plain record beside
    the IR, which no switch sees.
 
 **The decision this part needs (for the lead and the owner).** Shape 3 is the node 10.3 asks for,
-and it is a part of its own at a size the 1000-line cap holds (about 600 counted lines: the record
+and it is a part of its own at a size the 1000-line cap holds (about 600 counted lines, an
+estimate: the record
 and its eight arms 120, the emitter's load moved 60, `Analysis` 70, `Slots` 60, the budget 30,
 about 250 of tests), but its proof is a regeneration and a run of three suites that the builder
-may not run, and a wrong arm in any of the 51 walks is a moved byte or a moved decline that only
+may not run, and a wrong arm in any of those walks is a moved byte or a moved decline that only
 that run shows. Shape 4 is safe to write blind and delivers 4 of the 7 items. The builder
 recommends **shape 3 as a part with its regeneration owed to the lead's first CI run**: the lead
 pushes the part, `emitted_bytes.json` and the sweep are the verdict, and a red verdict comes back
@@ -1440,7 +1442,8 @@ says byte-identical, which only a run can show.
 4. `VarkaVectorWalk`: `emitDecimalPair` is `emitDecimalWord`'s load, check and collect over the
    pair; the word's arm calls it on the first visit and reads its parked local.
 5. `GroupOps`: the pair weighs the load once; the word weighs nothing; the take-back goes.
-6. Every switch over the IR and every suite that walks every node type: the 17 main sites (the
+6. Every switch over the IR and every suite that walks every node type:
+   the main sites (about 17: the
    grep of `DecimalWord` in `VarkaVectorIR`, `Analysis`, `Slots`, `VarkaVectorWalk`,
    `VarkaLoopEmitter`, `VarkaRangeAnalysis`, `VarkaSameAnswer`, `VarkaKernelPlan`,
    `VarkaChronoCompiler`, `VarkaDecimalLowering`), the canonical parser, and the suites that
