@@ -295,6 +295,7 @@ public final class VarkaRangeAnalysis {
       // for, so they are unknown.
       case DecimalColumn c -> VarkaValueRange.UNKNOWN;
       case VarkaVectorIR.DecimalWord c -> VarkaValueRange.UNKNOWN;
+      case VarkaVectorIR.DecimalPair c -> VarkaValueRange.UNKNOWN;
       case WidenDecimal n -> VarkaValueRange.UNKNOWN;
       case VarkaVectorIR.InterleaveDecimal n -> VarkaValueRange.UNKNOWN;
       // A day column is the column bound, which the answer rests on: the caller that relies on

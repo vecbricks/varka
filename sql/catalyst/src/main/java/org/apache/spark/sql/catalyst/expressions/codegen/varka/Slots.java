@@ -378,7 +378,7 @@ final class Slots {
    * Per {@link DecimalColumn}: the two vectors of sixteen-byte slots a lane group loads, each
    * holding half the group's rows as low and high words, parked because both shuffles read both.
    * The low words the shuffle takes are parked in {@link #guardTmp}. Per 128-bit column, keyed
-   * by its {@link DecimalWord#low()} word: the same two vectors, then the low and the high words
+   * by its {@link VarkaVectorIR.DecimalPair}: the same two vectors, then the low and the high words
    * the two shuffles take, which the check and every visit of either word read. On the int lane
    * the entry is instead the four long vectors of slots a group of int rows loads, then the low
    * words of its two halves, which are parked here and not in {@code guardTmp}.
@@ -550,12 +550,12 @@ final class Slots {
   final Set<VarkaVectorIR> emittedUnshared = new HashSet<>();
 
   /**
-   * The 128-bit decimal columns, by their {@link DecimalWord#low()} word, whose slots the body
+   * The 128-bit decimal columns, by their {@link VarkaVectorIR.DecimalPair}, whose slots the body
    * being emitted has loaded and checked: the first visit of either word loads and parks both,
    * and every later one reads its parked word. Cleared with {@link #emittedUnshared}, at the
    * start of each body, so a group split by the budget loads its own.
    */
-  final Set<DecimalWord> pairLoaded = new HashSet<>();
+  final Set<VarkaVectorIR.DecimalPair> pairLoaded = new HashSet<>();
 
   Slots(int numInputs, int numOutputs) {
     srcSeg = new int[numInputs];
@@ -1208,8 +1208,8 @@ final class Slots {
           } else if (node instanceof DecimalColumn) {
             s.decimalTmp.put(node, new int[] {slot++, slot++});
           }
-          if (node instanceof DecimalWord w && !s.decimalTmp.containsKey(w.low())) {
-            s.decimalTmp.put(w.low(), new int[] {slot++, slot++, slot++, slot++});
+          if (node instanceof DecimalWord w && !s.decimalTmp.containsKey(w.pair())) {
+            s.decimalTmp.put(w.pair(), new int[] {slot++, slot++, slot++, slot++});
           }
           if (node instanceof WidenDecimal || node instanceof InterleaveDecimal) {
             if (s.decimalZip == null) {
@@ -1871,6 +1871,7 @@ final class Slots {
         case ColumnRef c -> { }
         case DecimalColumn c -> { }
         case DecimalWord c -> { }
+        case VarkaVectorIR.DecimalPair c -> { }
         case LiteralSlot l -> { }
         case VarkaVectorIR.WordConst l -> { }
         // Writes its all-clear word itself and reads none.

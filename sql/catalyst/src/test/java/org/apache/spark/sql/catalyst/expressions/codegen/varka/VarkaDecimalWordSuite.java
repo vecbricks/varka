@@ -457,12 +457,37 @@ public final class VarkaDecimalWordSuite {
   void wordRendersAndRefuses() {
     assertEquals("decw:0:lo:p38", VarkaVectorIR.canonical(lo(0, 38)));
     assertEquals("decw:3:hi:p19", VarkaVectorIR.canonical(hi(3, 19)));
-    assertEquals(lo(0, 38), hi(0, 38).low());
+    assertEquals(lo(0, 38), hi(0, 38).pair().low());
     assertEquals(hi(0, 38), lo(0, 38).sibling());
     assertThrows(IllegalArgumentException.class, () -> lo(0, 18));
     assertThrows(IllegalArgumentException.class, () -> lo(0, 39));
     assertThrows(IllegalArgumentException.class, () -> lo(-1, 38));
     assertEquals(new BigDecimal(bound(38)).toBigInteger(), lo(0, 38).bound().value());
+  }
+
+  @Test
+  @DisplayName("a pair is the one key of a column's two words, renders apart, and no tree holds it")
+  void pairProjectsItsWords() {
+    var pair = new VarkaVectorIR.DecimalPair(3, 30);
+    assertEquals(pair, lo(3, 30).pair());
+    assertEquals(pair, hi(3, 30).pair());
+    assertEquals(lo(3, 30), pair.low());
+    assertEquals(hi(3, 30), pair.high());
+    assertEquals("decp:3:p30", VarkaVectorIR.canonical(pair));
+    assertEquals(0, VarkaVectorIR.childrenOf(lo(3, 30)).length);
+    assertEquals(VarkaVectorIR.LaneType.LONG, pair.laneType());
+    assertEquals(VarkaEmitBudget.DECIMAL_PAIR_LOAD_WEIGHT, pair.props().weight());
+    assertEquals(pair.props().weight(), lo(3, 30).props().weight());
+    assertEquals(pair.bound(), lo(3, 30).bound());
+    assertEquals(Analysis.Refusal.DECIMAL_SLOT, pair.refusal());
+    assertThrows(IllegalArgumentException.class, () -> new VarkaVectorIR.DecimalPair(0, 18));
+    assertThrows(IllegalArgumentException.class, () -> new VarkaVectorIR.DecimalPair(-1, 38));
+    // The words refuse as the pair says, in every body they are emitted in.
+    var refusals = VarkaLoopEmitter.refusalsForTest(List.of(lo(0, 38), hi(0, 38)), 1, 0,
+        VarkaMatrix.base);
+    assertEquals(Analysis.Refusal.DECIMAL_SLOT, refusals.get(lo(0, 38)));
+    assertEquals(Analysis.Refusal.DECIMAL_SLOT, refusals.get(hi(0, 38)));
+    assertEquals(2, refusals.size());
   }
 
   @Test

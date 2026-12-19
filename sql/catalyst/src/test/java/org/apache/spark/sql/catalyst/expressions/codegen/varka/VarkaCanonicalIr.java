@@ -370,6 +370,14 @@ public final class VarkaCanonicalIr {
    */
   private static VarkaVectorIR leaf(String token) {
     String[] parts = token.split(":");
+    if (parts[0].equals("decp")) {
+      if (parts.length != 3 || !parts[2].startsWith("p")) {
+        throw new IllegalArgumentException("not a decimal pair: '" + token + "'");
+      }
+      // The record refuses a precision outside 19 to 38.
+      return new VarkaVectorIR.DecimalPair(Integer.parseInt(parts[1]),
+          Integer.parseInt(parts[2].substring(1)));
+    }
     if (parts[0].equals("decw")) {
       if (parts.length != 4 || !parts[3].startsWith("p")
           || !(parts[2].equals("lo") || parts[2].equals("hi"))) {

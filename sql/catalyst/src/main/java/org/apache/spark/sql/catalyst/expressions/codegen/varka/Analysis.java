@@ -63,6 +63,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Day
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfWeekIso;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfYear;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalPair;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedDay;
@@ -1024,8 +1025,10 @@ final class Analysis {
           }
         }
         case DecimalColumn n -> refuse(node, Refusal.DECIMAL_SLOT);
-        // Both words carry the check, since whichever a body visits first emits it.
-        case DecimalWord n -> refuse(node, Refusal.DECIMAL_SLOT);
+        // Both words carry the check, since whichever a body visits first emits it; the pair
+        // says which refusal that is, and is never walked itself.
+        case DecimalWord n -> refuse(node, n.pair().refusal());
+        case DecimalPair n -> throw pairNotWalked(n);
         // Everything else computes every lane it is given. Written out rather than defaulted.
         case ColumnRef n -> { }
         case LiteralSlot n -> { }
@@ -1230,6 +1233,15 @@ final class Analysis {
         collectReached(child, into);
       }
     }
+  }
+
+  /**
+   * A {@link DecimalPair} reached a walk: it is the projection key of a column's two words, held
+   * by no tree, so one in an operand position is a construction error.
+   */
+  static RuntimeException pairNotWalked(DecimalPair pair) {
+    return VarkaErrors.illegalArgument("a decimal pair is read through its words, never as an "
+        + "operand: " + VarkaVectorIR.canonical(pair));
   }
 
   /** Records {@code node}'s reason, refusing a node that two rules would give two reasons. */
@@ -1893,6 +1905,7 @@ final class Analysis {
         decimalInputs |= 1L << c.ordinal();
         wordInputs |= 1L << c.ordinal();
       }
+      case DecimalPair c -> throw pairNotWalked(c);
       case LiteralSlot l -> {
         if (l.index() < 0 || l.index() >= numLiterals) {
           throw VarkaErrors.illegalArgument(

@@ -2311,9 +2311,9 @@ final class VarkaDecimalCompiler {
   }
 
   /**
-   * A decimal column wider than 18 digits as its two word leaves, which share one load and one
-   * check of its slots in a body ({@code DecimalWord}), where the registry reads it as two long
-   * words; otherwise empty, with the registry's reason.
+   * A decimal column wider than 18 digits as the two word leaves its {@code DecimalPair}
+   * projects, which share one load and one check of its slots in a body, where the registry reads
+   * it as two long words; otherwise empty, with the registry's reason.
    */
   private static Optional<Pair> columnPair(BoundReference br, DecimalType type,
       VarkaSlotTable inputs, DeclineSink sink) {
@@ -2328,8 +2328,8 @@ final class VarkaDecimalCompiler {
           .orElse("a decimal column the registry does not read as two long words"), br);
     }
     int ordinal = inputs.intern(br.ordinal());
-    return Optional.of(new Pair(new DecimalWord(ordinal, Word.LOW, type.precision()),
-        new DecimalWord(ordinal, Word.HIGH, type.precision()), type));
+    var pair = new VarkaVectorIR.DecimalPair(ordinal, type.precision());
+    return Optional.of(new Pair(pair.low(), pair.high(), type));
   }
 
   /**

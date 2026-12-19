@@ -82,7 +82,7 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
     // `emitted_bytes.json`. It is rebuilt directly below.
     val undrawn = permitted -- seen - "NullSafeEqual" - "BoolColumn" - "CondConst" -
       "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" - "BoolOutput" - "DecimalColumn" -
-      "DecimalWord" - "MathUnary" - "MathBinary" - "MathFinish" - "Fma" -
+      "DecimalWord" - "DecimalPair" - "MathUnary" - "MathBinary" - "MathFinish" - "Fma" -
       "FloatRemainder" - "TableLookup" - "RoundToIntegral" - "RoundToScale" -
       "CanonicalFloat" - "ConvertLane" -
       "HashStep" - "CanonicalBits" - "ReinterpretLane" - "InterleaveDecimal" -

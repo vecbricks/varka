@@ -100,6 +100,8 @@ public final class VarkaReference {
           throw new IllegalArgumentException("a decimal column is on the long lane: " + c);
       case VarkaVectorIR.DecimalWord c ->
           throw new IllegalArgumentException("a decimal word is on the long lane: " + c);
+      case VarkaVectorIR.DecimalPair c ->
+          throw new IllegalArgumentException("a decimal pair is no operand: " + c);
       case LiteralSlot l -> OptionalInt.of(lits[l.index()]);
       case VarkaVectorIR.WordConst w ->
           throw new IllegalArgumentException("a word constant is on the long lane: " + w);
@@ -563,6 +565,8 @@ public final class VarkaReference {
       case VarkaVectorIR.DecimalWord c -> isNull[c.ordinal()] ? OptionalLong.empty()
           : OptionalLong.of(c.word() == VarkaVectorIR.Word.LOW ? row[c.ordinal()]
               : row[c.ordinal()] >> 63);
+      case VarkaVectorIR.DecimalPair c ->
+          throw new IllegalArgumentException("a decimal pair is no operand: " + c);
       case LiteralSlot l -> OptionalLong.of(lits[l.index()]);
       case VarkaVectorIR.WordConst w -> OptionalLong.of(w.value());
       // The quotient's word from BigInteger division, not the table: the magnitude words read
