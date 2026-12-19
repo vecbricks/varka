@@ -1752,7 +1752,7 @@ M rows/s and "x" is "varka on" over the row path in the same file, no nulls.
 - **The two-lane rule: triggered.** "varka on" of `ym * x` at 128 bits with no nulls (13.4) is
   under the row path (19.3), 0.69x. The rule's change is in `floatingScaled`: `if
   (sink.declinesTwoLaneChecks()) return sink.decline(VarkaKernelPlan.TWO_LANE_CHECK_REASON,
-  whole);`. It is recorded here and not yet built or filed as a row (the owner's call).
+  whole);`. It is recorded here and not yet built: row 798's part 798a takes it (19 December 2026).
 - **Misses at 128 bits, no prediction covers them (recorded, no row opened):** `signum(x)` 5.6
   against 27.2 (0.2x, October's file had it at 1.0x on the row path; one in ten null 4.8 against
   25.5, 0.2x), and `dt / x` and `ym * x` above. Every other section gains: `x / 3.0D` 94.1 against

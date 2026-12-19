@@ -1,4 +1,4 @@
-# VARKA-798: Name why the fused ANSI `DOUBLE CAST(x AS INT)` loses at 128 bits
+# VARKA-798: Fused forms that lose at two 64-bit lanes: name the cause, decline, then mask-free kernels
 
 ## 1. Where this came from
 
@@ -115,8 +115,10 @@ A second reading, asked for after the 128-bit arithmetic run (`benchmark.yml` ru
 `VarkaFloatingArithmeticBaselineBenchmark`, EPYC 7763, `-XX:MaxVectorSize=16`, merged as #2276)
 showed four more forms under the row path. The measurements are in
 `results/VARKA-798/two-lane-intrinsics-by-form.txt` (what C2 declines, per form) and
-`results/VARKA-798/SignumTwoLane798.java` (a JDK-only model of `signum`). Row 798's text and scope
-are untouched: whether the row widens to these forms is the owner's call.
+`results/VARKA-798/SignumTwoLane798.java` (a JDK-only model of `signum`). The owner widened row 798
+to these forms on 19 December 2026 (the row's text: 798a declines at two long lanes the fused
+forms with no mask-free kernel that read under the row path or gain nothing within the run's
+noise; 798b builds the mask-free kernels this sheet names).
 
 ### 6.1 History: not a regression, the sections started to fuse
 
@@ -303,8 +305,19 @@ at both densities and lose the dense 1.9x.
 
 ## 8. Sequencing
 
-One part: the fix (option 1 for the dense body, or option 3 by the owner's word), after a model of
-two-lane `min` and `max`. Nothing here is built.
+Two parts, after the owner's widening of 19 December 2026. **798a** first: option 3's decline at
+two long lanes for every fused form with no mask-free kernel that reads under the row path or at
+break-even (the ANSI cast, `signum`, `ym * x`, `dt / x`; ANSI `x / y` only where the decline can
+tell its null case, since it gains 1.9 times dense and 1.02 times with nulls), with a default
+two-lane session checked first for `dt / x`, whose 0.23x is a benchmark-pinned kernel (6.5). **798b**
+after it: the mask-free kernels, each replacing its decline when its 128-bit run beats the row path:
+`signum`'s long-lane form (modelled, 6.3); `x / y`'s zero test (not modelled; bar: its LEGACY
+sibling, about 2 times); the min/max range guard for the ANSI casts and `ym * x`'s guard half,
+whose first step is a model of two-lane `min` and `max` (section 4: NaN and -0.0 may lower to a
+compare-and-blend), before the guard is built. `dt / x` has no 798b kernel. The null bar of 798b is
+no slower than the row path with one row in ten null, because option 1 fixes the dense body and the
+masked body's validity handling (`fromLong`, a mask `and`) stays a mask operation (sections 4 and
+6.6); a kernel that removes it too may claim the dense bar by its own run. Nothing here is built.
 
 ## 9. Outcome
 
@@ -315,6 +328,6 @@ null case's share, the allocation count and the Arm reading are not measured. No
 19 December 2026, second reading (section 6): the four other 128-bit losses of the floating
 arithmetic run are the same limit, not a regression (October's file timed the row path on both arms
 before the forms fused); `signum` has a modelled mask-free form, 798's option 1 covers the cast's
-guard and half of `ym * x`, and option 3 covers all. Row 798's text and scope are unchanged.
+guard and half of `ym * x`, and option 3 covers all. Row 798's text now carries the widening (798a, 798b).
 Files: `results/VARKA-798/` (`two-lane-intrinsics-by-form.txt`, `laptop-rates-two-lane.txt`,
 `signum-printinlining.txt`, `SignumTwoLane798.java` and its output).
