@@ -1340,6 +1340,123 @@ to fused, with `casts.tsv`, the census, `coverage.json` and `emitted_bytes.json`
 counts of 22 and 16 are measured by the sweep at the laptop's lane count; CI's four-lane runners
 read the same.
 
+### Part 359e: the pair-load node (20 December 2026)
+
+359e built on `varka-359e-pair-node`, from master at `21aa7e06759`. This section is the build
+sheet's first commit, and it stops there: the builder's reading found that the node 10.3 describes
+has two shapes, and which one the owner means decides the part. The question is in "The decision
+this part needs" below.
+
+**The owner's decision (20 December 2026, answer 17(a)):** build the pair-load node as its own
+pull request, on 10.3's design: one `DecimalPair(ordinal, precision)` that loads, checks and parks
+both words, which the two words project. It holds in one place what is side state on two leaves
+today: `Slots.pairLoaded`, `Slots.decimalTmp` keyed by the low word, the `guardScratch` exemption,
+the CSE exemption, `GroupOps` taking the load back from the second word, the budget suite's
+`pairedColumns`, and both words carrying the refusal. The compiler builds a column's words in one
+method (`VarkaDecimalCompiler.columnPair`), the one place the node changes. The proof is
+`emitted_bytes.json` byte-identical: the node is a refactor of the IR, so no emitted class may
+change, and any move in that file is a defect.
+
+**Why this node does not reopen 2.2's "never a pair node".** 2.2 refuses a pair as a *value
+inside the tree*: a node whose result is two vectors, which every lowering, the budget and the
+reference would have to carry. The node here is never an operand. The lowerings of 2.5 are
+written over `x.hi` and `x.lo`, ordinary long-lane nodes, and read the same whether those are
+leaves (today) or projections of the pair (after this part): 10.4 made that choice for this
+reason, and it is why this part can wait until the lowerings have merged, as it did. The pair's
+own result is a side effect on parked locals, and nothing consumes it as a value.
+
+**What master holds (checked 20 December 2026).** The side state, as it stands on `21aa7e06759`:
+
+- `VarkaVectorIR.DecimalWord(ordinal, Word, precision)`, with `low()` and `sibling()`; 36 sites
+  construct it by three arguments (compiler 3, tests 33 across 15 files).
+- `Slots.decimalTmp` (planned at `Slots.java` "if (node instanceof DecimalWord w && ...)"),
+  `Slots.pairLoaded` (cleared with `emittedUnshared` in `VarkaBodyEmitter`), the exemptions in the
+  shared-slot test and `guardScratch`, `Analysis.armChainsOf`, the null-test child rule
+  (`Slots.nullTestedChild`, `Analysis.analyzeNullTest`).
+- `VarkaVectorWalk.emitDecimalWord`, which loads, rearranges, parks, checks and collects, and
+  reads the parked local on every later visit.
+- `VarkaLoopEmitter.GroupOps.walk`, subtracting `DECIMAL_PAIR_LOAD_WEIGHT` from a word whose
+  `sibling()` is already in the group, and the budget suite's `pairedColumns`.
+
+**What was checked, and what it showed.**
+
+1. *Line numbers are not a channel.* `VarkaEmittedBytesSuite` hashes each method's rendered body
+   "with no constant-pool indices and no line tables", and the class entry covers flags,
+   interfaces and attribute names, not the `VarkaDebugInfo` payload, so a pair added to
+   `Analysis.topoOrder` shifts line numbers and moves no hash.
+2. *A word that carries a child is a different record.* `VarkaVectorIRSharingSuite` requires every
+   record with a `VarkaVectorIR` component to end in `int hash` and return it from `hashCode`
+   (VARKA-559); `DecimalWord(DecimalPair pair, Word word, int hash)` with a three-argument
+   constructor and `ordinal()`, `precision()`, `bound()` kept leaves the 36 construction sites
+   alone.
+3. *The channels a walked pair reaches.* If `childrenOf(DecimalWord)` returns the pair, 51 sites
+   that walk `childrenOf` see it: the budget (`VarkaEmitBudget` node count and height,
+   `VarkaLoopEmitter.budgetWalk` where the word must stay height 0, `GroupOps` weights and the
+   cost model's tally feature `DecimalWord/<word>`), the validity pass (`Analysis.wordOwner`,
+   `pureWord`, `Slots.wordRef`), the plan's decline decisions (`VarkaKernelPlan`, five walks),
+   the lowering walks (`VarkaDecimalLowering`, seven), liveness (`Slots.liveWords`), the
+   same-answer walk, range analysis and the canonical and shrinking walks. Each has a decision
+   for a leaf with no children and none for a leaf that has one, and whether any of them moves a
+   fuse or a decline (the chain-depth edge forms of 359c, 22 outputs and 16 conditions a mode,
+   sit on the height) can be read only by running `emitted_bytes.json`, `coverage.json` and
+   `VarkaDecimalRescaleSweepSuite` against it.
+4. *A pair that no walk reaches is not an IR node.* If `childrenOf(DecimalWord)` stays empty and
+   the word only holds the pair (`w.pair()`), no generic walk changes and the bytes cannot move,
+   but the pair is in no tree: `Analysis` registers refusals, columns, heights and line numbers
+   per walked node, so the refusal stays on the two words, the `guardScratch` and CSE exemptions
+   stay on the word, and what the pair holds is the key of `decimalTmp` and `pairLoaded`, the
+   load-check-park code, the bound and the weight. That is four of the seven items. Making it a
+   `VarkaVectorIR` adds an arm to each of the 17 exhaustive switches of the main tree and the
+   test suites listed below for a node no tree contains, so it would be a plain record beside
+   the IR, which no switch sees.
+
+**The decision this part needs (for the lead and the owner).** Shape 3 is the node 10.3 asks for,
+and it is a part of its own at a size the 1000-line cap holds (about 600 counted lines: the record
+and its eight arms 120, the emitter's load moved 60, `Analysis` 70, `Slots` 60, the budget 30,
+about 250 of tests), but its proof is a regeneration and a run of three suites that the builder
+may not run, and a wrong arm in any of the 51 walks is a moved byte or a moved decline that only
+that run shows. Shape 4 is safe to write blind and delivers 4 of the 7 items. The builder
+recommends **shape 3 as a part with its regeneration owed to the lead's first CI run**: the lead
+pushes the part, `emitted_bytes.json` and the sweep are the verdict, and a red verdict comes back
+as a fix round; a push of shape 4 first would leave the refusal and the exemptions on two leaves
+and name the node for what it does not hold. The builder did not pick between them: the brief
+says the node holds "both words carrying the refusal" in one place, which only shape 3 does, and
+says byte-identical, which only a run can show.
+
+**The steps (shape 3), for whoever builds them.**
+
+1. `DecimalPair(int ordinal, int precision, int hash)`: validates the ordinal and
+   `DecimalWords.requirePairPrecision`; renders `decp:<ordinal>:p<precision>`; `props()` is
+   `NEVER, false, Validity.Input(ordinal)`, weight `DECIMAL_PAIR_LOAD_WEIGHT`, feature
+   `DecimalPair`; `laneType()` is `LONG`; `bound()` moves here. `DecimalWord` becomes
+   `(DecimalPair pair, Word word, int hash)` with the three-argument constructor, `ordinal()`,
+   `precision()`, `bound()`; its weight 0, its validity the pair's, its rendering unchanged
+   (`decw:`), `low()` and `sibling()` gone.
+2. `Analysis`: the word case analyzes its pair and registers as a leaf does (height 0, the pair's
+   columns); the refusal `DECIMAL_SLOT` is the pair's and the word's arm in `refuse` is empty;
+   `armChainsOf` and `analyzeNullTest` follow the pair; the one-precision rule reads `pair()`.
+3. `Slots`: `decimalTmp` and `pairLoaded` key by the pair; the shared-slot test and
+   `guardScratch` exempt `DecimalPair`, and the shared-slot test keeps the word.
+4. `VarkaVectorWalk`: `emitDecimalPair` is `emitDecimalWord`'s load, check and collect over the
+   pair; the word's arm calls it on the first visit and reads its parked local.
+5. `GroupOps`: the pair weighs the load once; the word weighs nothing; the take-back goes.
+6. Every switch over the IR and every suite that walks every node type: the 17 main sites (the
+   grep of `DecimalWord` in `VarkaVectorIR`, `Analysis`, `Slots`, `VarkaVectorWalk`,
+   `VarkaLoopEmitter`, `VarkaRangeAnalysis`, `VarkaSameAnswer`, `VarkaKernelPlan`,
+   `VarkaChronoCompiler`, `VarkaDecimalLowering`), the canonical parser, and the suites that
+   `git grep -l -E 'getPermittedSubclasses|a node type was added' sql/catalyst/src/test` lists:
+   `VarkaIrGrammar`, `VarkaIrFuzzSuite`, `VarkaWithChildrenSuite`, `VarkaLaneFuzz`,
+   `VarkaNodePropsSuite`, `VarkaReproductionSuite`, `VarkaSmtNodesSuite`,
+   `VarkaVectorIRSharingSuite`, `VarkaEmitCostSuite`, `VarkaEmitterBudgetSuite`,
+   `VarkaLaneTypeSuite`.
+7. `VarkaDecimalCompiler.columnPair` builds the pair once and its two projections.
+8. Proof: `dev/varka_regen_generated.sh --all`, `git diff --stat sql/varka/emitted_bytes.json`
+   empty, and `VarkaDecimalWordSuite`, `VarkaDecimalPairSuite`, `VarkaEmitterBudgetSuite`,
+   `VarkaDecimalRescaleSweepSuite` and the registry suites above green.
+
+**Not done in this part.** Everything but this section: the builder wrote no code, ran nothing and
+opened nothing. The planted faults and op-count test of #2289 (359d) are not touched.
+
 ## 11. 359a, the build plan (1 November 2026)
 
 Written from master at `239995f4fe4` before the laptop's reading of the spike, so that 359a can
