@@ -39,14 +39,15 @@ be. A suite the file lacks takes the median, so a stale file costs balance and n
 `--head-start J:SECONDS` counts SECONDS of other work against job J before any suite is placed, for
 a job that does more than run its share (sql's first job builds the option matrix's classes).
 `--update-weights` writes the file from the JUnit reports of a run of every suite; given several
-runs, each a JUNIT_DIR, a suite takes the mean of the runs it appears in, since one run's time
-moves with the runner it drew. `--check-weights` reads one job's JUnit reports and prints a GitHub
-warning for each suite whose weight is stale: missing from the file, or off its weight by more
-than STALE_FACTOR and STALE_SECONDS together; with SUITES_FILE, a simple suite name a line, only
-the suites it names, since a job's output directory can hold an earlier run's reports. Two Builds
-of the same tests saw a suite's time move by a median factor of 1.15 and at most 3.38
-(`m8/results/VARKA-516-weights.txt`), so a factor below that would warn on noise; the check warns
-and never fails a job.
+runs, each a JUNIT_DIR, a suite takes the median of the runs it appears in, since one run's time
+moves with the runner it drew and a suite that swings (VarkaSparkFuzzSuite, 997 to 3078 s over six
+runs) would drag a mean with its one slow run. `--check-weights` reads one job's JUnit reports and
+prints a GitHub warning for each suite whose weight is stale: missing from the file, or off its
+weight by more than STALE_FACTOR and STALE_SECONDS together; with SUITES_FILE, a simple suite name
+a line, only the suites it names, since a job's output directory can hold an earlier run's
+reports. Two Builds of the same tests saw a suite's time move by a median factor of 1.15 and at
+most 3.38 (`m8/results/VARKA-516-weights.txt`), so a factor below that would warn on noise; the
+check warns and never fails a job.
 """
 
 import heapq
@@ -75,17 +76,17 @@ STALE_FACTOR = 3.5
 STALE_SECONDS = 30.0
 
 
-def mean_weights(runs):
-    """Seconds per suite over several runs' weights, each suite the mean of the runs it is in.
+def median_weights(runs):
+    """Seconds per suite over several runs' weights, each suite the median of the runs it is in.
 
-    >>> mean_weights([{"A": 10.0, "B": 4.0}, {"A": 20.0}])
-    {'A': 15.0, 'B': 4.0}
+    >>> median_weights([{"A": 10.0, "B": 4.0}, {"A": 20.0}, {"A": 90.0}])
+    {'A': 20.0, 'B': 4.0}
     """
     seen = {}
     for times in runs:
         for name, secs in times.items():
             seen.setdefault(name, []).append(secs)
-    return {name: sum(v) / len(v) for name, v in sorted(seen.items())}
+    return {name: statistics.median(v) for name, v in sorted(seen.items())}
 
 
 def stale(weights_known, measured):
@@ -203,7 +204,7 @@ def main(argv):
         return 0
     if len(argv) >= 3 and argv[0] == "--update-weights":
         times = read_weights(argv[1]) if Path(argv[1]).exists() else {}
-        times.update(mean_weights([weights(d) for d in argv[2:]]))
+        times.update(median_weights([weights(d) for d in argv[2:]]))
         # A report names fixtures and censuses too (a nested `Suite$Fixture`, a `...Census`);
         # only the suites a job is split by belong, or they drag the median a new suite takes.
         times = {k: v for k, v in times.items() if k.endswith("Suite") and "$" not in k}
