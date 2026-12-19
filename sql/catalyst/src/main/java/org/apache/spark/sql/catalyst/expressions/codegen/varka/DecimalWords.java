@@ -131,8 +131,14 @@ public record DecimalWords(long lo, long hi) {
   private static Cond lessThan(CompareOp low, VarkaVectorIR xLo, VarkaVectorIR xHi,
       VarkaVectorIR yLo, VarkaVectorIR yHi) {
     // A test plants the signed low compare here (VarkaPairFaults); no other path sets it.
-    CompareOp lowOp = !VarkaPairFaults.planted(VarkaPairFaults.Fault.ULT_AS_SIGNED) ? low
-        : low == CompareOp.ULT ? CompareOp.LT : CompareOp.LE;
+    CompareOp lowOp = low;
+    if (VarkaPairFaults.planted(VarkaPairFaults.Fault.ULT_AS_SIGNED)) {
+      lowOp = switch (low) {
+        case ULT -> CompareOp.LT;
+        case ULE -> CompareOp.LE;
+        default -> throw VarkaErrors.illegalArgument("no signed form of " + low);
+      };
+    }
     return new Or(new Compare(CompareOp.LT, xHi, yHi), new And(new Compare(CompareOp.EQ, xHi,
         yHi), new Compare(lowOp, xLo, yLo)));
   }

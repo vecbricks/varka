@@ -50,6 +50,7 @@ import org.apache.arrow.vector.DecimalVector;
 import org.apache.arrow.vector.FieldVector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.opentest4j.AssertionFailedError;
 
 import scala.jdk.javaapi.CollectionConverters;
 
@@ -1503,8 +1504,9 @@ public final class VarkaDecimalPairSuite {
       var failure = assertThrows(AssertionError.class,
           () -> VarkaPairFaults.run(VarkaPairFaults.Fault.ULT_AS_SIGNED, () -> check(sql, t, t)),
           () -> sql + " must fail with the low words compared signed");
-      // A mismatch of answers names its row; a shape that stopped fusing would not.
-      assertTrue(String.valueOf(failure.getMessage()).contains(", row "),
+      // assertEquals' failure carries the two answers; a shape that stopped fusing throws a plain
+      // AssertionError with none.
+      assertTrue(failure instanceof AssertionFailedError afe && afe.isExpectedDefined(),
           () -> sql + " failed, but not on an answer: " + failure.getMessage());
     }
   }

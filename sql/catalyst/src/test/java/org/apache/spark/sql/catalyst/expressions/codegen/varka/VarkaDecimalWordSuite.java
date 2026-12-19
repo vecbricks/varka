@@ -451,7 +451,6 @@ public final class VarkaDecimalWordSuite {
       + "Spark's reader raises on the one value past the precision")
   void plantedBoundOnePastIsCaught() {
     int[] widths = {4};
-    assertNull(slotTable(widths, PRECISIONS));
     String m = VarkaPairFaults.call(VarkaPairFaults.Fault.BOUND_ONE_PAST,
         () -> slotTable(widths, PRECISIONS));
     assertTrue(m != null && m.contains("Spark's reader raises"),

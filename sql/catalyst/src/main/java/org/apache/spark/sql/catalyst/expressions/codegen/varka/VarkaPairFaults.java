@@ -28,7 +28,9 @@ import java.util.function.Supplier;
  * these are the wrong lowerings it must fail on. A switch is read while the lowering builds an
  * IR node or emits a column's load, never while a kernel runs, so a kernel built with none set
  * is the production kernel byte for byte. It is per thread and is set only by {@link #run} and
- * {@link #call}, which clear it on the way out.
+ * {@link #call}, which clear it on the way out. The emitting faults change bytes under an
+ * unchanged shape key, so a suite plants them only where it emits directly, never through the
+ * shape cache.
  */
 final class VarkaPairFaults {
 
@@ -82,11 +84,14 @@ final class VarkaPairFaults {
 
   /** {@link #run} for a body that answers. */
   static <T> T call(Fault fault, Supplier<T> body) {
-    PLANTED.get().add(fault);
+    // A nested scope of the same fault leaves it planted for the outer one.
+    boolean added = PLANTED.get().add(fault);
     try {
       return body.get();
     } finally {
-      PLANTED.get().remove(fault);
+      if (added) {
+        PLANTED.get().remove(fault);
+      }
     }
   }
 }
