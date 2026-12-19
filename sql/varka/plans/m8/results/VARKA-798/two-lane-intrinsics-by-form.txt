@@ -1,0 +1,66 @@
+Row 798, other forms at two 64-bit lanes: the vector calls C2 does not intrinsify in each form's kernel loop.
+Source: -XX:+PrintIntrinsics -XX:+PrintInlining -XX:+PrintCompilation -XX:CICompilerCount=2 on the
+laptop pinned to the EPYC's kernel (-XX:MaxVectorSize=16 -XX:UseAVX=2, emit.useAVX=-1; the dt / x section
+sets emit level 2 in its own conf), one section a JVM,
+19 December 2026. Each line is a '** not supported: <what>' line PrintIntrinsics printed after the last
+plain level-4 compile line of the form's loop method, with how often it printed. A failed call site prints
+twice (C2 retries it), so halve a count for the sites; other compiles' lines can fall in the window, so
+read the counts of the second to fifth forms as an upper bound: only the signum block was read whole. BoolTest
+codes: comp/0 EQ, comp/1 GT, comp/3 LT, comp/5 LE, comp/7 GE. Opcodes 433, 435, 437 are AndV, OrV, XorV
+(Op_ numbers 433/435/437 against their order in opto/classes.hpp, a fit with an offset of 17; the
+counts 2/3/3 for signum match javap's 2 and, 3 or, 3 not). 'bcast_mode=0' is a mask by
+broadcast (the all-true mask of VectorMask.not), 'test/4' VectorMask.anyTrue, 'cast/1 ... ismask=1' a
+mask cast; 'cast#465/3 ... etype2=long' is VectorMask.toLong (opcode 465 VectorMaskToLong, printed by
+inline_vector_mask_operation).
+
+== signum(x), no nulls  [loopDense0 of VarkaFusedProjection_e5c1c91288d3645d]
+  8  arity=2 op=comp/1 vlen=2 etype=long ismask=usestore
+  8  arity=1 op=cast/1 vlen1=2 etype1=long ismask=1
+  6  arity=2 opc=435 vlen=2 etype=long ismask=1 is_masked_op=0
+  6  arity=0 op=broadcast vlen=2 etype=long ismask=1 bcast_mode=0
+  6  arity=2 opc=437 vlen=2 etype=long ismask=1 is_masked_op=0
+  4  arity=2 op=comp/7 vlen=2 etype=double ismask=usestore
+  4  arity=2 opc=433 vlen=2 etype=long ismask=1 is_masked_op=0
+  4  arity=2 op=blend vlen=2 etype=double ismask=useload
+  2  arity=2 op=comp/0 vlen=2 etype=double ismask=usestore
+
+== ym * x, no nulls  [loopDense0 of VarkaFusedProjection_0168dc00786a993f]
+  6  arity=2 op=comp/5 vlen=2 etype=double ismask=usestore
+  4  arity=0 op=broadcast vlen=2 etype=long ismask=1 bcast_mode=0
+  4  arity=1 op=cast#465/3 vlen2=2 etype2=long
+  2  arity=0 op=broadcast vlen=2 etype=double ismask=1 bcast_mode=1
+  2  arity=2 op=comp/7 vlen=2 etype=double ismask=usestore
+  2  arity=2 opc=433 vlen=2 etype=long ismask=1 is_masked_op=0
+  2  arity=2 opc=437 vlen=2 etype=long ismask=1 is_masked_op=0
+  2  arity=2 opc=435 vlen=2 etype=long ismask=1 is_masked_op=0
+  1  arity=2 op=test/4 vlen=2 etype=long ismask=1
+
+== dt / x, no nulls  [loopDense0 of VarkaFusedProjection_a8f5ac5cec5220e5]
+ 14  arity=2 opc=435 vlen=2 etype=long ismask=1 is_masked_op=0
+ 10  arity=1 op=cast/1 vlen1=2 etype1=double ismask=1
+  8  arity=2 op=comp/5 vlen=2 etype=double ismask=usestore
+  5  arity=0 op=broadcast vlen=2 etype=long ismask=1 bcast_mode=0
+  4  arity=2 op=comp/3 vlen=2 etype=long ismask=usestore
+  4  arity=2 op=comp/1 vlen=2 etype=long ismask=usestore
+  4  arity=2 op=comp/7 vlen=2 etype=double ismask=usestore
+  4  arity=2 opc=433 vlen=2 etype=long ismask=1 is_masked_op=0
+  4  arity=2 opc=437 vlen=2 etype=long ismask=1 is_masked_op=0
+  4  arity=2 op=blend vlen=2 etype=long ismask=useload
+  2  arity=0 op=broadcast vlen=2 etype=long ismask=1 bcast_mode=1
+  2  arity=2 op=comp/0 vlen=2 etype=double ismask=usestore
+  2  arity=2 op=test/4 vlen=2 etype=long ismask=1
+
+== x / y ANSI, no nulls  [loopDense0 of VarkaFusedProjection_28a6b8729462b0bb]
+  2  arity=2 op=comp/0 vlen=2 etype=double ismask=usestore
+  2  arity=2 opc=435 vlen=2 etype=long ismask=1 is_masked_op=0
+  2  arity=0 op=broadcast vlen=2 etype=long ismask=1 bcast_mode=0
+  1  arity=0 op=broadcast vlen=2 etype=double ismask=1 bcast_mode=1
+  1  arity=2 op=test/4 vlen=2 etype=long ismask=1
+
+== x / y ANSI, one row in ten null  [loopMasked0 of VarkaFusedProjection_28a6b8729462b0bb]
+  3  arity=0 op=broadcast vlen=2 etype=double ismask=1 bcast_mode=1
+  2  arity=2 op=comp/0 vlen=2 etype=double ismask=usestore
+  2  arity=2 opc=433 vlen=2 etype=long ismask=1 is_masked_op=0
+  2  arity=2 opc=435 vlen=2 etype=long ismask=1 is_masked_op=0
+  2  arity=0 op=broadcast vlen=2 etype=long ismask=1 bcast_mode=0
+  1  arity=2 op=test/4 vlen=2 etype=long ismask=1

@@ -1,0 +1,7 @@
+Row 798, signum(x) no nulls, VarkaFusedProjection_e5c1c91288d3645d::loopDense0: the VectorSupport calls of its
+last level-4 compile in the -XX:+PrintInlining output (jB run, one C2 thread), by method: sites that read
+'(intrinsic) late inline succeeded' and sites that read 'failed to inline: failed to inline (intrinsic)'.
+Read in the 700 lines after the compile line, so another compile's sites can be among them.
+
+inlined as intrinsics: binaryOp 4, convert 4, fromBitsCoerced 11, load 1
+failed to intrinsify:   binaryOp 4, compare 5, convert 3, fromBitsCoerced 2
