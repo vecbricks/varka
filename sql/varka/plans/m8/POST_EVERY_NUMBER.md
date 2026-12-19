@@ -49,9 +49,10 @@ census counts such a pair as unfused, since a query cannot choose its band and t
 
 Longer expressions tell the same story. On a runner with a
 512-bit vector unit, chains of date functions run a median 10 times faster than on stock Spark
-4.3.0, and chains over `TIME` a median 28 times; on the 256-bit runner, 9 and 15 times. [OWED:
-row 342r's floating arithmetic files, four EPYC 7763 dispatches at 256 and 128 bits; the share of
-the census's largest family has no timing in this post until they land.]
+4.3.0, and chains over `TIME` a median 28 times; on the 256-bit runner, 9 and 15 times.
+On the largest family, floating arithmetic, a chain of `DOUBLE` operations runs 5.2 times faster
+than Spark's row path at 256 bits and 4.8 times at 128. Two cases lose at 128 bits, `signum` and
+the day-time quotient, both at 0.2X; they are recorded, not yet fixed.
 
 ## How is a cast known to be right?
 
@@ -165,5 +166,10 @@ are committed beside it. The figure scripts read these files and stop when a tot
 - The port finding (a port is not the default where it is slower): `sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc7763-twelve-2-results.txt`, run 49329214971, 14 December 2026.
 - Floating casts: `sql/core/benchmarks/VarkaFloatingCastBaselineBenchmark-jdk25-runner-epyc7763-results.txt`,
   run 50456176407, 19 December 2026; the comparison is Varka on against the same build's row path.
+- Floating arithmetic: `sql/core/benchmarks/VarkaFloatingBaselineBenchmark-jdk25-runner-epyc7763-results.txt`
+  (run 50463610847, 256 bits) and `...-128bit-results.txt` (run 50467253821), the "DOUBLE arithmetic
+  chain, no nulls" section; `signum` and `dt / x` at 128 bits from
+  `VarkaFloatingArithmeticBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt` (run
+  50494500943). Each ratio is Varka on against the same build's row path.
 - Reading for the floating-point ground under the casts and the math: [OWED: Goldberg and the
   Handbook of Floating-Point Arithmetic section numbers, which the owner supplies from the texts].

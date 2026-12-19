@@ -364,6 +364,12 @@ and `VarkaFloatingBaseline*` at 256 and 128 bits, run 19 December) are on master
 files the post's first OWED names; the post does not use them yet, and whether the arithmetic
 family earns a sentence is the owner's cut.
 
+*OWED 1 filled (20 December):* the post's floating-arithmetic sentence (5.2 and 4.8 for the `DOUBLE`
+chain, 0.2X for `signum` and `dt / x` at 128 bits) reads the four files named in its sources list;
+the two-lane rule for them is recorded in `VARKA-342.md`, not built (row 798a). OWED 2 (fuzz record)
+stays: no committed file records a fuzz run's draw counts (`results/VARKA-386-fuzz-20261128.txt` is one
+failure's reproduction, `ci/sweeps.tsv` lists sweeps, `fuzz/types.tsv` the seeds).
+
 *What this branch still owes before publication (found in the review of 19 December).* The
 committed SVGs of figures 70, 72 and 74 were drawn from older census numbers (fig70 reads 653 of
 877, `DECIMAL` 8 of 66; fig72 reads 1045 rows) and must be rendered again; `fig84-pi-count.svg` and
