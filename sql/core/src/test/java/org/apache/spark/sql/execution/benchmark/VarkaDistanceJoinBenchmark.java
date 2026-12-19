@@ -38,7 +38,7 @@ import org.apache.spark.sql.execution.SparkPlan;
  * calls from a pair is worth, to each engine:
  *
  * <ul>
- *   <li>{@code haversine over N rows}: one table of four points' columns and the two cosines as
+ *   <li>{@code haversine over one table}: one table of four points' columns and the two cosines as
  *       two more columns, {@code c1} and {@code c2}. {@code cosines as written} computes
  *       {@code cos(lat1)} and {@code cos(lat2)} in the query; {@code cosines given} reads
  *       {@code c1} and {@code c2} instead. It is the most the rule could gain, the join aside:
@@ -61,8 +61,9 @@ import org.apache.spark.sql.execution.SparkPlan;
  * of speed.
  * A section whose plan holds a Varka node is named {@code varka (SIMD)}, and the first
  * section's is held to run as a kernel; a join section's projection above the join reads rows,
- * not Arrow batches, so whether the Varka session fuses it at all is a fact the file states in a
- * note, not one the run requires.
+ * not Arrow batches, so whether the Varka session fuses it at all, for each form, is a fact the
+ * file states in a note, not one the run requires. A dry run skips the answers and the kernel
+ * run, which each pass over every row, and checks the plans only.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -158,8 +159,17 @@ public class VarkaDistanceJoinBenchmark extends VarkaSqlBenchmarkBase {
 
   /** The sum of the distances and the row count of {@code query}, one string to compare. */
   private static String digest(SparkSession session, String query) {
-    var row = session.sql("SELECT sum(km), count(*) FROM (" + query + ")").collectAsList().get(0);
-    return "sum " + Double.doubleToLongBits(row.getDouble(0)) + ", rows " + row.getLong(1);
+    var row = session.sql("SELECT sum(km), min(km), max(km), count(*), count_if(isnan(km)) "
+        + "FROM (" + query + ")").collectAsList().get(0);
+    return "sum " + Double.doubleToLongBits(row.getDouble(0)) + ", min "
+        + Double.doubleToLongBits(row.getDouble(1)) + ", max "
+        + Double.doubleToLongBits(row.getDouble(2)) + ", rows " + row.getLong(3) + ", NaN "
+        + row.getLong(4);
+  }
+
+  private static boolean fused(SparkSession varka, String title, String query, boolean join) {
+    return join ? fusedAboveJoin(executedPlan(varka, query), title)
+        : holdsVarkaNode(varka.sql(query).queryExecution().executedPlan());
   }
 
   private static String executedPlan(SparkSession session, String query) {
@@ -196,33 +206,59 @@ public class VarkaDistanceJoinBenchmark extends VarkaSqlBenchmarkBase {
   }
 
   /**
+   * Whether a Varka node sits above the join node of {@code tree}, a plan's text: the node that
+   * computes the distance, as against the small projections of the sides, which may fuse alone.
+   */
+  private static boolean fusedAboveJoin(String tree, String title) {
+    String[] lines = tree.split("\n");
+    for (String line : lines) {
+      if (line.contains("Join") || line.contains("CartesianProduct")) {
+        return false;
+      }
+      if (line.contains("Varka")) {
+        return true;
+      }
+    }
+    throw requirementFailed("section '" + title + "': no join node in the plan:\n" + tree);
+  }
+
+  /**
    * Both forms of a section on both sessions: the answers checked, then the four cases timed
-   * in one table. {@code kernelRequired} holds the Varka arm to a kernel run.
+   * in one table. {@code join} says the section is a join's, whose fusion is read above the join.
    */
   private void runSection(SparkSession baseline, SparkSession varka, String title,
-      String formA, String queryA, String formB, String queryB, int rows, boolean kernelRequired) {
-    String stockA = digest(baseline, queryA);
-    String stockB = digest(baseline, queryB);
-    require(stockA.equals(stockB), "section '" + title + "': on stock Spark the form '" + formA
-        + "' answers " + stockA + " and '" + formB + "' " + stockB);
-    String varkaA = digest(varka, queryA);
-    String varkaB = digest(varka, queryB);
-    note(title + ": on the Varka session, '" + formA + "' and '" + formB + "' answer "
-        + (varkaA.equals(varkaB) ? "alike" : "differently (" + varkaA + " against " + varkaB + ")")
-        + "; against stock Spark, '" + formA + "' "
-        + (varkaA.equals(stockA) ? "agrees" : "differs") + " and '" + formB + "' "
-        + (varkaB.equals(stockA) ? "agrees" : "differs"));
-    boolean fusedA = holdsVarkaNode(varka.sql(queryA).queryExecution().executedPlan());
-    boolean fusedB = holdsVarkaNode(varka.sql(queryB).queryExecution().executedPlan());
-    note(title + ": the Varka session's plan holds a Varka node for '" + formA + "': " + fusedA
-        + ", for '" + formB + "': " + fusedB);
-    if (kernelRequired) {
+      String formA, String queryA, String formB, String queryB, int rows, boolean join) {
+    // The answers cost a pass over every row of each form on each session: a dry run skips them.
+    if (!dryRun()) {
+      String stockA = digest(baseline, queryA);
+      String stockB = digest(baseline, queryB);
+      require(stockA.equals(stockB), "section '" + title + "': on stock Spark the form '"
+          + formA + "' answers " + stockA + " and '" + formB + "' " + stockB);
+      String varkaA = digest(varka, queryA);
+      String varkaB = digest(varka, queryB);
+      note(title + ": on the Varka session, '" + formA + "' and '" + formB + "' answer "
+          + (varkaA.equals(varkaB) ? "alike" : "differently (" + varkaA + " against " + varkaB
+          + ")") + "; against stock Spark, '" + formA + "' "
+          + (varkaA.equals(stockA) ? "agrees" : "differs") + " and '" + formB + "' "
+          + (varkaB.equals(stockA) ? "agrees" : "differs"));
+    }
+    // A join section reads whether the node above the join fused, since the sides' own small
+    // projections may fuse beside it; the first section's one projection is the whole query.
+    boolean fusedA = fused(varka, title, queryA, join);
+    boolean fusedB = fused(varka, title, queryB, join);
+    note(title + ": the Varka session fuses "
+        + (join ? "the projection above the join" : "the query") + " for '" + formA + "': "
+        + fusedA + ", for '" + formB + "': " + fusedB
+        + (fusedA == fusedB ? "" : "; the two arms run different engines and do not compare"));
+    if (!join) {
       require(fusedA && fusedB, "section '" + title + "' must fuse on every host");
-      requireKernel(varka, title + ", " + formA, queryA);
-      requireKernel(varka, title + ", " + formB, queryB);
+      if (!dryRun()) {
+        requireKernel(varka, title + ", " + formA, queryA);
+        requireKernel(varka, title + ", " + formB, queryB);
+      }
     }
     section(title, () -> {
-      VarkaBenchmark benchmark = benchmark(title + " over " + rows + " rows", rows)
+      VarkaBenchmark benchmark = benchmark(title + " over " + rows + " Arrow-cached rows", rows)
           .timed().build();
       benchmark.addCase("baseline (Janino), " + formA, i -> run(baseline, queryA));
       benchmark.addCase("varka (" + (fusedA ? "SIMD" : "not fused") + "), " + formA,
@@ -262,11 +298,11 @@ public class VarkaDistanceJoinBenchmark extends VarkaSqlBenchmarkBase {
       require(projected[0] == 0 && projected[1] > 0,
           "the projected join must compute its cosines below the join only: " + projected[0]
           + " lines above, " + projected[1] + " below");
-      runSection(baseline, varka, "haversine over " + ROWS + " rows",
-          "cosines as written", asWritten(), "cosines given", cosinesGiven(), ROWS, true);
+      runSection(baseline, varka, "haversine over one table",
+          "cosines as written", asWritten(), "cosines given", cosinesGiven(), ROWS, false);
       runSection(baseline, varka, "distance cross join, " + SIDE + " x " + SIDE,
           "cosines in the pair", plainJoin(), "cosines projected below", projectedJoin(),
-          SIDE * SIDE, false);
+          SIDE * SIDE, true);
     } finally {
       baseline.stop();
       varka.stop();

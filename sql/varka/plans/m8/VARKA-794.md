@@ -22,7 +22,8 @@ Not run: the check is the measurement itself, taken after row 774's haversine ru
 benchmark checks before it times anything, so that no run times one query twice: on stock Spark
 the two forms of each section answer alike to the last bit of their sum; the plain join's plan
 holds a `cos` only above its join node and the projected join's only below it; and the first
-section's Varka plans run as kernels (`requireKernel`).
+section's Varka plans run as kernels (`requireKernel`). The sums also carry the minimum, the
+maximum and a count of NaN rows, so that a NaN does not hide a difference.
 
 ## 3. The design
 
@@ -32,7 +33,7 @@ section's Varka plans run as kernels (`requireKernel`).
 `VarkaCountBenchmark`), two tables, each four arms: the stock Janino session and the Varka
 session, each on two forms of one query. The formula is `VarkaHaversineBenchmark`'s, as SQL.
 
-* **Section 1, `haversine over 4194304 rows`**: one Arrow-cached table of `lat1, lon1, lat2,
+* **Section 1, `haversine over one table`** (4,194,304 rows): one Arrow-cached table of `lat1, lon1, lat2,
   lon2` (radians, uniform over the sphere's degrees, hashes of the row id) and `c1 = cos(lat1)`,
   `c2 = cos(lat2)`. Forms: `cosines as written` and `cosines given` (reads `c1`, `c2`). The
   bound on what the rule gains, the join aside. The given form reads two columns more.
@@ -41,9 +42,10 @@ session, each on two forms of one query. The formula is `VarkaHaversineBenchmark
   `cos(b.lat)` in the projection above) and `cosines projected below` (a projection of
   `cos(lat)` on each side, the plan the rule would write). Spark picks the join node (a
   broadcast nested-loop join under its default threshold, a cartesian product above it); both
-  forms get the same one. Whether the Varka session fuses a projection over join rows is noted
-  in the file, not required: if it does not, the Varka arm repeats the baseline and the table
-  says so.
+  forms get the same one. Whether the Varka session fuses the projection above the join, read from the plan
+  above the join node (the sides' small projections may fuse beside it), is noted in the file
+  for each form, not required: if it does not, the Varka arm repeats the baseline, and where
+  the two forms differ the note says the arms do not compare.
 
 Each arm is timed over the same rows, so the four rates of a table compare. A distance filter in
 a nested-loop join's condition is not a section: it runs in stock codegen on both sessions and
@@ -71,7 +73,8 @@ No results file yet: the runs wait on row 774's haversine runs, and the lead dis
 
 No test suite. The benchmark's own checks run in every dispatch before timing (section 2 above);
 CI's compile of the test tree is what verifies the class builds. A dry run
-(`-Dvarka.bench.dryRun=true`) builds the tables and runs those checks and times nothing.
+(`-Dvarka.bench.dryRun=true`) builds the tables, reads the plans and times nothing; it skips the
+answers' comparison and the kernel run, each a pass over every row.
 
 ## 6. The measurement
 
@@ -88,8 +91,8 @@ noise (the repo's rule).
    five transcendental calls go, but a per-lane `cos` is cheaper than `sin` or `atan2`, and the
    given form reads two more columns.
 2. Section 2 on stock Spark: `cosines projected below` beats `cosines in the pair` by 15 to 35%
-   on both runners (stock `cos` is `StrictMath.cos` per row, the dearest of the formula's
-   calls); the join's row copies dilute it.
+   on both runners: two of five transcendental calls per pair go, each about a fifth of the
+   formula's cost by an unmeasured assumption, and the join's row copies dilute it.
 3. Section 2 on the Varka arm: smaller than section 1's gain, or none, if the join's rows keep
    the projection above on the row path.
 
