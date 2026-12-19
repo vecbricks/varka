@@ -11,7 +11,7 @@ isa=arm
 division=DOUBLE_DIV
 chainCapLongBits=128
 maskFromWord=true # #2138 fixed the two tests it caught; it stays (row 780)
-useAVX=2,wideConversionForm=MAGIC # the one #1898's defect showed under
+useAVX=2 # #1898's defect showed under wideConversionForm=MAGIC, the default arm since row 343
 methodByteBudget=0
 checkIntOverflow=false
 maxChainDepth=32
