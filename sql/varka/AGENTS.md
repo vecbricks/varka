@@ -110,7 +110,8 @@ Each line names when to read a file; the file holds the rules for that case.
 - Before writing or editing a plan file, a milestone's `PLAN.md` or `SCOPE.md`, or a lesson
   under `skills/`: read `.agents/plans.md`.
 - Before making a performance claim, regenerating a benchmark, or quoting a number in a
-  document: read `.agents/measurements.md`.
+  document: read `.agents/measurements.md` (it holds the standing rule that a comparison with
+  stock Spark is with its newest feature release).
 - Before committing, and before pushing a change to what the emitter writes: read
   `.agents/checks.md` (the pre-commit hook and the AVX2 recheck).
 - Before writing or changing a test the option matrix runs, adding a line to

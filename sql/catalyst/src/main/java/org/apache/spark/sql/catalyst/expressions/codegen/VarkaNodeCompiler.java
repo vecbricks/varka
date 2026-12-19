@@ -396,9 +396,9 @@ final class VarkaNodeCompiler {
    * equals NaN and is greater than every other value and {@code -0.0} equals {@code 0.0}, not
    * the vector compare's or {@code max}'s. The arithmetic the floating family lowers is named
    * here too, as are the floating casts family's pairs, a floating value's cast to BOOLEAN and
-   * a year-month interval times or over a floating factor and a day-time interval times one;
-   * the other casts, the remainders and the day-time quotient by a floating factor are not. So
-   * the list is of what is served, not of what is refused, and a node no one has thought of
+   * an interval times or over a floating factor and time_from_seconds over a floating value;
+   * the other casts and the remainders are not. So the list is of what is served, not of what
+   * is refused, and a node no one has thought of
    * declines.
    * Both compile entries ask it before any arm claims, so no arm sees a floating operand it was
    * not written for. A {@link RuntimeReplaceable} passes, to be asked again as its replacement.
@@ -423,10 +423,10 @@ final class VarkaNodeCompiler {
         || e instanceof NormalizeNaNAndZero || e instanceof Murmur3Hash || e instanceof XxHash64
         || (e instanceof Signum s && (isFloating(s.child().dataType())
             || VarkaFloatingCompiler.intervalLane(s.child().dataType()).isPresent()))
-        // An interval times a floating factor, and a year-month interval over one, rounded to
-        // the months or microseconds by HALF_UP.
+        // An interval times or over a floating factor, rounded to the months or microseconds by
+        // HALF_UP.
         || e instanceof MultiplyYMInterval || e instanceof MultiplyDTInterval
-        || e instanceof DivideYMInterval
+        || e instanceof DivideYMInterval || e instanceof DivideDTInterval
         // The rounding family's forms (VARKA-344): rint, and floor and ceil, whose arm builds
         // the int operand's widening and declines a double or any other cast by name.
         || e instanceof Rint || e instanceof Floor || e instanceof Ceil
@@ -447,7 +447,11 @@ final class VarkaNodeCompiler {
         // A floating value into a decimal of 18 digits or fewer is the decimal cast family's
         // (VARKA-346, part 346c), which declines it as an output by its own reason.
         || (e instanceof Cast fc && isFloating(fc.child().dataType())
-            && fc.dataType() instanceof DecimalType fd && fd.precision() <= 18)) {
+            && fc.dataType() instanceof DecimalType fd && fd.precision() <= 18)
+        // time_from_seconds over a floating value (VARKA-343, part 343b3): one guard on the
+        // product in nanoseconds, then D2L.
+        || (e instanceof StaticInvoke si && VarkaTimeCompiler.isTimeTarget(si)
+            && "timeFromSeconds".equals(si.functionName()))) {
       return Optional.empty();
     }
     String what = switch (e) {
@@ -467,8 +471,6 @@ final class VarkaNodeCompiler {
           + "(row 346)";
       // UnaryPositive is RuntimeReplaceable, so it never reaches this switch: it passes above
       // and is asked again as its child.
-      case DivideDTInterval _ ->
-          "a day-time interval quotient by a floating factor (row 342, part 342q)";
       // Signum passes above over each type it takes. The arithmetic the family lowers passes too
       // and every other BinaryArithmetic takes no floating operand once types are coerced, so
       // this arm is met only by a tree the analyzer has not coerced.

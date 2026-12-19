@@ -660,12 +660,15 @@ public final class VarkaIntervalCompiler {
   }
 
   /**
-   * {@code ym / x} for a {@code FLOAT} or {@code DOUBLE} divisor {@code x}: Spark's
-   * {@code DoubleMath.roundToInt(months / (double) x, HALF_UP)} in every mode, after raising
+   * {@code ym / x} or {@code dt / x} for a {@code FLOAT} or {@code DOUBLE} divisor {@code x}:
+   * Spark's {@code DoubleMath.roundToInt(months / (double) x, HALF_UP)} or {@code roundToLong} of
+   * the microseconds' quotient in every mode, after raising
    * {@code INTERVAL_DIVIDED_BY_ZERO} on a zero divisor of either sign, which the {@code DIV}'s
    * {@code FAIL} mode declines, so that the row engine raises it with the query's context. A
    * NaN, an infinity or a quotient rounding past the type raises Guava's bare error, which the
-   * guard declines. {@code lane} is the count's, {@code INT} for months.
+   * guard declines. {@code lane} is the count's, {@code INT} for months and {@code LONG} for
+   * microseconds; the day-time form converts to and from the long lane, so the kernel plan
+   * declines it at the unknown emit level, as it does the product.
    */
   private static Optional<VarkaVectorIR> floatingQuotient(
       Expression interval,
@@ -978,8 +981,9 @@ public final class VarkaIntervalCompiler {
 
   /**
    * {@code dt / k} for an integral or decimal literal {@code k}, {@code DivideDTInterval}, whose
-   * every evaluation is {@code IntervalMathUtils.divide} (VARKA-103 2.4). An integral {@code k}
-   * is {@code LongMath.divide(micros, k, HALF_UP)}: {@code k = 0} raises on every row and
+   * every evaluation is {@code IntervalMathUtils.divide} (VARKA-103 2.4). A {@code FLOAT} or
+   * {@code DOUBLE} divisor, column or literal, is {@link #floatingQuotient}'s. An integral
+   * {@code k} is {@code LongMath.divide(micros, k, HALF_UP)}: {@code k = 0} raises on every row and
    * declines here, {@code k = 1} is the operand, a divisor of a day is
    * {@link VarkaNodeCompiler#halfUpDivLong}, exact over every long, and any other divisor
    * declines naming row 30, whose constant division claims it. On a host whose 64-bit species
@@ -992,8 +996,11 @@ public final class VarkaIntervalCompiler {
    * <p>A quotient that can leave the long declines, for {@code k = -1} and for a decimal whose
    * magnitude is under one: the batch a fused kernel declined would fall back to a projection
    * compiled on the executor, where the division's origin is empty, and Spark's raise there
-   * loses its {@code == SQL ==} block (`VARKA-414.md` 9). Every other quotient is at most the
-   * operand in magnitude and cannot raise, so no fused form loses the block.
+   * loses its {@code == SQL ==} block (`VARKA-414.md` 9). Every other integral or decimal
+   * quotient is at most the operand in magnitude and cannot raise, so no such fused form loses
+   * the block. A floating divisor can raise (zero, NaN, a quotient past the long) and is the one
+   * fused form that does: its declined batch falls back as {@link #floatingQuotient} says, and
+   * the session tests hold the raise's context to the row engine's.
    */
   private static Optional<VarkaVectorIR> dayTimeDivide(
       DivideDTInterval m,
@@ -1001,10 +1008,12 @@ public final class VarkaIntervalCompiler {
       VarkaSlotTable literals,
       DeclineSink sink) {
     DataType type = m.num().dataType();
+    if (VarkaFloatingCompiler.floatingLane(type).isPresent()) {
+      return floatingQuotient(m.interval(), m.num(), LaneType.LONG, m, inputs, literals, sink);
+    }
     if (!(type instanceof IntegralType) && !(type instanceof DecimalType)) {
       return sink.decline("day-time interval divisor of type " + type.simpleString()
-          + " is not an integral or decimal literal: a floating divisor is row 342's lowering",
-          m);
+          + " is not an integral or decimal literal", m);
     }
     if (!(m.num() instanceof Literal l)) {
       return sink.decline(type instanceof DecimalType
