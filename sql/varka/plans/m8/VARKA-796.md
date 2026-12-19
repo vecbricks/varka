@@ -184,3 +184,28 @@ beat the magic.
   missing from the tests, and the `@param` text, all fixed but the generated files.
 - **Owed:** the regeneration (`dev/varka_regen_generated.sh --all`), the run of
   `VarkaWideConversionBenchmark` at 256 and 128 bits on an EPYC 7763, and 6.1's scores.
+
+### 9.1 The run (20 December 2026)
+
+`benchmark.yml` runs 50548268665 (256 bits) and 50540267970 (`-XX:MaxVectorSize=16`), both on an
+AMD EPYC 7763 at `320fbde3ae7`, committed as
+`sql/catalyst/benchmarks/VarkaWideConversionBenchmark-jdk25-runner-epyc7763-796a-results.txt` and
+`...-epyc7763-128bit-796a-results.txt` with their provenance files. Section "a double cast to
+bigint by the AVX2 forms", in M rows/s (L2, L3, past L3):
+
+| Arm | 256 bits | 128 bits |
+|---|---|---|
+| the assembly | 1039.7, 969.8, 905.0 | 519.2, 500.8, 504.5 |
+| the truncated magic | 1807.2, 1680.3, 1324.5 | 21.7, 21.5, 21.1 |
+| scalar lanes | 1043.6, 975.6, 927.3 | 1584.7, 1538.8, 1249.2 |
+| a scalar loop | 2271.5, 2073.6, 1399.5 | 2268.3, 2055.9, 1390.3 |
+
+1. **Fails.** At 256 bits the scalar lanes are 0.58, 0.58 and 0.70 times the magic, and run at
+   the assembly's rate: by 6.1's rule the form is no default candidate at 256 bits.
+2. **Holds.** At 128 bits they are 73 times the magic and 3.1, 3.1 and 2.5 times the assembly.
+3. **Holds.** Past 2^51 they read 1043.6 (256 bits) and 1595.5 (128 bits), within 10 per cent of
+   their L2 rates and above the assembly (1037.7 and 518.8).
+
+Risk 3 did not happen: C2 compiles the lane reads and inserts at two lanes. What 796b decides is
+whether the form becomes the default at two long lanes only, which the owner's rule on width-
+dependent defaults allows; at 256 bits the magic stays.
