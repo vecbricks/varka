@@ -1710,8 +1710,8 @@ bound stands alone first, since the L2D tests a valid count whatever the factor 
 ### 342r results (19 December 2026, all four runs)
 
 Runs on the EPYC 7763 runners (`cpu: AMD EPYC 7763 64-Core Processor`), `benchmark.yml` on
-master, no `pr` input, `-Dvarka.baseline.fuseCheck=false` on each (master declares `dt / x`
-`WHOLE` since #2258, so the check held either way). The provenance of
+master, no `pr` input; the provenance `inputs:` lines show no `-Dvarka.baseline.fuseCheck=false`
+on any of the four (master declares `dt / x` `WHOLE` since #2258, so the check held without it). The provenance of
 `VarkaFloatingArithmeticBaselineBenchmark` at 256 bits: run 50474227531, commit `2af48c4cd1f`;
 of `VarkaFloatingBaselineBenchmark`: 256 bits run 50463610847 (commit `225b3fff37a`, the merge
 of #2258), 128 bits (`-XX:MaxVectorSize=16`) run 50467253821 (commit `2af48c4cd1f`); of
@@ -1734,8 +1734,8 @@ M rows/s and "x" is "varka on" over the row path in the same file, no nulls.
   3.6x; ANSI 74.1 against 19.8 (13.5 against 50.5 ns), 3.7x; `sqrt(abs(x))` 119.8 against 26.5
   (8.4 against 37.8 ns), 4.5x. The division is the nearest to its bound (3.6x against 3). 128
   bits: `x / y` LEGACY 38.0 against 18.5 (26.3 against 54.1 ns), 2.05x; ANSI 37.1 against 19.8
-  (27.0 against 50.6 ns), 1.87x; both above 1.2. The prediction expected the fallback zero test to cost the division its vector gain; it
-  does not at two 64-bit lanes with no nulls, where the division still doubles. (`sqrt(abs(x))`
+  (27.0 against 50.6 ns), 1.87x; both above 1.2. The prediction expected the fallback zero
+  test to cost the division its vector gain; it does not at two 64-bit lanes with no nulls, where the division still doubles. (`sqrt(abs(x))`
   has no 128-bit bound: 100.2 against 26.3, 3.8x.) One in ten null at 128 bits: LEGACY 46.3
   against 21.1, 2.2x; ANSI 22.2 against 21.7, 1.0x, the one division section that gains nothing.
 - **A.7 (2), `ym * x` at least 2x and `dt / x` at least 1.5x at 256 bits: right.** `ym * x`
@@ -1757,7 +1757,9 @@ M rows/s and "x" is "varka on" over the row path in the same file, no nulls.
   25.5, 0.2x), and `dt / x` and `ym * x` above. Every other section gains: `x / 3.0D` 94.1 against
   25.2 (3.7x), `try_divide` 44.6 against 20.9 (2.1x), `-x` 128.2 against 27.3 (4.7x), `degrees`
   137.6 against 27.4 (5.0x). The row paths moved -2.3% to +8.5% against master's October file (all
-  within the 10% host-drift bar), so the changes in "varka on" are the code's.
+  within the 10% host-drift bar), so the changes in "varka on" are the code's. Master moved
+  between the arithmetic runs (`2af48c4cd1f` to `60801f4bdd3`): the changes in between touch the
+  math ports, the emit options and the vector warm-up, not the floating or interval lowerings.
   A.7 (1) and (4), and the `--asm` check of 3.2, are not read from these files and stay owed.
 - **The other sections of the arithmetic file at 256 bits, no prediction:** `x / 3.0D` 105.1
   against 25.6 (4.1x), `try_divide` 106.9 against 20.8 (5.1x), `-x` 141.5 against 27.7 (5.1x),
