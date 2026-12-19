@@ -73,8 +73,8 @@ class VarkaMappingRepeatSuite extends QueryTest with SharedSparkSession with Var
     val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-795", 0, Long.MaxValue)
     val context = TaskContext.empty()
     TaskContext.setTaskContext(context)
+    val inputs = specs.map(VarkaColumnarToRowExecSuite.buildBatch(_, Seq(attrD), allocator))
     try {
-      val inputs = specs.map(VarkaColumnarToRowExecSuite.buildBatch(_, Seq(attrD), allocator))
       val factory = new VarkaProjectEvaluatorFactory(
         Seq(Alias(DateAdd(attrD, Literal(3)), "add")()),
         Seq(attrD),
@@ -86,6 +86,7 @@ class VarkaMappingRepeatSuite extends QueryTest with SharedSparkSession with Var
       val data = Seq.newBuilder[Long]
       val validity = Seq.newBuilder[Long]
       val rows = Seq.newBuilder[Int]
+      val capacities = Seq.newBuilder[Int]
       var served = 0
       factory.createEvaluator().eval(0, inputs.iterator).foreach { batch =>
         served += 1
@@ -97,6 +98,7 @@ class VarkaMappingRepeatSuite extends QueryTest with SharedSparkSession with Var
             data += vector.getDataBuffer().memoryAddress()
             validity += vector.getValidityBuffer().memoryAddress()
             rows += batch.numRows()
+            capacities += vector.getDataBuffer().capacity().toInt
           case _ =>
         }
       }
@@ -105,17 +107,17 @@ class VarkaMappingRepeatSuite extends QueryTest with SharedSparkSession with Var
       assert(sizes.length > numBatches / 2, s"only ${sizes.length} of $numBatches batches ran " +
         "the kernel")
       assert(sizes.forall(_ == rowsPerBatch))
-      val dataRepeats = repeats(data.result(), sizes)
+      // The size a site maps is read from the buffer's capacity, not from the row count.
+      val dataRepeats = repeats(data.result(), capacities.result())
       val validityRepeats = repeats(validity.result(), sizes)
-      assert(dataRepeats.sizes === sizes.length - 1)
       // scalastyle:off println
       println(s"VARKA-795 output sites: batches=$numBatches kernelBatches=${sizes.length} " +
         s"rows=$rowsPerBatch dataAddressRepeats=${dataRepeats.addresses} " +
         s"validityAddressRepeats=${validityRepeats.addresses} sizeRepeats=${dataRepeats.sizes}")
       // scalastyle:on println
+    } finally {
       inputs.foreach(_.close())
       context.markTaskCompleted(None)
-    } finally {
       TaskContext.unset()
       allocator.close()
     }

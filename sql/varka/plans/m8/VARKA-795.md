@@ -112,11 +112,14 @@ None: the emitter is untouched, so `emitted_bytes.json` must not move.
   counter on runs of equal, moving, alternating and single values; a counter that compared the
   wrong neighbours or counted the first batch would fail it.
 * `the output sites of a multi-batch query, counted as a consumer reads it`: the probe. It fails
-  if the kernel serves under half the batches (a warm-up that never ends), if a batch is not
-  1024 rows, or if the output vector is not an Arrow fixed-width one.
+  if the kernel serves under half the batches (a warm-up that never ends) or if a batch is
+  not 1024 rows; a non-Arrow output is skipped and a non-fixed-width Arrow one throws.
 
-Both run at the host's width; the probe takes no lane option, so it is the same query in every
-configuration of the matrix, which is the point: the line is read per platform.
+Both run at the host's width. The probe builds its factory directly, with the session's emit
+defaults and no SQL conf, as the suite beside it does, so the matrix's platforms reach it only as
+the JVM flags they set (`isa=...` is a platform: the defaults under fixed instruction-set flags):
+the four lines differ by host JVM, which is what the allocator's reuse and the hazard depend on,
+and not by emitted form.
 
 ## 6. The measurement
 
@@ -133,7 +136,8 @@ file is owed for any number with a decimal.
    the allocator is pooled and the probe releases each batch before the next is made.
 2. The validity address repeats as often as the data address, since both come from one
    allocation each batch and are freed together.
-3. The sizes repeat on every pair (1023 of 1023 at most), by construction.
+3. The data buffer's capacity repeats on every pair (`sizeRepeats` equals `kernelBatches` minus
+   one), since every batch has one length.
 
 The rule these decide: if 1 and 2 hold, a per-site cache is worth building for the *outputs*
 of a pipelined consumer, as an optimisation behind the all-memory segment; if they fail, the
