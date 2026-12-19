@@ -2,7 +2,7 @@ Row 767: the Varka suite weights refreshed again, 19 December 2026.
 
 Runs used: MaxGekk/spark, workflow build_main.yml, all green, artifacts
 varka-scoped-junit-<module>-<i>of<n>, all seven jobs present, 267 suite reports each:
-  50426394263  18 December 2026, 23:26 UTC onward   branch varka-343d
+  50426394263  19 December 2026, 01:37 UTC      branch varka-343b3-time-seconds
   50435116562  19 December, 03:01 UTC               branch varka-359c-lanes16
   50446199569  19 December, 04:58 UTC               branch varka-342-dtdiv
   50457228851  19 December, 06:58 UTC               branch varka-342-dtdiv
