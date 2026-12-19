@@ -24,6 +24,7 @@ import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -37,6 +38,7 @@ import java.util.stream.Collectors;
 
 import scala.collection.immutable.Seq;
 
+import com.sun.management.HotSpotDiagnosticMXBean;
 import io.github.vecbricks.vfdlibm.VFdlibm;
 import jdk.incubator.vector.DoubleVector;
 import jdk.incubator.vector.VectorOperators;
@@ -120,6 +122,18 @@ import org.apache.spark.sql.types.DataTypes;
  *       (not an x86 JDK 25, or a probe that found a difference from {@code Math}) the arms are
  *       left out with a note. Each taken arm is held to vanilla Spark's raw bits like the
  *       others.</li>
+ *   <li>{@code the budget-lifted all-port kernel} (a diagnostic, VARKA-774): the kernel with
+ *       the sin, cos and atan2 ports all on, built with {@code withMethodByteBudget(1 << 20)}
+ *       and {@code withMaxChainDepth(256)}, so that neither the emitter's 8,000-byte method
+ *       check nor the ports' chain-depth cap of 64 ({@code VarkaEmitBudget}) declines it, and
+ *       again at a 256-bit species on a host wider than 256 bits. At the defaults the depth cap
+ *       keeps the {@code atan2} call;
+ *       this arm shows what the kernel would cost with every function vectorized. It is a
+ *       ceiling, never a shipped setting: HotSpot compiles a method over 8,000 bytes only with
+ *       {@code -XX:-DontCompileHugeMethods}, so the arm is built and timed only when the JVM
+ *       runs with that flag (add it to the workflow's {@code extra-java-options}); otherwise it
+ *       is left out with a printed note, so that a normal run never times an interpreted
+ *       method. It is held to vanilla Spark's raw bits like the others.</li>
  *   <li>{@code the ceiling arms} (VARKA-785), each bounding a fix before it is built: the two
  *       Varka kernels again at a 256-bit species ({@code lanesOverride} 4, where the host's own
  *       is wider); {@code scalar strip prototype}, per strip of 512 rows the vector parts write
@@ -319,6 +333,20 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
   private static boolean noTrigCalls(Arm a) {
     return !holds(a.fused().outputs().get(0), MathFn.SIN)
         && !holds(a.fused().outputs().get(0), MathFn.COS);
+  }
+
+  /**
+   * Whether this JVM runs with {@code -XX:-DontCompileHugeMethods}, so that C2 compiles a method
+   * over 8,000 bytes. False when the flag is on (the default) or cannot be read.
+   */
+  private static boolean compilesHugeMethods() {
+    try {
+      var bean = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class);
+      return bean != null
+          && "false".equals(bean.getVMOption("DontCompileHugeMethods").getValue());
+    } catch (RuntimeException | LinkageError e) {
+      return false;
+    }
   }
 
   /** The lane count of the kernel's species constants, which must all be one width. */
@@ -827,10 +855,11 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           && !holds(trigCall.fused().outputs().get(0), MathFn.COS);
       require(!trigTaken || holds(trigCall.fused().outputs().get(0), MathFn.ATAN2),
           "the sin and cos ports arm lost its atan2 call");
-      // Risk 3 came true in the dry run on the laptop (256 and 512 bits): the kernel with all five
-      // ports is 9,570 bytes, over the 8,000-byte method budget (HugeMethodLimit), so the
-      // compile keeps the atan2 call and this arm is left out with a note (row 776's chain is
-      // the way out); the arm stays so a later budget or chain change shows up in a run.
+      // At the defaults the compile keeps the atan2 call, because the atan2 port is 49 levels
+      // over operands holding the sin and cos ports, past the ports' chain-depth cap of 64
+      // (VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH), so this arm is left out with a note; the arm
+      // stays so a later cap or chain change shows up in a run. The budget-lifted arm below
+      // measures what the all-port kernel would cost.
       Arm trigPort = arm("the sin, cos and atan2 ports", trig.withMathPortAtan2(true), loader);
       boolean trigPortTaken = trigTaken && noTrigCalls(trigPort)
           && !holds(trigPort.fused().outputs().get(0), MathFn.ATAN2);
@@ -852,6 +881,34 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       boolean port256Taken = narrow && !holds(port256.fused().outputs().get(0), MathFn.ATAN2);
       require(!narrow || lanes(call256) == 4 && (!port256Taken || lanes(port256) == 4),
           "a 256-bit arm does not run at four lanes");
+      String noTrig = "the compiler kept the sin and cos calls (mathPortSin and mathPortCos "
+          + "decline on this host)";
+      // Diagnostic: the all-port kernel with the method check and the depth cap lifted, a
+      // ceiling for what the ports cost once both limits are out of the way. Built only where C2
+      // would compile the oversized method, so a normal run never times an interpreted one.
+      boolean hugeOk = compilesHugeMethods();
+      // The port's own chain-depth cap (64 for a tree holding a port) is what keeps the atan2
+      // call: the atan2 port alone is 49 levels over the sin and cos ports' operands, so the
+      // ceiling lifts the depth cap as well as the byte budget.
+      VarkaEmitOptions lifted =
+          trig.withMathPortAtan2(true).withMethodByteBudget(1 << 20).withMaxChainDepth(256);
+      Arm trigLift = trigTaken && hugeOk ? arm("the sin, cos and atan2 ports, budget lifted",
+          lifted, loader) : null;
+      boolean trigLiftTaken = trigLift != null && noTrigCalls(trigLift)
+          && !holds(trigLift.fused().outputs().get(0), MathFn.ATAN2);
+      require(!trigLiftTaken || lanes(trigLift) == lanes,
+          "the budget-lifted arm runs at other lanes");
+      Arm trigLift256 = narrow && trigTaken && hugeOk ? arm(
+          "the sin, cos and atan2 ports, budget lifted, 256-bit", lifted.withLanesOverride(4),
+          loader) : null;
+      boolean trigLift256Taken = trigLift256 != null && noTrigCalls(trigLift256)
+          && !holds(trigLift256.fused().outputs().get(0), MathFn.ATAN2);
+      String noLift = !trigTaken ? noTrig : !hugeOk
+          ? "the JVM runs with DontCompileHugeMethods on: a method over 8,000 bytes would stay "
+              + "interpreted (add -XX:-DontCompileHugeMethods to extra-java-options)"
+          : "the compiler kept a sin, cos or atan2 call although the budget and cap are lifted";
+      require(!trigLift256Taken || lanes(trigLift256) == 4,
+          "the budget-lifted 256-bit arm does not run at four lanes");
       reportCaseIds();
       UnsafeProjection projection = sparkProjection();
       List<Inputs> classes = inputs();
@@ -866,6 +923,9 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       witness.watch(trigCall.kernel().getClass().getName());
       witness.watch(trigPort.kernel().getClass().getName());
       witness.watch(trigStrip.kernel().getClass().getName());
+      if (trigLift != null) {
+        witness.watch(trigLift.kernel().getClass().getName());
+      }
       witness.watch(VarkaHaversineBenchmark.class.getName());
       var slots = new ArrayList<Slot>();
       slots.add(new Slot("Varka kernel, atan2 the per-lane call", "the per-lane atan2 kernel",
@@ -880,8 +940,6 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           "the stripCalls kernel with the atan2 port",
           portTaken ? new KernelDrive(stripPort, b) : null, stripPortTaken,
           portTaken ? noStrip : "the compiler kept the atan2 call"));
-      String noTrig = "the compiler kept the sin and cos calls (mathPortSin and mathPortCos "
-          + "decline on this host)";
       slots.add(new Slot("Varka kernel, sin and cos the Intel port, atan2 the per-lane call",
           "the sin and cos port kernel with the atan2 call", new KernelDrive(trigCall, b),
           trigTaken, noTrig));
@@ -896,6 +954,19 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
         slots.add(new Slot("Varka kernel, sin, cos and atan2 the ports, 256-bit species",
             "the sin, cos and atan2 port kernel at 256 bits", new KernelDrive(trig256, b),
             trig256Taken, trigTaken ? "the compiler kept the atan2 call" : noTrig));
+      }
+      slots.add(new Slot("Varka kernel, sin, cos and atan2 the ports, budget lifted",
+          "the budget-lifted sin, cos and atan2 port kernel",
+          trigLift == null ? null : new KernelDrive(trigLift, b), trigLiftTaken, noLift));
+      if (narrow) {
+        if (trigLift256 != null) {
+          witness.watch(trigLift256.kernel().getClass().getName());
+        }
+        slots.add(new Slot(
+            "Varka kernel, sin, cos and atan2 the ports, budget lifted, 256-bit species",
+            "the budget-lifted sin, cos and atan2 port kernel at 256 bits",
+            trigLift256 == null ? null : new KernelDrive(trigLift256, b), trigLift256Taken,
+            noLift));
       }
       if (narrow) {
         witness.watch(call256.kernel().getClass().getName());
@@ -914,7 +985,10 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
               + "vector runs every 64-bit mask as the Vector API's Java fallback, so a "
               + "session keeps the atan2 call and the row measures the port's own cost"
           : "";
-      String form = "haversine(form): arm 1 vanilla Spark, stock codegen ("
+      String form = "haversine(form): DontCompileHugeMethods "
+          + (hugeOk ? "off, so every row of this run compiles huge methods and is not "
+              + "comparable with a default run; " : "on; ")
+          + "arm 1 vanilla Spark, stock codegen ("
           + projection.getClass().getSimpleName() + "); arm 2 Varka kernel, atan2 the per-lane "
           + "call (mathPortAtan2 off), sin and cos per-lane calls; arm 3 Varka "
           + "kernel, atan2 the fdlibm port inline (mathPortAtan2 on), sin and cos per-lane "
@@ -938,6 +1012,9 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
         if (!decline.isEmpty()) {
           System.out.println("dry run, " + decline);
         }
+        if (!trigLiftTaken) {
+          System.out.println("dry run, budget-lifted arm left out: " + noLift);
+        }
         for (Inputs in : classes) {
           runClass(projection, b, in, slots, hands, passes, null);
         }
@@ -956,6 +1033,9 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
             note(form);
             if (!decline.isEmpty()) {
               note(decline);
+            }
+            if (!trigLiftTaken) {
+              note("the budget-lifted arm left out: " + noLift);
             }
             if (!stripTaken || portTaken && !stripPortTaken) {
               note("a stripCalls arm left out: its kernel did not take the strip form");

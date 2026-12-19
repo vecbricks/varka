@@ -76,12 +76,14 @@ import java.util.function.DoubleUnaryOperator;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Or;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WordConst;
@@ -248,10 +250,32 @@ final class VarkaMathIntelSinCos {
     return port(MathFn.COS, x, fault);
   }
 
-  private VarkaVectorIR port(MathFn fn, VarkaVectorIR x, Fault fault) {
+  /**
+   * {@code Math.sin(x)} or {@code Math.cos(x)} as a shape dispatch (VARKA-774, in the form of
+   * {@link VarkaMathPort#sinhDispatched}): the main path alone in every lane, and the call over
+   * every lane outside the window {@code 2^-252 <= |x| < 90112}: the tiny arms, NaN and the
+   * infinities, which {@link MathFinish} makes only where one is. The body is the main path
+   * and the finish's one compare, so the tree holds the call sites of one path, where the
+   * blended form's 107 passed the budget of 93.
+   */
+  VarkaVectorIR dispatched(MathFn fn, VarkaVectorIR x) {
+    requireDouble(fn, x);
+    VarkaVectorIR bits = VarkaMathPort.bits(x);
+    VarkaVectorIR absBits = frame.absBits(bits);
+    Cond outside = new Or(frame.hiBelow(absBits, HX_WINDOW_START),
+        frame.hiAtLeast(absBits, HX_WINDOW_END));
+    return MathFinish.unary(fn, VarkaMathPort.at(outside, LaneType.DOUBLE),
+        mainPath(fn, x, bits, Fault.NONE), x);
+  }
+
+  private static void requireDouble(MathFn fn, VarkaVectorIR x) {
     if (x.laneType() != LaneType.DOUBLE) {
       throw VarkaErrors.illegalArgument(fn + " takes a DOUBLE operand, not " + x.laneType());
     }
+  }
+
+  private VarkaVectorIR port(MathFn fn, VarkaVectorIR x, Fault fault) {
+    requireDouble(fn, x);
     VarkaVectorIR bits = VarkaMathPort.bits(x);
     VarkaVectorIR absBits = frame.absBits(bits);
     VarkaVectorIR main = mainPath(fn, x, bits, fault);
