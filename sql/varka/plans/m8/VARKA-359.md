@@ -1418,6 +1418,14 @@ row coverage counts a word's pair, and `pairedColumns` groups by it). `VarkaNode
 `VarkaVectorIRSharingSuite` and `VarkaLaneFuzz` need no edit: the pair declares its props, has no
 child component, and its constructor refuses the probe's leaves as the word's does.
 
+**The review's round (20 December 2026).** Five nits, three fixed: the SMT template refuses the
+pair through `REFUSED` as every untemplated node does; `valid()` builds a wide column's validity
+word from the pair too; the canonical parser's javadoc names `decp:`, and a test shows the
+analysis refusing a pair in a tree. Two kept: the pair is a permitted record, so the passes
+that read `childrenOf` accept one until the analysis refuses it by name, which is the owner's
+node and the cost of a node that no tree holds; and the lane-type recipe emits the word that
+projects the pair, since a pair is no root.
+
 **Proof, owed to CI** (the builder ran nothing): `emitted_bytes.json` and `coverage.json`
 unchanged after `dev/varka_regen_generated.sh --all`; `VarkaDecimalWordSuite`,
 `VarkaDecimalPairSuite`, `VarkaTwoLaneConditionSuite`, `VarkaEmitterBudgetSuite`,

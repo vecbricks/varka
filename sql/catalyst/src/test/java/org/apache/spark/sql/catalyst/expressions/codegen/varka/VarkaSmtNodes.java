@@ -220,8 +220,7 @@ final class VarkaSmtNodes {
             : app(Op.DIV, u, num(VarkaSmtTerm.WORD));
         yield new Outcome(and(valid, outside(u, w.bound().value())), valid, data);
       }
-      case VarkaVectorIR.DecimalPair p ->
-          throw new IllegalArgumentException("a decimal pair is no operand: " + p);
+      case VarkaVectorIR.DecimalPair _ -> throw refused(node);
       case LiteralSlot l -> new Outcome(new Flag(false), new Flag(true), literal(l));
       case NullValue n -> new Outcome(new Flag(false), new Flag(false), num(0));
       case BoolColumn b -> {

@@ -488,6 +488,9 @@ public final class VarkaDecimalWordSuite {
     assertEquals(Analysis.Refusal.DECIMAL_SLOT, refusals.get(lo(0, 38)));
     assertEquals(Analysis.Refusal.DECIMAL_SLOT, refusals.get(hi(0, 38)));
     assertEquals(2, refusals.size());
+    // A pair held by a tree is refused by name where the analysis meets it.
+    assertThrows(IllegalArgumentException.class,
+        () -> VarkaLoopEmitter.refusalsForTest(List.of(pair), 4, 0, VarkaMatrix.base));
   }
 
   @Test

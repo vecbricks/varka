@@ -62,7 +62,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondConst;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
@@ -2610,8 +2609,8 @@ final class VarkaDecimalCompiler {
     return switch (e) {
       // A wide column's validity is its low word's, the test visiting the leaf for the check.
       case BoundReference br when isWide(br) -> Optional.of(new VarkaVectorIR.IsNotNull(
-          new DecimalWord(inputs.intern(br.ordinal()), Word.LOW,
-              ((DecimalType) br.dataType()).precision())));
+          new VarkaVectorIR.DecimalPair(inputs.intern(br.ordinal()),
+              ((DecimalType) br.dataType()).precision()).low()));
       case BoundReference br -> Optional.of(new VarkaVectorIR.IsNotNull(leaf(br, inputs)));
       // A cast with no guard - a widening rescale, or one the types prove cannot overflow - is
       // valid where its operand is. One with a guard is left to the row engine: under LEGACY and

@@ -365,7 +365,9 @@ public final class VarkaCanonicalIr {
    * {@code col:N}, {@code lit:N} or {@code bool:N}, each with {@code :long} on the long lane, or
    * {@code dec:N:long:pP} or {@code dec:N:int:pP}, a decimal column, which always names its lane
    * and its precision, or
-   * {@code decw:N:lo:pP} and {@code decw:N:hi:pP}, the two words of a 128-bit one, or
+   * {@code decw:N:lo:pP} and {@code decw:N:hi:pP}, the two words of a 128-bit one,
+   * {@code decp:N:pP}, the pair they project, which no analysed tree holds (it parses so that
+   * the renderer's round trip covers every record), or
    * {@code wconst:V:long}, a lowering's word constant.
    */
   private static VarkaVectorIR leaf(String token) {
