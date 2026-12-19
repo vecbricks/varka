@@ -22811,15 +22811,15 @@
       "16" : "0ab99eefb43313c9"
     },
     "useAVX=0" : {
-      "4" : "892177b9f44133a5",
+      "4" : "05cd67232dec47ae",
       "16" : "c81be88375c0d6e1"
     },
     "useAVX=1" : {
-      "4" : "892177b9f44133a5",
+      "4" : "05cd67232dec47ae",
       "16" : "c81be88375c0d6e1"
     },
     "useAVX=2" : {
-      "4" : "892177b9f44133a5",
+      "4" : "05cd67232dec47ae",
       "16" : "c81be88375c0d6e1"
     },
     "useAVX=3" : {
@@ -22847,15 +22847,15 @@
       "16" : "c81be88375c0d6e1"
     },
     "roundToOddByShifts=true over useAVX=2" : {
-      "4" : "9d358039ef9927ad",
+      "4" : "91b7471e575162e5",
       "16" : "4b4002f0ef762100"
     },
     "roundToOddByShifts=false over useAVX=2" : {
-      "4" : "892177b9f44133a5",
+      "4" : "05cd67232dec47ae",
       "16" : "c81be88375c0d6e1"
     },
     "narrowConversionForm=ROUND_TO_ODD over useAVX=2" : {
-      "4" : "892177b9f44133a5",
+      "4" : "05cd67232dec47ae",
       "16" : "c81be88375c0d6e1"
     },
     "narrowConversionForm=WINDOWED over useAVX=2" : {

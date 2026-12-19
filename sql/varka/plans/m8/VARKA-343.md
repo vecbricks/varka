@@ -3336,6 +3336,42 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
   and `python3 dev/varka_census.py --check` passes with both operand types.
 - **Not here:** the decimal argument (row 351); the measurement (343r).
 
+### 343d: rule 4.4 scored, the default flips to `MAGIC` (18 December 2026, branch `varka-343d`)
+
+- **The run.** `vecbricks/varka` `benchmark.yml` run 50305420766 on master `689e1f8ddcc`,
+  `VarkaWideConversionBenchmark`, EPYC 7763, 256 bits, section "a double cast to bigint by the AVX2
+  forms" (files `VarkaWideConversionBenchmark-jdk25-runner-epyc7763-3-*`). Rates in M rows/s:
+
+  | rung | the assembly | the truncated magic | a scalar loop | magic over assembly |
+  | :--- | ---: | ---: | ---: | ---: |
+  | 16384 rows, in L2 | 1033.8 | 1793.1 | 2277.8 | 1.73 |
+  | 262144 rows, in L3 | 942.5 | 1641.1 | 2048.4 | 1.74 |
+  | 8388608 rows, past L3 | 865.0 | 1261.3 | 1369.2 | 1.46 |
+
+- **The rule, 4.4:** the assembly within 1.5 times the magic; the default flips only if the ratio
+  passes 1.3 at 256 bits. The magic leads the assembly by 1.73 and 1.74 in the two cache-resident
+  rungs and by 1.46 past L3, so the assembly is not within 1.5 where the kernels are compute-bound
+  and the ratio passes 1.3 at every rung. **Verdict: flip.** `wideConversionForm` defaults to
+  `MAGIC` (owner's word of 18 December 2026); `XOR_SPLIT`, the whole-range arm, is the matrix's
+  other arm, `SPLIT` the third. The cost, which rule 4.4 weighs: under the default a batch with
+  a live lane past `|v| <= 2^51` (a `BIGINT` cast or `L2D` over a long that large) declines to the
+  row engine, so the coverage domain of `CAST(x AS BIGINT)` is `x BETWEEN -2.0E15 AND 2.0E15`.
+- **The 128-bit companion run** (50308198314, `-XX:MaxVectorSize=16`, files `...-epyc7763-128bit-3-*`)
+  reads the other way: the assembly 519.2 / 499.9 / 503.6 M rows/s, the truncated magic 21.3 /
+  21.7 / 21.1, a scalar loop 2274.3 / 2001.0 / 1380.3; the bounded `L2D` 40.0 against the XOR
+  split's 3563.3 in L2. The rule reads 256 bits, so the verdict stands. No session meets the
+  slowdown: a session resolves emit level 2, where `wideConversionForm` is read, only at a long
+  species of 256 bits or more (`VarkaSessionEmit.MAGIC_MIN_LONG_BITS`), and at 128 bits it
+  resolves the unknown level, which declines the conversion; the 128-bit rates are those of a
+  host that names `useAVX=2` at 128 bits. The cause of the 128-bit rates is not read here.
+- **The floating cast baseline** (`VarkaFloatingCastBaselineBenchmark`, fork Build of #2261): its
+  table spans the whole long range on purpose (`l` and `w` past `2^53`), so under the default the
+  bounded `L2D` and `D2L` decline every batch. `BIGINT CAST(l AS DOUBLE)` and `DOUBLE try_cast(w
+  AS BIGINT)` still plan `WHOLE`, and now carry the batch check `ALL_FALL_BACK` where the session
+  takes the bounded forms (`takesBoundedForms`): the varka on arm times the row path, which the
+  results file notes, and the check is not weakened (a kernel batch there fails it).
+- **Found:** the scalar loop beats the magic by 1.27 in L2 and 1.09 past L3: row 796.
+
 ### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
 
 - **Built:** the floating `GuardedRange` of A.4.1 at the IR (`floating`, `loValue`, `hiValue`, the
