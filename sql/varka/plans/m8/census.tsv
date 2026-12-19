@@ -248,7 +248,7 @@ window_time	WindowTime	datetimeExpressions	out	STRUCT input: nested types, no re
 make_date	MakeDate	datetimeExpressions	in		int	date	int		done			
 make_time	MakeTime	datetimeExpressions	in		int,dec	time		dec	semantics	351	seconds arrive as DECIMAL(16,6)	
 time_trunc	TimeTrunc	datetimeExpressions	in		time	time	time		done			
-time_from_seconds	TimeFromSeconds	datetimeExpressions	in		byte,short,int,bigint,float,double,dec	time		byte,short,float,double,dec	semantics	351,343	from a decimal or a double	
+time_from_seconds	TimeFromSeconds	datetimeExpressions	in		byte,short,int,bigint,float,double,dec	time	float,double	byte,short,float,double,dec	semantics	351,343	from a decimal or a double	
 time_from_millis	TimeFromMillis	datetimeExpressions	in		byte,short,int,bigint	time	byte,short,int,bigint	byte,short	done	329,778	a byte, short, int or bigint count, widened to the long lane and guarded to the day's worth of its unit (VARKA-778)	
 time_from_micros	TimeFromMicros	datetimeExpressions	in		byte,short,int,bigint	time	byte,short,int,bigint	byte,short	done	329,778	a byte, short, int or bigint count, widened to the long lane and guarded to the day's worth of its unit (VARKA-778)	
 time_to_seconds	TimeToSeconds	datetimeExpressions	in		time	dec	time	dec	done	157	a DECIMAL(14,6) result, through the decimal store	

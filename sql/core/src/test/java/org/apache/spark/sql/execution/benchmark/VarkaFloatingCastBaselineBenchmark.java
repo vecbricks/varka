@@ -64,8 +64,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * kernel (VARKA-503), as the 128-bit companion's host does by default. The {@code BIGINT} casts
  * are {@code WHOLE} where the session's emit level fuses them and {@code NONE} where it does not
  * ({@link #fusesLongCasts}): a named level fuses them, as the 256-bit runners and the laptop
- * resolve, and the unnamed one declines them, as the 128-bit runners resolve. Every other section
- * is {@code NONE}. The filter's condition is the cast under {@code coalesce} rather than the bare
+ * resolve, and the unnamed one declines them, as the 128-bit runners resolve. So is
+ * {@code time_from_seconds(s)} (part 343b3), whose last step is a {@code DOUBLE} to {@code BIGINT}
+ * conversion: {@code WHOLE} where {@link #fusesToBigint} holds. Every other section is
+ * {@code NONE}. The filter's condition is the cast under {@code coalesce} rather than the bare
  * cast: from a bare {@code WHERE CAST(x AS BOOLEAN)} the optimizer infers
  * {@code x IS NOT NULL}, since the cast is null-intolerant, and that conjunct alone fuses into a
  * {@code VarkaFilterColumnarToRow} under Spark's {@code Filter}, which would put a Varka node in
@@ -235,14 +237,16 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * ({@code declinesLongConditions}, VARKA-503) leaves to the row path whole: the 128-bit
    * companion's host by default. The {@code BIGINT} casts fuse whole where the session's emit
    * level admits them ({@code fusesLongCasts}, as {@link #fusesLongCasts} answers it), and the
-   * {@code DOUBLE} cast to {@code BIGINT} where it admits that ({@link #fusesToBigint}); the
-   * casts to {@code INT} fuse at every level (VARKA-343, part 343b2). Where the session takes the
-   * bounded forms ({@code boundedForms}, {@link #takesBoundedForms}) the {@code BIGINT} to
+   * {@code DOUBLE} cast to {@code BIGINT} and {@code time_from_seconds(s)} where it admits that
+   * ({@link #fusesToBigint}); the casts to {@code INT} fuse at every level (VARKA-343, part
+   * 343b2). Where the session takes the bounded forms ({@code boundedForms},
+   * {@link #takesBoundedForms}) the {@code BIGINT} to
    * {@code DOUBLE} cast and the {@code try_cast} to {@code BIGINT} still plan {@code WHOLE}, but
    * the table's values past {@code 2^51} make every batch fall back, which their batch check
    * says (the {@code L2F} cast has no declining guard under its default form, so keeps its
    * kernel check): the data spans the whole long range on purpose, and the check is not
-   * weakened.
+   * weakened. The seconds are within the day, so {@code time_from_seconds(s)} keeps its kernel
+   * check under every form (part 343b3).
    */
   static List<Section> sections(boolean declinesLongConditions, boolean fusesLongCasts,
       boolean fusesToBigint, boolean boundedForms) {
@@ -279,7 +283,8 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
           "SELECT " + x + from + " WHERE coalesce(CAST(" + x + " AS BOOLEAN), false)", Map.of(),
           declinesLongConditions ? Fusion.NONE : Fusion.WHOLE));
       out.add(new Section("DOUBLE time_from_seconds(s)" + density,
-          "SELECT time_from_seconds(" + s + ")" + from, time, Fusion.NONE));
+          "SELECT time_from_seconds(" + s + ")" + from, time,
+          fusesToBigint ? Fusion.WHOLE : Fusion.NONE));
     }
     return out;
   }

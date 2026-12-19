@@ -12997,6 +12997,30 @@
     "note" : "the same guard over the microsecond count",
     "verified" : "differential"
   }, {
+    "sql" : "time_from_seconds(x)",
+    "executable" : "time_from_seconds(x)",
+    "family" : "Time arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeFromSeconds" ],
+    "casts" : [ ],
+    "operands" : [ "TimeFromSeconds:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "x >= 0.0D AND x < 86400.0D",
+    "note" : "the seconds times 10^9 in the double lane, one guard on the product for Spark's three raises, then D2L; declined at an unknown level",
+    "verified" : "differential"
+  }, {
+    "sql" : "time_from_seconds(f)",
+    "executable" : "time_from_seconds(f)",
+    "family" : "Time arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeFromSeconds" ],
+    "casts" : [ ],
+    "operands" : [ "TimeFromSeconds:float" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "f >= 0.0F AND f < 86400.0F",
+    "note" : "the float widened exactly, then the same; declined at an unknown level",
+    "verified" : "differential"
+  }, {
     "sql" : "time_from_millis(l)",
     "executable" : "time_from_millis(l)",
     "family" : "Time arithmetic",
