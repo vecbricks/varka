@@ -284,10 +284,12 @@ pairs, against the 120 and 658 of item 1: met, and row 751 is done (#2216). The 
 | 552 | done | #2269, 19 December (chain sets A to D against stock 4.3.0, README requoted); row 799 filed from it | nothing for the gate |
 | 342 | `dt / x`, `dt / f` done | #2258, 19 December | Owed: 342r's four EPYC 7763 results (partly in), then row 342 reads Done |
 | 343b2p, 343b2m | done; rule 4.4 scored, `wideConversionForm` defaults to `MAGIC` | #2225, #2239, #2261 | nothing |
-| 343b3, 343r | 343b3 merged (#2264, 19 December); 343r's cast and wide runs merged (#2267, 19 December); rows 798 filed | #2264, #2267 | Owed: 343r's two floating-baseline runs and the scoring of 4.3's FLOAT to DOUBLE and DOUBLE to BIGINT cells; whether they gate the close is the owner's open question (not in section 10; the checklist's Q1) |
+| 343b3, 343r | 343b3 merged (#2264, 19 December); 343r's cast and wide runs merged (#2267, 19 December); rows 798 filed | #2264, #2267 | both are gates by the owner's word of 19 December 2026; 343b3 done; Owed: 343r's two floating-baseline runs and the scoring of 4.3's FLOAT to DOUBLE and DOUBLE to BIGINT cells, with 342r's results pull request, then row 343 reads Done |
 | 774 | open | #2271 (774a2) | Owed: 774c, 774b (#2248), runs, 774d, the reruns |
 | 782 | open | none | Owed: the haversine post after 774d |
 | 355 | open | none | Owed: the post sources, numbers last |
+
+By the owner's word of 19 December 2026 343b3 and 343r count as close gates (the checklist's Q1), so row 343 closes **Done**, not **Done in part**.
 
 #2241 (784c) is open and gates nothing. Row 354 stays **Started**.
 
