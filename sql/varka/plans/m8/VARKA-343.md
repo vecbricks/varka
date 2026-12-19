@@ -309,7 +309,7 @@ its `conversionRefusal` hunk differ (review 1, F3), and there was no variant for
 | 343b2a1 | `[VARKA-343] Guard a floating value's range, NaN outside` | 380 | Sonnet-class | master; the part merged as #1902 (`66fb475e2fa`), from code written out below and on `varka-343b2a-r2` (the branch itself is not merged) | nothing |
 | 343b2a2 | `[VARKA-343] Cast FLOAT and DOUBLE to the integral types in three modes` | 780 | Sonnet-class | master after 343b2a1 and 343L; `varka-343b2a-r2`; not on master (checked 5 December 2026) | 343b2a1, 343L |
 | 343b2b | `[VARKA-343] Convert DOUBLE and FLOAT to BIGINT on AVX2 by the integer assembled from the bits` | 560 | Sonnet-class | `varka-343b2b-r2`; not on master (checked 5 December 2026) | 343b2a2 (so 343L) |
-| 343b3 | `[VARKA-343] Fuse time_from_seconds over a floating value` | 330 | Sonnet-class | master; not on master (checked 5 December 2026) | 343b2b |
+| 343b3 | `[VARKA-343] Fuse time_from_seconds over a floating value` | 330 | Sonnet-class | master; built on `varka-343b3-time-seconds` (18 December 2026) | 343b2b |
 | 343t | `[VARKA-343] Exhaust the split and the rounding to odd at half width` | 120 | Sonnet-class | master, merged as #1900 (`03edf84db66`) | nothing |
 | 343r | `[VARKA-343] Results: the floating casts on their kernels` | 100 | Sonnet-class | master; not on master (checked 5 December 2026) | 343b3 |
 | 343b2p | `[VARKA-343] Prove the truncated magic D2L inside its window` | 150 | January 2027, full strength; not a gate before then (superseded by A.5.1; merged #2225) | master; not on master (checked 5 December 2026) | nothing |
@@ -3285,6 +3285,56 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
   converted, the magic absent past `2^51` where it declines. The dispatch is prepared and not
   run: `/home/max/varka-ops/scratch/343b2m-dispatch.txt` (EPYC 7763, 256 and 128 bits). The rule
   is scored from its results.
+
+### 343b3 as built (18 December 2026, branch `varka-343b3-time-seconds`)
+
+- **Built:** `time_from_seconds(x)` over a `DOUBLE` or `FLOAT` fuses by A.4.4: the float widened
+  exactly, `p = s * 1e9` in the double lane, one floating `GuardedRange` on `p` in `FAIL` from
+  `Math.nextUp(-1.0)` to `Math.nextDown(8.64e13)`, then `D2L`. `VarkaTimeCompiler.timeFromFloatingSeconds`
+  is the arm; `VarkaNodeCompiler.floatingDecline` names the `StaticInvoke` (a `TIME` target whose
+  function is `timeFromSeconds`) in its pass list. A `DECIMAL` argument is untouched: it never
+  reaches `floatingLane`, so `timeFromUnits` declines it as before, and stays row 351's.
+- **What Spark does, matched.** `DateTimeUtils.timeFromSeconds(Double)` throws a
+  `DateTimeException` on NaN and on an infinity, computes `(seconds * NANOS_PER_SECOND).toLong`
+  (a double product, truncated toward zero, saturating and 0 for NaN, which the first test has
+  already excluded), and `withTimeConversionErrorHandling` throws again unless `0 <= nanos <
+  NANOS_PER_DAY`; both are `ansiDateTimeArgumentOutOfRange` in every mode, with no `try_`
+  spelling and no ANSI difference. `(long) p` is in `[0, 8.64e13)` exactly where `-1 < p <
+  8.64e13`, NaN and the infinities fall outside, so one guard is the three raises and a declined
+  batch reaches the row engine, which raises Spark's own error. A `FLOAT` argument is a `Float`
+  widened to the `Double` parameter, exact. The result is `TIME(6)` and is not rounded to
+  microseconds here: Spark's answer is the nanosecond count itself (A.4.4's cells, 86399.99999999999
+  gives 86399999999999).
+- **Every `wideConversionForm`.** Inside the guard `|p| < 8.64e13 < 2^47`, under the truncated
+  magic's window of `2^51`. `VarkaConversionLowering.emitToLong` adds the bounded form's own
+  `|x| <= 2^51` guard on the child of every `D2L` under `MAGIC`; here it never declines what the
+  floating guard admits, and a batch the floating guard declines is declined before it. So the
+  arm needs no window guard of its own (unlike `dt * x`, whose product reaches the long's ends and
+  whose test carries `MAGIC`'s skip line), and the session test (the default form) and the two
+  coverage rows (the option matrix's `wideConversionForm=MAGIC` run, with no skip line) hold under
+  every form. The level: `D2L` declines at the unknown emit
+  level (343L's known limit), so the session test sets `useAVX=2`, and the benchmark section
+  reads `fusesToBigint`.
+- **Tests.** One test of `VarkaFloatingLaneSuite`, both ANSI modes: the edges of the day and
+  nulls compared to the row engine over a `DOUBLE` and a `FLOAT` column, and five raising
+  queries (below -1 ns, at 86400, NaN, infinity, and a `FLOAT` at exactly 86400) whose messages
+  and error classes equal the row engine's. Two coverage rows in "Time arithmetic" with their
+  domains. The baseline benchmark's `DOUBLE time_from_seconds(s)` section is `WHOLE` where
+  `fusesToBigint` holds. No test used `time_from_seconds` over a floating value as a declined
+  example (`git grep -i time_from_seconds -- 'sql/*/src/test'` found only the two rows added).
+- **`skips.tsv`: no line.** The new rows read a `DOUBLE` and a `FLOAT` column, no narrow one, so
+  `validityByWidth=false` and `lanesOverride=16` (the lines of the narrow `time_from_*` rows)
+  leave them fused, the chain is shorter than the 128-bit long-lane cap of 16, and the `MAGIC`
+  window is not reached. A matrix line that proves otherwise is a skip to add then.
+- **Regenerated (18 December 2026):** `coverage.json`, `docs/sql-varka.md`, `emitted_bytes.json`,
+  `width_audit.json` and `VARKA-612-refused.txt` moved with the two rows. `VarkaWidthAuditSuite`
+  first failed on them, since their `D2L` declines at the unknown level the audit emits at; the
+  two shapes join `unknownLevelShapes`, the audit's list of that known limit (the `CAST(x AS
+  BIGINT)` rows are on it), and the audit is not weakened. `grep -c '"sql" : "time_from_seconds(' coverage.json` prints 2, and
+  `emitted_bytes.json` holds the four added shapes (two rows at two widths, each `<declined>` at
+  the oracle's unknown level). The census claim is `float,double`
+  and `python3 dev/varka_census.py --check` passes with both operand types.
+- **Not here:** the decimal argument (row 351); the measurement (343r).
 
 ### 343d: rule 4.4 scored, the default flips to `MAGIC` (18 December 2026, branch `varka-343d`)
 

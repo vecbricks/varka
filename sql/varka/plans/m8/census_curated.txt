@@ -164,7 +164,7 @@ year|date,ntz|int|date,ntz~|done|340|ntz through its date, the cast to DATE unde
 make_date|int|date|int|done||
 make_time|int,dec|time||semantics|351|seconds arrive as DECIMAL(16,6)
 time_trunc|time|time|time|done||
-time_from_seconds|NUM|time||semantics|351,343|from a decimal or a double
+time_from_seconds|NUM|time|float,double|semantics|351,343|from a decimal or a double
 time_from_millis|INTEGRAL|time|byte,short,int,bigint|done|329,778|a byte, short, int or bigint count, widened to the long lane and guarded to the day's worth of its unit (VARKA-778)
 time_from_micros|INTEGRAL|time|byte,short,int,bigint|done|329,778|a byte, short, int or bigint count, widened to the long lane and guarded to the day's worth of its unit (VARKA-778)
 time_to_seconds|time|dec|time|done|157|a DECIMAL(14,6) result, through the decimal store
