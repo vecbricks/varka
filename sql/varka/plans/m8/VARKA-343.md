@@ -3463,8 +3463,8 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
   `L2D` is -18.6% to -19.3% at its 30 M rows/s. The cast files' "varka on" rows moved by
   hundreds of per cent against the old files, because those files predate 343b2m and 343b3.
 - **The row owed by the two-lane miss.** The sheet's rule files a row for the 128-bit `DOUBLE
-  CAST(x AS INT)`, ANSI loss (the one-in-ten-null case, 0.66 times, is the clear one). No row is
-  filed here: the owner opens it, and none exists yet.
+  CAST(x AS INT)`, ANSI loss (the one-in-ten-null case, 0.66 times, is the clear one): row 798,
+  filed 19 December 2026 by the owner's word of that day.
 - **Still owed by 343r:** the two `VarkaFloatingBaselineBenchmark` runs and the scoring of 4.3's
   `FLOAT` to `DOUBLE` and `DOUBLE` to `BIGINT` cells against them.
 
