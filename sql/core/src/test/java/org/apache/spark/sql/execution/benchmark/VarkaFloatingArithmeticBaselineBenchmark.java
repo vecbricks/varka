@@ -52,10 +52,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * alone are {@code WHOLE}, since row 342's floating arithmetic fuses them (`VARKA-342.md` 5.1),
  * and so are {@code ym * x} (5.6) and {@code dt / x} (VARKA-342, part 342f). The day-time
  * quotient converts to and from the long lane, which the emitter's default level, the unknown
- * one, declines, so its sections set emit level 2, an x86 session's, where it fuses; the
- * committed results predate that and time its sections unfused until part 342r re-measures
- * them. A row that fuses more of a section sets its new class, so that its fusion cannot turn
- * a baseline section into a fused one unnoticed.
+ * one, declines, so its sections set emit level 2, an x86 session's, where it fuses (not at
+ * two lanes, below); the committed results predate that and time its sections unfused until
+ * part 342r re-measures them. A row that fuses more of a section sets its new class, so that its
+ * fusion cannot turn a baseline section into a fused one unnoticed.
  *
  * <p>A session that declines two-lane checks ({@code declinesTwoLaneChecks}, the 128-bit
  * companion's host by default) leaves {@code signum(x)} and {@code ym * x} to the row path, so
@@ -63,9 +63,11 @@ import org.apache.spark.sql.internal.SQLConf;
  * it at two 64-bit lanes, 0.2 and 0.69 times, for want of a mask C2 lowers there (VARKA-798).
  * The division {@code x / y} stays fused under ANSI at both densities: dense it ran 1.9 times
  * the row path, and a compile cannot tell the batches that carry a null, which the kernel's
- * masked body serves, from those that do not. {@code dt / x} stays {@code WHOLE} too, at the
- * emit level 2 its section pins: a default session at two lanes never resolves level 2, so the
- * 0.23 times the committed 128-bit file reads is this section's own, not a user's.
+ * masked body serves, from those that do not. {@code dt / x} does not pin emit level 2 there
+ * (the owner's answer 9(a) of 19 December 2026): a default session at two lanes never resolves
+ * level 2, which needs a long species of 256 bits or more, so the section reads as that session
+ * runs it, {@code NONE}. The 0.23 times the committed 128-bit file reads was the pin's, a
+ * benchmark-only reading; {@code VarkaWideConversionBenchmark} still measures the kernel.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -145,6 +147,10 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
   static List<Section> sections(boolean declinesTwoLaneChecks) {
     List<Section> out = new ArrayList<>();
     Fusion masked = declinesTwoLaneChecks ? Fusion.NONE : Fusion.WHOLE;
+    // The day-time quotient fuses only at emit level 2, so a session that declines two-lane
+    // checks, which never resolves it, runs the section at its own level and reads the row path.
+    Map<String, String> quotientConf = declinesTwoLaneChecks
+        ? Map.of() : Map.of(SQLConf.VARKA_EMIT_USE_AVX().key(), "2");
     Map<String, String> legacy = Map.of(SQLConf.ANSI_ENABLED().key(), "false");
     Map<String, String> ansi = Map.of(SQLConf.ANSI_ENABLED().key(), "true");
     for (String nulls : new String[] {"", "n"}) {
@@ -173,7 +179,7 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
           "SELECT " + ym + " * " + x + from, Map.of(), masked));
       out.add(new Section("day-time interval dt / x" + density,
           "SELECT " + dt + " / " + x + from,
-          Map.of(SQLConf.VARKA_EMIT_USE_AVX().key(), "2"), Fusion.WHOLE));
+          quotientConf, masked));
     }
     return out;
   }

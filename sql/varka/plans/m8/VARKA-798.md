@@ -332,7 +332,7 @@ flag the checked-`BIGINT`, day-time and decimal declines read (`VarkaNodeCompile
 builds the `IfElse` of compares; `VarkaFloatingCastCompiler.toIntegral` builds the
 `GuardedRange.floating` under ANSI and TRY; `VarkaIntervalCompiler.floatingScaled` is the one body
 of `ym * x`, `ym / x`, `dt * x` and `dt / x`, built on `scaledHalfUp`'s guard and rounding
-compares. The benchmark's `dt / x` sections pin `emit.useAVX=2`.
+compares. The benchmark's `dt / x` sections pin `emit.useAVX=2` (not at two lanes, by the owner's answer 9(a): below).
 
 **What a default two-lane session does with `dt / x` (read from code, not run).** The default
 `emit.useAVX=-2` resolves from the host (`VarkaSessionEmit.resolve`): level 2 only where the
@@ -341,13 +341,16 @@ host's conversions fall back (no AVX512DQ) *and* its long species is at least 25
 AVX512DQ resolves to level 3 at any width. So a default session at two lanes never resolves level
 2. At -1 `VarkaKernelPlan.conversionRefusal` refuses the `D2L` and `L2D` that `dt / x` holds, so on
 the EPYC 7763 a user who sets nothing already runs `dt / x` on the row path, and the 0.23 times is
-the benchmark's pin. **798a therefore declines nothing for `dt / x`**, as the row says. The finding
-the lead may want: at level 3 (an AVX512DQ host held to 128 bits, as the laptop is under
-`-XX:MaxVectorSize=16`) the kernel fuses and runs the guard and rounding compares of `ym * x`, which
-no run has timed; and the benchmark's `dt / x` section stays `WHOLE` at its pinned level, so the
-committed 128-bit file keeps reading 0.23 times and 0.13 for it. A user who sets `emit.useAVX=2` at 128 bits still gets that
-slow kernel: 798a leaves it on purpose, as the setting is explicit. Dropping the pin at two lanes
-(the section then reads `NONE`) or declining at level 3 is the owner's to choose.
+the benchmark's pin. **798a therefore declines nothing for `dt / x`**, as the row says. At level 3
+(an AVX512DQ host held to 128 bits, as the laptop is under `-XX:MaxVectorSize=16`) the kernel fuses
+and runs the guard and rounding compares of `ym * x`, which no run has timed. **The owner's answer
+9(a) of 19 December 2026: drop the pin at two lanes.** The benchmark's `dt / x` sections now pin
+`emit.useAVX=2` only where the session does not decline two-lane checks, and read `NONE` where it
+does, so at 128 bits the section reads as a default session runs it, about 1.0X; the 0.23 times
+(0.13 with nulls) of the committed file was a benchmark-only reading, to be replaced by the next
+128-bit run. The kernel stays measured by `VarkaWideConversionBenchmark`. A user who sets
+`emit.useAVX=2` at 128 bits still gets that slow kernel: 798a leaves it, as the setting is explicit;
+declining at level 3 stays the owner's to choose.
 
 **What is declined, and what is not.** Only the forms a 128-bit run measured, as VARKA-612 and
 VARKA-729 did: `signum(x)` over a `DOUBLE` (0.2 times); the ANSI `CAST(x AS INT)` of a `DOUBLE`
@@ -399,8 +402,8 @@ two reasons), the two-lane census `results/VARKA-612-refused.txt`, `width_audit.
 **The 128-bit run the lead dispatches after the pull request** (`benchmark.yml`, EPYC 7763,
 `extra-java-options=-XX:MaxVectorSize=16`, no `fuseCheck=false`):
 `VarkaFloatingArithmeticBaselineBenchmark` (all 20 sections: `signum(x)` and `ym * x` at both
-densities read `NONE` and about 1.0X; `DOUBLE x / y, ANSI` and `dt / x` read as before, 1.9X and 1.0X,
-0.2X and 0.1X) and `VarkaFloatingCastBaselineBenchmark` (all 18: `DOUBLE CAST(x AS INT), ANSI` at
+densities read `NONE` and about 1.0X; `DOUBLE x / y, ANSI` reads as before, 1.9X and 1.0X, and `dt / x` reads `NONE`, about 1.0X, with its
+level 2 pin dropped by the owner's answer 9(a)) and `VarkaFloatingCastBaselineBenchmark` (all 18: `DOUBLE CAST(x AS INT), ANSI` at
 both densities about 1.0X). Commit both result files and their provenance over the 19 December ones.
 
 **What the sweep of the 128-bit EPYC 7763 files found** (reading only: every file of `git ls-files
