@@ -48,11 +48,10 @@ import java.util.Set;
  *        reciprocal's denominator is not a power of two, {@code make_timestamp_ntz} over a date
  *        that is not a literal) and a {@code TIMESTAMP_NTZ} cast to a {@code TIME} below
  *        microsecond precision (VARKA-709), and a day-time interval cast to {@code BIGINT} at a
- *        sub-day end field (VARKA-729), and the forms of VARKA-798, are left to the row
- *        engine; the projection compile
- *        reads the
- *        checks through {@code DeclineSink.declinesTwoLaneChecks}, and the math compiler, which
- *        keeps the per-lane call of each ported function under its {@code mathPort*} flag
+ *        sub-day end field (VARKA-729), and the forms of VARKA-798, are left to the row engine;
+ *        the projection compile reads the checks through
+ *        {@code DeclineSink.declinesTwoLaneChecks}, and the math compiler, which keeps the
+ *        per-lane call of each ported function under its {@code mathPort*} flag
  *        ({@code sinh}, {@code cosh}, {@code tanh}, {@code asin}, {@code acos}, {@code atan},
  *        {@code atan2}, {@code pow}, {@code exp}, {@code expm1}, {@code ln}, {@code log10} and
  *        {@code log1p}) where it holds, through {@code DeclineSink.twoLaneMasksFallBack}

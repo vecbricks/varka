@@ -530,6 +530,8 @@ public final class VarkaTwoLaneDefault128Suite {
     assumeTrue(varka != null, "not x86: the refusal does not apply");
     String ansi = SQLConf.ANSI_ENABLED().key();
     // The ANSI cast is the query's own mode, so both sessions are set to it, and put back.
+    Option<String> varkaWas = varka.conf().getOption(ansi);
+    Option<String> offWas = off.conf().getOption(ansi);
     varka.conf().set(ansi, "true");
     off.conf().set(ansi, "true");
     try {
@@ -567,8 +569,17 @@ public final class VarkaTwoLaneDefault128Suite {
         assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
       }
     } finally {
-      varka.conf().unset(ansi);
-      off.conf().unset(ansi);
+      putBack(varka, ansi, varkaWas);
+      putBack(off, ansi, offWas);
+    }
+  }
+
+  /** Sets {@code key} on {@code session} to {@code was}, or unsets it where it had no value. */
+  private static void putBack(SparkSession session, String key, Option<String> was) {
+    if (was.isDefined()) {
+      session.conf().set(key, was.get());
+    } else {
+      session.conf().unset(key);
     }
   }
 
