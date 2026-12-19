@@ -1,0 +1,62 @@
+Output of hidden_log.scala on a GitHub-hosted runner, by varka-silent-giveups.yml.
+run:     https://github.com/vecbricks/varka/actions/runs/50488123278
+commit:  1af8b25f90b
+cpu:     AMD EPYC 9V45 96-Core Processor
+java:    openjdk version "25.0.5.1" 2026-11-17 LTS
+spark:   4.3.0
+
+### a method past 8000 bytes: 56 date entries in one projection
+26/12/19 12:41:58 INFO SharedState: Setting hive.metastore.warehouse.dir ('null') to the value of spark.sql.warehouse.dir.
+26/12/19 12:41:58 INFO SharedState: Warehouse path is 'file:/home/runner/work/varka/varka/sql/varka/demo/silent-giveups/spark-warehouse'.
+26/12/19 12:41:59 WARN SparkStringUtils: Truncated the string representation of a plan since it was too large. This behavior can be adjusted by setting 'spark.sql.debug.maxToStringFields'.
+LOGGED INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$ is 8689 bytes
+26/12/19 12:41:59 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$ is 8689 bytes
+26/12/19 12:41:59 INFO CodeGenerator: Code generated in 245.673911 ms
+26/12/19 12:41:59 INFO OverwriteByExpressionExec: Start processing data source write support: NoopBatchWrite. The input RDD has 1 partitions.
+LOGGED INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$ is 8689 bytes
+26/12/19 12:42:00 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$ is 8689 bytes
+26/12/19 12:42:00 INFO CodeGenerator: Code generated in 179.343259 ms
+26/12/19 12:42:00 INFO DataWritingSparkTask: Writer for partition 0 is committing.
+26/12/19 12:42:00 INFO DataWritingSparkTask: Committed partition 0 (task 0, attempt 0, stage 0.0)
+26/12/19 12:42:00 INFO OverwriteByExpressionExec: Data source write support NoopBatchWrite is committing.
+26/12/19 12:42:00 INFO OverwriteByExpressionExec: Data source write support NoopBatchWrite committed.
+### a common subexpression over 130 nullable columns: 260 parameter slots
+LOGGED INFO CodegenContext: Failed to split subexpression code into small functions because the parameter length of at least one split function went over the JVM limit: 255
+26/12/19 12:42:00 INFO CodegenContext: Failed to split subexpression code into small functions because the parameter length of at least one split function went over the JVM limit: 255
+LOGGED INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.processNext is 10422 bytes
+26/12/19 12:42:00 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.processNext is 10422 bytes
+26/12/19 12:42:00 INFO CodeGenerator: Code generated in 77.795863 ms
+LOGGED INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$ is 11766 bytes
+26/12/19 12:42:00 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$ is 11766 bytes
+26/12/19 12:42:00 INFO CodeGenerator: Code generated in 81.637045 ms
+26/12/19 12:42:00 INFO OverwriteByExpressionExec: Start processing data source write support: NoopBatchWrite. The input RDD has 1 partitions.
+LOGGED INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$ is 11766 bytes
+26/12/19 12:42:00 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$ is 11766 bytes
+26/12/19 12:42:00 INFO CodeGenerator: Code generated in 67.781999 ms
+LOGGED INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.processNext is 10422 bytes
+26/12/19 12:42:01 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.processNext is 10422 bytes
+26/12/19 12:42:01 INFO CodeGenerator: Code generated in 59.091865 ms
+26/12/19 12:42:01 INFO DataWritingSparkTask: Writer for partition 0 is committing.
+26/12/19 12:42:01 INFO DataWritingSparkTask: Committed partition 0 (task 2, attempt 0, stage 2.0)
+26/12/19 12:42:01 INFO OverwriteByExpressionExec: Data source write support NoopBatchWrite is committing.
+26/12/19 12:42:01 INFO OverwriteByExpressionExec: Data source write support NoopBatchWrite committed.
+### an aggregate over 130 nullable columns
+LOGGED INFO HashAggregateExec: Failed to split aggregate code into small functions because the parameter length of at least one split function went over the JVM limit: 255
+26/12/19 12:42:01 INFO HashAggregateExec: Failed to split aggregate code into small functions because the parameter length of at least one split function went over the JVM limit: 255
+LOGGED INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.hashAgg_doAggregateWithoutKey_0$ is 10453 bytes
+26/12/19 12:42:01 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.hashAgg_doAggregateWithoutKey_0$ is 10453 bytes
+26/12/19 12:42:01 INFO CodeGenerator: Code generated in 53.6839 ms
+LOGGED INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.hashAgg_doAggregateWithoutKey_0$ is 10453 bytes
+26/12/19 12:42:01 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.hashAgg_doAggregateWithoutKey_0$ is 10453 bytes
+26/12/19 12:42:01 INFO CodeGenerator: Code generated in 59.197401 ms
+26/12/19 12:42:01 INFO CodeGenerator: Code generated in 11.874316 ms
+### a struct key: the fast hash map does not support it
+LOGGED INFO HashAggregateExec: spark.sql.codegen.aggregate.map.twolevel.enabled is set to true, but current version of codegened fast hashmap does not support this aggregate.
+26/12/19 12:42:01 INFO HashAggregateExec: spark.sql.codegen.aggregate.map.twolevel.enabled is set to true, but current version of codegened fast hashmap does not support this aggregate.
+26/12/19 12:42:01 INFO CodeGenerator: Code generated in 26.122758 ms
+26/12/19 12:42:01 INFO CodeGenerator: Code generated in 31.208869 ms
+26/12/19 12:42:02 INFO CodeGenerator: Code generated in 6.471559 ms
+26/12/19 12:42:02 INFO CodeGenerator: Code generated in 6.603446 ms
+26/12/19 12:42:02 INFO CodeGenerator: Code generated in 6.824435 ms
+26/12/19 12:42:02 INFO CodeGenerator: Code generated in 7.66098 ms
+### Spark 4.3.0, Java 25.0.5.1

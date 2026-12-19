@@ -1,0 +1,30 @@
+Output of times.scala (--master local[1]) on stock Spark, by run.sh.
+run:     https://github.com/vecbricks/varka/actions/runs/49878629914
+commit:  725608719af
+cpu:     AMD EPYC 9V45 96-Core Processor
+pinned:  no (the runner is not pinned)
+java:    openjdk version "25.0.5.1" 2026-11-17 LTS
+spark:   4.3.0
+
+### A short query over a small cached table: the same value each time, or a new one
+SELECT count(*) FROM t WHERE <column> = <value>, 100000 rows in one partition; each arm 4 s first
+mean of 40 queries                        classes / query       ms / query  Janino ms / query
+int, the same value each time                         0.0            27.30               0.00
+int, a new value each time                            3.0            46.23              14.27
+date, a new value each time                           3.0            42.20              12.99
+string, a new value each time                         0.0            24.85               0.00
+int parameter, a new value each time                  3.0            43.23              12.81
+
+### Janino's compile time against a stage's size
+shape, each compile a new source     source chars   largest method      best ms    median ms
+projection of 1 entries id + k               4470        280 bytes         3.76         4.09
+projection of 10 entries id + k              7168        379 bytes         4.04         4.71
+projection of 25 entries id + k             11308        934 bytes         6.40         6.53
+projection of 50 entries id + k             18259       1859 bytes         4.82         5.13
+projection of 99 entries id + k             31930       3672 bytes         6.77         7.30
+aggregate of 10 sums by a key               20469        486 bytes         6.95         7.64
+aggregate of 20 sums by a key               32782        906 bytes         8.17         8.41
+aggregate of 40 sums by a key               57402       1746 bytes        10.80        10.98
+aggregate of 60 sums by a key               82050       2586 bytes        13.33        14.05
+
+### Spark 4.3.0, Java 25.0.5.1
