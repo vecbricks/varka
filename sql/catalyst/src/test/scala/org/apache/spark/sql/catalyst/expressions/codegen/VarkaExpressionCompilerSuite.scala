@@ -3993,8 +3993,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val kept = Seq(
       Cast(x, IntegerType, None, EvalMode.LEGACY), Cast(x, IntegerType, None, EvalMode.TRY),
       Cast(x, ShortType, None, EvalMode.ANSI), Cast(f, IntegerType, None, EvalMode.ANSI),
-      MultiplyYMInterval(ym, f), DivideYMInterval(ym, x), MultiplyDTInterval(dt, x),
-      DivideDTInterval(dt, x))
+      MultiplyYMInterval(ym, f), MultiplyYMInterval(ym, Literal(0.5D)), DivideYMInterval(ym, x),
+      MultiplyDTInterval(dt, x), DivideDTInterval(dt, x))
     for (e <- kept) {
       assert(!reasons(e, twoLane).contains(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON), e)
     }

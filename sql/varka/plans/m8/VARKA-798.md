@@ -345,7 +345,8 @@ the benchmark's pin. **798a therefore declines nothing for `dt / x`**, as the ro
 the lead may want: at level 3 (an AVX512DQ host held to 128 bits, as the laptop is under
 `-XX:MaxVectorSize=16`) the kernel fuses and runs the guard and rounding compares of `ym * x`, which
 no run has timed; and the benchmark's `dt / x` section stays `WHOLE` at its pinned level, so the
-committed 128-bit file keeps reading 0.23 times and 0.13 for it. Dropping the pin at two lanes
+committed 128-bit file keeps reading 0.23 times and 0.13 for it. A user who sets `emit.useAVX=2` at 128 bits still gets that
+slow kernel: 798a leaves it on purpose, as the setting is explicit. Dropping the pin at two lanes
 (the section then reads `NONE`) or declining at level 3 is the owner's to choose.
 
 **What is declined, and what is not.** Only the forms a 128-bit run measured, as VARKA-612 and
@@ -353,7 +354,7 @@ VARKA-729 did: `signum(x)` over a `DOUBLE` (0.2 times); the ANSI `CAST(x AS INT)
 (0.97, 0.66); `ym * x` with a `DOUBLE` factor (0.69, 0.58). Left fusing, unmeasured at 128 bits:
 `try_cast` of a `DOUBLE`, the ANSI cast to a narrow type or to `BIGINT`, a `FLOAT` source (four
 lanes at that width), `ym / x` (a division may hide the masks, as the ANSI `x / y`'s does), `ym * f`
-with a `FLOAT` factor, `dt * x`, `signum` of an interval, and the other builders of a double guard
+with a `FLOAT` factor, `ym * 0.5D` with a literal factor, `dt * x`, `signum` of an interval, and the other builders of a double guard
 (`time_from_seconds`, the rounding functions, the decimal cast's bound).
 
 **ANSI `x / y` stays.** Its loss is with nulls only (dense 1.9 times, with nulls 1.02), and the

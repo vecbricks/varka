@@ -311,11 +311,11 @@ public final class VarkaKernelPlan {
    * The refusal of {@code signum(x)} over a {@code DOUBLE} at two long lanes (VARKA-798): the
    * value is NaN tests, compares and blends, all masks of the double lane.
    */
-  public static final String TWO_LANE_SIGNUM_REASON = "signum of a DOUBLE, on an x86 host whose "
-      + "64-bit species have two lanes or fewer: its value is built from NaN tests, compares and "
-      + "blends of double-lane masks, which C2 does not lower there, so the kernel would run the "
-      + "Vector API's Java fallback, and that form ran slower than the row path there, 0.2 times "
-      + "(VARKA-798)";
+  public static final String TWO_LANE_SIGNUM_REASON = "signum of a floating operand, on an x86 "
+      + "host whose 64-bit species have two lanes or fewer: its value is built from NaN tests, "
+      + "compares and blends of double-lane masks, which C2 does not lower there, so the kernel "
+      + "would run the Vector API's Java fallback, and that form ran slower than the row path "
+      + "there, 0.2 times (VARKA-798)";
 
   /**
    * The refusal of a range guard on a {@code DOUBLE} lane at two long lanes (VARKA-798): the
