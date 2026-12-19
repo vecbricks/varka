@@ -1,0 +1,19 @@
+Row 798, SignumTwoLane798.java run 19 December 2026 on the laptop, JDK 25, -XX:UseAVX=2 -XX:MaxVectorSize=16.
+The timing is a run with no JIT flags; the intrinsics lists are from a second run with -XX:+PrintIntrinsics
+-XX:+PrintInlining -XX:+PrintCompilation, read in the lines around the last level-4 compile line of each
+method (a mixed window: other compiles' lines can fall in it).
+
+bit-exact vs Math.signum on 1048576 values: longForm bad=0, maskForm bad=0
+ns/elt: maskForm 32.13  longForm 1.59
+ns/elt: maskForm 23.31  longForm 0.44
+ns/elt: maskForm 28.22  longForm 0.43
+
+== longForm: "not supported" lines 0, failed VectorSupport calls in its inline tree 0
+
+== maskForm: "not supported" lines 14, failed VectorSupport calls in its inline tree 12
+  4  arity=2 op=blend vlen=2 etype=double ismask=useload
+  2  arity=2 op=comp/1 vlen=2 etype=long ismask=usestore
+  2  arity=1 op=cast/1 vlen1=2 etype1=long ismask=1
+  2  arity=2 op=comp/0 vlen=2 etype=double ismask=usestore
+  2  arity=2 opc=435 vlen=2 etype=long ismask=1 is_masked_op=0
+  2  arity=2 op=comp/3 vlen=2 etype=double ismask=usestore
