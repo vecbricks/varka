@@ -92,7 +92,7 @@ final class VarkaSmtNodes {
       entry(TruncDateDynamic.class, CALENDAR), entry(WeekOfYear.class, CALENDAR),
       entry(ConstDivide.class, DIVISION), entry(BoundedDivide.class, DIVISION),
       entry(BitCount.class, "a popcount has no linear integer meaning"),
-      entry(VarkaVectorIR.DecimalPair.class, "the projection key of a column's two words, which "
+      entry(DecimalPair.class, "the projection key of a column's two words, which "
           + "carry its load and check"),
       entry(MathUnary.class, "a floating function: the prelude has no double as a value"),
       entry(Fma.class, "a fused multiply-add: the prelude has no double as a value"),

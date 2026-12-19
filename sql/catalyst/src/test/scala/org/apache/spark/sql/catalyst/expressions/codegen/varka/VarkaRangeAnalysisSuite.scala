@@ -418,7 +418,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
         // A long-lane leaf, which no range rule reads.
         case _: DecimalColumn =>
         case _: DecimalWord =>
-        case _: VarkaVectorIR.DecimalPair =>
+        case _: DecimalPair =>
         case _: LiteralSlot =>
         case _: WordConst =>
         // A product word of the long lane, which no range rule reads.

@@ -538,7 +538,8 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
         // A word's pair, which owns its shared load and is no child of the tree, is covered by
         // the row of the word that projects it.
         n match {
-          case w: DecimalWord => covered += w.pair().getClass
+          case w: DecimalWord =>
+            covered += new VarkaVectorIR.DecimalPair(w.ordinal, w.precision).getClass
           case _ =>
         }
       }
