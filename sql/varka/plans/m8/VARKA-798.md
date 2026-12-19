@@ -1,4 +1,4 @@
-# VARKA-798: Name why the fused ANSI `DOUBLE CAST(x AS INT)` loses at 128 bits
+# VARKA-798: Fused forms that lose at two 64-bit lanes: name the cause, decline, then mask-free kernels
 
 ## 1. Where this came from
 
@@ -109,13 +109,225 @@ Java option `-XX:MaxVectorSize=16`), and decide the masked body by that run; ask
 word if the null density cannot reach 3 times the row path. The same limit holds for every other
 fused kernel that uses a mask at two 64-bit lanes on AVX2: the width audit (rows 374 and 376) already holds the per-cell census, so check it before filing one.
 
+## 6. Other forms that lose at two lanes (19 December 2026)
+
+A second reading, asked for after the 128-bit arithmetic run (`benchmark.yml` run 50494500943,
+`VarkaFloatingArithmeticBaselineBenchmark`, EPYC 7763, `-XX:MaxVectorSize=16`, merged as #2276)
+showed four more forms under the row path. The measurements are in
+`results/VARKA-798/two-lane-intrinsics-by-form.txt` (what C2 declines, per form) and
+`results/VARKA-798/SignumTwoLane798.java` (a JDK-only model of `signum`). The owner widened row 798
+to these forms on 19 December 2026 (the row's text: 798a declines at two long lanes the fused
+forms with no mask-free kernel that read under the row path or gain nothing within the run's
+noise; 798b builds the mask-free kernels this sheet names).
+
+### 6.1 History: not a regression, the sections started to fuse
+
+`git log --follow -p` on `VarkaFloatingArithmeticBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`
+holds two versions. The first, #1228 (`433a8edff5a`, 31 October 2026, run 41159168035 on commit
+`0ec82557973`, `varka-342-baseline`), was "timed before row 342 fused anything": both arms are
+Spark's row path, so every section reads 1.0x (the benchmark's own javadoc says so; its header
+has no "fuses whole" notes). The second is #2276 (`bee1496caeb`, 19 December, commit
+`60801f4bdd3`): every section declares `Fusion.WHOLE`, and the header notes that each "fuses whole
+on the varka on arm, so it times a kernel there". The fusing landed after the October file:
+
+| form | fused by | October 128-bit (row / varka on, M rows/s) | 19 December 128-bit |
+| :--- | :--- | :--- | :--- |
+| `signum(x)` | #1248 `7346935ce65`, 1 November | 26.6 / 26.8 (null 25.5 / 25.6) | 27.2 / 5.6 (null 25.5 / 4.8), 0.2x |
+| `ym * x` | `e2b104844af`, authored 20 November (342d); reached master with #2192, 14 December | 19.7 / 19.7 (null 18.2 / 18.4) | 19.3 / 13.4 (null 18.7 / 10.9), 0.69x, 0.58x |
+| `dt / x` | `27c4bb3fc5a`, merged by #2258 on 19 December | 18.7 / 18.8 (null 19.5 / 19.3) | 18.5 / 4.2 (null 19.4 / 2.5), 0.23x, 0.13x |
+| `x / y` ANSI | #1248, 1 November | 19.3 / 19.0 (null 21.3 / 21.4) | 19.8 / 37.1 (1.9x); null 21.7 / 22.2 (1.0x) |
+
+So the 1.0x of October meant "not fused". No fused kernel got slower between two measurements:
+there is no 128-bit run of these sections between 31 October and 19 December (no results file
+or plan note holds one), so the history is two endpoints, a row path and a kernel. That the kernels
+were slow from the day they fused is inferred, from the `signum` form being the one #1248 built
+(three compares and two blends, `VARKA-342.md` 5.1 and `results/VARKA-342-signum-ops.txt`) and
+from the mask cause below, which does not depend on the date; the emitted bytes were not diffed
+across the period. The row
+paths moved -2.3% to +8.5% between the files (host drift is not the cause), and the same sections
+at 256 bits (`VarkaFloatingArithmeticBaselineBenchmark-jdk25-runner-epyc7763-results.txt`, run
+50474227531) are fast: `signum` 141.0 against 27.3 (5.2x), `ym * x`
+111.3 against 20.3, `dt / x` 103.5 against 18.6, `x / y` ANSI 74.1 against 19.8. The other
+128-bit floating files (`VarkaFloatingBaselineBenchmark`, `VarkaFloatingCastBaselineBenchmark`)
+hold no `signum` or interval row. Master's `VARKA-342.md`, section 10 "342r results", already records these misses ("recorded, no row
+opened") and the A.7 (3) prediction of the 342r sheet, "masks at two 64-bit lanes fall back on x86", which the cause
+below confirms for `signum` and `dt / x`; the loss is larger than the prediction's 0.7 band.
+
+### 6.2 Reproduction at the EPYC's kernel
+
+`-XX:MaxVectorSize=16 -XX:UseAVX=2` and `-Dspark.sql.codegen.varka.emit.useAVX=-1` (as section 2;
+the `dt / x` section sets emit level 2 in its own conf, so its list is taken at level 2),
+the benchmark class with its sections filtered by a scratch system property (not committed). Each
+section listed "fuses whole on the varka on arm" and the kernels bake `DoubleVector.SPECIES_128`.
+Laptop rates (`results/VARKA-798/laptop-rates-two-lane.txt`, one JVM, six sections): `signum` 9.1
+against 42.9 (0.21x), with nulls 8.3 against 41.2 (0.20x); `dt / x` 6.1 against 30.8 (0.20x);
+`ym * x` 24.6 against 30.4 (0.81x); `x / y` ANSI 56.2 against 34.1 (1.6x), with nulls 34.3 against
+35.7 (0.96x). The ratios match the EPYC's, as in
+section 2. One section a JVM with `-XX:+UnlockDiagnosticVMOptions -XX:+PrintCompilation
+-XX:+PrintInlining -XX:+PrintIntrinsics -XX:CICompilerCount=2`: one C2 thread keeps the compiles
+from interleaving, so a block of lines after one method's level-4 compile line is that compile's
+(read whole for `signum`; for the other forms the lines after the plain compile line, with the
+OSR compile's among them for `dt / x`). The sites are therefore upper bounds, and a failed site
+prints once or twice, so the counts are not exact.
+These runs are the laptop's; the EPYC's own `PrintIntrinsics` was not read.
+
+### 6.3 `signum(x)` (0.2x): the whole form is masks
+
+The emitted `loopDense0` (javap of the class dump) computes `IfElse(x = 0.0 OR isnan(x), x,
+IfElse(x < 0.0, -1.0, 1.0))` (`VARKA-342.md` 5.1) in the Vector API's mask calls: four
+`DoubleVector.test(IS_NAN)`, three `compare` (two `GE`, one `EQ`), three `or`, three `not`, two
+`and` and two `blend`, per two rows, and no guard and no accumulated mask. `test(IS_NAN)` is not a
+single call: its Java body (`DoubleVector.testTemplate`, jdk-25-ga) is `bits.and(MAX)`, then a
+`LongVector.compare(GT, 0x7ff0...)` and a mask `cast` from the long mask to the double mask. The
+level-4 compile of the loop prints, once per failed site and twice for the retry:
+
+    ** not supported: op=comp/1 vlen=2 etype=long ismask=usestore     (the IS_NAN's long GT; 4 sites)
+    ** not supported: op=cast/1 vlen1=2 etype1=long ismask=1          (its mask cast; 4)
+    ** not supported: op=comp/7 etype=double (GE, 2) and comp/0 (EQ, 1)
+    ** not supported: opc=433/435/437 etype=long ismask=1             (mask and, or, xor for not: 2, 3, 3)
+    ** not supported: op=broadcast etype=long ismask=1                (the all-true mask of not: 3)
+    ** not supported: op=blend vlen=2 etype=double ismask=useload     (2)
+
+`PrintInlining` agrees in the window read (`results/VARKA-798/signum-printinlining.txt`):
+`VectorSupport::compare`, `binaryOp`, `fromBitsCoerced` and the mask `convert` have sites that
+read "failed to inline (intrinsic)", beside sites of the same methods that inlined (the mask-free
+broadcasts and arithmetic). That is about 24 declined sites an iteration; the EPYC's 359 ns an
+iteration (179.5 ns a row, against 7.8 for `-x`) over 24 sites is about 15 ns a site (arithmetic
+on the file's number; the fallback's cost per call is not measured and no allocation count was
+taken). The reason is section 2's: a mask of a
+64-bit lane is a stored boolean vector (`VecMaskUseStore`) at two lanes on x86 without AVX512, and
+`Op_VectorLoadMask`/`Op_VectorStoreMask` are refused at `vlen == 2`. So the loss here has no
+guard and no accumulator: it is the form's own value computation.
+
+**A mask-free form exists, modelled.** `SignumTwoLane798.java` (`jdk.incubator.vector`, arrays, not
+Varka code) times a reduced form of the kernel's masks (one `IS_NAN` test, `EQ` and `LT` compares, two
+blends; the kernel has four tests and three compares) against one that uses long lanes only: with `a = bits &
+MAX`, `nz = (a | -a) >>> 63` (1 where `x` is not a zero), `nan = (INF - a) >>> 63` (1 where
+`|x|` is over infinity), `m = -(nz & ~nan)` and `r = (bits & ~m) | (((bits & SIGN) | ONE) & m)`.
+At `-XX:UseAVX=2 -XX:MaxVectorSize=16` on the laptop (`results/VARKA-798/SignumTwoLane798-output.txt`):
+both forms bit-identical to `Math.signum` on 2^20 values, the 13 edge values (both zeros, NaNs with
+a payload, both infinities, the extremes, the subnormals) and a seeded random draw; 23.3 and 28.2
+ns an element for the mask form against 0.43 and 0.44 for the long form (two steady repetitions; a
+model on arrays, exploration, not a result), and the long form's level-4 compile prints no "not
+supported" line and no failed `VectorSupport` call (the mask form's prints fourteen "not
+supported" lines and twelve failed `VectorSupport` calls). This is `VARKA-342.md` 5.1's
+"cheaper signum" candidate taken to its end: that candidate still blends under a mask, this one
+does not. The long-lane ops are not the failing ones: the `dt / x` kernel below also runs `LongVector`
+`lanewise` `LSHR`, `NEG`, `and`, `add`, `sub` and the `reinterpret` calls at two lanes, and none
+is on its declined list.
+
+798's options: **option 1 (min/max accumulators) does not apply**: `signum` has no range guard to
+move after the loop, the masks are its value. Option 3 (decline at two lanes) removes the loss
+(1.0x) and also the gain a mask-free kernel would bring, which the model suggests is large but
+puts at no number against the row path. A
+mask-free lowering of `signum` is a new small option beside 798's, one row.
+
+### 6.4 `ym * x` (0.69x, 0.58x with nulls): the 798 guard, plus masks in the rounding
+
+The `loopDense0` is `I2D`, a multiply, the `GE`/`LE` compares against the interval's bounds,
+`and`, `not`, `or` into the loop-carried mask, then `D2I`, then, in the value path, `I2D` back, a
+subtract, two `LE` compares, each `toLong` then `fromLong`, two `IntVector.blend`s and an `add`
+(the rounding's correction, read from the class dump: bci 301 to 399), and `anyTrue` after the
+loop. The first half is section 2's guard
+(`VARKA-343.md` 343b2a, `emitFloatingRangeMask`: inferred from the shape of the calls in the class
+dump; the emitter's code was not read for this form). `PrintIntrinsics` lists `comp/5` (LE), `comp/7` (GE), the long mask and, or, xor, the broadcast
+masks and `test/4` (`anyTrue`): the cast's set, with the rounding's `LE`s. The
+line `op=cast#465/3 vlen2=2 etype2=long` is `VectorMask.toLong`: HotSpot prints it from
+`inline_vector_mask_operation` (`vectorIntrinsics.cpp:604`, opcode 465 `VectorMaskToLong`), where a
+double mask reports its element type as long; so the two `toLong` calls are declined too. The loss
+is mild (0.69x against the cast's 0.97x and signum's 0.2x), consistent with fewer declined sites
+than `signum`'s 24: the log lists nine kinds, about a dozen sites by an upper bound (guard: two
+compares, `and`, `not`, `or`, broadcasts; rounding: two compares, two `toLong`). The rounding's
+two `fromLong` and two `IntVector.blend` are in the class dump and are not on the log's list, so
+they are not counted as declined. The null body (0.58x) was not read: its extra mask calls are
+inferred.
+
+798's options: **option 1 covers the guard half only** (a double compared with two bounds, the
+cast's guard) and leaves the rounding's compares and `toLong`s, which are in the value, so
+`ym * x` would improve and not become a mask-free kernel; option 3 applies whole. The two-lane
+rule of `VARKA-342.md` part 342r's sheet, `floatingScaled`: `if (sink.declinesTwoLaneChecks())
+return sink.decline(TWO_LANE_CHECK_REASON, whole)`, is the same decline as 798's option 3,
+already triggered (0.69x) and not yet built.
+
+### 6.5 `dt / x` (0.23x, 0.13x with nulls): a long-lane assembly built on masks
+
+Its section runs at emit level 2 (the benchmark sets `emit.useAVX=2`: on an x86 session level 2
+takes the `D2L` assembly, 343b2b; `VARKA-342.md`, part 342r's sheet). The kernel (`loopDense0`, 693 bytes) holds
+`LongVector` `lanewise` (eight), `LongVector.compare` (four), `DoubleVector.compare` (seven),
+`LongVector.blend` (two), `VectorMask.cast` (five), `or` (seven), `and` and `not` (two each),
+`fromLong` and `anyTrue` (one each): the assembly decides the saturation and rounding of the double's
+long image with long compares and blends, and guards the result with double compares. The declined
+list: long `LT` and `GT` compares, double `EQ`/`GE`/`LE` compares, the long-to-double mask cast, `AndV`/`OrV`/`XorV` on long masks, the mask broadcasts, long `blend`s, and
+`anyTrue`. So its loss, 0.23x, is the largest of the interval forms for the same reason as
+`signum`: many declined calls an iteration (the count was not taken whole: the two compiles interleave), 236.7 ns a row against the row path's 54.1.
+
+798's options: **option 1 does not cover it**: removing the guard's masks leaves the assembly's own
+long compares and blends. Option 3 (decline at two lanes) covers it: the section keeps its
+row-path rate. A mask-free `D2L` (a magic-number conversion, or the `signum` model's arithmetic
+form for each compare-and-blend) is possible and is bigger than `signum`'s; not modelled. Note
+`VARKA-342.md`'s part 342r sheet records `dt / x` at 128 bits as "recorded, not ruled on": a session on that host
+does not resolve to level 2 and keeps the unknown level, where `dt / x` declines (`VARKA-343.md`
+A.4.5). If so, a user at two lanes who does not set `emit.useAVX` does not run this kernel, and
+the 0.23x is the benchmark's pinned level, not the default (taken from those notes, not checked by
+a session run).
+
+### 6.6 `x / y` ANSI with nulls (1.0x): the same limit, small
+
+The no-null kernel is fast (37.1 against 19.8, 1.9x) with the divisor's zero test as one `compare`
+(`EQ`), one mask `or` into the accumulator and `anyTrue` after the loop: `PrintIntrinsics` lists
+all three as declined (`comp/0`, `opc=435`, `test/4`, and two mask broadcasts: five sites), and it
+still gains, since the division is a long-latency op that hides them. With nulls the body adds
+`VectorMask.fromLong` (the validity word, twice) and an `and`: the declined list of `loopMasked0`
+gains the `and` (`opc=433`) and more double-mask broadcasts; the two `fromLong` are in the class
+dump and not on the list. The gain goes (22.2 against 21.7). This is the cast's null case again
+(section 2, "the null case"): the extra calls are inferred, the rate not decomposed.
+
+798's options: option 1's min/max does not express "no lane is zero"; a mask-free zero test would
+accumulate `(a | -a) >>> 63` over the divisor's bits and test the AND after the loop (not
+modelled), and the validity lanes would need the same treatment; option 3 would give about 1.0x
+at both densities and lose the dense 1.9x.
+
+### 6.7 What this changes for the next step (the owner's)
+
+* One cause, read for each form in the lists of `results/VARKA-798/two-lane-intrinsics-by-form.txt`:
+  the mask compares, mask and/or/xor, mask broadcasts, mask casts, `toLong`, `anyTrue` and
+  mask-controlled `blend` that these kernels call are declined at two 64-bit lanes on x86 without
+  AVX512. The loss grows with the number of declined sites, about 5 (`x / y` dense, 1.9x) to 24
+  (`signum`, 0.2x): a reading across four forms, not a fitted model. One caveat on `dt / x`: its
+  0.23x is at the benchmark's pinned emit level 2; whether a default session at two lanes runs
+  that kernel is from the 342r notes and not checked (6.5), so a row spent on it may fix a
+  benchmark-only loss.
+* **798's option 1 covers the ANSI cast** (a range guard) **and half of `ym * x`** (its guard, not
+  its rounding), **not `signum`, `dt / x` or `x / y`'s zero test**. Option 3's decline covers all of them at the price of their gain.
+* `signum` has a modelled, bit-exact, mask-free form worth a row of its own; whether the rest are
+  done as 798's option 1 or as mask-free lowerings is the owner's word, and the width audit
+  (rows 374 and 376) should hold their cells before a row is filed.
+
 ## 8. Sequencing
 
-One part: the fix (option 1 for the dense body, or option 3 by the owner's word), after a model of
-two-lane `min` and `max`. Nothing here is built.
+Two parts, after the owner's widening of 19 December 2026. **798a** first: option 3's decline at
+two long lanes for every fused form with no mask-free kernel that reads under the row path or at
+break-even (the ANSI cast, `signum`, `ym * x`, `dt / x`; ANSI `x / y` only where the decline can
+tell its null case, since it gains 1.9 times dense and 1.02 times with nulls), with a default
+two-lane session checked first for `dt / x`, whose 0.23x is a benchmark-pinned kernel (6.5). **798b**
+after it: the mask-free kernels, each replacing its decline when its 128-bit run beats the row path:
+`signum`'s long-lane form (modelled, 6.3); `x / y`'s zero test (not modelled; bar: its LEGACY
+sibling, about 2 times); the min/max range guard for the ANSI casts and `ym * x`'s guard half,
+whose first step is a model of two-lane `min` and `max` (section 4: NaN and -0.0 may lower to a
+compare-and-blend), before the guard is built. `dt / x` has no 798b kernel. The null bar of 798b is
+no slower than the row path with one row in ten null, because option 1 fixes the dense body and the
+masked body's validity handling (`fromLong`, a mask `and`) stays a mask operation (sections 4 and
+6.6); a kernel that removes it too may claim the dense bar by its own run. Nothing here is built.
 
 ## 9. Outcome
 
 19 December 2026: the cause is named (section 3) from a reproduction at the EPYC's level, the
 class dump, `PrintInlining` and `PrintIntrinsics` of the dense loop and HotSpot's source; the
 null case's share, the allocation count and the Arm reading are not measured. No code changed.
+
+19 December 2026, second reading (section 6): the four other 128-bit losses of the floating
+arithmetic run are the same limit, not a regression (October's file timed the row path on both arms
+before the forms fused); `signum` has a modelled mask-free form, 798's option 1 covers the cast's
+guard and half of `ym * x`, and option 3 covers all. Row 798's text now carries the widening (798a, 798b).
+Files: `results/VARKA-798/` (`two-lane-intrinsics-by-form.txt`, `laptop-rates-two-lane.txt`,
+`signum-printinlining.txt`, `SignumTwoLane798.java` and its output).
