@@ -640,13 +640,15 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
   /**
    * The shapes the defaults' unknown emit level declines, the known limit of a host that may lack
    * AVX512DQ (VARKA-343): the BIGINT conversions to FLOAT and DOUBLE and the floating ones to
-   * BIGINT, over a bare column or under a decimal's widening. Any other shape declining for that
+   * BIGINT, over a bare column or under a decimal's widening, and time_from_seconds over a DOUBLE
+   * or FLOAT, whose last step is that conversion (part 343b3). Any other shape declining for that
    * reason is a new limit and fails, where the committed census does not record it.
    */
   private val unknownLevelShapes = Set(
     "CAST(l AS FLOAT)", "CAST(l AS DOUBLE)", "CAST(d9 AS DOUBLE)",
     "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
-    "CAST(x AS BIGINT)", "try_cast(x AS BIGINT)", "CAST(f AS BIGINT)", "try_cast(f AS BIGINT)")
+    "CAST(x AS BIGINT)", "try_cast(x AS BIGINT)", "CAST(f AS BIGINT)", "try_cast(f AS BIGINT)",
+    "time_from_seconds(x)", "time_from_seconds(f)")
 
   /**
    * The declines the committed census records for one width, shape to the reason the file keeps
@@ -755,9 +757,11 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
     // A decline at the preferred width would mean a coverage row the default emission cannot
     // serve on the host it runs on, which no width choice explains - unless the committed
     // census records that decline for this width. Since the part-form widening load (VARKA-329)
-    // the only ones recorded are the BIGINT conversions to FLOAT and DOUBLE, which only an x86
-    // session's level fuses (VARKA-343, part 343L) and the defaults' unknown level, the one the
-    // audit emits at, declines: the known limit, not a width's. Every other decline fails.
+    // the only ones recorded are `unknownLevelShapes`' (the BIGINT conversions to FLOAT and
+    // DOUBLE, the floating ones to BIGINT and time_from_seconds over a floating value),
+    // which only an x86 session's level fuses (VARKA-343, part 343L) and the defaults' unknown
+    // level, the one the audit emits at, declines: the known limit, not a width's. Every other
+    // decline fails.
     val recorded = recordedDeclines(census.preferredBits)
     // A row only an x86 session's level fuses (VARKA-343, part 343L) declines at the
     // defaults' unknown level, which the audit emits at: the known limit, not a width's.

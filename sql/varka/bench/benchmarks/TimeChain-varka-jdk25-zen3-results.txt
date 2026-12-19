@@ -1,22 +1,24 @@
-label:          varka-jdk25
+label:          varka-jdk25-zen3
 spark:          5.0.0-SNAPSHOT
-commit:         f87091eaa35
+commit:         689e1f8ddcc
 cores:          1
-datapath:       90.2 lane-ops/ns at 256 bits, 90.1 at 512 bits, ratio 1.00
+datapath:       90.4 lane-ops/ns at 256 bits, 90.4 at 512 bits, ratio 1.00
 canary:         OFF
-host:           runnervmlun5p
+host:           runnervmee2he
 spark home:     /home/runner/work/varka/varka
-date:           2026-09-22T19:25:29Z
-jdk:            OpenJDK 64-Bit Server VM 25.0.4+7-LTS
-kernel:         6.17.0-1022-azure
+run:            https://github.com/vecbricks/varka/actions/runs/50307555108/attempts/1
+date:           2026-12-18T15:45:51Z
+jdk:            OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS
+kernel:         7.0.0-1024-azure
 cpu:            AMD EPYC 7763 64-Core Processor
 cpu flags:      avx avx2
 MaxVectorSize:  32
 power:          governor=n/a epp=n/a
-load at start:  1.22
+load at start:  1.25
 rows:           100000000
 partitions:     1
 cache:          1 of 1 partitions cached, 4.6 GiB in memory, 0.0 GiB on disk, Memory Deserialized 1x Replicated
+input:          cache
 table columns:  times (6)
 benchmark:      timechains
 shard:          0/1
@@ -25,133 +27,133 @@ methodology:    5+ iterations over 2s windows after 2s warm-up; wall time by nan
 
 CASE WHEN l < l2 THEN time_diff('MINUTE', time_trunc('HOUR', t + dt), time_trunc('MINUTE', t2) + dt2) ELSE time_diff('SECOND', time_trunc('MINUTE', t2), time_trunc('SECOND', t + dt) + dt2) END over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                                                                                  7326           7373          44         13.6          73.3       1.0X
+projection, columnar consumer                                                                                                                                                                                                  1631           1677          42         61.3          16.3       1.0X
 
 CASE WHEN l < l2 THEN time_diff('MINUTE', time_trunc('HOUR', t + dt), time_trunc('MINUTE', t2) + dt2) ELSE time_diff('SECOND', time_trunc('MINUTE', t2), time_trunc('SECOND', t + dt) + dt2) END over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                                                                                                 7256           7295          37         13.8          72.6       1.0X
+projection, columnar consumer                                                                                                                                                                                                                 1580           1605          22         63.3          15.8       1.0X
 # plan: projection, columnar consumer Varka (kernel 60000 batches, fallback 0)
 # checksum: projection rows=100000000 nonnull=94715169 fold=47178023811526578
-# fixed share (wall - executor) / wall: projection, columnar consumer 1.0%
+# fixed share (wall - executor) / wall: projection, columnar consumer 3.1%
 
 time_diff('MILLISECOND', greatest(time_trunc('MINUTE', t + dt) + dt2, t2), least(time_trunc('SECOND', t2) + dt2, time_trunc('HOUR', t) + dt)) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                               6220           6234          11         16.1          62.2       1.0X
+projection, columnar consumer                                                                                                                                               1124           1170          36         88.9          11.2       1.0X
 
 time_diff('MILLISECOND', greatest(time_trunc('MINUTE', t + dt) + dt2, t2), least(time_trunc('SECOND', t2) + dt2, time_trunc('HOUR', t) + dt)) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                                              6163           6177          11         16.2          61.6       1.0X
-# plan: projection, columnar consumer Varka (kernel 60000 batches, fallback 0)
+projection, columnar consumer                                                                                                                                                              1078           1108          35         92.8          10.8       1.0X
+# plan: projection, columnar consumer Varka (kernel 70000 batches, fallback 0)
 # checksum: projection rows=100000000 nonnull=100000000 fold=50309300437002330
-# fixed share (wall - executor) / wall: projection, columnar consumer 0.9%
+# fixed share (wall - executor) / wall: projection, columnar consumer 4.1%
 
 hour(least(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2) + dt2, time_trunc('HOUR', t) + dt)) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                             6512           6519           6         15.4          65.1       1.0X
+projection, columnar consumer                                                                                                             1487           1497          12         67.2          14.9       1.0X
 
 hour(least(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2) + dt2, time_trunc('HOUR', t) + dt)) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                            6465           6472           5         15.5          64.7       1.0X
+projection, columnar consumer                                                                                                                            1417           1423           9         70.6          14.2       1.0X
 # plan: projection, columnar consumer Varka (kernel 60000 batches, fallback 0)
 # checksum: projection rows=100000000 nonnull=100000000 fold=57378717834479620
-# fixed share (wall - executor) / wall: projection, columnar consumer 0.7%
+# fixed share (wall - executor) / wall: projection, columnar consumer 4.7%
 
 greatest(time_trunc('MINUTE', t + dt), time_trunc('MINUTE', t2) + dt2) - least(time_trunc('SECOND', t), time_trunc('SECOND', t2)) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                  10506          10527          38          9.5         105.1       1.0X
+projection, columnar consumer                                                                                                                                   1393           1424          23         71.8          13.9       1.0X
 
 greatest(time_trunc('MINUTE', t + dt), time_trunc('MINUTE', t2) + dt2) - least(time_trunc('SECOND', t), time_trunc('SECOND', t2)) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                                 10462          10483          38          9.6         104.6       1.0X
+projection, columnar consumer                                                                                                                                                  1341           1361          18         74.6          13.4       1.0X
 # plan: projection, columnar consumer Varka (kernel 60000 batches, fallback 0)
 # checksum: projection rows=100000000 nonnull=100000000 fold=49935062351003518
-# fixed share (wall - executor) / wall: projection, columnar consumer 0.4%
+# fixed share (wall - executor) / wall: projection, columnar consumer 3.7%
 
 greatest(time_diff('SECOND', time_trunc('MINUTE', t + dt), time_trunc('SECOND', t2) + dt2), least(l, l2), time_diff('MINUTE', t, t2)) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                       6258           6270          11         16.0          62.6       1.0X
+projection, columnar consumer                                                                                                                                       1323           1349          24         75.6          13.2       1.0X
 
 greatest(time_diff('SECOND', time_trunc('MINUTE', t + dt), time_trunc('SECOND', t2) + dt2), least(l, l2), time_diff('MINUTE', t, t2)) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                                      6212           6224          11         16.1          62.1       1.0X
+projection, columnar consumer                                                                                                                                                      1271           1295          23         78.7          12.7       1.0X
 # plan: projection, columnar consumer Varka (kernel 60000 batches, fallback 0)
 # checksum: projection rows=100000000 nonnull=100000000 fold=50005719811730397
-# fixed share (wall - executor) / wall: projection, columnar consumer 0.7%
+# fixed share (wall - executor) / wall: projection, columnar consumer 3.9%
 
 least(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2) + dt2, time_trunc('HOUR', t) + dt) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                       5132           5139           7         19.5          51.3       1.0X
+projection, columnar consumer                                                                                                       1063           1068           8         94.0          10.6       1.0X
 
 least(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2) + dt2, time_trunc('HOUR', t) + dt) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                      5082           5092           8         19.7          50.8       1.0X
-# plan: projection, columnar consumer Varka (kernel 60000 batches, fallback 0)
+projection, columnar consumer                                                                                                                       997           1010           9        100.3          10.0       1.0X
+# plan: projection, columnar consumer Varka (kernel 70000 batches, fallback 0)
 # checksum: projection rows=100000000 nonnull=100000000 fold=49855713233889676
-# fixed share (wall - executor) / wall: projection, columnar consumer 1.0%
+# fixed share (wall - executor) / wall: projection, columnar consumer 6.2%
 
 if(l > l2, time_diff('MINUTE', time_trunc('HOUR', t) + dt, t2), time_diff('SECOND', t, time_trunc('MINUTE', t2) + dt2)) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                         6300           6314          13         15.9          63.0       1.0X
+projection, columnar consumer                                                                                                                         1271           1279           7         78.7          12.7       1.0X
 
 if(l > l2, time_diff('MINUTE', time_trunc('HOUR', t) + dt, t2), time_diff('SECOND', t, time_trunc('MINUTE', t2) + dt2)) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                        6258           6270          12         16.0          62.6       1.0X
+projection, columnar consumer                                                                                                                                        1216           1226           7         82.2          12.2       1.0X
 # plan: projection, columnar consumer Varka (kernel 60000 batches, fallback 0)
 # checksum: projection rows=100000000 nonnull=94956026 fold=46864216641369096
-# fixed share (wall - executor) / wall: projection, columnar consumer 0.7%
+# fixed share (wall - executor) / wall: projection, columnar consumer 4.3%
 
 minute(least(time_trunc('MINUTE', t + dt), time_trunc('SECOND', t2) + dt2)) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                             6086           6105          13         16.4          60.9       1.0X
+projection, columnar consumer                                                                             1640           1667          32         61.0          16.4       1.0X
 
 minute(least(time_trunc('MINUTE', t + dt), time_trunc('SECOND', t2) + dt2)) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                            6047           6059           9         16.5          60.5       1.0X
+projection, columnar consumer                                                                                            1594           1612          23         62.7          15.9       1.0X
 # plan: projection, columnar consumer Varka (kernel 60000 batches, fallback 0)
 # checksum: projection rows=100000000 nonnull=100000000 fold=54128051592894230
-# fixed share (wall - executor) / wall: projection, columnar consumer 0.6%
+# fixed share (wall - executor) / wall: projection, columnar consumer 2.8%
 
 second(greatest(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2))) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                6178           6204          24         16.2          61.8       1.0X
+projection, columnar consumer                                                                                1648           1679          36         60.7          16.5       1.0X
 
 second(greatest(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2))) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                               6138           6163          21         16.3          61.4       1.0X
+projection, columnar consumer                                                                                               1594           1624          39         62.7          15.9       1.0X
 # plan: projection, columnar consumer Varka (kernel 60000 batches, fallback 0)
 # checksum: projection rows=100000000 nonnull=100000000 fold=55654893707846167
-# fixed share (wall - executor) / wall: projection, columnar consumer 0.6%
+# fixed share (wall - executor) / wall: projection, columnar consumer 3.3%
 
 time_diff('HOUR', time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', time_trunc('MINUTE', t2) + dt2)) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                             5988           5998           8         16.7          59.9       1.0X
+projection, columnar consumer                                                                                                             1063           1077          13         94.1          10.6       1.0X
 
 time_diff('HOUR', time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', time_trunc('MINUTE', t2) + dt2)) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                            5950           5956           5         16.8          59.5       1.0X
-# plan: projection, columnar consumer Varka (kernel 60000 batches, fallback 0)
+projection, columnar consumer                                                                                                                            1016           1028          11         98.4          10.2       1.0X
+# plan: projection, columnar consumer Varka (kernel 70000 batches, fallback 0)
 # checksum: projection rows=100000000 nonnull=94715169 fold=54167091130086003
-# fixed share (wall - executor) / wall: projection, columnar consumer 0.6%
+# fixed share (wall - executor) / wall: projection, columnar consumer 4.4%
 
 if(l IS NULL, time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', greatest(t2, time_trunc('MINUTE', t) + dt))) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                     4998           5008           6         20.0          50.0       1.0X
+projection, columnar consumer                                                                                                                     1130           1145          11         88.5          11.3       1.0X
 
 if(l IS NULL, time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', greatest(t2, time_trunc('MINUTE', t) + dt))) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                    4959           4966           7         20.2          49.6       1.0X
-# plan: projection, columnar consumer Varka (kernel 60000 batches, fallback 0)
+projection, columnar consumer                                                                                                                                    1086           1097           9         92.1          10.9       1.0X
+# plan: projection, columnar consumer Varka (kernel 70000 batches, fallback 0)
 # checksum: projection rows=100000000 nonnull=100000000 fold=46032071377756069
-# fixed share (wall - executor) / wall: projection, columnar consumer 0.8%
+# fixed share (wall - executor) / wall: projection, columnar consumer 3.9%
 
 CASE WHEN time_trunc('MINUTE', t + dt) < time_trunc('MINUTE', t2) + dt2 THEN time_diff('SECOND', t, t2) ELSE least(l, l2) END over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                               5021           5040          22         19.9          50.2       1.0X
+projection, columnar consumer                                                                                                                               1246           1265          16         80.3          12.5       1.0X
 
 CASE WHEN time_trunc('MINUTE', t + dt) < time_trunc('MINUTE', t2) + dt2 THEN time_diff('SECOND', t, t2) ELSE least(l, l2) END over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                              4980           4996          19         20.1          49.8       1.0X
-# plan: projection, columnar consumer Varka (kernel 60000 batches, fallback 0)
+projection, columnar consumer                                                                                                                                              1198           1214          12         83.5          12.0       1.0X
+# plan: projection, columnar consumer Varka (kernel 70000 batches, fallback 0)
 # checksum: projection rows=100000000 nonnull=100000000 fold=50234546286262794
-# fixed share (wall - executor) / wall: projection, columnar consumer 0.8%
+# fixed share (wall - executor) / wall: projection, columnar consumer 3.9%
 

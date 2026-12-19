@@ -194,13 +194,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     else s"CASE WHEN x IS NOT NULL THEN $y <> 0.0D AND $band END"
   }
 
-  /** The doubles Spark's ANSI floor and ceil to a bigint pass: `[-2^63, 2^63 - 1024]`, with a
-   *  NaN inside, which `MathUtils.doubleToLong` sends to 0. */
-  private val roundingDomain: String = {
-    val lo = -Math.scalb(1.0, 63)
-    val hi = Math.nextDown(Math.scalb(1.0, 63))
-    s"CASE WHEN x IS NOT NULL THEN (x >= $lo AND x <= $hi) OR isnan(x) END"
-  }
+  /**
+   * The doubles `floor(x)` and `ceil(x)` to a bigint answer at the defaults: inside the bounded
+   * form's window (`VarkaMatrixRuns.ROUNDING_WINDOW_DOMAIN`), which the harness swaps for the
+   * long window (`ROUNDING_WHOLE_DOMAIN`) where the run's forms take no window.
+   */
+  private val roundingDomain: String = VarkaMatrixRuns.ROUNDING_WINDOW_DOMAIN
 
   /**
    * One documented expression. `sql` is both what the table prints and what the check
@@ -591,15 +590,24 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   /**
    * The rows whose product `dt * factor` Spark answers, as each row's own values judge it:
    * Spark's `try_multiply` is null where the row engine raises, and a null operand is unknown.
-   * Under `wideConversionForm=MAGIC` the harness adds the bounded L2D and D2L window to it for
-   * its own run (`VarkaMatrixRuns.atRunBigintCastBound`); the recorded domain is Spark's alone.
+   * Under `wideConversionForm=MAGIC`, the default, the harness adds the bounded L2D and D2L
+   * window to it for its own run (`VarkaMatrixRuns.atRunBigintCastBound`); the recorded domain
+   * is Spark's alone.
    */
   private def dtProductDomain(factor: String): String =
     s"if(dt IS NULL OR $factor IS NULL, NULL, try_multiply(dt, $factor) IS NOT NULL)"
 
   /**
+   * The same for the quotient `dt / divisor`, through `try_divide`, which is null where the row
+   * engine raises: a zero divisor of either sign, a NaN, or a quotient past the long. The
+   * harness adds MAGIC's window to it for its own run, as for the product.
+   */
+  private def dtQuotientDomain(divisor: String): String =
+    s"if(dt IS NULL OR $divisor IS NULL, NULL, try_divide(dt, $divisor) IS NOT NULL)"
+
+  /**
    * The interval rows of the floating arithmetic family (VARKA-342): a year-month or day-time
-   * interval times a FLOAT or DOUBLE factor, and a year-month one over it. In a method, so the
+   * interval times a FLOAT or DOUBLE factor, and either over it. In a method, so the
    * suite's constructor stays within the JVM's 64 KB method limit.
    */
   private def intervalScalingRows: Seq[Row] = Seq(
@@ -623,7 +631,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       + "either sign declines its batch",
       domain = Some(ymQuotientDomain("x"))),
     Row("ym / f", "the float divisor widened exactly, then the same",
-      domain = Some(ymQuotientDomain("CAST(f AS DOUBLE)")))
+      domain = Some(ymQuotientDomain("CAST(f AS DOUBLE)"))),
+    Row("dt / x", "the long count's double quotient, rounded to the microseconds by HALF_UP as "
+      + "the product is; a zero divisor of either sign declines its batch (Spark's try_divide is "
+      + "null where the row engine raises)",
+      domain = Some(dtQuotientDomain("x"))),
+    Row("dt / f", "the float divisor widened exactly, then the same",
+      domain = Some(dtQuotientDomain("f")))
   )
 
   /**
@@ -906,10 +920,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("ifnull(l, d19)", "a BIGINT head cast to DECIMAL(22, 2), valid where the column is"),
       Row("nvl2(d38b, i, d3810)", "an INT branch cast to DECIMAL(38, 10)"))))
 
-  // Under wideConversionForm=MAGIC the BIGINT cast of a double or float is the bounded D2L, whose
-  // guard declines a batch past 2^51 (about 2.25E15), so its domain lies inside that window.
-  // The records are written at the defaults; the sql harness swaps in its run's bound.
+  // Under wideConversionForm=MAGIC, the default, the BIGINT cast of a double or float is the
+  // bounded D2L, whose guard declines a batch past 2^51 (about 2.25E15), so its domain lies
+  // inside that window. The records are written at the defaults; the sql harness swaps in its
+  // run's bound (XOR_SPLIT's is the long's).
   private val bigintCastBound: String = VarkaMatrixRuns.bigintCastBound(VarkaMatrixRuns.CREDIT)
+
+  // The long's end as a double, 2^63: a TRY cast nulls a lane at or past it (or below its negation,
+  // which is inside), so such a lane never meets the bounded form's window.
+  private val longEnd: String = "9.223372036854776E18"
 
   // The coverage rows, split across `coverageRows1` .. `coverageRows8` (VARKA-751). One `Seq`
   // holding every row compiles into this class's constructor, and a JVM method may not pass
@@ -1968,7 +1987,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "the canonical NaN for every NaN"),
       Row("floor(x)", "Spark's floor to a bigint: the 2^52 construction's integer, moved one "
         + "down where it passed the operand, then Java's (long), which sends NaN to 0 and "
-        + "saturates an infinity; under ANSI the double-to-long window declines the rest",
+        + "saturates an infinity; the bounded form declines a batch past 2^51, ANSI's "
+        + "double-to-long window the rest",
         domain = Some(roundingDomain)),
       Row("ceil(x)", "floor's mirror: the correction moves one up where the integer fell short",
         domain = Some(roundingDomain)),
@@ -2228,8 +2248,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(CAST(l AS INT) AS FLOAT)", "the bigint narrowed to INT, checked under ANSI, then "
         + "I2F, a float value in a long kernel",
         domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue}")),
-      Row("CAST(l AS DOUBLE)", "the long split into exact halves at emit level 2, one "
-        + "convertShape at level 3; declined at an unknown level"),
+      Row("CAST(l AS DOUBLE)", "the bounded magic at emit level 2, a batch past 2^51 declined "
+        + "(the long split into exact halves under wideConversionForm=XOR_SPLIT), one "
+        + "convertShape at level 3; declined at an unknown level",
+        domain = Some(VarkaMatrixRuns.LONG_WINDOW_DOMAIN)),
       Row("CAST(l AS FLOAT)", "rounded to odd without a mask at emit level 2, one "
         + "convertShape at level 3; declined at an unknown level"),
       // A choice's condition of the other kind than its values, crossed to their lane (2.2.1).
@@ -2259,15 +2281,21 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_cast(f AS TINYINT)", "the byte twin over a float, in a kernel of the int lane"),
       Row("CAST(x AS TINYINT)", "the int conversion stored as a byte from a double kernel",
         domain = Some("x BETWEEN -100.0D AND 100.0D")),
-      Row("CAST(x AS BIGINT)", "below emit level 3 the integer assembled from the bits "
-        + "(the truncated magic under wideConversionForm=MAGIC), at level 3 one conversion; ANSI "
-        + "declines a batch holding a value past the long range, LEGACY saturates",
+      Row("CAST(x AS BIGINT)", "below emit level 3 the truncated magic, a "
+        + "batch past 2^51 declined (the integer assembled from the bits under "
+        + "wideConversionForm=XOR_SPLIT), at level 3 one conversion; ANSI declines a batch "
+        + "holding a value past the long range, LEGACY saturates",
         domain = Some(s"x BETWEEN -$bigintCastBound AND $bigintCastBound")),
       Row("try_cast(x AS BIGINT)", "null past the long range and at a NaN; 2^63 saturates as "
-        + "Spark reads Long.MaxValue"),
+        + "Spark reads Long.MaxValue; the truncated magic declines a batch with a live lane "
+        + "between 2^51 and the long's end, and a lane past the long's end is null",
+        domain = Some(s"x BETWEEN -$bigintCastBound AND $bigintCastBound OR x > $longEnd "
+          + s"OR x < -$longEnd OR isnan(x)")),
       Row("CAST(f AS BIGINT)", "the float widened exactly, then the same",
         domain = Some(s"f BETWEEN -${bigintCastBound}F AND ${bigintCastBound}F")),
-      Row("try_cast(f AS BIGINT)", "the float twin"))),
+      Row("try_cast(f AS BIGINT)", "the float twin",
+        domain = Some(s"f BETWEEN -${bigintCastBound}F AND ${bigintCastBound}F OR f > ${longEnd}F "
+          + s"OR f < -${longEnd}F OR isnan(f)")))),
     // Conditions of two kinds in one kernel (VARKA-343 2.2.1): each condition off the meeting
     // lane - LONG, else DOUBLE, else INT, else FLOAT - crossed to it, by VectorMask.cast at one
     // width and through the mask's word between the widths; Spark's inferred null tests among
@@ -2576,7 +2604,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(d9 AS BIGINT)", "the unscaled long divided by 10^2, truncating toward zero as "
         + "Decimal.toLong does, one constant division"),
       Row("CAST(d9 AS DOUBLE)", "the unscaled long as a double and one division by 10^2, both "
-        + "exact for nine digits, which fit the target's significand (VARKA-350)"),
+        + "exact for nine digits, which fit the target's significand (VARKA-350); the bounded "
+        + "L2D's window test never fires, nine digits being far inside 2^51",
+        domain = Some("abs(d9) * 100 < 2251799813685248")),
       Row("CAST(d16s9 AS BIGINT)", "at sixteen digits the magnitude is shifted right by 9 and "
         + "divided by 5^9, and the sign put back"),
       Row("CAST(d18 AS BIGINT)", "at (18, 2) the magnitude is guarded below 2^54 before its "
@@ -2653,6 +2683,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           s"time_to_millis(t2) BETWEEN 0 AND ${dayOf(NANOS_PER_MILLIS)}")),
       Row("time_from_micros(time_to_micros(t))", "the same guard over the microsecond count",
         domain = Some(s"time_to_micros(t) BETWEEN 0 AND ${dayOf(NANOS_PER_MICROS)}")),
+      Row("time_from_seconds(x)", "the seconds times 10^9 in the double lane, one guard on the " +
+        "product for Spark's three raises, then D2L; declined at an unknown level",
+        domain = Some("x >= 0.0D AND x < 86400.0D")),
+      Row("time_from_seconds(f)", "the float widened exactly, then the same; declined at an " +
+        "unknown level",
+        domain = Some("f >= 0.0F AND f < 86400.0F")),
       Row("time_from_millis(l)", "a bigint column as the count, under the same guard",
         domain = Some(s"l BETWEEN 0 AND ${dayOf(NANOS_PER_MILLIS)}")),
       Row("time_from_micros(l)", "the microsecond form over a bigint column",

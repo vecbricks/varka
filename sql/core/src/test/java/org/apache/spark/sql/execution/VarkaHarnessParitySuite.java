@@ -33,6 +33,7 @@ import scala.jdk.javaapi.CollectionConverters;
 import org.apache.spark.SparkConf;
 import org.apache.spark.sql.catalyst.expressions.Alias;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.DivideDTInterval;
 import org.apache.spark.sql.catalyst.expressions.DivideYMInterval;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Literal;
@@ -312,6 +313,18 @@ public final class VarkaHarnessParitySuite {
         }));
     assertEquals(Optional.of(name), VarkaAnsiForm.condition(() -> {
       new DivideYMInterval(Literal.create(1_000_000, YearMonthIntervalType.apply()),
+          Literal.create(Double.NaN, DataTypes.DoubleType)).eval(null);
+      return List.of();
+    }));
+    // dt / x the same: a NaN quotient is bare, one past the long is a condition.
+    assertEquals(Optional.of("INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION"),
+        VarkaAnsiForm.condition(() -> {
+          new DivideDTInterval(Literal.create(Long.MAX_VALUE, DayTimeIntervalType.apply()),
+              Literal.create(1e-30, DataTypes.DoubleType)).eval(null);
+          return List.of();
+        }));
+    assertEquals(Optional.of(name), VarkaAnsiForm.condition(() -> {
+      new DivideDTInterval(Literal.create(1_000_000L, DayTimeIntervalType.apply()),
           Literal.create(Double.NaN, DataTypes.DoubleType)).eval(null);
       return List.of();
     }));

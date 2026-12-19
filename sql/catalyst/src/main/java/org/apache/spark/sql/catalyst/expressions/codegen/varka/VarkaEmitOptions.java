@@ -520,7 +520,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        {@link DecimalStore}. No other root reads it, so every shape without a decimal output
  *        emits the same bytes under either value.
  * @param wideConversionForm the form of {@code L2D}, and of {@code D2L} and {@code F2L}, where
- *        {@link #convertsFallBack()} holds: see {@link WideConversionForm}.
+ *        {@link #convertsFallBack()} holds: see {@link WideConversionForm}. {@code MAGIC} is the
+ *        default (row 343, rule 4.4: the truncated magic {@code D2L} measures 1.7 times the
+ *        assembly at 256 bits on the EPYC 7763); its forms hold only inside {@code |v| <= 2^51},
+ *        under a guard that declines a batch past it.
  * @param roundToOddByShifts how {@code L2F}'s form where {@link #convertsFallBack()} holds takes
  *        its sign and picks its arm ({@code VarkaConversionLowering}, VARKA-583). False, the
  *        default, by a logical shift and a negation for the sign and a subtraction, a shift and
@@ -935,16 +938,16 @@ public record VarkaEmitOptions(
   public enum TableLookupForm { AUTO, GATHER, LANES }
 
   /**
-   * The AVX2 forms of {@code L2D} ({@code VarkaConversionLowering}). {@link #XOR_SPLIT}, the
-   * default (VARKA-583), and {@link #SPLIT}, part 343b1's, are exact over every long: both
+   * The AVX2 forms of {@code L2D} ({@code VarkaConversionLowering}). {@link #XOR_SPLIT}
+   * (VARKA-583) and {@link #SPLIT}, part 343b1's, are exact over every long: both
    * convert the high and the low word apart and add them, the first by a logical shift and an
    * XOR into a magic number whose ulp is {@code 2^32}, the second by an arithmetic shift, which
-   * AVX2 has no 64-bit instruction for, and a multiply. {@link #MAGIC} is exact for
-   * {@code |v| <= 2^51} under a guard that declines a batch past it. The two the default does
-   * not take are arms kept to be measured against it. The option also picks {@code D2L}'s and
-   * {@code F2L}'s form: the integer assembled from the bits under {@link #SPLIT} and
-   * {@link #XOR_SPLIT}, whole-range, and the truncated magic under {@link #MAGIC}, behind the
-   * same window (`VARKA-343.md` 2.3).
+   * AVX2 has no 64-bit instruction for, and a multiply. {@link #MAGIC}, the
+   * default (row 343, rule 4.4), is exact for {@code |v| <= 2^51} under a guard that declines a
+   * batch past it. The two the default does not take are arms kept to be measured against it.
+   * The option also picks {@code D2L}'s and {@code F2L}'s form: the integer assembled from the
+   * bits under {@link #SPLIT} and {@link #XOR_SPLIT}, whole-range, and the truncated magic under
+   * {@link #MAGIC}, behind the same window (`VARKA-343.md` 2.3).
    */
   public enum WideConversionForm { SPLIT, MAGIC, XOR_SPLIT }
 
@@ -1137,7 +1140,7 @@ public record VarkaEmitOptions(
           true, true, true, true,
           VarkaEmitBudget.CALL_SITE_BUDGET, VarkaEmitBudget.HEAVY_GROUP_OUTPUTS,
           true, true, true, true, true, true, true, 0, 0, 0, false, false, false, 0, false,
-          false, false, false, DecimalStore.REARRANGE, WideConversionForm.XOR_SPLIT, false,
+          false, false, false, DecimalStore.REARRANGE, WideConversionForm.MAGIC, false,
           NarrowConversionForm.ROUND_TO_ODD, false, NarrowGroupStore.MASKED, FloatingFault.NONE,
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
           false, false, false, false, false,
