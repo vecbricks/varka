@@ -1085,11 +1085,15 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
         s"useAVX=$level emits the defaults' bytes at $w lanes")
     }
     // Level 0 keys apart from level 2 by the table reads: a gather needs AVX2 (VARKA-774), so
-    // below it a TableLookup is one load a lane, and the oracle holds such rows.
-    assert(widths.exists(w =>
-      armDigest(_.withUseAVX(VarkaMatrixRuns.NO_GATHER_USE_AVX), w) !==
-        armDigest(_.withUseAVX(level), w)),
-      s"useAVX=0 emits level $level's bytes at every width")
+    // below it a TableLookup is one load a lane, and the oracle holds such rows where the
+    // defaults compile sin to the Intel port (an x86 JDK 25 whose probe agrees); elsewhere no
+    // row holds a TableLookup and the two levels emit alike.
+    if (VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.SIN)) {
+      assert(widths.exists(w =>
+        armDigest(_.withUseAVX(VarkaMatrixRuns.NO_GATHER_USE_AVX), w) !==
+          armDigest(_.withUseAVX(level), w)),
+        s"useAVX=0 emits level $level's bytes at every width")
+    }
     // Level 3 keys apart from the unknown level by the BIGINT conversions to and from the
     // floating lanes it admits. The oracle holds such rows (VARKA-343, part 343L), which the
     // unknown level records as refused, so the two emit the same bytes over the shapes both
