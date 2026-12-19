@@ -96,7 +96,7 @@ noise (the repo's rule).
 3. Section 2 on the Varka arm: smaller than section 1's gain, or none, if the join's rows keep
    the projection above on the row path.
 
-The bar, proposed (the owner's to confirm): the rule is built if, on both runners, the section 2
+The bar, confirmed by the owner's answer 16(a) of 20 December 2026: the rule is built if, on both runners, the section 2
 projected form is at least 10% faster than the pair form by the median and by the best case, on
 the stock arm (a rule that helps stock Spark is an Apache Spark candidate) and on the Varka arm
 where it fuses the projection above the join. Under 10% on either runner, or a Varka arm that
