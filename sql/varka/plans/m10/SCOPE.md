@@ -6334,7 +6334,8 @@ that list and moved here whole, or with what is left of them, on the precedent o
 and task numbers unchanged, each row still in `m8/PLAN.md` with a note at its head that says what
 of it is merged and stays done. Two more lines are parts of rows that stay behind: the unbuilt
 parts of rows 344 and 337, which the owner's decision 1 moved under the named gap of the census
-target. A third line, the eight `PORT` arms of row 345, moved here by decision 3 and has since
+target; the unbuilt 349c of row 349 joined them on 19 December 2026.
+A third line, the eight `PORT` arms of row 345, moved here by decision 3 and has since
 returned whole to milestone 8 (`sinh` and `cosh` on 28 November 2026, `pow` on 29 November 2026,
 and `hypot`, `asin`, `acos`, `atan` and `atan2` on 10 December 2026; row 345's line maps each port
 to its m8 row). Unlike item 138, no plan file moves with this item: each stays at
@@ -6361,6 +6362,7 @@ Row 356's three lines are parts of a row that closed in milestone 8 (`m8/VARKA-3
 | 345 | The eight `PORT` arms with no Varka expansion: `pow`, `hypot`, `asin`, `acos`, `atan`, `atan2`, `sinh` and `cosh` (*28 November 2026*: `sinh` and `cosh` leave this item, back in milestone 8 as row 357's part 357b with a `tanh` port, by the owner's word of that day, `m8/VARKA-357.md` 12; six arms stay here; *29 November 2026*: `pow` leaves as well, back in milestone 8 as row 358's part 358f, by the owner's answer 2(b) of that day, `m8/VARKA-358.md` 12; five arms stay here, `hypot`, `asin`, `acos`, `atan` and `atan2`; *10 December 2026*: `hypot`, `asin`, `acos`, `atan` and `atan2` leave as well, back in milestone 8 as rows 747 to 751 (`asin` 747, `acos` 748, `atan` 749, `atan2` 750, `hypot` 751), by the owner's word of that day, `m8/PLAN.md` 12; no arm of this row stays here) | `m8/VARKA-345.md` 2.1; `m8/PLAN.md` 13.2 item 4 | the owner's decision 3: a port is an option arm and moves no census pair, and item 5 is read as met without them; `vfdlibm` 0.3.1 holds the library half of all eight; row 345 stayed in milestone 8 for `log1p`'s port, which merged as #1877, and all eight arms have since returned there |
 | 347 | The cache layout of 2.6: DECIMAL(p <= 18) cached as 8-byte longs, every reader of the cache changed; due by the owner's rule of 27 October 2026 (`BIGINT` load-only over the best form: 1.67 and 4.41 at 256 bits, 74.12 and 259.44 at 128 bits) | `m8/VARKA-347.md` 2.6, 11.3 decision 3 | a row of its own by the owner's answer to question 1 of section 8 |
 | 347 | A condition-shaped measurement of `decimalIntLane`, the int arm for literal-free conditions over decimals of up to 9 digits, then its default | `m8/VARKA-347.md` 11.3 decision 4 | `VarkaDecimalLoadBenchmark` times the int arm under value chains only, so no committed number can flip it |
+| 349 | 349c: the projections' rows, the `decimalMulIntInputs` reading and measurement | `m8/VARKA-349.md` 5, 10 | the owner's word of 19 December 2026: it follows row 157, which is here; 349a and the baseline merged and the row stays done in part; unbuilt, branch `varka-349c-projections` (8 commits, 20 November 2026) is kept |
 | 352 | The TLP oracle's raise rule under ANSI and its second pool of values | `m8/VARKA-352.md` 2.4 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
 | 352 | The fuzzers' cross-mode properties: one tree under LEGACY, ANSI and TRY, its answers held to each other | `m8/VARKA-352.md` 2.6 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
 | 352 | The IR fuzzer's cast productions between every pair of types | `m8/VARKA-352.md` 2.5 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
@@ -6593,6 +6595,19 @@ registering too little, a label rerun that cannot see a forced decline) is fixed
 fails without the fix, or is filed as a row that owns the fix; and the skip either stays with its
 reason beside it in the suite or is removed because a rule in the generator excludes such
 compositions, not because the draw no longer happens to meet one.
+
+### Item 150. Moved from milestone 8 on 19 December 2026
+
+The rows of milestone 8 that do not gate its close were read on 19 December 2026 (`m8/PLAN.md`
+12.5), on the precedent of items 140 and 142: text and task numbers unchanged, each row still in
+`m8/PLAN.md` with a note at its head. The moves are proposed by the triage and in force when the
+owner merges it. Two rows move whole, and one row's leftovers move with its `Done in part` mark.
+
+| task | what it is | where its design is | why it left milestone 8 |
+| ---: | :--- | :--- | :--- |
+| 359 | What row 359 leaves after #2256 and #2266: the pair-load node (a row in every exhaustive switch over the IR, its own pull request), the planted faults for row 504 as committed test flags, and the op-count test | `m8/VARKA-359.md` | the row's done-when holds without them (the comparisons, choices, picks, negation and `abs` fuse at every precision from 19 to 38); the node's only proof is `emitted_bytes.json` byte-identical and the row's own text says "never a pair node" |
+| 765 | The accelerator comparison's committed results files: each arm's file with its CPU, JDK, Spark, plugin version, URL and sha256, the A/A pair bounding the noise, and the exact error of an arm that cannot run | `m8/VARKA-765.md` | a side study that no item of `m8/PLAN.md` 1.1 and no post names; the workflow (`varka-accelerator-benchmark.yml`) and the template are merged (#2113, #2134, #2190); nothing is in flight |
+| 794 | A distance join computes each side's cosine once per input row, not once per pair: the measurement first, then an optimizer rule only if it pays | `m8/PLAN.md` row 794 | filed 17 December 2026 and not started; by its own text it does not move the haversine post's numbers; no branch |
 
 ## 5. Ordering
 
