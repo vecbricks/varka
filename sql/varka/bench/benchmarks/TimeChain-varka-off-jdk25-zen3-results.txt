@@ -1,22 +1,24 @@
-label:          varka-off-jdk25
+label:          varka-off-jdk25-zen3
 spark:          5.0.0-SNAPSHOT
-commit:         f87091eaa35
+commit:         689e1f8ddcc
 cores:          1
-datapath:       90.2 lane-ops/ns at 256 bits, 90.1 at 512 bits, ratio 1.00
+datapath:       90.4 lane-ops/ns at 256 bits, 90.4 at 512 bits, ratio 1.00
 canary:         OFF
-host:           runnervmlun5p
+host:           runnervmee2he
 spark home:     /home/runner/work/varka/varka
-date:           2026-09-22T18:57:21Z
-jdk:            OpenJDK 64-Bit Server VM 25.0.4+7-LTS
-kernel:         6.17.0-1022-azure
+run:            https://github.com/vecbricks/varka/actions/runs/50307555108/attempts/1
+date:           2026-12-18T15:17:08Z
+jdk:            OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS
+kernel:         7.0.0-1024-azure
 cpu:            AMD EPYC 7763 64-Core Processor
 cpu flags:      avx avx2
 MaxVectorSize:  32
 power:          governor=n/a epp=n/a
-load at start:  1.04
+load at start:  1.28
 rows:           100000000
 partitions:     1
 cache:          1 of 1 partitions cached, 3.3 GiB in memory, 0.0 GiB on disk, Memory Deserialized 1x Replicated
+input:          cache
 table columns:  times (6)
 benchmark:      timechains
 shard:          0/1
@@ -25,133 +27,133 @@ methodology:    5+ iterations over 2s windows after 2s warm-up; wall time by nan
 
 CASE WHEN l < l2 THEN time_diff('MINUTE', time_trunc('HOUR', t + dt), time_trunc('MINUTE', t2) + dt2) ELSE time_diff('SECOND', time_trunc('MINUTE', t2), time_trunc('SECOND', t + dt) + dt2) END over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                                                                                 18373          19006         360          5.4         183.7       1.0X
+projection, columnar consumer                                                                                                                                                                                                 18422          18684         405          5.4         184.2       1.0X
 
 CASE WHEN l < l2 THEN time_diff('MINUTE', time_trunc('HOUR', t + dt), time_trunc('MINUTE', t2) + dt2) ELSE time_diff('SECOND', time_trunc('MINUTE', t2), time_trunc('SECOND', t + dt) + dt2) END over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                                                                                                18285          18923         364          5.5         182.9       1.0X
+projection, columnar consumer                                                                                                                                                                                                                18353          18605         405          5.4         183.5       1.0X
 # plan: projection, columnar consumer plain
 # checksum: projection rows=100000000 nonnull=94715169 fold=47178023811526578
-# fixed share (wall - executor) / wall: projection, columnar consumer 0.5%
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.4%
 
 time_diff('MILLISECOND', greatest(time_trunc('MINUTE', t + dt) + dt2, t2), least(time_trunc('SECOND', t2) + dt2, time_trunc('HOUR', t) + dt)) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                              23886          23936          35          4.2         238.9       1.0X
+projection, columnar consumer                                                                                                                                              24564          24739         323          4.1         245.6       1.0X
 
 time_diff('MILLISECOND', greatest(time_trunc('MINUTE', t + dt) + dt2, t2), least(time_trunc('SECOND', t2) + dt2, time_trunc('HOUR', t) + dt)) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                                             23836          23875          29          4.2         238.4       1.0X
+projection, columnar consumer                                                                                                                                                             24496          24675         322          4.1         245.0       1.0X
 # plan: projection, columnar consumer plain
 # checksum: projection rows=100000000 nonnull=100000000 fold=50309300437002330
-# fixed share (wall - executor) / wall: projection, columnar consumer 0.2%
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.3%
 
 hour(least(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2) + dt2, time_trunc('HOUR', t) + dt)) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                            21137          21193          40          4.7         211.4       1.0X
+projection, columnar consumer                                                                                                            21736          21788         102          4.6         217.4       1.0X
 
 hour(least(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2) + dt2, time_trunc('HOUR', t) + dt)) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                           21088          21139          39          4.7         210.9       1.0X
+projection, columnar consumer                                                                                                                           21678          21730         106          4.6         216.8       1.0X
 # plan: projection, columnar consumer plain
 # checksum: projection rows=100000000 nonnull=100000000 fold=57378717834479620
-# fixed share (wall - executor) / wall: projection, columnar consumer 0.2%
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.3%
 
 greatest(time_trunc('MINUTE', t + dt), time_trunc('MINUTE', t2) + dt2) - least(time_trunc('SECOND', t), time_trunc('SECOND', t2)) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                  24054          24121          56          4.2         240.5       1.0X
+projection, columnar consumer                                                                                                                                  24554          24615          46          4.1         245.5       1.0X
 
 greatest(time_trunc('MINUTE', t + dt), time_trunc('MINUTE', t2) + dt2) - least(time_trunc('SECOND', t), time_trunc('SECOND', t2)) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                                 24006          24074          56          4.2         240.1       1.0X
+projection, columnar consumer                                                                                                                                                 24497          24560          48          4.1         245.0       1.0X
 # plan: projection, columnar consumer plain
 # checksum: projection rows=100000000 nonnull=100000000 fold=49935062351003518
 # fixed share (wall - executor) / wall: projection, columnar consumer 0.2%
 
 greatest(time_diff('SECOND', time_trunc('MINUTE', t + dt), time_trunc('SECOND', t2) + dt2), least(l, l2), time_diff('MINUTE', t, t2)) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                      20815          20887          66          4.8         208.2       1.0X
+projection, columnar consumer                                                                                                                                      21352          21474         116          4.7         213.5       1.0X
 
 greatest(time_diff('SECOND', time_trunc('MINUTE', t + dt), time_trunc('SECOND', t2) + dt2), least(l, l2), time_diff('MINUTE', t, t2)) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                                     20772          20839          62          4.8         207.7       1.0X
+projection, columnar consumer                                                                                                                                                     21291          21420         117          4.7         212.9       1.0X
 # plan: projection, columnar consumer plain
 # checksum: projection rows=100000000 nonnull=100000000 fold=50005719811730397
-# fixed share (wall - executor) / wall: projection, columnar consumer 0.2%
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.3%
 
 least(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2) + dt2, time_trunc('HOUR', t) + dt) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                      20548          20591          29          4.9         205.5       1.0X
+projection, columnar consumer                                                                                                      21001          21041          71          4.8         210.0       1.0X
 
 least(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2) + dt2, time_trunc('HOUR', t) + dt) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                     20500          20540          28          4.9         205.0       1.0X
+projection, columnar consumer                                                                                                                     20953          20994          73          4.8         209.5       1.0X
 # plan: projection, columnar consumer plain
 # checksum: projection rows=100000000 nonnull=100000000 fold=49855713233889676
 # fixed share (wall - executor) / wall: projection, columnar consumer 0.2%
 
 if(l > l2, time_diff('MINUTE', time_trunc('HOUR', t) + dt, t2), time_diff('SECOND', t, time_trunc('MINUTE', t2) + dt2)) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                        13461          13491          30          7.4         134.6       1.0X
+projection, columnar consumer                                                                                                                        13810          13932         122          7.2         138.1       1.0X
 
 if(l > l2, time_diff('MINUTE', time_trunc('HOUR', t) + dt, t2), time_diff('SECOND', t, time_trunc('MINUTE', t2) + dt2)) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                       13410          13443          30          7.5         134.1       1.0X
+projection, columnar consumer                                                                                                                                       13761          13887         123          7.3         137.6       1.0X
 # plan: projection, columnar consumer plain
 # checksum: projection rows=100000000 nonnull=94956026 fold=46864216641369096
 # fixed share (wall - executor) / wall: projection, columnar consumer 0.4%
 
 minute(least(time_trunc('MINUTE', t + dt), time_trunc('SECOND', t2) + dt2)) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                            16112          16156          48          6.2         161.1       1.0X
+projection, columnar consumer                                                                            16464          16538          74          6.1         164.6       1.0X
 
 minute(least(time_trunc('MINUTE', t + dt), time_trunc('SECOND', t2) + dt2)) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                           16070          16111          46          6.2         160.7       1.0X
+projection, columnar consumer                                                                                           16422          16495          74          6.1         164.2       1.0X
 # plan: projection, columnar consumer plain
 # checksum: projection rows=100000000 nonnull=100000000 fold=54128051592894230
 # fixed share (wall - executor) / wall: projection, columnar consumer 0.3%
 
 second(greatest(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2))) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                               16228          16265          50          6.2         162.3       1.0X
+projection, columnar consumer                                                                               16643          16745         122          6.0         166.4       1.0X
 
 second(greatest(time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', t2))) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                              16186          16222          51          6.2         161.9       1.0X
+projection, columnar consumer                                                                                              16597          16701         124          6.0         166.0       1.0X
 # plan: projection, columnar consumer plain
 # checksum: projection rows=100000000 nonnull=100000000 fold=55654893707846167
 # fixed share (wall - executor) / wall: projection, columnar consumer 0.3%
 
 time_diff('HOUR', time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', time_trunc('MINUTE', t2) + dt2)) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                            21839          21857          21          4.6         218.4       1.0X
+projection, columnar consumer                                                                                                            22477          22530          71          4.4         224.8       1.0X
 
 time_diff('HOUR', time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', time_trunc('MINUTE', t2) + dt2)) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                           21798          21813          21          4.6         218.0       1.0X
+projection, columnar consumer                                                                                                                           22423          22483          74          4.5         224.2       1.0X
 # plan: projection, columnar consumer plain
 # checksum: projection rows=100000000 nonnull=94715169 fold=54167091130086003
 # fixed share (wall - executor) / wall: projection, columnar consumer 0.2%
 
 if(l IS NULL, time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', greatest(t2, time_trunc('MINUTE', t) + dt))) over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                    15288          15307          22          6.5         152.9       1.0X
+projection, columnar consumer                                                                                                                    15607          15707         120          6.4         156.1       1.0X
 
 if(l IS NULL, time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', greatest(t2, time_trunc('MINUTE', t) + dt))) over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                   15245          15265          23          6.6         152.5       1.0X
+projection, columnar consumer                                                                                                                                   15562          15660         121          6.4         155.6       1.0X
 # plan: projection, columnar consumer plain
 # checksum: projection rows=100000000 nonnull=100000000 fold=46032071377756069
 # fixed share (wall - executor) / wall: projection, columnar consumer 0.3%
 
 CASE WHEN time_trunc('MINUTE', t + dt) < time_trunc('MINUTE', t2) + dt2 THEN time_diff('SECOND', t, t2) ELSE least(l, l2) END over 100000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                              17665          17713          38          5.7         176.6       1.0X
+projection, columnar consumer                                                                                                                              18250          18334          72          5.5         182.5       1.0X
 
 CASE WHEN time_trunc('MINUTE', t + dt) < time_trunc('MINUTE', t2) + dt2 THEN time_diff('SECOND', t, t2) ELSE least(l, l2) END over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-projection, columnar consumer                                                                                                                                             17623          17669          38          5.7         176.2       1.0X
+projection, columnar consumer                                                                                                                                             18204          18287          70          5.5         182.0       1.0X
 # plan: projection, columnar consumer plain
 # checksum: projection rows=100000000 nonnull=100000000 fold=50234546286262794
-# fixed share (wall - executor) / wall: projection, columnar consumer 0.2%
+# fixed share (wall - executor) / wall: projection, columnar consumer 0.3%
 
