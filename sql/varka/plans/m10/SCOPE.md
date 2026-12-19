@@ -6332,10 +6332,10 @@ Milestone 8's open rows were read against its done-when list on 27 November 2026
 decided the same day what its close needs (`m8/PLAN.md` 12.5). The 34 rows below gate no item of
 that list and moved here whole, or with what is left of them, on the precedent of item 138: text
 and task numbers unchanged, each row still in `m8/PLAN.md` with a note at its head that says what
-of it is merged and stays done. Two more lines are parts of rows that stay behind: the unbuilt
+of it is merged and stays done. Three more lines are parts of rows that stay behind: the unbuilt
 parts of rows 344 and 337, which the owner's decision 1 moved under the named gap of the census
-target; the unbuilt 349c of row 349 joined them on 19 December 2026.
-A third line, the eight `PORT` arms of row 345, moved here by decision 3 and has since
+target, and the unbuilt 349c of row 349, which follows row 157 and joined them on 19 December 2026.
+A fourth line, the eight `PORT` arms of row 345, moved here by decision 3 and has since
 returned whole to milestone 8 (`sinh` and `cosh` on 28 November 2026, `pow` on 29 November 2026,
 and `hypot`, `asin`, `acos`, `atan` and `atan2` on 10 December 2026; row 345's line maps each port
 to its m8 row). Unlike item 138, no plan file moves with this item: each stays at
@@ -6605,9 +6605,9 @@ Two rows move whole (793 and 797), and one row's named gap moves (row 359's 12 f
 
 | task | what it is | where its design is | why it left milestone 8 |
 | ---: | :--- | :--- | :--- |
-| 359 | The 12 forms the chain-depth cap declines, a named gap: the 12 outputs (6 of them under a comparison too) of group C, which fuse at an explicit `maxChainDepth` of 64 and decline at the cap of 16 | `m8/VARKA-359.md` 10, "Part 359c" ("C stays, and widens") and 10.10 | the census names each with its reason; the row's other leftovers (the pair-load node, the planted faults for row 504, the op-count test) stay in milestone 8 |
+| 359 | The forms the chain-depth cap declines, a named gap: group C, the 12 outputs (6 of them under a comparison too) of 10.10 and the 10 more that 359c's sweep measured (22 outputs and 16 conditions a mode), which fuse at an explicit `maxChainDepth` of 64 and decline at the cap of 16 | `m8/VARKA-359.md` 10, "Part 359c" ("C stays, and widens": the 22 and 16) and 10.10 (the 12) | the census names each with its reason; the row's other leftovers (the pair-load node, the planted faults for row 504, the op-count test) stay in milestone 8 |
 | 793 | A batch whose arguments the ports' finish cannot meet runs the `sin` and `cos` ports without testing for it: the ceiling against 774b's dispatched form, then a per-batch scan and a bounded kernel | `m8/PLAN.md` row 793 | the haversine post's ceiling figures come from row 785's committed files, so the dispatch-test cost is not needed for the close; no branch |
-| 797 | At emit level 2 with a 128-bit long species the truncated magic `D2L` runs about 25 times slower than the assembly: the cause, then a fix or a width-dependent default | `m8/PLAN.md` row 797 | part 798a showed that a default session at two lanes never reaches that kernel; the benchmark-pinned loss stays unexplained and overlaps rows 798 and 800; no branch |
+| 797 | At emit level 2 with a 128-bit long species the truncated magic `D2L` runs about 25 times slower than the assembly: the cause, then a fix or a width-dependent default | `m8/PLAN.md` row 797 | by the owner's reading of part 798a (not merged; `m8/VARKA-798.md` 6.5 on master says it is from notes) a default session at two lanes never reaches that kernel; the benchmark-pinned loss stays unexplained and overlaps rows 798 and 800; no branch |
 
 ## 5. Ordering
 
