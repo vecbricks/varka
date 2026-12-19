@@ -459,5 +459,8 @@ history) are what the 4.2.0 comparisons above read. (4) Left to row 799, by the 
 `silent-giveups/examples.scala:44`'s `transform` heading is not rewritten (it needs the output of
 a silent-giveups run read, which this part, results and docs only, did not download), and the
 demo's `method_size_cliff.scala` `require` still refuses on 4.3.0 (P4), so `varka-demo.yml`'s three
-jobs stay red until its rungs move past 52 entries.
+jobs stay red until its rungs move past 52 entries. No 4.3.0 output of either demo workflow is
+committed yet, `compiles/times-spark-4.3.0-jdk25-output.txt` included; row 799 owns them, the
+rungs (kept passing on 4.2.0, which the milestone 6 post's recipe runs) and every silent-giveups
+heading SPARK-58210 or SPARK-37019 may move.
 
