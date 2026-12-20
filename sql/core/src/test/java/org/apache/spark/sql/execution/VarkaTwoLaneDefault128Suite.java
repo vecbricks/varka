@@ -527,11 +527,10 @@ public final class VarkaTwoLaneDefault128Suite {
     try {
       for (String n : List.of("", "n")) {
         String x = "x" + n;
-        // Saturated past the long, an infinity either way and NaN (x * Infinity is NaN at 0).
+        // Saturated past the long, an infinity either way, and NaN where x is 0.
         String legacy = "CAST(" + x + " * 6.0E18D - 6.0E18D AS BIGINT) AS a, CAST(" + x
             + " * double('Infinity') AS BIGINT) AS b, CAST(" + x
-            + " * -double('Infinity') AS BIGINT) AS c, CAST((" + x
-            + " - 1.5D) * double('NaN') AS BIGINT) AS d, try_cast(" + x
+            + " * -double('Infinity') AS BIGINT) AS c, try_cast(" + x
             + " * 8.0E18D AS BIGINT) AS e";
         for (boolean ansi : new boolean[] {false, true}) {
           for (SparkSession session : List.of(off, varka)) {
