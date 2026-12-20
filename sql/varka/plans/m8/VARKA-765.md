@@ -327,3 +327,29 @@ attempts. The tool's selftest holds the four cases and the names this coupling r
 workflow files.
 
 765d built on `varka-765d`.
+
+## 12. Part 765e: more rows, one launch
+
+**What 765d's medians did not cure.** The first run under 765d's method, 50612731038 on an EPYC
+7763 (three launches of every arm at 2,000,000 rows, six interleaved rounds), failed the A/A check
+again: the medians of stock and stock-aa differed by 10.3 ns/row on `haversine-near` against the
+3.0 bound, and `sinh`, `exp` and `composition` were over it too, with every answer identical. The
+noise sat inside one launch: `exp`'s paired differences in one stock launch ran from -16.9 to
++32.7 ms, which at 2,000,000 rows is -8 to +16 ns/row. A median over launches cannot remove noise
+that every launch carries.
+
+**The diagnostic.** One dispatch, 50619136230, at 20,000,000 rows, twelve rounds and one launch,
+landed on an Intel Xeon Platinum 8370C and passed: the largest A/A difference of the medians was
+1.1 ns/row (`exp`), and the answers were identical. Ten times the rows cut the gap about tenfold,
+so the noise is a fixed cost per query spread over the rows, not the runner. The run took 22
+minutes against 11 for the failing one.
+
+**Answer 39(a), 20 December 2026.** The workflow's defaults become 20,000,000 rows, twelve rounds
+and one launch, the configuration that passed. The tool's own defaults stay (2,000,000 rows, three
+launches) for laptop use, and `launches` keeps its cap of 5. Nothing else changes: the bound, the
+median method and the CPU retry are 765d's.
+
+**What is left.** The first EPYC run under the new defaults confirms the fix on the hosts the
+comparison quotes, the 7763 and the 9V45; a failure there is a report to the owner, not an edit.
+
+765e built on `varka-765e`.
