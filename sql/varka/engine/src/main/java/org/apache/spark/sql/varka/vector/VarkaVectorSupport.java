@@ -906,7 +906,10 @@ public final class VarkaVectorSupport {
    * {@code MemorySegment.copy(src, srcOff, dst, dstOff, n)}, as in {@code copyValidityAddr}. The
    * pages are native, not heap arrays, so that source and destination are both raw addresses
    * with a null base: a heap source's base may not be a constant C2 can see, and the copy
-   * then likely touches all of memory (VARKA-795 3.6, "The second reading").
+   * then likely touches all of memory (VARKA-795 3.6, "The second reading"). The pages are
+   * read-only by contract: the all-memory segment can address them, and a stray write would
+   * corrupt every later zero or fill in the JVM. {@code ZERO_PAGE} and {@code ONES_PAGE} below
+   * are their addresses, and this size must stay the pages' allocation size.
    */
   static final int BULK_PAGE_BYTES = 8192;
 

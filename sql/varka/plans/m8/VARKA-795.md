@@ -280,7 +280,7 @@ set and zero forms lost: `zeroAddr` and `setValidAddr` stored one `long` a time 
 `zeroAddr`; its body adds only a `charAt` loop and a no-op `checkMapped`, so the likely causes
 are `zeroAddr`'s `long`-indexed loop and a 1 ms, mostly warm-up run: the rerun says.
 
-**The fix.** `zeroAddr` and `setValidAddr` copy, 8 KB a time, from a static heap page of zeros
+**The fix.** `zeroAddr` and `setValidAddr` copy, 8 KB a time (first head; the second reading below moves the pages to native memory), from a static heap page of zeros
 or of 0xFF with the static `MemorySegment.copy`, which allocates nothing (no `asSlice`, no
 `reinterpret`) and ends in `copyMemory0`, as the copy forms that read 1.01 to 1.29 do. The tail
 byte and byte count are as before; the rule above applies to the rerun.
@@ -311,6 +311,8 @@ a run: the hold benchmark is the test, and if the fill is still past 10% the nex
 | `sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaMappingRepeatSuite.scala` | the probe (new) |
 | `sql/varka/plans/m8/VARKA-795.md` | this plan (new) |
 | `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaOutputValidityBenchmark.java` | the merge hold's benchmark (3.6; new) |
+| `sql/varka/engine/src/main/java/org/apache/spark/sql/varka/vector/VarkaVectorSupport.java` | the address forms (795b1) |
+| `sql/varka/engine/src/test/java/org/apache/spark/sql/varka/vector/VarkaVectorSupportAddressFormTest.java` | their test (new) |
 | `sql/varka/plans/m8/PLAN.md` | row 795's state and a line for part 795a |
 
 ## 5. Tests, and what each is for
