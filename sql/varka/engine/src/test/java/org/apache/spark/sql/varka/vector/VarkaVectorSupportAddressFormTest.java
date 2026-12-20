@@ -172,6 +172,19 @@ public class VarkaVectorSupportAddressFormTest {
   }
 
   @Test
+  public void zeroAndFillCopyAPageAtATimeAndStopAtTheExactByte() {
+    int page = VarkaVectorSupport.BULK_PAGE_BYTES;
+    for (int bytes : new int[] {page - 1, page, page + 1, 2 * page + 3}) {
+      same("zero " + bytes, bytes, VarkaVectorSupport::zero,
+          base -> VarkaVectorSupport.zeroAddr(base, bytes));
+      for (int rows : new int[] {bytes * 8 - 7, bytes * 8}) {
+        same("setValid " + rows, bytes, seg -> VarkaVectorSupport.setValid(seg, rows),
+            base -> VarkaVectorSupport.setValidAddr(base, rows));
+      }
+    }
+  }
+
+  @Test
   public void columnValidityHelpersAgreeInEveryNullState() {
     try (Arena arena = Arena.ofConfined()) {
       for (int rows : ROWS) {

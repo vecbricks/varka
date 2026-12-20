@@ -20,6 +20,7 @@ package org.apache.spark.sql.varka.vector;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 
 import jdk.incubator.vector.VectorMask;
 
@@ -896,29 +897,44 @@ public final class VarkaVectorSupport {
   }
 
   /**
-   * {@link #zero} of {@code bytes} bytes at {@code addr}. The size is an argument because the
-   * all-memory segment has none to fill, which is what {@code seg.fill} would do to all of memory.
+   * The 8 KB pages {@link #zeroAddr} and {@link #setValidAddr} copy from (a copy is one page at
+   * most): heap segments built once, so a call allocates nothing. Not a
+   * word-store loop: that lost 2x to 25x to master's {@code fill} (VARKA-795 3.6), as a fill and
+   * a copy are bulk operations (JDK 25's {@code setMemory0} and {@code copyMemory0}, both C2
+   * intrinsics) and a loop is not. The all-memory segment has no size to {@code fill}, and a
+   * slice of it allocates, so the form with no object is the static
+   * {@code MemorySegment.copy(src, srcOff, dst, dstOff, n)}, as in {@link #copyValidityAddr}.
    */
-  public static void zeroAddr(long addr, long bytes) {
-    long i = 0;
-    for (; i + Long.BYTES <= bytes; i += Long.BYTES) {
-      AllMemory.SEGMENT.set(UNALIGNED_LONG, addr + i, 0L);
-    }
-    for (; i < bytes; i++) {
-      AllMemory.SEGMENT.set(ValueLayout.JAVA_BYTE, addr + i, (byte) 0);
+  static final int BULK_PAGE_BYTES = 8192;
+
+  private static final MemorySegment ZERO_PAGE = MemorySegment.ofArray(new byte[BULK_PAGE_BYTES]);
+  private static final MemorySegment ONES_PAGE = onesPage();
+
+  private static MemorySegment onesPage() {
+    byte[] ones = new byte[BULK_PAGE_BYTES];
+    Arrays.fill(ones, (byte) 0xFF);
+    return MemorySegment.ofArray(ones);
+  }
+
+  private static void fillFromPage(MemorySegment page, long addr, long bytes) {
+    for (long done = 0; done < bytes; done += BULK_PAGE_BYTES) {
+      MemorySegment.copy(page, 0L, AllMemory.SEGMENT, addr + done,
+          Math.min(BULK_PAGE_BYTES, bytes - done));
     }
   }
 
-  /** {@link #setValid} for the bitmap at {@code addr}: exactly the low {@code rows} bits. */
+  /**
+   * {@link #zero} of {@code bytes} bytes at {@code addr}, copied from {@link #ZERO_PAGE}. The
+   * size is an argument because the all-memory segment has none to fill.
+   */
+  public static void zeroAddr(long addr, long bytes) {
+    fillFromPage(ZERO_PAGE, addr, bytes);
+  }
+
+  /** {@link #setValid} for the bitmap at {@code addr}: copied from {@link #ONES_PAGE}. */
   public static void setValidAddr(long addr, int rows) {
     int wholeBytes = rows >>> 3;
-    int i = 0;
-    for (; i + Long.BYTES <= wholeBytes; i += Long.BYTES) {
-      AllMemory.SEGMENT.set(UNALIGNED_LONG, addr + i, -1L);
-    }
-    for (; i < wholeBytes; i++) {
-      AllMemory.SEGMENT.set(ValueLayout.JAVA_BYTE, addr + i, (byte) 0xFF);
-    }
+    fillFromPage(ONES_PAGE, addr, wholeBytes);
     int tail = rows & 7;
     if (tail != 0) {
       AllMemory.SEGMENT.set(ValueLayout.JAVA_BYTE, addr + wholeBytes, (byte) ((1 << tail) - 1));
