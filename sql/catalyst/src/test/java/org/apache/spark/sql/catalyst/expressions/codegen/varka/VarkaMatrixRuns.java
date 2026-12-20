@@ -322,6 +322,13 @@ public final class VarkaMatrixRuns {
   static final int FALLBACK_USE_AVX = 2;
 
   /**
+   * The level that stands for the levels whose converts fall back and that have no hardware
+   * gather, those below {@link VarkaTableLookup#GATHER_MIN_AVX}: a {@code TableLookup} reads its
+   * table by one load a lane there, and by a gather at {@link #FALLBACK_USE_AVX}.
+   */
+  static final int NO_GATHER_USE_AVX = 0;
+
+  /**
    * The emit level the generated records that credit a fused form are written at
    * ({@code casts_fused.tsv}, {@code casts_suites.tsv}, the coverage table and the census
    * read from them), and the harnesses that hold those rows run at: the level an x86
@@ -481,23 +488,28 @@ public final class VarkaMatrixRuns {
 
   /**
    * {@code options} as the compiler and the emitter can tell them apart. {@code useAVX} reaches
-   * them through two predicates of the level: {@link VarkaEmitOptions#convertsFallBack}, which
+   * them through three predicates of the level: {@link VarkaEmitOptions#convertsFallBack}, which
    * picks the 64-bit constant division's form and a {@code BIGINT} conversion's AVX2 form and so
-   * moves the bytes, and {@link VarkaEmitOptions#levelUnknown}, at which the kernel plan declines
+   * moves the bytes; {@link VarkaEmitOptions#levelUnknown}, at which the kernel plan declines
    * a {@code BIGINT} conversion to {@code FLOAT} or {@code DOUBLE} and so moves which shapes have
-   * a kernel at all. Together they make three classes: every level below AVX-512 emits as
-   * {@link #FALLBACK_USE_AVX} does; the unknown level, the defaults', divides as AVX-512 does but
-   * declines the conversions; and level 3 and above convert in one instruction, and key as
-   * {@link VarkaEmitOptions#AVX512_LEVEL}. Level 3 emits the defaults' bytes for every shape both
-   * admit, so the oracle's digests cannot separate it from the unknown level; the shapes that do
-   * are the ones the unknown level declines. {@code VarkaEmittedBytesSuite} holds each arm the key
+   * a kernel at all; and {@link VarkaTableLookup#gatherPays}, which reads a {@code TableLookup}
+   * (the Intel sin and cos ports') by a gather only from {@link VarkaTableLookup#GATHER_MIN_AVX},
+   * and by one load a lane below it (VARKA-774). Together they make four classes: the levels
+   * below AVX-512 that have a gather emit as {@link #FALLBACK_USE_AVX} does, and those below
+   * that, 0 and 1, as {@link #NO_GATHER_USE_AVX} does; the unknown level, the defaults', divides
+   * as AVX-512 does but declines the conversions; and level 3 and above convert in one
+   * instruction, and key as {@link VarkaEmitOptions#AVX512_LEVEL}. Level 3 emits the defaults'
+   * bytes for every shape both admit, so the oracle's digests cannot separate it from the unknown
+   * level; the shapes that do are the ones the unknown level declines.
+   * {@code VarkaEmittedBytesSuite} holds each arm the key
    * moves to its key's bytes over the oracle's shapes, so a new reader of the level that tells two
    * of one class apart fails there.
    */
   static VarkaEmitOptions emissionKey(VarkaEmitOptions options) {
     int level;
     if (options.convertsFallBack()) {
-      level = FALLBACK_USE_AVX;
+      level = options.useAVX() < VarkaTableLookup.GATHER_MIN_AVX
+          ? NO_GATHER_USE_AVX : FALLBACK_USE_AVX;
     } else if (options.levelUnknown()) {
       level = VarkaEmitOptions.USE_AVX_UNKNOWN;
     } else {
@@ -509,9 +521,9 @@ public final class VarkaMatrixRuns {
   /**
    * The arms of one option that emit something new: an arm whose {@link #emissionKey} is the
    * defaults' is left out, and of arms that share a key one runs, the one whose options are the
-   * key itself where there is one, else the first. So {@code useAVX=0}, {@code 1} and {@code 2}
-   * run once, as {@code useAVX=2}, and {@code useAVX=3} runs as the one level that admits the
-   * {@code BIGINT} conversions as one instruction.
+   * key itself where there is one, else the first. So {@code useAVX=0} and {@code 1} run once, as
+   * {@code useAVX=0}, {@code useAVX=2} runs once, and {@code useAVX=3} runs as the one level that
+   * admits the {@code BIGINT} conversions as one instruction.
    */
   static List<VarkaEmitOption.Arm> distinctArms(List<VarkaEmitOption.Arm> arms,
       VarkaEmitOptions defaults) {

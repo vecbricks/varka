@@ -1650,6 +1650,11 @@ call arm (`Varka kernel, the port inline` against `Varka kernel, the per-lane ca
    off elsewhere by construction. This is the width- and host-dependent default the owner
    allowed on 20 November 2026, resolved by the compiler, with no per-host default in
    `DEFAULTS`.
+5. **`sin` and `cos` (row 774), decided on the EPYC 7763 at 256 bits** by the same three
+   conditions over the medians of `VarkaStackSweepBenchmark`'s two 256-bit files, which carry
+   `sin` and `cos` arms on the three classes (`VarkaHyperbolicPortBenchmark.sinCosRuleInputs()`).
+   Not decided yet: part 774d builds the flags on ahead of those runs, in its own commit, which
+   they confirm or drop (`VARKA-774.md` 9); the verdict, per function, goes in 12.9.
 
 *Amended 29 November 2026* (`VARKA-715.md` 3.3, by the owner's word "D1. b" on
 vecbricks/vfdlibm#202): item 1's three conditions are read from the medians of

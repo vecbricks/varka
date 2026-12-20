@@ -235,12 +235,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   /**
    * A math row's form column: its default form, one of `exactForms`, whether its fdlibm port is
    * built as an option arm, and the library operator whose contract entries the opt-in part
-   * renders, for a row that is one call (a composition such as `sec(x)` has none).
+   * renders, for a row that is one call (a composition such as `sec(x)` has none). `portKind`
+   * names whose algorithm the port arm is: fdlibm's, or Intel's for `sin` and `cos` (row 774).
    */
   private case class MathCell(
       form: String,
       portArm: Boolean = false,
-      operator: Option[VarkaMathBinding.Operator] = None) {
+      operator: Option[VarkaMathBinding.Operator] = None,
+      portKind: String = "fdlibm") {
     /** The cell as the docs and `coverage.json` print it. */
     def render: String = {
       val optIn = operator.toSeq.flatMap { op =>
@@ -249,14 +251,19 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
             e.statedTier.toScala.map(t => s" (SLEEF $t)").getOrElse("")
         }
       }
-      ((form +: (if (portArm) Seq("port arm: fdlibm emitted as IR") else Nil)) ++ optIn)
+      ((form +: (if (portArm) Seq(s"port arm: $portKind emitted as IR") else Nil)) ++ optIn)
         .mkString("; ")
     }
   }
 
   /** The default forms a math row may name: each is exact, and none states a bound. */
   private val exactForms = Seq("exact: per-lane StrictMath call",
-    "exact: fdlibm port emitted as IR", "exact: per-lane Math call")
+    "exact: fdlibm port emitted as IR", "exact: per-lane Math call",
+    "exact: Intel libm port emitted as IR")
+
+  /** The cell of a row whose default is Intel's `sin` or `cos` port (row 774d). */
+  private def intelCell(operator: Option[VarkaMathBinding.Operator] = None): MathCell =
+    MathCell(exactForms(3), portArm = true, operator = operator, portKind = "Intel libm")
 
   private case class Family(title: String, predicates: Boolean, rows: Seq[Row])
 
@@ -2029,10 +2036,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // StrictMath's for the exponentials and logarithms, which Spark's code names - and
     // the work around the call stays in the kernel.
     Family("Math functions", predicates = false, Seq(
-      Row("sin(x)", "exact: a per-lane Math.sin call, the host's answer as Spark's",
-        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.SIN)))),
-      Row("cos(x)", "exact: a per-lane Math.cos call",
-        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.COS)))),
+      Row("sin(x)", "exact: s_sin.S's sequence as IR nodes by default (mathPortSin, VARKA-774 "
+        + "774d), the same bits as Math.sin on an x86 JDK 25 whose probe agrees; a per-lane "
+        + "Math.sin call, the host's answer as Spark's, elsewhere and where the port would box or "
+        + "not fit or mathPortSin is off",
+        math = Some(intelCell(Some(VarkaMathBinding.Operator.SIN)))),
+      Row("cos(x)", "exact: s_cos.S's sequence as IR nodes by default (mathPortCos, VARKA-774 "
+        + "774d), the same bits as Math.cos on an x86 JDK 25 whose probe agrees; a per-lane "
+        + "Math.cos call elsewhere and where the port would box or not fit or mathPortCos is off",
+        math = Some(intelCell(Some(VarkaMathBinding.Operator.COS)))),
       Row("tan(x)", "exact: a per-lane Math.tan call",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.TAN)))),
       Row("asin(x)", "exact: e_asin.c's sequence as IR nodes by default (mathPortAsin, VARKA-357 "
@@ -2060,14 +2072,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           operator = Some(VarkaMathBinding.Operator.ATAN2)))),
 
       Row("sec(x)", "1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine "
-        + "is an infinity and no null", math = Some(MathCell(exactForms(2)))),
-      Row("csc(x)", "1 / Math.sin(x): csc(0.0) is +inf and csc(-0.0) -inf",
-        math = Some(MathCell(exactForms(2)))),
+        + "is an infinity and no null; the cosine is mathPortCos's port by default",
+        math = Some(intelCell())),
+      Row("csc(x)", "1 / Math.sin(x): csc(0.0) is +inf and csc(-0.0) -inf; the sine is "
+        + "mathPortSin's port by default", math = Some(intelCell())),
       Row("cot(x)", "1 / Math.tan(x)", math = Some(MathCell(exactForms(2)))),
-      Row("sin(x) * 2.0D + cos(x2)", "the arithmetic around the calls in the kernel",
-        math = Some(MathCell(exactForms(2)))),
-      Row("sin(i)", "the int converted exactly, then the call",
-        math = Some(MathCell(exactForms(2)))),
+      Row("sin(x) * 2.0D + cos(x2)", "the arithmetic around the calls in the kernel; both are "
+        + "the ports by default", math = Some(intelCell())),
+      Row("sin(i)", "the int converted exactly, then the call or, by default, the port",
+        math = Some(intelCell())),
       Row("exp(x)", "exact: a per-lane StrictMath.exp call, as Spark's code makes; under "
         + "mathPortExp, e_exp.c's sequence as IR nodes, the same bits on JDK 25; under "
         + "mathPortDispatch, its common path with StrictMath.exp finishing only the overflow, "
@@ -2148,8 +2161,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   private def coverageRows6: Seq[Family] = Seq(
     Family("Math functions as conditions", predicates = true, Seq(
-      Row("sin(x) < 0.5D", "the call, then the floating compare in Spark's order",
-        math = Some(MathCell(exactForms(2)))))),
+      Row("sin(x) < 0.5D", "the call or, by default, the port, then the floating compare in "
+        + "Spark's order", math = Some(intelCell())))),
     // Spark's hash and xxhash64 (VARKA-337 2.3): the seed folded through the children in order,
     // each child's word Spark's per-type rule, a null child skipped, so no answer is null.
     Family("Hash", predicates = false, Seq(
@@ -2971,6 +2984,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG10) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG1P) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.POW)
+    // Intel's sin and cos are Spark's bits on an x86 JDK 25 only, so their rows have a gate of
+    // their own, and the other ports' gate does not close with it on aarch64.
+    val intelOpen = VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.SIN) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.COS)
     // mathPortTanh stays off: tanh's port is Spark's bits on aarch64 alone, so on an x86 reading,
     // which the generated table is, the flag builds nothing and its row names no port arm.
     val ports = VarkaMatrixRuns.CREDIT.withMathPortSinh(true).withMathPortCosh(true)
@@ -2978,14 +2995,32 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       .withMathPortLog10(true).withMathPortLog1p(true).withMathPortPow(true)
       .withMathPortAsin(true).withMathPortAcos(true).withMathPortAtan(true)
       .withMathPortAtan2(true)
+    // Intel's sin and cos read no lane's bits: their mark is the finish of their own function
+    // (row 774), which no call form and no other port holds.
+    def intelFinish(ir: VarkaVectorIR): Boolean = ir match {
+      case f: VarkaVectorIR.MathFinish =>
+        f.fn == VarkaVectorIR.MathFn.SIN || f.fn == VarkaVectorIR.MathFn.COS
+      case _ => false
+    }
     def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
-      VarkaVectorIR.childrenOf(ir).exists(holdsPort)
-    val findings = families.filterNot(_.predicates).flatMap(_.rows).filter(_.math.isDefined)
-      .flatMap { row =>
-        val built = VarkaExpressionCompiler.compile(Seq(out(expressionOf(row))), columns, ports)
-          .toScala.exists(_.outputs.asScala.exists(holdsPort))
-        val expected = row.math.get.portArm && gateOpen
-        if (built == expected) None
+      intelFinish(ir) || VarkaVectorIR.childrenOf(ir).exists(holdsPort)
+    // Every family, the one condition row included, which compiles as a filter's condition.
+    val findings = families.flatMap(f => f.rows.map(f -> _)).filter(_._2.math.isDefined)
+      .flatMap { case (family, row) =>
+        val outputs =
+          if (family.predicates) {
+            VarkaExpressionCompiler.compilePredicate(expressionOf(row), columns, ports,
+              VarkaAdmission.NO_HOST_REFUSAL).toScala.toSeq.flatMap(_.fused.outputs.asScala)
+          } else {
+            VarkaExpressionCompiler.compile(Seq(out(expressionOf(row))), columns, ports)
+              .toScala.toSeq.flatMap(_.outputs.asScala)
+          }
+        val built = outputs.exists(holdsPort)
+        val cell = row.math.get
+        val expected = cell.portArm && (if (cell.portKind == "Intel libm") intelOpen else gateOpen)
+        // A condition the compile declines (a 64-bit lane at two lanes or fewer) builds nothing,
+        // so it says nothing about the port; one that fuses must agree with its cell.
+        if (built == expected || (family.predicates && outputs.isEmpty)) None
         else Some(s"${row.sql}: port arm ${row.math.get.portArm}, port built $built")
       }
     assert(findings.isEmpty, findings.mkString("\n  "))

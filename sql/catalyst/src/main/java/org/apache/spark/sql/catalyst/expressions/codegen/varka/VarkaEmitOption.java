@@ -861,13 +861,16 @@ public sealed interface VarkaEmitOption
           Optional.of(TableLookup.class)),
       // Intel's sin and cos as ports (VARKA-774): IR nodes in place of the per-lane Math call,
       // Math's bits either way on an x86 JDK 25 whose start-up probe agrees. The compiler reads
-      // each where it builds the function's MathUnary. Off until row 774 measures the default.
-      new Flag("mathPortSin", Reason.MACHINE, false,
+      // each where it builds the function's MathUnary. On by default, provisionally (row 774d
+      // turns them on ahead of the committed runs VARKA-357.md 12.6's rule reads, per function
+      // and not settled for both): the call stays where the probe disagrees or the port would
+      // box or not fit. Their tags keep the defaults' rendering empty.
+      new Flag("mathPortSin", Reason.MACHINE, true,
           VarkaEmitOptions::mathPortSin, Builder::mathPortSin,
-          new FlagTag("portSin", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
-      new Flag("mathPortCos", Reason.MACHINE, false,
+          new FlagTag("noPortSin", false), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      new Flag("mathPortCos", Reason.MACHINE, true,
           VarkaEmitOptions::mathPortCos, Builder::mathPortCos,
-          new FlagTag("portCos", true), Subject.DEFAULTS, Optional.of(MathUnary.class)));
+          new FlagTag("noPortCos", false), Subject.DEFAULTS, Optional.of(MathUnary.class)));
 
   /** The option with this name. */
   static VarkaEmitOption named(String name) {

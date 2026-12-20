@@ -267,7 +267,12 @@ per fused spelling. An entry absent from the census is out of scope with a recor
 `tan`, `sec`, `csc`, `cot`, `asin`, `acos`, `atan` and `atan2`; `sinh`, `cosh` and `tanh`; `asinh`, `acosh`
 and `atanh`; and `exp`, `expm1`, `cbrt`, `ln`, `log`, `log10`, `log1p`, `log2`, `pow` and `hypot`.
 `hypot` fuses only as its fdlibm port, which the emit option `mathPortHypot` turns on by default (row 751); with
-it off, or where the port would box or not fit, it declines to the row engine. Every math function Varka fuses returns Spark's answer bit for bit. Spark computes `exp`,
+it off, or where the port would box or not fit, it declines to the row engine. `sin` and `cos` (so
+`sec` and `csc`) are Intel's algorithm as IR nodes by default, behind the emit options `mathPortSin` and
+`mathPortCos` (row 774): on an x86 JDK 25 `Math.sin` and `Math.cos` are Intel's library stubs, whose
+BSD-licensed source the port follows operation by operation, so it returns the same bits; a start-up
+probe compares it with `Math` and keeps the per-lane call on any difference, on every other host and
+JDK, and where the port would box or not fit. Every math function Varka fuses returns Spark's answer bit for bit. Spark computes `exp`,
 `log`, `pow` and their neighbours with `StrictMath`, fdlibm's answer on every host (`asinh`, `acosh` and `atanh` compose its `log` and `log1p` with the exact square root, so they too are the same on every host), and `sin`,
 `cos`, `tan`, `sinh`, `cosh`, `tanh` and `cbrt` with `Math`, which Java specifies only to within one ulp of the
 exact result: their last bit is the host JVM's choice inside that bound, and the default
@@ -1479,18 +1484,18 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | Form | 128-bit lanes |
 |---|---|---|---|---|---|
-| `sin(x)` | `math` |  | exact: a per-lane Math.sin call, the host's answer as Spark's | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
-| `cos(x)` | `math` |  | exact: a per-lane Math.cos call | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `sin(x)` | `math` |  | exact: s_sin.S's sequence as IR nodes by default (mathPortSin, VARKA-774 774d), the same bits as Math.sin on an x86 JDK 25 whose probe agrees; a per-lane Math.sin call, the host's answer as Spark's, elsewhere and where the port would box or not fit or mathPortSin is off | exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `cos(x)` | `math` |  | exact: s_cos.S's sequence as IR nodes by default (mathPortCos, VARKA-774 774d), the same bits as Math.cos on an x86 JDK 25 whose probe agrees; a per-lane Math.cos call elsewhere and where the port would box or not fit or mathPortCos is off | exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `tan(x)` | `math` |  | exact: a per-lane Math.tan call | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `asin(x)` | `math` |  | exact: e_asin.c's sequence as IR nodes by default (mathPortAsin, VARKA-357 12.6), the same bits on JDK 25; a per-lane Math.asin call, as Spark's code makes, where the port would box or not fit or mathPortAsin is off | exact: fdlibm port emitted as IR; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `acos(x)` | `math` |  | exact: e_acos.c's sequence as IR nodes by default (mathPortAcos, VARKA-357 12.6), the same bits on JDK 25; a per-lane Math.acos call, as Spark's code makes, where the port would box or not fit or mathPortAcos is off | exact: fdlibm port emitted as IR; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `atan(x)` | `math` |  | exact: s_atan.c's sequence as IR nodes by default (mathPortAtan, VARKA-357 12.6), the same bits on JDK 25; a per-lane Math.atan call, as Spark's code makes, where the port would box or not fit or mathPortAtan is off | exact: fdlibm port emitted as IR; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `atan2(x, x2)` | `math` |  | Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make a -0.0 operand +0.0 before the call; by default (mathPortAtan2, VARKA-357 12.6) e_atan2.c's quadrants and its atan as IR nodes, the same bits on JDK 25, the per-lane call where the port would box or not fit or mathPortAtan2 is off; under mathPortDispatch, its general path with Math.atan2 finishing only the zero, infinite and NaN lanes | exact: fdlibm port emitted as IR; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
-| `sec(x)` | `math` |  | 1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine is an infinity and no null | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
-| `csc(x)` | `math` |  | 1 / Math.sin(x): csc(0.0) is +inf and csc(-0.0) -inf | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `sec(x)` | `math` |  | 1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine is an infinity and no null; the cosine is mathPortCos's port by default | exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `csc(x)` | `math` |  | 1 / Math.sin(x): csc(0.0) is +inf and csc(-0.0) -inf; the sine is mathPortSin's port by default | exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `cot(x)` | `math` |  | 1 / Math.tan(x) | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
-| `sin(x) * 2.0D + cos(x2)` | `floatingArithmetic`, `math` |  | the arithmetic around the calls in the kernel | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
-| `sin(i)` | `floatingCast`, `math` |  | the int converted exactly, then the call | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `sin(x) * 2.0D + cos(x2)` | `floatingArithmetic`, `math` |  | the arithmetic around the calls in the kernel; both are the ports by default | exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `sin(i)` | `floatingCast`, `math` |  | the int converted exactly, then the call or, by default, the port | exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `exp(x)` | `math` |  | exact: a per-lane StrictMath.exp call, as Spark's code makes; under mathPortExp, e_exp.c's sequence as IR nodes, the same bits on JDK 25; under mathPortDispatch, its common path with StrictMath.exp finishing only the overflow, underflow, subnormal and non-finite lanes | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `expm1(x)` | `math` |  | exact: a per-lane StrictMath.expm1 call; under mathPortExpm1, s_expm1.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `cbrt(x)` | `math` |  | exact: a per-lane Math.cbrt call, the host's answer as Spark's | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
@@ -1516,7 +1521,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Predicate | Switches | Domain | Notes | Form | 128-bit lanes |
 |---|---|---|---|---|---|
-| `sin(x) < 0.5D` | `predicate`, `math` |  | the call, then the floating compare in Spark's order | exact: per-lane Math call | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `sin(x) < 0.5D` | `predicate`, `math` |  | the call or, by default, the port, then the floating compare in Spark's order | exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 
 #### Hash
 
