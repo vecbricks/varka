@@ -607,10 +607,14 @@ keep their default `true`; AVX-512 hosts and Arm are unchanged. The gate is one 
 `VarkaMathCompiler.intelSinCosPays`, read in `flagged`.
 
 **What moves.** The ports were the one builder of a `TableLookup` in a compiled kernel, so below
-level 3 no kernel holds one: `VarkaMatrixRuns.emissionKey` loses its `NO_GATHER_USE_AVX` class and
-folds levels 0, 1 and 2 into level 2 (three classes: below AVX-512, the unknown level, AVX-512);
-the matrix's `useAVX=0` configuration is gone; `VarkaEmittedBytesSuite` holds levels 0 and 2 to
-the same bytes. `VarkaTableLookup.gatherPays` keeps its AVX2 rule for a hand-built `TableLookup`.
+level 3 no kernel the compiler builds holds one. The matrix still keys level 0 apart from level 2
+(`VarkaMatrixRuns.emissionKey`'s `NO_GATHER_USE_AVX` class is kept, and with it the matrix's
+`useAVX=0` configuration): the emitter still reads the level for a `TableLookup`, and
+`VarkaEmittedBytesSuite` emits the oracle's rows, compiled once at the defaults' unknown level
+where the port is built, at each arm's level, so at 16 lanes level 0 loads a lane at a time where
+level 2 gathers. A first build of this part folded the class away and that suite failed
+(20 December 2026, `useAVX=0 at 16 lanes`); keeping it changes no matrix file.
+`VarkaTableLookup.gatherPays` keeps its AVX2 rule for a hand-built `TableLookup`.
 `VarkaHaversineBenchmark`'s port arms keep the defaults' unknown level, so they measure the port
 ungated and the AVX2 loss stays reproducible there (only a comment changes); `VarkaStackSweepBenchmark` and
 `VarkaHyperbolicPortBenchmark` build the port's IR directly, bypass the compiler's gate and
