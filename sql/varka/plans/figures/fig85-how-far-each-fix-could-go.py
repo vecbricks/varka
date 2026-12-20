@@ -35,7 +35,7 @@ assert m, "lanewise exactness line"
 ROWS = int(m.group(1))
 
 RUNGS = [
-    (before["call"], "Varka, before the fixes", BEFORE, ""),
+    (before["port"], "Varka, before the fixes", BEFORE, ""),
     (d["call"], "first fix", AFTER, ""),
     (d["port"], "first fix + vector atan2", AFTER, ""),
     (d["stripk"], "second fix", STRIP, ""),

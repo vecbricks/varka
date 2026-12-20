@@ -20,15 +20,17 @@ and after the lane-read fix, on each committed host, on the world class (stock i
 at 1.0, higher is better). Every bar is the arm with atan2 in vector code ("port"), Varka's
 default and the family of figure 88; each ratio is Spark's time over the arm's within the same
 file. Every number is the Per Row(ns) column of the host's VarkaHaversineBenchmark results file,
-before and after the fix; the port arm is in every one of them."""
+the port arm is in every one of them."""
 
-from haversine import AFTER, BEFORE, HOST_NAMES, HOSTS, MUTED, NOTES, STOCK, read
+from haversine import AFTER, BEFORE, HOST_NAMES, HOSTS, MUTED, NOTES, STOCK, STRIP_RUNS, read
 from rough import Rough, finish
 
 data = {}
 for label, before, after, lanes in HOSTS:
     b = read(before, lanes=lanes)["world"]
-    a = read(after, lanes=lanes)["world"] if after else None
+    # The after-the-first-fix bar comes from the same run as figure 86 (STRIP_RUNS), so the
+    # figures and Table 1 agree.
+    a = read(STRIP_RUNS[label], lanes=lanes)["world"]
     data[label] = (b, a)
 
 r = Rough(1000, 720, seed=8301)
