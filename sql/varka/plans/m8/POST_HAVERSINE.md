@@ -102,10 +102,9 @@ inside the kernel, one for each lane (Figure 4). Every row matched Spark's bits.
 of one register, but a `Math` call takes one lane out at a time.*
 
 It was slower than Spark on both x86 servers, a 256-bit AVX2 server (AMD EPYC 7763) and a 512-bit
-AVX-512 server (AMD EPYC 9V45), and more so as the vectors got wider. On an Arm server (Neoverse
-N2, 128-bit) it was level. Porting `atan2` to vector code, with the same
-bits, removes one call a lane. The trend with the width is the
-clue.
+AVX-512 server (AMD EPYC 9V45), and more so as the vectors got wider, even with `atan2`, which
+Varka ports to vector code with the same bits, removing one call a lane. On an Arm server
+(Neoverse N2, 128-bit) it was ahead, at 1.19 times as fast. The trend with the width is the clue.
 
 ## Why: the calls waited for each other
 
@@ -128,20 +127,22 @@ Laptop timings are noisy, so they show the mechanism only.
 
 ## The first fix: read every lane from the source
 
-Our code generator now keeps the source vector, reads each lane from it, and writes the results
+With only `atan2` in vector code the first kernel was still slower than Spark: 0.95 times as fast
+on the 7763 (Figure 1). Our code generator now keeps the source vector, reads each lane from it, and writes the results
 into a separate vector, so no call waits for another. The bits do not change, since each lane still
 calls the same function on the same value (Figure 6).
 
 ![Varka's kernel against stock Spark](figures/svg/fig83-three-forms-by-host.svg)
 
-*Figure 6. The first fix turned a loss into a win of about 1.5 times as fast as Spark on both EPYC
-servers and a small one on the Arm server, for points anywhere on Earth.*
+*Figure 6. The first fix took the first kernel from 0.88-0.95 times as fast as Spark to 1.5-1.8
+on the three EPYC setups. The Arm server was already at 1.2 and stays there. Points anywhere
+on Earth, `atan2` in vector code.*
 
 Each comparison is within one run, and runs differ: Spark's own time moves a little between
-figures (for example 106 against 90 ns a row on the 7763).
+figures (for example 60 against 56 ns a row on the 9V45 at 256 bits).
 
-The fix is not haversine's alone: every per-lane call gets it. On the two-lane Arm server it moves
-less, because a two-lane vector has a chain of at most two calls, so there is little to unchain.
+The fix is not haversine's alone: every per-lane call gets it. On the two-lane Arm server it barely
+moves (1.19 to 1.20), because a two-lane vector has a chain of at most two calls, so there is little to unchain.
 
 ## The second fix: calls in loops of their own
 
@@ -164,8 +165,8 @@ loops.*
 
 ![Two fixes, server by server](figures/svg/fig86-two-fixes-by-host.svg)
 
-*Figure 8. Both fixes together reach about 1.8 times as fast as Spark on both EPYC servers and
-about 1.3 on the Arm server.*
+*Figure 8. Both fixes together reach 1.8 to 1.9 times as fast as Spark on the EPYC servers and
+1.5 on the Arm server; `atan2` in vector code in every bar.*
 
 With both fixes Varka is about 1.8 times as fast as Spark on the 7763 and 1.8 to 1.9 on the 9V45.
 These numbers have `atan2` in vector code, Varka's default; the second fix alone gives 1.56 on
@@ -183,8 +184,8 @@ them.
 
 ![How far each fix went](figures/svg/fig85-how-far-each-fix-could-go.svg)
 
-*Figure 9. On the 256-bit server each fix is faster than the last, and only the Vector API's own
-functions (red) go much further, by changing answers.*
+*Figure 9. Nanoseconds a row on the 256-bit server, shorter is faster: each fix beats the last, and
+only the Vector API's own functions (red) go much further, by changing answers.*
 
 What we need is a vector `sin` and `cos` that computes what Spark's do, operation by operation. On
 x86 the JVM's are Intel's library routines, which use only separately rounded adds, subtracts and
@@ -213,16 +214,15 @@ no SVG yet). The exact vector `sin` and `cos` beat the first fix and the hand-wr
 each EPYC server.*
 
 On Arm that version does not apply: HotSpot's `sin` and `cos` there use fused multiply-add instructions,
-which round differently, so the best exact form stays the second fix, 1.28 times as fast as Spark in Table 1. A later Arm
-run with `atan2` in vector code measured about 1.5 times (OWED until its file is on master).
+which round differently, so the best exact form stays the second fix, 1.46 times as fast as Spark in Table 1.
 
 ## What this means for your queries
 
 Haversine is not special. Varka fuses twenty-six math functions, each returning Spark's answer
 bit for bit: `sin`, `cos`, `tan`, `sec`, `csc`, `cot`, `asin`, `acos`, `atan`, `atan2`, `sinh`,
 `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `exp`, `expm1`, `cbrt`, `ln`, `log`, `log10`, `log1p`,
-`log2`, `pow` and `hypot`. The JDK has no exact vector form of these, so each runs as a call inside
-vector code. A projection full of them gains the most, because the fixes live in the code
+`log2`, `pow` and `hypot`. The JDK has no exact vector form of these, so most run as a call inside
+vector code; `asin`, `acos`, `atan`, `atan2` and `hypot` are already ports in vector code. A projection full of them gains the most, because the fixes live in the code
 generator and apply to every such call. The lesson: vector code is only as fast as the scalar work it
 cannot vectorize, so keep that work independent and out of the vector loop.
 
@@ -258,21 +258,20 @@ tests each column for null; the excerpt drops those tests.
 | EPYC 7763 | 90.2 | 62.2 (1.45) | 61.2 (1.47) | 57.9 (1.56) | 51.3 (1.76) |
 | EPYC 9V45, 256-bit | 57.2 | 39.9 (1.43) | 34.1 (1.68) | 30.6 (1.87) | 31.6 (1.81) |
 | EPYC 9V45, 512-bit | 69.5 | 45.1 (1.54) | 39.1 (1.78) | 36.8 (1.89) | 36.4 (1.91) |
-| Neoverse N2 | 84.1 | 75.3 (1.12) | 69.9 (1.20) | 65.7 (1.28) | not run |
+| Neoverse N2 | 83.4 | 74.7 (1.12) | 69.4 (1.20) | 64.4 (1.30) | 57.1 (1.46) |
 
 *Table 1. Points anywhere on Earth; one run for each server, every column from it. In the same runs
 the hand-written loops of the second fix read 48.5 ns on the 7763, 29.6 on the 9V45 at 256 bits and
 36.2 at 512 bits, and the Vector API's inexact functions 23.9, 14.4 and 6.5, their rows off by up to
-2 steps in the last binary place of the result at 256 bits and 6 at 512. The Neoverse N2 row is an earlier run, from
-before the second fix could be combined with `atan2` in vector code.*
+2 steps in the last binary place of the result at 256 bits and 6 at 512.*
 
 | Figure or table | Runs | Commit |
 |---|---|---|
-| Before the first fix (Figure 6 and Figure 8 "before" bars, Figure 9 first bar) | 49104401035 (7763), 49104424465 (9V45, 512 bits), 49104443857 (9V45, 256 bits), 49104464754 (Neoverse N2) | `7497070cc52` |
+| Before the first fix (Figure 6 and Figure 8 first-kernel bars, Figure 9 first bar) | 49104401035 (7763), 49104424465 (9V45, 512 bits), 49104443857 (9V45, 256 bits), 49104464754 (Neoverse N2) | `7497070cc52` |
 | After the first fix (Figure 6) | 49459922388, 49459926992, 49459931218 | master after the fix merged, `d4ea0ffd732` |
 | After the first fix, Neoverse N2 (Figure 6) | 49664821704 | `af301c3a42f` |
 | Table 1, Figures 8 and 9 | 49860826986 (7763), 49915482553 (9V45, 256 bits), 49906255482 (9V45, 512 bits) | `8bf94850b76` (7763), `76865295e64` (9V45) |
-| Table 1, Neoverse N2 row | 49674702780 | the pull request that added the second fix |
+| Table 1 and Figure 8, Neoverse N2 row | 50004465741 | `a74b46b679d` |
 | Not used | 49466540178, a Neoverse V3 run of the same class, committed as `arm-2` | |
 | Java excerpt | `debugCodegen()` of the same expression on a separate vanilla Spark 5.0.0-SNAPSHOT build | `d95f1e070bc` |
 | Laptop probe | `results/VARKA-789-chained-lane-calls.md` | |
@@ -285,8 +284,5 @@ before the second fix could be combined with `atan2` in vector code.*
   on the three EPYC hosts, which also refreshes Table 1 and Figures 6, 8 and 9.
 - The `atan2` remark rests on scratch runs (109 against 107 ms at 256 bits on the 9V45, 274 against
   205 on the 7763).
-- The Neoverse N2 numbers (57 ns a row against 58 for the hand-written loops and 83 for Spark,
-  1.46 times as fast) are in PR #2254's results file; quote them with their run once it is on
-  master, and Figure 8 gains the N2's `atan2` bar.
 - The exact vector `sin` and `cos` (`mathPortSin`, `mathPortCos`) stay off by default until
   the measurements land.]

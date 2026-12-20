@@ -15,56 +15,63 @@
 # limitations under the License.
 #
 
-"""Figure 86: the two fixes on each committed host - Varka's kernel before the lane-read fix (the
-earlier run), then, from one later run of the host, the kernel after it, under the second fix
-(the calls in loops of their own, stripCalls) and under the second fix with atan2 as vector code,
-Varka's default; each bar its time a row over stock Spark's in its own run, on the world class
-(stock is the line at 1). Every number is the Per Row(ns) column of a committed
-VarkaHaversineBenchmark results file. No nanoseconds are drawn: the bars come from two runs, and
-a 9V45 runner's speed differs between runs, so only each run's ratio to its own Spark compares."""
+"""Figure 86: the two fixes on each committed host - how many times as fast as stock Spark Varka's
+first kernel ran (the earlier run), then, from one later run of the host, the kernel after the
+first fix and after the second fix (the calls in loops of their own, stripCalls); every bar is
+the arm with atan2 in vector code ("port", "stripp"), Varka's default and the family of figure
+88, and every host's file has it. Each bar is Spark's time over the arm's in its own run, on the
+world class (stock is the dashed line at 1.0, higher is better). Every number is the Per Row(ns)
+column of a committed VarkaHaversineBenchmark results file. No nanoseconds are drawn: the bars
+come from two runs, and a 9V45 runner's speed differs between runs, so only each run's ratio to
+its own Spark compares."""
 
-from haversine import AFTER, BEFORE, HOSTS, MUTED, STOCK, STRIP, STRIP_RUNS, read
+from haversine import AFTER, BEFORE, HOST_NAMES, HOSTS, MUTED, STOCK, STRIP, STRIP_RUNS, read
 from rough import Rough, finish
 
-r = Rough(1000, 700, seed=8601)
+r = Rough(1000, 720, seed=8601)
 r.text(40, 44, "Two fixes, server by server", size=36)
 r.text(
     40,
     84,
-    "time a row, stock Spark = 1 in each run; same bits on every row; lower is faster",
+    "times as fast as Spark on each server; 1.0 = Spark in each run, higher is better",
     size=22,
     color=STOCK,
 )
+# The colours name the bars, since three names do not fit under bars this narrow.
+for x, name, colour in (
+    (40, "first kernel", BEFORE),
+    (270, "after the first fix", AFTER),
+    (570, "after the second fix", STRIP),
+):
+    r.rect(x, 112, 22, 22, color=colour, width=2.4)
+    r.text(x + 32, 132, name, size=21, color=colour)
 
-BASE = 560
-SCALE = 270
+BASE = 580
+SCALE = 200
 yone = BASE - SCALE
 r.line(60, BASE, 960, BASE, color=STOCK, width=1.4)
 r.line(60, yone, 960, yone, color=STOCK, width=2.0, dash="8 6")
-r.text(960, yone - 70, "stock Spark = 1", size=20, anchor="end", color=STOCK)
-r.arrow(950, yone - 56, 950, yone - 6, color=STOCK, width=1.4)
 
 for g, (label, before, _, lanes) in enumerate(HOSTS):
     b = read(before, lanes=lanes)["world"]
     d = read(STRIP_RUNS[label], lanes=lanes)["world"]
     bars = [
-        ("before", BEFORE, b["call"] / b["stock"]),
-        ("fix 1", AFTER, d["call"] / d["stock"]),
-        ("fix 2", STRIP, d["stripk"] / d["stock"]),
+        (BEFORE, b["stock"] / b["port"]),
+        (AFTER, d["stock"] / d["port"]),
+        (STRIP, d["stock"] / d["stripp"]),
     ]
-    if "stripp" in d:
-        bars.append(("+atan2", STRIP, d["stripp"] / d["stock"]))
     x0 = 70 + g * 225
-    for i, (name, colour, ratio) in enumerate(bars):
+    for i, (colour, ratio) in enumerate(bars):
         h = ratio * SCALE
-        x = x0 + i * 50
-        r.rect(x, BASE - h, 44, h, color=colour, width=2.4)
+        x = x0 + i * 62
+        r.rect(x, BASE - h, 54, h, color=colour, width=2.4)
         # A label that would sit on the stock line goes just inside its bar's top instead.
-        y = BASE - h - 18 if abs(BASE - h - 18 - yone) > 14 else BASE - h + 22
-        r.text(x + 22, y, "%.2f" % ratio, size=19, anchor="middle", color=colour)
-        r.text(x + 22, BASE + 24, name, size=15, anchor="middle", color=colour)
-    if "stripp" not in d:
-        r.text(x0 + 172, BASE - 18, "not run", size=14, anchor="middle", color=MUTED)
-    r.text(x0 + 97, BASE + 64, label, size=21, anchor="middle", color=STOCK)
-    r.text(x0 + 97, BASE + 90, "%d lanes" % lanes, size=17, anchor="middle", color=MUTED)
+        y = BASE - h - 14
+        if abs(y - 6 - yone) < 18:
+            y = BASE - h + 26
+        r.text(x + 27, y, "%.2f" % ratio, size=21, anchor="middle", color=colour)
+    cx = x0 + 89
+    r.text(cx, BASE + 36, HOST_NAMES[label][0], size=21, anchor="middle", color=STOCK)
+    r.text(cx, BASE + 60, HOST_NAMES[label][1], size=21, anchor="middle", color=STOCK)
+    r.text(cx, BASE + 86, "%d lanes" % lanes, size=17, anchor="middle", color=MUTED)
 finish(r, "fig86-two-fixes-by-host")

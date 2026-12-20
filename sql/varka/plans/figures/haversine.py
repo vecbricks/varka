@@ -38,13 +38,12 @@ MUTED = "#5c5f66"  # a reference that is not Varka's kernel, and notes
 
 # The one run of each host of HOSTS that times the lane form and the strip side by side, so
 # figure 86 draws every bar after "before" from it: row 784b's runs on the EPYC hosts, with the
-# strip of atan2 as vector code; on the Neoverse N2 the run of the pull request that added
-# stripCalls, before the strip took atan2's vector form (no "stripp" arm there).
+# strip of atan2 as vector code; on the Neoverse N2 row 784c's run, which has that arm too.
 STRIP_RUNS = {
     "EPYC 7763": "epyc7763-784b",
     "EPYC 9V45, 256-bit": "epyc9v45-256bit-784b",
     "EPYC 9V45, 512-bit": "epyc9v45-784b",
-    "Arm Neoverse N2": "arm-4",
+    "Arm Neoverse N2": "arm-784c",
 }
 
 # host label, file stem before the fix, file stem after it (None: no run after), lanes: from
@@ -55,6 +54,14 @@ HOSTS = [
     ("EPYC 9V45, 512-bit", "epyc9v45", "epyc9v45-2", 8),
     ("Arm Neoverse N2", "arm", "arm-3", 2),
 ]
+
+# How figures 83 and 86 name a host: its property first, the chip second.
+HOST_NAMES = {
+    "EPYC 7763": ("256-bit AVX2", "(EPYC 7763)"),
+    "EPYC 9V45, 256-bit": ("256-bit (AVX-512 CPU)", "(EPYC 9V45)"),
+    "EPYC 9V45, 512-bit": ("512-bit AVX-512", "(EPYC 9V45)"),
+    "Arm Neoverse N2": ("128-bit Arm", "(Neoverse N2)"),
+}
 
 # A host whose two runs drew different cores: said under its label in figure 83. None now: the
 # Arm pair is one Neoverse N2 before and after (arm-2 is a V3 run, kept but not drawn).
