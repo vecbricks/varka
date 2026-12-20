@@ -99,3 +99,5 @@ its owed items are gone. Owed, in the draft's `[OWED]` line: the rerun on master
 Done when: published; every number from a committed file; the `[OWED]` markers resolved by the
 rerun on master after row 774 merges (three EPYC hosts, `-774` files, which draw fig87) and by
 #2254's Arm file on master; the address recorded in row 782.
+
+*20 December 2026:* rewritten for experienced Spark users by the owner's request; outline and cold read in the lead's scratch.
