@@ -411,6 +411,24 @@ level 3 (AVX512DQ), where `dt / x` and `dt * x` fuse, and the benchmark classes 
 sections by what the session's compile does (`fusesQuotient`), `WHOLE` there and `NONE` on the
 7763. Its `dt / x` and `dt * x` readings decide whether 798a declines them at level 3.
 
+**The 128-bit runs' reading (20 December 2026).** All three ran at `-XX:MaxVectorSize=16`:
+`VarkaFloatingArithmeticBaselineBenchmark` on an EPYC 7763 (run 50582106559) and on an EPYC 9V45
+(run 50582121595, committed as `-runner-epyc9v45-128bit-`), and `VarkaFloatingCastBaselineBenchmark`
+on an EPYC 7763 (run 50582114234). The 7763 files replace the 19 December ones, as this section
+says.
+- On the 7763 every prediction holds. `signum(x)` reads 1.0X at both densities, against 0.2X. So do
+  `ym * x` (0.7X and 0.6X before) and `dt / x` (0.2X and 0.1X before, now `NONE`). `DOUBLE x / y,
+  ANSI` reads 1.7X dense, against 1.9X, and `CAST(x AS INT), ANSI` reads 1.0X with nulls, against
+  0.7X. `DOUBLE x / y, LEGACY` reads 1.7X dense, against 2.1X. 798a does not touch that form, so
+  this is read as runner variance; no other section moved by more than 0.6X.
+- On the 9V45 the session resolves level 3 and `dt / x` fuses whole. It reads **0.4X** at both
+  densities (83.8 and 96.5 ns a row against the row path's 33.2 and about 38). By the owner's answer
+  36(a) of 20 December 2026, 798a merges with this reading, and a follow-up part, 798b, declines
+  `dt / x` at level 3 at two lanes with its own measured run. `signum(x)` (0.9X, 1.0X) and `ym * x`
+  (1.0X) are at par there.
+- The class has no `dt * x` section, so that half of answer 25(a) is unmeasured. 798b adds the
+  section.
+
 **What the sweep of the 128-bit EPYC 7763 files found** (reading only: every file of `git ls-files
 'sql/*/benchmarks/*epyc7763*128bit*results.txt'` was scanned for "varka on" at 1.12X or less; the
 catalyst microbenchmarks have no row-path arm and were not read). The files that note "fuses whole"

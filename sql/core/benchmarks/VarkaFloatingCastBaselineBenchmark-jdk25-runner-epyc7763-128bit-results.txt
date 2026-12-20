@@ -1,10 +1,8 @@
 INT CAST(i AS DOUBLE), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
 DOUBLE CAST(w AS INT), LEGACY, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
-DOUBLE CAST(x AS INT), ANSI, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
 DOUBLE CAST(x AS FLOAT), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
 INT CAST(i AS DOUBLE), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
 DOUBLE CAST(w AS INT), LEGACY, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
-DOUBLE CAST(x AS INT), ANSI, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
 DOUBLE CAST(x AS FLOAT), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
 ================================================================================================
 BIGINT CAST(l AS FLOAT), no nulls
@@ -14,8 +12,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 BIGINT CAST(l AS FLOAT), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                   89             97          10         22.4          44.6       1.0X
-varka on                                                                     87             94           6         22.9          43.7       1.0X
+spark row path (varka off)                                                   90             98           7         22.3          44.9       1.0X
+varka on                                                                     81             87           4         24.6          40.6       1.1X
 
 
 ================================================================================================
@@ -26,8 +24,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 BIGINT CAST(l AS DOUBLE), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                    79             86           4         25.4          39.4       1.0X
-varka on                                                                      78             83           9         25.8          38.8       1.0X
+spark row path (varka off)                                                    78             84           6         25.7          38.8       1.0X
+varka on                                                                      78             82           3         25.7          39.0       1.0X
 
 
 ================================================================================================
@@ -38,8 +36,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 INT CAST(i AS DOUBLE), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                 77             81           4         26.0          38.5       1.0X
-varka on                                                                   20             26           6        101.5           9.8       3.9X
+spark row path (varka off)                                                 81             84           3         24.8          40.3       1.0X
+varka on                                                                   18             24           6        108.5           9.2       4.4X
 
 
 ================================================================================================
@@ -50,8 +48,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE CAST(w AS INT), LEGACY, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                         89             93           3         22.4          44.7       1.0X
-varka on                                                                           18             22           6        109.9           9.1       4.9X
+spark row path (varka off)                                                         90             93           2         22.1          45.2       1.0X
+varka on                                                                           16             20           4        122.4           8.2       5.5X
 
 
 ================================================================================================
@@ -62,8 +60,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE CAST(x AS INT), ANSI, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                       85             89           3         23.4          42.6       1.0X
-varka on                                                                         89            109          18         22.6          44.3       1.0X
+spark row path (varka off)                                                       84             87           2         23.8          41.9       1.0X
+varka on                                                                         84             86           2         23.9          41.9       1.0X
 
 
 ================================================================================================
@@ -74,8 +72,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE try_cast(w AS BIGINT), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -----------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                       267            271           4          7.5         133.6       1.0X
-varka on                                                                         266            270           4          7.5         133.1       1.0X
+spark row path (varka off)                                                       266            276           5          7.5         132.9       1.0X
+varka on                                                                         270            273           2          7.4         134.9       1.0X
 
 
 ================================================================================================
@@ -86,8 +84,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE CAST(x AS FLOAT), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                   85             89           3         23.5          42.5       1.0X
-varka on                                                                     16             21           5        128.1           7.8       5.4X
+spark row path (varka off)                                                   82             84           2         24.3          41.2       1.0X
+varka on                                                                     14             17           5        147.0           6.8       6.1X
 
 
 ================================================================================================
@@ -98,8 +96,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE filter coalesce(CAST(x AS BOOLEAN), false), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                             79             80           2         25.5          39.3       1.0X
-varka on                                                                                               78             86           6         25.6          39.1       1.0X
+spark row path (varka off)                                                                             77             80           2         25.8          38.7       1.0X
+varka on                                                                                               78             80           2         25.6          39.1       1.0X
 
 
 ================================================================================================
@@ -110,8 +108,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE time_from_seconds(s), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                       87             93           6         23.1          43.3       1.0X
-varka on                                                                         86             91           5         23.3          42.9       1.0X
+spark row path (varka off)                                                       85             87           2         23.5          42.6       1.0X
+varka on                                                                         86             88           3         23.3          42.9       1.0X
 
 
 ================================================================================================
@@ -122,8 +120,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 BIGINT CAST(l AS FLOAT), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -----------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                              84             89           5         23.7          42.1       1.0X
-varka on                                                                                84             89           5         23.7          42.2       1.0X
+spark row path (varka off)                                                              84             87           2         23.9          41.8       1.0X
+varka on                                                                                85             88           2         23.5          42.5       1.0X
 
 
 ================================================================================================
@@ -134,8 +132,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 BIGINT CAST(l AS DOUBLE), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                               81             85           4         24.8          40.4       1.0X
-varka on                                                                                 81             87           7         24.6          40.6       1.0X
+spark row path (varka off)                                                               81             84           4         24.7          40.5       1.0X
+varka on                                                                                 81             85           5         24.6          40.6       1.0X
 
 
 ================================================================================================
@@ -146,8 +144,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 INT CAST(i AS DOUBLE), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                            81             85           4         24.8          40.3       1.0X
-varka on                                                                              13             16           4        158.1           6.3       6.4X
+spark row path (varka off)                                                            83             89          23         24.2          41.4       1.0X
+varka on                                                                              12             16           5        166.3           6.0       6.9X
 
 
 ================================================================================================
@@ -158,8 +156,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE CAST(w AS INT), LEGACY, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                    88             92           5         22.9          43.8       1.0X
-varka on                                                                                      14             19           5        147.6           6.8       6.5X
+spark row path (varka off)                                                                    88             90           2         22.7          44.1       1.0X
+varka on                                                                                      13             17           5        148.8           6.7       6.6X
 
 
 ================================================================================================
@@ -170,8 +168,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE CAST(x AS INT), ANSI, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                  83             87           4         24.0          41.7       1.0X
-varka on                                                                                   126            134          11         15.8          63.1       0.7X
+spark row path (varka off)                                                                  84             86           3         23.9          41.8       1.0X
+varka on                                                                                    82             84           1         24.4          41.0       1.0X
 
 
 ================================================================================================
@@ -182,8 +180,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE try_cast(w AS BIGINT), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                  269            272           5          7.4         134.4       1.0X
-varka on                                                                                    267            270           3          7.5         133.7       1.0X
+spark row path (varka off)                                                                  272            276           5          7.3         136.2       1.0X
+varka on                                                                                    269            275           4          7.4         134.6       1.0X
 
 
 ================================================================================================
@@ -194,8 +192,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE CAST(x AS FLOAT), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -----------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                              83             85           3         24.2          41.3       1.0X
-varka on                                                                                13             16           4        155.5           6.4       6.4X
+spark row path (varka off)                                                              82             84           2         24.4          41.0       1.0X
+varka on                                                                                11             13           3        176.5           5.7       7.2X
 
 
 ================================================================================================
@@ -206,8 +204,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE filter coalesce(CAST(x AS BOOLEAN), false), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                                        70             75           5         28.5          35.1       1.0X
-varka on                                                                                                          71             76           6         28.3          35.4       1.0X
+spark row path (varka off)                                                                                        70             72           2         28.5          35.1       1.0X
+varka on                                                                                                          72             74           2         27.7          36.1       1.0X
 
 
 ================================================================================================
@@ -218,7 +216,7 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DOUBLE time_from_seconds(s), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                  82             87           4         24.2          41.2       1.0X
-varka on                                                                                    85             88           4         23.6          42.5       1.0X
+spark row path (varka off)                                                                  85             87           4         23.6          42.3       1.0X
+varka on                                                                                    83             86           2         24.0          41.7       1.0X
 
 

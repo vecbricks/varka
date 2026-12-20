@@ -1,0 +1,256 @@
+DOUBLE x / y, LEGACY, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE x / y, ANSI, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE x / 3.0D, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE try_divide(x, y), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE sqrt(abs(x)), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE -x, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE degrees(x), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+day-time interval dt / x, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE x / y, LEGACY, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE x / y, ANSI, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE x / 3.0D, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE try_divide(x, y), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE sqrt(abs(x)), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE -x, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE degrees(x), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+day-time interval dt / x, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+================================================================================================
+DOUBLE x / y, LEGACY, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE x / y, LEGACY, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                66             71           5         30.1          33.2       1.0X
+varka on                                                                  37             44           8         54.0          18.5       1.8X
+
+
+================================================================================================
+DOUBLE x / y, ANSI, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE x / y, ANSI, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                              61             64           2         32.8          30.5       1.0X
+varka on                                                                34             38           4         58.9          17.0       1.8X
+
+
+================================================================================================
+DOUBLE x / 3.0D, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE x / 3.0D, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                           47             49           2         43.0          23.3       1.0X
+varka on                                                             17             21           4        120.7           8.3       2.8X
+
+
+================================================================================================
+DOUBLE try_divide(x, y), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE try_divide(x, y), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                   57             59           2         35.0          28.6       1.0X
+varka on                                                                     28             32           4         71.0          14.1       2.0X
+
+
+================================================================================================
+DOUBLE sqrt(abs(x)), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE sqrt(abs(x)), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                               45             47           2         44.5          22.5       1.0X
+varka on                                                                 14             19           4        142.3           7.0       3.2X
+
+
+================================================================================================
+DOUBLE -x, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE -x, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                     43             47           4         46.1          21.7       1.0X
+varka on                                                       12             17           4        168.4           5.9       3.6X
+
+
+================================================================================================
+DOUBLE signum(x), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE signum(x), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                            39             46           6         51.0          19.6       1.0X
+varka on                                                              43             46           4         46.5          21.5       0.9X
+
+
+================================================================================================
+DOUBLE degrees(x), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE degrees(x), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                             43             48           4         46.0          21.7       1.0X
+varka on                                                               11             16           5        181.4           5.5       3.9X
+
+
+================================================================================================
+year-month interval ym * x, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+year-month interval ym * x, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                      61             64           4         33.0          30.3       1.0X
+varka on                                                                        58             62           4         34.3          29.1       1.0X
+
+
+================================================================================================
+day-time interval dt / x, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+day-time interval dt / x, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                    71             75           6         28.0          35.7       1.0X
+varka on                                                                     168            175          11         11.9          83.8       0.4X
+
+
+================================================================================================
+DOUBLE x / y, LEGACY, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE x / y, LEGACY, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                           60             64           4         33.2          30.1       1.0X
+varka on                                                                             27             28           2         74.5          13.4       2.2X
+
+
+================================================================================================
+DOUBLE x / y, ANSI, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE x / y, ANSI, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                         60             63           3         33.4          29.9       1.0X
+varka on                                                                           50             52           1         40.2          24.9       1.2X
+
+
+================================================================================================
+DOUBLE x / 3.0D, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE x / 3.0D, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                      44             49           4         45.2          22.1       1.0X
+varka on                                                                        11             16           4        180.4           5.5       4.0X
+
+
+================================================================================================
+DOUBLE try_divide(x, y), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE try_divide(x, y), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                              61             64           2         32.9          30.4       1.0X
+varka on                                                                                27             28           2         75.4          13.3       2.3X
+
+
+================================================================================================
+DOUBLE sqrt(abs(x)), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE sqrt(abs(x)), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                          47             49           3         42.9          23.3       1.0X
+varka on                                                                            10             14           5        208.1           4.8       4.8X
+
+
+================================================================================================
+DOUBLE -x, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE -x, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                43             48           4         46.4          21.6       1.0X
+varka on                                                                   8             10           3        259.7           3.9       5.6X
+
+
+================================================================================================
+DOUBLE signum(x), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE signum(x), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                       45             49           3         44.1          22.7       1.0X
+varka on                                                                         46             50           4         43.5          23.0       1.0X
+
+
+================================================================================================
+DOUBLE degrees(x), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+DOUBLE degrees(x), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                        43             48           6         46.5          21.5       1.0X
+varka on                                                                           8             12           3        237.9           4.2       5.1X
+
+
+================================================================================================
+year-month interval ym * x, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+year-month interval ym * x, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                 72             75           3         28.0          35.8       1.0X
+varka on                                                                                   73             75           3         27.6          36.3       1.0X
+
+
+================================================================================================
+day-time interval dt / x, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+day-time interval dt / x, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                               70             72           3         28.5          35.1       1.0X
+varka on                                                                                193            197           3         10.4          96.5       0.4X
+
+
