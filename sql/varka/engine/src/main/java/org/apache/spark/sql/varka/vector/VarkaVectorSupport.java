@@ -17,10 +17,10 @@
 
 package org.apache.spark.sql.varka.vector;
 
+import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
-import java.util.Arrays;
 
 import jdk.incubator.vector.VectorMask;
 
@@ -898,27 +898,32 @@ public final class VarkaVectorSupport {
 
   /**
    * The 8 KB pages {@link #zeroAddr} and {@link #setValidAddr} copy from (a copy is one page at
-   * most): heap segments built once, so a call allocates nothing. Not a
-   * word-store loop: that lost 2x to 25x to master's {@code fill} (VARKA-795 3.6), as a fill and
-   * a copy are bulk operations (JDK 25's {@code setMemory0} and {@code copyMemory0}, both C2
-   * intrinsics) and a loop is not. The all-memory segment has no size to {@code fill}, and a
+   * most): native memory from the global arena, allocated once, so a call allocates nothing. Not
+   * a word-store loop: that lost 2x to 25x to master's {@code fill} (VARKA-795 3.6), as a fill
+   * and a copy are bulk operations (JDK 25's {@code setMemory0} and {@code copyMemory0}, both
+   * C2 intrinsics) and a loop is not. The all-memory segment has no size to {@code fill}, and a
    * slice of it allocates, so the form with no object is the static
-   * {@code MemorySegment.copy(src, srcOff, dst, dstOff, n)}, as in {@code copyValidityAddr}.
+   * {@code MemorySegment.copy(src, srcOff, dst, dstOff, n)}, as in {@code copyValidityAddr}. The
+   * pages are native, not heap arrays, so that source and destination are both raw addresses
+   * with a null base: a heap source's base may not be a constant C2 can see, and the copy
+   * then likely touches all of memory (VARKA-795 3.6, "The second reading").
    */
   static final int BULK_PAGE_BYTES = 8192;
 
-  private static final MemorySegment ZERO_PAGE = MemorySegment.ofArray(new byte[BULK_PAGE_BYTES]);
-  private static final MemorySegment ONES_PAGE = onesPage();
+  /** The address of a native page of zeros ({@code allocate} zeroes it). */
+  private static final long ZERO_PAGE = Arena.global().allocate(BULK_PAGE_BYTES, 64L).address();
+  /** The address of a native page of 0xFF bytes. */
+  private static final long ONES_PAGE = onesPage();
 
-  private static MemorySegment onesPage() {
-    byte[] ones = new byte[BULK_PAGE_BYTES];
-    Arrays.fill(ones, (byte) 0xFF);
-    return MemorySegment.ofArray(ones);
+  private static long onesPage() {
+    MemorySegment ones = Arena.global().allocate(BULK_PAGE_BYTES, 64L);
+    ones.fill((byte) 0xFF);
+    return ones.address();
   }
 
-  private static void fillFromPage(MemorySegment page, long addr, long bytes) {
+  private static void fillFromPage(long page, long addr, long bytes) {
     for (long done = 0; done < bytes; done += BULK_PAGE_BYTES) {
-      MemorySegment.copy(page, 0L, AllMemory.SEGMENT, addr + done,
+      MemorySegment.copy(AllMemory.SEGMENT, page, AllMemory.SEGMENT, addr + done,
           Math.min(BULK_PAGE_BYTES, bytes - done));
     }
   }

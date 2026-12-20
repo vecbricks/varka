@@ -285,6 +285,25 @@ or of 0xFF with the static `MemorySegment.copy`, which allocates nothing (no `as
 `reinterpret`) and ends in `copyMemory0`, as the copy forms that read 1.01 to 1.29 do. The tail
 byte and byte count are as before; the rule above applies to the rerun.
 
+**The second reading (20 December 2026).** Run on an EPYC 7763 (branch head 9e831d1008f against
+master's baseline; rates, plus is faster), every section was faster: zeroed validity +16 to
++210%, by words +19 to +71%, copy, and, or +3 to +23%, `zeroBitOutputData` +31 to +77%. The
+all-valid fill (`PLAN_FILL`, `setValidAddr`) was not: -5%, -20%, -18% at 256 bits and -9%, -20%,
+-30% at 128 bits (4096, 4061, 65501 rows a call), past the 10% of the rule. Likely cause, from
+JDK 25: master's fill is `asSlice(...).fill`, which ends in `UNSAFE.setMemory` and C2's
+`inline_unsafe_setMemory` (`library_call.cpp`), a write-only stub call with a narrow memory
+effect when the destination is a raw address; ours copies from an 8 KB heap array, and
+`inline_unsafe_copyMemory` gives a copy a narrow effect only if neither side `has_wide_mem`: a
+heap source whose base C2 cannot type as a primitive array counts as wide, so the call is a
+barrier on all memory, and the copy also reads what a fill does not. The zero form still won
+as master's `zero` pays more than that. **The change:** the two pages are native memory from
+`Arena.global()` and `fillFromPage` copies native to native through `AllMemory.SEGMENT`, as
+`copyValidityAddr` does (+3 to +23%); both bases are then null. `zeroAddr` takes the same pages
+(a narrower memory effect cannot cost it). Still no per-call object. This is from reading, not
+a run: the hold benchmark is the test, and if the fill is still past 10% the next form is
+`Platform.setMemory` (the bulk set itself) behind a decision on its use. 795b1 built on
+`varka-795b1`.
+
 ## 4. Files
 
 | file | what |
