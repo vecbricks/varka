@@ -1,4 +1,4 @@
-# Our vector kernel lost to Spark's row loop, then won
+# Faster Spark math with the same answers: why our SIMD code lost first
 
 We compiled a query people really run, the great-circle distance between two points, into SIMD
 code that works on several rows at once. The first version was slower than the plain Java that
