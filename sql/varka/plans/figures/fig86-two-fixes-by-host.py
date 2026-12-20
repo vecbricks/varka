@@ -18,8 +18,8 @@
 """Figure 86: the two fixes on each committed host - how many times as fast as stock Spark Varka's
 first kernel ran (the earlier run), then, from one later run of the host, the kernel after the
 first fix and after the second fix (the calls in loops of their own, stripCalls); every bar is
-the arm with atan2 in vector code ("port", "stripp"), Varka's default and the family of figure
-88, and every host's file has it. Each bar is Spark's time over the arm's in its own run, on the
+the arm with atan2 in vector code ("port", "stripp"), Varka's form for this query on AVX2,
+and every host's file has it. Each bar is Spark's time over the arm's in its own run, on the
 world class (stock is the dashed line at 1.0, higher is better). Every number is the Per Row(ns)
 column of a committed VarkaHaversineBenchmark results file. No nanoseconds are drawn: the bars
 come from two runs, and a 9V45 runner's speed differs between runs, so only each run's ratio to

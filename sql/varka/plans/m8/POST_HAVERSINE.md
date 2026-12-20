@@ -166,9 +166,10 @@ loops.*
 Arm server; `atan2` in vector code in every bar.*
 
 With both fixes Varka is about 1.8 times as fast as Spark on the 7763 and 1.8 to 1.9 on the 9V45.
-These numbers have `atan2` in vector code, Varka's default; the second fix alone gives 1.56 on
-the 7763 (Table 1). Plain Java loops of the same `Math` calls take 48.5 ns a row there, against
-the generated form's 51.3.
+These numbers have `atan2` in vector code, as Varka builds this query on an AVX2-only server;
+with `atan2` a call the second fix gives 1.56 on the 7763 (Table 1). On an AVX-512 server
+Varka's default is the third step below. Plain Java loops of the same `Math` calls take 48.5 ns
+a row on the 7763, against the generated form's 51.3.
 
 ## The third step: Math's own sin and cos in vector code
 
@@ -211,7 +212,8 @@ Haversine is not special: Varka fuses twenty-six math functions, each returning 
 bit for bit: `sin`, `cos`, `tan`, `sec`, `csc`, `cot`, `asin`, `acos`, `atan`, `atan2`, `sinh`,
 `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `exp`, `expm1`, `cbrt`, `ln`, `log`, `log10`, `log1p`,
 `log2`, `pow` and `hypot`. The JDK has no exact vector form of these, so most run as a call inside
-vector code; `asin`, `acos`, `atan`, `atan2` and `hypot` are already in vector code. A projection
+vector code; `asin`, `acos`, `atan`, `atan2` and `hypot`, and on AVX-512 servers `sin` and
+`cos`, are already in vector code. A projection
 full of them gains the most, because the fixes live in the code generator and apply to every such
 call. The lesson: vector code is only as fast as the scalar work it cannot vectorize, so keep that
 work independent and out of the vector loop.
