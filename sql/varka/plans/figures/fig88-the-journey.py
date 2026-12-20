@@ -20,7 +20,8 @@ Spark the projection ran with Varka's first vector kernel, after the first fix, 
 second fix; Spark is 1.0 and higher is better. Every number is the Per Row(ns) column of a
 committed VarkaHaversineBenchmark results file, world class, as the post's Table 1 reads them:
 the first kernel from the run before the first fix (epyc7763), the first and second fix from run
-epyc7763-784b (Table 1's 62.2 and 57.9 ns); each ratio is within its own run, Spark's time over
+epyc7763-784b (Table 1's 61.2 and 51.3 ns); every bar is the arm with atan2 in vector code,
+Varka's default, as the post's headline; each ratio is within its own run, Spark's time over
 the arm's. The last bar, the exact vector sin and cos, is not measured yet and stays empty."""
 
 from haversine import AFTER, BEFORE, STOCK, STRIP, read
@@ -31,9 +32,9 @@ before = read("epyc7763", lanes=4)["world"]
 later = read("epyc7763-784b", lanes=4)["world"]
 bars = [
     ("Spark", STOCK, 1.0),
-    ("our first\nvector kernel", BEFORE, before["stock"] / before["call"]),
-    ("after the\nfirst fix", AFTER, later["stock"] / later["call"]),
-    ("after the\nsecond fix", STRIP, later["stock"] / later["stripk"]),
+    ("our first\nvector kernel", BEFORE, before["stock"] / before["port"]),
+    ("after the\nfirst fix", AFTER, later["stock"] / later["port"]),
+    ("after the\nsecond fix", STRIP, later["stock"] / later["stripp"]),
 ]
 assert bars[1][2] < 1.0 < bars[2][2] < bars[3][2]
 
