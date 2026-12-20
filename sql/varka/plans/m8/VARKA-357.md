@@ -1654,7 +1654,9 @@ call arm (`Varka kernel, the port inline` against `Varka kernel, the per-lane ca
    conditions over the medians of `VarkaStackSweepBenchmark`'s two 256-bit files, which carry
    `sin` and `cos` arms on the three classes (`VarkaHyperbolicPortBenchmark.sinCosRuleInputs()`).
    Not decided yet: part 774d builds the flags on ahead of those runs, in its own commit, which
-   they confirm or drop (`VARKA-774.md` 9); the verdict, per function, goes in 12.9.
+   they confirm or drop (`VARKA-774.md` 9); the verdict, per function, goes in 12.9. *Amended
+   20 December 2026* (the owner's decision, `VARKA-774.md` part 774e): the mixed haversine query
+   lost on AVX2, so the port is built only at AVX-512 or an unknown level, whatever the flags.
 
 *Amended 29 November 2026* (`VARKA-715.md` 3.3, by the owner's word "D1. b" on
 vecbricks/vfdlibm#202): item 1's three conditions are read from the medians of

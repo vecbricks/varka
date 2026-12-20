@@ -576,3 +576,45 @@ What the part does:
 
 Haversine's closing figure (row 782) takes its numbers from the committed runs, not from this
 part; 774d hands it them after the runs and writes none of the post.
+
+### Part 774e: the port below AVX-512
+
+*20 December 2026, built* (branch `varka-774e`, on master `b020da0266c`). **The owner's decision of
+20 December 2026: turn off the Intel `sin` and `cos` port on AVX2.**
+
+Part 774d turned `mathPortSin` and `mathPortCos` on by the rule of `VARKA-357.md` 12.6, which
+measured `sin` alone on the EPYC 7763 (AVX2, emit level 2), where the port won. The haversine
+query, which mixes the port with an `atan2` call, then measured on master `b020da0266c`
+(*measured on 20 December, files to follow*):
+
+| Host | Width | Instruction set | Port arm, ns a row | Spark, ns a row | Port over Spark |
+|---|---|---|---|---|---|
+| EPYC 7763 | 256 | AVX2 | 117.6 | 90.4 | 0.8x (a loss) |
+| Laptop, `-XX:UseAVX=2 -XX:MaxVectorSize=32` | 256 | AVX2 | 55.4 | 53.1 | 1.0x |
+| Laptop | 256 | AVX-512 | 21.1 | 53.3 | 2.5x |
+| EPYC 9V45 | 512 | AVX-512 | 25.3 | 55.8 | 2.2x |
+
+The same laptop at the same 256 bits wins 2.5x with AVX-512 and ties on AVX2, so the loss comes
+from the instruction set, not the width.
+
+**The rule.** The `sin` and `cos` port, in its blended form and in its `mathPortDispatch` form
+(so `sec` and `csc` too), is taken only where the emit level is unknown
+(`VarkaEmitOptions.USE_AVX_UNKNOWN`, which includes Arm, where the probe declines anyway) or at
+least `VarkaEmitOptions.AVX512_LEVEL`. Below that, levels 0 to 2, the per-lane `Math.sin` or
+`Math.cos` call stays, whatever `mathPortSin`, `mathPortCos` and `mathPortDispatch` say. The flags
+keep their default `true`; AVX-512 hosts and Arm are unchanged. The gate is one predicate,
+`VarkaMathCompiler.intelSinCosPays`, read in `flagged`.
+
+**What moves.** The ports were the one builder of a `TableLookup` in a compiled kernel, so below
+level 3 no kernel holds one: `VarkaMatrixRuns.emissionKey` loses its `NO_GATHER_USE_AVX` class and
+folds levels 0, 1 and 2 into level 2 (three classes: below AVX-512, the unknown level, AVX-512);
+the matrix's `useAVX=0` configuration is gone; `VarkaEmittedBytesSuite` holds levels 0 and 2 to
+the same bytes. `VarkaTableLookup.gatherPays` keeps its AVX2 rule for a hand-built `TableLookup`.
+`VarkaHaversineBenchmark`'s port arms carry the host's level 2 where its conversions fall back,
+so they are left out with a note there; `VarkaStackSweepBenchmark` and
+`VarkaHyperbolicPortBenchmark` build the port's IR directly, bypass the compiler's gate and
+measure the port's own cost, unchanged.
+
+Tests: `VarkaMathCompilerSuite.sinAndCosKeepTheCallBelowAvx512` (levels 0, 1 and 2 keep the call,
+level 3 and the unknown level take the port, the flag off keeps the call at every level, with and
+without `mathPortDispatch`).
