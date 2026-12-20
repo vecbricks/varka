@@ -92,7 +92,8 @@ java -XX:+PrintFlagsFinal -version 2>/dev/null | grep -E ' (MaxVectorSize|UseAVX
 
 # With --github the CPU check also goes into the job's summary with the run's attempt number, so a
 # rerun shows each attempt's CPU there. .github/workflows/varka-bench-cpu-retry.yml reruns
-# benchmark.yml's runs; varka-surface-benchmark.yml's are not rerun.
+# benchmark.yml's and varka-accelerator-benchmark.yml's runs; varka-surface-benchmark.yml's are
+# not rerun.
 summary() {
   if [ "$github" = 1 ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "$*" >> "$GITHUB_STEP_SUMMARY"

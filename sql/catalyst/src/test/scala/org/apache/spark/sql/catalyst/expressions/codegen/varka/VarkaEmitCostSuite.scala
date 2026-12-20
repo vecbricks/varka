@@ -92,8 +92,9 @@ class VarkaEmitCostSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     // word constants and all; the scale-down (VARKA-363) is a composite the grouping likewise
     // only meets lowered.
     val awaitingRefit = Set("NullSafeEqual", "BoolColumn", "CondConst", "BoolCompare", "CondIf",
-      "BoolNullSafeEq", "CondValue", "BoolOutput", "DecimalColumn", "DecimalWord", "NullValue",
-      "WidenDecimal", "InterleaveDecimal", "MathUnary", "MathBinary", "MathFinish", "Fma",
+      "BoolNullSafeEq", "CondValue", "BoolOutput", "DecimalColumn", "DecimalWord", "DecimalPair",
+      "NullValue", "WidenDecimal", "InterleaveDecimal", "MathUnary", "MathBinary", "MathFinish",
+      "Fma",
       "FloatRemainder", "TableLookup", "RoundToIntegral",
       "RoundToScale", "CanonicalFloat", "ConvertLane",
       "CrossLane", "CanonicalBits", "HashStep", "ReinterpretLane", "Compare/ULT",

@@ -3766,8 +3766,9 @@ object SQLConf {
         " reciprocal's denominator is not a power of two (dt / 24, dt / 1.5), and" +
         " make_timestamp_ntz over a date that is not a literal; a TIMESTAMP_NTZ cast to a TIME" +
         " below microsecond precision declines too, as does a day-time interval cast to BIGINT" +
-        " at a sub-day end field. A test that checks two-lane kernels'" +
-        " answers sets it false.")
+        " at a sub-day end field, signum of a DOUBLE, the ANSI cast of a DOUBLE to INT and a" +
+        " year-month interval multiplied by a DOUBLE. A test" +
+        " that checks two-lane kernels' answers sets it false.")
       .version("5.0.0")
       // A planning choice of which conjuncts fuse: it never changes an answer or what a view
       // body resolves to.

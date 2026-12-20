@@ -22,6 +22,7 @@ import java.util.Map;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
+import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -51,10 +52,27 @@ import org.apache.spark.sql.internal.SQLConf;
  * alone are {@code WHOLE}, since row 342's floating arithmetic fuses them (`VARKA-342.md` 5.1),
  * and so are {@code ym * x} (5.6) and {@code dt / x} (VARKA-342, part 342f). The day-time
  * quotient converts to and from the long lane, which the emitter's default level, the unknown
- * one, declines, so its sections set emit level 2, an x86 session's, where it fuses; the
- * committed results predate that and time its sections unfused until part 342r re-measures
- * them. A row that fuses more of a section sets its new class, so that its fusion cannot turn
- * a baseline section into a fused one unnoticed.
+ * one, declines, so its sections set emit level 2, an x86 session's, where it fuses (not at
+ * two lanes, below); the committed results predate that and time its sections unfused until
+ * part 342r re-measures them. A row that fuses more of a section sets its new class, so that its
+ * fusion cannot turn a baseline section into a fused one unnoticed.
+ *
+ * <p>A session that declines two-lane checks ({@code declinesTwoLaneChecks}, the 128-bit
+ * companion's host by default) leaves {@code signum(x)} and {@code ym * x} to the row path, so
+ * those sections are {@code NONE} there and both arms of each time the row path: each read under
+ * it at two 64-bit lanes, 0.2 and 0.69 times, for want of a mask C2 lowers there (VARKA-798).
+ * The division {@code x / y} stays fused under ANSI at both densities: dense it ran 1.9 times
+ * the row path, and a compile cannot tell the batches that carry a null, which the kernel's
+ * masked body serves, from those that do not. {@code dt / x} pins no emit level there (the
+ * owner's answer 9(a) of 19 December 2026), and its class is what the session's compile does on
+ * the run's host ({@link #fusesQuotient}, the owner's answer 25(a) of 20 December 2026): a
+ * default session at two lanes resolves level 2 only with a long species of 256 bits or more, so
+ * on the EPYC 7763 held to 128 bits it resolves the unknown level, declines the {@code D2L} and
+ * the {@code L2D} the quotient holds, and the section is {@code NONE}; on a host with AVX512DQ
+ * (an EPYC 9V45 under {@code -XX:MaxVectorSize=16}) it resolves level 3, the quotient fuses, and
+ * the section is {@code WHOLE}, its varka on arm a fused kernel. The 0.23 times the committed
+ * 7763 file reads was the pin's, a benchmark-only reading; {@code VarkaWideConversionBenchmark}
+ * still measures the kernel.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -125,9 +143,33 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
               from %s)""".formatted(ids);
   }
 
-  /** Every section, in the order they run: each null density, then each form. */
-  static List<Section> sections() {
+  /**
+   * Whether {@code varka}'s own compile, under the settings it runs with and no emit level of
+   * the section's pin, fuses the day-time quotient {@code dt / x} whole: its plan's
+   * {@link Fusion} class, read as the run's fuse check reads it ({@link #fusion}). The answer
+   * depends on the emit level the session resolves from its host and on the two-lane refusal, so
+   * the plan is asked, with no list of hosts or levels in this class to keep in step.
+   */
+  static boolean fusesQuotient(SparkSession varka) {
+    var plan = varka.sql("SELECT dt / x AS a FROM " + VIEW).queryExecution().executedPlan();
+    return fusion(plan).filter(f -> f == Fusion.WHOLE).isPresent();
+  }
+
+  /**
+   * Every section, in the order they run: each null density, then each form, with the classes a
+   * session plans them at when it does or does not decline two-lane checks (VARKA-798): the
+   * two forms built from double-lane masks that read under the row path there are {@code NONE}
+   * where it does. The day-time quotient pins emit level 2 where the session does not decline
+   * them; where it does, it runs at the session's own level, and its class follows what that
+   * session's compile does with it, {@code WHOLE} where {@code fusesQuotient} says it fuses
+   * whole (the run asks {@link #fusesQuotient} of its Varka session) and {@code NONE} where not.
+   */
+  static List<Section> sections(boolean declinesTwoLaneChecks, boolean fusesQuotient) {
     List<Section> out = new ArrayList<>();
+    Fusion masked = declinesTwoLaneChecks ? Fusion.NONE : Fusion.WHOLE;
+    Fusion quotient = !declinesTwoLaneChecks || fusesQuotient ? Fusion.WHOLE : Fusion.NONE;
+    Map<String, String> quotientConf = declinesTwoLaneChecks
+        ? Map.of() : Map.of(SQLConf.VARKA_EMIT_USE_AVX().key(), "2");
     Map<String, String> legacy = Map.of(SQLConf.ANSI_ENABLED().key(), "false");
     Map<String, String> ansi = Map.of(SQLConf.ANSI_ENABLED().key(), "true");
     for (String nulls : new String[] {"", "n"}) {
@@ -149,14 +191,14 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
           "SELECT sqrt(abs(" + x + "))" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("DOUBLE -x" + density, "SELECT -" + x + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("DOUBLE signum(x)" + density,
-          "SELECT signum(" + x + ")" + from, Map.of(), Fusion.WHOLE));
+          "SELECT signum(" + x + ")" + from, Map.of(), masked));
       out.add(new Section("DOUBLE degrees(x)" + density,
           "SELECT degrees(" + x + ")" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("year-month interval ym * x" + density,
-          "SELECT " + ym + " * " + x + from, Map.of(), Fusion.WHOLE));
+          "SELECT " + ym + " * " + x + from, Map.of(), masked));
       out.add(new Section("day-time interval dt / x" + density,
           "SELECT " + dt + " / " + x + from,
-          Map.of(SQLConf.VARKA_EMIT_USE_AVX().key(), "2"), Fusion.WHOLE));
+          quotientConf, quotient));
     }
     return out;
   }
@@ -175,10 +217,17 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
         session.sql(tableSql(NUM_ROWS)).createOrReplaceTempView(VIEW);
         VarkaArrowSessions.cache(session, VIEW);
       }
-      for (Section s : sections()) {
+      // Each section fuses as its class lists it at the refusal the Varka session resolves from
+      // its host, and a WHOLE one runs every batch as a kernel. The day-time quotient, which a
+      // session that declines two-lane checks plans at its own emit level, is classed by what
+      // that compile does on this host.
+      boolean declines =
+          VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions();
+      List<Section> sections = sections(declines, declines && fusesQuotient(varka));
+      for (Section s : sections) {
         withConf(varka, s.conf(), () -> requireBaseline(varka, s.title(), s.query(), s.fusion()));
       }
-      for (Section s : sections()) {
+      for (Section s : sections) {
         section(s.title(), () -> withConf(baseline, s.conf(), () -> withConf(varka, s.conf(),
             () -> {
               VarkaBenchmark benchmark = benchmark(

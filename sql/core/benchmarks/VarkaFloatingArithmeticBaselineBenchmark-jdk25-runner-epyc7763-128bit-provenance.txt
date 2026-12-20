@@ -1,8 +1,8 @@
 benchmark:   *.VarkaFloatingArithmeticBaselineBenchmark
 where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
-run:         https://github.com/vecbricks/varka/actions/runs/50494500943
-commit:      60801f4bdd3 (master of vecbricks/varka)
-date:        2026-12-19T14:02:15Z
+run:         https://github.com/vecbricks/varka/actions/runs/50582106559
+commit:      418c52be61f (refs/pull/2283/head of vecbricks/varka)
+date:        2026-12-20T08:31:30Z
 inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=-XX:MaxVectorSize=16
 jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
 kernel:      7.0.0-1024-azure

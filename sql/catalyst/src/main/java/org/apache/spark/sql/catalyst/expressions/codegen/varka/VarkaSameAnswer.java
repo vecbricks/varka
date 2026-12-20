@@ -301,7 +301,7 @@ public final class VarkaSameAnswer {
           // how its value is made from its children's (a condition or a calendar node, never
           // floating, is matched by its family).
           case VarkaVectorIR.ColumnRef _, VarkaVectorIR.DecimalColumn _,
-              VarkaVectorIR.DecimalWord _,
+              VarkaVectorIR.DecimalWord _, VarkaVectorIR.DecimalPair _,
               VarkaVectorIR.LiteralSlot _, VarkaVectorIR.WordConst _, VarkaVectorIR.WideMul _,
               VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _,
               VarkaVectorIR.NullValue _, VarkaVectorIR.AddDays _,

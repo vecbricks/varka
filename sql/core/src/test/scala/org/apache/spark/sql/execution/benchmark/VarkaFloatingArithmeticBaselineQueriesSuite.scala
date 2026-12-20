@@ -98,7 +98,7 @@ class VarkaFloatingArithmeticBaselineQueriesSuite extends QueryTest with VarkaSh
       assert(r.getLong(6) === 4)
       assert(r.getBoolean(7) && r.getBoolean(8))
 
-      val sections = VarkaFloatingArithmeticBaselineBenchmark.sections().asScala
+      val sections = VarkaFloatingArithmeticBaselineBenchmark.sections(false, false).asScala
       assert(sections.size === 20)
       for (s <- sections) {
         withClue(s.title) {
@@ -122,8 +122,9 @@ class VarkaFloatingArithmeticBaselineQueriesSuite extends QueryTest with VarkaSh
     // default options, so the classes pin the defaults, and an option matrix configuration,
     // under which a section may fuse differently, cancels the test; so does the run that lifts
     // the benchmark's check.
-    // The classes hold with the two-lane condition refusal (VARKA-503) off, as the shared
-    // sessions leave it, and on, as the benchmark's 128-bit companion runs, so both are checked.
+    // The benchmark lists its classes at the two-lane refusal the host resolves (VARKA-503):
+    // signum and ym * x are NONE with it on, as the 128-bit companion runs (VARKA-798),
+    // and WHOLE with it off, as the shared sessions leave it, so both lists are checked here.
     assume(VarkaSqlBenchmarkBase.fuseCheck(),
       s"-D${VarkaSqlBenchmarkBase.FUSE_CHECK_PROPERTY}=false times the sections fused")
     withTable {
@@ -134,7 +135,15 @@ class VarkaFloatingArithmeticBaselineQueriesSuite extends QueryTest with VarkaSh
         // refusal declines, so the same filter with it on proves the setting took effect.
         assert(VarkaSqlBenchmarkBase.fusedPlan(varkaSpark, s"SELECT x FROM $view WHERE x < y")
           .isPresent === !declines)
-        for (s <- VarkaFloatingArithmeticBaselineBenchmark.sections().asScala) {
+        // The shared sessions pin the unnamed emit level, -1, which declines the D2L and the
+        // L2D of dt / x, so with the refusal on its sections are NONE here; the benchmark reads
+        // the class from its host's session, and so does this, after stating the fact.
+        val fusesQuotient = VarkaFloatingArithmeticBaselineBenchmark.fusesQuotient(varkaSpark)
+        if (declines) {
+          assert(!fusesQuotient)
+        }
+        for (s <- VarkaFloatingArithmeticBaselineBenchmark.sections(declines, fusesQuotient)
+            .asScala) {
           withClue(s"${s.title}, refusal $declines") {
             withSettings(s) {
               VarkaSqlBenchmarkBase.requireSection(varkaSpark, s.title, s.query, s.fusion)

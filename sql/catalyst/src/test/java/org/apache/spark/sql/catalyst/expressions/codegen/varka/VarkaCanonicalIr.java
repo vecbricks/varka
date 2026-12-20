@@ -365,11 +365,21 @@ public final class VarkaCanonicalIr {
    * {@code col:N}, {@code lit:N} or {@code bool:N}, each with {@code :long} on the long lane, or
    * {@code dec:N:long:pP} or {@code dec:N:int:pP}, a decimal column, which always names its lane
    * and its precision, or
-   * {@code decw:N:lo:pP} and {@code decw:N:hi:pP}, the two words of a 128-bit one, or
+   * {@code decw:N:lo:pP} and {@code decw:N:hi:pP}, the two words of a 128-bit one,
+   * {@code decp:N:pP}, the pair they project, which no analysed tree holds (it parses so that
+   * the renderer's round trip covers every record), or
    * {@code wconst:V:long}, a lowering's word constant.
    */
   private static VarkaVectorIR leaf(String token) {
     String[] parts = token.split(":");
+    if (parts[0].equals("decp")) {
+      if (parts.length != 3 || !parts[2].startsWith("p")) {
+        throw new IllegalArgumentException("not a decimal pair: '" + token + "'");
+      }
+      // The record refuses a precision outside 19 to 38.
+      return new VarkaVectorIR.DecimalPair(Integer.parseInt(parts[1]),
+          Integer.parseInt(parts[2].substring(1)));
+    }
     if (parts[0].equals("decw")) {
       if (parts.length != 4 || !parts[3].startsWith("p")
           || !(parts[2].equals("lo") || parts[2].equals("hi"))) {
