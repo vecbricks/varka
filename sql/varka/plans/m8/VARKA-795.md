@@ -261,8 +261,8 @@ that CPU:
 
 1. 256 bits on the branch: `pr` is #2292 (795b1, which holds the helpers' new code);
 2. 128 bits on the branch: the same with `extra-java-options` `-XX:MaxVectorSize=16`;
-3. the baseline, 256 and 128 bits: the class alone on `origin/master` (its own commit,
-   cherry-picked onto it), as a pull request of its own, and the two dispatches of 1
+3. the baseline, 256 and 128 bits: the class alone on `origin/master` (the class
+   file of the branch's head put on a branch from master), as a pull request of its own, and the two dispatches of 1
    and 2 with its number. A pair run does not serve: master lacks the class, and a pair takes no
    `extra-java-options`.
 
