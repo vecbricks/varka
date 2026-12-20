@@ -22957,8 +22957,8 @@
       "16" : "8eab4475c75e1240"
     },
     "wideConversionForm=SCALAR over useAVX=2" : {
-      "4" : "a33d7248051e7a7d",
-      "16" : "a4da607f729b37e3"
+      "4" : "aad83dad1158dbcc",
+      "16" : "39c5d9707f10de8c"
     },
     "roundToOddByShifts=true over useAVX=2" : {
       "4" : "7abd762d98cb7437",
