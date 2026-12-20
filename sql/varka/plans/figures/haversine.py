@@ -37,12 +37,13 @@ WRONG = "#c92a2a"  # not Spark's bits, and nothing else
 MUTED = "#5c5f66"  # a reference that is not Varka's kernel, and notes
 
 # The one run of each host of HOSTS that times the lane form and the strip side by side, so
-# figure 86 draws every bar after "before" from it: row 784b's runs on the EPYC hosts, with the
-# strip of atan2 as vector code; on the Neoverse N2 row 784c's run, which has that arm too.
+# figure 86 draws every bar after "before" from it: row 784b's runs on the 7763 and the 9V45 at
+# 256 bits, the run after part 774d on the 9V45 at 512 bits (the post's headline host, also Table
+# 1's row), each with the strip of atan2 as vector code; on the Neoverse N2 row 784c's run.
 STRIP_RUNS = {
     "EPYC 7763": "epyc7763-784b",
     "EPYC 9V45, 256-bit": "epyc9v45-256bit-784b",
-    "EPYC 9V45, 512-bit": "epyc9v45-784b",
+    "EPYC 9V45, 512-bit": "epyc9v45-774d",
     "Arm Neoverse N2": "arm-784c",
 }
 
