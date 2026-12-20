@@ -1,0 +1,39 @@
+Output of log_level.scala on a GitHub-hosted runner, by varka-silent-giveups.yml.
+run:     https://github.com/vecbricks/varka/actions/runs/50488123278
+commit:  1af8b25f90b
+cpu:     INTEL(R) XEON(R) PLATINUM 8573C
+java:    openjdk version "21.0.13.1" 2026-11-17 LTS
+spark:   4.3.0
+
+### a method past 8000 bytes: 56 date entries in one projection
+26/12/19 12:42:34 WARN SparkStringUtils: Truncated the string representation of a plan since it was too large. This behavior can be adjusted by setting 'spark.sql.debug.maxToStringFields'.
+26/12/19 12:42:34 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$ is 8689 bytes
+26/12/19 12:42:34 INFO CodeGenerator: Code generated in 364.47597 ms
+26/12/19 12:42:35 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$ is 8689 bytes
+26/12/19 12:42:35 INFO CodeGenerator: Code generated in 205.151219 ms
+### a common subexpression over 130 nullable columns: 260 parameter slots
+26/12/19 12:42:36 INFO CodegenContext: Failed to split subexpression code into small functions because the parameter length of at least one split function went over the JVM limit: 255
+26/12/19 12:42:36 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.processNext is 10422 bytes
+26/12/19 12:42:36 INFO CodeGenerator: Code generated in 137.936813 ms
+26/12/19 12:42:36 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$ is 11766 bytes
+26/12/19 12:42:36 INFO CodeGenerator: Code generated in 112.20294 ms
+26/12/19 12:42:36 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$ is 11766 bytes
+26/12/19 12:42:36 INFO CodeGenerator: Code generated in 101.287655 ms
+26/12/19 12:42:36 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.processNext is 10422 bytes
+26/12/19 12:42:36 INFO CodeGenerator: Code generated in 73.543704 ms
+### an aggregate over 130 nullable columns
+26/12/19 12:42:37 INFO HashAggregateExec: Failed to split aggregate code into small functions because the parameter length of at least one split function went over the JVM limit: 255
+26/12/19 12:42:37 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.hashAgg_doAggregateWithoutKey_0$ is 10453 bytes
+26/12/19 12:42:37 INFO CodeGenerator: Code generated in 83.738628 ms
+26/12/19 12:42:37 INFO CodeGenerator: Generated method too long to be JIT compiled: org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.hashAgg_doAggregateWithoutKey_0$ is 10453 bytes
+26/12/19 12:42:37 INFO CodeGenerator: Code generated in 78.147358 ms
+26/12/19 12:42:37 INFO CodeGenerator: Code generated in 9.951717 ms
+### a struct key: the fast hash map does not support it
+26/12/19 12:42:37 INFO HashAggregateExec: spark.sql.codegen.aggregate.map.twolevel.enabled is set to true, but current version of codegened fast hashmap does not support this aggregate.
+26/12/19 12:42:37 INFO CodeGenerator: Code generated in 33.210338 ms
+26/12/19 12:42:37 INFO CodeGenerator: Code generated in 39.359893 ms
+26/12/19 12:42:37 INFO CodeGenerator: Code generated in 6.199713 ms
+26/12/19 12:42:37 INFO CodeGenerator: Code generated in 6.193817 ms
+26/12/19 12:42:37 INFO CodeGenerator: Code generated in 5.842186 ms
+26/12/19 12:42:37 INFO CodeGenerator: Code generated in 8.934787 ms
+### Spark 4.3.0, Java 21.0.13.1
