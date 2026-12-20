@@ -88,10 +88,10 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * three, {@code java.lang.Math}'s, which on JDK 25 is fdlibm's); {@code asin}, {@code acos} and
  * {@code atan} take their fdlibm ports under {@code mathPortAsin}, {@code mathPortAcos} and
  * {@code mathPortAtan}, and {@code sin} and {@code cos} Intel's ports under {@code mathPortSin}
- * and {@code mathPortCos}, on by default on an x86 JDK 25 whose probe agrees (row 774d)
- * ({@link #portOrCall}); and {@code sec},
- * {@code csc} and {@code cot} as Spark writes them, {@code 1 / Math.cos(c)} and the rest: Java's
- * division of doubles, never Spark's {@code Divide}, so a zero divisor answers an infinity and is
+ * and {@code mathPortCos}, on by default on an x86 JDK 25 whose probe agrees, at AVX-512 or an
+ * unknown level (rows 774d, 774e) ({@link #portOrCall}); and {@code sec}, {@code csc} and
+ * {@code cot} as Spark writes them, {@code 1 / Math.cos(c)} and the rest: Java's division of
+ * doubles, never Spark's {@code Divide}, so a zero divisor answers an infinity and is
  * no null, which is the floating division in {@code WRAP} over the call.
  *
  * <p>{@code atan2} (row 356) fuses as its fdlibm port ({@link #atan2}), which {@code mathPortAtan2}
@@ -254,7 +254,9 @@ final class VarkaMathCompiler {
    *   <li>Where the function's flag is off. {@code sinh}'s, {@code exp}'s, {@code sin}'s and
    *   {@code cos}'s are also on under {@code mathPortDispatch}, which builds them as their
    *   shape-dispatched forms ({@link VarkaMathPort#sinhDispatched},
-   *   {@link VarkaMathPort#expDispatched}, {@link VarkaMathPort#sinCosDispatched}).</li>
+   *   {@link VarkaMathPort#expDispatched}, {@link VarkaMathPort#sinCosDispatched}). {@code
+   *   sin} and {@code cos} keep the call too below {@code UseAVX} level 3 whatever the flags
+   *   say ({@link #intelSinCosPays}, VARKA-774 part 774e).</li>
    *   <li>Where the port is not Spark's bits on this JVM
    *   ({@link VarkaMathPort#answersSparksCall(MathFn)}): a JDK feature version other than 25,
    *   or {@code tanh} on any host but aarch64, where {@code Math.tanh} is an Intel stub.
@@ -420,8 +422,8 @@ final class VarkaMathCompiler {
   /**
    * Whether the port flag of {@code fn} is on in {@code options}: {@code sinh}'s, {@code exp}'s,
    * {@code sin}'s and {@code cos}'s also where {@code mathPortDispatch} builds it as its
-   * dispatched form
-   * ({@link #dispatches}).
+   * dispatched form ({@link #dispatches}), and {@code sin}'s and {@code cos}'s only where
+   * {@link #intelSinCosPays} holds.
    */
   private static boolean flagged(MathFn fn, VarkaEmitOptions options) {
     return switch (fn) {
@@ -437,11 +439,26 @@ final class VarkaMathCompiler {
       case ACOS -> options.mathPortAcos();
       case ATAN -> options.mathPortAtan();
       case ATAN2 -> options.mathPortAtan2();
-      case SIN -> options.mathPortSin() || dispatches(fn, options);
-      case COS -> options.mathPortCos() || dispatches(fn, options);
+      case SIN -> (options.mathPortSin() || dispatches(fn, options)) && intelSinCosPays(options);
+      case COS -> (options.mathPortCos() || dispatches(fn, options)) && intelSinCosPays(options);
       case POW -> options.mathPortPow();
       default -> false;
     };
+  }
+
+  /**
+   * Whether Intel's {@code sin} and {@code cos} ports may be built under these options: at
+   * {@code UseAVX} level {@link VarkaEmitOptions#AVX512_LEVEL} or above, or where the level is
+   * unknown ({@link VarkaEmitOptions#USE_AVX_UNKNOWN}, which includes Arm). On an AVX2 host the
+   * port lost to the call: the haversine query measured 117.6 ns/row against Spark's 90.4 on an
+   * EPYC 7763, and 55.4 against 53.1 on a laptop forced to {@code -XX:UseAVX=2}, but 21.1
+   * against 53.3 on the same laptop with AVX-512 at the same 256 bits, so the instruction set
+   * decides, not the width (VARKA-774 part 774e, the owner's decision of 20 December 2026). Below
+   * the level the call stays, whatever {@code mathPortSin}, {@code mathPortCos} and
+   * {@code mathPortDispatch} say.
+   */
+  static boolean intelSinCosPays(VarkaEmitOptions options) {
+    return options.levelUnknown() || options.useAVX() >= VarkaEmitOptions.AVX512_LEVEL;
   }
 
   /**

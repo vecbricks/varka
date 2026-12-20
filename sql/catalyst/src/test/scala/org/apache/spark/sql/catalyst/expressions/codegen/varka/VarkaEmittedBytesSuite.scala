@@ -1070,7 +1070,7 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
       val options = a.arm(VarkaMatrix.base)
       VarkaMatrixRuns.emissionKey(options) != options
     }
-    assert(folded.map(_.name).toSet === Set("useAVX=1"))
+    assert(folded.map(_.name).toSet === Set("useAVX=0", "useAVX=1"))
     folded.foreach { a =>
       val key = (o: VarkaEmitOptions) => VarkaMatrixRuns.emissionKey(a.arm(o))
       widths.foreach { w =>
@@ -1084,15 +1084,12 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
       assert(armDigest(_.withUseAVX(level), w) !== armDigest(identity, w),
         s"useAVX=$level emits the defaults' bytes at $w lanes")
     }
-    // Level 0 keys apart from level 2 by the table reads: a gather needs AVX2 (VARKA-774), so
-    // below it a TableLookup is one load a lane, and the oracle holds such rows where the
-    // defaults compile sin to the Intel port (an x86 JDK 25 whose probe agrees); elsewhere no
-    // row holds a TableLookup and the two levels emit alike.
-    if (VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.SIN)) {
-      assert(widths.exists(w =>
-        armDigest(_.withUseAVX(VarkaMatrixRuns.NO_GATHER_USE_AVX), w) !==
-          armDigest(_.withUseAVX(level), w)),
-        s"useAVX=0 emits level $level's bytes at every width")
+    // Levels 0 and 2 emit alike: the Intel sin and cos ports, the one builder of a TableLookup
+    // whose form (a gather from level 2, a load a lane below) told them apart, are built only at
+    // level 3 and the unknown level (VarkaMathCompiler.intelSinCosPays, VARKA-774 part 774e).
+    widths.foreach { w =>
+      assert(armDigest(_.withUseAVX(0), w) === armDigest(_.withUseAVX(level), w),
+        s"useAVX=0 emits other bytes than level $level at $w lanes")
     }
     // Level 3 keys apart from the unknown level by the BIGINT conversions to and from the
     // floating lanes it admits. The oracle holds such rows (VARKA-343, part 343L), which the
