@@ -36,6 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.ToDegrees;
 import org.apache.spark.sql.catalyst.expressions.ToRadians;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.FloatingFault;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypeId;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
@@ -301,9 +302,18 @@ final class VarkaFloatingCompiler {
    * number, so {@code x > 0.0} alone would answer {@code 1.0} for NaN, and {@code -0.0 < 0.0}
    * is false. The last arm is {@code x} so that a null operand, whose conditions are unknown
    * and take the else arm, answers null.
+   *
+   * <p>On a host whose 64-bit species have two lanes or fewer
+   * ({@link DeclineSink#declinesTwoLaneChecks}) the form declines: its NaN tests, compares and
+   * blends are all masks of the double lane, which C2 does not lower there, and it ran at 0.2
+   * times the row path on the 128-bit EPYC run (VARKA-798). The decline is made before the
+   * operand is compiled, so it leaves no slot behind.
    */
   private static Optional<VarkaVectorIR> signum(
       Signum g, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_SIGNUM_REASON, g);
+    }
     return operand(g.child(), LaneType.DOUBLE, inputs, literals, sink).map(x -> {
       var zero = doubleSlot(0.0, sink);
       var positive = new And(new Compare(CompareOp.GT, x, zero), new Not(new Compare(CompareOp.EQ,

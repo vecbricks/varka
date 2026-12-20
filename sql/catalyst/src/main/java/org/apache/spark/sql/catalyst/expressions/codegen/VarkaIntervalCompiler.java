@@ -690,6 +690,20 @@ public final class VarkaIntervalCompiler {
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
+    // The guard on the double product and the rounding's two compares are double-lane masks,
+    // which C2 does not lower at two 64-bit lanes on x86: ym * x read 0.69 and 0.58 times the row
+    // path there (VARKA-798). Only that form is declined, over a column factor, the one timed: a
+    // quotient divides, which may hide the masks as the ANSI x / y's division does, and no 128-bit
+    // run times ym / x, a float factor or a literal.
+    // dt / x stays too: a default session at two lanes never resolves the level 2 its benchmark
+    // pins, and at the unknown level the kernel plan already refuses its long conversions
+    // (VARKA-798.md 8.1). The decline is made before either operand is compiled, so it leaves no
+    // slot behind.
+    if (lane == LaneType.INT && op == IntOp.MUL
+        && DataTypes.DoubleType.equals(factor.dataType()) && !(factor instanceof Literal)
+        && sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON, whole);
+    }
     boolean product = op == IntOp.MUL;
     String operand = product ? "the multiplied interval" : "the divided interval";
     int mark = literals.size();

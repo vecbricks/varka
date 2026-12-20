@@ -6609,6 +6609,37 @@ Two rows move whole (793 and 797), and one row's named gap moves (row 359's 12 f
 | 793 | A batch whose arguments the ports' finish cannot meet runs the `sin` and `cos` ports without testing for it: the ceiling against 774b's dispatched form, then a per-batch scan and a bounded kernel | `m8/PLAN.md` row 793 | the haversine post's ceiling figures come from row 785's committed files, so the dispatch-test cost is not needed for the close; no branch |
 | 797 | At emit level 2 with a 128-bit long species the truncated magic `D2L` runs about 25 times slower than the assembly: the cause, then a fix or a width-dependent default | `m8/PLAN.md` row 797 | by the owner's reading of part 798a (not merged; `m8/VARKA-798.md` 6.5 on master says it is from notes) a default session at two lanes never reaches that kernel; the benchmark-pinned loss stays unexplained and overlaps rows 798 and 800; no branch |
 
+### Item 151. Moved from milestone 8 on 20 December 2026
+
+The 37 open rows of milestone 8 that do not gate its close were read on 20 December 2026
+(`m8/VARKA-354.md` 13), on the precedent of items 140, 142 and 150: text and task numbers
+unchanged, each row still in `m8/PLAN.md` with a note at its head. The moves are by the owner's
+answers of that day. Twenty rows move. Six need new work here (358, 753, 764, 791, 795 and 475); the
+others join the item named in the last column.
+
+| task | what is left | where its design is | why it left milestone 8 |
+| ---: | :--- | :--- | :--- |
+| 358 | The committed EPYC 7763 and 9V45 run of `VarkaHyperbolicPortBenchmark`'s `exp` sections that part 358g's done-when names | `m8/PLAN.md` row 358 | a runner reading no item of `m8/PLAN.md` 1.1 names; it heads the runner readings of the 17 December parts (784e, 791) and points at item 145 |
+| 753 | The committed `pow` run on a native 512-bit host | `m8/PLAN.md` row 753 | one dispatch with row 764's, both waiting on item 145 for `exp` |
+| 764 | The twelve-function run on an EPYC 9V45 with its per-function table | `m8/PLAN.md` row 764 | as row 753 |
+| 791 | The committed EPYC 7763 and 9V45 runs, and the Neoverse N2 run for `tanh`, of the sections #2238 touched | `m8/PLAN.md` row 791 | the same runner readings as row 358 |
+| 784 | 784d, which fits row 783 against 784c's runs, and 784e's EPYC readings | `m8/VARKA-784.md` | 784d needs row 783 (item 142); the readings join row 358's |
+| 760 | The done-when's reading of `cosh` and `tanh` and of the every-row-special clause | `m8/VARKA-760.md` | row 788's shape dispatch (item 142) waits on it |
+| 761 | 761d (the port readings rescored at the unknown level), 761e (`cosh`'s shape dispatch) and 761a's EPYC 7763 run | `m8/VARKA-761.md` | joins row 788 (item 142) with row 760; 761c already covers item 143 |
+| 795 | 795b's rest, 795c (the blend) and 795d (the three held zero-allocation tests); 795b1 (#2292) merges in milestone 8 | `m8/VARKA-795.md` | the parts wait on C2 inlining and runner measurements |
+| 475 | 3.5, the value shapes with decimal | `m8/PLAN.md` row 475 | an architecture clean-up no item of 1.1 names; decimal fuses through the pair nodes without it |
+| 780 | The full matrix green on master on its schedule, its cost against a third of it, and a month of runs with no catch outside the cover | `m8/PLAN.md` row 780 | item 122 is the same question; the schedule moves with row 522 (item 138) |
+| 720 | The derived configuration list of step 2 | `m8/PLAN.md` row 720 | item 122's matrix scoped by what a change can reach |
+| 393 | A green weekly run on master | `m8/PLAN.md` row 393 | row 522 (item 138) moves the scheduled runs to the fork |
+| 503 | The two-lane gate's narrow step | `m8/PLAN.md` row 503 | item 131: the cost model predicts what #1262 wrote by hand |
+| 800 | The fused forms beyond row 798's three that run under the row path at two 64-bit lanes | `m8/PLAN.md` row 800 | item 131's decline |
+| 104 | Option B of the checked multiply | `m8/PLAN.md` row 104 | row 611, in item 140 |
+| 337 | 337b, `hash` and `xxhash64` over a decimal above 18 digits | `m8/PLAN.md` row 337 | already a named gap of item 140 |
+| 344 | 344c (`width_bucket`), `factorial`'s gather arm, the `rint(-NaN)` probe and the measurement; 344a3 and 344b are merged (#2097, #2106) | `m8/PLAN.md` row 344 | item 140's line for 344, which this corrects |
+| 594 | `VarkaBooleanOutputBenchmark`'s dry run and a dry run on a real AVX2 host | `m8/PLAN.md` row 594 | row 27, in item 140 |
+| 735 | The 163 lines the pairing cannot delete: caps of 16 or 32 and `MAX_FUSED_NODES` | `m8/PLAN.md` row 735 | item 150's chain-depth cap |
+| 777 | The census entries that still read `dec^`: `zeroifnull`, `in`, `greatest`, `least`, `*`, `try_multiply`, `hash` and `xxhash64` | `m8/VARKA-777.md` 9 | `hash` and `xxhash64` are item 140's 337b; `*` and `try_multiply` are item 150's cap |
+
 ## 5. Ordering
 
 The survey supports an order this time rather than an argument. Item 8 leads
