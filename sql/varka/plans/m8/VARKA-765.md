@@ -65,8 +65,8 @@ each results file.
 
 ### 3.4 What the run writes
 
-One `VarkaAcceleratorBenchmark-spark421-<arm>-jdk17-runner-<cpu>-results.txt` per arm and one
-summary; the template is `VarkaAcceleratorBenchmark-template-results.txt`.
+One `VarkaAcceleratorBenchmark-spark421-<arm>-r<k>-jdk17-runner-<cpu>-results.txt` per arm and
+launch (part 765d, section 11; 765a ran each arm once) and one summary; the template is `VarkaAcceleratorBenchmark-template-results.txt`.
 
 | column | what it is |
 |---|---|
@@ -295,7 +295,10 @@ Gluten and Comet, all read the same medians**: Gluten and Comet are launched as 
 A function missing from any launch is an error for the arm, not the median of the others;
 launches that disagree on `engaged` read `mixed`, and on the answer checksum fail the A/A
 answers check. The A/A section also prints each stock arm's largest spread (max minus min) over
-its launches, so the method's own noise is on the page.
+its launches, so the method's own noise is on the page. The spread is informational: the check
+fails only on the difference of the medians, and `launches` is capped at 5 for the job's
+180-minute timeout (a timeout is not retried: the retry reruns only a CPU mismatch). A function a
+plugin took in some launches only is listed as such and not as left to Spark.
 
 **The bound stays 3.0 ns/row** (5% for the haversine queries). No run of the new method exists
 yet, so there is no spread to argue for a change; the spread lines are what the first run reads.
@@ -303,10 +306,11 @@ If a run's spread says 3.0 is wrong for medians of three, that is a report to th
 edit.
 
 **Cost.** Twelve launches instead of four: eight more. A launch is a JVM start, three warm-up
-rounds of the nine queries and six interleaved pairs of each; It is not measured; the estimate is
-at two to four minutes, so the run is about 16 to 32 minutes longer, against the job's 180-minute
-budget. The first run reads the real figure from the log's timestamps, and `launches=1` restores
-the old cost.
+rounds of the nine queries and six interleaved pairs of each. It is not measured; the estimate is
+two to four minutes, so the run is about 16 to 32 minutes longer, against the job's 180-minute
+budget. If a Gluten or Comet launch took 10 minutes, three cycles would still end near 90 minutes
+and five near 150, inside the timeout, which is why 5 is the cap. The first run reads the real
+figure from the log's timestamps, and `launches=1` restores the one-launch cost.
 
 ### 11.2 Answer 30(a): the CPU retry reaches the accelerator workflow
 

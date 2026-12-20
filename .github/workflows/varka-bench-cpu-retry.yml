@@ -19,7 +19,7 @@
 
 name: Rerun a benchmark on the wrong CPU
 
-# benchmark.yml, and since VARKA-765d varka-accelerator-benchmark.yml, fail a job whose runner is
+# benchmark.yml and varka-accelerator-benchmark.yml (VARKA-765d) fail a job whose runner is
 # not the `expected-cpu` (VARKA-591; the accelerator's is its gate step). When a run's only
 # failures are that check, this reruns its failed jobs an hour after it completed, up to six
 # attempts in all, and never reruns a run that failed anything else; dev/varka_bench_cpu_retry.py

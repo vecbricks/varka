@@ -23,12 +23,12 @@
     dev/varka_bench_cpu_retry.py --selftest   # the decision over recorded API responses
 
 This is the job of `.github/workflows/varka-bench-cpu-retry.yml` (VARKA-591; the accelerator
-benchmark, `varka-accelerator-benchmark.yml`, too since VARKA-765d: its one job fails in its
+benchmark, `varka-accelerator-benchmark.yml`, too (VARKA-765d): its one job fails in its
 "Gate - record this machine" step with the same annotation, and a later failure, the A/A check
 included, is never rerun). `benchmark.yml` fails a job when `expected-cpu` is set and the pool
 hands it another CPU (`dev/varka_datapath.sh` prints `CPU mismatch! Expected '...' but got
 '...'` as an error annotation). This tool watches
-attempt N of one run of `benchmark.yml`:
+attempt N of one run of `benchmark.yml` or the accelerator workflow:
 
 1. It waits until attempt N completes, polling while the run is still at an earlier attempt. It
    stops early, with nothing to do, when the run is not of benchmark.yml, once a later attempt

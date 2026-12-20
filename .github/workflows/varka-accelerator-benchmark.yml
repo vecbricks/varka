@@ -23,8 +23,8 @@
 # Spark 4.2.1 under stock Spark, Gluten 1.8.0 and Comet
 # 1.2.0, plus a stock-vs-stock A/A control. Every arm is launched
 # `launches` times, in cycles, and a cell is the median over the launches (part 765d). The
-# cost within a launch is the median of the interleaved (measured_ms - control_ms) * 1e6 / rows, so the scan
-# and aggregate bound away.
+# cost within a launch is the median of the interleaved (measured_ms - control_ms) * 1e6 /
+# rows, so the scan and aggregate bound away.
 #
 # Why 4.2.1: Varka is Spark 5.0-SNAPSHOT and neither plugin loads on 4.3.0. Varka's side
 # is a VARKA-764 kernel benchmark, named by the dispatcher or marked as a placeholder;
@@ -68,7 +68,7 @@ on:
         required: true
         default: '6'
       launches:
-        description: 'Launches of every arm (>= 1); a cell is the median over them. Three bound one slow JVM launch out of the A/A check (VARKA-765d)'
+        description: 'Launches of every arm (1 to 5); a cell is the median over them. Three bound one slow JVM launch out of the A/A check (VARKA-765d)'
         required: true
         default: '3'
       create-commit:
@@ -231,7 +231,7 @@ jobs:
     # stock, ...), so stock and its A/A twin are interleaved and one slow launch cannot decide
     # the check. A failed launch writes its error and !cancelled() keeps the evidence.
     - name: Run the four arms
-      # Three cycles are 12 launches against 4 before: the run is about eight launches longer.
+      # Three cycles are 12 launches; the tool caps launches at 5 (20) for the job's timeout.
       id: arms
       if: ${{ inputs.stop-after == 'run' }}
       env:

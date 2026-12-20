@@ -44,6 +44,8 @@ WARMUPS = 3
 # (run 50555378297), so each arm is launched this many times, in cycles (stock, stock-aa,
 # gluten, comet), and a cell is the median over its launches.
 LAUNCHES = 3
+# The job's 180-minute timeout bounds this: 5 cycles are 20 launches.
+MAX_LAUNCHES = 5
 # The two stock readings (each the median over the launches) must agree this closely for the
 # machine's noise to be bounded; a pair further apart fails the run rather than decorating
 # the summary.
@@ -815,8 +817,8 @@ def _rounds(value):
 
 def _launches(value):
     count = int(value)
-    if count < 1:
-        raise argparse.ArgumentTypeError("launches must be at least 1")
+    if not 1 <= count <= MAX_LAUNCHES:
+        raise argparse.ArgumentTypeError(f"launches must be 1 to {MAX_LAUNCHES}")
     return count
 
 
@@ -956,7 +958,9 @@ def _merge_arm(arm, paths):
                 table[name] = seen[0]
             else:
                 table[name] = "mixed" if table is engaged else "differs: " + " | ".join(seen)
-    return reads[0][0], cost, engaged, answer, spread
+    # The header of the first launch that wrote one: a launch that failed has only its error.
+    header = next((read[0] for read in reads if "jdk" in read[0]), reads[0][0])
+    return header, cost, engaged, answer, spread
 
 
 def _varka_cell(path, name):
@@ -1119,10 +1123,17 @@ def summarize(args):
         left = [
             n
             for n in names
-            if arms[arm][1].get(n, "error") != "error" and arms[arm][2].get(n, "") != "yes"
+            if arms[arm][1].get(n, "error") != "error"
+            and arms[arm][2].get(n, "") not in ("yes", "mixed")
         ]
         if left:
             lines.append(f"{arm} left to Spark (engaged: no): {', '.join(left)}")
+        # A function the plugin took in some launches only is a median over two code paths.
+        mixed = [n for n in names if arms[arm][2].get(n, "") == "mixed"]
+        if mixed:
+            lines.append(
+                f"{arm} engaged in some launches only (not comparable): {', '.join(mixed)}"
+            )
     lines.append("")
     lines.append("exactness against the stock arm: rows whose raw bits differ / largest ulps")
     lines.append(f"{'function':<17}{'stock-aa':>16}{'gluten':>16}{'comet':>16}")
