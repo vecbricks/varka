@@ -48,7 +48,7 @@ Every benchmark, plan result and the emitter.
 | file | what |
 |---|---|
 | `m8/POST_HAVERSINE.md` | the draft |
-| `figures/fig82-*.py` to `fig87-*.py`, `figures/svg/` | the figures (fig87 waits for the rerun) |
+| `figures/fig82-*.py` to `fig92-*.py` (no fig87), `figures/svg/` | the figures |
 | `m8/PLAN.md`, `m10/SCOPE.md` | the row moves back |
 
 ## 5. Tests, and what each is for
@@ -101,3 +101,11 @@ rerun on master after row 774 merges (three EPYC hosts, `-774` files, which draw
 #2254's Arm file on master; the address recorded in row 782.
 
 *20 December 2026:* rewritten for experienced Spark users by the owner's request; outline and cold read in the lead's scratch.
+
+*20 December 2026, later:* by the owner's word the post leads with the AVX-512 server (EPYC 9V45
+at 512 bits, run 50626076480 on master after 774d) and goes out on the numbers committed now:
+the exact vector `sin` and `cos` read 2.2 times as fast as Spark there; the other servers' cells
+of that column say "not measured", the host-by-host figure (fig87) is dropped, and the `[OWED]`
+line is gone. On an AVX2-only server the vector `sin` and `cos` lost in this query, so part 774e
+keeps the `Math` call below AVX-512; the post states that behaviour without a number, since the
+7763 runs of 20 December lacked the vfdlibm inline flag and are being redone.

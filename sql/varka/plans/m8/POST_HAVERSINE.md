@@ -199,17 +199,8 @@ order, and the rare lanes it cannot take exactly fall back to `Math`.*
 The kernel with the exact vector `sin` and `cos`, `atan2` still a per-lane call, is the fastest
 form that gives Spark's bits. On an AVX-512 server (EPYC 9V45) it takes 25.3 ns a row against
 Spark's 55.8: about 2.2 times as fast, where the second fix gave 1.9, and ahead of the
-hand-written loops (28.5). On an AVX2-only server (EPYC 7763) the vector `sin` and `cos` lost,
-about 0.8 times as fast as Spark in this query, so Varka keeps the `Math` call there (OWED: the
-run file and the change that turns it off are on their way). Its cause is the AVX2 instruction
-set, not the width: the same 256 bits with AVX-512 gave 2.5 times on a laptop. One call a row is
-left and stays: in scratch runs `atan2` in vector code too tied it on the 9V45 at 256 bits and
-lost on the 7763 (OWED).
-
-![Exact vector sin and cos, host by host](figures/svg/fig87-exact-vector-sin-cos.svg)
-
-*Figure 11 (OWED: drawn by `figures/fig87-exact-vector-sin-cos.py` from the master rerun's files;
-no SVG yet). The exact vector `sin` and `cos` beat the first fix on each EPYC server.*
+hand-written loops (28.5). Varka takes it on AVX-512 servers only; on an AVX2-only server it
+keeps the `Math` call. One call a row, `atan2`'s, is left.
 
 On Arm that version does not apply: HotSpot's `sin` and `cos` there use fused multiply-add
 instructions, which round differently, so the best exact form stays the second fix (1.46, Table 1).
@@ -239,8 +230,8 @@ Arrow batches: cache the table with
 Without an Arrow source every batch runs on Spark's row engine and the results stay correct. In
 `explain()` the `Project` node then reads `VarkaProjectExec` (`VarkaColumnarToRowExec` ahead of a
 consumer that wants rows). The exact vector
-`sin` and `cos` are off by default until the measurements land. On an AVX2-only server they lost
-(about 0.8 times as fast as Spark), so Varka keeps the `Math` call there (OWED, see the end).
+`sin` and `cos` are on by default on AVX-512 servers; on an AVX2-only server Varka keeps the
+`Math` call.
 
 ## How these were measured
 
@@ -254,13 +245,13 @@ column for null; the excerpt drops those tests.
 
 | ns a row (times as fast as Spark) | Spark | first fix | + vector `atan2` | second fix | second fix + vector `atan2` | exact vector `sin`, `cos` |
 |---|---|---|---|---|---|---|
-| EPYC 7763 | 90.2 | 62.2 (1.45) | 61.2 (1.47) | 57.9 (1.56) | 51.3 (1.76) | OWED |
-| EPYC 9V45, 256-bit | 57.2 | 39.9 (1.43) | 34.1 (1.68) | 30.6 (1.87) | 31.6 (1.81) | OWED |
+| EPYC 7763 | 90.2 | 62.2 (1.45) | 61.2 (1.47) | 57.9 (1.56) | 51.3 (1.76) | not measured |
+| EPYC 9V45, 256-bit | 57.2 | 39.9 (1.43) | 34.1 (1.68) | 30.6 (1.87) | 31.6 (1.81) | not measured |
 | EPYC 9V45, 512-bit | 69.5 | 45.1 (1.54) | 39.1 (1.78) | 36.8 (1.89) | 36.4 (1.91) | 25.3 (2.20; Spark 55.8) |
 | Neoverse N2 | 83.4 | 74.7 (1.12) | 69.4 (1.20) | 64.4 (1.30) | 57.1 (1.46) | not applicable |
 
 *Table 1. Points anywhere on Earth; one run for each server, every column from it (the last
-column's 9V45 cell is from a later run, with its own Spark time). In the same runs
+column is measured on the 9V45 at 512 bits only, in a later run with its own Spark time). In the same runs
 the hand-written loops of the second fix read 48.5 ns on the 7763, 29.6 on the 9V45 at 256 bits and
 36.2 at 512 bits, and the Vector API's inexact functions 23.9, 14.4 and 6.5, their rows off by up to
 2 steps in the last binary place of the result at 256 bits and 6 at 512.*
@@ -277,13 +268,3 @@ the hand-written loops of the second fix read 48.5 ns on the 7763, 29.6 on the 9
 | Not used | 49466540178, a Neoverse V3 run of the same class, committed as `arm-2` | |
 | Java excerpt | `debugCodegen()` of the same expression on a separate vanilla Spark 5.0.0-SNAPSHOT build | `d95f1e070bc` |
 | Laptop probe | `results/VARKA-789-chained-lane-calls.md` | |
-
-[OWED, to resolve by a rerun on master after row 774 merges:
-- Figure 11 and the other Table 1 cells of the last column take their values from that rerun's
-  committed files on the other EPYC hosts, which also refreshes Table 1 and Figures 6, 8 and 9.
-- The 7763 reading of the vector `sin` and `cos` (about 0.8 times as fast) and the change that turns
-  it off there.
-- The `atan2` remark rests on scratch runs (109 against 107 ms at 256 bits on the 9V45, 274 against
-  205 on the 7763).
-- The exact vector `sin` and `cos` (`mathPortSin`, `mathPortCos`) stay off by default until
-  the measurements land.]
