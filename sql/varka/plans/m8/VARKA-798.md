@@ -405,6 +405,11 @@ two reasons), the two-lane census `results/VARKA-612-refused.txt`, `width_audit.
 densities read `NONE` and about 1.0X; `DOUBLE x / y, ANSI` reads as before, 1.9X and 1.0X, and `dt / x` reads `NONE`, about 1.0X, with its
 level 2 pin dropped by the owner's answer 9(a)) and `VarkaFloatingCastBaselineBenchmark` (all 18: `DOUBLE CAST(x AS INT), ANSI` at
 both densities about 1.0X). Commit both result files and their provenance over the 19 December ones.
+By the owner's answer 25(a) of 20 December 2026 the same class also runs on an EPYC 9V45 at
+`-XX:MaxVectorSize=16`, committed beside the 7763's file: there a default session resolves emit
+level 3 (AVX512DQ), where `dt / x` and `dt * x` fuse, and the benchmark classes the `dt / x`
+sections by what the session's compile does (`fusesQuotient`), `WHOLE` there and `NONE` on the
+7763. Its `dt / x` and `dt * x` readings decide whether 798a declines them at level 3.
 
 **What the sweep of the 128-bit EPYC 7763 files found** (reading only: every file of `git ls-files
 'sql/*/benchmarks/*epyc7763*128bit*results.txt'` was scanned for "varka on" at 1.12X or less; the

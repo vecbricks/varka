@@ -98,7 +98,7 @@ class VarkaFloatingArithmeticBaselineQueriesSuite extends QueryTest with VarkaSh
       assert(r.getLong(6) === 4)
       assert(r.getBoolean(7) && r.getBoolean(8))
 
-      val sections = VarkaFloatingArithmeticBaselineBenchmark.sections(false).asScala
+      val sections = VarkaFloatingArithmeticBaselineBenchmark.sections(false, false).asScala
       assert(sections.size === 20)
       for (s <- sections) {
         withClue(s.title) {
@@ -135,7 +135,15 @@ class VarkaFloatingArithmeticBaselineQueriesSuite extends QueryTest with VarkaSh
         // refusal declines, so the same filter with it on proves the setting took effect.
         assert(VarkaSqlBenchmarkBase.fusedPlan(varkaSpark, s"SELECT x FROM $view WHERE x < y")
           .isPresent === !declines)
-        for (s <- VarkaFloatingArithmeticBaselineBenchmark.sections(declines).asScala) {
+        // The shared sessions pin the unnamed emit level, -1, which declines the D2L and the
+        // L2D of dt / x, so with the refusal on its sections are NONE here; the benchmark reads
+        // the class from its host's session, and so does this, after stating the fact.
+        val fusesQuotient = VarkaFloatingArithmeticBaselineBenchmark.fusesQuotient(varkaSpark)
+        if (declines) {
+          assert(!fusesQuotient)
+        }
+        for (s <- VarkaFloatingArithmeticBaselineBenchmark.sections(declines, fusesQuotient)
+            .asScala) {
           withClue(s"${s.title}, refusal $declines") {
             withSettings(s) {
               VarkaSqlBenchmarkBase.requireSection(varkaSpark, s.title, s.query, s.fusion)
