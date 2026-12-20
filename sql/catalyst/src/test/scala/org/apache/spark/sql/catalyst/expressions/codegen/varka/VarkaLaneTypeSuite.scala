@@ -134,7 +134,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       classOf[TableLookup] +
       classOf[RoundToIntegral] + classOf[RoundToScale] +
       classOf[CanonicalFloat] +
-      classOf[DecimalColumn] + classOf[DecimalWord] + classOf[WidenDecimal] +
+      classOf[DecimalColumn] + classOf[DecimalWord] + classOf[VarkaVectorIR.DecimalPair] +
+      classOf[WidenDecimal] +
       classOf[VarkaVectorIR.InterleaveDecimal] + classOf[ConvertLane] + classOf[ReinterpretLane] +
       classOf[WideMul] + classOf[WordConst] + classOf[ScaleDown] +
       classOf[PairMul] === // long-lane only (362a)
@@ -461,6 +462,10 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "DecimalWord" =>
           require(lane == LaneType.LONG, "a decimal word is on the long lane")
           new DecimalWord(0, Word.LOW, 38)
+        // The pair is no operand and no root, so it is emitted through the word that projects it.
+        case "DecimalPair" =>
+          require(lane == LaneType.LONG, "a decimal pair is on the long lane")
+          new DecimalWord(0, Word.LOW, 38)
         case "LiteralSlot" => l
         case "IntArith" => new IntArith(IntOp.ADD, Overflow.WRAP, c, c1)
         case "IntNeg" => new IntNeg(Overflow.WRAP, c)
@@ -588,10 +593,10 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "TableLookup" +
       "RoundToIntegral" + "RoundToScale" +
       "CanonicalFloat" ===
-      types.map(_.getSimpleName).toSet - "DecimalWord" - "WideMul" - "WordConst" -
-        "ScaleDown" - "PairMul",
-      "every integral node type is emittable at INT but the decimal word, the wide product, " +
-        "the word constant, the scale-down and the pair product")
+      types.map(_.getSimpleName).toSet - "DecimalWord" - "DecimalPair" - "WideMul" -
+        "WordConst" - "ScaleDown" - "PairMul",
+      "every integral node type is emittable at INT but the decimal word and its pair, the " +
+        "wide product, the word constant, the scale-down and the pair product")
     val sqrt = new MathUnary(MathFn.SQRT, new ColumnRef(0, LaneType.DOUBLE))
     val sqrtBytes = VarkaLoopEmitter.emit("VarkaReachMathUnaryDOUBLE",
       java.util.List.of[VarkaVectorIR](sqrt), 1, 0, null, null, VarkaMatrix.base)
@@ -634,8 +639,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "ConstDivide",
       "BoolColumn", "CondConst", "BoolCompare", "CondIf", "BoolNullSafeEq", "CondValue",
       "BoolOutput", "GuardedRange", "NarrowLane", "WidenLane", "BitOp", "BitCount",
-      "DecimalColumn", "DecimalWord", "NullValue", "WidenDecimal", "InterleaveDecimal",
-      "ConvertLane", "CrossLane",
+      "DecimalColumn", "DecimalWord", "DecimalPair", "NullValue", "WidenDecimal",
+      "InterleaveDecimal", "ConvertLane", "CrossLane",
       "HashStep", "CanonicalBits", "ReinterpretLane", "WideMul", "WordConst", "ScaleDown",
       "PairMul", "TableLookup"),
       "the long lane serves the lane-generic subset, VARKA-88's division, VARKA-102's guard, " +

@@ -90,7 +90,7 @@ import org.apache.spark.sql.types.Decimal;
  */
 public sealed interface VarkaVectorIR
     permits VarkaVectorIR.ColumnRef, VarkaVectorIR.DecimalColumn, VarkaVectorIR.DecimalWord,
-            VarkaVectorIR.LiteralSlot, VarkaVectorIR.WordConst,
+            VarkaVectorIR.DecimalPair, VarkaVectorIR.LiteralSlot, VarkaVectorIR.WordConst,
             VarkaVectorIR.NullValue,
             VarkaVectorIR.AddDays, VarkaVectorIR.SubDays, VarkaVectorIR.DateDiff,
             VarkaVectorIR.IfElse, VarkaVectorIR.CondValue, VarkaVectorIR.BoolOutput,
@@ -195,6 +195,7 @@ public sealed interface VarkaVectorIR
       case ColumnRef n -> n.lane();
       case DecimalColumn n -> n.lane();
       case DecimalWord n -> LaneType.LONG;
+      case DecimalPair n -> LaneType.LONG;
       case LiteralSlot n -> n.lane();
       case WordConst n -> n.lane();
       case IntArith n -> n.left().laneType();
@@ -415,7 +416,7 @@ public sealed interface VarkaVectorIR
         }
       }
       case LiteralSlot _, WordConst _, BoolColumn _, CondConst _, DecimalColumn _,
-          DecimalWord _, NullValue _ -> { }
+          DecimalWord _, DecimalPair _, NullValue _ -> { }
       case WidenLane _, NarrowLane _, ConvertLane _, WidenDecimal _, InterleaveDecimal _,
           AddDays _, SubDays _,
           ReinterpretLane _, AddMonths _,
@@ -466,8 +467,8 @@ public sealed interface VarkaVectorIR
           && needsNarrowSpecies(c, seen);
       case ColumnRef c -> c.laneType().isNarrow();
       case LiteralSlot l -> l.laneType().isNarrow();
-      case BoolColumn _, CondConst _, DecimalColumn _, DecimalWord _, NullValue _,
-          WordConst _ -> false;
+      case BoolColumn _, CondConst _, DecimalColumn _, DecimalWord _, DecimalPair _,
+          NullValue _, WordConst _ -> false;
       case NarrowLane n -> n.target().isNarrow() || needsNarrowSpecies(n.child(), seen);
       case WidenLane _, ConvertLane _, WidenDecimal _, InterleaveDecimal _, AddDays _, SubDays _,
           AddMonths _,
@@ -568,6 +569,11 @@ public sealed interface VarkaVectorIR
   /** A {@link DecimalWord}'s rendering: {@code decw:<ordinal>:lo:p<precision>}, or {@code :hi:}. */
   private static String wordTag(DecimalWord n) {
     return "decw:" + n.ordinal() + (n.word() == Word.LOW ? ":lo" : ":hi") + ":p" + n.precision();
+  }
+
+  /** A {@link DecimalPair}'s rendering: {@code decp:<ordinal>:p<precision>}. */
+  private static String pairTag(DecimalPair n) {
+    return "decp:" + n.ordinal() + ":p" + n.precision();
   }
 
   /** A {@link WordConst}'s rendering: {@code wconst:<value>} and its lane's tag. */
@@ -1000,16 +1006,17 @@ public sealed interface VarkaVectorIR
     @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public DecimalWord {
       Objects.requireNonNull(word, "word");
-      if (ordinal < 0) {
-        throw VarkaErrors.illegalArgument("a decimal word's ordinal is not negative: "
-            + ordinal);
-      }
-      DecimalWords.requirePairPrecision(precision);
+      DecimalPair.require(ordinal, precision);
     }
 
-    /** The column's low word: the key its pair's shared locals are planned under. */
-    public DecimalWord low() {
-      return word == Word.LOW ? this : new DecimalWord(ordinal, Word.LOW, precision);
+    /**
+     * The pair this word projects: the one node that loads, checks and parks both words of the
+     * column, and whose locals ({@code Slots.decimalTmp}) and load flag
+     * ({@code Slots.pairLoaded}) both words key by. It is derived, not a child: the walks read a
+     * word as a leaf, and only the passes that plan the load ask for its pair.
+     */
+    public DecimalPair pair() {
+      return new DecimalPair(ordinal, precision);
     }
 
     /** The column's other word. */
@@ -1019,16 +1026,83 @@ public sealed interface VarkaVectorIR
 
     /** The words of the largest unscaled value of the precision, {@code 10^p - 1}. */
     public DecimalWords bound() {
-      return DecimalWords.bound(precision);
+      return pair().bound();
     }
 
     @Override
     public VarkaNodeProps props() {
       // The two words share one load a body, which the first visit of either emits whole;
-      // each word weighs the whole load, so that a body holding one word is never
-      // under-charged, and GroupOps takes it back from the second word of a column.
+      // each word weighs the whole load (the pair's weight), so that a body holding one word is
+      // never under-charged, and GroupOps takes it back from the second word of a column.
       return new VarkaNodeProps(NEVER, false, new Validity.Input(ordinal),
           VarkaEmitBudget.DECIMAL_PAIR_LOAD_WEIGHT, getClass().getSimpleName() + '/' + word,
+          FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+  }
+
+  /**
+   * The load of a {@code DECIMAL(p, s)} column with {@code 19 <= p <= 38} (VARKA-359): both
+   * vectors of sixteen-byte slots of a lane group, the two rearranges that take the low and the
+   * high words, their parking in the pair's own four locals, and the digit check of the slots.
+   * The two {@link DecimalWord}s project it: whichever a body visits first runs the load and the
+   * check ({@code VarkaVectorWalk.emitDecimalWord}), and every later visit of either reads its
+   * parked local. So the pair is the one place that says which locals a column owns, whether a
+   * body has loaded it, what the load weighs and which refusal it raises; the words key their
+   * locals, their load flag and their refusal by it.
+   *
+   * <p>It is never an operand and no tree holds it. {@code m8/VARKA-359.md} 2.2 refuses a pair as
+   * a value inside the tree, and this node is not one: the lowerings are written over the two
+   * words as long-lane leaves and read the same whether those are leaves or projections, the
+   * budget, the validity passes and liveness read a word as a leaf of height 0 and one node, and
+   * {@link #refusal} is the only fact the analysis takes from the pair. A pair that reaches a
+   * walk is refused by name, so a tree that holds one is a construction error.
+   *
+   * <p>It renders as {@code decp:<ordinal>:p<precision>}, which no kernel's class name carries,
+   * since a word renders as {@code decw:}.
+   */
+  record DecimalPair(int ordinal, int precision) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
+    public DecimalPair {
+      require(ordinal, precision);
+    }
+
+    /** The ordinal and precision rules of a pair and of each of its words, held once. */
+    static void require(int ordinal, int precision) {
+      if (ordinal < 0) {
+        throw VarkaErrors.illegalArgument("a decimal column's ordinal is not negative: "
+            + ordinal);
+      }
+      DecimalWords.requirePairPrecision(precision);
+    }
+
+    /** The words of the largest unscaled value of the precision, {@code 10^p - 1}. */
+    public DecimalWords bound() {
+      return DecimalWords.bound(precision);
+    }
+
+    /** The column's low word. */
+    public DecimalWord low() {
+      return new DecimalWord(ordinal, Word.LOW, precision);
+    }
+
+    /** The column's high word. */
+    public DecimalWord high() {
+      return new DecimalWord(ordinal, Word.HIGH, precision);
+    }
+
+    /**
+     * What a slot outside the bound raises: the check the load makes, which the analysis
+     * registers for each word the walk visits, since whichever a body visits first emits it.
+     */
+    Analysis.Refusal refusal() {
+      return Analysis.Refusal.DECIMAL_SLOT;
+    }
+
+    @Override
+    public VarkaNodeProps props() {
+      // The pair's own weight: the shared load, which a word charges whole (see DecimalWord).
+      return new VarkaNodeProps(NEVER, false, new Validity.Input(ordinal),
+          VarkaEmitBudget.DECIMAL_PAIR_LOAD_WEIGHT, getClass().getSimpleName(),
           FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }
@@ -4074,6 +4148,7 @@ public sealed interface VarkaVectorIR
       case DecimalColumn n ->
           "dec:" + n.ordinal() + decimalLaneTag(n.lane()) + ":p" + n.precision();
       case DecimalWord n -> wordTag(n);
+      case DecimalPair n -> pairTag(n);
       case LiteralSlot n -> "lit:" + n.index() + laneTag(n.lane());
       case WordConst n -> constTag(n);
       case AddDays n -> "(addDays " + kid.apply(n.days()) + " " + kid.apply(n.offset()) + ")";
@@ -4200,6 +4275,7 @@ public sealed interface VarkaVectorIR
       case DecimalColumn n ->
           "dec:" + n.ordinal() + decimalLaneTag(n.lane()) + ":p" + n.precision();
       case DecimalWord n -> wordTag(n);
+      case DecimalPair n -> pairTag(n);
       case LiteralSlot n -> "lit:" + n.index() + laneTag(n.lane());
       case WordConst n -> constTag(n);
       case AddDays n -> "(addDays " + lineOf.applyAsInt(n.days()) + " "
@@ -4723,6 +4799,7 @@ public sealed interface VarkaVectorIR
       case ColumnRef c -> new VarkaVectorIR[0];
       case DecimalColumn c -> new VarkaVectorIR[0];
       case DecimalWord c -> new VarkaVectorIR[0];
+      case DecimalPair c -> new VarkaVectorIR[0];
       case LiteralSlot l -> new VarkaVectorIR[0];
       case WordConst w -> new VarkaVectorIR[0];
       case AddDays n -> new VarkaVectorIR[] {n.days(), n.offset()};
@@ -4819,6 +4896,7 @@ public sealed interface VarkaVectorIR
       case ColumnRef n -> n;
       case DecimalColumn n -> n;
       case DecimalWord n -> n;
+      case DecimalPair n -> n;
       case LiteralSlot n -> n;
       case WordConst n -> n;
       case AddDays n -> new AddDays(children[0], children[1]);

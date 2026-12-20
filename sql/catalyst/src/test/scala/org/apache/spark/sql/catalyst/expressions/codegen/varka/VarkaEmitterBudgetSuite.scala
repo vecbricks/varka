@@ -533,7 +533,16 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     val covered = scala.collection.mutable.Set.empty[Class[_]]
     for ((root, inputs, lits, options) <- rows) {
       val all = nodes(root)
-      all.foreach(n => covered += n.getClass)
+      all.foreach { n =>
+        covered += n.getClass
+        // A word's pair, which owns its shared load and is no child of the tree, is covered by
+        // the row of the word that projects it.
+        n match {
+          case w: DecimalWord =>
+            covered += new VarkaVectorIR.DecimalPair(w.ordinal, w.precision).getClass
+          case _ =>
+        }
+      }
       // A condition's store is a mask call, and a null test over a column reads its column's
       // validity, never its values, so neither pays a lane call there.
       val store = if (root.isInstanceOf[Cond] || root.isInstanceOf[BoolOutput]) 0 else 1
@@ -557,7 +566,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
         else 2 * 6 + 1 + (if (options.decimalStore() == DecimalStore.REARRANGE) 2 else 0)
       val overhead = loads + lits + store + zip
       val pairedColumns = all.toSeq.collect { case w: DecimalWord => w }
-        .groupBy(_.low()).count(_._2.size == 2)
+        .groupBy(_.pair()).count(_._2.size == 2)
       val expected =
         all.toSeq.map(emits).sum - pairedColumns * VarkaEmitBudget.DECIMAL_PAIR_LOAD_WEIGHT
       val emitted = laneCalls(emitMulti(Seq(root), inputs, lits, options)._2) - overhead
