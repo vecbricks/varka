@@ -315,7 +315,7 @@ merges, reads **Done** with the head's "Moved to milestone 10" sentence deleted,
 mirror reads the first bold marker), and says that the post waited for row 774 and quotes 774d's
 numbers if 774 has landed.
 
-## 13. Dispositions proposed for the owner (20 December 2026)
+## 13. Dispositions of the open rows (20 December 2026)
 
 *Everything in this section is a proposal. Nothing moves, and no row's marker changes for it, until
 the owner answers; the move itself is a plan-only pull request on the precedent of #2194 (15 rows to
@@ -428,3 +428,22 @@ Row 359 (**Done in part**) is stale the same way, and its marker is a dispositio
 is not edited here: its text, after the marker, should read "359d merged as #2289 (`d7a1cff9951`)
 and 359e as #2291 (`6cd9699ba41`), 20 December 2026: the planted faults, the op-count test and the
 pair node are built; the 12 forms the chain-depth cap declines are `m10/SCOPE.md` item 150's".
+
+### 13.4 The owner's answer (20 December 2026)
+
+The owner accepted every proposal of 13.1 as corrected in 13.2, and the readings of the
+unclassified rows as follows:
+
+* **(a) finish in m8**: 782, 796, 798 (#2299 only), 359 and 353.
+* **(b) Done as is**: 331, 349, 403, 722, 739, 768, 792 and 799; each row reads **Done** with what
+  is left named at its head.
+* **(c) to milestone 9**: 89, and 646 (reversing the word of 13 December 2026, since the table
+  freezes at the close); `m9/PLAN.md` 3.2.
+* **(d) to milestone 10**: the 18 rows of 13.2, and 760 and 761 (reversing answer 5(a)), beside
+  row 788; all twenty in the new `m10/SCOPE.md` item 151.
+* **Kept in m8**: 765, which needs the 9V45 accelerator run and a results-only pull request; and
+  794, as a results-only pull request after row 774's haversine reruns, or to milestone 10 if
+  those reruns slip past the close.
+
+So milestone 8's open rows are the three gates (774, 355 and 354) and 782, 796, 798, 359, 353,
+765 and 794.
