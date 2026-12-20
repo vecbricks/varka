@@ -903,7 +903,7 @@ public final class VarkaVectorSupport {
    * a copy are bulk operations (JDK 25's {@code setMemory0} and {@code copyMemory0}, both C2
    * intrinsics) and a loop is not. The all-memory segment has no size to {@code fill}, and a
    * slice of it allocates, so the form with no object is the static
-   * {@code MemorySegment.copy(src, srcOff, dst, dstOff, n)}, as in {@link #copyValidityAddr}.
+   * {@code MemorySegment.copy(src, srcOff, dst, dstOff, n)}, as in {@code copyValidityAddr}.
    */
   static final int BULK_PAGE_BYTES = 8192;
 
@@ -933,10 +933,10 @@ public final class VarkaVectorSupport {
 
   /** {@link #setValid} for the bitmap at {@code addr}: copied from {@link #ONES_PAGE}. */
   public static void setValidAddr(long addr, int rows) {
-    int wholeBytes = rows >>> 3;
+    int wholeBytes = rows >> 3; // a negative count writes nothing
     fillFromPage(ONES_PAGE, addr, wholeBytes);
     int tail = rows & 7;
-    if (tail != 0) {
+    if (tail != 0 && rows > 0) {
       AllMemory.SEGMENT.set(ValueLayout.JAVA_BYTE, addr + wholeBytes, (byte) ((1 << tail) - 1));
     }
   }
