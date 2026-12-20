@@ -26,10 +26,12 @@
 # the stock arm's, inside Spark.
 
 import argparse
+import glob
 import os
 import platform
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -37,8 +39,14 @@ import time
 
 ITERATIONS = 6
 WARMUPS = 3
-# The two stock runs must agree this closely for the machine's noise to be bounded; a
-# pair further apart fails the run rather than decorating the summary.
+# Launches of every arm (VARKA-765d). One JVM launch is one draw of the JIT's luck and the
+# machine's noise, and two single launches of stock differed by up to 14 ns/row on a 7763
+# (run 50555378297), so each arm is launched this many times, in cycles (stock, stock-aa,
+# gluten, comet), and a cell is the median over its launches.
+LAUNCHES = 3
+# The two stock readings (each the median over the launches) must agree this closely for the
+# machine's noise to be bounded; a pair further apart fails the run rather than decorating
+# the summary.
 AA_LIMIT_NS = 3.0
 # The haversine queries cost tens of ns/row, so the same few percent of run-to-run noise is
 # more than 3 ns there: their bound is this share of the dearer stock reading, or 3 ns/row
@@ -538,51 +546,57 @@ def _submit(spark_home, script, confs, jar, app_args):
 
 
 def run_all(args):
-    """One fresh spark-submit per arm, so no plugin reaches another arm's JVM."""
+    """Fresh spark-submits, `--launches` cycles of every arm, so no plugin reaches another
+    arm's JVM and stock and stock-aa alternate (stock, stock-aa, gluten, comet, stock, ...)."""
     os.makedirs(args.out_dir, exist_ok=True)
     failed = []
     for arm in ARMS:
-        out = os.path.join(args.out_dir, args.arm_file.format(arm=arm))
         # A rerun or a crashed arm must not leave values for the diff to read as current.
         shutil.rmtree(os.path.join(args.values_dir, arm), ignore_errors=True)
-        jar = getattr(args, ARM_JARS[arm]) if ARM_JARS[arm] else None
-        if jar is not None and not os.path.isfile(jar):
-            failed.append(arm)
-            _error_file(out, arm, args, f"jar not found: {jar!r}")
-            continue
-        app_args = [
-            "measure",
-            "--data",
-            args.data,
-            "--arm",
-            arm,
-            "--out",
-            out,
-            "--iterations",
-            str(args.iterations),
-            "--cpu",
-            args.cpu,
-            "--datapath",
-            args.datapath,
-            "--spark-url",
-            args.spark_url,
-            "--spark-sha256",
-            args.spark_sha256,
-            "--values-dir",
-            os.path.join(args.values_dir, arm),
-        ]
-        cmd = _submit(args.spark_home, os.path.abspath(__file__), ARM_CONFS[arm], jar, app_args)
-        print("+ " + " ".join(cmd))
-        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
-        if proc.returncode != 0:
-            failed.append(arm)
-            _error_file(out, arm, args, f"exit {proc.returncode}\n{proc.stderr or proc.stdout}")
-        else:
-            print(proc.stdout[-2000:])
-            # An exit 0 can still carry "values not written": keep that line visible.
-            for line in proc.stderr.splitlines():
-                if line.startswith("values not written"):
-                    print(f"{arm}: {line}", file=sys.stderr)
+    for launch in range(1, args.launches + 1):
+        for arm in ARMS:
+            tag = f"{arm}-r{launch}"
+            out = os.path.join(args.out_dir, args.arm_file.format(arm=tag))
+            jar = getattr(args, ARM_JARS[arm]) if ARM_JARS[arm] else None
+            if jar is not None and not os.path.isfile(jar):
+                failed.append(tag)
+                _error_file(out, arm, args, f"jar not found: {jar!r}")
+                continue
+            app_args = [
+                "measure",
+                "--data",
+                args.data,
+                "--arm",
+                arm,
+                "--out",
+                out,
+                "--iterations",
+                str(args.iterations),
+                "--cpu",
+                args.cpu,
+                "--datapath",
+                args.datapath,
+                "--spark-url",
+                args.spark_url,
+                "--spark-sha256",
+                args.spark_sha256,
+            ]
+            # The values the exactness step diffs are the same on every launch, so the first
+            # launch writes them and the later ones do not pay for the write.
+            if launch == 1:
+                app_args += ["--values-dir", os.path.join(args.values_dir, arm)]
+            cmd = _submit(args.spark_home, os.path.abspath(__file__), ARM_CONFS[arm], jar, app_args)
+            print("+ " + " ".join(cmd))
+            proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+            if proc.returncode != 0:
+                failed.append(tag)
+                _error_file(out, arm, args, f"exit {proc.returncode}\n{proc.stderr or proc.stdout}")
+            else:
+                print(proc.stdout[-2000:])
+                # An exit 0 can still carry "values not written": keep that line visible.
+                for line in proc.stderr.splitlines():
+                    if line.startswith("values not written"):
+                        print(f"{tag}: {line}", file=sys.stderr)
     # The diff runs on stock Spark whichever arms ran: an arm with no values reads "error".
     exact = _submit(
         args.spark_home,
@@ -700,6 +714,34 @@ def _error_file(out, arm, args, detail):
             handle.write(f"  {line}\n")
 
 
+def _selftest_launches():
+    """Three launches of one arm: the median ignores one slow launch, and a launch that
+    lacks a reading, or answers otherwise, shows."""
+    rows = {"sinh": ("10.0", "yes", "n=1"), "exp": ("20.0", "yes", "n=2")}
+    texts = []
+    for sinh_cost in ("9.0", "30.0", "10.0"):
+        body = ["arm: stock", "function  c  m  per_row_ns  min  engaged  answer"]
+        for name, (cost, engaged, answer) in rows.items():
+            cost = sinh_cost if name == "sinh" else cost
+            body.append(f"{name}  1.0  2.0  {cost}  1.0  {engaged}  {answer}")
+        texts.append("\n".join(body) + "\n")
+    with tempfile.TemporaryDirectory() as root:
+        paths = []
+        for k, text in enumerate(texts):
+            paths.append(os.path.join(root, f"stock-r{k}.txt"))
+            with open(paths[-1], "w") as handle:
+                handle.write(text)
+        assert _expand([os.path.join(root, "stock-r*.txt")]) == paths
+        _, cost, engaged, answer, spread = _merge_arm("stock", paths)
+        assert cost["sinh"] == "10.000" and cost["exp"] == "20.000", cost
+        assert (
+            spread["sinh"] == 21.0 and engaged["sinh"] == "yes" and answer["exp"].strip() == "n=2"
+        )
+        with open(paths[1], "w") as handle:
+            handle.write("arm: stock\nstatus: ERROR\n")
+        assert "sinh" not in _merge_arm("stock", paths)[1]
+
+
 def selftest(args):
     """Fixtures for the engagement rule: a plugin node alone must not claim the function."""
     cases = [
@@ -740,6 +782,7 @@ def selftest(args):
     assert _engaged("comet", "CometProject [SIN(d)]", "sin", True) == "yes"
     assert _aa_limit("haversine-world", "100.0", "103.0") == 5.15
     assert _aa_limit("sinh", "100.0", "103.0") == AA_LIMIT_NS
+    _selftest_launches()
     table = (
         "nearby, two points within 1 km, 256 passes over 16384 rows:  Best Time(ms)\n"
         "---------------------------------\n"
@@ -758,7 +801,7 @@ def selftest(args):
     assert near == "call 20.0 / port 11.1", near
     assert world == "call 25.0 / port absent", world
     assert "not this workflow" in _varka_haversine_cell("", "haversine-world")
-    print(f"selftest: {len(cases) + 8} cases passed")
+    print(f"selftest: {len(cases) + 9} cases passed")
     return 0
 
 
@@ -767,6 +810,13 @@ def _rounds(value):
     count = int(value)
     if count < 4 or count % 2:
         raise argparse.ArgumentTypeError("iterations must be an even number >= 4")
+    return count
+
+
+def _launches(value):
+    count = int(value)
+    if count < 1:
+        raise argparse.ArgumentTypeError("launches must be at least 1")
     return count
 
 
@@ -803,6 +853,12 @@ def _parser():
         "--exactness-file", default="VarkaAcceleratorBenchmark-spark421-exactness-jdk17-results.txt"
     )
     every.add_argument("--iterations", type=_rounds, default=ITERATIONS)
+    every.add_argument(
+        "--launches",
+        type=_launches,
+        default=LAUNCHES,
+        help="launches of every arm; cells are medians",
+    )
     every.add_argument("--cpu", default="")
     every.add_argument("--datapath", default="")
     every.add_argument("--spark-url", default="")
@@ -823,7 +879,13 @@ def _parser():
     join = sub.add_parser("summarize", help="join the arms and row 764 into one table")
     join.add_argument("--out", required=True)
     for arm in ARMS:
-        join.add_argument(f"--{arm}", required=True)
+        join.add_argument(
+            f"--{arm}",
+            required=True,
+            nargs="+",
+            help="the arm's launch files; a pattern with * is expanded",
+        )
+    join.add_argument("--launches", type=_launches, default=LAUNCHES)
     join.add_argument("--varka", default="", help="row 764's committed results file")
     join.add_argument("--exactness", required=True, help="the exactness step's file")
     join.add_argument(
@@ -856,6 +918,45 @@ def _read_arm(path):
                 key, _, value = line.partition(":")
                 header[key.strip()] = value.strip()
     return header, cost, engaged, answer
+
+
+def _expand(specs):
+    """The files named by `specs`; a pattern with a wildcard is expanded, sorted."""
+    paths = []
+    for spec in specs:
+        paths += sorted(glob.glob(spec)) if any(c in spec for c in "*?[") else [spec]
+    return paths
+
+
+def _merge_arm(arm, paths):
+    """One arm's launch files as one reading: (header, {function: median per_row_ns},
+    {function: engaged}, {function: answer}, {function: max - min per_row_ns}).
+
+    A function missing from any launch is missing from the result, so a failed launch shows
+    as the arm's error and is not hidden by the launches that ran. Launches that disagree on
+    `engaged` read `mixed`, and on the answer `differs: ...`, which fails the A/A check.
+    """
+    if not paths:
+        raise SystemExit(f"summarize: no launch file for the {arm} arm")
+    reads = [_read_arm(path) for path in paths]
+    cost, engaged, answer, spread = {}, {}, {}, {}
+    for name in NAMES:
+        got = [read[1].get(name) for read in reads]
+        try:
+            nums = [float(v) for v in got if v is not None]
+        except ValueError:
+            continue
+        if len(nums) != len(reads):
+            continue
+        cost[name] = f"{statistics.median(nums):.3f}"
+        spread[name] = max(nums) - min(nums)
+        for table, column in ((engaged, 2), (answer, 3)):
+            seen = sorted({read[column].get(name, "") for read in reads})
+            if len(seen) == 1:
+                table[name] = seen[0]
+            else:
+                table[name] = "mixed" if table is engaged else "differs: " + " | ".join(seen)
+    return reads[0][0], cost, engaged, answer, spread
 
 
 def _varka_cell(path, name):
@@ -948,7 +1049,14 @@ def _aa_limit(name, stock, stock_aa):
 
 
 def summarize(args):
-    arms = {arm: _read_arm(getattr(args, arm.replace("-", "_"))) for arm in ARMS}
+    arms = {}
+    for arm in ARMS:
+        paths = _expand(getattr(args, arm.replace("-", "_")))
+        if len(paths) != args.launches:
+            raise SystemExit(
+                f"summarize: the {arm} arm has {len(paths)} launch files, not {args.launches}"
+            )
+        arms[arm] = _merge_arm(arm, paths)
     # A named file that is not there is a dispatch error, not the unnamed placeholder: a
     # typo would otherwise commit a summary with no Varka column and no complaint.
     if args.varka and not os.path.exists(args.varka):
@@ -966,6 +1074,9 @@ def summarize(args):
     lines.append(f"jdk:           {stock.get('jdk', 'unknown')}")
     lines.append(f"spark:         {stock.get('spark', 'unknown')}")
     lines.append(f"rows:          {stock.get('rows', 'unknown')}")
+    lines.append(
+        f"launches:      {args.launches} per arm, in cycles; every cell is the median over them"
+    )
     lines.append(
         "varka:         "
         + (args.varka if args.varka else "row 764's results file not named in this dispatch")
@@ -1029,10 +1140,21 @@ def summarize(args):
     lines.append("A/A (stock vs stock-aa):")
     failed = []
     if max_delta is None:
-        lines.append("  largest per-function difference: no reading (an arm did not run)")
+        lines.append(
+            "  largest per-function difference of the medians: no reading (an arm did not run)"
+        )
         failed.append("A/A")
     else:
-        lines.append(f"  largest per-function difference: {max_delta:.3f} ns/row ({max_name})")
+        lines.append(
+            f"  largest per-function difference of the medians: {max_delta:.3f} ns/row ({max_name})"
+        )
+        for arm in ("stock", "stock-aa"):
+            top = max(arms[arm][4].items(), key=lambda item: item[1], default=None)
+            if top is not None:
+                lines.append(
+                    f"  largest spread over {args.launches} launches, {arm}: "
+                    f"{top[1]:.3f} ns/row ({top[0]})"
+                )
         if over:
             lines.append(
                 f"  FAIL: exceeds the bound ({AA_LIMIT_NS} ns/row; haversine "

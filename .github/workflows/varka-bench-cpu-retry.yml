@@ -19,7 +19,8 @@
 
 name: Rerun a benchmark on the wrong CPU
 
-# benchmark.yml fails a job whose runner is not the `expected-cpu` (VARKA-591). When a run's only
+# benchmark.yml, and since VARKA-765d varka-accelerator-benchmark.yml, fail a job whose runner is
+# not the `expected-cpu` (VARKA-591; the accelerator's is its gate step). When a run's only
 # failures are that check, this reruns its failed jobs an hour after it completed, up to six
 # attempts in all, and never reruns a run that failed anything else; dev/varka_bench_cpu_retry.py
 # holds the decision. A failed run starts it through workflow_run; each rerun it requests is then
@@ -28,12 +29,12 @@ name: Rerun a benchmark on the wrong CPU
 # attempt, starts or resumes the chain. Nothing here checks out or runs a benchmark's code.
 on:
   workflow_run:
-    workflows: ["Run benchmarks"]
+    workflows: ["Run benchmarks", "Varka accelerator benchmark"]
     types: [completed]
   workflow_dispatch:
     inputs:
       run-id:
-        description: 'The id of a run of benchmark.yml in this repository'
+        description: 'The id of a run of benchmark.yml or varka-accelerator-benchmark.yml in this repository'
         required: true
       attempt:
         description: 'Which attempt of that run to watch: the latest, or the one a rerun will start'
