@@ -209,7 +209,8 @@ Pull requests, each under 1000 counted lines:
 
 ## 9. Outcome
 
-*Filled at the close; the gates' state on 20 December 2026 is in section 12.*
+*Filled at the close; the gates' state on 20 December 2026 is in section 12, and the dispositions
+proposed for the open rows are in section 13.*
 A dated pre-close audit and the drafts of the changelog entry, row 354's
 text, the README lines and the `varka-m8` tag message are in
 `results/VARKA-354-close-audit.md` (16 December 2026, master `7f5d1ed5136`); it also lists the rows
@@ -275,7 +276,7 @@ On 18 December 2026 the census on master reads 131 entries fused for every admit
 pairs, against the 120 and 658 of item 1: met, and row 751 is done (#2216). The gates left are 342
 (the `dt / x` part, 342r), 343 (343b2m's scoring run), 552, 774, 355 and 354.
 
-**State on 20 December 2026**, each gate read against master `21aa7e06759` (merge dates from GitHub, UTC):
+**State on 20 December 2026**, each gate read against master `7c4e57299ce` (merge dates from GitHub, UTC; the text of 18 December above, "the gates left are 342, 343, 552, 774, 355 and 354", is kept as the earlier state):
 
 | gate | state | PR (merge commit) | still owed |
 |---|---|---|---|
@@ -284,22 +285,27 @@ pairs, against the 120 and 658 of item 1: met, and row 751 is done (#2216). The 
 | 552 | closed, row **Done** (chain sets A to D against stock 4.3.0, README requoted); row 799 filed from it, merged as #2280 | #2269 (`1af8b25f90b`, 19 December) | nothing |
 | 342 | closed, row **Done**: `dt / x` and `dt / f` (#2258, `225b3fff37a`), 342r's results (#2273 `d454e28824b`, #2276 `6fc94c5f06e`), the instruction reading | #2277 (`333aeacc049`, 19 December) | nothing |
 | 343 (343b2p, 343b2m, 343b3, 343r) | closed, row **Done**; 343b3 and 343r are gates by the owner's word of 19 December 2026; rule 4.4 scored, `wideConversionForm` defaults to `MAGIC` | #2225 (`905bad576b9`), #2239 (`24c91a71ebe`), #2261 (`1af524f53b6`), #2264 (`76d379b9e55`), #2267 (`2af48c4cd1f`), close #2287 (`7d9497f10ab`, 19 December) | nothing |
-| 774 | open: 774a1 (#2219 `9ea3d6698b8`), 774a2 (#2271 `924cb1e0bb2`), 774c (#2274 `8a68c1a73a1`) and 774b (#2248 `658729b7ed2`) merged; the row's own text on master is stale | 774d is #2279 (open) | Owed: #2279's merge (`mathPortSin` and `mathPortCos` on by default), the reruns, then row 774 reads Done |
-| 782 | open | none | Owed: the haversine post after 774d |
-| 355 | open, **Planned** | none | Owed: the post sources (branch `varka-355-figures`, to be refreshed to master), numbers last |
+| 774 | open: 774a1 (#2219 `9ea3d6698b8`), 774a2 (#2271 `924cb1e0bb2`), 774c (#2274 `8a68c1a73a1`), 774b (#2248 `658729b7ed2`) and 774d (`mathPortSin` and `mathPortCos` on by default) merged | 774d is #2279 (`b020da0266c`, 20 December); 774e is #2298 (open) | Owed: #2298's merge, the haversine and math-surface reruns on master, then row 774 reads Done; the row's own text still says 774d is left, and #2298 owns the row's edit |
+| 782 | not a gate; open | #2297 (open) | Owed: the haversine post, merging after #2298; the close reads it only if it is published before the tag |
+| 355 | open, **Planned** | none | Owed, as the lead states it from branch `varka-355-figures` (not read here): the census freeze's counts, Figure 5's EPYC 7763 math-surface rerun after 774e, the Handbook's section numbers from the owner |
 
 Not gates, merged since 16 December: #2241 (784c, `stripCalls` on by default, `21aa7e06759`), #2277,
 #2280 (799, `c198419a559`), #2281 (795a, `36a83f0bf0f`), #2286 (the triage of 19 December: row 359
-**Done in part**, rows 793 and 797 moved to `m10/SCOPE.md` item 150; `6017d5eccab`) and #2288
-(sweeps, `56ae59172ab`).
+**Done in part**, rows 793 and 797 moved to `m10/SCOPE.md` item 150; `6017d5eccab`), #2288
+(sweeps, `56ae59172ab`) and, on 20 December, #2279 (774d, `b020da0266c`), #2282 (796a,
+`d18141a1dc0`), #2283 (798a, `7c4e57299ce`), #2289 (359d, `d7a1cff9951`), #2290 (794a,
+`4daf9cd1202`), #2291 (359e, `6cd9699ba41`), #2293 (795's baseline, `aa86bf33a13`), #2294 (765d,
+`27f0587fbd9`) and #2296 (765e, `99f18a46bb4`).
 
-Open work, none of it a gate by any recorded word: 796a (#2282), 798a (#2283), 359d (#2289) and
-359e (#2291), 794a (#2290), 795b (being built) and 765 (accelerator runs in flight); by the owner's
-answer 1(b) of 19 December 2026 rows 359 (its leftovers), 765 and 794 stay owed in milestone 8.
+Open pull requests on 20 December, read against master `7c4e57299ce` (the Build is the repository's
+Build check as GitHub showed it that day, not re-run): #2298 (774e; its Build failed), #2297 (782;
+Build failed), #2292 (795b1; Build failed), #2295 (796b; Build green, conflicting with master) and
+#2299 (798b; Build pending). By the owner's answers of 19 December 2026 rows 359's leftovers (now
+merged), 765 and 794 stay owed in milestone 8 (answer 1(b)), as do rows 760 and 761 (answer 5(a)).
 
 Row 354 stays **Started**.
 
-**What the rows held by branches in flight need** (as of 16 December; on 19 December #2277 and #2287 merged, so rows 342 and 343 read **Done** and only 774d and 782 are pending; on 18 December 751 and 342e are merged, so
+**What the rows held by branches in flight need** (as of 16 December; on 19 December #2277 and #2287 merged, so rows 342 and 343 read **Done**, and on 20 December #2279 merged, so only 774e (#2298) and 782 (#2297) are pending; on 18 December 751 and 342e are merged, so
 only 342's `dt / x` part and 782 are still pending), written here because this change does not edit
 their text (the branches `varka-342e-dt`, `varka-342-dtdiv`, `varka-751-close` and
 `varka-782-haversine-post` do): row 342, when it lands, replaces its stale wait on 343b2b (merged
@@ -308,3 +314,114 @@ row 751 reads **Done** at #2216's merge in the shape of rows 747 to 750; row 782
 merges, reads **Done** with the head's "Moved to milestone 10" sentence deleted, not kept (the
 mirror reads the first bold marker), and says that the post waited for row 774 and quotes 774d's
 numbers if 774 has landed.
+
+## 13. Dispositions proposed for the owner (20 December 2026)
+
+*Everything in this section is a proposal. Nothing moves, and no row's marker changes for it, until
+the owner answers; the move itself is a plan-only pull request on the precedent of #2194 (15 rows to
+`m10/SCOPE.md` item 142 on 14 December 2026) and #2286 (19 December 2026).*
+
+Read on master `7c4e57299ce`, 20 December 2026. The rows are those of `m8/PLAN.md` section 3 whose
+first bold marker is **Started**, **Done in part**, **Planned** or **Not started**, less the three
+gates 774, 355 and 354: 37 rows (14 **Started**, 22 **Done in part**, 1 **Not started**; the
+lists in the brief sum to 37 as well, so "about 39" was a rounding).
+`dev/varka_issues.py` keeps the issue of a **Done in part** row open, so each of the 22 must read
+**Done**, **Withdrawn** or **Moved** before step 1 of section 3 can finish. Row 180 (**From
+milestone 7**, a cadence) is outside the 37: step 1 of section 3 already says it moves again, and
+it goes to `m10/SCOPE.md` with the head-of-cell rule.
+
+The dispositions, and what a move does to the row:
+
+* **(a) finish in m8**: a merge or a status-line edit away.
+* **(b) Done as is**: the done-when holds on master, or its remainder has no work in it; the
+  marker becomes **Done** and the row names what stays open, as rows 597 and 651 did in #2194.
+* **(c) move to m9** (`m9/PLAN.md`, the datetime theme).
+* **(d) move to m10** (`m10/SCOPE.md`), naming the item the row joins; "new item" means no
+  existing item holds it, and the move's pull request writes one (item 150 is the shape). A row
+  whose remainder is already in an item takes **Moved to milestone 10** at the head of its cell,
+  or **Done** where the merged part meets the row's own done-when and only a gap remains.
+* **Not classified**: the owner's answers of 19 December 2026 keep the row in milestone 8; a
+  disposition other than finishing it needs him to reverse that answer. A reading is given.
+
+### 13.1 The table
+
+| row | what is left | carried by | proposal | reason |
+|---:|:---|:---|:---|:---|
+| 358 | the committed EPYC 7763 and 9V45 run of `VarkaHyperbolicPortBenchmark`'s `exp` sections that 358g's done-when names; 358g merged as #2235 | none | (d) new item | a runner reading no item of 1.1 names; the item holds the post-merge readings of the 17 December parts (358g, 784e, 791) and points at item 145, which the 9V45 run waits on |
+| 646 | part 2, the move of m8's table to `m8/rows/`; the tool merged as #2167 | none | (c) `m9/PLAN.md` 1.4 and 2.6 | the table freezes at the close, so moving it removes no conflict; m9's table is the one that takes the layout, and 1.4 already lists the row before the fan-out |
+| 760 | the done-when's reading of `cosh` and `tanh` (no emitted form) and of the every-row-special clause; 760a, 760b and the 9V45 run merged (#2166, #2226, #2242) | none | not classified (answer 5(a)) | reading: (d), joining the shape dispatch of row 788 (item 142), which waits on this row |
+| 761 | 761d, the rescoring of the committed port readings at the unknown level; 761e, `cosh`'s shape dispatch; 761a's EPYC 7763 run; 761a and 761c merged (#2229, #2233) | none | not classified (answer 5(a)) | reading: (d), joining row 788 (item 142) as 760; 761c already covers item 143, which it supersedes |
+| 765 | the first accelerator run under 765e's defaults on the EPYC 7763 and 9V45, and each arm's committed results file with its provenance; 765b, 765d and 765e merged (#2190, #2294, #2296) | none | not classified (answer 1(b)) | reading: (a) with no build left, one dispatch by the lead and a results-only pull request; a failure of the run is a report to the owner, as 765.md 12 says |
+| 780 | the full matrix green on master on its schedule, its cost against a third of the full matrix, and a month of runs with no catch outside the cover; #2184 merged | none | (d) item 122 | the done-when needs a month of scheduled runs, and the schedule moves to the fork only with row 522, which is in m9; item 122 is the same question |
+| 782 | publication of the haversine post | #2297 (Build failed when read) | (a) | it merges after #2298; the row then reads **Done** with the head's "Moved to milestone 10" sentence deleted, per section 12 |
+| 784 | 784d, which fits row 783 (item 142) against 784c's runs, and the EPYC readings of 784e; 784a, 784b, 784c, 784e and 784f merged (#2191, #2228, #2241, #2240, #2249) | none | (d) item 142 (row 783) | 784d needs row 783, already moved to that item; the readings join the new item of row 358 |
+| 791 | the committed EPYC 7763 and 9V45 run, and the Neoverse N2 run for `tanh`, of the affected sections; merged as #2238 | none | (d) new item | the same runner readings as row 358 |
+| 794 | the runs on both runners after row 774's haversine reruns, then the optimizer rule or the closing of the row by the measurement; 794a merged as #2290 | none | not classified (answer 1(b)) | reading: (a) as a results-only pull request after the reruns; the rule itself, if the measurement pays, is a new item |
+| 795 | 795b's rest, 795c (the blend) and 795d (the three held tests); 795a merged (#2281), the baseline run (#2293) | #2292 (795b1; Build failed when read) | (d) new item; #2292 merges in m8 | three parts that wait on C2 inlining and runner measurements, and no item of 1.1 reads them; the three zero-allocation tests stay held back meanwhile, as the row says |
+| 796 | 796b, whether the scalar `D2L` form joins the default at two lanes; 796a merged (#2282) | #2295 (Build green, conflicting with master) | (a) | a rebase and a merge away |
+| 798 | 798b, the mask-free kernels; 798a merged (#2283); the other 128-bit losers are row 800's | #2299 (Build pending) | (a) | one pull request away; the row's remainder is already row 800's |
+| 799 | the lead's read of the three JDK jobs of master's `varka-demo.yml` run | none; #2280 merged | (a) | the run of 19 December 2026 on `c198419a559` succeeded; the row reads **Done** once its three jobs are read |
+| 104 | option B of the checked multiply (row 611) and option C (row 361, **Done**) | none | (d) item 140 (row 611) | both remainders have owners: 361 is done and 611 moved to item 140 on 27 November; the merged `BIGINT` arithmetic is what the row built |
+| 89 | `ym / -1`, a zero or a `long` literal divisor, and the column, fractional and decimal divisors | none | (c) `m9/PLAN.md` 3.1, G3 | "the remaining features of the ANSI intervals" is m9's theme and rows 30, 95 and 103 carry the divisors there |
+| 331 | the larger seeded tree sets of 3.2; the bridge the row named is row 460 | none | (b) | row 460 reads **Done** (24 October 2026) and the boolean column filters, chooses and compares with its coverage rows, so only a test-depth extra remains |
+| 337 | 337b, `hash` and `xxhash64` over a decimal above 18 digits | none | (d) item 140 (already there) | moved by the owner's decision 1 of 27 November 2026 under a named gap; the marker flips to **Done** with the gap |
+| 344 | 344c (`width_bucket`), `factorial`'s gather arm, the `rint(-NaN)` probe and the measurement against the baseline; 344a3 and 344b merged (#2097, #2106) | none | (d) item 140 (344's line) | item 140's line still lists 344a3 and 344b as unbuilt, which the move's pull request corrects |
+| 349 | nothing built; 349c moved to item 140 on 19 December 2026 | none | (b) | the done-when holds for what is built (the row says so, with #1251, #1339 and #1347 and the baseline's runner files) |
+| 359 | nothing: 359d (the planted faults and the op-count test) merged as #2289 and 359e (the pair node) as #2291; the 12 cap forms are item 150's | none | (a) | the owner's answer 1(b) kept these leftovers in m8 and they are now merged, so the marker flips to **Done** by a status-line edit |
+| 353 | step 4 at the close, the docs build of the cast matrices | none | (a) | step 4 is this close's own work; the row reads **Done** in the close's pull request |
+| 393 | a green weekly run on master (the scheduled run of 20 December 2026 failed; its jobs were not read here) | none | (c) row 522 (m9) | the schedule moves to the fork with row 522, and the issue-on-failure half is built; read the failed jobs before the move |
+| 403 | nothing of its own: the fix landed and the original done-when is row 434's | none | (b) | rows 434 and 435 read **Moved to milestone 9**, so the gap is named and owned |
+| 475 | 3.5, the value shapes with decimal (`ValueShape` is in no main source on master) | none | (d) new item | an architecture clean-up no item of 1.1 names; decimal fuses through the pair nodes (359e) without it |
+| 503 | the gate's narrow step | none | (d) item 131 | #1262's hand-written two-lane decline is exactly what item 131 wants the cost model to predict |
+| 594 | `VarkaBooleanOutputBenchmark`'s dry run (waits on row 27's step 6) and a dry run on a real AVX2 host | none | (d) item 140 (row 27) | row 27 is **Moved to milestone 10** at that item |
+| 720 | the derived configuration list of step 2; row 792's `--select` and the explicit `configs` input are built | none | (d) item 122 | the matrix scoped by what a change can reach is item 122's title |
+| 722 | the platform's own run-level status while a job waits | none | (b) | the row says no workflow changes it; the verdict job is built and proven on the fork |
+| 735 | the 163 lines the pairing cannot delete: caps of 16 or 32 and `MAX_FUSED_NODES` | none | (d) item 150 | the chain-depth cap is item 150's named gap; the row says its done-when is not met in whole |
+| 739 | the observation on a contended four-core runner | none | (b) | the owner's answer 2(a) of 19 December 2026 marked it done in part with the gap named; 55 green runs read the suite far under its budget and nothing can draw the runner on demand |
+| 753 | the committed `pow` run on a native 512-bit host | none | (d) new item | the same dispatch serves row 764's twelve-function table, and both wait on item 145 for `exp`; one entry in the item of row 358 |
+| 764 | the twelve-function run on an EPYC 9V45 with its per-function table | none | (d) new item | as row 753 |
+| 768 | the median CI time of the coverage harness under its target | none | (b) | the done-when has the branch "or the reason it cannot be is stated", and the row states it; the lever left (parallel dynamic tests, which needs `VarkaTestReach` thread-safe first) has no item yet |
+| 777 | the entries other than `+`, `-` and the capped `*` that read `dec^` | none | (a) | read the totals only (131 entries on master against 107 at the row's merge): the lead reads the 24 entries' `dec` cells with `dev/varka_census.py`, then a status-line edit |
+| 792 | the plan log of a pull request that adds an option | none | (b) | `--select` merged as #2246 with the selftest cases the done-when names; the log is owed to the next such pull request, as the owner's answer 2(a) accepted |
+| 800 | the fused forms beyond row 798's three that run under the row path at two 64-bit lanes | none | (d) item 131 | a 128-bit performance arm no item of 1.1 needs, as rows 540 and 543 moved to item 142; the cost model's decline is item 131's |
+
+### 13.2 Counts per disposition
+
+| disposition | rows | count |
+|:---|:---|---:|
+| (a) finish in m8 | 782, 796, 798, 799, 359, 353, 777 | 7 |
+| (b) Done as is | 331, 349, 403, 722, 739, 768, 792 | 7 |
+| (c) move to m9 | 646, 89, 393 | 3 |
+| (d) move to m10 | 358, 780, 784, 791, 795, 104, 337, 344, 475, 503, 594, 720, 735, 753, 764, 800 | 16 |
+| not classified, kept by an answer of 19 December | 760, 761, 765, 794 | 4 |
+| **total** | | **37** |
+
+Of the 16 in (d), 10 join an existing item (780 and 720 item 122; 784 item 142; 104, 337, 344 and
+594 item 140; 735 item 150; 503 and 800 item 131) and 6 need a new one: three items in all, one for
+the runner readings of rows 358, 791, 753 and 764, one for row 795's remaining parts and one for
+row 475's value shapes. Row 795's pull request #2292 still merges in m8.
+
+No row defeated the classification. The four not classified (760, 761, 765, 794) are the rows the
+owner's answers 1(b) and 5(a) of 19 December keep in milestone 8: classifying them as a move would
+reverse those answers, and nothing in the rows has changed since to ask him to.
+
+### 13.3 Status lines the merges made stale
+
+Rows with no open pull request were edited minimally in this change: one clause after the row's
+opening marker, in the shape of the 16 December clauses ("merged as #n, so 'built on ...' below is
+behind master; left: ..."), the marker untouched. These are 358, 760, 761, 765, 784, 791, 794 and
+799. Rows with an open pull request are not edited, since that pull request may touch them; the
+corrected text, to be written by it or at the merge:
+
+| row | its pull request | corrected text, after the opening marker |
+|---:|:---|:---|
+| 774 | #2298 | 774a1 to 774d merged, 774d as #2279 (`b020da0266c`, 20 December 2026); left: 774e (#2298), then the haversine and math-surface reruns on master; the row reads **Done** after them |
+| 782 | #2297 | the post is drafted on `varka-782-haversine-post` and is #2297; row 774's parts for the `sin` and `cos` arm are merged except 774e (#2298); it merges after #2298 |
+| 795 | #2292 | 795a merged as #2281 (`36a83f0bf0f`, 19 December 2026) and the baseline run as #2293 (`aa86bf33a13`, 20 December 2026); 795b1 is #2292; left: 795b's rest, 795c, 795d |
+| 796 | #2295 | 796a merged as #2282 (`d18141a1dc0`, 20 December 2026), the run on an EPYC 7763 at 256 and 128 bits committed; left: 796b (#2295), the decision on the default |
+| 798 | #2299 | 798a merged as #2283 (`7c4e57299ce`, 20 December 2026), with its 128-bit runs recorded; left: 798b (#2299); the other 128-bit losers are row 800's |
+
+Row 359 (**Done in part**) is stale the same way, and its marker is a disposition ((a) above), so it
+is not edited here: its text, after the marker, should read "359d merged as #2289 (`d7a1cff9951`)
+and 359e as #2291 (`6cd9699ba41`), 20 December 2026: the planted faults, the op-count test and the
+pair node are built; the 12 forms the chain-depth cap declines are `m10/SCOPE.md` item 150's".
