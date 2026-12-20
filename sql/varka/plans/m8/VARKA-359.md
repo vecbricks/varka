@@ -1340,6 +1340,43 @@ to fused, with `casts.tsv`, the census, `coverage.json` and `emitted_bytes.json`
 counts of 22 and 16 are measured by the sweep at the laptop's lane count; CI's four-lane runners
 read the same.
 
+### Part 359d: the planted faults and the op-count test (19 December 2026)
+
+*Built on `varka-359d-faults-opcount`, from master at `56ae59172ab`; from reading, with no JVM
+run, its suites owed to CI.* Two of the items every earlier part left owed ("the planted faults
+for row 504 as committed test flags, the op-count test", 10.4, 10.7 and 10.9), which the owner's
+answer 1(b) of 19 December 2026 keeps in milestone 8. Not in this part: the pair-load node, the
+conformance suite, the runner measurements and 359b.
+
+* **The planted faults** are 11.7's three, each a switch of `VarkaPairFaults` (a package-private
+  class of the `varka` package, per thread, read while the lowering builds a node or emits a
+  load and never while a kernel runs, so no kernel built without one changes):
+  `ULT_AS_SIGNED` (`DecimalWords.lessThan` reads the low words with `LT` or `LE`),
+  `BOUND_ONE_PAST` (the load's check bounds at `10^p`, `VarkaVectorWalk.emitDecimalWord`) and
+  `HIGH_FROM_LOW_REARRANGE` (the high word parked from the low word's rearrange, the sibling
+  word of 11.7). Each has a test that runs the sound shape green, then the same under the switch
+  and asserts the failure: `VarkaDecimalPairSuite.plantedSignedLowCompareFails` (`<`, `<=`, `>`,
+  `>=` at `DECIMAL(38, 2)`, the failure a mismatch of answers on a named row, so a shape that
+  stopped fusing cannot pass it), and in `VarkaDecimalWordSuite` `plantedBoundOnePastIsCaught`
+  (the slot table at four lanes, failing where Spark's reader raises) and
+  `plantedHighFromLowRearrangeIsCaught`. They follow `dropDecimalBound`'s test and
+  `PLANTED_RESCALE_THEN_CHECK`'s: a switch in the production lowering, set only by a test. The
+  proofs' half of 11.7 (the ring layer refuting `ULT` as `LT`, the one-off bound refuted by the
+  carry layer) needs a solver run and stays with the proofs' runner.
+* **The op-count test**, `VarkaDecimalOpCountSuite` (`PinsDefaults`, four long lanes): the vector
+  invocations of `loopDense0` on `dev/varka_emit.sh --table`'s scale over two `DECIMAL(38, 2)`
+  columns, as 10.4 scored them: `a < b` 23, `a = b`, `a <> b` and `a <=> b` 22, `a IS NULL` 10,
+  written as the columns' ten (load and check) plus the operator's compares. 359b's
+  forms (`-a < b`, `abs(a) < b`, `IN`) are predicted in 10.5 but were never scored by a run, so
+  they are not pinned; a run of `--table` on them gives numbers to add.
+
+**Done when** the three plant tests and the op-count suite pass in CI: each sound shape is green
+and each planted one fails, in the same test.
+
+**Suites CI must run:** `VarkaDecimalPairSuite`, `VarkaDecimalWordSuite`,
+`VarkaDecimalOpCountSuite`, and the option matrix's bins that hold them. No generated file moves:
+no default kernel changes.
+
 ### Part 359e: the pair-load node (20 December 2026)
 
 359e built on `varka-359e-pair-node`, from master at `21aa7e06759`. No pull request number here:
