@@ -30,15 +30,15 @@ import java.util.Set;
  * is not a literal) and a {@code TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision
  * (VARKA-709), and a day-time interval cast to {@code BIGINT} at a sub-day end field (VARKA-729),
  * and the forms of VARKA-798 ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE}
- * to {@code INT}, {@code ym * x}) - are refused on an x86 host whose 64-bit species have two lanes
- * or fewer (VARKA-503, {@link VarkaKernelPlan#admit}). Neither setting is an emit option - neither
- * changes how a tree is emitted, only which trees are built: the second also keeps a math
- * function's per-lane call where a port's masks would box (VARKA-636) - and the compile at
- * planning, EXPLAIN and the evaluator's compile in a task must admit alike, so both travel with the
- * plan in sql/core's session record, whose {@code VarkaSessionEmit.admission()} every production
- * caller passes. No predicate entry point defaults it: a caller says which settings it compiles
- * under, and a compile with no session says {@link #NO_HOST_REFUSAL}, as the projection's overloads
- * without an admission do.
+ * to {@code INT}, {@code ym * x}, {@code dt / x} at level 3) - are refused on an x86 host whose
+ * 64-bit species have two lanes or fewer (VARKA-503, {@link VarkaKernelPlan#admit}). Neither
+ * setting is an emit option - neither changes how a tree is emitted, only which trees are built:
+ * the second also keeps a math function's per-lane call where a port's masks would box
+ * (VARKA-636) - and the compile at planning, EXPLAIN and the evaluator's compile in a task must
+ * admit alike, so both travel with the plan in sql/core's session record, whose
+ * {@code VarkaSessionEmit.admission()} every production caller passes. No predicate entry point
+ * defaults it: a caller says which settings it compiles under, and a compile with no session
+ * says {@link #NO_HOST_REFUSAL}, as the projection's overloads without an admission do.
  *
  * @param familiesOff the expression families switched off
  * @param declineTwoLaneConditions whether a filter's 64-bit-lane condition, a projection entry
