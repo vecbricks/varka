@@ -103,7 +103,8 @@ import org.apache.spark.sql.types.DataTypes;
  *       {@link VarkaExpressionCompiler} under
  *       {@code DEFAULTS.withStripCalls(false).withMathPortAtan2(false)}, so {@code atan2} is a
  *       {@code Math.atan2} call a lane (the port flag and the strip are on at the
- *       defaults).</li>
+ *       defaults); the control arms also set {@code withMathPortSin(false)} and
+ *       {@code withMathPortCos(false)}, so their {@code sin} and {@code cos} stay calls.</li>
  *   <li>{@code Varka kernel, atan2 the fdlibm port}: the same tree under
  *       {@code DEFAULTS.withStripCalls(false).withMathPortAtan2(true)}: {@code atan2} is vector
  *       work inline in the
@@ -117,8 +118,8 @@ import org.apache.spark.sql.types.DataTypes;
  *       {@code scalar strip prototype} below bounds). A kernel whose scratch holds no strip
  *       planes did not take the form, and its arm is left out with a note.</li>
  *   <li>{@code the Intel sin and cos ports} (VARKA-774c), the tree compiled with
- *       {@code withMathPortSin(true)} and {@code withMathPortCos(true)} (off by default until row
- *       774d): with the per-lane {@code atan2} call, with the {@code atan2} port, with the call
+ *       {@code withMathPortSin(true)} and {@code withMathPortCos(true)} (row 774d sets their
+ *       defaults): with the per-lane {@code atan2} call, with the {@code atan2} port, with the call
  *       under {@code stripCalls}, and, on a host wider than 256 bits, the all-port kernel at a
  *       256-bit species. On a host where the compile keeps the {@code sin} and {@code cos} calls
  *       (not an x86 JDK 25, or a probe that found a difference from {@code Math}) the arms are
@@ -814,10 +815,12 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
   public void runBenchmarkSuite(String[] mainArgs) {
     var loader = new VarkaGeneratedClassLoader(getClass().getClassLoader());
     try (Arena arena = Arena.ofConfined()) {
-      Arm call = arm("the per-lane atan2 call",
-          VarkaEmitOptions.DEFAULTS.withStripCalls(false).withMathPortAtan2(false), loader);
-      Arm port = arm("the atan2 port",
-          VarkaEmitOptions.DEFAULTS.withStripCalls(false).withMathPortAtan2(true), loader);
+      // The control arms keep the sin and cos calls whatever the defaults of mathPortSin and
+      // mathPortCos are (row 774d), so each arm's one difference stays the one it names.
+      VarkaEmitOptions calls = VarkaEmitOptions.DEFAULTS.withStripCalls(false)
+          .withMathPortSin(false).withMathPortCos(false);
+      Arm call = arm("the per-lane atan2 call", calls.withMathPortAtan2(false), loader);
+      Arm port = arm("the atan2 port", calls.withMathPortAtan2(true), loader);
       require(holds(call.fused().outputs().get(0), MathFn.ATAN2),
           "the mathPortAtan2-off kernel holds no atan2 call");
       // The compiler keeps the call where the port is not Spark's bits or would box; then the
@@ -833,9 +836,9 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       // Arm (f), VARKA-784: the two kernels with their per-lane calls run as a scalar strip loop
       // (stripCalls). The kernel takes the form only where its scratch holds the strip's planes.
       Arm strip = arm("the per-lane atan2 call, stripCalls",
-          VarkaEmitOptions.DEFAULTS.withStripCalls(true).withMathPortAtan2(false), loader);
+          calls.withStripCalls(true).withMathPortAtan2(false), loader);
       Arm stripPort = portTaken ? arm("the atan2 port, stripCalls",
-          VarkaEmitOptions.DEFAULTS.withStripCalls(true).withMathPortAtan2(true), loader) : null;
+          calls.withStripCalls(true).withMathPortAtan2(true), loader) : null;
       // The strip's planes are the scratch the same kernel does not need without the option.
       boolean stripTaken =
           strip.kernel().scratchBytesPerRow() > call.kernel().scratchBytesPerRow();
@@ -845,13 +848,16 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           MathFn.ATAN2), "the stripCalls arm runs at other lanes or holds no atan2 call");
       require(!stripPortTaken || lanes(stripPort) == lanes, "the stripCalls port arm runs at "
           + "other lanes");
-      // Part 774c: the Intel sin and cos ports (mathPortSin and mathPortCos, off by default),
+      // Part 774c: the Intel sin and cos ports (mathPortSin and mathPortCos, set on here),
       // alone and with the atan2 port, and with the remaining atan2 call stripped. The compile
       // keeps the call where the port is not Spark's bits on this host (not an x86 JDK 25, or a
       // probe that found a difference) or would box, so an arm is taken only where no sin or
       // cos call is left in its tree.
-      VarkaEmitOptions trig = VarkaEmitOptions.DEFAULTS.withMathPortSin(true)
-          .withMathPortCos(true);
+      // stripCalls is on at the defaults (row 784): the trig arms start with it off, so the
+      // per-lane atan2 call arm keeps its call and the stripCalls arm below differs in that one
+      // option.
+      VarkaEmitOptions trig = VarkaEmitOptions.DEFAULTS.withStripCalls(false)
+          .withMathPortSin(true).withMathPortCos(true);
       Arm trigCall = arm("the sin and cos ports, the per-lane atan2 call",
           trig.withMathPortAtan2(false), loader);
       boolean trigTaken = !holds(trigCall.fused().outputs().get(0), MathFn.SIN)
@@ -877,12 +883,10 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       boolean trig256Taken = narrow && trigTaken && noTrigCalls(trig256)
           && !holds(trig256.fused().outputs().get(0), MathFn.ATAN2);
       Arm call256 = narrow ? arm("the per-lane atan2 call, 256-bit",
-          VarkaEmitOptions.DEFAULTS.withStripCalls(false).withMathPortAtan2(false)
-              .withLanesOverride(4), loader)
+          calls.withMathPortAtan2(false).withLanesOverride(4), loader)
           : null;
       Arm port256 = narrow ? arm("the atan2 port, 256-bit",
-          VarkaEmitOptions.DEFAULTS.withStripCalls(false).withMathPortAtan2(true)
-              .withLanesOverride(4), loader) : null;
+          calls.withMathPortAtan2(true).withLanesOverride(4), loader) : null;
       boolean port256Taken = narrow && !holds(port256.fused().outputs().get(0), MathFn.ATAN2);
       require(!narrow || lanes(call256) == 4 && (!port256Taken || lanes(port256) == 4),
           "a 256-bit arm does not run at four lanes");
