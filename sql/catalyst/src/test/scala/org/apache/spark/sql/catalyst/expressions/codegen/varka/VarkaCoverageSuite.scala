@@ -2038,12 +2038,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("Math functions", predicates = false, Seq(
       Row("sin(x)", "exact: s_sin.S's sequence as IR nodes by default (mathPortSin, VARKA-774 "
         + "774d), the same bits as Math.sin on an x86 JDK 25 whose probe agrees; a per-lane "
-        + "Math.sin call, the host's answer as Spark's, elsewhere and where the port would box or "
-        + "not fit or mathPortSin is off",
+        + "Math.sin call, the host's answer as Spark's, elsewhere, below AVX-512 (UseAVX 2 or "
+        + "less, 774e) and where the port would box or not fit or mathPortSin is off",
         math = Some(intelCell(Some(VarkaMathBinding.Operator.SIN)))),
       Row("cos(x)", "exact: s_cos.S's sequence as IR nodes by default (mathPortCos, VARKA-774 "
         + "774d), the same bits as Math.cos on an x86 JDK 25 whose probe agrees; a per-lane "
-        + "Math.cos call elsewhere and where the port would box or not fit or mathPortCos is off",
+        + "Math.cos call elsewhere, below AVX-512 (774e) and where the port would box or not fit "
+        + "or mathPortCos is off",
         math = Some(intelCell(Some(VarkaMathBinding.Operator.COS)))),
       Row("tan(x)", "exact: a per-lane Math.tan call",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.TAN)))),
@@ -2995,6 +2996,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       .withMathPortLog10(true).withMathPortLog1p(true).withMathPortPow(true)
       .withMathPortAsin(true).withMathPortAcos(true).withMathPortAtan(true)
       .withMathPortAtan2(true)
+    // Intel's sin and cos are built from AVX-512 up only (VARKA-774 part 774e), and CREDIT is at
+    // level 2, so their rows compile at level 3.
+    val intelPorts = ports.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
     // Intel's sin and cos read no lane's bits: their mark is the finish of their own function
     // (row 774), which no call form and no other port holds.
     def intelFinish(ir: VarkaVectorIR): Boolean = ir match {
@@ -3007,12 +3011,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // Every family, the one condition row included, which compiles as a filter's condition.
     val findings = families.flatMap(f => f.rows.map(f -> _)).filter(_._2.math.isDefined)
       .flatMap { case (family, row) =>
+        val rowPorts = if (row.math.get.portKind == "Intel libm") intelPorts else ports
         val outputs =
           if (family.predicates) {
-            VarkaExpressionCompiler.compilePredicate(expressionOf(row), columns, ports,
+            VarkaExpressionCompiler.compilePredicate(expressionOf(row), columns, rowPorts,
               VarkaAdmission.NO_HOST_REFUSAL).toScala.toSeq.flatMap(_.fused.outputs.asScala)
           } else {
-            VarkaExpressionCompiler.compile(Seq(out(expressionOf(row))), columns, ports)
+            VarkaExpressionCompiler.compile(Seq(out(expressionOf(row))), columns, rowPorts)
               .toScala.toSeq.flatMap(_.outputs.asScala)
           }
         val built = outputs.exists(holdsPort)
