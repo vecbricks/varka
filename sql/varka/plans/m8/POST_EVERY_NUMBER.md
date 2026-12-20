@@ -50,7 +50,7 @@ census counts such a pair as unfused, since a query cannot choose its band and t
 Longer expressions tell the same story. On a runner with a
 512-bit vector unit, chains of date functions run a median 10 times faster than on stock Spark
 4.3.0, and chains over `TIME` a median 28 times; on the 256-bit runner, 9 and 15 times.
-On the largest family, floating arithmetic, a chain of `DOUBLE` operations runs 5.2 times faster
+In floating arithmetic, a chain of `DOUBLE` operations runs 5.2 times faster
 than Spark's row path at 256 bits and 4.8 times at 128. Two cases lose at 128 bits, `signum` and
 the day-time quotient, both at 0.2X; they are recorded, not yet fixed.
 
