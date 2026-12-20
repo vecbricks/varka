@@ -137,8 +137,8 @@ whose rule is not built yet, and 12 are owed for plumbing, a last-bit question, 
 piece of work named. Every reason is in the support table, generated from the same census, so a
 reader can look up any function and type and see whether it fuses and, if not, why.
 
-The haversine distance, a query that mixes most of the families above, has its own post.
-[OWED: the haversine post's address; it waits for the sin and cos ports.]
+The haversine distance, a query that mixes most of the families above, has its own post:
+[Faster Spark math with the same answers](POST_HAVERSINE.md).
 
 ## How these were measured
 
@@ -155,7 +155,7 @@ are committed beside it. The figure scripts read these files and stop when a tot
   time the second figure. The older "0.8X to 10.2X" is against the fork's own Janino arm and is
   not used.
 - Figures 2 to 4: `sql/varka/plans/m8/census.tsv`, `casts.tsv`, `sql/varka/coverage.json` and
-  the generated tables of `docs/sql-varka.md`, on this branch's merge of master `4ad7dca6f37` (the files last changed at `b2442e13249`);
+  the generated tables of `docs/sql-varka.md`, on this branch's merge of master `99f18a46bb4` (the census last changed at `55d83b22a2f`);
   `dev/varka_census.py --summary` reads 696 of 877 and 106 legal casts there.
 - Figure 5: `MathSurface-{spark-4.3.0,varka}-jdk25-zen3[-128bit]-results.txt`, runs 45149410366
   (256 bits) and 45149428408 (128 bits), 23 November 2026, one core, 100 million rows; the
@@ -171,5 +171,11 @@ are committed beside it. The figure scripts read these files and stop when a tot
   chain, no nulls" section; `signum` and `dt / x` at 128 bits from
   `VarkaFloatingArithmeticBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt` (run
   50494500943). Each ratio is Varka on against the same build's row path.
-- Reading for the floating-point ground under the casts and the math: [OWED: Goldberg and the
-  Handbook of Floating-Point Arithmetic section numbers, which the owner supplies from the texts].
+- Reading for the floating-point ground under the casts and the math: David Goldberg, "What Every
+  Computer Scientist Should Know About Floating-Point Arithmetic", in the numbered reprint of the
+  Sun Studio 11 *Numerical Computation Guide*, Appendix D
+  (https://docs.oracle.com/cd/E19422-01/819-3693/ncg_goldberg.html): D.3.2 Relative Error and Ulps,
+  D.3.5 Exactly Rounded Operations, D.4.1.4 Operations, D.4.3 NaNs, D.5.2 Languages and Compilers
+  and D.7 Summary. Jean-Michel Muller and others, *Handbook of Floating-Point Arithmetic*, second
+  edition (Springer, 2018, https://doi.org/10.1007/978-3-319-76526-6): 2.6 Lost and Preserved
+  Properties of Real Arithmetic, and 4.2 Exact Operations.
