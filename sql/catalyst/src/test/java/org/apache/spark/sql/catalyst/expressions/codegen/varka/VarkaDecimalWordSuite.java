@@ -446,6 +446,27 @@ public final class VarkaDecimalWordSuite {
     }
   }
 
+  @Test
+  @DisplayName("the planted fault: with the check's bound at 10^p, the slot table fails where "
+      + "Spark's reader raises on the one value past the precision")
+  void plantedBoundOnePastIsCaught() {
+    int[] widths = {4};
+    String m = VarkaPairFaults.call(VarkaPairFaults.Fault.BOUND_ONE_PAST,
+        () -> slotTable(widths, PRECISIONS));
+    assertTrue(m != null && m.contains("Spark's reader raises"),
+        () -> "the bound one past must fail the table where Spark raises: " + m);
+  }
+
+  @Test
+  @DisplayName("the planted fault: with the high word parked from the low word's rearrange, "
+      + "the slot table fails on every row")
+  void plantedHighFromLowRearrangeIsCaught() {
+    int[] widths = {4};
+    String m = VarkaPairFaults.call(VarkaPairFaults.Fault.HIGH_FROM_LOW_REARRANGE,
+        () -> slotTable(widths, PRECISIONS));
+    assertTrue(m != null, "the high word read from the low word's rearrange must fail the table");
+  }
+
   // ------------------------------------------------------------------------------------------
   // The leaf's record
   // ------------------------------------------------------------------------------------------

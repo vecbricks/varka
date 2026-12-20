@@ -50,6 +50,7 @@ import org.apache.arrow.vector.DecimalVector;
 import org.apache.arrow.vector.FieldVector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.opentest4j.AssertionFailedError;
 
 import scala.jdk.javaapi.CollectionConverters;
 
@@ -1490,6 +1491,24 @@ public final class VarkaDecimalPairSuite {
         plantedRescaleThenCheck(false);
       }
     });
+  }
+
+  @Test
+  @DisplayName("the planted fault: with the low words compared signed, an ordering of two wide "
+      + "columns fails against Spark on the word edges, where it passes without the fault")
+  void plantedSignedLowCompareFails() {
+    var t = new DecimalType(38, 2);
+    for (String op : List.of("<", "<=", ">", ">=")) {
+      String sql = "a " + op + " b";
+      check(sql, t, t);
+      var failure = assertThrows(AssertionError.class,
+          () -> VarkaPairFaults.run(VarkaPairFaults.Fault.ULT_AS_SIGNED, () -> check(sql, t, t)),
+          () -> sql + " must fail with the low words compared signed");
+      // assertEquals' failure carries the two answers; a shape that stopped fusing throws a plain
+      // AssertionError with none.
+      assertTrue(failure instanceof AssertionFailedError afe && afe.isExpectedDefined(),
+          () -> sql + " failed, but not on an answer: " + failure.getMessage());
+    }
   }
 
   @Test
