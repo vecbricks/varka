@@ -449,7 +449,8 @@ final class VarkaMathCompiler {
   /**
    * Whether Intel's {@code sin} and {@code cos} ports may be built under these options: at
    * {@code UseAVX} level {@link VarkaEmitOptions#AVX512_LEVEL} or above, or where the level is
-   * unknown ({@link VarkaEmitOptions#USE_AVX_UNKNOWN}, which includes Arm). On an AVX2 host the
+   * unknown ({@link VarkaEmitOptions#USE_AVX_UNKNOWN}: Arm, and an x86 session whose feature list
+   * was not read, which keeps the port as the owner's rule says). On an AVX2 host the
    * port lost to the call: the haversine query measured 117.6 ns/row against Spark's 90.4 on an
    * EPYC 7763, and 55.4 against 53.1 on a laptop forced to {@code -XX:UseAVX=2}, but 21.1
    * against 53.3 on the same laptop with AVX-512 at the same 256 bits, so the instruction set

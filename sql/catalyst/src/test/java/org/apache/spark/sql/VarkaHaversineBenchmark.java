@@ -856,14 +856,12 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       // stripCalls is on at the defaults (row 784): the trig arms start with it off, so the
       // per-lane atan2 call arm keeps its call and the stripCalls arm below differs in that one
       // option.
-      // The Intel ports are built from AVX-512 up only (VARKA-774 part 774e), so on a host
-      // whose conversions fall back (AVX2, the EPYC 7763) these arms carry its level 2 and the
-      // compile keeps the calls: they are left out with the note below. Elsewhere the level stays
-      // the defaults' unknown one.
+      // These arms keep the defaults' unknown emit level, where the Intel ports are built: from
+      // AVX-512 up only otherwise (VARKA-774 part 774e), and a session on an AVX2 host keeps the
+      // calls. So the arms measure the port ungated, which is how the AVX2 loss that part 774e
+      // rests on stays reproducible here.
       VarkaEmitOptions trig = VarkaEmitOptions.DEFAULTS.withStripCalls(false)
-          .withMathPortSin(true).withMathPortCos(true)
-          .withUseAVX(VarkaHostIsa.host().conversionsFallBack()
-              ? 2 : VarkaEmitOptions.USE_AVX_UNKNOWN);
+          .withMathPortSin(true).withMathPortCos(true);
       Arm trigCall = arm("the sin and cos ports, the per-lane atan2 call",
           trig.withMathPortAtan2(false), loader);
       boolean trigTaken = !holds(trigCall.fused().outputs().get(0), MathFn.SIN)
@@ -897,8 +895,7 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       require(!narrow || lanes(call256) == 4 && (!port256Taken || lanes(port256) == 4),
           "a 256-bit arm does not run at four lanes");
       String noTrig = "the compiler kept the sin and cos calls (mathPortSin and mathPortCos "
-          + "decline on this host: not an x86 JDK 25 whose probe agrees, or below AVX-512, "
-          + "VARKA-774 part 774e)";
+          + "decline on this host)";
       // Diagnostic: the all-port kernel with the method check and the depth cap lifted, a
       // ceiling for what the ports cost once both limits are out of the way. Built only where C2
       // would compile the oversized method, so a normal run never times an interpreted one.

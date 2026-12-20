@@ -600,7 +600,8 @@ from the instruction set, not the width.
 **The rule.** The `sin` and `cos` port, in its blended form and in its `mathPortDispatch` form
 (so `sec` and `csc` too), is taken only where the emit level is unknown
 (`VarkaEmitOptions.USE_AVX_UNKNOWN`, which includes Arm, where the probe declines anyway) or at
-least `VarkaEmitOptions.AVX512_LEVEL`. Below that, levels 0 to 2, the per-lane `Math.sin` or
+least `VarkaEmitOptions.AVX512_LEVEL`. The unknown level is also what a session keeps on an x86 host
+whose feature list it could not read, which therefore keeps the port: the owner's rule, accepted. Below that, levels 0 to 2, the per-lane `Math.sin` or
 `Math.cos` call stays, whatever `mathPortSin`, `mathPortCos` and `mathPortDispatch` say. The flags
 keep their default `true`; AVX-512 hosts and Arm are unchanged. The gate is one predicate,
 `VarkaMathCompiler.intelSinCosPays`, read in `flagged`.
@@ -610,8 +611,8 @@ level 3 no kernel holds one: `VarkaMatrixRuns.emissionKey` loses its `NO_GATHER_
 folds levels 0, 1 and 2 into level 2 (three classes: below AVX-512, the unknown level, AVX-512);
 the matrix's `useAVX=0` configuration is gone; `VarkaEmittedBytesSuite` holds levels 0 and 2 to
 the same bytes. `VarkaTableLookup.gatherPays` keeps its AVX2 rule for a hand-built `TableLookup`.
-`VarkaHaversineBenchmark`'s port arms carry the host's level 2 where its conversions fall back,
-so they are left out with a note there; `VarkaStackSweepBenchmark` and
+`VarkaHaversineBenchmark`'s port arms keep the defaults' unknown level, so they measure the port
+ungated and the AVX2 loss stays reproducible there (only a comment changes); `VarkaStackSweepBenchmark` and
 `VarkaHyperbolicPortBenchmark` build the port's IR directly, bypass the compiler's gate and
 measure the port's own cost, unchanged.
 

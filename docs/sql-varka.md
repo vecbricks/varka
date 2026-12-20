@@ -269,7 +269,7 @@ and `atanh`; and `exp`, `expm1`, `cbrt`, `ln`, `log`, `log10`, `log1p`, `log2`, 
 `hypot` fuses only as its fdlibm port, which the emit option `mathPortHypot` turns on by default (row 751); with
 it off, or where the port would box or not fit, it declines to the row engine. `sin` and `cos` (so
 `sec` and `csc`) are Intel's algorithm as IR nodes by default on an AVX-512 host and on one whose level is
-not known (an Arm host), behind the emit options `mathPortSin` and `mathPortCos` (row 774): below AVX-512
+not known (an Arm host, or an x86 one whose features were not read), behind the emit options `mathPortSin` and `mathPortCos` (row 774): below AVX-512
 (`UseAVX` 2 or less, an EPYC 7763) the port lost to the call, so the per-lane call stays whatever the
 options say (part 774e). On an x86 JDK 25 `Math.sin` and `Math.cos` are Intel's library stubs, whose
 BSD-licensed source the port follows operation by operation, so it returns the same bits; a start-up
