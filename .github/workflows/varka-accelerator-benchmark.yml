@@ -60,17 +60,17 @@ on:
         required: false
         default: ''
       rows:
-        description: 'Rows in the one Parquet table all arms read'
+        description: 'Rows in the one Parquet table all arms read; at 2000000 the A/A gap was 10 ns/row, at 20000000 1.1 (VARKA-765e)'
         required: true
-        default: '2000000'
+        default: '20000000'
       iterations:
         description: 'Even interleaved rounds per query (>= 4); the median pairwise difference is taken'
         required: true
-        default: '6'
+        default: '12'
       launches:
-        description: 'Launches of every arm (1 to 5); a cell is the median over them. Three bound one slow JVM launch out of the A/A check (VARKA-765d)'
+        description: 'Launches of every arm (1 to 5); a cell is the median over them. More than one bounds a slow JVM launch (VARKA-765d); one suffices at the default rows (VARKA-765e)'
         required: true
-        default: '3'
+        default: '1'
       create-commit:
         type: boolean
         description: 'Commit the results files to the dispatched branch'
