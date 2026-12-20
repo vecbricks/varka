@@ -314,7 +314,7 @@ after it: the mask-free kernels, each replacing its decline when its 128-bit run
 `signum`'s long-lane form (modelled, 6.3); `x / y`'s zero test (not modelled; bar: its LEGACY
 sibling, about 2 times); the min/max range guard for the ANSI casts and `ym * x`'s guard half,
 whose first step is a model of two-lane `min` and `max` (section 4: NaN and -0.0 may lower to a
-compare-and-blend), before the guard is built. `dt / x` has no 798b kernel. The null bar of 798b is
+compare-and-blend), before the guard is built. `dt / x` has no mask-free kernel in 798b; its level 3 decline is the narrowed 798b of 8.2. The null bar of 798b is
 no slower than the row path with one row in ten null, because option 1 fixes the dense body and the
 masked body's validity handling (`fromLong`, a mask `and`) stays a mask operation (sections 4 and
 6.6); a kernel that removes it too may claim the dense bar by its own run. Nothing here is built.

@@ -334,10 +334,10 @@ public final class VarkaKernelPlan {
    * 3 and two long lanes (VARKA-798): its long-lane assembly is compares and blends.
    */
   public static final String TWO_LANE_DAY_TIME_QUOTIENT_REASON = "a day-time interval divided "
-      + "by a DOUBLE, on an x86 host with AVX512DQ whose 64-bit species have two lanes or fewer: "
+      + "by a DOUBLE, at emit level 3 on an x86 host whose 64-bit species have two lanes or fewer: "
       + "the rounding and the range guard are long-lane and double-lane compares and blends, "
       + "which C2 does not lower there, so the kernel would run the Vector API's Java fallback, "
-      + "and that form ran slower than the row path there, 0.4 times (VARKA-798)";
+      + "and that form ran slower than the row path there, 0.4 times (VARKA-798b)";
 
   /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector
