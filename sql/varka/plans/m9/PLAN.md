@@ -771,7 +771,7 @@ generated plan.
 | :--- | :--- |
 | G1 `TIMESTAMP_LTZ` | 654, 656, 678, 657, 682, 683, 688, 690, 667 to 671 |
 | G2 every zone | 679, 678, 657, 684, 686, 693, and the tests of 668 to 671 |
-| G3 remaining features | 30, 95, 103, 351, 364, 366, 664 to 666, 672, and 681 for the upstream they wait on |
+| G3 remaining features | 30, 89, 95, 103, 351, 364, 366, 664 to 666, 672, and 681 for the upstream they wait on |
 | G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 |
 | G5 cheaper models | 653, 696, 658, 659, 590, the fan-out rows (667 to 669 and 672 to 674), the library's functions (679), and 642 and 646 under them |
 | G6 the post | 676 |
@@ -796,6 +796,12 @@ branches, kept unmerged: `varka-577b2-remainder-arm-r` (8 commits, 22 November 2
 `varka-577-pair-remainder` (2 commits, 20 November 2026), `varka-604c-remainder-option` (19
 commits, 20 November 2026), `varka-579-fuzz-calendar-narrow` and `varka-609-ifelse-guard-arms` (5
 commits each, 23 November 2026). Row 646 has no branch.
+
+*20 December 2026:* two more rows came from milestone 8 by the owner's answers of that day
+(`m8/VARKA-354.md` 13): 89, the year-month interval divided by `-1`, a zero or `long` literal, a
+column, a fraction or a decimal (`m8/VARKA-89.md` 9), beside rows 30, 95 and 103 under G3; and
+646 again, whose move of milestone 8's table to `m8/rows/` (part 2; the tool merged as #2167)
+waits for that table to freeze at the close.
 
 ## 4. Order
 
