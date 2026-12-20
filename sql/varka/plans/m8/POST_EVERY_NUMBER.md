@@ -98,8 +98,10 @@ The **edges** are listed and always run: NaN and its many bit patterns, both zer
 subnormals, the largest finite values, and the halfway points where rounding direction matters.
 The **fuzzers** generate expressions, not only values: one builds random expression trees inside
 the compiler, the other writes random SQL and runs it through Spark with and without Varka. Both
-compare every row, every null and every error. [OWED: a committed fuzz record to quote draws from,
-or this sentence stays without a count.]
+compare every row, every null and every error. The tree fuzzer also runs every night on a new
+seed: on the 65 passing nights from 27 September to 20 December 2026 whose logs print the budget,
+that is 160,000 trees a lane each night, about ten million a lane in all, beside 400 compositions of
+fused filters a night. The 18 nights that failed are not counted.
 
 The **math functions** are exact by default. Where Spark calls `java.lang.Math`, the kernel calls
 the same method per lane, so the bits are Java's own, and the kernel still beats Spark's per-row
@@ -171,6 +173,8 @@ are committed beside it. The figure scripts read these files and stop when a tot
   chain, no nulls" section; `signum` and `dt / x` at 128 bits from
   `VarkaFloatingArithmeticBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt` (run
   50494500943). Each ratio is Varka on against the same build's row path.
+- The nightly fuzz counts: `sql/varka/plans/m8/results/VARKA-355-nightly-fuzz-record.txt`, read
+  from the logs of the scheduled runs of `.github/workflows/varka-fuzz.yml` on vecbricks/varka.
 - Reading for the floating-point ground under the casts and the math: David Goldberg, "What Every
   Computer Scientist Should Know About Floating-Point Arithmetic", in the numbered reprint of the
   Sun Studio 11 *Numerical Computation Guide*, Appendix D

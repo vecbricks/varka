@@ -336,7 +336,10 @@ notes, no status), so the totals and per-type counts are unchanged: 605 names, 2
 `DECIMAL` 29 of 66. Figures 70 to 74 re-rendered byte-identical; `dev/varka_quote_check.py` on the
 post: 0 orphans. Filled: the reading list (step 6, below) and the haversine post's link, by its
 path as the two sibling posts are, so this post merges after #2297. Still owed: the census
-freeze's final counts, the 7763 `MathSurface` rerun after part 774e, and the fuzz count.*
+freeze's final counts and the 7763 `MathSurface` rerun after part 774e. The fuzz count is
+filled from `results/VARKA-355-nightly-fuzz-record.txt`, the budget lines of 65 of the 67 passing
+scheduled nights (85 scheduled, 26 September to 20 December 2026); the Spark-level SQL fuzzer
+runs only in each Build and is not counted.*
 
 ### Numbers refreshed 19 December 2026
 

@@ -1,0 +1,88 @@
+# The nightly fuzz workflow's budget, read from its own logs (row 355, the post's fuzzer count)
+20 December 2026, harvested by reading each scheduled run's log on vecbricks/varka
+(`gh run view <id> --log`, job "Nightly fuzz"), no JVM run here.
+
+What a night runs (.github/workflows/varka-fuzz.yml, schedule 02:00 UTC):
+  the IR fuzzer (VarkaIrFuzzSuite): one JVM per core, iterations per lane from the workflow's
+    default (40000) unless a dispatch overrides it; the seeds come from the date;
+  the coverage composition fuzzer (VarkaCoverageCompositionFuzzSuite): 400 compositions, each a
+    projection and a filter, one seed a night;
+  every small tree to size 4 in each variant.
+The Spark-level SQL fuzzer (VarkaSparkFuzzSuite) is not in this workflow: it runs in each Build
+at its default budget, which no log here counts.
+
+Scheduled runs, 26 September to 20 December 2026: 85; 67 passed, 18 failed (not counted; a failed
+night is read on its own, as VARKA-386-fuzz-20261128.txt read one). Of the 67 that passed, 65 print their budget lines;
+the logs of 29 and 30 October print none of them and are not counted.
+All 65 read "IR fuzzer: 4 JVMs, 40000 iterations per lane" and "Coverage compositions: 400",
+so the 65 nights drew 4 x 40000 = 160000 IR trees a lane a night, 10400000 a lane in all, and
+65 x 400 = 26000 compositions, each on a seed of its own night.
+
+date	run	head	IR fuzzer	IR result (JVMs, tests)	compositions	small trees
+2026-09-27	36302952968	4ce07f33462	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 4, failed 0	Coverage compositions: 400, seed 20260927	?
+2026-09-28	36394906251	a2492f7e0bb	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 4, failed 0	Coverage compositions: 400, seed 20260928	?
+2026-09-29	36538250776	a5514e6d603	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 4, failed 0	Coverage compositions: 400, seed 20260929	?
+2026-09-30	36685576845	9475e57c55a	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 4, failed 0	Coverage compositions: 400, seed 20260930	?
+2026-10-01	36834103121	146fdeb5446	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 5, failed 0	Coverage compositions: 400, seed 20261001	?
+2026-10-02	36980389854	9da5ebedcef	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 5, failed 0	Coverage compositions: 400, seed 20261002	?
+2026-10-03	37106074739	81075bdb68b	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 5, failed 0	Coverage compositions: 400, seed 20261003	?
+2026-10-04	37186307816	751def147b0	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 5, failed 0	Coverage compositions: 400, seed 20261004	?
+2026-10-05	37280902380	0887c1ac61d	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 5, failed 0	Coverage compositions: 400, seed 20261005	?
+2026-10-06	37435606320	795a7cd71b1	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 5, failed 0	Coverage compositions: 400, seed 20261006	?
+2026-10-07	37590686243	60038df75d7	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 5, failed 0	Coverage compositions: 400, seed 20261007	?
+2026-10-08	37748327122	5407df066ee	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 5, failed 0	Coverage compositions: 400, seed 20261008	?
+2026-10-10	38036147178	14b01d6e0a0	IR fuzzer: 4 JVMs, 40000 iterations per lane	8 Tests: succeeded 9, failed 0	Coverage compositions: 400, seed 20261010	?
+2026-10-11	38123496583	bc8c96fc871	IR fuzzer: 4 JVMs, 40000 iterations per lane	8 Tests: succeeded 9, failed 0	Coverage compositions: 400, seed 20261011	?
+2026-10-12	38222969275	e8d6b6ee828	IR fuzzer: 4 JVMs, 40000 iterations per lane	8 Tests: succeeded 9, failed 0	Coverage compositions: 400, seed 20261012	Every small tree to size 4 in each variant: 4 JVMs
+2026-10-19	39214125794	b19802f6d4e	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 14, failed 0	Coverage compositions: 400, seed 20261019	Every small tree to size 4 in each variant: 4 JVMs
+2026-10-25	40171640366	be2ec226e7d	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 16, failed 0	Coverage compositions: 400, seed 20261025	Every small tree to size 4 in each variant: 4 JVMs
+2026-10-26	40284677390	c6e39d6be4a	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 16, failed 0	Coverage compositions: 400, seed 20261026	Every small tree to size 4 in each variant: 4 JVMs
+2026-10-27	40465122285	71ef57af282	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 16, failed 0	Coverage compositions: 400, seed 20261027	Every small tree to size 4 in each variant: 4 JVMs
+2026-10-28	40652173754	f1d226cc265	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 16, failed 0	Coverage compositions: 400, seed 20261028	Every small tree to size 4 in each variant: 4 JVMs
+2026-10-29	40838142735	c174d6cd5ef	?	?	?	?
+2026-10-30	41023061386	7ea5b6242c7	?	?	?	?
+2026-10-31	41182040825	8cf4d51eb86	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 18, failed 0	Coverage compositions: 400, seed 20261031	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-01	41289013310	f1bd3d23b99	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 18, failed 0	Coverage compositions: 400, seed 20261101	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-02	41414738123	93b79df6839	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 22, failed 0	Coverage compositions: 400, seed 20261102	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-03	41606422632	8363562c827	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 25, failed 0	Coverage compositions: 400, seed 20261103	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-05	41997232374	bc285359f01	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 29, failed 0	Coverage compositions: 400, seed 20261105	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-06	42190313647	9d38f243167	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 29, failed 0	Coverage compositions: 400, seed 20261106	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-07	42353871936	511bb552070	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 29, failed 0	Coverage compositions: 400, seed 20261107	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-08	42462686370	ebe9f0eb010	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 32, failed 0	Coverage compositions: 400, seed 20261108	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-09	42589239626	d20b73fd45d	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 37, failed 0	Coverage compositions: 400, seed 20261109	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-10	42787029188	de7b7894b7d	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 37, failed 0	Coverage compositions: 400, seed 20261110	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-12	43187754641	3020f58dd79	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 40, failed 0	Coverage compositions: 400, seed 20261112	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-13	43397100793	1958fd1d7a7	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 40, failed 0	Coverage compositions: 400, seed 20261113	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-15	43695515218	4976165bdad	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 41, failed 0	Coverage compositions: 400, seed 20261115	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-16	43834272961	2f05372d003	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 41, failed 0	Coverage compositions: 400, seed 20261116	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-17	44060030027	2f05372d003	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 41, failed 0	Coverage compositions: 400, seed 20261117	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-18	44276701041	e5d70012bdc	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 41, failed 0	Coverage compositions: 400, seed 20261118	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-19	44498773206	e5d70012bdc	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 41, failed 0	Coverage compositions: 400, seed 20261119	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-21	44887424743	4566f5a9697	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 44, failed 0	Coverage compositions: 400, seed 20261121	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-22	45006027257	0e5c1657efe	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 44, failed 0	Coverage compositions: 400, seed 20261122	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-23	45152303088	9e9ee61a17d	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 47, failed 0	Coverage compositions: 400, seed 20261123	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-24	45388126748	a55f82c2427	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 47, failed 0	Coverage compositions: 400, seed 20261124	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-25	45597749267	56a61bf3242	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 47, failed 0	Coverage compositions: 400, seed 20261125	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-26	45799577753	eaf7da975ae	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 47, failed 0	Coverage compositions: 400, seed 20261126	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-27	45981380742	74fc819044d	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 47, failed 0	Coverage compositions: 400, seed 20261127	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-29	46248570845	9c2f369b553	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 49, failed 0	Coverage compositions: 400, seed 20261129	Every small tree to size 4 in each variant: 4 JVMs
+2026-11-30	46403799078	2c25c3600c6	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 49, failed 0	Coverage compositions: 400, seed 20261130	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-01	46713926124	7691453ec63	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 49, failed 0	Coverage compositions: 400, seed 20261201	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-02	46996363865	66fb475e2fa	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 49, failed 0	Coverage compositions: 400, seed 20261203	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-04	47253733510	33ffd0828c5	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 49, failed 0	Coverage compositions: 400, seed 20261204	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-05	47507000090	88951019f82	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261205	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-06	47634490082	22ce93ef79a	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261206	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-07	47803809958	9343e119ba6	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261207	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-08	48061777331	d328da2c9b5	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261208	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-09	48318282388	c17560a5991	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261209	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-10	48589530795	aa73c1fc9d4	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261210	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-11	48835948193	59b5b326360	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261211	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-12	48996629369	4b24613856d	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261212	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-13	49126725906	f22617a0fc0	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261213	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-14	49337541546	89b5606d46e	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261214	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-15	49646207665	cc0c5d2d408	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261215	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-16	49802621539	86460904fa2	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261216	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-17	50005176743	d6f3a7336d1	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261217	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-18	50249142628	5b1265eac0b	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261218	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-19	50458778606	76d379b9e55	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261219	Every small tree to size 4 in each variant: 4 JVMs
+2026-12-20	50596241550	6cd9699ba41	IR fuzzer: 4 JVMs, 40000 iterations per lane	4 Tests: succeeded 50, failed 0	Coverage compositions: 400, seed 20261220	Every small tree to size 4 in each variant: 4 JVMs
