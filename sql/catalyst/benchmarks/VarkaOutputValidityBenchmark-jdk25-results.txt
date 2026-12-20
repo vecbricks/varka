@@ -1,0 +1,216 @@
+================================================================================================
+all-valid fill, PLAN_FILL
+================================================================================================
+
+setValid of the rows, over 4 outputs of one bitmap each
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+all-valid fill, PLAN_FILL, 4096 rows a call, 1024 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                              0              0           0     296863.1           0.0       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+all-valid fill, PLAN_FILL, 4061 rows a call, 1032 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                              0              0           0     351162.8           0.0       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+all-valid fill, PLAN_FILL, 65501 rows a call, 64 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                             0              0           0     747548.3           0.0       1.0X
+
+
+================================================================================================
+zeroed validity, PLAN_ZERO
+================================================================================================
+
+zero of the bitmap's nominal bytes, over 4 outputs of one bitmap each
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+zeroed validity, PLAN_ZERO, 4096 rows a call, 1024 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                               0              0           0     234080.0           0.0       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+zeroed validity, PLAN_ZERO, 4061 rows a call, 1032 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                               0              0           0     150541.1           0.0       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+zeroed validity, PLAN_ZERO, 65501 rows a call, 64 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                              0              0           0     197162.3           0.0       1.0X
+
+
+================================================================================================
+zeroed validity by words, PLAN_ZERO_WORDS
+================================================================================================
+
+zero of the bitmap's whole words, over 4 outputs of one bitmap each
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+zeroed validity by words, PLAN_ZERO_WORDS, 4096 rows a call, 1024 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                              0              0           0     178147.5           0.0       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+zeroed validity by words, PLAN_ZERO_WORDS, 4061 rows a call, 1032 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                              0              0           0     175671.5           0.0       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+zeroed validity by words, PLAN_ZERO_WORDS, 65501 rows a call, 64 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                             0              0           0     345808.5           0.0       1.0X
+
+
+================================================================================================
+one column's validity copied, PLAN_COPY
+================================================================================================
+
+copyColumnValidity from a mixed column, over 4 outputs of one bitmap each
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+one column's validity copied, PLAN_COPY, 4096 rows a call, 1024 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                            0              0           0     180161.9           0.0       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+one column's validity copied, PLAN_COPY, 4061 rows a call, 1032 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                            0              0           0     161074.3           0.0       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+one column's validity copied, PLAN_COPY, 65501 rows a call, 64 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                           0              0           0     367121.1           0.0       1.0X
+
+
+================================================================================================
+two columns' validity and-ed, PLAN_AND
+================================================================================================
+
+andColumnValidity of two mixed columns, over 4 outputs of one bitmap each
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+two columns' validity and-ed, PLAN_AND, 4096 rows a call, 1024 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                           0              0           0      50282.1           0.0       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+two columns' validity and-ed, PLAN_AND, 4061 rows a call, 1032 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                           0              0           0      47001.6           0.0       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+two columns' validity and-ed, PLAN_AND, 65501 rows a call, 64 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                          0              0           0      66149.1           0.0       1.0X
+
+
+================================================================================================
+two columns' validity or-ed, PLAN_OR
+================================================================================================
+
+orColumnValidity of two mixed columns, over 4 outputs of one bitmap each
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+two columns' validity or-ed, PLAN_OR, 4096 rows a call, 1024 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                         0              0           0      49914.8           0.0       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+two columns' validity or-ed, PLAN_OR, 4061 rows a call, 1032 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                         0              0           0      44461.3           0.0       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+two columns' validity or-ed, PLAN_OR, 65501 rows a call, 64 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                        0              0           0      66055.0           0.0       1.0X
+
+
+================================================================================================
+four columns' validity and-ed into, PLAN_AND
+================================================================================================
+
+andColumnValidity, then two andColumnValidityInto, over 4 outputs of one bitmap each
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+four columns' validity and-ed into, PLAN_AND, 4096 rows a call, 1024 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                                 1              1           0      16300.3           0.1       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+four columns' validity and-ed into, PLAN_AND, 4061 rows a call, 1032 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                                 1              1           0      16868.2           0.1       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+four columns' validity and-ed into, PLAN_AND, 65501 rows a call, 64 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                                1              1           0      22121.9           0.0       1.0X
+
+
+================================================================================================
+four columns' validity or-ed into, PLAN_OR
+================================================================================================
+
+orColumnValidity, then two orColumnValidityInto, over 4 outputs of one bitmap each
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+four columns' validity or-ed into, PLAN_OR, 4096 rows a call, 1024 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                               1              1           0      16796.5           0.1       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+four columns' validity or-ed into, PLAN_OR, 4061 rows a call, 1032 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                               1              1           0      15247.2           0.1       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+four columns' validity or-ed into, PLAN_OR, 65501 rows a call, 64 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                                              1              1           0      22008.7           0.0       1.0X
+
+
+================================================================================================
+zeroBitOutputData, BOOLEAN outputs
+================================================================================================
+
+the zero of 4 boolean outputs' data bitmaps, to the last whole word
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+zeroBitOutputData, 4096 rows a call, 1024 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                      0              0           0     180082.6           0.0       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+zeroBitOutputData, 4061 rows a call, 1032 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                      0              0           0     144870.3           0.0       1.0X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+zeroBitOutputData, 65501 rows a call, 64 calls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------
+Varka helper, 4 outputs                                     0              0           0     338192.4           0.0       1.0X
+
+
