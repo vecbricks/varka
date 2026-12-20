@@ -234,6 +234,7 @@ final class VarkaVectorWalk {
       }
       case DecimalColumn c -> emitDecimalLoad(cb, c, dense, analysis, s);
       case DecimalWord w -> emitDecimalWord(cb, w, dense, analysis, s);
+      case VarkaVectorIR.DecimalPair p -> throw Analysis.pairNotWalked(p);
       case VarkaVectorIR.NullValue n -> {
         // A broadcast zero, null on every lane: its word is all clear. Only the masked bodies
         // reach it, since a kernel holding one has no dense body (nullsFromValidInputs).
@@ -1029,7 +1030,7 @@ final class VarkaVectorWalk {
   private static void emitDecimalWord(CodeBuilder cb, DecimalWord w, boolean dense,
       Analysis analysis, Slots s) {
     Lane lane = Lane.LONG;
-    DecimalWord key = w.low();
+    VarkaVectorIR.DecimalPair key = w.pair();
     int[] tmp = s.decimalTmp.get(key);
     if (analysis.laneOf(w) != lane || analysis.lane != lane) {
       throw VarkaErrors.illegalState("a decimal word read in a " + analysis.lane

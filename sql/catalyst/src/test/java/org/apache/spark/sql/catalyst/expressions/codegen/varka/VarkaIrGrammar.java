@@ -373,6 +373,8 @@ public final class VarkaIrGrammar {
           throw new IllegalArgumentException("the grammar draws no decimal column: " + node);
       case VarkaVectorIR.DecimalWord _ ->
           throw new IllegalArgumentException("the grammar draws no decimal word: " + node);
+      case VarkaVectorIR.DecimalPair _ ->
+          throw new IllegalArgumentException("the grammar draws no decimal pair: " + node);
       case LiteralSlot _ -> new Bounds(LITERAL_BOUND, 0L);
       // Long.MIN_VALUE has no absolute value, and bounds the long lane as Long.MAX_VALUE does.
       case WordConst w -> new Bounds(w.value() == Long.MIN_VALUE ? Long.MAX_VALUE

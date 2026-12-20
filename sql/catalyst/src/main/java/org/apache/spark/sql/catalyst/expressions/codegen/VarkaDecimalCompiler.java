@@ -62,7 +62,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondConst;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
@@ -2311,9 +2310,9 @@ final class VarkaDecimalCompiler {
   }
 
   /**
-   * A decimal column wider than 18 digits as its two word leaves, which share one load and one
-   * check of its slots in a body ({@code DecimalWord}), where the registry reads it as two long
-   * words; otherwise empty, with the registry's reason.
+   * A decimal column wider than 18 digits as the two word leaves its {@code DecimalPair}
+   * projects, which share one load and one check of its slots in a body, where the registry reads
+   * it as two long words; otherwise empty, with the registry's reason.
    */
   private static Optional<Pair> columnPair(BoundReference br, DecimalType type,
       VarkaSlotTable inputs, DeclineSink sink) {
@@ -2328,8 +2327,8 @@ final class VarkaDecimalCompiler {
           .orElse("a decimal column the registry does not read as two long words"), br);
     }
     int ordinal = inputs.intern(br.ordinal());
-    return Optional.of(new Pair(new DecimalWord(ordinal, Word.LOW, type.precision()),
-        new DecimalWord(ordinal, Word.HIGH, type.precision()), type));
+    var pair = new VarkaVectorIR.DecimalPair(ordinal, type.precision());
+    return Optional.of(new Pair(pair.low(), pair.high(), type));
   }
 
   /**
@@ -2610,8 +2609,8 @@ final class VarkaDecimalCompiler {
     return switch (e) {
       // A wide column's validity is its low word's, the test visiting the leaf for the check.
       case BoundReference br when isWide(br) -> Optional.of(new VarkaVectorIR.IsNotNull(
-          new DecimalWord(inputs.intern(br.ordinal()), Word.LOW,
-              ((DecimalType) br.dataType()).precision())));
+          new VarkaVectorIR.DecimalPair(inputs.intern(br.ordinal()),
+              ((DecimalType) br.dataType()).precision()).low()));
       case BoundReference br -> Optional.of(new VarkaVectorIR.IsNotNull(leaf(br, inputs)));
       // A cast with no guard - a widening rescale, or one the types prove cannot overflow - is
       // valid where its operand is. One with a guard is left to the row engine: under LEGACY and
