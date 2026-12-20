@@ -30,13 +30,13 @@ import org.apache.spark.sql.varka.vector.VarkaVectorSupport;
  * kernel: {@code f} (PLAN_FILL), {@code z} (PLAN_ZERO), {@code Z} (PLAN_ZERO_WORDS), {@code c}
  * (a column's validity copied), {@code &} and {@code |} of two columns, and of four, whose last
  * two reach the {@code Into} forms. The call is the engine's public one, so the class compiles and
- * runs on a tree without 795's address forms: the master run is the baseline and the branch's is
- * the comparison, by the owner's answer 27(a) of 20 December 2026 (VARKA-795 section 3.6).
+ * runs on a tree without 795's address forms: one source file must compile and run on master
+ * and on the branch unchanged, so the master run is the baseline (VARKA-795 section 3.6).
  *
- * <p>Each section is one arm over {@link #OUTPUTS} outputs, at two row counts a call: a batch,
- * {@link #BATCH_ROWS}, which is Spark's {@code COLUMN_BATCH_SIZE} less a tail so that the last
- * byte of a bitmap is partial, and {@link #RESIDENT_ROWS}, sixteen batches, over eight bitmaps of
- * 8 KB each, which stay in the L2 cache across calls. Every source bitmap is a fixed pattern of
+ * <p>Each section is one arm over {@link #OUTPUTS} outputs, at three row counts a call: a full
+ * batch, {@link #CHUNK}; a batch cut short, {@link #BATCH_ROWS}, whose bitmap is no whole number of
+ * words; and {@link #RESIDENT_ROWS}, sixteen batches less the same, over eight bitmaps of 8 KB
+ * each, which stay in the L2 cache across calls. Every source bitmap is a fixed pattern of
  * one null a byte, so each column has a null count strictly between 0 and the rows: the column
  * helpers short-circuit to a fill or a zero at either end, and would time the wrong arm. The
  * Rate and Per Row columns are per output row, the rows a call writes validity for.
@@ -59,16 +59,19 @@ public class VarkaOutputValidityBenchmark extends VarkaBenchmarkBase {
   /** Spark's {@code COLUMN_BATCH_SIZE}, the rows a kernel call takes. */
   static final int CHUNK = 4096;
 
-  /** A batch less a tail, so that the last byte of a bitmap holds 5 rows. */
-  static final int BATCH_ROWS = CHUNK - 3;
+  /**
+   * A batch cut short: 508 bytes of bitmap, not a multiple of 8, so that a word loop leaves a
+   * byte loop to run, and 512 bytes by whole words, so that the two zero arms differ.
+   */
+  static final int BATCH_ROWS = CHUNK - 35;
 
   /** Sixteen batches: eight bitmaps of 8 KB, resident in the L2 cache. */
-  static final int RESIDENT_ROWS = 16 * CHUNK - 3;
+  static final int RESIDENT_ROWS = 16 * CHUNK - 35;
 
   /** The outputs of a call, as many source columns as outputs. */
   static final int OUTPUTS = 4;
 
-  /** The rows of a timed iteration, a multiple of the rows of a call and over it. */
+  /** About the rows of a timed iteration: the calls are that over the rows, rounded down. */
   private static final long ROWS_PER_ITERATION = 1L << 22;
 
   /** A section: its title, its plan, and the note of what the plan makes the helper do. */
@@ -180,7 +183,7 @@ public class VarkaOutputValidityBenchmark extends VarkaBenchmarkBase {
   public void runBenchmarkSuite(String[] mainArgs) {
     try (Arena arena = Arena.ofConfined()) {
       var drive = new Drive(arena, RESIDENT_ROWS);
-      int[] rowCounts = {BATCH_ROWS, RESIDENT_ROWS};
+      int[] rowCounts = {CHUNK, BATCH_ROWS, RESIDENT_ROWS};
       for (Section s : sections()) {
         section(s.title(), () -> {
           note(s.note() + ", over " + OUTPUTS + " outputs of one bitmap each");

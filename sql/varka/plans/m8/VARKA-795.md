@@ -113,12 +113,14 @@ object to cache (3.5); **23(a)** takes (2) back, as below.
 **Split, by 21(a).** The work changes about thirty access sites in four emitter files, `Slots`,
 the engine's validity helpers, the option plumbing and its hand-kept lists: over a pull request's
 1000 counted lines. So **795b1** (branch `varka-795b1`, from master) is the plan and the engine's
-address forms with their test, which nothing yet calls; **795b2** is the emitter, the option and
+address forms with their test, which no emitted body yet calls, only
+`prepareOutputValidity` and `zeroBitOutputData`; **795b2** is the emitter, the option and
 the suites, built on 795b1. Branch `varka-795b` holds both, 795b1's commits first.
 
 **Merge hold.** 795b2 merges only after its benchmark pair, the segment `fill` against the store
 loops of `zeroAddr` and `setValidAddr` (risk (d)), shows no slowdown: the lead's condition, which
-the owner accepted.
+the owner accepted. **795b1 holds too, by the owner's answer 27(a) of 20 December 2026:** its
+helpers are called already, so it merges only after the benchmark of 3.6 shows no slowdown.
 
 **The switch.** A boolean emit option `allMemorySegment` (`Reason.REFERENCE`, drawn in general,
 tag `sizedSegments` when false; the default is `true`). Both values
@@ -248,11 +250,12 @@ column short-circuits to a fill or a zero. Its sections, and the arm each drives
 | four columns' validity and-ed, or-ed | the same, then two `Into` calls each |
 | `zeroBitOutputData`, BOOLEAN outputs | the boolean data bitmaps' zero |
 
-Each section runs at a batch (4093 rows, a tail in the last byte) and at a cache-resident count
-(sixteen batches, 8 KB a bitmap). It times the helpers alone, so a kernel's batch dilutes a
+Each section runs at a full batch (4096 rows), at a batch cut short (4061 rows, a bitmap that is
+no whole number of words) and at a cache-resident count (sixteen batches less the same, 8 KB a
+bitmap). It times the helpers alone, so a kernel's batch dilutes a
 change in them: the benchmark reads the helpers' own cost, which is the sensitive reading.
 
-**The runs.** Three dispatches of `benchmark.yml` on vecbricks/varka, each with `class`
+**The runs.** Four dispatches of `benchmark.yml` on vecbricks/varka, each with `class`
 `VarkaOutputValidityBenchmark`, `jdk` 25 and `expected-cpu` "AMD EPYC 7763", so all three are on
 that CPU:
 
@@ -331,8 +334,8 @@ the owner's word on the bounds check (section 2, point 2).
   counted lines. Builder: Sonnet-class. Done when the Build compiles it and the dispatch above
   prints the four lines.
 * **795b1** (branch `varka-795b1`, from master; builder Sonnet-class): the engine's address forms
-  and their test (3.4, the owner's answer 21(a)). Nothing calls them yet, so no generated file
-  moves.
+  and their test (3.4, the owner's answer 21(a)). No emitted body calls them yet, so no generated file
+  moves; the engine's two output helpers do, so it merges only after 3.6's benchmark.
 * **795b2** (branch `varka-795b`, 795b1's commits first): the all-memory segment behind the
   `allMemorySegment` option, the sized segment as the reference value (the owner's answers 15(a)
   and 23(a)), `emitted_bytes.json` regenerated. It merges after 795b1 and after its benchmark pair
