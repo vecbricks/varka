@@ -39,8 +39,13 @@ assert bars[1][2] < 1.0 < bars[2][2] < bars[3][2]
 
 r = Rough(1000, 640, seed=8801)
 r.text(40, 44, "Slower first, then faster than Spark", size=36)
-r.text(40, 84, "times as fast as Spark on one server; 1.0 = Spark, higher is better", size=22,
-       color=STOCK)
+r.text(
+    40,
+    84,
+    "times as fast as Spark on one server; 1.0 = Spark, higher is better",
+    size=22,
+    color=STOCK,
+)
 
 BASE, SCALE, W, GAP, X0 = 520, 250, 130, 52, 50
 r.line(30, BASE, 975, BASE, color=STOCK, width=1.4)
@@ -55,7 +60,13 @@ for i, (name, colour, ratio) in enumerate(bars):
 x = X0 + 4 * (W + GAP)
 box(r, x, BASE - 200, W, 200, STRIP, dash="8 6")
 r.text(x + W / 2, BASE - 225, "?", size=26, anchor="middle", color=STRIP)
-r.text(x + W / 2, BASE + 44, "exact vector sin\nand cos (measuring)", size=20, anchor="middle",
-       color=STRIP)
+r.text(
+    x + W / 2,
+    BASE + 44,
+    "exact vector sin\nand cos (measuring)",
+    size=20,
+    anchor="middle",
+    color=STRIP,
+)
 r.text(500, 612, "one 256-bit AVX2 server (AMD EPYC 7763)", size=22, anchor="middle", color=STOCK)
 finish(r, "fig88-the-journey")

@@ -28,8 +28,12 @@ SPARK = STOCK  # grey: Spark's own code
 def box(r, x, y, w, h, color, label=None, size=22, dash=None):
     """A box whose outline and label take one colour; dash makes it an empty placeholder."""
     if dash:
-        for x1, y1, x2, y2 in [(x, y, x + w, y), (x + w, y, x + w, y + h),
-                               (x + w, y + h, x, y + h), (x, y + h, x, y)]:
+        for x1, y1, x2, y2 in [
+            (x, y, x + w, y),
+            (x + w, y, x + w, y + h),
+            (x + w, y + h, x, y + h),
+            (x, y + h, x, y),
+        ]:
             r.line(x1, y1, x2, y2, color=color, width=2.4, dash=dash)
     else:
         r.rect(x, y, w, h, color=color, width=2.4)

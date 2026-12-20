@@ -24,8 +24,9 @@ from rough import Rough, finish
 
 r = Rough(1000, 540, seed=9201)
 r.text(40, 44, "Exact vector sin and cos, Math only for the odd lane", size=34)
-r.text(40, 84, "same bits as Java's Math; most lanes never leave the vector code", size=22,
-       color=SPARK)
+r.text(
+    40, 84, "same bits as Java's Math; most lanes never leave the vector code", size=22, color=SPARK
+)
 
 for i in range(4):
     colour = CALL if i == 2 else VECTOR
@@ -44,8 +45,6 @@ r.arrow(210, 420, 405, 420, color=CALL, width=2.2)
 box(r, 410, 390, 230, 60, CALL, "Math.sin / Math.cos", size=22)
 r.line(642, 420, 810, 420, color=CALL, width=2.2)
 r.arrow(810, 420, 810, 285, color=CALL, width=2.2)
-r.text(210, 480, "rare lane: a huge angle,\nNaN or infinity", size=20, anchor="middle",
-       color=CALL)
-r.text(525, 500, "one lane at a time, then back in its seat", size=20, anchor="middle",
-       color=CALL)
+r.text(210, 480, "rare lane: a huge angle,\nNaN or infinity", size=20, anchor="middle", color=CALL)
+r.text(525, 500, "one lane at a time, then back in its seat", size=20, anchor="middle", color=CALL)
 finish(r, "fig92-exact-vector-sin-cos")
