@@ -626,8 +626,9 @@ public sealed interface VarkaEmitOption
       // a floor or ceiling to the long takes the arm through the option matrix's coverage-row
       // corpus (VarkaRoundingLowering.takesMagic). MAGIC is the default since row 343's rule 4.4
       // scored it (D2L's truncated magic 1.7 times the assembly at 256 bits on the EPYC 7763);
-      // XOR_SPLIT, the whole-range form, is the arm kept behind the option. Its tag keeps the
-      // default rendering empty.
+      // XOR_SPLIT, the whole-range form, is the arm kept behind the option; SCALAR (VARKA-796),
+      // a cast a lane where the kernel bakes a long lane count, is the arm kept to be measured
+      // against the magic. Its tag keeps the default rendering empty.
       new Choice<>("wideConversionForm", Reason.MACHINE, WideConversionForm.class,
           WideConversionForm.MAGIC, VarkaEmitOptions::wideConversionForm,
           Builder::wideConversionForm, new ChoiceTag("wideConversionForm="),
@@ -858,13 +859,16 @@ public sealed interface VarkaEmitOption
           Optional.of(TableLookup.class)),
       // Intel's sin and cos as ports (VARKA-774): IR nodes in place of the per-lane Math call,
       // Math's bits either way on an x86 JDK 25 whose start-up probe agrees. The compiler reads
-      // each where it builds the function's MathUnary. Off until row 774 measures the default.
-      new Flag("mathPortSin", Reason.MACHINE, false,
+      // each where it builds the function's MathUnary. On by default, provisionally (row 774d
+      // turns them on ahead of the committed runs VARKA-357.md 12.6's rule reads, per function
+      // and not settled for both): the call stays where the probe disagrees or the port would
+      // box or not fit. Their tags keep the defaults' rendering empty.
+      new Flag("mathPortSin", Reason.MACHINE, true,
           VarkaEmitOptions::mathPortSin, Builder::mathPortSin,
-          new FlagTag("portSin", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
-      new Flag("mathPortCos", Reason.MACHINE, false,
+          new FlagTag("noPortSin", false), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      new Flag("mathPortCos", Reason.MACHINE, true,
           VarkaEmitOptions::mathPortCos, Builder::mathPortCos,
-          new FlagTag("portCos", true), Subject.DEFAULTS, Optional.of(MathUnary.class)));
+          new FlagTag("noPortCos", false), Subject.DEFAULTS, Optional.of(MathUnary.class)));
 
   /** The option with this name. */
   static VarkaEmitOption named(String name) {
