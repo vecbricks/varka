@@ -892,6 +892,43 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     }
   }
 
+  test("a floating conversion to bigint by scalar lanes weighs its calls at the baked lane " +
+      "count, and the assembly it emits without one (VARKA-796)", PinsDefaults) {
+    // wideConversionForm=SCALAR casts each lane: two calls a lane and the zero vector, as the
+    // L2F scalar form does, for a D2L and, after its F2D, an F2L. With no baked long lane count
+    // there is no constant index to name, so the lowering emits the assembly and the grouping
+    // must weigh that (VarkaConversionLowering.weighedOptions), not the scalar form's 17 calls
+    // at eight lanes. Both routes to no baked count are taken, as for the L2F form above.
+    import VarkaEmitOptions.WideConversionForm.SCALAR
+    val scalar = VarkaMatrix.base.withUseAVX(2).withWideConversionForm(SCALAR)
+    val d2l = new ConvertLane(new ColumnRef(0, LaneType.DOUBLE), LaneType.LONG)
+    val f2l = new ConvertLane(new ColumnRef(0, LaneType.FLOAT), LaneType.LONG)
+    def ops(n: ConvertLane, options: VarkaEmitOptions): Int =
+      vectorOps(emitMulti(Seq(n), 1, 0, options)._2)
+    def emits(n: ConvertLane, options: VarkaEmitOptions): Int =
+      ops(n, options) - ops(n, options.withUseAVX(3)) + 1
+    for (lanes <- Seq(2, 4, 8)) {
+      val options = scalar.withLanesOverride(lanes)
+      assert(emits(d2l, options) === VarkaConversionLowering.scalarCalls(lanes),
+        s"the scalar D2L emits ${emits(d2l, options)} lane ops at $lanes long lanes")
+      assert(emits(f2l, options) === VarkaConversionLowering.scalarCalls(lanes) + 1,
+        s"the scalar F2L emits ${emits(f2l, options)} lane ops at $lanes long lanes")
+    }
+    assert(VarkaEmitBudget.weightOf(d2l, scalar, scalar.narrowConversionForm()) ===
+      VarkaConversionLowering.scalarCalls(VarkaEmitBudget.SCALAR_WEIGHT_LANES))
+    assert(VarkaEmitBudget.weightOf(f2l, scalar, scalar.narrowConversionForm()) ===
+      VarkaConversionLowering.scalarCalls(VarkaEmitBudget.SCALAR_WEIGHT_LANES) + 1)
+    for (n <- Seq(d2l, f2l);
+        options <- Seq(scalar.withValidityByWidth(false), scalar.withLanesOverride(16))) {
+      val emitted = emits(n, options)
+      val assembly = VarkaConversionLowering.ASSEMBLY_CALLS +
+        (if (n.child.laneType == LaneType.FLOAT) 1 else 0)
+      assert(emitted === assembly, s"the unbaked scalar form emits $emitted")
+      val weight = VarkaLoopEmitter.runsForTest(java.util.List.of(n), options).get(0).get(0).ops()
+      assert(weight === emitted, s"the conversion weighs $weight and emits $emitted lane ops")
+    }
+  }
+
   test("int-lane divisions over four columns take a loop method each, and a subtraction from " +
       "one joins its division", PinsDefaults) {
     // The budget's rule, which is what this pins: the prediction bounds groups by default

@@ -21,9 +21,10 @@
 # What it measures: the SQL-level per-row cost of sinh, cosh, tanh, exp, expm1,
 # sinh(x)+cosh(x)+tanh(x) and the haversine distance (two input classes; part 765b) on
 # Spark 4.2.1 under stock Spark, Gluten 1.8.0 and Comet
-# 1.2.0, plus a stock-vs-stock A/A control. The cost is
-# the median of the interleaved (measured_ms - control_ms) * 1e6 / rows, so the scan
-# and aggregate bound away.
+# 1.2.0, plus a stock-vs-stock A/A control. Every arm is launched
+# `launches` times, in cycles, and a cell is the median over the launches (part 765d). The
+# cost within a launch is the median of the interleaved (measured_ms - control_ms) * 1e6 /
+# rows, so the scan and aggregate bound away.
 #
 # Why 4.2.1: Varka is Spark 5.0-SNAPSHOT and neither plugin loads on 4.3.0. Varka's side
 # is a VARKA-764 kernel benchmark, named by the dispatcher or marked as a placeholder;
@@ -59,13 +60,17 @@ on:
         required: false
         default: ''
       rows:
-        description: 'Rows in the one Parquet table all arms read'
+        description: 'Rows in the one Parquet table all arms read; at 2000000 the A/A gap was 10 ns/row, at 20000000 1.1 (VARKA-765e)'
         required: true
-        default: '2000000'
+        default: '20000000'
       iterations:
         description: 'Even interleaved rounds per query (>= 4); the median pairwise difference is taken'
         required: true
-        default: '6'
+        default: '12'
+      launches:
+        description: 'Launches of every arm (1 to 5); a cell is the median over them. More than one bounds a slow JVM launch (VARKA-765d); one suffices at the default rows (VARKA-765e)'
+        required: true
+        default: '1'
       create-commit:
         type: boolean
         description: 'Commit the results files to the dispatched branch'
@@ -222,13 +227,17 @@ jobs:
           --conf spark.driver.bindAddress=127.0.0.1 --conf spark.driver.host=127.0.0.1 \
           dev/varka_accel_bench.py make-data --data "$RUNNER_TEMP/math" --rows "$ROWS"
 
-    # One fresh spark-submit per arm; a failed arm writes its error and !cancelled() keeps the evidence.
+    # Fresh spark-submits, `launches` cycles of the four arms (stock, stock-aa, gluten, comet,
+    # stock, ...), so stock and its A/A twin are interleaved and one slow launch cannot decide
+    # the check. A failed launch writes its error and !cancelled() keeps the evidence.
     - name: Run the four arms
+      # Three cycles are 12 launches; the tool caps launches at 5 (20) for the job's timeout.
       id: arms
       if: ${{ inputs.stop-after == 'run' }}
       env:
         ROWS: ${{ inputs.rows }}
         ITERATIONS: ${{ inputs.iterations }}
+        LAUNCHES: ${{ inputs.launches }}
         CPU: ${{ steps.tag.outputs.cpu }}
         DATAPATH: ${{ steps.probe.outputs.line }}
         SLUG: ${{ steps.tag.outputs.slug }}
@@ -250,7 +259,8 @@ jobs:
           --out-dir sql/catalyst/benchmarks --gluten-jar "$GLUTEN_JAR" \
           --values-dir "$RUNNER_TEMP/values" \
           --exactness-file "VarkaAcceleratorBenchmark-spark421-exactness-jdk17-${SLUG}-results.txt" \
-          --comet-jar "$COMET_JAR" --iterations "$ITERATIONS" --cpu "$CPU" \
+          --comet-jar "$COMET_JAR" --iterations "$ITERATIONS" --launches "$LAUNCHES" \
+          --cpu "$CPU" \
           --datapath "$DATAPATH" --spark-url "$SPARK_URL" \
           --spark-sha256 "$SPARK_SHA256" \
           --arm-file "VarkaAcceleratorBenchmark-spark421-{arm}-jdk17-${SLUG}-results.txt"
@@ -264,24 +274,31 @@ jobs:
       env:
         VARKA_RESULTS: ${{ inputs.varka-results }}
         VARKA_HAVERSINE: ${{ inputs.varka-haversine-results }}
+        LAUNCHES: ${{ inputs.launches }}
         SLUG: ${{ steps.tag.outputs.slug }}
       run: |
         set -euo pipefail
         arms="sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421"
-        for arm in stock stock-aa gluten comet exactness; do
-          f="${arms}-${arm}-jdk17-${SLUG}-results.txt"
-          if [ ! -f "$f" ]; then
-            echo "::error::missing $f; the gate or an arm did not reach its measurement"
+        # Each arm has one file per launch (-r1, -r2, ...); the summary expands the pattern
+        # and fails when the count is not LAUNCHES.
+        for arm in stock stock-aa gluten comet; do
+          if ! compgen -G "${arms}-${arm}-r*-jdk17-${SLUG}-results.txt" > /dev/null; then
+            echo "::error::missing ${arm}'s launch files; the gate or an arm did not reach its measurement"
             exit 1
           fi
         done
+        if [ ! -f "${arms}-exactness-jdk17-${SLUG}-results.txt" ]; then
+          echo "::error::missing the exactness file; the gate or an arm did not reach its measurement"
+          exit 1
+        fi
         dev/varka_accel_bench.py summarize \
           --out "sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-summary-${SLUG}-results.txt" \
-          --stock "${arms}-stock-jdk17-${SLUG}-results.txt" \
-          --stock-aa "${arms}-stock-aa-jdk17-${SLUG}-results.txt" \
-          --gluten "${arms}-gluten-jdk17-${SLUG}-results.txt" \
-          --comet "${arms}-comet-jdk17-${SLUG}-results.txt" \
+          --stock "${arms}-stock-r*-jdk17-${SLUG}-results.txt" \
+          --stock-aa "${arms}-stock-aa-r*-jdk17-${SLUG}-results.txt" \
+          --gluten "${arms}-gluten-r*-jdk17-${SLUG}-results.txt" \
+          --comet "${arms}-comet-r*-jdk17-${SLUG}-results.txt" \
           --exactness "${arms}-exactness-jdk17-${SLUG}-results.txt" \
+          --launches "$LAUNCHES" \
           --varka "$VARKA_RESULTS" --varka-haversine "$VARKA_HAVERSINE"
 
     - name: Upload the results
