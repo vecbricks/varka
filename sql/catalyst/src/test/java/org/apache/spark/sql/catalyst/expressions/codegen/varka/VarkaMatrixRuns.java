@@ -364,7 +364,7 @@ public final class VarkaMatrixRuns {
    */
   public static boolean boundedForms(VarkaEmitOptions o) {
     return o.convertsFallBack()
-        && VarkaConversionLowering.wideForm(o) == VarkaEmitOptions.WideConversionForm.MAGIC;
+        && o.resolvedWideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC;
   }
 
   /**
@@ -374,7 +374,7 @@ public final class VarkaMatrixRuns {
    * suites, which cannot reach the lowering.
    */
   public static boolean scalarToLong(VarkaEmitOptions o) {
-    return VarkaConversionLowering.wideForm(o) == VarkaEmitOptions.WideConversionForm.SCALAR;
+    return o.resolvedWideConversionForm() == VarkaEmitOptions.WideConversionForm.SCALAR;
   }
 
   /** A BIGINT cast's domain bound under {@code o}: inside MAGIC's 2^51 window, or the long's. */
