@@ -2,8 +2,8 @@
 # .github/workflows/varka-accelerator-benchmark.yml (VARKA-765).
 #
 # This file is the shape, not a measurement: angle brackets are the values the run
-# fills in. The workflow writes one file per arm into this directory, and one summary
-# beside them. A line before the table is provenance; the table is the reading.
+# fills in. The workflow writes one file per arm and launch (`<arm>-r<k>`, `launches` of
+# them per arm) into this directory, and one summary of their medians beside them. A line before the table is provenance; the table is the reading.
 # "engaged" says whether that function's own projection or aggregate ran in the plugin,
 # so a reader can see that Gluten or Comet actually took the expression rather than
 # merely scanning the file vectorized.

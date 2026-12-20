@@ -626,8 +626,9 @@ public sealed interface VarkaEmitOption
       // a floor or ceiling to the long takes the arm through the option matrix's coverage-row
       // corpus (VarkaRoundingLowering.takesMagic). MAGIC is the default since row 343's rule 4.4
       // scored it (D2L's truncated magic 1.7 times the assembly at 256 bits on the EPYC 7763);
-      // XOR_SPLIT, the whole-range form, is the arm kept behind the option. Its tag keeps the
-      // default rendering empty.
+      // XOR_SPLIT, the whole-range form, is the arm kept behind the option; SCALAR (VARKA-796),
+      // a cast a lane where the kernel bakes a long lane count, is the arm kept to be measured
+      // against the magic. Its tag keeps the default rendering empty.
       new Choice<>("wideConversionForm", Reason.MACHINE, WideConversionForm.class,
           WideConversionForm.MAGIC, VarkaEmitOptions::wideConversionForm,
           Builder::wideConversionForm, new ChoiceTag("wideConversionForm="),

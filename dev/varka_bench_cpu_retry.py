@@ -22,10 +22,13 @@
         [--dispatch-ref REF]
     dev/varka_bench_cpu_retry.py --selftest   # the decision over recorded API responses
 
-This is the job of `.github/workflows/varka-bench-cpu-retry.yml` (VARKA-591). `benchmark.yml`
-fails a job when `expected-cpu` is set and the pool hands it another CPU (`dev/varka_datapath.sh`
-prints `CPU mismatch! Expected '...' but got '...'` as an error annotation). This tool watches
-attempt N of one run of `benchmark.yml`:
+This is the job of `.github/workflows/varka-bench-cpu-retry.yml` (VARKA-591; the accelerator
+benchmark, `varka-accelerator-benchmark.yml`, too (VARKA-765d): its one job fails in its
+"Gate - record this machine" step with the same annotation, and a later failure, the A/A check
+included, is never rerun). `benchmark.yml` fails a job when `expected-cpu` is set and the pool
+hands it another CPU (`dev/varka_datapath.sh` prints `CPU mismatch! Expected '...' but got
+'...'` as an error annotation). This tool watches
+attempt N of one run of `benchmark.yml` or the accelerator workflow:
 
 1. It waits until attempt N completes, polling while the run is still at an earlier attempt. It
    stops early, with nothing to do, when the run is not of benchmark.yml, once a later attempt
@@ -70,10 +73,19 @@ WORKFLOW_NAME = "Run benchmarks"
 RETRY_WORKFLOW = "varka-bench-cpu-retry.yml"
 # The step of benchmark.yml's harness and pair jobs that runs dev/varka_datapath.sh.
 PROBE_STEP = "Probe the machine's CPU and vector datapath"
+# The accelerator benchmark (VARKA-765d) has one job, and its gate runs the same script with
+# the same mismatch annotation; its A/A check is a later step, so an A/A failure is not retried.
+ACCELERATOR_PATH = ".github/workflows/varka-accelerator-benchmark.yml"
+ACCELERATOR_NAME = "Varka accelerator benchmark"
+ACCELERATOR_PROBE_STEP = "Gate - record this machine"
+ACCELERATOR_JOB_PREFIX = "Measure stock, "
+# Each workflow this tool reruns: its file, its CPU check step and its jobs that run it.
+WORKFLOWS = {
+    WORKFLOW_PATH: (PROBE_STEP, ("Run benchmarks: ", "Benchmark pair: ")),
+    ACCELERATOR_PATH: (ACCELERATOR_PROBE_STEP, (ACCELERATOR_JOB_PREFIX,)),
+}
 # What dev/varka_datapath.sh's mismatch annotation starts with.
 MISMATCH = "CPU mismatch! "
-# The jobs that run the CPU check, by the start of their display names in benchmark.yml.
-BENCH_JOB_PREFIXES = ("Run benchmarks: ", "Benchmark pair: ")
 OK_CONCLUSIONS = ("success", "skipped", "neutral")
 POLL_SECONDS = 120
 READ_RETRIES = 3
@@ -158,19 +170,20 @@ def mismatch_of(annotations):
     return None
 
 
-def checks_all_passed(jobs, rerun_names=()):
+def checks_all_passed(jobs, rerun_names=(), path=WORKFLOW_PATH):
     """True once every benchmark job of an attempt in flight has passed its CPU check.
 
     A job still queued has no steps yet and keeps the answer False. `rerun_names` are the jobs
     the previous attempt failed: a rerun lists the jobs it carried over as passed, and until each
     rerun job is listed too, the attempt has jobs this cannot see.
     """
-    bench = [j for j in jobs if j["name"].startswith(BENCH_JOB_PREFIXES)]
+    probe_step, prefixes = WORKFLOWS[path]
+    bench = [j for j in jobs if j["name"].startswith(prefixes)]
     bench = [j for j in bench if j.get("conclusion") != "skipped"]
     if not bench or not set(rerun_names) <= {j["name"] for j in bench}:
         return False
     for j in bench:
-        probe = [s for s in j.get("steps", []) if s["name"] == PROBE_STEP]
+        probe = [s for s in j.get("steps", []) if s["name"] == probe_step]
         if not probe or probe[0].get("conclusion") != "success":
             return False
     return True
@@ -178,8 +191,9 @@ def checks_all_passed(jobs, rerun_names=()):
 
 def decide(run, jobs, annotations, max_attempts):
     """('rerun' | 'stop', reason, [(job name, mismatch message)]) for a completed attempt."""
-    if run.get("path") != WORKFLOW_PATH:
-        return "stop", f"run is of {run.get('path')}, not {WORKFLOW_PATH}", []
+    if run.get("path") not in WORKFLOWS:
+        return "stop", f"run is of {run.get('path')}, not one of {', '.join(WORKFLOWS)}", []
+    probe_step = WORKFLOWS[run["path"]][0]
     if run.get("status") != "completed":
         return "stop", f"run is {run.get('status')}, not completed", []
     if run.get("conclusion") != "failure":
@@ -192,7 +206,7 @@ def decide(run, jobs, annotations, max_attempts):
             others.append(f"{j['name']} is {j.get('conclusion')}")
             continue
         step = first_failed_step(j)
-        if step != PROBE_STEP:
+        if step != probe_step:
             others.append(f"{j['name']} failed in step '{step}'")
             continue
         msg = mismatch_of(annotations(j["id"]))
@@ -232,6 +246,8 @@ class Retry:
             time.sleep,
         )
         self.lines = []
+        # The workflow file of the run being watched, set by watch() before failed_before().
+        self.path = WORKFLOW_PATH
 
     def log(self, line):
         print(line)
@@ -246,9 +262,10 @@ class Retry:
         rerun_names = None
         while True:
             run = self.api.run(self.run_id)
-            if run.get("path") != WORKFLOW_PATH:
-                self.log(f"run is of {run.get('path')}, not {WORKFLOW_PATH}: stop")
+            if run.get("path") not in WORKFLOWS:
+                self.log(f"run is of {run.get('path')}, not one of {', '.join(WORKFLOWS)}: stop")
                 return None
+            self.path = run["path"]
             if run["run_attempt"] > self.attempt:
                 self.log(f"the run is at attempt {run['run_attempt']}, not {self.attempt}: stop")
                 return None
@@ -257,7 +274,8 @@ class Retry:
                     return run
                 if rerun_names is None:
                     rerun_names = self.failed_before()
-                if checks_all_passed(self.api.jobs(self.run_id, self.attempt), rerun_names):
+                jobs = self.api.jobs(self.run_id, self.attempt)
+                if checks_all_passed(jobs, rerun_names, self.path):
                     self.log(f"attempt {self.attempt} passed the CPU check on every job: stop")
                     return None
             if self.now() >= deadline:
@@ -276,7 +294,7 @@ class Retry:
         return [
             j["name"]
             for j in jobs
-            if j["name"].startswith(BENCH_JOB_PREFIXES)
+            if j["name"].startswith(WORKFLOWS[self.path][1])
             and j.get("conclusion") not in OK_CONCLUSIONS
         ]
 
@@ -393,6 +411,7 @@ def job(job_id, name, conclusion, steps=()):
 
 
 BENCH = "Run benchmarks: *.VarkaBigintArithmeticBaselineBenchmark (JDK 25, Scala 2.13, 1 out of 1)"
+ACCEL = "Measure stock, Gluten and Comet on Spark 4.2.1"
 GOT_9V45 = "CPU mismatch! Expected 'AMD EPYC 7763' but got 'AMD EPYC 9V45 96-Core Processor'"
 EXIT_1 = {"annotation_level": "failure", "message": "Process completed with exit code 1."}
 ANNOTATIONS = {
@@ -407,6 +426,14 @@ ANNOTATIONS = {
         EXIT_1,
         {"annotation_level": "failure", "message": "SELECT dt AS a FROM varka_day_time_interval"},
         {"annotation_level": "notice", "message": "Runner CPU: AMD EPYC 7763 64-Core Processor"},
+    ],
+    # Run 50555380819: the accelerator gate failed on a Xeon, a 9V74 and others.
+    20: [
+        EXIT_1,
+        {
+            "annotation_level": "failure",
+            "message": "CPU mismatch! Expected 'AMD EPYC 9V45' but got 'Intel(R) Xeon(R) 6975P-C'",
+        },
     ],
     # The probe's own control failing, in the same step as the CPU check.
     3: [
@@ -540,6 +567,44 @@ class DecideTest(unittest.TestCase):
             )
             self.assertEqual(v, "stop", c)
             self.assertIn(c, reason)
+
+    def test_the_accelerator_gate_mismatch_is_rerun(self):
+        # Run 50555380819 (9V45 requested): the gate failed on other CPUs, six attempts.
+        failed = job(
+            20,
+            ACCEL,
+            "failure",
+            [step("Checkout Varka", "success"), step(ACCELERATOR_PROBE_STEP, "failure")],
+        )
+        api = FakeApi({})
+        run = run_record(path=ACCELERATOR_PATH)
+        v, reason, found = decide(run, [failed], api.annotations, 6)
+        self.assertEqual((v, [n for n, _ in found]), ("rerun", [ACCEL]), reason)
+
+    def test_an_accelerator_a_a_failure_is_not_rerun(self):
+        failed = job(
+            20,
+            ACCEL,
+            "failure",
+            [step(ACCELERATOR_PROBE_STEP, "success"), step("Summarize", "failure")],
+        )
+        run = run_record(path=ACCELERATOR_PATH)
+        v, reason, _ = decide(run, [failed], FakeApi({}).annotations, 6)
+        self.assertEqual(v, "stop")
+        self.assertIn("failed in step 'Summarize'", reason)
+
+    def test_an_accelerator_gate_failing_for_another_reason_is_not_rerun(self):
+        # Annotations 3: the probe's own control failed, no mismatch.
+        failed = job(3, ACCEL, "failure", [step(ACCELERATOR_PROBE_STEP, "failure")])
+        run = run_record(path=ACCELERATOR_PATH)
+        v, reason, _ = decide(run, [failed], FakeApi({}).annotations, 6)
+        self.assertEqual(v, "stop")
+        self.assertIn("without a CPU mismatch", reason)
+
+    def test_the_accelerator_check_passes_once_its_gate_succeeds(self):
+        done = [job(20, ACCEL, None, [step(ACCELERATOR_PROBE_STEP, "success")])]
+        self.assertTrue(checks_all_passed(done, (), ACCELERATOR_PATH))
+        self.assertFalse(checks_all_passed(done, ()))
 
     def test_a_failed_job_ahead_of_the_benchmark_is_not_rerun(self):
         gen = job(
@@ -693,9 +758,17 @@ class CouplingTest(unittest.TestCase):
         self.assertIn('\n    name: "Run benchmarks: ${{ matrix.class.name }}', text)
         self.assertIn('\n    name: "Benchmark pair: ${{ matrix.class.name }}"', text)
 
-    def test_retry_workflow_triggers_on_the_benchmark_workflow(self):
+    def test_the_accelerator_workflow_names_its_gate_and_job(self):
+        text = (ROOT / ACCELERATOR_PATH).read_text()
+        self.assertIn(f"\nname: {ACCELERATOR_NAME}\n", text)
+        self.assertEqual(text.count(f"- name: {ACCELERATOR_PROBE_STEP}\n"), 1)
+        self.assertIn(f'\n    name: "{ACCELERATOR_JOB_PREFIX}', text)
+        # The gate runs the script that prints the mismatch, with the expected CPU.
+        self.assertIn('dev/varka_datapath.sh --require any --expected-cpu "$EXPECTED_CPU"', text)
+
+    def test_retry_workflow_triggers_on_both_workflows(self):
         text = (ROOT / ".github/workflows" / RETRY_WORKFLOW).read_text()
-        self.assertIn(f'workflows: ["{WORKFLOW_NAME}"]', text)
+        self.assertIn(f'workflows: ["{WORKFLOW_NAME}", "{ACCELERATOR_NAME}"]', text)
 
     def test_datapath_prints_the_mismatch_prefix(self):
         text = (ROOT / "dev/varka_datapath.sh").read_text()
