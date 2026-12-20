@@ -160,9 +160,9 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
    * session plans them at when it does or does not decline two-lane checks (VARKA-798): the
    * two forms built from double-lane masks that read under the row path there are {@code NONE}
    * where it does. The day-time quotient pins emit level 2 where the session does not decline
-   * them; where it does, it runs at the session's own level and is {@code WHOLE} when
-   * {@code fusesQuotient}, what {@link #fusesQuotient} reads from the session, and {@code NONE}
-   * when not.
+   * them; where it does, it runs at the session's own level, and its class follows what that
+   * session's compile does with it, {@code WHOLE} where {@code fusesQuotient} says it fuses
+   * whole (the run asks {@link #fusesQuotient} of its Varka session) and {@code NONE} where not.
    */
   static List<Section> sections(boolean declinesTwoLaneChecks, boolean fusesQuotient) {
     List<Section> out = new ArrayList<>();
@@ -221,9 +221,9 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
       // its host, and a WHOLE one runs every batch as a kernel. The day-time quotient, which a
       // session that declines two-lane checks plans at its own emit level, is classed by what
       // that compile does on this host.
-      List<Section> sections = sections(
-          VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions(),
-          fusesQuotient(varka));
+      boolean declines =
+          VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions();
+      List<Section> sections = sections(declines, declines && fusesQuotient(varka));
       for (Section s : sections) {
         withConf(varka, s.conf(), () -> requireBaseline(varka, s.title(), s.query(), s.fusion()));
       }
