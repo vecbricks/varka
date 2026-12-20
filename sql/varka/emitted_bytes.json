@@ -22967,8 +22967,8 @@
       "16" : "bfd3fdad8e234700"
     },
     "wideConversionForm=SCALAR over useAVX=2" : {
-      "4" : "11aef15e27a2c968",
-      "16" : "4a4fe0f348fd1823"
+      "4" : "a33d7248051e7a7d",
+      "16" : "a4da607f729b37e3"
     },
     "roundToOddByShifts=true over useAVX=2" : {
       "4" : "f52b47e36536c041",
