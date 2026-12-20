@@ -590,9 +590,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   /**
    * The rows whose product `dt * factor` Spark answers, as each row's own values judge it:
    * Spark's `try_multiply` is null where the row engine raises, and a null operand is unknown.
-   * Under `wideConversionForm=MAGIC`, the default, the harness adds the bounded L2D and D2L
-   * window to it for its own run (`VarkaMatrixRuns.atRunBigintCastBound`); the recorded domain
-   * is Spark's alone.
+   * Under `wideConversionForm=MAGIC`, the default but at two lanes, the harness adds the
+   * bounded L2D and D2L window to it for its own run (`VarkaMatrixRuns.atRunBigintCastBound`);
+   * the recorded domain is Spark's alone.
    */
   private def dtProductDomain(factor: String): String =
     s"if(dt IS NULL OR $factor IS NULL, NULL, try_multiply(dt, $factor) IS NOT NULL)"
@@ -920,10 +920,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("ifnull(l, d19)", "a BIGINT head cast to DECIMAL(22, 2), valid where the column is"),
       Row("nvl2(d38b, i, d3810)", "an INT branch cast to DECIMAL(38, 10)"))))
 
-  // Under wideConversionForm=MAGIC, the default, the BIGINT cast of a double or float is the
-  // bounded D2L, whose guard declines a batch past 2^51 (about 2.25E15), so its domain lies
-  // inside that window. The records are written at the defaults; the sql harness swaps in its
-  // run's bound (XOR_SPLIT's is the long's).
+  // Under wideConversionForm=MAGIC, the default but at two lanes, the BIGINT cast of a double or
+  // float is the bounded D2L, whose guard declines a batch past 2^51 (about 2.25E15), so its
+  // domain lies inside that window. The records are written at the defaults; the sql harness
+  // swaps in its run's bound (XOR_SPLIT's is the long's).
   private val bigintCastBound: String = VarkaMatrixRuns.bigintCastBound(VarkaMatrixRuns.CREDIT)
 
   // The long's end as a double, 2^63: a TRY cast nulls a lane at or past it (or below its negation,

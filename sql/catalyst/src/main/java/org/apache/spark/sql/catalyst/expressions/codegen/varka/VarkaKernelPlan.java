@@ -738,7 +738,8 @@ public final class VarkaKernelPlan {
    * Java loop and the entry declines. A floating source converted to the int lane, {@code F2I}
    * or {@code D2I}, is one {@code convertShape} at every level, intrinsic from AVX2 up; one
    * converted to the long lane, {@code F2L} or {@code D2L}, has x86's AVX512DQ rule too, takes
-   * its AVX2 form below level 3 and declines at the unknown level. A boolean whose condition
+   * its AVX2 form below level 3 and declines at the unknown level, except where it takes the
+   * scalar lanes (VARKA-796). A boolean whose condition
    * compares longs is not a conversion from a long: the compiler narrows its one or zero to the
    * int lane first.
    *
@@ -770,7 +771,8 @@ public final class VarkaKernelPlan {
       }
       if (node instanceof ConvertLane c) {
         if (c.target() == LaneType.LONG && options.levelUnknown() && !c.portK()
-            && !VarkaConversionLowering.takesScalarForm(options, c)) {
+            && !(Lane.emitLanes(options, Lane.LONG) > 0
+                && VarkaConversionLowering.takesScalarForm(options, c))) {
           return Optional.of(new Refusal(Kind.CONVERSION, "a " + c.child().laneType()
               + " conversion to BIGINT at an unknown emit level, which may be a host's without"
               + " AVX512DQ (row 343)"));
