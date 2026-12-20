@@ -27,10 +27,10 @@ EPYC 7763 at 256 bits over 8192-row passes:
   with `atan2` the fdlibm port 59.9 (1.5x Spark), and the Vector API's inexact `SIN/COS/ATAN2` 23.9
   (3.8x). The `atan2` port moves the kernel by 2 ns only: the four `sin` and `cos` calls are the
   cost.
-* On master, `...-epyc7763-results.txt` reads 90.1 for Spark and 95.2 for the `atan2` port arm
-  (0.9x: an earlier head, so not comparable with the branch's file), and
-  `...-epyc7763-ceilings-results.txt` carries 23.9 for the Vector API arm and its exactness line,
-  1154 of 8192 rows differing from Spark's bits.
+* On master, `VarkaHaversineBenchmark-jdk25-runner-epyc7763-results.txt` reads 90.1 for Spark
+  and 95.2 for the `atan2` port arm (0.9x: an earlier head, so not comparable with the branch's
+  file), and `VarkaHaversineBenchmark-jdk25-runner-epyc7763-ceilings-results.txt` carries 23.9 for
+  the Vector API arm and its exactness line, 1154 of 8192 rows differing from Spark's bits.
 
 Section 9 scores against the committed results of 774c, not against the post's numbers.
 

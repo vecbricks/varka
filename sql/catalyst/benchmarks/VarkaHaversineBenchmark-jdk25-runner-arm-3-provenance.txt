@@ -1,0 +1,11 @@
+benchmark:   *.VarkaHaversineBenchmark
+where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
+run:         https://github.com/vecbricks/varka/actions/runs/49664821704
+commit:      af301c3a42f (master of vecbricks/varka)
+date:        2026-12-15T22:52:08Z
+inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=<none>
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1020-azure
+cpu:         Neoverse-N2 (filled in by hand from the job log's "Runner CPU" notice; /proc/cpuinfo has no model name on Arm)
+datapath:    n/a lane-ops/ns at 128 / 256 / 512 bits; 256:128 = n/a (control), 512:256 = n/a (dev/varka_datapath.sh)
+pinned to:   none (the runner is not pinned)

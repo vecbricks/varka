@@ -1,0 +1,50 @@
+================================================================================================
+haversine(lat1, lon1, lat2, lon2): vanilla Spark, Varka's kernel with atan2 as the call and as the port, and the ceiling arms of VARKA-785
+================================================================================================
+
+haversine(form): arm 1 vanilla Spark, stock codegen (SpecificUnsafeProjection); arm 2 Varka kernel, atan2 the per-lane call (mathPortAtan2 off, the default), sin and cos per-lane calls; arm 3 Varka kernel, atan2 the fdlibm port inline (mathPortAtan2 on), sin and cos per-lane calls; 4 lanes (256-bit), 0 int and 4 long literals in arm 2, 0 and 45 in arm 3; ceiling arms (VARKA-785): no 256-bit arm, the host's species is 256-bit, scalar strip prototype, Math.sin/cos/atan2 in 512-row strips, vfdlibm atan2 vector, sin and cos per-lane calls, scalar loop, StrictMath, scalar loop, Math, no row (control), Vector API lanewise SIN/COS/ATAN2, not bit-exact; vfdlibm jar vfdlibm-0.3.2.jar
+exactness, world, any two points, the per-lane atan2 kernel: bits equal on all 8192 rows
+exactness, world, any two points, the atan2 port kernel: bits equal on all 8192 rows
+exactness, world, any two points, scalar strip prototype, Math.sin/cos/atan2 in 512-row strips: bits equal on all 8192 rows
+exactness, world, any two points, vfdlibm atan2 vector, sin and cos per-lane calls: bits equal on all 8192 rows
+exactness, world, any two points, scalar loop, StrictMath: 436 of 8192 rows differ from vanilla Spark's bits, the largest by 6 ulps (first at row 1) (StrictMath's bits are not Math's where they differ)
+exactness, world, any two points, scalar loop, Math, no row (control): bits equal on all 8192 rows
+exactness, world, any two points, Vector API lanewise SIN/COS/ATAN2, not bit-exact: 1154 of 8192 rows differ from vanilla Spark's bits, the largest by 2 ulps (first at row 4) (not bit-exact: the Vector API's own sin, cos and atan2)
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+world, any two points, 512 passes over 8192 rows:             Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                            378            385          12         11.1          90.0       1.0X
+Varka kernel, atan2 the per-lane call                                   260            260           0         16.2          61.9       1.5X
+Varka kernel, atan2 the fdlibm port                                     251            252           1         16.7          59.9       1.5X
+scalar strip prototype, Math.sin/cos/atan2 in 512-row strips            216            217           0         19.4          51.6       1.7X
+vfdlibm atan2 vector, sin and cos per-lane calls                        270            272           1         15.5          64.5       1.4X
+scalar loop, StrictMath                                                 348            351           3         12.1          82.9       1.1X
+scalar loop, Math, no row (control)                                     314            330          12         13.4          74.9       1.2X
+Vector API lanewise SIN/COS/ATAN2, not bit-exact                        100            101           1         41.8          23.9       3.8X
+
+every row of world, any two points answers vanilla Spark's raw bits in each kernel and each required hand arm timed, checked before timing; the exactness lines above count the rows of the others; vanilla Spark's first row 14400.416238185226 km
+tier, world, any two points: Varka kernel, atan2 the per-lane call settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=3}; Varka kernel, atan2 the fdlibm port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, runDense=4}; scalar strip prototype, Math.sin/cos/atan2 in 512-row strips settled after 8 drives, stripPass at tier 4; vfdlibm atan2 vector, sin and cos per-lane calls settled after 8 drives, vfdlibmPass at tier 4; scalar loop, StrictMath settled after 8 drives, scalarStrictPass at tier 4; scalar loop, Math, no row (control) settled after 8 drives, scalarMathPass at tier 4; Vector API lanewise SIN/COS/ATAN2, not bit-exact settled after 8 drives, lanewisePass at tier 4
+exactness, nearby, two points within 1 km, the per-lane atan2 kernel: bits equal on all 8192 rows
+exactness, nearby, two points within 1 km, the atan2 port kernel: bits equal on all 8192 rows
+exactness, nearby, two points within 1 km, scalar strip prototype, Math.sin/cos/atan2 in 512-row strips: bits equal on all 8192 rows
+exactness, nearby, two points within 1 km, vfdlibm atan2 vector, sin and cos per-lane calls: bits equal on all 8192 rows
+exactness, nearby, two points within 1 km, scalar loop, StrictMath: 91 of 8192 rows differ from vanilla Spark's bits, the largest by 2 ulps (first at row 52) (StrictMath's bits are not Math's where they differ)
+exactness, nearby, two points within 1 km, scalar loop, Math, no row (control): bits equal on all 8192 rows
+exactness, nearby, two points within 1 km, Vector API lanewise SIN/COS/ATAN2, not bit-exact: 1799 of 8192 rows differ from vanilla Spark's bits, the largest by 2 ulps (first at row 0) (not bit-exact: the Vector API's own sin, cos and atan2)
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+nearby, two points within 1 km, 512 passes over 8192 rows:    Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                            347            348           0         12.1          82.8       1.0X
+Varka kernel, atan2 the per-lane call                                   248            249           0         16.9          59.2       1.4X
+Varka kernel, atan2 the fdlibm port                                     251            254           3         16.7          59.9       1.4X
+scalar strip prototype, Math.sin/cos/atan2 in 512-row strips            190            191           1         22.1          45.3       1.8X
+vfdlibm atan2 vector, sin and cos per-lane calls                        270            272           1         15.5          64.5       1.3X
+scalar loop, StrictMath                                                 210            211           0         19.9          50.2       1.7X
+scalar loop, Math, no row (control)                                     279            280           0         15.0          66.6       1.2X
+Vector API lanewise SIN/COS/ATAN2, not bit-exact                        100            100           0         42.1          23.8       3.5X
+
+every row of nearby, two points within 1 km answers vanilla Spark's raw bits in each kernel and each required hand arm timed, checked before timing; the exactness lines above count the rows of the others; vanilla Spark's first row 0.04903566013909282 km
+tier, nearby, two points within 1 km: Varka kernel, atan2 the per-lane call settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4}; Varka kernel, atan2 the fdlibm port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, runDense=4}; scalar strip prototype, Math.sin/cos/atan2 in 512-row strips settled after 8 drives, stripPass at tier 4; vfdlibm atan2 vector, sin and cos per-lane calls settled after 8 drives, vfdlibmPass at tier 4; scalar loop, StrictMath settled after 8 drives, scalarStrictPass at tier 4; scalar loop, Math, no row (control) settled after 8 drives, scalarMathPass at tier 4; Vector API lanewise SIN/COS/ATAN2, not bit-exact settled after 8 drives, lanewisePass at tier 4
+

@@ -74,4 +74,12 @@ Emitter and test in one commit, then the regenerated files.
 
 ## 9. Outcome
 
-Filled in when the measurement lands.
+Measured on 15 December 2026 on master `d4ea0ffd732` (after #2182), world class, ns a row, from the
+committed files named in row 789. `VarkaHaversineBenchmark`, stock Spark's projection against the
+default kernel, every row bit for bit stock's: EPYC 7763 (run 49459922388) 90.0 against 61.9, before
+the fix 90.1 against 105.9; EPYC 9V45 at 512 bits (49459926992) 57.8 against 37.2, before 59.1
+against 85.8; at 256 bits (49459931218) 55.9 against 39.9, before 60.1 against 79.5. The row's
+done-when, the kernel at least level with stock on the 7763 and the 9V45, is met. The per-lane rows of
+`VarkaHyperbolicPortBenchmark` (runs 49459935481 and 49459940483) moved with it: `tanh` on
+ordinary data 25.6 to 14.2 ns on the 7763 and 21.8 to 8.5 on the 9V45. The diagnosis predicted
+parity with stock (`results/VARKA-789-chained-lane-calls.md`); the kernel is faster than stock.
