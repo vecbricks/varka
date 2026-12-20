@@ -87,7 +87,8 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * each a {@link MathUnary} whose lanes call the method Spark's code calls (for the inverse
  * three, {@code java.lang.Math}'s, which on JDK 25 is fdlibm's); {@code asin}, {@code acos} and
  * {@code atan} take their fdlibm ports under {@code mathPortAsin}, {@code mathPortAcos} and
- * {@code mathPortAtan}
+ * {@code mathPortAtan}, and {@code sin} and {@code cos} Intel's ports under {@code mathPortSin}
+ * and {@code mathPortCos}, on an x86 JDK 25 whose probe agrees (row 774)
  * ({@link #portOrCall}); and {@code sec},
  * {@code csc} and {@code cot} as Spark writes them, {@code 1 / Math.cos(c)} and the rest: Java's
  * division of doubles, never Spark's {@code Divide}, so a zero divisor answers an infinity and is
@@ -98,7 +99,8 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * {@code Math.atan2} over each operand plus {@code 0.0} ({@link VarkaMathDomain#atan2}).
  *
  * <p>{@code hypot} (row 751) has no per-lane call arm: it fuses only as its fdlibm port, under
- * {@code mathPortHypot} ({@link #hypot}), and declines naming the reason otherwise.
+ * {@code mathPortHypot}, on by default ({@link #hypot}), and declines naming the reason
+ * otherwise.
  *
  * <p>Row 358's functions but {@code hypot} fuse the same way: {@code pow} as a two-operand call
  * ({@link MathBinary}) of {@code StrictMath.pow}, the method Spark's code names, fdlibm's weak
@@ -187,8 +189,8 @@ final class VarkaMathCompiler {
       VarkaSlotTable literals,
       DeclineSink sink) {
     return switch (e) {
-      case Sin f -> () -> call(MathFn.SIN, f.child(), inputs, literals, sink);
-      case Cos f -> () -> call(MathFn.COS, f.child(), inputs, literals, sink);
+      case Sin f -> () -> portOrCall(MathFn.SIN, f.child(), inputs, literals, sink);
+      case Cos f -> () -> portOrCall(MathFn.COS, f.child(), inputs, literals, sink);
       case Tan f -> () -> call(MathFn.TAN, f.child(), inputs, literals, sink);
       case Asin f -> () -> portOrCall(MathFn.ASIN, f.child(), inputs, literals, sink);
       case Acos f -> () -> portOrCall(MathFn.ACOS, f.child(), inputs, literals, sink);
@@ -239,17 +241,20 @@ final class VarkaMathCompiler {
    * function's flag its fdlibm port, {@link VarkaMathPort#of}, fdlibm's sequence as IR nodes
    * inline in the kernel ({@code VARKA-357.md} 12.3, {@code VARKA-358.md}, {@code VARKA-345.md}
    * 2.1). It serves {@code sinh}, {@code cosh}, {@code tanh}, {@code asin}, {@code acos},
-   * {@code atan}, {@code exp} and {@code expm1}; {@code ln}, {@code log10} and {@code log1p}
-   * reach the same gate through {@link #logOf}, which builds the port inside the log family's
-   * domain null ({@link #mathValue}). Where built, both answer the bits of Spark's call in every
-   * lane ({@code VarkaMathPortSuite}, {@code VarkaMathExactSuite}), so the choice is speed alone,
-   * and it is made here, where the node is built, never in the emitter: the port is another
-   * tree, so it keys apart from the call by construction. The call stays in four cases.
+   * {@code atan}, {@code exp} and {@code expm1}, and {@code sin} and {@code cos} (so {@code sec}
+   * and {@code csc}) where the probe agrees and a lane count is baked (VARKA-774); {@code ln},
+   * {@code log10} and {@code log1p} reach the same gate through {@link #logOf}, which builds
+   * the port inside the log family's domain null ({@link #mathValue}). Where built, both answer
+   * the bits of Spark's call in every lane ({@code VarkaMathPortSuite}, {@code
+   * VarkaMathExactSuite}), so the choice is speed alone, and it is made here, where the node is
+   * built, never in the emitter: the port is another tree, so it keys apart from the call by
+   * construction. The call stays in four cases.
    *
    * <ul>
-   *   <li>Where the function's flag is off. {@code sinh}'s is also on under
-   *   {@code mathPortDispatch}, which builds it as its shape-dispatched form
-   *   ({@link VarkaMathPort#sinhDispatched}).</li>
+   *   <li>Where the function's flag is off. {@code sinh}'s, {@code exp}'s, {@code sin}'s and
+   *   {@code cos}'s are also on under {@code mathPortDispatch}, which builds them as their
+   *   shape-dispatched forms ({@link VarkaMathPort#sinhDispatched},
+   *   {@link VarkaMathPort#expDispatched}, {@link VarkaMathPort#sinCosDispatched}).</li>
    *   <li>Where the port is not Spark's bits on this JVM
    *   ({@link VarkaMathPort#answersSparksCall(MathFn)}): a JDK feature version other than 25,
    *   or {@code tanh} on any host but aarch64, where {@code Math.tanh} is an Intel stub.
@@ -296,21 +301,38 @@ final class VarkaMathCompiler {
    */
   private static VarkaVectorIR portOf(VarkaMathPort port, MathFn fn, VarkaVectorIR v,
       VarkaEmitOptions options) {
-    return dispatches(fn, options) ? port.sinhDispatched(v) : port.of(fn, v);
+    if (!dispatches(fn, options)) {
+      return port.of(fn, v);
+    }
+    return switch (fn) {
+      case SINH -> port.sinhDispatched(v);
+      case EXP -> port.expDispatched(v);
+      default -> port.sinCosDispatched(fn, v);
+    };
   }
 
   /**
-   * Whether {@code fn} is built as its dispatched form: {@code sinh} under
-   * {@code mathPortDispatch}, where the width bakes the double lane count the finish's calls are
-   * unrolled over. An unbaked width keeps the blended port, which makes no call. Nor where the
-   * level has no D2L instruction ({@link VarkaEmitOptions#convertsFallBack()}, x86 without
-   * AVX512DQ): the body's reduction casts a double to a long, which the Vector API then runs as
-   * its Java loop and boxes (VARKA-760, 56 bytes a row under {@code -XX:UseAVX=2}), so the call
-   * the port replaces stays until the D2L has its AVX2 form (row 343, part 343b2).
+   * Whether {@code fn} is built as its dispatched form: {@code sinh} (VARKA-760), {@code exp}
+   * (VARKA-358g), {@code sin} and {@code cos} (VARKA-774) under {@code mathPortDispatch}, where
+   * the width bakes the double lane count the finish's calls are unrolled over. An unbaked width
+   * keeps the blended port, which makes no call. {@code sinh} and {@code exp} are built at level
+   * 2 as at level 3: where {@link VarkaEmitOptions#convertsFallBack()} holds the body's
+   * reduction forms {@code k} by {@code D2I} then {@code I2L}, two instructions on every AVX2
+   * host, where the {@code D2L} the Vector API runs as its Java loop boxed (VARKA-760, 56 bytes a
+   * row under {@code -XX:UseAVX=2}). {@code sin} and {@code cos} reduce through D2I and I2D,
+   * which have a form at every x86 level, so they dispatch there too. None has a guard on an
+   * operand literal ({@code exp} of a literal is folded by Catalyst, and the dispatch pays a
+   * vector of rare lanes the common path and the calls). {@code atan2}'s dispatched form does
+   * not pass through here: {@link #dispatchesAtan2} decides it, with its literal guard.
    */
   private static boolean dispatches(MathFn fn, VarkaEmitOptions options) {
-    return fn == MathFn.SINH && options.mathPortDispatch()
-        && VarkaMathPort.bakesCallLanes(options) && !options.convertsFallBack();
+    return options.mathPortDispatch() && VarkaMathPort.bakesCallLanes(options)
+        && switch (fn) {
+          // Whether the Vector API runs sin and cos's D2I and I2D unboxed under UseAVX 2 is for
+          // CI's option matrix to show (VARKA-774).
+          case SINH, EXP, SIN, COS -> true;
+          default -> false;
+        };
   }
 
   /**
@@ -325,6 +347,7 @@ final class VarkaMathCompiler {
       DeclineSink sink) {
     VarkaEmitOptions options = sink.options();
     return flagged(fn, options) && VarkaMathPort.answersSparksCall(fn)
+        && (!VarkaMathPort.finishesByCall(fn) || VarkaMathPort.bakesCallLanes(options))
         && !sink.twoLaneMasksFallBack() && !bakesTwoLongLanes(options) && options.cse()
         && VarkaLoopEmitter.fitsBudgets(List.of(port.get()), numInputs, options);
   }
@@ -395,8 +418,10 @@ final class VarkaMathCompiler {
   }
 
   /**
-   * Whether the port flag of {@code fn} is on in {@code options}: {@code sinh}'s also where
-   * {@code mathPortDispatch} builds it as its dispatched form ({@link #dispatches}).
+   * Whether the port flag of {@code fn} is on in {@code options}: {@code sinh}'s, {@code exp}'s,
+   * {@code sin}'s and {@code cos}'s also where {@code mathPortDispatch} builds it as its
+   * dispatched form
+   * ({@link #dispatches}).
    */
   private static boolean flagged(MathFn fn, VarkaEmitOptions options) {
     return switch (fn) {
@@ -404,7 +429,7 @@ final class VarkaMathCompiler {
       case COSH -> options.mathPortCosh();
       case TANH -> options.mathPortTanh();
       case ASIN -> options.mathPortAsin();
-      case EXP -> options.mathPortExp();
+      case EXP -> options.mathPortExp() || dispatches(fn, options);
       case EXPM1 -> options.mathPortExpm1();
       case LOG -> options.mathPortLog();
       case LOG10 -> options.mathPortLog10();
@@ -412,6 +437,8 @@ final class VarkaMathCompiler {
       case ACOS -> options.mathPortAcos();
       case ATAN -> options.mathPortAtan();
       case ATAN2 -> options.mathPortAtan2();
+      case SIN -> options.mathPortSin() || dispatches(fn, options);
+      case COS -> options.mathPortCos() || dispatches(fn, options);
       case POW -> options.mathPortPow();
       default -> false;
     };
@@ -433,8 +460,8 @@ final class VarkaMathCompiler {
    * the shape here, each with its reason.
    *
    * <ul>
-   *   <li>Where {@code mathPortHypot} is off, which is the default until the port measures
-   *   faster than the row path on the EPYC runners.</li>
+   *   <li>Where {@code mathPortHypot} is off; it is on by default, since the port measures
+   *   faster than the row path on the EPYC runners ({@code VARKA-357.md} 12.6, row 751).</li>
    *   <li>Where the port is not Spark's bits on this JVM
    *   ({@link VarkaMathPort#hypotAnswersSparksCall()}), a JDK feature version other than 25,
    *   where {@code Math.hypot} is {@code StrictMath.hypot}; it reads the running JVM.</li>
@@ -505,6 +532,10 @@ final class VarkaMathCompiler {
    *   stays there too.</li>
    * </ul>
    *
+   * Under {@code mathPortDispatch} the port is built as its dispatched form instead
+   * ({@link #dispatchesAtan2}): the general path in every lane and {@code Math.atan2} over the
+   * zero, infinite and NaN lanes only (VARKA-784e), the same bits.
+   *
    * Where the width bakes no double lane count neither form can be emitted, both being unrolled
    * over it, so the whole shape declines by the emitter's own reason, as {@code pow}'s gate does.
    * The {@code + 0.0} sums are kept either way: the port takes {@code mathPortAtan2}'s operands as
@@ -535,14 +566,41 @@ final class VarkaMathCompiler {
       // emitter refuses (VARKA-358.md 12.3.5).
       return sink.decline(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL, f.left());
     }
-    if (!flagged(MathFn.ATAN2, options) || !VarkaMathPort.answersSparksCall(MathFn.ATAN2)
+    boolean dispatched = dispatchesAtan2(options, f);
+    if (!(flagged(MathFn.ATAN2, options) || dispatched)
+        || !VarkaMathPort.answersSparksCall(MathFn.ATAN2)
         || sink.twoLaneMasksFallBack() || bakesTwoLongLanes(options) || !options.cse()
         || !VarkaLoopEmitter.fitsBudgets(
-            List.of(new VarkaMathPort(new VarkaMathPort.Table()).atan2(yPlus, xPlus)),
+            List.of(atan2Of(new VarkaMathPort(new VarkaMathPort.Table()), dispatched, yPlus,
+                xPlus)),
             inputs.size(), options)) {
       return Optional.of(new MathBinary(MathFn.ATAN2, yPlus, xPlus));
     }
-    return Optional.of(new VarkaMathPort(sink::longSlot).atan2(yPlus, xPlus));
+    return Optional.of(atan2Of(new VarkaMathPort(sink::longSlot), dispatched, yPlus, xPlus));
+  }
+
+  /**
+   * The port of {@code atan2} over the operands: its shape-dispatched form (VARKA-784e) where
+   * {@code dispatched}, otherwise {@link VarkaMathPort#atan2}'s blended one.
+   */
+  private static VarkaVectorIR atan2Of(VarkaMathPort port, boolean dispatched,
+      VarkaVectorIR y, VarkaVectorIR x) {
+    return dispatched ? port.atan2Dispatched(y, x) : port.atan2(y, x);
+  }
+
+  /**
+   * Whether {@code atan2} is built as its dispatched form ({@link VarkaMathPort#atan2Dispatched}):
+   * under {@code mathPortDispatch}, where the width bakes the double lane count the finish's calls
+   * are unrolled over (an unbaked width has declined the shape already), and where no operand
+   * literal makes the finish call in every lane ({@link VarkaMathPort#atan2FinishesEveryLane}),
+   * which the blended port, a few blends over a constant, answers at less. The option stands for
+   * {@code mathPortAtan2}, as it does for {@code sinh}'s flag, so the form is built with the
+   * flag off too; the port's other gates ({@link #portAllowed}'s set) apply to it as to the
+   * blended one. No level keeps the call, as with {@code sinh}'s (VARKA-761c).
+   */
+  private static boolean dispatchesAtan2(VarkaEmitOptions options, Atan2 f) {
+    return options.mathPortDispatch() && VarkaMathPort.bakesCallLanes(options)
+        && !VarkaMathPort.atan2FinishesEveryLane(literalValue(f.left()), literalValue(f.right()));
   }
 
   /** The double operand of a math function, compiled; a value on another lane declines. */
@@ -627,7 +685,8 @@ final class VarkaMathCompiler {
    */
   private static Optional<VarkaVectorIR> reciprocal(MathFn fn, Expression x,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    return call(fn, x, inputs, literals, sink).map(v -> quotient(
-        VarkaNodeCompiler.doubleSlot(1.0, sink), v));
+    return operand(x, inputs, literals, sink).map(v -> quotient(
+        VarkaNodeCompiler.doubleSlot(1.0, sink),
+        mathValue(fn, v, inputs.size(), sink)));
   }
 }

@@ -94,7 +94,7 @@ public final class VarkaPerLaneCallSuite {
   void unaryCallReadsEveryLaneFromTheSource() {
     for (int lanes : new int[] {2, 4, 8}) {
       byte[] bytes = VarkaEmitterFixtures.emit(List.of(new MathUnary(MathFn.TANH, X)), 1, 0,
-          VarkaMatrixRuns.BASE.withLanesOverride(lanes)).bytes();
+          VarkaMatrixRuns.BASE.withStripCalls(false).withLanesOverride(lanes)).bytes();
       var methods = methodsCalling(bytes, "tanh");
       assertFalse(methods.isEmpty(), "no method calls tanh at " + lanes + " lanes");
       for (var code : methods) {
@@ -126,7 +126,7 @@ public final class VarkaPerLaneCallSuite {
   void binaryCallReadsEveryLaneFromTheSources() {
     for (int lanes : new int[] {2, 4, 8}) {
       byte[] bytes = VarkaEmitterFixtures.emit(List.of(new MathBinary(MathFn.ATAN2, X, Y)), 2, 0,
-          VarkaMatrixRuns.BASE.withLanesOverride(lanes)).bytes();
+          VarkaMatrixRuns.BASE.withStripCalls(false).withLanesOverride(lanes)).bytes();
       var methods = methodsCalling(bytes, "atan2");
       assertFalse(methods.isEmpty(), "no method calls atan2 at " + lanes + " lanes");
       for (var code : methods) {

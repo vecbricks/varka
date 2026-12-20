@@ -905,7 +905,7 @@ public final class VarkaKernelPlan {
           VarkaVectorIR.BoolColumn _,
           VarkaVectorIR.CondConst _, VarkaVectorIR.BoolCompare _, VarkaVectorIR.CondIf _,
           VarkaVectorIR.BoolNullSafeEq _, VarkaVectorIR.Chrono _, VarkaVectorIR.DecimalColumn _,
-          VarkaVectorIR.DecimalWord _,
+          VarkaVectorIR.DecimalWord _, VarkaVectorIR.DecimalPair _,
           VarkaVectorIR.LiteralSlot _, VarkaVectorIR.GuardedDay _, VarkaVectorIR.GuardedRange _,
           WidenLane _, VarkaVectorIR.AddDays _, VarkaVectorIR.SubDays _,
           VarkaVectorIR.DateDiff _, IntArith _, VarkaVectorIR.IntNeg _,

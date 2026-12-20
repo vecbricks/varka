@@ -378,7 +378,7 @@ final class Slots {
    * Per {@link DecimalColumn}: the two vectors of sixteen-byte slots a lane group loads, each
    * holding half the group's rows as low and high words, parked because both shuffles read both.
    * The low words the shuffle takes are parked in {@link #guardTmp}. Per 128-bit column, keyed
-   * by its {@link DecimalWord#low()} word: the same two vectors, then the low and the high words
+   * by its {@link VarkaVectorIR.DecimalPair}: the same two vectors, then the low and the high words
    * the two shuffles take, which the check and every visit of either word read. On the int lane
    * the entry is instead the four long vectors of slots a group of int rows loads, then the low
    * words of its two halves, which are parked here and not in {@code guardTmp}.
@@ -474,23 +474,31 @@ final class Slots {
   /**
    * Whether this body runs its per-lane calls as a scalar strip (VARKA-784.md 3.1): a dense loop
    * body of a kernel with strip calls ({@link Analysis#stripPlan}), at least one of which the
-   * body's outputs reach. A call node then emits the load of its result plane in every stage, and
-   * the loop is the chunk loop of {@code VarkaBodyEmitter.emitStripLoop}. False in the masked body
-   * and the epilogue, which keep the per-lane form.
+   * body emits (not every node its outputs' subtrees hold, {@link #emittedBody}). A call node
+   * then emits the load of its result plane in every stage, and the loop is the chunk loop of
+   * {@code VarkaBodyEmitter.emitStripLoop}. False in the masked body and the epilogue, which keep
+   * the per-lane form.
    */
   boolean strip;
   /** The strip's chunk start, chunk end and scalar loops' row, ints; -1 unless {@link #strip}. */
   int stripStart = -1;
   int stripEnd = -1;
   int stripRow = -1;
+  /**
+   * The chunk's origin in the scratch and the bytes between its planes, longs; -1 unless
+   * {@link #strip}. A chunk of {@code n} rows holds its planes together, {@code n * 8} bytes
+   * apart (VARKA-784.md 3.3); see {@code VarkaStripEmitter.emitChunkLayout}.
+   */
+  int stripOrigin = -1;
+  int stripPlane = -1;
   /** The strip calls this body's outputs reach, by level: element {@code L - 1} is level L. */
   final List<List<Analysis.StripCall>> stripLevels = new ArrayList<>();
   /** The rows of one chunk; see {@code Analysis.stripChunk}. */
   int stripChunk;
   /**
-   * The {@code int[]} a gathering {@link TableLookup} spills its index vector into: one a body,
-   * made in its prologue and shared by every lookup, and -1 where the body has none. Allocated
-   * after every other slot, so no other local moves.
+   * The {@code int[]} a gathering {@link TableLookup} spills its index vector into: the
+   * thread's own ({@code VarkaScratch.lookupSpill}), shared by every lookup, and -1 where the
+   * body has none. Allocated after every other slot, so no other local moves.
    */
   int lookupSpill = -1;
   /**
@@ -542,12 +550,12 @@ final class Slots {
   final Set<VarkaVectorIR> emittedUnshared = new HashSet<>();
 
   /**
-   * The 128-bit decimal columns, by their {@link DecimalWord#low()} word, whose slots the body
+   * The 128-bit decimal columns, by their {@link VarkaVectorIR.DecimalPair}, whose slots the body
    * being emitted has loaded and checked: the first visit of either word loads and parks both,
    * and every later one reads its parked word. Cleared with {@link #emittedUnshared}, at the
    * start of each body, so a group split by the budget loads its own.
    */
-  final Set<DecimalWord> pairLoaded = new HashSet<>();
+  final Set<VarkaVectorIR.DecimalPair> pairLoaded = new HashSet<>();
 
   Slots(int numInputs, int numOutputs) {
     srcSeg = new int[numInputs];
@@ -1200,8 +1208,8 @@ final class Slots {
           } else if (node instanceof DecimalColumn) {
             s.decimalTmp.put(node, new int[] {slot++, slot++});
           }
-          if (node instanceof DecimalWord w && !s.decimalTmp.containsKey(w.low())) {
-            s.decimalTmp.put(w.low(), new int[] {slot++, slot++, slot++, slot++});
+          if (node instanceof DecimalWord w && !s.decimalTmp.containsKey(w.pair())) {
+            s.decimalTmp.put(w.pair(), new int[] {slot++, slot++, slot++, slot++});
           }
           if (node instanceof WidenDecimal || node instanceof InterleaveDecimal) {
             if (s.decimalZip == null) {
@@ -1287,8 +1295,14 @@ final class Slots {
     // into or load from a region. Last, so that every slot above keeps its number, and only in
     // the loop and epilogue methods, which are the bodies that run the vector walk.
     if (dense && mode == BodyMode.LOOP) {
+      // The calls this body emits, not its outputs' full subtrees: a dense body answers a null
+      // test over a condition constant and enters nothing under it, so a call there has no stage
+      // and no result load (its operand's column may have no data segment here, under
+      // elideUnreadLocals). A call reached by no output's dense body at all makes the plan decline
+      // the strip (Analysis.callsReachedDense); the plan still counts the plane of a call another
+      // output's group reaches (shareWholeNodes=false): scratch left unused, not a wrong answer.
       for (Analysis.StripCall call : analysis.stripPlan().values()) {
-        if (tree.contains(call.node())) {
+        if (body.contains(call.node())) {
           while (s.stripLevels.size() < call.level()) {
             s.stripLevels.add(new ArrayList<>());
           }
@@ -1306,6 +1320,10 @@ final class Slots {
       s.stripStart = slot++;
       s.stripEnd = slot++;
       s.stripRow = slot++;
+      s.stripOrigin = slot;
+      slot += 2;
+      s.stripPlane = slot;
+      slot += 2;
       s.stripChunk = analysis.stripChunk();
     }
     // The lookups' locals, last, so that a kernel without a lookup keeps every number.
@@ -1853,6 +1871,7 @@ final class Slots {
         case ColumnRef c -> { }
         case DecimalColumn c -> { }
         case DecimalWord c -> { }
+        case VarkaVectorIR.DecimalPair c -> { }
         case LiteralSlot l -> { }
         case VarkaVectorIR.WordConst l -> { }
         // Writes its all-clear word itself and reads none.

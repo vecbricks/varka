@@ -62,6 +62,15 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  * cost. Every kernel's first answer is checked against Java's cast on every row, so the fourth
  * rung also checks {@code FLOAT}'s large arm.
  *
+ * <p>A second section times a {@code DOUBLE} cast to {@code BIGINT} (VARKA-343, part 343b2m),
+ * the doubles being the column's longs converted, so on the same rungs: the assembly
+ * ({@code wideConversionForm=XOR_SPLIT}, an exact form on every double), the truncated magic
+ * ({@code MAGIC}, a few lane calls behind a guard that declines a batch past {@code 2^51}, so
+ * it has no rate on the fourth rung), the scalar lanes ({@code SCALAR}, VARKA-796: each lane
+ * read, cast by Java and inserted, inside the fused kernel, on every rung) and a standalone
+ * scalar loop of Java's cast. Part 343r's rule 4.4 is read off it: the assembly within 1.5 times
+ * the magic, and the default flips to the magic only if the ratio passes 1.3 at 256 bits.
+ *
  * <p>On a host with AVX-512 the forms run as written only under {@code -XX:UseAVX=2}; the EPYC
  * 7763 runners have no AVX-512, so they need no flag:
  * <pre>
@@ -105,6 +114,17 @@ public class VarkaWideConversionBenchmark extends VarkaBenchmarkBase {
       new Arm("cast(l AS float), scalar lanes", LaneType.FLOAT,
           AVX2.withNarrowConversionForm(NarrowConversionForm.SCALAR)));
 
+  /**
+   * The {@code D2L} section's arms: the assembly, the truncated magic and the scalar lanes
+   * (VARKA-796), a read, Java's cast and an insert a lane inside the fused kernel.
+   */
+  private static final List<Arm> D2L_ARMS = List.of(
+      new Arm("cast(x AS bigint), the assembly", LaneType.LONG, AVX2),
+      new Arm("cast(x AS bigint), the truncated magic", LaneType.LONG,
+          AVX2.withWideConversionForm(WideConversionForm.MAGIC)),
+      new Arm("cast(x AS bigint), scalar lanes", LaneType.LONG,
+          AVX2.withWideConversionForm(WideConversionForm.SCALAR)));
+
   private final AtomicInteger classCounter = new AtomicInteger(0);
 
   private VarkaFusedKernel kernel(VarkaVectorIR root, VarkaEmitOptions options,
@@ -139,8 +159,60 @@ public class VarkaWideConversionBenchmark extends VarkaBenchmarkBase {
           runRung(rung, loader);
         }
       });
+      section("a double cast to bigint by the AVX2 forms", () -> {
+        for (Rung rung : LADDER) {
+          runDoubleRung(rung, loader);
+        }
+      });
     } finally {
       loader.release();
+    }
+  }
+
+  /** The doubles of {@code longs}: each long converted, so the column keeps its bit lengths. */
+  private static MemorySegment doubles(Arena arena, MemorySegment longs, int numRows) {
+    MemorySegment data = arena.allocate(numRows * 8L, 8);
+    for (int i = 0; i < numRows; i++) {
+      data.set(ValueLayout.JAVA_DOUBLE, i * 8L, (double) longs.get(ValueLayout.JAVA_LONG, i * 8L));
+    }
+    return data;
+  }
+
+  private void runDoubleRung(Rung rung, VarkaGeneratedClassLoader loader) {
+    int numRows = rung.numRows();
+    try (Arena arena = Arena.ofConfined()) {
+      MemorySegment xs = doubles(arena, column(arena, numRows, rung.pastWindow()), numRows);
+      MemorySegment dst = arena.allocate(numRows * 8L, 8);
+      MemorySegment dstValidity = arena.allocate(((numRows + 63) / 64) * 8L, 8);
+      long[] src = {xs.address()};
+      long[] noValidity = {0L};
+      int[] noNulls = {0};
+      long[] dsts = {dst.address()};
+      long[] validity = {dstValidity.address()};
+      var benchmark = benchmark(numRows + " rows - " + rung.level(), numRows).timed().build();
+      for (Arm arm : D2L_ARMS) {
+        if (rung.pastWindow() && arm.options().wideConversionForm() == WideConversionForm.MAGIC) {
+          // Past 2^51 the truncated magic declines every batch, so it has no rate there.
+          continue;
+        }
+        VarkaFusedKernel k = kernel(new ConvertLane(new ColumnRef(0, LaneType.DOUBLE),
+            LaneType.LONG), arm.options(), loader);
+        run(k, src, noValidity, noNulls, dsts, validity, numRows);
+        for (int r = 0; r < numRows; r++) {
+          long want = (long) xs.get(ValueLayout.JAVA_DOUBLE, r * 8L);
+          if (dst.get(ValueLayout.JAVA_LONG, r * 8L) != want) {
+            throw new IllegalStateException("assertion failed: " + arm.label() + " at row " + r);
+          }
+        }
+        benchmark.addCase(arm.label(),
+            iteration -> run(k, src, noValidity, noNulls, dsts, validity, numRows));
+      }
+      benchmark.addCase("cast(x AS bigint), a scalar loop", iteration -> {
+        for (int r = 0; r < numRows; r++) {
+          dst.set(ValueLayout.JAVA_LONG, r * 8L, (long) xs.get(ValueLayout.JAVA_DOUBLE, r * 8L));
+        }
+      });
+      runCases(benchmark);
     }
   }
 

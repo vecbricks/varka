@@ -190,8 +190,9 @@ fanned-out run in CI.
   Subcommands `plan`, `times`, `select`, `replay`; `dev/varka_matrix_bins.py --selftest`
 - `dev/varka_matrix_scope.py`: the suites a branch adds or changes, which the matrix's first
   stage runs under every configuration, the configuration list a run plans (the core matrix for a
-  pull request), and the scope a `scope=auto` run takes from the diff (`full`, `changed`, or
-  `none`: no bin for documentation and tooling alone). `[no JVM]`
+  pull request, plus the configurations of options a changed table adds or changes), and the
+  scope a `scope=auto` run takes from the diff (`full`, `changed`, or `none`: no bin for
+  documentation, tooling and benchmark code alone). `[no JVM]`
   `dev/varka_matrix_scope.py BASE HEAD --suites`, `dev/varka_matrix_scope.py BASE HEAD --kind`
 - `dev/varka_matrix_yield.py`: what the option matrix caught, from the Actions API: the cover of
   configurations behind the core matrix, and the ones silent for 60 days. `[no JVM]` needs
@@ -278,7 +279,8 @@ an idle machine and refuse a busy one.
   in? About 35 seconds. A host with no baseline needs `--record` once. `[java]`
   `dev/varka_bench_canary.sh`
 - `dev/varka_accel_bench.py`: the SQL-level per-row math cost of stock Spark, Gluten and Comet,
-  and the join with VARKA-764's kernel reading; one fresh spark-submit per arm. It also times
+  and the join with VARKA-764's kernel reading; fresh spark-submits, `--launches` (1 to 5, default 3) cycles of every arm, one
+  results file per launch, cells the median. It also times
   the haversine query on two coordinate classes and counts, per arm and expression, the rows
   whose bits differ from stock's (`run-all` needs `--values-dir`, `summarize` needs
   `--exactness`; `exactness` is the diff step). `[java]`

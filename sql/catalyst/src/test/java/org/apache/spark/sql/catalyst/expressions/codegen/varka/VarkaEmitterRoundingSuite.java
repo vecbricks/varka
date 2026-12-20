@@ -774,11 +774,11 @@ public final class VarkaEmitterRoundingSuite {
       + "window and declines past it")
   void floorAndCeilMatchSpark() {
     double[] values = floorData();
-    // The default arm is the run's options with the default wide form: a matrix configuration
-    // that sets wideConversionForm=MAGIC would otherwise make it the MAGIC arm, which declines
-    // the values past its window that this arm must answer.
+    // The whole-range arm is the run's options with the XOR split form: MAGIC is the default,
+    // so a configuration that names level 2 would otherwise make it the MAGIC arm, which
+    // declines the values past its window that this arm must answer.
     VarkaEmitOptions defaultArm = VarkaMatrixRuns.BASE.withWideConversionForm(
-        VarkaEmitOptions.DEFAULTS.wideConversionForm());
+        VarkaEmitOptions.WideConversionForm.XOR_SPLIT);
     VarkaEmitOptions magic = VarkaMatrixRuns.BASE.withUseAVX(2)
         .withWideConversionForm(VarkaEmitOptions.WideConversionForm.MAGIC);
     for (String fn : List.of("floor", "ceil")) {

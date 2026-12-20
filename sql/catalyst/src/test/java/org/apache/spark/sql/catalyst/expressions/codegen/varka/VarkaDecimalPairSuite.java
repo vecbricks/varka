@@ -50,6 +50,7 @@ import org.apache.arrow.vector.DecimalVector;
 import org.apache.arrow.vector.FieldVector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.opentest4j.AssertionFailedError;
 
 import scala.jdk.javaapi.CollectionConverters;
 
@@ -838,22 +839,35 @@ public final class VarkaDecimalPairSuite {
   }
 
   @Test
-  @DisplayName("a wide value cast down to 18 digits names the rows of the same cast to 38")
+  @DisplayName("a wide value cast down to 18 digits names the wide rows, and one cut by its "
+      + "scale alone rounds as Spark's")
   void wideCastDownNamesTheWideRows() {
     var t = new DecimalType(38, 10);
     String cast = decline("CAST(a AS DECIMAL(18, 2)) > 0", t, t);
-    assertEquals(decline("CAST(a AS DECIMAL(38, 2)) > 0", t, t), cast);
     assertTrue(cast.contains("rows 350, 359 and 363"), cast);
+    // CAST(a AS DECIMAL(38, 2)) keeps every integral digit and cuts the scale, so its rounding
+    // cannot carry past the type: the cut cast of VarkaDecimalCompiler.cutsExactly.
+    // A wide value cast down to 18 digits or fewer is the cast family's, even where it cannot
+    // overflow (DECIMAL(20, 5) to DECIMAL(18, 0) drops 5 digits of 15 integral ones).
+    String narrow = decline("CAST(a AS DECIMAL(18, 0)) > 0", new DecimalType(20, 5), t);
+    assertTrue(narrow.contains("rows 350, 359 and 363"), narrow);
+    check("CAST(a AS DECIMAL(38, 2)) > 0", t, t, DEEP);
+    check("CAST(a AS DECIMAL(38, 2)) = b", t, t, DEEP);
+    // A wide sum cut by one digit, DECIMAL(19, 2) to DECIMAL(19, 1), and a choice cut by two.
+    check("CAST(a + b AS DECIMAL(19, 1)) > 0.0", new DecimalType(18, 2), new DecimalType(18, 2),
+        DEEP);
+    check("CAST(IF(a < b, a, b) AS DECIMAL(36, 2)) < b", t, t, DEEP);
   }
 
   @Test
-  @DisplayName("two wide scales compare by the rescale up, and decline naming row 363 where "
-      + "the common type cuts a scale")
-  void unequalScalesDecline() {
+  @DisplayName("two wide scales compare by the rescale up, and by the cut where the common "
+      + "type cuts a scale: the operand of the finer scale rounds HALF_UP")
+  void unequalScalesFuse() {
     // DECIMAL(22, 4) keeps every digit of both, so coercion's cast up is pair's rescale.
     check("a < b", new DecimalType(20, 2), new DecimalType(20, 4), DEEP);
-    String reason = decline("a < b", new DecimalType(38, 10), new DecimalType(38, 2));
-    assertTrue(reason.contains("363"), reason);
+    // DECIMAL(38, 10) beside DECIMAL(38, 2) is DECIMAL(38, 2): the finer operand cut by 8.
+    check("a < b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
+    check("a = b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
   }
 
   /** Runs {@code body} with precision loss allowed, the cut the digit form's types need. */
@@ -1150,6 +1164,26 @@ public final class VarkaDecimalPairSuite {
   }
 
   @Test
+  @DisplayName("an INT widened into the pair answers as Spark's, stored and compared, at a scale "
+      + "of 0, 5 and 28, and one with fewer integral digits than an INT's ten declines")
+  void intWidens() {
+    var nine = new DecimalType(9, 0);
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> {
+        for (String sql : List.of("CAST(CAST(a AS INT) AS DECIMAL(20, 0))",
+            "CAST(CAST(a AS INT) AS DECIMAL(20, 5))", "CAST(CAST(a AS INT) AS DECIMAL(38, 28))")) {
+          checkStored(sql, nine, nine, DEEP);
+        }
+        check("CAST(CAST(a AS INT) AS DECIMAL(20, 5)) < b", nine, nine, DEEP);
+      });
+    }
+    // Nine integral digits cannot hold an INT's ten, so the cast can overflow and keeps its
+    // decline, as a BIGINT's with fewer than 19 does.
+    assertNotEquals("fused",
+        outputDecline("CAST(CAST(a AS INT) AS DECIMAL(25, 16))", nine, nine));
+  }
+
+  @Test
   @DisplayName("an infallible rescaling cast into a wide decimal answers as Spark's stored and "
       + "compared, and one that lowers the scale of a wide value declines naming rows 350 and 364")
   void rescalingCasts() {
@@ -1188,11 +1222,12 @@ public final class VarkaDecimalPairSuite {
   }
 
   @Test
-  @DisplayName("the null test of a BIGINT cast into the pair declines: its validity is left to the "
-      + "row engine")
+  @DisplayName("the null test of a computed BIGINT's cast into the pair declines: its validity "
+      + "is left to the row engine")
   void bigintCastNullTestDeclines() {
     var whole = new DecimalType(18, 0);
-    assertEquals("the validity of a cast to a decimal from a BIGINT is left to the row engine "
+    // The operand is a cast of a decimal, no column, so the column's own validity is not there.
+    assertEquals("the validity of a cast into a decimal from a computed or boolean operand "
         + "(VARKA-350)",
         decline("CAST(CAST(a AS BIGINT) AS DECIMAL(20, 0)) IS NULL", whole, whole));
   }
@@ -1456,6 +1491,24 @@ public final class VarkaDecimalPairSuite {
         plantedRescaleThenCheck(false);
       }
     });
+  }
+
+  @Test
+  @DisplayName("the planted fault: with the low words compared signed, an ordering of two wide "
+      + "columns fails against Spark on the word edges, where it passes without the fault")
+  void plantedSignedLowCompareFails() {
+    var t = new DecimalType(38, 2);
+    for (String op : List.of("<", "<=", ">", ">=")) {
+      String sql = "a " + op + " b";
+      check(sql, t, t);
+      var failure = assertThrows(AssertionError.class,
+          () -> VarkaPairFaults.run(VarkaPairFaults.Fault.ULT_AS_SIGNED, () -> check(sql, t, t)),
+          () -> sql + " must fail with the low words compared signed");
+      // assertEquals' failure carries the two answers; a shape that stopped fusing throws a plain
+      // AssertionError with none.
+      assertTrue(failure instanceof AssertionFailedError afe && afe.isExpectedDefined(),
+          () -> sql + " failed, but not on an answer: " + failure.getMessage());
+    }
   }
 
   @Test

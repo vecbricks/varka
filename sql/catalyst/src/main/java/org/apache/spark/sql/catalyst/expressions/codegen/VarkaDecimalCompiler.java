@@ -62,7 +62,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondConst;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
@@ -397,7 +396,8 @@ final class VarkaDecimalCompiler {
       }
     }
     if (e instanceof Cast c && c.child().dataType() instanceof DecimalType from
-        && !keepsDigits(from, (DecimalType) c.dataType())) {
+        && !keepsDigits(from, (DecimalType) c.dataType())
+        && !cutsExactly(from, (DecimalType) c.dataType())) {
       reasons.addAll(named ? List.of("row 350's") : List.of("row 350's", "row 359's"));
       // A wide value's rescale down rounds HALF_UP by a 128-bit division, row 363's: the cast
       // coercion puts over the larger scale where the common type is capped at 38 digits.
@@ -914,6 +914,8 @@ final class VarkaDecimalCompiler {
    * keeps every digit, its child rescaled to the cast's scale ({@link #atPairScale}) - the cast
    * coercion puts over the narrower side of {@code d18 < d38} among them -, a {@code BIGINT}
    * under its cast to a type of 19 integral digits, rescaled to its scale ({@link #bigintPair}),
+   * and a {@code TINYINT}, {@code SMALLINT} or {@code INT} under its cast to a type of 3, 5 or
+   * 10 integral digits, widened to the long and rescaled the same way ({@link #integralPair}),
    * an uncapped sum or difference and one capped at 38 digits with its scale kept
    * ({@link #widePair}, {@link #cappedKeepingScale}), a product of two 64-bit values
    * ({@link #wideningProduct}), one whose operands' digits sum to 38 or fewer
@@ -960,8 +962,19 @@ final class VarkaDecimalCompiler {
           && keepsDigits(from, type) ->
           atPairScale(c, c.child(), from, type.scale(), inputs, literals, sink)
               .map(p -> new Pair(p.lo(), p.hi(), type));
+      // A cast that lowers the scale and cannot round up past the type's digits: the cast
+      // coercion puts it over the operand of the finer scale when the common type is cut at 38
+      // digits (`DecimalPrecisionTypeCoercion.widerDecimalType`), HALF_UP, as Spark's
+      // Decimal.changePrecision rounds (`VARKA-359.md` 10.10).
+      case Cast c when c.child().dataType() instanceof DecimalType from
+          && cutsExactly(from, type) -> VarkaNodeCompiler.inFamily(VarkaFamily.DECIMAL_CAST,
+              () -> cutCast(c, from, type, inputs, literals, sink), c, sink);
       case Cast c when DataTypes.LongType.equals(c.child().dataType()) ->
           bigintPair(c, type, inputs, literals, sink);
+      // A TINYINT, SMALLINT or INT column under its cast into a type whose integral digits hold
+      // every value of it, which Spark emits without a check: the long, as a BIGINT is.
+      case Cast c when VarkaDecimalCastCompiler.integralIntoWide(c) ->
+          integralPair(c, type, inputs, literals, sink);
       // A cut by one digit, the product within 128 bits or the sum or difference of one scale
       // (363a3), ahead of the uncapped and kept-scale forms it is exclusive with.
       case Add a when cutPair(a) ->
@@ -1469,10 +1482,39 @@ final class VarkaDecimalCompiler {
     if (l.get().laneType() != LaneType.LONG) {
       return sink.decline("a BIGINT under its cast to a decimal that is not on the long lane", c);
     }
+    return Optional.of(longPair(l.get(), type, sink));
+  }
+
+  /**
+   * {@code CAST(x AS DECIMAL(p, s))} of a {@code TINYINT}, {@code SMALLINT} or {@code INT} column
+   * {@code x} into a type wider than 18 digits whose {@code p - s} integral digits are at least
+   * the source's 3, 5 or 10 ({@link VarkaDecimalCastCompiler#integralIntoWide}): the cast
+   * coercion puts over an integral branch of a choice or a {@code coalesce} whose common type is
+   * that wide. Every value of the source fits, so the cast keeps it in every eval mode (ANSI,
+   * LEGACY and TRY give one answer) and Spark emits no check for it. The column is widened to a
+   * long, and its pair is that long rescaled to the cast's scale, as {@link #bigintPair} gives
+   * a {@code BIGINT}'s. With fewer integral digits the cast can overflow, which takes row 350's
+   * guard, and the cast declines as every other wide form that no arm builds.
+   */
+  private static Optional<Pair> integralPair(Cast c, DecimalType type, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    if (declinesAtTwoLanes(c, sink)) {
+      return Optional.empty();
+    }
+    LaneType lane = VarkaDecimalCastCompiler.integralLane(c.child().dataType()).orElseThrow();
+    return VarkaDecimalCastCompiler.integralOperand(c, lane, inputs, literals, sink)
+        .map(l -> longPair(l, type, sink));
+  }
+
+  /**
+   * The long {@code l} under a cast that keeps every digit, as the pair of {@code l * 10^s}:
+   * the long and its sign extension at scale 0, the {@link #wideRescale} product to 18 digits
+   * of scale, and {@link #longTimesTwoWords} past it. The caller has checked that the product
+   * fits {@code type}.
+   */
+  private static Pair longPair(VarkaVectorIR l, DecimalType type, DeclineSink sink) {
     int k = type.scale();
-    return Optional.of(k == 0 ? signExtended(l.get(), type, sink)
-        : k <= MAX_PRECISION ? wideRescale(l.get(), k, type, sink)
-        : longTimesTwoWords(l.get(), k, type, sink));
+    return k == 0 ? signExtended(l, type, sink) : rescaleLong(l, k, type, sink);
   }
 
   /** The long {@code x} as the {@link Pair} of its value: itself and its sign {@code x >> 63}. */
@@ -2054,6 +2096,37 @@ final class VarkaDecimalCompiler {
   }
 
   /**
+   * The pair {@code x} times {@code 10^k}, {@code 19 <= k <= 38}, modulo {@code 2^128}, the
+   * constant two words {@code 10^k = ch * 2^64 + cl}: with {@code x = xh * 2^64 + xl} (the low
+   * word unsigned), the low word is that of {@code xl * cl} and the high word is the unsigned high
+   * half of {@code xl * cl} plus the low halves of {@code xh * cl} and {@code xl * ch}. The
+   * {@code WideMul} reads both words signed, so each word with its top bit set adds the other to
+   * the high half ({@code xl} where {@code cl} is negative, {@code cl} where {@code xl} is), as
+   * {@link #longTimesTwoWords} and {@link #pairTimesWord} correct one. Exact where the caller's
+   * bound keeps the product within 38 digits, which at {@code k >= 19} leaves {@code x} 19
+   * digits.
+   */
+  private static Pair pairTimesTwoWords(Pair x, int k, DecimalType type, DeclineSink sink) {
+    DecimalWords c = DecimalWords.of(BigInteger.TEN.pow(k));
+    VarkaVectorIR cl = sink.longSlot(c.lo());
+    VarkaVectorIR lo = x.lo();
+    VarkaVectorIR hi = new WideMul(lo, cl, Word.HIGH, false);
+    // lo is unsigned: where its top bit is set it is 2^64 more than the long, and cl's the same.
+    hi = new IntArith(IntOp.ADD, Overflow.WRAP, hi, new BitOp(BitOpKind.AND, cl,
+        new BitOp(BitOpKind.SHR, lo, sink.longSlot(Long.SIZE - 1))));
+    if (c.lo() < 0) {
+      hi = new IntArith(IntOp.ADD, Overflow.WRAP, hi, lo);
+    }
+    hi = new IntArith(IntOp.ADD, Overflow.WRAP, hi,
+        new IntArith(IntOp.MUL, Overflow.WRAP, x.hi(), cl));
+    if (c.hi() != 0) {
+      hi = new IntArith(IntOp.ADD, Overflow.WRAP, hi,
+          new IntArith(IntOp.MUL, Overflow.WRAP, lo, sink.longSlot(c.hi())));
+    }
+    return new Pair(new WideMul(lo, cl, Word.LOW, false), hi, type);
+  }
+
+  /**
    * {@code x + y} ({@code add}) or {@code x - y} over decimals, typed past 18 digits, as a
    * {@link Pair} (`VARKA-360.md` 2.2, 2.3): the class the uncapped add serves, where Spark's
    * exact result type {@code (P, S)} has {@code P <= 38}, each operand at scale {@code S} or
@@ -2129,7 +2202,8 @@ final class VarkaDecimalCompiler {
    * and a pair by at most 18 ({@link #pairTimesWord}). Each keeps the operand's bound of
    * {@code P - 1} digits at {@code s}, since Spark's rule gives a sum {@code P} digits, and a
    * cast's keeps every digit, so no rescale wraps: the guard is the operand's own bound
-   * (`VARKA-360.md` 2.4, class U). A pair rescaled by more than 18 digits declines. An operand
+   * (`VARKA-360.md` 2.4, class U). A pair rescaled by more than 18 digits, which has 19 digits at
+   * most, is {@link #pairTimesTwoWords}'s where nothing caps it. An operand
    * of negative scale declines first, a constant included, which would fold at {@code s}
    * otherwise: the class declines a negative scale everywhere (the milestone plan's 2.8).
    */
@@ -2177,9 +2251,11 @@ final class VarkaDecimalCompiler {
       if (capped && bigintCast == null) {
         return sink.decline(CAPPED_RESCALE_PAST_18, whole);
       }
-      if (!capped) {
-        return sink.decline("a wide decimal rescaled by more than " + MAX_PRECISION + " digits",
-            whole);
+      // Uncapped, the rescaled value keeps every digit within 38 (a pair of 19 digits at most,
+      // since the product has p + k of them): the type rule's, which a hand-built tree breaks.
+      if (!capped && t.precision() + k > DecimalType.MAX_PRECISION()) {
+        return sink.decline("a wide decimal rescaled past " + DecimalType.MAX_PRECISION()
+            + " digits", whole);
       }
     }
     if (bigintCast != null) {
@@ -2204,7 +2280,9 @@ final class VarkaDecimalCompiler {
     }
     if (isWide(e)) {
       return pair(e, inputs, literals, sink).map(x -> capped
-          ? cappedRescalePair(x, t.precision(), k, at, sink) : pairTimesWord(x, k, at, sink));
+          ? cappedRescalePair(x, t.precision(), k, at, sink)
+          : k <= MAX_PRECISION ? pairTimesWord(x, k, at, sink)
+          : pairTimesTwoWords(x, k, at, sink));
     }
     return value(e, inputs, literals, sink).map(x -> capped
         ? cappedRescaleLong(x.unscaled(), t.precision(), k, at, sink)
@@ -2232,9 +2310,9 @@ final class VarkaDecimalCompiler {
   }
 
   /**
-   * A decimal column wider than 18 digits as its two word leaves, which share one load and one
-   * check of its slots in a body ({@code DecimalWord}), where the registry reads it as two long
-   * words; otherwise empty, with the registry's reason.
+   * A decimal column wider than 18 digits as the two word leaves its {@code DecimalPair}
+   * projects, which share one load and one check of its slots in a body, where the registry reads
+   * it as two long words; otherwise empty, with the registry's reason.
    */
   private static Optional<Pair> columnPair(BoundReference br, DecimalType type,
       VarkaSlotTable inputs, DeclineSink sink) {
@@ -2249,8 +2327,8 @@ final class VarkaDecimalCompiler {
           .orElse("a decimal column the registry does not read as two long words"), br);
     }
     int ordinal = inputs.intern(br.ordinal());
-    return Optional.of(new Pair(new DecimalWord(ordinal, Word.LOW, type.precision()),
-        new DecimalWord(ordinal, Word.HIGH, type.precision()), type));
+    var pair = new VarkaVectorIR.DecimalPair(ordinal, type.precision());
+    return Optional.of(new Pair(pair.low(), pair.high(), type));
   }
 
   /**
@@ -2465,7 +2543,8 @@ final class VarkaDecimalCompiler {
     DecimalType type = (DecimalType) e.dataType();
     return switch (e) {
       case Cast c when c.child().dataType() instanceof DecimalType from
-          && keepsDigits(from, type) -> wideProbe(c.child(), inputs, literals, sink).map(_ -> type);
+          && (keepsDigits(from, type) || cutsExactly(from, type)) ->
+          wideProbe(c.child(), inputs, literals, sink).map(_ -> type);
       case RuntimeReplaceable r -> wideProbe(r.replacement(), inputs, literals, sink);
       case If i -> VarkaNodeCompiler.inFamily(VarkaFamily.CONDITION, () -> allProbed(
           List.of(i.trueValue(), i.falseValue()), type, inputs, literals, sink), i, sink);
@@ -2530,8 +2609,8 @@ final class VarkaDecimalCompiler {
     return switch (e) {
       // A wide column's validity is its low word's, the test visiting the leaf for the check.
       case BoundReference br when isWide(br) -> Optional.of(new VarkaVectorIR.IsNotNull(
-          new DecimalWord(inputs.intern(br.ordinal()), Word.LOW,
-              ((DecimalType) br.dataType()).precision())));
+          new VarkaVectorIR.DecimalPair(inputs.intern(br.ordinal()),
+              ((DecimalType) br.dataType()).precision()).low()));
       case BoundReference br -> Optional.of(new VarkaVectorIR.IsNotNull(leaf(br, inputs)));
       // A cast with no guard - a widening rescale, or one the types prove cannot overflow - is
       // valid where its operand is. One with a guard is left to the row engine: under LEGACY and
@@ -2541,8 +2620,14 @@ final class VarkaDecimalCompiler {
           c.child().dataType() instanceof DecimalType
               ? valid(c.child(), inputs, literals, sink)
               : VarkaDecimalCastCompiler.operandValid(c, inputs, literals, sink);
-      // A BIGINT's cast into a pair (bigintPair) cannot null a valid row, but its operand is no
-      // decimal, whose validity this method cannot derive, so its null test declines.
+      // An integral column's cast into a wide type that keeps every digit (bigintPair,
+      // integralPair) cannot null a valid row: valid where the column is. Its operand is no
+      // decimal, so the cast compiler reads the column's own validity; a computed operand's
+      // null test it leaves to the row engine.
+      case Cast c when VarkaDecimalCastCompiler.integralIntoWide(c) ->
+          VarkaDecimalCastCompiler.operandValid(c, inputs, literals, sink);
+      // A BIGINT's cast that can overflow, or into a type within 18 digits that a guard holds,
+      // can null a valid row, which this method's null test does not see, so it declines.
       case Cast c when DataTypes.LongType.equals(c.child().dataType()) ->
           sink.decline("the validity of a cast to a decimal from a BIGINT is left to the row "
               + "engine (VARKA-350)", c);
@@ -2858,8 +2943,8 @@ final class VarkaDecimalCompiler {
           + "its row"), c);
     }
     int k = to.scale() - from.scale();
-    // A cast down from a wide value names the wide rows as a wide cast does, 363 for a lower
-    // scale: CAST(d38s10 AS DECIMAL(18, 2)) as CAST(d38s10 AS DECIMAL(38, 2)).
+    // A cast down from a wide value to a target within 18 digits names the wide rows, 363 for a
+    // lower scale (a cut to a wider target that cutsExactly accepts is fused as a pair).
     if (isWide(c.child())) {
       return sink.decline(wideArithmeticBelow(c).orElseThrow(), c);
     }
@@ -2878,6 +2963,44 @@ final class VarkaDecimalCompiler {
   static boolean keepsDigits(DecimalType from, DecimalType to) {
     return to.scale() >= from.scale()
         && to.precision() - to.scale() >= from.precision() - from.scale();
+  }
+
+  /**
+   * Whether a cast from {@code from} to {@code to}, a type wider than 18 digits, lowers the scale
+   * and cannot overflow, so that it rounds {@code HALF_UP} and no check is live: {@code p - k < P}
+   * for the {@code k} digits dropped, the rounded value then having fewer than {@code P} digits
+   * ({@link VarkaDecimalCastCompiler#canOverflow}), which is the whole guarantee, so a hand-written
+   * cast with the bound qualifies as coercion's does. Coercion's cast over the operand of the
+   * finer scale, where it cuts the common type's scale to keep its integral digits, always has
+   * it: the operand with the most integral digits is never the one cut, and any other has fewer
+   * integral digits than the type. A target within 18 digits is the cast family's
+   * ({@link #cast}), and declines over a wide value.
+   */
+  static boolean cutsExactly(DecimalType from, DecimalType to) {
+    return to.precision() > MAX_PRECISION && to.scale() >= 0 && to.scale() < from.scale()
+        && !VarkaDecimalCastCompiler.canOverflow(from, to);
+  }
+
+  /**
+   * The {@link #cutsExactly} cast {@code c} of {@code from} to {@code type} as a {@link Pair},
+   * the value rounded {@code HALF_UP} by {@code 10^k}: a value within 18 digits by the long
+   * division of a cast within 18 digits ({@link VarkaDecimalCastCompiler#roundedHalfUp}) and
+   * sign-extended, a wide one by {@link #rounded}, the quotient of its magnitude by the table's
+   * constant, negated back (`VARKA-363.md` 11.4.4).
+   */
+  private static Optional<Pair> cutCast(Cast c, DecimalType from, DecimalType type,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    int k = from.scale() - type.scale();
+    if (!isWide(c.child())) {
+      return value(c.child(), inputs, literals, sink).map(x -> signExtended(
+          VarkaDecimalCastCompiler.roundedHalfUp(x.unscaled(), from.precision(), k, sink), type,
+          sink));
+    }
+    return pair(c.child(), inputs, literals, sink).map(x -> {
+      VarkaVectorIR sign = new BitOp(BitOpKind.SHR, x.hi(), sink.longSlot(Long.SIZE - 1));
+      BigInteger bound = BigInteger.TEN.pow(from.precision()).subtract(BigInteger.ONE);
+      return rounded(x.lo(), x.hi(), sign, new Cut(k, bound, false), type, sink);
+    });
   }
 
   /**

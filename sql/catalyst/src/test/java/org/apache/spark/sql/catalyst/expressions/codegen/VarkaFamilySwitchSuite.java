@@ -193,8 +193,10 @@ public final class VarkaFamilySwitchSuite {
    * options are read here; any other reason still fails.
    */
   private static boolean isConfigurationDecline(Outcome on) {
-    return on.reason().filter(r -> VarkaMatrixRuns.isUnbakedWidthDecline(OPTIONS, r))
-        .isPresent();
+    // hypot fuses only as its port (row 751): a configuration or host that declines the port
+    // declines its row before any family is consulted, as an unbaked width does.
+    return on.reason().filter(r -> VarkaMatrixRuns.isUnbakedWidthDecline(OPTIONS, r)
+        || VarkaMatrixRuns.isPortOnlyDecline(OPTIONS, r)).isPresent();
   }
 
   /** A projection row of {@code sql} over the coverage table's columns. */

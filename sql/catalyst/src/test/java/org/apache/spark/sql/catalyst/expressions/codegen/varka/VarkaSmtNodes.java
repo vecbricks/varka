@@ -92,6 +92,8 @@ final class VarkaSmtNodes {
       entry(TruncDateDynamic.class, CALENDAR), entry(WeekOfYear.class, CALENDAR),
       entry(ConstDivide.class, DIVISION), entry(BoundedDivide.class, DIVISION),
       entry(BitCount.class, "a popcount has no linear integer meaning"),
+      entry(DecimalPair.class, "the projection key of a column's two words, which "
+          + "carry its load and check"),
       entry(MathUnary.class, "a floating function: the prelude has no double as a value"),
       entry(Fma.class, "a fused multiply-add: the prelude has no double as a value"),
       entry(TableLookup.class, "a table of doubles: the prelude has no double as a value"),
@@ -218,6 +220,7 @@ final class VarkaSmtNodes {
             : app(Op.DIV, u, num(VarkaSmtTerm.WORD));
         yield new Outcome(and(valid, outside(u, w.bound().value())), valid, data);
       }
+      case VarkaVectorIR.DecimalPair _ -> throw refused(node);
       case LiteralSlot l -> new Outcome(new Flag(false), new Flag(true), literal(l));
       case NullValue n -> new Outcome(new Flag(false), new Flag(false), num(0));
       case BoolColumn b -> {

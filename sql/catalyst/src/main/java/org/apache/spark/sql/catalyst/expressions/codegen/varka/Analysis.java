@@ -63,6 +63,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Day
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfWeekIso;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfYear;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalPair;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedDay;
@@ -266,7 +267,7 @@ final class Analysis {
    */
   final Map<List<Long>, String> lookupTables = new LinkedHashMap<>();
 
-  /** Whether some lookup of this kernel gathers, which gives each body its index spill. */
+  /** Whether some lookup of this kernel gathers, which gives each body the thread's spill. */
   boolean lookupGathers() {
     return !lookupTables.isEmpty() && VarkaTableLookup.gather(options, lanes);
   }
@@ -332,6 +333,8 @@ final class Analysis {
    * planSlots' schedule: a word reference planned here always sees concrete child
    * references, which the validity aliasing depends on. */
   final List<VarkaVectorIR> topoOrder = new ArrayList<>();
+  /** The kernel's outputs, set by {@link #collectArmContexts}; the strip plan walks from them. */
+  private List<VarkaVectorIR> roots = List.of();
   /**
    * Each distinct node's 1-based position in {@link #topoOrder}, which is the line number
    * the emitted {@code LineNumberTable} attributes its instructions to. The
@@ -678,6 +681,7 @@ final class Analysis {
    * inside the condition of an arm one of its chains runs through.
    */
   void collectArmContexts(List<VarkaVectorIR> outputs) {
+    roots = List.copyOf(outputs);
     for (VarkaVectorIR root : outputs) {
       assignArmChain(root, List.of());
     }
@@ -1021,8 +1025,10 @@ final class Analysis {
           }
         }
         case DecimalColumn n -> refuse(node, Refusal.DECIMAL_SLOT);
-        // Both words carry the check, since whichever a body visits first emits it.
-        case DecimalWord n -> refuse(node, Refusal.DECIMAL_SLOT);
+        // Both words carry the check, since whichever a body visits first emits it; the pair
+        // says which refusal that is, and is never walked itself.
+        case DecimalWord n -> refuse(node, n.pair().refusal());
+        case DecimalPair n -> throw pairNotWalked(n);
         // Everything else computes every lane it is given. Written out rather than defaulted.
         case ColumnRef n -> { }
         case LiteralSlot n -> { }
@@ -1229,6 +1235,15 @@ final class Analysis {
     }
   }
 
+  /**
+   * A {@link DecimalPair} reached a walk: it is the projection key of a column's two words, held
+   * by no tree, so one in an operand position is a construction error.
+   */
+  static RuntimeException pairNotWalked(DecimalPair pair) {
+    return VarkaErrors.illegalArgument("a decimal pair is read through its words, never as an "
+        + "operand: " + VarkaVectorIR.canonical(pair));
+  }
+
   /** Records {@code node}'s reason, refusing a node that two rules would give two reasons. */
   private void refuse(VarkaVectorIR node, Refusal reason) {
     Refusal had = refusals.put(node, reason);
@@ -1374,7 +1389,7 @@ final class Analysis {
         }
         deepest.put(node, below);
       }
-      if (!stripConditionsAvailable(calls)) {
+      if (!stripConditionsAvailable(calls) || !callsReachedDense(calls)) {
         calls.clear();
         stripGuards.clear();
       }
@@ -1433,6 +1448,31 @@ final class Analysis {
       }
     }
     return true;
+  }
+
+  /**
+   * Whether the dense body emits every call of {@code calls}. A dense body does not enter the
+   * condition under a null test over a condition, which it answers constant
+   * ({@code Slots.emittedNodes}), so a call only such a condition holds is emitted by no dense
+   * body, and its stage would read the call's operand columns, which that body does not map
+   * (VARKA-784c). A kernel with one declines the strip, whole, and the lane form answers it.
+   */
+  private boolean callsReachedDense(Map<VarkaVectorIR, StripCall> calls) {
+    if (roots.isEmpty()) {
+      return true; // the roots are not set yet: no plan is final before them
+    }
+    Set<VarkaVectorIR> reached = new HashSet<>();
+    var walk = new ArrayDeque<VarkaVectorIR>(roots);
+    while (!walk.isEmpty()) {
+      VarkaVectorIR n = walk.pop();
+      if (!reached.add(n)
+          || (n instanceof VarkaVectorIR.IsNotNull t && t.overCondition())
+          || (n instanceof VarkaVectorIR.IsNull t && t.overCondition())) {
+        continue;
+      }
+      walk.addAll(List.of(childrenOf(n)));
+    }
+    return reached.containsAll(calls.keySet());
   }
 
   private boolean stripChainsAvailable(VarkaVectorIR guard, int level,
@@ -1806,8 +1846,9 @@ final class Analysis {
     // emission holds the int and float lanes, the narrow ones only at the int drive; a long one
     // holds every other lane, and a double one every lane but the long one, since a tree holding
     // a long node drives at the long lane, and of the narrow nodes only a column, loaded as the
-    // long lane loads it. A float emission holds its own lane alone: a tree with an int node
-    // drives at the int lane. The plan declines every other narrow node under a floating drive
+    // long lane loads it, and an int value narrowed at its store (narrowsAnIntAtRoot). A float
+    // emission holds its own lane alone: a tree with an int node drives at the int lane. The plan
+    // declines every other narrow node under a floating drive
     // (`VarkaKernelPlan.narrowRefusal`), so the two agree.
     VarkaVectorIR.LaneType type = node.laneType();
     boolean fits = switch (lane) {
@@ -1864,6 +1905,7 @@ final class Analysis {
         decimalInputs |= 1L << c.ordinal();
         wordInputs |= 1L << c.ordinal();
       }
+      case DecimalPair c -> throw pairNotWalked(c);
       case LiteralSlot l -> {
         if (l.index() < 0 || l.index() >= numLiterals) {
           throw VarkaErrors.illegalArgument(

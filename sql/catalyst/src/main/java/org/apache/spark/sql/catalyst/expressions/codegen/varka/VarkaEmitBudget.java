@@ -308,11 +308,15 @@ final class VarkaEmitBudget {
    * The auto cap of an output whose tree holds an fdlibm port ({@code VarkaMathPort},
    * `VARKA-345.md` 10.2). A port's depth is its C function's operation sequence, which no
    * rebalancing shortens: {@code exp}'s is 36 levels, its polynomial alone ten, over the double,
-   * long and int lanes, so it hit {@link #MAX_CHAIN_DEPTH}. The cap only keeps a runaway
-   * expansion from being emitted at all; the method byte budget is what bounds a port's size, as
+   * long and int lanes, so it hit {@link #MAX_CHAIN_DEPTH}. The cap keeps a runaway
+   * expansion from being emitted at all; the method byte budget bounds a port's size, as
    * it does every method's. The ports alone build {@link VarkaVectorIR.ReinterpretLane}, a
-   * value's raw bits at the other lane, so a tree holds a port exactly when it holds that node,
-   * and no SQL shape or fuzz draw reaches this cap.
+   * value's raw bits at the other lane, so a tree holds a port exactly when it holds that node.
+   * No single SQL function reaches this cap, but ports composed in one tree do: the
+   * blended {@code atan2} port is 49 levels over operands that hold the {@code sin} and
+   * {@code cos} ports, which is why the haversine kernel keeps the {@code atan2} call
+   * ({@code VARKA-774.md}); under {@code mathPortDispatch} its finish form takes
+   * {@link #POW_PORT_MAX_CHAIN_DEPTH}.
    */
   public static final int PORT_MAX_CHAIN_DEPTH = 64;
 
@@ -322,10 +326,11 @@ final class VarkaEmitBudget {
    * {@code y}, and its expansion stands 109 levels high over two columns (the vector 106, the
    * guard 107; {@code VarkaPowPortSuite}'s depth tests read the height as built), over
    * {@link #PORT_MAX_CHAIN_DEPTH}. Like that cap this one only keeps a runaway expansion from
-   * being emitted; the method byte budget bounds the size. Only {@code VarkaMathPort.pow} builds
-   * a two-operand {@link VarkaVectorIR.MathFinish}, so a tree holds this port exactly when it
-   * holds one, and no other tree's cap moves: {@code sinh}'s one-operand finish keeps the port
-   * cap.
+   * being emitted; the method byte budget bounds the size. Only {@code VarkaMathPort.pow} and
+   * {@code VarkaMathPort.atan2Dispatched} (VARKA-784e, built under {@code mathPortDispatch}, a
+   * body far below this cap) build a two-operand {@link VarkaVectorIR.MathFinish}, so a tree
+   * holds this port when it holds one, and no other tree's cap moves: {@code sinh}'s,
+   * {@code exp}'s, {@code sin}'s and {@code cos}'s one-operand finishes keep the port cap.
    */
   public static final int POW_PORT_MAX_CHAIN_DEPTH = 128;
 
@@ -343,8 +348,8 @@ final class VarkaEmitBudget {
    * benchmark has measured, and {@code DOUBLE}: its vector is as wide as the long one, but the
    * 64-bit reading is of BIGINT arithmetic, not of floating operations. A tree that holds a port
    * takes {@link #PORT_MAX_CHAIN_DEPTH} by auto, whatever its lanes, and a tree that holds
-   * {@code pow}'s port, a two-operand {@link VarkaVectorIR.MathFinish}, takes
-   * {@link #POW_PORT_MAX_CHAIN_DEPTH}.
+   * {@code pow}'s port or {@code atan2}'s dispatched form, a two-operand
+   * {@link VarkaVectorIR.MathFinish}, takes {@link #POW_PORT_MAX_CHAIN_DEPTH}.
    *
    * <p>This is the cap of a value root, a projection's entry. A condition root, a filter's fold
    * of conjuncts, is held to it conjunct by conjunct ({@link #chainDepthExcess}).
@@ -898,7 +903,13 @@ final class VarkaEmitBudget {
    * odd keeps its 24 calls and the windowed form, which holds both its arms, its 31 (VARKA-600).
    * The scalar form, which a kernel with no baked long lane count does not take, is weighed at
    * {@link #SCALAR_WEIGHT_LANES}. A floating lane converted to the long one weighs the
-   * assembly under every arm, in {@code ConvertLane.props()}.
+   * assembly, or the truncated magic under {@code wideConversionForm=MAGIC}, or under {@code
+   * SCALAR} the scalar form's calls at {@link #SCALAR_WEIGHT_LANES} (the caller passes {@code
+   * VarkaConversionLowering.weighedOptions}, which turns it into the assembly's weight where the
+   * kernel bakes no long lane count); {@code ConvertLane.props()} holds the assembly's weight,
+   * the default's. A math port's {@code k}
+   * weighs its two conversions where it takes the int form ({@code
+   * VarkaConversionLowering.takesIntForm}), as the emitter writes it.
    */
   static int weightOf(VarkaVectorIR node, VarkaEmitOptions options, NarrowConversionForm narrow) {
     if (node instanceof ConvertLane n && n.child().laneType() == VarkaVectorIR.LaneType.LONG
@@ -908,6 +919,24 @@ final class VarkaEmitBudget {
         case WINDOWED -> VarkaConversionLowering.WINDOWED_CALLS;
         case SCALAR -> VarkaConversionLowering.scalarCalls(SCALAR_WEIGHT_LANES);
       };
+    }
+    // A floating lane converted to the long one weighs the assembly, or under wideConversionForm
+    // =MAGIC the truncated magic (a math port's reduction k keeps the assembly); an F2L one adds
+    // its F2D.
+    if (node instanceof ConvertLane n && VarkaConversionLowering.takesIntForm(options, n)) {
+      return VarkaConversionLowering.INT_FORM_CALLS;
+    }
+    // Under wideConversionForm=SCALAR a D2L or F2L is a read, a cast and an insert a lane,
+    // weighed at SCALAR_WEIGHT_LANES as the L2F one is; an F2L adds its F2D.
+    if (node instanceof ConvertLane n && VarkaConversionLowering.takesScalarForm(options, n)) {
+      return VarkaConversionLowering.scalarCalls(SCALAR_WEIGHT_LANES)
+          + (n.child().laneType() == VarkaVectorIR.LaneType.FLOAT ? 1 : 0);
+    }
+    if (node instanceof ConvertLane n && VarkaConversionLowering.toLong(n)) {
+      return (VarkaConversionLowering.takesMagic(options, n)
+          ? VarkaConversionLowering.TRUNCATED_MAGIC_CALLS
+          : VarkaConversionLowering.ASSEMBLY_CALLS)
+          + (n.child().laneType() == VarkaVectorIR.LaneType.FLOAT ? 1 : 0);
     }
     // A floor or a ceiling to the long weighs the MAGIC arm's calls where it takes it: the
     // NaN blend, the window's two compares, the two IEEE operations, the bits' subtract, the
@@ -919,6 +948,63 @@ final class VarkaEmitBudget {
       return 10;
     }
     return node.props().weight();
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // What the scalar strip's stages cost a method (VARKA-784c).
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Whether the scalar strip runs {@code node} as a call of its own: the test
+   * {@code Analysis.stripPlan} makes per node, without the kernel-wide conditions.
+   */
+  static boolean isStripCall(VarkaVectorIR node) {
+    return node instanceof MathBinary || (node instanceof MathUnary m && m.fn().laneCall());
+  }
+
+  /**
+   * The strip level of {@code node}: the highest level of a strip call in its subtree, itself
+   * included, as {@code Analysis.stripPlan} numbers them (a call is one above the highest call
+   * below it). {@code memo} keeps the answers across nodes.
+   */
+  static int stripLevel(VarkaVectorIR node, Map<VarkaVectorIR, Integer> memo) {
+    Integer known = memo.get(node);
+    if (known != null) {
+      return known;
+    }
+    int below = 0;
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      below = Math.max(below, stripLevel(child, memo));
+    }
+    int level = isStripCall(node) ? below + 1 : below;
+    memo.put(node, level);
+    return level;
+  }
+
+  /**
+   * The walks the strip makes of the tree under {@code root}: into {@code reached}, for each
+   * node, the set of walks that emit it, where walk 0 is the final loop's (which stops at a call,
+   * a load of its plane) and walk {@code L} is the stage of level {@code L}, whose argument loop
+   * walks the operands of every call of that level, again stopping at a call below. A node
+   * under two walks is emitted twice (VARKA-784.md 3.1: "a node shared by two stages is walked
+   * again in each"), and one walk emits it once however often the tree reaches it.
+   * {@code memo} is {@link #stripLevel}'s.
+   */
+  static void stripWalks(VarkaVectorIR root, Map<VarkaVectorIR, Integer> memo,
+      Map<VarkaVectorIR, Set<Integer>> reached) {
+    stripReach(root, 0, memo, reached);
+  }
+
+  private static void stripReach(VarkaVectorIR node, int walk, Map<VarkaVectorIR, Integer> memo,
+      Map<VarkaVectorIR, Set<Integer>> reached) {
+    if (!reached.computeIfAbsent(node, k -> new HashSet<>()).add(walk)) {
+      return;
+    }
+    // A call met in a walk is a load of its result; its own operands belong to its stage.
+    int next = isStripCall(node) ? stripLevel(node, memo) : walk;
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      stripReach(child, next, memo, reached);
+    }
   }
 
   /** Whether {@code node} runs a civil-from-days decomposition, and so weighs

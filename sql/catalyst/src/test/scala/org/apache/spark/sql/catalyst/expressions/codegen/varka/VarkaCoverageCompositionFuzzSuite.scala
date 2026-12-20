@@ -98,8 +98,11 @@ class VarkaCoverageCompositionFuzzSuite
   // none of (`VarkaMatrixRuns.isUnbakedWidthDecline`). The row engine answers such a row, so it
   // fuses alone nowhere in this JVM and is no entry of the property's. So is a row the unknown
   // emit level refuses alone, a BIGINT conversion to a floating lane (VARKA-343, part 343L),
-  // wherever the configuration names no level. Under a configuration that bakes the lane
-  // and names a level, the set is empty and every row is drawn.
+  // wherever the configuration names no level; so is a row that fuses only as its port (`hypot`,
+  // row 751) where the options decline the port by design (`VarkaMatrixRuns.isPortOnlyDecline`:
+  // `mathPortHypot`, `cse` off, `methodByteBudget` 0). Under a
+  // configuration that bakes the lane and names a level, the set is empty and every row is
+  // drawn.
   private lazy val unbakedAlone: Set[String] =
     unbakedAloneOver((table.projections ++ table.predicates).map(_.executable)
       .filterNot(readsOtherColumns), columns)
@@ -113,7 +116,8 @@ class VarkaCoverageCompositionFuzzSuite
       VarkaExpressionCompiler.declines(Seq(Alias(VarkaCoverageRows.resolve(sql, over), "c")()),
         over, VarkaMatrix.base).asScala.values
         .exists(d => VarkaMatrixRuns.isUnbakedWidthDecline(VarkaMatrix.base, d.reason) ||
-          VarkaMatrixRuns.isUnknownLevelDecline(d.reason))
+          VarkaMatrixRuns.isUnknownLevelDecline(d.reason) ||
+          VarkaMatrixRuns.isPortOnlyDecline(VarkaMatrix.base, d.reason))
     }.toSet
 
   // The rows whose output is the lane pair's store (`InterleaveDecimal`, VARKA-359). The DECIMAL
@@ -372,10 +376,12 @@ class VarkaCoverageCompositionFuzzSuite
    * (`rangeGuarded`, the floating cast into a decimal, VARKA-346) declines on a finite draw past
    * the target's digits, so on the last attempt it draws only the zeros, 1.5 and -2.5, as the
    * int and long draws step towards zero; a NaN and the infinities answer null and are inside
-   * the row's domain.
+   * the row's domain. A range guard whose lower bound is above -1 (`nonNegativeGuard`: the
+   * seconds of a TIME, VARKA-343) also declines -2.5, so there the draw is 1.5 and the zeros.
    */
   private def floatingInput(dataType: DataType, rnd: Random, scale: Int,
-      divisor: Boolean, banded: Boolean = false, rangeGuarded: Boolean = false): Option[Long] =
+      divisor: Boolean, banded: Boolean = false, rangeGuarded: Boolean = false,
+      nonNegative: Boolean = false): Option[Long] =
     dataType match {
     case DoubleType =>
       val all = Seq(java.lang.Double.NaN, -0.0, 0.0, Double.PositiveInfinity,
@@ -383,7 +389,7 @@ class VarkaCoverageCompositionFuzzSuite
         1.5, -2.5).map(java.lang.Double.doubleToRawLongBits) ++
         Seq(0x7ff8000000000001L, 0xfff8000000000000L, 0x7ff0000000000001L, rnd.nextLong())
       val specials = if (scale == 2 && rangeGuarded) {
-        all.slice(1, 3) ++ all.slice(8, 10)
+        all.slice(1, 3) ++ all.slice(8, if (nonNegative) 9 else 10)
       } else if (scale == 2 && banded) {
         all.take(5) ++ all.slice(8, 10)
       } else {
@@ -401,7 +407,7 @@ class VarkaCoverageCompositionFuzzSuite
         1.5f, -2.5f).map(java.lang.Float.floatToRawIntBits) ++
         Seq(0x7fc00001, 0xffc00000, 0x7f800001, rnd.nextInt())
       val specials = if (scale == 2 && rangeGuarded) {
-        all.slice(1, 3) ++ all.slice(8, 10)
+        all.slice(1, 3) ++ all.slice(8, if (nonNegative) 9 else 10)
       } else if (scale == 2 && banded) {
         all.take(5) ++ all.slice(8, 10)
       } else {
@@ -482,6 +488,28 @@ class VarkaCoverageCompositionFuzzSuite
       node match {
         case g: VarkaVectorIR.GuardedRange
             if VarkaVectorIR.lanesIn(g.child).asScala.exists(_.isFloating()) => found = true
+        case _ =>
+      }
+      if (!found) VarkaVectorIR.childrenOf(node).foreach(walk)
+    }
+    roots.foreach(walk)
+    found
+  }
+
+  /**
+   * Whether a floating range guard of `roots` has a lower bound above -2.5, the negative value the
+   * last attempt's range-guarded draw holds, as `time_from_seconds`' product does (VARKA-343,
+   * part 343b3): the draw then leaves -2.5 out (`floatingInput`'s `nonNegative`). It is tuned
+   * for that row, a guard on the input times a positive constant: a guard over a negated or
+   * shifted input, or an unrelated floating input of the same kernel, is not told apart.
+   */
+  private def nonNegativeGuard(roots: Seq[VarkaVectorIR]): Boolean = {
+    val walked = scala.collection.mutable.Set.empty[VarkaVectorIR]
+    var found = false
+    def walk(node: VarkaVectorIR): Unit = if (!found && walked.add(node)) {
+      node match {
+        case g: VarkaVectorIR.GuardedRange
+            if g.child.laneType().isFloating() && g.loValue() > -2.5 => found = true
         case _ =>
       }
       if (!found) VarkaVectorIR.childrenOf(node).foreach(walk)
@@ -666,10 +694,11 @@ class VarkaCoverageCompositionFuzzSuite
     val divisors = failDivisorInputs(roots)
     val banded = remainders(roots).nonEmpty
     val rangeGuarded = floatingRangeGuards(roots)
+    val nonNegative = nonNegativeGuard(roots)
     val redraws = if (banded) (0 until numInputs).toSet else divisors
     def intValue(i: Int, scale: Int): Int =
       floatingInput(inputs(plan.inputOrdinals.get(i)).dataType, rnd, scale, divisors(i),
-        banded, rangeGuarded)
+        banded, rangeGuarded, nonNegative)
         .map(_.toInt).getOrElse(intInput(plan, i, scale, rnd))
     // The long harness at every 64-bit lane: a DOUBLE's rows and literals are its bits.
     // The null flags the kernel's two bodies read: none, and the batch's own.
@@ -680,7 +709,7 @@ class VarkaCoverageCompositionFuzzSuite
     def attempt(scale: Int): Boolean = if (plan.lane(opts).bits() == java.lang.Long.SIZE) {
       def longValue(i: Int, scale: Int): Long = {
         val dataType = inputs(plan.inputOrdinals.get(i)).dataType
-        floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded)
+        floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded, nonNegative)
           .getOrElse(drawLong(rnd, dataType, scale))
       }
       val data = Array.tabulate(numInputs)(i => Array.fill(length)(longValue(i, scale)))
@@ -1038,11 +1067,13 @@ class VarkaCoverageCompositionFuzzSuite
     val divisors = failDivisorInputs(plan.outputs.asScala.toSeq)
     val banded = remainders(plan.outputs.asScala.toSeq).nonEmpty
     val rangeGuarded = floatingRangeGuards(plan.outputs.asScala.toSeq)
+    val nonNegative = nonNegativeGuard(plan.outputs.asScala.toSeq)
     val redraws = if (banded) (0 until n).toSet else divisors
     def value(i: Int, scale: Int): Long = {
       val dataType = columns(plan.inputOrdinals.get(i)).dataType
-      floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded).getOrElse(
-        if (isLong) drawLong(rnd, dataType, scale) else intInput(plan, i, scale, rnd))
+      floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded, nonNegative)
+        .getOrElse(
+          if (isLong) drawLong(rnd, dataType, scale) else intInput(plan, i, scale, rnd))
     }
     // The null flags the histories run: none (the other body's run, which reads every value),
     // the batch's own, and `quiet-null`'s column 0 all-null.
@@ -1649,20 +1680,24 @@ class VarkaCoverageCompositionFuzzSuite
     val filters = VarkaCoverageRows.compositionFilters
     // The oracle is the types of the columns a row's resolved expression reads, not the filters'
     // regular expressions over its text.
-    val types = Map[String, DataType => Boolean](
-      "BOOLEAN" -> ((t: DataType) => t == BooleanType),
-      "TINYINT or SMALLINT" -> ((t: DataType) => t == ByteType || t == ShortType),
-      "DECIMAL" -> ((t: DataType) => t.isInstanceOf[DecimalType]))
+    // A narrow column beside a decimal one is the DECIMAL filter's row (VarkaCoverageRows).
+    val isDecimal = (t: DataType) => t.isInstanceOf[DecimalType]
+    val types = Map[String, Seq[DataType] => Boolean](
+      "BOOLEAN" -> ((ts: Seq[DataType]) => ts.contains(BooleanType)),
+      "TINYINT or SMALLINT" -> ((ts: Seq[DataType]) =>
+        ts.exists(t => t == ByteType || t == ShortType) && !ts.exists(isDecimal)),
+      "DECIMAL" -> ((ts: Seq[DataType]) => ts.exists(isDecimal)))
     assert(filters.map(_.name).toSet == types.keySet)
     var untyped = 0
     for (row <- rows) {
       val read = VarkaCoverageRows.resolve(row.executable, table.columns).references.toSeq
         .map(_.dataType)
-      val byType = types.collect { case (name, is) if read.exists(is) => name }.toSet
+      val byType = types.collect { case (name, is) if is(read) => name }.toSet
       val byFilter = filters.filter(_.reads(row.executable)).map(_.name).toSet
       assert(byFilter == byType, s"${row.executable}: filters $byFilter, column types $byType")
       // The per-filter counts below charge a row to the first filter that reads it, so they are
-      // the type counts only while a row reads at most one filtered type (m8/VARKA-602.md B7).
+      // ownership counts and a row must have one owner (m8/VARKA-602.md B7). They are the column
+      // type counts but for a narrow-and-decimal row, which the DECIMAL filter owns.
       assert(byFilter.size <= 1,
         s"${row.executable}: more than one filter reads the row: $byFilter")
       if (byType.isEmpty) untyped += 1

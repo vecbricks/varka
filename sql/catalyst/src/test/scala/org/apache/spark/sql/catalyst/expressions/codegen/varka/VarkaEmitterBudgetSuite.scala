@@ -360,6 +360,9 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     val monthStep = monthStepOps(VarkaMatrix.base)
     // The long lane's division weighs its larger form, the magic one AVX2 hosts emit.
     val avx2 = VarkaMatrix.base.withUseAVX(2)
+    // The weight of a per-lane call is its lane form's extracts and inserts, which the scalar strip
+    // (on by default, VARKA-784c) does not emit; the strip's re-walks are priced apart.
+    val laneForm8 = VarkaMatrix.base.withLanesOverride(8).withStripCalls(false)
     // (node, inputs, literals, options); every input and literal the shape takes is read.
     val rows = Seq[(VarkaVectorIR, Int, Int, VarkaEmitOptions)](
       (new AddDays(c, l), 1, 1, VarkaMatrix.base),
@@ -382,7 +385,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new BitCount(lc), 1, 0, VarkaMatrix.base),
       (new MathUnary(MathFn.SQRT, dc), 1, 0, VarkaMatrix.base),
       // A per-lane call weighs its larger form, an extract and an insert of each of eight lanes.
-      (new MathUnary(MathFn.SIN, dc), 1, 0, VarkaMatrix.base.withLanesOverride(8)),
+      (new MathUnary(MathFn.SIN, dc), 1, 0, laneForm8),
       (new Fma(dc, dc, dc), 1, 0, VarkaMatrix.base),
       (new FloatRemainder(dc, dc), 1, 0, VarkaMatrix.base),
       // A lookup gathers at four lanes or more: the spill and the load, and a clamp of a guarded
@@ -392,11 +395,10 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (VarkaVectorIR.TableLookup.of(new GuardedRange(new NarrowLane(lc), 0, 1), 1.0, 2.0), 1, 0,
         VarkaMatrix.base.withLanesOverride(4)),
       // A two-operand call extracts both operands' lanes and inserts the result's: 24 at eight.
-      (new MathBinary(MathFn.POW, dc, dc1), 2, 0, VarkaMatrix.base.withLanesOverride(8)),
+      (new MathBinary(MathFn.POW, dc, dc1), 2, 0, laneForm8),
       // A finish weighs a call's lanes (the tests of each lane's bit are scalar ops): 24 at eight.
       (new MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT, dc, dc1),
-        new MathBinary(MathFn.POW, dc, dc1), dc, dc1), 2, 0,
-        VarkaMatrix.base.withLanesOverride(8)),
+        new MathBinary(MathFn.POW, dc, dc1), dc, dc1), 2, 0, laneForm8),
       (new RoundToIntegral(RoundMode.RINT, dc), 1, 0, VarkaMatrix.base),
       // An operand that is never a NaN, or already the canonical one, takes no NaN blend.
       (new RoundToIntegral(RoundMode.RINT, new ConvertLane(c, LaneType.DOUBLE)), 1, 0,
@@ -531,7 +533,16 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     val covered = scala.collection.mutable.Set.empty[Class[_]]
     for ((root, inputs, lits, options) <- rows) {
       val all = nodes(root)
-      all.foreach(n => covered += n.getClass)
+      all.foreach { n =>
+        covered += n.getClass
+        // A word's pair, which owns its shared load and is no child of the tree, is covered by
+        // the row of the word that projects it.
+        n match {
+          case w: DecimalWord =>
+            covered += new VarkaVectorIR.DecimalPair(w.ordinal, w.precision).getClass
+          case _ =>
+        }
+      }
       // A condition's store is a mask call, and a null test over a column reads its column's
       // validity, never its values, so neither pays a lane call there.
       val store = if (root.isInstanceOf[Cond] || root.isInstanceOf[BoolOutput]) 0 else 1
@@ -555,7 +566,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
         else 2 * 6 + 1 + (if (options.decimalStore() == DecimalStore.REARRANGE) 2 else 0)
       val overhead = loads + lits + store + zip
       val pairedColumns = all.toSeq.collect { case w: DecimalWord => w }
-        .groupBy(_.low()).count(_._2.size == 2)
+        .groupBy(_.pair()).count(_._2.size == 2)
       val expected =
         all.toSeq.map(emits).sum - pairedColumns * VarkaEmitBudget.DECIMAL_PAIR_LOAD_WEIGHT
       val emitted = laneCalls(emitMulti(Seq(root), inputs, lits, options)._2) - overhead
@@ -812,6 +823,54 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     }
   }
 
+  test("a floating conversion to bigint weighs the form the options choose: the assembly, or " +
+      "under MAGIC the truncated magic (VARKA-343)", PinsDefaults) {
+    // ConvertLane.props() holds the assembly's weight, the default's; weightOf under the options
+    // reads wideConversionForm, so a kernel's grouping sees the truncated magic's calls where the
+    // arm is taken and the assembly's where it is not: under XOR_SPLIT and SPLIT. A math port's
+    // reduction k never takes the magic: it weighs its int form or the assembly. An F2L adds
+    // its F2D. The last loop holds both counts to what the emitter writes, counted as the L2D
+    // forms above are: the level-2 kernel's lane calls less the level-3 kernel's, plus that
+    // kernel's one conversion.
+    import VarkaEmitOptions.WideConversionForm._
+    val avx2 = VarkaMatrix.base.withUseAVX(2)
+    val d2l = new ConvertLane(new ColumnRef(0, LaneType.DOUBLE), LaneType.LONG)
+    val f2l = new ConvertLane(new ColumnRef(0, LaneType.FLOAT), LaneType.LONG)
+    val k = new ConvertLane(new ColumnRef(0, LaneType.DOUBLE), LaneType.LONG, true)
+    def weight(n: ConvertLane, options: VarkaEmitOptions): Int =
+      VarkaEmitBudget.weightOf(n, options, options.narrowConversionForm())
+    val magic = avx2.withWideConversionForm(MAGIC)
+    assert(weight(d2l, magic) === VarkaConversionLowering.TRUNCATED_MAGIC_CALLS)
+    assert(weight(f2l, magic) === VarkaConversionLowering.TRUNCATED_MAGIC_CALLS + 1)
+    // A math port's k takes the int form (D2I then I2L, VARKA-761c) where the kernel bakes two
+    // or four long lanes, and the assembly otherwise, MAGIC or not.
+    assert(weight(k, magic) === (if (VarkaConversionLowering.takesIntForm(magic, k)) {
+      VarkaConversionLowering.INT_FORM_CALLS
+    } else {
+      VarkaConversionLowering.ASSEMBLY_CALLS
+    }), "k weighs the form it takes")
+    assert(weight(k, magic.withLanesOverride(8)) === VarkaConversionLowering.ASSEMBLY_CALLS,
+      "k keeps the assembly at eight long lanes")
+    for (form <- Seq(SPLIT, XOR_SPLIT)) {
+      assert(weight(d2l, avx2.withWideConversionForm(form)) ===
+        VarkaConversionLowering.ASSEMBLY_CALLS)
+      assert(weight(f2l, avx2.withWideConversionForm(form)) ===
+        VarkaConversionLowering.ASSEMBLY_CALLS + 1)
+    }
+    assert(VarkaEmitBudget.weightOf(d2l) === VarkaConversionLowering.ASSEMBLY_CALLS)
+    def ops(n: ConvertLane, options: VarkaEmitOptions): Int =
+      vectorOps(emitMulti(Seq(n), 1, 0, options)._2)
+    val rows = Seq(d2l -> magic, d2l -> avx2.withWideConversionForm(XOR_SPLIT),
+      f2l -> magic, f2l -> avx2.withWideConversionForm(XOR_SPLIT), k -> magic)
+    val off = rows.flatMap { case (n, options) =>
+      val emits = ops(n, options) - ops(n, options.withUseAVX(3)) + 1
+      Option.when(weight(n, options) != emits)(
+        s"${n.child.laneType}->LONG k=${n.portK} ${options.wideConversionForm}: weighs " +
+          s"${weight(n, options)}, emits $emits")
+    }
+    assert(off.isEmpty, off.mkString("; "))
+  }
+
   test("a scalar bigint conversion to float with no baked long lane count weighs the rounding " +
       "to odd it emits", PinsDefaults) {
     // The scalar form reads each long lane at a constant index, so with no baked long lane count
@@ -830,6 +889,43 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       val weight = VarkaLoopEmitter.runsForTest(java.util.List.of(conversion), options)
         .get(0).get(0).ops()
       assert(weight === emits, s"the conversion weighs $weight and emits $emits lane ops")
+    }
+  }
+
+  test("a floating conversion to bigint by scalar lanes weighs its calls at the baked lane " +
+      "count, and the assembly it emits without one (VARKA-796)", PinsDefaults) {
+    // wideConversionForm=SCALAR casts each lane: two calls a lane and the zero vector, as the
+    // L2F scalar form does, for a D2L and, after its F2D, an F2L. With no baked long lane count
+    // there is no constant index to name, so the lowering emits the assembly and the grouping
+    // must weigh that (VarkaConversionLowering.weighedOptions), not the scalar form's 17 calls
+    // at eight lanes. Both routes to no baked count are taken, as for the L2F form above.
+    import VarkaEmitOptions.WideConversionForm.SCALAR
+    val scalar = VarkaMatrix.base.withUseAVX(2).withWideConversionForm(SCALAR)
+    val d2l = new ConvertLane(new ColumnRef(0, LaneType.DOUBLE), LaneType.LONG)
+    val f2l = new ConvertLane(new ColumnRef(0, LaneType.FLOAT), LaneType.LONG)
+    def ops(n: ConvertLane, options: VarkaEmitOptions): Int =
+      vectorOps(emitMulti(Seq(n), 1, 0, options)._2)
+    def emits(n: ConvertLane, options: VarkaEmitOptions): Int =
+      ops(n, options) - ops(n, options.withUseAVX(3)) + 1
+    for (lanes <- Seq(2, 4, 8)) {
+      val options = scalar.withLanesOverride(lanes)
+      assert(emits(d2l, options) === VarkaConversionLowering.scalarCalls(lanes),
+        s"the scalar D2L emits ${emits(d2l, options)} lane ops at $lanes long lanes")
+      assert(emits(f2l, options) === VarkaConversionLowering.scalarCalls(lanes) + 1,
+        s"the scalar F2L emits ${emits(f2l, options)} lane ops at $lanes long lanes")
+    }
+    assert(VarkaEmitBudget.weightOf(d2l, scalar, scalar.narrowConversionForm()) ===
+      VarkaConversionLowering.scalarCalls(VarkaEmitBudget.SCALAR_WEIGHT_LANES))
+    assert(VarkaEmitBudget.weightOf(f2l, scalar, scalar.narrowConversionForm()) ===
+      VarkaConversionLowering.scalarCalls(VarkaEmitBudget.SCALAR_WEIGHT_LANES) + 1)
+    for (n <- Seq(d2l, f2l);
+        options <- Seq(scalar.withValidityByWidth(false), scalar.withLanesOverride(16))) {
+      val emitted = emits(n, options)
+      val assembly = VarkaConversionLowering.ASSEMBLY_CALLS +
+        (if (n.child.laneType == LaneType.FLOAT) 1 else 0)
+      assert(emitted === assembly, s"the unbaked scalar form emits $emitted")
+      val weight = VarkaLoopEmitter.runsForTest(java.util.List.of(n), options).get(0).get(0).ops()
+      assert(weight === emitted, s"the conversion weighs $weight and emits $emitted lane ops")
     }
   }
 

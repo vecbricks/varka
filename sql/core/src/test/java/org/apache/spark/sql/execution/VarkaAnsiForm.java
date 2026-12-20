@@ -293,7 +293,8 @@ public final class VarkaAnsiForm {
         "CAST(s1 AS TINYINT)", "CAST(i AS TINYINT)",
         "CAST(i AS SMALLINT)", "CAST(l AS TINYINT)", "CAST(l AS SMALLINT)",
         "CAST(i + 1 AS TINYINT)", "CAST(CAST(l AS INT) AS FLOAT)", "CAST(i AS INTERVAL YEAR)",
-        "CAST(dt AS BIGINT)", "timestampadd(MICROSECOND, l, ntz)", "timestampadd(HOUR, l, ntz)",
+        "CAST(dt AS BIGINT)", "CAST(l AS DOUBLE)", "timestampadd(MICROSECOND, l, ntz)",
+        "timestampadd(HOUR, l, ntz)",
         "timestampadd(DAY, i, ntz)", "timestampadd(DAY, l, ntz)", "timestampadd(WEEK, i, ntz)",
         "timestampadd(WEEK, l, ntz)", "ntz + ym", "ntz - ym", "timestampadd(MONTH, i, ntz)",
         "timestampadd(MONTH, l, ntz)", "timestampadd(QUARTER, i, ntz)",
@@ -351,6 +352,18 @@ public final class VarkaAnsiForm {
         "CAST(f AS BIGINT)")) {
       out.put(sql + "\t" + FALSE_AND, castBound);
     }
+    // time_from_seconds over a floating value (VARKA-343, part 343b3): its one floating guard on
+    // the product, which must lie in (-1, 8.64e13), sits on the right of a false AND, which does
+    // not mask it, so the fixture's NaN, infinite and out-of-day lanes decline the batch although
+    // the left side rejected them. Only the AND position is listed: a CASE arm's condition
+    // qualifies the guard (guardUnderArm), and the harness compiles at the credit level, where
+    // D2L is admitted.
+    String secondsGuard = "the floating guard on the product in nanoseconds (outside -1 to 8.64e13)"
+        + " declines the batch from the fixture's NaN, infinite and out-of-day lanes, which the "
+        + "left side of the AND rejected (VARKA-343.md A.4.4, m10/SCOPE.md item 96)";
+    for (String sql : List.of("time_from_seconds(x)", "time_from_seconds(f)")) {
+      out.put(sql + "\t" + FALSE_AND, secondsGuard);
+    }
     // The untaken arm's cast to a narrow type, beside the ELSE's narrow column, leaves a narrow
     // value under the kernel's DOUBLE drive: VarkaKernelPlan.narrowRefusal declines the shape
     // whole with "a narrow value under a DOUBLE kernel has no lowering (row 343)".
@@ -361,17 +374,18 @@ public final class VarkaAnsiForm {
       out.put(sql + "\t" + COALESCE_TAIL, narrowUnderDouble);
       out.put(sql + "\t" + FALSE_AND, narrowUnderDouble);
     }
-    // A year-month interval times a floating factor is a month count under a DOUBLE kernel's
-    // drive, and its guard (the double product's HALF_UP range, NaN outside) declines the
+    // An interval times a floating factor is a month or microsecond count under a DOUBLE
+    // kernel's drive, and its guard (the double product's HALF_UP range, NaN outside) declines the
     // extremes batch with VALUE_RANGE from a lane the untaken position's own test rejected
     // (VARKA-342.md A.5, scaledHalfUp).
     String ymProductGuard = "the product's HALF_UP guard declines the extremes batch with "
-        + "VALUE_RANGE from the fixture's NaN and infinite lanes, which the position's own "
-        + "condition rejected (VARKA-342.md A.5)";
+        + "VALUE_RANGE from the fixture's NaN and infinite lanes (and, for a day-time count, its "
+        + "extreme ones), which the position's own condition rejected (VARKA-342.md A.5)";
     String ymQuotientGuard = "the quotient's zero-divisor test and HALF_UP guard decline the "
         + "extremes batch from the fixture's zero, NaN and infinite lanes, which the position's "
         + "own condition rejected (VARKA-342.md A.5)";
-    for (String sql : List.of("ym * x", "ym * f", "ym / x", "ym / f")) {
+    for (String sql : List.of("ym * x", "ym * f", "dt * x", "dt * f", "ym / x", "ym / f", "dt / x",
+        "dt / f")) {
       String why = sql.contains("/") ? ymQuotientGuard : ymProductGuard;
       out.put(sql + "\t" + CASE_ARM, why);
       out.put(sql + "\t" + COALESCE_TAIL, why);

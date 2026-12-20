@@ -520,7 +520,13 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        {@link DecimalStore}. No other root reads it, so every shape without a decimal output
  *        emits the same bytes under either value.
  * @param wideConversionForm the form of {@code L2D}, and of {@code D2L} and {@code F2L}, where
- *        {@link #convertsFallBack()} holds: see {@link WideConversionForm}.
+ *        {@link #convertsFallBack()} holds: see {@link WideConversionForm}. {@code MAGIC} is the
+ *        default (row 343, rule 4.4: the truncated magic {@code D2L} measures 1.7 times the
+ *        assembly at 256 bits on the EPYC 7763); its forms hold only inside {@code |v| <= 2^51},
+ *        under a guard that declines a batch past it. {@code SCALAR} (VARKA-796) is an arm kept
+ *        to be measured: whole-range, a cast a lane for {@code D2L} and {@code F2L}, and the XOR
+ *        split's form for {@code L2D}, so a {@code CAST(l AS DOUBLE)} result under it is the XOR
+ *        split's.
  * @param roundToOddByShifts how {@code L2F}'s form where {@link #convertsFallBack()} holds takes
  *        its sign and picks its arm ({@code VarkaConversionLowering}, VARKA-583). False, the
  *        default, by a logical shift and a negation for the sign and a subtraction, a shift and
@@ -694,21 +700,26 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  * @param mathPortHypot whether the compiler fuses {@code hypot}, as its fdlibm port,
  *        {@code VarkaMathPort.hypot}: {@code e_hypot.c}'s sequence as ordinary IR nodes inline in
  *        the kernel, over the lane {@code SQRT}. {@code hypot} has no per-lane call arm, so the
- *        port is its only form: False, the default, leaves {@code hypot} to the row path, as
- *        every shape that holds it did before the port, until the port measures faster than the
- *        row path on the EPYC runners. Read by the compiler when it builds the node, never by
- *        the emitter. The compiler declines where the port would box, not fit the budgets, or
- *        not be Spark's bits ({@code JDK 25}, where {@code Math.hypot} is fdlibm's)
- *        ({@code VARKA-345.md} 2.1, {@code VARKA-751.md}).
+ *        port is its only form: True, the default, fuses it, as {@code VARKA-357.md} 12.6 reads
+ *        the EPYC runs against the row path (row 751); false leaves {@code hypot} to the row
+ *        path, as every shape that holds it did before the port. Read by the compiler when it
+ *        builds the node, never by the emitter. The compiler declines where the port would box,
+ *        not fit the budgets, or not be Spark's bits ({@code JDK 25}, where {@code Math.hypot}
+ *        is fdlibm's) ({@code VARKA-345.md} 2.1, {@code VARKA-751.md}).
  * @param mathPortDispatch whether the compiler builds the functions that have a dispatched
- *        form, {@code sinh} today, as it ({@code VarkaMathPort.sinhDispatched}), whether or not
- *        the function's own port flag is on: the port's ordinary body, with no overflow, window
- *        or non-finite path, in every lane, and the library's call over only the lanes the body
- *        does not cover ({@code VarkaVectorIR.MathFinish}), where the blended port computes every
- *        path in every lane. Both answer {@code Math.sinh}'s bits wherever the compiler builds
- *        them, JDK 25. Read by the compiler when it builds the node, never by the emitter, so
- *        the forms are three trees and key apart by construction. False, the default, until the
- *        dispatched form measures faster on the EPYC runners ({@code VARKA-760.md}).
+ *        form, {@code sinh}, {@code exp}, {@code sin} and {@code cos} today, as it
+ *        ({@code VarkaMathPort.sinhDispatched}, {@code expDispatched}, {@code sinCosDispatched}),
+ *        whether or not the function's own port flag is on: the port's ordinary body, with no
+ *        overflow, window or non-finite path, in every lane, and the library's call over only the
+ *        lanes the body does not cover ({@code VarkaVectorIR.MathFinish}), where the blended port
+ *        computes every path in every lane. Both answer the call's bits ({@code Math.sinh}'s,
+ *        {@code StrictMath.exp}'s, {@code Math.sin}'s and {@code Math.cos}'s) wherever the
+ *        compiler builds them, JDK 25. Read by the compiler when it builds the node, never by the
+ *        emitter, so the forms are three trees and key apart by construction. False, the default,
+ *        until the dispatched form measures faster on the EPYC runners ({@code VARKA-760.md}).
+ *        {@code atan2} has one too (VARKA-784e, {@code VarkaMathPort.atan2Dispatched}): its
+ *        general path in every lane and {@code Math.atan2} over the zero, infinite and NaN lanes
+ *        only, kept off where an operand literal is one of those.
  * @param decimalWideMulLow how a {@code WideMul}'s low word is lowered ({@code VARKA-361.md}
  *        2.1): {@link DecimalWideMulLow#LIMBS}, the default, from the limb network's own
  *        products, {@code (u << 32) | (p0 & M)}, every multiply a {@code vpmuludq} on x86;
@@ -731,14 +742,24 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        ({@link VarkaVectorIR.MathFn#laneCall}) runs its rows in chunks and, per chunk, writes
  *        each call's operand vector to scratch, runs a scalar loop of the call over the rows, and
  *        loads the results back as vectors, so the vector loop carries no lane extraction or
- *        insertion ({@code VARKA-784.md} 3.1). False, the default, keeps the unrolled
- *        per-lane form of {@code VarkaVectorWalk.emitMathLaneCall}; the bits are the same. Test
- *        only: no session configuration sets it.
+ *        insertion ({@code VARKA-784.md} 3.1). True, the default (VARKA-784c: the committed EPYC
+ *        7763 and 9V45 runs of {@code VarkaHaversineBenchmark} read the strip fastest at 256 and
+ *        512 bits), takes it; false keeps the unrolled per-lane form of
+ *        {@code VarkaVectorWalk.emitMathLaneCall}, the reference the strip is checked against;
+ *        the bits are the same. No session configuration sets it: the lane form is reachable
+ *        through this option alone, in tests and benchmarks.
  * @param tableLookup how a {@code TableLookup} reads its table (VARKA-772): see
  *        {@link TableLookupForm}. {@link TableLookupForm#AUTO}, the default, takes the gather
  *        where {@link VarkaTableLookup#gatherPays} says it pays and the per-lane loads elsewhere;
  *        the other two force a form, which the differential and the benchmark need. No other
  *        node reads it.
+ * @param mathPortSin whether the compiler builds {@code sin} as Intel's port,
+ *        {@code VarkaMathPort.sin}: {@code s_sin.S}'s sequence as IR nodes, the lanes at or above
+ *        90112, NaN and the infinities finished by the per-lane call (VARKA-774). {@code
+ *        Math.sin}'s answer on an x86 JDK 25 either way. False, the default, until row 774
+ *        measures it; built only where the start-up probe agrees.
+ * @param mathPortCos the same for {@code cos} from {@code s_cos.S}; {@code sec} and {@code csc}
+ *        ride the two ports as {@code 1 / cos} and {@code 1 / sin}.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -824,7 +845,9 @@ public record VarkaEmitOptions(
     DecimalWideMulLow decimalWideMulLow,
     DecimalSignWord decimalSignWord,
     boolean stripCalls,
-    TableLookupForm tableLookup) {
+    TableLookupForm tableLookup,
+    boolean mathPortSin,
+    boolean mathPortCos) {
 
   /**
    * The three mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
@@ -927,18 +950,21 @@ public record VarkaEmitOptions(
   public enum TableLookupForm { AUTO, GATHER, LANES }
 
   /**
-   * The AVX2 forms of {@code L2D} ({@code VarkaConversionLowering}). {@link #XOR_SPLIT}, the
-   * default (VARKA-583), and {@link #SPLIT}, part 343b1's, are exact over every long: both
+   * The AVX2 forms of {@code L2D} ({@code VarkaConversionLowering}). {@link #XOR_SPLIT}
+   * (VARKA-583) and {@link #SPLIT}, part 343b1's, are exact over every long: both
    * convert the high and the low word apart and add them, the first by a logical shift and an
    * XOR into a magic number whose ulp is {@code 2^32}, the second by an arithmetic shift, which
-   * AVX2 has no 64-bit instruction for, and a multiply. {@link #MAGIC} is exact for
-   * {@code |v| <= 2^51} under a guard that declines a batch past it. The two the default does
-   * not take are arms kept to be measured against it. The option also picks {@code D2L}'s and
-   * {@code F2L}'s form: the integer assembled from the bits under {@link #SPLIT} and
-   * {@link #XOR_SPLIT}, whole-range, and the truncated magic under {@link #MAGIC}, behind the
-   * same window (`VARKA-343.md` 2.3).
+   * AVX2 has no 64-bit instruction for, and a multiply. {@link #MAGIC}, the
+   * default (row 343, rule 4.4), is exact for {@code |v| <= 2^51} under a guard that declines a
+   * batch past it. The two the default does not take are arms kept to be measured against it.
+   * The option also picks {@code D2L}'s and {@code F2L}'s form: the integer assembled from the
+   * bits under {@link #SPLIT} and {@link #XOR_SPLIT}, whole-range, and the truncated magic under
+   * {@link #MAGIC}, behind the same window (`VARKA-343.md` 2.3). {@link #SCALAR} (VARKA-796)
+   * converts a {@code D2L} or {@code F2L} lane by lane, Java's own cast on each, whole-range and
+   * with no guard, where the kernel bakes a long lane count and the assembly where it does not;
+   * its {@code L2D} is the XOR split's.
    */
-  public enum WideConversionForm { SPLIT, MAGIC, XOR_SPLIT }
+  public enum WideConversionForm { SPLIT, MAGIC, XOR_SPLIT, SCALAR }
 
   /**
    * The AVX2 forms of {@code L2F} ({@code VarkaConversionLowering}, VARKA-600), each Java's
@@ -1129,13 +1155,13 @@ public record VarkaEmitOptions(
           true, true, true, true,
           VarkaEmitBudget.CALL_SITE_BUDGET, VarkaEmitBudget.HEAVY_GROUP_OUTPUTS,
           true, true, true, true, true, true, true, 0, 0, 0, false, false, false, 0, false,
-          false, false, false, DecimalStore.REARRANGE, WideConversionForm.XOR_SPLIT, false,
+          false, false, false, DecimalStore.REARRANGE, WideConversionForm.MAGIC, false,
           NarrowConversionForm.ROUND_TO_ODD, false, NarrowGroupStore.MASKED, FloatingFault.NONE,
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
           false, false, false, false, false,
           false, false, false, false, false,
-          false, true, true, true, true, false, false,
-          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, false, TableLookupForm.AUTO);
+          false, true, true, true, true, true, false,
+          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, true, TableLookupForm.AUTO, false, false);
 
   public VarkaEmitOptions {
     if (groupBudget < 1) {
@@ -1311,6 +1337,8 @@ public record VarkaEmitOptions(
       b.decimalSignWord = decimalSignWord;
       b.stripCalls = stripCalls;
       b.tableLookup = tableLookup;
+      b.mathPortSin = mathPortSin;
+      b.mathPortCos = mathPortCos;
     return b;
   }
 
@@ -1400,6 +1428,8 @@ public record VarkaEmitOptions(
     private DecimalSignWord decimalSignWord;
     private boolean stripCalls;
     private TableLookupForm tableLookup;
+    private boolean mathPortSin;
+    private boolean mathPortCos;
 
     private Builder() {
     }
@@ -1824,6 +1854,16 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder mathPortSin(boolean port) {
+      this.mathPortSin = port;
+      return this;
+    }
+
+    public Builder mathPortCos(boolean port) {
+      this.mathPortCos = port;
+      return this;
+    }
+
     public VarkaEmitOptions build() {
       return new VarkaEmitOptions(
           groupBudget, fusedCeiling, cse, shareChronoPrefix, denseValidityOnce,
@@ -1846,7 +1886,7 @@ public record VarkaEmitOptions(
           mathPortTanh, mathPortExp, mathPortExpm1, mathPortLog, mathPortLog10, mathPortLog1p,
           mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2, mathPortHypot,
           mathPortDispatch, decimalWideMulLow,
-          decimalSignWord, stripCalls, tableLookup);
+          decimalSignWord, stripCalls, tableLookup, mathPortSin, mathPortCos);
     }
   }
 
@@ -2212,6 +2252,16 @@ public record VarkaEmitOptions(
   /** How every {@code TableLookup} reads its table ({@link #tableLookup}). */
   public VarkaEmitOptions withTableLookup(TableLookupForm form) {
     return toBuilder().tableLookup(form).build();
+  }
+
+  /** Whether the compiler builds {@code sin} as its port ({@link #mathPortSin}). */
+  public VarkaEmitOptions withMathPortSin(boolean port) {
+    return toBuilder().mathPortSin(port).build();
+  }
+
+  /** Whether the compiler builds {@code cos} as its port ({@link #mathPortCos}). */
+  public VarkaEmitOptions withMathPortCos(boolean port) {
+    return toBuilder().mathPortCos(port).build();
   }
 
   public boolean isDefault() {

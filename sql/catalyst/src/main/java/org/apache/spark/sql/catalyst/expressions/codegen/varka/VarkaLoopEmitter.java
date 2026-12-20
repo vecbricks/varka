@@ -1822,8 +1822,20 @@ public final class VarkaLoopEmitter {
     private final VarkaVectorIR.LaneType lane;
     /** The long to float form the emission takes, which such a conversion weighs. */
     private final VarkaEmitOptions.NarrowConversionForm narrow;
+    /** The options a node weighs under: the emission's, with a form it cannot take replaced. */
+    private final VarkaEmitOptions weighing;
     private final Set<VarkaVectorIR> nodes;
     private final Set<VarkaVectorIR> prefixes;
+    /**
+     * Whether the group is weighed for the scalar strip (VARKA-784): the option is on and the
+     * kernel's lane is a 64-bit one. A kernel the strip then declines is over-weighed, never
+     * under-weighed.
+     */
+    private final boolean stripped;
+    /** The strip's levels, shared by every walk of the group ({@link #stripWalks}). */
+    private final Map<VarkaVectorIR, Integer> stripLevels = new HashMap<>();
+    /** For each node of the group, the strip walks that emit it (see {@code stripWalks}). */
+    private final Map<VarkaVectorIR, Set<Integer>> stripReached = new HashMap<>();
     /** The group's op total. */
     int ops;
     /** How many ops the last {@link #add} skipped by reusing prefixes the group already
@@ -1852,8 +1864,11 @@ public final class VarkaLoopEmitter {
       this.lane = plan.drive();
       this.narrow = VarkaConversionLowering.narrowForm(options, plan.lanesOf(Lane.LONG),
           plan.lanesOf(Lane.FLOAT));
+      this.weighing = VarkaConversionLowering.weighedOptions(options, plan.lanesOf(Lane.LONG));
       this.nodes = nodes;
       this.prefixes = prefixes;
+      this.stripped = options.stripCalls() && (lane == VarkaVectorIR.LaneType.DOUBLE
+          || lane == VarkaVectorIR.LaneType.LONG);
       this.ops = ops;
       this.tally = tally;
     }
@@ -1862,6 +1877,9 @@ public final class VarkaLoopEmitter {
       var copy = new GroupOps(options, sharePrefix, materialize, earlier, plan,
           new HashSet<>(nodes), new HashSet<>(prefixes), ops, tally == null ? null : tally.copy());
       copy.widenedByPrediction = widenedByPrediction;
+      for (var e : stripReached.entrySet()) {
+        copy.stripReached.put(e.getKey(), new HashSet<>(e.getValue()));
+      }
       return copy;
     }
 
@@ -1915,7 +1933,31 @@ public final class VarkaLoopEmitter {
         tally.output(root, lane);
       }
       walk(root);
+      if (stripped) {
+        stripWalks(root);
+      }
       return ops - before;
+    }
+
+    /**
+     * Adds the re-walks of the scalar strip (VARKA-784.md 3.1): a node the final loop and a stage,
+     * or two stages, both walk is emitted once for each, and {@link #walk} counted it once. Each
+     * walk past a node's first adds its weight again (a chrono prefix is not repriced: no
+     * per-lane call has one under it, a kernel with both being a {@code mixed()} one, which the
+     * strip declines).
+     */
+    private void stripWalks(VarkaVectorIR root) {
+      Map<VarkaVectorIR, Set<Integer>> reached = new HashMap<>();
+      VarkaEmitBudget.stripWalks(root, stripLevels, reached);
+      for (var e : reached.entrySet()) {
+        Set<Integer> have = stripReached.computeIfAbsent(e.getKey(), k -> new HashSet<>());
+        for (int walk : e.getValue()) {
+          // A strip call met in a walk is a load of its plane, not the call's lane form.
+          if (have.add(walk) && have.size() > 1 && !VarkaEmitBudget.isStripCall(e.getKey())) {
+            ops += weightOf(e.getKey(), options, narrow);
+          }
+        }
+      }
     }
 
     private void walk(VarkaVectorIR node) {
@@ -1925,7 +1967,7 @@ public final class VarkaLoopEmitter {
       if (tally != null) {
         tally.node(node);
       }
-      int weight = weightOf(node, options, narrow);
+      int weight = weightOf(node, weighing, narrow);
       if (node instanceof VarkaVectorIR.DecimalWord w && nodes.contains(w.sibling())) {
         // The column's shared load is the first word's, which weighs it whole.
         weight -= DECIMAL_PAIR_LOAD_WEIGHT;

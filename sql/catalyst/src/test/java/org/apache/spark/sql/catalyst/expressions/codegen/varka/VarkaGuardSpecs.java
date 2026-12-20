@@ -597,6 +597,12 @@ public final class VarkaGuardSpecs {
     }
   }
 
+  /** Whether {@code node} is an {@code L2D} of a long lane, whose MAGIC form guards its operand. */
+  private static boolean isBoundedL2d(VarkaVectorIR node) {
+    return node instanceof ConvertLane c && c.child().laneType() == LaneType.LONG
+        && c.target() == LaneType.DOUBLE;
+  }
+
   /** The first {@link GuardedRange} at or under {@code node}, or null where there is none. */
   private static GuardedRange rangeUnder(VarkaVectorIR node) {
     if (node instanceof GuardedRange g) {
@@ -629,6 +635,12 @@ public final class VarkaGuardSpecs {
         // decimal to a float under wideConversionForm=MAGIC is a ConvertLane over the
         // GuardedRange, and the range's own bound is the one the batch declines past
         // (VARKA-350's row, the FLOAT cast). The nearest GuardedRange answers for the node.
+        if (isBoundedL2d(node)) {
+          // The bounded L2D guards its own long operand to the window |v| <= 2^51 (VARKA-342's
+          // day-time product converts the microseconds under wideConversionForm=MAGIC), whatever
+          // range guard sits deeper in the operand.
+          yield pair(-(1L << 51), 1L << 51);
+        }
         GuardedRange g = node instanceof GuardedRange r ? r : rangeUnder(node);
         if (g == null) {
           throw new IllegalArgumentException("a value range on " + node);
@@ -734,6 +746,9 @@ public final class VarkaGuardSpecs {
         // The conversion carries the range's guard under wideConversionForm=MAGIC: the range
         // beneath it binds the lane value, so its child is what the bound is tested on
         // (VARKA-350's FLOAT cast, whose domain the harness holds either form to).
+        if (reason == Analysis.Refusal.VALUE_RANGE && isBoundedL2d(n)) {
+          yield outside(values.value(n.child()), b);
+        }
         GuardedRange g = rangeUnder(n);
         if (g == null || reason != Analysis.Refusal.VALUE_RANGE) {
           throw new IllegalArgumentException("no guard spec for " + reason + " on " + node);
@@ -743,7 +758,13 @@ public final class VarkaGuardSpecs {
           // IEEE bounds (VARKA-343) and the MAGIC D2L's window |x| <= 2^51; NaN is inside it.
           double d = g.laneType() == LaneType.FLOAT
               ? Float.intBitsToFloat(v.intValue()) : Double.longBitsToDouble(v.longValue());
-          yield VarkaReference.outside(g, v.longValue()) || d < -0x1.0p51 || d > 0x1.0p51;
+          boolean pastWindow = d < -0x1.0p51 || d > 0x1.0p51;
+          // A nulling guard (TRY) clears a lane past the IEEE bounds before the window is
+          // tested, and the window binds live lanes only: such a lane answers with its null.
+          if (g.mode() == Overflow.NULL) {
+            yield !VarkaReference.outside(g, v.longValue()) && pastWindow;
+          }
+          yield VarkaReference.outside(g, v.longValue()) || pastWindow;
         }
         yield outside(v, b);
       }
@@ -764,7 +785,8 @@ public final class VarkaGuardSpecs {
       }
       // No guard is placed on any other node; reaching one means the emitter placed a guard this
       // class does not know, which is the case to add.
-      case ColumnRef _, DecimalColumn _, VarkaVectorIR.DecimalWord _, LiteralSlot _, DateDiff _,
+      case ColumnRef _, DecimalColumn _, VarkaVectorIR.DecimalWord _,
+          VarkaVectorIR.DecimalPair _, LiteralSlot _, DateDiff _,
           IfElse _, Greatest _, Least _,
           DayOfWeek _, WeekDay _, DayOfWeekIso _, NextDay _, ThursdayOf _, Chrono _, ConstDivide _,
           BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _, TableLookup _,

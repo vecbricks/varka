@@ -6332,9 +6332,10 @@ Milestone 8's open rows were read against its done-when list on 27 November 2026
 decided the same day what its close needs (`m8/PLAN.md` 12.5). The 34 rows below gate no item of
 that list and moved here whole, or with what is left of them, on the precedent of item 138: text
 and task numbers unchanged, each row still in `m8/PLAN.md` with a note at its head that says what
-of it is merged and stays done. Two more lines are parts of rows that stay behind: the unbuilt
+of it is merged and stays done. Three more lines are parts of rows that stay behind: the unbuilt
 parts of rows 344 and 337, which the owner's decision 1 moved under the named gap of the census
-target. A third line, the eight `PORT` arms of row 345, moved here by decision 3 and has since
+target, and the unbuilt 349c of row 349, which follows row 157 and joined them on 19 December 2026.
+A fourth line, the eight `PORT` arms of row 345, moved here by decision 3 and has since
 returned whole to milestone 8 (`sinh` and `cosh` on 28 November 2026, `pow` on 29 November 2026,
 and `hypot`, `asin`, `acos`, `atan` and `atan2` on 10 December 2026; row 345's line maps each port
 to its m8 row). Unlike item 138, no plan file moves with this item: each stays at
@@ -6361,6 +6362,7 @@ Row 356's three lines are parts of a row that closed in milestone 8 (`m8/VARKA-3
 | 345 | The eight `PORT` arms with no Varka expansion: `pow`, `hypot`, `asin`, `acos`, `atan`, `atan2`, `sinh` and `cosh` (*28 November 2026*: `sinh` and `cosh` leave this item, back in milestone 8 as row 357's part 357b with a `tanh` port, by the owner's word of that day, `m8/VARKA-357.md` 12; six arms stay here; *29 November 2026*: `pow` leaves as well, back in milestone 8 as row 358's part 358f, by the owner's answer 2(b) of that day, `m8/VARKA-358.md` 12; five arms stay here, `hypot`, `asin`, `acos`, `atan` and `atan2`; *10 December 2026*: `hypot`, `asin`, `acos`, `atan` and `atan2` leave as well, back in milestone 8 as rows 747 to 751 (`asin` 747, `acos` 748, `atan` 749, `atan2` 750, `hypot` 751), by the owner's word of that day, `m8/PLAN.md` 12; no arm of this row stays here) | `m8/VARKA-345.md` 2.1; `m8/PLAN.md` 13.2 item 4 | the owner's decision 3: a port is an option arm and moves no census pair, and item 5 is read as met without them; `vfdlibm` 0.3.1 holds the library half of all eight; row 345 stayed in milestone 8 for `log1p`'s port, which merged as #1877, and all eight arms have since returned there |
 | 347 | The cache layout of 2.6: DECIMAL(p <= 18) cached as 8-byte longs, every reader of the cache changed; due by the owner's rule of 27 October 2026 (`BIGINT` load-only over the best form: 1.67 and 4.41 at 256 bits, 74.12 and 259.44 at 128 bits) | `m8/VARKA-347.md` 2.6, 11.3 decision 3 | a row of its own by the owner's answer to question 1 of section 8 |
 | 347 | A condition-shaped measurement of `decimalIntLane`, the int arm for literal-free conditions over decimals of up to 9 digits, then its default | `m8/VARKA-347.md` 11.3 decision 4 | `VarkaDecimalLoadBenchmark` times the int arm under value chains only, so no committed number can flip it |
+| 349 | 349c: the projections' rows, the `decimalMulIntInputs` reading and measurement | `m8/VARKA-349.md` 5, 10 | the owner's word of 19 December 2026: it follows row 157, which is here; 349a and the baseline merged and the row stays done in part; unbuilt, branch `varka-349c-projections` (8 commits, 20 November 2026) is kept |
 | 352 | The TLP oracle's raise rule under ANSI and its second pool of values | `m8/VARKA-352.md` 2.4 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
 | 352 | The fuzzers' cross-mode properties: one tree under LEGACY, ANSI and TRY, its answers held to each other | `m8/VARKA-352.md` 2.6 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
 | 352 | The IR fuzzer's cast productions between every pair of types | `m8/VARKA-352.md` 2.5 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
@@ -6443,7 +6445,7 @@ the census reason of the four forms no longer names the band.
 ### Item 142. Moved from milestone 8 on 14 December 2026
 
 The owner decided on 14 December 2026 which open rows of milestone 8 leave it (`m8/PLAN.md` 12.5):
-the 15 rows below (14 since 15 December 2026, when row 782 returned to milestone 8 by the owner's word, and 13 since 16 December 2026, when row 774 came back to milestone 8: its line says so), whole and unbuilt except where a branch is named, text and task numbers
+the 15 rows below (13 since 16 December 2026, when row 774 came back to milestone 8, and row 782, which the owner had moved back on 15 December: their lines say so), whole and unbuilt except where a branch is named, text and task numbers
 unchanged, on the precedent of item 140. Nine were filed on 12 and 13 December, after the close
 path, and no item of 1.1 names them: 773, 774, 776, 781, 782, 783, 786, 787 and 788. Rows 540, 543,
 574, 640 and row 618's leftover are the five of the close path's decision 5 of 27 November 2026
@@ -6463,6 +6465,7 @@ that the owner reversed: 128-bit performance or tooling arms that no item of 1.1
 | 774 | **Moved back to milestone 8 on 16 December 2026, by the owner's word of that day:** exact x86 ports of `sin` and `cos` (so `sec` and `csc`) from bionic's `s_sin.S` and `s_cos.S`, and the haversine class's committed run | `m8/VARKA-774.md`; `m8/VARKA-771.md` 3.1, 3.3 | left milestone 8 on 14 December 2026 (filed 12 December, after the close path, named by no item of `m8/PLAN.md` 1.1); back because the haversine post (row 782) waits for it and the owner wants the port in this milestone; row 773's licence layout and probe framework are built in 774's part 774a1, so row 773 no longer gates it and stays here; its plan moved to `m8/VARKA-774.md`; no branch |
 | 776 | One output whose method is over the 8,000-byte budget emitted as a chain of methods cut at shared nodes | `m8/VARKA-770.md` 3.4; `m6/VARKA-87.md` 2.2 | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; it starts only when a real query's kernel declines with "cannot be regrouped smaller", the named candidate being the haversine query once row 774's ports are inline; no branch |
 | 781 | Close the gaps that let a kernel box its vectors unseen: the 2-lane rule asserted, the budget flag guarded, no vector-typed emitted method, the width audit's int mask, the forced 2-lane gather declined | `results/VARKA-781-vector-boxing.md` | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; its part (5) waits on row 772a (#2152); no branch |
+| 782 | **Moved back to milestone 8 on 15 December 2026, by the owner's word of that day ("yes, I want it in m8"):** a side post: the haversine distance fused step by step, against stock Spark's codegen | `m8/VARKA-355.md` 3.3 | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; waits on row 774; part 770b's class and committed EPYC runs are merged (#2163); back in milestone 8 (`m8/PLAN.md` owns its state); the post is drafted on the branch `varka-782-haversine-post` |
 | 783 | Decline a kernel that would be slower than the row engine on the host: a per-host term for per-lane calls in the cost model of row 335 | the row | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; it comes after row 789 and needs a sweep on each runner model; no branch |
 | 786 | How long a query runs before its kernel is fast, and what the warm-up buys: first compiled batch and total time of short queries, warm-up on and off, against stock Spark | the row | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; a measurement of the warm-up of row 395; no branch |
 | 787 | Two independent vectors per loop iteration in the port kernels, after measuring whether they are latency-bound | the row | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; it measures first and builds only if the kernels are latency-bound; no branch |
@@ -6480,6 +6483,8 @@ Leftovers of rows marked done the same day come here too, since none is in its r
   until it can model an arm that declines at two long lanes (`m8/VARKA-651.md` 11).
 
 ### Item 143. The AVX2 form of `sinh`'s shape dispatch
+
+*Superseded on 16 December 2026 by row 761's part 761c: the port's `k` is formed at level 2 by `D2I` then `I2L`, instructions on every AVX2 host, so no AVX2 form of `D2L` is needed for it and the gate named below is lifted.*
 
 *Added 16 December 2026, from row 760's part 760a (#2166), with the owner's word that this follow-up
 would be filed.* #2166 builds `sinh`'s shape dispatch only where
@@ -6565,6 +6570,44 @@ names that as the gap of `m8/PLAN.md` 1.1 item 8. **First step:** row 552's step
 (`STOCK_VERSION` 4.3.0 in the three workflows) merged. **Done when** both surfaces' 4.3.0 stock
 files are committed with the Varka and engine-off files of the same runs, the README's surface
 tables quote them with their date, and `dev/varka_quote_check.py` passes.
+
+### Item 149. The planted disagreement the label rerun cannot see: what is left of row 757
+
+*Added 17 December 2026, the owner's word: milestone 8 keeps part 363c2's skip, and row 757 leaves
+it.* At seed 20261008 iteration 91, `VarkaSparkFuzzSuite`'s planted test drew the select
+`d38 * d38b AS c0, d38 + d38b AS c1, CAST(b AS DOUBLE) AS c2` with output 1 forced to decline. The
+default session showed the planted disagreement, but VARKA-545's label rerun under codegen-off
+Spark found none and returned `unrepeated`. Under `isa=avx2` the same composition's warmed replay
+raised `VarkaMemoryViolation`: a 592-byte mapping at a 128-byte registered warm-up buffer
+(`warm-up memory 2`). Part 363c2 (`m8/VARKA-363.md` 10.8) made both draws take the next candidate
+past these rejections, at most 20 attempts and logged; the planted test still fails an observable
+plant not labelled `varka`, and the warmed arm a phase result that is not after the handover. That
+stays. Three questions are left: why the label rerun cannot observe a force the default session
+shows; whether the generator should avoid such compositions instead of the plant skipping them;
+and whether the AVX2 violation is a kernel reading or writing past its buffers, or the warm-up
+registering too little memory. **First step:** replay the recorded composition by its text, the
+select above with output 1 forced to decline, under the defaults and under `isa=avx2`, and record
+which rejection each run meets. Do not replay by seed and iteration: the fuzzer draws from
+`sql/varka/coverage.json`, which has changed since #2085 (merge `379acc25095`) merged part 363c2,
+so iteration 91 now draws another select. **Done when** each question's answer is recorded in a
+plan file; whatever proves wrong (a kernel reading or writing past its buffers, a warm-up
+registering too little, a label rerun that cannot see a forced decline) is fixed with a test that
+fails without the fix, or is filed as a row that owns the fix; and the skip either stays with its
+reason beside it in the suite or is removed because a rule in the generator excludes such
+compositions, not because the draw no longer happens to meet one.
+
+### Item 150. Moved from milestone 8 on 19 December 2026
+
+The rows of milestone 8 that do not gate its close were read on 19 December 2026 (`m8/PLAN.md`
+12.5), on the precedent of items 140 and 142: text and task numbers unchanged, each row still in
+`m8/PLAN.md` with a note at its head. The moves are by the owner's answers of 19 December 2026.
+Two rows move whole (793 and 797), and one row's named gap moves (row 359's 12 forms).
+
+| task | what it is | where its design is | why it left milestone 8 |
+| ---: | :--- | :--- | :--- |
+| 359 | The forms the chain-depth cap declines, a named gap: group C, the 12 outputs (6 of them under a comparison too) of 10.10 and the 10 more that 359c's sweep measured (22 outputs and 16 conditions a mode), which fuse at an explicit `maxChainDepth` of 64 and decline at the cap of 16 | `m8/VARKA-359.md` 10, "Part 359c" ("C stays, and widens": the 22 and 16) and 10.10 (the 12) | the census names each with its reason; the row's other leftovers (the pair-load node, the planted faults for row 504, the op-count test) stay in milestone 8 |
+| 793 | A batch whose arguments the ports' finish cannot meet runs the `sin` and `cos` ports without testing for it: the ceiling against 774b's dispatched form, then a per-batch scan and a bounded kernel | `m8/PLAN.md` row 793 | the haversine post's ceiling figures come from row 785's committed files, so the dispatch-test cost is not needed for the close; no branch |
+| 797 | At emit level 2 with a 128-bit long species the truncated magic `D2L` runs about 25 times slower than the assembly: the cause, then a fix or a width-dependent default | `m8/PLAN.md` row 797 | by the owner's reading of part 798a (not merged; `m8/VARKA-798.md` 6.5 on master says it is from notes) a default session at two lanes never reaches that kernel; the benchmark-pinned loss stays unexplained and overlaps rows 798 and 800; no branch |
 
 ## 5. Ordering
 

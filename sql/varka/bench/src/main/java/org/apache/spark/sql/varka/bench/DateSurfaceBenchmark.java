@@ -455,7 +455,7 @@ public final class DateSurfaceBenchmark {
         case ALL -> java.util.List.of("d", "d2", "i", "ymm", "ymy", "ym");
         case DATES -> java.util.List.of("d", "d2", "i");
         case TIMES -> java.util.List.of("t", "t2", "dt", "dt2", "l", "l2");
-        case DOUBLES -> java.util.List.of("x", "u");
+        case DOUBLES -> java.util.List.of("x", "u", "p");
         case UNIT -> java.util.List.of("x", "y");
       };
     }
@@ -497,7 +497,7 @@ public final class DateSurfaceBenchmark {
         case ALL -> "all (6)";
         case DATES -> "dates only (3)";
         case TIMES -> "times (6)";
-        case DOUBLES -> "doubles (2)";
+        case DOUBLES -> "doubles (3)";
         case UNIT -> "unit (2)";
       };
     }
@@ -617,13 +617,24 @@ public final class DateSurfaceBenchmark {
    * in {@code (-1, 1)} and off both endpoints, the domain of {@code asin} and {@code acos}. They
    * are {@code VarkaMathBaselineBenchmark}'s {@code x} and {@code u}, with every 31st row null
    * as {@code d} is, at rows 0 and 15 of each 31 so the two never share a null row.
+   *
+   * <p>{@code p} is the positive column, for the logarithms: {@code (hash(id, 7) + 2^31 + 0.5)
+   * / 2^32 * 20}, in {@code (0, 20)}, so {@code log} and its kin see a positive operand on every
+   * row (a non-positive one is Spark's null, a different path), and 95 percent of them lie
+   * between 1 and 20. Its nulls are at row 7 of each 31, away from {@code x}'s and
+   * {@code u}'s. It was added after the first committed math files, which never read it;
+   * {@code x} and {@code u} are unchanged, so those files stay comparable in value; the cached
+   * table is 50 percent wider (24 bytes a row of data against 16), and the driver's residency
+   * guard fails a run whose table no longer fits, so the first runner run reads it.
    */
   static void buildDoublesTable(SparkSession spark, long rows, int partitions,
       StorageLevel level) {
     String select = "CASE WHEN id %% 31 = 0 THEN NULL"
         + " ELSE hash(id, 1) / 2147483648.0D * 10.0D END AS x,"
         + " CASE WHEN id %% 31 = 15 THEN NULL"
-        + " ELSE (hash(id, 4) + 0.5D) / 2147483648.0D END AS u";
+        + " ELSE (hash(id, 4) + 0.5D) / 2147483648.0D END AS u,"
+        + " CASE WHEN id %% 31 = 7 THEN NULL"
+        + " ELSE (hash(id, 7) + 2147483648.0D + 0.5D) / 4294967296.0D * 20.0D END AS p";
     spark.sql(String.format(Locale.ROOT,
         "SELECT " + select + " FROM range(0, %d, 1, %d)", rows, partitions))
         .createOrReplaceTempView("varka_doubles");

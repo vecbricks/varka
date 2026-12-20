@@ -45,14 +45,14 @@ is gated by `known(x) and known(y)`, else `x + y`, so `hypot(NULL, Inf)` is NULL
 `VarkaMathCompiler` gets `case Hypot` (owner row 751) with no per-lane arm: it declines, naming
 why, when the flag is off, the JDK is not 25 (`hypotAnswersSparksCall`), the masks would box at
 two 64-bit lanes, `cse` is off, or the port does not fit the budgets. `mathPortHypot` is a
-`VarkaEmitOption.Flag` (`Reason.MACHINE`, tag `portHypot`, read by `MathBinary`, the matrix
+`VarkaEmitOption.Flag` (`Reason.MACHINE`, tag `portHypot` (`noPortHypot` since the default flipped to true), read by `MathBinary`, the matrix
 anchor), in `option-classes.tsv` and `VarkaMatrixRuns.C2_OPTIONS`.
 
 ### 3.3 What is deliberately unchanged
 
 No `MathFn.HYPOT` and no IR node (so no node walker is touched); no coverage row (`hypot` is
 listed matched-only-to-decline in `VarkaCoverageSuite`) and no default flip: the row stays
-**Started**. The benchmark's `hypot` arm is a separate part (section 8).
+**Started** (until section 9's measurement). The benchmark's `hypot` arm is a separate part (section 8).
 
 ### 3.4 Registered op counts
 
@@ -103,4 +103,45 @@ arm 2 vfdlibm; arm 4 the port; no arm 3), run on the EPYC 7763 at both widths af
 
 ## 9. Outcome
 
-Not yet: the measurement is dispatched after merge. `hypot` still declines at the defaults.
+*16 December 2026.* The measurement ran, the rule of `VARKA-357.md` 12.6 (read with the row path
+in the per-lane call's place, as the section "Row 751" there says) turns `mathPortHypot` on, and
+the default is true. `hypot` now fuses at the defaults wherever the gate lets the port be built.
+
+The EPYC 7763 at 256 bits, run 49670993546 (`refs/pull/2207/head`, commit `633294ee1d7`), in the
+file `VarkaHyperbolicPortBenchmark-jdk25-runner-epyc7763-results.txt`, `Best Time(ms)` over
+4,194,304 rows (ns a row in brackets):
+
+| class | row path | vfdlibm | port | row path / port |
+|---|---|---|---|---|
+| `ordinary` | 107 (25.5) | 24 (5.8) | 19 (4.5) | 5.63 |
+| `near the ratio 2^60` (no condition) | 143 (34.1) | 39 (9.3) | 31 (7.4) | 4.61 |
+| `one pair in 64 special` | 113 (27.0) | 25 (5.9) | 19 (4.6) | 5.95 |
+| `every pair special` | 119 (28.3) | 36 (8.7) | 31 (7.5) | 3.84 (port / row path 0.261) |
+
+The rule: at least 1.3 on `ordinary` (5.63) and on `one pair in 64 special` (5.95), and the
+port at most 1.3 times the row path on `every pair special` (0.261). All three hold, so the
+default is on. A second 256-bit run on an EPYC 7763 (run 49758321148, 16 December 2026,
+`...-runner-epyc7763-hypot-2-results.txt`) reads the same: 5.95, 6.30 and 0.254, so the rule
+holds over the two runs its text reads. The bit-check notes read 0 differing rows on every class.
+
+Predictions of 6.1: (1) holds, 5.63 against 3; (2) is wrong, the port is 1.63 times slower on
+`every pair special` than on `ordinary` (31 ms against 19), though still 3.84 times faster than
+the row path; (3) is scored at 256 bits only.
+
+At 512 bits there is no reading: on the EPYC 9V45 the class dies in `exp` before `hypot`
+(run 49746748480, the one of five dispatches on 16 December that drew a 9V45: run 49670998780
+drew other CPUs in all six attempts, run 49736978074 two Xeons, and two more dispatches a 7763 and
+a 9V74). The same failure at two lanes on x86 (the 128-bit width, not dispatched: the compiler
+declines the port there anyway) was seen in a local run at `-XX:MaxVectorSize=16`. The failure is a finding,
+not fixed here: see `VARKA-357.md` 12.6, "Finding, 16 December 2026". By 12.6 item 4 the
+unmeasured widths take the code's default.
+
+The section note in the results file still reads "off by default until this table decides it":
+it records the flag as it stood at the run, and a results file is regenerated, not edited.
+
+What moved: `mathPortHypot` defaults to true (`VarkaEmitOption`, `VarkaEmitOptions` and its
+`DEFAULTS`, its tag `noPortHypot`); `hypot(x, x2)` is a row of `VarkaCoverageSuite`'s math table
+and leaves `matchedOnlyToDecline` (now empty); the census entry is done; `emitted_bytes.json`,
+`coverage.json`, `width_audit.json`, the refused list and `docs/sql-varka.md` were regenerated;
+the option suites read the flag as on at the defaults. `hypot` at two 64-bit lanes still
+declines, naming the boxing of its blends, in `VARKA-612-refused.txt`.

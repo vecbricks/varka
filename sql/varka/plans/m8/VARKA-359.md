@@ -1201,6 +1201,280 @@ over it on the `IN` lists and range checks reads smaller across the sync.
    rerun); a last run of `VarkaDecimalPairSuite` on the stack's head covers the review's fixes
    (the dense bodies, the union reason, the `IN` cap).
 
+### 10.10 The comparisons and conditionals across two scales (16 December 2026)
+
+*Branch `varka-census-rescale`, on `varka-census-14`.* The owner's word of 16 December 2026 is
+that milestone 8 closes only when 120 entries are fused for every admitted type; the census
+build read 112. `VARKA-777.md` 9.1 found the lever: the eight comparisons, `equal_null`,
+`coalesce`, `if` and `when` declined 260 of 1024 decimal pairs. This row owns it, since 10.5
+marked those entries `dec^` for the rescale "rows 360 and 363 bring", and 360 and 363 are Done:
+what they did not build is the two forms below, over a comparison's or a choice's cast.
+
+**What Spark does.** Type coercion casts each operand to
+`DecimalPrecisionTypeCoercion.widerDecimalType(p1, s1, p2, s2)` (`DecimalPrecisionTypeCoercion
+.scala` 141 and 203; `TypeCoercionHelper.scala` 300 for `IF`, `CASE`, `coalesce`): scale
+`S = max(s1, s2)`, range `max(p1 - s1, p2 - s2)`, precision `S + range` cut to 38 by
+`DecimalType.boundedPreferIntegralDigits` (`DecimalType.scala` 152), which keeps every integral
+digit and lowers the scale by the excess. So a comparison does round: the operand of the finer
+scale goes through `Cast`, `Decimal.changePrecision`, `HALF_UP`, and `0.5 = 1` holds for
+`DECIMAL(1, 1)` against `DECIMAL(38, 0)`. The cast cannot overflow: the operand with the most
+integral digits is never the one cut (`p <= 38` gives `range + s <= 38`, so its scale is at most
+the cut scale), and any other has fewer integral digits than the type, so a rounding carry fits.
+The result type of a choice is that type, and its value is the cast branch: the same casts, so
+ANSI, LEGACY and TRY agree, and no check is live.
+
+**What was missing.** Two casts the pair path declined, naming rows 350, 359 and 363:
+
+1. *A wide operand rescaled up by more than 18 digits* (`DECIMAL(19, 0)` against
+   `DECIMAL(19, 19)`): `atScale` declined at `k > 18`. At `k >= 19` the product `x * 10^k` holds
+   at most 38 digits, so `x` has 19, one word past a long: `pairTimesTwoWords` multiplies the
+   pair by the constant's two words `ch * 2^64 + cl` (the low word of `xl * cl`; the high word the
+   unsigned high half of `xl * cl`, with the two sign corrections of the signed `WideMul`, plus
+   the low halves of `xh * cl` and `xl * ch`), as `longTimesTwoWords` does for a long.
+2. *A cut scale* (`DECIMAL(1, 1)` against `DECIMAL(38, 0)`, `DECIMAL(38, 10)` against
+   `DECIMAL(38, 2)`): `cutCast` for a cast with `to.scale < from.scale` and
+   `!canOverflow(from, to)`, `cutsExactly`. A value within 18 digits is the long division of the
+   cast within 18 digits (`roundedHalfUp`) and its sign extension; a wide one is `rounded`, the
+   `ScaleDown` of 363's cut sum (`k` from 1 to 38). The same cast written by hand,
+   `CAST(d38s10 AS DECIMAL(38, 2))`, fuses too; one that can overflow, `AS DECIMAL(18, 2)`,
+   keeps its decline naming 350, 359 and 363.
+
+**Declines, before and after** (`VarkaDecimalRescaleSweepSuite`: the 32 types of precision 1, 9,
+18, 19, 20, 28 and 38 at five scales each, 1024 ordered pairs; 17 forms per pair, each as an
+output and under a comparison; eight decimal-literal forms; at the census's emit level, ANSI off
+and on, `allowPrecisionLoss` both ways, so four runs of 35328 forms, each of the four giving the
+same count): before, on a first version of the sweep with the 17 pair forms alone, 8512 of 34816
+declined per run (24.4 percent: 264 of the 1024 pairs for each of the 16 two-operand forms, as
+an output and as a condition, and `nullifzero` for 32 of 32 types), 1216 under rows 350 and 359,
+6608 under rows 350, 359 and 363 and 688 under "a wide decimal rescaled by more than 18
+digits"; the forms beside a literal, an `INT` or a `BIGINT` column added 406 declines in 1280
+(not split by kind). After, 0 of the 35328 forms of a decimal beside a decimal or a literal.
+148 of 384 forms of a decimal beside an `INT` or `BIGINT` column still decline, as an output,
+three ways (the probe logs `census-rescale-probe-after3.log` and `-credit.log`, kept in
+`~/varka-ops/scratch/`; the probe also counts 142 declines of the same forms under a comparison,
+so 290 forms a mode decline in all):
+
+* **A, 72**: an `INT` cast straight into a wide choice type, `coalesce(a, i)`,
+  `CASE WHEN c THEN i ELSE a END` and `nvl2(c, a, i)`, 24 types each (the common type is wider
+  than 18 digits). The reason is "a decimal wider than 18 digits is row 359's": `pair()` in
+  `VarkaDecimalCompiler` has arms for decimal and `BIGINT` children only.
+* **B, 64**: `coalesce(l, a)` and `ifnull(l, a)` with a `BIGINT` head, 32 types each. The
+  reason is "the validity of a cast to a decimal from a BIGINT is left to the row engine
+  (VARKA-350)": `claimsIntoDecimal` holds only a target within 18 digits, so a cast into a wide
+  type is not `unguardedIntoDecimal` and `valid()` reaches its `BIGINT` arm, which declines,
+  though a cast that keeps all its digits cannot null a valid row.
+* **C, 12**: `a = i` and `i < a` beside `DECIMAL(38, 37)` and `DECIMAL(38, 38)`, and
+  `BETWEEN i AND l` over eight types. The reason is "exceeds the emitter's fused budget", which
+  reads as the long lane's chain-depth cap (no `maxChainDepth` measurement yet). `a >= l`,
+  `l <=> a` and `equal_null(a, l)` fuse in the forms probed.
+
+A and B are owed by a new part 359c (an arm in `pair()` and a case in `valid()`; not the
+branch `varka-359c-decimal128-conformance` of 10.8, which was 359b's third part). C is a named
+residual, the chain-depth cap, recorded the way the `+` and `-` entries record "row 360's cap".
+The census notes said "a choice's integral branch is VARKA-350's" for every one of the 17
+entries, which is wrong for the comparison entries: for the forms probed the cause is C, and the
+notes now carry the split.
+
+**Entries moved from `dec^` to `dec`**: `=`, `==`, `<=>`, `<`, `<=`, `>`, `>=`, `equal_null`
+(which gains it), `coalesce`, `if`, `when`, `ifnull`, `nvl`, `nvl2`, `nullif`, `nullifzero`,
+`between`: 17 entries, 112 to 129 of 180, the target 120. `in`, `greatest`, `least`,
+`zeroifnull`, `*`, `try_multiply`, `hash` and `xxhash64` keep `dec^`: not swept here.
+
+**Tests.** `VarkaDecimalRescaleSweepSuite` fails on a decline; `VarkaDecimalRescaleSuite` holds
+15 pairs (a rescale of 19 to 37 digits of a narrow and of a 19-digit operand, cuts of 1 to 38
+digits, narrow and wide) to Spark's own evaluation over the word edges and either side of every
+rounding tie, as 14 conditions and 5 outputs, ANSI off and on, `allowPrecisionLoss` both ways, at
+1, 2, 4 and 8 lanes; dropping `pairTimesTwoWords`'s correction for a negative `cl` fails it. Two
+tests of `VarkaDecimalPairSuite` that expected the decline now expect the fusion. The coverage
+rows (`VarkaCoverageSuite.rescaleFamilies`) add 14 conditions and 5 outputs.
+
+### Part 359c: an integral column beside a wide decimal in a choice (18 December 2026)
+
+Built on `varka-census-rescale` (#2231), whose census notes split the 148 declined forms of 10.10
+into A (72), B (64) and C (12). This part closes A and B. (Not 10.8's branch
+`varka-359c-decimal128-conformance`, which was 359b's third part; this one is `varka-359c`.)
+
+* **A, an `INT` cast into a wide choice type.** `pair()` had arms for a decimal child and a
+  `BIGINT` child only, so `coalesce(a, i)`, `CASE WHEN c THEN i ELSE a END` and `nvl2(c, a, i)`
+  declined "a decimal wider than 18 digits is row 359's". It gains `integralPair`, for a
+  `TINYINT`, `SMALLINT` or `INT` child: the column widened to a long
+  (`VarkaDecimalCastCompiler.integralOperand`, the arm that builds the cast within 18 digits),
+  then the long's pair as `bigintPair` builds it (`longPair`: itself and its sign at scale 0,
+  `wideRescale` to 18 digits of scale, `longTimesTwoWords` past that, up to 28 digits for an `INT`
+  in a `DECIMAL(38, 28)`). The arm is taken only where the type's integral digits hold every
+  value of the source (`integralIntoWide`: `p - s >= 3, 5, 10`), as the `BIGINT` arm holds its
+  19: `pair()` meets a hand-written `CAST(i AS DECIMAL(25, 22))` too, which can overflow and
+  keeps its decline. A cast that keeps every digit cannot overflow, so ANSI, LEGACY and TRY give
+  one answer and no guard is emitted.
+* **B, a `BIGINT` head.** `claimsIntoDecimal` holds only a target within 18 digits, so a cast into
+  a wide type was never `unguardedIntoDecimal` and `valid()` reached its `BIGINT` arm, which
+  declined for every cast. A new arm ahead of it takes `integralIntoWide(c)` (any integral
+  column) and returns `VarkaDecimalCastCompiler.operandValid`, the column's own validity, as
+  the arm of a cast within 18 digits does. A computed operand still declines (the cast
+  compiler's "computed or boolean operand"): `VarkaDecimalPairSuite.bigintCastNullTestDeclines`
+  expects that message now.
+* **C stays, and widens.** The forms that exceed the budget are the chain-depth cap, a named
+  residual: the 12 outputs (6 of them under a comparison too) of 10.10, and, measured by this
+  part's sweep, the choices of a `TINYINT`, `SMALLINT` or `INT` column (`coalesce(a, i)`,
+  `CASE`, `nvl2`, `coalesce(a, y)`, `if(c, s, a)`) beside `DECIMAL(38, 37)` and `(38, 38)`: 10
+  more outputs and 10 more conditions a mode, 22 and 16 in all. Their tree holds the int lane
+  widened into the long chain, which keeps the cap of 16 (`VarkaEmitBudget.chainDepthCap`), and
+  they fuse at an explicit `maxChainDepth` of 64; a `BIGINT` head is one lane and takes 64.
+
+**The sweep** (`VarkaDecimalRescaleSweepSuite`) asserts it: the integral forms, as an output and
+under a comparison, decline only for the budget: `a = i`, `i < a` and `BETWEEN i AND l`, and the
+choices above at the two widest scales, 22 outputs and 16 conditions a mode over the 32 types,
+which is C; at every other type `coalesce(a, i)`,
+`coalesce(l, a)`, `CASE`, `nvl2`, `ifnull`, `if`, and the new `coalesce(a, y)` and
+`if(c, s, a)` over a `TINYINT` and a `SMALLINT` column fuse. Twelve coverage rows
+(`VarkaCoverageSuite.rescaleFamilies`: seven conditions and five values with an `INT`, `BIGINT`,
+`SMALLINT` and `TINYINT` column) hold the values to Spark's.
+
+**Run** (18 December 2026, on the laptop): `VarkaDecimalRescaleSweepSuite`,
+`VarkaDecimalPairSuite` and `VarkaCoverageSuite` pass, and `dev/varka_regen_generated.sh --all`
+was run. A standalone `CAST(i AS DECIMAL(20, 5))` as an output goes through `pair()` too, so the
+9 forms of `casts_fused.tsv` (a `TINYINT`, `SMALLINT` or `INT` into `DECIMAL(30, 4)`, `(20, 0)`
+and `(20, 5)`, declined in all three modes) and the 18 rows of `casts_suites.tsv` (the same
+sources into `DECIMAL(20, 5)` and `DECIMAL(38, 18)`, in the three suites) flipped from declined
+to fused, with `casts.tsv`, the census, `coverage.json` and `emitted_bytes.json` after them. The
+counts of 22 and 16 are measured by the sweep at the laptop's lane count; CI's four-lane runners
+read the same.
+
+### Part 359d: the planted faults and the op-count test (19 December 2026)
+
+*Built on `varka-359d-faults-opcount`, from master at `56ae59172ab`; from reading, with no JVM
+run, its suites owed to CI.* Two of the items every earlier part left owed ("the planted faults
+for row 504 as committed test flags, the op-count test", 10.4, 10.7 and 10.9), which the owner's
+answer 1(b) of 19 December 2026 keeps in milestone 8. Not in this part: the pair-load node, the
+conformance suite, the runner measurements and 359b.
+
+* **The planted faults** are 11.7's three, each a switch of `VarkaPairFaults` (a package-private
+  class of the `varka` package, per thread, read while the lowering builds a node or emits a
+  load and never while a kernel runs, so no kernel built without one changes):
+  `ULT_AS_SIGNED` (`DecimalWords.lessThan` reads the low words with `LT` or `LE`),
+  `BOUND_ONE_PAST` (the load's check bounds at `10^p`, `VarkaVectorWalk.emitDecimalWord`) and
+  `HIGH_FROM_LOW_REARRANGE` (the high word parked from the low word's rearrange, the sibling
+  word of 11.7). Each has a test that runs the sound shape green, then the same under the switch
+  and asserts the failure: `VarkaDecimalPairSuite.plantedSignedLowCompareFails` (`<`, `<=`, `>`,
+  `>=` at `DECIMAL(38, 2)`, the failure a mismatch of answers on a named row, so a shape that
+  stopped fusing cannot pass it), and in `VarkaDecimalWordSuite` `plantedBoundOnePastIsCaught`
+  (the slot table at four lanes, failing where Spark's reader raises) and
+  `plantedHighFromLowRearrangeIsCaught`. They follow `dropDecimalBound`'s test and
+  `PLANTED_RESCALE_THEN_CHECK`'s: a switch in the production lowering, set only by a test. The
+  proofs' half of 11.7 (the ring layer refuting `ULT` as `LT`, the one-off bound refuted by the
+  carry layer) needs a solver run and stays with the proofs' runner.
+* **The op-count test**, `VarkaDecimalOpCountSuite` (`PinsDefaults`, four long lanes): the vector
+  invocations of `loopDense0` on `dev/varka_emit.sh --table`'s scale over two `DECIMAL(38, 2)`
+  columns, as 10.4 scored them: `a < b` 23, `a = b`, `a <> b` and `a <=> b` 22, `a IS NULL` 10,
+  written as the columns' ten (load and check) plus the operator's compares. 359b's
+  forms (`-a < b`, `abs(a) < b`, `IN`) are predicted in 10.5 but were never scored by a run, so
+  they are not pinned; a run of `--table` on them gives numbers to add.
+
+**Done when** the three plant tests and the op-count suite pass in CI: each sound shape is green
+and each planted one fails, in the same test.
+
+**Suites CI must run:** `VarkaDecimalPairSuite`, `VarkaDecimalWordSuite`,
+`VarkaDecimalOpCountSuite`, and the option matrix's bins that hold them. No generated file moves:
+no default kernel changes.
+
+### Part 359e: the pair-load node (20 December 2026)
+
+359e built on `varka-359e-pair-node`, from master at `21aa7e06759`. No pull request number here:
+the branch finds it.
+
+**The owner's decision (20 December 2026, answer 17(a)):** build the pair-load node as its own
+pull request, on 10.3's design: one `DecimalPair(ordinal, precision)` that loads, checks and parks
+both words, which the two words project. It is to hold in one place what is side state on two
+leaves: `Slots.pairLoaded`, `Slots.decimalTmp` keyed by the low word, the `guardScratch`
+exemption, the CSE exemption, `GroupOps` taking the load back from the second word, the budget
+suite's `pairedColumns`, and both words carrying the refusal. The compiler builds a column's
+words in one method (`VarkaDecimalCompiler.columnPair`), the one place the node changes. The
+proof is `emitted_bytes.json` byte-identical: the node is a refactor of the IR, and any move in
+that file, in `coverage.json` or in a decline (the sweep's 22 outputs and 16 conditions a mode)
+is a defect.
+
+**Why this node does not reopen 2.2's "never a pair node".** 2.2 refuses a pair as a *value
+inside the tree*: a node whose result is two vectors, which every lowering, the budget and the
+reference would have to carry. This node is never an operand. The lowerings of 2.5 are written
+over `x.hi` and `x.lo`, ordinary long-lane nodes, and read the same whether those are leaves or
+projections of the pair: 10.4 chose that order for this reason. The pair's own result is a
+side effect on parked locals, and nothing consumes it as a value. Analysis refuses a pair in
+any operand position by name (`Analysis.pairNotWalked`).
+
+**The invariant.** A `DecimalWord` stays a leaf of height 0 and counts as one node, and the pair
+is transparent to every walk but three. It is held by construction: `childrenOf(DecimalWord)`
+stays empty, so no walk over `childrenOf` sees the pair, and the word keeps its own props (weight
+`DECIMAL_PAIR_LOAD_WEIGHT`, validity `Input(ordinal)`). The about fifty `childrenOf` walks of the
+varka package (the budget's node count and height, `GroupOps` weights and the cost tally, the
+validity passes, liveness, the plan's decline decisions, the lowering walks, range analysis, the
+same-answer walk, the canonical and shrinking walks) therefore need no skip: none of them can
+read the pair, and none changed. The pair is read by the three that need it, each through
+`word.pair()`:
+
+- the refusal pass (`Analysis.collectRefusals`): the word's entry is the pair's `refusal()`;
+- the slot plan (`Slots`): `decimalTmp` and `pairLoaded` are keyed by the pair, which replaces
+  keying by the low word;
+- the load itself (`VarkaVectorWalk.emitDecimalWord`): the first visit of either word runs it
+  under `pairLoaded.add(pair)`, as before, instruction for instruction.
+
+**What moved to the pair, and what did not.** Moved: the key of `decimalTmp` and `pairLoaded`
+(`DecimalWord.low()` is gone), the ordinal and precision rules (`DecimalPair.require`, held once
+for the pair and its words), the bound, the refusal and the load's weight (`props()`), and
+`columnPair` builds the pair once and takes its two projections. Not moved, and why: the
+`guardScratch` and CSE exemptions stay tests on the word, because they ask about walked nodes and
+the pair is never walked, so it needs neither; `Analysis.refusals` still holds an entry for each
+word, because twelve consumers (the slot plan, the guard collects, the chain conditions, the
+arm-cycle pass, the test hooks) look a refusal up per walked node, and moving the key to the pair
+would change each of them; `GroupOps` still takes the load back from a word whose sibling is in
+the group, which is the same rule over the same nodes. The budget suite's `pairedColumns` groups
+by `pair()`.
+
+**Why the pair is derived, not a child.** `DecimalWord` keeps the components
+`(ordinal, word, precision)`, and `pair()` builds the record. A child component would end the
+record in a cached `int hash` (VARKA-559, `VarkaVectorIRSharingSuite`) and put the pair into
+`childrenOf`, `withChildren`, the topological order and the line map, and into each of the walks
+above, where any one of them could move a byte. The pair has no child and no component of type
+`VarkaVectorIR`, so it needs no `hash`. The 43 construction sites of the word are unchanged.
+
+**Every switch over the IR gained an arm** (main: `VarkaVectorIR` seven switches and its `permits`, `Analysis` two,
+`Slots`, `VarkaVectorWalk`, `VarkaRangeAnalysis`, `VarkaSameAnswer`, `VarkaKernelPlan`,
+`VarkaChronoCompiler`). The arms that cannot fire throw `pairNotWalked`; the leaf-like ones
+(`laneType` LONG, `childrenOf` and `withChildren` empty, canonical `decp:<ordinal>:p<precision>`)
+are written out.
+
+**The registry suites** (`git grep -l -E "getPermittedSubclasses|concreteNodeTypes|a node type
+was added|never drew" sql/catalyst/src/test`, plus the cost and fuzz suites), each told the new
+record: `VarkaIrGrammar.boundsOf` (draws none), `VarkaGuardSpecs`, `VarkaReference` (both
+switches), `VarkaSmtNodes.REFUSED` (with its reason), `VarkaWordCensus`, `VarkaCanonicalIr`
+(parses `decp:`), `VarkaReproductionSuite.theRest` (a lone pair, round-tripped),
+`VarkaEmitCostSuite.awaitingRefit`, `VarkaIrFuzzSuite` (the undrawn set),
+`VarkaWithChildrenSuite` (the undrawn set), `VarkaLaneTypeSuite` (the int-tree set, the instance
+recipe, which emits the word that projects the pair, and the lane tables),
+`VarkaRangeAnalysisSuite`, `VarkaWidthAuditProbe`, and `VarkaEmitterBudgetSuite` (the register
+row coverage counts a word's pair, and `pairedColumns` groups by it). `VarkaNodePropsSuite`,
+`VarkaVectorIRSharingSuite` and `VarkaLaneFuzz` need no edit: the pair declares its props, has no
+child component, and its constructor refuses the probe's leaves as the word's does.
+
+**The review's round (20 December 2026).** Five nits, three fixed: the SMT template refuses the
+pair through `REFUSED` as every untemplated node does; `valid()` builds a wide column's validity
+word from the pair too; the canonical parser's javadoc names `decp:`, and a test shows the
+analysis refusing a pair in a tree. Two kept: the pair is a permitted record, so the passes
+that read `childrenOf` accept one until the analysis refuses it by name, which is the owner's
+node and the cost of a node that no tree holds; and the lane-type recipe emits the word that
+projects the pair, since a pair is no root.
+
+**The owner's answers (20 December 2026).** By the owner's answers 19(b) and 20(a) of 20 December
+2026: CI proves this part (19(b)), and the `guardScratch` and CSE exemptions and the per-word
+entries of `Analysis.refusals` stay on the words in this pull request (20(a)); moving them to the
+pair, which re-keys the dozen refusal consumers, is a later part only if the owner wants it.
+
+**Proof, owed to CI** (the builder ran nothing): `emitted_bytes.json` and `coverage.json`
+unchanged after `dev/varka_regen_generated.sh --all`; `VarkaDecimalWordSuite`,
+`VarkaDecimalPairSuite`, `VarkaTwoLaneConditionSuite`, `VarkaEmitterBudgetSuite`,
+`VarkaDecimalRescaleSweepSuite` and the registry suites above green. Part 359d's op-count suite
+(#2289: 23, 22, 22, 22 and 10 lane calls) is a second check that no byte moved, and that part's
+fault hooks sit in `emitDecimalWord` and `DecimalWords` on lines this part does not touch.
+
 ## 11. 359a, the build plan (1 November 2026)
 
 Written from master at `239995f4fe4` before the laptop's reading of the spike, so that 359a can
