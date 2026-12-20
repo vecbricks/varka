@@ -8785,7 +8785,7 @@
     "operands" : [ "Sin:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: s_sin.S's sequence as IR nodes by default (mathPortSin, VARKA-774 774d), the same bits as Math.sin on an x86 JDK 25 whose probe agrees; a per-lane Math.sin call, the host's answer as Spark's, elsewhere and where the port would box or not fit or mathPortSin is off",
+    "note" : "exact: s_sin.S's sequence as IR nodes by default (mathPortSin, VARKA-774 774d), the same bits as Math.sin on an x86 JDK 25 whose probe agrees; a per-lane Math.sin call, the host's answer as Spark's, elsewhere, below AVX-512 (UseAVX 2 or less, 774e) and where the port would box or not fit or mathPortSin is off",
     "verified" : "differential",
     "math_form" : "exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR"
   }, {
@@ -8798,7 +8798,7 @@
     "operands" : [ "Cos:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: s_cos.S's sequence as IR nodes by default (mathPortCos, VARKA-774 774d), the same bits as Math.cos on an x86 JDK 25 whose probe agrees; a per-lane Math.cos call elsewhere and where the port would box or not fit or mathPortCos is off",
+    "note" : "exact: s_cos.S's sequence as IR nodes by default (mathPortCos, VARKA-774 774d), the same bits as Math.cos on an x86 JDK 25 whose probe agrees; a per-lane Math.cos call elsewhere, below AVX-512 (774e) and where the port would box or not fit or mathPortCos is off",
     "verified" : "differential",
     "math_form" : "exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR"
   }, {

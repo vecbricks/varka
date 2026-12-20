@@ -268,8 +268,10 @@ per fused spelling. An entry absent from the census is out of scope with a recor
 and `atanh`; and `exp`, `expm1`, `cbrt`, `ln`, `log`, `log10`, `log1p`, `log2`, `pow` and `hypot`.
 `hypot` fuses only as its fdlibm port, which the emit option `mathPortHypot` turns on by default (row 751); with
 it off, or where the port would box or not fit, it declines to the row engine. `sin` and `cos` (so
-`sec` and `csc`) are Intel's algorithm as IR nodes by default, behind the emit options `mathPortSin` and
-`mathPortCos` (row 774): on an x86 JDK 25 `Math.sin` and `Math.cos` are Intel's library stubs, whose
+`sec` and `csc`) are Intel's algorithm as IR nodes by default on an AVX-512 host and on one whose level is
+not known (an Arm host, or an x86 one whose features were not read), behind the emit options `mathPortSin` and `mathPortCos` (row 774): below AVX-512
+(`UseAVX` 2 or less, an EPYC 7763) the port lost to the call, so the per-lane call stays whatever the
+options say (part 774e). On an x86 JDK 25 `Math.sin` and `Math.cos` are Intel's library stubs, whose
 BSD-licensed source the port follows operation by operation, so it returns the same bits; a start-up
 probe compares it with `Math` and keeps the per-lane call on any difference, on every other host and
 JDK, and where the port would box or not fit. Every math function Varka fuses returns Spark's answer bit for bit. Spark computes `exp`,
@@ -1484,8 +1486,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | Form | 128-bit lanes |
 |---|---|---|---|---|---|
-| `sin(x)` | `math` |  | exact: s_sin.S's sequence as IR nodes by default (mathPortSin, VARKA-774 774d), the same bits as Math.sin on an x86 JDK 25 whose probe agrees; a per-lane Math.sin call, the host's answer as Spark's, elsewhere and where the port would box or not fit or mathPortSin is off | exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
-| `cos(x)` | `math` |  | exact: s_cos.S's sequence as IR nodes by default (mathPortCos, VARKA-774 774d), the same bits as Math.cos on an x86 JDK 25 whose probe agrees; a per-lane Math.cos call elsewhere and where the port would box or not fit or mathPortCos is off | exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `sin(x)` | `math` |  | exact: s_sin.S's sequence as IR nodes by default (mathPortSin, VARKA-774 774d), the same bits as Math.sin on an x86 JDK 25 whose probe agrees; a per-lane Math.sin call, the host's answer as Spark's, elsewhere, below AVX-512 (UseAVX 2 or less, 774e) and where the port would box or not fit or mathPortSin is off | exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `cos(x)` | `math` |  | exact: s_cos.S's sequence as IR nodes by default (mathPortCos, VARKA-774 774d), the same bits as Math.cos on an x86 JDK 25 whose probe agrees; a per-lane Math.cos call elsewhere, below AVX-512 (774e) and where the port would box or not fit or mathPortCos is off | exact: Intel libm port emitted as IR; port arm: Intel libm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `tan(x)` | `math` |  | exact: a per-lane Math.tan call | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `asin(x)` | `math` |  | exact: e_asin.c's sequence as IR nodes by default (mathPortAsin, VARKA-357 12.6), the same bits on JDK 25; a per-lane Math.asin call, as Spark's code makes, where the port would box or not fit or mathPortAsin is off | exact: fdlibm port emitted as IR; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `acos(x)` | `math` |  | exact: e_acos.c's sequence as IR nodes by default (mathPortAcos, VARKA-357 12.6), the same bits on JDK 25; a per-lane Math.acos call, as Spark's code makes, where the port would box or not fit or mathPortAcos is off | exact: fdlibm port emitted as IR; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
