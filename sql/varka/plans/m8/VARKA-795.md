@@ -224,12 +224,57 @@ and `size` are `long`s in the body and the body keeps no segment object, so the 
 nothing to hold in the all-memory form; it could only cache the sized segment of the reference
 variant, which no production run takes.
 
+### 3.6 The benchmark for the merge hold
+
+*By the owner's answer 27(a) of 20 December 2026.* #2292 (795b1) rewrites
+`VarkaVectorSupport.prepareOutputValidity` and `zeroBitOutputData` for every kernel, from segment
+`zero`, `setValid` and `fill` calls to address forms with store loops, so a small benchmark of the
+helpers decides the hold of 3.4, for 795b1 and 795b2 alike: each merges only if the benchmark shows
+no slowdown against master.
+
+**The class.** `VarkaOutputValidityBenchmark` (catalyst test tree, `VarkaBenchmarkBase`). It calls
+the engine's two public helpers with the plan strings `VarkaBodyEmitter.outputPlan` bakes, over
+four outputs and four source bitmaps, so it uses only what master has and the one class runs on
+master and on the branch unchanged. Each source column has one null in every eight rows, so no
+column short-circuits to a fill or a zero. Its sections, and the arm each drives:
+
+| section | arm |
+|---|---|
+| all-valid fill | `PLAN_FILL`, `setValid` |
+| zeroed validity | `PLAN_ZERO`, `zero` at the nominal bytes |
+| zeroed validity by words | `PLAN_ZERO_WORDS`, `zero` at the whole words |
+| one column's validity copied | `PLAN_COPY`, `copyColumnValidity` |
+| two columns' validity and-ed, or-ed | `PLAN_AND`, `PLAN_OR` of two: the column helpers |
+| four columns' validity and-ed, or-ed | the same, then two `Into` calls each |
+| `zeroBitOutputData`, BOOLEAN outputs | the boolean data bitmaps' zero |
+
+Each section runs at a batch (4093 rows, a tail in the last byte) and at a cache-resident count
+(sixteen batches, 8 KB a bitmap). It times the helpers alone, so a kernel's batch dilutes a
+change in them: the benchmark reads the helpers' own cost, which is the sensitive reading.
+
+**The runs.** Three dispatches of `benchmark.yml` on vecbricks/varka, each with `class`
+`VarkaOutputValidityBenchmark`, `jdk` 25 and `expected-cpu` "AMD EPYC 7763", so all three are on
+that CPU:
+
+1. 256 bits on the branch: `pr` is #2292 (795b1, which holds the helpers' new code);
+2. 128 bits on the branch: the same with `extra-java-options` `-XX:MaxVectorSize=16`;
+3. the baseline, 256 and 128 bits: the class alone on `origin/master` (its own commit,
+   cherry-picked onto it), as a pull request of its own, and the two dispatches of 1
+   and 2 with its number. A pair run does not serve: master lacks the class, and a pair takes no
+   `extra-java-options`.
+
+**The rule.** No section is slower than master by more than the run's noise, 10%, at either
+width, by the sections' Rate in `dev/varka_bench_diff.py` between the baseline's results file and
+the branch's. A section past it holds the merge of 795b1 and of 795b2, and is rerun once before
+it is read as a regression. This is the owner's answer 27(a) of 20 December 2026.
+
 ## 4. Files
 
 | file | what |
 |---|---|
 | `sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaMappingRepeatSuite.scala` | the probe (new) |
 | `sql/varka/plans/m8/VARKA-795.md` | this plan (new) |
+| `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaOutputValidityBenchmark.java` | the merge hold's benchmark (3.6; new) |
 | `sql/varka/plans/m8/PLAN.md` | row 795's state and a line for part 795a |
 
 ## 5. Tests, and what each is for
