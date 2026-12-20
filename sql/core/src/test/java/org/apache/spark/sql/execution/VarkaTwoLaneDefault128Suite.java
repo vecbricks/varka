@@ -512,6 +512,60 @@ public final class VarkaTwoLaneDefault128Suite {
     }
   }
 
+  @Test
+  @DisplayName("a double cast to BIGINT fuses at the default at two long lanes, in LEGACY, TRY "
+      + "and ANSI, and answers Spark's")
+  void doubleToBigintFuses() {
+    // The default form at two long lanes is the scalar lanes (VARKA-796), which the plan admits
+    // at the level a session resolves here, where D2L is no instruction: the cast is a Varka
+    // kernel's and no refusal names it. Where the host resolves level 3 one conversion does it,
+    // and the plan is the same. LEGACY saturates the doubles past the long and sends NaN to 0,
+    // TRY nulls them, and ANSI casts what stays inside, since Spark's raises past it.
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    String ansiKey = SQLConf.ANSI_ENABLED().key();
+    String before = varka.conf().get(ansiKey);
+    try {
+      for (String n : List.of("", "n")) {
+        String x = "x" + n;
+        // Saturated past the long, an infinity either way and NaN (x * Infinity is NaN at 0).
+        String legacy = "CAST(" + x + " * 6.0E18D - 6.0E18D AS BIGINT) AS a, CAST(" + x
+            + " * double('Infinity') AS BIGINT) AS b, CAST(" + x
+            + " * -double('Infinity') AS BIGINT) AS c, CAST((" + x
+            + " - 1.5D) * double('NaN') AS BIGINT) AS d, try_cast(" + x
+            + " * 8.0E18D AS BIGINT) AS e";
+        for (boolean ansi : new boolean[] {false, true}) {
+          for (SparkSession session : List.of(off, varka)) {
+            session.conf().set(ansiKey, Boolean.toString(ansi));
+          }
+          String query = ansi
+              ? "SELECT CAST((" + x + " - 1.5D) * 1.0E18D AS BIGINT) AS a FROM two_lane_default"
+              : "SELECT " + legacy + " FROM two_lane_default";
+          Dataset<Row> actual = varka.sql(query);
+          List<String> got = sorted(actual.collectAsList());
+          assertEquals(sorted(off.sql(query).collectAsList()), got, query);
+          SparkPlan plan = actual.queryExecution().executedPlan();
+          String clue = query + "\n" + plan.treeString();
+          List<SparkPlan> projections = new ArrayList<>();
+          collectProjections(plan, projections);
+          assertEquals(1, projections.size(), clue);
+          SparkPlan node = projections.get(0);
+          PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
+              ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
+              .orElseThrow(() -> new AssertionError("no classification: " + clue));
+          assertTrue(partial.declines().isEmpty(), partial.declines() + "\n" + clue);
+          String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
+          assertTrue(!explained.contains("at an unknown emit level"), explained);
+          SQLMetric batches = node.metrics().get("numVarkaBatches").get();
+          assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
+        }
+      }
+    } finally {
+      for (SparkSession session : List.of(off, varka)) {
+        session.conf().set(ansiKey, before);
+      }
+    }
+  }
+
   private static void collectProjections(SparkPlan plan, List<SparkPlan> out) {
     if (plan instanceof VarkaProjectExec || plan instanceof VarkaColumnarToRowExec) {
       out.add(plan);

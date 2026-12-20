@@ -752,6 +752,12 @@ public final class VarkaKernelPlan {
    * {@code scvtf} on NEON or SVE's {@code scvtf} from D to S, each a single rounding as Java's
    * cast, so neither AVX2 form is needed there
    * ({@code VarkaHostIsa.Reading.conversionsAreInstructions}).
+   *
+   * <p>A {@code D2L} or {@code F2L} that takes the scalar lanes ({@code
+   * VarkaConversionLowering.takesScalarForm}, VARKA-796) is no such loop - a lane read, Java's
+   * cast and a lane insert, right on every host - so it is admitted at the unknown level, which
+   * the default {@code wideConversionForm} resolves to at two baked long lanes. {@code L2D} and
+   * {@code L2F} have no scalar form there and stay refused.
    */
   private static Optional<Refusal> conversionRefusal(List<VarkaVectorIR> roots,
       VarkaEmitOptions options) {
@@ -763,7 +769,8 @@ public final class VarkaKernelPlan {
         continue;
       }
       if (node instanceof ConvertLane c) {
-        if (c.target() == LaneType.LONG && options.levelUnknown() && !c.portK()) {
+        if (c.target() == LaneType.LONG && options.levelUnknown() && !c.portK()
+            && !VarkaConversionLowering.takesScalarForm(options, c)) {
           return Optional.of(new Refusal(Kind.CONVERSION, "a " + c.child().laneType()
               + " conversion to BIGINT at an unknown emit level, which may be a host's without"
               + " AVX512DQ (row 343)"));

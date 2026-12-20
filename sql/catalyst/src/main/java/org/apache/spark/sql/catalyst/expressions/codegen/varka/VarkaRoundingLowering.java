@@ -81,8 +81,9 @@ final class VarkaRoundingLowering {
   /**
    * Whether {@code n} takes the bounded MAGIC arm: a {@code FLOOR} or a {@code CEIL} to the long
    * lane, on a level whose {@code D2L} the Vector API answers as its Java loop (AVX2), with
-   * {@code wideConversionForm = MAGIC}. The form reads the operand's bits directly and is exact
-   * only for {@code |x| < 2^51}, so its emission adds the window guard
+   * {@code wideConversionForm} resolving to {@code MAGIC}
+   * ({@link VarkaConversionLowering#wideForm}). The form reads the operand's bits directly and
+   * is exact only for {@code |x| < 2^51}, so its emission adds the window guard
    * {@link #emitFloorOrCeil} carries. Slots, the refusal registration and the emission all ask
    * this one predicate.
    */
@@ -93,7 +94,24 @@ final class VarkaRoundingLowering {
   /** {@link #takesMagic(Analysis, RoundToIntegral)} from the options the budget weighs with. */
   static boolean takesMagic(VarkaEmitOptions options, RoundToIntegral n) {
     return n.result() == LaneType.LONG && options.convertsFallBack()
-        && options.wideConversionForm() == WideConversionForm.MAGIC;
+        && VarkaConversionLowering.wideForm(options) == WideConversionForm.MAGIC;
+  }
+
+  /**
+   * Whether {@code n}, a {@code FLOOR} or a {@code CEIL} to the long lane, takes the default
+   * arm's last step by the scalar lanes of {@link VarkaConversionLowering#emitScalarToLong}
+   * ({@code wideConversionForm} resolving to {@code SCALAR}, below level 3 or at the unknown
+   * level) in place of {@code convertShape}'s Java loop, as far as the options say. The emission
+   * also needs a baked long lane count; the grouping weighs {@code weighedOptions}.
+   */
+  static boolean takesScalarLanes(VarkaEmitOptions options, RoundToIntegral n) {
+    return n.result() == LaneType.LONG && (options.convertsFallBack() || options.levelUnknown())
+        && VarkaConversionLowering.wideForm(options) == WideConversionForm.SCALAR;
+  }
+
+  /** {@link #takesScalarLanes(VarkaEmitOptions, RoundToIntegral)} for this emission's lanes. */
+  static boolean takesScalarLanes(Analysis analysis, RoundToIntegral n) {
+    return analysis.lanesOf(Lane.LONG) > 0 && takesScalarLanes(analysis.options, n);
   }
 
   /**
@@ -277,6 +295,11 @@ final class VarkaRoundingLowering {
     cb.aload(x);
     cb.invokevirtual(DOUBLE_VECTOR, "compare", Lane.DOUBLE.compareVV);
     cb.invokevirtual(DOUBLE_VECTOR, "blend", Lane.DOUBLE.blend);   // [r']
+    if (takesScalarLanes(analysis, n)) {
+      // x holds a double vector and is dead here, so the scalar lanes park r' in it.
+      VarkaConversionLowering.emitScalarToLong(cb, x, analysis);
+      return;
+    }
     VarkaVectorWalk.emitShapeConversion(cb, Lane.DOUBLE, Lane.LONG, analysis);
   }
 

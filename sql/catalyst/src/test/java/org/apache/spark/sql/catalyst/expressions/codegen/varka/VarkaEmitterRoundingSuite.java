@@ -774,19 +774,30 @@ public final class VarkaEmitterRoundingSuite {
       + "window and declines past it")
   void floorAndCeilMatchSpark() {
     double[] values = floorData();
-    // The whole-range arm is the run's options with the XOR split form: MAGIC is the default,
-    // so a configuration that names level 2 would otherwise make it the MAGIC arm, which
-    // declines the values past its window that this arm must answer.
+    // The whole-range arm is the run's options with the XOR split form: the default form is
+    // MAGIC at every long lane count but two, so a configuration that names level 2 would
+    // otherwise make it the MAGIC arm, which declines the values past its window that this arm
+    // must answer.
     VarkaEmitOptions defaultArm = VarkaMatrixRuns.BASE.withWideConversionForm(
         VarkaEmitOptions.WideConversionForm.XOR_SPLIT);
     VarkaEmitOptions magic = VarkaMatrixRuns.BASE.withUseAVX(2)
         .withWideConversionForm(VarkaEmitOptions.WideConversionForm.MAGIC);
+    // The default form at two long lanes is the scalar lanes (VARKA-796): the last step casts a
+    // lane at a time, at level 2 and at the unknown level, and answers the whole range as the
+    // XOR split's arm does. At four lanes the default is the MAGIC arm above.
+    VarkaEmitOptions twoLanes = VarkaMatrixRuns.BASE.withLanesOverride(2)
+        .withWideConversionForm(VarkaEmitOptions.WideConversionForm.AUTO);
+    List<VarkaEmitOptions> scalarArms = List.of(twoLanes.withUseAVX(2),
+        twoLanes.withUseAVX(VarkaEmitOptions.USE_AVX_UNKNOWN));
     for (String fn : List.of("floor", "ceil")) {
       VarkaVectorIR.RoundMode mode = fn.equals("floor")
           ? VarkaVectorIR.RoundMode.FLOOR : VarkaVectorIR.RoundMode.CEIL;
       for (boolean ansi : new boolean[] {false, true}) {
         checkFloorOrCeil(fn, mode, ansi, defaultArm, false, values);
         checkFloorOrCeil(fn, mode, ansi, magic, true, values);
+        for (VarkaEmitOptions scalar : scalarArms) {
+          checkFloorOrCeil(fn, mode, ansi, scalar, false, values);
+        }
       }
     }
   }

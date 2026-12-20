@@ -520,13 +520,15 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        {@link DecimalStore}. No other root reads it, so every shape without a decimal output
  *        emits the same bytes under either value.
  * @param wideConversionForm the form of {@code L2D}, and of {@code D2L} and {@code F2L}, where
- *        {@link #convertsFallBack()} holds: see {@link WideConversionForm}. {@code MAGIC} is the
- *        default (row 343, rule 4.4: the truncated magic {@code D2L} measures 1.7 times the
- *        assembly at 256 bits on the EPYC 7763); its forms hold only inside {@code |v| <= 2^51},
- *        under a guard that declines a batch past it. {@code SCALAR} (VARKA-796) is an arm kept
- *        to be measured: whole-range, a cast a lane for {@code D2L} and {@code F2L}, and the XOR
- *        split's form for {@code L2D}, so a {@code CAST(l AS DOUBLE)} result under it is the XOR
- *        split's.
+ *        {@link #convertsFallBack()} holds: see {@link WideConversionForm}. {@code AUTO} is the
+ *        default (VARKA-796): {@code SCALAR} at exactly two baked long lanes, where the truncated
+ *        magic runs as the Vector API's Java loop, and {@code MAGIC} otherwise. {@code MAGIC}
+ *        (row 343, rule 4.4: the truncated magic {@code D2L} measures 1.7 times the assembly at
+ *        256 bits on the EPYC 7763) holds only inside {@code |v| <= 2^51}, under a guard that
+ *        declines a batch past it. {@code SCALAR} is whole-range, a cast a lane for {@code D2L}
+ *        and {@code F2L}, and the XOR split's form for {@code L2D}, so a
+ *        {@code CAST(l AS DOUBLE)} result under it is the XOR split's. A {@code D2L} or
+ *        {@code F2L} that takes the scalar lanes is admitted at the unknown level too.
  * @param roundToOddByShifts how {@code L2F}'s form where {@link #convertsFallBack()} holds takes
  *        its sign and picks its arm ({@code VarkaConversionLowering}, VARKA-583). False, the
  *        default, by a logical shift and a negation for the sign and a subtraction, a shift and
@@ -962,9 +964,12 @@ public record VarkaEmitOptions(
    * {@link #MAGIC}, behind the same window (`VARKA-343.md` 2.3). {@link #SCALAR} (VARKA-796)
    * converts a {@code D2L} or {@code F2L} lane by lane, Java's own cast on each, whole-range and
    * with no guard, where the kernel bakes a long lane count and the assembly where it does not;
-   * its {@code L2D} is the XOR split's.
+   * its {@code L2D} is the XOR split's. {@link #AUTO}, the default (VARKA-796), is
+   * {@link #SCALAR} at exactly two baked long lanes and {@link #MAGIC} at any other count
+   * ({@code VarkaConversionLowering.wideForm}): the magic's truncated form runs as the Vector
+   * API's Java loop at two 64-bit lanes on x86, where the scalar lanes measure 73 times it.
    */
-  public enum WideConversionForm { SPLIT, MAGIC, XOR_SPLIT, SCALAR }
+  public enum WideConversionForm { SPLIT, MAGIC, XOR_SPLIT, SCALAR, AUTO }
 
   /**
    * The AVX2 forms of {@code L2F} ({@code VarkaConversionLowering}, VARKA-600), each Java's
@@ -1155,7 +1160,7 @@ public record VarkaEmitOptions(
           true, true, true, true,
           VarkaEmitBudget.CALL_SITE_BUDGET, VarkaEmitBudget.HEAVY_GROUP_OUTPUTS,
           true, true, true, true, true, true, true, 0, 0, 0, false, false, false, 0, false,
-          false, false, false, DecimalStore.REARRANGE, WideConversionForm.MAGIC, false,
+          false, false, false, DecimalStore.REARRANGE, WideConversionForm.AUTO, false,
           NarrowConversionForm.ROUND_TO_ODD, false, NarrowGroupStore.MASKED, FloatingFault.NONE,
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
           false, false, false, false, false,

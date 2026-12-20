@@ -24,6 +24,7 @@ import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
@@ -220,15 +221,15 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
 
   /**
    * Whether a session with these emit settings takes the bounded forms of {@code L2D} and
-   * {@code D2L} ({@code wideConversionForm=MAGIC}, the default since row 343's rule 4.4, below
-   * emit level 3): their guard declines a batch holding a value past {@code 2^51}, and this
-   * table's {@code l} and {@code w} reach past it in every batch, so the sections that cast them
-   * plan {@code WHOLE} and time the fallback (row 343, VARKA-343.md 10).
+   * {@code D2L} ({@code wideConversionForm} resolving to {@code MAGIC}, which the default does at
+   * every long lane count but two since row 343's rule 4.4, below emit level 3): their guard
+   * declines a batch holding a value past {@code 2^51}, and this table's {@code l} and {@code w}
+   * reach past it in every batch, so the sections that cast them plan {@code WHOLE} and time the
+   * fallback (row 343, VARKA-343.md 10). At two long lanes the default is the scalar lanes
+   * (VARKA-796), whole-range, so a {@code D2L} section fuses and runs its kernel.
    */
   static boolean takesBoundedForms(VarkaSessionEmit emit) {
-    VarkaEmitOptions options = VarkaColumnarToRowExec$.MODULE$.emitOptions(emit);
-    return options.convertsFallBack()
-        && options.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC;
+    return VarkaMatrixRuns.boundedForms(VarkaColumnarToRowExec$.MODULE$.emitOptions(emit));
   }
 
   /**
@@ -277,6 +278,17 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
       out.add(new Section("DOUBLE try_cast(w AS BIGINT)" + density,
           "SELECT try_cast(" + w + " AS BIGINT)" + from, Map.of(),
           fusesToBigint ? Fusion.WHOLE : Fusion.NONE, boundedCheck));
+      // The default form at two long lanes is the scalar lanes (VARKA-796), whole-range and with
+      // no window: these two are the sections that time it, beside the try_cast above. LEGACY
+      // casts w, whose NaN, infinities and values past the long saturate, and ANSI casts x,
+      // inside the long range, since Spark's ANSI cast raises on w; its guard is the range
+      // test of two double compares, whose masks 798 found slow at two lanes.
+      out.add(new Section("DOUBLE CAST(w AS BIGINT), LEGACY" + density,
+          "SELECT CAST(" + w + " AS BIGINT)" + from, legacy,
+          fusesToBigint ? Fusion.WHOLE : Fusion.NONE, boundedCheck));
+      out.add(new Section("DOUBLE CAST(x AS BIGINT), ANSI" + density,
+          "SELECT CAST(" + x + " AS BIGINT)" + from, ansi,
+          fusesToBigint ? Fusion.WHOLE : Fusion.NONE));
       out.add(new Section("DOUBLE CAST(x AS FLOAT)" + density,
           "SELECT CAST(" + x + " AS FLOAT)" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("DOUBLE filter coalesce(CAST(x AS BOOLEAN), false)" + density,

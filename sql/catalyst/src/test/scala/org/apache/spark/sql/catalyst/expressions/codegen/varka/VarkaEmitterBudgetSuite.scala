@@ -857,7 +857,11 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       assert(weight(f2l, avx2.withWideConversionForm(form)) ===
         VarkaConversionLowering.ASSEMBLY_CALLS + 1)
     }
-    assert(VarkaEmitBudget.weightOf(d2l) === VarkaConversionLowering.ASSEMBLY_CALLS)
+    // The defaults' form at four long lanes, where AUTO is the magic and the unknown level has no
+    // scalar lanes to take: the props() weight, the assembly's.
+    val four = VarkaEmitOptions.DEFAULTS.withLanesOverride(4)
+    assert(VarkaEmitBudget.weightOf(d2l, four, four.narrowConversionForm()) ===
+      VarkaConversionLowering.ASSEMBLY_CALLS)
     def ops(n: ConvertLane, options: VarkaEmitOptions): Int =
       vectorOps(emitMulti(Seq(n), 1, 0, options)._2)
     val rows = Seq(d2l -> magic, d2l -> avx2.withWideConversionForm(XOR_SPLIT),
@@ -926,6 +930,66 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       assert(emitted === assembly, s"the unbaked scalar form emits $emitted")
       val weight = VarkaLoopEmitter.runsForTest(java.util.List.of(n), options).get(0).get(0).ops()
       assert(weight === emitted, s"the conversion weighs $weight and emits $emitted lane ops")
+    }
+  }
+
+  test("AUTO is the scalar lanes at two long lanes and the magic at four, for a D2L, an F2L " +
+      "and the last step of a floor and a ceiling to bigint (VARKA-796)", PinsDefaults) {
+    import VarkaEmitOptions.WideConversionForm._
+    val auto = VarkaMatrix.base.withUseAVX(2).withWideConversionForm(AUTO)
+    val unknown = VarkaEmitOptions.DEFAULTS.withLanesOverride(2)
+    val d2l = new ConvertLane(new ColumnRef(0, LaneType.DOUBLE), LaneType.LONG)
+    val f2l = new ConvertLane(new ColumnRef(0, LaneType.FLOAT), LaneType.LONG)
+    def ops(n: VarkaVectorIR, options: VarkaEmitOptions): Int =
+      vectorOps(emitMulti(Seq(n), 1, 0, options)._2)
+    // The lane calls a level adds over level 3, where the one conversion is one call.
+    def emits(n: VarkaVectorIR, options: VarkaEmitOptions): Int =
+      ops(n, options) - ops(n, options.withUseAVX(3)) + 1
+    def weight(n: VarkaVectorIR, options: VarkaEmitOptions): Int =
+      VarkaEmitBudget.weightOf(n, options, options.narrowConversionForm())
+    for ((n, extra) <- Seq(d2l -> 0, f2l -> 1)) {
+      for (options <- Seq(auto.withLanesOverride(2), unknown)) {
+        assert(emits(n, options) === VarkaConversionLowering.scalarCalls(2) + extra,
+          s"${n.child.laneType} at two lanes, level ${options.useAVX}: ${emits(n, options)}")
+      }
+      for (lanes <- Seq(4, 8)) {
+        val options = auto.withLanesOverride(lanes)
+        assert(emits(n, options) === VarkaConversionLowering.TRUNCATED_MAGIC_CALLS + extra,
+          s"${n.child.laneType} at $lanes lanes: ${emits(n, options)}")
+        assert(weight(n, options) === emits(n, options), s"the weight at $lanes lanes")
+      }
+      // The grouping weighs the scalar lanes at SCALAR_WEIGHT_LANES, whatever the two lanes emit.
+      assert(weight(n, auto.withLanesOverride(2)) ===
+        VarkaConversionLowering.scalarCalls(VarkaEmitBudget.SCALAR_WEIGHT_LANES) + extra)
+    }
+    // A floor and a ceiling: the default arm's conversion is one call, and the scalar lanes'
+    // calls where the form is SCALAR, which an explicit one takes at every width, weighed at
+    // SCALAR_WEIGHT_LANES, as emitted at eight lanes; where no long lane count is baked it is
+    // still the one call, and weighs so.
+    val x = new ColumnRef(0, LaneType.DOUBLE)
+    for (mode <- Seq(RoundMode.FLOOR, RoundMode.CEIL)) {
+      val r = new RoundToIntegral(mode, x, LaneType.LONG)
+      val scalar = auto.withWideConversionForm(SCALAR)
+      val level3 = scalar.withUseAVX(3)
+      for (lanes <- Seq(2, 4, 8)) {
+        assert(emits(r, scalar.withLanesOverride(lanes)) === VarkaConversionLowering.scalarCalls(
+          lanes), s"$mode at $lanes lanes emits ${emits(r, scalar.withLanesOverride(lanes))}")
+        // AUTO is the scalar arm at two lanes and the magic arm at four and eight.
+        val resolved = auto.withWideConversionForm(if (lanes == 2) SCALAR else MAGIC)
+        assert(ops(r, auto.withLanesOverride(lanes)) === ops(r, resolved.withLanesOverride(lanes)),
+          s"$mode under AUTO at $lanes lanes")
+      }
+      assert(weight(r, scalar.withLanesOverride(8)) - weight(r, level3.withLanesOverride(8)) ===
+        VarkaConversionLowering.scalarCalls(VarkaEmitBudget.SCALAR_WEIGHT_LANES) - 1)
+      assert(weight(r, auto.withLanesOverride(4)) === 10, s"$mode takes the magic arm at four")
+      for (options <- Seq(scalar.withValidityByWidth(false), scalar.withLanesOverride(16))) {
+        assert(emits(r, options) === 1, s"the unbaked $mode emits ${emits(r, options)}")
+        val weighed = VarkaLoopEmitter.runsForTest(java.util.List.of(r), options).get(0).get(0)
+          .ops()
+        val atLevel3 = VarkaLoopEmitter.runsForTest(java.util.List.of(r),
+          options.withUseAVX(3)).get(0).get(0).ops()
+        assert(weighed === atLevel3, s"the unbaked $mode weighs $weighed, not $atLevel3")
+      }
     }
   }
 
