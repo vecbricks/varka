@@ -969,7 +969,7 @@ final class VarkaChronoCompiler {
       // IR node is a compile error here until it is classified as one that carries a day
       // interval (above) or one that does not.
       case VarkaVectorIR.ColumnRef _, VarkaVectorIR.DecimalColumn _,
-          VarkaVectorIR.DecimalWord _, LiteralSlot _, GuardedDay _,
+          VarkaVectorIR.DecimalWord _, VarkaVectorIR.DecimalPair _, LiteralSlot _, GuardedDay _,
           VarkaVectorIR.GuardedRange _,
           VarkaVectorIR.WidenLane _, VarkaVectorIR.NarrowLane _, VarkaVectorIR.ConvertLane _,
           VarkaVectorIR.ReinterpretLane _,

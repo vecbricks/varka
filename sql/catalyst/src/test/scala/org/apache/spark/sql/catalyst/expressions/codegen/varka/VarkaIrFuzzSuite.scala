@@ -1282,7 +1282,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     // milestone (VARKA-358); `VarkaMathExactSuite` and the coverage rows hold the node meanwhile.
     val missing = permitted -- seen - "NarrowLane" - "WidenLane" - "NullSafeEqual" -
       "BoolColumn" - "CondConst" - "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" -
-      "BoolOutput" - "DecimalColumn" - "DecimalWord" - "NullValue" - "WidenDecimal" - "MathUnary" -
+      "BoolOutput" - "DecimalColumn" - "DecimalWord" - "DecimalPair" - "NullValue" -
+      "WidenDecimal" - "MathUnary" -
       "Fma" - "FloatRemainder" - "TableLookup" - "RoundToIntegral" - "RoundToScale" -
       "InterleaveDecimal" - "CanonicalFloat" -
       "HashStep" - "CanonicalBits" - "ConvertLane" - "CrossLane" - "ReinterpretLane" -

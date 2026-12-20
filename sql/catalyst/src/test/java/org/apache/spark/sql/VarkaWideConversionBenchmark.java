@@ -66,9 +66,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  * the doubles being the column's longs converted, so on the same rungs: the assembly
  * ({@code wideConversionForm=XOR_SPLIT}, an exact form on every double), the truncated magic
  * ({@code MAGIC}, a few lane calls behind a guard that declines a batch past {@code 2^51}, so
- * it has no rate on the fourth rung) and a scalar loop of Java's cast. Part 343r's rule 4.4 is
- * read off it: the assembly within 1.5 times the magic, and the default flips to the magic only
- * if the ratio passes 1.3 at 256 bits.
+ * it has no rate on the fourth rung), the scalar lanes ({@code SCALAR}, VARKA-796: each lane
+ * read, cast by Java and inserted, inside the fused kernel, on every rung) and a standalone
+ * scalar loop of Java's cast. Part 343r's rule 4.4 is read off it: the assembly within 1.5 times
+ * the magic, and the default flips to the magic only if the ratio passes 1.3 at 256 bits.
  *
  * <p>On a host with AVX-512 the forms run as written only under {@code -XX:UseAVX=2}; the EPYC
  * 7763 runners have no AVX-512, so they need no flag:
@@ -113,11 +114,16 @@ public class VarkaWideConversionBenchmark extends VarkaBenchmarkBase {
       new Arm("cast(l AS float), scalar lanes", LaneType.FLOAT,
           AVX2.withNarrowConversionForm(NarrowConversionForm.SCALAR)));
 
-  /** The {@code D2L} section's arms: the assembly and the truncated magic. */
+  /**
+   * The {@code D2L} section's arms: the assembly, the truncated magic and the scalar lanes
+   * (VARKA-796), a read, Java's cast and an insert a lane inside the fused kernel.
+   */
   private static final List<Arm> D2L_ARMS = List.of(
       new Arm("cast(x AS bigint), the assembly", LaneType.LONG, AVX2),
       new Arm("cast(x AS bigint), the truncated magic", LaneType.LONG,
-          AVX2.withWideConversionForm(WideConversionForm.MAGIC)));
+          AVX2.withWideConversionForm(WideConversionForm.MAGIC)),
+      new Arm("cast(x AS bigint), scalar lanes", LaneType.LONG,
+          AVX2.withWideConversionForm(WideConversionForm.SCALAR)));
 
   private final AtomicInteger classCounter = new AtomicInteger(0);
 

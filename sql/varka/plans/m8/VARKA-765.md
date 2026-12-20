@@ -65,8 +65,8 @@ each results file.
 
 ### 3.4 What the run writes
 
-One `VarkaAcceleratorBenchmark-spark421-<arm>-jdk17-runner-<cpu>-results.txt` per arm and one
-summary; the template is `VarkaAcceleratorBenchmark-template-results.txt`.
+One `VarkaAcceleratorBenchmark-spark421-<arm>-r<k>-jdk17-runner-<cpu>-results.txt` per arm and
+launch (part 765d, section 11; 765a ran each arm once) and one summary; the template is `VarkaAcceleratorBenchmark-template-results.txt`.
 
 | column | what it is |
 |---|---|
@@ -267,3 +267,63 @@ Workflow `varka-accelerator-benchmark.yml`, `stop-after=run`, `expected-cpu="AMD
 `results/VARKA-765b-laptop-validation.txt` records a 200,000-row run of the four arms on the
 laptop: that the arms engage, that the A/A pair shows 0 differing rows, and which functions fall
 back. It checks the workflow's logic, not timing; no timing from it is evidence.
+
+## 11. Part 765d: the A/A check on medians, and the CPU retry
+
+**Why.** On an EPYC 7763 (run 50555378297) the stock-against-stock-aa control failed its
+3.0 ns/row bound twice: 10.7 on `exp` in attempt 2 and 8.8 on `expm1` in attempt 3. The signs were
+mixed: stock against stock-aa read 13.2 / 2.5, then 8.9 / 10.7 on `exp`, and 8.0 / 14.3, then
+13.3 / 22.1 on `expm1`. Neither arm is slower than the other by a constant, so this is variance
+between JVM launches, not drift. And on 20 December the 9V45 accelerator run 50555380819 was
+handed a Xeon 8573C, a Xeon 6975P-C, a 9V74 and others six times, which no rerun by hand can
+beat.
+
+### 11.1 Answer 29(a): change the method, not the bound (owner, 20 December 2026)
+
+Each arm was one `spark-submit`, so one launch was one reading. Now `run-all` takes `--launches N`
+(the workflow input `launches`, default 3) and runs N cycles of the four arms, in the order
+stock, stock-aa, gluten, comet, stock, stock-aa, ... Stock and its twin alternate, so a slow
+stretch of the machine falls on both. Each launch writes its own file,
+`VarkaAcceleratorBenchmark-spark421-<arm>-r<k>-jdk17-<slug>-results.txt`, with the per-pass trace
+as before; the first launch alone writes the per-row values the exactness step diffs (they do not
+change between launches).
+
+`summarize` takes each arm's launch files (`--stock 'stock-r*...'`, a pattern with a wildcard is
+expanded) and `--launches N`, and fails when an arm has another count of files. A cell is the
+median over the launches, so **the A/A check, the table, and so the comparison of Varka against
+Gluten and Comet, all read the same medians**: Gluten and Comet are launched as often as stock.
+A function missing from any launch is an error for the arm, not the median of the others;
+launches that disagree on `engaged` read `mixed`, and on the answer checksum fail the A/A
+answers check. The A/A section also prints each stock arm's largest spread (max minus min) over
+its launches, so the method's own noise is on the page. The spread is informational: the check
+fails only on the difference of the medians, and `launches` is capped at 5 for the job's
+180-minute timeout (a timeout is not retried: the retry reruns only a CPU mismatch). A function a
+plugin took in some launches only is listed as such and not as left to Spark.
+
+**The bound stays 3.0 ns/row** (5% for the haversine queries). No run of the new method exists
+yet, so there is no spread to argue for a change; the spread lines are what the first run reads.
+If a run's spread says 3.0 is wrong for medians of three, that is a report to the owner, not an
+edit.
+
+**Cost.** Twelve launches instead of four: eight more. A launch is a JVM start, three warm-up
+rounds of the nine queries and six interleaved pairs of each. It is not measured; the estimate is
+two to four minutes, so the run is about 16 to 32 minutes longer, against the job's 180-minute
+budget. If a Gluten or Comet launch took 10 minutes, three cycles would still end near 90 minutes
+and five near 150, inside the timeout, which is why 5 is the cap. The first run reads the real
+figure from the log's timestamps, and `launches=1` restores the one-launch cost.
+
+### 11.2 Answer 30(a): the CPU retry reaches the accelerator workflow
+
+`varka-bench-cpu-retry.yml` also starts on a finished run of "Varka accelerator benchmark", and
+`dev/varka_bench_cpu_retry.py` keeps, for each workflow file it reruns, the CPU-check step and the
+names of the jobs that run it. The accelerator's gate step, "Gate - record this machine", runs
+`dev/varka_datapath.sh` with `--expected-cpu`, which prints the same error annotation,
+`CPU mismatch! Expected '<cpu>' but got '<cpu>'`, so the accelerator needed no change: the tool
+recognises the failure the way it does `benchmark.yml`'s, as a failed first step of that name
+whose check run carries the annotation. Any other failure, the A/A check (a failed `Summarize`
+step) among them, a cancelled or timed-out job, or the gate failing without the annotation, is not
+rerun. The rerun carries the dispatch's inputs, `expected-cpu` included, and the cap is six
+attempts. The tool's selftest holds the four cases and the names this coupling reads from the two
+workflow files.
+
+765d built on `varka-765d`.

@@ -234,6 +234,7 @@ final class VarkaVectorWalk {
       }
       case DecimalColumn c -> emitDecimalLoad(cb, c, dense, analysis, s);
       case DecimalWord w -> emitDecimalWord(cb, w, dense, analysis, s);
+      case VarkaVectorIR.DecimalPair p -> throw Analysis.pairNotWalked(p);
       case VarkaVectorIR.NullValue n -> {
         // A broadcast zero, null on every lane: its word is all clear. Only the masked bodies
         // reach it, since a kernel holding one has no dense body (nullsFromValidInputs).
@@ -1029,7 +1030,7 @@ final class VarkaVectorWalk {
   private static void emitDecimalWord(CodeBuilder cb, DecimalWord w, boolean dense,
       Analysis analysis, Slots s) {
     Lane lane = Lane.LONG;
-    DecimalWord key = w.low();
+    VarkaVectorIR.DecimalPair key = w.pair();
     int[] tmp = s.decimalTmp.get(key);
     if (analysis.laneOf(w) != lane || analysis.lane != lane) {
       throw VarkaErrors.illegalState("a decimal word read in a " + analysis.lane
@@ -1047,7 +1048,9 @@ final class VarkaVectorWalk {
       emitDecimalSlotLoads(cb, s, w.ordinal(), tmp);
       emitRearrange(cb, tmp, s.decimalShuffle[0]);
       cb.astore(lo);
-      emitRearrange(cb, tmp, s.decimalShuffle[1]);
+      // A test plants the high word taken from the low word's rearrange (VarkaPairFaults).
+      emitRearrange(cb, tmp, s.decimalShuffle[
+          VarkaPairFaults.planted(VarkaPairFaults.Fault.HIGH_FROM_LOW_REARRANGE) ? 0 : 1]);
       cb.astore(hi);
       if (analysis.options.dropDecimalBound()) {
         // The fault injector dropDecimalBound leaves the digit check out (VARKA-348 3 item 1):
@@ -1055,7 +1058,7 @@ final class VarkaVectorWalk {
         // accumulator and its inventories are those of the sound kernel.
         emitWordCompare(cb, hi, "LT", Long.MIN_VALUE);
       } else {
-        DecimalWords bound = w.bound();
+        DecimalWords bound = VarkaPairFaults.checkBound(w.bound());
         DecimalWords negated = bound.negate();
         // v > B
         emitWordCompare(cb, hi, "GT", bound.hi());

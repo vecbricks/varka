@@ -418,6 +418,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
         // A long-lane leaf, which no range rule reads.
         case _: DecimalColumn =>
         case _: DecimalWord =>
+        case _: DecimalPair =>
         case _: LiteralSlot =>
         case _: WordConst =>
         // A product word of the long lane, which no range rule reads.
@@ -604,7 +605,8 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
       case x: ConvertLane => go(x.child(), armed)
       case x: ReinterpretLane => go(x.child(), armed)
       // A typed null reads nothing, so no row is declined on its account.
-      case _: ColumnRef | _: DecimalColumn | _: DecimalWord | _: LiteralSlot | _: NullValue => true
+      case _: ColumnRef | _: DecimalColumn | _: DecimalWord | _: DecimalPair |
+        _: LiteralSlot | _: NullValue => true
       case c: Cond => goCond(c, armed)
     }
     def goCond(c: Cond, armed: Boolean): Boolean = c match {

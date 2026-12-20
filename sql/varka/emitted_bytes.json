@@ -22956,6 +22956,10 @@
       "4" : "368f8a48951bbf7c",
       "16" : "8eab4475c75e1240"
     },
+    "wideConversionForm=SCALAR over useAVX=2" : {
+      "4" : "a33d7248051e7a7d",
+      "16" : "a4da607f729b37e3"
+    },
     "roundToOddByShifts=true over useAVX=2" : {
       "4" : "7abd762d98cb7437",
       "16" : "91639c7ffe9d43b9"
