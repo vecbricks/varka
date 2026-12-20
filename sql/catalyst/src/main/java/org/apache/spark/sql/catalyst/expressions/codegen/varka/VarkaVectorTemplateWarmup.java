@@ -779,7 +779,9 @@ final class VarkaVectorTemplateWarmup {
             + longWordMask(s, acc)
             // A BIGINT conversion to FLOAT below level 3 (VARKA-343 343b1): the rounding to
             // odd's scalar subtractions, and the windowed form's OR over the lanes.
-            + a.sub(4L).lane(0) + a.reduceLanes(VectorOperators.OR);
+            + a.sub(4L).lane(0) + a.reduceLanes(VectorOperators.OR)
+            // The scalar D2L form (VARKA-796): a lane inserted into a zero long vector.
+            + a.withLane(1, 3L).lane(1);
         a.intoMemorySegment(seg, 128, ByteOrder.LITTLE_ENDIAN);
         a.intoMemorySegment(seg, 256, ByteOrder.LITTLE_ENDIAN, tail);
         acc += LongVector.fromMemorySegment(s, seg, 128, ByteOrder.LITTLE_ENDIAN).lane(0)

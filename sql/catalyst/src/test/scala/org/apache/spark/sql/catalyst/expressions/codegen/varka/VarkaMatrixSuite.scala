@@ -68,7 +68,8 @@ class VarkaMatrixSuite extends SparkFunSuite with VarkaTestWatchdog {
     // wideConversionForm, roundToOddByShifts and narrowConversionForm are read.
     val levels = VarkaMatrix.configurations.filter(_.startsWith("useAVX="))
     assert(levels === Seq("useAVX=2", "useAVX=3", "useAVX=2,wideConversionForm=SPLIT",
-      "useAVX=2,wideConversionForm=XOR_SPLIT", "useAVX=2,roundToOddByShifts=true",
+      "useAVX=2,wideConversionForm=XOR_SPLIT", "useAVX=2,wideConversionForm=SCALAR",
+      "useAVX=2,roundToOddByShifts=true",
       "useAVX=2,narrowConversionForm=WINDOWED", "useAVX=2,narrowConversionForm=SCALAR"))
     val configs = VarkaMatrix.configurations
     assert(configs.distinct === configs)

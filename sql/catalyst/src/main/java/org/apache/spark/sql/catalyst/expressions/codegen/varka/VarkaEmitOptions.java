@@ -523,7 +523,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        {@link #convertsFallBack()} holds: see {@link WideConversionForm}. {@code MAGIC} is the
  *        default (row 343, rule 4.4: the truncated magic {@code D2L} measures 1.7 times the
  *        assembly at 256 bits on the EPYC 7763); its forms hold only inside {@code |v| <= 2^51},
- *        under a guard that declines a batch past it.
+ *        under a guard that declines a batch past it. {@code SCALAR} (VARKA-796) is an arm kept
+ *        to be measured: whole-range, a cast a lane for {@code D2L} and {@code F2L}, and the XOR
+ *        split's form for {@code L2D}, so a {@code CAST(l AS DOUBLE)} result under it is the XOR
+ *        split's.
  * @param roundToOddByShifts how {@code L2F}'s form where {@link #convertsFallBack()} holds takes
  *        its sign and picks its arm ({@code VarkaConversionLowering}, VARKA-583). False, the
  *        default, by a logical shift and a negation for the sign and a subtraction, a shift and
@@ -956,9 +959,12 @@ public record VarkaEmitOptions(
    * batch past it. The two the default does not take are arms kept to be measured against it.
    * The option also picks {@code D2L}'s and {@code F2L}'s form: the integer assembled from the
    * bits under {@link #SPLIT} and {@link #XOR_SPLIT}, whole-range, and the truncated magic under
-   * {@link #MAGIC}, behind the same window (`VARKA-343.md` 2.3).
+   * {@link #MAGIC}, behind the same window (`VARKA-343.md` 2.3). {@link #SCALAR} (VARKA-796)
+   * converts a {@code D2L} or {@code F2L} lane by lane, Java's own cast on each, whole-range and
+   * with no guard, where the kernel bakes a long lane count and the assembly where it does not;
+   * its {@code L2D} is the XOR split's.
    */
-  public enum WideConversionForm { SPLIT, MAGIC, XOR_SPLIT }
+  public enum WideConversionForm { SPLIT, MAGIC, XOR_SPLIT, SCALAR }
 
   /**
    * The AVX2 forms of {@code L2F} ({@code VarkaConversionLowering}, VARKA-600), each Java's
