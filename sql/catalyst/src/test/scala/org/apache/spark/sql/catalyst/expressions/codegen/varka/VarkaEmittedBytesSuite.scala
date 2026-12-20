@@ -1097,16 +1097,20 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
     // Level 3 keys apart from the unknown level by the BIGINT conversions to and from the
     // floating lanes it admits. The oracle holds such rows (VARKA-343, part 343L), which the
     // unknown level records as refused, so the two emit the same bytes over the shapes both
-    // admit, and only there.
+    // admit, and only there. The default wide form, AUTO (VARKA-796), also converts a D2L or
+    // F2L in scalar lanes at the unknown level at two long lanes, where level 3 converts in one
+    // instruction; the defaults' arm runs those bytes, so the comparison pins the unknown level
+    // to MAGIC, at which it refuses them as before.
+    val unknown = (o: VarkaEmitOptions) => o.withUseAVX(VarkaEmitOptions.USE_AVX_UNKNOWN)
+      .withWideConversionForm(VarkaEmitOptions.WideConversionForm.MAGIC)
     def bothAdmit(roots: Seq[VarkaVectorIR]): Boolean =
-      Seq(VarkaMatrix.base.withUseAVX(3),
-        VarkaMatrix.base.withUseAVX(VarkaEmitOptions.USE_AVX_UNKNOWN)).forall(o =>
+      Seq(VarkaMatrix.base.withUseAVX(3), unknown(VarkaMatrix.base)).forall(o =>
         VarkaKernelPlan.refusalOf(roots.asJava, o).isEmpty)
     assert(coverage.exists(r => !bothAdmit(r.roots)),
       "no coverage row is refused at the unknown level alone, so the narrowing is moot")
     widths.foreach { w =>
       assert(armDigest(_.withUseAVX(3), w, admits = bothAdmit) ===
-        armDigest(_.withUseAVX(VarkaEmitOptions.USE_AVX_UNKNOWN), w, admits = bothAdmit),
+        armDigest(unknown, w, admits = bothAdmit),
         s"useAVX=3 emits other bytes than the unknown level at $w lanes")
     }
   }
