@@ -180,6 +180,5 @@ are committed beside it. The figure scripts read these files and stop when a tot
   Sun Studio 11 *Numerical Computation Guide*, Appendix D
   (https://docs.oracle.com/cd/E19422-01/819-3693/ncg_goldberg.html): D.3.2 Relative Error and Ulps,
   D.3.5 Exactly Rounded Operations, D.4.1.4 Operations, D.4.3 NaNs, D.5.2 Languages and Compilers
-  and D.7 Summary. Jean-Michel Muller and others, *Handbook of Floating-Point Arithmetic*, second
-  edition (Springer, 2018, https://doi.org/10.1007/978-3-319-76526-6): 2.6 Lost and Preserved
-  Properties of Real Arithmetic, and 4.2 Exact Operations.
+  and D.7 Summary. [OWED: the *Handbook of Floating-Point Arithmetic*'s sections, which the owner
+  picks: 2.11's 2.6.1 is not a section of the second edition.]

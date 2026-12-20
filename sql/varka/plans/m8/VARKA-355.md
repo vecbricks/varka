@@ -334,7 +334,7 @@ against it, no JVM run. `census.tsv` changed at `55d83b22a2f` (row 774's sin, co
 notes, no status), so the totals and per-type counts are unchanged: 605 names, 28 operators,
 180 entries in scope, 696 of 877 pairs, 106 legal casts, int 77 of 92, `TIMESTAMP_NTZ` 49 of 53,
 `DECIMAL` 29 of 66. Figures 70 to 74 re-rendered byte-identical; `dev/varka_quote_check.py` on the
-post: 0 orphans. Filled: the reading list (step 6, below) and the haversine post's link, by its
+post: 0 orphans. Filled: Goldberg's six sections (step 6, below) and the haversine post's link, by its
 path as the two sibling posts are, so this post merges after #2297. Still owed: the census
 freeze's final counts and the 7763 `MathSurface` rerun after part 774e. The fuzz count is
 filled from `results/VARKA-355-nightly-fuzz-record.txt`, the budget lines of 65 of the 67 passing
@@ -393,16 +393,17 @@ fontTools, absent here, so none was drawn. Figures 73 and 74 are not in the post
 counts, the fuzz record, a `MathSurface` rerun with `exp`, the haversine address, the pointers)
 are for the owner's edit.
 
-*The pointers (step 6).* Read on 20 December 2026; seven of the eight hold, one is renumbered.
-Goldberg: the six numbers are headings of the Sun Studio 11 *Numerical Computation Guide*'s
-reprint (docs.oracle.com/cd/E19422-01/819-3693/ncg_goldberg.html, fetched and searched for each
-heading): D.3.2 Relative Error and Ulps, D.3.5 Exactly Rounded Operations, D.4.1.4 Operations,
-D.4.3 NaNs, D.5.2 Languages and Compilers, D.7 Summary. Oracle's other copies of the appendix
-(816-2464, 806-3568) carry no section numbers, so the post names this edition and its address.
-Handbook: the second edition's front matter (ISBN 978-3-319-76526-6, the publisher's sample PDF,
-contents pages v and vi) lists 4.2 Exact Operations (page 100) and 2.6 Lost and Preserved
-Properties of Real Arithmetic (page 40), which has no subsection, so 2.11's "2.6.1" is cited as
-2.6; the first edition's numbering was not read.
+*The pointers (step 6).* Read on 20 December 2026. Goldberg's six hold: they are headings of
+the Sun Studio 11 *Numerical Computation Guide*'s reprint
+(docs.oracle.com/cd/E19422-01/819-3693/ncg_goldberg.html, fetched and searched for each heading):
+D.3.2 Relative Error and Ulps, D.3.5 Exactly Rounded Operations, D.4.1.4 Operations, D.4.3 NaNs,
+D.5.2 Languages and Compilers, D.7 Summary. Oracle's other copies of the appendix (816-2464,
+806-3568) carry no section numbers, so the post names this edition and its address. The
+Handbook's two are not cited: the second edition's front matter (ISBN 978-3-319-76526-6, the
+publisher's sample PDF, contents pages v and vi) has 4.2 Exact Operations but no 2.6.1 (its 2.6,
+Lost and Preserved Properties of Real Arithmetic, has no subsection), so 2.11's numbers are
+likely the first edition's (2010), whose contents could not be read here. The post keeps an
+owed mark for the owner (section 10).
 
 ## 10. Questions for the owner
 
