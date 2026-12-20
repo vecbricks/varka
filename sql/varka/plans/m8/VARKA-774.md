@@ -606,13 +606,19 @@ whose feature list it could not read, which therefore keeps the port: the owner'
 keep their default `true`; AVX-512 hosts and Arm are unchanged. The gate is one predicate,
 `VarkaMathCompiler.intelSinCosPays`, read in `flagged`.
 
+**At the session's level.** On the laptop forced to `-XX:UseAVX=2 -XX:MaxVectorSize=32`, with the
+benchmark's port arms set to `withUseAVX(2)` for the run (an edit not committed), the sin and cos
+port read 70.2 and 57.0 ns a row in two JVMs against Spark's 53.5 and 53.2: 0.8 and 0.9 times
+Spark's speed, so the loss holds at the level an AVX2 session resolves to, not only at the
+unknown level the committed arms use.
+
 **What moves.** The ports were the one builder of a `TableLookup` in a compiled kernel, so below
 level 3 no kernel the compiler builds holds one. The matrix still keys level 0 apart from level 2
 (`VarkaMatrixRuns.emissionKey`'s `NO_GATHER_USE_AVX` class is kept, and with it the matrix's
 `useAVX=0` configuration): the emitter still reads the level for a `TableLookup`, and
 `VarkaEmittedBytesSuite` emits the oracle's rows, compiled once at the defaults' unknown level
-where the port is built, at each arm's level, so at 16 lanes level 0 loads a lane at a time where
-level 2 gathers. A first build of this part folded the class away and that suite failed
+where the port is built, at each arm's level; the likely difference, not confirmed by a dump, is
+that at 16 lanes level 0 reads the table a lane at a time where level 2 gathers. A first build of this part folded the class away and that suite failed
 (20 December 2026, `useAVX=0 at 16 lanes`); keeping it changes no matrix file.
 `VarkaTableLookup.gatherPays` keeps its AVX2 rule for a hand-built `TableLookup`.
 `VarkaHaversineBenchmark`'s port arms keep the defaults' unknown level, so they measure the port
