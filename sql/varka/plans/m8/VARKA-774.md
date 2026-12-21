@@ -629,3 +629,30 @@ measure the port's own cost, unchanged.
 Tests: `VarkaMathCompilerSuite.sinAndCosKeepTheCallBelowAvx512` (levels 0, 1 and 2 keep the call,
 level 3 and the unknown level take the port, the flag off keeps the call at every level, with and
 without `mathPortDispatch`).
+
+### Part 774e: the haversine runs on master
+
+*21 December 2026.* `VarkaHaversineBenchmark` on master `f96bd8bb7d6`, after part 774e (#2298),
+JDK 25, 512 passes over 8192 rows, best of the timed passes, in ns a row:
+
+| Run | Width | Data | Spark | `stripCalls`, `atan2` the port | `stripCalls`, `atan2` the call | Intel `sin` and `cos` port (ungated) |
+|---|---|---|---|---|---|---|
+| EPYC 7763, `-774e` | 256 | world | 90.2 | 49.8 (1.81x) | 56.5 | 118.5 (0.76x) |
+| EPYC 7763, `-774e` | 256 | nearby | 81.7 | 49.8 (1.64x) | 49.6 | 105.6 (0.77x) |
+| EPYC 7763, `-774e-2` | 256 | world | 89.5 | 67.6 (1.32x) | 56.7 | 116.9 (0.77x) |
+| EPYC 7763, `-774e-2` | 256 | nearby | 81.6 | 50.1 (1.63x) | 49.6 | 105.7 (0.77x) |
+| EPYC 7763, `-128bit-774e` | 128 | world | 90.1 | - | 56.1 | - |
+| EPYC 7763, `-128bit-774e` | 128 | nearby | 81.6 | - | 51.8 | 284.3 (0.29x) |
+| Arm, `-774e` | 128 | world | 83.2 | 57.3 (1.45x) | 64.5 | - |
+| Arm, `-774e` | 128 | nearby | 63.3 | 47.6 (1.33x) | 44.6 | - |
+
+The files are `sql/catalyst/benchmarks/VarkaHaversineBenchmark-jdk25-runner-<run>-results.txt`
+with their provenance. Every kernel arm answers Spark's bits on all 8192 rows of both data sets.
+
+* The Intel port, which the benchmark's arms build ungated, still loses on the EPYC 7763 (0.76x
+  to 0.77x at 256 bits): part 774e's gate keeps it off below AVX-512, and these runs confirm it.
+* `-774e-2`'s world arm with the `atan2` port reads 283 ms best against 209 ms in `-774e`, with an
+  average of 1329 ms: one unsteady run, not a change of code (the same commit, the nearby data
+  steady at 50.1). The haversine post's 1.76x was measured before part 774e; `-774e` reads 1.81x.
+* A second 128-bit run was dispatched and landed on other CPUs five times (an EPYC 9V74 last);
+  one 128-bit run is recorded.
