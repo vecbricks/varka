@@ -341,6 +341,19 @@ public final class VarkaKernelPlan {
       + "DOUBLE it read 0.84 and 0.53 times the row path (VARKA-796)";
 
   /**
+   * The refusal of {@code floor} and {@code ceil} of a {@code FLOAT} or {@code DOUBLE}, the answer
+   * a {@code BIGINT}, at two long lanes (VARKA-796): the rint arm's compares and blends are masks
+   * of the double lane, and the ANSI form guards its range with more of them. The 128-bit run of
+   * part 796b read the {@code DOUBLE} form at 0.8 and 0.9 times the row path under LEGACY and 0.2
+   * under ANSI. The {@code INT} and {@code BIGINT} forms do not decline.
+   */
+  public static final String TWO_LANE_FLOOR_CEIL_REASON = "floor or ceil of a floating value to "
+      + "BIGINT, on an x86 host whose 64-bit species have two lanes or fewer: its rounding is "
+      + "compares and blends of double-lane masks, and under ANSI its range guard is more of "
+      + "them, which C2 does not lower there, and it read 0.8 to 0.9 times the row path under "
+      + "LEGACY and 0.2 times under ANSI (VARKA-796)";
+
+  /**
    * The refusal of {@code dt / x}, a day-time interval divided by a {@code DOUBLE}, at emit level
    * 3 and two long lanes (VARKA-798): its long-lane assembly is compares and blends.
    */

@@ -651,6 +651,34 @@ which under `AUTO` now end in the scalar lanes at the default's unknown level at
 and 2); and the ANSI cast of a `FLOAT` above. A section of that run that loses is declined at two lanes the
 same way.
 
+**Item 3, the floor and ceil run (21 December 2026).** `VarkaRoundingBaselineBenchmark` at 128 bits
+on the 7763, `benchmark.yml` run 50897198784 (the pull request's head `b45a926e6b8`,
+`-XX:MaxVectorSize=16`), best times in ms, row path against Varka, the committed pair
+`sql/core/benchmarks/VarkaRoundingBaselineBenchmark-jdk25-runner-epyc7763-128bit-796b-results.txt`
+and `-provenance.txt` (the file before the decline; the decline's rerun is a new pair):
+
+| section | no nulls | | one in ten null | |
+| :--- | ---: | ---: | ---: | ---: |
+| `DOUBLE floor(x)`, LEGACY | 81 to 97 | 0.8X | 80 to 87 | 0.9X |
+| `DOUBLE ceil(x)`, LEGACY | 78 to 97 | 0.8X | 80 to 88 | 0.9X |
+| `DOUBLE floor(x)`, ANSI | 82 to 379 | 0.2X | 82 to 418 | 0.2X |
+| `DOUBLE ceil(x)`, ANSI | 80 to 370 | 0.2X | 80 to 414 | 0.2X |
+| `DOUBLE floor(xw)` and `ceil(xw)`, LEGACY | 82 to 94 | 0.9X | 80 to 88 | 0.9X |
+| `DOUBLE floor(xwf)` and `ceil(xwf)`, ANSI | 82 to 372 | 0.2X | 82 to 419 | 0.2X |
+| `INT floor(i)`, LEGACY and ANSI | 79 to 18 and 17 | 4.4X, 4.6X | 80 to 12 and 82 to 11 | 6.9X, 7.2X |
+
+The bar missed (1.0X or better against the row path): **declined at two lanes in this part**, by
+`declinesTwoLaneChecks` in `VarkaRoundingCompiler.floorOrCeil`, under
+`TWO_LANE_FLOOR_CEIL_REASON`, in both modes and for a `FLOAT` operand as well as a `DOUBLE`, which
+the analyzer widens to the double lane (the same finding as `time_from_seconds`'s). The causes the
+sheet already names: the compares and blends on double masks of the rint arm (10.1(c)), and under
+ANSI the range guard on double masks. `INT floor(i)`, read 4.4X to 7.2X, and `BIGINT` keep fusing;
+`rint(x)`, read 0.9X dense and 1.0X with nulls, is not the bar's and keeps fusing.
+The benchmark lists `floor` and `ceil` over `x`, `xw` and `xwf` as fusing only where the session
+does not decline two-lane checks. A 128-bit rerun on the new head is owed; it should read about
+1.0X, the row path on both arms. Section 10.5's rows 3 and 5 hold as written for the emitter, which
+the decline does not touch; they no longer describe a default two-lane session's kernel.
+
 **Adapted from the sheet.**
 - The ANSI benchmark section casts `x`, not `w`: Spark's ANSI cast raises on `w`'s NaN, infinities
   and values past the long.
