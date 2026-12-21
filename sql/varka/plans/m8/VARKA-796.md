@@ -620,11 +620,9 @@ the rounding lowering and needs a full-strength read of the shape key (my judgem
 
 ### 10.9 Outcome: 796b built on `varka-796b`
 
-Built the owner's option A (answer 28(a)): `wideConversionForm` gains `AUTO` as its default, which
-`VarkaConversionLowering.wideForm(options)` resolves to `SCALAR` at exactly two baked long lanes
-and to `MAGIC` otherwise. It reads the options only (`Lane.emitLanes`), as `takesIntForm` does, so
-`Analysis` is unchanged. `conversionRefusal` skips a `D2L` or `F2L` that takes the scalar lanes,
-at the unknown level too; `L2D` and `L2F` stay refused there.
+Built option A as decided above, in `VarkaConversionLowering.wideForm(options)`, which reads the
+options only (`Lane.emitLanes`), so `Analysis` is unchanged and `validityByWidth=false`, which bakes
+no width, keeps `MAGIC`; `L2D` and `L2F` stay refused at the unknown level.
 
 **The hold.** More `D2L` kernels fuse at two lanes, the ANSI and TRY casts among them, whose
 guards use masks. 796a's benchmark had no guarded cast, so the default must not flip on master
