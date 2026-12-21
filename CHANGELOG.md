@@ -39,18 +39,18 @@ withdrawn, and the close with the rows it waits on ([CLOSE: recount with
   `dt * x`, `dt / x` and `dt / f` over day-time intervals, the bitwise family, null-safe
   equality, the choice shapes, `IS NULL` over a predicate, `hash` and `xxhash64` over a decimal
   of 18 digits or fewer, a fused `COUNT(*)`, and the pi query as the demonstration.
-* **Wrong answers found before they merged.** A decimal scale-down that ignored a NULL in
-  magnitude words its limbs never read (row 363), the double rule that raised under ANSI where
-  Spark answers (364a0), a constant log base evaluated with no guard (row 358), and three wrong
-  answers from C2-compiled kernels on a hosted runner (rows 396 and 491) [CLOSE: check each
-  against its row: found by review on a branch, or shipped and fixed].
+* **Wrong answers found and fixed.** Three found by review before they merged: a decimal
+  scale-down that ignored a NULL in magnitude words its limbs never read (row 363), the double
+  rule that raised under ANSI where Spark answers (364a0) and a constant log base evaluated with
+  no guard (row 358). Three more shipped: wrong answers from C2-compiled kernels on a hosted
+  runner, found by the nightly fuzz after the merge (row 396) and fixed by row 491.
 * **Against stock Spark 4.3.0.** The README's chain results are re-measured against stock 4.3.0,
   the newest feature release, on GitHub runners (row 552, #2269); the two date and `TIME` surface
   tables still quote the laptop files against stock 4.2.0, a named gap that is `m10/SCOPE.md`
   item 148.
 * **CI cost cut.** An option matrix scoped to what a change reaches, a terminal verdict for the
   matrix run, superseded runs cancelled, and the benchmark runner retried on the wrong CPU
-  [CLOSE: check rows 722, 745, 792 and the benchmark rows].
+  (rows 792, 722, 745 and 591).
 * **[CLOSE: n] posts.** [Your sin() depends on your JDK and your instruction set](https://vecbricks.github.io/your-sin-depends-on-your-jdk/)
   (9 November), [Eight lanes at once: where a fused math port wins](https://vecbricks.github.io/eight-lanes-at-once/)
   (11 December), [Faster Spark math with the same answers](https://vecbricks.github.io/faster-spark-math-same-answers/)

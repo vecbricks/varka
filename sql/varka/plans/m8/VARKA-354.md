@@ -492,12 +492,14 @@ Counts: 2 items met (1, 2), 5 met in part (3, 4, 5, 6, 8), 1 open (7, the post).
    ANSI error-class comparison on every new type, **Done**. Left: the floating-to-decimal answer
    held to `Double.toString` and the decimal casts' ANSI range rule belong to rows 364 and 366
    (milestone 9), and the rounding band 346 declines (`round`, `bround`, `truncate` over `FLOAT` and
-   `DOUBLE`) is `m10/SCOPE.md` item 97. [CLOSE: check against `VARKA-346.md` and `VARKA-364.md`
-   that no edge clause beyond these is open.]
+   `DOUBLE`) is `m10/SCOPE.md` item 97. Also left: the floating remainder past a quotient of
+   2^53, declined by name (item 141), and part 346p2, the remainder's SMT claim, which is not a
+   gate.
 5. **Met in part.** The math family is exact by default: rows 345 (the per-lane calls and ports,
    `log1p`), 356 (`atan2`), 357 (the hyperbolic functions), 747 to 751 (`asin`, `acos`, `atan`,
    `atan2`, `hypot`, the defaults chosen by the EPYC runs) are **Done**, and `docs/sql-varka.md`
-   names twenty-six fused functions [CLOSE: check against the plan's 27 entries]. Row 774's
+   names twenty-six fused functions (the plan's 27 entries count `log` twice: its one-argument
+   form and `log(b, x)`). Row 774's
    `sin` and `cos` ports are merged (774a1 to 774e, #2298 the last, 20 December) and are on by
    default only at AVX-512 or an unknown level; row 774 stays **Started** for the haversine and
    math-surface reruns [CLOSE: row 774 **Done**, or the reruns named as owed]. Left: the opt-in
@@ -552,8 +554,9 @@ Read on 21 December 2026. The stale statements found, and what the draft did:
   strings as keys, grouped aggregation", still counts decimals as milestone 10's although milestone
   8 built them: **left for the owner** (the milestone's scope is his).
 * `README.md`, Milestone 7 bullet: "closed on 17 October 2026"; `CHANGELOG.md`'s heading reads 2 to
-  18 October and the `varka-m7` tag's commit is dated 18 October (+0200). **Left**, [CLOSE: check
-  which date the tag message gives].
+  18 October and the `varka-m7` tag's commit is dated 18 October (+0200). **Fixed**: the
+  tag message gives "2 to 18 October 2026" and the tag was made on 18 October, so the README
+  bullet now reads 18 October.
 * `README.md`, the opening paragraph and the "Benchmarks" tables: the paragraph's "coverage is
   uneven" and the tables' "milestone 7 build" are dated or intended (row 553's gap, item 148);
   **left**. A dated census figure could go in the paragraph: [CLOSE: regenerate].
