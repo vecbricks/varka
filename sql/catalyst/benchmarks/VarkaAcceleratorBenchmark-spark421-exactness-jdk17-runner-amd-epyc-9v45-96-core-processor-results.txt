@@ -1,0 +1,32 @@
+benchmark:     VarkaAcceleratorBenchmark exactness
+reference:     the stock arm's per-row results, joined on id
+differs:       the raw bits (doubleToRawLongBits) differ; NaN equals NaN; a null
+               matches only a null; a row one side lacks differs
+max_ulps:      the largest distance in ulps over rows where both are numbers
+non_numeric:   differing rows with no distance (a NaN, a null or a missing side)
+
+function        arm            rows  differing  non_numeric  max_ulps
+sinh            stock-aa   20000000          0            0  0
+sinh            gluten     20000000      20000            0  1
+sinh            comet      20000000      20000            0  1
+cosh            stock-aa   20000000          0            0  0
+cosh            gluten     20000000    1700000            0  1
+cosh            comet      20000000    1700000            0  1
+tanh            stock-aa   20000000          0            0  0
+tanh            gluten     20000000      20000            0  2
+tanh            comet      20000000      20000            0  2
+exp             stock-aa   20000000          0            0  0
+exp             gluten     20000000    1855000            0  1
+exp             comet      20000000    1855000            0  1
+expm1           stock-aa   20000000          0            0  0
+expm1           gluten     20000000      10000            0  1
+expm1           comet      20000000      10000            0  1
+composition     stock-aa   20000000          0            0  0
+composition     gluten     20000000     965000            0  8192
+composition     comet      20000000     965000            0  8192
+haversine-world stock-aa   20000000          0            0  0
+haversine-world gluten     20000000    2982347            0  99
+haversine-world comet      20000000    2982347            0  99
+haversine-near  stock-aa   20000000          0            0  0
+haversine-near  gluten     20000000    4327957            0  5
+haversine-near  comet      20000000    4327957            0  5

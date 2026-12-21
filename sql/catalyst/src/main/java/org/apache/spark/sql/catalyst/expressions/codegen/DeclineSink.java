@@ -135,8 +135,8 @@ final class DeclineSink {
    * day-time interval cast to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms
    * of VARKA-798 ({@code signum} of a {@code DOUBLE}, a range guard on a {@code DOUBLE} lane: the
    * ANSI cast of a {@code DOUBLE} to {@code INT}, a year-month interval multiplied by a
-   * {@code DOUBLE}) decline on a host whose 64-bit species have two lanes
-   * ({@link #declinesTwoLaneChecks}).
+   * {@code DOUBLE}, and at emit level 3 a day-time interval divided by one) decline on a host
+   * whose 64-bit species have two lanes ({@link #declinesTwoLaneChecks}).
    */
   DeclineSink(Seq<Attribute> childOutput, VarkaEmitOptions options, VarkaAdmission admission) {
     this.childOutput = childOutput;
@@ -179,10 +179,11 @@ final class DeclineSink {
    * TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision (VARKA-709) and a day-time
    * interval cast to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms of VARKA-798
    * ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE} to {@code INT}, {@code
-   * ym * x}) on an x86 host whose 64-bit species have two lanes or fewer (VARKA-104, the setting
-   * row 503 keys its filter refusal on). A check's overflow test is a long-lane mask, which C2 does
-   * not lower there, so the kernel would run the Vector API's Java fallback; a wrapping operation,
-   * a check the range lattice took off and the bit operations make no such mask and stay fused.
+   * ym * x}, and {@code dt / x} at emit level 3) on an x86 host whose 64-bit species have two
+   * lanes or fewer (VARKA-104, the setting row 503 keys its filter refusal on).
+   * A check's overflow test is a long-lane mask, which C2 does not lower there, so the kernel
+   * would run the Vector API's Java fallback; a wrapping operation, a check the range lattice took
+   * off and the bit operations make no such mask and stay fused.
    */
   boolean declinesTwoLaneChecks() {
     return declinesTwoLaneChecks;

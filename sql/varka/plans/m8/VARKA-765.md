@@ -353,3 +353,41 @@ median method and the CPU retry are 765d's.
 comparison quotes, the 7763 and the 9V45; a failure there is a report to the owner, not an edit.
 
 765e built on `varka-765e`.
+
+## 13. The runs under 765e's defaults, 21 December 2026
+
+Two dispatches of the workflow at its defaults (20,000,000 rows, twelve rounds, one launch,
+`stop-after=run`), both status PASS, committed as the run's own files plus one provenance file each
+(`VarkaAcceleratorBenchmark-spark421-jdk17-runner-epyc7763-provenance.txt` and `...-epyc9v45-...`):
+
+- EPYC 7763: run 50645737583, attempt 3, master `99f18a46bb4`. A/A largest difference of the
+  medians 1.131 ns/row (`exp`).
+- EPYC 9V45: run 50696556121, attempt 2, master `f96bd8bb7d6`. A/A largest difference 1.524 ns/row
+  (`haversine-near`).
+
+Both read the stock arm as the reference; the Varka column is the marked placeholder, since no
+VarkaHyperbolicPortBenchmark or VarkaHaversineBenchmark file was named. Cost in ns/row, medians:
+
+| function | 7763 stock | 7763 stock-aa | 7763 gluten | 7763 comet | 9V45 stock | 9V45 stock-aa | 9V45 gluten | 9V45 comet |
+|---|---|---|---|---|---|---|---|---|
+| sinh | 30.677 | 31.241 | 9.601 | 7.996 | 20.642 | 19.996 | 5.960 | 4.109 |
+| cosh | 25.993 | 25.906 | 6.023 | 3.813 | 16.908 | 17.237 | 3.708 | 2.197 |
+| tanh | 31.602 | 30.833 | 9.717 | 7.366 | 20.787 | 20.566 | 5.396 | 3.852 |
+| exp | 6.045 | 7.176 | 4.625 | 1.490 | 2.721 | 3.674 | 3.401 | 1.403 |
+| expm1 | 14.425 | 14.090 | 7.207 | 4.681 | 6.168 | 6.948 | 4.506 | 2.797 |
+| composition | 88.240 | 88.326 | 22.087 | 19.885 | 60.089 | 61.187 | 13.010 | 10.565 |
+| haversine-world | 57.526 | 56.775 | 42.508 | 88.966 | 33.714 | 32.774 | 28.770 | 61.367 |
+| haversine-near | 46.936 | 46.034 | 32.462 | 71.275 | 25.587 | 24.063 | 21.798 | 50.848 |
+
+Exactness against stock, identical on both hosts (rows differing / largest ulps, Gluten and Comet
+alike): `sinh` 20000 / 1 (`tanh` 20000 / 2), `cosh` 1700000 / 1, `exp` 1855000 / 1, `expm1`
+10000 / 1, composition 965000 / 8192, `haversine-world` 2982347 / 99, `haversine-near` 4327957 / 5;
+stock-aa 0 / 0 everywhere.
+
+**The done-when, clause by clause.** (1) *Each arm's committed results file names CPU, JDK,
+Spark, plugin version, URL and sha256*: the stock, stock-aa, Gluten and Comet files of each host
+carry all six fields (stock's plugin fields read `stock Spark` and `none`). (2) *The A/A pair
+bounds the noise*: each summary's A/A section reads 1.131 and 1.524 ns/row against the 3.0 bound,
+answers identical, status PASS. (3) *A failed arm records its exact error*: no arm failed, so there
+is no error to record. The row is Done. The Varka column stays the placeholder until row 764's and
+row 770b's files are named in a dispatch; that is a later dispatch, not this row's done-when.
