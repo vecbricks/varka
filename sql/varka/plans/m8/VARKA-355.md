@@ -361,7 +361,7 @@ The post's one edit is the master commit its "How these were measured" names.*
 | rows counted once per type read; `DECIMAL` proved | 1,378; 129 of 231 | same | `docs/sql-varka.md` verification block, `figures/data/verification-by-type.tsv` |
 | Figure 1: wall, executor, rows | 2,066 / 235 ms, 8.8x, 11x, 78,542,650 | same (2008 / 182 ms executor, 11.0x) | `bench/benchmarks/CountSurface-{spark-4.3.0,varka}-jdk25-zen3-results.txt` |
 | Figure 1 fixed share, selectivity, cache | 22.5%, 78.5%, 1.5 GiB | same | same |
-| Figure 5: speedup at 256 and 128 bits | 1.6 to 2.1, 2.1 to 2.7 | 1.57 to 2.11, 2.05 to 2.67 | `MathSurface-{spark-4.3.0,varka}-jdk25-zen3[-128bit]-results.txt` |
+| Figure 5: speedup, 16 functions, 9V45 at 512 bits and 7763 at 256 bits | 1.7 to 7.7, 2.6 to 5.3 | 1.65 to 7.73, 2.58 to 5.33 | `MathSurface-{spark-4.3.0,varka}-jdk25-{zen5,zen3-m8}-results.txt` (21 December 2026; the nine-function files of 23 November stay beside them) |
 | chain medians, date and `TIME`, 512 and 256 bits | 10, 28; 9, 15 | 10.4, 27.9; 9.4, 14.6 | `DateChain-*`, `TimeChain-*` (non-zen3 and zen3 files) |
 | floating casts against the row path | 5, 6, 6, 5, 3.5; 1.3, 1.1 | 5.0, 6.1, 5.6, 4.6, 3.5; 1.3, 1.1 | `VarkaFloatingCastBaselineBenchmark-jdk25-runner-epyc7763-results.txt` |
 
@@ -389,6 +389,15 @@ fontTools, absent here, so none was drawn. Figures 73 and 74 are not in the post
 71, 72, 85): keep or cut them at the owner's edit. The post's remaining `[OWED]` marks (the final
 counts, the fuzz record, a `MathSurface` rerun with `exp`, the haversine address, the pointers)
 are for the owner's edit.
+
+*21 December 2026, after the owner's edit.* The owner read the rendered draft (#2303) and
+approved its text, cut figures 73 and 74 (sections 5 and 6 above), and asked that the EPYC 7763
+be named as having no AVX-512. Figures 70 to 72, 84 and 85 are committed and rendered. Figure 5
+was redrawn from the math-surface runs of 21 December: sixteen functions, `exp`, `expm1` and the
+logarithms included, on the EPYC 9V45 at 512 bits (run 50774736485) and the EPYC 7763 at 256 bits
+(run 50766111216); the old 128-bit half was dropped. Both runs exceed the 5% fixed-share bound on
+some Varka rows (up to 13.1% on the 9V45), which the post states. Still owed: the census freeze's
+final counts, after #2292 and #2295.
 
 *The pointers (step 6).* Read on 20 December 2026. Goldberg's six hold: they are headings of
 the Sun Studio 11 *Numerical Computation Guide*'s reprint
