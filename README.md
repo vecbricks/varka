@@ -632,7 +632,7 @@ task, each with a recorded outcome.
 records**, not documentation. They say what was planned, what was built, what
 was measured and where a prediction turned out wrong, and they keep the wrong
 predictions in place rather than editing them away - which makes them long
-(2 MB across 78 files), and makes them the wrong place to learn what Varka is.
+(32 MB across 1,026 files), and makes them the wrong place to learn what Varka is.
 For that, read [`docs/sql-varka.md`](docs/sql-varka.md) and the "Reading the
 source" section above. The same goes for the lesson files under
 [`sql/varka/skills/`](sql/varka/skills/), indexed by [`SKILLS.md`](SKILLS.md):
@@ -665,7 +665,7 @@ The milestones:
   question above is settled (VARKA-19: the rule keeps fusing - heavy shapes
   win through rows and no plan-time number separates them from the cheap
   chains that do not).
-* **Milestone 4**: *breadth* - the task plan is in
+* **Milestone 4 (done)**: *breadth* - the task plan is in
   [`sql/varka/plans/m4/PLAN.md`](sql/varka/plans/m4/PLAN.md)
   (VARKA-24 to VARKA-31): the types, expressions and loop schedules the engine cannot
   say yet. The scalar tail is gone already - VARKA-24 replaced it with a masked
@@ -680,7 +680,7 @@ The milestones:
   asserting the *instructions* the kernels compile to rather than inferring
   vectorization from a throughput ratio. Float lanes wait for the taxi
   target, and aggregation leads the follow-on ladder.
-* **Milestone 5**: *the other lanes* - the task plan is
+* **Milestone 5 (done)**: *the other lanes* - the task plan is
   [`sql/varka/plans/m5/PLAN.md`](sql/varka/plans/m5/PLAN.md):
   the tasks milestone 4 planned for every lane but the date's int32, moved out
   when milestone 4 was re-scoped to the date family and the emitter under it -
@@ -711,12 +711,14 @@ The milestones:
   [a large CASE WHEN, split only where it has to be](https://vecbricks.github.io/split-only-where-it-has-to-be/)
   and [where the checking stops](https://vecbricks.github.io/where-the-checking-stops/).
   The record of every milestone is [`CHANGELOG.md`](CHANGELOG.md).
-* **Milestone 8**: *every numeric and temporal type* - the task plan is
+* **Milestone 8**: *every numeric and temporal type*, closed on [CLOSE: date] - the task plan is
   [`sql/varka/plans/m8/PLAN.md`](sql/varka/plans/m8/PLAN.md): `BOOLEAN`,
   `TINYINT`, `SMALLINT`, `FLOAT`, `DOUBLE`, `TIMESTAMP_NTZ` and `DECIMAL` up to
-  precision 18 beside the six types Varka fuses today, and most of Spark's scalar
+  precision 38 beside the six types Varka fused before, and most of Spark's scalar
   expressions and casts over all thirteen, counted by a census of the function
-  registry.
+  registry (131 of 180 entries and 696 of 877 entry-and-type pairs fused on 21 December 2026,
+  [CLOSE: regenerate on the tag's commit]). The record of every milestone is
+  [`CHANGELOG.md`](CHANGELOG.md).
 * **Milestone 9**: *every timestamp, in every time zone* - the task plan is
   [`sql/varka/plans/m9/PLAN.md`](sql/varka/plans/m9/PLAN.md): `TIMESTAMP` with a
   time zone, the nanosecond timestamps Spark previews, and what milestone 8
@@ -724,7 +726,7 @@ The milestones:
 * **Milestone 10**: *coverage* - the scope catalogue is in
   [`sql/varka/plans/m10/SCOPE.md`](sql/varka/plans/m10/SCOPE.md),
   driven by a census of TPC-DS, TPC-H and the New York taxi benchmark. What that
-  census says: `DateType`, the only type Varka has today, is 3.1% of the columns
+  census says: `DateType`, the only type Varka had when it was taken, is 3.1% of the columns
   in TPC-DS and TPC-H; `DECIMAL` is the most-aggregated type and strings are 60%
   of grouping keys; and 122 of 125 queries end in an aggregate. So the milestone
   is decimals, strings as keys, grouped aggregation, and benchmarks that publish

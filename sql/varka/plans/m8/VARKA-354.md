@@ -445,5 +445,143 @@ unclassified rows as follows:
   794, as a results-only pull request after row 774's haversine reruns, or to milestone 10 if
   those reruns slip past the close.
 
-So milestone 8's open rows are the three gates (774, 355 and 354) and 782, 796, 798, 359, 353,
-765 and 794.
+So milestone 8's open rows are the three gates (774, 355 and 354) and 796, 798, 353, 765 and 794
+(*21 December 2026:* 359 reads **Done** since #2300, and 782 since its post was published, so
+neither is open; section 14 reads the rest).
+
+## 14. The close's reading of 1.1, and the documents (21 December 2026)
+
+*Drafted on master `08ba0b7d28f` (21 December 2026) before the last pull requests land, so the
+close can merge quickly. Each place where an open pull request or run owns the answer reads
+`[CLOSE: ...]`: the close replaces it from the merged state, and rereads every number on the tag's
+commit (step 3). Nothing here is regenerated; the census and cast figures are
+`dev/varka_census.py --summary` read on this commit, the row states `dev/varka_plan_rows.py`.*
+
+### 14.1 `PLAN.md` 1.1, item by item
+
+Counts: 2 items met (1, 2), 5 met in part (3, 4, 5, 6, 8), 1 open (7, the post).
+
+1. **Met.** The seven new types are read and written by kernels in eight representations. The rows:
+   329 and 330 (`TINYINT`, `SMALLINT`), 331 and 27 (`BOOLEAN`, its output by #1226 and #1235; steps
+   5 and 6 of 27 moved to `m10/SCOPE.md` item 140), 332 (the casts between them), 338 to 340
+   (`TIMESTAMP_NTZ`), 341 to 343, 345 and 346 (`FLOAT`, `DOUBLE`; 344 moved to item 151 with its gaps named), 347 to 350 and 359 to 363 (`DECIMAL` on the
+   long and on the lane pair), 352 (both fuzzers draw each type: `fuzz/types.tsv` has no `Owed`
+   cell), all **Done**. The three both-ways measurements keep their losing arms: 329 (`BYTE` and
+   `SHORT`, 11 November), 347 (the decimal load path, 10 December) and 359 (the lane pair's layout,
+   **Done** on 20 December). The bytes oracle unchanged at each lane's landing is the lane rows'
+   record; [CLOSE: the close branch's Build, `VarkaEmittedBytesSuite` and `VarkaCoverageSuite`
+   green with no generated file changed (step 5)].
+2. **Met**, as section 12 reads it (not a named gap since the owner's answer 1 of 16 December). On
+   master `08ba0b7d28f`: 131 of 180 in-scope entries fused for every admitted type, against 120,
+   and 696 of 877 pairs, against 658 (65 and 533 on 20 November, 107 and 655 on 16 December, 131
+   and 683 on 18 December); 168 entries fused for at least one type. The 181 unfused pairs carry
+   their reason in `census.tsv`: 29 of the 66 `dec` pairs are fused, and the entries still
+   `dec^` (`zeroifnull`, `in`, `greatest`, `least`, `*`, `try_multiply`, `hash`, `xxhash64`) are
+   rows 777's and `m10/SCOPE.md` items 140 and 150. [CLOSE: rerun on the tag's commit; the count
+   moves only with a census-moving merge.]
+3. **Met in part.** 80 of the 106 legal pairs are fused at least in part (`casts_fused.tsv`,
+   summary of 21 December 2026); the proofs are the plan's assignment (exhaustion 62, SMT 32,
+   sampled 12). Spark's own cast suites agree with the matrix pair by pair: 368's cast half
+   (#1636, #1646, #1669). What is left, each with its reason in `casts_fused.tsv`: the 26 unfused
+   legal pairs, among them the decimal casts above 18 digits and the float-to-decimal rounding
+   (rows 364 and 366, **Moved to milestone 9**), and the hash suites of 368c, which moved to
+   `m10/SCOPE.md` item 140 with row 368.
+4. **Met in part.** Delivered: rows 346 (`FLOAT` and `DOUBLE` edges, NaN and both zeros in
+   comparison, choice and `IN`), 360 to 363 (decimal rescaling, the precision-loss rule, overflow
+   at every precision to 38), 361 (the checked multiply), 365 (casts as vanilla answers) and the
+   ANSI error-class comparison on every new type, **Done**. Left: the floating-to-decimal answer
+   held to `Double.toString` and the decimal casts' ANSI range rule belong to rows 364 and 366
+   (milestone 9), and the rounding band 346 declines (`round`, `bround`, `truncate` over `FLOAT` and
+   `DOUBLE`) is `m10/SCOPE.md` item 97. [CLOSE: check against `VARKA-346.md` and `VARKA-364.md`
+   that no edge clause beyond these is open.]
+5. **Met in part.** The math family is exact by default: rows 345 (the per-lane calls and ports,
+   `log1p`), 356 (`atan2`), 357 (the hyperbolic functions), 747 to 751 (`asin`, `acos`, `atan`,
+   `atan2`, `hypot`, the defaults chosen by the EPYC runs) are **Done**, and `docs/sql-varka.md`
+   names twenty-six fused functions [CLOSE: check against the plan's 27 entries]. Row 774's
+   `sin` and `cos` ports are merged (774a1 to 774e, #2298 the last, 20 December) and are on by
+   default only at AVX-512 or an unknown level; row 774 stays **Started** for the haversine and
+   math-surface reruns [CLOSE: row 774 **Done**, or the reruns named as owed]. Left: the opt-in
+   ULP mode has no contracted function, and 367's measurement moved to item 140; row 358's runner
+   readings (the `exp` sections on a 9V45) are item 151.
+6. **Met in part**, as the note of 25 November counts it. Done: `BIGINT` arithmetic in the three
+   modes (104's steps 2 and 3, #1484), `date - date` (39), the bitwise family (item 32, row 335),
+   null-safe equality (item 34, row 336), the choice shapes (items 55 and 94, row 333) and `IS
+   NULL` over a predicate (item 93, row 334). Counted as milestone 9's: the integral division
+   shapes (rows 30 and 95, item 33), the day-time interval expressions (103) and the year-month
+   divisions (89, moved on 20 December to `m9/PLAN.md` 3.2). Row 104's option comparison is item
+   140's row 611 (item 151).
+7. **Open.** The post, row 355, is **Planned**; its sources are on branch `varka-355-figures`, not
+   on master, and the lead holds three owed points (the census freeze's counts, Figure 5's EPYC
+   7763 rerun after 774e, the Handbook's section numbers). [CLOSE: row 355 **Done** with the
+   post's address and date, or the owner's word to tag first.] Published in the milestone and
+   named in the changelog: rows 587 (9 November), 754 (11 December) and 782 (21 December,
+   https://vecbricks.github.io/faster-spark-math-same-answers/).
+8. **Met in part.** Row 353 (the user table: steps 1 to 3 as #1627, the docs build of the cast
+   matrices on 10 December; step 4 is this close, [CLOSE: **Done** in the close's pull request]);
+   row 552 **Done** (chain sets A to D against stock 4.3.0, #2269, 19 December); the README's two
+   surface tables still quote the dated laptop files against stock 4.2.0: row 553 moved to
+   `m10/SCOPE.md` item 148, the one named gap. [CLOSE: read the Apache archive's release list for
+   a feature release newer than 4.3.0 (step 4); a newer one is a finding and a row, not a
+   rerun.] Row 354 is this close.
+
+### 14.2 What stays open at the close, by owner
+
+| what | who owns it | the close reads it as |
+|---|---|---|
+| row 765 | #2302 (results; marks 765 **Done**), then the 9V45 run | [CLOSE: **Done** at #2302, or the gap named] |
+| rows 795 (795b1), 796 (796b), 798 (798b) | #2292, #2295, #2299 | [CLOSE: merged and marked, or moved to item 151 / 131] |
+| row 794 | runs after 774's reruns | [CLOSE: **Done**, or item 151 if the reruns slip past the close] |
+| row 774 | reruns on master | [CLOSE: **Done**] |
+| row 355 | `varka-355-figures` | [CLOSE: the post's address] |
+| row 353 step 4 | this close | **Done** in the close's pull request |
+| row 180 | cadence | moves to `m10/SCOPE.md` with the head-of-cell rule (step 1) |
+
+### 14.3 The documents against the resolved rows
+
+Read on 21 December 2026. The stale statements found, and what the draft did:
+
+* `README.md`, "Status and roadmap", Milestone 8 bullet: said `DECIMAL` "up to precision 18", no
+  closing date, no figures. **Fixed**: precision 38, the census figures with their date, a pointer
+  to `CHANGELOG.md`; [CLOSE: date, regenerate the figures on the tag's commit].
+* `README.md`, the note on the plans' size: "2 MB across 78 files". **Fixed**: 32 MB across 1,026
+  files (`du -sk sql/varka/plans` and `find`, 21 December 2026).
+* `README.md`, Milestones 4 and 5: no status, where 3 and 6 to 7 read done or closed. **Fixed**:
+  "(done)" on the labels (their prose still describes the plans before their re-scopes; left).
+* `README.md`, Milestone 10 bullet: "`DateType`, the only type Varka has today". **Fixed** to say it
+  was the only type when the census was taken. Its last sentence, "So the milestone is decimals,
+  strings as keys, grouped aggregation", still counts decimals as milestone 10's although milestone
+  8 built them: **left for the owner** (the milestone's scope is his).
+* `README.md`, Milestone 7 bullet: "closed on 17 October 2026"; `CHANGELOG.md`'s heading reads 2 to
+  18 October and the `varka-m7` tag's commit is dated 18 October (+0200). **Left**, [CLOSE: check
+  which date the tag message gives].
+* `README.md`, the opening paragraph and the "Benchmarks" tables: the paragraph's "coverage is
+  uneven" and the tables' "milestone 7 build" are dated or intended (row 553's gap, item 148);
+  **left**. A dated census figure could go in the paragraph: [CLOSE: regenerate].
+* `README.md`, "Contributing": "the milestone in flight is named in `plans/README.md`"; true, and
+  `sql/varka/plans/README.md` says "Milestone 8 is the milestone in flight" with `DEFAULT_PLAN` in
+  `dev/varka_plan_lint.py` set to `m8/PLAN.md`. **Left**: both change only on the owner's word that
+  milestone 9 starts (audit question 5), in the close's pull request or after it.
+* `sql/varka/VISION.md` lines 8 to 11 and 205 to 207: `m8/PLAN.md` "(every numeric and temporal
+  type)" without a close, and "milestone 8 (`m8/PLAN.md`) adds the numeric and temporal types"
+  (present tense). **Left**: [CLOSE: "closed [date]" beside m7's, and the past tense].
+* `CONTRIBUTING.md`, "Finding work": names no milestone, so it is not stale.
+* `docs/sql-varka.md`, hand-written parts: the Overview (precision 38 on two representations), the
+  math paragraph (twenty-six functions, `mathPortHypot`, 774e) and the config table agree with
+  the rows; the generated blocks were not read. **Nothing to fix**; the "milestone 7 build"
+  benchmark quote near the end is dated and intended.
+* `ISSUES.md`: does not exist in this tree; the issue mirror is `dev/varka_issues.py`, whose dry
+  run is step 11's check.
+* `SKILLS.md` and `sql/varka/skills/*.md`: no sentence names milestone 8 in flight (two historic
+  mentions of row 375 and of the "milestone in flight" pointer are correct). The lessons of
+  milestone 8's records that the skills files lack (step 6) are not drafted here.
+
+### 14.4 The cleanup list
+
+Not executed. `~/varka-ops/scratch/m8-cleanup-list.md` (outside the repository, read on 21
+December 2026): 397 clean worktrees of merged pull requests, 1 of a closed one, 1 kept with changes
+(`varka-m10-move-w`, one untracked `PLAN.md.resolved`), 4 kept for an open pull request, 120
+without a pull request and 8 detached (all kept), 4 local branches of merged pull requests with no
+worktree, and 384 fork branches of merged or closed vecbricks/varka pull requests, 2 more whose tip
+moved since the pull request head, and 759 fork branches with no vecbricks/varka pull request that
+are never listed. [CLOSE: the lead removes or keeps them by the owner's standing word on merged
+worktrees (audit question 3).]
