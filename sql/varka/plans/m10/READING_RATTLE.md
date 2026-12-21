@@ -47,15 +47,15 @@ one for AnTT, which the README tells a user to give the model that writes the co
 
 Rattle's proofs reach the executable's bytes because Rattle owns its backend and proves each pass,
 against a model of x86 and Linux that is tested, not proved [R]. Varka owns its backend too: the
-emitter writes the JVM bytecode of each kernel class, calls into the Vector API included [V]. So
-the same chain can reach the bytecode Varka emits: the reference evaluator is the specification,
-and the claim is that the emitted class computes what the evaluator computes, for every input [I].
-What sits below the bytecode - HotSpot's interpreter and C2, the Vector API's intrinsics, the
-host's `Math` - is Varka's trusted base, in the place Rattle's x86 model holds in its own: a model
-of it can be tested against the real JVM, as Rattle tests its x86 model against processors, but
-not proved [I]. `m10/SCOPE.md` item 58 named HotSpot that trusted base [V], and row 396's wrong
-answers came from C2-compiled kernels (`m8/PLAN.md` row 396) [V], which is why the line is drawn under
-the bytecode and not under the machine code [I].
+emitter writes the JVM bytecode of each kernel class, calls into the Vector API included [V]. So the
+same chain can reach the bytecode Varka emits: the reference evaluator is the specification, and the
+claim is that the emitted class computes what the evaluator computes, for every input [I]. What sits
+below the bytecode - HotSpot's interpreter and C2, the Vector API's intrinsics, the host's `Math` -
+is Varka's trusted base, in the place Rattle's x86 model holds in its own: a model of it can be
+tested against the real JVM, as Rattle tests its x86 model against processors, but not proved [I].
+`m10/SCOPE.md` item 58 named HotSpot that trusted base [V], and row 396's wrong answers came from
+C2-compiled kernels (`m8/PLAN.md` row 396) [V], which is why the line is drawn under the bytecode
+and not under the machine code [I].
 
 What the chain needs that Varka lacks is a formal semantics of the bytecode and the Vector API
 calls it emits: the counterpart of Rattle's MIR semantics and x86 model, scoped to the subset the
@@ -64,39 +64,46 @@ since Varka writes none [I].
 
 ## 3. Four ideas for Varka
 
-**3.1 A statement of what Varka's guarantees assume** (new) [I]. Varka has no page that says what
-is proved, what is tested and what is trusted. `coverage.json` holds 1,089 expression rows whose
+**3.1 A statement of what Varka's guarantees assume** (new) [I]. Varka has no page that says what is
+proved, what is tested and what is trusted. `coverage.json` holds 1,089 expression rows whose
 `verified` field reads differential 851, proof 99, rendered 52, refinement 32, exhaustive 31 and
-owed 24 [V]. A page in Rattle's form would say, for each kind, what it rests on: the proved and
-exhaustive rows on the IR's semantics as `VarkaReferenceEvaluator` and the rendered SMT-LIB state
-them, on the emitter writing what the IR says (not proved today), and on HotSpot, C2, the Vector
-API's intrinsics and the host's `Math` beneath the bytecode; the differential
-rows on the generators' reach and Spark's row engine as the oracle; the sampled floating casts on
-their regions. It would list the known holes as Rattle does: C2's (row 396), the decline paths
-that are tested and not proved, the opt-in ULP mode. This is the cheapest of the four, needs no
-new tool, and sharpens the "how it is known" half of the milestone 8 post (`m8/PLAN.md` 1.1
-item 7) [I].
+owed 24 [V]. A page in Rattle's form would say, for each kind, what it rests on, read suite by suite
+rather than by kind: the proved rows on the IR's semantics as the rendered SMT-LIB states them; the
+exhaustive rows on whichever oracle their suite compares with, Spark's row engine for many of them
+("floor and ceil of a double are Spark's", "factorial is Spark's table") and the reference evaluator
+for others; the differential rows on the generators' reach and Spark's row engine; the sampled
+floating casts on their regions; every kind on the emitter writing what the IR says (not proved
+today), and on HotSpot, C2, the Vector API's intrinsics and the host's `Math` beneath the bytecode.
+It would list the known holes as Rattle does: C2's (row 396), the decline paths that are tested and
+not proved, the opt-in ULP mode. This is the cheapest of the four, needs no new tool, and sharpens
+the "how it is known" half of the milestone 8 post (`m8/PLAN.md` 1.1 item 7) [I].
 
-**3.2 The interpreter as the one specification** (extends items 58 and 90) [I]. `exprc`'s
-one-line theorem is Varka's claim already in another form: a kernel answers what
-`VarkaReferenceEvaluator`, shared by the emitter tests and the IR fuzzer, answers on every input
-[V]. Today the proofs are per rule, rendered from the code by `VarkaProofFiles`, and 32 coverage
-rows are proved as a refinement [V]. Stated as Rattle states `exprc`'s theorem, the
-claim is about the emitted class: under item 90's semantics of the emitted bytecode and Vector API
-calls, the class refines the evaluator. That is translation validation, which
-`READING_LAYOUTS.md` 3 already read against item 90 from Necula (PLDI 2000) [V]; Rattle adds a
-working example of that shape at a whole compiler's scale, and the twin as a way to keep the
-specification honest without trusting it [I].
+**3.2 The interpreter as an intermediate specification** (extends items 58 and 90) [I]. Varka's
+contract is the same answer as vanilla Spark, or a decline (item 58) [V]. `exprc`'s one-line theorem
+fits the half of it below the IR: a kernel that does not decline answers what
+`VarkaReferenceEvaluator`, shared by the emitter tests and the IR fuzzer, answers on every input,
+and row 276 holds the evaluator to Spark's interpreter by differential test (`m7/PLAN.md` row 276)
+[V]. A proof against the evaluator therefore inherits that test, and the decline paths stay outside
+it [I]. Today the proofs are per rule, rendered from the code by `VarkaProofFiles`, and 32 coverage
+rows are proved as a refinement [V]. Stated as Rattle states `exprc`'s theorem, the claim is about
+the emitted class: under item 90's semantics of the emitted bytecode and Vector API calls, the class
+refines the evaluator. That is translation validation, which `READING_LAYOUTS.md` 3 already read
+against item 90 from Necula (PLDI 2000) [V]; Rattle adds a working example of that shape at a whole
+compiler's scale, and the twin as a way to keep the specification honest without trusting it [I].
 
-**3.3 Equal operation sequences as a proof of equal bits** (extends item 116 and vfdlibm's
-proofs) [I]. IEEE 754 arithmetic is deterministic, so a vector port that performs the same
-operations as its scalar reference, in the same order, with no fused multiply-add, answers the same
-bits for every input. Varka's ports of fdlibm and of Intel's `s_sin.S` and `s_cos.S` are held today
-by sampling: millions of inputs, a billion for row 774's ports [V]. A symbolic comparison of the
-two operation sequences, under the stated assumption, would turn the sampling into a proof for all
-inputs and leave the sampling as the test of the assumption. Rattle's ray tracer shows the larger
-form, a refinement from the reals to floating point; Varka needs only the bit-for-bit form,
-which is simpler [I].
+**3.3 Equal operation sequences as a proof that a port equals its source** (joins item 36 and
+vfdlibm's proofs) [I]. IEEE 754 arithmetic is deterministic, so a vector port that performs the
+same operations as its scalar source, in the same order, answers the same bits for every input,
+given three assumptions to state: no fused multiply-add where the source has none (the emitter does
+emit `fma` today, so the check must show the port's path holds none, not assume it), lane-wise
+blends and masks that pick, per lane, the branch the scalar source would take, and table gathers
+that read the source's tables. A symbolic comparison under those assumptions would prove "port
+equals its source" for all inputs [I]. It would not retire the sampling: row 774's ports are
+sampled against `Math`, HotSpot's stub, not against `s_sin.S`, and `Math` itself differs from
+fdlibm on some lanes (21,203 of 1,048,576 `sin` inputs on the laptop, `m8/POST_MATH_HOST.md`
+figure 62) [V], so Spark parity
+still rests on sampling the source against `Math` [I]. Rattle's ray tracer shows the larger form,
+a refinement from the reals to floating point; Varka needs only the bit-for-bit one [I].
 
 **3.4 Skills for the models that build Varka** (joins milestone 9's G5 and row 658) [I].
 `sql/varka/skills/` holds lessons, each a sentence a section [V], not recipes a model follows.
@@ -106,6 +113,6 @@ Two or three skills in the Agent Skills format, "add a function to the census an
 
 ## 4. What it changes in the record
 
-Nothing is filed by this note. Items 58, 90 and 116 point here. If the owner takes 3.1, it is a
-page in `docs/` or beside `sql/varka/AGENTS.md`, written from the record; 3.2 and 3.3 stay inside
-items 90 and 116; 3.4 goes to row 658's design.
+Nothing is filed by this note. Items 36, 58 and 90 point here. If the owner takes 3.1, it is a page
+in `docs/` or beside `sql/varka/AGENTS.md`, written from the record; 3.2 stays inside item 90 and
+3.3 inside item 36; 3.4 goes to row 658's design.

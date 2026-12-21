@@ -3227,6 +3227,10 @@ emitted-fdlibm option is the `PORT` arm, emitted as IR and costed without FMA as
 stays the route to one bit pattern for the opt-in library, not for the exact default. The
 configuration and its emit option exist; no math function fuses yet.*
 
+*21 December 2026:* `READING_RATTLE.md` 3.3 proposes proving that a vector port computes its
+scalar source's bits, by comparing the two operation sequences under stated assumptions; the
+sampling against `Math` stays what Spark parity rests on.
+
 ### Item 37. A third AVX2 lowering for the 64-bit divide, from 32-bit converts
 
 *Opened 19 September 2026, from reading SLEEF for
@@ -5796,9 +5800,6 @@ the int lane. The coverage rows already build -7, which `VarkaProofFiles.INT_DIV
 
 **Done when** the spike's theorem is checked in CI with its pin to the code, its cost is recorded,
 and the owner has decided from it whether steps 2 and 3 use Lean.
-
-*21 December 2026:* `READING_RATTLE.md` 3.3 proposes proving a port's bits equal to its reference's
-by comparing the two operation sequences, under a stated no-FMA assumption.
 
 ### Item 117. A year-month `time_bucket` over `TIMESTAMP_NTZ`
 
