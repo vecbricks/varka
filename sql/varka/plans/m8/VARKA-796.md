@@ -236,8 +236,7 @@ that loses is declined at two lanes by `declinesTwoLaneChecks`, in a follow-up i
 
 ### Sheet refresh (20 December 2026, master at `d18141a1dc0`)
 
-796a has merged, so the sheet's base (`SCALAR`, `takesScalarForm`, `weighedOptions`) is on master;
-the premises were re-read there:
+796a (`SCALAR`, `takesScalarForm`, `weighedOptions`) has merged; the premises, re-read on master:
 
 - `emitScalarToLong` becomes package-private for the rounding lowering.
 - **One resolver, from the options alone.** The sheet's `wideForm(options, longs)` reads the
