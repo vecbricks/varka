@@ -323,7 +323,7 @@ public final class VarkaKernelPlan {
    * {@code DOUBLE}, {@code ym * x}.
    */
   public static final String TWO_LANE_FLOATING_GUARD_REASON = "a range guard on a DOUBLE lane (the "
-      + "ANSI cast of a DOUBLE to INT, a year-month interval multiplied by a DOUBLE), on an x86 "
+      + "ANSI cast of a DOUBLE to INT or BIGINT, a year-month interval times a DOUBLE), on x86 "
       + "host whose 64-bit species have two lanes or fewer: the guard's compares and mask logic "
       + "are double-lane masks, which C2 does not lower there, so the kernel would run the "
       + "Vector API's Java fallback, and those forms read no faster than the row path there, "

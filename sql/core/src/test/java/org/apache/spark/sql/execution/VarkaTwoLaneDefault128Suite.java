@@ -519,8 +519,8 @@ public final class VarkaTwoLaneDefault128Suite {
   }
 
   @Test
-  @DisplayName("a double cast to BIGINT fuses at the default at two long lanes, in LEGACY, TRY "
-      + "and ANSI, and answers Spark's")
+  @DisplayName("a double cast to BIGINT fuses at the default at two long lanes in LEGACY and "
+      + "TRY, declines in ANSI (0.78 times the row path), and answers Spark's")
   void doubleToBigintFuses() {
     // The default form at two long lanes is the scalar lanes (VARKA-796), which the plan admits
     // at the level a session resolves here, where D2L is no instruction: the cast is a Varka
@@ -543,7 +543,8 @@ public final class VarkaTwoLaneDefault128Suite {
             session.conf().set(ansiKey, Boolean.toString(ansi));
           }
           String query = ansi
-              ? "SELECT CAST((" + x + " - 1.5D) * 1.0E18D AS BIGINT) AS a FROM two_lane_default"
+              ? "SELECT CAST((" + x + " - 1.5D) * 1.0E18D AS BIGINT) AS a, -" + x + " AS d FROM "
+                + "two_lane_default"
               : "SELECT " + legacy + " FROM two_lane_default";
           Dataset<Row> actual = varka.sql(query);
           List<String> got = sorted(actual.collectAsList());
@@ -557,7 +558,7 @@ public final class VarkaTwoLaneDefault128Suite {
           PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
               ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
               .orElseThrow(() -> new AssertionError("no classification: " + clue));
-          assertTrue(partial.declines().isEmpty(), partial.declines() + "\n" + clue);
+          assertEquals(ansi ? Set.of(0) : Set.of(), partial.declines().keySet(), clue);
           String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
           assertTrue(!explained.contains("at an unknown emit level"), explained);
           SQLMetric batches = node.metrics().get("numVarkaBatches").get();
