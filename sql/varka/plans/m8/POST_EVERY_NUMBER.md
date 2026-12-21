@@ -103,25 +103,26 @@ seed: on the 65 passing nights from 27 September to 20 December 2026 whose logs 
 that is 160,000 trees a lane each night, about ten million a lane in all, beside 400 compositions of
 fused filters a night. The 18 nights that failed are not counted.
 
-The **math functions** are exact by default. Where Spark calls `java.lang.Math`, the kernel calls
-the same method per lane, so the bits are Java's own, and the kernel still beats Spark's per-row
-call.
+The **math functions** are exact by default. Where a vector port answers the same bits as
+Spark's call and is measured faster on the host, the port is the default: `asin`, `acos`, `atan`
+and `atan2` from fdlibm, and `sin` and `cos`, so `sec` and `csc` too, from Intel's libm on
+AVX-512. Everywhere else the kernel calls the method Spark calls, per lane, so the bits are Java's
+own, and the kernel still beats Spark's per-row call.
 
-![Nine math functions, stock Spark 4.3.0 over Varka](figures/svg/fig85-math-vs-stock.svg)
+![Sixteen math functions, stock Spark 4.3.0 over Varka](figures/svg/fig85-math-vs-stock.svg)
 
-*Figure 5. Wall time of stock Spark 4.3.0 over Varka's for nine functions over 100 million
-`DOUBLE` rows, at the runner's 256-bit and 128-bit vector widths. The EPYC 7763 has no AVX-512, so
-these are 256-bit numbers.*
+*Figure 5. Wall time of stock Spark 4.3.0 over Varka's for sixteen functions over 100 million
+`DOUBLE` rows, one core: on an EPYC 9V45 at 512 bits with AVX-512, and on an EPYC 7763 at 256
+bits, which has no AVX-512.*
 
-At 256 bits the kernels run 1.6 to 2.1 times faster than stock, and at 128 bits 2.1 to 2.7 times:
-Varka's own time is lower at 128 bits, a difference this post does not explain. These files predate Varka's own sin and cos
-ports and the `sec` and `csc` built on them, and cover no `exp`, `expm1` or logarithm. [OWED:
-a `MathSurface` rerun of stock 4.3.0 and Varka on the EPYC 7763 runner after row 774's last part,
-with `exp`, `expm1` and the logarithms in the entry list, to replace Figure 5 or sit beside it.]
-Faster vector ports of the fdlibm algorithms exist behind flags, each held bit for bit to fdlibm's
-reference (`StrictMath`) over millions of inputs; a port is the default only where it answers
-Spark's bits on the host and is measured faster, which at 256 bits it often is not. That story is in the posts on [the math on the host](POST_MATH_HOST.md) and
-[AVX-512](POST_AVX512.md).
+With AVX-512 the kernels run 1.7 to 7.7 times faster than stock, and at 256 bits on the EPYC 7763
+2.6 to 5.3 times. The inverse functions gain most: their fdlibm ports are the default on both
+hosts. `tan`, `cot`, `exp`, `expm1` and the logarithms stay per-lane calls, and they gain less on
+the 9V45 than on the 7763 because stock Spark's own call is faster there: `exp` takes 3,003 ms
+on the 9V45 against 5,096 on the 7763, Varka 1,095 against 1,337. Ports of those exist behind
+flags, each held bit for bit to fdlibm's reference (`StrictMath`) over millions of inputs; a port
+becomes the default only where it answers Spark's bits on the host and is measured faster. That
+story is in the posts on [the math on the host](POST_MATH_HOST.md) and [AVX-512](POST_AVX512.md).
 
 The floating casts show the same pattern against the row path of the same build: `INT` to
 `DOUBLE` is 5 times faster, `DOUBLE` to `FLOAT` 6, `DOUBLE` to `INT` under legacy mode 6 and under
@@ -159,9 +160,14 @@ are committed beside it. The figure scripts read these files and stop when a tot
 - Figures 2 to 4: `sql/varka/plans/m8/census.tsv`, `casts.tsv`, `sql/varka/coverage.json` and
   the generated tables of `docs/sql-varka.md`, on this branch's merge of master `99f18a46bb4` (the census last changed at `55d83b22a2f`);
   `dev/varka_census.py --summary` reads 696 of 877 and 106 legal casts there.
-- Figure 5: `MathSurface-{spark-4.3.0,varka}-jdk25-zen3[-128bit]-results.txt`, runs 45149410366
-  (256 bits) and 45149428408 (128 bits), 23 November 2026, one core, 100 million rows; the
-  ratios are of the Best Time column.
+- Figure 5: `MathSurface-{spark-4.3.0,varka}-jdk25-zen5-results.txt` (EPYC 9V45, run
+  50774736485, master `463ea58b9bc`) and `MathSurface-{spark-4.3.0,varka}-jdk25-zen3-m8-results.txt`
+  (EPYC 7763, run 50766111216, master `08ba0b7d28f`), 21 December 2026, one core, 100 million
+  rows; the ratios are of the Best Time column, and the checksums of stock and Varka agree for every
+  function. The datapath ratio of 512 to 256 bits is 2.00 on the 9V45 and 1.00 on the 7763. Both
+  runs exceed the benchmark's 5% bound on the share of wall time spent outside the executor on
+  some Varka rows (up to 13.1% on the 9V45), so the wall-time ratios understate Varka's executor
+  gain there. The older files of 23 November 2026, without the `-m8` suffix, are kept beside them.
 - Chains: `DateChain-*` and `TimeChain-*` in the same directory, the four sets of
   `VARKA-552.md` section 10 (runs 50307440110, 50307481303, 50307518212, 50307555108); the
   medians are of twelve entries each, stock 4.3.0's rate against Varka's wall rate.

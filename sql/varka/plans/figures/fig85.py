@@ -15,13 +15,14 @@
 # limitations under the License.
 #
 
-"""Figure 85: nine math functions over 100 million DOUBLE rows, stock Spark 4.3.0's wall time
-over Varka's, at the runner's 256-bit and 128-bit vector widths. Read from the four committed
-files `MathSurface-{spark-4.3.0,varka}-jdk25-zen3[-128bit]-results.txt` under
-sql/varka/bench/benchmarks/: the best wall time of each function's "projection, columnar
-consumer" row. The script asserts that each baseline file is stock 4.3.0, that the two files of a
-pair share a run, a commit and a row count, that the checksum lines agree function by function,
-and that the datapath ratio is 1.00 in all four, so no reader credits a wider datapath."""
+"""Figure 85: sixteen math functions over 100 million DOUBLE rows, stock Spark 4.3.0's wall time
+over Varka's, on the EPYC 9V45 at 512 bits (AVX-512) and on the EPYC 7763 at 256 bits (AVX2, no
+AVX-512). Read from the committed files `MathSurface-{spark-4.3.0,varka}-jdk25-zen5-results.txt`
+and `MathSurface-{spark-4.3.0,varka}-jdk25-zen3-m8-results.txt` under sql/varka/bench/benchmarks/:
+the best wall time of each function's "projection, columnar consumer" row. The script asserts that
+each baseline file is stock 4.3.0, that the two files of a pair share a run, a commit and a row
+count, that the checksum lines agree function by function, and that each pair's datapath ratio is
+the one its runner should show: 2.00 on the 9V45, 1.00 on the 7763."""
 
 import os
 import re
@@ -45,20 +46,20 @@ def read(name):
     return head, best, sums
 
 
-def pair(suffix):
-    sh, sb, ss = read("MathSurface-spark-4.3.0-jdk25-zen3%s-results.txt" % suffix)
-    vh, vb, vs = read("MathSurface-varka-jdk25-zen3%s-results.txt" % suffix)
-    assert sh["spark"] == "4.3.0" and list(sb) == list(vb) and len(sb) == 9, (suffix, list(sb))
-    assert ss == vs, suffix
+def pair(label, ratio):
+    sh, sb, ss = read("MathSurface-spark-4.3.0-jdk25-%s-results.txt" % label)
+    vh, vb, vs = read("MathSurface-varka-jdk25-%s-results.txt" % label)
+    assert sh["spark"] == "4.3.0" and list(sb) == list(vb) and len(sb) == 16, (label, list(sb))
+    assert ss == vs, label
     for key in ("commit", "rows", "cpu"):
-        assert sh[key] == vh[key], (suffix, key)
-    assert sh["run"].split("/attempts")[0] == vh["run"].split("/attempts")[0], suffix
+        assert sh[key] == vh[key], (label, key)
+    assert sh["run"].split("/attempts")[0] == vh["run"].split("/attempts")[0], label
     for h in (sh, vh):
-        assert h["datapath"].endswith("ratio 1.00"), h["datapath"]
+        assert h["datapath"].endswith("ratio " + ratio), h["datapath"]
     return {fn: sb[fn] / vb[fn] for fn in sb}
 
 
-wide, narrow = pair(""), pair("-128bit")
+wide, narrow = pair("zen5", "2.00"), pair("zen3-m8", "1.00")
 FUNCS = list(wide)
 
 GREY, BLUE, ORANGE = "#5c5f66", "#1c7ed6", "#e8590c"
@@ -68,12 +69,12 @@ r.text(40, 44, "Math, fused against stock Spark 4.3.0", size=32)
 r.text(
     40,
     80,
-    "stock wall time over Varka's, 100 million DOUBLE rows, one core, EPYC 7763 runner",
+    "stock wall time over Varka's, 100 million DOUBLE rows, one core",
     size=18,
     color=GREY,
 )
-r.text(X0, 118, "256-bit", size=18, color=BLUE)
-r.text(X0 + 120, 118, "128-bit", size=18, color=ORANGE)
+r.text(X0, 118, "EPYC 9V45, 512-bit AVX-512", size=18, color=BLUE)
+r.text(X0 + 300, 118, "EPYC 7763, 256-bit AVX2", size=18, color=ORANGE)
 for i, fn in enumerate(FUNCS):
     y = 134 + i * STEP
     r.text(X0 - 14, y + 20, fn, size=19, anchor="end")
@@ -83,7 +84,7 @@ for i, fn in enumerate(FUNCS):
     r.text(X0 + SCALE * narrow[fn] + 10, y + 31, "%.1fx" % narrow[fn], size=16, color=ORANGE)
 base = 134 + STEP * len(FUNCS)
 r.line(X0 + SCALE, 128, X0 + SCALE, base, color="#adb5bd", width=1.2, dash="6 6")
-r.note(40, base + 8, "the EPYC 7763 has no AVX-512: these are 256-bit numbers", size=17)
+r.note(40, base + 8, "the dashed line is stock speed (1x); the EPYC 7763 has no AVX-512", size=17)
 r.h = base + 50
 finish(r, "fig85-math-vs-stock")
 print(
