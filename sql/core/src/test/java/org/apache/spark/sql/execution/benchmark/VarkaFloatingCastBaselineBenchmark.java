@@ -67,7 +67,7 @@ import org.apache.spark.sql.internal.SQLConf;
  * ({@link #fusesLongCasts}): a named level fuses them, as the 256-bit runners and the laptop
  * resolve, and the unnamed one declines them, as the 128-bit runners resolve. So is
  * {@code time_from_seconds(s)} (part 343b3), whose last step is a {@code DOUBLE} to {@code BIGINT}
- * conversion: {@code WHOLE} where {@link #fusesToBigint} holds. The ANSI {@code CAST(x AS INT)}
+ * conversion: {@code WHOLE} where {@link #fusesToBigint} holds. The ANSI casts to INT and BIGINT
  * of a {@code DOUBLE} is {@code NONE} where the session declines two-lane checks, as the same
  * refusal says ({@code declinesLongConditions}): its range guard is double-lane masks, which C2
  * does not lower at two 64-bit lanes, and it read 0.97 and 0.66 times the row path there
@@ -294,7 +294,7 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
           fusesToBigint ? Fusion.WHOLE : Fusion.NONE, boundedCheck));
       out.add(new Section("DOUBLE CAST(x AS BIGINT), ANSI" + density,
           "SELECT CAST(" + x + " AS BIGINT)" + from, ansi,
-          fusesToBigint ? Fusion.WHOLE : Fusion.NONE));
+          fusesToBigint && !declinesLongConditions ? Fusion.WHOLE : Fusion.NONE));
       out.add(new Section("DOUBLE CAST(x AS FLOAT)" + density,
           "SELECT CAST(" + x + " AS FLOAT)" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("DOUBLE filter coalesce(CAST(x AS BOOLEAN), false)" + density,
