@@ -1415,11 +1415,15 @@ class VarkaCoverageCompositionFuzzSuite
     var checked = 0
     var poisoned = 0
     var mixed = 0
+    var skipped = 0
     for (opts <- Seq(VarkaMatrix.base, VarkaMatrix.base.withLanesOverride(4))) {
       // A row the base fuses alone may decline alone at this override's lanes, at the unknown
-      // level ([[declinesAloneAtUnknownLevel]]); the row engine answers it there.
-      for (row <- projections
-          if !declinesAloneAtUnknownLevel(resolve(row.executable), columns, opts)) {
+      // level ([[declinesAloneAtUnknownLevel]]); the row engine answers it there, and the count
+      // below names it.
+      val (atThisWidth, declinedHere) = projections.partition(row =>
+        !declinesAloneAtUnknownLevel(resolve(row.executable), columns, opts))
+      skipped += declinedHere.size
+      for (row <- atThisWidth) {
         val expr = resolve(row.executable)
         val plan = VarkaExpressionCompiler.compile(Seq(Alias(expr, "c")()), columns, opts).toScala
           .getOrElse(fail(s"${row.executable} did not fuse alone"))
@@ -1453,7 +1457,9 @@ class VarkaCoverageCompositionFuzzSuite
         checked += 1
       }
     }
-    assert(checked == 2 * (projections.size + predicates.size))
+    // Only a lanes override skips a row: the base drew the pool, so it skips none.
+    assert(checked + skipped == 2 * (projections.size + predicates.size),
+      s"$checked checked, $skipped declined alone at the unknown level")
     // One poisoned batch per row and width, and each compared row by row: a batch every attempt
     // of which a guard declined would have put no poisoned lane in front of the kernel.
     assert(poisoned == checked, s"$poisoned of $checked kernels compared on a poisoned batch; " +
