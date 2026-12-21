@@ -1309,3 +1309,29 @@ Two cautions about how this was read:
   model's rarely taken branch read `FloatVector::withLane (0 bytes) failed to inline: virtual
   call`, while the same call in a hot loop was the `insert` intrinsic. So a lane insert is
   intrinsic only where C2 knows the receiver's exact class.
+
+## The lane a value lives in sets both its gain and its guards
+
+Three milestone 8 findings from the new narrow and floating types, each a case where the SQL type
+alone predicted wrong.
+
+* **A narrow lane wins by the lane-count ratio only where every value is narrow**
+  (`m8/VARKA-329.md`). An all-`TINYINT` compare ran at 4.2 to 16 times the row path, against a
+  predicted 1.5 to 4 - the ratio of 16 byte lanes to 4 int lanes, not tuning. One int value in the
+  kernel widens every lane and the native and widened arms tie. On a 128-bit host the default arm
+  has no emission at all for a byte column read as a value in a mixed shape.
+* **AVX2 has no masked load or store of a byte or short** (`m8/VARKA-332.md`; HotSpot's x86 matcher
+  needs AVX512BW for `Op_LoadVectorMasked` and `Op_StoreVectorMasked` of a subword type). Inside
+  the segment a masked load becomes a plain load and a blend, but every batch's last long-lane
+  group runs in the epilogue, where that load runs past a segment mapped at exactly the batch's
+  rows. The laptop lowers both; under `-XX:UseAVX=2` its width audit refuses the same six shapes.
+* **A widened operand carries the wider lane's guards** (`m8/VARKA-796.md` 10.9, 21 December
+  2026). A `FLOAT` argument to `time_from_seconds` or `signum` is widened to the double lane before
+  its guard, so at two long lanes it builds the same double-lane masks C2 does not lower as a
+  `DOUBLE` argument does. A decline keyed on `DoubleType` missed it; `width_audit.json` already
+  listed the unsupported compares for `time_from_seconds(f)`.
+
+**How to apply:** predict a narrow kernel from the widest value in it, not from its column types;
+run the width audit under `-XX:UseAVX=2` before trusting a laptop pass for a subword kernel; and
+key a two-lane decline on the lane the guard runs in, checking the audit's rows for the widened
+form.

@@ -51,6 +51,7 @@ the pre-commit hook also checks. Groups below are in file order.
 * [An Arm benchmark is a dispatch of `benchmark.yml` with `runner=ubuntu-24.04-arm`](sql/varka/skills/benchmarking.md#an-arm-benchmark-is-a-dispatch-of-benchmarkyml-with-runnerubuntu-2404-arm)
 * [A probe pass whose fused control loses is not read](sql/varka/skills/benchmarking.md#a-probe-pass-whose-fused-control-loses-is-not-read)
 * [A dispatch of Varka classes only skips the TPC-DS data job](sql/varka/skills/benchmarking.md#a-dispatch-of-varka-classes-only-skips-the-tpc-ds-data-job)
+* [Three ways a benchmark times work it did not mean](sql/varka/skills/benchmarking.md#three-ways-a-benchmark-times-work-it-did-not-mean)
 
 #### [Build and environment](sql/varka/skills/build-and-environment.md)
 * [Classpath Shadowing (the stub trap)](sql/varka/skills/build-and-environment.md#classpath-shadowing-the-stub-trap)
@@ -174,6 +175,8 @@ the pre-commit hook also checks. Groups below are in file order.
 * [A compiler arm is held to Spark by the oracle, not by the reference evaluator](sql/varka/skills/testing-and-debugging.md#a-compiler-arm-is-held-to-spark-by-the-oracle-not-by-the-reference-evaluator)
 * [A platform bin runs the defaults under a fixed instruction set, so read its name before its failure](sql/varka/skills/testing-and-debugging.md#a-platform-bin-runs-the-defaults-under-a-fixed-instruction-set-so-read-its-name-before-its-failure)
 * [A check ships with a plant that it fails on](sql/varka/skills/testing-and-debugging.md#a-check-ships-with-a-plant-that-it-fails-on)
+* [A check is only as good as the options it ran under](sql/varka/skills/testing-and-debugging.md#a-check-is-only-as-good-as-the-options-it-ran-under)
+* [A passing check can mean it never ran](sql/varka/skills/testing-and-debugging.md#a-passing-check-can-mean-it-never-ran)
 
 #### [What C2 does with these loops](sql/varka/skills/the-jit.md)
 * [C2 Compile Latency Is the Wide-Vector-Loop Cliff (root cause, proven)](sql/varka/skills/the-jit.md#c2-compile-latency-is-the-wide-vector-loop-cliff-root-cause-proven)
@@ -216,6 +219,7 @@ the pre-commit hook also checks. Groups below are in file order.
 * [Which NaN an operation over two NaNs returns depends on the tier](sql/varka/skills/the-jit.md#which-nan-an-operation-over-two-nans-returns-depends-on-the-tier)
 * [A long-lane kernel unsettled in the compiled test is row 383's back-edge trap, not the sanitizer](sql/varka/skills/the-jit.md#a-long-lane-kernel-unsettled-in-the-compiled-test-is-row-383s-back-edge-trap-not-the-sanitizer)
 * [A compiler directive's inline list binds only the compiles its match names as their root](sql/varka/skills/the-jit.md#a-compiler-directives-inline-list-binds-only-the-compiles-its-match-names-as-their-root)
+* [Two C2 wrong-answer forms of JDK 25, and why the AVX-512 laptop never sees either](sql/varka/skills/the-jit.md#two-c2-wrong-answer-forms-of-jdk-25-and-why-the-avx-512-laptop-never-sees-either)
 
 #### [The Vector API and vector width](sql/varka/skills/vector-api-and-width.md)
 * [Vector API on HotSpot, Measured (JDK 25, x86-64)](sql/varka/skills/vector-api-and-width.md#vector-api-on-hotspot-measured-jdk-25-x86-64)
@@ -239,6 +243,7 @@ the pre-commit hook also checks. Groups below are in file order.
 * [On AVX2 a validity word made into a lane mask costs more than a cheap kernel's own work](sql/varka/skills/vector-api-and-width.md#on-avx2-a-validity-word-made-into-a-lane-mask-costs-more-than-a-cheap-kernels-own-work)
 * [At two long lanes a decimal read loses before its compare does](sql/varka/skills/vector-api-and-width.md#at-two-long-lanes-a-decimal-read-loses-before-its-compare-does)
 * [A lane read, a lane insert and a long OR reduction lower at two long lanes on AVX2](sql/varka/skills/vector-api-and-width.md#a-lane-read-a-lane-insert-and-a-long-or-reduction-lower-at-two-long-lanes-on-avx2)
+* [The lane a value lives in sets both its gain and its guards](sql/varka/skills/vector-api-and-width.md#the-lane-a-value-lives-in-sets-both-its-gain-and-its-guards)
 
 #### [Working in this repository](sql/varka/skills/working-in-this-repo.md)
 * [Repo Workflow (vecbricks/varka)](sql/varka/skills/working-in-this-repo.md#repo-workflow-vecbricksvarka)
@@ -256,5 +261,6 @@ the pre-commit hook also checks. Groups below are in file order.
 * [`varka_regen_generated.sh --all` does not regenerate the golden corpus](sql/varka/skills/working-in-this-repo.md#varka_regen_generatedsh---all-does-not-regenerate-the-golden-corpus)
 * [The pre-commit hook refuses a census claim that `coverage.json` cannot show yet](sql/varka/skills/working-in-this-repo.md#the-pre-commit-hook-refuses-a-census-claim-that-coveragejson-cannot-show-yet)
 * [The quote check reads a plan section numbered 10.1x as a measurement](sql/varka/skills/working-in-this-repo.md#the-quote-check-reads-a-plan-section-numbered-101x-as-a-measurement)
+* [A green conclusion can hide a red step](sql/varka/skills/working-in-this-repo.md#a-green-conclusion-can-hide-a-red-step)
 
 <!-- END generated contents -->

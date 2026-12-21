@@ -582,7 +582,7 @@ Read on 21 December 2026. The stale statements found, and what the draft did:
   run is step 11's check.
 * `SKILLS.md` and `sql/varka/skills/*.md`: no sentence names milestone 8 in flight (two historic
   mentions of row 375 and of the "milestone in flight" pointer are correct). The lessons of
-  milestone 8's records that the skills files lack (step 6) are not drafted here.
+  milestone 8's records that the skills files lack (step 6) are in 14.6.
 
 ### 14.4 The cleanup list
 
@@ -603,3 +603,240 @@ unverified, proposals on the compiler, the harness, testing and refactoring, and
 milestone 9 with their checks. The owner's answers of that day (`PLAN.md` 14.7) filed milestone 9's
 rows 801 to 805, put rows 653 and 646 first in its order, and moved rows 351, 364 and 366 on to
 milestone 10 (`m10/SCOPE.md` item 154).
+
+### 14.6 The lessons (step 6)
+
+Six sections were written into the skills files at the close (`SKILLS.md` regenerated, its
+`--check` clean), each from re-read sources: in `the-jit.md`, two C2 wrong-answer forms of JDK 25
+(rows 396, 491, 716 and 728); in `vector-api-and-width.md`, the lane a value lives in (329, 332,
+796); in `testing-and-debugging.md`, a check only as good as its options (#2295, 361, 720) and a
+passing check that never ran (475, 334, 348); in `benchmarking.md`, three ways a benchmark times
+work it did not mean (765, 613, 549); in `working-in-this-repo.md`, a green conclusion that hides
+a red step (356, and a piped check of 21 December 2026).
+
+The audit behind them (six read-only reads of the 189 task records' outcome sections, each
+candidate grepped against the skills files) found 99 more, listed below by the file they belong in,
+heaviest first, for a later sweep to re-read at the source before writing; the reads are
+`file:line` pointers, not verified text. Milestone 7's list of about 140 (`m7/VARKA-261.md` 7) was
+never swept either, and the two lists were not compared.
+
+Titles marked [...] were cut at the audit's length limit; the source has the rest.
+
+**`benchmarking.md`**
+
+* `VARKA-552.md:448`, `VARKA-552.md:427`: A benchmark ratio over a moving stock baseline must be
+  split by arm; a README ratio can be a [...].
+* `VARKA-620.md:230-236`, `VARKA-620.md:246-248`: A scalar control that is not monotone in the swept
+  variable makes a "fused over control" decision rule read the control.
+* `VARKA-348.md:508-521`: A benchmark section counted as fused when its plan held any Varka node;
+  classify by what still runs above it.
+* `VARKA-601.md:204-210`: A baseline benchmark's session resolves a named emit level from the host;
+  test sessions pin the unnamed one, so a class can pass its suite and differ in the benchmark.
+* `VARKA-601.md:176-180`: A split-filter benchmark must run its kernel check before timing, or a
+  split whose batches fall back times the row path under the split's label.
+* `VARKA-358.md:1882-1884`, `VARKA-358.md:1741-1747`: `StrictMath.pow` allocates 96 bytes a row; its
+  `y == 2` fast path allocates nothing, so a constant-2.0 plant proves nothing.
+* `VARKA-652.md:191`: A benchmark dispatch can lose its 128-bit CPU to the pool: the vecbricks pool
+  served other CPUs to [...].
+* `VARKA-599.md:470`: UseAVX=0 forces 128-bit vectors, so a width cannot be inferred from extra JVM
+  options that omit MaxVectorSize.
+* `VARKA-573.md:162`: Sweep wall-clock does not scale with laptop thread count: the runner was 1.0
+  to 1.4x the laptop on narrow sweeps, 2.5 to 3.7x on the float sweep.
+* `VARKA-710.md:836-839`, `VARKA-341.md:(23 November reading`: A pair of runs eleven days and a JDK
+  build apart cannot show a 15% prediction; the row path alone moves 16-18%.
+* `VARKA-602.md:348-352`: A workflow summary block after `java | tee` never runs on a failing night
+  under the runner's `bash -e`.
+
+**`build-and-environment.md`**
+
+* `VARKA-639.md:245`: A restored `~/.sbt` boot directory downloads nothing; the repositories file
+  reaches sbt itself, not the meta-build's plugins.
+
+**`emitter-and-ir.md`**
+
+* `VARKA-559.md:14-19`, `VARKA-559.md:210-216`: Records that share a child hash and compare in
+  2^depth; cache the hash and intern equal subtrees.
+* `VARKA-611.md:350-357`, `VARKA-611.md:358-362`: A fix that moves a flag's whole matrix leg to a
+  pinned arm must show the arm emits different bytes from its neighbours.
+* `VARKA-343.md:3236`: A weight or cost constant pinned in a test goes stale against the emitter;
+  hold it to the emitted [...].
+* `VARKA-356.md:784`: A lone per-lane call kernel beats the row path by 29-57% for trigonometry, and
+  the gain does not [...].
+* `VARKA-579.md:30`: A new composition in an existing fuzz draw moves every committed shape after
+  it; it goes in a side [...].
+* `VARKA-774.md:478`: A ceiling arm for a method over the size budget must lift both limits and set
+  [...].
+* `VARKA-721.md:82`: An option is local only if every builder of its node kind is in one family; the
+  readers alone mislead (`wideConversionForm` reached decimal casts without being named).
+* `VARKA-157.md:559-563`, `VARKA-345.md:964-970`: An option only one node kind reads must be left
+  out of the general fuzz draws, or it shifts every committed seed.
+* `VARKA-346.md:926-934`: Decide whether a pull request moved existing bytes per part with a part-
+  parent base, not against the row's pre-row base.
+* `VARKA-331.md:412-418`, `VARKA-331.md:463-470`: A bit vector is not a byte a row:
+  `BitVector.getTypeWidth()` is 0 and a width-sized segment maps 32 times the buffer.
+* `VARKA-375.md:339-346`: A helper method cannot be relied on in a wide kernel: C2 lets only
+  `@ForceInline` past the size cutoffs.
+* `VARKA-597.md:534-537`: A decline moved from per-arm tests to one reader misses sibling paths that
+  skip the reader.
+* `VARKA-497.md:376-384`: Spark keeps floating `IN` literals by its own equality, so `-0.0` equals
+  `0.0` and every NaN every other NaN.
+
+**`testing-and-debugging.md`**
+
+* `VARKA-414.md:185`, `VARKA-414.md:188`: Spark's `origin` (query context) does not survive
+  serialization, so an executor-side fallback loses the `== SQL ==` block.
+* `VARKA-346.md:823-836`: Spark's SQL UI store cleans up asynchronously and can delete a new
+  execution's stage metrics; a test that reads them pins asyncTracking off.
+* `VARKA-495.md:159-162`: `extract[Map]` over a 35-entry JSON object is a hash map, so reading the
+  coverage table's columns into a Map loses their order.
+* `VARKA-506.md:864`, `VARKA-506.md:786`: A spec template that restates the emitter's decline rule
+  by hand drifts; derive the rule from the [...].
+* `VARKA-651.md:1760`, `VARKA-608.md:289`: A fixture meant to decline must be shape-checked: Spark's
+  optimizer rewrites it into something that.
+* `VARKA-651.md:1834`: A test's conf helper must restore absence, not the registered default:
+  RuntimeConfig.getOption [...].
+* `VARKA-651.md:1833`: Flipping a conf default on needs every suite that asks which conjuncts fuse
+  to pin it off, and the [...].
+* `VARKA-475.md:277`, `VARKA-475.md:292`: A hand-kept register of type facts drifts while every test
+  passes; a harness that recomputes what production computes drifts too.
+* `VARKA-618.md:5`, `VARKA-618.md:33`: A test that skips by the host the CI draws makes a
+  configuration's coverage depend on the draw; set the probe JVM's width instead.
+* `VARKA-349.md:686`: A type-rule sweep that recomputes Spark's formula cannot fail; read the
+  quantity off the compiled [...].
+* `VARKA-352.md:687`: `WHERE` is a non-reserved word: `FROM fz WHERE (b)` parses as a table alias.
+* `VARKA-765.md:212-218`: Under AQE a plan read before the query ran shows row operators, so read it
+  after one execution.
+* `VARKA-557.md:243-245`: VarkaSuiteRunner's -z and -t filter only @Test methods; a @TestFactory
+  runs whole.
+* `VARKA-548.md:28-31`, `VARKA-548.md:281-285`: Faults planted through a static mutable field can be
+  served by the shape cache under a clean key; they belong in the options record.
+* `VARKA-341.md:413-419`: Spark's greatest/least on (-0.0, 0.0) follow subexpression elimination,
+  not whole-stage codegen.
+* `VARKA-348.md:864-870`: A reachability test must draw at the committed seed, or the night's seed
+  fails it for no code [...].
+* `VARKA-346.md:729-737`: A range guard over a value computed from a floating input needs a fuzzer
+  attempt that draws no special values.
+* `VARKA-348.md:1049-1055`: A test position built from `rid < 0 AND (e) = NULL` is folded to an
+  empty relation, so no kernel ever sees it.
+* `VARKA-577.md:255-257`, `VARKA-442.md:258-263`: A check that cannot answer must stop the run or
+  name the reason, never label a verdict or return an empty map.
+* `VARKA-338.md:297-301`, `VARKA-495.md:129-134`: A column list copied into several test sources
+  fails silently: a missing column put rows in `coverage_rows_skipped` with no error.
+* `VARKA-460.md:135-142`: A value node over a condition inherits "skipping" from the condition, so a
+  kernel whose only root is that node answers null where Spark answers 1.
+* `VARKA-768.md:140-150`: A memo key that drops the tree's origins conflates ANSI errors, because an
+  error message quotes the query context of the tree it came from.
+* `VARKA-362.md:1024-1026`: A planted fault is caught by some operand classes and missed by others,
+  so the plant needs a witness per class.
+* `VARKA-365.md:322-336`: Spark's `Decimal.roundToNumeric` answers by the backing of the Decimal,
+  which depends on the reader, so one cast changes with a plan's shape.
+* `VARKA-505.md:222-230`: A forced-AVX2 platform bin on an AVX-512 host with the guard off did not
+  catch the 396 class.
+* `VARKA-719.md:110-115`: A fixture that cannot reach a guard's bound leaves the guard's outside
+  partition empty.
+* `VARKA-358.md:1804-1807`: A planted fault in a speed-path guard cannot fail a bit-exact
+  differential; plant it where the bits change.
+* `VARKA-605.md:267-269`: A seed names a sample of a table as it stands, so a tier fact read off a
+  seed replays only at its commit.
+* `VARKA-506.md:851`: A documented invariant ('no operation returns null where the standard raises')
+  went false and no [...].
+* `VARKA-769.md:99`: A laptop too fast to reproduce a runner-only timeout: show the mechanism with a
+  lowered external cap and a pinned core.
+* `VARKA-352.md:717`: ANSI narrow-integer arithmetic raises `BINARY_ARITHMETIC_OVERFLOW`, not
+  `ARITHMETIC_OVERFLOW`.
+* `VARKA-157.md:484-488`, `VARKA-157.md:503-507`: A width-baked kernel's one-lane case needs a JVM
+  under MaxVectorSize=8, and an even-lane index formula fails there.
+* `VARKA-329.md:1262-1264`, `VARKA-329.md:1291-1293`: A two-arm test must pin both arms, and a
+  refusal must cancel the test, not return.
+* `VARKA-545.md:246-252`: A differential rerun must compare the run the check recorded, not a re-run
+  view: two partitions can raise different conditions whichever task fails first.
+* `VARKA-394.md:184-190`, `VARKA-394.md:36-38`: A matrix failure read as "the option slows the
+  suite" was the suite's own warm-up waits: predictions about option cost were wrong in both
+  directions.
+* `VARKA-332.md:601-603`: A hand-run Python/Scala `java.util.Random` over consecutive seeds draws
+  nearly the same first value.
+* `VARKA-504.md:203-206`: A unit plant that overrides a method in an anonymous subclass of a suite
+  is picked up by sbt's discovery, so the stub is a field.
+* `VARKA-719.md:115-117`: Spark folds a typed-null comparison to an empty relation before any kernel
+  sees it.
+* `VARKA-358.md:1845-1846`: A sampling stride must be coprime with the block it samples, or whole
+  values never run.
+* `VARKA-613.md:263-270`: A hidden second plan: Arrow-cached scan feeds Spark rows, and a declined
+  plan with a `ColumnarToRow` is a third nobody measured.
+
+**`the-jit.md`**
+
+* `VARKA-774.md:459`: An allocation read on the rare-lane classes was a harness artefact: settle the
+  kernel on every [...].
+* `VARKA-557.md:225-228`: CompileCommand exclude does not stop inlining; the held side of a tier
+  split needs dontinline.
+* `VARKA-576.md:102`: A reference evaluator that computes FLOAT through double quiets a signalling
+  NaN, so it is wrong on.
+* `VARKA-604.md:287`: A probe that serves one operation per JVM compiles a pruned body; test the
+  shape a JVM serving both.
+* `VARKA-557.md:217-224`, `VARKA-557.md:229-232`: Scaling thresholds alone never reaches C2 in a
+  ten-row test; the factor was 0.0001 and C1 had to be excluded.
+* `VARKA-329.md:1112-1118`: The tier gate must not read a kernel's compile level by class name when
+  two arms' classes share a name.
+* `VARKA-577.md:227-240`, `VARKA-577.md:250-256`: Level 4 is not vector code: read the last non-OSR
+  level-4 compile, whose vectors do not arrive boxed from the interpreter.
+* `VARKA-695.md:409-420`: An audit census's lines can depend on what ran before them in the JVM, so
+  sharding or forcing phases changes the file.
+* `VARKA-600.md:225`: With a plain `PrintIntrinsics` run, refusal lines from other compiles
+  interleave and cannot be attributed; use `-XX:-TieredCompilation` plus `compileonly`.
+* `VARKA-605.md:309-314`: A profile-predicate trap's bytecode is a position in the loop, not the
+  failed test's.
+
+**`vector-api-and-width.md`**
+
+* `VARKA-771.md:309`: HotSpot's x86 Math stubs are one stub per function on every tier with no FMA,
+  so a Vector-API port [...].
+* `VARKA-357.md:783-787`, `VARKA-357.md:736-738`: Math.sinh/cosh are fdlibm (StrictMath) on JDK 25
+  but Math.tanh is an intrinsic on x86, and JDK 26 changes sinh.
+* `VARKA-104.md:416`, `VARKA-709.md:195`: A refusal keyed on one compiler arm leaves the sibling
+  node that builds the same mask fused at two long lanes, unmeasured.
+* `VARKA-345.md:1625-1633`: C2 contracts no polynomial into an FMA: 0 vfmadd across 2,089 compiles
+  of the ports.
+* `VARKA-361.md:746-750`: A spike arm meant to price an emulated multiply tied the native one: C2
+  cannot fold the mask but the arm did not separate the forms.
+* `VARKA-362.md:866-869`: The two-lane fallback does reach a decimal pair: every pair's load is a
+  two-vector `rearrange` that C2 does not lower at two long lanes (142.9 vs 5.4 ns a row).
+* `VARKA-358.md:1893-1900`: A port built from mask blends boxes at two long lanes, about nineteen
+  times the call it replaces.
+* `VARKA-772.md:204-212`, `VARKA-772.md:224-225`: A forced gather at 128 bits boxes and runs 24 to
+  30 times slower; the AVX2 gather pays at 256 bits.
+* `VARKA-796.md:624-636`: A form that wins unguarded can lose guarded at two lanes: benchmark the
+  guarded variants before a default flip.
+* `VARKA-342.md:1799`: C2 keeps a Vector API multiply and add as two instructions at every width (no
+  `vfmadd`), so `x*y+z` matches Java's two roundings.
+* `VARKA-375.md:377-381`: On two-lane x86 the mask-from-word construction allocates more than
+  `fromLong` (296 B against 162 B a word).
+* `VARKA-796.md:196-206`: Scalar lane reads beat the truncated-magic double-to-long cast 73 times at
+  two lanes and tie the assembly at 256.
+
+**`working-in-this-repo.md`**
+
+* `VARKA-617.md:197`: An option-matrix replay must first reproduce the run's own plan: a wrong suite
+  list cut 229 bins [...].
+* `VARKA-617.md:285`: A stale per-suite timing file under-weighs the suites: a fresh one cut 13.7%
+  more bins and a [...].
+* `VARKA-717.md:38`: A deadline computed from a plan cannot be right when the plan is low; scaling
+  it by cores was checked against the record and rejected.
+* `VARKA-563.md:112-116`, `VARKA-563.md:119-124`: A staleness check for generated files should be
+  content-addressed, not built on rebase history.
+* `VARKA-722.md:154-161`, `VARKA-722.md:195-197`: A run's status reads queued while any job waits:
+  GitHub's aggregate, so a verdict job holds the answer.
+* `VARKA-460.md:95-106`, `VARKA-331.md (item 8`: A new IR node is found by the defaults gate in
+  seven listing tests, not by the compiler's sealed switches.
+* `VARKA-570.md:286-288`: The GitHub jobs API answered 502 to pages of 100 jobs and at once to pages
+  of 50.
+* `VARKA-394.md:138-140`: A runner-class failure cannot be told from the matrix logs: the config's
+  own CPU and vector width are not logged.
+* `VARKA-610.md:318-322`: Run the regeneration before the matrix when a suite reads `coverage.json`
+  at class initialisation.
+* `VARKA-570.md:280-285`: Rerunning a job uploads a second artifact of the same name; the download
+  takes the newest.
+* `VARKA-350.md:2097-2099`: A finding observed on a branch older than a vanilla-behaviour change is
+  stale; re-check on master first.
+* `VARKA-570.md:267-273`: A TERM to a unit's process group ends its shell before the exit file is
+  written.

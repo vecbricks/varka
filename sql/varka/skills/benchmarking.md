@@ -1014,3 +1014,20 @@ with no flag to remember. `*`, any Spark class, and a list mixing one in keep th
 `generate-tpcds=false` still turns it off for any list. A Varka benchmark that comes to read
 `SPARK_TPCDS_DATA` breaks the rule: it would run without the data and fail at its first read, so
 dispatch it beside a Spark class that needs the data, or teach `matrix-gen`'s matcher its name.
+
+## Three ways a benchmark times work it did not mean
+
+Each published or nearly published a wrong number in milestone 8, with every answer correct.
+
+* **A DataFrame reused across `collect()` calls** (`m8/VARKA-765.md` 9). Spark 4.2 reuses AQE's
+  materialized query stages, so every pass after the first does no row work; the first 9V45 run
+  read negative costs. Build the DataFrame afresh each pass.
+* **A class check and a timed arm reading two plans** (`m8/VARKA-613.md`). `requireBaseline` read
+  `executedPlan()`, whose root consumes rows, so the decline fired; the arm was timed through a
+  `noop` write, which the rule treats as a columnar consumer, so the kernel still ran. A decline
+  (#1619) was credited with a gain its own benchmark never exercised. Check the plan the timed
+  action runs.
+* **An empty scan** (`m8/VARKA-549.md`). The in-memory scan prunes a cached batch by its
+  statistics, so `IS NULL` over a column whose batches hold no null keeps none; both arms read the
+  same 178 M rows/s, so two sections had timed nothing since they were added. Two arms at one identical rate is the tell; count the kernel's
+  batches, not the plan's class.

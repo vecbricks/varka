@@ -1721,3 +1721,42 @@ copy of the comparison. And where the real input is expensive to build (every ca
 shape emitted), plant into the committed file read back, since the comparison is the code under
 test. Beside the plant, the check asserts a positive count of what it compared, so a run over
 nothing fails instead of passing.
+
+## A check is only as good as the options it ran under
+
+Three milestone 8 failures where a check or a fix was right under one option set and was trusted
+under another.
+
+* **Pools drawn under the base options, cases run under their own** (#2295, 21 December 2026).
+  `VarkaCoverageCompositionFuzzSuite` drew its pools at the suite's base options, where `D2L`
+  fuses, then ran cases at `lanesOverride=4` or `wideConversionForm=MAGIC`, where it declines at
+  the unknown level; the matrix bins at `isa=w128` and `isa=arm` failed. A check of what declines
+  must ask `VarkaExpressionCompiler.declines` under the case's own options.
+* **A fix measured under the suite's pinned options** (`m8/VARKA-361.md`). The first fix of a
+  decimal product's byte budget was measured under the suite's `DEEP`, whose `cse` is on; the bin
+  that failed was `cse=false`, where each word of the product re-emits the whole limb network. The
+  "fixed" claim of 4 December was corrected on 5 December.
+* **Dropping matrix configurations by the options a change names** (`m8/VARKA-720.md`). #1898
+  named no `wideConversionForm` and broke only under `useAVX=2,wideConversionForm=MAGIC`, because a
+  global option changes emission everywhere. Only 4 of 73 options are read by one node kind
+  (`m8/VARKA-637.md`), so a filter is sound only for options classified local (row 721).
+
+**How to apply:** reproduce a matrix failure under that bin's options (`dev/varka_emit.sh`, the
+bin's `--jvm-arg`s), not the suite's; a test that derives expectations once and runs many option
+sets derives them per set.
+
+## A passing check can mean it never ran
+
+* **The byte oracles pin acceptance only** (`m8/VARKA-475.md`). `emitted_bytes.json`,
+  `coverage.json` and `width_audit.json` say nothing about what the compiler refuses, so a
+  refactor that stopped refusing a kernel moves no byte. Build the new code beside the old and
+  prove the two equivalent over a corpus under every configuration before moving consumers.
+* **Refused before the branch's code was reached** (`m8/VARKA-334.md`). A check older than the
+  branch refused its new IR at analysis, and `VarkaCoverageSuite` still passed because it compiles
+  a row without emitting it; a replay passed too, reading master's `coverage.json` without the new
+  rows. Regenerate the files a replayed suite reads first.
+* **A fixture column derived from another by a constant** (`m8/VARKA-348.md`). `d9s4` was `d9` over
+  100 with the same nulls, so comparisons answered on signs, a rescale by 10 instead of 100 gave
+  the same answers, and `<=>` never met one null side. Draw each operand independently.
+
+**How to apply:** for each new check, name the wrong code it would fail on and see it fail once.
