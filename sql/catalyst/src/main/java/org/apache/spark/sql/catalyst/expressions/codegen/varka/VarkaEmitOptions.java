@@ -759,8 +759,9 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        Math.sin}'s answer on an x86 JDK 25 either way. True, the default, builds it,
  *        provisionally: row 774d turns it on ahead of the committed EPYC runs that
  *        {@code VARKA-357.md} 12.6's rule reads, which confirm or drop it; false keeps the call.
- *        Built only where the start-up probe agrees, the port would not box and it fits the
- *        budgets, so any other host or shape keeps the call under the default too.
+ *        Built only where the start-up probe agrees, the port would not box, it fits the
+ *        budgets and the level is {@link #AVX512_LEVEL} or more or unknown (part 774e: below
+ *        it the call wins), so any other host or shape keeps the call under the default too.
  * @param mathPortCos the same for {@code cos} from {@code s_cos.S}; {@code sec} and {@code csc}
  *        ride the two ports as {@code 1 / cos} and {@code 1 / sin}.
  */

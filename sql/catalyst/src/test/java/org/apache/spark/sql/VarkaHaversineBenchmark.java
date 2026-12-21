@@ -856,6 +856,10 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       // stripCalls is on at the defaults (row 784): the trig arms start with it off, so the
       // per-lane atan2 call arm keeps its call and the stripCalls arm below differs in that one
       // option.
+      // These arms keep the defaults' unknown emit level, where the Intel ports are built: from
+      // AVX-512 up only otherwise (VARKA-774 part 774e), and a session on an AVX2 host keeps the
+      // calls. So the arms measure the port ungated, which is how the AVX2 loss that part 774e
+      // rests on stays reproducible here.
       VarkaEmitOptions trig = VarkaEmitOptions.DEFAULTS.withStripCalls(false)
           .withMathPortSin(true).withMathPortCos(true);
       Arm trigCall = arm("the sin and cos ports, the per-lane atan2 call",

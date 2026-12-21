@@ -19,26 +19,26 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 import java.util.Set;
 
 /**
- * The session settings that decide which conjuncts and projection entries the compiler admits,
- * as one value every predicate entry point and the session's projection compiles take: the
- * families switched off (VARKA-318) and whether a filter's condition in a kernel driven at a
- * 64-bit lane (one reading a column of any type on the long or the {@code DOUBLE} lane), a
- * projection entry that reads a decimal column (VARKA-597) and a checked operation
- * on a 64-bit lane the 128-bit baselines measured slower - a checked {@code BIGINT} operation
- * (VARKA-104) and the day-time interval arithmetic (VARKA-612), the forms of VARKA-710 (a
- * day-time interval divided by a literal whose reciprocal's denominator is not a power of two,
- * {@code make_timestamp_ntz} over a date that is not a literal) and a {@code TIMESTAMP_NTZ} cast
- * to a {@code TIME} below microsecond precision (VARKA-709), and a day-time interval cast to
- * {@code BIGINT} at a sub-day end field (VARKA-729) - are refused on an x86 host whose
- * 64-bit species
- * have two lanes or fewer (VARKA-503, {@link VarkaKernelPlan#admit}). Neither setting is an
- * emit option - neither changes how a tree is emitted, only which trees are built: the second
- * also keeps a math function's per-lane call where a port's masks would box (VARKA-636) -
- * and the compile at planning, EXPLAIN and the evaluator's compile in a task must admit
- * alike, so both travel with the plan in sql/core's session record, whose
- * {@code VarkaSessionEmit.admission()} every production caller passes. No predicate entry point
- * defaults it: a caller says which settings it compiles under, and a compile with no session
- * says {@link #NO_HOST_REFUSAL}, as the projection's overloads without an admission do.
+ * The session settings that decide which conjuncts and projection entries the compiler admits, as
+ * one value every predicate entry point and the session's projection compiles take: the families
+ * switched off (VARKA-318) and whether a filter's condition in a kernel driven at a 64-bit lane
+ * (one reading a column of any type on the long or the {@code DOUBLE} lane), a projection entry
+ * that reads a decimal column (VARKA-597) and a checked operation on a 64-bit lane the 128-bit
+ * baselines measured slower - a checked {@code BIGINT} operation (VARKA-104) and the day-time
+ * interval arithmetic (VARKA-612), the forms of VARKA-710 (a day-time interval divided by a literal
+ * whose reciprocal's denominator is not a power of two, {@code make_timestamp_ntz} over a date that
+ * is not a literal) and a {@code TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision
+ * (VARKA-709), and a day-time interval cast to {@code BIGINT} at a sub-day end field (VARKA-729),
+ * and the forms of VARKA-798 ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE}
+ * to {@code INT}, {@code ym * x}) - are refused on an x86 host whose 64-bit species have two lanes
+ * or fewer (VARKA-503, {@link VarkaKernelPlan#admit}). Neither setting is an emit option - neither
+ * changes how a tree is emitted, only which trees are built: the second also keeps a math
+ * function's per-lane call where a port's masks would box (VARKA-636) - and the compile at
+ * planning, EXPLAIN and the evaluator's compile in a task must admit alike, so both travel with the
+ * plan in sql/core's session record, whose {@code VarkaSessionEmit.admission()} every production
+ * caller passes. No predicate entry point defaults it: a caller says which settings it compiles
+ * under, and a compile with no session says {@link #NO_HOST_REFUSAL}, as the projection's overloads
+ * without an admission do.
  *
  * @param familiesOff the expression families switched off
  * @param declineTwoLaneConditions whether a filter's 64-bit-lane condition, a projection entry
@@ -48,10 +48,10 @@ import java.util.Set;
  *        reciprocal's denominator is not a power of two, {@code make_timestamp_ntz} over a date
  *        that is not a literal) and a {@code TIMESTAMP_NTZ} cast to a {@code TIME} below
  *        microsecond precision (VARKA-709), and a day-time interval cast to {@code BIGINT} at a
- *        sub-day end field (VARKA-729), are left to the row engine; the projection compile
- *        reads the
- *        checks through {@code DeclineSink.declinesTwoLaneChecks}, and the math compiler, which
- *        keeps the per-lane call of each ported function under its {@code mathPort*} flag
+ *        sub-day end field (VARKA-729), and the forms of VARKA-798, are left to the row engine;
+ *        the projection compile reads the checks through
+ *        {@code DeclineSink.declinesTwoLaneChecks}, and the math compiler, which keeps the
+ *        per-lane call of each ported function under its {@code mathPort*} flag
  *        ({@code sinh}, {@code cosh}, {@code tanh}, {@code asin}, {@code acos}, {@code atan},
  *        {@code atan2}, {@code pow}, {@code exp}, {@code expm1}, {@code ln}, {@code log10} and
  *        {@code log1p}) where it holds, through {@code DeclineSink.twoLaneMasksFallBack}
