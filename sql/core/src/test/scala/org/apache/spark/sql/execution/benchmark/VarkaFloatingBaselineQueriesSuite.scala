@@ -21,7 +21,7 @@ import scala.jdk.CollectionConverters._
 
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
-import org.apache.spark.sql.execution.VarkaSharedSessions
+import org.apache.spark.sql.execution.{VarkaSessionEmit, VarkaSharedSessions}
 
 /**
  * The floating baseline's sections, run at a small scale on both sessions in every build, so a
@@ -52,7 +52,7 @@ class VarkaFloatingBaselineQueriesSuite extends QueryTest with VarkaSharedSessio
         "select count_if(w = 0 or wf = 0), count_if(wn is null), count_if(wfn is null) " +
           "from varka_floating").head()
       assert(zeros.getLong(0) === 0 && zeros.getLong(1) === 200 && zeros.getLong(2) === 200)
-      val sections = VarkaFloatingBaselineBenchmark.sections(false, false).asScala
+      val sections = VarkaFloatingBaselineBenchmark.sections(false, false, false).asScala
       assert(sections.size === 30)
       for (s <- sections) {
         withClue(s.title) {
@@ -74,7 +74,13 @@ class VarkaFloatingBaselineQueriesSuite extends QueryTest with VarkaSharedSessio
       s"-D${VarkaSqlBenchmarkBase.FUSE_CHECK_PROPERTY}=false times the sections fused")
     withTable(100) {
       forEachTwoLaneRefusal { declines =>
-        for (s <- VarkaFloatingBaselineBenchmark.sections(declines, false).asScala) {
+        // Whether D2L fuses is the session's, as the benchmark derives it: at two long lanes the
+        // default takes the scalar lanes, which the unknown level admits (VARKA-796).
+        val emit = VarkaSessionEmit.of(varkaSpark.sessionState.conf)
+        val sections = VarkaFloatingBaselineBenchmark.sections(declines,
+          VarkaFloatingCastBaselineBenchmark.fusesToBigint(emit),
+          varkaSpark.sessionState.conf.ansiEnabled).asScala
+        for (s <- sections) {
           withClue(s"${s.title}, refusal $declines") {
             VarkaSqlBenchmarkBase.requireSection(varkaSpark, s.title, s.query, s.fusion)
           }
