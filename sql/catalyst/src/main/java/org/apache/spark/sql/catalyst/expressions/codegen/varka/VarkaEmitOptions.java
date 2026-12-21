@@ -1121,13 +1121,7 @@ public record VarkaEmitOptions(
     return useAVX != USE_AVX_UNKNOWN && useAVX < AVX512_LEVEL;
   }
 
-  /**
-   * The {@code wideConversionForm} this record compiles with, {@code AUTO} resolved by the
-   * long lane count ({@code VarkaConversionLowering.wideForm}). Public because the lowering is
-   * package-private, and a benchmark run by {@code spark-submit} loads the test classes in
-   * another class loader, where Java counts the package as a different one and refuses the
-   * call (VARKA-796).
-   */
+  /** {@code wideConversionForm} with AUTO resolved; public for test classes in another loader. */
   public WideConversionForm resolvedWideConversionForm() {
     return VarkaConversionLowering.wideForm(this);
   }

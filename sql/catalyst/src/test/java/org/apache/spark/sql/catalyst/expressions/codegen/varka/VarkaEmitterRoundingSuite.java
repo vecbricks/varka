@@ -796,7 +796,8 @@ public final class VarkaEmitterRoundingSuite {
         checkFloorOrCeil(fn, mode, ansi, defaultArm, false, values);
         checkFloorOrCeil(fn, mode, ansi, magic, true, values);
         for (VarkaEmitOptions scalar : scalarArms) {
-          checkFloorOrCeil(fn, mode, ansi, scalar, false, values);
+          // validityByWidth=false bakes no lane count, so AUTO is the MAGIC arm there.
+          checkFloorOrCeil(fn, mode, ansi, scalar, VarkaMatrixRuns.boundedForms(scalar), values);
         }
       }
     }

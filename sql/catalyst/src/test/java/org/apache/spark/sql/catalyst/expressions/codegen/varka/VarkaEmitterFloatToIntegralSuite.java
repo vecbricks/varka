@@ -464,26 +464,33 @@ public final class VarkaEmitterFloatToIntegralSuite {
       + "the truncated magic at four and eight, with the bytes of the arm each resolves to")
   void autoToLong() {
     var auto = VarkaMatrixRuns.BASE.withUseAVX(2).withWideConversionForm(WideConversionForm.AUTO);
+    // AUTO reads the baked lane count, and validityByWidth=false bakes none, so the truncated
+    // magic is the form at two lanes too there (VarkaConversionLowering.wideForm).
+    boolean baked = VarkaMatrixRuns.BASE.validityByWidth();
+    int[] scalarLanes = baked ? new int[] {2} : new int[0];
+    int[] magicLanes = baked ? new int[] {4, 8} : new int[] {2, 4, 8};
     for (LaneType source : List.of(LaneType.FLOAT, LaneType.DOUBLE)) {
       var column = new ColumnRef(0, source);
       String arm = " under AUTO";
+      if (baked) {
+        check("cast(" + source + " AS bigint)" + arm, cast(column, LaneType.LONG, Overflow.WRAP),
+            cells(source), auto, false, scalarLanes, 2);
+        check("cast(" + source + " AS bigint) under ANSI" + arm,
+            cast(column, LaneType.LONG, Overflow.FAIL), inside(source, LaneType.LONG), auto,
+            false, scalarLanes, 2);
+      }
       check("cast(" + source + " AS bigint)" + arm, cast(column, LaneType.LONG, Overflow.WRAP),
-          cells(source), auto, false, new int[] {2}, 2);
-      check("cast(" + source + " AS bigint) under ANSI" + arm,
-          cast(column, LaneType.LONG, Overflow.FAIL), inside(source, LaneType.LONG), auto, false,
-          new int[] {2}, 2);
-      check("cast(" + source + " AS bigint)" + arm, cast(column, LaneType.LONG, Overflow.WRAP),
-          window(source), auto, false, new int[] {4, 8}, 4);
+          window(source), auto, false, magicLanes, 4);
       check("try_cast(" + source + " AS bigint)" + arm,
           cast(column, LaneType.LONG, Overflow.NULL), window(source), auto, false,
-          new int[] {4, 8}, 4);
+          magicLanes, 4);
       check("cast(" + source + " AS bigint) under ANSI" + arm,
           cast(column, LaneType.LONG, Overflow.FAIL), inside(source, LaneType.LONG), auto, true,
-          new int[] {4, 8}, 4);
+          magicLanes, 4);
     }
     var roots = List.<VarkaVectorIR>of(cast(X, LaneType.LONG, Overflow.NULL));
     for (int lanes : new int[] {2, 4, 8}) {
-      var form = lanes == 2 ? WideConversionForm.SCALAR : WideConversionForm.MAGIC;
+      var form = lanes == 2 && baked ? WideConversionForm.SCALAR : WideConversionForm.MAGIC;
       assertTrue(Arrays.equals(bytes(roots, auto.withLanesOverride(lanes)),
           bytes(roots, auto.withWideConversionForm(form).withLanesOverride(lanes))),
           "AUTO emits the bytes of " + form + " at " + lanes + " lanes");
