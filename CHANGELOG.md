@@ -8,7 +8,7 @@ commit that closed each milestone from 6 on.
 ## Milestone 8: every numeric and temporal type (14 October to [CLOSE: date] 2026)
 
 Tag `varka-m8`. Plan: [`sql/varka/plans/m8/PLAN.md`](sql/varka/plans/m8/PLAN.md),
-371 task rows on 21 December 2026: 238 done, 52 moved to milestone 9, 70 moved to milestone 10, 2
+370 task rows on 21 December 2026: 240 done, 49 moved to milestone 9, 73 moved to milestone 10, 2
 withdrawn, and the close with the rows it waits on ([CLOSE: recount with
 `dev/varka_plan_rows.py table m8` on the tag's commit]).
 
@@ -28,8 +28,8 @@ withdrawn, and the close with the rows it waits on ([CLOSE: recount with
   and TRY, each proven as the plan assigned: exhaustion where the source has at most 32 bits
   (62 pairs), SMT proofs for 64-bit integer sources (32 with the decimal range checks), sampled
   regions and the fuzzers for floating sources (12). The remaining pairs, each with its reason,
-  are in `casts_fused.tsv`; the decimal casts above 18 digits, rows 364 and 366, moved to `m10/SCOPE.md` item 154 on 21
-  December 2026.
+  are in `casts_fused.tsv`; the decimal casts above 18 digits, rows 364 and 366, moved to
+  `m10/SCOPE.md` item 154 on 21 December 2026.
 * **Math, bit for bit with Spark by default.** Each fused math function returns the bits Spark's
   own `StrictMath` or `Math` call returns on the host: a per-lane call, or a lane-wise port of
   fdlibm or Intel's library behind an emit option whose default an EPYC measurement chose (`asin`,
@@ -57,10 +57,12 @@ withdrawn, and the close with the rows it waits on ([CLOSE: recount with
   (11 December), [Faster Spark math with the same answers](https://vecbricks.github.io/faster-spark-math-same-answers/)
   (21 December), and the milestone's own, *One engine, every number* [CLOSE: row 355's address and
   date, or the owner's word that it follows the tag].
-* **What moved.** Fifty-two rows to milestone 9 (the carried intervals, the 128-bit decimal casts,
-  the decimal functions, `m9/PLAN.md` 3.2); seventy to `m10/SCOPE.md`, most by the dispositions
-  of 20 December 2026 (item 151, with items 140, 142, 148 and 150 for the earlier moves of 27
-  November, 14, 16 and 19 December) [CLOSE: recount; add what the last pull requests move].
+* **What moved.** Forty-nine rows to milestone 9 (the carried intervals and the rest of the
+  temporal types, `m9/PLAN.md` 3.2); seventy-three to `m10/SCOPE.md`, most by the dispositions of
+  20 December 2026 (item 151, with items 140, 142, 148 and 150 for the earlier moves of 27
+  November, 14, 16 and 19 December, and item 154 for the decimal rows 351, 364 and 366, the
+  128-bit casts and the decimal functions, moved on from milestone 9 on 21 December)
+  [CLOSE: recount; add what the last pull requests move].
 
 ## Milestone 7: trust and maintainability (2 to 18 October 2026)
 

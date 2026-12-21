@@ -484,7 +484,7 @@ Counts: 2 items met (1, 2), 5 met in part (3, 4, 5, 6, 8), 1 open (7, the post).
    sampled 12). Spark's own cast suites agree with the matrix pair by pair: 368's cast half
    (#1636, #1646, #1669). What is left, each with its reason in `casts_fused.tsv`: the 26 unfused
    legal pairs, among them the decimal casts above 18 digits and the float-to-decimal rounding
-   (rows 364 and 366, **Moved to milestone 9**), and the hash suites of 368c, which moved to
+   (rows 364 and 366, moved to milestone 9 and on to `m10/SCOPE.md` item 154 on 21 December), and the hash suites of 368c, which moved to
    `m10/SCOPE.md` item 140 with row 368.
 4. **Met in part.** Delivered: rows 346 (`FLOAT` and `DOUBLE` edges, NaN and both zeros in
    comparison, choice and `IN`), 360 to 363 (decimal rescaling, the precision-loss rule, overflow
@@ -848,7 +848,10 @@ Titles marked [...] were cut at the audit's length limit; the source has the res
    rows (`m9/PLAN.md` 2.8, row 103); the other three debts are `m10/SCOPE.md` item 156. Step 7 is
    met: no entry of `m8/PLAN.md` 11 is in the present tense without a pointer.
 3. (a) The issue mirror is applied once, after rows 774, 796, 798, 353 and 355 reach their final
-   states; its dry run of 21 December read 13 closes. Its good-first list named four rows that are
+   states; its dry run of 21 December, on this branch, read 13 closes. `varka-issues.yml` applies
+   it over every plan on each push to master that touches a `PLAN.md`, so it is applied by this
+   pull request's own merge, which therefore merges after those rows' pull requests; the lint's
+   default moves to `m9/PLAN.md` in the same merge, so no milestone 8 row is left unlinted. Its good-first list named four rows that are
    all done (81, 247, 253 and 222), so the list is emptied at the close; milestone 9's picks are
    owed.
 

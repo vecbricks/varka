@@ -2435,7 +2435,8 @@ October: a register nobody writes to is not one. The interval-division entry is 
   them `[VARKA-n]`; median 2.8 hours from opening to merge, 90th percentile 20.6 hours.
 * **The census.** 696 of 877 pairs fused (79%, from 61% on 20 November); 131 of 180 entries fused
   for every type. Every type is between 77% and 92% except `DECIMAL`, 29 of 66 (44%, from 2).
-* **Scope.** 371 rows: 238 Done, 122 moved out (70 to milestone 10, 52 to milestone 9), about ten
+* **Scope.** 370 rows (recounted after answer 4): 240 Done, 122 moved out (73 to milestone 10,
+  49 to milestone 9), about ten
   owner decisions reversed during the milestone and about fifteen rows moved out and back;
   `m10/SCOPE.md` items 97 to 151 opened in the milestone.
 * **Matrices.** Of 283 `[VARKA-n]` pull requests merged since 1 December, 108 have a green option
@@ -2472,9 +2473,9 @@ October: a register nobody writes to is not one. The interval-division entry is 
    roughly constant 50 ms a query (235 - 182 ms on the count). Once Varka's executor time falls to
    about 400 ms, as `asin` does on the EPYC 9V45, that constant is 13.1% of the wall; the surface
    gate fails the run though every answer and checksum is right, and the post has to footnote it.
-6. **`DECIMAL` is the one type far behind** (44%). Its 37 unfused pairs name rows that moved to
-   milestone 9 (351, 364, 30 and 95 among them), so they have a home, but in a milestone whose
-   theme is datetime they compete with it.
+6. **`DECIMAL` is the one type far behind** (44%). Its 37 unfused pairs name rows that moved on (351 and
+   364 to `m10/SCOPE.md` item 154 by answer 4; 30 and 95 to milestone 9), so they have a home, but
+   not in a milestone whose theme is the decimal.
 7. **Rows built ran ahead of rows landed**, and the generated files made every merge of master a
    regeneration: `emitted_bytes.json` and `coverage.json` were each changed by about 220 commits,
    and row 653's plan measured 41 of 50 consecutive row-adding commits in conflict. At the close,
