@@ -54,7 +54,7 @@ What sits below the bytecode - HotSpot's interpreter and C2, the Vector API's in
 host's `Math` - is Varka's trusted base, in the place Rattle's x86 model holds in its own: a model
 of it can be tested against the real JVM, as Rattle tests its x86 model against processors, but
 not proved [I]. `m10/SCOPE.md` item 58 named HotSpot that trusted base [V], and row 396's wrong
-answers came from C2-compiled kernels (`m8/PLAN.md` 14.3) [V], which is why the line is drawn under
+answers came from C2-compiled kernels (`m8/PLAN.md` row 396) [V], which is why the line is drawn under
 the bytecode and not under the machine code [I].
 
 What the chain needs that Varka lacks is a formal semantics of the bytecode and the Vector API
