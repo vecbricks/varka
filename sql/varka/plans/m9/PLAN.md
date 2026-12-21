@@ -44,7 +44,9 @@ cheaper models from written task plans?
 6. The rows milestone 8 leaves - 30, 95, 103, 351, 364 and 366 - are this milestone's (section
    3). Rows 30, 95, 364 and 366 are not datetime rows; they come as milestone 8's carry-over.
    *21 December 2026:* rows 351 and 364 moved on to milestone 10 (`m10/SCOPE.md` item 154), by
-   the owner's answer 4 of 21 December 2026 to the review at milestone 8's close (`m8/PLAN.md` 14).
+   the owner's answer 4 of 21 December 2026 to the review at milestone 8's close (`m8/PLAN.md` 14);
+   row 366 followed by the owner's word of the same day, since it takes 364's form above
+   precision 18.
 7. How precisions 7, 8 and 9 enter the census (one type per kind with a precision band, as
    `DECIMAL` has, or one type per precision) is designed, not assumed: row 660's design answers
    it.
@@ -139,7 +141,7 @@ entries and rows 654 and 661 add the new types.
    least two thirds of the nanosecond types' cast pairs row 661 adds (20, `VARKA-660.md` 4.2)
    fused or declined with their reason. On the counts of `VARKA-660.md` 4.2 that is 52 of
    `ntz_ns`'s 69 pairs, 51 of `ltz_ns`'s 68, and 14 of the 20 cast pairs.
-5. The carried-over rows (30, 95, 103 and 366; 351 and 364 moved to milestone 10 on 21 December
+5. The carried-over rows (30, 95 and 103; 351, 364 and 366 moved to milestone 10 on 21 December
    2026) meet their own done-when.
 6. Rows 664 to 666 meet the done-when their catalogue items state, and item 50 too if it is
    taken.
@@ -714,7 +716,7 @@ generated plan.
 | 103 | **Started** (carried over from milestone 8 on 25 November 2026; 103a1 merged as #1534; state and record: `m8/PLAN.md` row 103 and its plan). Day-time interval arithmetic, products, quotients, extracts and `make_dt_interval` | milestone 8, `VARKA-103.md` | medium |
 | 351 | **Moved to milestone 10** (21 December 2026, `m10/SCOPE.md` item 154, by the owner's answer 4 of 21 December 2026 to the review at milestone 8's close (`m8/PLAN.md` 14)) **Planned** (carried over from milestone 8 on 25 November 2026; state and record: `m8/PLAN.md` row 351 and its plan). Decimals in the existing types' functions, and the rounding functions | milestone 8, `VARKA-351.md` | large |
 | 364 | **Moved to milestone 10** (21 December 2026, `m10/SCOPE.md` item 154, by the owner's answer 4 of 21 December 2026 to the review at milestone 8's close (`m8/PLAN.md` 14)) **Planned** (carried over from milestone 8 on 25 November 2026; state and record: `m8/PLAN.md` row 364 and its plan). The 128-bit decimal casts | milestone 8, `VARKA-364.md` | medium |
-| 366 | **Planned** (carried over from milestone 8 on 25 November 2026; state and record: `m8/PLAN.md` row 366 and its plan; the round-to-odd `FLOAT` at precision 8 to 15 and the precisions 16 to 18 moved here from row 350 on 28 November 2026, `m8/VARKA-350.md` 12 and 10.8). The exact decimal-to-floating arm | milestone 8, `VARKA-366.md` | medium |
+| 366 | **Moved to milestone 10** (21 December 2026, `m10/SCOPE.md` item 154, by the owner's word of that day: it takes row 364's form above precision 18, and 364 moved there) **Planned** (carried over from milestone 8 on 25 November 2026; state and record: `m8/PLAN.md` row 366 and its plan; the round-to-odd `FLOAT` at precision 8 to 15 and the precisions 16 to 18 moved here from row 350 on 28 November 2026, `m8/VARKA-350.md` 12 and 10.8). The exact decimal-to-floating arm | milestone 8, `VARKA-366.md` | medium |
 | 577 | **Started** (carried over from milestone 8 on 27 November 2026; its baseline, spike and readings merged, 577a waits on row 30; state and record: `m8/PLAN.md` row 577 and its plan). The decimal `mod`, `pmod` and `try_mod` by a variable divisor | milestone 8, `m8/VARKA-577.md` | medium to large |
 | 579 | **Planned** (carried over from milestone 8 on 27 November 2026; state and record: `m8/PLAN.md` row 579 and its plan). A calendar node over a guarded narrowed long in the IR fuzzer's mixed shapes | milestone 8, `m8/VARKA-579.md` | small |
 | 604 | **Started** (carried over from milestone 8 on 27 November 2026; its helper merged as #1623 and #1651, part 2 waits on row 577's 577b; state and record: `m8/PLAN.md` row 604 and its plan). The decimal remainder at two long lanes on x86 behind an option | milestone 8, `m8/VARKA-604.md` | medium |
@@ -783,7 +785,7 @@ generated plan.
 | :--- | :--- |
 | G1 `TIMESTAMP_LTZ` | 654, 656, 678, 657, 682, 683, 688, 690, 667 to 671 |
 | G2 every zone | 679, 678, 657, 684, 686, 693, and the tests of 668 to 671 |
-| G3 remaining features | 30, 89, 95, 103, 366, 664 to 666, 672, and 681 for the upstream they wait on (351 and 364 moved to milestone 10 on 21 December 2026) |
+| G3 remaining features | 30, 89, 95, 103, 664 to 666, 672, and 681 for the upstream they wait on (351, 364 and 366 moved to milestone 10 on 21 December 2026) |
 | G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 |
 | G5 cheaper models | 653, 696, 658, 659, 590, the fan-out rows (667 to 669 and 672 to 674), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close |
 | G6 the post | 676 |
@@ -799,7 +801,8 @@ master, a review, a push and CI, in the merge queue's order; the parts over the 
 (351's last, 364 and 366) wait for milestone 8's rows 360 to 363.
 
 *21 December 2026:* rows 351 and 364 moved on to milestone 10 (`m10/SCOPE.md` item 154), by
-the owner's answer 4 of 21 December 2026 to the review at milestone 8's close (`m8/PLAN.md` 14); their branches stay as they are.
+the owner's answer 4 of 21 December 2026 to the review at milestone 8's close (`m8/PLAN.md` 14);
+row 366 followed by the owner's word of the same day. Their branches stay as they are.
 
 *27 November 2026:* five more rows came from milestone 8 with its close path (`m8/PLAN.md` 12.5),
 each with its number, and its state and record still in `m8/PLAN.md`: 577 and 604, the decimal
@@ -855,7 +858,7 @@ and 664 to 666; rows 669 to 671 wait for row 690. Rows 691 and 692, the zone's m
 **The paths that set the length.** Zones: milestone 8's close, then 663, 654, 656, with 679
 and 678 beside them, then 682, 657 and 690, then 668 to 671. The cheaper models' machinery: 646,
 642 and 653, then 658, 659, then every fan-out row. Nanoseconds: 660, 661, 662, then 673 to 675. The
-carried decimals: milestone 8's 128-bit rows, then 366 (351 and 364 moved to milestone 10).
+carried decimals: none left (351, 364 and 366 moved to milestone 10).
 
 **The length.** About 130 pull requests and about seven working weeks from the sync's merge
 (section 6), at the rate of 9 to 25 November 2026, when the last 200 merges took 17 days and 37

@@ -591,9 +591,9 @@ worktrees (audit question 3).]
 
 ### 14.5 The review at the close
 
-By the owner's request of 21 December 2026, the review of the milestone's work is `PLAN.md` 14,
-as milestone 7's was its plan's 12: the practices scored, what the numbers show, what the close
-leaves unverified, proposals on the compiler, the harness, testing and refactoring, and practices
-for milestone 9 with their checks. The owner's answers of that day (`PLAN.md` 14.7) filed
-milestone 9's rows 801 to 805, put rows 653 and 646 first in its order, and moved rows 351 and 364
-on to milestone 10 (`m10/SCOPE.md` item 154).
+By the owner's request of 21 December 2026, the review of the milestone's work is `PLAN.md` 14, as
+milestone 7's was its plan's 12: the practices scored, what the numbers show, what the close leaves
+unverified, proposals on the compiler, the harness, testing and refactoring, and practices for
+milestone 9 with their checks. The owner's answers of that day (`PLAN.md` 14.7) filed milestone 9's
+rows 801 to 805, put rows 653 and 646 first in its order, and moved rows 351, 364 and 366 on to
+milestone 10 (`m10/SCOPE.md` item 154).

@@ -6663,19 +6663,20 @@ a CPU class instead of retrying them; items 152 and 153 close with it and are bu
 
 ### Item 154. Moved from milestone 9 on 21 December 2026
 
-Rows 351 and 364, milestone 8's decimal rows carried over to milestone 9 on 25 November 2026, move
-here by the owner's answer 4 of 21 December 2026 to the review at milestone 8's close (`m8/PLAN.md`
-14.5 item 3), which proposed landing them first in milestone 9. Their text, numbers and plans stay
-where they are (`m8/PLAN.md` rows 351 and 364, `VARKA-351.md`, `VARKA-364.md`), as do the local
-branches of their built parts (`m9/PLAN.md` 3.2). Most of the 37 decimal pairs the census leaves
-unfused at the close name one of them. Row 366, which stays in milestone 9, takes 364's two-pass form above
-precision 18 (`m8/PLAN.md` row 366), so that part of it waits here with 364; rows 340 and 349 of
-milestone 8 name 351 and 364 for parts they leave.
+Rows 351 and 364, milestone 8's decimal rows carried over to milestone 9 on 25 November 2026,
+move here by the owner's answer 4 of 21 December 2026 to the review at milestone 8's close
+(`m8/PLAN.md` 14.5 item 3), which proposed landing them first in milestone 9. Row 366, carried over
+with them, follows by the owner's word of the same day: it takes 364's two-pass form above
+precision 18 (`m8/PLAN.md` row 366). Their text, numbers and plans stay where they are
+(`m8/PLAN.md` rows 351, 364 and 366, and their `VARKA-n.md` files), as do the local branches of
+their built parts (`m9/PLAN.md` 3.2). Most of the 37 decimal pairs the census leaves unfused at the
+close name 351 or 364; rows 340 and 349 of milestone 8 name them for parts they leave.
 
 | task | what is left | where its design is | why it left milestone 9 |
 | ---: | :--- | :--- | :--- |
 | 351 | Decimals in the existing types' functions, and the rounding functions | `m8/PLAN.md` row 351, `VARKA-351.md` | milestone 9's theme is datetime; the owner's answer 4 |
 | 364 | The 128-bit decimal casts, with the ANSI double-rule finding of 364a0 | `m8/PLAN.md` row 364, `VARKA-364.md` | as row 351 |
+| 366 | The exact decimal-to-floating arm, with the round-to-odd `FLOAT` at precision 8 to 15 and precisions 16 to 18 | `m8/PLAN.md` row 366, `VARKA-366.md` | it takes row 364's two-pass form above precision 18 |
 
 ## 5. Ordering
 
