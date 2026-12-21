@@ -284,6 +284,7 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
    * option matrix useAVX configuration's), [[checkDeclined]] at the unknown one.
    */
   private def checkAtTheSessionLevel(query: String): Unit = {
+    // A D2L on the scalar lanes fuses at the unknown level too (two baked long lanes, VARKA-796).
     val o = VarkaColumnarToRowExec.currentEmitOptions
     if (o.useAVX == VarkaEmitOptions.USE_AVX_UNKNOWN && !VarkaMatrixRuns.scalarToLong(o)) {
       checkDeclined(query)
