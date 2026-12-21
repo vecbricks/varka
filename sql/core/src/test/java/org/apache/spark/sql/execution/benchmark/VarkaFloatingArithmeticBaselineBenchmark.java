@@ -35,7 +35,8 @@ import org.apache.spark.sql.internal.SQLConf;
  * <p>The forms are a column division {@code x / y} under LEGACY and under ANSI, the two modes
  * whose zero divisor Spark disposes of differently, a division by a literal {@code x / 3.0D},
  * {@code try_divide(x, y)}, {@code sqrt(abs(x))}, {@code -x}, {@code signum(x)},
- * {@code degrees(x)}, and the interval forms {@code ym * x} and {@code dt / x}, each with no nulls
+ * {@code degrees(x)}, and the interval forms {@code ym * x}, {@code dt / x} and {@code dt * x},
+ * each with no nulls
  * and with one row in ten null. The forms other than the division have one answer in every mode,
  * and run in the session's default one.
  *
@@ -70,7 +71,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * on the EPYC 7763 held to 128 bits it resolves the unknown level, declines the {@code D2L} and
  * the {@code L2D} the quotient holds, and the section is {@code NONE}; on a host with AVX512DQ
  * (an EPYC 9V45 under {@code -XX:MaxVectorSize=16}) it resolves level 3, the quotient fuses, and
- * the section is {@code WHOLE}, its varka on arm a fused kernel. The 0.23 times the committed
+ * the section is {@code WHOLE}, its varka on arm a fused kernel, unless 798b declines it there
+ * (the compile declines {@code dt / x} at level 3 at two lanes, which read 0.4 times the row path
+ * on that host), so the plan decides. {@code dt * x} (VARKA-798b) is timed the same way and is
+ * not declined. The 0.23 times the committed
  * 7763 file reads was the pin's, a benchmark-only reading; {@code VarkaWideConversionBenchmark}
  * still measures the kernel.
  *
@@ -151,7 +155,20 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
    * the plan is asked, with no list of hosts or levels in this class to keep in step.
    */
   static boolean fusesQuotient(SparkSession varka) {
-    var plan = varka.sql("SELECT dt / x AS a FROM " + VIEW).queryExecution().executedPlan();
+    return fuses(varka, "dt / x");
+  }
+
+  /**
+   * Whether {@code varka}'s own compile fuses the day-time product {@code dt * x} whole, asked as
+   * {@link #fusesQuotient} asks of the quotient (VARKA-798b): a default session at two lanes on a
+   * host with AVX512DQ fuses the product and declines the quotient.
+   */
+  static boolean fusesProduct(SparkSession varka) {
+    return fuses(varka, "dt * x");
+  }
+
+  private static boolean fuses(SparkSession varka, String form) {
+    var plan = varka.sql("SELECT " + form + " AS a FROM " + VIEW).queryExecution().executedPlan();
     return fusion(plan).filter(f -> f == Fusion.WHOLE).isPresent();
   }
 
@@ -163,11 +180,14 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
    * them; where it does, it runs at the session's own level, and its class follows what that
    * session's compile does with it, {@code WHOLE} where {@code fusesQuotient} says it fuses
    * whole (the run asks {@link #fusesQuotient} of its Varka session) and {@code NONE} where not.
+   * The day-time product {@code dt * x} is classed the same way by {@code fusesProduct}.
    */
-  static List<Section> sections(boolean declinesTwoLaneChecks, boolean fusesQuotient) {
+  static List<Section> sections(boolean declinesTwoLaneChecks, boolean fusesQuotient,
+      boolean fusesProduct) {
     List<Section> out = new ArrayList<>();
     Fusion masked = declinesTwoLaneChecks ? Fusion.NONE : Fusion.WHOLE;
     Fusion quotient = !declinesTwoLaneChecks || fusesQuotient ? Fusion.WHOLE : Fusion.NONE;
+    Fusion product = !declinesTwoLaneChecks || fusesProduct ? Fusion.WHOLE : Fusion.NONE;
     Map<String, String> quotientConf = declinesTwoLaneChecks
         ? Map.of() : Map.of(SQLConf.VARKA_EMIT_USE_AVX().key(), "2");
     Map<String, String> legacy = Map.of(SQLConf.ANSI_ENABLED().key(), "false");
@@ -199,6 +219,9 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
       out.add(new Section("day-time interval dt / x" + density,
           "SELECT " + dt + " / " + x + from,
           quotientConf, quotient));
+      out.add(new Section("day-time interval dt * x" + density,
+          "SELECT " + dt + " * " + x + from,
+          quotientConf, product));
     }
     return out;
   }
@@ -223,7 +246,8 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
       // that compile does on this host.
       boolean declines =
           VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions();
-      List<Section> sections = sections(declines, declines && fusesQuotient(varka));
+      List<Section> sections = sections(declines, declines && fusesQuotient(varka),
+          declines && fusesProduct(varka));
       for (Section s : sections) {
         withConf(varka, s.conf(), () -> requireBaseline(varka, s.title(), s.query(), s.fusion()));
       }

@@ -98,8 +98,8 @@ class VarkaFloatingArithmeticBaselineQueriesSuite extends QueryTest with VarkaSh
       assert(r.getLong(6) === 4)
       assert(r.getBoolean(7) && r.getBoolean(8))
 
-      val sections = VarkaFloatingArithmeticBaselineBenchmark.sections(false, false).asScala
-      assert(sections.size === 20)
+      val sections = VarkaFloatingArithmeticBaselineBenchmark.sections(false, false, false).asScala
+      assert(sections.size === 22)
       for (s <- sections) {
         withClue(s.title) {
           withSettings(s) {
@@ -139,11 +139,13 @@ class VarkaFloatingArithmeticBaselineQueriesSuite extends QueryTest with VarkaSh
         // L2D of dt / x, so with the refusal on its sections are NONE here; the benchmark reads
         // the class from its host's session, and so does this, after stating the fact.
         val fusesQuotient = VarkaFloatingArithmeticBaselineBenchmark.fusesQuotient(varkaSpark)
+        val fusesProduct = VarkaFloatingArithmeticBaselineBenchmark.fusesProduct(varkaSpark)
         if (declines) {
           assert(!fusesQuotient)
+          assert(!fusesProduct)
         }
-        for (s <- VarkaFloatingArithmeticBaselineBenchmark.sections(declines, fusesQuotient)
-            .asScala) {
+        for (s <- VarkaFloatingArithmeticBaselineBenchmark
+            .sections(declines, fusesQuotient, fusesProduct).asScala) {
           withClue(s"${s.title}, refusal $declines") {
             withSettings(s) {
               VarkaSqlBenchmarkBase.requireSection(varkaSpark, s.title, s.query, s.fusion)
