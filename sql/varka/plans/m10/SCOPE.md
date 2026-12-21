@@ -3228,8 +3228,10 @@ stays the route to one bit pattern for the opt-in library, not for the exact def
 configuration and its emit option exist; no math function fuses yet.*
 
 *21 December 2026:* `READING_RATTLE.md` 3.3 proposes proving that a vector port computes its
-scalar source's bits, by comparing the two operation sequences under stated assumptions; the
-sampling against `Math` stays what Spark parity rests on.
+scalar source's bits, by comparing the two operation sequences under stated assumptions. For the
+functions Spark sends to `StrictMath` the proof alone gives parity; for those it sends to `Math`
+(`sin`, `cos`, `tan`, `tanh`, `cbrt` and their reciprocals), parity still rests on sampling against
+`Math`.
 
 ### Item 37. A third AVX2 lowering for the 64-bit divide, from 32-bit converts
 
@@ -5162,7 +5164,7 @@ intrinsics, and no shape outside the corpus. Item 59's specification, rows 243 t
 reference semantics would be stated against once it lands; until then it is the reference
 evaluator, which row 276 holds to Spark's interpreter.
 
-*Recounted on 21 December 2026, on the owner's request, from `origin/master` (`f1c0dcc34fc`):*
+*Recounted on 21 December 2026, on the owner's request, at master `3417b67a406`:*
 the subset has grown since the table above. Counting the same way - every literal
 `cb.invoke*(owner, "method", ...)` call site in the emitter's sources, and every `getstatic` of a
 `VectorOperators` constant - the emitter now calls 82 API methods (37 on 10 October) at 589 sites,
@@ -5191,8 +5193,20 @@ vectors and the two-lane forms - which is the part this item models with the mos
 is several times the size it was written at. `fma` is now emitted in the floating lanes, which step
 3's doubles must model. Two lowerings hold 357 of the 589 sites, `VarkaVectorWalk` (183) and
 `VarkaChronoLowering` (174), the natural first targets after the spike. The spike itself is
-unchanged: its two kernels use only methods of the October table. Calls outside the Vector API
-(`Math`, `MemorySegment.get` and `set`, `VarkaScratch`, the bit casts) are not counted, as before.
+unchanged: its two kernels use only methods of the October table.
+
+What the literal count misses, and step 2 must add. Twenty-seven call sites choose their method
+name at emit time and are not in the table: `lanewise` through an operator variable (four in
+`VarkaVectorWalk`, one in `VarkaConversionLowering`), `min` or `max`, `sub` or `add` in the
+rounding lowerings, `reinterpretAsBytes` or `reinterpretAsShorts`; in `VarkaVectorSupport` the
+validity helpers whose names are computed and `byteAt`, `shortAt`, `putByteAt` and `putShortAt`;
+and the calls into the math ports (`VarkaStripEmitter`, `VarkaVectorWalk`), whose owner and name
+come from the function's binding. Varka's runtime classes beyond `VarkaVectorSupport` that the
+kernels call are not counted either: `VarkaMaskFromWord` (`ofInt`, `ofFloat`, building a mask from
+a word), `VarkaLoopStride`, `VarkaMaskGuard` and `VarkaScratch`. Calls outside the Vector API and
+Varka's runtime (`Math`, `MemorySegment.get` and `set`, the bit casts) are left out, as before.
+The count was a script over the emitter's sources, not committed; step 1's reading of the parsed
+classes replaces it.
 
 *21 December 2026:* `READING_RATTLE.md` 2 and 3.2 read Rattle's verified compiler against this
 item: a proof chain from the reference evaluator can reach the bytecode Varka emits, given this

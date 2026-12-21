@@ -64,10 +64,12 @@ since Varka writes none [I].
 
 ## 3. Four ideas for Varka
 
-**3.1 A statement of what Varka's guarantees assume** (new) [I]. Varka has no page that says what is
-proved, what is tested and what is trusted. `coverage.json` holds 1,089 expression rows whose
-`verified` field reads differential 851, proof 99, rendered 52, refinement 32, exhaustive 31 and
-owed 24 [V]. A page in Rattle's form would say, for each kind, what it rests on, read suite by suite
+**3.1 The trusted base and the known holes, beside the verification counts** (extends an existing
+section) [I]. `docs/sql-varka.md` section "How each row is verified" already says what each kind of
+`verified` field means and carries generated per-type counts; across `coverage.json`'s 1,089
+expression rows the field reads differential 851, proof 99, rendered 52, refinement 32, exhaustive
+31 and owed 24 [V]. What it lacks is Rattle's other half: what each kind assumes, and what no row
+reaches. The section would say, for each kind, what it rests on, read suite by suite
 rather than by kind: the proved rows on the IR's semantics as the rendered SMT-LIB states them; the
 exhaustive rows on whichever oracle their suite compares with, Spark's row engine for many of them
 ("floor and ceil of a double are Spark's", "factorial is Spark's table") and the reference evaluator
@@ -92,18 +94,21 @@ against item 90 from Necula (PLDI 2000) [V]; Rattle adds a working example of th
 compiler's scale, and the twin as a way to keep the specification honest without trusting it [I].
 
 **3.3 Equal operation sequences as a proof that a port equals its source** (joins item 36 and
-vfdlibm's proofs) [I]. IEEE 754 arithmetic is deterministic, so a vector port that performs the
-same operations as its scalar source, in the same order, answers the same bits for every input,
-given three assumptions to state: no fused multiply-add where the source has none (the emitter does
-emit `fma` today, so the check must show the port's path holds none, not assume it), lane-wise
-blends and masks that pick, per lane, the branch the scalar source would take, and table gathers
-that read the source's tables. A symbolic comparison under those assumptions would prove "port
-equals its source" for all inputs [I]. It would not retire the sampling: row 774's ports are
-sampled against `Math`, HotSpot's stub, not against `s_sin.S`, and `Math` itself differs from
-fdlibm on some lanes (21,203 of 1,048,576 `sin` inputs on the laptop, `m8/POST_MATH_HOST.md`
-figure 62) [V], so Spark parity
-still rests on sampling the source against `Math` [I]. Rattle's ray tracer shows the larger form,
-a refinement from the reals to floating point; Varka needs only the bit-for-bit one [I].
+vfdlibm's proofs) [I]. IEEE 754 arithmetic is deterministic, so a vector port that performs the same
+operations as its scalar source, in the same order, answers the same bits for every input, given
+three assumptions to state: no fused multiply-add where the source has none (the emitter does emit
+`fma` today, so the check must show the port's path holds none, not assume it), lane-wise blends and
+masks that pick, per lane, the branch the scalar source would take, and table gathers that read the
+source's tables. A symbolic comparison under those assumptions would prove "port equals its source"
+for all inputs [I]. For the functions Spark sends to `StrictMath`, fdlibm's Java port (`exp`, `log`,
+`log10`, `log1p`, `pow`, `asin`, `atan` and the others of `m8/POST_MATH_HOST.md` figure 62), that
+proof against the fdlibm source gives Spark parity directly, and their sampling could shrink to a
+test of the assumptions [I]. For those Spark sends to `Math` (`sin`, `cos`, `tan`, `tanh`, `cbrt`
+and their reciprocals), it does not: `Math` is HotSpot's stub, which differs from fdlibm on some
+inputs (21,203 of 1,048,576 `sin` inputs on the laptop, the same figure) [V], so row 774's ports,
+sampled against `Math`, keep that sampling as what parity rests on [I]. Rattle's ray tracer shows
+the larger form, a refinement from the reals to floating point; Varka needs only the bit-for-bit one
+[I].
 
 **3.4 Skills for the models that build Varka** (joins milestone 9's G5 and row 658) [I].
 `sql/varka/skills/` holds lessons, each a sentence a section [V], not recipes a model follows.
@@ -113,6 +118,6 @@ Two or three skills in the Agent Skills format, "add a function to the census an
 
 ## 4. What it changes in the record
 
-Nothing is filed by this note. Items 36, 58 and 90 point here. If the owner takes 3.1, it is a page
-in `docs/` or beside `sql/varka/AGENTS.md`, written from the record; 3.2 stays inside item 90 and
+Nothing is filed by this note. Items 36, 58 and 90 point here. If the owner takes 3.1, it extends
+`docs/sql-varka.md` "How each row is verified", written from the record; 3.2 stays inside item 90 and
 3.3 inside item 36; 3.4 goes to row 658's design.
