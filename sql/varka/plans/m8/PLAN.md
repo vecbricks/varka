@@ -2477,8 +2477,8 @@ October: a register nobody writes to is not one. The interval-division entry is 
    owner three pull requests of 2018 where there were two; I said a watcher was kept and then
    cancelled it (and said so); I wrote the states of rows 657 and 686 as Started from merged pull
    request titles without reading them: #1748 and #1769 are the probes their plans read
-   (`m9/VARKA-657.md` 2, `m9/VARKA-686.md` 2 and 4.1), so the state lines were corrected the same day to
-   say that only those probes landed; I first copied the 7763 math rerun over the committed
+   (`m9/VARKA-657.md` 2, `m9/VARKA-686.md` 2 and 4.1), so the state lines were corrected the
+   same day to say that only those probes landed; I first copied the 7763 math rerun over the committed
    files of 23 November before the "readable without git" rule moved it beside them; and I stamped
    the review of four pushes on 21 December (#2303 three times, #2304) with no `/code-review` run
    behind the stamp. Both reviews then ran on the owner's word the same day: none for #2304, and
