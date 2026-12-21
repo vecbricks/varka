@@ -4000,14 +4000,16 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(!reasons(e, twoLane).contains(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON), e)
     }
     assert(reasons(Cast(x, IntegerType, None, EvalMode.LEGACY), twoLane).isEmpty)
-    // time_from_seconds over a DOUBLE: its guard on the product is the same masks, and it read
-    // 0.84 and 0.53 times the row path at 128 bits (VARKA-796); over a FLOAT, untimed, it keeps.
-    val seconds = org.apache.spark.sql.catalyst.expressions.TimeFromSeconds(x)
-    assert(reasons(seconds, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON))
-    assert(reasons(seconds, VarkaAdmission.NO_HOST_REFUSAL).forall(
-      _ != VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON))
-    assert(!reasons(org.apache.spark.sql.catalyst.expressions.TimeFromSeconds(f), twoLane)
-      .contains(VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON))
+    // time_from_seconds over a DOUBLE or a FLOAT, widened first: its guard on the product is the
+    // same masks, and over a DOUBLE it read 0.84 and 0.53 times the row path at 128 bits
+    // (VARKA-796).
+    for (arg <- Seq(x, f)) {
+      val seconds = org.apache.spark.sql.catalyst.expressions.TimeFromSeconds(arg)
+      assert(reasons(seconds, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON),
+        arg)
+      assert(reasons(seconds, VarkaAdmission.NO_HOST_REFUSAL).forall(
+        _ != VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON), arg)
+    }
   }
 
   test("dt / x declines at emit level 3 on a two-lane host and fuses where the host has lanes") {
