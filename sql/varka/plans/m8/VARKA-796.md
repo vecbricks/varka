@@ -620,12 +620,34 @@ Built option A as decided above, in `VarkaConversionLowering.wideForm(options)`,
 options only (`Lane.emitLanes`), so `Analysis` is unchanged and `validityByWidth=false`, which bakes
 no width, keeps `MAGIC`; `L2D` and `L2F` stay refused at the unknown level.
 
-**The hold.** More `D2L` kernels fuse at two lanes, the ANSI and TRY casts among them, whose
-guards use masks. 796a's benchmark had no guarded cast, so the default must not flip on master
-until the section 6 item 2 run has been read: `VarkaFloatingCastBaselineBenchmark` at 128 bits on
-the 7763 with its new LEGACY and ANSI `CAST(w AS BIGINT)` sections and `try_cast`. A section that
-loses is declined at two lanes by `declinesTwoLaneChecks`, in a follow-up. The item 2 and 3 runs
-follow the pull request.
+**The hold, and the run that read it.** More `D2L` kernels fuse at two lanes, the ANSI and TRY
+casts among them, whose guards use masks. 796a's benchmark had no guarded cast, so the default was
+held until the section 6 item 2 run was read: `VarkaFloatingCastBaselineBenchmark` at 128 bits on
+the 7763 with its new LEGACY and ANSI `CAST(w AS BIGINT)` sections and `try_cast`. That run is
+50630571839 (the pull request's head `ab296673114`, `-XX:MaxVectorSize=16`), best times in ms,
+row path against Varka:
+
+| section | no nulls | | one in ten null | |
+| :--- | ---: | ---: | ---: | ---: |
+| `try_cast(w AS BIGINT)` | 268 to 80 | 3.35x | 267 to 80 | 3.34x |
+| `CAST(w AS BIGINT)`, LEGACY | 82 to 15 | 5.5x | 81 to 12 | 6.8x |
+| `CAST(x AS BIGINT)`, ANSI | 85 to 109 | 0.78x | 78 to 138 | 0.57x |
+| `time_from_seconds(s)` | 84 to 100 | 0.84x | 83 to 157 | 0.53x |
+
+The two guarded forms whose guard is double-lane masks lose, as row 798 found for the ANSI cast
+to `INT`; the `try_cast` and the LEGACY cast win. So both losers decline at two lanes through
+`declinesTwoLaneChecks`, on the pull request itself rather than in a follow-up: the ANSI cast of a
+`DOUBLE` to `BIGINT` under row 798's reason, and `time_from_seconds` over a `DOUBLE` under
+`TWO_LANE_TIME_FROM_SECONDS_REASON`. Over a `FLOAT` both keep fusing unmeasured, as the ANSI cast
+to `INT` of a `FLOAT` does: the run had no `FLOAT` section. Of 10.6's predictions, this run scores
+two: LEGACY `CAST(w AS BIGINT)` fuses and beats the row path, true (5.5 and 6.8 times); and of the
+unknowns, TRY wins and ANSI loses. Item 1's and item 3's are unread.
+
+What the hold still names, for the item 3 run after the pull request: floor and ceil to `BIGINT`,
+which under `AUTO` now end in the scalar lanes at the default's unknown level at two lanes
+(`VarkaRoundingLowering.takesScalarLanes`), with no fused 128-bit measurement (10.1(c), risks 1
+and 2); and the `FLOAT` forms above. A section of that run that loses is declined at two lanes the
+same way.
 
 **Adapted from the sheet.**
 - The ANSI benchmark section casts `x`, not `w`: Spark's ANSI cast raises on `w`'s NaN, infinities
