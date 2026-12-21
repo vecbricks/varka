@@ -61,9 +61,10 @@ public final class VarkaVectorSupport {
    * the JDK's {@code reinterpretInternal}, which a sized segment needs inlined to cost nothing.
    * It is a class of its own, so that the restricted {@code reinterpret} runs on the first access
    * and not when this class loads, and a field of a constant class, so that C2 folds it. It has
-   * no bounds: under the memory sanitizer (VARKA-263) the engine helpers' checks and the canaries
-   * past an output buffer still run, but a body's own reads are not checked. Public because
-   * emitted classes read it by name.
+   * no bounds: under the memory sanitizer (VARKA-263) the table driver's checks, the column
+   * helpers' checks of the bitmaps they read and the canaries past an output buffer still run,
+   * but a body's own reads are not checked, nor is the destination of a single {@code *Addr}
+   * write. Public because emitted classes read it by name.
    */
   public static final class AllMemory {
     /** The segment, at address 0 and {@link Long#MAX_VALUE} bytes long. */

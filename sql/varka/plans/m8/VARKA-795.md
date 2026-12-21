@@ -117,8 +117,8 @@ address forms with their test, which no emitted body yet calls, only
 `prepareOutputValidity` and `zeroBitOutputData`; **795b2** is the emitter, the option and
 the suites, built on 795b1. Branch `varka-795b` holds both, 795b1's commits first.
 
-**Merge hold.** 795b2 merges only after its benchmark pair, the segment `fill` against the store
-loops of `zeroAddr` and `setValidAddr` (risk (d)), shows no slowdown: the lead's condition, which
+**Merge hold.** 795b2 merges only after its benchmark pair, the segment `fill` against the memset
+of `zeroAddr` and `setValidAddr` (risk (d); the third reading, 3.6, has not run on a benchmark yet), shows no slowdown: the lead's condition, which
 the owner accepted. **795b1 holds too, by the owner's answer 27(a) of 20 December 2026:** its
 helpers are called already, so it merges only after the benchmark of 3.6 shows no slowdown.
 
