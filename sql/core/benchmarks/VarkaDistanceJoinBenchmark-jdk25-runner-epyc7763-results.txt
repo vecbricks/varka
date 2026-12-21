@@ -1,0 +1,32 @@
+haversine over one table: on the Varka session, 'cosines as written' and 'cosines given' answer alike; against stock Spark, 'cosines as written' agrees and 'cosines given' agrees
+haversine over one table: the Varka session fuses the query for 'cosines as written': true, for 'cosines given': true
+================================================================================================
+haversine over one table
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+haversine over one table over 4194304 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino), cosines as written                              616            632          12          6.8         147.0       1.0X
+varka (SIMD), cosines as written                                   414           1133        1212         10.1          98.7       1.5X
+baseline (Janino), cosines given                                   594            601           6          7.1         141.6       1.0X
+varka (SIMD), cosines given                                        375           2084        2762         11.2          89.3       1.6X
+
+
+distance cross join, 2048 x 2048: on the Varka session, 'cosines in the pair' and 'cosines projected below' answer alike; against stock Spark, 'cosines in the pair' agrees and 'cosines projected below' agrees
+distance cross join, 2048 x 2048: the Varka session fuses the projection above the join for 'cosines in the pair': false, for 'cosines projected below': false
+================================================================================================
+distance cross join, 2048 x 2048
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+distance cross join, 2048 x 2048 over 4194304 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino), cosines in the pair                                     538            568          27          7.8         128.3       1.0X
+varka (not fused), cosines in the pair                                     541            556          16          7.8         129.0       1.0X
+baseline (Janino), cosines projected below                                 484            496          14          8.7         115.4       1.1X
+varka (not fused), cosines projected below                                 473            494          24          8.9         112.9       1.1X
+
+
