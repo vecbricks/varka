@@ -637,16 +637,18 @@ row path against Varka:
 The two guarded forms whose guard is double-lane masks lose, as row 798 found for the ANSI cast
 to `INT`; the `try_cast` and the LEGACY cast win. So both losers decline at two lanes through
 `declinesTwoLaneChecks`, on the pull request itself rather than in a follow-up: the ANSI cast of a
-`DOUBLE` to `BIGINT` under row 798's reason, and `time_from_seconds` over a `DOUBLE` under
-`TWO_LANE_TIME_FROM_SECONDS_REASON`. Over a `FLOAT` both keep fusing unmeasured, as the ANSI cast
-to `INT` of a `FLOAT` does: the run had no `FLOAT` section. Of 10.6's predictions, this run scores
+`DOUBLE` to `BIGINT` under row 798's reason, and `time_from_seconds` over a `DOUBLE` or a
+`FLOAT` under `TWO_LANE_TIME_FROM_SECONDS_REASON`: a `FLOAT` argument is widened to the double
+lane before the same guard, as `signum`'s is, and the width audit lists its double compares at two
+lanes as unsupported by C2. The ANSI cast of a `FLOAT` to `BIGINT` keeps fusing unmeasured, as
+its `INT` form does: its guard is on the `FLOAT` lane, four lanes at 128 bits. Of 10.6's predictions, this run scores
 two: LEGACY `CAST(w AS BIGINT)` fuses and beats the row path, true (5.5 and 6.8 times); and of the
 unknowns, TRY wins and ANSI loses. Item 1's and item 3's are unread.
 
 What the hold still names, for the item 3 run after the pull request: floor and ceil to `BIGINT`,
 which under `AUTO` now end in the scalar lanes at the default's unknown level at two lanes
 (`VarkaRoundingLowering.takesScalarLanes`), with no fused 128-bit measurement (10.1(c), risks 1
-and 2); and the `FLOAT` forms above. A section of that run that loses is declined at two lanes the
+and 2); and the ANSI cast of a `FLOAT` above. A section of that run that loses is declined at two lanes the
 same way.
 
 **Adapted from the sheet.**
