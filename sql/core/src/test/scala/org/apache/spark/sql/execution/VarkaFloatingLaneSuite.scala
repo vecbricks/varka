@@ -280,8 +280,8 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
   }
 
   /**
-   * [[checkFused]] at a named emit level (the base options' or a matrix useAVX configuration's)
-   * or where the `D2L` takes the scalar lanes (VARKA-796), [[checkDeclined]] otherwise.
+   * [[checkFused]] where the session's emit level is a named one (the base options' or an
+   * option matrix useAVX configuration's), [[checkDeclined]] at the unknown one.
    */
   private def checkAtTheSessionLevel(query: String): Unit = {
     val o = VarkaColumnarToRowExec.currentEmitOptions
