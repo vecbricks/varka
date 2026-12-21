@@ -6640,6 +6640,24 @@ others join the item named in the last column.
 | 735 | The 163 lines the pairing cannot delete: caps of 16 or 32 and `MAX_FUSED_NODES` | `m8/PLAN.md` row 735 | item 150's chain-depth cap |
 | 777 | The census entries that still read `dec^`: `zeroifnull`, `in`, `greatest`, `least`, `*`, `try_multiply`, `hash` and `xxhash64` | `m8/VARKA-777.md` 9 | `hash` and `xxhash64` are item 140's 337b; `*` and `try_multiply` are item 150's cap |
 
+### Item 152. Benchmark CPU retries that hold no runner while they wait
+
+`.github/workflows/varka-bench-cpu-retry.yml` reruns a benchmark that landed on the wrong CPU an
+hour later, and its job sits on an `ubuntu-latest` runner for that hour and for the attempt it
+watches. On 20 December 2026 six such watchers held six of vecbricks/varka's 20 slots while 172
+matrix jobs queued, and the workflow ran 194 times that day, about 140 runner-hours from start to
+finish. Done when the wait holds no runner: a short scheduled job (or a dispatch with a delay)
+reads the failed runs and reruns the CPU misses, and a day's retries cost minutes, not hours. Filed
+at milestone 8's close by the owner's answer of 21 December 2026.
+
+### Item 153. A CPU retry for the surface benchmarks
+
+`varka-surface-benchmark.yml` fails on the wrong CPU like `benchmark.yml`, but no workflow reruns
+it: on 20 and 21 December 2026 the math-surface runs of row 774 and of row 355's Figure 5 stayed at
+their first attempt until a laptop loop (`~/varka-ops/scratch/surface-retry.sh`) reran them. Done
+when the CPU retry of item 152 covers the surface workflow too. Filed at milestone 8's close by the
+owner's answer of 21 December 2026.
+
 ## 5. Ordering
 
 The survey supports an order this time rather than an argument. Item 8 leads

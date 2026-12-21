@@ -697,7 +697,7 @@ The milestones:
   [the 8000-byte cliff](https://vecbricks.github.io/the-8000-byte-cliff/),
   [under 8000 bytes by construction](https://vecbricks.github.io/under-8000-bytes-by-construction/)
   and [when Spark stops compiling your query](https://vecbricks.github.io/when-spark-stops-compiling-your-query/).
-* **Milestone 7**: *trust and maintainability*, closed on 17 October 2026 - the
+* **Milestone 7**: *trust and maintainability*, closed on 18 October 2026 - the
   task plan is
   [`sql/varka/plans/m7/PLAN.md`](sql/varka/plans/m7/PLAN.md):
   every bounded lowering proven by solver over its guarded range, the tests

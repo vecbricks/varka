@@ -55,7 +55,7 @@ The checks, one per line of the row:
 The table is read through dev/varka_plan_rows.py: a milestone whose table is one file a row
 (`m<n>/rows/<n>.md`, VARKA-646) is checked from those files, a finding naming the row file.
 
-The default file is `sql/varka/plans/m8/PLAN.md`, the plan of the milestone in flight
+The default file is `sql/varka/plans/m9/PLAN.md`, the plan of the milestone in flight
 (`sql/varka/plans/README.md` names it, and a milestone's close moves `DEFAULT_PLAN`); the
 other milestone plans are read for the row numbers a citation may name, and are checked when
 named with `--check`. The exit status is the number of
@@ -74,7 +74,7 @@ TOP = subprocess.run(
     ["git", "rev-parse", "--show-toplevel"], check=True, capture_output=True, text=True
 ).stdout.strip()
 
-DEFAULT_PLAN = "sql/varka/plans/m8/PLAN.md"
+DEFAULT_PLAN = "sql/varka/plans/m9/PLAN.md"
 PLANS_DIR = "sql/varka/plans"
 
 PATH_WITH_DIR = re.compile(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.(?:md|txt|json|tsv)")
