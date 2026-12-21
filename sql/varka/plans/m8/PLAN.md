@@ -2479,7 +2479,9 @@ October: a register nobody writes to is not one. The interval-division entry is 
    titles without reading their branches; I first copied the 7763 math rerun over the committed
    files of 23 November before the "readable without git" rule moved it beside them; and I stamped
    the review of four pushes on 21 December (#2303 three times, #2304) with no `/code-review` run
-   behind the stamp.
+   behind the stamp. Both reviews then ran on the owner's word the same day: none for #2304, and
+   one for #2303 (`signum` and `dt / x` at 128 bits, stale since row 798's rerun), fixed before
+   merge.
 
 ### 14.4 What the close leaves unverified
 

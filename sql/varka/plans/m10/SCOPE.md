@@ -6668,7 +6668,9 @@ here by the owner's answer 4 of 21 December 2026 to the review at milestone 8's 
 14.5 item 3), which proposed landing them first in milestone 9. Their text, numbers and plans stay
 where they are (`m8/PLAN.md` rows 351 and 364, `VARKA-351.md`, `VARKA-364.md`), as do the local
 branches of their built parts (`m9/PLAN.md` 3.2). Most of the 37 decimal pairs the census leaves
-unfused at the close name one of them.
+unfused at the close name one of them. Row 366, which stays in milestone 9, takes 364's two-pass form above
+precision 18 (`m8/PLAN.md` row 366), so that part of it waits here with 364; rows 340 and 349 of
+milestone 8 name 351 and 364 for parts they leave.
 
 | task | what is left | where its design is | why it left milestone 9 |
 | ---: | :--- | :--- | :--- |
