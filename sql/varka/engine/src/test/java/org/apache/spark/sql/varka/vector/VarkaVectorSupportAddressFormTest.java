@@ -172,8 +172,8 @@ public class VarkaVectorSupportAddressFormTest {
   }
 
   @Test
-  public void zeroAndFillCopyAPageAtATimeAndStopAtTheExactByte() {
-    int page = VarkaVectorSupport.BULK_PAGE_BYTES;
+  public void zeroAndFillOfLargeBitmapsStopAtTheExactByte() {
+    int page = 8192; // sizes around a power of two, where a bulk set may split
     for (int bytes : new int[] {page - 1, page, page + 1, 2 * page + 3}) {
       same("zero " + bytes, bytes, VarkaVectorSupport::zero,
           base -> VarkaVectorSupport.zeroAddr(base, bytes));

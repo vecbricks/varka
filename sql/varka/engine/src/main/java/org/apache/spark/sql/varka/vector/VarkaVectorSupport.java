@@ -17,12 +17,12 @@
 
 package org.apache.spark.sql.varka.vector;
 
-import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
 
 import jdk.incubator.vector.VectorMask;
+import org.apache.arrow.memory.util.MemoryUtil;
 
 /**
  * The building blocks a Varka kernel is made of: address wrapping, bit-packed validity access
@@ -897,52 +897,30 @@ public final class VarkaVectorSupport {
   }
 
   /**
-   * The 8 KB pages {@link #zeroAddr} and {@link #setValidAddr} copy from (a copy is one page at
-   * most): native memory from the global arena, allocated once, so a call allocates nothing. Not
-   * a word-store loop: that lost 2x to 25x to master's {@code fill} (VARKA-795 3.6), as a fill
-   * and a copy are bulk operations (JDK 25's {@code setMemory0} and {@code copyMemory0}, both
-   * C2 intrinsics) and a loop is not. The all-memory segment has no size to {@code fill}, and a
-   * slice of it allocates, so the form with no object is the static
-   * {@code MemorySegment.copy(src, srcOff, dst, dstOff, n)}, as in {@code copyValidityAddr}. The
-   * pages are native, not heap arrays, so that source and destination are both raw addresses
-   * with a null base: a heap source's base may not be a constant C2 can see, and the copy
-   * then likely touches all of memory (VARKA-795 3.6, "The second reading"). The pages are
-   * read-only by contract: the all-memory segment can address them, and a stray write would
-   * corrupt every later zero or fill in the JVM. {@code ZERO_PAGE} and {@code ONES_PAGE} below
-   * are their addresses, and this size must stay the pages' allocation size.
+   * {@link #zero} of {@code bytes} bytes at {@code addr}: a memset, {@code Unsafe.setMemory}, as
+   * master's {@code fill} ends in, with no source page to read (VARKA-795 3.6, "The third
+   * reading"). Not a word-store loop: that lost 2x to 25x to {@code fill}, as a set and a copy
+   * are bulk operations, C2 intrinsics, and a loop is not. The memset is Arrow's
+   * {@code MemoryUtil.setMemory}, the same {@code Unsafe.setMemory} that Spark's
+   * {@code Platform.setMemory} calls: the engine is a standalone module whose one dependency is
+   * Arrow, and {@code Platform} is in {@code spark-unsafe}. The size is an argument because the
+   * all-memory segment has none to fill, and a slice of it allocates.
    */
-  static final int BULK_PAGE_BYTES = 8192;
-
-  /** The address of a native page of zeros ({@code allocate} zeroes it). */
-  private static final long ZERO_PAGE = Arena.global().allocate(BULK_PAGE_BYTES, 64L).address();
-  /** The address of a native page of 0xFF bytes. */
-  private static final long ONES_PAGE = onesPage();
-
-  private static long onesPage() {
-    MemorySegment ones = Arena.global().allocate(BULK_PAGE_BYTES, 64L);
-    ones.fill((byte) 0xFF);
-    return ones.address();
-  }
-
-  private static void fillFromPage(long page, long addr, long bytes) {
-    for (long done = 0; done < bytes; done += BULK_PAGE_BYTES) {
-      MemorySegment.copy(AllMemory.SEGMENT, page, AllMemory.SEGMENT, addr + done,
-          Math.min(BULK_PAGE_BYTES, bytes - done));
+  public static void zeroAddr(long addr, long bytes) {
+    if (bytes > 0) {
+      MemoryUtil.setMemory(addr, bytes, (byte) 0);
     }
   }
 
   /**
-   * {@link #zero} of {@code bytes} bytes at {@code addr}, copied from {@link #ZERO_PAGE}. The
-   * size is an argument because the all-memory segment has none to fill.
+   * {@link #setValid} for the bitmap at {@code addr}: a memset of {@code rows / 8} bytes of
+   * 0xFF, then the low {@code rows % 8} bits of the byte after, and nothing past them.
    */
-  public static void zeroAddr(long addr, long bytes) {
-    fillFromPage(ZERO_PAGE, addr, bytes);
-  }
-
-  /** {@link #setValid} for the bitmap at {@code addr}: copied from {@link #ONES_PAGE}. */
   public static void setValidAddr(long addr, int rows) {
     int wholeBytes = rows >> 3; // a negative count writes nothing
-    fillFromPage(ONES_PAGE, addr, wholeBytes);
+    if (wholeBytes > 0) {
+      MemoryUtil.setMemory(addr, wholeBytes, (byte) 0xFF);
+    }
     int tail = rows & 7;
     if (tail != 0 && rows > 0) {
       AllMemory.SEGMENT.set(ValueLayout.JAVA_BYTE, addr + wholeBytes, (byte) ((1 << tail) - 1));

@@ -158,7 +158,7 @@ fault is a wrong size of that segment.
   a segment and an offset already, and get the static segment and an absolute offset.
 * A helper that sized a segment (`zero`, `setValid`, `copyColumnValidity`, `and`/`or` column
   validity and their `Into` forms) gets an address form over the static segment
-  (`MemorySegment.copy` from a static page, or word loops): no `asSlice`, no `ofAddress`, no
+  (`MemorySegment.copy`, or a memset for the zero and the fill: the third reading, 3.6): no `asSlice`, no `ofAddress`, no
   `fill`, none of which is free of an object or of the whole of memory. `zeroAddr` takes the byte count the
   emitter pushes (the whole-word or the nominal size, as the segment it replaces was mapped at).
   The table driver's `prepareOutputValidity` and `zeroBitOutputData` run in both forms, so they
@@ -206,8 +206,8 @@ the sanitizer's check on its mappings.
 sized form under `allMemorySegment=false`; `VarkaAllMemorySegmentSuite` pins both forms.
 `VarkaUnreadLocalsTrim` counts reference stores only, so the VARKA-239
 census no longer sees an unread buffer local in the all-memory form (a `long`); the sized form's
-assertions are unchanged. `zeroAddr` and `setValidAddr` copy from a static page where the segment forms
-were `fill`: the benchmark of 3.6 prices them (risk (d)).
+assertions are unchanged. `zeroAddr` and `setValidAddr` memset where the segment forms
+were `fill` (the third reading, 3.6): the benchmark of 3.6 prices them (risk (d)).
 
 **Risks.** (a) No JVM: a verifier clash (a long local read as a reference at a merge) shows in the
 Build as a `VerifyError` in every kernel; the `0L` for `aconst_null` and the two-slot width are the
@@ -303,6 +303,19 @@ as master's `zero` pays more than that. **The change:** the two pages are native
 a run: the hold benchmark is the test, and if the fill is still past 10% the next form is
 `Platform.setMemory` (the bulk set itself) behind a decision on its use. 795b1 built on
 `varka-795b1`.
+
+**The third reading (21 December 2026).** The native pages did not fix it. Rates, plus is faster,
+at head 703663d8fb4 on an EPYC 7763: `PLAN_FILL` at 128 bits +4.1% (4096 rows a call), -16.2%
+(4061), -18.0% (65501); at 256 bits +4.6%, -21.0%, -22.1%. Master's fill is `asSlice(...).fill`,
+which ends in `Unsafe.setMemory`, so a copy that reads a page is the extra work. **The change:**
+the owner chose a memset, byte 0 for `zeroAddr` and 0xFF for `setValidAddr`, and the pages,
+`fillFromPage`, `BULK_PAGE_BYTES` and the `Arena` import are gone. The memset is Arrow's
+`MemoryUtil.setMemory(long, long, byte)`, not Spark's `Platform.setMemory`: both call
+`Unsafe.setMemory(address, size, value)`, but the engine is a standalone module whose one
+dependency is Arrow and `Platform` is in `spark-unsafe`, so using it would add a dependency to
+the engine's pom. The owner says if `Platform` is wanted anyway. The tail byte is unchanged
+(`setValidAddr` writes the low `rows % 8` bits of the byte after the whole bytes, and nothing
+past them). From reading, not a run: the hold benchmark decides. 795b1 built on `varka-795b1`.
 
 ## 4. Files
 
