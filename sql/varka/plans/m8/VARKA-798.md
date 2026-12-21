@@ -491,6 +491,21 @@ move: the coverage blocks of `docs/sql-varka.md`, `width_audit.json`, the two-la
 `-XX:MaxVectorSize=16`: `dt / x` should read `NONE`, about 1.0X; `dt * x` reads `WHOLE`, its first
 128-bit figure.
 
+### 8.3 Part 798c: decline `dt * x` at level 3 (21 December 2026)
+
+**Branch:** `varka-798c`; no build sheet beyond the lead's brief. 798b's run on the EPYC 9V45 at
+`-XX:MaxVectorSize=16` (benchmark.yml run 50893400578, commit `06488708b11`; committed as
+`sql/core/benchmarks/VarkaFloatingArithmeticBaselineBenchmark-jdk25-runner-epyc9v45-128bit-2-*`)
+read `dt / x` `NONE` at 1.0X at both densities and `dt * x` fused whole at 0.6X dense and 0.4X with
+one row in ten null (63.5 against 37.3 ns, and 84.7 against 34.9 ns a row). `dt * x` goes through
+the same `floatingScaled` as `dt / x`, so its decline is the same condition (long lane, a column
+`DOUBLE` factor, `declinesTwoLaneChecks()`, emit level 3) with
+`VarkaKernelPlan.TWO_LANE_DAY_TIME_PRODUCT_REASON`. A `FLOAT` factor and a literal factor keep
+fusing, as the quotient's do: no 128-bit run times a float factor, and `dt * 1.5` read within noise
+(section 8, the sweep's table). Both the plan and the benchmark's `fusesProduct` follow, so the
+`dt * x` sections read `NONE` there. CI runs `catalyst/testOnly *VarkaExpressionCompilerSuite` and
+`sql/testOnly *VarkaFloatingArithmeticBaselineQueriesSuite *VarkaTwoLaneDefault128Suite`.
+
 ## 9. Outcome
 
 19 December 2026: the cause is named (section 3) from a reproduction at the EPYC's level, the
@@ -503,3 +518,11 @@ before the forms fused); `signum` has a modelled mask-free form, 798's option 1 
 guard and half of `ym * x`, and option 3 covers all. Row 798's text now carries the widening (798a, 798b).
 Files: `results/VARKA-798/` (`two-lane-intrinsics-by-form.txt`, `laptop-rates-two-lane.txt`,
 `signum-printinlining.txt`, `SignumTwoLane798.java` and its output).
+
+21 December 2026, part 798c: the 9V45's 128-bit run of `VarkaFloatingArithmeticBaselineBenchmark`
+(run 50893400578, master `06488708b11`) read `dt / x` at 1.0X at both densities (declined, as
+798b predicted) and `dt * x` fused whole at 0.6X dense and 0.4X with nulls, so 798c declines
+`dt * x` at emit level 3 at two long lanes, with the quotient's cause (long-lane and double-lane
+compares and blends C2 does not lower there). The same run's other sections: `signum(x)` and
+`ym * x` 1.0X (declined), `DOUBLE x / y, ANSI` 1.8X dense and 1.0X with nulls; nothing else is
+under 1.0X. The 128-bit rerun after this part should read `dt * x` `NONE`, about 1.0X.

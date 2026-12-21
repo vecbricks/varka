@@ -4001,11 +4001,12 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(reasons(Cast(x, IntegerType, None, EvalMode.LEGACY), twoLane).isEmpty)
   }
 
-  test("dt / x declines at emit level 3 on a two-lane host and fuses where the host has lanes") {
-    // The 128-bit run on the EPYC 9V45, where a default session resolves level 3 and the form
-    // fused whole, read dt / x at 0.4 times the row path (VARKA-798b). Level 2 at two lanes is an
-    // explicit setting and the unknown level is refused by the kernel plan, so neither declines
-    // here; a host with more lanes, and a literal or float divisor, and dt * x, keep fusing.
+  test("dt / x and dt * x decline at emit level 3 on a two-lane host, fuse where it has lanes") {
+    // The 128-bit run on the EPYC 9V45, where a default session resolves level 3 and the forms
+    // fused whole, read dt / x at 0.4 times the row path (VARKA-798b) and dt * x at 0.6 and 0.4
+    // (VARKA-798c). Level 2 at two lanes is an explicit setting and the unknown level is refused
+    // by the kernel plan, so neither declines here; a host with more lanes, and a literal or
+    // float factor, keep fusing.
     val twoLane = new VarkaAdmission(java.util.Set.of(), true)
     val x = AttributeReference("x", DoubleType)()
     val f = AttributeReference("f", FloatType)()
@@ -4022,8 +4023,16 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(!reasons(quotient, options, twoLane)
         .contains(VarkaKernelPlan.TWO_LANE_DAY_TIME_QUOTIENT_REASON), s"level ${options.useAVX}")
     }
+    val product = MultiplyDTInterval(dt, x)
+    assert(reasons(product, level3, twoLane) ===
+      Seq(VarkaKernelPlan.TWO_LANE_DAY_TIME_PRODUCT_REASON))
+    assert(reasons(product, level3, VarkaAdmission.NO_HOST_REFUSAL).isEmpty)
+    for (options <- Seq(VarkaMatrix.base.withUseAVX(2), VarkaEmitOptions.DEFAULTS)) {
+      assert(!reasons(product, options, twoLane)
+        .contains(VarkaKernelPlan.TWO_LANE_DAY_TIME_PRODUCT_REASON), s"level ${options.useAVX}")
+    }
     for (e <- Seq(DivideDTInterval(dt, f), DivideDTInterval(dt, Literal(2.5d)),
-        MultiplyDTInterval(dt, x))) {
+        MultiplyDTInterval(dt, f), MultiplyDTInterval(dt, Literal(2.5d)))) {
       assert(reasons(e, level3, twoLane).isEmpty, e)
     }
   }

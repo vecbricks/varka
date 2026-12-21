@@ -179,8 +179,8 @@ final class DeclineSink {
    * TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision (VARKA-709) and a day-time
    * interval cast to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms of VARKA-798
    * ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE} to {@code INT}, {@code
-   * ym * x}, and {@code dt / x} at emit level 3) on an x86 host whose 64-bit species have two
-   * lanes or fewer (VARKA-104, the setting row 503 keys its filter refusal on).
+   * ym * x}, and {@code dt / x} and {@code dt * x} at emit level 3) on an x86 host whose 64-bit
+   * species have two lanes or fewer (VARKA-104, the setting row 503 keys its filter refusal on).
    * A check's overflow test is a long-lane mask, which C2 does not lower there, so the kernel
    * would run the Vector API's Java fallback; a wrapping operation, a check the range lattice took
    * off and the bit operations make no such mask and stay fused.
