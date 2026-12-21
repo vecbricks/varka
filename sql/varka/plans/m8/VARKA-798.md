@@ -314,7 +314,7 @@ after it: the mask-free kernels, each replacing its decline when its 128-bit run
 `signum`'s long-lane form (modelled, 6.3); `x / y`'s zero test (not modelled; bar: its LEGACY
 sibling, about 2 times); the min/max range guard for the ANSI casts and `ym * x`'s guard half,
 whose first step is a model of two-lane `min` and `max` (section 4: NaN and -0.0 may lower to a
-compare-and-blend), before the guard is built. `dt / x` has no 798b kernel. The null bar of 798b is
+compare-and-blend), before the guard is built. `dt / x` has no mask-free kernel in 798b; its level 3 decline is the narrowed 798b of 8.2. The null bar of 798b is
 no slower than the row path with one row in ten null, because option 1 fixes the dense body and the
 masked body's validity handling (`fromLong`, a mask `and`) stays a mask operation (sections 4 and
 6.6); a kernel that removes it too may claim the dense bar by its own run. Nothing here is built.
@@ -455,6 +455,41 @@ touch and no 128-bit run times at a fused form: `time_from_seconds` (`VarkaTimeC
 rounding functions (`VarkaRoundingCompiler`) and the decimal cast's bound (`VarkaDecimalCastCompiler`).
 
 **Size:** 360 counted lines of source and tests, plus this text.
+
+### 8.2 Build sheet: 798b (20 December 2026)
+
+**Branch:** `varka-798b` from master. **Title:** `[VARKA-798] Decline DT / x at two lanes on
+AVX-512 and time DT * x`. **Builder:** Sonnet-class; no local JVM (CI verifies). This is not the
+mask-free kernels of section 8, which stay later work: it is the owner's answer 36(a) of 20
+December 2026, narrowed.
+
+**Premise, read on master.** `VarkaIntervalCompiler.floatingScaled` already declines `ym * x`
+before it compiles an operand, for `declinesTwoLaneChecks()`. `dt / x` took no such decline since
+at the unknown level the kernel plan refuses its long conversions and level 2 is never resolved at
+two lanes; at level 3 (`VarkaEmitOptions.AVX512_LEVEL`) it fuses, and read 0.4X on the 9V45 (above).
+
+**Steps.**
+1. `VarkaKernelPlan.TWO_LANE_DAY_TIME_QUOTIENT_REASON`, beside the other two-lane reasons.
+2. `floatingScaled`: a second decline at the top, for the long lane, `DIV`, a column `DOUBLE`
+   divisor, `declinesTwoLaneChecks()` and `sink.options().useAVX() == AVX512_LEVEL`. Level 2 at two
+   lanes stays an explicit setting and the unknown level stays the plan's refusal. Float and
+   literal divisors, which no run timed, and `dt * x` keep fusing.
+3. The lists that name the forms (`DeclineSink`, `VarkaExpressionCompiler`, `VarkaAdmission`).
+4. Tests: `VarkaExpressionCompilerSuite` ("dt / x declines at emit level 3 ...": the reason at level
+   3 with the admission on, none with it off, at level 2 or unknown, for float and literal divisors,
+   or for `dt * x`). The benchmark gains a `dt * x` section beside `dt / x` (22 sections), each
+   classed by what the session's compile does (`fusesProduct`, as `fusesQuotient` asks of the
+   quotient, which now reads `NONE` at level 3 at two lanes); `VarkaFloatingArithmeticBaseline
+   QueriesSuite` counts 22 and passes both flags.
+
+**CI runs:** `catalyst/testOnly *VarkaExpressionCompilerSuite`; `sql/testOnly
+*VarkaFloatingArithmeticBaselineQueriesSuite *VarkaTwoLaneDefault128Suite`. Generated files that may
+move: the coverage blocks of `docs/sql-varka.md`, `width_audit.json`, the two-lane census
+`results/VARKA-612-refused.txt`; `dev/varka_regen_generated.sh --all` rewrites them.
+
+**The 128-bit run the lead dispatches:** `VarkaFloatingArithmeticBaselineBenchmark` on the 9V45 at
+`-XX:MaxVectorSize=16`: `dt / x` should read `NONE`, about 1.0X; `dt * x` reads `WHOLE`, its first
+128-bit figure.
 
 ## 9. Outcome
 
