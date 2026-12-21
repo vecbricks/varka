@@ -5162,6 +5162,38 @@ intrinsics, and no shape outside the corpus. Item 59's specification, rows 243 t
 reference semantics would be stated against once it lands; until then it is the reference
 evaluator, which row 276 holds to Spark's interpreter.
 
+*Recounted on 21 December 2026, on the owner's request, from `origin/master` (`f1c0dcc34fc`):*
+the subset has grown since the table above. Counting the same way - every literal
+`cb.invoke*(owner, "method", ...)` call site in the emitter's sources, and every `getstatic` of a
+`VectorOperators` constant - the emitter now calls 82 API methods (37 on 10 October) at 589 sites,
+10 of its own helpers (9) and 23 operators (14):
+
+| class | 10 Oct | now | sites | added since 10 October |
+| :--- | ---: | ---: | ---: | :--- |
+| `IntVector` | 14 | 16 | 182 | `lane`, `intoArray` |
+| `LongVector` | 5 | 17 | 63 | `add`, `sub`, `blend`, `addIndex`, `compress`, `lane`, `rearrange`, `reduceLanes`, `selectFrom`, `toShuffle`, `unslice`, `zero` |
+| `DoubleVector` | 6 | 12 | 81 | `blend`, `broadcast`, `fma`, `fromArray`, `withLane`, `zero` |
+| `VectorMask` | 6 | 9 | 87 | `andNot`, `xor`, `cast` |
+| `Vector` | 3 | 5 | 42 | `reinterpretAsFloats`, `reinterpretAsInts` |
+| `VectorSpecies` | 3 | 4 | 21 | `vectorByteSize` |
+| `VectorShuffle` | - | 1 | 1 | `iota` |
+| the lane's own vector, chosen at emit time | - | 18 | 112 | `add`, `mul`, `and`, `or`, `compare`, `blend`, `broadcast`, `fma`, `fromArray`, `fromMemorySegment`, `intoMemorySegment`, `lane`, `lanewise`, `selectFrom`, `test`, `viewAsIntegralLanes`, `withLane`, `zero` |
+| `VarkaVectorSupport` | 9 | 10 | 17 | `zeroBitOutputData` |
+
+The operators added are `ABS`, `ADD`, `BIT_COUNT`, `IS_NAN`, `IS_NEGATIVE`, `LSHL`, `NE`, `OR` and
+`UGT`. The last table row is one call site serving several lanes (the byte, short, float and double
+lanes milestone 8 added), so step 1's check against the parsed classes would split it by lane.
+
+What it changes here. The growth is mostly cross-lane - `compress`, `rearrange`, `selectFrom`,
+`unslice`, `toShuffle`, `iota`, `addIndex`, `reduceLanes`, `lane`, `withLane`,
+`viewAsIntegralLanes` and the mask `cast`, from the table lookups, the fused count, selection
+vectors and the two-lane forms - which is the part this item models with the most care, so step 2
+is several times the size it was written at. `fma` is now emitted in the floating lanes, which step
+3's doubles must model. Two lowerings hold 357 of the 589 sites, `VarkaVectorWalk` (183) and
+`VarkaChronoLowering` (174), the natural first targets after the spike. The spike itself is
+unchanged: its two kernels use only methods of the October table. Calls outside the Vector API
+(`Math`, `MemorySegment.get` and `set`, `VarkaScratch`, the bit casts) are not counted, as before.
+
 *21 December 2026:* `READING_RATTLE.md` 2 and 3.2 read Rattle's verified compiler against this
 item: a proof chain from the reference evaluator can reach the bytecode Varka emits, given this
 item's semantics of that bytecode and its Vector API calls, with HotSpot and C2 the trusted base.
