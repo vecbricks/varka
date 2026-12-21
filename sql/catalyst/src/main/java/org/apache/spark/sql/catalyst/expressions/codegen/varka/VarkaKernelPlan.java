@@ -330,6 +330,16 @@ public final class VarkaKernelPlan {
       + "0.97 and 0.69 times (VARKA-798)";
 
   /**
+   * The refusal of {@code time_from_seconds} over a {@code DOUBLE} at two long lanes (VARKA-796):
+   * its guard on the product is the same double-lane masks, and the 128-bit run of part 796b read
+   * it at 0.84 and 0.53 times the row path.
+   */
+  public static final String TWO_LANE_TIME_FROM_SECONDS_REASON = "time_from_seconds over a DOUBLE "
+      + "on an x86 host whose 64-bit species have two lanes or fewer: its range guard on the "
+      + "nanoseconds is double-lane masks, which C2 does not lower there, and it read 0.84 and "
+      + "0.53 times the row path (VARKA-796)";
+
+  /**
    * The refusal of {@code dt / x}, a day-time interval divided by a {@code DOUBLE}, at emit level
    * 3 and two long lanes (VARKA-798): its long-lane assembly is compares and blends.
    */

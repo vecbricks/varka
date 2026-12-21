@@ -3969,7 +3969,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
-  test("signum, the ANSI cast of a double to int and ym * x decline on a two-lane host") {
+  test("signum, the ANSI cast of a double to int, ym * x and time_from_seconds(x) decline on a " +
+      "two-lane host") {
     // The 128-bit baseline read signum at 0.2 times the row path, the ANSI cast of a DOUBLE to
     // an INT at 0.97 and 0.66 and ym * x at 0.69 and 0.58 (VARKA-798): each is built from
     // double-lane masks, which C2 does not lower at two 64-bit lanes. The forms no run timed keep
@@ -3999,6 +4000,14 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(!reasons(e, twoLane).contains(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON), e)
     }
     assert(reasons(Cast(x, IntegerType, None, EvalMode.LEGACY), twoLane).isEmpty)
+    // time_from_seconds over a DOUBLE: its guard on the product is the same masks, and it read
+    // 0.84 and 0.53 times the row path at 128 bits (VARKA-796); over a FLOAT, untimed, it keeps.
+    val seconds = org.apache.spark.sql.catalyst.expressions.TimeFromSeconds(x)
+    assert(reasons(seconds, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON))
+    assert(reasons(seconds, VarkaAdmission.NO_HOST_REFUSAL).forall(
+      _ != VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON))
+    assert(!reasons(org.apache.spark.sql.catalyst.expressions.TimeFromSeconds(f), twoLane)
+      .contains(VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON))
   }
 
   test("dt / x declines at emit level 3 on a two-lane host and fuses where the host has lanes") {

@@ -67,7 +67,8 @@ import org.apache.spark.sql.internal.SQLConf;
  * ({@link #fusesLongCasts}): a named level fuses them, as the 256-bit runners and the laptop
  * resolve, and the unnamed one declines them, as the 128-bit runners resolve. So is
  * {@code time_from_seconds(s)} (part 343b3), whose last step is a {@code DOUBLE} to {@code BIGINT}
- * conversion: {@code WHOLE} where {@link #fusesToBigint} holds. The ANSI casts to INT and BIGINT
+ * conversion: {@code WHOLE} where {@link #fusesToBigint} holds and the session does not decline
+ * two-lane checks, which its guard is (VARKA-796). The ANSI casts to INT and BIGINT
  * of a {@code DOUBLE} is {@code NONE} where the session declines two-lane checks, as the same
  * refusal says ({@code declinesLongConditions}): its range guard is double-lane masks, which C2
  * does not lower at two 64-bit lanes, and it read 0.97 and 0.66 times the row path there
@@ -244,7 +245,9 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * {@code DOUBLE} cast to {@code BIGINT} and {@code time_from_seconds(s)} where it admits that
    * ({@link #fusesToBigint}); the casts to {@code INT} fuse at every level (VARKA-343, part
    * 343b2). A session that declines two-lane checks ({@code declinesLongConditions}) leaves the
-   * ANSI cast of a {@code DOUBLE} to {@code INT} to the row path (VARKA-798). Where the session
+   * ANSI cast of a {@code DOUBLE} to {@code INT} to the row path (VARKA-798), and so the ANSI cast
+   * to {@code BIGINT} and {@code time_from_seconds(s)}, whose guards are the same double-lane
+   * masks (VARKA-796). Where the session
    * takes the bounded forms ({@code boundedForms}, {@link #takesBoundedForms}) the
    * {@code BIGINT} to {@code DOUBLE} cast and the {@code try_cast} to {@code BIGINT} still plan
    * {@code WHOLE}, but
@@ -302,7 +305,7 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
           declinesLongConditions ? Fusion.NONE : Fusion.WHOLE));
       out.add(new Section("DOUBLE time_from_seconds(s)" + density,
           "SELECT time_from_seconds(" + s + ")" + from, time,
-          fusesToBigint ? Fusion.WHOLE : Fusion.NONE));
+          fusesToBigint && !declinesLongConditions ? Fusion.WHOLE : Fusion.NONE));
     }
     return out;
   }
