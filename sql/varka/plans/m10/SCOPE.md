@@ -3908,6 +3908,9 @@ circuits; stated over integers, with Java's wrapping written out, Z3 and cvc5
 both prove it in under a second. The proofs are integer proofs
 (`sql/varka/proofs/`, `VARKA-240.md` 2.1).*
 
+*21 December 2026:* `READING_RATTLE.md` 3.1 proposes a page that states what each kind of coverage
+row rests on and what is trusted, in the form of Rattle's threat model.
+
 ### Item 59. Verification against the SQL standard, with Spark as named deltas
 
 *Added on 27 September 2026, from the owner's question after item 58: not
@@ -5155,6 +5158,9 @@ intrinsics, and no shape outside the corpus. Item 59's specification, rows 243 t
 reference semantics would be stated against once it lands; until then it is the reference
 evaluator, which row 276 holds to Spark's interpreter.
 
+*21 December 2026:* `READING_RATTLE.md` 3.2 reads Rattle's verified compiler, whose specification is
+an interpreter, against this item.
+
 ### Item 91. Bit-sliced columns in the Arrow cache, for filters, measured against Varka's own scan
 
 *Added on 11 October 2026 from the owner's reading of Mathiyazhagan, "Direct-Operable SIMD
@@ -5789,6 +5795,9 @@ the int lane. The coverage rows already build -7, which `VarkaProofFiles.INT_DIV
 
 **Done when** the spike's theorem is checked in CI with its pin to the code, its cost is recorded,
 and the owner has decided from it whether steps 2 and 3 use Lean.
+
+*21 December 2026:* `READING_RATTLE.md` 3.3 proposes proving a port's bits equal to its reference's
+by comparing the two operation sequences, under a stated no-FMA assumption.
 
 ### Item 117. A year-month `time_bucket` over `TIMESTAMP_NTZ`
 
