@@ -560,7 +560,9 @@ public final class VarkaMathCompilerSuite {
   @DisplayName("mathPortSin and mathPortCos build sin, cos, sec and csc as the finish of Intel's "
       + "port, and the call where the flag is off")
   void sinAndCosTakeIntelsPort() {
-    VarkaEmitOptions base = portBase().withLanesOverride(4);
+    // At the level the ports are built at: a matrix configuration of useAVX must not move it.
+    VarkaEmitOptions base = portBase().withLanesOverride(4)
+        .withUseAVX(VarkaEmitOptions.AVX512_LEVEL);
     assumeTrue(VarkaMathPort.bakesCallLanes(base), "no baked double lane count");
     for (MathFn fn : List.of(MathFn.SIN, MathFn.COS)) {
       boolean exact = VarkaMathPort.answersSparksCall(fn);
@@ -574,6 +576,45 @@ public final class VarkaMathCompilerSuite {
           assertFalse(holds(p.outputs(), n -> callOf(n, fn)), sql + ": a call under the port");
         } else {
           assertCall(fn, sql, flagOn(base, fn, true), VarkaAdmission.NO_HOST_REFUSAL);
+        }
+      }
+    }
+  }
+
+  /**
+   * VARKA-774 part 774e: below {@code UseAVX} level 3 the Intel ports lost to the call, so
+   * {@code sin}, {@code cos}, {@code sec} and {@code csc} keep the call there whatever the flags
+   * and {@code mathPortDispatch} say; at level 3 and at the unknown level they take the port, and
+   * an explicit {@code mathPortSin} or {@code mathPortCos} of false keeps the call everywhere.
+   */
+  @Test
+  void sinAndCosKeepTheCallBelowAvx512() {
+    VarkaEmitOptions base = portBase().withLanesOverride(4);
+    assumeTrue(VarkaMathPort.bakesCallLanes(base), "no baked double lane count");
+    int[] levels = {0, 1, 2, VarkaEmitOptions.AVX512_LEVEL, VarkaEmitOptions.USE_AVX_UNKNOWN};
+    for (MathFn fn : List.of(MathFn.SIN, MathFn.COS)) {
+      assumeTrue(VarkaMathPort.answersSparksCall(fn), fn + "'s port is not exact here");
+      for (String sql : List.of(name(fn) + "(x)", (fn == MathFn.SIN ? "csc" : "sec") + "(x)")) {
+        for (int level : levels) {
+          boolean pays = level == VarkaEmitOptions.AVX512_LEVEL
+              || level == VarkaEmitOptions.USE_AVX_UNKNOWN;
+          for (boolean dispatch : new boolean[] {false, true}) {
+            VarkaEmitOptions on = flagOn(base, fn, true).withUseAVX(level)
+                .withMathPortDispatch(dispatch);
+            if (pays) {
+              CompiledVarkaProjection p = compiled(sql, on, VarkaAdmission.NO_HOST_REFUSAL)
+                  .orElseThrow(() -> new AssertionError(sql));
+              assertTrue(holds(p.outputs(), n -> n instanceof MathFinish f && f.fn() == fn),
+                  sql + ": no finish at level " + level);
+              assertFalse(holds(p.outputs(), n -> callOf(n, fn)),
+                  sql + ": a call at level " + level);
+            } else {
+              assertCall(fn, sql, on, VarkaAdmission.NO_HOST_REFUSAL);
+            }
+            // The flag off keeps the call at every level, the dispatch flag on or not.
+            assertCall(fn, sql, flagOn(base, fn, false).withUseAVX(level)
+                .withMathPortDispatch(false), VarkaAdmission.NO_HOST_REFUSAL);
+          }
         }
       }
     }
@@ -614,14 +655,16 @@ public final class VarkaMathCompilerSuite {
 
   @Test
   @DisplayName("under mathPortDispatch sin and cos compile to the finish of the main path alone "
-      + "at every x86 level, UseAVX 2 included, with or without their own flag")
+      + "at UseAVX 3 and the unknown level, with or without their own flag")
   void dispatchSelectsSinCosFinish() {
     for (MathFn fn : List.of(MathFn.SIN, MathFn.COS)) {
       assumeTrue(VarkaMathPort.answersSparksCall(fn), fn + "'s port is not exact here");
       assumeTrue(VarkaMathPort.bakesCallLanes(portBase()), "no baked double lane count");
       String sql = name(fn) + "(x)";
       for (boolean own : new boolean[] {false, true}) {
-        for (int level : new int[] {2, 3}) {
+        // Level 2 keeps the call (VARKA-774 part 774e), which the test above holds.
+        for (int level : new int[] {VarkaEmitOptions.AVX512_LEVEL,
+            VarkaEmitOptions.USE_AVX_UNKNOWN}) {
           VarkaEmitOptions on = flagOn(portBase(), fn, own).withMathPortDispatch(true)
               .withUseAVX(level);
           CompiledVarkaProjection p = compiled(sql, on, VarkaAdmission.NO_HOST_REFUSAL)
