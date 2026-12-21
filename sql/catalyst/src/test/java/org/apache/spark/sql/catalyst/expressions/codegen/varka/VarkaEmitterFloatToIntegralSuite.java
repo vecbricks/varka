@@ -464,20 +464,18 @@ public final class VarkaEmitterFloatToIntegralSuite {
       + "the truncated magic at four and eight, with the bytes of the arm each resolves to")
   void autoToLong() {
     var auto = VarkaMatrixRuns.BASE.withUseAVX(2).withWideConversionForm(WideConversionForm.AUTO);
-    // AUTO reads the baked lane count, and validityByWidth=false bakes none, so the truncated
-    // magic is the form at two lanes too there (VarkaConversionLowering.wideForm).
+    // validityByWidth=false bakes no lane count, so AUTO is MAGIC at two lanes there too.
     boolean baked = VarkaMatrixRuns.BASE.validityByWidth();
-    int[] scalarLanes = baked ? new int[] {2} : new int[0];
     int[] magicLanes = baked ? new int[] {4, 8} : new int[] {2, 4, 8};
     for (LaneType source : List.of(LaneType.FLOAT, LaneType.DOUBLE)) {
       var column = new ColumnRef(0, source);
       String arm = " under AUTO";
       if (baked) {
         check("cast(" + source + " AS bigint)" + arm, cast(column, LaneType.LONG, Overflow.WRAP),
-            cells(source), auto, false, scalarLanes, 2);
+            cells(source), auto, false, new int[] {2}, 2);
         check("cast(" + source + " AS bigint) under ANSI" + arm,
             cast(column, LaneType.LONG, Overflow.FAIL), inside(source, LaneType.LONG), auto,
-            false, scalarLanes, 2);
+            false, new int[] {2}, 2);
       }
       check("cast(" + source + " AS bigint)" + arm, cast(column, LaneType.LONG, Overflow.WRAP),
           window(source), auto, false, magicLanes, 4);

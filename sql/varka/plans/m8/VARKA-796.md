@@ -629,8 +629,7 @@ guards use masks. 796a's benchmark had no guarded cast, so the default must not 
 until the section 6 item 2 run has been read: `VarkaFloatingCastBaselineBenchmark` at 128 bits on
 the 7763 with its new LEGACY and ANSI `CAST(w AS BIGINT)` sections and `try_cast`. A section that
 loses is declined at two lanes by `declinesTwoLaneChecks`, in a follow-up. The item 2 and 3 runs
-(the baseline benchmark, and `VarkaRoundingBaselineBenchmark`'s floor and ceil sections) are
-dispatched after the pull request; CI verifies the build, not the flip's speed.
+follow the pull request.
 
 **Adapted from the sheet.**
 - The ANSI benchmark section casts `x`, not `w`: Spark's ANSI cast raises on `w`'s NaN, infinities
