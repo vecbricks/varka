@@ -119,5 +119,5 @@ Two or three skills in the Agent Skills format, "add a function to the census an
 ## 4. What it changes in the record
 
 Nothing is filed by this note. Items 36, 58 and 90 point here. If the owner takes 3.1, it extends
-`docs/sql-varka.md` "How each row is verified", written from the record; 3.2 stays inside item 90 and
-3.3 inside item 36; 3.4 goes to row 658's design.
+`docs/sql-varka.md` "How each row is verified", written from the record; 3.2 stays inside item 90
+and 3.3 inside item 36; 3.4 goes to row 658's design.
