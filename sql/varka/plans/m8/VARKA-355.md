@@ -379,7 +379,9 @@ family earns a sentence is the owner's cut.
 chain, 0.2X for `signum` and `dt / x` at 128 bits) reads the four files named in its sources list;
 the two-lane rule for them is recorded in `VARKA-342.md`, not built (row 798a). OWED 2 (fuzz record)
 stays: no committed file records a fuzz run's draw counts (`results/VARKA-386-fuzz-20261128.txt` is one
-failure's reproduction, `ci/sweeps.tsv` lists sweeps, `fuzz/types.tsv` the seeds).
+failure's reproduction, `ci/sweeps.tsv` lists sweeps, `fuzz/types.tsv` the seeds). *21 December 2026:* that file was recorded again by run 50582106559 (row 798), where both
+rows decline at 128 bits and read 1.0X; the post's sentence and its source now say so (found by
+the review of #2303).
 
 *What this branch still owes before publication (found in the review of 19 December).* The
 committed SVGs of figures 70, 72 and 74 were drawn from older census numbers (fig70 reads 653 of
