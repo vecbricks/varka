@@ -6656,7 +6656,24 @@ at milestone 8's close by the owner's answer of 21 December 2026.
 it: on 20 and 21 December 2026 the math-surface runs of row 774 and of row 355's Figure 5 stayed at
 their first attempt until a laptop loop (`~/varka-ops/scratch/surface-retry.sh`) reran them. Done
 when the CPU retry of item 152 covers the surface workflow too. Filed at milestone 8's close by the
-owner's answer of 21 December 2026.
+owner's answer of 21 December 2026. *21 December 2026, later:* by the owner's answer 1(a) to the
+review at milestone 8's close (`m8/PLAN.md` 14), milestone 9's row 801 compares benchmarks within
+a CPU class instead of retrying them; items 152 and 153 close with it and are built only if row
+801 is not.
+
+### Item 154. Moved from milestone 9 on 21 December 2026
+
+Rows 351 and 364, milestone 8's decimal rows carried over to milestone 9 on 25 November 2026, move
+here by the owner's answer 4 of 21 December 2026 to the review at milestone 8's close (`m8/PLAN.md`
+14.5 item 3), which proposed landing them first in milestone 9. Their text, numbers and plans stay
+where they are (`m8/PLAN.md` rows 351 and 364, `VARKA-351.md`, `VARKA-364.md`), as do the local
+branches of their built parts (`m9/PLAN.md` 3.2). Most of the 37 decimal pairs the census leaves
+unfused at the close name one of them.
+
+| task | what is left | where its design is | why it left milestone 9 |
+| ---: | :--- | :--- | :--- |
+| 351 | Decimals in the existing types' functions, and the rounding functions | `m8/PLAN.md` row 351, `VARKA-351.md` | milestone 9's theme is datetime; the owner's answer 4 |
+| 364 | The 128-bit decimal casts, with the ANSI double-rule finding of 364a0 | `m8/PLAN.md` row 364, `VARKA-364.md` | as row 351 |
 
 ## 5. Ordering
 
