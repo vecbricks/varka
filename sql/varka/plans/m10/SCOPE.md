@@ -5158,8 +5158,9 @@ intrinsics, and no shape outside the corpus. Item 59's specification, rows 243 t
 reference semantics would be stated against once it lands; until then it is the reference
 evaluator, which row 276 holds to Spark's interpreter.
 
-*21 December 2026:* `READING_RATTLE.md` 3.2 reads Rattle's verified compiler, whose specification is
-an interpreter, against this item.
+*21 December 2026:* `READING_RATTLE.md` 2 and 3.2 read Rattle's verified compiler against this
+item: a proof chain from the reference evaluator can reach the bytecode Varka emits, given this
+item's semantics of that bytecode and its Vector API calls, with HotSpot and C2 the trusted base.
 
 ### Item 91. Bit-sliced columns in the Arrow cache, for filters, measured against Varka's own scan
 

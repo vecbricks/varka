@@ -43,14 +43,24 @@ bootstrap and the build. It ends with the known holes and the known front-end mi
 **Skills for models** [R]. `skills/` holds two skills in the Agent Skills format, one for Rattle and
 one for AnTT, which the README tells a user to give the model that writes the code.
 
-## 2. Where the proof chain ends, and why most of it does not transfer
+## 2. Where the proof chain can end for Varka
 
-Rattle's proofs reach the executable's bytes because Rattle owns its backend and proves each pass
-[R]. Varka emits Java bytecode and hands it to HotSpot; `m10/SCOPE.md` item 58 named HotSpot the
-trusted base no proof reaches [V], and row 396's wrong answers came from C2-compiled kernels, not
-from Varka's lowerings (`m8/PLAN.md` 14.3) [V]. So the end-to-end half of Rattle, its verified
-backend, its x86 model and its proved AVX-512 assembly, has no counterpart Varka could build
-short of owning a code generator [I]. What transfers is the shape of the claims above the backend.
+Rattle's proofs reach the executable's bytes because Rattle owns its backend and proves each pass,
+against a model of x86 and Linux that is tested, not proved [R]. Varka owns its backend too: the
+emitter writes the JVM bytecode of each kernel class, calls into the Vector API included [V]. So
+the same chain can reach the bytecode Varka emits: the reference evaluator is the specification,
+and the claim is that the emitted class computes what the evaluator computes, for every input [I].
+What sits below the bytecode - HotSpot's interpreter and C2, the Vector API's intrinsics, the
+host's `Math` - is Varka's trusted base, in the place Rattle's x86 model holds in its own: a model
+of it can be tested against the real JVM, as Rattle tests its x86 model against processors, but
+not proved [I]. `m10/SCOPE.md` item 58 named HotSpot that trusted base [V], and row 396's wrong
+answers came from C2-compiled kernels (`m8/PLAN.md` 14.3) [V], which is why the line is drawn under
+the bytecode and not under the machine code [I].
+
+What the chain needs that Varka lacks is a formal semantics of the bytecode and the Vector API
+calls it emits: the counterpart of Rattle's MIR semantics and x86 model, scoped to the subset the
+emitter writes. That is item 90 [V]. Rattle's proved inline AVX-512 assembly has no counterpart,
+since Varka writes none [I].
 
 ## 3. Four ideas for Varka
 
@@ -59,7 +69,8 @@ is proved, what is tested and what is trusted. `coverage.json` holds 1,089 expre
 `verified` field reads differential 851, proof 99, rendered 52, refinement 32, exhaustive 31 and
 owed 24 [V]. A page in Rattle's form would say, for each kind, what it rests on: the proved and
 exhaustive rows on the IR's semantics as `VarkaReferenceEvaluator` and the rendered SMT-LIB state
-them, and on C2, the Vector API's intrinsics and the host's `Math` beneath them; the differential
+them, on the emitter writing what the IR says (not proved today), and on HotSpot, C2, the Vector
+API's intrinsics and the host's `Math` beneath the bytecode; the differential
 rows on the generators' reach and Spark's row engine as the oracle; the sampled floating casts on
 their regions. It would list the known holes as Rattle does: C2's (row 396), the decline paths
 that are tested and not proved, the opt-in ULP mode. This is the cheapest of the four, needs no
@@ -70,10 +81,12 @@ item 7) [I].
 one-line theorem is Varka's claim already in another form: a kernel answers what
 `VarkaReferenceEvaluator`, shared by the emitter tests and the IR fuzzer, answers on every input
 [V]. Today the proofs are per rule, rendered from the code by `VarkaProofFiles`, and 32 coverage
-rows are proved as a refinement [V]. Stating each of the eight lowerings as a refinement of the
-evaluator is translation validation, which `READING_LAYOUTS.md` 3 already read against item 90
-from Necula (PLDI 2000) [V]; Rattle adds a working example of that shape at a whole compiler's
-scale and the twin as a way to keep the specification honest without trusting it [I].
+rows are proved as a refinement [V]. Stated as Rattle states `exprc`'s theorem, the
+claim is about the emitted class: under item 90's semantics of the emitted bytecode and Vector API
+calls, the class refines the evaluator. That is translation validation, which
+`READING_LAYOUTS.md` 3 already read against item 90 from Necula (PLDI 2000) [V]; Rattle adds a
+working example of that shape at a whole compiler's scale, and the twin as a way to keep the
+specification honest without trusting it [I].
 
 **3.3 Equal operation sequences as a proof of equal bits** (extends item 116 and vfdlibm's
 proofs) [I]. IEEE 754 arithmetic is deterministic, so a vector port that performs the same
