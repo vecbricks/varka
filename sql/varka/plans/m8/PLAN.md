@@ -2100,7 +2100,8 @@ never deleted.
   cannot serve a filter section such as the NTZ baseline's listed comparison. Closing it: the
   Boolean class's sections given the flag, its controls listed, and a kernel-batch and fallback
   check in the base that reads a filter node as well as a projection, called for every listed
-  section.
+  section. *Swept at the close, 21 December 2026:* still open (`VarkaBooleanOutputBenchmark`
+  calls no `requireBaseline`); moved to `m10/SCOPE.md` item 156.
 * **Two baseline classes title a section alike.** `VarkaTimestampNtzBaselineBenchmark` and
   `VarkaTimestampNtzArithmeticBaselineBenchmark` both hold "TIMESTAMP_NTZ arithmetic chain, no
   nulls" and its null twin, over the same query on different tables. The results files are per
@@ -2108,7 +2109,9 @@ never deleted.
   results directory for the title, finds two sections that are not the same measurement. Closing
   it: rename the arithmetic class's two, which costs nothing while its results files are still to
   come from the runner; after that, a rename means regenerating them at both widths in one run,
-  since a title is the key the diff tools match on.
+  since a title is the key the diff tools match on. *Swept at the close, 21 December 2026:*
+  still open, and both classes now have committed runner files at both widths, so the rename
+  regenerates them; moved to `m10/SCOPE.md` item 156.
 * **A residual interval division raises without its `== SQL ==` block.** On master, a
   `DivideYMInterval` or `DivideDTInterval` that Varka leaves to the fallback or merge projection
   is evaluated from a copy deserialized on the executor, whose `origin` is empty, so its error
@@ -2127,7 +2130,11 @@ never deleted.
   not yet synced. Closing this also needs a same-type ANSI cast case, `CAST(ym / -1 AS INTERVAL
   YEAR TO MONTH)`, whose error carries the whole cast as its fragment since the merged
   `copyTagsFrom` (`VARKA-414.md` 10), and the three declines that name VARKA-414 lift with it:
-  `ym / -1`, `dt / -1` and the day-time decimal divisor under one.
+  `ym / -1`, `dt / -1` and the day-time decimal divisor under one. *Swept at the close, 21
+  December 2026:* the sync merged (row 663 of milestone 9, #1773, which holds `8621489fe80`), but
+  the three declines still name VARKA-414 in `VarkaIntervalCompiler` and no test runs a residual
+  raise; by the owner's answer 2(a) of that day it moved to milestone 9 with the interval rows
+  (`m9/PLAN.md` 2.8, row 103).
 
 **In the test tooling (the test-speed work, rows 508 and 509; 508 moved to `m10/SCOPE.md` item
 138 on 23 November 2026, and the debt stays with 509)**
@@ -2136,7 +2143,9 @@ never deleted.
   `PostDiscoveryFilter` sees a `@TestFactory` as a container and keeps it, so a filtered run of
   `VarkaCoverageHarnessSuite`, whose rows are dynamic tests, is a full run that reads as a narrow
   one (`VARKA-557.md` 8.1). Closing it: match the filter against each dynamic test's display
-  name, with a test that a filtered factory suite runs only its matching rows.
+  name, with a test that a filtered factory suite runs only its matching rows. *Swept at the
+  close, 21 December 2026:* `VarkaSuiteRunner`'s filter still tests only a descriptor with a
+  `MethodSource`, read from the code and not run; moved to `m10/SCOPE.md` item 156.
 
 ## 12. Mid-course review (20 November 2026)
 

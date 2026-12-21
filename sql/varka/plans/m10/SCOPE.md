@@ -6852,3 +6852,21 @@ measured against a floor the project has already looked at.
    be guarded and a non-conforming batch declines to the row engine. Item 64's
    statistics-directed bounds are the principled source for such a bound, which
    is why the two belong together.
+
+### Item 156. Milestone 8's debt register, three debts (21 December 2026)
+
+Moved at milestone 8's close by its debt sweep (`m8/PLAN.md` 11, `m8/VARKA-354.md` step 7); each
+entry there holds the debt, why it is one and what closing it takes. The fourth, a residual
+interval division's lost `== SQL ==` block, went to milestone 9's row 103.
+
+* **One baseline class cannot list a fused section**: `VarkaBooleanOutputBenchmark` calls no
+  `requireBaseline`, and `VarkaSizeLadder.varkaFused` reads no filter node.
+* **Two baseline classes title a section alike**: "TIMESTAMP_NTZ arithmetic chain, no nulls" and
+  its null twin in `VarkaTimestampNtzBaselineBenchmark` and
+  `VarkaTimestampNtzArithmeticBaselineBenchmark`; a rename now regenerates both classes' runner
+  files at both widths.
+* **`-z` and `-t` do not filter a JUnit suite's dynamic tests**: `VarkaSuiteRunner`'s
+  `PostDiscoveryFilter` tests only descriptors with a `MethodSource`.
+
+Done when each is closed as its `m8/PLAN.md` 11 entry says, or withdrawn with its reason.
+

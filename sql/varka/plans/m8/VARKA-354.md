@@ -522,9 +522,8 @@ Counts: 2 items met (1, 2), 5 met in part (3, 4, 5, 6, 8), 1 open (7, the post).
    matrices on 10 December; step 4 is this close, [CLOSE: **Done** in the close's pull request]);
    row 552 **Done** (chain sets A to D against stock 4.3.0, #2269, 19 December); the README's two
    surface tables still quote the dated laptop files against stock 4.2.0: row 553 moved to
-   `m10/SCOPE.md` item 148, the one named gap. [CLOSE: read the Apache archive's release list for
-   a feature release newer than 4.3.0 (step 4); a newer one is a finding and a row, not a
-   rerun.] Row 354 is this close.
+   `m10/SCOPE.md` item 148, the one named gap. No feature release newer than 4.3.0 is in the Apache archive's release
+   list (read 21 December 2026, step 4). Row 354 is this close.
 
 ### 14.2 What stays open at the close, by owner
 
@@ -840,3 +839,20 @@ Titles marked [...] were cut at the audit's length limit; the source has the res
   stale; re-check on master first.
 * `VARKA-570.md:267-273`: A TERM to a unit's process group ends its shell before the exit file is
   written.
+
+### 14.7 The owner's answers, 21 December 2026, evening
+
+1. (a) The close's pull request takes a size exception: it is documents only (the lint's default
+   plan aside), and the lessons, the debt sweep and the close section stay in it.
+2. (a) The residual interval division's `== SQL ==` debt moves to milestone 9 with the interval
+   rows (`m9/PLAN.md` 2.8, row 103); the other three debts are `m10/SCOPE.md` item 156. Step 7 is
+   met: no entry of `m8/PLAN.md` 11 is in the present tense without a pointer.
+3. (a) The issue mirror is applied once, after rows 774, 796, 798, 353 and 355 reach their final
+   states; its dry run of 21 December read 13 closes. Its good-first list named four rows that are
+   all done (81, 247, 253 and 222), so the list is emptied at the close; milestone 9's picks are
+   owed.
+
+Also settled that evening: no feature release of Spark newer than 4.3.0 is in the Apache archive
+(read 21 December 2026), so the README's stock comparison stands; and row 798's 128-bit run on an
+EPYC 9V45 after #2299 was dispatched.
+

@@ -622,6 +622,13 @@ what it changes under Varka's readers). The census fails on the three registry n
 adds until each is curated in or out. The sync waits for #1708 and #1675, and for the owner's
 answers on those names.
 
+*21 December 2026, from milestone 8's debt register (`m8/PLAN.md` 11), by the owner's answer 2(a)
+at its close:* the sync merged (#1773), but the three declines still name VARKA-414
+(`VarkaIntervalCompiler`: `ym / -1`, `dt / -1` and the day-time decimal divisor under one), and no
+test runs a residual division that raises in a mixed query. Lifting them, with that test, a
+residual `ym / 0` and the same-type ANSI cast `CAST(ym / -1 AS INTERVAL YEAR TO MONTH)`
+(`m8/VARKA-414.md` 10), is row 103's.
+
 ### 2.9 What other engines do
 
 Read on 25 November 2026 in the local checkouts of ClickHouse, QuestDB, Trino, Druid, Velox,
