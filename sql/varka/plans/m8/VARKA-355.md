@@ -95,13 +95,10 @@ script from a committed file so that it cannot drift.
    by proof kind, from `casts.tsv` and `casts_fused.tsv`.
 4. **Where the width allows, every value.** What exhaustion and SMT cover. fig72: per type, the
    coverage rows by verification kind, from `coverage.json`'s `verified` field.
-5. **Floating point, where exhaustion stops.** How NaN, signed zero and rounding are held. fig73:
-   the sampled regions and the fuzzers' draws per floating pair, from the committed fuzz and
-   sampled-arm records the rows leave.
-6. **What stays Spark's, and why.** What is declined, and on whose decision. fig74: unfused pairs
-   by reason class (owed to a later row, a declined band, an owner's decision). The census's
-   `reason` column holds only the decimal-division decision, so the classes are the ones row 353
-   derives from `reason`, `need`, `rows` and `note` and renders into the support table.
+5. **Floating point, where exhaustion stops.** How NaN, signed zero and rounding are held. No
+   figure: the owner cut fig73 (the floating casts by how each is held) on 21 December 2026.
+6. **What stays Spark's, and why.** What is declined, and on whose decision. No figure: the owner
+   cut fig74 (unfused pairs by reason class) on 21 December 2026; the text gives the classes.
 7. **How these were measured.** Provenance, links and 2.11's pointers; no figure.
 
 Words the post defines in one clause where they first appear, as `m7/VARKA-270.md` 3 did: kernel,
@@ -121,7 +118,7 @@ census, entry and pair, decline, exhaustion, SMT, refinement, fuzzer, oracle.
 | file | what |
 |---|---|
 | `sql/varka/plans/m8/POST_EVERY_NUMBER.md` | the post |
-| `sql/varka/plans/figures/fig70.py` to `fig74.py`, `figures/svg/` | the figures |
+| `sql/varka/plans/figures/fig70.py` to `fig72.py`, `fig84.py`, `fig85.py`, `figures/svg/` | the figures |
 | `sql/varka/plans/figures/data/*.tsv` | only where a figure's data is not already one file |
 | `sql/varka/plans/m8/VARKA-355.md` | this plan, its outcome in section 9 |
 

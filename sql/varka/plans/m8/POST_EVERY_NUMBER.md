@@ -110,8 +110,8 @@ call.
 ![Nine math functions, stock Spark 4.3.0 over Varka](figures/svg/fig85-math-vs-stock.svg)
 
 *Figure 5. Wall time of stock Spark 4.3.0 over Varka's for nine functions over 100 million
-`DOUBLE` rows, at the runner's 256-bit and 128-bit vector widths. The runner's 512-bit unit is no
-wider than its 256-bit one, so no AVX-512 is in these bars.*
+`DOUBLE` rows, at the runner's 256-bit and 128-bit vector widths. The EPYC 7763 has no AVX-512, so
+these are 256-bit numbers.*
 
 At 256 bits the kernels run 1.6 to 2.1 times faster than stock, and at 128 bits 2.1 to 2.7 times:
 Varka's own time is lower at 128 bits, a difference this post does not explain. These files predate Varka's own sin and cos
@@ -151,8 +151,8 @@ are committed beside it. The figure scripts read these files and stop when a tot
 - Figure 1: `sql/varka/bench/benchmarks/CountSurface-spark-4.3.0-jdk25-zen3-results.txt` and
   `CountSurface-varka-jdk25-zen3-results.txt`, one run (10 December 2026, an AMD EPYC 7763 GitHub
   runner, JDK 25, one core, 1.5 GiB cached input, 78.5% of rows selected, equal checksums). The
-  benchmark times the filtered count, not the division by n. The Varka arm is at 256 bits and the
-  runner's datapath ratio of 512 to 256 is 1.00, so 8.8 is not an AVX-512 number. 22.5% of the
+  benchmark times the filtered count, not the division by n. The Varka arm is at 256 bits: the EPYC 7763
+  has no AVX-512, so 8.8 is a 256-bit number. 22.5% of the
   Varka wall time is fixed cost outside the executor, so wall time is the headline and executor
   time the second figure. The older "0.8X to 10.2X" is against the fork's own Janino arm and is
   not used.

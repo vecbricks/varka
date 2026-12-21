@@ -76,7 +76,7 @@ for label, s, v in (("wall time", s_wall, v_wall), ("executor time", s_exec, v_e
 r.note(
     40,
     y - 6,
-    "the 256-bit run: the runner's 512-bit datapath is no wider, so no AVX-512 here",
+    "the EPYC 7763 has no AVX-512: these are 256-bit numbers",
     size=17,
 )
 r.h = y + 34

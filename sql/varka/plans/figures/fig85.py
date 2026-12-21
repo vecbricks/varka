@@ -83,9 +83,7 @@ for i, fn in enumerate(FUNCS):
     r.text(X0 + SCALE * narrow[fn] + 10, y + 31, "%.1fx" % narrow[fn], size=16, color=ORANGE)
 base = 134 + STEP * len(FUNCS)
 r.line(X0 + SCALE, 128, X0 + SCALE, base, color="#adb5bd", width=1.2, dash="6 6")
-r.note(
-    40, base + 8, "datapath ratio 256:512 is 1.00 on this runner: no AVX-512 is credited", size=17
-)
+r.note(40, base + 8, "the EPYC 7763 has no AVX-512: these are 256-bit numbers", size=17)
 r.h = base + 50
 finish(r, "fig85-math-vs-stock")
 print(
