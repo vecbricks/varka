@@ -1,0 +1,60 @@
+benchmark:     VarkaAcceleratorBenchmark
+arm:           comet
+cpu:           AMD EPYC 9V45 96-Core Processor
+jdk:           17.0.21.1
+datapath:      datapath probe: 58.9 / 118.0 / 234.2 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.00 (control), 512:256 = 1.98
+spark:         4.2.1
+spark-url:     https://archive.apache.org/dist/spark/spark-4.2.1/spark-4.2.1-bin-hadoop3.tgz
+spark-sha256:  8766fd9132079ddf3f0b54a51796d05bf442871c62a51374ca9e18d345bb2bd6
+plugin:        Apache DataFusion Comet 1.2.0 (spark4.2_2.13)
+plugin-url:    https://repo1.maven.org/maven2/org/apache/datafusion/comet-spark-spark4.2_2.13/1.2.0/comet-spark-spark4.2_2.13-1.2.0.jar
+plugin-sha256: ea5d1caba4db6b16e86c31aa0694ea1330a8faaec58d44856df425adf5f7fe86
+config:        local[2]; ansi off; CometPlugin; off-heap 2g; spark.comet.shuffle.enabled=false
+rows:          20000000
+iterations:    12 (interleaved with 3 warm-up rounds)
+input:         one Parquet table; ordinary x in [-10,10);
+               one row in 64 special (NaN/overflow/inf); about one row in 10 null
+               haversine: two seeded tables of DOUBLE radians, world (any two
+               points) and near (two points within 1 km); R = 6371.0 km
+control:       sum(x); haversine's control is sum(lat1+lon1+lat2+lon2)
+cost:          median of (measured_ms - control_ms) * 1e6 / rows, ns/row
+passes:        every pass rebuilds the DataFrame, so AQE re-executes it
+engaged:       yes (the plugin's own line names the function, not a row fallback)
+haversine native: atan2=yes sin=yes cos=yes sqrt=yes (per function: yes = the plugin's own line names it, no = a Spark operator does, unknown = no line names it)
+physical plan:
+     +- *(2) HashAggregate(keys=[], functions=[sum(((SINH(x#2555) + COSH(x#2555)) + TANH(x#2555)))], output=[v#2556])
+           +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=12707]
+              +- *(1) CometColumnarToRow
+                 +- CometHashAggregate [x#2555], [Partial], [partial_sum(((SINH(x#2555) + COSH(x#2555)) + TANH(x#2555)))]
+                    +- CometNativeScan parquet [x#2555] Batched: true, DataFilters: [], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/runner/work/_temp/math/x], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<x:double>
+haversine plan:
+     +- *(2) HashAggregate(keys=[], functions=[sum((12742.0 * ATAN2(SQRT(((SIN(((lat2#2566 - lat1#2564) / 2.0)) * SIN(((lat2#2566 - lat1#2564) / 2.0))) + (((COS(lat1#2564) * COS(lat2#2566)) * SIN(((lon2#2567 - lon1#2565) / 2.0))) * SIN(((lon2#2567 - lon1#2565) / 2.0))))), SQRT((1.0 - ((SIN(((lat2#2566 - lat1#2564) / 2.0)) * SIN(((lat2#2566 - lat1#2564) / 2.0))) + (((COS(lat1#2564) * COS(lat2#2566)) * SIN(((lon2#2567 - lon1#2565) / 2.0))) * SIN(((lon2#2567 - lon1#2565) / 2.0)))))))))], output=[v#2568])
+           +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=12760]
+              +- *(1) CometColumnarToRow
+                 +- CometHashAggregate [lat1#2564, lon1#2565, lat2#2566, lon2#2567], [Partial], [partial_sum((12742.0 * ATAN2(SQRT(((SIN(((lat2#2566 - lat1#2564) / 2.0)) * SIN(((lat2#2566 - lat1#2564) / 2.0))) + (((COS(lat1#2564) * COS(lat2#2566)) * SIN(((lon2#2567 - lon1#2565) / 2.0))) * SIN(((lon2#2567 - lon1#2565) / 2.0))))), SQRT((1.0 - ((SIN(((lat2#2566 - lat1#2564) / 2.0)) * SIN(((lat2#2566 - lat1#2564) / 2.0))) + (((COS(lat1#2564) * COS(lat2#2566)) * SIN(((lon2#2567 - lon1#2565) / 2.0))) * SIN(((lon2#2567 - lon1#2565) / 2.0)))))))))]
+                    +- CometNativeScan parquet [lat1#2564,lon1#2565,lat2#2566,lon2#2567] Batched: true, DataFilters: [], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/runner/work/_temp/math/world], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<lat1:double,lon1:double,lat2:double,lon2:double>
+control plan:
+     +- *(2) HashAggregate(keys=[], functions=[sum(x#2594)], output=[v#2595])
+           +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=12866]
+              +- *(1) CometColumnarToRow
+                 +- CometHashAggregate [x#2594], [Partial], [partial_sum(x#2594)]
+                    +- CometNativeScan parquet [x#2594] Batched: true, DataFilters: [], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/runner/work/_temp/math/x], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<x:double>
+timing trace (ms; control and measured alternate, one fresh query each):
+  sinh         control [73.1, 77.0, 76.8, 72.3, 85.1, 75.7, 65.5, 67.1, 59.3, 81.4, 76.8, 70.5] measured [156.2, 152.2, 159.0, 158.9, 159.1, 157.9, 167.3, 145.1, 164.6, 154.6, 159.7, 147.0] median 4.109 ns/row
+  cosh         control [94.9, 72.7, 74.1, 76.0, 60.8, 62.5, 81.5, 70.0, 61.1, 72.2, 69.8, 59.0] measured [109.9, 100.5, 101.9, 104.5, 106.3, 119.8, 128.1, 111.1, 102.9, 116.1, 117.9, 107.9] median 2.197 ns/row
+  tanh         control [72.7, 61.3, 64.5, 70.8, 73.7, 68.4, 70.0, 57.8, 57.4, 59.6, 67.2, 70.5] measured [151.5, 170.8, 141.6, 130.4, 146.8, 141.5, 128.1, 138.0, 134.5, 162.0, 144.0, 131.3] median 3.852 ns/row
+  exp          control [62.1, 79.4, 57.9, 60.5, 71.4, 55.5, 54.9, 70.6, 69.6, 63.0, 56.9, 59.9] measured [79.4, 85.1, 90.8, 94.8, 92.2, 83.5, 89.5, 111.7, 79.8, 111.2, 78.2, 87.0] median 1.403 ns/row
+  expm1        control [56.8, 55.4, 57.2, 57.4, 78.7, 58.2, 56.1, 56.3, 73.7, 72.4, 62.0, 59.6] measured [108.3, 113.4, 133.6, 114.9, 106.9, 105.6, 131.0, 109.2, 107.9, 106.6, 122.9, 115.5] median 2.797 ns/row
+  composition  control [63.7, 64.3, 78.6, 68.8, 64.1, 65.0, 75.7, 56.4, 62.6, 69.5, 67.1, 60.3] measured [275.0, 282.5, 265.3, 281.6, 268.5, 266.2, 259.6, 269.3, 286.4, 261.6, 288.9, 271.5] median 10.565 ns/row
+  haversine-world control [166.7, 186.4, 188.9, 179.7, 179.4, 263.5, 154.5, 188.4, 194.0, 191.5, 186.3, 186.5] measured [1396.4, 1399.3, 1412.3, 1417.4, 1415.2, 1397.8, 1358.2, 1385.8, 1374.1, 1418.9, 1455.8, 1426.9] median 61.367 ns/row
+  haversine-near control [206.5, 211.5, 196.9, 208.7, 207.9, 205.6, 188.5, 214.0, 166.4, 206.9, 187.0, 205.7] measured [1210.7, 1248.3, 1198.2, 1225.7, 1238.2, 1213.6, 1178.7, 1203.3, 1185.3, 1197.0, 1208.2, 1232.3] median 50.848 ns/row
+
+function          control_ms  measured_ms  per_row_ns   min_pair  engaged  answer
+sinh                  75.736      157.909       4.109      3.656      yes  n=18062500 finite=-4.498288035392761e-07
+cosh                  72.176      116.110       2.197      0.750      yes  n=18062500 finite=19549735277.52533
+tanh                  64.518      141.556       3.852      2.902      yes  n=18062500 finite=3.325340003357269e-11
+exp                   55.463       83.531       1.403      0.286      yes  n=18062500 finite=19549735277.525246
+expm1                 59.554      115.499       2.797      1.414      yes  n=18062500 finite=19531860277.525238
+composition           63.741      275.037      10.565      9.198      yes  n=18062500 finite=19549735277.525265
+haversine-world      191.528     1418.870      61.367     56.719      yes  n=20000000 finite=200138098302.66275
+haversine-near       208.713     1225.664      50.848     49.466      yes  n=20000000 finite=10001167.710502343

@@ -1,0 +1,57 @@
+benchmark:     VarkaAcceleratorBenchmark
+arm:           stock
+cpu:           AMD EPYC 7763 64-Core Processor
+jdk:           17.0.21.1
+datapath:      datapath probe: 46.0 / 92.0 / 92.0 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.00 (control), 512:256 = 1.00
+spark:         4.2.1
+spark-url:     https://archive.apache.org/dist/spark/spark-4.2.1/spark-4.2.1-bin-hadoop3.tgz
+spark-sha256:  8766fd9132079ddf3f0b54a51796d05bf442871c62a51374ca9e18d345bb2bd6
+plugin:        stock Spark
+plugin-url:    none
+plugin-sha256: none
+config:        local[2]; spark.sql.ansi.enabled=false
+rows:          20000000
+iterations:    12 (interleaved with 3 warm-up rounds)
+input:         one Parquet table; ordinary x in [-10,10);
+               one row in 64 special (NaN/overflow/inf); about one row in 10 null
+               haversine: two seeded tables of DOUBLE radians, world (any two
+               points) and near (two points within 1 km); R = 6371.0 km
+control:       sum(x); haversine's control is sum(lat1+lon1+lat2+lon2)
+cost:          median of (measured_ms - control_ms) * 1e6 / rows, ns/row
+passes:        every pass rebuilds the DataFrame, so AQE re-executes it
+engaged:       n/a (stock Spark; no plugin ran)
+haversine native: atan2=n/a sin=n/a cos=n/a sqrt=n/a (per function: yes = the plugin's own line names it, no = a Spark operator does, unknown = no line names it)
+physical plan:
+     +- *(2) HashAggregate(keys=[], functions=[sum(((SINH(x#3047) + COSH(x#3047)) + TANH(x#3047)))], output=[v#3048])
+           +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=9104]
+              +- *(1) HashAggregate(keys=[], functions=[partial_sum(((SINH(x#3047) + COSH(x#3047)) + TANH(x#3047)))], output=[sum#3054])
+                    +- FileScan parquet [x#3047] Batched: true, DataFilters: [], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/runner/work/_temp/math/x], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<x:double>
+haversine plan:
+     +- *(2) HashAggregate(keys=[], functions=[sum((12742.0 * ATAN2(SQRT(((SIN(((lat2#3060 - lat1#3058) / 2.0)) * SIN(((lat2#3060 - lat1#3058) / 2.0))) + (((COS(lat1#3058) * COS(lat2#3060)) * SIN(((lon2#3061 - lon1#3059) / 2.0))) * SIN(((lon2#3061 - lon1#3059) / 2.0))))), SQRT((1.0 - ((SIN(((lat2#3060 - lat1#3058) / 2.0)) * SIN(((lat2#3060 - lat1#3058) / 2.0))) + (((COS(lat1#3058) * COS(lat2#3060)) * SIN(((lon2#3061 - lon1#3059) / 2.0))) * SIN(((lon2#3061 - lon1#3059) / 2.0)))))))))], output=[v#3062])
+           +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=9142]
+              +- *(1) HashAggregate(keys=[], functions=[partial_sum((12742.0 * ATAN2(SQRT(((SIN(((lat2#3060 - lat1#3058) / 2.0)) * SIN(((lat2#3060 - lat1#3058) / 2.0))) + (((COS(lat1#3058) * COS(lat2#3060)) * SIN(((lon2#3061 - lon1#3059) / 2.0))) * SIN(((lon2#3061 - lon1#3059) / 2.0))))), SQRT((1.0 - ((SIN(((lat2#3060 - lat1#3058) / 2.0)) * SIN(((lat2#3060 - lat1#3058) / 2.0))) + (((COS(lat1#3058) * COS(lat2#3060)) * SIN(((lon2#3061 - lon1#3059) / 2.0))) * SIN(((lon2#3061 - lon1#3059) / 2.0)))))))))], output=[sum#3071])
+                    +- FileScan parquet [lat1#3058,lon1#3059,lat2#3060,lon2#3061] Batched: true, DataFilters: [], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/runner/work/_temp/math/world], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<lat1:double,lon1:double,lat2:double,lon2:double>
+control plan:
+     +- *(2) HashAggregate(keys=[], functions=[sum(x#3092)], output=[v#3093])
+           +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=9218]
+              +- *(1) HashAggregate(keys=[], functions=[partial_sum(x#3092)], output=[sum#3099])
+                    +- FileScan parquet [x#3092] Batched: true, DataFilters: [], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/runner/work/_temp/math/x], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<x:double>
+timing trace (ms; control and measured alternate, one fresh query each):
+  sinh         control [186.8, 185.2, 166.2, 155.1, 172.5, 143.6, 165.9, 155.7, 172.3, 207.9, 191.8, 149.1] measured [805.2, 792.4, 767.4, 783.9, 780.1, 783.0, 779.4, 807.7, 774.3, 782.3, 772.2, 791.5] median 30.677 ns/row
+  cosh         control [150.8, 141.3, 159.8, 156.1, 159.6, 152.0, 162.5, 247.2, 149.0, 250.6, 157.5, 139.8] measured [679.5, 681.5, 669.3, 662.0, 666.3, 707.3, 688.7, 662.0, 688.1, 668.1, 667.1, 659.7] median 25.993 ns/row
+  tanh         control [146.4, 152.4, 205.0, 179.9, 158.8, 185.1, 169.5, 151.3, 165.6, 192.4, 181.2, 154.5] measured [804.9, 799.3, 780.2, 795.0, 812.9, 796.4, 788.4, 805.6, 811.7, 786.9, 790.1, 786.6] median 31.602 ns/row
+  exp          control [188.4, 193.3, 158.5, 174.5, 158.3, 178.3, 157.3, 221.8, 145.9, 223.1, 185.4, 235.1] measured [307.5, 290.9, 273.4, 310.5, 278.9, 306.2, 278.2, 300.0, 274.5, 332.5, 395.5, 409.7] median 6.045 ns/row
+  expm1        control [138.4, 135.9, 161.8, 143.5, 165.9, 194.4, 149.5, 202.3, 159.9, 136.4, 151.2, 144.5] measured [433.4, 489.4, 420.4, 529.6, 453.9, 447.3, 454.7, 466.1, 448.4, 460.1, 430.2, 429.7] median 14.425 ns/row
+  composition  control [134.0, 136.0, 181.1, 140.8, 154.7, 164.3, 139.9, 149.2, 136.4, 152.8, 133.0, 139.8] measured [1902.9, 1909.0, 1902.5, 1919.4, 1899.5, 1896.8, 1898.2, 1900.0, 1901.4, 1907.9, 1897.8, 1907.8] median 88.240 ns/row
+  haversine-world control [572.2, 357.6, 323.9, 420.1, 353.6, 395.0, 361.5, 376.9, 387.3, 406.4, 503.9, 326.8] measured [1515.9, 1565.7, 1501.7, 1481.6, 1493.6, 1491.1, 1553.0, 1527.4, 1518.7, 1534.7, 1693.9, 1497.6] median 57.526 ns/row
+  haversine-near control [406.2, 396.0, 375.0, 362.6, 395.7, 402.8, 370.9, 423.6, 368.8, 327.5, 396.5, 365.7] measured [1316.9, 1320.2, 1350.0, 1348.7, 1334.4, 1299.7, 1453.7, 1340.9, 1328.0, 1275.7, 1300.5, 1300.6] median 46.936 ns/row
+
+function          control_ms  measured_ms  per_row_ns   min_pair  engaged  answer
+sinh                 165.857      779.402      30.677     28.721      n/a  n=18062500 finite=-8.729584806133062e-07
+cosh                 139.847      659.706      25.993     20.740      n/a  n=18062500 finite=19549735277.48336
+tanh                 154.514      786.561      31.602     28.759      n/a  n=18062500 finite=-2.8405278129639555e-10
+exp                  157.299      278.192       6.045      3.911      n/a  n=18062500 finite=19549735277.482643
+expm1                159.865      448.371      14.425     12.641      n/a  n=18062500 finite=19531860277.482384
+composition          132.991     1897.784      88.240     86.067      n/a  n=18062500 finite=19549735277.47293
+haversine-world      376.914     1527.438      57.526     47.185      n/a  n=20000000 finite=200138098302.66278
+haversine-near       395.672     1334.387      46.936     44.843      n/a  n=20000000 finite=10001167.710502215
