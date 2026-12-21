@@ -13,8 +13,8 @@ and 11 times faster by the executor's own time, on a runner whose wider vector u
 > **In short**
 >
 > Varka compiles Spark's scalar expressions into vector kernels. Over thirteen numeric and
-> temporal types it now answers 696 of 877 (function, type) pairs exactly as Spark does, 79%
-> [OWED: final counts, after the census freeze]. Every cast between the types is either tried on
+> temporal types it now answers 696 of 877 (function, type) pairs exactly as Spark does, 79%.
+> Every cast between the types is either tried on
 > every input, proved by a solver, or sampled and fuzzed. Everything else stays with Spark, and
 > each case has a written reason.
 
@@ -160,7 +160,9 @@ are committed beside it. The figure scripts read these files and stop when a tot
   not used.
 - Figures 2 to 4: `sql/varka/plans/m8/census.tsv`, `casts.tsv`, `sql/varka/coverage.json` and
   the generated tables of `docs/sql-varka.md`, on this branch's merge of master `99f18a46bb4` (the census last changed at `55d83b22a2f`);
-  `dev/varka_census.py --summary` reads 696 of 877 and 106 legal casts there.
+  `dev/varka_census.py --summary` reads 696 of 877 and 106 legal casts there, and reads the same
+  (131 of 180 entries, 80 casts fused at least in part) on the head of row 796's last part
+  (`b45a926e6b8`, 21 December 2026), the census freeze.
 - Figure 5: `MathSurface-{spark-4.3.0,varka}-jdk25-zen5-results.txt` (EPYC 9V45, run
   50774736485, master `463ea58b9bc`) and `MathSurface-{spark-4.3.0,varka}-jdk25-zen3-m8-results.txt`
   (EPYC 7763, run 50766111216, master `08ba0b7d28f`), 21 December 2026, one core, 100 million
