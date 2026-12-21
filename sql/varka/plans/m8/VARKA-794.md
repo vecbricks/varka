@@ -122,4 +122,26 @@ follow in their own change), then the rule or the closing of the row.
 
 ## 9. Outcome
 
-Not yet measured: 794a builds the benchmark only. Filled in when the runs land.
+Measured on 21 December 2026 on both runners, and the row closes by the measurement (section 6's
+bar). Files: `sql/core/benchmarks/VarkaDistanceJoinBenchmark-jdk25-runner-epyc7763-*.txt` (run
+50769713256, master `08ba0b7d28f`) and `...-runner-epyc9v45-*.txt` (run 50808613933, master
+`093a33b720c`; three earlier 9V45 dispatches landed on another CPU and were rerun). Section 2,
+the stock arm, pair against projected, ms, and the projected form's gain in rate:
+
+| runner | best | gain | average | gain |
+| :--- | :--- | ---: | :--- | ---: |
+| EPYC 7763 (256-bit) | 538 to 484 | +11.2% | 568 to 496 | +14.5% |
+| EPYC 9V45 (512-bit) | 362 to 324 | +11.7% | 373 to 347 | +7.5% |
+
+The benchmark prints the average, not the median, and the average stands for it here. The 9V45's
+average gain is under 10%, with the projected arm's spread wide there (26 ms against a 38 ms
+gap), so the bar fails on one runner. The Varka arm does not decide either way: on both runners
+the session fuses neither form's projection above the join ("fuses the projection above the join
+... false" in both files), so it runs the row path and repeats the stock arm (541 to 473 and 377
+to 331 best), which is section 7's first risk as it happened.
+
+So no rule is built. The rewrite still buys stock Spark about a tenth of a cross join's time by
+the best case on both runners; that is noted as a candidate for Apache Spark, not filed as a row.
+Section 1, the single table, bounds the gain as planned: giving the cosines saves 3.6% (7763) and
+7.4% (9V45) of the stock row's time, and Varka runs the haversine at 1.5 to 1.6 times stock on
+the 7763 and 1.4 to 1.6 on the 9V45.
