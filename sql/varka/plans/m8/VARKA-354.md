@@ -572,6 +572,12 @@ Read on 21 December 2026. The stale statements found, and what the draft did:
   math paragraph (twenty-six functions, `mathPortHypot`, 774e) and the config table agree with
   the rows; the generated blocks were not read. **Nothing to fix**; the "milestone 7 build"
   benchmark quote near the end is dated and intended.
+* Found on a second pass, on the owner's word of 21 December 2026 to update every doc at the
+  close, and fixed in the close's pull request: `sql/varka/ADDING_AN_EXPRESSION.md` named milestone
+  8 "the open one" (now it points to `plans/README.md`), `sql/varka/.agents/tools.md` gave the
+  lint's default plan as `m8/PLAN.md`, `sql/varka/VISION.md`'s two status notes left milestone 8
+  open, the README's milestone 8 bullet listed none of its posts, and `CHANGELOG.md` placed rows
+  364 and 366 in milestone 9.
 * `ISSUES.md`: does not exist in this tree; the issue mirror is `dev/varka_issues.py`, whose dry
   run is step 11's check.
 * `SKILLS.md` and `sql/varka/skills/*.md`: no sentence names milestone 8 in flight (two historic
