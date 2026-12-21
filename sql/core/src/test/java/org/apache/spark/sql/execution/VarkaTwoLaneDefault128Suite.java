@@ -525,8 +525,9 @@ public final class VarkaTwoLaneDefault128Suite {
     // The 128-bit run measured each of these slower than the row path or no faster: signum at 0.2
     // times, the ANSI cast to INT at 0.97 and 0.66 and ym * x at 0.69 and 0.58. Each is built
     // from double-lane masks, which C2 does not lower at two 64-bit lanes (VARKA-798). The plain
-    // double arithmetic beside them has no mask and stays fused. dt / x is not here: this
-    // host's default level declines its long conversions whatever the refusal says.
+    // double arithmetic beside them has no mask and stays fused. dt / x and dt * x are not
+    // here: this host's default level declines their long conversions whatever the refusal
+    // says; only at emit level 3 does the refusal decline them (VarkaExpressionCompilerSuite).
     assumeTrue(varka != null, "not x86: the refusal does not apply");
     String ansi = SQLConf.ANSI_ENABLED().key();
     // The ANSI cast is the query's own mode, so both sessions are set to it, and put back.

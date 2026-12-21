@@ -501,8 +501,10 @@ one row in ten null (63.5 against 37.3 ns, and 84.7 against 34.9 ns a row). `dt 
 the same `floatingScaled` as `dt / x`, so its decline is the same condition (long lane, a column
 `DOUBLE` factor, `declinesTwoLaneChecks()`, emit level 3) with
 `VarkaKernelPlan.TWO_LANE_DAY_TIME_PRODUCT_REASON`. A `FLOAT` factor and a literal factor keep
-fusing, as the quotient's do: no 128-bit run times a float factor, and `dt * 1.5` read within noise
-(section 8, the sweep's table). Both the plan and the benchmark's `fusesProduct` follow, so the
+fusing, as the quotient's do: no 128-bit run at level 3 times a `DOUBLE` literal or a `FLOAT`
+factor, so those shapes are left fused unmeasured (the sweep's `dt * 1.5` row, within noise, is a
+`DECIMAL` literal on the 7763 and no evidence for them). Only the unit test covers the new path: the
+shared sessions pin level -1, so the baseline suites cannot reach level 3. Both the plan and the benchmark's `fusesProduct` follow, so the
 `dt * x` sections read `NONE` there. CI runs `catalyst/testOnly *VarkaExpressionCompilerSuite` and
 `sql/testOnly *VarkaFloatingArithmeticBaselineQueriesSuite *VarkaTwoLaneDefault128Suite`.
 

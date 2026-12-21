@@ -348,7 +348,7 @@ public final class VarkaKernelPlan {
       + "the rounding and the range guard are long-lane and double-lane compares and blends, "
       + "which C2 does not lower there, so the kernel would run the Vector API's Java fallback, "
       + "and that form ran slower than the row path there, 0.6 times dense and 0.4 times with "
-      + "nulls, on an EPYC 9V45 (VARKA-798)";
+      + "nulls, on an EPYC 9V45 (VARKA-798c)";
 
   /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector
