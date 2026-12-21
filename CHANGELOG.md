@@ -28,7 +28,8 @@ withdrawn, and the close with the rows it waits on ([CLOSE: recount with
   and TRY, each proven as the plan assigned: exhaustion where the source has at most 32 bits
   (62 pairs), SMT proofs for 64-bit integer sources (32 with the decimal range checks), sampled
   regions and the fuzzers for floating sources (12). The remaining pairs, each with its reason,
-  are in `casts_fused.tsv`; the decimal casts above 18 digits are milestone 9's rows 364 and 366.
+  are in `casts_fused.tsv`; the decimal casts above 18 digits, rows 364 and 366, moved to `m10/SCOPE.md` item 154 on 21
+  December 2026.
 * **Math, bit for bit with Spark by default.** Each fused math function returns the bits Spark's
   own `StrictMath` or `Math` call returns on the host: a per-lane call, or a lane-wise port of
   fdlibm or Intel's library behind an emit option whose default an EPYC measurement chose (`asin`,

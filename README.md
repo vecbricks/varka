@@ -717,8 +717,12 @@ The milestones:
   precision 38 beside the six types Varka fused before, and most of Spark's scalar
   expressions and casts over all thirteen, counted by a census of the function
   registry (131 of 180 entries and 696 of 877 entry-and-type pairs fused on 21 December 2026,
-  [CLOSE: regenerate on the tag's commit]). The record of every milestone is
-  [`CHANGELOG.md`](CHANGELOG.md).
+  [CLOSE: regenerate on the tag's commit]), and four posts:
+  [your sin() depends on your JDK and your instruction set](https://vecbricks.github.io/your-sin-depends-on-your-jdk/),
+  [eight lanes at once](https://vecbricks.github.io/eight-lanes-at-once/),
+  [faster Spark math with the same answers](https://vecbricks.github.io/faster-spark-math-same-answers/)
+  and *one engine, every number* [CLOSE: row 355's address].
+  The record of every milestone is [`CHANGELOG.md`](CHANGELOG.md).
 * **Milestone 9**: *every timestamp, in every time zone* - the task plan is
   [`sql/varka/plans/m9/PLAN.md`](sql/varka/plans/m9/PLAN.md): `TIMESTAMP` with a
   time zone, the nanosecond timestamps Spark previews, and what milestone 8

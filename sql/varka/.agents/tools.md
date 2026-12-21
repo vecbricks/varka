@@ -354,7 +354,7 @@ their logs.
 ## Plans, documents and censuses
 
 - `dev/varka_plan_lint.py`: do a milestone plan's rows hold against the tree: provenance, cited
-  files, sections, row numbers, run heads. The default file is `sql/varka/plans/m8/PLAN.md`.
+  files, sections, row numbers, run heads. The default file is `sql/varka/plans/m9/PLAN.md`.
   `[no JVM]` (uses `gh` unless `--offline`) `dev/varka_plan_lint.py --offline`
 - `dev/varka_plan_rows.py`: a milestone's task table kept one file a row (`m<n>/rows/<n>.md`), so
   pull requests that edit neighbouring rows do not conflict; prints the table, one row, checks the
