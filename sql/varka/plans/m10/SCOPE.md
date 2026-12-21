@@ -6697,6 +6697,20 @@ others join the item named in the last column.
 | 735 | The 163 lines the pairing cannot delete: caps of 16 or 32 and `MAX_FUSED_NODES` | `m8/PLAN.md` row 735 | item 150's chain-depth cap |
 | 777 | The census entries that still read `dec^`: `zeroifnull`, `in`, `greatest`, `least`, `*`, `try_multiply`, `hash` and `xxhash64` | `m8/VARKA-777.md` 9 | `hash` and `xxhash64` are item 140's 337b; `*` and `try_multiply` are item 150's cap |
 
+
+### Item 155. Each side's cosine once a row, not once a pair: a rule for Apache Spark
+
+*Added 21 December 2026 from row 794, by the owner's answer of that day: the row closed in
+milestone 8 with no rule built (`m8/VARKA-794.md` 9).* In a distance join, `cos(a.lat)` and
+`cos(b.lat)` each read one side, yet Spark evaluates them once a joined pair. Computing them in a
+projection below the join gives the same bits. Measured on the stock arm of
+`VarkaDistanceJoinBenchmark` (2048 by 2048 rows), the projected form gains +11.2% and +11.7% by
+the best case on an EPYC 7763 and a 9V45, and +14.5% and +7.5% by the average; the median the
+row's bar named was not measured. Varka gains nothing from the rule until it fuses a projection
+above a join, which it does not, so the rule is a candidate for Apache Spark's optimizer, not
+for Varka. **Done when** the owner has decided whether to propose it upstream, and, if so, the
+benchmark prints a median and a run on both runners reads it.
+
 ## 5. Ordering
 
 The survey supports an order this time rather than an argument. Item 8 leads
