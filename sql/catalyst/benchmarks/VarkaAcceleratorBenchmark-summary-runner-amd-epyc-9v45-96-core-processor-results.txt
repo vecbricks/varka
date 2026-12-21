@@ -1,0 +1,38 @@
+benchmark:     VarkaAcceleratorBenchmark summary
+cpu:           AMD EPYC 9V45 96-Core Processor
+jdk:           17.0.21.1
+spark:         4.2.1
+rows:          20000000
+launches:      1 per arm, in cycles; every cell is the median over them
+varka:         row 764's results file not named in this dispatch
+varka haversine: no VarkaHaversineBenchmark file named in this dispatch
+
+function             stock  stock-aa    gluten     comet  varka (rows 764, 770b)
+sinh                20.642    19.996     5.960     4.109  Varka: from row 764's run, not this workflow
+cosh                16.908    17.237     3.708     2.197  Varka: from row 764's run, not this workflow
+tanh                20.787    20.566     5.396     3.852  Varka: from row 764's run, not this workflow
+exp                  2.721     3.674     3.401     1.403  Varka: from row 764's run, not this workflow
+expm1                6.168     6.948     4.506     2.797  Varka: from row 764's run, not this workflow
+composition         60.089    61.187    13.010    10.565  Varka: no single-kernel reading (composition), not this workflow
+haversine-world     33.714    32.774    28.770    61.367  Varka: from row 770b's VarkaHaversineBenchmark, not this workflow
+haversine-near      25.587    24.063    21.798    50.848  Varka: from row 770b's VarkaHaversineBenchmark, not this workflow
+
+exactness against the stock arm: rows whose raw bits differ / largest ulps
+function                 stock-aa          gluten           comet
+sinh                        0 / 0       20000 / 1       20000 / 1
+cosh                        0 / 0     1700000 / 1     1700000 / 1
+tanh                        0 / 0       20000 / 2       20000 / 2
+exp                         0 / 0     1855000 / 1     1855000 / 1
+expm1                       0 / 0       10000 / 1       10000 / 1
+composition                 0 / 0   965000 / 8192   965000 / 8192
+haversine-world             0 / 0    2982347 / 99    2982347 / 99
+haversine-near              0 / 0     4327957 / 5     4327957 / 5
+varka: 0 differing rows by construction; VarkaHaversineBenchmark fails its run on any
+  row whose raw bits differ from vanilla Spark's (checked, not measured here)
+
+A/A (stock vs stock-aa):
+  largest per-function difference of the medians: 1.524 ns/row (haversine-near)
+  largest spread over 1 launches, stock: 0.000 ns/row (sinh)
+  largest spread over 1 launches, stock-aa: 0.000 ns/row (sinh)
+  answers identical: yes
+status:        PASS

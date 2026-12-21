@@ -1,0 +1,62 @@
+benchmark:     VarkaAcceleratorBenchmark
+arm:           gluten
+cpu:           AMD EPYC 9V45 96-Core Processor
+jdk:           17.0.21.1
+datapath:      datapath probe: 58.9 / 118.0 / 234.2 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.00 (control), 512:256 = 1.98
+spark:         4.2.1
+spark-url:     https://archive.apache.org/dist/spark/spark-4.2.1/spark-4.2.1-bin-hadoop3.tgz
+spark-sha256:  8766fd9132079ddf3f0b54a51796d05bf442871c62a51374ca9e18d345bb2bd6
+plugin:        Apache Gluten 1.8.0 (spark-4.2 build)
+plugin-url:    https://archive.apache.org/dist/gluten/1.8.0/apache-gluten-1.8.0-bin-spark-4.2.tar.gz
+plugin-sha256: 05f3354fc7eb11bbec62060ee6a9209303d0c2f8e308328241f63d395b7abd6a
+config:        local[2]; ansi off; GlutenPlugin; off-heap 2g; backend velox; no ColumnarShuffleManager in local mode
+rows:          20000000
+iterations:    12 (interleaved with 3 warm-up rounds)
+input:         one Parquet table; ordinary x in [-10,10);
+               one row in 64 special (NaN/overflow/inf); about one row in 10 null
+               haversine: two seeded tables of DOUBLE radians, world (any two
+               points) and near (two points within 1 km); R = 6371.0 km
+control:       sum(x); haversine's control is sum(lat1+lon1+lat2+lon2)
+cost:          median of (measured_ms - control_ms) * 1e6 / rows, ns/row
+passes:        every pass rebuilds the DataFrame, so AQE re-executes it
+engaged:       yes (the plugin's own line names the function, not a row fallback)
+haversine native: atan2=yes sin=yes cos=yes sqrt=yes (per function: yes = the plugin's own line names it, no = a Spark operator does, unknown = no line names it)
+physical plan:
+        +- ^(2) HashAggregateTransformer(keys=[], functions=[sum(((SINH(x#3560) + COSH(x#3560)) + TANH(x#3560)))], isStreamingAgg=false, output=[v#3561])
+           +- ^(2) InputIteratorTransformer[sum#3567]
+                    +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=37387]
+                          +- ^(1) FlushableHashAggregateTransformer(keys=[], functions=[partial_sum(_pre_171#3569)], isStreamingAgg=false, output=[sum#3567])
+                             +- ^(1) ProjectExecTransformer [((SINH(x#3560) + COSH(x#3560)) + TANH(x#3560)) AS _pre_171#3569]
+                                +- ^(1) FileFileSourceScanExecTransformer parquet [x#3560] Batched: true, DataFilters: [], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/runner/work/_temp/math/x], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<x:double> NativeFilters: []
+haversine plan:
+        +- ^(2) HashAggregateTransformer(keys=[], functions=[sum((12742.0 * ATAN2(SQRT(((SIN(((lat2#3576 - lat1#3574) / 2.0)) * SIN(((lat2#3576 - lat1#3574) / 2.0))) + (((COS(lat1#3574) * COS(lat2#3576)) * SIN(((lon2#3577 - lon1#3575) / 2.0))) * SIN(((lon2#3577 - lon1#3575) / 2.0))))), SQRT((1.0 - ((SIN(((lat2#3576 - lat1#3574) / 2.0)) * SIN(((lat2#3576 - lat1#3574) / 2.0))) + (((COS(lat1#3574) * COS(lat2#3576)) * SIN(((lon2#3577 - lon1#3575) / 2.0))) * SIN(((lon2#3577 - lon1#3575) / 2.0)))))))))], isStreamingAgg=false, output=[v#3578])
+           +- ^(2) InputIteratorTransformer[sum#3587]
+                    +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=37557]
+                          +- ^(1) FlushableHashAggregateTransformer(keys=[], functions=[partial_sum(_pre_172#3589)], isStreamingAgg=false, output=[sum#3587])
+                             +- ^(1) ProjectExecTransformer [(12742.0 * ATAN2(SQRT(((SIN(((lat2#3576 - lat1#3574) / 2.0)) * SIN(((lat2#3576 - lat1#3574) / 2.0))) + (((COS(lat1#3574) * COS(lat2#3576)) * SIN(((lon2#3577 - lon1#3575) / 2.0))) * SIN(((lon2#3577 - lon1#3575) / 2.0))))), SQRT((1.0 - ((SIN(((lat2#3576 - lat1#3574) / 2.0)) * SIN(((lat2#3576 - lat1#3574) / 2.0))) + (((COS(lat1#3574) * COS(lat2#3576)) * SIN(((lon2#3577 - lon1#3575) / 2.0))) * SIN(((lon2#3577 - lon1#3575) / 2.0)))))))) AS _pre_172#3589]
+                                +- ^(1) FileFileSourceScanExecTransformer parquet [lat1#3574,lon1#3575,lat2#3576,lon2#3577] Batched: true, DataFilters: [], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/runner/work/_temp/math/world], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<lat1:double,lon1:double,lat2:double,lon2:double> NativeFilters: []
+control plan:
+        +- ^(2) HashAggregateTransformer(keys=[], functions=[sum(x#3614)], isStreamingAgg=false, output=[v#3615])
+           +- ^(2) InputIteratorTransformer[sum#3621]
+                    +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=37848]
+                          +- ^(1) FlushableHashAggregateTransformer(keys=[], functions=[partial_sum(x#3614)], isStreamingAgg=false, output=[sum#3621])
+                             +- ^(1) FileFileSourceScanExecTransformer parquet [x#3614] Batched: true, DataFilters: [], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/runner/work/_temp/math/x], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<x:double> NativeFilters: []
+timing trace (ms; control and measured alternate, one fresh query each):
+  sinh         control [147.7, 124.0, 122.9, 118.9, 135.0, 128.3, 122.5, 122.1, 122.4, 153.3, 116.0, 126.8] measured [236.3, 244.7, 242.1, 247.1, 247.5, 241.8, 240.0, 249.5, 230.9, 246.7, 237.2, 246.8] median 5.960 ns/row
+  cosh         control [145.5, 130.2, 137.0, 131.4, 116.5, 126.9, 128.6, 124.2, 151.8, 110.9, 119.1, 116.3] measured [187.5, 210.3, 198.3, 189.6, 190.7, 188.6, 208.6, 191.9, 206.2, 189.9, 194.5, 205.2] median 3.708 ns/row
+  tanh         control [117.6, 136.8, 112.6, 125.3, 109.8, 125.6, 124.1, 113.3, 120.4, 111.3, 111.6, 129.1] measured [244.8, 243.7, 222.4, 221.9, 217.1, 220.1, 218.6, 277.7, 228.3, 244.8, 239.6, 223.9] median 5.396 ns/row
+  exp          control [112.1, 145.4, 121.8, 129.6, 124.3, 120.7, 109.7, 116.2, 111.5, 120.1, 119.3, 127.9] measured [194.9, 207.6, 186.6, 189.2, 169.8, 188.7, 181.9, 221.7, 181.9, 233.0, 168.7, 176.7] median 3.401 ns/row
+  expm1        control [130.0, 120.8, 116.4, 132.1, 112.2, 115.4, 159.0, 110.5, 140.1, 119.9, 121.3, 110.9] measured [196.7, 196.3, 213.4, 212.9, 226.1, 197.4, 214.3, 200.7, 234.8, 223.9, 187.6, 209.4] median 4.506 ns/row
+  composition  control [114.8, 128.7, 116.8, 107.3, 122.6, 118.1, 139.2, 106.8, 123.5, 115.4, 120.6, 118.2] measured [411.5, 381.4, 387.3, 373.8, 382.8, 371.0, 358.0, 401.9, 375.8, 405.5, 376.1, 376.4] median 13.010 ns/row
+  haversine-world control [273.6, 255.3, 248.4, 290.3, 262.5, 253.9, 331.8, 369.9, 269.4, 300.4, 274.7, 265.0] measured [835.5, 833.6, 856.6, 806.5, 924.1, 829.3, 835.4, 834.8, 893.8, 845.2, 828.8, 859.6] median 28.770 ns/row
+  haversine-near control [285.5, 254.0, 293.3, 259.2, 304.1, 253.5, 282.8, 276.8, 271.8, 294.8, 242.6, 283.9] measured [700.3, 747.3, 725.1, 735.3, 738.0, 749.9, 708.5, 672.0, 710.3, 730.7, 690.1, 703.3] median 21.798 ns/row
+
+function          control_ms  measured_ms  per_row_ns   min_pair  engaged  answer
+sinh                 122.897      242.095       5.960      4.429      yes  n=18062500 finite=-8.729584806133062e-07
+cosh                 116.548      190.718       3.708      2.100      yes  n=18062500 finite=19549735277.48336
+tanh                 120.394      228.314       5.396      4.722      yes  n=18062500 finite=-2.8405278129639555e-10
+exp                  120.700      188.727       3.401      2.275      yes  n=18062500 finite=19549735277.482643
+expm1                110.546      200.661       4.506      2.768      yes  n=18062500 finite=19531860277.482384
+composition          122.596      382.786      13.010     10.941      yes  n=18062500 finite=19549735277.47293
+haversine-world      253.874      829.267      28.770     23.245      yes  n=20000000 finite=200138098302.66278
+haversine-near       294.752      730.714      21.798     19.759      yes  n=20000000 finite=10001167.710502215
