@@ -676,7 +676,9 @@ ANSI the range guard on double masks. `INT floor(i)`, read 4.4X to 7.2X, and `BI
 `rint(x)`, read 0.9X dense and 1.0X with nulls, is not the bar's and keeps fusing.
 The benchmark lists `floor` and `ceil` over `x`, `xw` and `xwf` as fusing only where the session
 does not decline two-lane checks. A 128-bit rerun on the new head is owed; it should read about
-1.0X, the row path on both arms. Section 10.5's rows 3 and 5 hold as written for the emitter, which
+1.0X, the row path on both arms. The committed 5 November 128-bit file reads these sections at
+1.0X because both of its arms were the row path before fusion, so it is no evidence that the fused
+form once ran at the row path's speed. Section 10.5's rows 3 and 5 hold as written for the emitter, which
 the decline does not touch; they no longer describe a default two-lane session's kernel.
 
 **Adapted from the sheet.**

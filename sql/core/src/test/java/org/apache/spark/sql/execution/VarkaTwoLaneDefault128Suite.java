@@ -628,6 +628,53 @@ public final class VarkaTwoLaneDefault128Suite {
     }
   }
 
+  @Test
+  @DisplayName("floor and ceil of a DOUBLE to BIGINT are the row path's at the default in both "
+      + "modes, floor of an INT and the arithmetic beside them fuse")
+  void floorAndCeilOfDoubleDecline() {
+    // The 128-bit baseline read them at 0.8 and 0.9 times the row path under LEGACY and 0.2 under
+    // ANSI, and floor of an INT at 4.4 times and more (VARKA-796): the rounding and the ANSI
+    // range guard are double-lane masks, which C2 does not lower at two 64-bit lanes.
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    String ansi = SQLConf.ANSI_ENABLED().key();
+    Option<String> varkaWas = varka.conf().getOption(ansi);
+    Option<String> offWas = off.conf().getOption(ansi);
+    try {
+      for (String mode : List.of("false", "true")) {
+        varka.conf().set(ansi, mode);
+        off.conf().set(ansi, mode);
+        for (String n : List.of("", "n")) {
+          String x = "x" + n;
+          String query = "SELECT floor(" + x + ") AS a, ceil(" + x + ") AS b, floor(days" + n
+              + ") AS c, " + x + " * 2.0D AS d FROM two_lane_checks";
+          String clue = "ansi=" + mode + ": " + query;
+          Dataset<Row> actual = varka.sql(query);
+          assertEquals(sorted(off.sql(query).collectAsList()), sorted(actual.collectAsList()),
+              clue);
+          SparkPlan plan = actual.queryExecution().executedPlan();
+          List<SparkPlan> projections = new ArrayList<>();
+          collectProjections(plan, projections);
+          assertEquals(1, projections.size(), clue + "\n" + plan.treeString());
+          SparkPlan node = projections.get(0);
+          PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
+              ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
+              .orElseThrow(() -> new AssertionError("no classification: " + clue));
+          assertEquals(Set.of(0, 1), partial.declines().keySet(), clue);
+          for (int declined = 0; declined <= 1; declined++) {
+            assertEquals(VarkaKernelPlan.TWO_LANE_FLOOR_CEIL_REASON,
+                partial.declines().get(declined).reason(), clue);
+          }
+          for (int fused = 2; fused <= 3; fused++) {
+            assertTrue(partial.specs().get(fused) instanceof VarkaOutputSpec.FusedOutput, clue);
+          }
+        }
+      }
+    } finally {
+      putBack(varka, ansi, varkaWas);
+      putBack(off, ansi, offWas);
+    }
+  }
+
   /** Sets {@code key} on {@code session} to {@code was}, or unsets it where it had no value. */
   private static void putBack(SparkSession session, String key, Option<String> was) {
     if (was.isDefined()) {

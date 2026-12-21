@@ -191,16 +191,16 @@ public final class VarkaRoundingCompiler {
   }
 
   /**
-   * Whether {@code child} is a floating value that reaches the double lane: a {@code DOUBLE}, a
-   * {@code FLOAT}, or the analyzer's cast of a {@code FLOAT} to {@code DOUBLE}. The cast of an
-   * integral type is not: {@code floor(i)} widens its {@code INT} to the long lane and measured
-   * 4.4 to 7.2 times the row path at 128 bits (VARKA-796).
+   * Whether {@code child} is a floating value that reaches the double lane: a {@code DOUBLE}
+   * that is no cast, a {@code FLOAT}, or the analyzer's cast of a {@code FLOAT} to {@code DOUBLE}.
+   * A cast of any other type is not, so a cast of an integral type or a decimal keeps its own
+   * outcome: {@code floor(i)} widens its {@code INT} to the long lane and measured 4.4 to 7.2
+   * times the row path at 128 bits (VARKA-796).
    */
   private static boolean floatingOperand(Expression child) {
     DataType t = child.dataType();
     if (child instanceof Cast c && DataTypes.DoubleType.equals(t)) {
-      return DataTypes.FloatType.equals(c.child().dataType())
-          || DataTypes.DoubleType.equals(c.child().dataType());
+      return DataTypes.FloatType.equals(c.child().dataType());
     }
     return DataTypes.DoubleType.equals(t) || DataTypes.FloatType.equals(t);
   }
