@@ -47,6 +47,7 @@ import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
 import org.apache.spark.sql.catalyst.expressions.NegateOrNull;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.IntervalFault;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
@@ -695,14 +696,21 @@ public final class VarkaIntervalCompiler {
     // path there (VARKA-798). Only that form is declined, over a column factor, the one timed: a
     // quotient divides, which may hide the masks as the ANSI x / y's division does, and no 128-bit
     // run times ym / x, a float factor or a literal.
-    // dt / x stays too: a default session at two lanes never resolves the level 2 its benchmark
-    // pins, and at the unknown level the kernel plan already refuses its long conversions
-    // (VARKA-798.md 8.1). The decline is made before either operand is compiled, so it leaves no
-    // slot behind.
+    // dt / x is declined at emit level 3 only (VARKA-798b): there a default session at two lanes
+    // fuses it, and it read 0.4 times the row path on the EPYC 9V45 at 128 bits. At the unknown
+    // level the kernel plan already refuses its long conversions, and level 2 at two lanes is an
+    // explicit setting (VARKA-798.md 8.1). The decline is made before either operand is compiled,
+    // so it leaves no slot behind.
     if (lane == LaneType.INT && op == IntOp.MUL
         && DataTypes.DoubleType.equals(factor.dataType()) && !(factor instanceof Literal)
         && sink.declinesTwoLaneChecks()) {
       return sink.decline(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON, whole);
+    }
+    if (lane == LaneType.LONG && op == IntOp.DIV
+        && DataTypes.DoubleType.equals(factor.dataType()) && !(factor instanceof Literal)
+        && sink.declinesTwoLaneChecks()
+        && sink.options().useAVX() == VarkaEmitOptions.AVX512_LEVEL) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_DAY_TIME_QUOTIENT_REASON, whole);
     }
     boolean product = op == IntOp.MUL;
     String operand = product ? "the multiplied interval" : "the divided interval";

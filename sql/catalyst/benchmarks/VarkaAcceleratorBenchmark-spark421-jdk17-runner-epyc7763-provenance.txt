@@ -1,0 +1,11 @@
+benchmark:   VarkaAcceleratorBenchmark (dev/varka_accel_bench.py)
+where:       a GitHub-hosted runner, through .github/workflows/varka-accelerator-benchmark.yml
+run:         https://github.com/vecbricks/varka/actions/runs/50645737583 (attempt 3)
+commit:      99f18a46bb4 (refs/heads/master of vecbricks/varka)
+date:        2026-12-20T18:07:57Z (attempt 3 finished)
+inputs:      stop-after=run expected-cpu="AMD EPYC 7763 64-Core Processor" rows=20000000 iterations=12 launches=1 (765e's defaults)
+jdk:         17.0.21.1 (Zulu 17, the arms' target)
+cpu:         AMD EPYC 7763 64-Core Processor
+datapath:    46.0 / 92.0 / 92.0 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.00 (control), 512:256 = 1.00 (dev/varka_datapath.sh)
+pinned to:   none (the runner is not pinned)
+status:      PASS; A/A largest difference of the medians 1.131 (exp) ns/row (bound 3.0), answers identical
