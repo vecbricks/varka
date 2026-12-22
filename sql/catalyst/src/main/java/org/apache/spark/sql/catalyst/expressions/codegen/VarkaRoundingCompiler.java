@@ -34,6 +34,7 @@ import org.apache.spark.sql.catalyst.expressions.Round;
 import org.apache.spark.sql.catalyst.expressions.RoundBase;
 import org.apache.spark.sql.catalyst.expressions.Truncate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes.IntegralRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
@@ -155,6 +156,11 @@ public final class VarkaRoundingCompiler {
     if (DataTypes.LongType.equals(t)) {
       return operand(child, LaneType.LONG, inputs, literals, sink);
     }
+    // Before the casts below, so that a FLOAT operand, which the analyzer widens to the double
+    // lane, takes the same two-lane decline as a DOUBLE (VARKA-796).
+    if (sink.declinesTwoLaneChecks() && floatingOperand(child)) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_FLOOR_CEIL_REASON, whole);
+    }
     if (child instanceof Cast c && DataTypes.DoubleType.equals(t)) {
       DataType from = c.child().dataType();
       if (DataTypes.IntegerType.equals(from)) {
@@ -182,6 +188,21 @@ public final class VarkaRoundingCompiler {
       return sink.decline("floor or ceil over a decimal (row 351)", whole);
     }
     return sink.decline("floor or ceil over " + t.simpleString(), whole);
+  }
+
+  /**
+   * Whether {@code child} is a floating value that reaches the double lane: a {@code DOUBLE}
+   * that is no cast, a {@code FLOAT}, or the analyzer's cast of a {@code FLOAT} to {@code DOUBLE}.
+   * A cast of any other type is not, so a cast of an integral type or a decimal keeps its own
+   * outcome: {@code floor(i)} widens its {@code INT} to the long lane and measured 4.4 to 7.2
+   * times the row path at 128 bits (VARKA-796).
+   */
+  private static boolean floatingOperand(Expression child) {
+    DataType t = child.dataType();
+    if (child instanceof Cast c && DataTypes.DoubleType.equals(t)) {
+      return DataTypes.FloatType.equals(c.child().dataType());
+    }
+    return DataTypes.DoubleType.equals(t) || DataTypes.FloatType.equals(t);
   }
 
   /**

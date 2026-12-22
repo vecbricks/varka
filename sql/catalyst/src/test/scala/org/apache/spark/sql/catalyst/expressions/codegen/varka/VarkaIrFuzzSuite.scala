@@ -631,8 +631,9 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
    * `VarkaReference.mixedValue` through `VarkaKernelChecks.runAndCompareMixed`. A draw whose kernel
    * the plan refuses under the drawn options - a bigint conversion at the unknown emit level - is
    * counted and skipped, as the compiler declines it. Below `useAVX=3` a bigint converts by its
-   * AVX2 form; under the bounded `wideConversionForm=MAGIC`, which only the option matrix's base
-   * sets here, a batch with a bigint past `2^51` may decline, and the reference has no decline.
+   * AVX2 form; under the bounded `wideConversionForm=MAGIC`, which the default is at every long
+   * lane count but two and the option matrix's base can set, a batch with a bigint past `2^51`
+   * may decline, and the reference has no decline.
    */
   private def runOneFloatingCast(iteration: Int): Boolean = {
     val rnd = VarkaIrGrammar.shapeRandom(floatingCastSeed, iteration)
@@ -673,8 +674,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     def emitWith(o: VarkaEmitOptions): Array[Byte] = VarkaLoopEmitter.emitTraced(
       className, roots, numInputs, numLiterals, o, randomTrace)
     emitOrSkip(label, options)(emitWith).foreach { bytes =>
-      val bounded = options.convertsFallBack() &&
-        options.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC
+      val bounded = VarkaMatrixRuns.boundedForms(options)
       VarkaKernelChecks.runAndCompareMixed(label, className, bytes, roots, numInputs, intLits,
         longLits, new VarkaKernelChecks.LongBatch(length,
           Array.tabulate(numInputs, length)((c, i) => patterns(c)(i)), data, forceMasked),

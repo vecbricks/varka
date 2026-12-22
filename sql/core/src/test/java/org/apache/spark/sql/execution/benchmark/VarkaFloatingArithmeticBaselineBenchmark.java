@@ -73,8 +73,9 @@ import org.apache.spark.sql.internal.SQLConf;
  * (an EPYC 9V45 under {@code -XX:MaxVectorSize=16}) it resolves level 3, the quotient fuses, and
  * the section is {@code WHOLE}, its varka on arm a fused kernel, unless 798b declines it there
  * (the compile declines {@code dt / x} at level 3 at two lanes, which read 0.4 times the row path
- * on that host), so the plan decides. {@code dt * x} (VARKA-798b) is timed the same way and is
- * not declined. The 0.23 times the committed
+ * on that host), so the plan decides. {@code dt * x} (VARKA-798b) is timed the same way; it read
+ * 0.6 and 0.4 times there, so 798c declines it too and its section reads {@code NONE} on that
+ * host. The 0.23 times the committed
  * 7763 file reads was the pin's, a benchmark-only reading; {@code VarkaWideConversionBenchmark}
  * still measures the kernel.
  *
@@ -161,7 +162,8 @@ public class VarkaFloatingArithmeticBaselineBenchmark extends VarkaSqlBenchmarkB
   /**
    * Whether {@code varka}'s own compile fuses the day-time product {@code dt * x} whole, asked as
    * {@link #fusesQuotient} asks of the quotient (VARKA-798b): a default session at two lanes on a
-   * host with AVX512DQ fuses the product and declines the quotient.
+   * host with AVX512DQ declines both (VARKA-798c); the product read 0.6 and 0.4 times the row
+   * path there.
    */
   static boolean fusesProduct(SparkSession varka) {
     return fuses(varka, "dt * x");

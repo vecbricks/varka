@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -144,11 +145,22 @@ public final class VarkaEmitterFloatToIntegralSuite {
    */
   private static void check(String name, VarkaVectorIR root, long[] cells, VarkaEmitOptions base,
       boolean declines) {
+    check(name, root, cells, base, declines, WIDE_LANES, 4);
+  }
+
+  /**
+   * {@link #check(String, VarkaVectorIR, long[], VarkaEmitOptions, boolean)} at the long widths
+   * {@code wideLanes}, the kernel planned at {@code planLanes} lanes: the width that the plan
+   * admits under {@code base}, which the unknown level and {@code AUTO} make a question of
+   * (VARKA-796).
+   */
+  private static void check(String name, VarkaVectorIR root, long[] cells, VarkaEmitOptions base,
+      boolean declines, int[] wideLanes, int planLanes) {
     List<VarkaVectorIR> roots = List.of(root);
-    Optional<LaneType> planned = VarkaKernelPlan.driveOf(roots, base.withLanesOverride(4));
+    Optional<LaneType> planned = VarkaKernelPlan.driveOf(roots, base.withLanesOverride(planLanes));
     assertTrue(planned.isPresent(), () -> name + ": "
-        + VarkaKernelPlan.refusalOf(roots, base.withLanesOverride(4)));
-    int[] widths = planned.get().bits() == Long.SIZE ? WIDE_LANES : NARROW_LANES;
+        + VarkaKernelPlan.refusalOf(roots, base.withLanesOverride(planLanes)));
+    int[] widths = planned.get().bits() == Long.SIZE ? wideLanes : NARROW_LANES;
     for (int lanes : widths) {
       var emitted = VarkaEmitterFixtures.emit(roots, 1, 0, base.withLanesOverride(lanes));
       int compared = 0;
@@ -384,17 +396,21 @@ public final class VarkaEmitterFloatToIntegralSuite {
   }
 
   @Test
-  @DisplayName("the plan admits F2I and D2I at every level, F2L and D2L at every named one")
+  @DisplayName("the plan admits F2I and D2I at every level, F2L and D2L at every named one, and "
+      + "at the unknown one only where the form is the scalar lanes")
   void levels() {
-    for (VarkaEmitOptions options : List.of(VarkaEmitOptions.DEFAULTS, VarkaMatrixRuns.BASE,
+    for (VarkaEmitOptions each : List.of(VarkaEmitOptions.DEFAULTS, VarkaMatrixRuns.BASE,
         VarkaMatrixRuns.BASE.withUseAVX(2), DQ)) {
+      // Four long lanes, where the default form is the truncated magic whose Java loop the
+      // unknown level declines; two lanes are the next test's.
+      var options = each.withLanesOverride(4);
       for (var source : List.of(F, X)) {
         assertTrue(VarkaKernelPlan.refusalOf(List.of(convert(source, LaneType.INT)), options)
             .isEmpty(), source + " at " + options.useAVX());
         var toLong = VarkaKernelPlan.of(List.of(convert(source, LaneType.LONG)), options)
             .refusal();
-        assertEquals(options.levelUnknown(), toLong.isPresent(), source + " at "
-            + options.useAVX());
+        assertEquals(options.levelUnknown() && !VarkaMatrixRuns.scalarToLong(options),
+            toLong.isPresent(), source + " at " + options.useAVX());
         toLong.ifPresent(r -> assertEquals(VarkaKernelPlan.Kind.CONVERSION, r.kind()));
       }
     }
@@ -404,6 +420,89 @@ public final class VarkaEmitterFloatToIntegralSuite {
     assertTrue(VarkaKernelPlan.refusalOf(List.of(narrowed), VarkaMatrixRuns.BASE).isEmpty());
     var read = new IntArith(IntOp.ADD, Overflow.WRAP, narrowed, narrowed);
     assertTrue(VarkaKernelPlan.refusalOf(List.of(read), VarkaMatrixRuns.BASE).isPresent());
+  }
+
+  @Test
+  @DisplayName("the unknown level admits F2L and D2L at two long lanes by the scalar lanes, "
+      + "answering Java's cast, and declines them at four, with L2D and L2F declined at both")
+  void unknownLevelAtTwoLanes() {
+    var unknown = VarkaEmitOptions.DEFAULTS;
+    assertTrue(unknown.levelUnknown());
+    var l = new ColumnRef(0, LaneType.LONG);
+    for (var source : List.of(F, X)) {
+      var roots = List.<VarkaVectorIR>of(convert(source, LaneType.LONG));
+      assertTrue(VarkaKernelPlan.refusalOf(roots, unknown.withLanesOverride(2)).isEmpty(),
+          source + " at two lanes: " + VarkaKernelPlan.refusalOf(roots,
+              unknown.withLanesOverride(2)));
+      for (int lanes : new int[] {1, 4, 8}) {
+        assertEquals(Optional.of(VarkaKernelPlan.Kind.CONVERSION),
+            VarkaKernelPlan.of(roots, unknown.withLanesOverride(lanes)).refusal()
+                .map(VarkaKernelPlan.Refusal::kind), source + " at " + lanes + " lanes");
+      }
+    }
+    for (LaneType target : List.of(LaneType.FLOAT, LaneType.DOUBLE)) {
+      assertTrue(VarkaKernelPlan.refusalOf(List.of(convert(l, target)),
+          unknown.withLanesOverride(2)).isPresent(), "a bigint to " + target + " at two lanes");
+    }
+    // Every cell, every length and null pattern, both bodies, in the three modes.
+    for (LaneType source : List.of(LaneType.FLOAT, LaneType.DOUBLE)) {
+      var column = new ColumnRef(0, source);
+      String at = " at the unknown level, two lanes";
+      check("cast(" + source + " AS bigint)" + at, cast(column, LaneType.LONG, Overflow.WRAP),
+          cells(source), unknown, false, new int[] {2}, 2);
+      check("try_cast(" + source + " AS bigint)" + at,
+          cast(column, LaneType.LONG, Overflow.NULL), cells(source), unknown, false,
+          new int[] {2}, 2);
+      check("cast(" + source + " AS bigint) under ANSI" + at,
+          cast(column, LaneType.LONG, Overflow.FAIL), inside(source, LaneType.LONG), unknown,
+          false, new int[] {2}, 2);
+    }
+  }
+
+  @Test
+  @DisplayName("AUTO: D2L and F2L are the scalar lanes at two long lanes over every cell, and "
+      + "the truncated magic at four and eight, with the bytes of the arm each resolves to")
+  void autoToLong() {
+    var auto = VarkaMatrixRuns.BASE.withUseAVX(2).withWideConversionForm(WideConversionForm.AUTO);
+    // validityByWidth=false bakes no lane count, so AUTO is MAGIC at two lanes there too.
+    boolean baked = VarkaMatrixRuns.BASE.validityByWidth();
+    int[] magicLanes = baked ? new int[] {4, 8} : new int[] {2, 4, 8};
+    for (LaneType source : List.of(LaneType.FLOAT, LaneType.DOUBLE)) {
+      var column = new ColumnRef(0, source);
+      String arm = " under AUTO";
+      if (baked) {
+        check("cast(" + source + " AS bigint)" + arm, cast(column, LaneType.LONG, Overflow.WRAP),
+            cells(source), auto, false, new int[] {2}, 2);
+        check("cast(" + source + " AS bigint) under ANSI" + arm,
+            cast(column, LaneType.LONG, Overflow.FAIL), inside(source, LaneType.LONG), auto,
+            false, new int[] {2}, 2);
+      }
+      check("cast(" + source + " AS bigint)" + arm, cast(column, LaneType.LONG, Overflow.WRAP),
+          window(source), auto, false, magicLanes, 4);
+      check("try_cast(" + source + " AS bigint)" + arm,
+          cast(column, LaneType.LONG, Overflow.NULL), window(source), auto, false,
+          magicLanes, 4);
+      check("cast(" + source + " AS bigint) under ANSI" + arm,
+          cast(column, LaneType.LONG, Overflow.FAIL), inside(source, LaneType.LONG), auto, true,
+          magicLanes, 4);
+    }
+    var roots = List.<VarkaVectorIR>of(cast(X, LaneType.LONG, Overflow.NULL));
+    for (int lanes : new int[] {2, 4, 8}) {
+      var form = lanes == 2 && baked ? WideConversionForm.SCALAR : WideConversionForm.MAGIC;
+      assertTrue(Arrays.equals(bytes(roots, auto.withLanesOverride(lanes)),
+          bytes(roots, auto.withWideConversionForm(form).withLanesOverride(lanes))),
+          "AUTO emits the bytes of " + form + " at " + lanes + " lanes");
+    }
+    // At level 3 one instruction converts, so the form is never read.
+    var dq = auto.withUseAVX(VarkaEmitOptions.AVX512_LEVEL).withLanesOverride(2);
+    assertTrue(Arrays.equals(bytes(roots, dq),
+        bytes(roots, dq.withWideConversionForm(WideConversionForm.MAGIC))), "level 3");
+  }
+
+  /** The class {@code roots} emit under {@code options}, with one name for every call. */
+  private static byte[] bytes(List<VarkaVectorIR> roots, VarkaEmitOptions options) {
+    return VarkaLoopEmitter.emit("org.apache.spark.sql.varka.execution.VarkaFusedBytes", roots,
+        1, 0, null, null, options);
   }
 
   // The AVX2 forms of D2L and F2L

@@ -165,7 +165,7 @@ public final class VarkaExpressionCompiler {
    * cast to a {@code TIME} below microsecond precision (VARKA-709) and a day-time interval cast
    * to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms of VARKA-798
    * ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE} to {@code INT},
-   * {@code ym * x}, {@code dt / x} at emit level 3), through the same sink.
+   * {@code ym * x}, {@code dt / x} and {@code dt * x} at emit level 3), through the same sink.
    */
   public static Optional<PartialVarkaProjection> compilePartial(
       Seq<NamedExpression> projectList, Seq<Attribute> childOutput, VarkaEmitOptions options,

@@ -142,8 +142,8 @@ final class VarkaFloatingCastCompiler {
     LaneType source = DataTypes.FloatType.equals(c.child().dataType())
         ? LaneType.FLOAT : LaneType.DOUBLE;
     Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode());
-    if (mode == Overflow.FAIL && source == LaneType.DOUBLE && target == LaneType.INT
-        && sink.declinesTwoLaneChecks()) {
+    if (mode == Overflow.FAIL && source == LaneType.DOUBLE
+        && (target == LaneType.INT || target == LaneType.LONG) && sink.declinesTwoLaneChecks()) {
       return sink.decline(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON, c);
     }
     Optional<VarkaVectorIR> x = VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);

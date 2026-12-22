@@ -28,6 +28,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.WideConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFusedKernel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
@@ -67,8 +68,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  * ({@code wideConversionForm=XOR_SPLIT}, an exact form on every double), the truncated magic
  * ({@code MAGIC}, a few lane calls behind a guard that declines a batch past {@code 2^51}, so
  * it has no rate on the fourth rung), the scalar lanes ({@code SCALAR}, VARKA-796: each lane
- * read, cast by Java and inserted, inside the fused kernel, on every rung) and a standalone
- * scalar loop of Java's cast. Part 343r's rule 4.4 is read off it: the assembly within 1.5 times
+ * read, cast by Java and inserted, inside the fused kernel, on every rung), the default
+ * ({@code AUTO}: the scalar lanes at 128 bits, the magic at 256) and a standalone scalar loop of
+ * Java's cast. Part 343r's rule 4.4 is read off it: the assembly within 1.5 times
  * the magic, and the default flips to the magic only if the ratio passes 1.3 at 256 bits.
  *
  * <p>On a host with AVX-512 the forms run as written only under {@code -XX:UseAVX=2}; the EPYC
@@ -116,14 +118,19 @@ public class VarkaWideConversionBenchmark extends VarkaBenchmarkBase {
 
   /**
    * The {@code D2L} section's arms: the assembly, the truncated magic and the scalar lanes
-   * (VARKA-796), a read, Java's cast and an insert a lane inside the fused kernel.
+   * (VARKA-796), a read, Java's cast and an insert a lane inside the fused kernel, and the
+   * default, {@code wideConversionForm=AUTO}, which resolves to the scalar lanes at two long lanes
+   * and to the truncated magic at four and more: at 128 bits it reads as the scalar lanes do, at
+   * 256 bits as the magic does.
    */
   private static final List<Arm> D2L_ARMS = List.of(
       new Arm("cast(x AS bigint), the assembly", LaneType.LONG, AVX2),
       new Arm("cast(x AS bigint), the truncated magic", LaneType.LONG,
           AVX2.withWideConversionForm(WideConversionForm.MAGIC)),
       new Arm("cast(x AS bigint), scalar lanes", LaneType.LONG,
-          AVX2.withWideConversionForm(WideConversionForm.SCALAR)));
+          AVX2.withWideConversionForm(WideConversionForm.SCALAR)),
+      new Arm("cast(x AS bigint), the default (AUTO)", LaneType.LONG,
+          AVX2.withWideConversionForm(WideConversionForm.AUTO)));
 
   private final AtomicInteger classCounter = new AtomicInteger(0);
 
@@ -191,8 +198,9 @@ public class VarkaWideConversionBenchmark extends VarkaBenchmarkBase {
       long[] validity = {dstValidity.address()};
       var benchmark = benchmark(numRows + " rows - " + rung.level(), numRows).timed().build();
       for (Arm arm : D2L_ARMS) {
-        if (rung.pastWindow() && arm.options().wideConversionForm() == WideConversionForm.MAGIC) {
-          // Past 2^51 the truncated magic declines every batch, so it has no rate there.
+        if (rung.pastWindow() && VarkaMatrixRuns.boundedForms(arm.options())) {
+          // Past 2^51 the truncated magic declines every batch, so it has no rate there, nor has
+          // the default where it resolves to it.
           continue;
         }
         VarkaFusedKernel k = kernel(new ConvertLane(new ColumnRef(0, LaneType.DOUBLE),

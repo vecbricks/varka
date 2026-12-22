@@ -323,11 +323,35 @@ public final class VarkaKernelPlan {
    * {@code DOUBLE}, {@code ym * x}.
    */
   public static final String TWO_LANE_FLOATING_GUARD_REASON = "a range guard on a DOUBLE lane (the "
-      + "ANSI cast of a DOUBLE to INT, a year-month interval multiplied by a DOUBLE), on an x86 "
+      + "ANSI cast of a DOUBLE to INT or BIGINT, a year-month interval times a DOUBLE), on x86 "
       + "host whose 64-bit species have two lanes or fewer: the guard's compares and mask logic "
       + "are double-lane masks, which C2 does not lower there, so the kernel would run the "
       + "Vector API's Java fallback, and those forms read no faster than the row path there, "
       + "0.97 and 0.69 times (VARKA-798)";
+
+  /**
+   * The refusal of {@code time_from_seconds} over a {@code FLOAT} or {@code DOUBLE} at two long
+   * lanes (VARKA-796): its guard on the product, on the double lane a {@code FLOAT} is widened to,
+   * is the same double-lane masks, and the 128-bit run of part 796b read the {@code DOUBLE} form
+   * at 0.84 and 0.53 times the row path.
+   */
+  public static final String TWO_LANE_TIME_FROM_SECONDS_REASON = "time_from_seconds over a "
+      + "floating value on an x86 host whose 64-bit species have two lanes or fewer: its range "
+      + "guard on the nanoseconds is double-lane masks, which C2 does not lower there, and over a "
+      + "DOUBLE it read 0.84 and 0.53 times the row path (VARKA-796)";
+
+  /**
+   * The refusal of {@code floor} and {@code ceil} of a {@code FLOAT} or {@code DOUBLE}, the answer
+   * a {@code BIGINT}, at two long lanes (VARKA-796): the rint arm's compares and blends are masks
+   * of the double lane, and the ANSI form guards its range with more of them. The 128-bit run of
+   * part 796b read the {@code DOUBLE} form at 0.8 and 0.9 times the row path under LEGACY and 0.2
+   * under ANSI. The {@code INT} and {@code BIGINT} forms do not decline.
+   */
+  public static final String TWO_LANE_FLOOR_CEIL_REASON = "floor or ceil of a floating value to "
+      + "BIGINT, on an x86 host whose 64-bit species have two lanes or fewer: its rounding is "
+      + "compares and blends of double-lane masks, and under ANSI its range guard is more of "
+      + "them, which C2 does not lower there, and it read 0.8 to 0.9 times the row path under "
+      + "LEGACY and 0.2 times under ANSI (VARKA-796)";
 
   /**
    * The refusal of {@code dt / x}, a day-time interval divided by a {@code DOUBLE}, at emit level
@@ -338,6 +362,17 @@ public final class VarkaKernelPlan {
       + "the rounding and the range guard are long-lane and double-lane compares and blends, "
       + "which C2 does not lower there, so the kernel would run the Vector API's Java fallback, "
       + "and that form ran slower than the row path there, 0.4 times (VARKA-798b)";
+
+  /**
+   * The refusal of {@code dt * x}, a day-time interval multiplied by a {@code DOUBLE}, at emit
+   * level 3 and two long lanes (VARKA-798c): it shares {@code dt / x}'s long-lane assembly.
+   */
+  public static final String TWO_LANE_DAY_TIME_PRODUCT_REASON = "a day-time interval multiplied "
+      + "by a DOUBLE, at emit level 3 on an x86 host whose 64-bit species have two lanes or fewer: "
+      + "the rounding and the range guard are long-lane and double-lane compares and blends, "
+      + "which C2 does not lower there, so the kernel would run the Vector API's Java fallback, "
+      + "and that form ran slower than the row path there, 0.6 times dense and 0.4 times with "
+      + "nulls, on an EPYC 9V45 (VARKA-798c)";
 
   /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector
@@ -770,7 +805,8 @@ public final class VarkaKernelPlan {
    * Java loop and the entry declines. A floating source converted to the int lane, {@code F2I}
    * or {@code D2I}, is one {@code convertShape} at every level, intrinsic from AVX2 up; one
    * converted to the long lane, {@code F2L} or {@code D2L}, has x86's AVX512DQ rule too, takes
-   * its AVX2 form below level 3 and declines at the unknown level. A boolean whose condition
+   * its AVX2 form below level 3 and declines at the unknown level, except where it takes the
+   * scalar lanes (VARKA-796). A boolean whose condition
    * compares longs is not a conversion from a long: the compiler narrows its one or zero to the
    * int lane first.
    *
@@ -784,6 +820,12 @@ public final class VarkaKernelPlan {
    * {@code scvtf} on NEON or SVE's {@code scvtf} from D to S, each a single rounding as Java's
    * cast, so neither AVX2 form is needed there
    * ({@code VarkaHostIsa.Reading.conversionsAreInstructions}).
+   *
+   * <p>A {@code D2L} or {@code F2L} that takes the scalar lanes ({@code
+   * VarkaConversionLowering.takesScalarForm}, VARKA-796) is no such loop - a lane read, Java's
+   * cast and a lane insert, right on every host - so it is admitted at the unknown level, which
+   * the default {@code wideConversionForm} resolves to at two baked long lanes. {@code L2D} and
+   * {@code L2F} have no scalar form there and stay refused.
    */
   private static Optional<Refusal> conversionRefusal(List<VarkaVectorIR> roots,
       VarkaEmitOptions options) {
@@ -795,7 +837,9 @@ public final class VarkaKernelPlan {
         continue;
       }
       if (node instanceof ConvertLane c) {
-        if (c.target() == LaneType.LONG && options.levelUnknown() && !c.portK()) {
+        if (c.target() == LaneType.LONG && options.levelUnknown() && !c.portK()
+            && !(Lane.emitLanes(options, Lane.LONG) > 0
+                && VarkaConversionLowering.takesScalarForm(options, c))) {
           return Optional.of(new Refusal(Kind.CONVERSION, "a " + c.child().laneType()
               + " conversion to BIGINT at an unknown emit level, which may be a host's without"
               + " AVX512DQ (row 343)"));

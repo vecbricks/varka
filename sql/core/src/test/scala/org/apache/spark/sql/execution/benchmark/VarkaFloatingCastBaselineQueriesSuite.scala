@@ -21,7 +21,9 @@ import scala.jdk.CollectionConverters._
 
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
-import org.apache.spark.sql.execution.{VarkaSessionEmit, VarkaSharedSessions}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns
+import org.apache.spark.sql.execution.{VarkaColumnarToRowExec, VarkaSessionEmit,
+  VarkaSharedSessions}
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types._
 
@@ -54,7 +56,7 @@ class VarkaFloatingCastBaselineQueriesSuite extends QueryTest with VarkaSharedSe
 
   /** The result type of each cast, in the order `sections()` lists them for one density. */
   private val resultTypes = Seq(FloatType, DoubleType, DoubleType, IntegerType, IntegerType,
-    LongType, FloatType, DoubleType, TimeType(TimeType.MICROS_PRECISION))
+    LongType, LongType, LongType, FloatType, DoubleType, TimeType(TimeType.MICROS_PRECISION))
 
   /** Runs `body` with the section's SQL settings on both sessions; a section has at most one. */
   private def withSettings(s: VarkaFloatingCastBaselineBenchmark.Section)(
@@ -206,13 +208,18 @@ class VarkaFloatingCastBaselineQueriesSuite extends QueryTest with VarkaSharedSe
           val emit = VarkaSessionEmit.of(varkaSpark.sessionState.conf)
           assert(VarkaFloatingCastBaselineBenchmark.fusesLongCasts(emit) === fuses,
             s"level $level")
-          // D2L fuses at the named levels, by its AVX2 form at 2, as the BIGINT sources do.
-          val toBigint = level != -1
+          // D2L fuses at the named levels, by its AVX2 form at 2, as the BIGINT sources do, and at
+          // the unnamed one where the default form is the scalar lanes: at two long lanes, which
+          // the options say (VARKA-796), so a JVM at 128 bits derives it, not assumes it.
+          val options = VarkaColumnarToRowExec.emitOptions(emit)
+          val scalar = VarkaMatrixRuns.scalarToLong(options)
+          val toBigint = level != -1 || scalar
           assert(VarkaFloatingCastBaselineBenchmark.fusesToBigint(emit) === toBigint,
             s"level $level")
           // Level 2 takes the bounded forms, whose guard declines every batch of this table's
-          // values past 2^51; the sections that cast them check that they fall back whole.
-          val bounded = level == 2
+          // values past 2^51; the sections that cast them check that they fall back whole. At
+          // two long lanes the default form is whole-range, so none of them declines.
+          val bounded = level == 2 && !scalar
           assert(VarkaFloatingCastBaselineBenchmark.takesBoundedForms(emit) === bounded,
             s"level $level")
           forEachTwoLaneRefusal { declines =>
