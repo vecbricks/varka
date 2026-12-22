@@ -906,7 +906,8 @@ final class VarkaEmitBudget {
    * assembly, or the truncated magic under {@code wideConversionForm=MAGIC}, or under {@code
    * SCALAR} the scalar form's calls at {@link #SCALAR_WEIGHT_LANES} (the caller passes {@code
    * VarkaConversionLowering.weighedOptions}, which turns it into the assembly's weight where the
-   * kernel bakes no long lane count); {@code ConvertLane.props()} holds the assembly's weight,
+   * kernel bakes no long lane count; a floor or a ceiling to the long under it weighs its
+   * conversion's one call as those calls); {@code ConvertLane.props()} holds the assembly's weight,
    * the default's. A math port's {@code k}
    * weighs its two conversions where it takes the int form ({@code
    * VarkaConversionLowering.takesIntForm}), as the emitter writes it.
@@ -946,6 +947,12 @@ final class VarkaEmitBudget {
     if (node instanceof VarkaVectorIR.RoundToIntegral n
         && VarkaRoundingLowering.takesMagic(options, n)) {
       return 10;
+    }
+    // Under wideConversionForm resolving to SCALAR the default arm's one conversion call is the
+    // scalar lanes' calls, weighed at SCALAR_WEIGHT_LANES as a D2L's are (VARKA-796).
+    if (node instanceof VarkaVectorIR.RoundToIntegral n
+        && VarkaRoundingLowering.takesScalarLanes(options, n)) {
+      return node.props().weight() - 1 + VarkaConversionLowering.scalarCalls(SCALAR_WEIGHT_LANES);
     }
     return node.props().weight();
   }

@@ -22,6 +22,7 @@ import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
 
 import jdk.incubator.vector.VectorMask;
+import org.apache.arrow.memory.util.MemoryUtil;
 
 /**
  * The building blocks a Varka kernel is made of: address wrapping, bit-packed validity access
@@ -53,6 +54,24 @@ public final class VarkaVectorSupport {
   private static final ValueLayout.OfShort UNALIGNED_SHORT = ValueLayout.JAVA_SHORT_UNALIGNED;
   private static final ValueLayout.OfInt UNALIGNED_INT = ValueLayout.JAVA_INT_UNALIGNED;
   private static final ValueLayout.OfLong UNALIGNED_LONG = ValueLayout.JAVA_LONG_UNALIGNED;
+
+  /**
+   * All of memory as one segment (VARKA-795): an emitted body that reads and writes at
+   * {@code address + offset} through it makes no segment object a batch, whatever C2 inlines of
+   * the JDK's {@code reinterpretInternal}, which a sized segment needs inlined to cost nothing.
+   * It is a class of its own, so that the restricted {@code reinterpret} runs on the first access
+   * and not when this class loads, and a field of a constant class, so that C2 folds it. It has
+   * no bounds: under the memory sanitizer (VARKA-263) the table driver's checks, the column
+   * helpers' checks of the bitmaps they read and the canaries past an output buffer still run,
+   * but a body's own reads are not checked, nor is the destination of a single {@code *Addr}
+   * write. Public because emitted classes read it by name.
+   */
+  public static final class AllMemory {
+    /** The segment, at address 0 and {@link Long#MAX_VALUE} bytes long. */
+    public static final MemorySegment SEGMENT = MemorySegment.NULL.reinterpret(Long.MAX_VALUE);
+
+    private AllMemory() {}
+  }
 
   private VarkaVectorSupport() {}
 
@@ -613,33 +632,44 @@ public final class VarkaVectorSupport {
             + "was given " + dstValidity.length + " destinations");
       }
       char step = plan.charAt(at++);
+      long dst = dstValidity[o];
       switch (step) {
-        case PLAN_ZERO -> zero(ofAddress(dstValidity[o], nominal));
-        case PLAN_ZERO_WORDS -> zero(ofAddress(dstValidity[o], ((rows + 63L) / 64) * 8));
-        case PLAN_FILL -> setValid(ofAddress(dstValidity[o], nominal), rows);
+        case PLAN_ZERO -> {
+          checkMapped(dst, nominal);
+          zeroAddr(dst, nominal);
+        }
+        case PLAN_ZERO_WORDS -> {
+          long bytes = ((rows + 63L) / 64) * 8;
+          checkMapped(dst, bytes);
+          zeroAddr(dst, bytes);
+        }
+        case PLAN_FILL -> {
+          checkMapped(dst, nominal);
+          setValidAddr(dst, rows);
+        }
         case PLAN_COPY -> {
           int c = plan.charAt(at++);
-          copyColumnValidity(ofAddress(dstValidity[o], nominal), srcValidity[c], nullCounts[c],
-              rows);
+          checkMapped(dst, nominal);
+          copyColumnValidityAddr(dst, srcValidity[c], nullCounts[c], rows);
         }
         case PLAN_AND, PLAN_OR -> {
           int n = plan.charAt(at++);
           int a = plan.charAt(at++);
           int b = plan.charAt(at++);
-          MemorySegment dst = ofAddress(dstValidity[o], nominal);
+          checkMapped(dst, nominal);
           if (step == PLAN_AND) {
-            andColumnValidity(dst, srcValidity[a], nullCounts[a], srcValidity[b], nullCounts[b],
-                rows);
+            andColumnValidityAddr(dst, srcValidity[a], nullCounts[a], srcValidity[b],
+                nullCounts[b], rows);
           } else {
-            orColumnValidity(dst, srcValidity[a], nullCounts[a], srcValidity[b], nullCounts[b],
-                rows);
+            orColumnValidityAddr(dst, srcValidity[a], nullCounts[a], srcValidity[b],
+                nullCounts[b], rows);
           }
           for (int k = 2; k < n; k++) {
             int c = plan.charAt(at++);
             if (step == PLAN_AND) {
-              andColumnValidityInto(dst, srcValidity[c], nullCounts[c], rows);
+              andColumnValidityIntoAddr(dst, srcValidity[c], nullCounts[c], rows);
             } else {
-              orColumnValidityInto(dst, srcValidity[c], nullCounts[c], rows);
+              orColumnValidityIntoAddr(dst, srcValidity[c], nullCounts[c], rows);
             }
           }
         }
@@ -667,7 +697,8 @@ public final class VarkaVectorSupport {
         throw new IllegalArgumentException("boolean output table names output " + o
             + " and the kernel was given " + dstData.length + " destinations");
       }
-      zero(ofAddress(dstData[o], bytes));
+      checkMapped(dstData[o], bytes);
+      zeroAddr(dstData[o], bytes);
     }
   }
 
@@ -733,6 +764,286 @@ public final class VarkaVectorSupport {
     if (bitmapBytes > 0) {
       dst.asSlice(0L, bitmapBytes).fill((byte) 0);
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The address forms (VARKA-795)
+  //
+  // Each helper below does what the segment helper of the same name, plus "Addr", does, on a
+  // buffer named by its address and read or written through AllMemory.SEGMENT: no segment object
+  // is made a batch, and nothing bounds the access. An emitted body that takes the all-memory
+  // form (VarkaBodyEmitter.allMemory) calls these; a sized body calls the segment helpers.
+  // The column helpers check each source bitmap they read by checkMapped, as the segment forms
+  // did through ofAddress, and so does the table driver above, which runs by address in both
+  // forms of a body: it is outside the emit option.
+  // ---------------------------------------------------------------------------------------------
+
+  /** The sanitizer's check of {@code bytes} at {@code addr}, as {@link #ofAddress} makes it. */
+  private static void checkMapped(long addr, long bytes) {
+    if (SANITIZE) {
+      MemorySanitizerBridge.check(addr, bytes);
+    }
+  }
+
+  /** {@link #validityBitsAt} for the bitmap at address {@code base}. */
+  public static long validityBitsAtAddr(long base, long row, int lanes) {
+    long at = base + row / 8;
+    long bits = switch (groupBytes(lanes)) {
+      case 1 -> AllMemory.SEGMENT.get(ValueLayout.JAVA_BYTE, at) & 0xFFL;
+      case 2 -> AllMemory.SEGMENT.get(UNALIGNED_SHORT, at) & 0xFFFFL;
+      case 4 -> AllMemory.SEGMENT.get(UNALIGNED_INT, at) & 0xFFFFFFFFL;
+      case 8 -> AllMemory.SEGMENT.get(UNALIGNED_LONG, at);
+      default -> throw new IllegalArgumentException("Unsupported lane width " + lanes);
+    };
+    return bits >>> (row % 8);
+  }
+
+  /** {@link #orValidityBitsAt} for the bitmap at address {@code base}. */
+  public static void orValidityBitsAtAddr(long base, long row, long laneBits, int lanes) {
+    long at = base + row / 8;
+    long bits = (laneBits & laneMask(lanes)) << (row % 8);
+    switch (groupBytes(lanes)) {
+      case 1 -> AllMemory.SEGMENT.set(ValueLayout.JAVA_BYTE, at,
+          (byte) (AllMemory.SEGMENT.get(ValueLayout.JAVA_BYTE, at) | bits));
+      case 2 -> AllMemory.SEGMENT.set(UNALIGNED_SHORT, at,
+          (short) (AllMemory.SEGMENT.get(UNALIGNED_SHORT, at) | bits));
+      case 4 -> AllMemory.SEGMENT.set(UNALIGNED_INT, at,
+          (int) (AllMemory.SEGMENT.get(UNALIGNED_INT, at) | bits));
+      case 8 -> AllMemory.SEGMENT.set(UNALIGNED_LONG, at,
+          AllMemory.SEGMENT.get(UNALIGNED_LONG, at) | bits);
+      default -> throw new IllegalArgumentException("Unsupported lane width " + lanes);
+    }
+  }
+
+  /** {@link #validityBitsAt16} for the bitmap at address {@code base}. */
+  public static long validityBitsAt16Addr(long base, long row) {
+    return AllMemory.SEGMENT.get(UNALIGNED_SHORT, base + (row >>> 3)) & 0xFFFFL;
+  }
+
+  /** {@link #validityBitsAt8} for the bitmap at address {@code base}. */
+  public static long validityBitsAt8Addr(long base, long row) {
+    return AllMemory.SEGMENT.get(ValueLayout.JAVA_BYTE, base + (row >>> 3)) & 0xFFL;
+  }
+
+  /** {@link #validityBitsAt4} for the bitmap at address {@code base}. */
+  public static long validityBitsAt4Addr(long base, long row) {
+    return (AllMemory.SEGMENT.get(ValueLayout.JAVA_BYTE, base + (row >>> 3)) & 0xFFL)
+        >>> (row & 7);
+  }
+
+  /** {@link #validityBitsAt2} for the bitmap at address {@code base}. */
+  public static long validityBitsAt2Addr(long base, long row) {
+    return (AllMemory.SEGMENT.get(ValueLayout.JAVA_BYTE, base + (row >>> 3)) & 0xFFL)
+        >>> (row & 7);
+  }
+
+  /** {@link #orValidityBitsAt16} for the bitmap at address {@code base}. */
+  public static void orValidityBitsAt16Addr(long base, long row, long laneBits) {
+    long at = base + (row >>> 3);
+    AllMemory.SEGMENT.set(UNALIGNED_SHORT, at,
+        (short) (AllMemory.SEGMENT.get(UNALIGNED_SHORT, at) | laneBits));
+  }
+
+  /** {@link #orValidityBitsAt8} for the bitmap at address {@code base}. */
+  public static void orValidityBitsAt8Addr(long base, long row, long laneBits) {
+    long at = base + (row >>> 3);
+    AllMemory.SEGMENT.set(ValueLayout.JAVA_BYTE, at,
+        (byte) (AllMemory.SEGMENT.get(ValueLayout.JAVA_BYTE, at) | laneBits));
+  }
+
+  /** {@link #orValidityBitsAt4} for the bitmap at address {@code base}. */
+  public static void orValidityBitsAt4Addr(long base, long row, long laneBits) {
+    long at = base + (row >>> 3);
+    long bits = (laneBits & 0xFL) << (row & 7);
+    AllMemory.SEGMENT.set(ValueLayout.JAVA_BYTE, at,
+        (byte) (AllMemory.SEGMENT.get(ValueLayout.JAVA_BYTE, at) | bits));
+  }
+
+  /** {@link #orValidityBitsAt2} for the bitmap at address {@code base}. */
+  public static void orValidityBitsAt2Addr(long base, long row, long laneBits) {
+    long at = base + (row >>> 3);
+    long bits = (laneBits & 0x3L) << (row & 7);
+    AllMemory.SEGMENT.set(ValueLayout.JAVA_BYTE, at,
+        (byte) (AllMemory.SEGMENT.get(ValueLayout.JAVA_BYTE, at) | bits));
+  }
+
+  /** {@link #putValidityWord} for the bitmap at address {@code base}. */
+  public static void putValidityWordAddr(long base, long row, long word) {
+    AllMemory.SEGMENT.set(UNALIGNED_LONG, base + ((row >>> 6) << 3), word);
+  }
+
+  /** {@link #partialValidityBitsAt} for the bitmap at address {@code base}. */
+  public static long partialValidityBitsAtAddr(long base, long row, int rows) {
+    long at = base + row / 8;
+    int shift = (int) (row % 8);
+    int spanned = (shift + rows + 7) / 8;
+    long bits = 0L;
+    for (int b = 0; b < spanned; b++) {
+      bits |= (AllMemory.SEGMENT.get(ValueLayout.JAVA_BYTE, at + b) & 0xFFL) << (b * 8);
+    }
+    return (bits >>> shift) & laneMask(rows);
+  }
+
+  /** {@link #orPartialValidityBitsAt} for the bitmap at address {@code base}. */
+  public static void orPartialValidityBitsAtAddr(long base, long row, long laneBits, int rows) {
+    long at = base + row / 8;
+    int shift = (int) (row % 8);
+    long bits = (laneBits & laneMask(rows)) << shift;
+    int spanned = (shift + rows + 7) / 8;
+    for (int b = 0; b < spanned; b++) {
+      byte add = (byte) (bits >>> (b * 8));
+      AllMemory.SEGMENT.set(ValueLayout.JAVA_BYTE, at + b,
+          (byte) (AllMemory.SEGMENT.get(ValueLayout.JAVA_BYTE, at + b) | add));
+    }
+  }
+
+  /**
+   * {@link #zero} of {@code bytes} bytes at {@code addr}: a memset, {@code Unsafe.setMemory}, as
+   * master's {@code fill} ends in, with no source page to read (VARKA-795 3.6, "The third
+   * reading"). Not a word-store loop: that lost 2x to 25x to {@code fill}, as a set and a copy
+   * are bulk operations, C2 intrinsics, and a loop is not. The memset is Arrow's
+   * {@code MemoryUtil.setMemory}, the same {@code Unsafe.setMemory} that Spark's
+   * {@code Platform.setMemory} calls: the engine is a standalone module whose one dependency is
+   * Arrow, and {@code Platform} is in {@code spark-unsafe}. The size is an argument because the
+   * all-memory segment has none to fill, and a slice of it allocates.
+   */
+  public static void zeroAddr(long addr, long bytes) {
+    if (bytes > 0) {
+      MemoryUtil.setMemory(addr, bytes, (byte) 0);
+    }
+  }
+
+  /**
+   * {@link #setValid} for the bitmap at {@code addr}: a memset of {@code rows / 8} bytes of
+   * 0xFF, then the low {@code rows % 8} bits of the byte after, and nothing past them.
+   */
+  public static void setValidAddr(long addr, int rows) {
+    int wholeBytes = rows >> 3; // a negative count writes nothing
+    if (wholeBytes > 0) {
+      MemoryUtil.setMemory(addr, wholeBytes, (byte) 0xFF);
+    }
+    int tail = rows & 7;
+    if (tail != 0 && rows > 0) {
+      AllMemory.SEGMENT.set(ValueLayout.JAVA_BYTE, addr + wholeBytes, (byte) ((1 << tail) - 1));
+    }
+  }
+
+  /** {@link #copyValidity} between the bitmaps at {@code dst} and {@code src}. */
+  private static void copyValidityAddr(long dst, long src, int rows) {
+    int wholeBytes = rows >>> 3;
+    if (wholeBytes > 0) {
+      MemorySegment.copy(AllMemory.SEGMENT, src, AllMemory.SEGMENT, dst, wholeBytes);
+    }
+    int tail = rows & 7;
+    if (tail != 0) {
+      AllMemory.SEGMENT.set(ValueLayout.JAVA_BYTE, dst + wholeBytes,
+          (byte) (AllMemory.SEGMENT.get(ValueLayout.JAVA_BYTE, src + wholeBytes)
+              & ((1 << tail) - 1)));
+    }
+  }
+
+  /**
+   * {@link #andValidity} (or {@link #orValidity}, when {@code and} is false) over the bitmaps at
+   * {@code dst}, {@code a} and {@code b}, with the same aliasing contract and tail.
+   */
+  private static void combineValidityAddr(
+      boolean and, long dst, long a, long b, int rows) {
+    int wholeBytes = rows >>> 3;
+    long i = 0;
+    for (; i + Long.BYTES <= wholeBytes; i += Long.BYTES) {
+      long x = AllMemory.SEGMENT.get(UNALIGNED_LONG, a + i);
+      long y = AllMemory.SEGMENT.get(UNALIGNED_LONG, b + i);
+      AllMemory.SEGMENT.set(UNALIGNED_LONG, dst + i, and ? x & y : x | y);
+    }
+    for (; i < wholeBytes; i++) {
+      int x = AllMemory.SEGMENT.get(ValueLayout.JAVA_BYTE, a + i);
+      int y = AllMemory.SEGMENT.get(ValueLayout.JAVA_BYTE, b + i);
+      AllMemory.SEGMENT.set(ValueLayout.JAVA_BYTE, dst + i, (byte) (and ? x & y : x | y));
+    }
+    int tail = rows & 7;
+    if (tail != 0) {
+      int x = AllMemory.SEGMENT.get(ValueLayout.JAVA_BYTE, a + wholeBytes);
+      int y = AllMemory.SEGMENT.get(ValueLayout.JAVA_BYTE, b + wholeBytes);
+      AllMemory.SEGMENT.set(ValueLayout.JAVA_BYTE, dst + wholeBytes,
+          (byte) ((and ? x & y : x | y) & ((1 << tail) - 1)));
+    }
+  }
+
+  /** {@link #copyColumnValidity} into the bitmap at address {@code dst}. */
+  public static void copyColumnValidityAddr(long dst, long srcAddr, int srcNulls, int rows) {
+    requireNullCount(srcNulls, rows);
+    if (srcNulls == 0) {
+      setValidAddr(dst, rows);
+    } else if (srcNulls == rows) {
+      zeroAddr(dst, (rows + 7) / 8);
+    } else {
+      checkMapped(srcAddr, (rows + 7) / 8);
+      copyValidityAddr(dst, srcAddr, rows);
+    }
+  }
+
+  /** {@link #andColumnValidity} into the bitmap at address {@code dst}. */
+  public static void andColumnValidityAddr(
+      long dst, long aAddr, int aNulls, long bAddr, int bNulls, int rows) {
+    requireNullCount(aNulls, rows);
+    requireNullCount(bNulls, rows);
+    if (aNulls == rows || bNulls == rows) {
+      zeroAddr(dst, (rows + 7) / 8);
+    } else if (aNulls == 0) {
+      copyColumnValidityAddr(dst, bAddr, bNulls, rows);
+    } else if (bNulls == 0) {
+      copyColumnValidityAddr(dst, aAddr, aNulls, rows);
+    } else {
+      checkMapped(aAddr, (rows + 7) / 8);
+      checkMapped(bAddr, (rows + 7) / 8);
+      combineValidityAddr(true, dst, aAddr, bAddr, rows);
+    }
+  }
+
+  /** {@link #orColumnValidity} into the bitmap at address {@code dst}. */
+  public static void orColumnValidityAddr(
+      long dst, long aAddr, int aNulls, long bAddr, int bNulls, int rows) {
+    requireNullCount(aNulls, rows);
+    requireNullCount(bNulls, rows);
+    if (aNulls == 0 || bNulls == 0) {
+      setValidAddr(dst, rows);
+    } else if (aNulls == rows) {
+      copyColumnValidityAddr(dst, bAddr, bNulls, rows);
+    } else if (bNulls == rows) {
+      copyColumnValidityAddr(dst, aAddr, aNulls, rows);
+    } else {
+      checkMapped(aAddr, (rows + 7) / 8);
+      checkMapped(bAddr, (rows + 7) / 8);
+      combineValidityAddr(false, dst, aAddr, bAddr, rows);
+    }
+  }
+
+  /** {@link #andColumnValidityInto} for the bitmap at address {@code dst}. */
+  public static void andColumnValidityIntoAddr(long dst, long bAddr, int bNulls, int rows) {
+    requireNullCount(bNulls, rows);
+    if (bNulls == 0) {
+      return;
+    }
+    if (bNulls == rows) {
+      zeroAddr(dst, (rows + 7) / 8);
+      return;
+    }
+    checkMapped(bAddr, (rows + 7) / 8);
+    combineValidityAddr(true, dst, dst, bAddr, rows);
+  }
+
+  /** {@link #orColumnValidityInto} for the bitmap at address {@code dst}. */
+  public static void orColumnValidityIntoAddr(long dst, long bAddr, int bNulls, int rows) {
+    requireNullCount(bNulls, rows);
+    if (bNulls == 0) {
+      setValidAddr(dst, rows);
+      return;
+    }
+    if (bNulls == rows) {
+      return;
+    }
+    checkMapped(bAddr, (rows + 7) / 8);
+    combineValidityAddr(false, dst, dst, bAddr, rows);
   }
 
   /**

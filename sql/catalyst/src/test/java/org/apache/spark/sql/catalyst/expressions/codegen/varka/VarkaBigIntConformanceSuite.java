@@ -38,8 +38,7 @@ public final class VarkaBigIntConformanceSuite extends VarkaTypeConformance {
   @Override
   protected long[] castValues(String to) {
     long w = VarkaConversionLowering.MAGIC_WINDOW;
-    return to.equals("double") && VarkaMatrixRuns.BASE.convertsFallBack()
-        && VarkaMatrixRuns.BASE.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC
+    return to.equals("double") && VarkaMatrixRuns.boundedForms(VarkaMatrixRuns.BASE)
         ? integralValues(-w, w) : null;
   }
 }

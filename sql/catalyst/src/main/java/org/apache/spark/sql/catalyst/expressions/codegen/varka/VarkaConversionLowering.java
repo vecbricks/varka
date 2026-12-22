@@ -90,6 +90,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  *   {@code d2l} and inserted into a zero long vector, which is the cast itself, whole-range and
  *   with no guard ({@link #emitScalarToLong}). Where the kernel bakes no long lane count the
  *   lanes have no constant index to name, and the assembly gives the same answer.</li>
+ *   <li>{@link WideConversionForm#AUTO}, the default (VARKA-796): {@code SCALAR} at exactly two
+ *   baked long lanes and {@code MAGIC} at any other count ({@link #wideForm}). A {@code D2L} or
+ *   {@code F2L} that takes the scalar lanes is no {@code convertShape} loop, so the kernel plan
+ *   admits it at the unknown level too, which {@code takesScalarForm} says.</li>
  * </ul>
  */
 final class VarkaConversionLowering {
@@ -159,15 +163,40 @@ final class VarkaConversionLowering {
     return 2 * lanes + 1;
   }
 
+  /** The long lane count at which {@link WideConversionForm#AUTO} takes the scalar lanes. */
+  static final int AUTO_SCALAR_LANES = 2;
+
+  /**
+   * The form {@code options} take, {@link WideConversionForm#AUTO} resolved: {@code SCALAR} at
+   * exactly {@link #AUTO_SCALAR_LANES} baked long lanes, where the truncated magic runs as the
+   * Vector API's Java loop, and {@code MAGIC} at any other count, one lane and an unbaked width
+   * among them. Any other value is itself, so no reader below sees {@code AUTO}. The count is
+   * {@link Lane#emitLanes} of the options alone, as {@link #takesIntForm} reads it, which is the
+   * plan's {@code lanesOf(Lane.LONG)} for a kernel driven at a 64-bit lane, as every kernel with a
+   * {@code D2L} is, and honours {@code lanesOverride}.
+   */
+  static WideConversionForm wideForm(VarkaEmitOptions options) {
+    WideConversionForm form = options.wideConversionForm();
+    if (form != WideConversionForm.AUTO) {
+      return form;
+    }
+    return Lane.emitLanes(options, Lane.LONG) == AUTO_SCALAR_LANES
+        ? WideConversionForm.SCALAR : WideConversionForm.MAGIC;
+  }
+
   /** Whether {@code n} takes an AVX2 form: Slots, the refusals and the emission all ask. */
   static boolean takesWideForm(Analysis analysis, ConvertLane n) {
     return takesWideForm(analysis.options, n);
   }
 
-  /** {@link #takesWideForm(Analysis, ConvertLane)} from the options the budget weighs with. */
+  /**
+   * {@link #takesWideForm(Analysis, ConvertLane)} from the options the budget weighs with. The
+   * scalar lanes are a form at the unknown level too ({@link #takesScalarForm}).
+   */
   static boolean takesWideForm(VarkaEmitOptions options, ConvertLane n) {
     return options.convertsFallBack() && (toLong(n) && !takesIntForm(options, n)
-        || n.child().laneType() == LaneType.LONG && n.target().isFloating());
+        || n.child().laneType() == LaneType.LONG && n.target().isFloating())
+        || takesScalarForm(options, n);
   }
 
   /**
@@ -211,19 +240,22 @@ final class VarkaConversionLowering {
   static boolean takesMagic(VarkaEmitOptions options, ConvertLane n) {
     return takesWideForm(options, n)
         && (n.target() == LaneType.DOUBLE || toLong(n) && !n.portK())
-        && options.wideConversionForm() == WideConversionForm.MAGIC;
+        && wideForm(options) == WideConversionForm.MAGIC;
   }
 
   /**
    * Whether {@code n} is a {@code D2L} or {@code F2L} that {@link WideConversionForm#SCALAR}
-   * converts a lane at a time, as far as the options say: a math port's reduction {@code k}
-   * keeps the assembly or its int form, as it does under every form. The emission
-   * also needs a baked long lane count ({@link #takesScalarLanes}); the grouping, which holds
-   * no plan, weighs the options {@link #weighedOptions} returns.
+   * converts a lane at a time ({@link #wideForm}), as far as the options say: a math port's
+   * reduction {@code k} keeps the assembly or its int form, as it does under every form. It holds
+   * where the converts fall back and at the unknown level, which may be such a host's: the lanes
+   * are Java's own cast, right on every host and no {@code convertShape} loop, and an explicit
+   * level 3 converts in one instruction. The emission also needs a baked long lane count
+   * ({@link #takesScalarLanes}); the grouping, which holds no plan, weighs the options
+   * {@link #weighedOptions} returns.
    */
   static boolean takesScalarForm(VarkaEmitOptions options, ConvertLane n) {
-    return takesWideForm(options, n) && toLong(n) && !n.portK()
-        && options.wideConversionForm() == WideConversionForm.SCALAR;
+    return (options.convertsFallBack() || options.levelUnknown()) && toLong(n) && !n.portK()
+        && wideForm(options) == WideConversionForm.SCALAR;
   }
 
   /**
@@ -242,7 +274,7 @@ final class VarkaConversionLowering {
    * the scalar form's calls the kernel never emits.
    */
   static VarkaEmitOptions weighedOptions(VarkaEmitOptions options, int longs) {
-    return longs == 0 && options.wideConversionForm() == WideConversionForm.SCALAR
+    return longs == 0 && wideForm(options) == WideConversionForm.SCALAR
         ? options.withWideConversionForm(WideConversionForm.XOR_SPLIT) : options;
   }
 
@@ -314,7 +346,7 @@ final class VarkaConversionLowering {
       return;
     }
     // Reached only where takesWideForm holds, so MAGIC here is takesMagic.
-    switch (analysis.options.wideConversionForm()) {
+    switch (wideForm(analysis.options)) {
       case MAGIC -> {
         Integer guardTmp = s.guardTmp.get(n);
         if (guardTmp == null) {
@@ -328,6 +360,7 @@ final class VarkaConversionLowering {
       case SPLIT -> emitSplit(cb);
       // L2D has no scalar form: the whole-range split, as the other arm of the option takes.
       case XOR_SPLIT, SCALAR -> emitXorSplit(cb);
+      case AUTO -> throw VarkaErrors.illegalState("an unresolved wideConversionForm: " + n);
     }
   }
 
@@ -646,7 +679,7 @@ final class VarkaConversionLowering {
    * kernel's width, zero, with lane {@code k} replaced by {@code (long) d.lane(k)} for every
    * lane. Java's cast is Spark's, saturating and sending NaN to 0, so no guard is needed.
    */
-  private static void emitScalarToLong(CodeBuilder cb, int d, Analysis analysis) {
+  static void emitScalarToLong(CodeBuilder cb, int d, Analysis analysis) {
     cb.astore(d);
     cb.getstatic(Lane.LONG.vector, Lane.LONG.speciesField(analysis.lanesOf(Lane.LONG)),
         VECTOR_SPECIES);

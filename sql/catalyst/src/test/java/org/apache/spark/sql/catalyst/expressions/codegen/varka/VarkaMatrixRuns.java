@@ -342,23 +342,39 @@ public final class VarkaMatrixRuns {
 
   /**
    * {@code options} at {@link #CREDIT_USE_AVX} where they name no level, and unchanged
-   * where they name one (a matrix configuration of {@code useAVX}).
+   * where they name one (a matrix configuration of {@code useAVX}). Where the form is
+   * {@code wideConversionForm=AUTO} it is the {@code MAGIC} that value is at a 256-bit species,
+   * the width the records are written at: the generated files read the same on a JVM at 128
+   * bits, where {@code AUTO} would be the scalar lanes (VARKA-796).
    */
   public static VarkaEmitOptions credited(VarkaEmitOptions options) {
-    return options.levelUnknown() ? options.withUseAVX(CREDIT_USE_AVX) : options;
+    var named = options.levelUnknown() ? options.withUseAVX(CREDIT_USE_AVX) : options;
+    return named.wideConversionForm() == VarkaEmitOptions.WideConversionForm.AUTO
+        ? named.withWideConversionForm(VarkaEmitOptions.WideConversionForm.MAGIC) : named;
   }
 
   /** The defaults at {@link #CREDIT_USE_AVX}: what the records compile under. */
   public static final VarkaEmitOptions CREDIT = credited(VarkaEmitOptions.DEFAULTS);
 
   /**
-   * Whether {@code o} takes the bounded forms: {@code wideConversionForm=MAGIC}, the default,
-   * where the converts fall back (levels 1 and 2). From level 3 one instruction converts every
-   * value and no window stands, whatever the option holds.
+   * Whether {@code o} takes the bounded forms: {@code wideConversionForm} resolving to
+   * {@code MAGIC}, as the default does at every long lane count but two, where the converts fall
+   * back (levels 1 and 2). From level 3 one instruction converts every value and no window
+   * stands, whatever the option holds.
    */
   public static boolean boundedForms(VarkaEmitOptions o) {
     return o.convertsFallBack()
-        && o.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC;
+        && o.resolvedWideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC;
+  }
+
+  /**
+   * Whether a {@code D2L} or {@code F2L} under {@code o} takes the scalar lanes, which the plan
+   * admits at the unknown level too: {@code wideConversionForm} resolving to {@code SCALAR},
+   * as the default does at two long lanes (VARKA-796). Public for the benchmarks and the sql/core
+   * suites, which cannot reach the lowering.
+   */
+  public static boolean scalarToLong(VarkaEmitOptions o) {
+    return o.resolvedWideConversionForm() == VarkaEmitOptions.WideConversionForm.SCALAR;
   }
 
   /** A BIGINT cast's domain bound under {@code o}: inside MAGIC's 2^51 window, or the long's. */

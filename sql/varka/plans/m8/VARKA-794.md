@@ -122,4 +122,35 @@ follow in their own change), then the rule or the closing of the row.
 
 ## 9. Outcome
 
-Not yet measured: 794a builds the benchmark only. Filled in when the runs land.
+Measured on 21 December 2026 on both runners. Files:
+`sql/core/benchmarks/VarkaDistanceJoinBenchmark-jdk25-runner-epyc7763-*.txt` (run 50769713256,
+master `08ba0b7d28f`) and `...-runner-epyc9v45-*.txt` (run 50808613933, master `093a33b720c`;
+three earlier 9V45 dispatches landed on another CPU and were rerun).
+
+**Section 2, the bar.** Pair against projected, ms, and the projected form's gain in rate. The
+Varka session fuses neither form's projection above the join on either runner ("fuses the
+projection above the join ... false" in both files), so its arm runs the same row-path plan as
+the stock arm: a second timing of the same code, not a Varka result.
+
+| runner | arm | best | gain | average | gain |
+| :--- | :--- | :--- | ---: | :--- | ---: |
+| EPYC 7763 (256-bit) | stock | 538 to 484 | +11.2% | 568 to 496 | +14.5% |
+| EPYC 7763 (256-bit) | Varka, unfused | 541 to 473 | +14.4% | 556 to 494 | +12.6% |
+| EPYC 9V45 (512-bit) | stock | 362 to 324 | +11.7% | 373 to 347 | +7.5% |
+| EPYC 9V45 (512-bit) | Varka, unfused | 377 to 331 | +13.9% | 392 to 341 | +15.0% |
+
+The bar asks for the median and the best case. The benchmark prints the average, not the median, and
+the run logs give each case's iteration count and total time only, so the median was not measured.
+Seven of the eight readings clear 10%; the stock arm's average on the 9V45 does not, where that
+arm's spread is wide (26 ms against a 38 ms gap). By the owner's answer of 21 December 2026 the row
+closes on these runs with no rule built in milestone 8, and the rule moves to `m10/SCOPE.md` item
+155 as a candidate for Apache Spark, since Varka gains nothing from it until it fuses a projection
+above a join.
+
+**Section 1, the single table.** It was to bound the gain, and it did not: giving the cosines saves
+3.6% (7763) and 7.4% (9V45) of the stock row's best time, below the join's 11 to 12%. The cause is
+not measured; the join's form differs from the single table's in what it copies a pair, which
+section 6 named as diluting, not raising, the gain. Varka runs the haversine at 1.5 to 1.6 times
+stock by the best case on both runners; on the 7763 its averages are unstable (1133 and 2084 ms
+against bests of 414 and 375, standard deviations 1212 and 2762), so the 7763 ratio holds for the
+best case only.
