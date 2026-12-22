@@ -544,7 +544,7 @@ Read on 21 December 2026. The stale statements found, and what the draft did:
 
 * `README.md`, "Status and roadmap", Milestone 8 bullet: said `DECIMAL` "up to precision 18", no
   closing date, no figures. **Fixed**: precision 38, the census figures with their date, a pointer
-  to `CHANGELOG.md`; the date (22 December 2026), the figures unchanged at the close.
+  to `CHANGELOG.md`; the date (23 December 2026, the tag's), the figures unchanged at the close.
 * `README.md`, the note on the plans' size: "2 MB across 78 files". **Fixed**: 32 MB across 1,026
   files (`du -sk sql/varka/plans` and `find`, 21 December 2026).
 * `README.md`, Milestones 4 and 5: no status, where 3 and 6 to 7 read done or closed. **Fixed**:
@@ -566,7 +566,7 @@ Read on 21 December 2026. The stale statements found, and what the draft did:
   milestone 9 starts (audit question 5), in the close's pull request or after it.
 * `sql/varka/VISION.md` lines 8 to 11 and 205 to 207: `m8/PLAN.md` "(every numeric and temporal
   type)" without a close, and "milestone 8 (`m8/PLAN.md`) adds the numeric and temporal types"
-  (present tense). **Fixed**: "closed 22 December 2026" beside m7's; the past tense was already there.
+  (present tense). **Fixed**: "closed 23 December 2026" beside m7's; the past tense was already there.
 * `CONTRIBUTING.md`, "Finding work": names no milestone, so it is not stale.
 * `docs/sql-varka.md`, hand-written parts: the Overview (precision 38 on two representations), the
   math paragraph (twenty-six functions, `mathPortHypot`, 774e) and the config table agree with
@@ -883,3 +883,11 @@ EPYC 9V45 after #2299 was dispatched.
    8 (#2315).
 4. (b) The tag comes before the post: row 355 stays **Started** at the close, the changelog and
    the README count three posts, and the milestone's own follows the tag.
+
+Later the same evening:
+
+5. (a) The close carries the date of its merge and tag, 23 December 2026, as milestone 7's
+   README was corrected to its tag's date (14.3). The tag `varka-m8` is made on the close's merge
+   commit as soon as its Build is green, by the owner's word given in advance.
+6. (b) The post's pull request #2317 (the measurement notes moved to a linked page, the cast grid
+   and the decimal lane pair) merges on a green Build; the owner's comments come after it.

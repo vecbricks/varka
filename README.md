@@ -711,7 +711,7 @@ The milestones:
   [a large CASE WHEN, split only where it has to be](https://vecbricks.github.io/split-only-where-it-has-to-be/)
   and [where the checking stops](https://vecbricks.github.io/where-the-checking-stops/).
   The record of every milestone is [`CHANGELOG.md`](CHANGELOG.md).
-* **Milestone 8**: *every numeric and temporal type*, closed on 22 December 2026 - the task plan is
+* **Milestone 8**: *every numeric and temporal type*, closed on 23 December 2026 - the task plan is
   [`sql/varka/plans/m8/PLAN.md`](sql/varka/plans/m8/PLAN.md): `BOOLEAN`,
   `TINYINT`, `SMALLINT`, `FLOAT`, `DOUBLE`, `TIMESTAMP_NTZ` and `DECIMAL` up to
   precision 38 beside the six types Varka fused before, and most of Spark's scalar

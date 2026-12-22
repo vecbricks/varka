@@ -12,7 +12,7 @@ under `m9/rows/` once the table is moved (`dev/varka_plan_rows.py table` prints 
 the row's own table line, and two pull requests editing two rows never touch one file). Its rows
 are built from the owner's word (`m9/PLAN.md` section 1, decision 18).
 
-Milestone 8 closed on 22 December 2026 (row 354, tag `varka-m8`). The scope catalogue, the work no
+Milestone 8 closed on 23 December 2026 (row 354, tag `varka-m8`). The scope catalogue, the work no
 milestone has taken yet, is `m10/SCOPE.md`.
 
 This section is the one text that names the milestone in flight; every other document points

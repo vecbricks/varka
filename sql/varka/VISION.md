@@ -6,7 +6,7 @@
 > (the date family and the emitter under it, done), `m5/PLAN.md` (64-bit lanes and
 > TIME, done), `m6/PLAN.md` (the compiler's foundation, closed 3 October 2026),
 > `m7/PLAN.md` (trust and maintainability, closed 18 October 2026), `m8/PLAN.md` (every
-> numeric and temporal type, closed 22 December 2026), `m9/PLAN.md` (every timestamp in every
+> numeric and temporal type, closed 23 December 2026), `m9/PLAN.md` (every timestamp in every
 > time zone, opened 25 November 2026) and `m10/SCOPE.md` (coverage - what the benchmark
 > corpora say is missing); `plans/README.md` names the milestone in flight, and
 > `CHANGELOG.md` at the repository root records each milestone's close.
