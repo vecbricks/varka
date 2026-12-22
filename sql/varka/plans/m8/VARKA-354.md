@@ -869,3 +869,14 @@ EPYC 9V45 after #2299 was dispatched.
 2. (a) Three rounding forms that read below the row path at two 64-bit lanes on master, outside
    row 796's bar (`factorial` 0.1 times, ANSI `round(l, -3)` 0.9 and 0.6, dense `rint` 0.9; run
    50945493884), move to milestone 10 as `m10/SCOPE.md` item 157.
+
+### 14.9 The owner's answers, 22 December 2026, afternoon
+
+1. (a) Row 796 is marked Done by the close. Its section 10.6 item 1, the `AUTO` arm of
+   `VarkaWideConversionBenchmark` at 128 and 256 bits on an EPYC 7763 (runs 51051886326 and
+   51051925172, dispatched on master `7502a7228da`), is committed with the close if it has run
+   by then. If not, it is named as left in milestone 10, and the close does not wait for it.
+2. (b) The post draft #2303 merged before the owner's review (`deb7cf3dca0`). His comments come
+   as a follow-up pull request. Publishing waits for his word.
+3. (a) The doc of `declineTwoLaneConditions` names row 796's three two-lane declines in milestone
+   8 (#2315).
