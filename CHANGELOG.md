@@ -61,9 +61,9 @@ where its cited item sends it).
   is published after the tag, by the owner's word of 22 December 2026.
 * **What moved.** Nine rows to milestone 9 (the carried integral division and interval rows and
   the rest of the temporal types, `m9/PLAN.md` 3.2); 114 to `m10/SCOPE.md`: forty by the review of
-  23 November 2026 (item 138; their cells read **Moved to milestone 9**, a slip of that day's
-  edit, though the item and every cited plan are milestone 10's), most of the rest by the
-  dispositions of 20 December 2026 (item 151, with items 140, 142, 148 and 150 for the moves of
+  23 November 2026 (item 138; their cells read **Moved to milestone 9** because the scope
+  catalogue was milestone 9's that day; it moved to milestone 10 on 26 November, #1747), most
+  of the rest by the dispositions of 20 December 2026 (item 151, with items 140, 142, 148 and 150 for the moves of
   27 November, 14, 16 and 19 December, and item 154 for the decimal rows 351, 364 and 366, the
   128-bit casts and the decimal functions, moved on from milestone 9 on 21 December). The last
   pull requests moved no row: row 798's mask-free kernels joined item 131, and row 796's 128-bit

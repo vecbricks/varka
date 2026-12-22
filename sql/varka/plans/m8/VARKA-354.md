@@ -515,8 +515,8 @@ Counts: 2 items met (1, 2), 5 met in part (3, 4, 5, 6, 8), 1 open (7, the post).
 7. **Open.** The post, row 355, is **Started**: its draft and figures merged as #2303
    (`deb7cf3dca0`, 22 December 2026, before the owner's review, by his answer 2(b) of that day),
    the census frozen at master `6ba300c880a` and Figure 5 redrawn from the math-surface runs of
-   21 December; left: the owner's comments and publication. By the owner's answer 1(b) of 22
-   December 2026 the tag comes first: row 355 stays **Started** at the close and the post follows. Published in the milestone and
+   21 December; left: the owner's comments and publication. By the owner's answer of 22
+   December 2026 (14.9 item 4) the tag comes first: row 355 stays **Started** at the close and the post follows. Published in the milestone and
    named in the changelog: rows 587 (9 November), 754 (11 December) and 782 (21 December,
    https://vecbricks.github.io/faster-spark-math-same-answers/).
 8. **Met in part.** Row 353 (the user table: steps 1 to 3 as #1627, the docs build of the cast
@@ -534,7 +534,7 @@ Counts: 2 items met (1, 2), 5 met in part (3, 4, 5, 6, 8), 1 open (7, the post).
 | rows 795 (795b1), 796 (796b), 798 (798b) | #2292, #2295, #2299 | 795b1 merged (#2292), the rest in item 151; 796 **Done** (#2295, #2316; its 128-bit default-arm run is item 158); 798 **Done** (#2283, #2299, #2314, #2316; its mask-free kernels joined item 131) |
 | row 794 | runs after 774's reruns | **Done** (21 December 2026, by the owner's answer of that day) |
 | row 774 | reruns on master | **Done** (22 December 2026: #2304's haversine and #2303's math-surface runs) |
-| row 355 | the owner | **Started**: merged as a draft (#2303), published after the tag (answer 1(b) of 22 December 2026) |
+| row 355 | the owner | **Started**: merged as a draft (#2303), published after the tag (14.9 item 4) |
 | row 353 step 4 | this close | **Done** in the close's pull request |
 | row 180 | cadence | **Moved to milestone 10** at the head of its cell (22 December 2026, step 1) |
 
