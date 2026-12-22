@@ -519,6 +519,60 @@ public final class VarkaTwoLaneDefault128Suite {
   }
 
   @Test
+  @DisplayName("a double cast to BIGINT fuses at the default at two long lanes in LEGACY and "
+      + "TRY, declines in ANSI (0.78 times the row path), and answers Spark's")
+  void doubleToBigintFuses() {
+    // The default form at two long lanes is the scalar lanes (VARKA-796), which the plan admits
+    // at the level a session resolves here, where D2L is no instruction: the cast is a Varka
+    // kernel's and no refusal names it. Where the host resolves level 3 one conversion does it,
+    // and the plan is the same. LEGACY saturates the doubles past the long and sends NaN to 0,
+    // TRY nulls them, and ANSI casts what stays inside, since Spark's raises past it.
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    String ansiKey = SQLConf.ANSI_ENABLED().key();
+    String before = varka.conf().get(ansiKey);
+    try {
+      for (String n : List.of("", "n")) {
+        String x = "x" + n;
+        // Saturated past the long, an infinity either way, and NaN where x is 0.
+        String legacy = "CAST(" + x + " * 6.0E18D - 6.0E18D AS BIGINT) AS a, CAST(" + x
+            + " * double('Infinity') AS BIGINT) AS b, CAST(" + x
+            + " * -double('Infinity') AS BIGINT) AS c, try_cast(" + x
+            + " * 8.0E18D AS BIGINT) AS e";
+        for (boolean ansi : new boolean[] {false, true}) {
+          for (SparkSession session : List.of(off, varka)) {
+            session.conf().set(ansiKey, Boolean.toString(ansi));
+          }
+          String query = ansi
+              ? "SELECT CAST((" + x + " - 1.5D) * 1.0E18D AS BIGINT) AS a, -" + x + " AS d FROM "
+                + "two_lane_default"
+              : "SELECT " + legacy + " FROM two_lane_default";
+          Dataset<Row> actual = varka.sql(query);
+          List<String> got = sorted(actual.collectAsList());
+          assertEquals(sorted(off.sql(query).collectAsList()), got, query);
+          SparkPlan plan = actual.queryExecution().executedPlan();
+          String clue = query + "\n" + plan.treeString();
+          List<SparkPlan> projections = new ArrayList<>();
+          collectProjections(plan, projections);
+          assertEquals(1, projections.size(), clue);
+          SparkPlan node = projections.get(0);
+          PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
+              ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
+              .orElseThrow(() -> new AssertionError("no classification: " + clue));
+          assertEquals(ansi ? Set.of(0) : Set.of(), partial.declines().keySet(), clue);
+          String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
+          assertTrue(!explained.contains("at an unknown emit level"), explained);
+          SQLMetric batches = node.metrics().get("numVarkaBatches").get();
+          assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
+        }
+      }
+    } finally {
+      for (SparkSession session : List.of(off, varka)) {
+        session.conf().set(ansiKey, before);
+      }
+    }
+  }
+
+  @Test
   @DisplayName("signum, the ANSI cast of a DOUBLE to INT and ym * x are the row path's at the "
       + "default, the arithmetic beside them fuses")
   void doubleLaneMaskFormsDecline() {
@@ -568,6 +622,53 @@ public final class VarkaTwoLaneDefault128Suite {
         assertTrue(explained.contains(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON), explained);
         SQLMetric batches = node.metrics().get("numVarkaBatches").get();
         assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
+      }
+    } finally {
+      putBack(varka, ansi, varkaWas);
+      putBack(off, ansi, offWas);
+    }
+  }
+
+  @Test
+  @DisplayName("floor and ceil of a DOUBLE to BIGINT are the row path's at the default in both "
+      + "modes, floor of an INT and the arithmetic beside them fuse")
+  void floorAndCeilOfDoubleDecline() {
+    // The 128-bit baseline read them at 0.8 and 0.9 times the row path under LEGACY and 0.2 under
+    // ANSI, and floor of an INT at 4.4 times and more (VARKA-796): the rounding and the ANSI
+    // range guard are double-lane masks, which C2 does not lower at two 64-bit lanes.
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    String ansi = SQLConf.ANSI_ENABLED().key();
+    Option<String> varkaWas = varka.conf().getOption(ansi);
+    Option<String> offWas = off.conf().getOption(ansi);
+    try {
+      for (String mode : List.of("false", "true")) {
+        varka.conf().set(ansi, mode);
+        off.conf().set(ansi, mode);
+        for (String n : List.of("", "n")) {
+          String x = "x" + n;
+          String query = "SELECT floor(" + x + ") AS a, ceil(" + x + ") AS b, floor(days" + n
+              + ") AS c, " + x + " * 2.0D AS d FROM two_lane_checks";
+          String clue = "ansi=" + mode + ": " + query;
+          Dataset<Row> actual = varka.sql(query);
+          assertEquals(sorted(off.sql(query).collectAsList()), sorted(actual.collectAsList()),
+              clue);
+          SparkPlan plan = actual.queryExecution().executedPlan();
+          List<SparkPlan> projections = new ArrayList<>();
+          collectProjections(plan, projections);
+          assertEquals(1, projections.size(), clue + "\n" + plan.treeString());
+          SparkPlan node = projections.get(0);
+          PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
+              ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
+              .orElseThrow(() -> new AssertionError("no classification: " + clue));
+          assertEquals(Set.of(0, 1), partial.declines().keySet(), clue);
+          for (int declined = 0; declined <= 1; declined++) {
+            assertEquals(VarkaKernelPlan.TWO_LANE_FLOOR_CEIL_REASON,
+                partial.declines().get(declined).reason(), clue);
+          }
+          for (int fused = 2; fused <= 3; fused++) {
+            assertTrue(partial.specs().get(fused) instanceof VarkaOutputSpec.FusedOutput, clue);
+          }
+        }
       }
     } finally {
       putBack(varka, ansi, varkaWas);

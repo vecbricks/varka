@@ -22,6 +22,7 @@ import java.util.Map;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
+import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -86,7 +87,9 @@ import org.apache.spark.sql.internal.SQLConf;
  * {@code round(x, 2)}, {@code bround(x, 2)}, {@code truncate(x, 2)} and {@code round(x, 0)}
  * (346b), and {@code floor} and {@code ceil} over {@code x}, {@code xw} and {@code xwf} and
  * {@code factorial(k)} (344b), at both densities; {@code round(f, 1)} is unlisted until its
- * narrowing lands.
+ * narrowing lands. At two long lanes a session that declines two-lane checks unlists {@code
+ * floor} and {@code ceil} over {@code x}, {@code xw} and {@code xwf}, which then read the row
+ * path (VARKA-796).
  * A row that fuses a section lists it, so that its fusion cannot turn a baseline section into a
  * fused one unnoticed. A listed section must also run every batch as a kernel
  * ({@link VarkaSqlBenchmarkBase#requireKernel}).
@@ -266,9 +269,12 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * Every section, in the order they run: each null density, then each function, a function
    * timed in both modes LEGACY first, then the wide columns, {@code xw} under LEGACY and
    * {@code xwf} under ANSI; and after them row 346's sections at each density, so that the order
-   * of the sections the committed results already hold is unchanged.
+   * of the sections the committed results already hold is unchanged. A session that declines
+   * two-lane checks ({@code declinesTwoLane}) leaves {@code floor} and {@code ceil} of a
+   * {@code DOUBLE}, over {@code x}, {@code xw} and {@code xwf}, to the row path (VARKA-796), so
+   * those sections are unlisted there; {@code floor(i)} stays listed.
    */
-  static List<Section> sections() {
+  static List<Section> sections(boolean declinesTwoLane) {
     List<Section> out = new ArrayList<>();
     Map<String, String> legacy = Map.of(SQLConf.ANSI_ENABLED().key(), "false");
     Map<String, String> ansi = Map.of(SQLConf.ANSI_ENABLED().key(), "true");
@@ -285,8 +291,8 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
       out.add(new Section("DOUBLE rint(x)" + density, "SELECT rint(" + x + ")" + from,
           Map.of(), true, "DOUBLE", nullInputs, NullRule.INPUT, false));
       for (Form f : List.of(
-          new Form("DOUBLE floor(x)", "floor(" + x + ")", "BIGINT", true),
-          new Form("DOUBLE ceil(x)", "ceil(" + x + ")", "BIGINT", true),
+          new Form("DOUBLE floor(x)", "floor(" + x + ")", "BIGINT", !declinesTwoLane),
+          new Form("DOUBLE ceil(x)", "ceil(" + x + ")", "BIGINT", !declinesTwoLane),
           new Form("INT floor(i)", "floor(" + i + ")", "BIGINT", true),
           new Form("INT round(i, -2)", "round(" + i + ", -2)", "INT", true),
           new Form("INT bround(i, -2)", "bround(" + i + ", -2)", "INT", true),
@@ -309,13 +315,13 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
           new Form("DOUBLE floor(xw)", "floor(" + xw + ")", "BIGINT"),
           new Form("DOUBLE ceil(xw)", "ceil(" + xw + ")", "BIGINT"))) {
         out.add(new Section(f.title() + ", LEGACY" + density, "SELECT " + f.expr() + from,
-            legacy, true, f.resultType(), nullInputs, NullRule.INPUT, false));
+            legacy, !declinesTwoLane, f.resultType(), nullInputs, NullRule.INPUT, false));
       }
       for (Form f : List.of(
           new Form("DOUBLE floor(xwf)", "floor(" + xwf + ")", "BIGINT"),
           new Form("DOUBLE ceil(xwf)", "ceil(" + xwf + ")", "BIGINT"))) {
         out.add(new Section(f.title() + ", ANSI" + density, "SELECT " + f.expr() + from,
-            ansi, true, f.resultType(), nullInputs, NullRule.INPUT, false));
+            ansi, !declinesTwoLane, f.resultType(), nullInputs, NullRule.INPUT, false));
       }
     }
     for (boolean nullInputs : new boolean[] {false, true}) {
@@ -351,14 +357,18 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
         session.sql(tableSql(NUM_ROWS)).createOrReplaceTempView(VIEW);
         VarkaArrowSessions.cache(session, VIEW);
       }
-      for (Section s : sections()) {
+      // The two-lane refusal as the Varka session resolves it: floor and ceil of a DOUBLE decline
+      // at two long lanes and stay on the row path there (VARKA-796).
+      boolean declines = VarkaSessionEmit.of(varka.sessionState().conf())
+          .declineTwoLaneConditions();
+      for (Section s : sections(declines)) {
         // The check takes a fusion class since #1240; a row-path baseline lists no section as
         // fusing, so a section's class is NONE, and one a row marks as fusing is WHOLE.
         Fusion expected = s.fuses() ? Fusion.WHOLE : Fusion.NONE;
         withConf(varka, s.conf(),
             () -> requireBaseline(varka, s.title(), s.query(), expected, s.timesFallback()));
       }
-      for (Section s : sections()) {
+      for (Section s : sections(declines)) {
         section(s.title(), () -> withConf(baseline, s.conf(), () -> withConf(varka, s.conf(),
             () -> {
               VarkaBenchmark benchmark = benchmark(

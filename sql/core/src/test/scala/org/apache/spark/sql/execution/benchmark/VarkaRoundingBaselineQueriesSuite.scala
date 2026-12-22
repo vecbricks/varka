@@ -218,7 +218,7 @@ class VarkaRoundingBaselineQueriesSuite extends QueryTest with VarkaSharedSessio
       assert(fl.getLong(0) === rows / 1000 && fl.getLong(1) === rows / 8)
       assert(fl.getLong(2) > rows / 3 && fl.getLong(3) === rows / 10)
 
-      val sections = VarkaRoundingBaselineBenchmark.sections().asScala.toSeq
+      val sections = VarkaRoundingBaselineBenchmark.sections(false).asScala.toSeq
       assert(sections.size === 50, sections.map(_.title).mkString("sections:\n", "\n", ""))
       assert(sections.map(_.title).distinct.size === sections.size)
       for (s <- sections) {
@@ -252,12 +252,13 @@ class VarkaRoundingBaselineQueriesSuite extends QueryTest with VarkaSharedSessio
     // that lifts the benchmark's check cancels it. The listing holds with the two-lane condition
     // refusal (VARKA-503) off, as the shared sessions leave it, and on, as the benchmark's
     // 128-bit companion runs, since the refusal declines a filter's condition and every section
-    // here is a projection; both are checked.
+    // here is a projection; both are checked. Floor and ceil of a DOUBLE are the exception: the
+    // same refusal declines them (VARKA-796), so those sections are unlisted where it is on.
     assume(VarkaSqlBenchmarkBase.fuseCheck(),
       s"-D${VarkaSqlBenchmarkBase.FUSE_CHECK_PROPERTY}=false times the sections fused")
     withTable {
       forEachTwoLaneRefusal { declines =>
-        for (s <- VarkaRoundingBaselineBenchmark.sections().asScala) {
+        for (s <- VarkaRoundingBaselineBenchmark.sections(declines).asScala) {
           withClue(s"${s.title}, refusal $declines") {
             withSettings(s) {
               val fusion = if (s.fuses) Fusion.WHOLE else Fusion.NONE

@@ -123,9 +123,13 @@ public class VarkaFloatingBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * then row 346's sections at each density. The DOUBLE filters are {@code NONE} when the session
    * refuses their condition ({@code declinesLongConditions}), and the DOUBLE cast to BIGINT is
    * {@code WHOLE} where the session's emit level admits it ({@code fusesToBigint},
-   * {@code VarkaFloatingCastBaselineBenchmark.fusesToBigint}).
+   * {@code VarkaFloatingCastBaselineBenchmark.fusesToBigint}): at a named level, or at two long
+   * lanes, where it takes the scalar lanes (VARKA-796). Under ANSI ({@code ansi}) that cast
+   * carries a range guard of double-lane masks, which the same refusal declines, so it is
+   * {@code NONE} there, as {@code VarkaFloatingCastBaselineBenchmark} lists its ANSI cast.
    */
-  static List<Section> sections(boolean declinesLongConditions, boolean fusesToBigint) {
+  static List<Section> sections(boolean declinesLongConditions, boolean fusesToBigint,
+      boolean ansi) {
     List<Section> out = new ArrayList<>();
     String[][] types = {{"DOUBLE", "x", "y", "z", "BIGINT", "1.5D"},
         {"FLOAT", "f", "g", "h", "DOUBLE", "1.5F"}};
@@ -144,10 +148,11 @@ public class VarkaFloatingBaselineBenchmark extends VarkaSqlBenchmarkBase {
             "SELECT (" + x + " + " + y + ") * " + z + " - " + x + " AS a FROM varka_floating",
             Fusion.WHOLE));
         // The FLOAT to DOUBLE cast fuses (VARKA-343, part 343a3), and DOUBLE to BIGINT where the
-        // level admits D2L (part 343b2).
+        // level admits D2L (part 343b2) and no two-lane refusal declines its ANSI guard.
+        boolean bigint = fusesToBigint && !(ansi && declinesLongConditions);
         out.add(new Section(type + " cast to " + t[4] + ", " + density,
             "SELECT CAST(" + x + " AS " + t[4] + ") AS a FROM varka_floating",
-            "DOUBLE".equals(t[4]) || fusesToBigint ? Fusion.WHOLE : Fusion.NONE));
+            "DOUBLE".equals(t[4]) || bigint ? Fusion.WHOLE : Fusion.NONE));
         out.add(new Section(type + " choice, " + density,
             "SELECT CASE WHEN " + x + " < " + y + " THEN " + x + " ELSE " + y
                 + " END AS a FROM varka_floating", Fusion.WHOLE));
@@ -202,7 +207,8 @@ public class VarkaFloatingBaselineBenchmark extends VarkaSqlBenchmarkBase {
       // The two-lane refusal as the Varka session resolves it.
       VarkaSessionEmit emit = VarkaSessionEmit.of(varka.sessionState().conf());
       List<Section> sections = sections(emit.declineTwoLaneConditions(),
-          VarkaFloatingCastBaselineBenchmark.fusesToBigint(emit));
+          VarkaFloatingCastBaselineBenchmark.fusesToBigint(emit),
+          varka.sessionState().conf().ansiEnabled());
       for (Section s : sections) {
         requireBaseline(varka, s.title(), s.query(), s.fusion());
       }

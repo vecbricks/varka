@@ -24,6 +24,7 @@ import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
@@ -66,7 +67,8 @@ import org.apache.spark.sql.internal.SQLConf;
  * ({@link #fusesLongCasts}): a named level fuses them, as the 256-bit runners and the laptop
  * resolve, and the unnamed one declines them, as the 128-bit runners resolve. So is
  * {@code time_from_seconds(s)} (part 343b3), whose last step is a {@code DOUBLE} to {@code BIGINT}
- * conversion: {@code WHOLE} where {@link #fusesToBigint} holds. The ANSI {@code CAST(x AS INT)}
+ * conversion: {@code WHOLE} where {@link #fusesToBigint} holds and the session does not decline
+ * two-lane checks, which its guard is (VARKA-796). The ANSI casts to INT and BIGINT
  * of a {@code DOUBLE} is {@code NONE} where the session declines two-lane checks, as the same
  * refusal says ({@code declinesLongConditions}): its range guard is double-lane masks, which C2
  * does not lower at two 64-bit lanes, and it read 0.97 and 0.66 times the row path there
@@ -223,15 +225,15 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
 
   /**
    * Whether a session with these emit settings takes the bounded forms of {@code L2D} and
-   * {@code D2L} ({@code wideConversionForm=MAGIC}, the default since row 343's rule 4.4, below
-   * emit level 3): their guard declines a batch holding a value past {@code 2^51}, and this
-   * table's {@code l} and {@code w} reach past it in every batch, so the sections that cast them
-   * plan {@code WHOLE} and time the fallback (row 343, VARKA-343.md 10).
+   * {@code D2L} ({@code wideConversionForm} resolving to {@code MAGIC}, which the default does at
+   * every long lane count but two since row 343's rule 4.4, below emit level 3): their guard
+   * declines a batch holding a value past {@code 2^51}, and this table's {@code l} and {@code w}
+   * reach past it in every batch, so the sections that cast them plan {@code WHOLE} and time the
+   * fallback (row 343, VARKA-343.md 10). At two long lanes the default is the scalar lanes
+   * (VARKA-796), whole-range, so a {@code D2L} section fuses and runs its kernel.
    */
   static boolean takesBoundedForms(VarkaSessionEmit emit) {
-    VarkaEmitOptions options = VarkaColumnarToRowExec$.MODULE$.emitOptions(emit);
-    return options.convertsFallBack()
-        && options.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC;
+    return VarkaMatrixRuns.boundedForms(VarkaColumnarToRowExec$.MODULE$.emitOptions(emit));
   }
 
   /**
@@ -243,7 +245,9 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * {@code DOUBLE} cast to {@code BIGINT} and {@code time_from_seconds(s)} where it admits that
    * ({@link #fusesToBigint}); the casts to {@code INT} fuse at every level (VARKA-343, part
    * 343b2). A session that declines two-lane checks ({@code declinesLongConditions}) leaves the
-   * ANSI cast of a {@code DOUBLE} to {@code INT} to the row path (VARKA-798). Where the session
+   * ANSI cast of a {@code DOUBLE} to {@code INT} to the row path (VARKA-798), and so the ANSI cast
+   * to {@code BIGINT} and {@code time_from_seconds(s)}, whose guards are the same double-lane
+   * masks (VARKA-796). Where the session
    * takes the bounded forms ({@code boundedForms}, {@link #takesBoundedForms}) the
    * {@code BIGINT} to {@code DOUBLE} cast and the {@code try_cast} to {@code BIGINT} still plan
    * {@code WHOLE}, but
@@ -283,6 +287,17 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
       out.add(new Section("DOUBLE try_cast(w AS BIGINT)" + density,
           "SELECT try_cast(" + w + " AS BIGINT)" + from, Map.of(),
           fusesToBigint ? Fusion.WHOLE : Fusion.NONE, boundedCheck));
+      // The default form at two long lanes is the scalar lanes (VARKA-796), whole-range and with
+      // no window: these two are the sections that time it, beside the try_cast above. LEGACY
+      // casts w, whose NaN, infinities and values past the long saturate, and ANSI casts x,
+      // inside the long range, since Spark's ANSI cast raises on w; its guard is the range
+      // test of two double compares, whose masks 798 found slow at two lanes.
+      out.add(new Section("DOUBLE CAST(w AS BIGINT), LEGACY" + density,
+          "SELECT CAST(" + w + " AS BIGINT)" + from, legacy,
+          fusesToBigint ? Fusion.WHOLE : Fusion.NONE, boundedCheck));
+      out.add(new Section("DOUBLE CAST(x AS BIGINT), ANSI" + density,
+          "SELECT CAST(" + x + " AS BIGINT)" + from, ansi,
+          fusesToBigint && !declinesLongConditions ? Fusion.WHOLE : Fusion.NONE));
       out.add(new Section("DOUBLE CAST(x AS FLOAT)" + density,
           "SELECT CAST(" + x + " AS FLOAT)" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("DOUBLE filter coalesce(CAST(x AS BOOLEAN), false)" + density,
@@ -290,7 +305,7 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
           declinesLongConditions ? Fusion.NONE : Fusion.WHOLE));
       out.add(new Section("DOUBLE time_from_seconds(s)" + density,
           "SELECT time_from_seconds(" + s + ")" + from, time,
-          fusesToBigint ? Fusion.WHOLE : Fusion.NONE));
+          fusesToBigint && !declinesLongConditions ? Fusion.WHOLE : Fusion.NONE));
     }
     return out;
   }

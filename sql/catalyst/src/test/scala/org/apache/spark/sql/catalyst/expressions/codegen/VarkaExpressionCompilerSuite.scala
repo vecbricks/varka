@@ -3969,7 +3969,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
-  test("signum, the ANSI cast of a double to int and ym * x decline on a two-lane host") {
+  test("signum, the ANSI cast of a double to int, ym * x and time_from_seconds(x) decline on a " +
+      "two-lane host") {
     // The 128-bit baseline read signum at 0.2 times the row path, the ANSI cast of a DOUBLE to
     // an INT at 0.97 and 0.66 and ym * x at 0.69 and 0.58 (VARKA-798): each is built from
     // double-lane masks, which C2 does not lower at two 64-bit lanes. The forms no run timed keep
@@ -3999,6 +4000,50 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(!reasons(e, twoLane).contains(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON), e)
     }
     assert(reasons(Cast(x, IntegerType, None, EvalMode.LEGACY), twoLane).isEmpty)
+    // time_from_seconds over a DOUBLE or a FLOAT, widened first: its guard on the product is the
+    // same masks, and over a DOUBLE it read 0.84 and 0.53 times the row path at 128 bits
+    // (VARKA-796).
+    for (arg <- Seq(x, f)) {
+      val seconds = org.apache.spark.sql.catalyst.expressions.TimeFromSeconds(arg)
+      assert(reasons(seconds, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON),
+        arg)
+      assert(reasons(seconds, VarkaAdmission.NO_HOST_REFUSAL).forall(
+        _ != VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON), arg)
+    }
+  }
+
+  test("floor and ceil of a floating value decline on a two-lane host, in both modes, and " +
+      "fuse where the host has lanes") {
+    // The 128-bit baseline read floor and ceil of a DOUBLE to BIGINT at 0.8 and 0.9 times the row
+    // path under LEGACY and 0.2 under ANSI (VARKA-796): the rint arm's compares and blends, and
+    // under ANSI the range guard, are double-lane masks, which C2 does not lower at two 64-bit
+    // lanes. A FLOAT is widened to the double lane first, so it takes the same decline. The
+    // INT form, which widens to the long lane and read 4.4 to 7.2 times the row path, and the
+    // BIGINT form, keep fusing; so does rint, which the bar does not name.
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    val x = AttributeReference("x", DoubleType)()
+    val f = AttributeReference("f", FloatType)()
+    val output: Seq[Attribute] = withLong ++ Seq(x, f)
+    def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), output, VarkaEmitOptions.DEFAULTS,
+        admission).asScala.values.map(_.reason).toSeq
+    // The analyzer casts a FLOAT operand to DOUBLE; the bare FLOAT is the form before it.
+    val floating = Seq(x, Cast(f, DoubleType), f, Add(x, Literal(1.0D)))
+    for (arg <- floating; failOnError <- Seq(false, true);
+        e <- Seq(Floor(arg, failOnError), Ceil(arg, failOnError))) {
+      assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_FLOOR_CEIL_REASON), e)
+      assert(!reasons(e, VarkaAdmission.NO_HOST_REFUSAL)
+        .contains(VarkaKernelPlan.TWO_LANE_FLOOR_CEIL_REASON), e)
+    }
+    // Where the host has lanes a DOUBLE fuses whole, in both modes.
+    for (failOnError <- Seq(false, true); e <- Seq(Floor(x, failOnError), Ceil(x, failOnError))) {
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+    val kept = Seq(Floor(Cast(i, DoubleType), false), Ceil(Cast(i, DoubleType), true),
+      Floor(l, false), Ceil(l, true), Rint(x))
+    for (e <- kept) {
+      assert(reasons(e, twoLane).isEmpty, e)
+    }
   }
 
   test("dt / x and dt * x decline at emit level 3 on a two-lane host, fuse where it has lanes") {

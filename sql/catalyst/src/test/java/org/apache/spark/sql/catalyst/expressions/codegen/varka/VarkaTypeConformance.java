@@ -195,9 +195,7 @@ public abstract class VarkaTypeConformance {
    * where the cast has no window.
    */
   protected static long[] windowCastValues(String to, boolean single) {
-    if (!to.equals("bigint") || !VarkaMatrixRuns.BASE.convertsFallBack()
-        || VarkaMatrixRuns.BASE.wideConversionForm()
-            != VarkaEmitOptions.WideConversionForm.MAGIC) {
+    if (!to.equals("bigint") || !VarkaMatrixRuns.boundedForms(VarkaMatrixRuns.BASE)) {
       return null;
     }
     double w = single ? (float) VarkaConversionLowering.MAGIC_WINDOW
@@ -1328,13 +1326,16 @@ public abstract class VarkaTypeConformance {
       // the kernel plan refuses it (VarkaKernelPlan.conversionRefusal); there it is owed,
       // whatever the register says (VARKA-350's decimal arm, 350b1). The reverse, a FLOAT or
       // DOUBLE to BIGINT, is the same: it fuses at the credit level, AVX2's included (343b2b),
-      // and declines at the unknown one, which may be a host's without AVX512DQ.
+      // and declines at the unknown one, which may be a host's without AVX512DQ, except where
+      // the form is the scalar lanes, which the default takes at two long lanes (VARKA-796).
       boolean floating = target.equals(DataTypes.FloatType) || target.equals(DataTypes.DoubleType);
       boolean fromFloating = source.equals(DataTypes.FloatType)
           || source.equals(DataTypes.DoubleType);
+      boolean scalarLanes = fromFloating && target.equals(DataTypes.LongType)
+          && VarkaMatrixRuns.scalarToLong(VarkaMatrixRuns.BASE);
       if (((source.equals(DataTypes.LongType) || source instanceof DecimalType) && floating
               || fromFloating && target.equals(DataTypes.LongType))
-          && VarkaMatrixRuns.BASE.levelUnknown()) {
+          && VarkaMatrixRuns.BASE.levelUnknown() && !scalarLanes) {
         return false;
       }
       return answer.equals("fused");
