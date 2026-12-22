@@ -6870,3 +6870,19 @@ interval division's lost `== SQL ==` block, went to milestone 9's row 103.
 
 Done when each is closed as its `m8/PLAN.md` 11 entry says, or withdrawn with its reason.
 
+
+### Item 157. Three rounding forms that lose at two 64-bit lanes on master (22 December 2026)
+
+By the owner's answer 2(a) of 22 December 2026. Row 796's control run,
+`VarkaRoundingBaselineBenchmark` on master `06488708b11` on an EPYC 7763 at
+`-XX:MaxVectorSize=16` (`benchmark.yml` run 50945493884, attempt 5), read three fused forms below
+the row path that row 796's bar did not cover. The run on #2295's head (50897198784) read them
+alike (`round(l, -3)` 0.8 dense there), so none comes from that part:
+
+* **`factorial(k)` of an INT**: 0.1 times the row path, dense and with one row in ten null.
+* **ANSI `round(l, -3)` of a BIGINT**: 0.9 times dense, 0.6 with nulls.
+* **`rint(x)` of a DOUBLE**: 0.9 times dense, 1.0 with nulls.
+
+Done when each is diagnosed at two lanes (which mask or call falls back) and either declined there
+by `declinesTwoLaneChecks`, as row 796 did for floor and ceiling, or made no slower than the row
+path, with a committed 128-bit run that shows it.

@@ -859,3 +859,13 @@ Also settled that evening: no feature release of Spark newer than 4.3.0 is in th
 (read 21 December 2026), so the README's stock comparison stands; and row 798's 128-bit run on an
 EPYC 9V45 after #2299 was dispatched.
 
+
+### 14.8 The owner's answers, 22 December 2026, morning
+
+1. (a) A Build whose only red job is `pyspark-mllib, pyspark-ml, pyspark-ml-connect,
+   pyspark-pipelines`, failing on `torch.jit.script` (gone in torch 2.16), counts green for a pull
+   request that changes no PySpark code, this one and #2314 included. Apache Spark's fixes
+   (`bf0248fd763`, a torch pin, and `4686215eefb`) come with the next sync of master.
+2. (a) Three rounding forms that read below the row path at two 64-bit lanes on master, outside
+   row 796's bar (`factorial` 0.1 times, ANSI `round(l, -3)` 0.9 and 0.6, dense `rint` 0.9; run
+   50945493884), move to milestone 10 as `m10/SCOPE.md` item 157.
