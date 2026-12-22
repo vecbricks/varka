@@ -6886,3 +6886,11 @@ alike (`round(l, -3)` 0.8 dense there), so none comes from that part:
 Done when each is diagnosed at two lanes (which mask or call falls back) and either declined there
 by `declinesTwoLaneChecks`, as row 796 did for floor and ceiling, or made no slower than the row
 path, with a committed 128-bit run that shows it.
+
+The run is committed as
+`sql/core/benchmarks/VarkaRoundingBaselineBenchmark-jdk25-runner-epyc7763-128bit-2-*`. Its other
+sections under the row path are not this item's: `round(x, 2)`, `bround(x, 2)` and
+`truncate(x, 2)` of a DOUBLE (0.8, 0.6 and 0.9 dense, 0.6, 0.5 and 0.7 with nulls) are row 800's,
+in item 131. `truncate(l, -3)` of a BIGINT with nulls reads 0.8 under LEGACY and 0.9 under ANSI
+(both 0.9 in run 50920388300, #2295's last head), at the edge of the 10% noise bar: this item's
+run reads it again, and it joins the item if it stays under 0.9.
