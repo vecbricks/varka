@@ -5,12 +5,12 @@ One section per milestone, newest first, written at each milestone's close by it
 the plan that records it row by row, and the posts that published it. Tags `varka-m<n>` mark the
 commit that closed each milestone from 6 on.
 
-## Milestone 8: every numeric and temporal type (14 October to [CLOSE: date] 2026)
+## Milestone 8: every numeric and temporal type (14 October to 22 December 2026)
 
 Tag `varka-m8`. Plan: [`sql/varka/plans/m8/PLAN.md`](sql/varka/plans/m8/PLAN.md),
-370 task rows on 21 December 2026: 240 done, 49 moved to milestone 9, 73 moved to milestone 10, 2
-withdrawn, and the close with the rows it waits on ([CLOSE: recount with
-`dev/varka_plan_rows.py table m8` on the tag's commit]).
+371 task rows at the close, 22 December 2026: 245 done, 49 moved to milestone 9, 74 moved to
+milestone 10, 2 withdrawn, and row 355, the milestone's post, started: merged as a draft and
+published after the tag (`dev/varka_plan_rows.py table m8` on the close's commit).
 
 * **Seven new types, in eight representations.** `BOOLEAN`, `TINYINT`, `SMALLINT`, `FLOAT`,
   `DOUBLE`, `TIMESTAMP_NTZ` and `DECIMAL` up to precision 38, as an unscaled long to 18 digits
@@ -21,7 +21,8 @@ withdrawn, and the close with the rows it waits on ([CLOSE: recount with
 * **A census that counts.** Of 180 in-scope entries of `m8/census.tsv`, 131 are fused for every
   type they admit and 696 of 877 entry-and-type pairs are fused, against 65 and 533 when it was
   first read on 20 November and the targets of 120 and 658 (`dev/varka_census.py --summary` on
-  master `08ba0b7d28f`, 21 December 2026; [CLOSE: rerun on the tag's commit]). Every unfused
+  master `08ba0b7d28f`, 21 December 2026, and unchanged on `7dc6367edfd`, the close's base, 22
+  December 2026). Every unfused
   pair carries its reason and a row of milestone 9 or `m10/SCOPE.md`. The users' support table
   in `docs/sql-varka.md` is generated from the census.
 * **The cast matrix.** 80 of the 106 legal pairs are fused at least in part under LEGACY, ANSI
@@ -52,17 +53,19 @@ withdrawn, and the close with the rows it waits on ([CLOSE: recount with
 * **CI cost cut.** An option matrix scoped to what a change reaches, a terminal verdict for the
   matrix run, superseded runs cancelled, and the benchmark runner retried on the wrong CPU
   (rows 792, 722, 745 and 591).
-* **[CLOSE: n] posts.** [Your sin() depends on your JDK and your instruction set](https://vecbricks.github.io/your-sin-depends-on-your-jdk/)
+* **Three posts.** [Your sin() depends on your JDK and your instruction set](https://vecbricks.github.io/your-sin-depends-on-your-jdk/)
   (9 November), [Eight lanes at once: where a fused math port wins](https://vecbricks.github.io/eight-lanes-at-once/)
   (11 December), [Faster Spark math with the same answers](https://vecbricks.github.io/faster-spark-math-same-answers/)
-  (21 December), and the milestone's own, *One engine, every number* [CLOSE: row 355's address and
-  date, or the owner's word that it follows the tag].
+  (21 December). The milestone's own, *One engine, every number*, merged as a draft (#2303) and
+  is published after the tag, by the owner's word of 22 December 2026.
 * **What moved.** Forty-nine rows to milestone 9 (the carried intervals and the rest of the
-  temporal types, `m9/PLAN.md` 3.2); seventy-three to `m10/SCOPE.md`, most by the dispositions of
+  temporal types, `m9/PLAN.md` 3.2); seventy-four to `m10/SCOPE.md`, most by the dispositions of
   20 December 2026 (item 151, with items 140, 142, 148 and 150 for the earlier moves of 27
   November, 14, 16 and 19 December, and item 154 for the decimal rows 351, 364 and 366, the
-  128-bit casts and the decimal functions, moved on from milestone 9 on 21 December)
-  [CLOSE: recount; add what the last pull requests move].
+  128-bit casts and the decimal functions, moved on from milestone 9 on 21 December). The last
+  pull requests moved no row: row 798's mask-free kernels joined item 131, and row 796's 128-bit
+  default-arm run is item 158. Row 180, the promotion cadence, moved on at the close, as at
+  milestone 7's.
 
 ## Milestone 7: trust and maintainability (2 to 18 October 2026)
 

@@ -6900,3 +6900,15 @@ sections under the row path are not this item's: `round(x, 2)`, `bround(x, 2)` a
 in item 131. `truncate(l, -3)` of a BIGINT with nulls reads 0.8 under LEGACY and 0.9 under ANSI
 (both 0.9 in run 50920388300, #2295's last head), at the edge of the 10% noise bar: this item's
 run reads it again, and it joins the item if it stays under 0.9.
+
+### Item 158. Row 796's default arm at 128 bits (22 December 2026)
+
+By the owner's answer 1(a) of 22 December 2026 (`m8/VARKA-354.md` 14.9). `m8/VARKA-796.md` 10.6
+item 1 times the `AUTO` arm of `VarkaWideConversionBenchmark`, section "a double cast to bigint by
+the AVX2 forms", on an EPYC 7763. Its 256-bit half is committed
+(`sql/catalyst/benchmarks/VarkaWideConversionBenchmark-jdk25-runner-epyc7763-796b-*`, run
+51051925172): the default reads within 1 per cent of the truncated magic on every rung. Its 128-bit
+half (`-XX:MaxVectorSize=16`, run 51051886326 on master `7502a7228da`) drew no EPYC 7763 in six
+attempts. **Done when** a 128-bit run on an EPYC 7763 is committed and the default reads within 5
+per cent of `scalar lanes` (796a: 1584.7, 1538.8 and 1249.2 M rows/s) on every rung and past 2^51,
+or the gap is diagnosed and fixed.
