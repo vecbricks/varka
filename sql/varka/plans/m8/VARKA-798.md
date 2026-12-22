@@ -528,3 +528,19 @@ Files: `results/VARKA-798/` (`two-lane-intrinsics-by-form.txt`, `laptop-rates-tw
 compares and blends C2 does not lower there). The same run's other sections: `signum(x)` and
 `ym * x` 1.0X (declined), `DOUBLE x / y, ANSI` 1.8X dense and 1.0X with nulls; nothing else is
 under 1.0X. The 128-bit rerun after this part should read `dt * x` `NONE`, about 1.0X.
+
+22 December 2026, the rerun after 798c: `VarkaFloatingArithmeticBaselineBenchmark` at 128 bits on
+the EPYC 9V45, `benchmark.yml` run 50925939908 (#2314's head `44b1470417e`,
+`-XX:MaxVectorSize=16`), committed as
+`sql/core/benchmarks/VarkaFloatingArithmeticBaselineBenchmark-jdk25-runner-epyc9v45-128bit-3-*`,
+reads both declined interval forms at the row path, best times in ms, Varka on:
+
+| section | no nulls | one in ten null |
+| :--- | ---: | ---: |
+| `dt / x` | 67, 1.0X | 66, 1.0X |
+| `dt * x` | 65, 1.0X | 63, 1.0X |
+
+798c merged as #2314 (`7502a7228da`). The row closes in milestone 8 on 798a, 798b and 798c, each
+with its 128-bit run; the mask-free kernels of section 8 (`signum`'s long-lane form, the zero
+test of `x / y`, the min/max range guard) are not built and join `m10/SCOPE.md` item 131 beside row
+800, by the owner's answer of 20 December 2026 (`VARKA-354.md` 13).
