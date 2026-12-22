@@ -8,9 +8,10 @@ commit that closed each milestone from 6 on.
 ## Milestone 8: every numeric and temporal type (14 October to 22 December 2026)
 
 Tag `varka-m8`. Plan: [`sql/varka/plans/m8/PLAN.md`](sql/varka/plans/m8/PLAN.md),
-371 task rows at the close, 22 December 2026: 245 done, 49 moved to milestone 9, 74 moved to
+371 task rows at the close, 22 December 2026: 245 done, 9 moved to milestone 9, 114 moved to
 milestone 10, 2 withdrawn, and row 355, the milestone's post, started: merged as a draft and
-published after the tag (`dev/varka_plan_rows.py table m8` on the close's commit).
+published after the tag (`dev/varka_plan_rows.py table m8` on the close's commit, each move counted
+where its cited item sends it).
 
 * **Seven new types, in eight representations.** `BOOLEAN`, `TINYINT`, `SMALLINT`, `FLOAT`,
   `DOUBLE`, `TIMESTAMP_NTZ` and `DECIMAL` up to precision 38, as an unscaled long to 18 digits
@@ -58,10 +59,12 @@ published after the tag (`dev/varka_plan_rows.py table m8` on the close's commit
   (11 December), [Faster Spark math with the same answers](https://vecbricks.github.io/faster-spark-math-same-answers/)
   (21 December). The milestone's own, *One engine, every number*, merged as a draft (#2303) and
   is published after the tag, by the owner's word of 22 December 2026.
-* **What moved.** Forty-nine rows to milestone 9 (the carried intervals and the rest of the
-  temporal types, `m9/PLAN.md` 3.2); seventy-four to `m10/SCOPE.md`, most by the dispositions of
-  20 December 2026 (item 151, with items 140, 142, 148 and 150 for the earlier moves of 27
-  November, 14, 16 and 19 December, and item 154 for the decimal rows 351, 364 and 366, the
+* **What moved.** Nine rows to milestone 9 (the carried integral division and interval rows and
+  the rest of the temporal types, `m9/PLAN.md` 3.2); 114 to `m10/SCOPE.md`: forty by the review of
+  23 November 2026 (item 138; their cells read **Moved to milestone 9**, a slip of that day's
+  edit, though the item and every cited plan are milestone 10's), most of the rest by the
+  dispositions of 20 December 2026 (item 151, with items 140, 142, 148 and 150 for the moves of
+  27 November, 14, 16 and 19 December, and item 154 for the decimal rows 351, 364 and 366, the
   128-bit casts and the decimal functions, moved on from milestone 9 on 21 December). The last
   pull requests moved no row: row 798's mask-free kernels joined item 131, and row 796's 128-bit
   default-arm run is item 158. Row 180, the promotion cadence, moved on at the close, as at
