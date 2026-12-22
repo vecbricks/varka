@@ -430,3 +430,8 @@ owed mark for the owner (section 10).
 The post is published with the census share per type and family and the proofs behind it - the
 sweeps, the SMT proofs, the sampled arms and the fuzzers, each declined case named - every number
 from a committed file, every item of section 6 delivered, and row 355 records its address.
+
+*22 December 2026, the owner's word:* the post's "How these were measured" is cut to one paragraph
+that links to `results/VARKA-355-post-measurements.md`, which holds the section's former text with
+each file and run linked, as the haversine post's `results/VARKA-782-haversine-post-measurements.md`
+does.
