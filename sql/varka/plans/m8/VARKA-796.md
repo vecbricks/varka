@@ -695,9 +695,23 @@ move to milestone 10 by the owner's answer 2(a) of 22 December 2026, recorded by
 (#2313: `VARKA-354.md` 14.8 and `m10/SCOPE.md` item 157); `round`, `bround` and `truncate` of a
 `DOUBLE` at scale 2 are row 800's; and `truncate(l, -3)` of a `BIGINT` with nulls, 0.8X under
 LEGACY and 0.9X under ANSI here and 0.9X in both on the rerun, at the edge of the 10% noise bar,
-is read again by item 157's run and joins it if it stays under 0.9X. Still unread: 10.6 item 1, the `AUTO` arm of `VarkaWideConversionBenchmark` at 128 and
-256 bits, dispatched on master `7502a7228da` (runs 51051886326 and 51051925172, waiting for an
-EPYC 7763 through the CPU retry).
+is read again by item 157's run and joins it if it stays under 0.9X.
+
+**Item 1, the default arm (22 December 2026).** `VarkaWideConversionBenchmark` on master
+`7502a7228da` on the 7763. At 256 bits, `benchmark.yml` run 51051925172 (attempt 4), committed as
+`sql/catalyst/benchmarks/VarkaWideConversionBenchmark-jdk25-runner-epyc7763-796b-*`, the section
+"a double cast to bigint by the AVX2 forms" reads, in M rows/s:
+
+| arm | L2 | L3 | past L3 |
+| :--- | ---: | ---: | ---: |
+| the truncated magic | 1807.2 | 1681.4 | 1283.5 |
+| the default (`AUTO`) | 1803.2 | 1673.0 | 1288.7 |
+| scalar lanes | 1043.0 | 975.5 | 890.1 |
+
+The default is within 1 per cent of the magic on every rung, inside the 5 per cent bar: `AUTO`
+resolves to the magic at 256 bits, the no-regression control. The 128-bit half (run 51051886326)
+is still waiting for an EPYC 7763 through the CPU retry; by the owner's answer 1(a) of
+22 December 2026 the close commits it if it has run, or names it as left in milestone 10.
 
 **Adapted from the sheet.**
 - The ANSI benchmark section casts `x`, not `w`: Spark's ANSI cast raises on `w`'s NaN, infinities
