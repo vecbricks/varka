@@ -148,7 +148,8 @@ The haversine distance, a query that mixes most of the families above, has its o
 
 Every number comes from a committed file. The census is regenerated from Spark's function
 registry, and the build fails when it is stale; the cast matrix and its proofs are committed beside
-it. Every timing is a results file of a GitHub-hosted runner (AMD EPYC 7763 or 9V45, JDK 25, one
-core), against stock Spark 4.3.0 or the same build's row path. The files, runs and commits behind
+it, and both are read on master `6ba300c880a`, the census freeze. Every timing is a results file of
+a GitHub-hosted runner (AMD EPYC 7763 or 9V45, JDK 25, one core), against stock Spark 4.3.0, the
+same build's row path, or, for the math ports, Varka's own per-lane call. The files, runs and commits behind
 each figure, the caveats, and the reading on floating point are on
 [one page in the Varka repository](https://github.com/vecbricks/varka/blob/master/sql/varka/plans/m8/results/VARKA-355-post-measurements.md).
