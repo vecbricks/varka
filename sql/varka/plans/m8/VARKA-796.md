@@ -686,13 +686,16 @@ the decline does not touch; they no longer describe a default two-lane session's
 `-XX:MaxVectorSize=16`), committed as
 `sql/core/benchmarks/VarkaRoundingBaselineBenchmark-jdk25-runner-epyc7763-128bit-796b-2-*`, reads
 every `DOUBLE` floor and ceil section at 1.0X in both modes and at both densities, over `x`, `xw`
-and `xwf` (best times 76 to 82 ms on both arms), as predicted: the declined form is the row path.
+and `xwf` (best times 76 to 83 ms on both arms), as predicted: the declined form is the row path.
 `INT floor(i)` keeps fusing at 4.5X and 5.2X dense, 6.5X and 7.2X with nulls. #2295 merged
 (`6ba300c880a`). A control run on master before it (`06488708b11`, run 50945493884, committed as
 `...-128bit-2-*`) reads the same sections at 0.6X to 0.7X under LEGACY and 0.2X under ANSI. Its
 other sections under the row path predate this row: `factorial`, ANSI `round(l, -3)` and `rint`
-move to milestone 10 by the owner's answer 2(a) of 22 December 2026 (the close's new item), and
-`round`, `bround` and `truncate` of a `DOUBLE` at scale 2 are row 800's. Still unread: 10.6 item 1, the `AUTO` arm of `VarkaWideConversionBenchmark` at 128 and
+move to milestone 10 by the owner's answer 2(a) of 22 December 2026, recorded by the close
+(#2313: `VARKA-354.md` 14.8 and `m10/SCOPE.md` item 157); `round`, `bround` and `truncate` of a
+`DOUBLE` at scale 2 are row 800's; and `truncate(l, -3)` of a `BIGINT` with nulls, 0.8X under
+LEGACY and 0.9X under ANSI here and 0.9X in both on the rerun, at the edge of the 10% noise bar,
+is read again by item 157's run and joins it if it stays under 0.9X. Still unread: 10.6 item 1, the `AUTO` arm of `VarkaWideConversionBenchmark` at 128 and
 256 bits, dispatched on master `7502a7228da` (runs 51051886326 and 51051925172, waiting for an
 EPYC 7763 through the CPU retry).
 
