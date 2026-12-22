@@ -71,7 +71,8 @@ proof kind.
 
 *Figure 4. The 169 ordered pairs of the thirteen types. Each of the 106 legal casts is outlined by
 how it is held to Spark: every input tried (sources of 32 bits or fewer), the integer rule proved
-by an SMT solver (wider sources), or sampled and fuzzed. A circle marks a cast that fuses today.*
+by an SMT solver (wider sources), or sampled and fuzzed. A circle marks a cast that fuses in every
+form, a small circle one that fuses in some of its forms.*
 
 **Exhaustion** covers 62, every cast from a type of 32 bits or fewer. Every input, all four billion
 of them for a 32-bit source, goes through the kernel and through Spark, and the answers are

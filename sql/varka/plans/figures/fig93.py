@@ -90,7 +90,8 @@ r.text(40, 44, "Every cast between the thirteen types", size=32)
 r.text(
     40,
     80,
-    "%d legal casts, each held to Spark one way; %d of them fuse today" % (legal, fused),
+    "%d legal casts, each held to Spark one way; %d of them fuse, at least in part"
+    % (legal, fused),
     size=18,
     color=GREY,
 )
@@ -121,7 +122,7 @@ for p in ("exhaustion", "SMT", "sampled"):
 y += 16
 part = sum(1 for c in cells.values() if c["fused_today"] and c["fused_forms"] != "all")
 r.ellipse(lx + 13, y + 13, 12, 12, color=STROKE_DARK, width=1.6)
-r.text(lx + 40, y + 19, "fuses today: %d" % (fused - part), size=18)
+r.text(lx + 40, y + 19, "fuses in every form: %d" % (fused - part), size=18)
 y += 42
 r.ellipse(lx + 13, y + 13, 6, 6, color=STROKE_DARK, width=1.6)
 r.text(lx + 40, y + 19, "fuses in some forms: %d" % part, size=18)
