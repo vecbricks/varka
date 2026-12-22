@@ -6084,6 +6084,12 @@ cost-model work after row 335a, so a scope item rather than a row. **Done when**
 decline is the cost model's prediction, it reproduces #1262's decisions on its measured cases, and
 a new refused rule needs a record field and a measurement, not a new decline.
 
+Row 798's mask-free kernels join this item (22 December 2026, when the row closed, by the owner's
+answer of 20 December 2026, `m8/VARKA-354.md` 13): `signum`'s long-lane form, the zero-divisor
+test of `x / y` and the lane-wise min/max range guard of the ANSI casts and `ym * x`
+(`m8/VARKA-798.md` 3, 6 and 8). Each replaces its two-lane decline only when its 128-bit run beats
+the row path, by row 798's bars.
+
 *Added 11 November 2026 by the owner's word, widened from the two-lane case.* The two-lane decline
 has become a family of rules, one per row: row 503's for long-driven filter conditions, row 596's
 for a decimal comparison produced as a value (#1478, open), row 597's for every decimal reader, and

@@ -1,0 +1,103 @@
+================================================================================================
+a bigint cast to double and float by the AVX2 forms
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+16384 rows - every arm in L2:                     Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------
+cast(l AS double), the XOR split                              0              0           0       4926.0           0.2       1.0X
+cast(l AS double), 343b1's split                              0              0           0       3108.9           0.3       0.6X
+cast(l AS double), the bounded magic                          0              0           0       5310.9           0.2       1.1X
+cast(l AS float), round to odd                                0              0           0       1609.6           0.6       0.3X
+cast(l AS float), round to odd by 343b1's shifts              0              0           0       1326.2           0.8       0.3X
+cast(l AS float), windowed                                    0              0           0       2989.8           0.3       0.6X
+cast(l AS float), scalar lanes                                0              0           0       1121.7           0.9       0.2X
+cast(l AS double), a scalar loop                              0              0           0       2274.6           0.4       0.5X
+cast(l AS float), a scalar loop                               0              0           0       2271.5           0.4       0.5X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+262144 rows - every arm in L3:                    Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------
+cast(l AS double), the XOR split                              0              0           0       4208.8           0.2       1.0X
+cast(l AS double), 343b1's split                              0              0           0       2549.5           0.4       0.6X
+cast(l AS double), the bounded magic                          0              0           0       3734.7           0.3       0.9X
+cast(l AS float), round to odd                                0              0           0       1615.7           0.6       0.4X
+cast(l AS float), round to odd by 343b1's shifts              0              0           0       1330.9           0.8       0.3X
+cast(l AS float), windowed                                    0              0           0       3023.5           0.3       0.7X
+cast(l AS float), scalar lanes                                0              0           0       1131.2           0.9       0.3X
+cast(l AS double), a scalar loop                              0              0           0       2064.8           0.5       0.5X
+cast(l AS float), a scalar loop                               0              0           0       2258.2           0.4       0.5X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+8388608 rows - every arm past L3:                 Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------
+cast(l AS double), the XOR split                              6              6           0       1493.0           0.7       1.0X
+cast(l AS double), 343b1's split                              6              7           0       1388.9           0.7       0.9X
+cast(l AS double), the bounded magic                          6              6           0       1504.3           0.7       1.0X
+cast(l AS float), round to odd                                6              6           0       1431.8           0.7       1.0X
+cast(l AS float), round to odd by 343b1's shifts              7              7           0       1222.4           0.8       0.8X
+cast(l AS float), windowed                                    4              5           0       1946.7           0.5       1.3X
+cast(l AS float), scalar lanes                                8              8           0       1056.4           0.9       0.7X
+cast(l AS double), a scalar loop                              7              7           0       1289.8           0.8       0.9X
+cast(l AS float), a scalar loop                               5              5           0       1790.5           0.6       1.2X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+16384 rows - in L2, every value past 2^51:        Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------
+cast(l AS double), the XOR split                              0              0           0       5142.5           0.2       1.0X
+cast(l AS double), 343b1's split                              0              0           0       2925.2           0.3       0.6X
+cast(l AS float), round to odd                                0              0           0       1611.2           0.6       0.3X
+cast(l AS float), round to odd by 343b1's shifts              0              0           0       1326.3           0.8       0.3X
+cast(l AS float), windowed                                    0              0           0       1213.2           0.8       0.2X
+cast(l AS float), scalar lanes                                0              0           0       1121.7           0.9       0.2X
+cast(l AS double), a scalar loop                              0              0           0       2571.7           0.4       0.5X
+cast(l AS float), a scalar loop                               0              0           0       2274.6           0.4       0.4X
+
+
+================================================================================================
+a double cast to bigint by the AVX2 forms
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+16384 rows - every arm in L2:             Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+cast(x AS bigint), the assembly                       0              0           0       1017.6           1.0       1.0X
+cast(x AS bigint), the truncated magic                0              0           0       1807.2           0.6       1.8X
+cast(x AS bigint), scalar lanes                       0              0           0       1043.0           1.0       1.0X
+cast(x AS bigint), the default (AUTO)                 0              0           0       1803.2           0.6       1.8X
+cast(x AS bigint), a scalar loop                      0              0           0       2277.8           0.4       2.2X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+262144 rows - every arm in L3:            Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+cast(x AS bigint), the assembly                       0              0           0        973.6           1.0       1.0X
+cast(x AS bigint), the truncated magic                0              0           0       1681.4           0.6       1.7X
+cast(x AS bigint), scalar lanes                       0              0           0        975.5           1.0       1.0X
+cast(x AS bigint), the default (AUTO)                 0              0           0       1673.0           0.6       1.7X
+cast(x AS bigint), a scalar loop                      0              0           0       2039.6           0.5       2.1X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+8388608 rows - every arm past L3:         Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+cast(x AS bigint), the assembly                      10             10           1        859.0           1.2       1.0X
+cast(x AS bigint), the truncated magic                7              7           0       1283.5           0.8       1.5X
+cast(x AS bigint), scalar lanes                       9             10           0        890.1           1.1       1.0X
+cast(x AS bigint), the default (AUTO)                 7              7           0       1288.7           0.8       1.5X
+cast(x AS bigint), a scalar loop                      6              7           0       1380.9           0.7       1.6X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+16384 rows - in L2, every value past 2^51:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------
+cast(x AS bigint), the assembly                        0              0           0       1027.9           1.0       1.0X
+cast(x AS bigint), scalar lanes                        0              0           0       1033.7           1.0       1.0X
+cast(x AS bigint), a scalar loop                       0              0           0       2198.0           0.5       2.1X
+
+

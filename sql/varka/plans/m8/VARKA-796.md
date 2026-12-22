@@ -681,6 +681,38 @@ does not decline two-lane checks. A 128-bit rerun on the new head is owed; it sh
 form once ran at the row path's speed. Section 10.5's rows 3 and 5 hold as written for the emitter, which
 the decline does not touch; they no longer describe a default two-lane session's kernel.
 
+**The rerun after the decline (22 December 2026).** The same benchmark at 128 bits on the 7763,
+`benchmark.yml` run 50920388300 (the pull request's last head `4888ce0592f`,
+`-XX:MaxVectorSize=16`), committed as
+`sql/core/benchmarks/VarkaRoundingBaselineBenchmark-jdk25-runner-epyc7763-128bit-796b-2-*`, reads
+every `DOUBLE` floor and ceil section at 1.0X in both modes and at both densities, over `x`, `xw`
+and `xwf` (best times 76 to 83 ms on both arms), as predicted: the declined form is the row path.
+`INT floor(i)` keeps fusing at 4.5X and 5.2X dense, 6.5X and 7.2X with nulls. #2295 merged
+(`6ba300c880a`). A control run on master before it (`06488708b11`, run 50945493884, committed as
+`...-128bit-2-*`) reads the same sections at 0.6X to 0.7X under LEGACY and 0.2X under ANSI. Its
+other sections under the row path predate this row: `factorial`, ANSI `round(l, -3)` and `rint`
+move to milestone 10 by the owner's answer 2(a) of 22 December 2026, recorded by the close
+(#2313: `VARKA-354.md` 14.8 and `m10/SCOPE.md` item 157); `round`, `bround` and `truncate` of a
+`DOUBLE` at scale 2 are row 800's; and `truncate(l, -3)` of a `BIGINT` with nulls, 0.8X under
+LEGACY and 0.9X under ANSI here and 0.9X in both on the rerun, at the edge of the 10% noise bar,
+is read again by item 157's run and joins it if it stays under 0.9X.
+
+**Item 1, the default arm (22 December 2026).** `VarkaWideConversionBenchmark` on master
+`7502a7228da` on the 7763. At 256 bits, `benchmark.yml` run 51051925172 (attempt 4), committed as
+`sql/catalyst/benchmarks/VarkaWideConversionBenchmark-jdk25-runner-epyc7763-796b-*`, the section
+"a double cast to bigint by the AVX2 forms" reads, in M rows/s:
+
+| arm | L2 | L3 | past L3 |
+| :--- | ---: | ---: | ---: |
+| the truncated magic | 1807.2 | 1681.4 | 1283.5 |
+| the default (`AUTO`) | 1803.2 | 1673.0 | 1288.7 |
+| scalar lanes | 1043.0 | 975.5 | 890.1 |
+
+The default is within 1 per cent of the magic on every rung, inside the 5 per cent bar: `AUTO`
+resolves to the magic at 256 bits, the no-regression control. The 128-bit half (run 51051886326)
+is still waiting for an EPYC 7763 through the CPU retry; by the owner's answer 1(a) of
+22 December 2026 the close commits it if it has run, or names it as left in milestone 10.
+
 **Adapted from the sheet.**
 - The ANSI benchmark section casts `x`, not `w`: Spark's ANSI cast raises on `w`'s NaN, infinities
   and values past the long.
