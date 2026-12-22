@@ -95,13 +95,10 @@ script from a committed file so that it cannot drift.
    by proof kind, from `casts.tsv` and `casts_fused.tsv`.
 4. **Where the width allows, every value.** What exhaustion and SMT cover. fig72: per type, the
    coverage rows by verification kind, from `coverage.json`'s `verified` field.
-5. **Floating point, where exhaustion stops.** How NaN, signed zero and rounding are held. fig73:
-   the sampled regions and the fuzzers' draws per floating pair, from the committed fuzz and
-   sampled-arm records the rows leave.
-6. **What stays Spark's, and why.** What is declined, and on whose decision. fig74: unfused pairs
-   by reason class (owed to a later row, a declined band, an owner's decision). The census's
-   `reason` column holds only the decimal-division decision, so the classes are the ones row 353
-   derives from `reason`, `need`, `rows` and `note` and renders into the support table.
+5. **Floating point, where exhaustion stops.** How NaN, signed zero and rounding are held. No
+   figure: the owner cut fig73 (the floating casts by how each is held) on 21 December 2026.
+6. **What stays Spark's, and why.** What is declined, and on whose decision. No figure: the owner
+   cut fig74 (unfused pairs by reason class) on 21 December 2026; the text gives the classes.
 7. **How these were measured.** Provenance, links and 2.11's pointers; no figure.
 
 Words the post defines in one clause where they first appear, as `m7/VARKA-270.md` 3 did: kernel,
@@ -121,7 +118,7 @@ census, entry and pair, decline, exhaustion, SMT, refinement, fuzzer, oracle.
 | file | what |
 |---|---|
 | `sql/varka/plans/m8/POST_EVERY_NUMBER.md` | the post |
-| `sql/varka/plans/figures/fig70.py` to `fig74.py`, `figures/svg/` | the figures |
+| `sql/varka/plans/figures/fig70.py` to `fig72.py`, `fig84.py`, `fig85.py`, `figures/svg/` | the figures |
 | `sql/varka/plans/figures/data/*.tsv` | only where a figure's data is not already one file |
 | `sql/varka/plans/m8/VARKA-355.md` | this plan, its outcome in section 9 |
 
@@ -327,16 +324,105 @@ the fallback's call granularity, a rare vector going through the emitted kernel 
 time, so every-row-special arm 5 is 1.49x to 1.55x the blended port and is not a codegen shape's cost; and
 it is one host and one run, like every row of the four-arm table above.
 
+### Numbers refreshed 20 December 2026
+
+*Merged `origin/master` `99f18a46bb4` (no conflict) and read every census number of the post
+against it, no JVM run. `census.tsv` changed at `55d83b22a2f` (row 774's sin, cos, sec and csc
+notes, no status), so the totals and per-type counts are unchanged: 605 names, 28 operators,
+180 entries in scope, 696 of 877 pairs, 106 legal casts, int 77 of 92, `TIMESTAMP_NTZ` 49 of 53,
+`DECIMAL` 29 of 66. Figures 70 to 74 re-rendered byte-identical; `dev/varka_quote_check.py` on the
+post: 0 orphans. Filled: Goldberg's six sections (step 6, below) and the haversine post's link, by its
+path as the two sibling posts are, so this post merges after #2297. Still owed: the census
+freeze's final counts and the 7763 `MathSurface` rerun after part 774e. The fuzz count is
+filled from `results/VARKA-355-nightly-fuzz-record.txt`, the budget lines of 65 of the 67 passing
+scheduled nights (85 scheduled, 26 September to 20 December 2026); the Spark-level SQL fuzzer
+runs only in each Build and is not counted.*
+
+### Numbers refreshed 19 December 2026
+
+*Merged `origin/master` `4ad7dca6f37` (no conflict) and read every number of the post against it,
+no JVM run. The census files (`census.tsv`, `casts.tsv`, `casts_fused.tsv`, `coverage.json`, the
+generated blocks of `docs/sql-varka.md`) last changed on master at `b2442e13249`, before the
+post's last refresh, and no benchmark file the post cites changed since; so no number moved.
+Row 355's "131 entries and 683 pairs" is the state of 18 December: 131 is the entries fused for
+every admitted type (the post does not quote it) and 683 the fused pairs then, 696 now.
+The post's one edit is the master commit its "How these were measured" names.*
+
+| number in the post | old | new | file |
+|---|---|---|---|
+| registered names, operators, entries in scope | 605, 28, 180 | 605, 28, 180 | `dev/varka_census.py --summary` over `m8/census.tsv` |
+| pairs, fused, share | 877, 696, 79% | 877, 696, 79% | same |
+| per-type range, `TIMESTAMP_NTZ`, `DECIMAL` | 77 to 92%, 49 of 53, 29 of 66 | same | same |
+| `DECIMAL` pairs fusing for one form | 18 | 18 | `census.tsv` `fused_in_part` |
+| unfused, in part, owed to a rule, other | 181, 41, 128, 12 | 181, 41, 128, 12 (4 plumbing, 8 no row) | `census.tsv`, `figures/data/unfused-by-reason.tsv` |
+| casts: legal of ordered; by proof | 106 of 169; 62, 32, 12 | same | `m8/casts.tsv` |
+| sampled casts from `DOUBLE`; 32 SMT sources | 8 of 12; BIGINT, DECIMAL, TIME, NTZ, day-time | same (BIGINT 8, DECIMAL 8, TIME 7, day-time 6, NTZ 3) | `casts.tsv` |
+| coverage rows; every input, proved, differential, owed | 1,089; 31, 183, 851, 24 | same | `coverage.json` `verified`; proved is refinement 32 + rendered 52 + proof 99 |
+| rows counted once per type read; `DECIMAL` proved | 1,378; 129 of 231 | same | `docs/sql-varka.md` verification block, `figures/data/verification-by-type.tsv` |
+| Figure 1: wall, executor, rows | 2,066 / 235 ms, 8.8x, 11x, 78,542,650 | same (2008 / 182 ms executor, 11.0x) | `bench/benchmarks/CountSurface-{spark-4.3.0,varka}-jdk25-zen3-results.txt` |
+| Figure 1 fixed share, selectivity, cache | 22.5%, 78.5%, 1.5 GiB | same | same |
+| Figure 5: speedup, 16 functions, 9V45 at 512 bits and 7763 at 256 bits | 1.7 to 7.7, 2.6 to 5.3 | 1.65 to 7.73, 2.58 to 5.33 | `MathSurface-{spark-4.3.0,varka}-jdk25-{zen5,zen3-m8}-results.txt` (21 December 2026; the nine-function files of 23 November stay beside them) |
+| chain medians, date and `TIME`, 512 and 256 bits | 10, 28; 9, 15 | 10.4, 27.9; 9.4, 14.6 | `DateChain-*`, `TimeChain-*` (non-zen3 and zen3 files) |
+| floating casts against the row path | 5, 6, 6, 5, 3.5; 1.3, 1.1 | 5.0, 6.1, 5.6, 4.6, 3.5; 1.3, 1.1 | `VarkaFloatingCastBaselineBenchmark-jdk25-runner-epyc7763-results.txt` |
+
+The data files of figures 70 to 74 (`unfused-by-reason.tsv`, `verification-by-type.tsv`) were
+recomputed from their inputs by the scripts' own data steps in a scratch script, without
+rendering, and equal the committed files; figures 70, 71 and 85 read their inputs at render time.
+Figure 73's data is not in the post.
+
+*Landed since the draft:* the floating arithmetic baselines (`VarkaFloatingArithmeticBaseline*`
+and `VarkaFloatingBaseline*` at 256 and 128 bits, run 19 December) are on master. They are the
+files the post's first OWED names; the post does not use them yet, and whether the arithmetic
+family earns a sentence is the owner's cut.
+
+*OWED 1 filled (20 December):* the post's floating-arithmetic sentence (5.2 and 4.8 for the `DOUBLE`
+chain, 0.2X for `signum` and `dt / x` at 128 bits) reads the four files named in its sources list;
+the two-lane rule for them is recorded in `VARKA-342.md`, not built (row 798a). OWED 2 (fuzz record)
+stays: no committed file records a fuzz run's draw counts (`results/VARKA-386-fuzz-20261128.txt` is one
+failure's reproduction, `ci/sweeps.tsv` lists sweeps, `fuzz/types.tsv` the seeds). *21 December 2026:* that file was recorded again by run 50582106559 (row 798), where both
+rows decline at 128 bits and read 1.0X; the post's sentence and its source now say so (found by
+the review of #2303).
+
+*What this branch still owes before publication (found in the review of 19 December).* The
+committed SVGs of figures 70, 72 and 74 were drawn from older census numbers (fig70 reads 653 of
+877, `DECIMAL` 8 of 66; fig72 reads 1045 rows) and must be rendered again; `fig84-pi-count.svg` and
+`fig85-math-vs-stock.svg`, which the post embeds, are not committed at all. Rendering needs
+fontTools, absent here, so none was drawn. Figures 73 and 74 are not in the post (it draws 84, 70,
+71, 72, 85): keep or cut them at the owner's edit. The post's remaining `[OWED]` marks (the final
+counts, the fuzz record, a `MathSurface` rerun with `exp`, the haversine address, the pointers)
+are for the owner's edit.
+
+*21 December 2026, after the owner's edit.* The owner read the rendered draft (#2303) and
+approved its text, cut figures 73 and 74 (sections 5 and 6 above), and asked that the EPYC 7763
+be named as having no AVX-512. Figures 70 to 72, 84 and 85 are committed and rendered. Figure 5
+was redrawn from the math-surface runs of 21 December: sixteen functions, `exp`, `expm1` and the
+logarithms included, on the EPYC 9V45 at 512 bits (run 50774736485) and the EPYC 7763 at 256 bits
+(run 50766111216); the old 128-bit half was dropped. Both runs exceed the 5% fixed-share bound on
+some Varka rows (up to 13.1% on the 9V45), which the post states. Still owed: the census freeze's
+final counts, after #2292 and #2295.
+
+*The pointers (step 6).* Read on 20 December 2026. Goldberg's six hold: they are headings of
+the Sun Studio 11 *Numerical Computation Guide*'s reprint
+(docs.oracle.com/cd/E19422-01/819-3693/ncg_goldberg.html, fetched and searched for each heading):
+D.3.2 Relative Error and Ulps, D.3.5 Exactly Rounded Operations, D.4.1.4 Operations, D.4.3 NaNs,
+D.5.2 Languages and Compilers, D.7 Summary. Oracle's other copies of the appendix (816-2464,
+806-3568) carry no section numbers, so the post names this edition and its address. The
+Handbook's two are not cited: the second edition's front matter (ISBN 978-3-319-76526-6, the
+publisher's sample PDF, contents pages v and vi) has 4.2 Exact Operations but no 2.6.1 (its 2.6,
+Lost and Preserved Properties of Real Arithmetic, has no subsection), so 2.11's numbers are
+likely the first edition's (2010), whose contents could not be read here. The post keeps an
+owed mark for the owner (section 10).
+
 ## 10. Questions for the owner
 
-1. **The headline: the census share alone, or with a per-type benchmark** (`m8/PLAN.md` section 7
+1. *Answered 19 December 2026 by the owner: the share alone, as recommended.* **The headline: the census share alone, or with a per-type benchmark** (`m8/PLAN.md` section 7
    question 1, left to the owner). Recommended: the share alone, the runners' committed per-type
    baseline files linked from the closing section. The post's claim is coverage and how it is
    known (2.11: "built from the census rather than from a benchmark"), a benchmark half would need
    fresh runner dispatches at the close that only the owner starts, and the committed baselines
    are before-and-after files whose sections decline as often as they fuse. The plan is written on
    this answer; the other adds one section, one figure from those files and about 300 words.
-2. **The address** `one-engine-every-number`. Recommended as the title's words; the owner has named
+2. *Answered 19 December 2026 by the owner: `one-engine-every-number`, as recommended.* **The address** `one-engine-every-number`. Recommended as the title's words; the owner has named
    the earlier addresses by their titles.
 
 ## 11. Done when
