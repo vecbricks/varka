@@ -512,9 +512,10 @@ Counts: 2 items met (1, 2), 5 met in part (3, 4, 5, 6, 8), 1 open (7, the post).
    shapes (rows 30 and 95, item 33), the day-time interval expressions (103) and the year-month
    divisions (89, moved on 20 December to `m9/PLAN.md` 3.2). Row 104's option comparison is item
    140's row 611 (item 151).
-7. **Open.** The post, row 355, is **Planned**; its sources are on branch `varka-355-figures`, not
-   on master, and the lead holds three owed points (the census freeze's counts, Figure 5's EPYC
-   7763 rerun after 774e, the Handbook's section numbers). [CLOSE: row 355 **Done** with the
+7. **Open.** The post, row 355, is **Started**: its draft and figures merged as #2303
+   (`deb7cf3dca0`, 22 December 2026, before the owner's review, by his answer 2(b) of that day),
+   the census frozen at master `6ba300c880a` and Figure 5 redrawn from the math-surface runs of
+   21 December; left: the owner's comments and publication. [CLOSE: row 355 **Done** with the
    post's address and date, or the owner's word to tag first.] Published in the milestone and
    named in the changelog: rows 587 (9 November), 754 (11 December) and 782 (21 December,
    https://vecbricks.github.io/faster-spark-math-same-answers/).
