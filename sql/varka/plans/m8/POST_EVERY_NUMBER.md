@@ -47,6 +47,11 @@ power of ten. Above 18 it is a 128-bit value, carried as a pair of 64-bit lanes 
 multiply and division. Another 18 of its pairs fuse for one form or scale and not another; the
 census counts such a pair as unfused, since a query cannot choose its band and the schema does.
 
+![A 38-digit decimal as two 64-bit lanes](figures/svg/fig94-decimal-lane-pair.svg)
+
+*Figure 3. Above 18 digits: Arrow stores each decimal as sixteen bytes, and a kernel splits two
+loads into a vector of low words and one of high words, so each row keeps one lane.*
+
 Longer expressions tell the same story. On a runner with a
 512-bit vector unit, chains of date functions run a median 10 times faster than on stock Spark
 4.3.0, and chains over `TIME` a median 28 times; on the 256-bit runner, 9 and 15 times.
@@ -62,10 +67,11 @@ the overflow of a narrowing cast under ANSI, the halfway case of a `DOUBLE` cast
 Among the thirteen types, 106 of the 169 ordered pairs are legal casts in Spark. Each one has a
 proof kind.
 
-![How each cast is known to be right](figures/svg/fig71-cast-proofs.svg)
+![Every cast between the thirteen types](figures/svg/fig93-cast-grid.svg)
 
-*Figure 3. The 106 legal casts, by how each is held to Spark: every input tried (sources of 32
-bits or fewer), the integer rule proved by an SMT solver (wider sources), or sampled and fuzzed.*
+*Figure 4. The 169 ordered pairs of the thirteen types. Each of the 106 legal casts is outlined by
+how it is held to Spark: every input tried (sources of 32 bits or fewer), the integer rule proved
+by an SMT solver (wider sources), or sampled and fuzzed. A circle marks a cast that fuses today.*
 
 **Exhaustion** covers 62, every cast from a type of 32 bits or fewer. Every input, all four billion
 of them for a 32-bit source, goes through the kernel and through Spark, and the answers are
@@ -80,12 +86,12 @@ known edges and run through the fuzzers.
 Exhaustion is not only for casts. A function of one `TINYINT` has 256 inputs and one of a
 `SMALLINT` 65,536; both fit in a test that runs in seconds. Of the 1,089 coverage rows, 31 are
 checked over every input, 183 are proved, 851 are held by the differential suites alone, which
-compare kernel and Spark on generated and edge data, and 24 are owed. Figure 4 counts a row once
+compare kernel and Spark on generated and edge data, and 24 are owed. Figure 5 counts a row once
 for each type it reads, 1,378 in all.
 
 ![How each coverage row is verified, per type](figures/svg/fig72-verification-by-type.svg)
 
-*Figure 4. The coverage rows of each type by how each is verified: every input tried, proved by a
+*Figure 5. The coverage rows of each type by how each is verified: every input tried, proved by a
 solver, held by the differential suites alone, or owed to a later row.*
 
 The proved share is highest for `DECIMAL`, 129 of 231 rows, where the 128-bit arithmetic is the
@@ -112,7 +118,7 @@ own, and the kernel still beats Spark's per-row call.
 
 ![Sixteen math functions, stock Spark 4.3.0 over Varka](figures/svg/fig85-math-vs-stock.svg)
 
-*Figure 5. Wall time of stock Spark 4.3.0 over Varka's for sixteen functions over 100 million
+*Figure 6. Wall time of stock Spark 4.3.0 over Varka's for sixteen functions over 100 million
 `DOUBLE` rows, one core: on an EPYC 9V45 at 512 bits with AVX-512, and on an EPYC 7763 at 256
 bits, which has no AVX-512.*
 

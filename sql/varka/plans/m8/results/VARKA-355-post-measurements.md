@@ -19,13 +19,19 @@ timing is a committed results file of a GitHub-hosted runner, JDK 25, one core.
   is a 256-bit number. 22.5% of the Varka wall time is fixed cost outside the executor, so wall
   time is the headline and executor time the second figure. The older "0.8X to 10.2X" is against
   the fork's own Janino arm and is not used.
-- **Figures 2 to 4**, the census and the casts: [`census.tsv`](https://github.com/vecbricks/varka/blob/master/sql/varka/plans/m8/census.tsv),
+- **Figure 3**, the decimal lane pair, is a diagram of row 359's layout (the de-interleaved
+  pair, [`VARKA-359.md`](https://github.com/vecbricks/varka/blob/master/sql/varka/plans/m8/VARKA-359.md)
+  2.1) and reads no data. Its script is
+  [`fig94.py`](https://github.com/vecbricks/varka/blob/master/sql/varka/plans/figures/fig94.py).
+- **Figures 2, 4 and 5**, the census and the casts (Figure 4 drawn by
+  [`fig93.py`](https://github.com/vecbricks/varka/blob/master/sql/varka/plans/figures/fig93.py),
+  which checks its cells against the census's totals): [`census.tsv`](https://github.com/vecbricks/varka/blob/master/sql/varka/plans/m8/census.tsv),
   [`casts.tsv`](https://github.com/vecbricks/varka/blob/master/sql/varka/plans/m8/casts.tsv), [`coverage.json`](https://github.com/vecbricks/varka/blob/master/sql/varka/coverage.json) and the generated tables of
   [`sql-varka.md`](https://github.com/vecbricks/varka/blob/master/docs/sql-varka.md), on the post branch's merge of master `99f18a46bb4` (the census last
   changed at `55d83b22a2f`). `dev/varka_census.py --summary` reads 696 of 877 pairs and 106 legal
   casts there, and the same (131 of 180 entries, 80 casts fused at least in part) on master
   `6ba300c880a`, the merge of row 796's last part (#2295, 22 December 2026), the census freeze.
-- **Figure 5**, the math functions: `MathSurface-{spark-4.3.0,varka}-jdk25-zen5-results.txt`
+- **Figure 6**, the math functions: `MathSurface-{spark-4.3.0,varka}-jdk25-zen5-results.txt`
   ([`stock`](https://github.com/vecbricks/varka/blob/master/sql/varka/bench/benchmarks/MathSurface-spark-4.3.0-jdk25-zen5-results.txt),
   [`Varka`](https://github.com/vecbricks/varka/blob/master/sql/varka/bench/benchmarks/MathSurface-varka-jdk25-zen5-results.txt); EPYC 9V45, run [50774736485](https://github.com/vecbricks/varka/actions/runs/50774736485),
   master `463ea58b9bc`) and `MathSurface-{spark-4.3.0,varka}-jdk25-zen3-m8-results.txt`

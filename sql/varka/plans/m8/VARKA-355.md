@@ -435,3 +435,9 @@ from a committed file, every item of section 6 delivered, and row 355 records it
 that links to `results/VARKA-355-post-measurements.md`, which holds the section's former text with
 each file and run linked, as the haversine post's `results/VARKA-782-haversine-post-measurements.md`
 does.
+
+*22 December 2026, the owner's choice of two new figures (from five proposed, the advisor's
+pushback being swaps over additions):* the cast matrix as a 13 by 13 grid (`fig93.py`, Figure 4)
+replaces the bar of `fig71.py`, and a diagram of the decimal lane pair (`fig94.py`, Figure 3) is
+new; Figures 4 and 5 of the draft become 5 and 6. The grid's script asserts its cells against
+`dev/varka_census.py --summary` (62, 32 and 12 by proof; 80 fused, 14 of them in some forms).
