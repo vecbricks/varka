@@ -8,7 +8,7 @@ commit that closed each milestone from 6 on.
 ## Milestone 8: every numeric and temporal type (14 October to 23 December 2026)
 
 Tag `varka-m8`. Plan: [`sql/varka/plans/m8/PLAN.md`](sql/varka/plans/m8/PLAN.md),
-371 task rows at the close, 23 December 2026: 245 done, 9 moved to milestone 9, 114 moved to
+371 task rows at the close (read on 22 December 2026): 245 done, 9 moved to milestone 9, 114 moved to
 milestone 10, 2 withdrawn, and row 355, the milestone's post, started: merged as a draft and
 published after the tag (`dev/varka_plan_rows.py table m8` on the close's commit, each move counted
 where its cited item sends it).

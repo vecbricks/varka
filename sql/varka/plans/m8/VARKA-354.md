@@ -887,7 +887,9 @@ EPYC 9V45 after #2299 was dispatched.
 Later the same evening:
 
 5. (a) The close carries the date of its merge and tag, 23 December 2026, as milestone 7's
-   README was corrected to its tag's date (14.3). The tag `varka-m8` is made on the close's merge
+   README was corrected to its tag's date (14.3); if the merge or the tag slips past that day, every
+   copy of the date (the changelog, the README, `VISION.md`, `plans/README.md`, row 354 and 14.3)
+   moves to the tag's date in a follow-up. The tag `varka-m8` is made on the close's merge
    commit as soon as its Build is green, by the owner's word given in advance.
 6. (b) The post's pull request #2317 (the measurement notes moved to a linked page, the cast grid
    and the decimal lane pair) merges on a green Build; the owner's comments come after it.
