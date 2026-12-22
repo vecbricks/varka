@@ -47,6 +47,11 @@ power of ten. Above 18 it is a 128-bit value, carried as a pair of 64-bit lanes 
 multiply and division. Another 18 of its pairs fuse for one form or scale and not another; the
 census counts such a pair as unfused, since a query cannot choose its band and the schema does.
 
+![A 38-digit decimal as two 64-bit lanes](figures/svg/fig94-decimal-lane-pair.svg)
+
+*Figure 3. Above 18 digits: Arrow stores each decimal as sixteen bytes, and a kernel splits two
+loads into a vector of low words and one of high words, so each row keeps one lane.*
+
 Longer expressions tell the same story. On a runner with a
 512-bit vector unit, chains of date functions run a median 10 times faster than on stock Spark
 4.3.0, and chains over `TIME` a median 28 times; on the 256-bit runner, 9 and 15 times.
@@ -62,10 +67,12 @@ the overflow of a narrowing cast under ANSI, the halfway case of a `DOUBLE` cast
 Among the thirteen types, 106 of the 169 ordered pairs are legal casts in Spark. Each one has a
 proof kind.
 
-![How each cast is known to be right](figures/svg/fig71-cast-proofs.svg)
+![Every cast between the thirteen types](figures/svg/fig93-cast-grid.svg)
 
-*Figure 3. The 106 legal casts, by how each is held to Spark: every input tried (sources of 32
-bits or fewer), the integer rule proved by an SMT solver (wider sources), or sampled and fuzzed.*
+*Figure 4. The 169 ordered pairs of the thirteen types. Each of the 106 legal casts is outlined by
+how it is held to Spark: every input tried (sources of 32 bits or fewer), the integer rule proved
+by an SMT solver (wider sources), or sampled and fuzzed. A circle marks a cast that fuses in every
+form, a small circle one that fuses in some of its forms.*
 
 **Exhaustion** covers 62, every cast from a type of 32 bits or fewer. Every input, all four billion
 of them for a 32-bit source, goes through the kernel and through Spark, and the answers are
@@ -80,12 +87,12 @@ known edges and run through the fuzzers.
 Exhaustion is not only for casts. A function of one `TINYINT` has 256 inputs and one of a
 `SMALLINT` 65,536; both fit in a test that runs in seconds. Of the 1,089 coverage rows, 31 are
 checked over every input, 183 are proved, 851 are held by the differential suites alone, which
-compare kernel and Spark on generated and edge data, and 24 are owed. Figure 4 counts a row once
+compare kernel and Spark on generated and edge data, and 24 are owed. Figure 5 counts a row once
 for each type it reads, 1,378 in all.
 
 ![How each coverage row is verified, per type](figures/svg/fig72-verification-by-type.svg)
 
-*Figure 4. The coverage rows of each type by how each is verified: every input tried, proved by a
+*Figure 5. The coverage rows of each type by how each is verified: every input tried, proved by a
 solver, held by the differential suites alone, or owed to a later row.*
 
 The proved share is highest for `DECIMAL`, 129 of 231 rows, where the 128-bit arithmetic is the
@@ -112,7 +119,7 @@ own, and the kernel still beats Spark's per-row call.
 
 ![Sixteen math functions, stock Spark 4.3.0 over Varka](figures/svg/fig85-math-vs-stock.svg)
 
-*Figure 5. Wall time of stock Spark 4.3.0 over Varka's for sixteen functions over 100 million
+*Figure 6. Wall time of stock Spark 4.3.0 over Varka's for sixteen functions over 100 million
 `DOUBLE` rows, one core: on an EPYC 9V45 at 512 bits with AVX-512, and on an EPYC 7763 at 256
 bits, which has no AVX-512.*
 
@@ -146,49 +153,10 @@ The haversine distance, a query that mixes most of the families above, has its o
 
 ## How these were measured
 
-The census is a committed file, regenerated from Spark's function registry and Varka's coverage
-rows; a check fails the build when it is stale. The cast matrix, its proofs and the coverage rows
-are committed beside it. The figure scripts read these files and stop when a total moves.
-
-- Figure 1: `sql/varka/bench/benchmarks/CountSurface-spark-4.3.0-jdk25-zen3-results.txt` and
-  `CountSurface-varka-jdk25-zen3-results.txt`, one run (10 December 2026, an AMD EPYC 7763 GitHub
-  runner, JDK 25, one core, 1.5 GiB cached input, 78.5% of rows selected, equal checksums). The
-  benchmark times the filtered count, not the division by n. The Varka arm is at 256 bits: the EPYC 7763
-  has no AVX-512, so 8.8 is a 256-bit number. 22.5% of the
-  Varka wall time is fixed cost outside the executor, so wall time is the headline and executor
-  time the second figure. The older "0.8X to 10.2X" is against the fork's own Janino arm and is
-  not used.
-- Figures 2 to 4: `sql/varka/plans/m8/census.tsv`, `casts.tsv`, `sql/varka/coverage.json` and
-  the generated tables of `docs/sql-varka.md`, on this branch's merge of master `99f18a46bb4` (the census last changed at `55d83b22a2f`);
-  `dev/varka_census.py --summary` reads 696 of 877 and 106 legal casts there, and reads the same
-  (131 of 180 entries, 80 casts fused at least in part) on master `6ba300c880a`, the merge of row 796's
-  last part (#2295, 22 December 2026), the census freeze.
-- Figure 5: `MathSurface-{spark-4.3.0,varka}-jdk25-zen5-results.txt` (EPYC 9V45, run
-  50774736485, master `463ea58b9bc`) and `MathSurface-{spark-4.3.0,varka}-jdk25-zen3-m8-results.txt`
-  (EPYC 7763, run 50766111216, master `08ba0b7d28f`), 21 December 2026, one core, 100 million
-  rows; the ratios are of the Best Time column, and the checksums of stock and Varka agree for every
-  function. The datapath ratio of 512 to 256 bits is 2.00 on the 9V45 and 1.00 on the 7763. Both
-  runs exceed the benchmark's 5% bound on the share of wall time spent outside the executor on
-  some Varka rows (up to 13.1% on the 9V45), so the wall-time ratios understate Varka's executor
-  gain there. The older files of 23 November 2026, without the `-m8` suffix, are kept beside them.
-- Chains: `DateChain-*` and `TimeChain-*` in the same directory, the four sets of
-  `VARKA-552.md` section 10 (runs 50307440110, 50307481303, 50307518212, 50307555108); the
-  medians are of twelve entries each, stock 4.3.0's rate against Varka's wall rate.
-- The port finding (a port is not the default where it is slower): `sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc7763-twelve-2-results.txt`, run 49329214971, 14 December 2026.
-- Floating casts: `sql/core/benchmarks/VarkaFloatingCastBaselineBenchmark-jdk25-runner-epyc7763-results.txt`,
-  run 50456176407, 19 December 2026; the comparison is Varka on against the same build's row path.
-- Floating arithmetic: `sql/core/benchmarks/VarkaFloatingBaselineBenchmark-jdk25-runner-epyc7763-results.txt`
-  (run 50463610847, 256 bits) and `...-128bit-results.txt` (run 50467253821), the "DOUBLE arithmetic
-  chain, no nulls" section; `signum` and `dt / x` at 128 bits from
-  `VarkaFloatingArithmeticBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt` (run
-  50582106559, after row 798's declines; the 0.2X of the earlier run 50494500943 is in its git
-  history). Each ratio is Varka on against the same build's row path.
-- The nightly fuzz counts: `sql/varka/plans/m8/results/VARKA-355-nightly-fuzz-record.txt`, read
-  from the logs of the scheduled runs of `.github/workflows/varka-fuzz.yml` on vecbricks/varka.
-- Reading for the floating-point ground under the casts and the math: David Goldberg, "What Every
-  Computer Scientist Should Know About Floating-Point Arithmetic", in the numbered reprint of the
-  Sun Studio 11 *Numerical Computation Guide*, Appendix D
-  (https://docs.oracle.com/cd/E19422-01/819-3693/ncg_goldberg.html): D.3.2 Relative Error and Ulps,
-  D.3.5 Exactly Rounded Operations, D.4.1.4 Operations, D.4.3 NaNs, D.5.2 Languages and Compilers
-  and D.7 Summary. Jean-Michel Muller and others, *Handbook of Floating-Point Arithmetic*, first
-  edition (2010, ISBN 978-0-8176-4704-9): 2.6.1 The ulp function and 4.2 Exact Operations.
+Every number comes from a committed file. The census is regenerated from Spark's function
+registry, and the build fails when it is stale; the cast matrix and its proofs are committed beside
+it, and both are read on master `6ba300c880a`, the census freeze. Every timing is a results file of
+a GitHub-hosted runner (AMD EPYC 7763 or 9V45, JDK 25, one core), against stock Spark 4.3.0, the
+same build's row path, or, for the math ports, Varka's own per-lane call. The files, runs and commits behind
+each figure, the caveats, and the reading on floating point are on
+[one page in the Varka repository](https://github.com/vecbricks/varka/blob/master/sql/varka/plans/m8/results/VARKA-355-post-measurements.md).
