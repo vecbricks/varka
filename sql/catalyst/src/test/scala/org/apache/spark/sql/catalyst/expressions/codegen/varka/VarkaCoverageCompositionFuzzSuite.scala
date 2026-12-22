@@ -212,6 +212,26 @@ class VarkaCoverageCompositionFuzzSuite
       isPortFallbackDecline(reason, c)
 
   /**
+   * Whether `entry` alone declines at the unknown emit level under `opts`. The pools are drawn
+   * under the matrix base, whose baked long lanes a case's options may change: a DOUBLE or FLOAT
+   * to BIGINT takes the scalar lanes, which the unknown level admits, only at two baked long
+   * lanes (VARKA-796), so under a `lanesOverride` or a `wideConversionForm` with no scalar form
+   * the same row declines alone, as the kernel plan's refusal says (row 343). Such a decline in a
+   * composition is the configuration's, not the composition's: the entry is checked alone under
+   * the case's own options, as a conjunct's narrow refusal is (`narrowJoinDecline`).
+   */
+  private def declinesAloneAtUnknownLevel(entry: Expression, over: Seq[Attribute],
+      opts: VarkaEmitOptions): Boolean =
+    VarkaExpressionCompiler.declines(Seq(Alias(entry, "c")()), over, opts).asScala.values
+      .exists(d => VarkaMatrixRuns.isUnknownLevelDecline(d.reason))
+
+  /** [[isProjectionDecline]], or entry `i`'s own decline at the unknown level. */
+  private def isProjectionDecline(reason: String, c: VarkaCompositionCase, i: Int,
+      over: Seq[Attribute]): Boolean =
+    isProjectionDecline(reason, c) || (VarkaMatrixRuns.isUnknownLevelDecline(reason) &&
+      declinesAloneAtUnknownLevel(c.entries(i).expr, over, c.options))
+
+  /**
    * The decline of an entry whose fdlibm port fits the budgets alone and not beside the many
    * columns of a wide projection (the check reads the kernel's input count,
    * `VarkaMathCompiler.portAllowed`), so the compiler keeps the per-lane call, and these options
@@ -271,7 +291,7 @@ class VarkaCoverageCompositionFuzzSuite
       finding("entries neither fused nor declined, or both", c))
     declined.foreach { case (i, d) =>
       assert(d.reason.nonEmpty, finding(s"entry $i declined without a reason", c))
-      assert(isProjectionDecline(d.reason, c),
+      assert(isProjectionDecline(d.reason, c, i, allColumns),
         finding(s"entry $i, which fuses alone, declined for '${d.reason}'", c))
     }
   }
@@ -908,7 +928,7 @@ class VarkaCoverageCompositionFuzzSuite
     assert(fused.size + declined.size == list.size && (fused & declined.keySet).isEmpty,
       finding("entries neither fused nor declined, or both", c))
     declined.foreach { case (i, d) =>
-      assert(isProjectionDecline(d.reason, c),
+      assert(isProjectionDecline(d.reason, c, i, wide),
         finding(s"entry $i, which fuses alone, declined for '${d.reason}'", c))
     }
     // Under the option matrix, a kernel the defaults run compiled the same and emitted to the
@@ -1395,8 +1415,15 @@ class VarkaCoverageCompositionFuzzSuite
     var checked = 0
     var poisoned = 0
     var mixed = 0
+    var skipped = 0
     for (opts <- Seq(VarkaMatrix.base, VarkaMatrix.base.withLanesOverride(4))) {
-      for (row <- projections) {
+      // A row the base fuses alone may decline alone at this override's lanes, at the unknown
+      // level ([[declinesAloneAtUnknownLevel]]); the row engine answers it there, and the count
+      // below names it.
+      val (atThisWidth, declinedHere) = projections.partition(row =>
+        !declinesAloneAtUnknownLevel(resolve(row.executable), columns, opts))
+      skipped += declinedHere.size
+      for (row <- atThisWidth) {
         val expr = resolve(row.executable)
         val plan = VarkaExpressionCompiler.compile(Seq(Alias(expr, "c")()), columns, opts).toScala
           .getOrElse(fail(s"${row.executable} did not fuse alone"))
@@ -1430,7 +1457,9 @@ class VarkaCoverageCompositionFuzzSuite
         checked += 1
       }
     }
-    assert(checked == 2 * (projections.size + predicates.size))
+    // Only a lanes override skips a row: the base drew the pool, so it skips none.
+    assert(checked + skipped == 2 * (projections.size + predicates.size),
+      s"$checked checked, $skipped declined alone at the unknown level")
     // One poisoned batch per row and width, and each compared row by row: a batch every attempt
     // of which a guard declined would have put no poisoned lane in front of the kernel.
     assert(poisoned == checked, s"$poisoned of $checked kernels compared on a poisoned batch; " +

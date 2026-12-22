@@ -624,13 +624,15 @@ public sealed interface VarkaEmitOption
       // or a ceiling's MAGIC form (`VARKA-344.md` 2.3), read below level 3 alone, so it runs
       // over useAVX=2. readOnlyBy names ConvertLane, the node the steering already reaches;
       // a floor or ceiling to the long takes the arm through the option matrix's coverage-row
-      // corpus (VarkaRoundingLowering.takesMagic). MAGIC is the default since row 343's rule 4.4
-      // scored it (D2L's truncated magic 1.7 times the assembly at 256 bits on the EPYC 7763);
-      // XOR_SPLIT, the whole-range form, is the arm kept behind the option; SCALAR (VARKA-796),
-      // a cast a lane where the kernel bakes a long lane count, is the arm kept to be measured
-      // against the magic. Its tag keeps the default rendering empty.
+      // corpus (VarkaRoundingLowering.takesMagic). MAGIC is the form at four long lanes and
+      // more since row 343's rule 4.4 scored it (D2L's truncated magic 1.7 times the assembly at
+      // 256 bits on the EPYC 7763); XOR_SPLIT, the whole-range form, is the arm kept behind the
+      // option; SCALAR (VARKA-796), a cast a lane where the kernel bakes a long lane count, is
+      // 73 times the magic at two lanes. AUTO, the default, is the width-dependent choice
+      // (VarkaConversionLowering.wideForm): SCALAR at two baked long lanes, MAGIC elsewhere.
+      // Its tag keeps the default rendering empty.
       new Choice<>("wideConversionForm", Reason.MACHINE, WideConversionForm.class,
-          WideConversionForm.MAGIC, VarkaEmitOptions::wideConversionForm,
+          WideConversionForm.AUTO, VarkaEmitOptions::wideConversionForm,
           Builder::wideConversionForm, new ChoiceTag("wideConversionForm="),
           Optional.of(ConvertLane.class), new Subject(o -> o.withUseAVX(2))),
       // The same for L2F's form (VARKA-583): its sign and its arm by part 343b1's shifts, the

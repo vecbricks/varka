@@ -1278,13 +1278,20 @@ final class VarkaTimeCompiler {
    * guard on the product declines every batch Spark raises on, and the row engine raises on it.
    * Inside the guard {@code |p| < 2^47}, under the bounded {@code D2L}'s window of {@code 2^51}
    * as well, so the conversion is exact under every {@code wideConversionForm}; the bounded
-   * form's own guard on its child never declines what this one admits.
+   * form's own guard on its child never declines what this one admits. On a host the session
+   * counts as two-lane ({@link DeclineSink#declinesTwoLaneChecks}) it declines: that guard is
+   * double-lane masks, which C2 does not lower at two 64-bit lanes, and over a {@code DOUBLE} it
+   * read 0.84 and 0.53 times the row path there (VARKA-796). A {@code FLOAT} argument declines
+   * too, since it is widened to the double lane before the same guard, as {@code signum}'s is.
    */
   private static Optional<VarkaVectorIR> timeFromFloatingSeconds(
       Expression seconds,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON, seconds);
+    }
     Optional<VarkaVectorIR> x = VarkaNodeCompiler.compileNode(seconds, inputs, literals, sink);
     if (x.isEmpty()) {
       return x;
