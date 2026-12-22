@@ -364,6 +364,17 @@ public final class VarkaKernelPlan {
       + "and that form ran slower than the row path there, 0.4 times (VARKA-798b)";
 
   /**
+   * The refusal of {@code dt * x}, a day-time interval multiplied by a {@code DOUBLE}, at emit
+   * level 3 and two long lanes (VARKA-798c): it shares {@code dt / x}'s long-lane assembly.
+   */
+  public static final String TWO_LANE_DAY_TIME_PRODUCT_REASON = "a day-time interval multiplied "
+      + "by a DOUBLE, at emit level 3 on an x86 host whose 64-bit species have two lanes or fewer: "
+      + "the rounding and the range guard are long-lane and double-lane compares and blends, "
+      + "which C2 does not lower there, so the kernel would run the Vector API's Java fallback, "
+      + "and that form ran slower than the row path there, 0.6 times dense and 0.4 times with "
+      + "nulls, on an EPYC 9V45 (VARKA-798c)";
+
+  /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector
    * API's Java fallback: {@link #twoLaneMasksFallBack(VarkaHostIsa.Reading, int)} of the reading
    * and this JVM's preferred long species. The lane count is the running JVM's own,
