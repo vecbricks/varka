@@ -501,8 +501,8 @@ Counts: 2 items met (1, 2), 5 met in part (3, 4, 5, 6, 8), 1 open (7, the post).
    names twenty-six fused functions (the plan's 27 entries count `log` twice: its one-argument
    form and `log(b, x)`). Row 774's
    `sin` and `cos` ports are merged (774a1 to 774e, #2298 the last, 20 December) and are on by
-   default only at AVX-512 or an unknown level; row 774 stays **Started** for the haversine and
-   math-surface reruns [CLOSE: row 774 **Done**, or the reruns named as owed]. Left: the opt-in
+   default only at AVX-512 or an unknown level; row 774 is **Done**: the haversine reruns merged
+   with #2304 and the math-surface reruns with #2303 (EPYC 7763 and 9V45, master after 774e). Left: the opt-in
    ULP mode has no contracted function, and 367's measurement moved to item 140; row 358's runner
    readings (the `exp` sections on a 9V45) are item 151.
 6. **Met in part**, as the note of 25 November counts it. Done: `BIGINT` arithmetic in the three
@@ -529,10 +529,10 @@ Counts: 2 items met (1, 2), 5 met in part (3, 4, 5, 6, 8), 1 open (7, the post).
 
 | what | who owns it | the close reads it as |
 |---|---|---|
-| row 765 | #2302 (results; marks 765 **Done**), then the 9V45 run | [CLOSE: **Done** at #2302, or the gap named] |
+| row 765 | #2302 (results; marks 765 **Done**), then the 9V45 run | **Done** (21 December 2026, both runs under 765e's defaults) |
 | rows 795 (795b1), 796 (796b), 798 (798b) | #2292, #2295, #2299 | [CLOSE: merged and marked, or moved to item 151 / 131] |
-| row 794 | runs after 774's reruns | [CLOSE: **Done**, or item 151 if the reruns slip past the close] |
-| row 774 | reruns on master | [CLOSE: **Done**] |
+| row 794 | runs after 774's reruns | **Done** (21 December 2026, by the owner's answer of that day) |
+| row 774 | reruns on master | **Done** (22 December 2026: #2304's haversine and #2303's math-surface runs) |
 | row 355 | `varka-355-figures` | [CLOSE: the post's address] |
 | row 353 step 4 | this close | **Done** in the close's pull request |
 | row 180 | cadence | moves to `m10/SCOPE.md` with the head-of-cell rule (step 1) |
