@@ -524,7 +524,7 @@ public final class VarkaMathPort {
     Cond isNaN = new Not(new Compare(CompareOp.IEEE_EQ, x, x));
     VarkaVectorIR special = blend(isNaN, add(x, x),
         blend(new Compare(CompareOp.LT, bits(x), lit(0L)), lit(0.0), x));
-    return blend(b.nonFinite(), special, result);
+    return blend(Objects.requireNonNull(b.nonFinite()), special, result);
   }
 
   /**
@@ -534,7 +534,8 @@ public final class VarkaMathPort {
    * and {@code nonFinite} the NaN and infinite lanes; the last is null unless the body was built
    * blended.
    */
-  private record ExpBody(VarkaVectorIR result, Cond filter, Cond belowNormal, Cond nonFinite) {}
+  private record ExpBody(VarkaVectorIR result, Cond filter, Cond belowNormal,
+      @Nullable Cond nonFinite) {}
 
   /**
    * The body {@link #exp} and {@link #expDispatched} share, through the {@code |x| < 2^-28}
@@ -582,7 +583,7 @@ public final class VarkaMathPort {
     VarkaVectorIR subnormal = blended
         ? mul(addExponent(y, add(k, lit(1000L))), lit(TWOM1000)) : null;
     Cond belowNormal = new Compare(CompareOp.LT, k, lit(kMin));
-    if (blended) {
+    if (subnormal != null) {
       result = blend(belowNormal, subnormal, result);
     }
     result = blend(isTiny, add(lit(ONE), x), result);

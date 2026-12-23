@@ -978,9 +978,9 @@ final class VarkaDecimalCompiler {
       // A cut by one digit, the product within 128 bits or the sum or difference of one scale
       // (363a3), ahead of the uncapped and kept-scale forms it is exclusive with.
       case Add a when cutPair(a) ->
-          cutSum(a, IntOp.ADD, a.left(), a.right(), type, inputs, literals, sink);
+          cutSum(IntOp.ADD, a.left(), a.right(), type, inputs, literals, sink);
       case Subtract a when cutPair(a) ->
-          cutSum(a, IntOp.SUB, a.left(), a.right(), type, inputs, literals, sink);
+          cutSum(IntOp.SUB, a.left(), a.right(), type, inputs, literals, sink);
       case Add a when splitOf(a).isPresent() ->
           splitSum(a, splitOf(a).get(), type, inputs, literals, sink);
       case Subtract a when splitOf(a).isPresent() ->
@@ -1216,10 +1216,10 @@ final class VarkaDecimalCompiler {
    * ({@code GE}), 0 to 4.
    */
   private static VarkaVectorIR digitCounts(VarkaVectorIR y, CompareOp op, DeclineSink sink) {
-    VarkaVectorIR sum = null;
-    for (long t : new long[] {-30L, -10L, 10L, 30L}) {
+    VarkaVectorIR sum = new CondValue(new Compare(op, y, sink.longSlot(-30L)), LaneType.LONG);
+    for (long t : new long[] {-10L, 10L, 30L}) {
       var one = new CondValue(new Compare(op, y, sink.longSlot(t)), LaneType.LONG);
-      sum = sum == null ? one : new IntArith(IntOp.ADD, Overflow.WRAP, sum, one);
+      sum = new IntArith(IntOp.ADD, Overflow.WRAP, sum, one);
     }
     return sum;
   }
@@ -1839,8 +1839,8 @@ final class VarkaDecimalCompiler {
    * wrapped words negated where that sign is set, exact since it is below {@code 2^128}. The
    * cut's check is dead, so no word is tested (`VARKA-363.md` 11.4.4).
    */
-  private static Optional<Pair> cutSum(Expression whole, IntOp op, Expression left,
-      Expression right, DecimalType type, VarkaSlotTable inputs, VarkaSlotTable literals,
+  private static Optional<Pair> cutSum(IntOp op, Expression left, Expression right,
+      DecimalType type, VarkaSlotTable inputs, VarkaSlotTable literals,
       DeclineSink sink) {
     Cut cut = Cut.ofSum((DecimalType) left.dataType(), (DecimalType) right.dataType(), type)
         .orElseThrow();
