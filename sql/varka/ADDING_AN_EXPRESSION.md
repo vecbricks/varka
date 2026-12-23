@@ -213,9 +213,10 @@ Check: `dev/varka_toc.py --check SKILLS.md --from sql/varka/skills` exits 0 (no 
 `varka regen: done`; then read `git diff`, see that only your rows moved, and commit the files.
 
 - **No argument or `--all`.** With no argument the script regenerates only what the merge driver
-  recorded as owed by the last merge. After a rebase or a merge of master, and after a change to
-  the compiler or the coverage rows, run `--all`. `--all` skips the JVM steps when nothing they
-  read changed and says so; `--dry-run` prints the steps and runs no sbt.
+  recorded as owed by the last merge; the runs that a pull request needs take `--all`. When to run
+  it, and the commit's subject: `dev/varka_ops/AGENTS.md`, "Three regenerations". `--all` skips the
+  JVM steps when nothing they read changed and says so; `--dry-run` prints the steps and runs no
+  sbt.
 - **Never wrap it in the heavy lock.** It starts sbt under the machine's heavy lock
   (`VARKA_HEAVY_LOCK`, else `~/proj/.varka-locks/heavy.lock`) by itself; a caller that holds
   that lock blocks it forever.
@@ -223,8 +224,7 @@ Check: `dev/varka_toc.py --check SKILLS.md --from sql/varka/skills` exits 0 (no 
   on any other CPU the script skips it and prints that it is still owed on its host.
   `operator_census.json` is not in the list: `ADDING_A_TYPE.md` step 12 has its command.
   `SKILLS.md` is step 9's.
-- When CI's Build reports a generated file stale, run `--all` and commit what changed. The map
-  of the code base (row 706 of `m8/PLAN.md`) lists every generated file.
+- The map of the code base (row 706 of `m8/PLAN.md`) lists every generated file.
 
 ## Closing a row
 

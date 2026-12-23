@@ -6,21 +6,30 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
 ## Rules the tools enforce, and why
 
 - **CI is the gate, not the laptop** (the owner, 25 November and 17 December 2026): the Build and
-  the option matrix verify a push. A push needs a clean worktree and a recorded
-  `/code-review high`, and no compile, suite, regeneration or `pre-pr-slot.sh` run on the laptop
-  first: heavy JVMs queue there one at a time, while CI runs many jobs at once. Since nothing
-  compiled the change, reread each changed file for syntax, imports and types before the push. A
-  red run is a normal fix round.
-- **The laptop does what CI cannot:** diagnosing a red run, and `dev/varka_regen_generated.sh
-  --all` when CI reports a generated file stale. `pre-pr-slot.sh <worktree>`, the smoke test, and
-  its `--full` gate are for when CI cannot run or the owner asks. Start either with
+  the option matrix verify a push. A push needs a clean worktree that holds the current
+  `origin/master` and a recorded `/code-review high`, and no compile, lint, suite or
+  `pre-pr-slot.sh` run on the laptop first: heavy JVMs queue there one at a time, while CI runs
+  many jobs at once. Since nothing compiled the change, reread each changed file for syntax,
+  imports and types before the push. A red run is a normal fix round.
+- **Three regenerations still run on the laptop,** each `dev/varka_regen_generated.sh --all`,
+  committed under a subject that starts "Regenerate the generated files" (`review-covers.sh`
+  passes over that subject alone; under any other the push asks for a new review):
+  1. before the push, when the merge driver or the pre-push hook's rule R3 says one is owed;
+  2. before the merge, when the branch changes what the emitter writes: `width_audit.json` is
+     compared on the CPU its `host.cpu` names alone, so CI is green on a stale one. On another
+     CPU, report it owed;
+  3. after a red run that reports a generated file stale.
+- **What else the laptop is for:** diagnosing a red run, and a fan-out task's oracle, which its
+  builder runs whole there (`sql/varka/plans/m9/PLAN.md` 2.7). `pre-pr-slot.sh <worktree>`, the
+  smoke test, and its `--full` gate are for when CI cannot run or the owner asks. Start either with
   `dev/varka_bg.sh` and poll it in short calls (`sql/varka/AGENTS.md`, "Processes"), from your own
   worktree.
 - **Review once, then stamp.** `/code-review high` with the branch name, one triaged fix round,
   then `mark-reviewed.sh` on that round's head. Never skip it for a small diff, nor review to
   zero findings.
 - **Never `git push` by hand.** Use `open-pr.sh`, `push-ci.sh` or `push-no-ci.sh`; they refuse
-  a dirty worktree and a head no review covers, and push to the fork remote only.
+  a dirty worktree, a head without the current `origin/master` and one no review covers, and push
+  to the fork remote only.
 - **Two full gates at a time.** `PRE_PR_SLOTS` is 2 and the width audit's probes get 2400 s
   (`PRE_PR_WIDTH_AUDIT_TIMEOUT`); do not raise either without a trial. `PRE_PR_EXCLUSIVE=1` runs
   a gate alone. A smoke test and a light full gate take no slot (`README.md`).
@@ -41,7 +50,8 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
 
 ## Opening or fixing a pull request
 
-1. Commit, then `git fetch origin` and merge `origin/master`; the worktree must be clean.
+1. Commit, then `git fetch origin` and merge `origin/master`, with the regeneration
+   the merge may owe; the worktree must be clean.
 2. `/code-review high` on the branch, one fix round, committed.
 3. `mark-reviewed.sh <worktree> high <findings-file>`.
 4. New PR: `open-pr.sh` with an absolute body path whose body records the review; then

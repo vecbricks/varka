@@ -16,7 +16,8 @@
 # limitations under the License.
 #
 # push-no-ci.sh <worktree> <branch>: push a reviewed head to the fork WITHOUT CI: refuse a dirty
-# worktree and a head no recorded high review covers, push, then for a minute cancel every
+# worktree, a head without the current origin/master and one no recorded high review covers, push,
+# then for a minute cancel every
 # run on the branch that is not completed, the ones the push started included.
 set -u
 . "$(dirname "$0")/common.sh"
@@ -25,6 +26,7 @@ ops_fork
 W=$(ops_worktree "$1"); b=$2
 [ -z "$(git -C "$W" status --porcelain --untracked-files=no)" ] \
   || { echo "$b: worktree dirty, not pushed"; exit 1; }
+ops_has_master "$W" || { echo "$b: not pushed"; exit 1; }
 "$OPS_DIR/review-covers.sh" "$W" || { echo "$b: not pushed"; exit 1; }
 out=$(git -C "$W" push "$FORK_REMOTE" HEAD:"$b" 2>&1); rc=$?
 echo "$out" | tail -1

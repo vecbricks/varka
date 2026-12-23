@@ -26,7 +26,7 @@ arguments.
    Plain sbt runs them without the matrix runner's memory sanitizer and
    both-bodies check, which CI's runs keep. It regenerates nothing: when the branch changes an
    input of the generated files, it names `dev/varka_regen_generated.sh --all` as the command to
-   run if CI's Build reports them stale, and the subject its commit takes so that the review
+   run where `AGENTS.md`, "Three regenerations", asks for it, and the subject its commit takes so that the review
    still covers it. Start it with `dev/varka_bg.sh` and poll it in short calls, as
    `sql/varka/AGENTS.md`, "Processes", says: a cold compile can take ten minutes.
    `pre-pr.sh --full` is the full gate, the default from 22 to 28 November 2026, for when CI
@@ -44,8 +44,8 @@ arguments.
    round, then `mark-reviewed.sh <worktree> high [findings-file]`, which stamps the reviewed
    HEAD.
 3. **Push.** `open-pr.sh` for a new pull request, `push-ci.sh` for a fix push with CI, and
-   `push-no-ci.sh` for a push whose CI is not wanted yet. All three refuse a dirty worktree
-   and a head no review covers. `review-covers.sh` decides whether the review still covers HEAD:
+   `push-no-ci.sh` for a push whose CI is not wanted yet. All three refuse a dirty worktree,
+   a head without the current `origin/master` and a head no review covers. `review-covers.sh` decides whether the review still covers HEAD:
    only merges and "Regenerate the generated files" commits may follow the reviewed commit.
 4. **Matrix.** `push-ci.sh` calls `start-waiter.sh`, which starts `matrix-after-build-link.sh`:
    it waits for the Build, dispatches the option matrix, and `matrix-link.sh` posts the matrix

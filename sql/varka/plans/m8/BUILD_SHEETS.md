@@ -83,8 +83,9 @@ their output. A variable is checked by name, `echo "$VARKA_HEAVY_LOCK"`.
   files, the two-lane census `results/VARKA-612-refused.txt` or the generated blocks of
   `docs/sql-varka.md` by hand. A sheet that expects one to change names the regeneration command
   and the expected diff.
-- After any merge of master into your branch, or any rebase, run
-  `dev/varka_regen_generated.sh --all` (bare). Its first line is "running the JVM steps" or
+- When to regenerate: `dev/varka_ops/AGENTS.md`, "Three regenerations"; a merge of master or a
+  rebase that owes nothing needs no run. The command is `dev/varka_regen_generated.sh --all`
+  (bare). Its first line is "running the JVM steps" or
   "skipping the JVM steps: <why>", the second followed by "no JVM regeneration owed". If it skips
   after a rebase, report it with its reason: the files were not regenerated.
 - The merge driver (installed by step 1.3) merges these files and prints a `varka merge:` line
@@ -118,7 +119,9 @@ their output. A variable is checked by name, `echo "$VARKA_HEAVY_LOCK"`.
 ## 6. Linters and checks
 
 Run steps 1 to 5 on the final tree before the commit, in this order, and fix what they report;
-step 6 is the commit, and steps 7 to 9 follow it in this order:
+step 6 is the commit, and steps 7 to 9 follow it in this order. Steps 2, 3 and 8 are for when CI
+cannot run or the owner asks (`dev/varka_ops/AGENTS.md`, "CI is the gate, not the laptop"): CI's
+lint job runs the checks of steps 2 and 3.
 
 1. `dev/varka_precommit.sh` (it also runs as the pre-commit hook).
 2. `git fetch -q origin master` and then
@@ -132,13 +135,13 @@ step 6 is the commit, and steps 7 to 9 follow it in this order:
 5. `python3 dev/varka_plan_lint.py --check --offline`.
 6. The commit (section 7). It comes before the gate, which refuses a worktree with uncommitted
    changes.
-7. `python3 dev/varka_push_check.py` (bare, with the exports of section 2): it reads the
-   branch's commits, prints the size count and runs the suites the diff implies, and must exit 0.
+7. `python3 dev/varka_push_check.py --no-jvm` (with the exports of section 2): it reads the
+   branch's commits, prints the size count and the suites the diff implies, which CI runs, and
+   must exit 0.
    A change it asks for is one more commit; then run it again.
 8. Steps 8 and 9 are for a sheet of the later form (the top of this file); an earlier form's
-   builder stops at step 7. Step 8 is for when CI cannot run or the owner asks
-   (`dev/varka_ops/AGENTS.md`, "CI is the gate, not the laptop"); otherwise merge `origin/master`
-   and go to step 9. `dev/varka_ops/pre-pr-slot.sh <worktree>`, started with
+   builder stops at step 7. Where step 8 does not run, merge
+   `origin/master` and go to step 9. `dev/varka_ops/pre-pr-slot.sh <worktree>`, started with
    `dev/varka_bg.sh` (`dev/varka_ops/AGENTS.md`). It merges `origin/master` first. After its
    merge, run the push check once more: R3 may ask for one more
    `dev/varka_regen_generated.sh --all` (section 5). Commit its files under a subject that

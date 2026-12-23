@@ -256,11 +256,11 @@ loads, benchmarks. So:
   file run one after the other, not side by side: when two agents edit one file
   at once, the second to merge has to rebuild the first's changes inside its own. Whoever launches
   agents in parallel lists, in each brief, the files that agent owns.
-* **At most two builders that start JVMs run on one machine at a time.** Their sbt runs queue on the
-  one heavy lock (`.agents/tools.md`, "The heavy lock"), and the gates run two at a time
-  (`PRE_PR_SLOTS`, `dev/varka_ops/AGENTS.md`), so a third builder only waits: on 28 November 2026
-  the builder of part 357a1 queued about fifteen minutes for its first compile. Agents that start
-  no JVM, such as a plan's writer or a reviewer, do not count.
+* **At most six agents at a time, and at most two of them builders that start JVMs** on one
+  machine. The builders' sbt runs queue on the one heavy lock (`.agents/tools.md`, "The heavy
+  lock"), and the gates run two at a time (`PRE_PR_SLOTS`, `dev/varka_ops/AGENTS.md`), so a third
+  one only waits. A builder that leaves the compile and the suites to CI, a plan's writer and a
+  reviewer start no JVM and count toward the six alone.
 
 ## Pull requests: reviewed by their author before they open
 
