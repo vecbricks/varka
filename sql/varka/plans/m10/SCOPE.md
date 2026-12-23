@@ -6703,6 +6703,43 @@ others join the item named in the last column.
 | 735 | The 163 lines the pairing cannot delete: caps of 16 or 32 and `MAX_FUSED_NODES` | `m8/PLAN.md` row 735 | item 150's chain-depth cap |
 | 777 | The census entries that still read `dec^`: `zeroifnull`, `in`, `greatest`, `least`, `*`, `try_multiply`, `hash` and `xxhash64` | `m8/VARKA-777.md` 9 | `hash` and `xxhash64` are item 140's 337b; `*` and `try_multiply` are item 150's cap |
 
+### Item 152. Benchmark CPU retries that hold no runner while they wait
+
+`.github/workflows/varka-bench-cpu-retry.yml` reruns a benchmark that landed on the wrong CPU an
+hour later, and its job sits on an `ubuntu-latest` runner for that hour and for the attempt it
+watches. On 20 December 2026 six such watchers held six of vecbricks/varka's 20 slots while 172
+matrix jobs queued, and the workflow ran 194 times that day, about 140 runner-hours from start to
+finish. Done when the wait holds no runner: a short scheduled job (or a dispatch with a delay)
+reads the failed runs and reruns the CPU misses, and a day's retries cost minutes, not hours. Filed
+at milestone 8's close by the owner's answer of 21 December 2026.
+
+### Item 153. A CPU retry for the surface benchmarks
+
+`varka-surface-benchmark.yml` fails on the wrong CPU like `benchmark.yml`, but no workflow reruns
+it: on 20 and 21 December 2026 the math-surface runs of row 774 and of row 355's Figure 5 stayed at
+their first attempt until a laptop loop (`~/varka-ops/scratch/surface-retry.sh`) reran them. Done
+when the CPU retry of item 152 covers the surface workflow too. Filed at milestone 8's close by the
+owner's answer of 21 December 2026. *21 December 2026, later:* by the owner's answer 1(a) to the
+review at milestone 8's close (`m8/PLAN.md` 14), milestone 9's row 801 compares benchmarks within
+a CPU class instead of retrying them; items 152 and 153 close with it and are built only if row
+801 is not.
+
+### Item 154. Moved from milestone 9 on 21 December 2026
+
+Rows 351 and 364, milestone 8's decimal rows carried over to milestone 9 on 25 November 2026,
+move here by the owner's answer 4 of 21 December 2026 to the review at milestone 8's close
+(`m8/PLAN.md` 14.5 item 3), which proposed landing them first in milestone 9. Row 366, carried over
+with them, follows by the owner's word of the same day: it takes 364's two-pass form above
+precision 18 (`m8/PLAN.md` row 366). Their text, numbers and plans stay where they are
+(`m8/PLAN.md` rows 351, 364 and 366, and their `VARKA-n.md` files), as do the local branches of
+their built parts (`m9/PLAN.md` 3.2). Most of the 37 decimal pairs the census leaves unfused at the
+close name 351 or 364; rows 340 and 349 of milestone 8 name them for parts they leave.
+
+| task | what is left | where its design is | why it left milestone 9 |
+| ---: | :--- | :--- | :--- |
+| 351 | Decimals in the existing types' functions, and the rounding functions | `m8/PLAN.md` row 351, `VARKA-351.md` | milestone 9's theme is datetime; the owner's answer 4 |
+| 364 | The 128-bit decimal casts, with the ANSI double-rule finding of 364a0 | `m8/PLAN.md` row 364, `VARKA-364.md` | as row 351 |
+| 366 | The exact decimal-to-floating arm, with the round-to-odd `FLOAT` at precision 8 to 15 and precisions 16 to 18 | `m8/PLAN.md` row 366, `VARKA-366.md` | it takes row 364's two-pass form above precision 18 |
 
 ### Item 155. Each side's cosine once a row, not once a pair: a rule for Apache Spark
 
@@ -6821,3 +6858,57 @@ measured against a floor the project has already looked at.
    be guarded and a non-conforming batch declines to the row engine. Item 64's
    statistics-directed bounds are the principled source for such a bound, which
    is why the two belong together.
+
+### Item 156. Milestone 8's debt register, three debts (21 December 2026)
+
+Moved at milestone 8's close by its debt sweep (`m8/PLAN.md` 11, `m8/VARKA-354.md` step 7); each
+entry there holds the debt, why it is one and what closing it takes. The fourth, a residual
+interval division's lost `== SQL ==` block, went to milestone 9's row 103.
+
+* **One baseline class cannot list a fused section**: `VarkaBooleanOutputBenchmark` calls no
+  `requireBaseline`, and `VarkaSizeLadder.varkaFused` reads no filter node.
+* **Two baseline classes title a section alike**: "TIMESTAMP_NTZ arithmetic chain, no nulls" and
+  its null twin in `VarkaTimestampNtzBaselineBenchmark` and
+  `VarkaTimestampNtzArithmeticBaselineBenchmark`; a rename now regenerates both classes' runner
+  files at both widths.
+* **`-z` and `-t` do not filter a JUnit suite's dynamic tests**: `VarkaSuiteRunner`'s
+  `PostDiscoveryFilter` tests only descriptors with a `MethodSource`.
+
+Done when each is closed as its `m8/PLAN.md` 11 entry says, or withdrawn with its reason.
+
+
+### Item 157. Three rounding forms that lose at two 64-bit lanes on master (22 December 2026)
+
+By the owner's answer 2(a) of 22 December 2026. Row 796's control run,
+`VarkaRoundingBaselineBenchmark` on master `06488708b11` on an EPYC 7763 at
+`-XX:MaxVectorSize=16` (`benchmark.yml` run 50945493884, attempt 5), read three fused forms below
+the row path that row 796's bar did not cover. The run on #2295's head (50897198784) read them
+alike (`round(l, -3)` 0.8 dense there), so none comes from that part:
+
+* **`factorial(k)` of an INT**: 0.1 times the row path, dense and with one row in ten null.
+* **ANSI `round(l, -3)` of a BIGINT**: 0.9 times dense, 0.6 with nulls.
+* **`rint(x)` of a DOUBLE**: 0.9 times dense, 1.0 with nulls.
+
+Done when each is diagnosed at two lanes (which mask or call falls back) and either declined there
+by `declinesTwoLaneChecks`, as row 796 did for floor and ceiling, or made no slower than the row
+path, with a committed 128-bit run that shows it.
+
+The run is committed as
+`sql/core/benchmarks/VarkaRoundingBaselineBenchmark-jdk25-runner-epyc7763-128bit-2-*`. Its other
+sections under the row path are not this item's: `round(x, 2)`, `bround(x, 2)` and
+`truncate(x, 2)` of a DOUBLE (0.8, 0.6 and 0.9 dense, 0.6, 0.5 and 0.7 with nulls) are row 800's,
+in item 131. `truncate(l, -3)` of a BIGINT with nulls reads 0.8 under LEGACY and 0.9 under ANSI
+(both 0.9 in run 50920388300, #2295's last head), at the edge of the 10% noise bar: this item's
+run reads it again, and it joins the item if it stays under 0.9.
+
+### Item 158. Row 796's default arm at 128 bits (22 December 2026)
+
+By the owner's answer 1(a) of 22 December 2026 (`m8/VARKA-354.md` 14.9). `m8/VARKA-796.md` 10.6
+item 1 times the `AUTO` arm of `VarkaWideConversionBenchmark`, section "a double cast to bigint by
+the AVX2 forms", on an EPYC 7763. Its 256-bit half is committed
+(`sql/catalyst/benchmarks/VarkaWideConversionBenchmark-jdk25-runner-epyc7763-796b-*`, run
+51051925172): the default reads within 1 per cent of the truncated magic on every rung. Its 128-bit
+half (`-XX:MaxVectorSize=16`, run 51051886326 on master `7502a7228da`) drew no EPYC 7763 in six
+attempts. **Done when** a 128-bit run on an EPYC 7763 is committed and the default reads within 5
+per cent of `scalar lanes` (796a: 1584.7, 1538.8 and 1249.2 M rows/s) on every rung and past 2^51,
+or the gap is diagnosed and fixed.

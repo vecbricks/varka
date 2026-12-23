@@ -1419,3 +1419,29 @@ no method over `FreqInlineSize` at a hot call site ("hot method too big"; 325 by
 x86, aarch64 and riscv, 175 elsewhere, `cpu/*/c2_globals_*.hpp`), unless a command or an
 annotation forces it. `VarkaDecimalRemainderOps.loop64` is kept out of line that way, and its
 suite pins the size (VARKA-604.md 12, decision 3).
+
+## Two C2 wrong-answer forms of JDK 25, and why the AVX-512 laptop never sees either
+
+Both were found by CI on the runners after the laptop had replayed every failing case green, and
+both answered wrong with no exception. The laptop (Zen 5) always runs `UseAVX=3`, so a defect that
+follows the AVX2 instruction set, or one compiled form on one runner CPU, does not show on it.
+
+* **The mask round trip on targets without mask registers** (`m8/VARKA-396.md` 2). C2 folds
+  `VectorMask.fromLong(s, m.toLong())` into a `VectorMaskCast` (`VectorLongToMaskNode::Ideal`,
+  JDK 25 GA and `jdk25u`). On AVX2 the cast keeps the mask encoding, so a true lane arrives as
+  `0xFF`, the load mask makes it `1`, and `blendvpd`, which reads the sign bit, takes it as false:
+  every true lane of the select picks the ELSE value. Only all-valid columns meet it: their
+  validity word folds to `-1`, which leaves the round trip, so batches with nulls passed. Row 491's
+  guard stops the emitter writing the round trip there
+  (`VarkaMaskGuard`, held by `VarkaAvx2SelectSuite`).
+* **One intermediate compiled form, upper lanes only** (`m8/VARKA-716.md` 9, `VARKA-728`). `sinh`
+  answered wrong on AVX-512 EPYC runners in the high four lanes of an eight-lane vector and in
+  one batch's upper half, after a level-4 compile, and re-runs on the same inputs were right; 336
+  isolated runs passed. The emitted bytes were the same on every host, so the fault was a compiled
+  form, not the emission. Row 728 removed the shape that met it: a `D2I` into an int species of
+  twice the long lane count, half of it padding, then `I2L`; one `D2L` at every width now.
+
+**How to apply:** a wrong answer that reruns right, confined to some lanes, after a tier change,
+is a C2 form until shown otherwise: record the lane fingerprint and the compile batch (JFR) beside
+the mismatch, and verify a fix only on a bin whose `CPU:` line names the CPU that failed. A laptop
+pass, even under `-XX:UseAVX=2`, verifies nothing about a runner-only form.

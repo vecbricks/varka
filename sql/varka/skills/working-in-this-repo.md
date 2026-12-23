@@ -366,3 +366,13 @@ three decimals as a performance quote. So a section number with a two-digit part
 eleventh subsection of section 10, is held to the results files, in a heading and in a citation
 alike. It is an orphan unless those digits happen to appear in one. Name such a section by its title ("section 10, Step 5") rather than adding the number to the
 allowlist, which is a ratchet that should only shrink.
+
+## A green conclusion can hide a red step
+
+* **`continue-on-error: true`** (`m8/VARKA-356.md`). The width-audit job's "Take the census" step
+  fails `VarkaWidthAuditSuite` on aarch64 by design, and the run still concludes green; it had
+  done so since #1672. Read a step's own outcome, not the run's.
+* **A pipe before `&&`** (21 December 2026). `dev/varka_msg_check.py pr ... | tail -3 && gh pr
+  create ...` returned `tail`'s status, so an 81-character title passed the check and the pull
+  request opened. A check whose status gates the next command is not piped; check `$?` or set
+  `pipefail` (zsh: `setopt pipefail`).

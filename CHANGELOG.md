@@ -5,6 +5,71 @@ One section per milestone, newest first, written at each milestone's close by it
 the plan that records it row by row, and the posts that published it. Tags `varka-m<n>` mark the
 commit that closed each milestone from 6 on.
 
+## Milestone 8: every numeric and temporal type (14 October to 23 December 2026)
+
+Tag `varka-m8`. Plan: [`sql/varka/plans/m8/PLAN.md`](sql/varka/plans/m8/PLAN.md),
+371 task rows at the close (read on 22 December 2026): 245 done, 9 moved to milestone 9, 114 moved to
+milestone 10, 2 withdrawn, and row 355, the milestone's post, started: merged as a draft and
+published after the tag (`dev/varka_plan_rows.py table m8` on the close's commit, each move counted
+where its cited item sends it).
+
+* **Seven new types, in eight representations.** `BOOLEAN`, `TINYINT`, `SMALLINT`, `FLOAT`,
+  `DOUBLE`, `TIMESTAMP_NTZ` and `DECIMAL` up to precision 38, as an unscaled long to 18 digits
+  and as a 128-bit lane pair above, each read and written by kernels with coverage rows, its
+  Arrow vector, and both fuzzers drawing it. The three machine-dependent representation
+  questions (`BYTE` and `SHORT`, the decimal load path, the lane pair's layout) were built both
+  ways and measured on the EPYC runners, the losing arms kept.
+* **A census that counts.** Of 180 in-scope entries of `m8/census.tsv`, 131 are fused for every
+  type they admit and 696 of 877 entry-and-type pairs are fused, against 65 and 533 when it was
+  first read on 20 November and the targets of 120 and 658 (`dev/varka_census.py --summary` on
+  master `08ba0b7d28f`, 21 December 2026, and unchanged on `7dc6367edfd`, the close's base, 22
+  December 2026). Every unfused
+  pair carries its reason and a row of milestone 9 or `m10/SCOPE.md`. The users' support table
+  in `docs/sql-varka.md` is generated from the census.
+* **The cast matrix.** 80 of the 106 legal pairs are fused at least in part under LEGACY, ANSI
+  and TRY, each proven as the plan assigned: exhaustion where the source has at most 32 bits
+  (62 pairs), SMT proofs for 64-bit integer sources (32 with the decimal range checks), sampled
+  regions and the fuzzers for floating sources (12). The remaining pairs, each with its reason,
+  are in `casts_fused.tsv`; the decimal casts above 18 digits, rows 364 and 366, moved to
+  `m10/SCOPE.md` item 154 on 21 December 2026.
+* **Math, bit for bit with Spark by default.** Each fused math function returns the bits Spark's
+  own `StrictMath` or `Math` call returns on the host: a per-lane call, or a lane-wise port of
+  fdlibm or Intel's library behind an emit option whose default an EPYC measurement chose (`asin`,
+  `acos`, `atan`, `atan2` and `hypot`, rows 747 to 751; `sin` and `cos`, row 774, on at AVX-512
+  and at an unknown level, off below it where the haversine query lost 0.8x). The ULP contract
+  stays an opt-in mode, off, and no function has a contracted bound yet.
+* **The existing types filled in.** `BIGINT` arithmetic in all three modes, `date - date`,
+  `dt * x`, `dt / x` and `dt / f` over day-time intervals, the bitwise family, null-safe
+  equality, the choice shapes, `IS NULL` over a predicate, `hash` and `xxhash64` over a decimal
+  of 18 digits or fewer, a fused `COUNT(*)`, and the pi query as the demonstration.
+* **Wrong answers found and fixed.** Three found by review before they merged: a decimal
+  scale-down that ignored a NULL in magnitude words its limbs never read (row 363), the double
+  rule that raised under ANSI where Spark answers (364a0) and a constant log base evaluated with
+  no guard (row 358). Three more shipped: wrong answers from C2-compiled kernels on a hosted
+  runner, found by the nightly fuzz after the merge (row 396) and fixed by row 491.
+* **Against stock Spark 4.3.0.** The README's chain results are re-measured against stock 4.3.0,
+  the newest feature release, on GitHub runners (row 552, #2269); the two date and `TIME` surface
+  tables still quote the laptop files against stock 4.2.0, a named gap that is `m10/SCOPE.md`
+  item 148.
+* **CI cost cut.** An option matrix scoped to what a change reaches, a terminal verdict for the
+  matrix run, superseded runs cancelled, and the benchmark runner retried on the wrong CPU
+  (rows 792, 722, 745 and 591).
+* **Three posts.** [Your sin() depends on your JDK and your instruction set](https://vecbricks.github.io/your-sin-depends-on-your-jdk/)
+  (9 November), [Eight lanes at once: where a fused math port wins](https://vecbricks.github.io/eight-lanes-at-once/)
+  (11 December), [Faster Spark math with the same answers](https://vecbricks.github.io/faster-spark-math-same-answers/)
+  (21 December). The milestone's own, *One engine, every number*, merged as a draft (#2303) and
+  is published after the tag, by the owner's word of 22 December 2026.
+* **What moved.** Nine rows to milestone 9 (the carried integral division and interval rows and
+  the rest of the temporal types, `m9/PLAN.md` 3.2); 114 to `m10/SCOPE.md`: forty by the review of
+  23 November 2026 (item 138; their cells read **Moved to milestone 9** because the scope
+  catalogue was milestone 9's that day; it moved to milestone 10 on 26 November, #1747), most
+  of the rest by the dispositions of 20 December 2026 (item 151, with items 140, 142, 148 and 150 for the moves of
+  27 November, 14, 16 and 19 December, and item 154 for the decimal rows 351, 364 and 366, the
+  128-bit casts and the decimal functions, moved on from milestone 9 on 21 December). The last
+  pull requests moved no row: row 798's mask-free kernels joined item 131, and row 796's 128-bit
+  default-arm run is item 158. Row 180, the promotion cadence, moved on at the close, as at
+  milestone 7's.
+
 ## Milestone 7: trust and maintainability (2 to 18 October 2026)
 
 Tag `varka-m7`. Plan: [`sql/varka/plans/m7/PLAN.md`](sql/varka/plans/m7/PLAN.md),

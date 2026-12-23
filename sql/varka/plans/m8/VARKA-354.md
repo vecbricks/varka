@@ -445,5 +445,451 @@ unclassified rows as follows:
   794, as a results-only pull request after row 774's haversine reruns, or to milestone 10 if
   those reruns slip past the close.
 
-So milestone 8's open rows are the three gates (774, 355 and 354) and 782, 796, 798, 359, 353,
-765 and 794.
+So milestone 8's open rows are the three gates (774, 355 and 354) and 796, 798, 353, 765 and 794
+(*21 December 2026:* 359 reads **Done** since #2300, and 782 since its post was published, so
+neither is open; section 14 reads the rest).
+
+## 14. The close's reading of 1.1, and the documents (21 December 2026)
+
+*Drafted on master `08ba0b7d28f` (21 December 2026) before the last pull requests land, so the
+close can merge quickly. Each place where an open pull request or run owns the answer reads
+`[CLOSE: ...]`: the close replaces it from the merged state, and rereads every number on the tag's
+commit (step 3). Nothing here is regenerated; the census and cast figures are
+`dev/varka_census.py --summary` read on this commit, the row states `dev/varka_plan_rows.py`.*
+
+### 14.1 `PLAN.md` 1.1, item by item
+
+Counts: 2 items met (1, 2), 5 met in part (3, 4, 5, 6, 8), 1 open (7, the post).
+
+1. **Met.** The seven new types are read and written by kernels in eight representations. The rows:
+   329 and 330 (`TINYINT`, `SMALLINT`), 331 and 27 (`BOOLEAN`, its output by #1226 and #1235; steps
+   5 and 6 of 27 moved to `m10/SCOPE.md` item 140), 332 (the casts between them), 338 to 340
+   (`TIMESTAMP_NTZ`), 341 to 343, 345 and 346 (`FLOAT`, `DOUBLE`; 344 moved to item 151 with its gaps named), 347 to 350 and 359 to 363 (`DECIMAL` on the
+   long and on the lane pair), 352 (both fuzzers draw each type: `fuzz/types.tsv` has no `Owed`
+   cell), all **Done**. The three both-ways measurements keep their losing arms: 329 (`BYTE` and
+   `SHORT`, 11 November), 347 (the decimal load path, 10 December) and 359 (the lane pair's layout,
+   **Done** on 20 December). The bytes oracle unchanged at each lane's landing is the lane rows'
+   record; the close's own Build runs `VarkaEmittedBytesSuite`, `VarkaCoverageSuite` and the
+   generated-file check, and the close merges on it (step 5).
+2. **Met**, as section 12 reads it (not a named gap since the owner's answer 1 of 16 December). On
+   master `08ba0b7d28f`: 131 of 180 in-scope entries fused for every admitted type, against 120,
+   and 696 of 877 pairs, against 658 (65 and 533 on 20 November, 107 and 655 on 16 December, 131
+   and 683 on 18 December); 168 entries fused for at least one type. The 181 unfused pairs carry
+   their reason in `census.tsv`: 29 of the 66 `dec` pairs are fused, and the entries still
+   `dec^` (`zeroifnull`, `in`, `greatest`, `least`, `*`, `try_multiply`, `hash`, `xxhash64`) are
+   rows 777's and `m10/SCOPE.md` items 140 and 150. Rerun on master `7dc6367edfd`, the close's
+   base, 22 December 2026: unchanged.
+3. **Met in part.** 80 of the 106 legal pairs are fused at least in part (`casts_fused.tsv`,
+   summary of 21 December 2026); the proofs are the plan's assignment (exhaustion 62, SMT 32,
+   sampled 12). Spark's own cast suites agree with the matrix pair by pair: 368's cast half
+   (#1636, #1646, #1669). What is left, each with its reason in `casts_fused.tsv`: the 26 unfused
+   legal pairs, among them the decimal casts above 18 digits and the float-to-decimal rounding
+   (rows 364 and 366, moved to milestone 9 and on to `m10/SCOPE.md` item 154 on 21 December), and the hash suites of 368c, which moved to
+   `m10/SCOPE.md` item 140 with row 368.
+4. **Met in part.** Delivered: rows 346 (`FLOAT` and `DOUBLE` edges, NaN and both zeros in
+   comparison, choice and `IN`), 360 to 363 (decimal rescaling, the precision-loss rule, overflow
+   at every precision to 38), 361 (the checked multiply), 365 (casts as vanilla answers) and the
+   ANSI error-class comparison on every new type, **Done**. Left: the floating-to-decimal answer
+   held to `Double.toString` and the decimal casts' ANSI range rule belong to rows 364 and 366
+   (milestone 9), and the rounding band 346 declines (`round`, `bround`, `truncate` over `FLOAT` and
+   `DOUBLE`) is `m10/SCOPE.md` item 97. Also left: the floating remainder past a quotient of
+   2^53, declined by name (item 141), and part 346p2, the remainder's SMT claim, which is not a
+   gate.
+5. **Met in part.** The math family is exact by default: rows 345 (the per-lane calls and ports,
+   `log1p`), 356 (`atan2`), 357 (the hyperbolic functions), 747 to 751 (`asin`, `acos`, `atan`,
+   `atan2`, `hypot`, the defaults chosen by the EPYC runs) are **Done**, and `docs/sql-varka.md`
+   names twenty-six fused functions (the plan's 27 entries count `log` twice: its one-argument
+   form and `log(b, x)`). Row 774's
+   `sin` and `cos` ports are merged (774a1 to 774e, #2298 the last, 20 December) and are on by
+   default only at AVX-512 or an unknown level; row 774 is **Done**: the haversine reruns merged
+   with #2304 and the math-surface reruns with #2303 (EPYC 7763 and 9V45, master after 774e). Left: the opt-in
+   ULP mode has no contracted function, and 367's measurement moved to item 140; row 358's runner
+   readings (the `exp` sections on a 9V45) are item 151.
+6. **Met in part**, as the note of 25 November counts it. Done: `BIGINT` arithmetic in the three
+   modes (104's steps 2 and 3, #1484), `date - date` (39), the bitwise family (item 32, row 335),
+   null-safe equality (item 34, row 336), the choice shapes (items 55 and 94, row 333) and `IS
+   NULL` over a predicate (item 93, row 334). Counted as milestone 9's: the integral division
+   shapes (rows 30 and 95, item 33), the day-time interval expressions (103) and the year-month
+   divisions (89, moved on 20 December to `m9/PLAN.md` 3.2). Row 104's option comparison is item
+   140's row 611 (item 151).
+7. **Open.** The post, row 355, is **Started**: its draft and figures merged as #2303
+   (`deb7cf3dca0`, 22 December 2026, before the owner's review, by his answer 2(b) of that day),
+   the census frozen at master `6ba300c880a` and Figure 5 redrawn from the math-surface runs of
+   21 December; left: the owner's comments and publication. By the owner's answer of 22
+   December 2026 (14.9 item 4) the tag comes first: row 355 stays **Started** at the close and the post follows. Published in the milestone and
+   named in the changelog: rows 587 (9 November), 754 (11 December) and 782 (21 December,
+   https://vecbricks.github.io/faster-spark-math-same-answers/).
+8. **Met in part.** Row 353 (the user table: steps 1 to 3 as #1627, the docs build of the cast
+   matrices on 10 December; step 4 is this close, **Done** in the close's pull request);
+   row 552 **Done** (chain sets A to D against stock 4.3.0, #2269, 19 December); the README's two
+   surface tables still quote the dated laptop files against stock 4.2.0: row 553 moved to
+   `m10/SCOPE.md` item 148, the one named gap. No feature release newer than 4.3.0 is in the Apache archive's release
+   list (read 21 December 2026, step 4). Row 354 is this close.
+
+### 14.2 What stays open at the close, by owner
+
+| what | who owns it | the close reads it as |
+|---|---|---|
+| row 765 | #2302 (results; marks 765 **Done**), then the 9V45 run | **Done** (21 December 2026, both runs under 765e's defaults) |
+| rows 795 (795b1), 796 (796b), 798 (798b) | #2292, #2295, #2299 | 795b1 merged (#2292), the rest in item 151; 796 **Done** (#2295, #2316; its 128-bit default-arm run is item 158); 798 **Done** (#2283, #2299, #2314, #2316; its mask-free kernels joined item 131) |
+| row 794 | runs after 774's reruns | **Done** (21 December 2026, by the owner's answer of that day) |
+| row 774 | reruns on master | **Done** (22 December 2026: #2304's haversine and #2303's math-surface runs) |
+| row 355 | the owner | **Started**: merged as a draft (#2303), published after the tag (14.9 item 4) |
+| row 353 step 4 | this close | **Done** in the close's pull request |
+| row 180 | cadence | **Moved to milestone 10** at the head of its cell (22 December 2026, step 1) |
+
+### 14.3 The documents against the resolved rows
+
+Read on 21 December 2026. The stale statements found, and what the draft did:
+
+* `README.md`, "Status and roadmap", Milestone 8 bullet: said `DECIMAL` "up to precision 18", no
+  closing date, no figures. **Fixed**: precision 38, the census figures with their date, a pointer
+  to `CHANGELOG.md`; the date (23 December 2026, the tag's), the figures unchanged at the close.
+* `README.md`, the note on the plans' size: "2 MB across 78 files". **Fixed**: 32 MB across 1,026
+  files (`du -sk sql/varka/plans` and `find`, 21 December 2026).
+* `README.md`, Milestones 4 and 5: no status, where 3 and 6 to 7 read done or closed. **Fixed**:
+  "(done)" on the labels (their prose still describes the plans before their re-scopes; left).
+* `README.md`, Milestone 10 bullet: "`DateType`, the only type Varka has today". **Fixed** to say it
+  was the only type when the census was taken. Its last sentence, "So the milestone is decimals,
+  strings as keys, grouped aggregation", still counts decimals as milestone 10's although milestone
+  8 built them: **left for the owner** (the milestone's scope is his).
+* `README.md`, Milestone 7 bullet: "closed on 17 October 2026"; `CHANGELOG.md`'s heading reads 2 to
+  18 October and the `varka-m7` tag's commit is dated 18 October (+0200). **Fixed**: the
+  tag message gives "2 to 18 October 2026" and the tag was made on 18 October, so the README
+  bullet now reads 18 October.
+* `README.md`, the opening paragraph and the "Benchmarks" tables: the paragraph's "coverage is
+  uneven" and the tables' "milestone 7 build" are dated or intended (row 553's gap, item 148);
+  **left**. A dated census figure could go in the paragraph; left.
+* `README.md`, "Contributing": "the milestone in flight is named in `plans/README.md`"; true, and
+  `sql/varka/plans/README.md` says "Milestone 8 is the milestone in flight" with `DEFAULT_PLAN` in
+  `dev/varka_plan_lint.py` set to `m8/PLAN.md`. **Left**: both change only on the owner's word that
+  milestone 9 starts (audit question 5), in the close's pull request or after it.
+* `sql/varka/VISION.md` lines 8 to 11 and 205 to 207: `m8/PLAN.md` "(every numeric and temporal
+  type)" without a close, and "milestone 8 (`m8/PLAN.md`) adds the numeric and temporal types"
+  (present tense). **Fixed**: "closed 23 December 2026" beside m7's; the past tense was already there.
+* `CONTRIBUTING.md`, "Finding work": names no milestone, so it is not stale.
+* `docs/sql-varka.md`, hand-written parts: the Overview (precision 38 on two representations), the
+  math paragraph (twenty-six functions, `mathPortHypot`, 774e) and the config table agree with
+  the rows; the generated blocks were not read. **Nothing to fix**; the "milestone 7 build"
+  benchmark quote near the end is dated and intended.
+* Found on a second pass, on the owner's word of 21 December 2026 to update every doc at the
+  close, and fixed in the close's pull request: `sql/varka/ADDING_AN_EXPRESSION.md` named milestone
+  8 "the open one" (now it points to `plans/README.md`), `sql/varka/.agents/tools.md` gave the
+  lint's default plan as `m8/PLAN.md`, `sql/varka/VISION.md`'s two status notes left milestone 8
+  open, the README's milestone 8 bullet listed none of its posts, and `CHANGELOG.md` placed rows
+  364 and 366 in milestone 9.
+* `ISSUES.md`: does not exist in this tree; the issue mirror is `dev/varka_issues.py`, whose dry
+  run is step 11's check.
+* `SKILLS.md` and `sql/varka/skills/*.md`: no sentence names milestone 8 in flight (two historic
+  mentions of row 375 and of the "milestone in flight" pointer are correct). The lessons of
+  milestone 8's records that the skills files lack (step 6) are in 14.6.
+
+### 14.4 The cleanup list
+
+Not executed. `~/varka-ops/scratch/m8-cleanup-list.md` (outside the repository, read on 21
+December 2026): 397 clean worktrees of merged pull requests, 1 of a closed one, 1 kept with changes
+(`varka-m10-move-w`, one untracked `PLAN.md.resolved`), 4 kept for an open pull request, 120
+without a pull request and 8 detached (all kept), 4 local branches of merged pull requests with no
+worktree, and 384 fork branches of merged or closed vecbricks/varka pull requests, 2 more whose tip
+moved since the pull request head, and 759 fork branches with no vecbricks/varka pull request that
+are never listed. All are kept at the close: by the owner's standing word of 21 October 2026, a
+worktree is removed only on his request (audit question 3).
+
+### 14.5 The review at the close
+
+By the owner's request of 21 December 2026, the review of the milestone's work is `PLAN.md` 14, as
+milestone 7's was its plan's 12: the practices scored, what the numbers show, what the close leaves
+unverified, proposals on the compiler, the harness, testing and refactoring, and practices for
+milestone 9 with their checks. The owner's answers of that day (`PLAN.md` 14.7) filed milestone 9's
+rows 801 to 805, put rows 653 and 646 first in its order, and moved rows 351, 364 and 366 on to
+milestone 10 (`m10/SCOPE.md` item 154).
+
+### 14.6 The lessons (step 6)
+
+Six sections were written into the skills files at the close (`SKILLS.md` regenerated, its
+`--check` clean), each from re-read sources: in `the-jit.md`, two C2 wrong-answer forms of JDK 25
+(rows 396, 491, 716 and 728); in `vector-api-and-width.md`, the lane a value lives in (329, 332,
+796); in `testing-and-debugging.md`, a check only as good as its options (#2295, 361, 720) and a
+passing check that never ran (475, 334, 348); in `benchmarking.md`, three ways a benchmark times
+work it did not mean (765, 613, 549); in `working-in-this-repo.md`, a green conclusion that hides
+a red step (356, and a piped check of 21 December 2026).
+
+The audit behind them (six read-only reads of the 189 task records' outcome sections, each
+candidate grepped against the skills files) found 99 more, listed below by the file they belong in,
+heaviest first, for a later sweep to re-read at the source before writing; the reads are
+`file:line` pointers, not verified text. Milestone 7's list of about 140 (`m7/VARKA-261.md` 7) was
+never swept either, and the two lists were not compared.
+
+Titles marked [...] were cut at the audit's length limit; the source has the rest.
+
+**`benchmarking.md`**
+
+* `VARKA-552.md:448`, `VARKA-552.md:427`: A benchmark ratio over a moving stock baseline must be
+  split by arm; a README ratio can be a [...].
+* `VARKA-620.md:230-236`, `VARKA-620.md:246-248`: A scalar control that is not monotone in the swept
+  variable makes a "fused over control" decision rule read the control.
+* `VARKA-348.md:508-521`: A benchmark section counted as fused when its plan held any Varka node;
+  classify by what still runs above it.
+* `VARKA-601.md:204-210`: A baseline benchmark's session resolves a named emit level from the host;
+  test sessions pin the unnamed one, so a class can pass its suite and differ in the benchmark.
+* `VARKA-601.md:176-180`: A split-filter benchmark must run its kernel check before timing, or a
+  split whose batches fall back times the row path under the split's label.
+* `VARKA-358.md:1882-1884`, `VARKA-358.md:1741-1747`: `StrictMath.pow` allocates 96 bytes a row; its
+  `y == 2` fast path allocates nothing, so a constant-2.0 plant proves nothing.
+* `VARKA-652.md:191`: A benchmark dispatch can lose its 128-bit CPU to the pool: the vecbricks pool
+  served other CPUs to [...].
+* `VARKA-599.md:470`: UseAVX=0 forces 128-bit vectors, so a width cannot be inferred from extra JVM
+  options that omit MaxVectorSize.
+* `VARKA-573.md:162`: Sweep wall-clock does not scale with laptop thread count: the runner was 1.0
+  to 1.4x the laptop on narrow sweeps, 2.5 to 3.7x on the float sweep.
+* `VARKA-710.md:836-839`, `VARKA-341.md:(23 November reading`: A pair of runs eleven days and a JDK
+  build apart cannot show a 15% prediction; the row path alone moves 16-18%.
+* `VARKA-602.md:348-352`: A workflow summary block after `java | tee` never runs on a failing night
+  under the runner's `bash -e`.
+
+**`build-and-environment.md`**
+
+* `VARKA-639.md:245`: A restored `~/.sbt` boot directory downloads nothing; the repositories file
+  reaches sbt itself, not the meta-build's plugins.
+
+**`emitter-and-ir.md`**
+
+* `VARKA-559.md:14-19`, `VARKA-559.md:210-216`: Records that share a child hash and compare in
+  2^depth; cache the hash and intern equal subtrees.
+* `VARKA-611.md:350-357`, `VARKA-611.md:358-362`: A fix that moves a flag's whole matrix leg to a
+  pinned arm must show the arm emits different bytes from its neighbours.
+* `VARKA-343.md:3236`: A weight or cost constant pinned in a test goes stale against the emitter;
+  hold it to the emitted [...].
+* `VARKA-356.md:784`: A lone per-lane call kernel beats the row path by 29-57% for trigonometry, and
+  the gain does not [...].
+* `VARKA-579.md:30`: A new composition in an existing fuzz draw moves every committed shape after
+  it; it goes in a side [...].
+* `VARKA-774.md:478`: A ceiling arm for a method over the size budget must lift both limits and set
+  [...].
+* `VARKA-721.md:82`: An option is local only if every builder of its node kind is in one family; the
+  readers alone mislead (`wideConversionForm` reached decimal casts without being named).
+* `VARKA-157.md:559-563`, `VARKA-345.md:964-970`: An option only one node kind reads must be left
+  out of the general fuzz draws, or it shifts every committed seed.
+* `VARKA-346.md:926-934`: Decide whether a pull request moved existing bytes per part with a part-
+  parent base, not against the row's pre-row base.
+* `VARKA-331.md:412-418`, `VARKA-331.md:463-470`: A bit vector is not a byte a row:
+  `BitVector.getTypeWidth()` is 0 and a width-sized segment maps 32 times the buffer.
+* `VARKA-375.md:339-346`: A helper method cannot be relied on in a wide kernel: C2 lets only
+  `@ForceInline` past the size cutoffs.
+* `VARKA-597.md:534-537`: A decline moved from per-arm tests to one reader misses sibling paths that
+  skip the reader.
+* `VARKA-497.md:376-384`: Spark keeps floating `IN` literals by its own equality, so `-0.0` equals
+  `0.0` and every NaN every other NaN.
+
+**`testing-and-debugging.md`**
+
+* `VARKA-414.md:185`, `VARKA-414.md:188`: Spark's `origin` (query context) does not survive
+  serialization, so an executor-side fallback loses the `== SQL ==` block.
+* `VARKA-346.md:823-836`: Spark's SQL UI store cleans up asynchronously and can delete a new
+  execution's stage metrics; a test that reads them pins asyncTracking off.
+* `VARKA-495.md:159-162`: `extract[Map]` over a 35-entry JSON object is a hash map, so reading the
+  coverage table's columns into a Map loses their order.
+* `VARKA-506.md:864`, `VARKA-506.md:786`: A spec template that restates the emitter's decline rule
+  by hand drifts; derive the rule from the [...].
+* `VARKA-651.md:1760`, `VARKA-608.md:289`: A fixture meant to decline must be shape-checked: Spark's
+  optimizer rewrites it into something that.
+* `VARKA-651.md:1834`: A test's conf helper must restore absence, not the registered default:
+  RuntimeConfig.getOption [...].
+* `VARKA-651.md:1833`: Flipping a conf default on needs every suite that asks which conjuncts fuse
+  to pin it off, and the [...].
+* `VARKA-475.md:277`, `VARKA-475.md:292`: A hand-kept register of type facts drifts while every test
+  passes; a harness that recomputes what production computes drifts too.
+* `VARKA-618.md:5`, `VARKA-618.md:33`: A test that skips by the host the CI draws makes a
+  configuration's coverage depend on the draw; set the probe JVM's width instead.
+* `VARKA-349.md:686`: A type-rule sweep that recomputes Spark's formula cannot fail; read the
+  quantity off the compiled [...].
+* `VARKA-352.md:687`: `WHERE` is a non-reserved word: `FROM fz WHERE (b)` parses as a table alias.
+* `VARKA-765.md:212-218`: Under AQE a plan read before the query ran shows row operators, so read it
+  after one execution.
+* `VARKA-557.md:243-245`: VarkaSuiteRunner's -z and -t filter only @Test methods; a @TestFactory
+  runs whole.
+* `VARKA-548.md:28-31`, `VARKA-548.md:281-285`: Faults planted through a static mutable field can be
+  served by the shape cache under a clean key; they belong in the options record.
+* `VARKA-341.md:413-419`: Spark's greatest/least on (-0.0, 0.0) follow subexpression elimination,
+  not whole-stage codegen.
+* `VARKA-348.md:864-870`: A reachability test must draw at the committed seed, or the night's seed
+  fails it for no code [...].
+* `VARKA-346.md:729-737`: A range guard over a value computed from a floating input needs a fuzzer
+  attempt that draws no special values.
+* `VARKA-348.md:1049-1055`: A test position built from `rid < 0 AND (e) = NULL` is folded to an
+  empty relation, so no kernel ever sees it.
+* `VARKA-577.md:255-257`, `VARKA-442.md:258-263`: A check that cannot answer must stop the run or
+  name the reason, never label a verdict or return an empty map.
+* `VARKA-338.md:297-301`, `VARKA-495.md:129-134`: A column list copied into several test sources
+  fails silently: a missing column put rows in `coverage_rows_skipped` with no error.
+* `VARKA-460.md:135-142`: A value node over a condition inherits "skipping" from the condition, so a
+  kernel whose only root is that node answers null where Spark answers 1.
+* `VARKA-768.md:140-150`: A memo key that drops the tree's origins conflates ANSI errors, because an
+  error message quotes the query context of the tree it came from.
+* `VARKA-362.md:1024-1026`: A planted fault is caught by some operand classes and missed by others,
+  so the plant needs a witness per class.
+* `VARKA-365.md:322-336`: Spark's `Decimal.roundToNumeric` answers by the backing of the Decimal,
+  which depends on the reader, so one cast changes with a plan's shape.
+* `VARKA-505.md:222-230`: A forced-AVX2 platform bin on an AVX-512 host with the guard off did not
+  catch the 396 class.
+* `VARKA-719.md:110-115`: A fixture that cannot reach a guard's bound leaves the guard's outside
+  partition empty.
+* `VARKA-358.md:1804-1807`: A planted fault in a speed-path guard cannot fail a bit-exact
+  differential; plant it where the bits change.
+* `VARKA-605.md:267-269`: A seed names a sample of a table as it stands, so a tier fact read off a
+  seed replays only at its commit.
+* `VARKA-506.md:851`: A documented invariant ('no operation returns null where the standard raises')
+  went false and no [...].
+* `VARKA-769.md:99`: A laptop too fast to reproduce a runner-only timeout: show the mechanism with a
+  lowered external cap and a pinned core.
+* `VARKA-352.md:717`: ANSI narrow-integer arithmetic raises `BINARY_ARITHMETIC_OVERFLOW`, not
+  `ARITHMETIC_OVERFLOW`.
+* `VARKA-157.md:484-488`, `VARKA-157.md:503-507`: A width-baked kernel's one-lane case needs a JVM
+  under MaxVectorSize=8, and an even-lane index formula fails there.
+* `VARKA-329.md:1262-1264`, `VARKA-329.md:1291-1293`: A two-arm test must pin both arms, and a
+  refusal must cancel the test, not return.
+* `VARKA-545.md:246-252`: A differential rerun must compare the run the check recorded, not a re-run
+  view: two partitions can raise different conditions whichever task fails first.
+* `VARKA-394.md:184-190`, `VARKA-394.md:36-38`: A matrix failure read as "the option slows the
+  suite" was the suite's own warm-up waits: predictions about option cost were wrong in both
+  directions.
+* `VARKA-332.md:601-603`: A hand-run Python/Scala `java.util.Random` over consecutive seeds draws
+  nearly the same first value.
+* `VARKA-504.md:203-206`: A unit plant that overrides a method in an anonymous subclass of a suite
+  is picked up by sbt's discovery, so the stub is a field.
+* `VARKA-719.md:115-117`: Spark folds a typed-null comparison to an empty relation before any kernel
+  sees it.
+* `VARKA-358.md:1845-1846`: A sampling stride must be coprime with the block it samples, or whole
+  values never run.
+* `VARKA-613.md:263-270`: A hidden second plan: Arrow-cached scan feeds Spark rows, and a declined
+  plan with a `ColumnarToRow` is a third nobody measured.
+
+**`the-jit.md`**
+
+* `VARKA-774.md:459`: An allocation read on the rare-lane classes was a harness artefact: settle the
+  kernel on every [...].
+* `VARKA-557.md:225-228`: CompileCommand exclude does not stop inlining; the held side of a tier
+  split needs dontinline.
+* `VARKA-576.md:102`: A reference evaluator that computes FLOAT through double quiets a signalling
+  NaN, so it is wrong on.
+* `VARKA-604.md:287`: A probe that serves one operation per JVM compiles a pruned body; test the
+  shape a JVM serving both.
+* `VARKA-557.md:217-224`, `VARKA-557.md:229-232`: Scaling thresholds alone never reaches C2 in a
+  ten-row test; the factor was 0.0001 and C1 had to be excluded.
+* `VARKA-329.md:1112-1118`: The tier gate must not read a kernel's compile level by class name when
+  two arms' classes share a name.
+* `VARKA-577.md:227-240`, `VARKA-577.md:250-256`: Level 4 is not vector code: read the last non-OSR
+  level-4 compile, whose vectors do not arrive boxed from the interpreter.
+* `VARKA-695.md:409-420`: An audit census's lines can depend on what ran before them in the JVM, so
+  sharding or forcing phases changes the file.
+* `VARKA-600.md:225`: With a plain `PrintIntrinsics` run, refusal lines from other compiles
+  interleave and cannot be attributed; use `-XX:-TieredCompilation` plus `compileonly`.
+* `VARKA-605.md:309-314`: A profile-predicate trap's bytecode is a position in the loop, not the
+  failed test's.
+
+**`vector-api-and-width.md`**
+
+* `VARKA-771.md:309`: HotSpot's x86 Math stubs are one stub per function on every tier with no FMA,
+  so a Vector-API port [...].
+* `VARKA-357.md:783-787`, `VARKA-357.md:736-738`: Math.sinh/cosh are fdlibm (StrictMath) on JDK 25
+  but Math.tanh is an intrinsic on x86, and JDK 26 changes sinh.
+* `VARKA-104.md:416`, `VARKA-709.md:195`: A refusal keyed on one compiler arm leaves the sibling
+  node that builds the same mask fused at two long lanes, unmeasured.
+* `VARKA-345.md:1625-1633`: C2 contracts no polynomial into an FMA: 0 vfmadd across 2,089 compiles
+  of the ports.
+* `VARKA-361.md:746-750`: A spike arm meant to price an emulated multiply tied the native one: C2
+  cannot fold the mask but the arm did not separate the forms.
+* `VARKA-362.md:866-869`: The two-lane fallback does reach a decimal pair: every pair's load is a
+  two-vector `rearrange` that C2 does not lower at two long lanes (142.9 vs 5.4 ns a row).
+* `VARKA-358.md:1893-1900`: A port built from mask blends boxes at two long lanes, about nineteen
+  times the call it replaces.
+* `VARKA-772.md:204-212`, `VARKA-772.md:224-225`: A forced gather at 128 bits boxes and runs 24 to
+  30 times slower; the AVX2 gather pays at 256 bits.
+* `VARKA-796.md:624-636`: A form that wins unguarded can lose guarded at two lanes: benchmark the
+  guarded variants before a default flip.
+* `VARKA-342.md:1799`: C2 keeps a Vector API multiply and add as two instructions at every width (no
+  `vfmadd`), so `x*y+z` matches Java's two roundings.
+* `VARKA-375.md:377-381`: On two-lane x86 the mask-from-word construction allocates more than
+  `fromLong` (296 B against 162 B a word).
+* `VARKA-796.md:196-206`: Scalar lane reads beat the truncated-magic double-to-long cast 73 times at
+  two lanes and tie the assembly at 256.
+
+**`working-in-this-repo.md`**
+
+* `VARKA-617.md:197`: An option-matrix replay must first reproduce the run's own plan: a wrong suite
+  list cut 229 bins [...].
+* `VARKA-617.md:285`: A stale per-suite timing file under-weighs the suites: a fresh one cut 13.7%
+  more bins and a [...].
+* `VARKA-717.md:38`: A deadline computed from a plan cannot be right when the plan is low; scaling
+  it by cores was checked against the record and rejected.
+* `VARKA-563.md:112-116`, `VARKA-563.md:119-124`: A staleness check for generated files should be
+  content-addressed, not built on rebase history.
+* `VARKA-722.md:154-161`, `VARKA-722.md:195-197`: A run's status reads queued while any job waits:
+  GitHub's aggregate, so a verdict job holds the answer.
+* `VARKA-460.md:95-106`, `VARKA-331.md (item 8`: A new IR node is found by the defaults gate in
+  seven listing tests, not by the compiler's sealed switches.
+* `VARKA-570.md:286-288`: The GitHub jobs API answered 502 to pages of 100 jobs and at once to pages
+  of 50.
+* `VARKA-394.md:138-140`: A runner-class failure cannot be told from the matrix logs: the config's
+  own CPU and vector width are not logged.
+* `VARKA-610.md:318-322`: Run the regeneration before the matrix when a suite reads `coverage.json`
+  at class initialisation.
+* `VARKA-570.md:280-285`: Rerunning a job uploads a second artifact of the same name; the download
+  takes the newest.
+* `VARKA-350.md:2097-2099`: A finding observed on a branch older than a vanilla-behaviour change is
+  stale; re-check on master first.
+* `VARKA-570.md:267-273`: A TERM to a unit's process group ends its shell before the exit file is
+  written.
+
+### 14.7 The owner's answers, 21 December 2026, evening
+
+1. (a) The close's pull request takes a size exception: it is documents only (the lint's default
+   plan aside), and the lessons, the debt sweep and the close section stay in it.
+2. (a) The residual interval division's `== SQL ==` debt moves to milestone 9 with the interval
+   rows (`m9/PLAN.md` 2.8, row 103); the other three debts are `m10/SCOPE.md` item 156. Step 7 is
+   met: no entry of `m8/PLAN.md` 11 is in the present tense without a pointer.
+3. (a) The issue mirror is applied once, after rows 774, 796, 798, 353 and 355 reach their final
+   states; its dry run of 21 December, on this branch, read 13 closes. `varka-issues.yml` applies
+   it over every plan on each push to master that touches a `PLAN.md`, so it is applied by this
+   pull request's own merge, which therefore merges after those rows' pull requests; the lint's
+   default moves to `m9/PLAN.md` in the same merge, so no milestone 8 row is left unlinted. Its good-first list named four rows that are
+   all done (81, 247, 253 and 222), so the list is emptied at the close; milestone 9's picks are
+   owed.
+
+Also settled that evening: no feature release of Spark newer than 4.3.0 is in the Apache archive
+(read 21 December 2026), so the README's stock comparison stands; and row 798's 128-bit run on an
+EPYC 9V45 after #2299 was dispatched.
+
+
+### 14.8 The owner's answers, 22 December 2026, morning
+
+1. (a) A Build whose only red job is `pyspark-mllib, pyspark-ml, pyspark-ml-connect,
+   pyspark-pipelines`, failing on `torch.jit.script` (gone in torch 2.16), counts green for a pull
+   request that changes no PySpark code, this one and #2314 included. Apache Spark's fixes
+   (`bf0248fd763`, a torch pin, and `4686215eefb`) come with the next sync of master.
+2. (a) Three rounding forms that read below the row path at two 64-bit lanes on master, outside
+   row 796's bar (`factorial` 0.1 times, ANSI `round(l, -3)` 0.9 and 0.6, dense `rint` 0.9; run
+   50945493884), move to milestone 10 as `m10/SCOPE.md` item 157.
+
+### 14.9 The owner's answers, 22 December 2026, afternoon
+
+1. (a) Row 796 is marked Done by the close. Its section 10.6 item 1, the `AUTO` arm of
+   `VarkaWideConversionBenchmark` at 128 and 256 bits on an EPYC 7763 (runs 51051886326 and
+   51051925172, dispatched on master `7502a7228da`), is committed with the close if it has run
+   by then. If not, it is named as left in milestone 10, and the close does not wait for it.
+2. (b) The post draft #2303 merged before the owner's review (`deb7cf3dca0`). His comments come
+   as a follow-up pull request. Publishing waits for his word.
+3. (a) The doc of `declineTwoLaneConditions` names row 796's three two-lane declines in milestone
+   8 (#2315).
+4. (b) The tag comes before the post: row 355 stays **Started** at the close, the changelog and
+   the README count three posts, and the milestone's own follows the tag.
+
+Later the same evening:
+
+5. (a) The close carries the date of its merge and tag, 23 December 2026, as milestone 7's
+   README was corrected to its tag's date (14.3); if the merge or the tag slips past that day, every
+   copy of the date (the changelog, the README, `VISION.md`, `plans/README.md`, row 354 and 14.3)
+   moves to the tag's date in a follow-up. The tag `varka-m8` is made on the close's merge
+   commit as soon as its Build is green, by the owner's word given in advance.
+6. (b) The post's pull request #2317 (the measurement notes moved to a linked page, the cast grid
+   and the decimal lane pair) merges on a green Build; the owner's comments come after it.

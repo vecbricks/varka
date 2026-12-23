@@ -53,9 +53,9 @@ Do this before any edit. The function's name is `<f>` below; the commands start 
 **The rule. Stop and report, and do not port, when any of these holds:**
 
 - a row the function's row waits on is not `Done`;
-- the row is in a milestone that has not started. Milestone 8 (`plans/m8/PLAN.md`) is the open
-  one. Milestone 9's rows are planned and not started: row 708 of `m8/PLAN.md` says no kernel of
-  milestone 9 is built before that row is done;
+- the row is in a milestone that has not started. `plans/README.md` names the milestone in
+  flight; the next milestone's rows are planned and not started, and are built only from the
+  owner's word (row 708 of `m8/PLAN.md` set that rule for milestone 9);
 - the row is `Done`, `Withdrawn` or moved to the scope catalogue (`m10/SCOPE.md`);
 - the census says `out`. A reason that looks wrong for your type is a finding to report, not a
   permission: a later row may already plan to change it;
