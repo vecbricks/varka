@@ -325,5 +325,12 @@ documents and `@VarkaSuite` on `VarkaConditionLiftSuite`. `--list` prints 177 su
 Adapted: the two branches of the test options are typed `Seq[TestOption]`; the docstring of
 `dev/varka_matrix_reuse.py` is reflowed; the weekly workflow's header says what the new key is for.
 
+Beyond section 4's table, from the branch's review: the comments on the fork's job slots in
+`dev/varka_ci_admit.py` and on the PySpark jobs' `max-parallel` are recounted. The limits are
+unchanged, so two admitted runs can queue at their widest. Left open by the review: the three
+suites of 3.2 that no Varka job runs, and the "Report test results" check, which downloads only
+`test-*` artifacts and so no longer lists Varka failures on a Spark-scope Build. The change counts
+about 165 lines against the 120 of section 8.
+
 Still owed, all from the Build: the Scala compiles, the filter reaches the JUnit suites (section
 5's check) and the four predictions of 6.1.
