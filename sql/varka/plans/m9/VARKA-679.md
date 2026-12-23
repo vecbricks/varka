@@ -87,6 +87,10 @@ files. The Varka part (V1) needs release 0.1.0 on Maven Central and row 682's ke
 
 ### 2.1 The idea, and the terms
 
+*Amended by 4.0 (23 December 2026): the value of the contract is `java.time`'s, seconds and the
+nanosecond of the second; "the two words" below are the micros arm, and the API a user calls is
+4.0's top layer.*
+
 - **An instant** is a time since 1970-01-01T00:00:00Z, to the nanosecond. **A local time**
   is a time since 1970-01-01T00:00:00 on a wall clock, with no zone, to the nanosecond.
 - **The two words** of either: a long of microseconds, and the nanoseconds within that
@@ -258,7 +262,119 @@ check that fails loudly, so a false premise stops the part:
 
 ## 4. The design
 
+### 4.0 The owner's decisions of 23 December 2026: `java.time`'s shape and `java.time`'s API
+
+On 23 December 2026, before L2, the owner changed the value and the API. This section is the
+plan where it differs from the text written on 27 November. A sheet, a table or a sentence
+below that says otherwise is amended by this section, and each affected sheet says so in its
+first line. The earlier text stays as the record of what was planned. When a part's pull
+request is written, its sheet is rewritten to this section first, as part of that pull request.
+
+His words: "First of all java.time's shape is the contract, plus Spark's micros shape as a
+second named arm", and then "vechrono's API should reflect semantically to java.time API. So,
+users of the library should easily port their scalar code to vectorized form." To the
+questions that followed he answered "I agree with the recommendations" (10.4, decisions of 23
+December).
+
+**1. The value is `java.time`'s.** A value is two words: the seconds since the epoch and the
+nanosecond of the second, from 0 to 999,999,999, as `Instant.getEpochSecond()` and
+`Instant.getNano()` hold it, and for a local time as `LocalDateTime.toEpochSecond(ZoneOffset.UTC)`
+and `getNano()`. Both words are `LongVector`s of one species, for 4.9's reason, which does not
+depend on the unit. This shape is the contract over `java.time`'s whole range, `Instant.MIN` to
+`Instant.MAX`.
+
+**2. Two named arms.** Each form also has
+- **the micros arm** (`*Micros`, `ZoneSteps.ofMicros`, ...): Spark's `TimestampNanosVal`, a long
+  of microseconds and the nanoseconds within the microsecond, 0 to 999. It is what Varka's
+  kernels compute and what V1 compares with. Its domain is the microsecond long, refused within
+  36 hours of an end, as 4.9 refuses the one long.
+- **the one-long arm** (`*Nanos`), as 4.9 has it, from 1677 to 2262.
+
+An arm is defined by its conversion to the contract shape, not by a definition of its own:
+`fMicros(v) == toMicros(f(fromMicros(v)))` and the same for the nanos arm, on every lane of the
+arm's domain. Its steps are the contract's steps times 10^6 or 10^9, by `Math.multiplyExact`,
+with `Long.MAX_VALUE` entries left as they are: exact because every change and every offset
+is a whole second (4.9, "Why that is exact").
+
+**3. Two layers.**
+- **The top layer is the API a user ports to.** Three carriers, each a final class of
+  `LongVector` words with no other state:
+  - `InstantVector`: `ofEpochSecond(LongVector seconds, LongVector nanos)`,
+    `getEpochSecond()`, `getNano()`, `plusSeconds(long)`, `plusSeconds(LongVector)`,
+    `plusNanos(long)`, `plusNanos(LongVector)`, `atZone(ZoneId)`;
+  - `LocalDateTimeVector`: `ofEpochSecond(LongVector seconds, LongVector nanos)`,
+    `ofInstant(InstantVector, ZoneId)`, `toEpochSecond()` and `getNano()` at UTC,
+    `atZone(ZoneId)`;
+  - `ZonedDateTimeVector`: the local time, the offset in seconds and the zone;
+    `ofLocal(LocalDateTimeVector, ZoneId, LongVector preferredOffsetSeconds)`,
+    `toInstant()`, `toLocalDateTime()`, `getOffsetSeconds()`, `withEarlierOffsetAtOverlap()`,
+    `withLaterOffsetAtOverlap()`.
+
+  Each method carries the name, the argument order and the meaning of the `java.time` method
+  of that name, lane by lane, and has an overload with a last argument `VectorMask<Long> live`
+  (vfdlibm's `f(x, live)`). A `ZoneOffset` is a lane of seconds, since a lane holds no
+  `java.time` object. The top layer picks its form: it reduces the live lanes to their least
+  and greatest value, takes the table where the zone has one and the range is inside it, and
+  the steps otherwise, through `Zones`. The forms after 0.1.0 (5.3) take `java.time`'s
+  names too: `getYear`, `getDayOfMonth`, `truncatedTo`, `until`, and the rest.
+- **The bottom layer is 4.3 to 4.5 and 4.9:** the steps and the tables, over ranges the caller
+  gives, with `Resolve`. Varka's IR mirrors this layer, and a caller that knows its range calls
+  it to skip the reduction. `GAP_END` and `insideGap` are in this layer only, because no
+  `java.time` method resolves a gap that way.
+- **Carriers must not allocate.** `CarrierBenchmark` (T3) runs each top-layer method inlined
+  and requires `gc.alloc.rate.norm` of 0 bytes an operation, as L7's allocation check does.
+  Where a carrier allocates, that method's hot path is a static form over the words, and the
+  pull request says so with the results file.
+
+**4. Exceptions, in the top layer, are `java.time`'s.** A call throws when any live lane would,
+the class that `java.time`'s method throws for the lowest such lane (`DateTimeException` past
+`Instant.MIN`, `Instant.MAX` or `LocalDateTime`'s range; `ArithmeticException` where
+`java.time` overflows a long), with a message naming that lane and its value. The check is one
+masked compare and one `anyTrue` a call, and T3 measures it. The bottom layer keeps 4.6's rule:
+a live lane outside the domain it was given is unspecified, and nothing is checked.
+
+**5. The zone data is in seconds.** `ZoneData` holds its changes, its offsets, the steps it
+fills and the bounds of its local line in seconds, as `ZoneRules` gives them, over the whole
+`Instant` range. L3 to L5 port row 678's merged classes with one change, the unit: each
+`toEpochSecond() * MICROS` becomes `toEpochSecond()`, and each constant in microseconds
+becomes its count of seconds. The `diff` rule of L3 and L4 becomes: the pull request lists
+every line that differs from row 678's file other than the unit, and V1 compares, for every
+set of rules, the library's steps times 10^6 with Varka's steps. `ZoneTable` keeps row 686's
+layout, in microseconds, as the micros arm's table, filled from the seconds data. The contract
+shape gets `SecondTable`: the same two longs a bucket with the instant in seconds and the two
+offsets in whole seconds, `SHIFT = 19` (a bucket is 2^19 seconds, 6.07 days), `ORIGIN =
+-2_208_988_800L`, `LIMIT = 4_102_444_800L`, `BUCKETS = 12_040` (live buckets 0 to 12038,
+bucket 12039 spare). Its `has(zone)` is computed for each set of rules and may differ from
+`ZoneTable`'s, since the buckets do not align; T2's test prints the zones where they differ, and
+a zone with no table takes the steps.
+
+**6. `plusNanos` and `plusSeconds`** take a `long` or a `LongVector`, as `Instant` takes a
+`long`. A scalar delta is split into seconds and nanoseconds once, outside the lanes, so the
+lanes add two words and carry once at 10^9. A `LongVector` of nanoseconds is split in each
+lane, a division by 10^9 that T3 measures. The bottom layer's `plusNanos` takes the delta as
+two words in each shape.
+
+**7. The parts.** L2 builds both oracles, the contract's and the micros arm's by the conversion
+identity. L3 to L5 are the port in seconds (5 above). L6, L9 and L10 build each form over
+seconds steps and its micros arm, which share the arithmetic and differ only in the steps'
+unit. L8 builds `ZoneTable` as the micros arm's table; L8b, a new part after L8, builds
+`SecondTable` and the contract's table form. L11 and L12 are the one-long arms, their steps
+taken from the seconds steps by 10^9. L13 is `plusNanos` in the three shapes. Three new parts
+add the top layer, after L13 and before L17:
+- **T1**, the carriers `InstantVector` and `LocalDateTimeVector`, their factories and getters,
+  `plusSeconds` and `plusNanos` with both deltas, and the exceptions of 4 above (needs L13);
+- **T2**, `LocalDateTimeVector.ofInstant`, `atZone`, `ZonedDateTimeVector` with `ofLocal`,
+  `toInstant` and the two overlap methods, and the choice of form (needs T1, L8b, L10);
+- **T3**, `CarrierBenchmark`: each top-layer method against its bottom-layer form and against
+  the `java.time` loop, with the allocation check and the cost of the reduction and of the
+  exception check (needs T2, L14).
+
+L17 needs T3 as well, L18 checks the carriers in the jar, and L19 needs T1 to T3.
+
 ### 4.1 Scope, in order
+
+*Amended by 4.0 (23 December 2026): the contract's value is seconds and the nanosecond of the
+second; the two words below are the micros arm.*
 
 **The unit is the nanosecond, from the first release** (the owner, 27 November 2026: "we
 should focus on the nanosecond precision from the begining I believe. Nanosecond should be
@@ -822,6 +938,14 @@ The constants and the bucket are those of `VARKA-686.md` 4.2, restated here, so 
 
 ### 4.6 The contract, and the time-zone data
 
+*Amended by 4.0 (23 December 2026).* The contract is stated over the value of 4.0: for a lane
+`(s, n)`, `instantOf(s, n)` is `Instant.ofEpochSecond(s, n)` and `localOf(s, n)` is
+`LocalDateTime.ofEpochSecond(s, (int) n, ZoneOffset.UTC)`, and each row of the table below
+holds with those in place of the microsecond ones; `plusNanos` is
+`instantOf(s, n).plusNanos(delta)`. A top-layer method equals, lane by lane, the `java.time`
+method of its name, and throws as 4.0 item 4 says. An arm equals the contract through its
+conversion (4.0 item 2). The text below, in microseconds, is the micros arm's.
+
 **The contract, which no version may change:** for a `ZoneData` built from a zone's rules on
 the running JVM, each live lane of each function equals the result of the function's
 `java.time` definition on that lane's argument, with that JVM's rules, to the nanosecond,
@@ -923,6 +1047,10 @@ The one-long arms and `plusNanos` add these (4.9):
 | `NullPointerException` | the parameter's name | every method of 4.9 | `refusals` of `OneLongTest`, `NanoTableTest` and `PlusNanosTest` |
 
 ### 4.9 Nanoseconds: the two shapes
+
+*Amended by 4.0 (23 December 2026): there are three shapes. The value of the contract is seconds and
+the nanosecond of the second; the pair `(micros, nanos)` below is the micros arm, and the one long
+is taken from the seconds steps by 10^9.*
 
 **The value.** A value is the pair `(micros, nanos)` with `0 <= nanos <= 999`. Both words
 are `LongVector`s of one species.
@@ -1126,11 +1254,15 @@ more has its cut line in its sheet.
 | L6 | `VChrono.toLocal` as steps | L5 | `ZoneSteps`, the masked arm and the arm with no mask | 850 |
 | L7 | the benchmarks' frame | L6 | `ToLocalBenchmark`, the allocation check, its CI job | 500 |
 | L8 | the table form | L6 | `ZoneTable`, the gather arm and the scalar-load arm | 800 |
+| L8b | the contract's table form (4.0, added 23 December 2026) | L8 | `SecondTable`, its gather and scalar-load arms | 600 |
 | L9 | local to instant: the earlier offset and the gap's end | L6 | `LocalSteps`, `VChrono.toInstant`, `insideGap` | 850 |
 | L10 | local to instant: the kept offset | L9 | `VChrono.toInstantKept` | 600 |
 | L11 | the one-long arm of the steps | L10 | `ofNanos`, `toLocalNanos`, `toInstantNanos`, `toInstantKeptNanos` | 650 |
 | L12 | the one-long arm of the table | L8, L11 | `NanoTable`, `toLocalNanos` over it | 500 |
 | L13 | `plusNanos` in both shapes | L6 | the first form that reads and writes both words | 550 |
+| T1 | the top layer's carriers (4.0, added 23 December 2026) | L13 | `InstantVector`, `LocalDateTimeVector`, `plusSeconds`, `plusNanos`, the exceptions | 750 |
+| T2 | the top layer's zone methods (4.0) | T1, L8b, L10 | `ofInstant`, `atZone`, `ZonedDateTimeVector`, the choice of form | 850 |
+| T3 | the top layer's benchmark (4.0) | T2, L14 | `CarrierBenchmark`, the allocation check | 450 |
 | L14 | the benchmarks of the table, the way back and the two shapes | L7, L12, L13 | `TableBenchmark`, `TableStepsBenchmark`, `ToInstantBenchmark`, `ShapesBenchmark` | 650 |
 | L15 | the every-zone sweep, as a program | L12 | `Sweep`, `NightlyTest` | 550 |
 | L16 | the nightly workflow and its alert | L15, P0 item 9 | `nightly.yml`, `dev/nightly.sh` | 300 |
@@ -1138,6 +1270,10 @@ more has its cut line in its sheet.
 | L18 | the jar checked from outside, and the release profile | L12, L13 | `dev/jar-check.sh`, the module name, the `release` profile | 700 |
 | L19 | release 0.1.0 | L1 to L18, P0 item 6 | the jar on Maven Central | 80 |
 | V1 | Varka's test-scope dependency and its cross-check | L19; Varka's rows 678 and 682 merged | `VarkaChronoLibrarySuite` | 450 |
+
+*Amended by 4.0 (23 December 2026):* the table gains L8b and T1 to T3; L17 needs T3, L18 checks the
+carriers, L19 needs T1 to T3; L3 to L5 port in seconds, and L6, L9 and L10 each build the micros arm
+beside the form.
 
 **What can be built side by side by different agents.** L1 to L6 are strictly in line: each edits
 or reads the files of the one before. After L6: L7, L8, L9 and L13. After L10: L11. After L12:
@@ -1338,6 +1474,8 @@ total under 1000. After the push, the run of `CI` on `main` shows four green row
 
 #### L2. The harness
 
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
+
 *Title:* `[VECHRONO-<issue>] Add the java.time oracle and the test harness for the forms`.
 *Branch:* `vechrono-l2-harness`.
 
@@ -1488,6 +1626,8 @@ the cases `oracleAgreesWithItself` and `hardZonesSkipRule` leave this part and b
 `ZoneData`, no form.
 
 #### L3. `ZoneData` on the instant line, ported
+
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
 
 *Title:* `[VECHRONO-<issue>] Lay a zone's changes out for vector code, from the JVM's rules`.
 *Branch:* `vechrono-l3-zone-data`.
@@ -1673,6 +1813,8 @@ a check to relax. **Not here:** no local line, no cache, no vector, no `PROOFS.m
 
 #### L4. `ZoneData` on the local line, ported
 
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
+
 *Title:* `[VECHRONO-<issue>] Give each change its window on the local time line`.
 *Branch:* `vechrono-l4-local-line`.
 
@@ -1778,6 +1920,8 @@ no `ZoneTable`.
 
 #### L5. `Zones`, the cache, ported
 
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
+
 *Title:* `[VECHRONO-<issue>] Keep one entry for each set of zone rules in a JVM`.
 *Branch:* `vechrono-l5-zones`.
 
@@ -1846,6 +1990,8 @@ this prints only lines that a port's edit explains (the package, the header, the
 exception class, no vector.
 
 #### L6. `VChrono.toLocal` as steps
+
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
 
 *Title:* `[VECHRONO-<issue>] Add toLocal: an instant to its local time, in every lane`.
 *Branch:* `vechrono-l6-to-local`.
@@ -1966,6 +2112,8 @@ branch `vechrono-l7b-alloc-check`, which L14 then needs.
 
 #### L8. The table form
 
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
+
 *Title:* `[VECHRONO-<issue>] Add the table form of toLocal: a batch that spans many years`.
 *Branch:* `vechrono-l8-table`.
 
@@ -2009,6 +2157,8 @@ which L14 then needs.
 line (row 693's, after 0.1.0).
 
 #### L9. Local to instant: the earlier offset and the gap's end
+
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
 
 *Title:* `[VECHRONO-<issue>] Add toInstant: a local time to an instant, as java.time does`.
 *Branch:* `vechrono-l9-to-instant`.
@@ -2062,6 +2212,8 @@ sum, no field.
 
 #### L10. Local to instant: the kept offset
 
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
+
 *Title:* `[VECHRONO-<issue>] Add toInstantKept: the offset a value had wins in an overlap`.
 *Branch:* `vechrono-l10-to-instant-kept`.
 
@@ -2097,6 +2249,8 @@ sum, no field.
 **Done when** the oracle passes on the four CI rows. **Not here:** no sum, no field.
 
 #### L11. The one-long arm of the steps
+
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
 
 *Title:* `[VECHRONO-<issue>] Add the forms over one long of nanoseconds, by steps`.
 *Branch:* `vechrono-l11-one-long-steps`.
@@ -2143,6 +2297,8 @@ sum, no field.
 
 #### L12. The one-long arm of the table
 
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
+
 *Title:* `[VECHRONO-<issue>] Add the table form over one long of nanoseconds`.
 *Branch:* `vechrono-l12-nano-table`.
 
@@ -2177,6 +2333,8 @@ sum, no field.
 line.
 
 #### L13. `plusNanos` in both shapes
+
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
 
 *Title:* `[VECHRONO-<issue>] Add plusNanos: the first form that reads and writes both words`.
 *Branch:* `vechrono-l13-plus-nanos`.
@@ -2216,6 +2374,8 @@ first words from -9,000,000,000,000,000,000 / 1000 to 9,000,000,000,000,000,000 
 second word (5.3).
 
 #### L14. The benchmarks of the table, the way back and the two shapes
+
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
 
 *Title:* `[VECHRONO-<issue>] Time the table and the three rules against java.time`.
 *Branch:* `vechrono-l14-benchmarks`.
@@ -2284,6 +2444,8 @@ branch `vechrono-l14b-shapes-benchmark`, which L17 then needs.
 **Done when** CI is green. **Not here:** no results file.
 
 #### L15. The every-zone sweep, as a program
+
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
 
 *Title:* `[VECHRONO-<issue>] Sweep every change of every zone, as a main program`.
 *Branch:* `vechrono-l15-sweep`.
@@ -2395,6 +2557,8 @@ here:** no new test program; no `fuzz-avx2` and no `arm` job (5.6).
 
 #### L17. The host benchmarks and the first results
 
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
+
 *Title:* `[VECHRONO-<issue>] Record each form's cost on the EPYC 7763 at 256 and 128 bits`.
 *Branch:* `vechrono-l17-host-benchmarks`. Needs P0 item 7.
 
@@ -2470,6 +2634,8 @@ here:** no change to a form; a form that loses is an issue, not a fix in this pa
 
 #### L18. The jar checked from outside, and the release profile
 
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
+
 *Title:* `[VECHRONO-<issue>] Check the jar as a consumer has it, and build a release's jars`.
 *Branch:* `vechrono-l18-jar-check`.
 
@@ -2534,6 +2700,8 @@ path too`, branch `vechrono-l18b-module-path`, which L19 does not need.
 
 #### L19. Release 0.1.0
 
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
+
 *Title:* `[VECHRONO-<issue>] Release 0.1.0: the zone database, toLocal and the three rules`.
 *Branch:* `vechrono-l19-release-0.1.0`. Needs P0 item 6.
 
@@ -2586,6 +2754,8 @@ its `project.build.outputTimestamp` (step 1), the changelog (step 2) and the REA
     curl -sI https://repo.maven.apache.org/maven2/io/github/vecbricks/vechrono/0.1.0/vechrono-0.1.0.pom
 
 #### V1. Varka's test-scope dependency and its cross-check
+
+*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
 
 *Title:* `[VARKA-679] Check the zone kernels against vechrono, a test-scope reference`.
 *Branch:* `varka-679a-vechrono-dependency` (in Varka; `varka-679` held this plan).
@@ -3323,6 +3493,23 @@ local build of the library in `sql/catalyst/pom.xml`; time anything on the share
 headline.
 
 ### 10.4 Questions for the owner: what he decided, and what is open
+
+**Decided on 23 December 2026,** after L1 and before L2 (4.0 is the design they give):
+
+1. *Whose shape is the contract?* The owner: "But we reflect Java's java.time but not Spark's
+   implementation", then "First of all java.time's shape is the contract, plus Spark's micros
+   shape as a second named arm." The 27 November choice (6a) had offered two shapes derived
+   from Spark's and not `java.time`'s; it is superseded.
+2. *What the API looks like.* The owner: "vechrono's API should reflect semantically to
+   java.time API. So, users of the library should easily port their scalar code to vectorized
+   form." On the five questions that followed, "I agree with the recommendations":
+   (a) two layers, a `java.time`-shaped top layer over the steps and tables; (b) carriers,
+   held to no allocation by a benchmark; (c) the top layer throws `java.time`'s exceptions
+   when any live lane would, the bottom layer stays unspecified; (d) the zone data in seconds,
+   over `java.time`'s whole range, the micros arm derived by 10^6; (e) `plusNanos` and
+   `plusSeconds` with a `long` or a `LongVector` delta.
+3. *Open:* none from these. The parts of 4.0 item 7 are the lead's split; the owner may
+   change it on this plan's pull request.
 
 **Decided on 27 November 2026:**
 
