@@ -240,13 +240,15 @@ jobs:
           # Varka jobs beside the matrix: they write the classes archive, the reach record and
           # the harness store that the option matrix dispatched on the commit reads, and without
           # them it compiled for itself and ran every test under every configuration
-          # (m8/results/VARKA-matrix-bins-1030.txt). The test is the module graph's, not a list
+          # (m8/results/VARKA-matrix-bins-1030.txt). One that builds catalyst also runs
+          # catalyst's four jobs, and Spark's module jobs then leave the Varka suites to those
+          # jobs (`varka-modules` below). The test is the module graph's, not a list
           # of Varka files: a review found such a list wrong both ways. A Spark-only edit of a
           # shared hook (CodeGenerator, SQLConf, the Arrow serializer) changes the kernels; files
           # the suites read, such as sql/varka/coverage.json, had been classed as documents; and
           # CI tooling had been classed as code (section 6 there). Spark changes that build
-          # neither module are rare on this fork, so the four jobs they add cost little. Should
-          # the scope script fail, the run takes the widest choice and says so.
+          # neither module are rare on this fork, so the jobs beside the matrix cost little.
+          # Should the scope script fail, the run takes the widest choice and says so.
           varka_scope=spark
           if [ -n "${changed_files:-}" ]; then
             if ! varka_scope=$(echo "$changed_files" | ./dev/varka_scope.py); then
@@ -278,6 +280,18 @@ jobs:
             varka_scoped=true
           fi
           echo "varka jobs: $varka_scoped"
+          # The modules whose Varka suites run in Varka jobs, not in Spark's module jobs: what
+          # the `build` job's test filter and the `varka-scoped` matrix both read. Catalyst's
+          # jobs run when the change is scoped or builds catalyst, sql's whenever Varka's run.
+          varka_modules=
+          if [ "$varka_scoped" = "true" ]; then
+            varka_modules=sql
+            if [ "$varka_scope" = "scoped" ] \
+                || [ "$(./dev/is-changed.py -m catalyst)" = "true" ]; then
+              varka_modules=catalyst,sql
+            fi
+          fi
+          echo "varka suites in their own jobs: ${varka_modules:-none}"
           # Documents cannot change Spark's generated documentation either; the first
           # documents-only run after this shipped spent 44 minutes in the Java 25 Maven build
           # and 14 in documentation generation for a plan file (VARKA-160.md section 5).
@@ -378,6 +392,7 @@ jobs:
               \"varka-asm\": \"$varka_asm\",
               \"varka-scoped\": \"$varka_scoped\",
               \"varka-scope\": \"$varka_scope\",
+              \"varka-modules\": \"$varka_modules\",
               \"pyspark\": \"$pyspark\",
               \"pyspark-pandas\": \"$pandas\",
               \"pyspark-periodic\": \"$pyspark_periodic\",
@@ -561,6 +576,7 @@ jobs:
       SKIP_UNIDOC: true
       SKIP_MIMA: true
       SKIP_PACKAGING: true
+      VARKA_SUITES_IN_OWN_JOBS: ${{ fromJson(needs.precondition.outputs.required).varka-modules }}
     steps:
     - name: Bootstrap composite actions
       uses: actions/checkout@v7
@@ -1408,15 +1424,15 @@ jobs:
   # none of its steps fails the run: without its archive the matrix compiles for itself.
   #
   # A Spark change that builds catalyst or sql runs this job and sql's three beside Spark's module
-  # matrix (the precondition says why), and not catalyst's four: the module matrix runs every
-  # Varka suite of both modules, and catalyst's record nothing the option matrix reads. Such a
-  # change goes without catalyst's emitted-bytes verdict, its new tests' reruns and the lane walk,
-  # which a change confined to Varka's files gets. Nor do they save the dependency caches, their
-  # suites' times or the compile state: a Spark branch's entries would crowd the fork's cache and
-  # artifact quota, and its compile state must never become another pull request's base. These
-  # jobs wait on `admit` with the module matrix, so that a held run holds them; a run that skips
-  # `admit` - a Varka-scoped one, a documents-only one, the fork's master Build - runs them at
-  # once, and a held or failed `admit` skips them.
+  # matrix (the precondition says why), and catalyst's four too when it builds catalyst: the
+  # module jobs leave the Varka suites of those modules to them (`varka-modules`), so each suite
+  # runs once. With catalyst's jobs come their emitted-bytes verdict, their new tests' reruns and
+  # the lane walk; only the sql jobs' reach record is read by the option matrix. None of these
+  # jobs saves the dependency caches, its suites' times or the compile state: a Spark branch's
+  # entries would crowd the fork's cache and artifact quota, and its compile state must never
+  # become another pull request's base. These jobs wait on `admit` with the module matrix, so
+  # that a held run holds them; a run that skips `admit` - a Varka-scoped one, a documents-only
+  # one, the fork's master Build - runs them at once, and a held or failed `admit` skips them.
   varka-matrix-classes:
     needs: [precondition, admit]
     if: >-
@@ -1522,11 +1538,12 @@ jobs:
       VARKA_JOBS: ${{ matrix.module == 'catalyst' && '4' || '3' }}
     strategy:
       fail-fast: false
-      # Each module times each share; sql's alone beside Spark's module matrix (see above).
-      # The scope is absent from the jobs a caller passes, which run both modules.
+      # Each module times each share; sql's alone where `varka-modules` leaves catalyst to
+      # Spark's module job (see above). The key is absent from the jobs a caller passes without
+      # it, which run both modules.
       matrix:
         module: >-
-          ${{ fromJson(fromJson(needs.precondition.outputs.required).varka-scope == 'spark'
+          ${{ fromJson(fromJson(needs.precondition.outputs.required).varka-modules == 'sql'
           && '["sql"]' || '["catalyst", "sql"]') }}
         # Catalyst's suites take four jobs and sql's three (VARKA-695): catalyst's width audit
         # alone runs about as long as a third of the rest. The count is the job's `VARKA_JOBS` and
