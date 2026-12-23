@@ -39,5 +39,5 @@ python3 dev/varka_msg_check.py pr --title "$t" --body-file "$f" > /dev/null 2>&1
 ops_has_master "$W" || { echo "$n: not opened"; exit 1; }
 "$OPS_DIR/review-covers.sh" "$W" || { echo "$n: not opened"; exit 1; }
 git push -q "$FORK_REMOTE" HEAD:"$b" > "$OPS/logs/push-$n.log" 2>&1 \
-  || { echo "$n push failed"; tail -n 5 "$OPS/logs/push-$n.log"; exit 1; }
+  || { echo "$n push failed"; tail -n 40 "$OPS/logs/push-$n.log"; exit 1; }
 gh pr create --repo "$REPO" --base master --head "$FORK_OWNER:$b" --title "$t" --body-file "$f"

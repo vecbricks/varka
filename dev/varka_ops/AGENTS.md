@@ -7,10 +7,10 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
 
 - **CI is the gate, not the laptop** (the owner, 25 November and 17 December 2026): the Build and
   the option matrix verify a push. A push needs a clean worktree that holds the current
-  `origin/master` and a recorded `/code-review high`, and no compile, lint, suite or
-  `pre-pr-slot.sh` run on the laptop first: heavy JVMs queue there one at a time, while CI runs
-  many jobs at once. Since nothing compiled the change, reread each changed file for syntax,
-  imports and types before the push. A red run is a normal fix round.
+  `origin/master` and a recorded `/code-review high`. But for the runs of the next two bullets it
+  needs no compile, lint, suite or `pre-pr-slot.sh` run on the laptop first: heavy JVMs queue there
+  one at a time, while CI runs many jobs at once. Since nothing compiled the change, reread each
+  changed file for syntax, imports and types before the push. A red run is a normal fix round.
 - **Three regenerations still run on the laptop,** each `dev/varka_regen_generated.sh --all`,
   committed under a subject that starts "Regenerate the generated files" (`review-covers.sh`
   passes over that subject alone; under any other the push asks for a new review):
@@ -19,6 +19,10 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
      compared on the CPU its `host.cpu` names alone, so CI is green on a stale one. On another
      CPU, report it owed;
   3. after a red run that reports a generated file stale.
+- **Two checks still run on the laptop before the push,** because no CI job runs them: for a change
+  to the main Java of catalyst or `sql/core`, `dev/varka_errorprone.sh` (the lint job computes a
+  flag for it and has no step that reads it), and for a change to what the emitter writes, the width
+  audit at AVX2 (`sql/varka/.agents/checks.md`).
 - **What else the laptop is for:** diagnosing a red run, and a fan-out task's oracle, which its
   builder runs whole there (`sql/varka/plans/m9/PLAN.md` 2.7). `pre-pr-slot.sh <worktree>`, the
   smoke test, and its `--full` gate are for when CI cannot run or the owner asks. Start either with
@@ -66,6 +70,7 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
 - **zsh does not split an unquoted variable.** The agent shell is zsh: `for x in $list` runs
   once. Run multi-word loops under `bash -c` or in a script.
 - **A stale review after a merge means a real commit followed it.** `review-covers.sh` reads
-  first-parent commits only, so the commits a merge of master brings in do not void a review.
+  first-parent commits only, so the commits a merge of master brings in do not void a review. A
+  merge whose code you resolved by hand does.
 - **Duplicate waiters.** Two gates for one worktree, or two matrix waiters for one PR, fight
   over the same files; the worktree lock and the pid file stop the second.

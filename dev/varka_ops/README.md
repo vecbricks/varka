@@ -46,7 +46,8 @@ arguments.
 3. **Push.** `open-pr.sh` for a new pull request, `push-ci.sh` for a fix push with CI, and
    `push-no-ci.sh` for a push whose CI is not wanted yet. All three refuse a dirty worktree,
    a head without the current `origin/master` and a head no review covers. `review-covers.sh` decides whether the review still covers HEAD:
-   only merges and "Regenerate the generated files" commits may follow the reviewed commit.
+   only merges whose code is git's own and "Regenerate the generated files" commits may follow the
+   reviewed commit.
 4. **Matrix.** `push-ci.sh` calls `start-waiter.sh`, which starts `matrix-after-build-link.sh`:
    it waits for the Build, dispatches the option matrix, and `matrix-link.sh` posts the matrix
    run's link on the pull request and keeps its state current. After `open-pr.sh`, start the

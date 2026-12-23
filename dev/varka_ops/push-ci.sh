@@ -29,8 +29,9 @@ h=$(git -C "$W" rev-parse HEAD) || exit 1
   || { echo "$b: worktree dirty, not pushed"; exit 1; }
 ops_has_master "$W" || { echo "$b: not pushed"; exit 1; }
 "$OPS_DIR/review-covers.sh" "$W" || { echo "$b: not pushed"; exit 1; }
-out=$(git -C "$W" push -q "$FORK_REMOTE" HEAD:"$b" 2>&1) \
-  || { echo "$out" | tail -1; echo "$b: push failed, not pushed"; exit 1; }
+log=$OPS/logs/push-$(basename "$W").log
+git -C "$W" push -q "$FORK_REMOTE" HEAD:"$b" > "$log" 2>&1 \
+  || { tail -n 40 "$log"; echo "$b: push failed, not pushed; whole log: $log"; exit 1; }
 id=
 for _ in 1 2 3 4 5 6; do sleep 20
   id=$(gh run list --repo "$FORK" --branch "$b" --limit 5 --json databaseId,name,headSha \

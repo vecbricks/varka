@@ -119,9 +119,9 @@ their output. A variable is checked by name, `echo "$VARKA_HEAVY_LOCK"`.
 ## 6. Linters and checks
 
 Run steps 1 to 5 on the final tree before the commit, in this order, and fix what they report;
-step 6 is the commit, and steps 7 to 9 follow it in this order. Steps 2, 3 and 8 are for when CI
-cannot run or the owner asks (`dev/varka_ops/AGENTS.md`, "CI is the gate, not the laptop"): CI's
-lint job runs the checks of steps 2 and 3.
+step 6 is the commit, and steps 7 to 9 follow it in this order. Steps 3 and 8 are for when CI cannot
+run or the owner asks (`dev/varka_ops/AGENTS.md`, "CI is the gate, not the laptop"): CI's lint job
+runs the checks of step 3. No CI job runs step 2's.
 
 1. `dev/varka_precommit.sh` (it also runs as the pre-commit hook).
 2. `git fetch -q origin master` and then
