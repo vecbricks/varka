@@ -338,8 +338,9 @@ masked compare and one `anyTrue` a call, and T3 measures it. The bottom layer ke
 a live lane outside the domain it was given is unspecified, and nothing is checked.
 
 **5. The zone data is in seconds.** `ZoneData` holds its changes, its offsets, the steps it
-fills and the bounds of its local line in seconds, as `ZoneRules` gives them, over the whole
-`Instant` range. L3 to L5 port row 678's merged classes with one change, the unit: each
+fills and the bounds of its local line in seconds, as `ZoneRules` gives them, over the range
+of `LocalDateTime` (in `Instant`'s last year `ZoneRules` stops applying yearly rules, and the
+entry does not follow it). L3 to L5 port row 678's merged classes with one change, the unit: each
 `toEpochSecond() * MICROS` becomes `toEpochSecond()`, and each constant in microseconds
 becomes its count of seconds. The `diff` rule of L3 and L4 becomes: the pull request lists
 every line that differs from row 678's file other than the unit, and V1 compares, for every
@@ -466,7 +467,8 @@ they are written here from 4.2.
    | `size()` | the count `n` of the changes held |
    | `Check.closestWindowsSeconds` | comes with L4, which has the windows |
 
-3. **The scope of 0.1.0 is unchanged:** L2 to L19, L8b and T1 to T3 of section 5. L2 takes its cut
+3. **The scope of 0.1.0 is unchanged:** L2 to L19, L8b and T1 to T3 of section 5 (4.0c adds the
+   runs of the top layer and the post). L2 takes its cut
    line and is two pull requests. The parts are ten issues, #3 to #12 of `vecbricks/vechrono`,
    under the milestone 0.1.0.
 4. **The lead builds every part.** Section 8 stands for L2 to L19, L8b and T1 to T3, and no
@@ -1342,6 +1344,58 @@ has a table of its own, three longs a bucket, the probe's "three gathers" form.
 - **A lane that is not live** holds the first argument's bits: `micros` for
   `plusNanosMicros`, `nanos` for `plusNanosWithin` and for the one-long form.
 
+### 4.0c The owner's word of 23 December 2026: the benchmarks against `java.time`, and the post
+
+"Also plan benchmarking in vechrono against java.time. We should write a blogpost about
+vechrono's release 0.1.0 and demonstrate perf gains." L7, L14, T3 and L17 already time each
+form of the layer below against `java.time`. Nothing committed would hold a number of the layer
+a user of `java.time` calls, so this section adds that, and it binds where a sheet says otherwise.
+
+1. **Two baselines for each method of the top layer** (T3), over the same 4096 values and in the
+   same run as the vector rows, so that the gain is not only an allocation saved:
+
+   | method | `javaTime*`: what a user writes, over objects made in `setUp` | `javaTimeLongs*`: the best scalar loop from arrays of longs to arrays of longs |
+   | :--- | :--- | :--- |
+   | `LocalDateTimeVector.ofInstant` | `LocalDateTime.ofInstant(instant, zone)` | `rules.getOffset(Instant.ofEpochSecond(s, n))`, added to `s` |
+   | `atZone(zone).toInstant()` | `local.atZone(zone).toInstant()` | the same through `LocalDateTime.ofEpochSecond(s, n, UTC)`, its two words stored |
+   | `InstantVector.plusNanos` | `instant.plusNanos(d)` | the two words added with a carry by hand, `java.time` not called |
+
+   Each `javaTime*` row stores its result in an array of references, so that C2 cannot remove the
+   object. The rows' names end in none of the suffixes that `alloc-check.py` takes, and the
+   results file gives the bytes an operation of each.
+2. **Data beyond the best case.** `@Param inputs`: `year` (2 changes), `week` (none),
+   `casablanca` (8), `decade` (20, which the table serves), and `century` (the years 1950 to 2050
+   of `America/New_York`: more changes than steps and before the table's data in part, so the
+   scalar twin may answer). `@Param size`: 64, 1024 and 4096, since the reduction and the choice
+   of form are paid once a call, not once a row; `size` 64 is the row that could lose.
+3. **The runs** (L17), beside its eight: `carriers` on `epyc7763` at 256 bits, `carriers-128` there
+   under `-XX:MaxVectorSize=16`, and `carriers-512` on `xeon8573c`. The 128-bit run takes the
+   `javaTime*` and `*Preferred` rows only. L19's B0 then asks for at least 11 files.
+4. **One set on the released code.** After L19's pull request has merged and before the tag, the
+   eleven runs are dispatched once more on that commit, and the post quotes those files alone.
+   The README's table of costs is regenerated from them.
+5. **What is not claimed.** A row where a form is no faster is in the same figure as the rows
+   where it wins (prediction 7 expects one at 128 bits). No number is from a laptop. A ratio says
+   which of the two baselines it is over, and the headline is over the better scalar one.
+
+**B1, the post** (a new part, after L19's first pull request; it needs item 4's files).
+*Title:* `[VECHRONO-<issue>] Tell how java.time answers a whole vector at once`. It lives where
+`vfdlibm`'s does, `docs/blog/2027-<month>-<slug>.md` with `figures.py` and `img/`, and each figure
+reads its numbers from the results files. The reader is a Java developer who has a loop over
+`java.time`. In order:
+
+- the measured surprise: the scalar loop against the vector one on the same year, at 512 bits;
+- the port, side by side: the scalar lines and the vector lines, whose names are the same;
+- why it is fast: a zone's year is two compares and two adds, with no search and no object;
+- how it is known to be right: every zone of the JDK against `java.time`, bit for bit;
+- where it is not faster: narrow vectors, short arrays, ranges with many changes;
+- "How these were measured", last, with the links.
+
+It is under 1500 words with three to five figures, and as one pull request it is not held to the
+size cap (the owner's rule for posts of 9 November 2026). A draft goes to the owner before the tag;
+it is published when Maven Central serves the jar. Row 676's post on Varka's SQL surface stays its
+own. **Done when** the post is public and each number in it is in a committed file.
+
 ## 5. The parts
 
 One list, one founding commit, nineteen pull requests of the library (L2 to L19; the release
@@ -1376,6 +1430,7 @@ more has its cut line in its sheet.
 | L17 | the host benchmarks and the first results files | L14, P0 item 7 | `benchmark.yml`, `bench/host.sh`, `bench/record.sh`, results at 256, 128 and 512 bits | 500 |
 | L18 | the jar checked from outside, and the release profile | L12, L13, T3 | `dev/jar-check.sh`, the module name, the `release` profile | 700 |
 | L19 | release 0.1.0 | L1 to L18, P0 item 6 | the jar on Maven Central | 80 |
+| B1 | the post on 0.1.0 (4.0c, added 23 December 2026) | L19, 4.0c item 4 | `docs/blog/`, its figures | 700 |
 | V1 | Varka's test-scope dependency and its cross-check | L19; Varka's rows 678 and 682 merged | `VarkaChronoLibrarySuite` | 450 |
 
 *Amended by 4.0 (23 December 2026):* the table gains L8b and T1 to T3; L17 and L18 need T3, L19
@@ -3429,6 +3484,17 @@ in Varka); each prediction is scored from the library's results file of L17, or 
 14. At 128 bits (the file `shapes-128`) the two-word `plusNanos`, whose carry is a mask, is
     not faster than `javaTimePlusNanos` by more than 3 times, and the one-long `plusNanos`,
     a plain add, is at least 10 times as fast as it. Row 689's question, asked of a carry.
+
+Added 23 December 2026, before any run (4.0c); each at `size` 4096:
+
+15. `LocalDateTimeVector.ofInstant` on `year` data is at least 10 times as fast as
+    `javaTimeLongs*` at 256 bits on the EPYC 7763 (the file `carriers`), and at least 15 times at
+    512 bits on the Xeon (`carriers-512`).
+16. `atZone(zone).toInstant()` on `year` data is at least 5 times as fast as `javaTimeLongs*` at
+    256 bits.
+17. At `size` 64 `ofInstant` keeps at least half of its rate at 4096.
+18. `InstantVector.plusNanos` is under 3 times as fast as the hand-written scalar carry at 256
+    bits: C2 can vectorize that loop.
 
 ## 8. Who builds it
 

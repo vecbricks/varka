@@ -196,7 +196,8 @@ Section 4 has the waves. In short:
    (`m8/PLAN.md` 14):* rows 653 and 646 first among the shared-file fixes, then the harness rows
    801, 802 and 805 and the function table 804; the lane refactoring 803 before row 662 (since 23
    December 2026 before row 661), and row 807, the IR's split, before row 682. *23 December 2026:*
-   the start is row 806, a new sync with apache/spark, then rows 646 and 653 (section 4).
+   the start is row 806, a new sync with apache/spark, rows 646 and 653, then the refactoring rows
+   642, 807, 803 and 804 (section 4).
 1. **Phase 1:** the carried-over rows; the `TIMESTAMP_LTZ` lane and the time-zone design
    (rows 656, 657 and 682 to 692), built at full strength; then the fan-out over G1 and G3
    (rows 667 to 669 and 672), with the full-strength rows 664 to 666, 670 and 671 beside it.
@@ -853,7 +854,6 @@ waits for that table to freeze at the close.
 3. Rows 646 and 653, two of the shared-file fixes, built: of row 653 the parts A1 and A2, since its
    parts B to F wait for rows 654 and 656 (`VARKA-653.md` 12). The plans of rows 801, 802 and 805
    are written meanwhile.
-
 4. The refactoring rows, on the owner's word of the same day, right after the sync: row 642, the
    third shared-file fix; row 807, the split of the IR's nodes; row 803, the lane switches; and row
    804, the table of the math functions.
@@ -877,7 +877,7 @@ and 656; row 653's code, its parts that move a list after row 656's part B
 rows milestone 8 was still building. Row 806 goes first: until it lands, a wave 1 pull
 request that runs Spark's matrix can time out in the catalyst job.
 
-**Wave 2.** Row 807, then rows 682 and 683, then row 657, and behind it rows 684 to 690; the pilot
+**Wave 2.** Behind row 807, rows 682 and 683, then row 657, and behind it rows 684 to 690; the pilot
 (row 659); then the fan-out that reads no zone: row 672, row 667 and the first 16 pairs of row 669.
 Row 696 (the census's files, split from row 653), behind rows 654, 656 and 653, and before the
 pilot's second round where it is ready by then.
@@ -886,7 +886,7 @@ pilot's second round where it is ready by then.
 664 to 666; rows 669 to 671 wait for row 690. Rows 691 and 692, the zone's measurement, and row 693
 after row 690.
 
-**Wave 4, phase 2's foundation, beside wave 3.** Row 803, then rows 660, 661, 655's nanosecond
+**Wave 4, phase 2's foundation, beside wave 3.** Behind row 803, rows 660, 661, 655's nanosecond
 classes, 662.
 
 **Wave 5.** Rows 673 to 675.
