@@ -5,10 +5,12 @@
 Row 803, filed on 21 December 2026 by the owner's answer 5(a) to the review at milestone 8's
 close (`m8/PLAN.md` 14.5, item 14): "the per-lane facts those switches compute become methods of
 the lane, or one visitor". **Done when** "a lane added in a test needs edits in `Lane` alone, and
-the bytes oracle is unchanged". The row was filed to run before row 662; since 23 December 2026
-it runs before row 661, the first row that adds the nanosecond timestamp types, because row 662's
-study moved to another repository. It builds on `VARKA-474.md` 2.1 (`Lane.of` became an
-exhaustive switch) and `VARKA-475.md` 4, rule 2 ("lane facts, not lane branches").
+the bytes oracle is unchanged". The row was filed to run before row 662. It now runs before row
+661, the first that adds the nanosecond timestamp types, after row 807 (section 8). That order
+comes from the plan pull request of branch `varka-m9-vechrono-first`, which must be merged first:
+until then `PLAN.md` on master says row 662 and has no row 807. It builds on `VARKA-474.md` 2.1
+(`Lane.of` became an exhaustive switch) and `VARKA-475.md` 4, rule 2 ("lane facts, not lane
+branches").
 
 Two corrections to the row, both from section 2:
 
@@ -49,7 +51,12 @@ Arms also match switches over other enums, so the **switches** were counted by p
 `switch` and keeping those whose labels are all lane names: **30 in main code, 5 of them in
 `Lane.java` and 25 outside, in 12 files** (and 48 in 14 test files; the grep's 18 also match
 switches over type ids). The parser was a throwaway; 803b commits its successor. The 25, sorted
-by need. C is `codegen`, V is `codegen/varka`; lines are of `b9236404ffb`.
+by need. C is `codegen`, V is `codegen/varka`.
+
+Find a site by its member; line numbers are of `b9236404ffb`. The files named for the IR's records
+are those after row 807's split (`VARKA-807.md` 3.1, on branch `varka-807`). The plan holds if 807
+is deferred: `GuardedRange`, `InRanges` and `CanonicalBits` are then in `VarkaVectorIR.java`, and
+so are all five of its counted switches of 3.2.
 
 ### 2.1 A fact of the lane, computed here (12: the switch goes)
 
@@ -59,19 +66,23 @@ by need. C is `codegen`, V is `codegen/varka`; lines are of `b9236404ffb`.
 | C `VarkaNodeCompiler.java:1478` | `tryNegation` | the min (has a `default` arm) |
 | C `CompiledVarkaProjection.java:94` | the constructor's stride | bytes a row, `bits() / 8` |
 | V `Analysis.java:1973` | the range guard's message | the lower-case name |
-| V `VarkaVectorIR.java:3495` | the range set's message | the lower-case name |
+| V `VarkaCondNodes.java` | `InRanges`, the range set's message | the lower-case name |
 | C `VarkaConditionCompiler.java:1316` | `sparkEqualityKey` | floating bits to a value and back |
 | C `VarkaConditionCompiler.java:1697` | `constantCompare` | the value of floating bits |
 | C `VarkaConditionCompiler.java:1732` | `floatingBits` | a double as the lane's bits |
 | C `VarkaNodeCompiler.java:1692` | `nanSlot` | NaN as the lane's bits |
-| C `VarkaIntegralCastCompiler.java:221` | the zero literal | `bitsSlot`'s choice of table, at 0 |
+| C `VarkaIntegralCastCompiler.java:221` | `test`, the zero literal | `bitsSlot`'s table, at 0 |
 | V `VarkaVectorWalk.java:1194` | `emitReinterpret` | the lane's reinterpret call |
 | V `VarkaVectorWalk.java:2697` | `laneBitsTable` | the lane's bit table's name |
 
 The min and max are written four times: `Lane.java:172`, `VarkaTypes.java:527`,
 `VarkaNodeCompiler.java:1478`, and as a ternary at `VarkaRangeAnalysis.java:280`. The integral
-twin of a floating lane is written three times: `VarkaVectorWalk.java:2611`,
-`VarkaVectorIR.java:3005` and `VarkaHashLowering.java:75`.
+twin of a floating lane is written three times: `emitFromLong`, `CanonicalBits.lane()`
+(`VarkaHashNodes.java`) and `emitCanonicalBits` (`VarkaHashLowering.java`).
+
+`test` today refuses a floating operand (`VarkaErrors.illegalState("a floating operand: ...")`),
+and `bitsSlot` accepts one. So `test` keeps that refusal behind `isFloating()`, with the same
+words, before it calls `bitsSlot(0, ...)`.
 
 ### 2.2 Emit code that differs by lane (2: the switch moves into `Lane.java`)
 
@@ -90,21 +101,21 @@ new lane needs an arm there that no compiler asks for. It moves into `Lane.java`
 
 ### 2.3 A decision of one family (11: stay)
 
-| file:line | what it decides |
-| :--- | :--- |
-| C `VarkaDecimalCastCompiler.java:217` | the precision `DecimalType.forType` gives: 3, 5, 10, 20 |
-| C `VarkaDecimalCastCompiler.java:480` | the digits a value of the lane has: 3, 5, 10, 19 |
-| C `VarkaRoundingCompiler.java:588` | the largest `k` of a rounding to `10^k`: 2, 4, 9, 19 |
-| C `VarkaNodeCompiler.java:952` | which operand compiler `bit_get` takes |
-| C `VarkaNodeCompiler.java:1714` | which literal table holds a lane's bits (`bitsSlot`) |
-| C `VarkaIntervalCompiler.java:779` | how an interval's floating factor is read |
-| V `Analysis.java:1854` | which nodes a kernel driven at this lane admits |
-| V `VarkaKernelPlan.java:967` | the long lane's role for a narrowing |
-| V `VarkaVectorIR.java:1348` | a range guard's bound to bits, refused if not a `float` |
-| V `VarkaVectorIR.java:1363` | and back |
-| V `VarkaTypes.java:306` | the Java box of Spark's value, the registry's own fact |
+| file:line | member | what it decides |
+| :--- | :--- | :--- |
+| C `VarkaDecimalCastCompiler.java:217` | `integralDigits` | `forType` precision: 3, 5, 10, 20 |
+| C `VarkaDecimalCastCompiler.java:480` | `valueDigits` | a lane value's digits: 3, 5, 10, 19 |
+| C `VarkaRoundingCompiler.java:588` | `digits` | largest `k` of `10^k`: 2, 4, 9, 19 |
+| C `VarkaNodeCompiler.java:952` | `bitGet` | which operand compiler `bit_get` takes |
+| C `VarkaNodeCompiler.java:1714` | `bitsSlot` | which literal table holds a lane's bits |
+| C `VarkaIntervalCompiler.java:779` | `scaledHalfUp` | how an interval's floating factor is read |
+| V `Analysis.java:1854` | `analyze` | which nodes a kernel driven at this lane admits |
+| V `VarkaKernelPlan.java:967` | `longNarrowRole` | the long lane's role for a narrowing |
+| V `VarkaConversionNodes.java` | `GuardedRange.bitsOf` | a guard's bound to bits, `float` checked |
+| V `VarkaConversionNodes.java` | `GuardedRange.valueOf` | and back |
+| V `VarkaTypes.java:306` | `sparkValue` | the Java box of Spark's value, the registry's own fact |
 
-The three digit tables look alike and are three facts. The bounds of `VarkaVectorIR` validate as
+The three digit tables look alike and are three facts. `GuardedRange`'s two conversions validate as
 they convert, which `floatingBits` does not. `bitsSlot` keeps its switch: a width test would give
 a new lane the int table without a word from the compiler.
 
@@ -115,10 +126,10 @@ are copies of a fact this row moves, and join it:
 
 | file:line | today | becomes |
 | :--- | :--- | :--- |
-| V `VarkaDivisionLowering.java:522`, `534` | `"L2D" : "I2D"`, `"D2L" : "D2I"` | `conversionName` |
-| V `VarkaSameAnswer.java:347` | NaN of the bits, by lane | `floatingValue` |
-| V `VarkaHashLowering.java:75` | `FLOAT ? INT_VIEW : LONG_VIEW` | the integral twin |
-| V `VarkaVectorWalk.java:2657-2663` | `l2i`, then `i2s` or `i2b` | `l2i`, `narrowScalar` |
+| V `VarkaDivisionLowering.java`, `emitDoubleConvert` | `L2D`, `D2L` picks | `conversionName` |
+| V `VarkaSameAnswer.java`, `isNaN` | NaN of the bits, by lane | `floatingValue` |
+| V `VarkaHashLowering.java`, `emitCanonicalBits` | `INT_VIEW` or `LONG_VIEW` | the integral twin |
+| V `VarkaVectorWalk.java`, `emitFromLong` | `l2i`, then `i2s` or `i2b` | `l2i`, `narrowScalar` |
 
 `INT_VIEW` and `LONG_VIEW` are `MethodTypeDesc.of` of the int and long vector classes, so the
 twin's `MethodTypeDesc.of(vector)` is equal to them.
@@ -182,7 +193,8 @@ removes its own switch at line 172. `emitFromLong` takes
 fuzz leaf, benchmark, coverage column, census) are not per-lane facts and do not move. It gains:
 
 - `LANE_SWITCHES`, a table of file name to count, each line with a comment naming the decisions.
-  After the moves: `VarkaVectorIR.java` 5 (two bounds, three `LaneType` methods),
+  After the moves: `VarkaVectorIR.java` 3 (the `LaneType` methods), `VarkaConversionNodes.java` 2
+  (the bounds; without 807, `VarkaVectorIR.java` 5 and no line for this file),
   `VarkaDecimalCastCompiler.java` and `VarkaNodeCompiler.java` 2 each, and one each in
   `VarkaRoundingCompiler.java`, `VarkaIntervalCompiler.java`, `Analysis.java`,
   `VarkaKernelPlan.java` and `VarkaTypes.java`. `Lane.java` is not limited.
@@ -218,12 +230,13 @@ Proposed wording, for the lead to put in the row:
 
 > **Done when** each fact and emit form that `VARKA-803.md` 2.1, 2.2 and 2.4 list for moving is a
 > member of `LaneType` or `Lane`; `dev/varka_new_lane.py --check` lists by file every switch over
-> a lane outside `Lane` and fails on an unlisted one or a `default` arm; and the emitted bytes and
-> the shape hashes are unchanged.
+> a lane, outside `Lane`, in the main Java of `codegen` and of `sql/core`'s `execution`, and fails
+> on an unlisted one or a `default` arm; and the emitted bytes and the shape hashes are unchanged.
 
-A new lane then edits: the `LaneType` member and its three methods, `Lane.java`, the arms of the
-11 decisions (the compiler or Error Prone names them), and the sites the script walks. It may
-also need a guard or a pick of 2.4, which nothing names.
+A new lane then edits: the `LaneType` member and its three methods, `Lane.java`, its
+`VarkaLaneArrow` entry, the arms of the 11 decisions (the compiler or Error Prone names them), the
+test switches, and the sites the script walks. Nothing names a missing arm of the conversion
+chain: it is no switch, and refuses only at emit time. The same holds for a guard or a pick of 2.4.
 
 ### 3.5 What is deliberately unchanged
 
@@ -238,7 +251,7 @@ also need a guard or a pick of 2.4, which nothing names.
 
 | part | file | what | counted lines |
 | :--- | :--- | :--- | :--- |
-| 803a | `VarkaVectorIR.java` (or where 807 puts `LaneType`) | five methods; two users | 70 |
+| 803a | `VarkaVectorIR.java`, `VarkaCondNodes.java`, `VarkaHashNodes.java` | methods, users | 70 |
 | 803a | `Lane.java` | four members moved in; one switch out | 75 |
 | 803a | `VarkaVectorWalk.java` | four blocks out, one shortened, callers | 80 |
 | 803a | `VarkaConditionCompiler.java`, `VarkaNodeCompiler.java` | six switches out | 70 |
@@ -304,14 +317,16 @@ No benchmark: identical bytes are identical kernels (`VARKA-159.md` 2).
 
 ## 8. Sequencing
 
-The order of the refactoring rows is 642, 807, 803, 804 (the lead's, on branch `varka-807`).
+The order of the refactoring rows is 642, 807, 803, 804, from the plan pull request of branch
+`varka-m9-vechrono-first`, which must be merged first.
 
 1. **803a**, the moves. Commands:
    `build/sbt catalyst/compile`;
    `VARKA_BYTES_REGEN=true build/sbt 'catalyst/testOnly *VarkaEmittedBytesSuite'`, then
    `git status --porcelain sql/varka` (empty);
    `build/sbt 'catalyst/testOnly *VarkaShapeCacheSuite *VarkaLaneTypeSuite *VarkaEmitter*
-   *VarkaExpressionCompilerSuite'`;
+   *VarkaExpressionCompilerSuite *VarkaTypesSuite *VarkaDecimalCastTableSuite
+   *VarkaRangeAnalysisSuite *VarkaSameAnswerContractSuite'`;
    `dev/varka_new_lane.py --check`; CI's Error Prone step.
 2. **803b**, the check and the recipe, after 803a. Commands:
    `dev/varka_new_lane.py --check` (exit 0); the same with one switch planted on a copy in the
@@ -321,14 +336,14 @@ Beside other rows:
 
 | row | shared files | so |
 | :--- | :--- | :--- |
-| 807 (IR split) | `VarkaVectorIR.java`, `dev/varka_new_lane.py`, `ADDING_A_TYPE.md` | 807 first |
-| 653 | `dev/varka_new_lane.py`, `varka_precommit.sh`, `ADDING_A_TYPE.md` | 653 first |
+| 807 (IR split) | the IR's files, `dev/varka_new_lane.py`, `ADDING_A_TYPE.md` | 807 first |
+| 653 | `dev/varka_new_lane.py`, `varka_precommit.sh`, `ADDING_A_TYPE.md` | parts A1, A2 first |
 | 661 | `VarkaConditionCompiler.java`, `VarkaTypes.java`, the recipe | 803 first |
-| 804 (math table) | none planned: `VarkaMathPort.java`'s lane guards stay | can run beside |
+| 804 (math table) | none planned: `VarkaMathPort.java`'s lane guards stay | 803 first |
 | 642 (options), 646 (plan rows) | none | can run beside |
 
-The files of rows 804 and 807 are read from their row text; neither had a plan file when this
-was written. 807 may rename the records' nested names, so 803a is branched after it merges.
+807 moves the records to new files, so 803a is branched after it merges. Parts B to F of row 653
+wait for rows 654 and 656 (`VARKA-653.md` 12) and merge in either order with this row.
 
 ### 8.1 Open questions
 
@@ -336,9 +351,9 @@ was written. 807 may rename the records' nested names, so 803a is branched after
 2. **Is the row still worth building, with no new lane in the milestone?** Recommendation: yes.
    It is about 500 lines, removes four copies of one range and three of the twin, and the check
    holds it for row 661's and row 699's builders.
-3. **Order against 807.** Recommendation: after it, as the lead's order says. If 807 slips, 803a
-   can go first: its one edit of `VarkaVectorIR.java` outside `LaneType` is one line of the range
-   set's message and one of `CanonicalBits.lane()`.
+3. **Order against 807.** Recommendation: after it. If 807 is deferred, 803a can go first: its
+   edits of `VarkaVectorIR.java` outside `LaneType` are one line in `InRanges` and one in
+   `CanonicalBits.lane()`.
 4. **The narrow-lane ternaries.** Recommendation: leave them (3.5).
 
 ## 9. Outcome
