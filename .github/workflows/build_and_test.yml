@@ -1149,6 +1149,18 @@ jobs:
         SKIP_SCALA_BUILD: true
         SKIP_MIMA: true
       run: ./dev/run-tests --modules lint-java
+    # The pinned solvers' archives come from the Actions cache, keyed on their versions and
+    # SHA-256s; the install checks each archive against its pin, cached or not, and downloads
+    # one that is missing with retries (VARKA-592). Only master saves: a branch's run restores
+    # its default branch's entry, so one entry serves every branch, and a branch saving its own
+    # 77 MB copy would evict others from the fork's 10 GB. The fork's master runs this job after
+    # each merge to seed the entry (varka-master.yml). The prefix restores an older key's entry
+    # after a pin changes, so the unchanged archive is not downloaded again, and the prune keeps
+    # the superseded one out of master's new entry. These steps run after the dependency test,
+    # whose Maven clean deletes target/. On master they run even after an earlier step failed,
+    # so that a linter's failure does not stop the save; on a branch they run only while every
+    # step has passed, as the proofs do, so a failed run downloads nothing. A failed save fails
+    # nothing.
     - name: The pinned solvers' cache key
       id: solvers-key
       if: >-
