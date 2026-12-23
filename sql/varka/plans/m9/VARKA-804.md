@@ -12,8 +12,9 @@ by hand in about 24 files. The row asks for one table per function, which the co
 generator, the skip list and the probes read. **Done when** a port's flag and default are declared
 once, the docs, skips and probes derive from the table, and the bytes oracle is unchanged.
 
-The owner's order of 23 December 2026 puts this row last of the refactoring rows: 646 and 653,
-then 642, 807, 803 and 804. Row 807's row is not on master yet (branch `varka-807`).
+The owner's order of 23 December 2026 puts this row last of the refactoring rows: rows 646 and
+653 (parts A1 and A2 only), then 642, 807, 803 and 804 (`m9/PLAN.md` on branch
+`varka-m9-vechrono-first`). Row 807's row is not on master yet (branch `varka-807`).
 
 ## 2. The admission check, done
 
@@ -23,9 +24,9 @@ Three functions of three kinds: `cbrt` (per-lane call, no port), `sinh` (port of
 with a dispatched form) and `atan2` (two operands, port on by default).
 
     X=':!sql/varka/plans'
-    git grep -n -i cbrt -- . $X                  # 149 lines, 53 files
-    git grep -n -i -P '(?<!a)sinh' -- . $X       # 1141 lines, 119 files
-    git grep -n -i atan2 -- . $X                 # 1801 lines, 132 files
+    git grep -I -n -i cbrt -- . $X               # 149 lines, 53 files
+    git grep -I -n -i -P '(?<!a)sinh' -- . $X    # 1141 lines, 119 files
+    git grep -I -n -i atan2 -- . $X              # 1801 lines, 132 files
 
 Sorted by path and by whether a main-code line is a comment (lines / files):
 
@@ -120,14 +121,30 @@ A Java enum, one constant a port, 16 constants:
       public String option();                // the name in VarkaEmitOption.TABLE
       public Source source();
       /** The port's flag in {@code options}: an exhaustive switch, no default arm. */
-      public boolean on(VarkaEmitOptions options);
+      public boolean portFlagOn(VarkaEmitOptions options);
       public static Optional<VarkaMathPortFlag> of(MathFn fn);
     }
 
-Each column has a reader: `fn` the compiler and the docs test; `on` the compiler and the docs
-test; `source` the Intel gate and the docs cell; `option` the suites of section 5. The name
+Each column has a reader: `fn` the compiler and the docs test; `portFlagOn` the compiler and the
+docs test; `source` the Intel gate and the docs cell; `option` the suites of section 5. The name
 keeps the `VarkaMath` prefix that `option-classes.tsv` requires of a reader, and is not one
 letter from the existing `VarkaMathPort`.
+
+The method is `portFlagOn`, not `on`, and its javadoc names the node kinds its flags change,
+`MathUnary` and `MathBinary`. `VarkaEmitOptionClassSuite` links each option to its node kind by
+that name in a reader, or by any file that names the node and holds the text of the reading
+method's name and `(`. With `on`, that second test matches `on(` anywhere and checks nothing.
+
+**The default.** Part a changes the default of each of the 16 `TABLE` entries from a literal to
+`VarkaEmitOptions.DEFAULTS.mathPortSin()` and so on. `TABLE` may read `DEFAULTS`; `DEFAULTS`
+still never loads `TABLE`. A port's default is then written once. The hand asserts of each
+default in `VarkaEmitOptionSuite` stay as the oracle.
+
+`dev/varka_matrix_scope.py` reads `TABLE` as text, and an entry that names a `VarkaEmitOptions.X`
+it cannot read makes a run plan every configuration, `VarkaEmitOptions.DEFAULTS` included. So
+part a teaches it `VarkaEmitOptions.DEFAULTS.x()`: the argument of `DEFAULTS` at the position of
+the record component `x`, put in place before the `UNRESOLVED` test. A flipped default then
+still reads as "values changed". `--selftest` gains that case and the flip.
 
 ### 3.2 The compiler
 
@@ -135,58 +152,83 @@ letter from the existing `VarkaMathPort`.
 
     var port = VarkaMathPortFlag.of(fn);
     if (port.isEmpty()) return false;
-    boolean on = port.get().on(options) || dispatches(fn, options);
+    boolean on = port.get().portFlagOn(options) || dispatches(fn, options);
     return on && (port.get().source() != Source.INTEL_LIBM || intelSinCosPays(options));
 
 This is the same answer: `dispatches` is false for every function but `sinh`, `exp`, `sin` and
-`cos`, which are the four arms that `||` it today. `hypot` reads `VarkaMathPortFlag.HYPOT.on`.
+`cos`, which are the four arms that `||` it today. `hypot` reads
+`VarkaMathPortFlag.HYPOT.portFlagOn`.
 
 The 26-name class table (`OWNERS`, 137-168) stays where it is: it is written once, and
 `VarkaCoverageSuite`'s scan (3351) counts as admitted only the classes that have an arm.
-Nothing else in main code moves. `VarkaMathPort.of`, `answersSparksCall`, `portOf`, `dispatches`
-and the arms stay: they hold behaviour, not a second copy of the flag.
+Beside this, main code changes only in the 16 defaults of 3.1 and in `OWNERS`' visibility (3.3).
+`VarkaMathPort.of`, `answersSparksCall`, `portOf`, `dispatches` and the arms stay: they hold
+behaviour, not a second copy of the flag.
 
 ### 3.3 The docs, the skips and the name lists
 
-* **Docs generator** (`TS/.../VarkaCoverageSuite.scala`): `intelCell` and the hand
-  `exactForms(n)`, `portArm` and `portKind` of each one-port row (237-266, 2038-2160) become one
-  `mathCell(fn)` over `VarkaMathPortFlag` and `VarkaEmitOptions.DEFAULTS`. In the port-arm test
-  the gate chain (2976-2991) and the all-ports chain (2996-3004) loop over the constants but
-  `TANH`, which stays off as today. Note text stays in the row.
+* **Docs generator** (`TS/.../VarkaCoverageSuite.scala`): `intelCell` and the hand form,
+  `portArm` and `portKind` of the rows that have a `MathFn` or are `hypot` (237-266, 2038-2160)
+  become `mathCell(fn: Option[MathFn], operator: Option[Operator] = None)`. `None` is `hypot`,
+  and each row keeps the operator it passes today (`sec` and `log2` pass none). `MathCell` and
+  `exactForms` stay; `asinh`, `acosh` and `atanh` keep their hand cell. The rule:
+  * the port is `HYPOT` for `None`, else `VarkaMathPortFlag.of(fn)`, which may be empty;
+  * it is *exact* if its source is `INTEL_LIBM` (no call: the probe reads the running JVM),
+    else `answersSparksCall(fn, 25, "amd64")`, or for `hypot` `hypotAnswersSparksCall(25)`;
+  * `portArm` is *exact*, and `portKind` follows the source;
+  * the form is the port's if it is exact and on in `DEFAULTS`, else the per-lane call of
+    `fn.owner()`, `Math` or `StrictMath`.
+* **The port-arm test:** one list, the constants with source `FDLIBM`, a non-null `fn` and not
+  `TANH`, replaces the gate chain (2976-2987) and the all-ports chain (2994-2997): `gateOpen` is
+  `answersSparksCall` over the list, and `ports` sets each one's flag with
+  ``VarkaEmitOption.named(port.option).asInstanceOf[VarkaEmitOption.Flag].`with`(o, true)``.
+  `intelOpen` and `intelPorts` stay as they are. Note text stays in the row.
 * **Skips:** one test compiles each math row under `VarkaMatrixRuns.CREDIT` and under `CREDIT`
   with each of `validityByWidth=false`, `lanesOverride=16`, `mathPortHypot=false`, `cse=false`
   and `methodByteBudget=0`. The rows that fuse under the first and decline under another must be
   the rows with a harness line in `VarkaMatrixRuns.skips()`; it prints the missing or stale
   lines. `CREDIT` is built from `DEFAULTS`, so no matrix configuration moves it. The test is
   tagged `PinsDefaults`, passes no host refusal, and assumes JDK 25, where the ports are exact.
-* **Name lists:** `VarkaMathCompilerSuite` holds that `VarkaFamily.MATH`'s description and the
-  math paragraph of `docs/sql-varka.md` (266-268) name every function of the suite's own list
-  (`allFunctions()`), which `claimsOnlyMathClasses` already ties to the compiler.
-* **The flags in tests:** `flagOn` (`VarkaMathCompilerSuite` 448-467) becomes
-  `VarkaEmitOption.named(port.option())` with the value set.
+* **Name lists:** `VarkaMathCompilerSuite` takes the 26 names from `VarkaMathCompiler.OWNERS`,
+  which part a makes package-private, and holds that each is named, as a whole word, in the
+  parentheses of `VarkaFamily.MATH`'s description, and in backticks in the sentence of
+  `docs/sql-varka.md` that begins "Today Varka fuses".
+* **The probe's list:** `VarkaMathPortFlagSuite` reads `FNS` out of
+  `dev/varka_canary/MathHostProbe.java` as text and holds it to the names of every `MathFn` but
+  `SQRT`, in lower case, and `hypot`.
 
 ### 3.4 What is deliberately unchanged
 
 * **Oracles.** `VarkaReference.mathDouble`, `VarkaMathExactSuite`'s Spark lambdas,
-  `VarkaMathPortSuite`'s list and `VarkaEmitOptionSuite`'s asserts of each default stay
-  hand-written. Read from the table, they would compare it with itself.
+  `VarkaMathPortSuite`'s list, `VarkaEmitOptionSuite`'s asserts of each default and the `switch`
+  in `VarkaMathCompilerSuite.flagOn` stay hand-written. Read from the table, they would compare
+  it with itself: `flagOn` is what catches two constants bound to each other's flags.
 * **`MathFn`** keeps its constants. It is the IR's, and row 807 decides where it lives.
   `VarkaVectorWalk`'s grouped `case` stays: it is the compiler's exhaustiveness check.
 * **`VarkaMathBinding`, `VarkaMathContract`, the census catalog:** facts about the JDK.
-* **The option declarations** (row 642): `VarkaEmitOptions`, `TABLE`, `C2_OPTIONS`.
+* **The option declarations** (row 642): `VarkaEmitOptions`, `TABLE` but for the 16 defaults of
+  3.1, `C2_OPTIONS`.
 * **Peculiar code:** the `atan2`, `pow`, `hypot` and dispatch arms, `VarkaMathDomain`,
   `VarkaSameAnswer`, the depth caps.
 * **Benchmarks and canaries.** Their lists carry query text, data ranges and labels of committed
   results. The canaries run as single files (`java dev/varka_canary/MathHostProbe.java`) and
-  cannot load a module class.
+  cannot load a module class, so the probe's list is checked, not derived.
 * **Spark's own files** and the generated `coverage.json`, `emitted_bytes.json`, census.
 
 ### 3.5 Boundary with row 642
 
 642 owns **how an option is declared**: record component, builder, `DEFAULTS`, `TABLE` entry,
 `C2_OPTIONS`. 804 owns **which option a math port reads** and everything that asks per function.
-The table holds no default. It reads the option, so it works whichever of 642's three styles
-(`VARKA-642.md` 3) wins, as long as the record keeps its accessor names. 642 goes first.
+642 goes first. The table holds no default and reads the option, so it works whichever of 642's
+three styles (`VARKA-642.md` 3) wins. If 642 has moved the options, check before part a:
+
+* the accessor names: `portFlagOn` calls whatever now reads a port's flag;
+* the option lookup: if `TABLE`, `named` or `Flag.with` changed, the suites use what replaced
+  them;
+* the default: if 642 left it written once, drop the `TABLE` edit of 3.1; else make the second
+  place read `DEFAULTS`;
+* the declaring files: "one reader" (section 5) and `VarkaEmitOptionClassSuite` leave out the
+  files that declare options, today two by name.
 
 ### 3.6 Rejected
 
@@ -205,19 +247,19 @@ The table holds no default. It reads the option, so it works whichever of 642's 
 | done-when clause | what this plan does |
 | :--- | :--- |
 | a port's flag is declared once | one binding a port; its declaration is row 642's |
-| a port's default is declared once | met by 642 only; 804 adds no third place |
+| a port's default is declared once | met: `TABLE` reads `DEFAULTS` |
 | docs derive from the table | math cells derived; the prose paragraph is checked |
 | skips derive from the table | not derived: checked against what compiles |
-| probes derive from the table | not met; question 2 |
+| probes derive from the table | not derived: the probe's list is checked; question 2 |
 | the bytes oracle is unchanged | met |
 
-For a **new port**, five per-port places go (the `flagged` arm, the gate chain line, the
-all-ports chain line, the `flagOn` arm, the hand cell) and one file gains two lines (constant and
-`on` arm). The option's own places are unchanged and are 642's. For a **new function with no
-port**, such as `cbrt`, no place goes: it stays in the same 28 files, and the Build now says
-when a skip or a name list misses it.
+For a **new port**, four per-port places go (the `flagged` arm, the gate chain line, the
+all-ports chain line, the hand cell) and one file gains two lines (constant and `portFlagOn`
+arm). The option's own places are unchanged and are 642's, and `flagOn`'s arm stays. For a
+**new function with no port**, such as `cbrt`, no place goes: it stays in the same 28 files, and
+the Build now says when a skip, a name list or the probe's list misses it.
 
-### 3.7 Registered op counts
+### 3.8 Registered op counts
 
 None: no node is added or changed.
 
@@ -226,9 +268,10 @@ None: no node is added or changed.
 | file | part | what |
 | :--- | :--- | :--- |
 | `E/varka/VarkaMathPortFlag.java` | a | new, the table (about 110 lines) |
-| `E/VarkaMathCompiler.java` | a | `flagged`, `hypot`'s read (about 40) |
-| `T/varka/VarkaMathPortFlagSuite.java` | a | new (about 90) |
-| `T/VarkaMathCompilerSuite.java` | a | `flagOn` (about 25) |
+| `E/VarkaMathCompiler.java` | a | `flagged`, `hypot`'s read, `OWNERS` visibility (about 40) |
+| `E/varka/VarkaEmitOption.java` | a | 16 defaults read `DEFAULTS` (about 35) |
+| `dev/varka_matrix_scope.py` | a | reads such a default, self-test (about 50) |
+| `T/varka/VarkaMathPortFlagSuite.java` | a | new, with the probe check (about 120) |
 | `sql/varka/matrix/option-classes.tsv` | a | 16 rows' readers: `VarkaMathPortFlag.java` (32) |
 | `sql/varka/ADDING_AN_OPTION.md` | a | a math port also gets a constant (about 5) |
 | `TS/.../VarkaCoverageSuite.scala` | b | math cells, port-arm test, skip test (about 200) |
@@ -244,23 +287,29 @@ selector test is not affected: the new file is in the `VarkaMath` family.
 Each fails if the refactoring is undone.
 
 * `VarkaMathPortFlagSuite`, "one port a flag": every `TABLE` option named `mathPort*` but
-  `mathPortDispatch` is one constant's `option()`; setting it flips that `on` and no other.
-  Fails on a flag added outside the table.
+  `mathPortDispatch` is one constant's `option()`; setting it flips that `portFlagOn` and no
+  other. Fails on a flag added outside the table.
 * The same suite, "one reader": no main source but `VarkaMathPortFlag.java` calls a port's
   accessor (`VarkaEmitOptions` and `VarkaEmitOption` aside). Fails on a second `switch`.
 * The same suite: `VarkaMathPort.of` answers every unary constant.
+* The same suite, the probe's list (3.3); plant: drop one name from a copy of the probe's text.
 * `VarkaEmitOptionClassSuite` (unchanged): holds the new readers column to the source.
+* `VarkaEmitOptionSuite` (unchanged): the defaults, asserted by hand, and they load no table.
 * `VarkaCoverageSuite`: `coverage.json` and the docs page compare byte for byte with the derived
   cells. The skip test of 3.3; plant: drop one `sinh` line from a copy of the list and the test
   names it.
+* The name-list test (3.3); plant: take `sin` out of a copy of each text, which `asin` must not
+  satisfy.
 * `VarkaEmittedBytesSuite` (unchanged), the bytes oracle: it compares `emitted_bytes.json`.
-* `VarkaMathCompilerSuite` (unchanged asserts): the same forms are chosen under every flag.
+* `VarkaMathCompilerSuite` (unchanged asserts and `flagOn`): the same forms are chosen under
+  every flag.
 
 Commands, each part:
 
     build/sbt 'catalyst/testOnly *VarkaMathPortFlagSuite *VarkaMathCompilerSuite
       *VarkaEmitOption*Suite *VarkaCoverageSuite *VarkaEmittedBytesSuite *VarkaShapeCacheSuite'
     dev/varka_regen_generated.sh --all
+    python3 dev/varka_matrix_scope.py --selftest                  # part a
     git diff --exit-code sql/varka/emitted_bytes.json sql/varka/coverage.json docs/sql-varka.md
     dev/varka_emit.sh "sinh(x)" --columns x:double      # prints the shape hash
 
@@ -288,8 +337,9 @@ the unchanged bytes and shape hashes of section 5.
 2. A row declines under a lane configuration for a reason the skip test does not see, or a
    condition row's four test names need four lines. Prediction 3 shows it; the test then follows
    the list's test names and does not edit the list.
-3. The derived docs cell depends on the host. It must not: it asks `answersSparksCall(fn, 25,
-   "amd64")`, not the running JVM, and takes an Intel port as exact on x86 without the probe.
+3. The derived docs cell depends on the host. It must not: an Intel port is taken as exact with
+   no call, since `answersSparksCall` for `sin` and `cos` runs the probe on the running JVM
+   whatever architecture it is asked about.
 4. The table is loaded on the first math compile and reads no `TABLE`, so the executor's start
    cost that `VarkaEmitOptionSuite` guards does not change.
 
@@ -299,33 +349,34 @@ Two pull requests, each merges alone.
 
 | part | what | counted lines | after |
 | :--- | :--- | ---: | :--- |
-| 804a | the table, the compiler, its suite, the `.tsv` | about 300 | 642, 807, 803 |
+| 804a | table, compiler, defaults, scope tool | about 390 | 646, 653 A1/A2, 642, 807, 803 |
 | 804b | docs cells, skip test, name lists | about 250 | 804a |
 
 Shared files with the other refactoring rows:
 
 | row | shared with 804 | so |
 | :--- | :--- | :--- |
-| 642 | `ADDING_AN_OPTION.md`; 804 reads the flags 642 declares | 642 first |
+| 642 | `ADDING_AN_OPTION.md`, `VarkaEmitOption.java`; the flags 642 declares | 642 first |
 | 807 | `MathFn`, `MathUnary` imports, if 807 moves them | 807 first |
 | 803 | none found; `VARKA-803.md` is not written yet | the owner's order: 803 first |
-| 653 | `VarkaCoverageSuite.scala`; parts B to F change the JSON and the skip list | 804 first |
+| 653 | `VarkaCoverageSuite.scala`; parts B to F move the JSON and the skips | A1, A2 first |
 | 646 | none | beside |
 
-Math rows stay in the Scala table under 653 (`VARKA-653.md` 4.6: a row with `math` cannot be a
-file), and `skips()` reads `skips.d` too. But 653's part B stops committing the JSON files, so
-if it lands first, the `git diff` of section 5 says nothing and the record suites are the proof.
-No part needs a build sheet for a second agent: each is one sitting.
+Part b is written for 653's layout. Under the owner's order only A1 and A2 are in, and they move
+no list: `coverage.json` and `skips.tsv` are still committed. Parts B to F wait for rows 654 and
+656. Part b holds either way: math rows stay in the Scala table (`VARKA-653.md` 4.6: a row with
+`math` cannot be a file), and `skips()` reads `skips.d` too. Once B has landed the JSON files
+are no longer committed, so the `git diff` of section 5 says nothing of them and the record
+suites are the proof; once D has landed, the docs tables are written by the render commit, not
+by part b. No part needs a build sheet for a second agent: each is one sitting.
 
 ### 8.1 Open questions, each with a recommendation
 
-1. **"A port's flag and default are declared once."** 804 alone cannot meet it: a default is
-   written in `DEFAULTS` and in `TABLE` today. Recommend: score it jointly with 642; 804 adds no
-   third place.
-2. **"Probes derive from the table."** No probe holds a list of functions that the table can
-   replace. `VarkaMathProbe` checks `sin` and `cos`, chosen in `VarkaMathIntelSinCos`; the
-   canaries measure Spark's methods and cannot load the class. Recommend: drop "probes" from the
-   done-when, with the row's owner agreeing.
+1. **"A port's flag is declared once."** The declaration is row 642's, and its style is not
+   chosen. Recommend: score it jointly with 642; 804 adds the one binding.
+2. **"Probes derive from the table."** The one probe list, `MathHostProbe.FNS`, names the JDK's
+   methods and runs where no module class can be loaded. Recommend: score "derive" as "held by
+   a check" for probes, with the row's owner agreeing.
 3. **"Instruction sets where the port pays."** There is one case, `intelSinCosPays`, so no
    column: `source` picks it. Recommend: add a column when a second gate is measured (`m10`
    items 131 and 134). This row does not build item 134's table, which is keyed by operator.
