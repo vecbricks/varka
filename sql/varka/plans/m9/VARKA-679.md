@@ -314,13 +314,16 @@ is a whole second (4.9, "Why that is exact").
     `toInstant()`, `toLocalDateTime()`, `getOffsetSeconds()`, `withEarlierOffsetAtOverlap()`,
     `withLaterOffsetAtOverlap()`.
 
-  Each method carries the name, the argument order and the meaning of the `java.time` method
-  of that name, lane by lane, and has an overload with a last argument `VectorMask<Long> live`
-  (vfdlibm's `f(x, live)`). A `ZoneOffset` is a lane of seconds, since a lane holds no
-  `java.time` object. The top layer picks its form: it reduces the live lanes to their least
-  and greatest value, takes the table where the zone has one and the range is inside it, and
-  the steps otherwise, through `Zones`. The forms after 0.1.0 (5.3) take `java.time`'s
-  names too: `getYear`, `getDayOfMonth`, `truncatedTo`, `until`, and the rest.
+  Each method carries the name, the argument order and the meaning of the `java.time` method of
+  that name, lane by lane, and has an overload with a last argument `VectorMask<Long> live`
+  (vfdlibm's `f(x, live)`). A `ZoneOffset` is a lane of seconds, since a lane holds no `java.time`
+  object. The top layer picks its form: it reduces the live lanes to their least and greatest
+  value, takes the steps where the range holds at most 8 changes, and the table otherwise, where
+  the zone has one and the range is inside it, through `Zones`. (Amended the same day: this read
+  table first. The probes have two steps at 0.148 ns a row and the table's gathers at 0.88; L14
+  times 8 steps against the table, and the order is turned if the table wins there.) The forms
+  after 0.1.0 (5.3) take `java.time`'s names too: `getYear`, `getDayOfMonth`, `truncatedTo`,
+  `until`, and the rest.
 - **The bottom layer is 4.3 to 4.5 and 4.9:** the steps and the tables, over ranges the caller
   gives, with `Resolve`. Varka's IR mirrors this layer, and a caller that knows its range calls
   it to skip the reduction. `GAP_END` and `insideGap` are in this layer only, because no
@@ -337,21 +340,21 @@ the class that `java.time`'s method throws for the lowest such lane (`DateTimeEx
 masked compare and one `anyTrue` a call, and T3 measures it. The bottom layer keeps 4.6's rule:
 a live lane outside the domain it was given is unspecified, and nothing is checked.
 
-**5. The zone data is in seconds.** `ZoneData` holds its changes, its offsets, the steps it
-fills and the bounds of its local line in seconds, as `ZoneRules` gives them, over the range
-of `LocalDateTime` (in `Instant`'s last year `ZoneRules` stops applying yearly rules, and the
-entry does not follow it). L3 to L5 port row 678's merged classes with one change, the unit: each
-`toEpochSecond() * MICROS` becomes `toEpochSecond()`, and each constant in microseconds
-becomes its count of seconds. The `diff` rule of L3 and L4 becomes: the pull request lists
-every line that differs from row 678's file other than the unit, and V1 compares, for every
-set of rules, the library's steps times 10^6 with Varka's steps. `ZoneTable` keeps row 686's
-layout, in microseconds, as the micros arm's table, filled from the seconds data. The contract
-shape gets `SecondTable`: the same two longs a bucket with the instant in seconds and the two
-offsets in whole seconds, `SHIFT = 19` (a bucket is 2^19 seconds, 6.07 days), `ORIGIN =
--2_208_988_800L`, `LIMIT = 4_102_444_800L`, `BUCKETS = 12_040` (live buckets 0 to 12038,
-bucket 12039 spare). Its `has(zone)` is computed for each set of rules and may differ from
-`ZoneTable`'s, since the buckets do not align; T2's test prints the zones where they differ, and
-a zone with no table takes the steps.
+**5. The zone data is in seconds.** `ZoneData` holds its changes, its offsets, the steps it fills
+and the bounds of its local line in seconds, as `ZoneRules` gives them, over the range of
+`LocalDateTime` (in `Instant`'s last year `ZoneRules` stops applying yearly rules, and the entry
+does not follow it; the top layer throws there, as `LocalDateTime.ofInstant` does). L3 to L5 port
+row 678's merged classes with one change, the unit: each `toEpochSecond() * MICROS` becomes
+`toEpochSecond()`, and each constant in microseconds becomes its count of seconds. The `diff` rule
+of L3 and L4 becomes: the pull request lists every line that differs from row 678's file other than
+the unit, and V1 compares, for every set of rules, the library's steps times 10^6 with Varka's
+steps. `ZoneTable` keeps row 686's layout, in microseconds, as the micros arm's table, filled from
+the seconds data. The contract shape gets `SecondTable`: the same two longs a bucket with the
+instant in seconds and the two offsets in whole seconds, `SHIFT = 19` (a bucket is 2^19 seconds,
+6.07 days), `ORIGIN = -2_208_988_800L`, `LIMIT = 4_102_444_800L`, `BUCKETS = 12_040` (live buckets
+0 to 12038, bucket 12039 spare). Its `has(zone)` is computed for each set of rules and may differ
+from `ZoneTable`'s, since the buckets do not align; T2's test prints the zones where they differ,
+and a zone with no table takes the steps.
 
 **6. `plusNanos` and `plusSeconds`** take a `long` or a `LongVector`, as `Instant` takes a
 `long`. A scalar delta is split into seconds and nanoseconds once, outside the lanes, so the
@@ -381,7 +384,7 @@ opened). Each item below closes a gap of items 1 to 7 and binds the part it name
 
 - **Ranges the steps cannot hold.** Before it builds steps, the top layer counts the changes of
   the live range on the instant line (`changes`) or the local line (`localChanges`). A range of
-  more than 8 changes, or one the table does not cover in a zone with no steps that fit, takes
+  more than 8 changes that the table does not cover takes
   the scalar twin of each live lane: store, compute, load. So no top-layer call throws where
   `java.time` does not (T2).
 - **Where the top layer keeps its arrays.** A per-thread `Workspace`, one `ThreadLocal` read
@@ -1351,34 +1354,38 @@ vechrono's release 0.1.0 and demonstrate perf gains." L7, L14, T3 and L17 alread
 form of the layer below against `java.time`. Nothing committed would hold a number of the layer
 a user of `java.time` calls, so this section adds that, and it binds where a sheet says otherwise.
 
-1. **Two baselines for each method of the top layer** (T3), over the same 4096 values and in the
-   same run as the vector rows, so that the gain is not only an allocation saved:
+1. **Two baselines for each of the three methods below** (T3), over the same 4096 values and in the
+   same run as the vector rows, so that the gain is not only an allocation saved. Every vector row
+   and every `scalarLongs*` row loads both words from arrays of longs and stores both into arrays
+   of longs; the `javaTime*` rows read an array of objects made in `setUp` and store their result
+   in an array of references, so that C2 cannot remove the object.
 
-   | method | `javaTime*`: what a user writes, over objects made in `setUp` | `javaTimeLongs*`: the best scalar loop from arrays of longs to arrays of longs |
+   | method | `javaTime*`: what a user writes | `scalarLongs*`: the best scalar loop |
    | :--- | :--- | :--- |
-   | `LocalDateTimeVector.ofInstant` | `LocalDateTime.ofInstant(instant, zone)` | `rules.getOffset(Instant.ofEpochSecond(s, n))`, added to `s` |
-   | `atZone(zone).toInstant()` | `local.atZone(zone).toInstant()` | the same through `LocalDateTime.ofEpochSecond(s, n, UTC)`, its two words stored |
-   | `InstantVector.plusNanos` | `instant.plusNanos(d)` | the two words added with a carry by hand, `java.time` not called |
+   | `LocalDateTimeVector.ofInstant` | `LocalDateTime.ofInstant(instant, zone)` | `s + rules.getOffset(Instant.ofEpochSecond(s)).getTotalSeconds()` |
+   | `LocalDateTimeVector.atZone(zone).toInstant()` | `local.atZone(zone).toInstant()` | `s - rules.getOffset(LocalDateTime.ofEpochSecond(s, 0, UTC)).getTotalSeconds()`: the offset before a gap or an overlap, as `atZone` takes it |
+   | `InstantVector.plusNanos(LongVector)` | `instant.plusNanos(d)` | the words added, then the carry with no branch: `c = (n - 1_000_000_000) >> 63`, `n - (1_000_000_000 & ~c)`, `s + 1 + c` |
 
-   Each `javaTime*` row stores its result in an array of references, so that C2 cannot remove the
-   object. The rows' names end in none of the suffixes that `alloc-check.py` takes, and the
-   results file gives the bytes an operation of each.
-2. **Data beyond the best case.** `@Param inputs`: `year` (2 changes), `week` (none),
-   `casablanca` (8), `decade` (20, which the table serves), and `century` (the years 1950 to 2050
-   of `America/New_York`: more changes than steps and before the table's data in part, so the
-   scalar twin may answer). `@Param size`: 64, 1024 and 4096, since the reduction and the choice
-   of form are paid once a call, not once a row; `size` 64 is the row that could lose.
+   The rows' names end in none of the suffixes that `alloc-check.py` takes, and the results file
+   gives the bytes an operation of each.
+2. **Data beyond the best case.** `@Param inputs`, all of `America/New_York`: `week` (no change),
+   `year` (2 changes in 2025), `fouryears` (2022 to 2025, 8 changes), `decade` (2016 to 2025, which
+   the table serves), and `twocenturies` (1850 to 2050: more changes than steps, and before the
+   table's data, so the scalar twin answers). `@Param size`: 64, 1024 and 4096, since the reduction
+   and the choice of form are paid once a call; `size` 64 is the row that could lose. The input
+   `casablanca` of L7 has 2 changes in 2025, not 8: L7 takes `fouryears` in its place.
 3. **The runs** (L17), beside its eight: `carriers` on `epyc7763` at 256 bits, `carriers-128` there
    under `-XX:MaxVectorSize=16`, and `carriers-512` on `xeon8573c`. The 128-bit run takes the
    `javaTime*` and `*Preferred` rows only. L19's B0 then asks for at least 11 files.
-4. **One set on the released code.** After L19's pull request has merged and before the tag, the
-   eleven runs are dispatched once more on that commit, and the post quotes those files alone.
-   The README's table of costs is regenerated from them.
+4. **One set on the code of the release.** Before L19's pull request merges, the eleven runs are
+   dispatched once more on its last commit that changes `src/main`; their files, and the README's
+   table of costs made from them, are a commit of that pull request. The post quotes those files
+   alone.
 5. **What is not claimed.** A row where a form is no faster is in the same figure as the rows
    where it wins (prediction 7 expects one at 128 bits). No number is from a laptop. A ratio says
    which of the two baselines it is over, and the headline is over the better scalar one.
 
-**B1, the post** (a new part, after L19's first pull request; it needs item 4's files).
+**B1, the post** (a new part, which needs item 4's files and is built by the lead).
 *Title:* `[VECHRONO-<issue>] Tell how java.time answers a whole vector at once`. It lives where
 `vfdlibm`'s does, `docs/blog/2027-<month>-<slug>.md` with `figures.py` and `img/`, and each figure
 reads its numbers from the results files. The reader is a Java developer who has a loop over
@@ -1386,14 +1393,15 @@ reads its numbers from the results files. The reader is a Java developer who has
 
 - the measured surprise: the scalar loop against the vector one on the same year, at 512 bits;
 - the port, side by side: the scalar lines and the vector lines, whose names are the same;
-- why it is fast: a zone's year is two compares and two adds, with no search and no object;
+- why it is fast: a zone's year is two compares and two masked adds, with no search and no object;
 - how it is known to be right: every zone of the JDK against `java.time`, bit for bit;
 - where it is not faster: narrow vectors, short arrays, ranges with many changes;
 - "How these were measured", last, with the links.
 
 It is under 1500 words with three to five figures, and as one pull request it is not held to the
-size cap (the owner's rule for posts of 9 November 2026). A draft goes to the owner before the tag;
-it is published when Maven Central serves the jar. Row 676's post on Varka's SQL surface stays its
+size cap (the owner's rule for posts of 9 November 2026). A draft goes to the owner before
+the tag; it is published when Maven Central serves the jar. The row can close without it: B1 is
+the owner's word and no part of the row's done-when. Row 676's post on Varka's SQL surface stays its
 own. **Done when** the post is public and each number in it is in a committed file.
 
 ## 5. The parts
@@ -1430,7 +1438,7 @@ more has its cut line in its sheet.
 | L17 | the host benchmarks and the first results files | L14, P0 item 7 | `benchmark.yml`, `bench/host.sh`, `bench/record.sh`, results at 256, 128 and 512 bits | 500 |
 | L18 | the jar checked from outside, and the release profile | L12, L13, T3 | `dev/jar-check.sh`, the module name, the `release` profile | 700 |
 | L19 | release 0.1.0 | L1 to L18, P0 item 6 | the jar on Maven Central | 80 |
-| B1 | the post on 0.1.0 (4.0c, added 23 December 2026) | L19, 4.0c item 4 | `docs/blog/`, its figures | 700 |
+| B1 | the post on 0.1.0 (4.0c, added 23 December 2026) | the results files of 4.0c item 4 | `docs/blog/`, its figures | 700 |
 | V1 | Varka's test-scope dependency and its cross-check | L19; Varka's rows 678 and 682 merged | `VarkaChronoLibrarySuite` | 450 |
 
 *Amended by 4.0 (23 December 2026):* the table gains L8b and T1 to T3; L17 and L18 need T3, L19
@@ -3485,16 +3493,15 @@ in Varka); each prediction is scored from the library's results file of L17, or 
     not faster than `javaTimePlusNanos` by more than 3 times, and the one-long `plusNanos`,
     a plain add, is at least 10 times as fast as it. Row 689's question, asked of a carry.
 
-Added 23 December 2026, before any run (4.0c); each at `size` 4096:
+Added 23 December 2026, before any run (4.0c). Each reads `CarrierBenchmark`'s `*Preferred` rows
+against its `scalarLongs*` rows, on `year` data at `size` 4096 unless it says otherwise:
 
-15. `LocalDateTimeVector.ofInstant` on `year` data is at least 10 times as fast as
-    `javaTimeLongs*` at 256 bits on the EPYC 7763 (the file `carriers`), and at least 15 times at
-    512 bits on the Xeon (`carriers-512`).
-16. `atZone(zone).toInstant()` on `year` data is at least 5 times as fast as `javaTimeLongs*` at
-    256 bits.
-17. At `size` 64 `ofInstant` keeps at least half of its rate at 4096.
-18. `InstantVector.plusNanos` is under 3 times as fast as the hand-written scalar carry at 256
-    bits: C2 can vectorize that loop.
+15. `ofInstantPreferred` is at least 10 times as fast as `scalarLongsOfInstant` at 256 bits (the
+    file `carriers`), and at least 15 times at 512 bits (`carriers-512`).
+16. `atZonePreferred` is at least 5 times as fast as `scalarLongsAtZone` in `carriers`.
+17. In `carriers`, `ofInstantPreferred` at `size` 64 takes at most twice as long a value as at 4096.
+18. In `carriers`, `plusNanosPreferred` is under 3 times as fast as `scalarLongsPlusNanos`, whose
+    carry has no branch: C2 can vectorize that loop.
 
 ## 8. Who builds it
 
@@ -3681,13 +3688,13 @@ headline.
    implementation", then "First of all java.time's shape is the contract, plus Spark's micros
    shape as a second named arm." The 27 November choice (6a) had offered two shapes derived
    from Spark's and not `java.time`'s; it is superseded.
-2. *What the API looks like.* The owner: "vechrono's API should reflect semantically to
-   java.time API. So, users of the library should easily port their scalar code to vectorized
-   form." On the five questions that followed, "I agree with the recommendations":
-   (a) two layers, a `java.time`-shaped top layer over the steps and tables; (b) carriers,
-   held to no allocation by a benchmark; (c) the top layer throws `java.time`'s exceptions
-   when any live lane would, the bottom layer stays unspecified; (d) the zone data in seconds,
-   over `java.time`'s whole range, the micros arm derived by 10^6; (e) `plusNanos` and
+2. *What the API looks like.* The owner: "vechrono's API should reflect semantically to java.time
+   API. So, users of the library should easily port their scalar code to vectorized form." On the
+   five questions that followed, "I agree with the recommendations": (a) two layers, a
+   `java.time`-shaped top layer over the steps and tables; (b) carriers, held to no allocation by a
+   benchmark; (c) the top layer throws `java.time`'s exceptions when any live lane would, the
+   bottom layer stays unspecified; (d) the zone data in seconds, over `java.time`'s whole range
+   (for a zone, `LocalDateTime`'s: 4.0 item 5), the micros arm derived by 10^6; (e) `plusNanos` and
    `plusSeconds` with a `long` or a `LongVector` delta.
 3. *Open:* none from these. The parts of 4.0 item 7 are the lead's split; the owner may
    change it on this plan's pull request.
