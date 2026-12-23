@@ -1404,7 +1404,7 @@ the tag; it is published when Maven Central serves the jar. The row can close wi
 the owner's word and no part of the row's done-when. Row 676's post on Varka's SQL surface stays its
 own. **Done when** the post is public and each number in it is in a committed file.
 
-### 4.0d What the build of L4 to L10 changed, 24 December 2026
+### 4.0d What the build of L4 to L13 changed, 24 December 2026
 
 These findings amend 4.2 to 4.4 and the sheets of L4 to L10, and rows 678, 682 and 690 port the
 amended forms. Numbers are nanoseconds a value on the development laptop (AMD Ryzen AI 9 HX PRO
@@ -1437,6 +1437,22 @@ and are no result to quote. The runs of L17 are.
 6. **A rule's change that is not after the last stored one is compared too** (4.2.4).
    `java.time` reads it for a local time and not for an instant, so an entry could be right on
    one line and wrong on the other. No zone of the JDK has such rules.
+
+7. **The carry of `plusNanos` is a sign, not a mask.** `borrow = (n + dn - unit) >> 63` is -1 or 0,
+   and both words add it. At 128 bits on x86, where C2 lowers no mask of two lanes, a compare and a
+   blend allocate 256 bytes a value and the sign none. At 512 and 256 bits the runs do not rank the
+   two. 4.9's compare form is replaced.
+8. **An object that holds a vector copies it to the heap** (JDK 25). C2 removes the object and the
+   `LongVector`, and keeps the array of lanes behind each: two words read from two locals and stored
+   take 0.09 ns a value and 0 bytes; through `new Carrier(s, n)`, a class or a record, with final
+   fields or not, 1.8 ns and 20 bytes at 512 bits (24 at 256, 16 at 128), and a chain of three sums
+   80 bytes. So the carriers of 4.0 item 3 cannot meet "must not allocate", and the owner chooses
+   their shape before T1 is built.
+9. **One `ZoneTable` with a unit** replaces `ZoneTable` and `SecondTable`, so L8b is part of L8, and
+   T2 waits for L8 alone. `pack`, `memo`, `copyTo` and the public constants are left out until a
+   caller needs them; the layout is 4.5's, and a test holds it. The one-long arm does not fit it:
+   18 hours in nanoseconds fit half a word in no unit that is a power of two and divides 10^9, so
+   L12 designs its own. `plusNanosNanos`, one add, moves from L13 to L11.
 
 What stays open for Varka: its kernels broadcast each number once before the loop and are not
 bound by the 325 bytes, so findings 4 and 5 do not carry over. Findings 1 to 3 are fewer
