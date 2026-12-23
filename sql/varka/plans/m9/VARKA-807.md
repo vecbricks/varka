@@ -1,0 +1,345 @@
+# VARKA-807: The IR's nodes in a file for each family
+
+## 1. Where this came from
+
+Row 807 of `PLAN.md`, filed on the owner's word of 23 December 2026, from `m8/PLAN.md` 14.5
+item 13 and `m10/SCOPE.md` items 47 and 74, of which it takes this one class. It is a move and no
+redesign. **Done when** no node record is declared in `VarkaVectorIR.java`, the compiler still
+names every switch that a new node needs, `emitted_bytes.json` and the shape hashes are
+unchanged, and the tools and recipes name the new files. The plan answers first how a node is
+named after the split.
+
+Below, `IR` is
+`sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaVectorIR.java`.
+
+## 2. The admission check, done
+
+### 2.1 The size
+
+`wc -l` on `IR` gives 4983. It declares 73 records (`grep -cE '^  record ' IR`), with the sealed
+interfaces `Cond` (line 874) and `Chrono` (3816). The records with their comments are 3135 lines.
+`python3 dev/varka_members.py IR` lists every member with its lines.
+
+### 2.2 How a node can be named: a javac probe (JDK 25.0.5, toy classes under /tmp)
+
+The hope was to keep `VarkaVectorIR.X`: records in holder interfaces
+(`interface CondNodes { record Not ... }`) that the sealed `IR` **extends**, so that it inherits
+their member types. javac was probed alone and with Error Prone 2.50.0, the jars that
+`dev/varka_errorprone.sh` pins, with `-Werror` as that script runs it (NullAway off).
+
+| probed, with the holders extended | javac | Error Prone |
+| :--- | :--- | :--- |
+| `IR.Col` as a type, `new`, `instanceof` | compiles | **warning, fails** (`NonCanonicalType`) |
+| `permits IR.Col` | compiles | **warning, fails** |
+| `import p.IR.Col;` | error | - |
+| `import p.IR.*;` then the simple name | error | - |
+| `import static p.IR.Col;` | compiles | **error** (`NonCanonicalStaticImport`) |
+| canonical `import p.CondNodes.Not;` | compiles | passes |
+| a sealed family that extends `IR`, and `IR` extends it | error: cyclic | - |
+| a sealed family only, a user writes `IR.Year` | error: cannot find symbol | - |
+
+The same run without the `extends`, records in holders and canonical imports everywhere (`IR`'s
+own `permits` and switches among them), compiles and passes with no finding.
+
+So inheritance of member types does carry `VarkaVectorIR.X` to expressions, patterns and static
+imports, but Varka's lint refuses every such name in main code, and no check is turned off
+(`dev/varka_errorprone.sh`). A node is named by its holder. A family sealed under the IR cannot
+also pass its names to it, which is a cycle.
+
+Not probed: scalac. With canonical names only, nothing here depends on how it reads Java.
+
+### 2.3 The three designs, counted
+
+Node names only. Enum names such as `LaneType` do not move. `N` is the alternation of the 73
+record names (`grep -oP '^  record \K\w+' IR | paste -sd'|'`).
+
+    git grep -hE "^import [a-z.]*varka\.VarkaVectorIR\.($N|\*);" -- '*.java' | wc -l    # 1063
+    git grep -lE "^import [a-z.]*varka\.VarkaVectorIR\.($N|\*);" -- '*.java' | wc -l    # 132
+    git grep -hE "VarkaVectorIR\.($N)\b" -- '*.java' ":!$IR" | grep -vc '^import'     # 715
+    git grep -hE "VarkaVectorIR\.(($N)\b|\{)" -- '*.scala' | wc -l                    # 152
+    git grep -lE "VarkaVectorIR\.(($N)\b|\{|\*)" -- '*.java' '*.scala' ":!$IR" | wc -l  # 168
+
+The 1063 imports are 489 lines in main trees, 565 in catalyst's tests and 9 in core's; 8 of them
+are `VarkaVectorIR.*`. The 715 other Java lines are 409 in main trees and 306 in tests. 48 of the
+168 files are in main trees.
+
+| design | files | lines rewritten | verdict |
+| :--- | ---: | :--- | :--- |
+| (a) holders that `IR` extends, names kept | 146 | 1063 + 152 | refused by Error Prone |
+| (b) 73 top-level records | 168 | 1063 + 715 + 152 | rejected |
+| (c) holders, every use renamed by a script | 168 | 1063 + 715 + 152 | **taken** |
+
+(a)'s count is the imports alone, and they would not have passed. (b) is 73 new files, since a
+public record used outside the package needs its own file. It has no family file, which the row
+asks for, and `And`, `Or`, `Not`, `Year` and `Month` become top-level names beside Catalyst's and
+`java.time`'s.
+
+Under all three, the permitted subtypes of a sealed type in an unnamed module stay in its
+package.
+
+### 2.4 Binary names
+
+Under (c) a record's binary name changes from `VarkaVectorIR$IfElse` to `VarkaChoiceNodes$IfElse`
+(under (b) it would be `IfElse`). Its simple name does not change.
+
+| what | reads the binary name? |
+| :--- | :--- |
+| IR hash, shape text, `canonical`, `canonicalShallow` | no: hand-written tags |
+| `boundedToString`, the cost features in `props()` | no: `getSimpleName()` |
+| `hashOf`, `Interner` | no: components, and `Class` identity |
+| emitted kernels, `emitted_bytes.json`, `coverage.json` | no: built from the above |
+| JFR stacks, `dev/varka_jfr_ir_hash.py:55-61` | **yes** |
+| `sql/varka/mutation/notes.tsv:10-11` (`$IfElse`) | **yes** |
+| `sql/varka/mutation/verdicts.md`, 23 lines | yes; the next mutation run writes it |
+| `sql/catalyst/benchmarks/*-probe.txt` | yes; past runs, left alone |
+
+`git grep` finds no `getName` or `getCanonicalName` on a node class or on
+`VarkaVectorIR*.class` under `sql/` or `dev/`.
+
+### 2.5 The exhaustive switches outside `IR`
+
+A pattern switch with no `default` is exhaustive over its selector's type. Paths are under
+`codegen/`. None of these changes, apart from imports.
+
+Over all nodes, main: `VarkaChronoCompiler:915`, `varka/Analysis:978` and `:1880`,
+`varka/Slots:1806`, `varka/VarkaKernelPlan:964`, `varka/VarkaRangeAnalysis:293`,
+`varka/VarkaSameAnswer:279`, `varka/VarkaVectorWalk:200`. Tests: `VarkaGuardSpecs:704`,
+`VarkaIrGrammar:369`, `VarkaReference:96` and `:554`, `VarkaSmtNodes:205`,
+`VarkaWordCensus:144`.
+
+Over `Cond`, main: `VarkaConditionCompiler:412` and `:673`, `VarkaIntegralCastCompiler:280`,
+`varka/VarkaDecimalIntArm:92`, `varka/VarkaVectorWalk:3124`. Tests: `VarkaReference:465` and
+`:1099`.
+
+Over `Chrono`: `VarkaReference:283`, in the tests.
+
+Inside `IR` there are seven over all nodes: lines 194, 400, 461, 4146, 4273, 4798 and 4895. The
+Scala matches are not checked by scalac for a Java sealed type, before or after.
+
+## 3. The design
+
+### 3.1 A holder for each family, and every use renamed
+
+One public interface for each family, in the package. It is a namespace, not a type of the IR:
+
+```java
+public interface VarkaChoiceNodes {
+  record IfElse(Cond cond, VarkaVectorIR thenNode, VarkaVectorIR elseNode, int hash)
+      implements VarkaVectorIR { ... }   // the text as it is today, at the same indent
+  ...
+}
+
+public sealed interface VarkaVectorIR
+    permits VarkaChoiceNodes.IfElse, VarkaLeafNodes.ColumnRef, ...
+```
+
+`IR` imports the holders' records for its `permits` list and its switches. A user writes
+`import ...VarkaChoiceNodes.IfElse;`, or `VarkaChoiceNodes.IfElse` where it was qualified. A
+script makes the rewrite from the record-to-holder table.
+
+The families follow the lowering that owns each node, not the compiler's `VarkaFamily`, which
+groups SQL functions. Lines include one blank line a record.
+
+| holder `Varka...Nodes` | records | lines |
+| :--- | :--- | ---: |
+| Leaf | ColumnRef, DecimalColumn, DecimalWord, DecimalPair, LiteralSlot, WordConst (d) | 316 |
+| Choice | IfElse, CondValue, BoolOutput, Greatest, Least | 138 |
+| Conversion | GuardedRange, WidenLane, NarrowLane, ConvertLane, ReinterpretLane | 372 |
+| Decimal | WidenDecimal, InterleaveDecimal, WideMul, ScaleDown, PairMul | 285 |
+| Division | ConstDivide, BoundedDivide, FloatRemainder | 306 |
+| Int | IntArith, IntNeg, BitOp, BitCount | 215 |
+| Hash | HashStep, CanonicalBits | 84 |
+| Math | MathUnary, Fma, TableLookup, MathBinary, MathFinish | 290 |
+| Rounding | RoundToIntegral, RoundToScale, CanonicalFloat | 188 |
+| Date | GuardedDay, AddDays, SubDays, DateDiff, DayOfWeek, WeekDay (a) | 237 |
+| Chrono | AddMonths, MakeDate, Year, Month, DayOfMonth, Quarter, DayOfYear (b) | 289 |
+| Cond | Compare, NullSafeEqual, BoolColumn, CondConst, BoolCompare, CondIf (c) | 488 |
+
+(a) also DayOfWeekIso, NextDay, ThursdayOf. (b) also LastDay, TruncDate, TruncDateDynamic,
+WeekOfYear. (c) also BoolNullSafeEq, And, Or, Not, CrossLane, IsNotNull, IsNull, InRanges.
+(d) also NullValue.
+
+**The three private checks.** The records call `requireInt` (20 times), `requireSameLane` (14)
+and `requireNarrowOrInt` (once). An interface has no package-private member, so they move to a
+package class, and the records import them:
+
+```java
+final class VarkaNodeChecks {
+  static void requireInt(String what, VarkaVectorIR... children)
+  static void requireNarrowOrInt(String what, VarkaVectorIR child)
+  static void requireSameLane(String what, VarkaVectorIR first, VarkaVectorIR... rest)
+}
+```
+
+`hashOf` and `boundedToString` are public already. Every other `private` member inside a record
+(in `GuardedRange`, `ConstDivide`, `TableLookup`) is used only by its own record. Inside a moved
+record only javadoc changes: a link to a member of the IR, or to a record of another holder,
+needs the new name (49 records hold 88 links to other records).
+
+### 3.2 What is deliberately unchanged, or should not move
+
+* The enums, `LaneType` first. They are what nodes share; `LaneType` alone is named in 137 files.
+* `Cond` and `Chrono`. They are types that signatures name, not node records. Their `permits`
+  lists name the holders' records.
+* The seven switches in `IR`, `canonical`, `childrenOf`, `withChildren`, `sameStructure`,
+  `Interner`, printing. `IR` is left at about 1800 lines.
+* `VarkaVectorWalk` and `VarkaDecimalCompiler`: milestone 10.
+* The `docs/img/varka/varka-ir-*` drawings: they use simple names.
+* `dev/varka_new_lane.py`: it reads only `enum LaneType` from `IR` (line 85) and
+  `VarkaVectorIR.LaneType` from `Lane.java`. Both stay. The same holds for the lane regex in
+  `dev/varka_precommit.sh:657`.
+* Item 47's per-node classes: a redesign, not this row.
+
+### 3.3 Registered op counts
+
+None. No kernel changes.
+
+## 4. Files
+
+Sites that read the IR by path or by name. All change in part a, to accept either name while the
+move is half done:
+
+* `dev/varka_push_check.py:501`: rule R1 reads records from `IR` only. Read the holders too, or
+  a moved record silently has no registry check.
+* `dev/varka_push_check.py:104` and `:310`: `IMPLEMENTS_IR` gains `Chrono`; `BUILT` must match
+  `new VarkaChoiceNodes.IfElse(`.
+* `VarkaEmitOptionClassSuite.java:306`: it looks for `"new VarkaVectorIR." + node`. Unchanged,
+  it would stop finding qualified builders and the check would weaken without failing.
+* `VarkaEmitOptionClassSuite.java:317`: `builders.remove("VarkaVectorIR.java")` must remove the
+  holders too, or a record's own `of` counts as a builder.
+* `VarkaEmitOptionClassSuite.java:328-343`: `irTypeExists` reads `IR` by path; search the
+  holders too.
+* `dev/varka_jfr_ir_hash.py:24,55-61`: match `VarkaVectorIR\$` and `Varka\w+Nodes\$`.
+* `sql/varka/mutation/notes.tsv:10-11`: the new class in the descriptor, with the Choice move.
+* `sql/varka/ADDING_AN_EXPRESSION.md:17,120,145`: a node goes in its holder, plus `permits`.
+* `sql/varka/ADDING_A_TYPE.md:40`: the leaves are in `VarkaLeafNodes`.
+* `sql/varka/MAP.md:139,199`: the holders, and the new line count.
+* `VarkaNodePropsSuite.java:100-108`: the new check (5).
+
+`dev/varka_precommit.sh:657` needs nothing (3.2). `coverage/emitter.md` is generated. `README.md`
+line 520 and `WALKTHROUGH.md` still point at the right file.
+
+`VARKA-682.md` is written against the class as it is: `ToLocal` then goes in a new
+`VarkaZoneNodes`, `Zoned` stays nested in `IR` like `Cond`, and its premise greps at lines
+451-465 change. That file is row 682's; the lead adds the correction before 682a is built.
+
+The 14 Scala files are under `sql/catalyst/src/test/scala/.../codegen/`, except the last:
+`VarkaExpressionCompilerSuite`, `VarkaGeneratedClassLoaderSuite`, and in `varka/`
+`VarkaCompilationWatchSuite`, `VarkaCoverageCompositionFuzzSuite`, `VarkaCoverageSuite`,
+`VarkaEmitOptionSuite`, `VarkaEmitterBudgetSuite`, `VarkaIrFuzzSuite`, `VarkaLaneTypeSuite`,
+`VarkaMemorySanitizerSuite`, `VarkaShapeCacheSuite`, `VarkaSpeciesGuardSuite`,
+`VarkaWidthAuditProbe`, and core's `VarkaRangeFilterFusionSuite`. Their brace imports are split
+by holder.
+
+## 5. Tests, and what each is for
+
+* **The layout check, new, in `VarkaNodePropsSuite`.** It walks `getPermittedSubclasses` with the
+  suite's `leaves`. Every leaf's enclosing class must have a simple name `Varka...Nodes`. It fails
+  if a record is declared in `IR` again, or nowhere in a family. Until the last move it lists the
+  records still in `IR`.
+* `VarkaEmittedBytesSuite`: no byte moves. `git diff --exit-code sql/varka/emitted_bytes.json`.
+* `VarkaShapeCacheSuite`: the committed shape hashes are not edited.
+* The compiler's exhaustiveness: in part a, add a record to a holder and to `permits` with no
+  switch arm; `catalyst/compile` must fail and name the switches. Then remove it. No part adds a
+  `default`.
+* The pure move, run by the builder and the reviewer on each part:
+
+      norm() { git diff -U0 origin/master -- '*.java' '*.scala' | grep "^$1[^$1]" | cut -c2- |
+        grep -v '^import ' | sed -E 's/Varka[A-Za-z]+Nodes/VarkaVectorIR/g' | sort; }
+      diff <(norm -) <(norm +)
+
+  It may print only headers, the holder's braces, rewrapped lines, javadoc links and split Scala
+  imports, beyond the tool edits of part a.
+* `python3 dev/varka_push_check.py --self-test`, with a new case for a record in a holder.
+* `dev/varka_errorprone.sh` and `dev/lint-java`: canonical names and no unused import.
+* `build/sbt catalyst/doc`: the javadoc links still resolve (`m5/VARKA-159.md` 3.2 held the
+  javadoc build as an oracle; the command was not run for this plan).
+
+## 6. The measurement
+
+None: the bytes oracle shows that no kernel changes, so no benchmark runs.
+
+### 6.1 Predictions, registered before the build
+
+1. `emitted_bytes.json` and every shape hash are unchanged after each part.
+2. No part passes 1000 counted lines.
+3. `IR` ends between 1700 and 1900 lines.
+
+## 7. Risks
+
+1. Holder names are longer than `VarkaVectorIR` in places, so lines rewrap and parts grow. The
+   parts are cut at 850 to leave room. A part over the cap moves a record to the next.
+2. A check passes for lack of anything to read (4). Part a changes the tools before any user of
+   them moves, and adds the self-test case.
+3. Fifteen serial pull requests take days of CI, and each conflicts with an open change to a user
+   of a node. No open pull request touched `IR` on 24 December 2026.
+4. Rows 30 and 577 have unmerged branches that add records: `varka-30b2-r` (+95 lines,
+   `IntDivide`) and `varka-577b2-remainder-arm` (+93, `PairRemainder`), both from November. They
+   are carried over, not merged first: the new records go in `VarkaDivisionNodes`, and their
+   uses are rewritten by the script. Those branches are stale against master already.
+5. Git blame on a record starts at the move. `git log -S'record IfElse'` still finds its history.
+
+## 8. Sequencing
+
+Every part merges alone and leaves master working. A part moves its records and rewrites every
+use of them; a name cannot be staged. Counted lines are added plus removed, under the cap of
+`dev/varka_msg_check.py`, which has no exception for a move. The estimate is twice the records'
+lines plus twice each line that names them, plus 40; a line two records share counts once.
+
+| part | records moved | counted, est. |
+| :--- | :--- | ---: |
+| 807a | checks, tools, layout check, recipes, the move script; Choice | 830 |
+| 807b | Leaf: ColumnRef, DecimalColumn, DecimalWord | 770 |
+| 807c | Leaf: the other four | 690 |
+| 807d | Conversion: GuardedRange, WidenLane, NarrowLane | 840 |
+| 807e | Conversion: the other two; Decimal: WidenDecimal, InterleaveDecimal, WideMul | 840 |
+| 807f | Decimal: ScaleDown, PairMul | 420 |
+| 807g | Division | 820 |
+| 807h | Int | 850 |
+| 807i | Hash; Math: MathUnary, Fma, TableLookup | 810 |
+| 807j | Math: the other two; Rounding: RoundToIntegral, RoundToScale | 740 |
+| 807k | Rounding: CanonicalFloat; Date: GuardedDay to DayOfWeekIso, seven | 780 |
+| 807l | Date: NextDay, ThursdayOf; Chrono: AddMonths to Quarter, six | 790 |
+| 807m | Chrono: the other five; Cond: Compare, NullSafeEqual, BoolColumn | 850 |
+| 807n | Cond: CondConst to Not, seven | 810 |
+| 807o | Cond: the other four; `MAP.md`; the layout check's last list removed | 720 |
+
+The parts are serial, after the sync: each edits `IR`'s `permits` list and shares users.
+
+Commands for each part, from the worktree's root:
+
+    build/sbt catalyst/Test/compile sql/Test/compile
+    build/sbt 'catalyst/testOnly *VarkaNodePropsSuite *VarkaEmittedBytesSuite
+      *VarkaShapeCacheSuite *VarkaEmitOptionClassSuite *VarkaWithChildrenSuite
+      *VarkaIrFuzzSuite *VarkaLaneTypeSuite *VarkaEmitCostSuite'
+    python3 dev/varka_push_check.py --self-test
+    dev/varka_errorprone.sh
+    dev/lint-java
+
+(one `testOnly` line in the shell). CI runs the rest and the matrix.
+
+**Beside the other rows** (the order is 642, 807, 803, 804). 807 touches 168 Java and Scala
+files by their imports, so it shares files with most rows that touch Varka code.
+
+* 642: nothing found in its plan beyond shared suites; check `VarkaEmitOptionClassSuite` and
+  `VarkaEmitOptionSuite` when it is built.
+* 646: nothing. Side by side.
+* 653: `dev/varka_push_check.py` (another line) and `ADDING_A_TYPE.md`. Side by side; whoever
+  merges second merges master first.
+* 803: `IR`. Its `LaneType` methods, and lines 1348, 1363 and 3005, which are inside
+  `GuardedRange` and `CanonicalBits`; `ADDING_A_TYPE.md`. After 807.
+* 804: `MathFn` in `IR` and the math records; `ADDING_AN_EXPRESSION.md`. It had no plan to read.
+  After 807.
+
+### Open questions, each with a recommendation
+
+1. **Fifteen pull requests, or an exception to the cap.** The move is one mechanical change of
+   about 11,000 counted lines. Recommended: ask the owner for one pull request after part a,
+   checked by the script rerun and the command of section 5. The cap's tool has no exception
+   today, so without the owner's word the parts stand.
+2. **Keeping `VarkaVectorIR.X` by turning off `NonCanonicalType`.** Recommended: no. It is a
+   house rule that no check is turned off.
+3. **The family table of 3.1.** Recommended as it is. `VarkaCondNodes` is the largest at 488
+   lines and stays one file.
+
+## 9. Outcome
