@@ -57,8 +57,9 @@ where its cited item sends it).
 * **Three posts.** [Your sin() depends on your JDK and your instruction set](https://vecbricks.github.io/your-sin-depends-on-your-jdk/)
   (9 November), [Eight lanes at once: where a fused math port wins](https://vecbricks.github.io/eight-lanes-at-once/)
   (11 December), [Faster Spark math with the same answers](https://vecbricks.github.io/faster-spark-math-same-answers/)
-  (21 December). The milestone's own, *One engine, every number*, merged as a draft (#2303) and
-  is published after the tag, by the owner's word of 22 December 2026.
+  (21 December). The milestone's own,
+  [One engine, every number](https://vecbricks.github.io/one-engine-every-number/), followed the
+  tag on 23 December, by the owner's word of 22 December 2026.
 * **What moved.** Nine rows to milestone 9 (the carried integral division and interval rows and
   the rest of the temporal types, `m9/PLAN.md` 3.2); 114 to `m10/SCOPE.md`: forty by the review of
   23 November 2026 (item 138; their cells read **Moved to milestone 9** because the scope

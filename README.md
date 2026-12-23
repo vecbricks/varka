@@ -721,7 +721,8 @@ The milestones:
   [your sin() depends on your JDK and your instruction set](https://vecbricks.github.io/your-sin-depends-on-your-jdk/),
   [eight lanes at once](https://vecbricks.github.io/eight-lanes-at-once/) and
   [faster Spark math with the same answers](https://vecbricks.github.io/faster-spark-math-same-answers/);
-  its own post, *one engine, every number*, follows the tag.
+  its own post, [one engine, every number](https://vecbricks.github.io/one-engine-every-number/),
+  followed the tag.
   The record of every milestone is [`CHANGELOG.md`](CHANGELOG.md).
 * **Milestone 9**: *every timestamp, in every time zone* - the task plan is
   [`sql/varka/plans/m9/PLAN.md`](sql/varka/plans/m9/PLAN.md): `TIMESTAMP` with a
