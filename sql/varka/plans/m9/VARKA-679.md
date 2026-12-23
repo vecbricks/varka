@@ -369,7 +369,65 @@ add the top layer, after L13 and before L17:
   the `java.time` loop, with the allocation check and the cost of the reduction and of the
   exception check (needs T2, L14).
 
-L17 needs T3 as well, L18 checks the carriers in the jar, and L19 needs T1 to T3.
+L17 and L18 need T3 as well (L18 checks the carriers in the jar), and L19 needs T1 to T3.
+
+**8. What the first review of this section settled** (23 December 2026, before the pull request
+opened). Each item below closes a gap of items 1 to 7 and binds the part it names.
+
+- **Ranges the steps cannot hold.** Before it builds steps, the top layer counts the changes of
+  the live range on the instant line (`changes`) or the local line (`localChanges`). A range of
+  more than 8 changes, or one the table does not cover in a zone with no steps that fit, takes
+  the scalar twin of each live lane: store, compute, load. So no top-layer call throws where
+  `java.time` does not (T2).
+- **Where the top layer keeps its arrays.** A per-thread `Workspace`, one `ThreadLocal` read
+  once a call, holds the steps array of the largest count (`long[9]` for 8 steps on the
+  instant line, and the local line's), the table's `int[]` scratch of twice `SPECIES_MAX`'s
+  lanes, the scalar twin's `long[]` of `SPECIES_MAX`'s lanes, and the last `ZoneId` with its
+  entry, so a fixed zone that `Zones` does not keep is built once a thread. The zone methods
+  fill the steps in place through `toLocalArgs` and `toInstantArgs` and call the arms over
+  the array, with no `ZoneSteps` object. T3's rule of 0 bytes an operation, after warm-up,
+  holds for the zone methods too.
+- **`SecondTable` has its own cache,** a `ConcurrentHashMap` from the entry to its table, as
+  `NanoTable` has (4.9); `ZoneData`'s one `memo` slot stays `ZoneTable`'s (L8b).
+- **The micros arm does not wrap.** `ZoneSteps.ofMicros` and `LocalSteps.ofMicros` refuse a
+  range within 36 hours of an end of a long, as `ofNanos` does, so no sum of the arm leaves a
+  long and the identity of item 2 holds on every lane of its domain. 4.4's "`toLocal` is
+  total", 4.6's sentence on the reduction modulo 2^64 and 4.9's "Wrapping" no longer hold: a
+  lane whose result leaves its shape's long is outside the domain, and unspecified in the
+  layer below, while the top layer throws.
+- **A delta per lane, and `ofEpochSecond`'s adjustment, are split by floor.** 4.9's rule that
+  no form divides holds in the layer below. In the top layer `plusNanos(LongVector)` and
+  `InstantVector.ofEpochSecond(seconds, nanoAdjustment)` split each lane into
+  `Math.floorDiv(x, 1_000_000_000L)` and `Math.floorMod(x, 1_000_000_000L)` by a scalar loop
+  over the `Workspace`'s array, as `Instant.ofEpochSecond(long, long)` and `Instant.plusNanos`
+  do. `ofEpochSecond` first tests whether every live lane is from 0 to 999,999,999 (one
+  compare and `allTrue`) and skips the loop when so. T3 measures both paths.
+- **The names follow `java.time` exactly.** `LocalDateTimeVector.ofEpochSecond(LongVector
+  epochSecond, LongVector nanoOfSecond, ZoneOffset offset)` and an overload with a
+  `LongVector` of offset seconds, throwing `DateTimeException` for a nano outside 0 to
+  999,999,999 as `java.time` does; `toEpochSecond(ZoneOffset)` and `toEpochSecond(LongVector
+  offsetSeconds)`; `ZonedDateTimeVector.getOffset()` returns the offset as a `LongVector` of
+  total seconds, the one change from `java.time`, since a lane holds no `ZoneOffset`; the
+  Javadoc of each such method says so. A method with no `java.time` counterpart is not in the
+  top layer.
+- **A `ZonedDateTimeVector` holds what `ZonedDateTime` holds:** its instant, its offset, and
+  its local time computed as `instant + offset`, not the local time it was given. In a gap
+  `ofLocal` and `atZone` move the local time later by the gap's length, as `java.time` does
+  (T2's test `gapMovesTheLocalTime`).
+- **The unit of steps is three-valued.** `ZoneSteps.unit()` and `LocalSteps.unit()` return
+  `Unit.SECONDS`, `Unit.MICROS` or `Unit.NANOS` (made by `of`, `ofMicros`, `ofNanos`), in
+  place of 4.9's `nanos()`, and each form checks it once a call with 4.8's text naming both
+  units. 4.9's word methods are renamed under the suffixes: the contract's are `plusNanos`
+  (the first word) and `plusNanosNano` (the second), the micros arm's `plusNanosMicros` and
+  `plusNanosMicrosNano`, and the one-long arm's `plusNanosNanos`.
+- **The port's factor is removed.** In L3 to L5 every product or quotient by `MICROS` (the
+  factor 10^6, not only a constant of microseconds) loses it: the changes, `hiOf` and `loOf`,
+  the fills' base, `delta` and `after`, the checks C4 and C7, and `kept`. The pull request
+  lists each such line.
+- **The micros and nanos tables are filled from the seconds data:** `changesAt` and
+  `changeOffsets` over `SecondTable.ORIGIN` to `SecondTable.LIMIT`, and each change times
+  10^6 for `ZoneTable` or 10^9 for `NanoTable` before `pack` (L8, L12).
+- **L18 needs T3,** since it checks the carriers in the jar.
 
 ### 4.1 Scope, in order
 
@@ -1267,17 +1325,17 @@ more has its cut line in its sheet.
 | L15 | the every-zone sweep, as a program | L12 | `Sweep`, `NightlyTest` | 550 |
 | L16 | the nightly workflow and its alert | L15, P0 item 9 | `nightly.yml`, `dev/nightly.sh` | 300 |
 | L17 | the host benchmarks and the first results files | L14, P0 item 7 | `benchmark.yml`, `bench/host.sh`, `bench/record.sh`, results at 256, 128 and 512 bits | 500 |
-| L18 | the jar checked from outside, and the release profile | L12, L13 | `dev/jar-check.sh`, the module name, the `release` profile | 700 |
+| L18 | the jar checked from outside, and the release profile | L12, L13, T3 | `dev/jar-check.sh`, the module name, the `release` profile | 700 |
 | L19 | release 0.1.0 | L1 to L18, P0 item 6 | the jar on Maven Central | 80 |
 | V1 | Varka's test-scope dependency and its cross-check | L19; Varka's rows 678 and 682 merged | `VarkaChronoLibrarySuite` | 450 |
 
-*Amended by 4.0 (23 December 2026):* the table gains L8b and T1 to T3; L17 needs T3, L18 checks the
-carriers, L19 needs T1 to T3; L3 to L5 port in seconds, and L6, L9 and L10 each build the micros arm
+*Amended by 4.0 (23 December 2026):* the table gains L8b and T1 to T3; L17 and L18 need T3, L19 needs T1 to T3; L3 to L5 port in seconds, and L6, L9 and L10 each build the micros arm
 beside the form.
 
 **What can be built side by side by different agents.** L1 to L6 are strictly in line: each edits
 or reads the files of the one before. After L6: L7, L8, L9 and L13. After L10: L11. After L12:
-L15. After L12 and L13: L14 and L18. L16 and L17 each follow one part and touch no file of the
+L15. After L12 and L13: L14. After L8: L8b. After L13: T1; after T1, L8b and L10: T2; after T2
+and L14: T3, then L18. L16 and L17 each follow one part and touch no file of the
 others. Every part that adds a fault adds lines to `pom.xml` and to `PlantedFaultTest`; two such
 parts in flight conflict there, and the second one merges `main` and keeps both lists.
 
