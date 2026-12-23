@@ -1448,11 +1448,15 @@ and are no result to quote. The runs of L17 are.
    fields or not, 1.8 ns and 20 bytes at 512 bits (24 at 256, 16 at 128), and a chain of three sums
    80 bytes. So the carriers of 4.0 item 3 cannot meet "must not allocate", and the owner chooses
    their shape before T1 is built.
-9. **One `ZoneTable` with a unit** replaces `ZoneTable` and `SecondTable`, so L8b is part of L8, and
-   T2 waits for L8 alone. `pack`, `memo`, `copyTo` and the public constants are left out until a
-   caller needs them; the layout is 4.5's, and a test holds it. The one-long arm does not fit it:
-   18 hours in nanoseconds fit half a word in no unit that is a power of two and divides 10^9, so
-   L12 designs its own. `plusNanosNanos`, one add, moves from L13 to L11.
+9. **One `ZoneTable` with a unit** replaces `ZoneTable`, `SecondTable` and `NanoTable`, so L8b is
+   part of L8, L12 is small, and T2 waits for L8 alone. `pack`, `memo`, `copyTo` and the public
+   constants are left out until a caller needs them; the layout is 4.5's, and a test holds it.
+   In nanoseconds half a word holds the offset in seconds, and the lookup multiplies by 10^9: two
+   gathers and a product take 1.4 ns a value at 256 bits, the three gathers of 4.9 1.6.
+   `plusNanosNanos`, one add, moves from L13 to L11.
+10. **Two lanes are looked up by two loads.** C2 compiles no gather of two lanes: at 128 bits the
+    gather form took 36 ns a value and 404 bytes, and two scalar lookups take 1.1 ns and none. An
+    Arm host with 128-bit vectors takes this path. Row 686 plans the same arm, `TABLE_SCALAR`.
 
 What stays open for Varka: its kernels broadcast each number once before the loop and are not
 bound by the 325 bytes, so findings 4 and 5 do not carry over. Findings 1 to 3 are fewer
