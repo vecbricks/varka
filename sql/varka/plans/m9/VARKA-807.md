@@ -41,12 +41,17 @@ their member types. javac was probed alone and with Error Prone 2.50.0, the jars
 The same run without the `extends`, records in holders and canonical imports everywhere (`IR`'s
 own `permits` and switches among them), compiles and passes with no finding.
 
-So inheritance of member types does carry `VarkaVectorIR.X` to expressions, patterns and static
-imports, but Varka's lint refuses every such name in main code, and no check is turned off
-(`dev/varka_errorprone.sh`). A node is named by its holder. A family sealed under the IR cannot
-also pass its names to it, which is a cycle.
+So inheritance of member types carries `VarkaVectorIR.X` to expressions, patterns and static
+imports, but not to a single-type import, which javac refuses: every import of a node changes in
+any design. Error Prone compiles main sources only (`dev/varka_errorprone.sh`), where it refuses
+each inherited name, so only Java tests could keep a qualified one. A family sealed under the IR
+cannot also pass its names to it, which is a cycle.
 
-Not probed: scalac. With canonical names only, nothing here depends on how it reads Java.
+A mixed state is legal: a toy with one record in a holder, a `Cond` record in a second, the rest
+nested and an explicit `permits` passed Error Prone 2.50.0 with `-Werror`.
+
+Not probed: scalac. It is not expected to see inherited Java member types, which would leave Scala
+no old names either.
 
 ### 2.3 The three designs, counted
 
@@ -63,24 +68,29 @@ The 1063 imports are 489 lines in main trees, 565 in catalyst's tests and 9 in c
 are `VarkaVectorIR.*`. The 715 other Java lines are 409 in main trees and 306 in tests. 48 of the
 168 files are in main trees.
 
+These greps miss the Scala wildcard: 30 files import `VarkaVectorIR._`, and 28 of them name a
+record by its simple name, 24 of them outside the 168. The move touches about 192 files. The
+wildcard files need at most 248 added holder imports, an upper bound, since `And` or `Year` in one
+may be Catalyst's.
+
 | design | files | lines rewritten | verdict |
 | :--- | ---: | :--- | :--- |
-| (a) holders that `IR` extends, names kept | 146 | 1063 + 152 | refused by Error Prone |
-| (b) 73 top-level records | 168 | 1063 + 715 + 152 | rejected |
-| (c) holders, every use renamed by a script | 168 | 1063 + 715 + 152 | **taken** |
+| D1: holders that `IR` extends, names kept | about 170 | 1063 + 152 | refused by Error Prone |
+| D2: 73 top-level records | about 192 | 1063 + 715 + 152 | rejected |
+| D3: holders, every use renamed by a script | about 192 | 1063 + 715 + 152 | **taken** |
 
-(a)'s count is the imports alone, and they would not have passed. (b) is 73 new files, since a
-public record used outside the package needs its own file. It has no family file, which the row
-asks for, and `And`, `Or`, `Not`, `Year` and `Month` become top-level names beside Catalyst's and
-`java.time`'s.
+D1 saves qualified uses only, never an import: at most the 715 Java lines, and the Scala ones only
+if scalac sees the names (not probed). D2 is 73 new files, since a public record used outside the
+package needs its own file. It has no family file, which the row asks for, and `And`, `Or`,
+`Not`, `Year` and `Month` become top-level names beside Catalyst's and `java.time`'s.
 
 Under all three, the permitted subtypes of a sealed type in an unnamed module stay in its
 package.
 
 ### 2.4 Binary names
 
-Under (c) a record's binary name changes from `VarkaVectorIR$IfElse` to `VarkaChoiceNodes$IfElse`
-(under (b) it would be `IfElse`). Its simple name does not change.
+Under D3 a record's binary name changes from `VarkaVectorIR$IfElse` to `VarkaChoiceNodes$IfElse`
+(under D2 it would be `IfElse`). Its simple name does not change.
 
 | what | reads the binary name? |
 | :--- | :--- |
@@ -135,7 +145,8 @@ public sealed interface VarkaVectorIR
 
 `IR` imports the holders' records for its `permits` list and its switches. A user writes
 `import ...VarkaChoiceNodes.IfElse;`, or `VarkaChoiceNodes.IfElse` where it was qualified. A
-script makes the rewrite from the record-to-holder table.
+script makes the rewrite from the record-to-holder table, and adds the holder imports to the
+files that import `VarkaVectorIR._` or `VarkaVectorIR.*`.
 
 The families follow the lowering that owns each node, not the compiler's `VarkaFamily`, which
 groups SQL functions. Lines include one blank line a record.
@@ -196,8 +207,8 @@ None. No kernel changes.
 
 ## 4. Files
 
-Sites that read the IR by path or by name. All change in part a, to accept either name while the
-move is half done:
+Sites that read the IR by path or by name. The tools change first (part a, or 682a under option
+(a) of 8), to accept either name while the move is half done:
 
 * `dev/varka_push_check.py:501`: rule R1 reads records from `IR` only. Read the holders too, or
   a moved record silently has no registry check.
@@ -215,21 +226,28 @@ move is half done:
 * `sql/varka/ADDING_A_TYPE.md:40`: the leaves are in `VarkaLeafNodes`.
 * `sql/varka/MAP.md:139,199`: the holders, and the new line count.
 * `VarkaNodePropsSuite.java:100-108`: the new check (5).
+* `VarkaProofFiles.java:357` and `VarkaDecimalCastProofFile.java:201` write
+  `VarkaVectorIR.ConstDivide` into `sql/varka/proofs/long_divide.smt2` and `decimal_divide.smt2`.
+  The part that moves `ConstDivide` changes all four:
+  `VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'` rewrites the two
+  `.smt2` files (not run for this plan).
 
 `dev/varka_precommit.sh:657` needs nothing (3.2). `coverage/emitter.md` is generated. `README.md`
 line 520 and `WALKTHROUGH.md` still point at the right file.
 
-`VARKA-682.md` is written against the class as it is: `ToLocal` then goes in a new
-`VarkaZoneNodes`, `Zoned` stays nested in `IR` like `Cond`, and its premise greps at lines
-451-465 change. That file is row 682's; the lead adds the correction before 682a is built.
+Seven plans are written against the class as it is and owe a correction: `VARKA-682.md`, `684`,
+`685`, `686`, `688`, `689` and `690`. `VARKA-657.md`, `657-PARTS.md` and `678.md` also name
+nodes. In row 682, `ToLocal` goes in a new `VarkaZoneNodes`, `Zoned` stays nested in `IR` like
+`Cond`, and the premise greps at lines 451-465 change. Row 690's `ToInstant` and `ToInstantKept`
+go beside `ToLocal`. The lead adds the corrections before 682a is built.
 
-The 14 Scala files are under `sql/catalyst/src/test/scala/.../codegen/`, except the last:
-`VarkaExpressionCompilerSuite`, `VarkaGeneratedClassLoaderSuite`, and in `varka/`
-`VarkaCompilationWatchSuite`, `VarkaCoverageCompositionFuzzSuite`, `VarkaCoverageSuite`,
+14 Scala files under `sql/catalyst/src/test/scala/.../codegen/` name a node qualified or in
+braces, except the last: `VarkaExpressionCompilerSuite`, `VarkaGeneratedClassLoaderSuite`, and in
+`varka/` `VarkaCompilationWatchSuite`, `VarkaCoverageCompositionFuzzSuite`, `VarkaCoverageSuite`,
 `VarkaEmitOptionSuite`, `VarkaEmitterBudgetSuite`, `VarkaIrFuzzSuite`, `VarkaLaneTypeSuite`,
 `VarkaMemorySanitizerSuite`, `VarkaShapeCacheSuite`, `VarkaSpeciesGuardSuite`,
 `VarkaWidthAuditProbe`, and core's `VarkaRangeFilterFusionSuite`. Their brace imports are split
-by holder.
+by holder. The wildcard files of 2.3 overlap this list and add 24 files to the move.
 
 ## 5. Tests, and what each is for
 
@@ -271,8 +289,8 @@ None: the bytes oracle shows that no kernel changes, so no benchmark runs.
    parts are cut at 850 to leave room. A part over the cap moves a record to the next.
 2. A check passes for lack of anything to read (4). Part a changes the tools before any user of
    them moves, and adds the self-test case.
-3. Fifteen serial pull requests take days of CI, and each conflicts with an open change to a user
-   of a node. No open pull request touched `IR` on 24 December 2026.
+3. The move conflicts with an open change to a user of a node, as one pull request or as fifteen,
+   which also take days of CI. No open pull request touched `IR` on 24 December 2026.
 4. Rows 30 and 577 have unmerged branches that add records: `varka-30b2-r` (+95 lines,
    `IntDivide`) and `varka-577b2-remainder-arm` (+93, `PairRemainder`), both from November. They
    are carried over, not merged first: the new records go in `VarkaDivisionNodes`, and their
@@ -280,6 +298,9 @@ None: the bytes oracle shows that no kernel changes, so no benchmark runs.
 5. Git blame on a record starts at the move. `git log -S'record IfElse'` still finds its history.
 
 ## 8. Sequencing
+
+The parts below are option (c) of the open question; under (b), 807a comes first and the rest is
+one pull request. The whole move is about 11,600 counted lines, the table's sum.
 
 Every part merges alone and leaves master working. A part moves its records and rewrites every
 use of them; a name cannot be staged. Counted lines are added plus removed, under the cap of
@@ -318,7 +339,7 @@ Commands for each part, from the worktree's root:
 
 (one `testOnly` line in the shell). CI runs the rest and the matrix.
 
-**Beside the other rows** (the order is 642, 807, 803, 804). 807 touches 168 Java and Scala
+**Beside the other rows** (the order is 642, 807, 803, 804). 807 touches about 192 Java and Scala
 files by their imports, so it shares files with most rows that touch Varka code.
 
 * 642: nothing found in its plan beyond shared suites; check `VarkaEmitOptionClassSuite` and
@@ -333,12 +354,28 @@ files by their imports, so it shares files with most rows that touch Varka code.
 
 ### Open questions, each with a recommendation
 
-1. **Fifteen pull requests, or an exception to the cap.** The move is one mechanical change of
-   about 11,000 counted lines. Recommended: ask the owner for one pull request after part a,
-   checked by the script rerun and the command of section 5. The cap's tool has no exception
-   today, so without the owner's word the parts stand.
+1. **When and how the 73 records move.** What the split buys row 682 is little: 682a edits `IR`
+   for `Zoned`, `permits` and the seven switches in any case, and only the record of `ToLocal`
+   goes elsewhere. Of the 32 non-merge commits to `IR` from 1 to 24 December, 27 touched a record
+   and 19 touched code outside the records (by line spans, so approximate). `m9/PLAN.md` puts
+   807 before 682, on the path that sets the milestone's length.
+
+   * **(a) Recommended: only `VarkaZoneNodes`, made by row 682a; the 73 records move later.**
+     682a also carries the tool edits: `varka_push_check.py` (rule R1, `IMPLEMENTS_IR`, `BUILT`),
+     the three sites of `VarkaEmitOptionClassSuite`, `varka_jfr_ir_hash.py`, the two `ADDING_*`
+     recipes and `MAP.md`. The size of these is not estimated. The records move in a quiet
+     window as one scripted pull request, which needs the cap exception of (b). Row 807 stays
+     open until then, and `m9/PLAN.md`'s order changes.
+   * **(b) One scripted pull request after part a, before 682.** It needs the cap exception:
+     either `dev/varka_msg_check.py` is changed, or a red `lint` check is accepted, since the
+     Build's `lint` job enforces the cap too. Row 682 waits for both pull requests. The review
+     is the script rerun and the command of section 5.
+   * **(c) The 15 serial parts.** No exception. Row 682 waits for 15 pull requests and their CI,
+     and each part conflicts with open changes to users of its nodes.
+
 2. **Keeping `VarkaVectorIR.X` by turning off `NonCanonicalType`.** Recommended: no. It is a
-   house rule that no check is turned off.
+   house rule that no check is turned off, and it would keep no import, only qualified uses
+   (2.3).
 3. **The family table of 3.1.** Recommended as it is. `VarkaCondNodes` is the largest at 488
    lines and stays one file.
 
