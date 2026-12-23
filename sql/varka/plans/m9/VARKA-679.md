@@ -1329,8 +1329,9 @@ more has its cut line in its sheet.
 | L19 | release 0.1.0 | L1 to L18, P0 item 6 | the jar on Maven Central | 80 |
 | V1 | Varka's test-scope dependency and its cross-check | L19; Varka's rows 678 and 682 merged | `VarkaChronoLibrarySuite` | 450 |
 
-*Amended by 4.0 (23 December 2026):* the table gains L8b and T1 to T3; L17 and L18 need T3, L19 needs T1 to T3; L3 to L5 port in seconds, and L6, L9 and L10 each build the micros arm
-beside the form.
+*Amended by 4.0 (23 December 2026):* the table gains L8b and T1 to T3; L17 and L18 need T3, L19
+needs T1 to T3; L3 to L5 port in seconds, and L6, L9 and L10 each build the micros arm beside the
+form.
 
 **What can be built side by side by different agents.** L1 to L6 are strictly in line: each edits
 or reads the files of the one before. After L6: L7, L8, L9 and L13. After L10: L11. After L12:
