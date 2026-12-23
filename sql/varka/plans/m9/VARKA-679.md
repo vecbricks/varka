@@ -427,7 +427,7 @@ opened). Each item below closes a gap of items 1 to 7 and binds the part it name
   place of 4.9's `nanos()`, and each form checks it once a call with 4.8's text naming both
   units. 4.9's word methods are renamed under the suffixes: the contract's are `plusNanos`
   (the first word) and `plusNanosNano` (the second), the micros arm's `plusNanosMicros` and
-  `plusNanosMicrosNano`, and the one-long arm's `plusNanosNanos`.
+  `plusNanosMicrosNano`, and the one-long arm's `plusNanosOneLong`.
 - **The port's factor is removed.** In L3 to L5 every product or quotient by `MICROS` (the
   factor 10^6, not only a constant of microseconds) loses it: the changes, `hiOf` and `loOf`,
   the fills' base, `delta` and `after`, the checks C4 and C7, and `kept`. The pull request
@@ -1443,20 +1443,26 @@ and are no result to quote. The runs of L17 are.
    blend allocate 256 bytes a value and the sign none. At 512 and 256 bits the runs do not rank the
    two. 4.9's compare form is replaced.
 8. **An object that holds a vector copies it to the heap** (JDK 25). C2 removes the object and the
-   `LongVector`, and keeps the array of lanes behind each: two words read from two locals and stored
-   take 0.09 ns a value and 0 bytes; through `new Carrier(s, n)`, a class or a record, with final
-   fields or not, 1.8 ns and 20 bytes at 512 bits (24 at 256, 16 at 128), and a chain of three sums
-   80 bytes. So the carriers of 4.0 item 3 cannot meet "must not allocate", and the owner chooses
-   their shape before T1 is built.
+   `LongVector`, and keeps the array of lanes behind each. Two words read from two locals and stored
+   allocate nothing; through `new Carrier(s, n)`, a class or a record, with final fields or not, 20
+   bytes a value at 512 bits (24 at 256, 16 at 128), and a chain of three sums 80 bytes. On the
+   laptop, for this choice only, that is 0.09 ns a value against 1.8. So the carriers of 4.0 item 3
+   cannot meet "must not allocate", and the owner chooses their shape before T1 is built.
 9. **One `ZoneTable` with a unit** replaces `ZoneTable`, `SecondTable` and `NanoTable`, so L8b is
    part of L8, L12 is small, and T2 waits for L8 alone. `pack`, `memo`, `copyTo` and the public
    constants are left out until a caller needs them; the layout is 4.5's, and a test holds it.
-   In nanoseconds half a word holds the offset in seconds, and the lookup multiplies by 10^9: two
-   gathers and a product take 1.4 ns a value at 256 bits, the three gathers of 4.9 1.6.
-   `plusNanosNanos`, one add, moves from L13 to L11.
-10. **Two lanes are looked up by two loads.** C2 compiles no gather of two lanes: at 128 bits the
-    gather form took 36 ns a value and 404 bytes, and two scalar lookups take 1.1 ns and none. An
-    Arm host with 128-bit vectors takes this path. Row 686 plans the same arm, `TABLE_SCALAR`.
+   In nanoseconds half a word holds the offset in seconds, and the lookup multiplies by 10^9: one
+   class, and two gathers and a product where 4.9 has three gathers. Which is faster is for L17's
+   runs to say. The one-long sum, one add, moves from L13 to L11, and is `plusNanosOneLong`: as
+   `plusNanosNanos` it was one letter from `plusNanosNano`, the second word of the other sum, and a
+   swap compiles.
+10. **Two lanes are looked up by two loads.** On x86 C2 compiles no gather of two lanes: at 128
+    bits the gather form allocates 404 bytes a value, and two scalar lookups none. Whether C2 does
+    on Arm has not been tried; the library takes the loads at two lanes on every host. Row 686
+    plans the same arm, `TABLE_SCALAR`.
+11. **`toInstant` still boxes at two lanes on x86.** `toLocal` has an arm with no mask there, as
+    Varka's kernels do, and `toInstant` has none in any shape: 232 bytes a value at 128 bits. Its
+    lanes are right. The library gets the arm after L12, before Varka's row 690 lowers the form.
 
 What stays open for Varka: its kernels broadcast each number once before the loop and are not
 bound by the 325 bytes, so findings 4 and 5 do not carry over. Findings 1 to 3 are fewer
