@@ -22,6 +22,10 @@
 #   dev/varka_scoped_suites.sh catalyst
 #   dev/varka_scoped_suites.sh sql          # the Varka suites and ArrowCachedBatchSerializerSuite
 #
+# With --list in place of --shard it prints the module's whole list, one fully qualified name a
+# line, and runs nothing: project/SparkBuild.scala leaves these suites out of Spark's module job
+# when they run in jobs of their own (VarkaSuitesInOwnJobs).
+#
 # The step lives here rather than in build_and_test.yml so that changing how the suites run is a
 # change to a Varka script, whose pull request runs the varka-scoped jobs it changes; a change to
 # the workflow runs Spark's module matrix, and beside it only sql's varka-scoped jobs
@@ -45,7 +49,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-module=${1:?usage: dev/varka_scoped_suites.sh catalyst|sql [--shard I/N]}
+module=${1:?usage: dev/varka_scoped_suites.sh catalyst|sql [--shard I/N | --list]}
 shard=""
 [ "${2:-}" = --shard ] && shard=${3:?--shard takes I/N, I counted from zero}
 extra=()
@@ -57,6 +61,11 @@ case "$module" in
   *) echo "unknown module: $module" >&2; exit 2 ;;
 esac
 matrix=${VARKA_MATRIX:-dev/varka_matrix.sh}   # the runner; a test puts a stub here
+if [ "${2:-}" = --list ]; then
+  # sbt reads every line of this output as a suite name (VarkaSuitesInOwnJobs).
+  "$matrix" --defaults --list-suites --module "$module" "${extra[@]}" | sed 's/^@own //'
+  exit 0
+fi
 
 # --shard I/N: this job runs its share of the module's suites, one of N jobs that split them by
 # the committed weights in sql/varka/ci/suite-times.tsv (dev/varka_suite_shards.py --job), so
