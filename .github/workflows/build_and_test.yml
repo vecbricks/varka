@@ -841,8 +841,9 @@ jobs:
     strategy:
       fail-fast: false
       # On a fork the PySpark groups take at most 6 job slots, so that with the module matrix's
-      # 12 a full run stays near 20 of the fork's 40 and two admitted runs fit side by side
-      # (dev/varka_ci_admit.py --concurrent); apache/spark keeps 20.
+      # 12 the two stay under 20 of the fork's 40; the Varka jobs beside them come to 4, or 8
+      # where the run builds catalyst, so two admitted runs (dev/varka_ci_admit.py --concurrent)
+      # can queue for slots at their widest. apache/spark keeps 20.
       max-parallel: ${{ github.repository == 'apache/spark' && 20 || 6 }}
       matrix:
         java:

@@ -168,7 +168,8 @@ ignored_file_patterns = (
 # the root README and not every README in the tree.
 varka_docs_regexes = (
     r"README\.md$",
-    # The root changelog is prose too, so an edit of it alone runs no Spark module.
+    # The root changelog is prose too, so an edit of it alone runs no Spark module. The quote
+    # check does not read it.
     r"CHANGELOG\.md$",
     r"SKILLS\.md$",
     r"CONTRIBUTING\.md$",
