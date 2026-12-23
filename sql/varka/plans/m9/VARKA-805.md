@@ -18,7 +18,8 @@ Commands run on `b9236404ffb` (this branch's base), 24 December 2026.
 **Sites, by what each needs.**
 
 (g) The stamp: one writer, one checker, three callers, five documents.
-`git grep -nE 'mark-reviewed|review-covers' -- dev sql/varka/.agents 'sql/varka/*.md'`
+`git grep -nE 'mark-reviewed|review-covers' -- dev sql/varka/.agents ':(glob)sql/varka/*.md'`:
+30 lines in 11 files.
 
 * Change: `dev/varka_ops/mark-reviewed.sh:25` (the argument is optional),
   `review-covers.sh:27-31` (reads the first field only).
@@ -68,13 +69,27 @@ directory has no test at all.
   arguments (`new Choice<X>(`) reads all 86. One without them silently reads 83.
 * Replaying it over first-parent merges since 1 December 2026 that touched that file or
   `VarkaEmitBudget.java`: 29 merges, 6 flipped a default (#2198, #2216, #2241, #2261, #2279,
-  #2295), 0 added a flag that is on by default. In 2 of the 6 (#2241, #2279) the merge's own
-  diff holds no results file; their descriptions could not be read (no network).
+  #2295). In 2 of the 6 (#2241, #2279) the merge's own diff holds no results file
+  (`git diff --name-only <h>^1 <h> -- 'sql/*/benchmarks/*-results.txt'`); their descriptions
+  could not be read (no network). No flag arrived already on. The count of flips, run as is
+  (`O` is `VarkaEmitOption.java`, `B` is `VarkaEmitBudget.java`, both by full path; prints 6):
+
+```
+defs() { git show $1:$O | tr '\n' ' ' \
+  | grep -oP 'new (Flag|Count|Choice)(<[^>]*>)?\(\s*"\w+",\s*Reason\.\w+,\s*'\
+'([\w.]+\.class,\s*)?[\w.]+' \
+  | awk -F'"' '{v=$0; sub(/.*[ ,]/,"",v); print $2, v}' | LC_ALL=C sort -k1,1; }
+for h in $(git log --first-parent --since=2026-12-01 --format=%h b9236404ffb -- $O $B); do
+  LC_ALL=C join <(defs $h^1) <(defs $h) | awk '$2!=$3{f=1} END{exit !f}' && echo $h
+done | wc -l
+```
+
 * No flip's merge diff held an AVX-512 or Arm run. So the check cannot demand a run for each
   instruction set; it demands a declaration for each.
 
-(g), counts from the ops home, not reproducible from the tree: 551 review stamps, 36 with no
-file field, 311 naming a file that is gone, 204 naming a file that exists.
+(g), counts from the ops home, not reproducible from the tree: of 551 review stamps, 204 name
+a file that exists, 36 have no fourth field, 305 hold a summary string there (what
+`review.md:13` asks for), and 6 name a path that is gone.
 
 **What this would have rejected.** A check of (d) by inline columns: 1188 changed lines, over
 the cap, and six readers to change. A check of (c) by git history: once a table moves to
@@ -96,15 +111,17 @@ the fork's Build shows as a check on the pull request.
 | (d) | lint job, hook | dated table, lists | every group dated | under 1 s |
 | (e) | `open-pr.sh`, lint job | base and head table, body | past flips unread | under 1 s |
 | (f) | with (d), warning only | the dates, `POST*.md` | silent until the date | none |
-| (g) | push scripts | the stamp | old stamps refused | none |
+| (g) | push scripts | the stamp | stamps naming no file refused | none |
 
 Today, measured here: the plan lint offline 0.5 s, `varka_msg_check.py --selftest` 1.2 s.
 
-**(a) Row 802's.** Its plan designs it; 805 adds no code for it and its test is 802's. The
-contract 805 offers: 802's "owner's exception" is an id of a `rule` line of the dated table
-(3.1 (d)) that has not expired, written `Exception: <id>` in the description. So an exception
-is dated like any accepted failure. `merge-verified.sh` lives only in the ops home; 802 has to
-bring the merge step into the repository for its test to exist.
+**(a) Row 802's.** Its plan (`VARKA-802.md` on branch `varka-802`, commit `97edcb0dfdb`) holds
+the design and the test; 805 adds no code for it. It runs in a new `merge-pr.sh`, reads the
+matrix runs of both repositories, prints one `Varka-Matrix:` trailer or a refusal, leaves past
+merges alone, and costs a few API calls a merge. Its exceptions are
+`dev/varka_ops/merge-exceptions.tsv` (`id row granted expires pr words`), named by a
+`Matrix-Exception:` line. It refuses an expired entry at merge time and leaves the lint that
+fails on the date to 805 (d).
 
 **(b) Old pull requests.** New `dev/varka_ops/stale_prs.py`, called by `ops-status.sh`, which
 802's merge step may call too.
@@ -129,7 +146,7 @@ The reasons, all that apply: a `Held: <text>` line of the description; draft; co
 report: exit 0, non-zero only if `gh` fails.
 
 **(c) Why now.** In `varka_plan_lint.py`, a row of the default plan numbered above the plan's
-floor holds `**Why now:**` followed by `1.2 item <n>`, with `<n>` an item under "Done when", or
+floor holds `Why now:` followed by `1.2 item <n>`, with `<n>` an item under "Done when", or
 `the owner's word of <date>`.
 
 ```
@@ -142,7 +159,7 @@ floor is "filed after this check". A default plan with no entry is a finding, so
 close cannot drop the check by moving `DEFAULT_PLAN`. It prints:
 
 ```
-.../m9/PLAN.md:788: row 807 was filed after the plan merged and has no "**Why now:**" clause
+.../m9/PLAN.md:788: row 807 was filed after the plan merged and has no "Why now:" clause
 naming "1.2 item <n>" or "the owner's word of <date>"
 ```
 
@@ -159,15 +176,20 @@ flaky    VarkaWarmupEndToEndSuite       389  2027-02-10  ...
 rule     torch-jit                      <n>  2027-01-31  job name; the failure's text
 ```
 
+A `rule` line is for an accepted Build failure; the torch one is recorded in
+`m8/VARKA-354.md` 14.8 answer 1. Matrix rules are 802's registry, not this file.
+
 * A skip entry's key is `<configuration>:<first row in its reason, or ->`. Every entry of
   `skips.tsv` (and of `skips.d/*.tsv` once row 653 lands) must have a line; a line with no entry
   is a finding. About 48 lines cover 1188 entries. `row` is who answers for the group.
 * A flaky line per head of the `flaky=(...)` array, both ways. A `known_failures.tsv` entry
   takes the key `fuzz` `<row in its reason>`; an entry naming none is a finding.
+* `merge-exceptions.tsv`, once 802b lands, is read where it is: its `expires` and `row`.
 * `row` must exist in a milestone's table. A date past fails; 14 days before, it warns.
 
 `varka_plan_lint.py --dated [--today D]` checks this and (f), reads the tree only and runs in
-the `lint` job, which every change and master's run have. A `skips.tsv` change alone does not
+the `lint` job, which every change and master's run have, and in the hook, whose trigger is
+widened from plan and row files to these lists. A `skips.tsv` change alone does not
 start `varka-docs`, so that job cannot host it. It prints:
 
 ```
@@ -189,9 +211,13 @@ Default run: <option> <isa> <path under sql/<module>/benchmarks/ ending -results
 Default run: <option> <isa> unchanged: <reason>
 ```
 
-`<isa>` is `avx2`, `avx512`, `w128` or `arm`, each once. A path must exist at the head, and its
-class must match: `-arm` in the name is `arm`; `-128bit` is `w128`; else the CPU line, 7763 is
-`avx2`, 9V45, 9V74 and Xeon are `avx512`. An unknown CPU is a finding.
+`<isa>` is `avx2`, `avx512`, `w128` or `arm`, each once. A path must exist at the head and
+come from a runner: its `-provenance.txt` sibling has a `where:` line naming a GitHub-hosted
+runner (`measurements.md` and `skills/benchmarking.md` take runner files; a laptop's numbers
+are exploration). Its class must match: `-arm` in the name is `arm`; else `-128bit` in the name
+or `MaxVectorSize=16` in `inputs:` is `w128`; else the `cpu:` line, 7763 is `avx2`, 9V45, 9V74
+and Xeon are `avx512`. An unknown CPU or a missing sibling is a finding (12 of 168 files
+named `-runner-` have none: `ls sql/*/benchmarks/Varka*-runner-*-results.txt`).
 
 ```
 pull request body: mathPortSin's default changes (false -> true) and no "Default run:" line
@@ -243,6 +269,12 @@ records the output and does not prove a review ran.
 * `watch-infra.sh`'s reruns and the CPU retry of benchmarks: they redraw a runner after an
   infrastructure fault or a wrong CPU; no test result is accepted. `retries=2` stays.
 * `expected_errors.tsv`: Spark's expected errors, part of the oracle.
+* `dev/varka_quote_allowlist.txt` and `dev/varka_nullaway_pending.txt`: lists of old findings
+  in prose and annotations, not failures, skips or retries; each may only shrink.
+* `SKIPS` at `varka_tier_split.py:81`: two suites whose subject is the JIT, left out of a run
+  that holds the JIT down; a fact about the tool, not an accepted failure.
+* The `draws` lines of `skips.tsv` are not a case of their own: (d) dates them with the rest,
+  which matters most for them, since they never go stale.
 * `open-pr.sh:30`'s grep of the body for the review; `.github/PULL_REQUEST_TEMPLATE`.
 * The posts and plan tables of milestones 2 to 8, and `BUILD_SHEETS.md` (a closed record).
 * The merge matrix check (row 802) and CPU classes for verdicts (row 801).
@@ -258,7 +290,7 @@ None: no emitted byte changes.
 | 805a | the stamp: the two scripts, `review-covers.sh --self-test`, four documents | 100 |
 | 805b | `stale_prs.py` with recorded JSON cases, `ops-status.sh`, `INDEX.md`, `README.md` | 160 |
 | 805c | plan lint: `MILESTONES`, `Why now`, `--self-test`, `plans.md` | 180 |
-| 805d | `accepted.tsv`, `--dated` with (f), `lint` job step, hook, `option-matrix.md` | 280 |
+| 805d | `accepted.tsv`, `--dated` with (f), `lint` step, hook trigger, `option-matrix.md` | 280 |
 | 805e | `flips` in `varka_msg_check.py`, its cases, `lint` job step, `pull-requests.md` | 190 |
 
 Each pull request is far under 1000. New CI steps go into the house-rules step (`:1904`):
@@ -279,6 +311,7 @@ No JVM, both widths not applicable. Every test plants on a temporary copy or in-
 | `--today` 2027-01-17 with and without `POST.md` | warning, none; count 0 both | f |
 | a flipped `Flag`, a changed constant, a new on `Flag` | finding each | e |
 | four good lines; a missing isa; a path absent; an `avx512` file named `avx2` | 0, 1, 1, 1 | e |
+| a laptop file; a runner file with no provenance | finding each | e |
 | a table the parser cannot count | finding | e |
 
 **Undone later.** Each self-test has one case that reads `build_and_test.yml` (and
@@ -317,15 +350,17 @@ No benchmark.
 ## 8. Sequencing
 
 805a and 805b are independent and go first. 805c before 805d (both edit the plan lint).
-805e is independent but edits `build_and_test.yml` as 805c and 805d do, so merge them one at
-a time. Row 802 and 805d meet at the `rule` lines: whichever lands second reads them.
+805e is independent but edits `build_and_test.yml` as 805a to 805d and 802b do, so merge them
+one at a time. 805d does not wait for 802b: it reads `merge-exceptions.tsv` if the file is
+there.
 
 | row | shared files | parts that wait or must be told |
 |---|---|---|
 | 642 | `VarkaEmitOption.java`'s layout | 805e's parser, whichever lands second |
 | 646 | none (the lint reads through `varka_plan_rows`) | none |
 | 653 | `build_and_test.yml`, `varka_msg_check.py`, `varka_precommit.sh`, `skips.d/` | 805d, 805e |
-| 802 | `dev/varka_ops/` (`ops-status.sh`, `INDEX.md`, `README.md`) | 805b |
+| 801 | the CPU classes and results file names | 805e, whichever lands second |
+| 802 | `build_and_test.yml` (house rules), `INDEX.md`, `README.md`, the registry | 805a-d |
 | 803, 807 | none | none |
 | 804 | `VarkaEmitOption.java` (the port flags), `skips.tsv` | 805e; 805d only reads |
 | 806 | `build_and_test.yml` | 805c, 805d, 805e |
@@ -350,5 +385,8 @@ adds the line: that is the check working, and the message names the file.
    so it costs a few lines.
 8. Row 807, filed on a branch, is above the floor. **Its row gets a `Why now:` clause**, or
    the floor is set to 807.
+9. One registry of exceptions or two? 802 has `merge-exceptions.tsv` for the matrix; 805 adds
+   `rule` lines for Build failures. **Two files, one lint over both dates.** One file would
+   let a Build rule's id waive the matrix.
 
 ## 9. Outcome
