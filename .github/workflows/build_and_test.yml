@@ -1211,14 +1211,21 @@ jobs:
     # the gate ran them alone, and pull requests merged with findings. The check reads two
     # refs: the merge base, whose pending-class list this branch's may not outgrow, and Varka's
     # master, whose list may have shrunk since. On a fork origin/master is not Varka's, so both
-    # are named. The script needs JDK 25 and refuses another.
+    # are named. A run of master, whose diff base is its own head, compares with itself: a newer
+    # merge may have shrunk the list for sources this run does not have. The script needs JDK 25
+    # and refuses another.
     - name: Error Prone and NullAway over Varka's Java
       if: >-
         inputs.java == '25' &&
         fromJson(needs.precondition.outputs.required).lint-errorprone != 'false'
       run: |
-        git fetch --quiet "${VARKA_UPSTREAM_URL:-https://github.com/vecbricks/varka.git}" master
-        ./dev/varka_errorprone.sh --master "$(git rev-parse FETCH_HEAD)" \
+        if [ -n "${VARKA_DIFF_BASE:-}" ] && [ "$VARKA_DIFF_BASE" = "${VARKA_DIFF_HEAD:-}" ]; then
+          master=$VARKA_DIFF_BASE
+        else
+          git fetch --quiet "${VARKA_UPSTREAM_URL:-https://github.com/vecbricks/varka.git}" master
+          master=$(git rev-parse FETCH_HEAD)
+        fi
+        ./dev/varka_errorprone.sh --master "$master" \
           ${VARKA_DIFF_BASE:+--base "$VARKA_DIFF_BASE"}
     - name: Spark connect jvm client mima check
       if: fromJson(needs.precondition.outputs.required).lint-spark != 'false'
