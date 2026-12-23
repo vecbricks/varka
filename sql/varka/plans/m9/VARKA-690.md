@@ -97,6 +97,9 @@ declines, and Spark's row path answers it.
   (`VarkaKernelRunner.STATUS_BATCH_ARGS`, metric `batch-args`). **Declines by name**: the
   compiler builds no kernel for an entry and records a reason text. **Refusal**: the kernel
   plan (`VarkaKernelPlan.of`) will not emit a tree.
+- **The library's forms come first**: `GAP_END` as two values followed through the steps and
+  `KEPT` as two offsets (`VARKA-679.md` 4.0d, findings 2 and 3). Where this plan's lowering has
+  three compares a step, those forms replace it.
 - **Masked step**: a compare and a masked add. **Step with no mask**: the same sum from a sign
   word, for two 64-bit lanes on x86, where C2 lowers no mask (row 689's option `zoneStepMask`).
 - **Sink**: `DeclineSink`, the object every compiler arm receives: the first decline reason of

@@ -1404,6 +1404,44 @@ the tag; it is published when Maven Central serves the jar. The row can close wi
 the owner's word and no part of the row's done-when. Row 676's post on Varka's SQL surface stays its
 own. **Done when** the post is public and each number in it is in a committed file.
 
+### 4.0d What the build of L4 to L10 changed, 24 December 2026
+
+These findings amend 4.2 to 4.4 and the sheets of L4 to L10, and rows 678, 682 and 690 port the
+amended forms. Numbers are nanoseconds a value on the development laptop (AMD Ryzen AI 9 HX PRO
+370), 8 steps, `fouryears` of America/New_York, one short run a row: they choose between forms
+and are no result to quote. The runs of L17 are.
+
+1. **A step blends the offset after its change; it does not add the difference under a mask.** The
+   changes rise, so the last blend that fires is right. Same lanes:
+
+   | form of `toLocal` | 512 bits | 256 bits |
+   | :--- | ---: | ---: |
+   | masked add of `delta[i]` | 0.38 | 0.76 |
+   | blend of `after[i]` | 0.34 | 0.60 |
+   | the sign, no mask | 0.59 | 1.46 |
+
+   The steps hold `after[i]`, and `delta[i]` for the arm with no mask only.
+2. **`GAP_END` follows two values, not three compares a step.** `end` and `later` are the end and
+   the offset of the last window whose `lo` the lane has reached, and the instant is
+   `max(local, end) - later`. The form of 4.4 allocates 60 to 80 bytes a value at 8 steps, since
+   C2 stops inlining at that size; this one takes 0.47 and 0.88. `insideGap` is `local < end`.
+3. **`KEPT` follows two offsets:** `earlier`, by `hi`, and `later`, by `lo`. The offset is `later`
+   where `kept == later`, else `earlier`. Past a window the two are equal.
+4. **A public method is small.** C2 inlines at most 325 bytes of code into a hot loop, and a
+   method that is not inlined returns its vector as an object. So an arm of two values is two
+   methods. A masked form of `toLocal` ends in one masked add of the offset.
+5. **A benchmark row is not inlined into JMH's stub** (`CompilerControl.Mode.DONT_INLINE`). The
+   stub holds the body twice, C2 reaches its limit on graph size there, and a form that is free of
+   allocation in a caller's loop allocates. The allocation check runs with no flag that helps
+   inlining, and with `-foe true`: by default JMH leaves a row that throws out of its result.
+6. **A rule's change that is not after the last stored one is compared too** (4.2.4).
+   `java.time` reads it for a local time and not for an instant, so an entry could be right on
+   one line and wrong on the other. No zone of the JDK has such rules.
+
+What stays open for Varka: its kernels broadcast each number once before the loop and are not
+bound by the 325 bytes, so findings 4 and 5 do not carry over. Findings 1 to 3 are fewer
+instructions in any form. Row 682 measures 1 again in a kernel before it drops the masked add.
+
 ## 5. The parts
 
 One list, one founding commit, nineteen pull requests of the library (L2 to L19; the release
