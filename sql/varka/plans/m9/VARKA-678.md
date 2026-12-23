@@ -182,6 +182,9 @@ in microseconds, then one pair `at`, `delta` for each change in order, then padd
 
 ### 2.4 The library beside this row
 
+*Superseded on 23 December 2026:* the library exists and its files come first; the first two classes
+below are ports of its `ZoneData` and `Zones`. The third is as written.
+
 `m9/PLAN.md` 2.10 and the owner's decisions 13 and 16: a library of its own, `vechrono` at
 `vecbricks/vechrono`, holds the batch forms of `java.time`, the zone database among them. "A
 form is built there first", and "No row of this plan waits on a release of the library: a suite

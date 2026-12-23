@@ -438,25 +438,45 @@ opened). Each item below closes a gap of items 1 to 7 and binds the part it name
 Asked what the library is for, the owner said: "Exactly, we build it as a reference
 implementation for Varka's kernels. We should check all our ideas and approaches on vechrono
 first of all." His answers of the same day to the questions that followed settle the rest. This
-section is the plan where the text below, or `VARKA-678.md`, says otherwise.
+section is the plan where any other text of this file, 4.0 and section 8 included, or
+`VARKA-678.md`, says otherwise. So where either calls L3 to L5 ports of row 678's files, read that
+they are written here from 4.2.
 
 1. **A design is proven here first.** An algorithm, a layout or a choice of form is built in the
    library, held to `java.time` and measured, and the Varka row then ports what won. The Varka
    row waits for the library's pull request to merge, and not for a release: until the pin holds
-   the form, its suites read `java.time` alone (5.4, rule 4).
+   the form, its suites read `java.time` alone (5.4, rule 4). Where the design is a choice among
+   forms, it waits for the measurement too. By row: 678 waits for L3 to L5; 682, 657 and 689 for
+   L6 and L7; 690 for L9 and L10; 686 for L8 and L14, which times its two ways to read the table;
+   662 and 699 as item 5 says.
 2. **The zone database is built here first.** L3 to L5 write `ZoneData` and `Zones` from 4.2,
    which holds the whole design, and row 678's parts a to c port the merged files. The numbered
    tests and the made-up rules are written from the sheets' tables. A step of a sheet that
    copies a file of row 678, and a B0 line that asks for one, is replaced by that; where 4.2 says
-   that Varka's file wins, 4.2 and 4.0 bind.
-3. **The scope of 0.1.0 is unchanged:** the 22 pull requests of section 5, L2 to L19, L8b and T1
-   to T3. They are ten issues, #3 to #12 of `vecbricks/vechrono`, under the milestone 0.1.0.
+   that Varka's file wins, 4.2 binds. In seconds, 4.2 and the sheets read so:
+
+   | in 4.2 and L3 to L5 | in the library |
+   | :--- | :--- |
+   | `MICROS`, as a factor | gone |
+   | `CYCLE_MICROS` | `CYCLE_SECONDS`, 146,097 times 86,400 |
+   | `MAX_OFFSET_MICROS` | 64,800 seconds |
+   | an instant or a local time of a test, in microseconds | its second; the ends of a long become the ends of `LocalDateTime`, less 18 hours, since `java.time` gives no local time past them |
+   | C1's text | `a change outside a long of seconds` |
+   | `tooFar()`, not served | served: a change in the year 900,000 is a long of seconds. Row 678 keeps the refusal, which is of its unit |
+   | `size()` | the count `n` of the changes held |
+   | `Check.closestWindowsSeconds` | comes with L4, which has the windows |
+
+3. **The scope of 0.1.0 is unchanged:** L2 to L19, L8b and T1 to T3 of section 5. L2 takes its cut
+   line and is two pull requests. The parts are ten issues, #3 to #12 of `vecbricks/vechrono`,
+   under the milestone 0.1.0.
 4. **The lead builds every part.** Section 8 stands for L2 to L19, L8b and T1 to T3, and no
    cheaper model takes one.
 5. **Row 662's study of the nanosecond representations runs here,** after 0.1.0, and Varka builds
    the kernels in row 699. `VARKA-662.md` is rewritten to that before it starts.
-6. **The getters** (`getYear`, `getHour` and the rest) come after 0.1.0, each before the Varka
-   row that lowers it.
+6. **The getters** (`getYear`, `getHour` and the rest) come after 0.1.0. One whose algorithm is
+   new to Varka comes before the row that lowers it. Row 657 does not wait for its four: `hour`,
+   `minute`, `second` and the cast to a date are the `TIMESTAMP_NTZ` kernels Varka has, proved
+   (`coverage.json`), over a local time; what is new in the row is `toLocal`.
 
 ### 4.1 Scope, in order
 
@@ -1469,7 +1489,7 @@ him again before item 1; the other answers below hold from then.
 | ---: | :--- | :--- | :--- | :--- |
 | 1 | The word that row 679 starts (`m9/PLAN.md` decision 18; section 4 puts "the library's start (row 679)" in wave 0) | start it beside milestone 8 | L1 | **Given, 23 December 2026:** "Let's do that as we did for jegg and vfdlibm", after milestone 8 closed |
 | 2 | Create the repository `vecbricks/vechrono`: public, default branch `main`, issues on, Actions on, the labels `nightly-failure` and `nightly-fault-test`, and no branch rule yet | as written | L1 | **decided: yes;** created 23 December 2026 as written |
-| 2a | After L1's first `CI` run is green: on `main`, the rule that a change needs a pull request whose four checks are green: `build (x86 as drawn)`, `build (x86 as AVX2)`, `build (x86 128 bits)`, `build (Arm 128 bits)`. A check can be required only after it has run once, and the rule would block item 5's push | the owner sets it once L1 is green; L7 adds `alloc (x86 as drawn)` and `alloc (x86 as AVX2)` to the list | L2 | **agreed, 23 December 2026: the owner sets the rule,** L1's `CI` run 51282535833 being green; **not set yet** (no rule on `main` that day), and L2's pull request waits for it |
+| 2a | After L1's first `CI` run is green: on `main`, the rule that a change needs a pull request whose four checks are green: `build (x86 as drawn)`, `build (x86 as AVX2)`, `build (x86 128 bits)`, `build (Arm 128 bits)`. A check can be required only after it has run once, and the rule would block item 5's push | the owner sets it once L1 is green; L7 adds `alloc (x86 as drawn)` and `alloc (x86 as AVX2)` to the list | L2 | **set, 23 December 2026,** on the owner's word, as the ruleset `main` with no bypass, L1's `CI` run 51282535833 being green. The owner's release commits of L19 then need a pull request, or a bypass he adds |
 | 3 | The licence: Apache-2.0, with `LICENSE` copied from vfdlibm, and a `NOTICE` of three lines (`vechrono`, `Copyright 2026 the vecbricks contributors`, `Licensed under the Apache License, Version 2.0 (see LICENSE).`). No third-party notice: the library ports no code and ships no zone data. And the licence rule of 5.1 | as written | L1 | **decided, 23 December 2026: as written** (the licence and the notice; the rule was decided earlier) |
 | 4 | The coordinates `io.github.vecbricks:vechrono`, the Java package and the module name `io.github.vecbricks.vechrono`. The namespace is verified at the Central portal already (vfdlibm's `AGENTS.md`, "Releases": "The same setup serves jegg's releases") | as written | L1, L19 | **decided: yes** |
 | 5 | The first commit goes straight to `main`, as vfdlibm's did (fact 12): an empty repository has no branch to open a pull request against. The lead prepares it locally and pushes it | the lead pushes | L1 | **decided: yes** |
@@ -2864,7 +2884,7 @@ its `src/test/java` twin.
 | `curl -sI https://repo.maven.apache.org/maven2/io/github/vecbricks/vechrono/0.1.0/vechrono-0.1.0.pom \| head -1` | `HTTP/2 200` |
 | `ls $V/VarkaZoneLowering.java $TV/VarkaJavaTimeZoneData.java $TV/VarkaEmitterZoneSuite.java` | the three paths (row 682 has merged); else stop |
 | `grep -n 'static .*(' $TV/VarkaEmitterZoneSuite.java` | the suite's static helpers; step 2 reads them |
-| `ls $V/VarkaChronoZoneChanges.java $TV/VarkaChronoZoneFixtures.java` | both paths (row 678 has merged; the library was ported from it); else stop |
+| `ls $V/VarkaChronoZoneChanges.java $TV/VarkaChronoZoneFixtures.java` | both paths (row 678's port has merged); else stop |
 | `git grep -c 'record ToInstant(' -- $V` | a count, or nothing: it decides case 4 |
 | `git grep -c 'TABLE_SCALAR' -- $V` | files with their counts, or nothing: it decides case 5 |
 
@@ -3311,10 +3331,10 @@ random fuzz is part X3 of 5.6. In Varka, V1 adds no fuzz production.
 **Coverage.** The library has no coverage tool, in this row or in 5.6. What holds each
 branch instead:
 
-- *The two ported files.* Row 678 runs JaCoCo over the same code in Varka and names each
-  missed branch in its pull requests (`VARKA-678.md` 6.3); the port changes no branch. In
-  the library every failure arm of C1 to C4, C6 and C7 is reached by a made-up set of rules
-  (tests 9 and 11), and C5's only by the fault `zone.skipC4`, as in Varka.
+- *`ZoneData` and `Zones`.* Row 678 runs JaCoCo over its port and names each missed branch
+  (`VARKA-678.md` 6.3), and one it finds is a finding here. In the library every failure arm of C1
+  to C4, C6 and C7 is reached by a made-up set of rules (tests 9 and 11), and C5's only by the
+  fault `zone.skipC4`, as in Varka.
 - *The forms.* Each arm and each written-out count is named by a case: `everyCount` runs
   0, 2 and 8 steps of every form; `armsAgree` runs both arms of `toLocal`;
   `TableTest.everyZoneAtEveryChange` runs both table arms; `maskedLanes` runs each masked
@@ -3415,8 +3435,8 @@ in Varka); each prediction is scored from the library's results file of L17, or 
 - **P0:** the owner.
 - **L1 to L19 and V1: at full strength.** They fix the contract, the harness that every later
   form is judged by, and the release. A fault in the harness passes wrong forms, and a
-  review cannot see it from a form's pull request. L3, L4 and L5 are ports: their work is
-  the fault constants, the catchers and the proof that nothing else changed.
+  review cannot see it from a form's pull request. L3, L4 and L5 are the design that row 678
+  copies (4.0b).
 - **The parts of 5.6,** if they are built: X1 and X3 at full strength; X2, X4 and X5 are
   small and closed, and a cheaper model can take each from its sheet.
 - **The forms of 5.3: by the cheaper models,** each from the template with its issue, with
@@ -3435,8 +3455,8 @@ in Varka); each prediction is scored from the library's results file of L17, or 
    built on the shape. Then the part stops, and the owner chooses between a species-bound
    object that holds broadcast vectors and static methods that take the vectors.
 3. **One design in two repositories drifts.** Varka's two files are ports of the library's merged
-   files (4.0b), each checked by a `diff` in row 678's plan; V1's case 3 compares the two classes
-   long for long; rule 7 of 5.4 says where a later change is made first.
+   files (4.0b), each checked by a `diff` that row 678's pull requests show; V1's case 3 compares
+   the two classes long for long; rule 7 of 5.4 says where a later change is made first.
 4. **Time-zone data differs** between the JDK of CI and of an executor (`m9/PLAN.md` section
    5). The library holds none, commits no expected value but test 8 of L4, and names its
    tzdb version in every run (4.6). A newer tzdb that breaks a structural premise (a check
