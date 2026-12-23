@@ -24,7 +24,8 @@ Commands run on `b9236404ffb` (this branch's base), 24 December 2026.
 * Change: `dev/varka_ops/mark-reviewed.sh:25` (the argument is optional),
   `review-covers.sh:27-31` (reads the first field only).
 * Unchanged callers: `open-pr.sh:38`, `push-ci.sh:30`, `push-no-ci.sh:28`.
-* Text: `dev/varka_ops/README.md:43`, `INDEX.md:12`, `AGENTS.md:17,45`,
+* Text: `pre-pr.sh:383` (a printed hint), `dev/varka_ops/README.md:43`, `INDEX.md:12`,
+  `AGENTS.md:17,45`,
   `sql/varka/.agents/review.md:13` (says to pass a summary string).
   `ADDING_AN_EXPRESSION.md:246` is already right.
 
@@ -91,9 +92,8 @@ done | wc -l
 a file that exists, 36 have no fourth field, 305 hold a summary string there (what
 `review.md:13` asks for), and 6 name a path that is gone.
 
-**What this would have rejected.** A check of (d) by inline columns: 1188 changed lines, over
-the cap, and six readers to change. A check of (c) by git history: once a table moves to
-`rows/` (row 646) every row file is "added" by the split.
+(d), the race: CI checks out the branch head, not the merge. 12 of the 27 first-parent commits
+since 1 December that touched `skips.tsv` changed the set of those groups.
 
 **Not checked (no network).** Today's open pull requests and their ages; the flip pull requests'
 descriptions; the JSON that `gh pr list` returns for `comments` and `statusCheckRollup`; whether
@@ -105,9 +105,9 @@ the fork's Build shows as a check on the pull request.
 
 | | runs in | reads | existing, day one | cost a run |
 |---|---|---|---|---|
-| (a) | merge step (802) | diff scope, matrix run | only later merges | one `gh` call |
+| (a) | merge step (802) | diff, Build, matrix | only later merges | a few calls |
 | (b) | report (`ops-status.sh`) | open pull requests | lists all of them | one `gh` call |
-| (c) | plan lint: docs job, hook | the plan table | rows up to 806 exempt | under 1 s |
+| (c) | lint job, hook | the plan table | rows up to 806 exempt | under 1 s |
 | (d) | lint job, hook | dated table, lists | every group dated | under 1 s |
 | (e) | `open-pr.sh`, lint job | base and head table, body | past flips unread | under 1 s |
 | (f) | with (d), warning only | the dates, `POST*.md` | silent until the date | none |
@@ -115,13 +115,13 @@ the fork's Build shows as a check on the pull request.
 
 Today, measured here: the plan lint offline 0.5 s, `varka_msg_check.py --selftest` 1.2 s.
 
-**(a) Row 802's.** Its plan (`VARKA-802.md` on branch `varka-802`, commit `97edcb0dfdb`) holds
-the design and the test; 805 adds no code for it. It runs in a new `merge-pr.sh`, reads the
-matrix runs of both repositories, prints one `Varka-Matrix:` trailer or a refusal, leaves past
+**(a) Row 802's.** Its plan (`VARKA-802.md` on branch `varka-802`, `0eae7806ad3`) holds the
+design and the test; 805 adds no code for it. A new `merge-pr.sh` asks for a green Build of the
+head and the matrix the diff needs, prints one `Varka-Matrix:` trailer or a refusal, leaves past
 merges alone, and costs a few API calls a merge. Its exceptions are
-`dev/varka_ops/merge-exceptions.tsv` (`id row granted expires pr words`), named by a
-`Matrix-Exception:` line. It refuses an expired entry at merge time and leaves the lint that
-fails on the date to 805 (d).
+`dev/varka_ops/merge-exceptions.tsv` (tab-separated `id row granted expires pr words`), which
+lands with part 802c. It refuses an expired entry at merge time and leaves the lint that fails on
+the date to 805 (d).
 
 **(b) Old pull requests.** New `dev/varka_ops/stale_prs.py`, called by `ops-status.sh`, which
 802's merge step may call too.
@@ -131,8 +131,9 @@ stale_prs.py [--input prs.json] [--now ISO] [--self-test]
 def holds(pr: dict) -> list[str]
 ```
 
-It reads `gh pr list --json number,title,createdAt,isDraft,mergeStateStatus,body,comments,
-statusCheckRollup`, keeps those created more than 72 hours ago, and prints:
+It reads `gh pr list --repo vecbricks/varka --limit 200 --json number,title,createdAt,isDraft,`
+`mergeStateStatus,body,comments,statusCheckRollup`, keeps those created more than 72 hours ago,
+and prints:
 
 ```
 == open more than 3 days: 2
@@ -145,73 +146,83 @@ The reasons, all that apply: a `Held: <text>` line of the description; draft; co
 `CLEAN` as "waiting for a merge". None of these: "nothing recorded: add a Held: line". It is a
 report: exit 0, non-zero only if `gh` fails.
 
-**(c) Why now.** In `varka_plan_lint.py`, a row of the default plan numbered above the plan's
-floor holds `Why now:` followed by `1.2 item <n>`, with `<n>` an item under "Done when", or
-`the owner's word of <date>`.
+**Which findings fail, (c) and (d).** `varka_plan_lint.py --dated [--base REV] [--today D]`
+runs in the `lint` job and the hook. It reads the tree at the head and at the base (the job's
+`VARKA_DIFF_BASE`, else the merge base). A finding the base already has is a `::warning`; only
+one the change adds fails. CI builds the branch head, so a branch cut before the check can land
+a violation: it then warns, on master's run and on later branches, and reds none of them.
+
+**(c) Why now.** A row of the default plan numbered above the plan's floor holds, anywhere in
+it, `1.2 item <n>` (an item under "Done when") or `the owner's word of <day month year>`. No new
+label. Row 807, filed on a branch, already has the second.
 
 ```
 MILESTONES = {DEFAULT_PLAN: Milestone(floor=806, start=date(2026, 12, 23),
                                       close=date(2027, 2, 10), posts="m9/POST*.md")}
 ```
 
-Row numbers are handed out in order (the last is 806, and 807 is filed on a branch), so the
-floor is "filed after this check". A default plan with no entry is a finding, so the milestone
-close cannot drop the check by moving `DEFAULT_PLAN`. It prints:
+Row numbers are handed out in order, so the floor is "filed after this check". A default plan
+with no entry is a finding, so moving `DEFAULT_PLAN` cannot drop the check. It prints:
 
 ```
-.../m9/PLAN.md:788: row 807 was filed after the plan merged and has no "Why now:" clause
-naming "1.2 item <n>" or "the owner's word of <date>"
+.../m9/PLAN.md:788: row 808 is above the floor and names neither "1.2 item <n>" nor
+"the owner's word of <date>"
 ```
 
-The row says 1.2; 14.6 says 1.1. The row is followed. A row moved in from another milestone
-keeps a low number and is not asked.
+The row says 1.2; 14.6 says 1.1. The row is followed. A row moved in keeps its low number and is
+not asked.
 
-**(d) Dates.** One new file, `sql/varka/ci/accepted.tsv`; no list it dates changes.
+**(d) Dates.** One new file, `sql/varka/ci/accepted.tsv`, with a licence header.
 
 ```
-# kind<TAB>key<TAB>row<TAB>expires<TAB>why
-skips    cse=false:363                  363  2027-02-10  ...
-skips    cse=false:-                    248  2027-03-31  by design
-flaky    VarkaWarmupEndToEndSuite       389  2027-02-10  ...
-rule     torch-jit                      <n>  2027-01-31  job name; the failure's text
+# kind<TAB>key<TAB>answers<TAB>count<TAB>expires<TAB>why
+skips   cse=false:363             lead   14  2027-03-31  by design
+flaky   VarkaWarmupEndToEndSuite  lead    1  2027-02-10  ...
+rule    torch-jit                 808     1  2027-01-31  job pyspark-ml...; torch.jit.script
 ```
-
-A `rule` line is for an accepted Build failure; the torch one is recorded in
-`m8/VARKA-354.md` 14.8 answer 1. Matrix rules are 802's registry, not this file.
 
 * A skip entry's key is `<configuration>:<first row in its reason, or ->`. Every entry of
-  `skips.tsv` (and of `skips.d/*.tsv` once row 653 lands) must have a line; a line with no entry
-  is a finding. About 48 lines cover 1188 entries. `row` is who answers for the group.
+  `skips.tsv` (and `skips.d/*.tsv` once row 653 lands) has a line; a line with no entry is a
+  finding. About 48 lines cover 1188 entries.
+* `count` is the group's size. More entries than `count` fails, so a new skip cannot take the
+  group's date unread.
+* `answers` is an open row (not Done, Withdrawn or Moved) or `lead`. The rows the reasons name
+  are Done (358 moved to milestone 10), so most lines say `lead`.
 * A flaky line per head of the `flaky=(...)` array, both ways. A `known_failures.tsv` entry
-  takes the key `fuzz` `<row in its reason>`; an entry naming none is a finding.
-* `merge-exceptions.tsv`, once 802b lands, is read where it is: its `expires` and `row`.
-* `row` must exist in a milestone's table. A date past fails; 14 days before, it warns.
+  takes the key `fuzz` and the row in its reason; one naming no row is a finding.
+* `rule torch-jit` is the one live accepted Build failure I know of (`m8/VARKA-354.md` 14.8
+  answer 1); the owner may add others. Row 808, the next upstream sync, is not filed yet: the
+  lead files it before 805d, or the line says `lead`. Matrix rules are 802's registry.
+* `merge-exceptions.tsv`, once 802c lands, is read where it is: its `expires` and `row`.
 
-`varka_plan_lint.py --dated [--today D]` checks this and (f), reads the tree only and runs in
-the `lint` job, which every change and master's run have, and in the hook, whose trigger is
-widened from plan and row files to these lists. A `skips.tsv` change alone does not
-start `varka-docs`, so that job cannot host it. It prints:
+**Expiry.** Past the date, the lint fails a change that touches `accepted.tsv`, `skips.tsv`,
+`skips.d` or `merge-exceptions.tsv`, and warns everywhere else, from 14 days before. So a date
+never reds master with no change behind it. The lead re-dates. The lead also deletes 802's
+`pre-record` line when it expires, seven days after 802c merges. `accepted.tsv` joins `NONE` in
+`dev/varka_matrix_scope.py` (today `kind()` says `full` for it), so re-dating needs no matrix.
+
+The hook's trigger widens from plan and row files to these lists. A `skips.tsv` change alone does
+not start `varka-docs`, so the `lint` job hosts the check. It prints:
 
 ```
-sql/varka/ci/accepted.tsv:7: skips cse=false:363 (14 entries) expired on 2027-02-10
-(row 363): fix them and remove them, or re-date this line
-sql/varka/matrix/skips.tsv:31: no line of accepted.tsv dates cse=false:751
+sql/varka/ci/accepted.tsv:7: skips cse=false:363 expired on 2027-03-31: re-date or remove
+sql/varka/matrix/skips.tsv:31: cse=false:363 holds 15 entries, accepted.tsv counts 14
 ```
-
-The one who renews is whoever next needs a green run; a by-design skip is renewed by reading
-it and saying it still is by design.
 
 **(e) Defaults.** In `varka_msg_check.py`: `flips(base, head)` parses `TABLE` at both commits,
 resolving `VarkaEmitBudget` constants. A flip is an existing option whose default text or value
-changed, or a new `Flag` that is on. It fails closed: an entry count that differs from the
-count of `new (Flag|Count|Choice)` is a finding. For each flip the description holds four lines:
+changed, or a new `Flag` that is on. It fails closed: an entry count that differs from the count
+of `new (Flag|Count|Choice)(<[^<>]*>)?\(` (86; without the `\(`, 146) is a finding. For each
+flip the description holds four lines:
 
 ```
 Default run: <option> <isa> <path under sql/<module>/benchmarks/ ending -results.txt>
 Default run: <option> <isa> unchanged: <reason>
 ```
 
-`<isa>` is `avx2`, `avx512`, `w128` or `arm`, each once. A path must exist at the head and
+`<isa>` is `avx2`, `avx512`, `w128` or `arm`, each once. At least one of a flip's four lines
+names a results file the pull request itself adds or changes, so four `unchanged` lines do not
+pass (#2241 and #2279 would have been refused). A path must exist at the head and
 come from a runner: its `-provenance.txt` sibling has a `where:` line naming a GitHub-hosted
 runner (`measurements.md` and `skills/benchmarking.md` take runner files; a laptop's numbers
 are exploration). Its class must match: `-arm` in the name is `arm`; else `-128bit` in the name
@@ -225,11 +236,11 @@ covers arm
 ```
 
 `pr --title/--body-file` (what `open-pr.sh` runs) and `pr --number` include it. CI gets a step
-in the `lint` job, `varka_msg_check.py flips --base "$VARKA_DIFF_BASE" --this-branch`: the
-`lint` job runs on every change and has the base. With no open pull request yet it says so and
-passes; with flips and an unreadable description it fails. It does not see a default resolved
-in code (an `AUTO` form, a per-width cap), nor whether the run is of the affected workload;
-the review does.
+in the `lint` job, `varka_msg_check.py flips --base "$VARKA_DIFF_BASE" --this-branch`, with
+`GH_TOKEN: ${{ github.token }}`. Its own read of the pull request raises: with flips and a read
+that fails, the step fails (`pr --this-branch` returns 0 there, and is not reused). With no open
+pull request yet it says so and passes. It does not see a default resolved in code (an `AUTO`
+form, a per-width cap), nor whether the run is of the affected workload; the review does.
 
 **(f) The post.** Under `--dated`: when today is past `start + (close - start) / 2` (16 January
 2027) and no file matches `posts`, print, and leave the finding count alone:
@@ -242,9 +253,9 @@ In CI it is a `::warning` annotation.
 
 **(g) The stamp.** `mark-reviewed.sh <worktree> <level> <findings-file>`: the file is required
 and non-empty ("no findings" is content). It is copied to
-`$VARKA_OPS_HOME/reviews/stamp-<dir>-<sha11>.md` and the stamp names the copy, so a deleted
-scratch file cannot void it. `review-covers.sh`, the one point all three push scripts pass,
-refuses a stamp with no file or an empty one:
+`$VARKA_OPS_HOME/reviews/stamp-<dir>-<sha11>.md` (805a creates `reviews/`), and the stamp names
+the copy, so a deleted scratch file cannot void it. `review-covers.sh`, which all three push
+scripts pass, refuses a stamp with no file or an empty one:
 
 ```
 review-covers: the stamp for <dir> has no findings file; run mark-reviewed.sh <dir> high <file>
@@ -253,15 +264,11 @@ review-covers: the stamp for <dir> has no findings file; run mark-reviewed.sh <d
 A branch in flight re-marks; no new review. The file is still written by the author, so this
 records the output and does not prove a review ran.
 
-**Rejected alternatives.**
-
-* Two columns on every skip line: the row and date sit on the entry, but 1188 changed lines,
-  six readers, a matrix run over every suite, and a conflict with every open skip change.
-* Row and date from `git blame`: a rewrite of the line moves ownership (163 of the rowless
-  lines blame to `[VARKA-735]` commits), and shallow clones have no blame.
-* (e) by a generated `option-defaults.tsv`: independent of the Java layout, but one more
-  generated file that appends at its end, which is row 642's conflict.
-* A new tool for all six: each check sits in the tool that already reads its input.
+**Rejected.** A check of (c) by git history (once a table moves to `rows/`, every row file is
+"added" by the split). Two columns on every skip line (1188 changed lines, six readers, a full
+matrix, conflicts with every open skip change). Row and date from `git blame` (a rewrite moves
+ownership: 163 rowless lines blame to `[VARKA-735]` commits). For (e), a generated
+`option-defaults.tsv` (one more file appended at its end, which is row 642's conflict).
 
 ### 3.2 What is deliberately unchanged
 
@@ -275,9 +282,9 @@ records the output and does not prove a review ran.
   that holds the JIT down; a fact about the tool, not an accepted failure.
 * The `draws` lines of `skips.tsv` are not a case of their own: (d) dates them with the rest,
   which matters most for them, since they never go stale.
-* `open-pr.sh:30`'s grep of the body for the review; `.github/PULL_REQUEST_TEMPLATE`.
-* The posts and plan tables of milestones 2 to 8, and `BUILD_SHEETS.md` (a closed record).
-* The merge matrix check (row 802) and CPU classes for verdicts (row 801).
+* `open-pr.sh:32`'s grep of the body for the review; `.github/PULL_REQUEST_TEMPLATE`.
+* The posts and plan tables of milestones 2 to 8, `BUILD_SHEETS.md` (closed records), and
+  rows 801's CPU classes and 802's merge check.
 
 ### 3.3 Registered op counts
 
@@ -285,16 +292,16 @@ None: no emitted byte changes.
 
 ## 4. Files
 
-| part | what | counted lines |
+| part, branch | what | counted lines |
 |---|---|---|
-| 805a | the stamp: the two scripts, `review-covers.sh --self-test`, four documents | 100 |
-| 805b | `stale_prs.py` with recorded JSON cases, `ops-status.sh`, `INDEX.md`, `README.md` | 160 |
-| 805c | plan lint: `MILESTONES`, `Why now`, `--self-test`, `plans.md` | 180 |
-| 805d | `accepted.tsv`, `--dated` with (f), `lint` step, hook trigger, `option-matrix.md` | 280 |
-| 805e | `flips` in `varka_msg_check.py`, its cases, `lint` job step, `pull-requests.md` | 190 |
+| 805a `varka-805a-stamp` | the two scripts, `review-covers.sh --self-test`, documents | 110 |
+| 805b `varka-805b-stale-prs` | `stale_prs.py`, recorded cases, `ops-status.sh`, documents | 160 |
+| 805c `varka-805c-why-now` | `--dated` with the base rule, (c), `--self-test`, `lint` step | 240 |
+| 805d `varka-805d-dated` | `accepted.tsv`, (d), (f), hook trigger, `NONE`, documents | 320 |
+| 805e `varka-805e-default-runs` | `flips`, its cases, `lint` step, `pull-requests.md` | 220 |
 
-Each pull request is far under 1000. New CI steps go into the house-rules step (`:1904`):
-the self-tests of 805a, 805b and 805c.
+Each is far under 1000. The self-tests of 805a to 805c join the house-rules step (`:1904`).
+805d edits `varka_matrix_scope.py`, which `FULL` matches, so it needs one full matrix.
 
 ## 5. Tests, and what each is for
 
@@ -304,14 +311,18 @@ No JVM, both widths not applicable. Every test plants on a temporary copy or in-
 |---|---|---|
 | a stamp with no file; with an empty file; with the file deleted | exit 1; then copy kept | a |
 | a pull request 4 days old, one 2 days old, a `Held:` line | only the first, then its text | b |
-| row 807 with no clause; with item 12; with `1.2 item 4` | finding, finding, none | c |
+| row 807 naming neither; item 12; `1.2 item 4`; the owner's word | fail, fail, pass, pass | c |
 | a default plan with no `MILESTONES` entry | finding | c |
-| `--today` past a line's date; 10 days before; a skip with no line | fail, warn, fail | d |
-| a table line with no entry; a flaky head with no line | finding each | d |
+| the same violation at base and head | warning, count 0 | c |
+| a skip with no line; a count grown by one; an `answers` row that is Done | fail each | d |
+| a table line with no entry; a flaky head with no line | fail each | d |
+| `--today` past a date, list touched; untouched; 10 days before | fail, warn, warn | d |
+| an expired `merge-exceptions.tsv` line, file touched | fail | d |
 | `--today` 2027-01-17 with and without `POST.md` | warning, none; count 0 both | f |
 | a flipped `Flag`, a changed constant, a new on `Flag` | finding each | e |
 | four good lines; a missing isa; a path absent; an `avx512` file named `avx2` | 0, 1, 1, 1 | e |
-| a laptop file; a runner file with no provenance | finding each | e |
+| four `unchanged`; a laptop file; a runner file with no provenance | finding each | e |
+| a pull request read that fails, with a flip | finding | e |
 | a table the parser cannot count | finding | e |
 
 **Undone later.** Each self-test has one case that reads `build_and_test.yml` (and
@@ -329,29 +340,28 @@ No benchmark.
 
 ### 6.1 Predictions, registered before the run
 
-1. The new CI steps add under 10 s in total to a Build (under 5 s of work, at the factor of
-   about 2 the calibration table shows for estimates that forget setup).
+1. The new CI steps add under 10 s to a Build (under 5 s of work, doubled as the calibration
+   table advises for setup).
 2. `accepted.tsv` starts with 45 to 55 lines.
-3. Within a month of 805d, at least one group reaches its 14-day warning and is re-dated, not
-   fixed.
+3. Within a month of 805d, at least one group reaches its 14-day warning and is re-dated.
 
 ## 7. Risks
 
-1. A date turns every build red with no commit behind it, master's included. Mitigation: the
-   14-day warning, and two day-one dates, not one (open question 2).
-2. A new skip under an existing group inherits its date without anyone reading it. The group
-   is small for new debts and the date still ends it.
-3. `TABLE` changes shape (rows 642 and 804). The count check and the self-test fail, so the
-   parser is updated in that pull request; nothing passes silently.
-4. The `lint` step reads the description over the network. A description edit starts no run:
-   rerun the job.
-5. (b) is only read if the lead reads it. No check can force that.
+1. An expired date warns until somebody touches a list, so it can sit unread. The warning is on
+   every run, and the next skip change meets it.
+2. Two branches that add to one group both write the same `count`, which merges cleanly. The
+   group then holds one more than counted: a warning until the lead corrects the line.
+3. A new skip edits its group's line, a shared line row 653 is trying to remove.
+4. `TABLE` changes shape (rows 642 and 804). The count check and the self-test fail, so the
+   parser is updated in that pull request.
+5. The `lint` step reads the description over the network. A description edit starts no run:
+   rerun the job. (b) is only read if the lead reads it.
 
 ## 8. Sequencing
 
 805a and 805b are independent and go first. 805c before 805d (both edit the plan lint).
-805e is independent but edits `build_and_test.yml` as 805a to 805d and 802b do, so merge them
-one at a time. 805d does not wait for 802b: it reads `merge-exceptions.tsv` if the file is
+805e is independent but edits `build_and_test.yml` as 805a to 805d, 802b and 802c do, so merge them
+one at a time. 805d does not wait for 802c: it reads `merge-exceptions.tsv` if the file is
 there.
 
 | row | shared files | parts that wait or must be told |
@@ -371,22 +381,17 @@ adds the line: that is the check working, and the message names the file.
 ### Open questions, each with a recommendation
 
 1. A table by group, or a row and date on each of 1188 lines? **The table.**
-2. Day-one dates. **Open rows' groups 10 February 2027 (milestone 9's close), by-design groups
-   31 March 2027**, so the two do not fall on one day.
-3. Who answers for a by-design group? **The row that added the option**, named by the builder
-   from `git log -S` and checked by the lead.
-4. The `torch-jit` rule's row and date, and are other rules live? **The next upstream sync's
-   row (file one if none), 31 January 2027**; the lead lists the live rules.
-5. Does a new flag that is on count as a flip? **Yes**; none since 1 December, so it costs
-   nothing.
-6. Start and close of milestone 9 for (f). **23 December 2026 and 10 February 2027** (the
-   seven weeks of prediction 9, counted from the rows' start). The owner's word changes them.
-7. Should `known_failures.tsv` be dated, though the row does not name it? **Yes**: it is empty,
-   so it costs a few lines.
-8. Row 807, filed on a branch, is above the floor. **Its row gets a `Why now:` clause**, or
-   the floor is set to 807.
-9. One registry of exceptions or two? 802 has `merge-exceptions.tsv` for the matrix; 805 adds
-   `rule` lines for Build failures. **Two files, one lint over both dates.** One file would
-   let a Build rule's id waive the matrix.
+2. Which groups are by design and which are debt? A skip is only for an answer a configuration
+   breaks by design (`sql/varka/AGENTS.md`, "A red option matrix"). **So a group says `lead`,
+   31 March 2027, unless a reason names a missing lowering; for that the builder files a row and
+   dates it 10 February.** The split is not counted; the builder reads the 48 groups.
+3. Does a new flag that is on count as a flip? **Yes**; none since 1 December.
+4. Start and close of milestone 9 for (f). **23 December 2026 and 10 February 2027** (the seven
+   weeks of prediction 9, counted from the rows' start).
+5. Should `known_failures.tsv` be dated, though the row does not name it? **Yes**: it is empty.
+6. One registry of exceptions or two? **Two, with one lint over both dates**: in one file a
+   Build rule's id would waive the matrix.
+7. The row says "the lint fails past the date"; here it fails only a change that touches a list.
+   **Accept that**, so that a date cannot red master; the owner can ask for the hard form.
 
 ## 9. Outcome
