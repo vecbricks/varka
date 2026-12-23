@@ -195,7 +195,8 @@ Section 4 has the waves. In short:
    with that part named as milestone 9's (milestone 10's since 21 December 2026, when 351 and 364
    moved there). *21 December 2026, from the review at milestone 8's close (`m8/PLAN.md` 14):*
    rows 653 and 646 first among the shared-file fixes, then the harness rows 801, 802 and 805
-   and the function table 804; the lane refactoring 803 before row 662.
+   and the function table 804; the lane refactoring 803 before row 662. *23 December 2026:* the
+   start is row 806, a new sync with apache/spark, then rows 646 and 653 (section 4).
 1. **Phase 1:** the carried-over rows; the `TIMESTAMP_LTZ` lane and the time-zone design
    (rows 656, 657 and 682 to 692), built at full strength; then the fan-out over G1 and G3
    (rows 667 to 669 and 672), with the full-strength rows 664 to 666, 670 and 671 beside it.
@@ -227,10 +228,10 @@ Section 4 has the waves. In short:
 Nothing. The owner confirmed on 23 December 2026 the two readings of the 25 November answers
 that stood here: "impl on the laptop" is the whole task there (the compile, the suites the task
 names and the regeneration), with CI verifying the pull request as it does every pull request.
-It is the one named exception to the rule of `dev/varka_ops/AGENTS.md` that CI, and not the
-laptop, tests a change: a cheaper model needs a pass or a fail before the lead reads its work.
-And "one of" is the pilot's first task going to one model, the other two models taking theirs once
-it has merged.
+The laptop's run is the one named exception to the rule of `dev/varka_ops/AGENTS.md` that CI, and
+not the laptop, tests a change: a cheaper model needs a pass or a fail before the lead reads its
+work. And "one of" is the pilot's first task going to one model, the other two models taking theirs
+once it has merged.
 
 ## 2. Design
 
@@ -845,11 +846,13 @@ waits for that table to freeze at the close.
 
 1. Row 806.
 2. A new sync with apache/spark, which gets a row of its own.
-3. Rows 646 and 653, the shared-file fixes, built. The plans of rows 801, 802 and 805 are written
-   meanwhile.
+3. Rows 646 and 653, two of the shared-file fixes, built: of row 653 the parts A1 and A2, since its
+   parts B to F wait for rows 654 and 656 (`VARKA-653.md` 12). The plans of rows 801, 802 and 805
+   are written meanwhile.
 
-Rows 654 and 656 come next, and the parts of row 653 that move a list wait for row 656's part B, as
-wave 1 below has it. What wave 0 left unbuilt has its state in the task table.
+Row 654 comes next, then row 655's `TIMESTAMP_LTZ` classes, which row 656 needs, then row 656. Row
+642, the third shared-file fix, is built before row 658, which needs it. What wave 0 left unbuilt
+has its state in the task table.
 
 **Wave 0, while milestone 8 ran.** Nothing here adds a type to the census. This plan; the
 catalogue's move; rows 646 and 642, which are milestone 8's throughput work too; the plans of rows
@@ -881,16 +884,15 @@ and 664 to 666; rows 669 to 671 wait for row 690. Rows 691 and 692, the zone's m
 
 **Wave 6.** Rows 676 and 677.
 
-**The paths that set the length.** Zones: row 806 and the new sync, then 654 and 656, with
+**The paths that set the length.** Zones: row 806 and the new sync, then 654, 655 and 656, with
 679 and 678 beside them, then 682, 657 and 690, then 668 to 671. The cheaper models' machinery: 646,
 642 and 653, then 658, 659, then every fan-out row. Nanoseconds: 660, 661, 662, then 673 to 675. The
 carried decimals: none left (351, 364 and 366 moved to milestone 10).
 
-**The length.** About 130 pull requests and about seven working weeks from the sync's merge
-(section 6), at the rate of 9 to 25 November 2026, when the last 200 merges took 17 days and 37
-of them were plans, and with milestone 8's tail sharing the slots. Decision 14's five additions
-are about eight pull requests more; prediction 1 of section 6 stays as registered and is scored
-so.
+**The length.** About 130 pull requests and about seven working weeks from row 663's merge (section
+6), at the rate of 9 to 25 November 2026, when the last 200 merges took 17 days and 37 of them were
+plans, and with milestone 8's tail then sharing the slots. Decision 14's five additions are about
+eight pull requests more; prediction 1 of section 6 stays as registered and is scored so.
 
 ## 5. Risks
 
