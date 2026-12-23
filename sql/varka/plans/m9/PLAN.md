@@ -854,9 +854,12 @@ waits for that table to freeze at the close.
    parts B to F wait for rows 654 and 656 (`VARKA-653.md` 12). The plans of rows 801, 802 and 805
    are written meanwhile.
 
-Row 654 comes next, then row 655's `TIMESTAMP_LTZ` classes, which row 656 needs, then row 656. Row
-642, the third shared-file fix, is built before row 658, which needs it. What wave 0 left unbuilt
-has its state in the task table.
+4. The refactoring rows, on the owner's word of the same day, right after the sync: row 642, the
+   third shared-file fix; row 807, the split of the IR's nodes; row 803, the lane switches; and row
+   804, the table of the math functions.
+
+Row 654 comes next, then row 655's `TIMESTAMP_LTZ` classes, which row 656 needs, then row 656. What
+wave 0 left unbuilt has its state in the task table.
 
 **Wave 0, while milestone 8 ran.** Nothing here adds a type to the census. This plan; the
 catalogue's move; rows 646 and 642, which are milestone 8's throughput work too; the plans of rows
