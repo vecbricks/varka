@@ -14,6 +14,10 @@ row's done-when does not need are in 5.6. Revised a last time on the owner's wor
 same day, "Nanosecond should be prime units": every form has nanosecond precision from
 0.1.0, in two shapes (4.1, 4.9).*
 
+*Amended on 23 December 2026: the library comes first. A design is built, tested and measured
+here before a Varka kernel or class is built on it, the zone database included; section 4.0b
+is that decision, and a sentence below that says row 678 is built first is amended by it.*
+
 ## 1. What this row is
 
 **The row's text** (`sql/varka/plans/m9/PLAN.md`, section 3, row 679): "`vechrono`, a library of
@@ -42,19 +46,19 @@ anything is created or published.
 
 | row | what it takes from this row | from which part |
 | :--- | :--- | :--- |
-| 678, the zone database in Varka | nothing: row 678 is built first, and `ZoneData` and `Zones` are ports of its merged `VarkaChronoZoneChanges` and `VarkaChronoZones` (10.1) | L3, L4, L5 |
+| 678, the zone database in Varka | the design and the files: its parts a to c port the merged `ZoneData` and `Zones` as `VarkaChronoZoneChanges` and `VarkaChronoZones` (4.0b, 10.1) | L3, L4, L5 |
 | 682 and 657, `ToLocal` and the first kernels | `VChrono.toLocal(x, steps)`: the reference of the one-offset form and of the steps | L6 |
 | 689, the steps at two lanes | the arm with no mask, `ToLocal.noMask`, and its domain | L6 |
 | 686, the table form | `ZoneTable` and `VChrono.toLocal(x, table, scratch)` | L8 |
 | 690, a local time to an instant | `VChrono.toInstant` and `VChrono.toInstantKept` under the three rules | L9, L10 |
 | 684, the proof | the hard-case inputs and the planted-fault names, which Varka's sweep and fault suite mirror | L2, L6, L9, L10 |
 | 691, the measurement | each form's cost a row at each width, measured outside Spark | L7, L14, L17 |
-| 662, the nanosecond layouts | both of its layouts outside Spark, on the same data: the two words (a long of microseconds and the nanoseconds within it) and one long of nanoseconds, with their costs | L11 to L14, L17 |
+| 662, the nanosecond layouts | the study itself runs here after 0.1.0 (4.0b); 0.1.0 gives it two layouts on the same data, the two words and one long of nanoseconds, with their costs | L11 to L14, L17 |
 | 668 to 671 and 673 to 675, the fan-out | one library form for each `java.time` method a row lowers, in both shapes, from the template of 5.3 | after 0.1.0 |
 
-**What must exist before it starts.** Part 0, the owner's go-ahead, comes first. L1 and L2
-need nothing of Varka. L3 needs row 678's parts a to c merged in Varka, since it ports their
-files. The Varka part (V1) needs release 0.1.0 on Maven Central and row 682's kernel merged.
+**What must exist before it starts.** Part 0, the owner's go-ahead, comes first. L1 and L2 need
+nothing of Varka, and neither does L3 (4.0b). The Varka part (V1) needs release 0.1.0 on Maven
+Central and row 682's kernel merged.
 
 **The goals it serves** (`m9/PLAN.md` 1.1 and 1.2, quoted word for word).
 
@@ -428,6 +432,31 @@ opened). Each item below closes a gap of items 1 to 7 and binds the part it name
   `changeOffsets` over `SecondTable.ORIGIN` to `SecondTable.LIMIT`, and each change times
   10^6 for `ZoneTable` or 10^9 for `NanoTable` before `pack` (L8, L12).
 - **L18 needs T3,** since it checks the carriers in the jar.
+
+### 4.0b The owner's decision of 23 December 2026: `vechrono` first
+
+Asked what the library is for, the owner said: "Exactly, we build it as a reference
+implementation for Varka's kernels. We should check all our ideas and approaches on vechrono
+first of all." His answers of the same day to the questions that followed settle the rest. This
+section is the plan where the text below, or `VARKA-678.md`, says otherwise.
+
+1. **A design is proven here first.** An algorithm, a layout or a choice of form is built in the
+   library, held to `java.time` and measured, and the Varka row then ports what won. The Varka
+   row waits for the library's pull request to merge, and not for a release: until the pin holds
+   the form, its suites read `java.time` alone (5.4, rule 4).
+2. **The zone database is built here first.** L3 to L5 write `ZoneData` and `Zones` from 4.2,
+   which holds the whole design, and row 678's parts a to c port the merged files. The numbered
+   tests and the made-up rules are written from the sheets' tables. A step of a sheet that
+   copies a file of row 678, and a B0 line that asks for one, is replaced by that; where 4.2 says
+   that Varka's file wins, 4.2 and 4.0 bind.
+3. **The scope of 0.1.0 is unchanged:** the 22 pull requests of section 5, L2 to L19, L8b and T1
+   to T3. They are ten issues, #3 to #12 of `vecbricks/vechrono`, under the milestone 0.1.0.
+4. **The lead builds every part.** Section 8 stands for L2 to L19, L8b and T1 to T3, and no
+   cheaper model takes one.
+5. **Row 662's study of the nanosecond representations runs here,** after 0.1.0, and Varka builds
+   the kernels in row 699. `VARKA-662.md` is rewritten to that before it starts.
+6. **The getters** (`getYear`, `getHour` and the rest) come after 0.1.0, each before the Varka
+   row that lowers it.
 
 ### 4.1 Scope, in order
 
@@ -1306,9 +1335,9 @@ more has its cut line in its sheet.
 | P0 | the owner's list: what he does or approves | nothing | the repository, the coordinates, the licence, the release rule | 0 |
 | L1 | the repository: build, CI, licence, the rules (the founding commit) | P0 items 1 to 5 and 8 | a green empty library | 700 |
 | L2 | the test harness and the fault switch, at nanosecond precision | L1, P0 items 2a and 10 | `Oracle`, `Inputs`, `VectorWidth`, `Faults`, `PlantedFaultTest` | 950 |
-| L3 | `ZoneData` on the instant line, ported | L2; row 678's parts a to c merged in Varka | the entry, checks C1 to C5, `changes`, `toLocalArgs` | 850 |
-| L4 | `ZoneData` on the local line, ported | L3 | C6 and C7, `localChanges`, `toInstantArgs`, the grains, the table's inputs | 750 |
-| L5 | `Zones`, the cache, ported | L4 | one entry for each set of rules | 400 |
+| L3 | `ZoneData` on the instant line | L2 | the entry, checks C1 to C5, `changes`, `toLocalArgs` | 850 |
+| L4 | `ZoneData` on the local line | L3 | C6 and C7, `localChanges`, `toInstantArgs`, the grains, the table's inputs | 750 |
+| L5 | `Zones`, the cache | L4 | one entry for each set of rules | 400 |
 | L6 | `VChrono.toLocal` as steps | L5 | `ZoneSteps`, the masked arm and the arm with no mask | 850 |
 | L7 | the benchmarks' frame | L6 | `ToLocalBenchmark`, the allocation check, its CI job | 500 |
 | L8 | the table form | L6 | `ZoneTable`, the gather arm and the scalar-load arm | 800 |
@@ -1330,8 +1359,8 @@ more has its cut line in its sheet.
 | V1 | Varka's test-scope dependency and its cross-check | L19; Varka's rows 678 and 682 merged | `VarkaChronoLibrarySuite` | 450 |
 
 *Amended by 4.0 (23 December 2026):* the table gains L8b and T1 to T3; L17 and L18 need T3, L19
-needs T1 to T3; L3 to L5 port in seconds, and L6, L9 and L10 each build the micros arm beside the
-form.
+needs T1 to T3; L3 to L5 are written in seconds, and L6, L9 and L10 each build the micros arm
+beside the form.
 
 **What can be built side by side by different agents.** L1 to L6 are strictly in line: each edits
 or reads the files of the one before. After L6: L7, L8, L9 and L13. After L10: L11. After L12:
@@ -1684,9 +1713,10 @@ the cases `oracleAgreesWithItself` and `hardZonesSkipRule` leave this part and b
 **Done when** the oracle passes on the laptop and on the four CI rows. **Not here:** no
 `ZoneData`, no form.
 
-#### L3. `ZoneData` on the instant line, ported
+#### L3. `ZoneData` on the instant line
 
-*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
+*Amended by 4.0 and 4.0b (23 December 2026; no file of row 678 is ported): rewrite this sheet to
+4.0 in its pull request before building.*
 
 *Title:* `[VECHRONO-<issue>] Lay a zone's changes out for vector code, from the JVM's rules`.
 *Branch:* `vechrono-l3-zone-data`.
@@ -1870,9 +1900,10 @@ has the same cut line.
 line. A zone of the JDK that the check refuses is a stop and a finding for the owner, never
 a check to relax. **Not here:** no local line, no cache, no vector, no `PROOFS.md` (5.6).
 
-#### L4. `ZoneData` on the local line, ported
+#### L4. `ZoneData` on the local line
 
-*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
+*Amended by 4.0 and 4.0b (23 December 2026; no file of row 678 is ported): rewrite this sheet to
+4.0 in its pull request before building.*
 
 *Title:* `[VECHRONO-<issue>] Give each change its window on the local time line`.
 *Branch:* `vechrono-l4-local-line`.
@@ -1977,9 +2008,10 @@ minutes and whole hours`, branch `vechrono-l4b-grains`, which no part of this ro
 and C7 in the build (a zone they refuse is a stop). **Not here:** no cache, no vector form,
 no `ZoneTable`.
 
-#### L5. `Zones`, the cache, ported
+#### L5. `Zones`, the cache
 
-*Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
+*Amended by 4.0 and 4.0b (23 December 2026; no file of row 678 is ported): rewrite this sheet to
+4.0 in its pull request before building.*
 
 *Title:* `[VECHRONO-<issue>] Keep one entry for each set of zone rules in a JVM`.
 *Branch:* `vechrono-l5-zones`.
@@ -2993,13 +3025,13 @@ measurement with the results file it is from.
    section of the shape above: what that release fixes and measures, each item with the
    kernel it constrains. Its title is `[VARKA-<row>] Check <forms> against
    vechrono <version>`.
-5. **Neither side waits.** If the Varka row is ready first, it merges with its `java.time`
-   checks alone, and the library form follows from the same issue.
+5. **The library is first** (4.0b). The Varka row starts its lowering when the library's pull
+   request has merged. It does not wait for a release.
 6. **A difference between the two is a finding of both.** It becomes a hard-case line in the
    library and a fixture row in Varka before the fix of the one or of the other merges.
-7. **The zone database is Varka's first.** A change to it is made in Varka's
-   `VarkaChronoZoneChanges` or `VarkaChronoZones`, and the library then ports the merged
-   change; V1's case 3 fails from the next pin until the library has it.
+7. **The zone database is the library's first** (4.0b). A change to it is made in `ZoneData` or
+   `Zones`, and Varka then ports the merged change; V1's case 3 fails from the next pin until
+   Varka has it.
 
 ### 5.5 Releases and versions
 
@@ -3402,8 +3434,8 @@ in Varka); each prediction is scored from the library's results file of L17, or 
    inline the form. Prediction 3 and CI's job `alloc` find it in L7, before any other form is
    built on the shape. Then the part stops, and the owner chooses between a species-bound
    object that holds broadcast vectors and static methods that take the vectors.
-3. **One design in two repositories drifts.** The library's two files are ports of Varka's
-   merged files, each checked by a `diff` in its sheet; V1's case 3 compares the two classes
+3. **One design in two repositories drifts.** Varka's two files are ports of the library's merged
+   files (4.0b), each checked by a `diff` in row 678's plan; V1's case 3 compares the two classes
    long for long; rule 7 of 5.4 says where a later change is made first.
 4. **Time-zone data differs** between the JDK of CI and of an executor (`m9/PLAN.md` section
    5). The library holds none, commits no expected value but test 8 of L4, and names its
@@ -3424,8 +3456,9 @@ in Varka); each prediction is scored from the library's results file of L17, or 
    run side by side; the second to merge takes `main` first.
 10. **A GitHub runner without the expected CPU.** The CPU check fails the run, and it is
     dispatched again; the check is never relaxed.
-11. **The library waits for row 678's parts a to c.** L1 and L2 do not; L3 stops at its B0
-    until they have merged. The row's length follows row 678's.
+11. **Varka's zone path waits for the library.** Row 678's parts a to c start when L5 has
+    merged, so row 657's length follows L2 to L5 (4.0b). L2 to L5 are in line, and nothing
+    else goes before them in the library.
 12. **The second word doubles the arguments of every later form.** A form with two result
     words is two methods, and a caller that wants both pays the shared work twice unless C2
     merges it. `ShapesBenchmark`'s `plusNanosTwoWordsPreferred` row measures exactly that,
@@ -3435,6 +3468,9 @@ in Varka); each prediction is scored from the library's results file of L17, or 
 ## 10. Seams, exclusions and house rules
 
 ### 10.1 Seams with the plans written beside this one
+
+*Amended by 4.0b (23 December 2026):* the order of row 678 and L3 to L5 is the other way round.
+The library's files are first, and row 678's are the ports; the table's pairs of names hold.
 
 **Row 678** (`VARKA-678.md` of `sql/varka/plans/m9/`, merged on 27 November 2026 as
 vecbricks/varka#1782). Its section 11 states the seam, and this plan follows it.

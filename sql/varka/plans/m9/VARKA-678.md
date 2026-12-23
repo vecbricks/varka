@@ -5,6 +5,14 @@ repository's `AGENTS.md` files, nothing else. Not started: milestone 9 waits for
 word (`m9/PLAN.md` decision 18). The code facts below were checked on master `a0e3a62cf2b`, and
 the `java.time` facts in the source of OpenJDK 25 (`jdk-25-ga`). No JVM was run for this plan.*
 
+*Amended on 23 December 2026 by the owner's decision that `vechrono` is the reference for Varka's
+kernels and that every design is checked there first (`VARKA-679.md` 4.0b). Parts a to c port the
+library's merged `ZoneData` and `Zones` (its parts L3 to L5) in place of writing them, with the
+unit changed from seconds to microseconds, and start when L5 has merged. Part d is Varka's own, as
+planned. Sections 2.4 and 11 are amended with it, and the sheets of parts a to c are rewritten to
+a port, against the merged files, in the pull request of part a. Until then sections 4.1 to 4.9
+stay the record of the design, which `VARKA-679.md` 4.2 restates for the library.*
+
 ## 1. What this row is
 
 Row 678 of `sql/varka/plans/m9/PLAN.md`: "The time-zone database for vector code". Its line
@@ -1402,7 +1410,9 @@ edit `sql/core`. Do not time anything on the shared laptop. Do not edit a genera
 
 **Row 679, `vechrono`.** Its plan is `VARKA-679.md` of `sql/varka/plans/m9/`; its section 4.2
 describes the library's `ZoneData`, the same zone data as this row's. The order between the
-two rows has no condition, by the lead's decision of 27 November 2026. Row 678 is built first,
+two rows was the lead's decision of 27 November 2026, and the owner's of 23 December 2026 turned
+it round: the library's L3 to L5 come first, and parts a to c here port them. The text of 27
+November follows as the record. Row 678 is built first,
 in `sql/catalyst`: the library's repository does not exist. A builder of this row never
 looks for the library, imports nothing of it, adds no dependency and links no pull request
 of it. After part c has merged, row 679 ports this row's two merged files into the library,
@@ -1426,10 +1436,11 @@ long[], int)` for the arms of `VarkaChronoZone.toInstantArgs` (row 690).
 **Open questions for the owner**, each with the recommendation first; the plan is written on
 the recommendation.
 
-1. *Build in `sql/catalyst` now, before `vechrono` exists?* Recommended: yes. Row 657 waits
-   for this row, the milestone plan says no row waits on the library, and the lead has
-   decided the order so (above). The other choice, the library first, puts a new repository
-   and its CI on the zone path.
+1. *Build in `sql/catalyst` now, before `vechrono` exists?* **Answered on 23 December 2026: no, the
+   library first** (`VARKA-679.md` 4.0b). The text of 27 November: recommended, yes. Row 657 waits
+   for this row, the milestone plan says no row waits on the library, and the lead has decided the
+   order so (above). The other choice, the library first, puts a new repository and its CI on the
+   zone path.
 2. *The whole cycle written when an entry is built, where the row's line says "as they are
    needed"?* Recommended: the whole cycle. It costs about 9600 bytes a zone with two rule
    changes a year, makes an entry immutable, and leaves no lock and no growth on the path a
