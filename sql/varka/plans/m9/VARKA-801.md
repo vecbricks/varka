@@ -32,17 +32,18 @@ Read on this branch at `b9236404ffb`. Nothing was run on GitHub.
 - **A default run is already never refused.** `expected-cpu` is blank by default. The retries
   come from callers and documents that pin the 7763. So no new accept list is needed: the pin
   goes, and the run is named by the machine it got.
-- **The class cannot come from the file name.** Of 267 committed Varka results files, 96 name no
-  runner and `VarkaCodegenBenchmark`'s holds tables of two CPUs. The harness prints the CPU above
-  each table, so the class is read per table.
-- **The CPU line is not always there.** 24 files have none in their text. Arm runs print
-  `Unknown processor` and take the CPU from the provenance, whose `cpu:` line the workflow leaves
-  empty on Arm (line 433 reads `model name`). Four have no sibling provenance at all.
+- **The class cannot come from the file name alone.** Of 267 committed Varka results files, 96
+  name no runner and `VarkaCodegenBenchmark`'s holds tables of two CPUs. The harness prints the
+  CPU above each table, so the class is read per table.
+- **The CPU line is not always there.** 13 files have no CPU line or `cpu:` header, and 11 more
+  say only `Unknown processor` (Arm). Those take the CPU from the sibling provenance, whose
+  `cpu:` line the workflow leaves empty on Arm (`benchmark.yml` 433 reads `model name`). Four of
+  the 24 have no sibling provenance.
 - **Commit and date are usually there.** Of 195 Varka provenance files, all have a commit and a
   date, and 194 of the commits resolve in this clone.
 
-The design would have been rejected if the results did not say which CPU made them. They do, or
-their provenance does, for all but a few old files, which the tool then refuses.
+The design would be rejected if results did not say which CPU made them. All but a few old files
+do, in their text or provenance; the tool refuses those.
 
 ### 2.1 The inventory
 
@@ -69,6 +70,7 @@ documents. Sites that compare or retry by CPU without naming one were found by r
 | `dev/varka_datapath.sh` 103-107 | substring match of one model (stays, 3.1) |
 | `dev/varka_bench_sections.py` 153-214 | `RUNNERS`, no 9V74; refuses unpinned runs |
 | `dev/varka_surface_shards.py` 145, 231 (+) | no `expected-cpu`; datapath 512 |
+| `dev/varka_surface_shards.py` 80-101 (+) | looks for jobs `Date surface` and `Gate`: none exist |
 
 **Compare (move):**
 
@@ -78,11 +80,14 @@ documents. Sites that compare or retry by CPU without naming one were found by r
 | `dev/varka_bench_regen.sh` 264 (+) | diffs against HEAD's file, whatever its CPU |
 | `benchmark.yml` pair summary, about 600-640 (+) | no committed baseline beside a verdict |
 | `dev/varka_accel_bench.py` `summarize` (+) | joins `--varka` files of any CPU |
+| `dev/varka_bench_sections.py` `splice` (+) | splices sections of any CPU into any file |
+| `dev/varka_kernel_history.py` 138-146 (+) | pools forks by vector bits (stays, 3.5) |
 
 **Documents that state the old rule (move):**
 
 - `skills/benchmarking.md`, "Start here" points 1, 2 and 4, and line 990.
 - `.agents/measurements.md` (dispatch paragraph) and `.agents/tools.md`.
+- `m9/PLAN.md` line 211 ("every number from the AMD EPYC 7763 ... until row 801").
 - 25 benchmark classes hold 53 lines of `-f expected-cpu="AMD EPYC 7763"` in their Javadoc.
 
 **Retry and merge (read, mostly unchanged):** `dev/varka_bench_cpu_retry.py` (20 hits) and
@@ -136,12 +141,21 @@ CLASSES = {
     "AMD EPYC 9V74": (("epyc9v74", "9v74"), 32),
     "AMD EPYC 9V45": (("epyc9v45", "9v45"), 64),
     "Neoverse-N2": (("arm",), 16),
+    "AMD Ryzen AI 9 HX PRO 370": (("laptop",), 64),
 }
-def cpu_class(model: str) -> str | None   # slug; an unlisted CPU is its own class by name;
-                                          # None for "" and "Unknown processor"
+def cpu_class(model: str) -> str | None   # slug; None for "" and "Unknown processor"
+def table_classes(text: str, path: str, provenance: str | None) -> dict[tuple, str | None]
 def file_names(stem: str, model: str, java_options: str) -> list[str]   # preferred first
 # CLI: slug MODEL | --selftest
 ```
+
+A listed model matches as a substring, so a tail such as `, 24 hardware threads` falls away.
+An unlisted name is cut at the first ` (` or `,`, loses a trailing `N-Core Processor`, is put in
+lower case, and each run of other characters becomes `-`. So `(R)` stays in and a comment goes.
+
+`table_classes` reads, in order: the line after a table's `... on Linux` line; the file's `cpu:`
+header; the provenance; the `-runner-<slug>` of a listed class in the file name. The last step
+covers old files with an empty `cpu:`.
 
 - **The pin stays as it is.** `expected-cpu` stays blank by default, and blank already runs on
   any CPU: the three x86 classes are accepted and a run is never refused or rerun. A model
@@ -152,23 +166,29 @@ def file_names(stem: str, model: str, java_options: str) -> list[str]   # prefer
   it apart, and refusing it would bring the retries back.
 - **The name comes from the machine, not the pin.** `varka_bench_sections.py` gets
   `place --cpu MODEL [--java-options=O] [--sections "a|b"] [FILE...]`, replacing
-  `restore --cpu-checked`. `benchmark.yml` calls it on every run of a class that starts with
-  `Varka` or has a runner file, with or without `sections`. The plain (laptop) file is put back.
-  Spark's own classes keep their plain names. For an unlisted CPU the width suffix comes from
-  `-XX:MaxVectorSize` alone.
-- **Provenance** is written for the placed name. Its `cpu:` line comes from the probe's `cpu`
-  output, with `/proc/cpuinfo` as the fallback, so Arm is not empty.
+  `restore --cpu-checked`. `benchmark.yml` calls it after every harness run, with or without
+  `sections`. `place` decides by results file, not by the class input, which is a glob
+  (`benchmark.yml` 293): a file whose name starts with `Varka`, or whose stem has a committed
+  runner file, is placed, and its plain (laptop) file is put back. Spark's own files keep their
+  plain names. For an unlisted CPU the width suffix comes from `-XX:MaxVectorSize` alone.
+- **One CPU string.** `--cpu` takes the probe's `cpu` output. When that is empty (the probe
+  failed), `place` reads `/proc/cpuinfo`, as provenance does, and fails if that is empty too.
+  Provenance writes the same string, so Arm is not empty.
+- **`splice` refuses two classes.** Each replaced section must have the class of the section it
+  replaces, and an appended one a class the old file already holds. So a mixed file can still be
+  refreshed section by section. An unknown class on either side is refused. This covers a hand
+  `splice` of an artifact and `varka_bench_regen.sh` line 215.
 
 ### 3.2 The diff refuses and dates
 
 ```python
 REFUSED = 3
-def row_classes(text: str, fallback: str | None) -> dict[tuple, str | None]
+def row_classes(text: str, path: str, provenance: str | None) -> dict[tuple, str | None]
 def baseline_age(old: Side, new: Side, master: str = "origin/master") -> list[str]
 ```
 
-- `row_classes` keys as `parse()` does. A table's CPU is the line after its `... on Linux` line.
-  Failing that, the file's `cpu:` header, then the sibling provenance (at `REV` for `--git`).
+- `row_classes` is `table_classes` (3.1) keyed as `parse()` is. The provenance is the sibling
+  (at `REV` for `--git`), or the one named by `--old-provenance` and `--new-provenance`.
 - If any matched row has two classes, or an unknown one, the tool prints each side's class and
   exits 3 without a table. `--table` does the same per arm file. `--within` compares rows of one
   table and is unchanged. `pair.py` compares one machine's files and is unchanged.
@@ -187,25 +207,42 @@ Does not apply: no emitted code changes.
 
 ### 3.4 Accelerator, surface and pair
 
-- **Accelerator:** the slug comes from the table (`runner-epyc7763`). Old long names stay.
-  Before any download, a step refuses a `--varka` or `--varka-haversine` file whose class is not
-  this runner's, so a wrong file costs a minute and not the run.
+- **Accelerator:** the slug comes from the table (`runner-epyc7763`). Old long names stay. The
+  `varka-results` and `varka-haversine-results` inputs take a benchmark class name, not a path.
+  The workflow derives this runner's own committed file of that class with `file_names`, so
+  any draw is kept. With no file of this class the summary says "no baseline of this class".
+  `summarize` still refuses a file of another class, for a hand call.
 - **Surface:** `require-datapath` defaults to `any`; 512 stays a choice. The class slug is
   appended to the results suffix, after any `label-suffix`. **Sharded runs are the exception to
   "not retried":** the merge refuses shards of two CPUs, so `varka_surface_shards.py` passes one
   `expected-cpu` to all shards, demands one when the datapath is `any`, and re-dispatches the
-  misses as it does today.
+  misses.
+- **The shard driver is broken today.** `measure_ran` looks for jobs `Date surface` and `Gate`;
+  the workflow has `Survey this runner`, `Build` and `Measure ... at ... rows`, so it returns
+  None for ever. A new name alone would count a pin miss as run. 801c rewrites it to read steps
+  of the `Measure` job: the gate step failed means a miss; the shard ran only if `Run the
+  surface` ended in success or failure; a settled run with neither is a miss.
 - **Pair summary:** prints the diff of the committed file of the runner's class against the last
-  head round, with its age, or "no baseline of this class". This is check 2 of item 112 as
-  written ("beside each verdict"). It does not change the verdict. On a fork's runs
-  `origin/master` is apache/spark's, so the job passes the vecbricks master it already fetches
-  to `baseline_age`.
+  head round, with the rows past the pair's threshold and the age, or "no baseline of this
+  class". This is check 2 of item 112 (`m10/SCOPE.md` 5718). It does not change the verdict.
+  Three things it needs:
+  - The step runs under `bash -e`, so it captures as `rc=0; out="$(...)" || rc=$?`. Exit 0
+    prints the table, 3 prints the refusal's text, anything else fails the step.
+  - The round files are `head-N.txt` with `head-N-provenance.txt`, not `-results.txt` siblings,
+    so the call names `--old-provenance` and `--new-provenance`.
+  - The resolve step fetches vecbricks master only when `base` is blank, and on a fork
+    `origin/master` is apache/spark's. It fetches it always, into `refs/remotes/varka/master`,
+    and the call passes `--master varka/master`.
 
 ### 3.5 What is deliberately unchanged, and why
 
 - `varka_datapath.sh`, `varka_bench_cpu_retry.py` and its workflow. They act only on an explicit
   pin. Item 152 closes because no default or documented dispatch pins, not because code moved.
 - No surface retry is added. The row's answer replaces item 153.
+- `varka_kernel_history.py` keeps pooling by vector bits, so 7763 and 9V74 shards are one case.
+  It counts which JIT mode each fork landed in, cut at 40 ns a row for a loop stuck past C1's
+  limit; it does not compare one CPU's time with another's. Both run `UseAVX=2` at 256 bits,
+  and keying by class would halve each case's forks. Its report already lists CPUs by shard.
 - Committed file names, the plans, and source comments that cite a 7763 measurement. They record
   what was measured.
 - `history-bits` (a vector width, not a class), `varka_regen_generated.sh`'s host check and
@@ -216,22 +253,20 @@ Does not apply: no emitted code changes.
 ### 3.6 Alternatives rejected
 
 - **A default pin of the three models.** A Xeon draw, which passes today with a blank pin,
-  would fail and be rerun an hour later by a watcher holding a runner. The pair, survey and gate
-  jobs would each need an exemption.
-- **Keep `--cpu-checked` and require a pin.** Three pins mean three dispatches per class and the
-  same retries, which the row removes.
-- **A directory per class** (`benchmarks/epyc9v45/`). It renames 267 files, breaks plan quotes
-  and the harness's fixed paths.
-- **A registry file of baselines.** The file names already are one.
-- **Scale numbers across classes.** No measurement supports a factor, and the row forbids the
-  comparison.
+  would fail and be rerun an hour later. The pair, survey and gate jobs would need exemptions.
+- **Keep `--cpu-checked` and require a pin.** Three pins mean the same retries.
+- **A directory per class** (`benchmarks/epyc9v45/`). It renames 267 files and breaks plan
+  quotes and the harness's fixed paths.
+- **A registry file of baselines, or scaling across classes.** The file names already are a
+  registry; no measurement supports a scale factor, and the row forbids the comparison.
 
 ## 4. Files
 
 | file | part | what |
 |---|---|---|
-| `dev/varka_cpu_class.py` (new), `.agents/tools.md` | A | the table, `file_names`, its bullet |
-| `dev/varka_bench_sections.py` | A | `place`; drops `RUNNERS` and `--cpu-checked` |
+| `dev/varka_cpu_class.py` (new), `.agents/tools.md` | A | the table, the reader, its bullet |
+| `dev/varka_bench_sections.py` | A | `place`, `splice` refusal; drops `RUNNERS` |
+| `skills/benchmarking.md` 40-42, `measurements.md` 48 | A | they describe `restore` |
 | `.github/workflows/benchmark.yml` | A, C | placing, provenance, input text; pair baseline |
 | `.github/workflows/build_and_test.yml` | A, B, C | self-tests in the list |
 | `dev/varka_bench_diff.py`, `varka_bench_regen.sh` | B | refusal, age, exit 3 |
@@ -239,6 +274,7 @@ Does not apply: no emitted code changes.
 | `varka-surface-benchmark.yml`, `varka_surface_shards.py` | C | datapath, suffix, pin |
 | `dev/varka_precommit.sh` | A | the new tool in the self-test loop |
 | `skills/benchmarking.md`, `.agents/*.md`, 25 benchmarks | D | the new rule |
+| `m9/PLAN.md` 211 | D | the sentence that waits for this row |
 
 ## 5. Tests, and what each is for
 
@@ -250,22 +286,24 @@ be seen to fail before the fix is trusted. All of them run in the `lint` job of 
 | `varka_cpu_class.py --selftest` | a lost class, a wrong width | 9V74 removed from the table |
 | coupling, same file | a default pin coming back | a default in a copy of the YAML |
 | `sections.py --selftest` | a run written to another class's file | 9V74 run, 7763 baseline only |
+| same | a splice of two classes | a 9V74 section into a 7763 file |
 | `diff.py --selftest` | a cross-class table; a missing age | 7763 against 9V45: exit 3 |
 | same | age warnings | two days apart; two merge bases |
 | regen's handling of 3 | every pair failing | stub diff exiting 3, then 1 |
 | `accel_bench.py selftest` | a Varka column from another CPU | a 9V45 file on a 7763 run |
 | `surface_shards.py --self-test` (new) | shards on mixed CPUs | `any` with no pin |
+| same, recorded job lists | a miss counted as run, or a run lost | gate miss; failed measure |
 
-The regen case needs its diff call in a small shell function, run by
-`varka_bench_regen.sh --selftest` against a stub. That is the smallest way to test it without
-sbt. `dev/varka_tools_lint.py` requires a `tools.md` bullet for a new tool and a working
-`--help`, so both are in part A.
+The regen case puts its diff call in a shell function, run by `--selftest` against a stub, with
+no sbt. `dev/varka_tools_lint.py` requires a `tools.md` bullet and a working `--help` for a new
+tool, so both are in part A.
 
-**The check against undoing.** The coupling test reads the three workflows and requires a blank
-`expected-cpu` default, the surface's `require-datapath` default `any`, a `place` call in
-`benchmark.yml`, and no tracked benchmark Javadoc or `skills/benchmarking.md` command with
-`expected-cpu="AMD EPYC` (the last from part D). The diff's self-test fails if the refusal is
-removed.
+**The check against undoing.** The coupling test reads the workflows and grows with the parts.
+801a requires a blank `expected-cpu` default in the three and a `place` call in `benchmark.yml`.
+801c adds the surface's `require-datapath` default `any` and the gate step's name that
+`measure_ran` reads. 801d adds that no benchmark Javadoc and no command in
+`skills/benchmarking.md` holds `expected-cpu="AMD EPYC`. The diff's self-test fails if the
+refusal is removed.
 
 **The row's "Done when"** needs real runs, which no self-test replaces. This is the lead's step.
 After part C the lead dispatches one small class with no pin until each of the three CPUs has
@@ -279,25 +317,21 @@ No kernel is measured. The counts below are what is checked.
 
 ### 6.1 Predictions, registered before the run
 
-1. All three classes are each drawn within 20 dispatches with no pin.
-2. None of those 20 is refused or rerun for its CPU.
+1. All three classes are each drawn within 54 dispatches with no pin. `HARDWARE.md` puts the
+   9V45 at one draw in eighteen: 20 dispatches would see it with about 68%, 54 with about 95%.
+2. None of those dispatches is refused or rerun for its CPU.
 3. The first pair run after part B passes its regen step and prints "not compared" for the
    committed laptop file.
 
 ## 7. Risks
 
 1. **Draws outside the three are kept.** The September survey in `HARDWARE.md` had 6 Xeons in
-   18 runners. A third of runs may land in a class with no baseline. The diff says so, and the
-   pair run does not care.
-2. **7763 and 9V74 are both AVX2** and may look interchangeable. They are two classes here; the
-   refusal keeps them apart.
-3. **Baselines thin out.** A class measured on a new CPU has no history. The pair run covers the
-   regression question; 2.2 states it.
-4. **Old habits keep retrying.** Commands that still pin 7763 keep working and keep rerunning.
-   Part D removes them from the tree; scripts in `~/varka-ops` (I saw six that name 7763) are
-   outside the repository and are the lead's to edit.
-5. **A table's CPU line is read by position.** A results file with another header would read as
-   unknown and be refused, which fails loudly.
+   18 runners, classes with no baseline. The diff says so, and the pair run does not care.
+2. **7763 and 9V74 are both AVX2** but two classes; the refusal keeps them apart.
+3. **Baselines thin out.** A new class has no history; the pair run covers it (2.2).
+4. **Old habits keep retrying.** Part D removes the pins from the tree; six scripts in
+   `~/varka-ops` that name 7763 are the lead's to edit.
+5. **A table's CPU line is read by position.** Another header reads as unknown and is refused.
 6. **`benchmark.yml` is hashed into the TPC-DS cache key**, so part A rebuilds that data once.
 
 ## 8. Sequencing
@@ -307,25 +341,18 @@ lines.
 
 | part | holds | lines | proved by |
 |---|---|---|---|
-| 801a | table, `place`, `benchmark.yml`, `tools.md` | 400 | the self-tests of A |
-| 801b | diff refusal and age, regen exit 3 | 300 | self-tests of B |
-| 801c | accelerator, surface, shards, pair summary | 250 | self-tests of C, then dispatches |
-| 801d | documents and the 53 Javadoc lines | 180 | `git grep`, quote check, Build |
+| 801a | table, `place`, `splice`, `benchmark.yml`, `tools.md` | 480 | the self-tests of A |
+| 801b | diff refusal and age, regen exit 3 | 280 | self-tests of B |
+| 801c | accelerator, surface, shard driver, pair summary | 350 | self-tests of C, then dispatches |
+| 801d | documents, `m9/PLAN.md` 211, the 53 Javadoc lines | 180 | `git grep`, quote check, Build |
 
-The self-test commands, all without a JVM:
+The commands, all without a JVM. Self-tests: `dev/varka_cpu_class.py`, `_bench_sections.py`,
+`_bench_diff.py`, `_bench_pair.py` and `_bench_cpu_retry.py` with `--selftest`;
+`varka_accel_bench.py selftest`; `_surface_shards.py`, `_bench_merge.py` and `_tools_lint.py`
+with `--self-test`; `varka_bench_regen.sh --selftest`. Also `dev/varka_tools_lint.py`.
 
-    python3 dev/varka_cpu_class.py --selftest
-    python3 dev/varka_tools_lint.py && python3 dev/varka_tools_lint.py --self-test
-    python3 dev/varka_bench_sections.py --selftest
-    python3 dev/varka_bench_diff.py --selftest
-    python3 dev/varka_bench_pair.py --selftest
-    python3 dev/varka_bench_cpu_retry.py --selftest
-    python3 dev/varka_accel_bench.py selftest
-    python3 dev/varka_surface_shards.py --self-test
-    python3 dev/varka_bench_merge.py --self-test
-    dev/varka_bench_regen.sh --selftest
-
-801a must change the workflow and `sections.py` together, since the flag changes. 801b must change
+801a must change the workflow, `sections.py` and the two documents' lines together, since the
+command changes. 801b must change
 the diff and regen together (section 2). 801d ends with
 `git grep -c 'expected-cpu="AMD EPYC 7763"' -- 'sql/*Benchmark.java'` printing nothing.
 
@@ -348,22 +375,25 @@ commits that touch these workflows or scripts; whether they are live was not che
 150); today's share of each CPU in the pool, so 9V74 exposing no AVX-512 rests on `HARDWARE.md`'s
 September runs; retry chains or runs in flight; open pull requests on these files.
 
-### 8.1 Open questions, each with a recommendation
+### 8.1 Decisions already made
+
+- **Surface datapath default is `any`.** The row says the surface workflow accepts the three;
+  512 admits only the 9V45. A 512-bit claim asks for 512.
+- **The pair summary prints the same-class baseline.** Item 112 check 2 asks for it
+  (`m10/SCOPE.md` 5718) and the row names that check.
+- **No 7763 pin is usual after this row.** `m9/PLAN.md` 211 requires the 7763 only until row 801
+  makes the other classes comparable within their own class. A claim against a stored number
+  compares within its class; otherwise use a pair run.
+
+### 8.2 Open questions, each with a recommendation
 
 1. **Keep Xeon draws, or refuse them?** The row names three classes and does not say what a
-   fourth does. *Recommend:* keep, under its own class, as above. Refusing costs a rerun an hour
-   later on up to a third of runs, with a watcher holding a runner.
-2. **Surface default datapath `any`?** The row says accept the three; 512 admits only the 9V45.
-   *Recommend:* yes, `any`; ask for 512 where a 512-bit claim is made.
-3. **The retry watcher: keep or delete?** *Recommend:* keep, unchanged. It fires rarely. Deleting
-   it is about 900 lines, its own pull request, and `varka_matrix_stragglers.py` imports its
-   `Api`.
-4. **Pair summary beside the verdict?** The row's "Done when" does not ask for it; item 112 does.
-   *Recommend:* build it in 801c (about 25 lines) and leave item 112's other checks.
-5. **Backfill 9V74 and 9V45 baselines for the 26 classes?** *Recommend:* no. Add one when a class
+   fourth does. *Recommend:* keep, under its own class. Refusing costs a rerun an hour later on
+   up to a third of runs, with a watcher holding a runner.
+2. **The retry watcher: keep or delete?** *Recommend:* keep, unchanged. It fires only on an
+   explicit pin. Deleting it is about 900 lines, its own pull request, and
+   `varka_matrix_stragglers.py` imports its `Api`.
+3. **Backfill 9V74 and 9V45 baselines for the 26 classes?** *Recommend:* no. Add one when a class
    is next measured for another reason.
-6. **Should an explicit `expected-cpu="AMD EPYC 7763"` remain usual for before/after claims
-   against the old files?** *Recommend:* only where a claim is against a committed 7763 number;
-   otherwise use a pair run.
 
 ## 9. Outcome
