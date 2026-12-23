@@ -1,10 +1,5 @@
 # One engine, every number
 
-*DRAFT, 19 December 2026, for the owner's edit. Census numbers are read from master at the
-commit named in the closing section and move until the census freeze. Text in square brackets
-beginning `OWED` is a number or a link this draft does not have yet; each stays where it
-stands until it is filled or cut.*
-
 Stock Spark 4.3.0 counts the rows of a hundred-million-row table where `x*x + y*y < 1`, the heart
 of a Monte Carlo estimate of pi, in 2,066 milliseconds on one core. Varka counts them in 235. The
 answer is the same row count, 78,542,650, to the last digit. That is 8.8 times faster by the clock
@@ -130,7 +125,9 @@ the 9V45 than on the 7763 because stock Spark's own call is faster there: `exp` 
 on the 9V45 against 5,096 on the 7763, Varka 1,095 against 1,337. Ports of those exist behind
 flags, each held bit for bit to fdlibm's reference (`StrictMath`) over millions of inputs; a port
 becomes the default only where it answers Spark's bits on the host and is measured faster. That
-story is in the posts on [the math on the host](POST_MATH_HOST.md) and [AVX-512](POST_AVX512.md).
+story is in the posts on
+[the math on the host](https://vecbricks.github.io/your-sin-depends-on-your-jdk/) and
+[AVX-512](https://vecbricks.github.io/eight-lanes-at-once/).
 
 The floating casts show the same pattern against the row path of the same build: `INT` to
 `DOUBLE` is 5 times faster, `DOUBLE` to `FLOAT` 6, `DOUBLE` to `INT` under legacy mode 6 and under
@@ -149,7 +146,7 @@ piece of work named. Every reason is in the support table, generated from the sa
 reader can look up any function and type and see whether it fuses and, if not, why.
 
 The haversine distance, a query that mixes most of the families above, has its own post:
-[Faster Spark math with the same answers](POST_HAVERSINE.md).
+[Faster Spark math with the same answers](https://vecbricks.github.io/faster-spark-math-same-answers/).
 
 ## How these were measured
 
