@@ -1232,24 +1232,28 @@ parts in flight conflict there, and the second one merges `main` and keeps both 
 Nothing of this row is created or published before these. Each later part names the items it
 needs. The owner answered most of them on 27 November 2026; the last column has his answer.
 
-**The start is not given.** On starting the library beside milestone 8 the owner said:
+**The start was given on 23 December 2026,** after milestone 8 closed: the owner's "Let's do that as
+we did for jegg and vfdlibm", and on the same day "sgtm" to items 2a, 3, 8 and 10 as recommended,
+and to one local `mvn verify` before the founding push. L1 is on `main` as `c65ef8dc75f`, its `CI`
+run 51282535833 green on all four rows. *Before that:* **The start was not given.**
+On starting the library beside milestone 8 the owner said:
 "let's finish the milestone 8 first of all". So nothing of this row starts, and the
 repository is not created, before milestone 8 closes and the owner says go. The lead asks
 him again before item 1; the other answers below hold from then.
 
 | # | what the owner does or approves | recommended | needed by | the owner, 27 November 2026 |
 | ---: | :--- | :--- | :--- | :--- |
-| 1 | The word that row 679 starts (`m9/PLAN.md` decision 18; section 4 puts "the library's start (row 679)" in wave 0) | start it beside milestone 8 | L1 | **decided: not yet.** After milestone 8 closes, on his word; the lead confirms first |
-| 2 | Create the repository `vecbricks/vechrono`: public, default branch `main`, issues on, Actions on, the labels `nightly-failure` and `nightly-fault-test`, and no branch rule yet | as written | L1 | **decided: yes,** once item 1 is given |
-| 2a | After L1's first `CI` run is green: on `main`, the rule that a change needs a pull request whose four checks are green: `build (x86 as drawn)`, `build (x86 as AVX2)`, `build (x86 128 bits)`, `build (Arm 128 bits)`. A check can be required only after it has run once, and the rule would block item 5's push | the owner sets it once L1 is green; L7 adds `alloc (x86 as drawn)` and `alloc (x86 as AVX2)` to the list | L2 | open |
-| 3 | The licence: Apache-2.0, with `LICENSE` copied from vfdlibm, and a `NOTICE` of three lines (`vechrono`, `Copyright 2026 the vecbricks contributors`, `Licensed under the Apache License, Version 2.0 (see LICENSE).`). No third-party notice: the library ports no code and ships no zone data. And the licence rule of 5.1 | as written | L1 | the licence and the notice: open. The rule: **decided,** a builder does not open OpenJDK's sources |
+| 1 | The word that row 679 starts (`m9/PLAN.md` decision 18; section 4 puts "the library's start (row 679)" in wave 0) | start it beside milestone 8 | L1 | **Given, 23 December 2026:** "Let's do that as we did for jegg and vfdlibm", after milestone 8 closed |
+| 2 | Create the repository `vecbricks/vechrono`: public, default branch `main`, issues on, Actions on, the labels `nightly-failure` and `nightly-fault-test`, and no branch rule yet | as written | L1 | **decided: yes;** created 23 December 2026 as written |
+| 2a | After L1's first `CI` run is green: on `main`, the rule that a change needs a pull request whose four checks are green: `build (x86 as drawn)`, `build (x86 as AVX2)`, `build (x86 128 bits)`, `build (Arm 128 bits)`. A check can be required only after it has run once, and the rule would block item 5's push | the owner sets it once L1 is green; L7 adds `alloc (x86 as drawn)` and `alloc (x86 as AVX2)` to the list | L2 | **agreed, 23 December 2026: the owner sets the rule,** L1's `CI` run 51282535833 being green; **not set yet** (no rule on `main` that day), and L2's pull request waits for it |
+| 3 | The licence: Apache-2.0, with `LICENSE` copied from vfdlibm, and a `NOTICE` of three lines (`vechrono`, `Copyright 2026 the vecbricks contributors`, `Licensed under the Apache License, Version 2.0 (see LICENSE).`). No third-party notice: the library ports no code and ships no zone data. And the licence rule of 5.1 | as written | L1 | **decided, 23 December 2026: as written** (the licence and the notice; the rule was decided earlier) |
 | 4 | The coordinates `io.github.vecbricks:vechrono`, the Java package and the module name `io.github.vecbricks.vechrono`. The namespace is verified at the Central portal already (vfdlibm's `AGENTS.md`, "Releases": "The same setup serves jegg's releases") | as written | L1, L19 | **decided: yes** |
 | 5 | The first commit goes straight to `main`, as vfdlibm's did (fact 12): an empty repository has no branch to open a pull request against. The lead prepares it locally and pushes it | the lead pushes | L1 | **decided: yes** |
 | 6 | Signing and publishing: after L19's pull request has merged, the owner tags its merge commit `v0.1.0`, pushes the tag, runs `mvn -B -Prelease clean deploy` on the tag with his GPG key and his `central` token in `~/.m2/settings.xml`, and publishes the deployment in the portal. No secret is stored in the repository and no workflow uploads | the owner, on his machine | L19 | open; it is his own step |
 | 7 | Dispatches of `benchmark.yml` in the new repository on the AMD EPYC 7763 and on the Intel Xeon Platinum 8573C | a standing approval for the lead | L17 | **decided: yes,** a standing approval |
-| 8 | Dependabot for the workflows' actions and the Maven plugins | yes, with vfdlibm's `.github/dependabot.yml` | L1 | open |
+| 8 | Dependabot for the workflows' actions and the Maven plugins | yes, with vfdlibm's `.github/dependabot.yml` | L1 | **decided, 23 December 2026: yes,** with vfdlibm's file and the prefix `[VECHRONO] ` |
 | 9 | Dispatches of `nightly.yml`: the two that test it in L16, and a replay of a failed night | a standing approval for the lead | L16 | **decided: yes,** a standing approval |
-| 10 | Pushes of part branches and the opening of pull requests in `vecbricks/vechrono` | a standing approval for the lead, each after its review; a merge stays the owner's | L2 to L19 | open |
+| 10 | Pushes of part branches and the opening of pull requests in `vecbricks/vechrono` | a standing approval for the lead, each after its review; a merge stays the owner's | L2 to L19 | **decided, 23 December 2026: a standing approval,** each push and pull request after its review; a merge stays the owner's |
 | 11 | Whether the five parts of 5.6 are built in this row (the owner's decision 6 of 10.4) | no: a later row | 5.6 | **decided: a later row;** the every-zone sweep stays |
 
 **Done when** the owner has given item 1 and answered items 2a, 3, 8 and 10. Item 6 waits
