@@ -15,16 +15,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# push-no-ci.sh <worktree> <branch>: push a gated, reviewed head to the fork WITHOUT CI: refuse a
-# head without a pre-pr.sh stamp or a covering high review, push, then for a minute cancel every
+# push-no-ci.sh <worktree> <branch>: push a reviewed head to the fork WITHOUT CI: refuse a dirty
+# worktree and a head no recorded high review covers, push, then for a minute cancel every
 # run on the branch that is not completed, the ones the push started included.
 set -u
 . "$(dirname "$0")/common.sh"
 [ $# -ge 2 ] || { echo "usage: push-no-ci.sh <worktree> <branch>"; exit 2; }
 ops_fork
-W=$(ops_worktree "$1"); b=$2; n=$(basename "$W")
-[ "$(cat "$OPS/stamps/$n" 2>/dev/null)" = "$(git -C "$W" rev-parse HEAD)" ] \
-  || { echo "$b: no pre-pr.sh pass on this head, not pushed"; exit 1; }
+W=$(ops_worktree "$1"); b=$2
+[ -z "$(git -C "$W" status --porcelain --untracked-files=no)" ] \
+  || { echo "$b: worktree dirty, not pushed"; exit 1; }
 "$OPS_DIR/review-covers.sh" "$W" || { echo "$b: not pushed"; exit 1; }
 out=$(git -C "$W" push "$FORK_REMOTE" HEAD:"$b" 2>&1); rc=$?
 echo "$out" | tail -1

@@ -8,8 +8,9 @@ arguments.
 
 ## The flow
 
-1. **Gate.** CI is the gate, and `AGENTS.md` ("CI is the gate, not the laptop") says what a push
-   needs locally. `pre-pr-slot.sh <worktree>` runs `pre-pr.sh`, by default a smoke test of a few
+1. **Gate.** CI is the gate, and a push needs no local one: `AGENTS.md` ("CI is the gate, not the
+   laptop") has the rule. When CI cannot run or the owner asks for a local check,
+   `pre-pr-slot.sh <worktree>` runs `pre-pr.sh`, by default a smoke test of a few
    minutes (the owner, 28 November 2026: "it should be a smoke test and run only affected test
    suites. It must not repeat entire CI."): merge `origin/master`, the push check's R1 text
    check, `dev/varka_push_check.py --no-jvm` (its findings, the pre-commit rules over the
@@ -41,11 +42,11 @@ arguments.
    (`smoke`, `full`, `merge-only` or `tree-equal:<sha>`), to that file's `.history`.
 2. **Review.** `/code-review high` on the branch, however small the diff, one triaged fix
    round, then `mark-reviewed.sh <worktree> high [findings-file]`, which stamps the reviewed
-   HEAD. A fix commit makes the gate's stamp stale, so gate again after it.
+   HEAD.
 3. **Push.** `open-pr.sh` for a new pull request, `push-ci.sh` for a fix push with CI, and
-   `push-no-ci.sh` for a push whose CI is not wanted yet. All three refuse a head without both
-   stamps. `review-covers.sh` decides whether the review still covers HEAD: only merges and the
-   gate's "Regenerate the generated files" commits may follow the reviewed commit.
+   `push-no-ci.sh` for a push whose CI is not wanted yet. All three refuse a dirty worktree
+   and a head no review covers. `review-covers.sh` decides whether the review still covers HEAD:
+   only merges and "Regenerate the generated files" commits may follow the reviewed commit.
 4. **Matrix.** `push-ci.sh` calls `start-waiter.sh`, which starts `matrix-after-build-link.sh`:
    it waits for the Build, dispatches the option matrix, and `matrix-link.sh` posts the matrix
    run's link on the pull request and keeps its state current. After `open-pr.sh`, start the
@@ -206,8 +207,8 @@ dev/varka_ops/start-waiter.sh 1700 <build-run-id> varka-123-foo
   fails there; fix the line or the code, commit, and gate again.
 - `skip recheck: not rerun, their options are gone`: deleted lines of an option the branch
   removed; nothing to do.
-- `no pre-pr.sh pass on <sha>` or `review-covers: commits after the reviewed ...`: the head moved
-  after a stamp; gate again, or review again for a non-merge commit.
+- `review-covers: commits after the reviewed ...`: a commit that is not a merge followed the
+  review; review again.
 - `matrix-after-build-link.sh` writes `build ... failed=[...], no matrix` to its log when the
-  Build fails: fix, gate, and `push-ci.sh` again. `watch-infra.sh` prints `REAL #<pr>` for a
+  Build fails: fix, review, and `push-ci.sh` again. `watch-infra.sh` prints `REAL #<pr>` for a
   failure it does not rerun: read the run's annotations.

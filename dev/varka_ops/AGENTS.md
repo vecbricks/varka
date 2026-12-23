@@ -5,19 +5,22 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
 
 ## Rules the tools enforce, and why
 
-- **CI is the gate, not the laptop** (the owner, 25 November 2026): the Build and the option
-  matrix verify a push. Locally: `/code-review high` and `pre-pr-slot.sh <worktree>`, a smoke
-  test of the branch's own suites whose stamp the push scripts ask for (the owner, 28 November
-  2026: "It must not repeat entire CI."; its steps are in `README.md`). Start it with
-  `dev/varka_bg.sh` and poll it in short calls (`sql/varka/AGENTS.md`, "Processes"), from your
-  own worktree. When CI reports a generated file stale, run
-  `dev/varka_regen_generated.sh --all`. `--full`, the full gate, is for when CI cannot run or
-  the owner asks.
+- **CI is the gate, not the laptop** (the owner, 25 November and 17 December 2026): the Build and
+  the option matrix verify a push. A push needs a clean worktree and a recorded
+  `/code-review high`, and no compile, suite, regeneration or `pre-pr-slot.sh` run on the laptop
+  first: heavy JVMs queue there one at a time, while CI runs many jobs at once. Since nothing
+  compiled the change, reread each changed file for syntax, imports and types before the push. A
+  red run is a normal fix round.
+- **The laptop does what CI cannot:** diagnosing a red run, and `dev/varka_regen_generated.sh
+  --all` when CI reports a generated file stale. `pre-pr-slot.sh <worktree>`, the smoke test, and
+  its `--full` gate are for when CI cannot run or the owner asks. Start either with
+  `dev/varka_bg.sh` and poll it in short calls (`sql/varka/AGENTS.md`, "Processes"), from your own
+  worktree.
 - **Review once, then stamp.** `/code-review high` with the branch name, one triaged fix round,
   then `mark-reviewed.sh` on that round's head. Never skip it for a small diff, nor review to
   zero findings.
-- **Never `git push` by hand.** Use `open-pr.sh`, `push-ci.sh` or `push-no-ci.sh`; they check
-  both stamps and push to the fork remote only.
+- **Never `git push` by hand.** Use `open-pr.sh`, `push-ci.sh` or `push-no-ci.sh`; they refuse
+  a dirty worktree and a head no review covers, and push to the fork remote only.
 - **Two full gates at a time.** `PRE_PR_SLOTS` is 2 and the width audit's probes get 2400 s
   (`PRE_PR_WIDTH_AUDIT_TIMEOUT`); do not raise either without a trial. `PRE_PR_EXCLUSIVE=1` runs
   a gate alone. A smoke test and a light full gate take no slot (`README.md`).
@@ -38,15 +41,13 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
 
 ## Opening or fixing a pull request
 
-1. Commit; the worktree must be clean.
-2. `pre-pr-slot.sh <worktree>`: the smoke test of "CI is the gate" above, which stamps HEAD.
-3. On a failure, read its log, fix, commit, go to 2.
-4. `/code-review high` on the branch, one fix round, then step 2 again if it committed.
-5. `mark-reviewed.sh <worktree> high <findings-file>`.
-6. New PR: `open-pr.sh` with an absolute body path whose body records the review; then
+1. Commit, then `git fetch origin` and merge `origin/master`; the worktree must be clean.
+2. `/code-review high` on the branch, one fix round, committed.
+3. `mark-reviewed.sh <worktree> high <findings-file>`.
+4. New PR: `open-pr.sh` with an absolute body path whose body records the review; then
    `start-waiter.sh` with the Build's run id. Fix: `push-ci.sh <worktree> <branch> <pr>`.
 
-## Traps seen on 22-23 November 2026
+## Traps
 
 - **The wrong remote.** A push to `origin` reaches the shared repository. The scripts push to
   `VARKA_FORK_REMOTE` only.
@@ -54,8 +55,7 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
   first, but pass an absolute path anyway.
 - **zsh does not split an unquoted variable.** The agent shell is zsh: `for x in $list` runs
   once. Run multi-word loops under `bash -c` or in a script.
-- **Merged master commits counted as fixes.** `review-covers.sh` read master's commits as work
-  after the review until it took `--first-parent`; a stale review after a merge means a real
-  commit followed it.
+- **A stale review after a merge means a real commit followed it.** `review-covers.sh` reads
+  first-parent commits only, so the commits a merge of master brings in do not void a review.
 - **Duplicate waiters.** Two gates for one worktree, or two matrix waiters for one PR, fight
   over the same files; the worktree lock and the pid file stop the second.

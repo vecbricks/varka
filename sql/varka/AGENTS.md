@@ -8,8 +8,8 @@ To find where something lives (a directory, a class, a generated file, a tool, a
 reason) or which class does which step of a query: read `MAP.md` in this directory.
 
 **Read and run from `origin/master`, not the main checkout.** The main checkout's `master` can be
-far behind: on 28 November 2026 it was 56 commits behind, and the builder of part 332c read stale
-docs and ran a stale gate. So `git fetch origin` first; read the docs as of `origin/master`
+far behind, and a builder that works from it reads stale docs and runs stale scripts. So
+`git fetch origin` first; read the docs as of `origin/master`
 (`git show origin/master:<path>`) or in your worktree; and run the `dev/varka_*` and
 `dev/varka_ops/*` scripts from your own worktree. The one exception, `dev/varka_task_new.sh`,
 makes the worktree: run origin/master's copy from the main checkout, `git show
@@ -183,7 +183,7 @@ was deferred and what has to be true before it starts:
   (`plans/m<n>/VARKA-<id>.md`), under "What is deliberately unchanged" or its outcome.
 * **Work with no owner yet - the "we should really..." kind** goes in the **debt register** of
   the milestone in flight, which `plans/README.md` names (`plans/m2/PLAN.md` section 8 is the
-  worked example, written during the task-11 audit). One bullet per debt: what it
+  worked example, written during the VARKA-11 audit). One bullet per debt: what it
   is, why it is a debt, and what closing it would take. A debt with a measurement
   attached is worth ten with an adjective.
 * **Work for later milestones** goes in the furthest-out scope document -
@@ -221,15 +221,15 @@ loads, benchmarks. So:
 
 * **Never kill by name pattern** - no `pkill`, `killall`, `kill $(pgrep ...)` or
   `pgrep ... | xargs kill`. A pattern matches whole command lines, and every JVM's flags hold
-  common words: on 13 October 2026 `pkill -f` with a pattern holding `error` stopped three test
-  JVMs of other worktrees an hour into their runs. Kill only a PID recorded when the process
+  common words: a `pkill -f` whose pattern holds `error` stops other worktrees' test JVMs an hour
+  into their runs. Kill only a PID recorded when the process
   started (`pid=$!` right after `&`), and a `setsid` job by its group (`kill -- -"$pid"`).
 * **Start every long command with `dev/varka_bg.sh` and poll it in short calls** (sbt,
   `dev/varka_regen_generated.sh`, `pre-pr-slot.sh`; anything that may pass two minutes). The agent
   tool moves a call that runs past about 180 s into the background whatever its timeout, and its
-  notices and the lead's messages reach an agent only between turns: the builder of part 332c
-  stalled twice so, about 30 minutes, on 28 November 2026, and the builder of part 347a hit the
-  same on 29 November. So, from your worktree's root (the job runs there, with your variables):
+  notices and the lead's messages reach an agent only between turns, so a builder that
+  waits on a notice stalls (about 30 minutes in the cases seen). So, from your worktree's root (the
+  job runs there, with your variables):
 
       dev/varka_bg.sh start gate -- dev/varka_ops/pre-pr-slot.sh /home/max/proj/<your-worktree>
       dev/varka_bg.sh wait gate 100
@@ -253,9 +253,9 @@ loads, benchmarks. So:
 * **Write only inside your own worktree and scratch area.** Another agent's worktree, the main
   checkout and other agents' `target/` directories are theirs.
 * **Name the files you will edit** in your first progress message. Two tasks that both edit one
-  file run one after the other, not side by side: on 13 October 2026 two agents edited
-  `VarkaKernelChecks` at once, and the second to merge had to rebuild the first's changes inside
-  its own. Whoever launches agents in parallel lists, in each brief, the files that agent owns.
+  file run one after the other, not side by side: when two agents edit one file
+  at once, the second to merge has to rebuild the first's changes inside its own. Whoever launches
+  agents in parallel lists, in each brief, the files that agent owns.
 * **At most two builders that start JVMs run on one machine at a time.** Their sbt runs queue on the
   one heavy lock (`.agents/tools.md`, "The heavy lock"), and the gates run two at a time
   (`PRE_PR_SLOTS`, `dev/varka_ops/AGENTS.md`), so a third builder only waits: on 28 November 2026

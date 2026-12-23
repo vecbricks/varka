@@ -9,8 +9,9 @@ A build sheet is the section "Build sheet (11 November 2026)" at the end of a ro
 apply to it in full, and the sheet adds only what is the row's own. Where a sheet and this file
 disagree, stop and report; do not pick one. A sheet that does not say "Follow BUILD_SHEETS.md"
 is of the later form (`plans/README.md`, "A part's build sheet"; rows 332, 346 and 356 to 358,
-for example): its builder runs to `pre-pr-slot.sh` and opens its own pull request (`ADDING_AN_EXPRESSION.md`, "Closing a
-row"), its plain sbt runs still under the heavy lock (`sql/varka/AGENTS.md`).
+for example): its builder reviews its branch and opens its own pull request
+(`ADDING_AN_EXPRESSION.md`, "Closing a row"), its plain sbt runs still under the heavy lock
+(`sql/varka/AGENTS.md`).
 
 ## 1. Before the first command
 
@@ -135,7 +136,9 @@ step 6 is the commit, and steps 7 to 9 follow it in this order:
    branch's commits, prints the size count and runs the suites the diff implies, and must exit 0.
    A change it asks for is one more commit; then run it again.
 8. Steps 8 and 9 are for a sheet of the later form (the top of this file); an earlier form's
-   builder stops at step 7. `dev/varka_ops/pre-pr-slot.sh <worktree>`, started with
+   builder stops at step 7. Step 8 is for when CI cannot run or the owner asks
+   (`dev/varka_ops/AGENTS.md`, "CI is the gate, not the laptop"); otherwise merge `origin/master`
+   and go to step 9. `dev/varka_ops/pre-pr-slot.sh <worktree>`, started with
    `dev/varka_bg.sh` (`dev/varka_ops/AGENTS.md`). It merges `origin/master` first. After its
    merge, run the push check once more: R3 may ask for one more
    `dev/varka_regen_generated.sh --all` (section 5). Commit its files under a subject that
@@ -143,7 +146,7 @@ step 6 is the commit, and steps 7 to 9 follow it in this order:
    (`dev/varka_ops/review-covers.sh`), and gate again.
 9. `/code-review high` naming the worktree's path, the branch and its base (`origin/master`):
    run bare from another directory it reviews the main checkout (part 357b1's first review
-   reviewed nothing). One triaged fix round, committed and gated again, then
+   reviewed nothing). One triaged fix round, committed, then
    `~/varka-ops/mark-reviewed.sh <worktree-dir> high "<summary>"` on that head
    (`sql/varka/.agents/review.md`).
 

@@ -15,18 +15,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# push-ci.sh <worktree> <branch> <pr>: push a gated, reviewed head to the fork WITH CI, then arm
-# the matrix waiter (start-waiter.sh) on the Build the push starts. Refuses a head without a
-# pre-pr.sh stamp or without a recorded high review covering it (review-covers.sh). The only way a
-# fix push goes out (22 Nov 2026).
+# push-ci.sh <worktree> <branch> <pr>: push a reviewed head to the fork WITH CI, then arm the
+# matrix waiter (start-waiter.sh) on the Build the push starts. Refuses a dirty worktree and a head
+# no recorded high review covers (review-covers.sh). It asks for no local gate: CI verifies the
+# push (AGENTS.md). The only way a fix push goes out.
 set -u
 . "$(dirname "$0")/common.sh"
 [ $# -ge 3 ] || { echo "usage: push-ci.sh <worktree> <branch> <pr>"; exit 2; }
 ops_fork
-W=$(ops_worktree "$1"); b=$2; pr=$3; n=$(basename "$W")
+W=$(ops_worktree "$1"); b=$2; pr=$3
 h=$(git -C "$W" rev-parse HEAD) || exit 1
-[ "$(cat "$OPS/stamps/$n" 2>/dev/null)" = "$h" ] \
-  || { echo "$b: no pre-pr.sh pass on ${h:0:11}, not pushed"; exit 1; }
+[ -z "$(git -C "$W" status --porcelain --untracked-files=no)" ] \
+  || { echo "$b: worktree dirty, not pushed"; exit 1; }
 "$OPS_DIR/review-covers.sh" "$W" || { echo "$b: not pushed"; exit 1; }
 out=$(git -C "$W" push -q "$FORK_REMOTE" HEAD:"$b" 2>&1) \
   || { echo "$out" | tail -1; echo "$b: push failed, not pushed"; exit 1; }
