@@ -449,7 +449,7 @@ A ScalaTest run passes with `failed 0` and no `*** FAILED ***`; a JUnit class pr
     grep -c 'val VARKA_WARMUP_ENABLED = buildConf("spark.sql.codegen.varka.warmup.enabled")' $S    # 1
     grep -c 'def varkaWarmupEnabled: Boolean = getConf(VARKA_WARMUP_ENABLED)' $S                   # 1
     grep -c 'public final class VarkaMemoryViolation extends RuntimeException' $V/VarkaMemoryViolation.java   # 1
-    grep -c 'public static boolean leastAndGreatest(' $V/LongRangeOps.java                         # 1 (row 683)
+    grep -c 'public static boolean leastAndGreatest(' $V/LongRangeOps.java                         # 2 (row 683)
     grep -rl 'LongRangeOps.leastAndGreatest(' sql/core/src/main | wc -l                            # 1 (rows 682, 685)
     SITE=$(grep -rl 'LongRangeOps.leastAndGreatest(' sql/core/src/main); echo "$SITE"; grep -c 'LongRangeOps.leastAndGreatest(' "$SITE"   # one path, then 1
     ls $C/VarkaZoneCompiler.java $XS/VarkaTimestampZoneQuerySuite.scala | wc -l                    # 2 (row 657)
