@@ -1,0 +1,30 @@
+================================================================================================
+the least and greatest live value of a long column
+================================================================================================
+
+lanes of 64 bits: 2; nulls skipped with no mask by default: true
+checked: every arm's range equals the scalar loop's, no nulls, 4096 rows a call
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+no nulls, 4096 rows a call:                        Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------
+a scalar loop (the control)                                   84             84           0       1604.6           0.6       1.0X
+LongRangeOps.leastAndGreatest                                 94             94           0       1434.1           0.7       0.9X
+two pairs of accumulators (this benchmark's loop)             53             53           1       2541.2           0.4       1.6X
+
+bytes allocated by one call, no nulls, 4096 rows a call, a scalar loop (the control): 0
+bytes allocated by one call, no nulls, 4096 rows a call, LongRangeOps.leastAndGreatest: 0
+bytes allocated by one call, no nulls, 4096 rows a call, two pairs of accumulators (this benchmark's loop): 0
+checked: every arm's range equals the scalar loop's, one row in ten null, 4096 rows a call
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+one row in ten null, 4096 rows a call:    Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+a scalar loop (the control)                         161            162           1        833.9           1.2       1.0X
+nulls skipped with a mask                          4227           4251          31         31.8          31.5       0.0X
+nulls skipped with no mask                          398            401           3        336.9           3.0       0.4X
+
+bytes allocated by one call, one row in ten null, 4096 rows a call, a scalar loop (the control): 0
+bytes allocated by one call, one row in ten null, 4096 rows a call, nulls skipped with a mask: 474080
+bytes allocated by one call, one row in ten null, 4096 rows a call, nulls skipped with no mask: 80
+
