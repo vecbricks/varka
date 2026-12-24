@@ -108,7 +108,7 @@ class VarkaDecimalLoadEndToEndSuite extends QueryTest with VarkaSharedSessions {
     for (slot <- bad; row <- Seq(0, Rows / 2, Rows - 1)) {
       val planted = column(nulls = false).updated(row, Some(slot))
       val (vanilla, varka, _) = bothAnswers(DecimalBatchPlan(planted, 128, Scale))
-      // Spark names the condition with a sub-class (`.WITHOUT_SUGGESTION`); Varka's must equal it.
+      // Spark names the condition with a sub-class (`.WITH_ROUND_ATTEMPT`); Varka's must equal it.
       assert(vanilla.startsWith("NUMERIC_VALUE_OUT_OF_RANGE"), s"$slot at row $row: $vanilla")
       assert(varka === vanilla, s"$slot at row $row")
       // Under a null the slot's bytes stay, and neither reader reads them.

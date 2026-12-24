@@ -217,9 +217,9 @@ public final class VarkaIntervalCompiler {
       // rather than a widening of it, because int arithmetic is an int-typed concept and a
       // widened gate is how an interval reaches a position that reads it as a day count. Every
       // one of them is checked in every evaluation mode - Spark computes them with `addExact`,
-      // `subtractExact`, `negateExact` and `multiplyExact`, and there is no `LEGACY` or `try_`
-      // spelling for an interval - so the mode is `FAIL` and the bound is the only thing that
-      // takes the check off.
+      // `subtractExact`, `negateExact` and `multiplyExact` - so the mode is `FAIL` and the bound is
+      // the only thing that takes the check off. The TRY mode never arrives here
+      // (`VarkaNodeCompiler.nullsOnError`).
       case Add a when a.dataType() instanceof YearMonthIntervalType ->
           () -> intervalArith(IntOp.ADD, a.left(), a.right(), a, inputs, literals, sink);
       case Subtract s when s.dataType() instanceof YearMonthIntervalType ->
@@ -800,10 +800,9 @@ public final class VarkaIntervalCompiler {
   /**
    * The shared body of the binary interval arms. Spark computes {@code ym + ym} and
    * {@code ym - ym} with {@code IntervalMathUtils.addExact}/{@code subtractExact}, which throw in
-   * every evaluation mode - there is no {@code LEGACY} wrapping form for an interval and no
-   * {@code try_} spelling - so the declared mode is {@code FAIL} unconditionally rather than read
-   * off {@code evalMode}, and {@code arithOver}'s bound is the only thing that takes the check
-   * off.
+   * every evaluation mode but TRY, which {@code VarkaNodeCompiler.nullsOnError} declines. So the
+   * declared mode is {@code FAIL} rather than read off {@code evalMode}, and {@code arithOver}'s
+   * bound is the only thing that takes the check off.
    */
   private static Optional<VarkaVectorIR> intervalArith(
       IntOp op,

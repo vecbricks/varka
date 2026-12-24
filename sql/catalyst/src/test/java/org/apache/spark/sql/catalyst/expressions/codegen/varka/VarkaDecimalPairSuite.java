@@ -852,11 +852,11 @@ public final class VarkaDecimalPairSuite {
     String narrow = decline("CAST(a AS DECIMAL(18, 0)) > 0", new DecimalType(20, 5), t);
     assertTrue(narrow.contains("rows 350, 359 and 363"), narrow);
     check("CAST(a AS DECIMAL(38, 2)) > 0", t, t, DEEP);
-    check("CAST(a AS DECIMAL(38, 2)) = b", t, t, DEEP);
+    check("CAST(a AS DECIMAL(38, 2)) = CAST(b AS DECIMAL(38, 2))", t, t, DEEP);
     // A wide sum cut by one digit, DECIMAL(19, 2) to DECIMAL(19, 1), and a choice cut by two.
     check("CAST(a + b AS DECIMAL(19, 1)) > 0.0", new DecimalType(18, 2), new DecimalType(18, 2),
         DEEP);
-    check("CAST(IF(a < b, a, b) AS DECIMAL(36, 2)) < b", t, t, DEEP);
+    check("CAST(IF(a < b, a, b) AS DECIMAL(36, 2)) < CAST(b AS DECIMAL(38, 4))", t, t, DEEP);
   }
 
   @Test
@@ -866,8 +866,10 @@ public final class VarkaDecimalPairSuite {
     // DECIMAL(22, 4) keeps every digit of both, so coercion's cast up is pair's rescale.
     check("a < b", new DecimalType(20, 2), new DecimalType(20, 4), DEEP);
     // DECIMAL(38, 10) beside DECIMAL(38, 2) is DECIMAL(38, 2): the finer operand cut by 8.
-    check("a < b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
-    check("a = b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
+    // Spark compares the uncast pair exactly, which no kernel does (VARKA-810).
+    String cut = "CAST(a AS DECIMAL(38, 2))";
+    check(cut + " < b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
+    check(cut + " = b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
   }
 
   /** Runs {@code body} with precision loss allowed, the cut the digit form's types need. */

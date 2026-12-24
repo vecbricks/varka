@@ -119,6 +119,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Nar
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero;
+import org.apache.spark.sql.types.AnsiIntervalType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DecimalType;
 
@@ -336,9 +337,13 @@ final class VarkaNodeCompiler {
    * Whether {@code expr} is datetime or interval arithmetic in its {@code try_} form, which is
    * NULL on a row where the plain form raises. A kernel takes such a node's validity from its
    * operands, so {@code try_add(d, i) IS NULL} would miss those rows: the row engine answers.
+   * Two intervals of one kind add as {@code Add} in the TRY mode, with no flag. Over numbers that
+   * mode is not refused: {@code IntArith} in {@code NULL} mode holds its nulls.
    */
   private static boolean nullsOnError(Expression expr) {
-    return expr instanceof NullOnErrorBinaryExpression n && n.nullOnError();
+    return expr instanceof NullOnErrorBinaryExpression n && n.nullOnError()
+        || expr instanceof BinaryArithmetic a && a.dataType() instanceof AnsiIntervalType
+            && a.evalMode() == EvalMode$.MODULE$.TRY();
   }
 
   /** Whether {@code ir} is a narrow read widened to the int lane, which its load does. */

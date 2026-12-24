@@ -186,7 +186,10 @@ class VarkaDateMinusDateSuite extends QueryTest with VarkaMaybeThrows with Varka
   test("a try_ form of date and interval arithmetic answers its NULLs from the row engine") {
     // Its NULL is on a row whose operands are not null, which a kernel's validity would miss.
     val exprs = Seq("try_add(d1, i)", "try_add(d1, i) IS NULL", "try_subtract(d1, -i)",
-      "coalesce(try_add(d1, i), d2)", "try_subtract(d1, d2) IS NULL")
+      "coalesce(try_add(d1, i), d2)", "try_subtract(d1, d2) IS NULL") ++
+      // Two intervals add as a plain Add in the TRY mode.
+      Seq("%s", "%s IS NULL", "%s IS NOT NULL", "coalesce(%s, INTERVAL '7' MONTH)").map(
+        _.format("try_add(CAST(i AS INTERVAL MONTH), CAST(i AS INTERVAL MONTH))"))
     for (ansi <- Seq(true, false)) {
       withAnsi(enabled = ansi) {
         for (expr <- exprs) {

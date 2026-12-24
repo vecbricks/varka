@@ -36,7 +36,8 @@ sets for `try_add`, `try_subtract`, `try_multiply` and `try_divide`. Until then 
 | any other | any | `IntArith` in `FAIL` mode, whose sign test declines the batch |
 
 A declined batch goes to the row engine, which raises. Datetime and interval arithmetic with
-`nullOnError` set declines at compile time, so it stays where it was before the sync. Both functions
+`nullOnError` set, and an add or a subtraction of two intervals in the TRY mode, decline at compile
+time, so they stay where they were before the sync. Both functions
 come off the error-free list. No IR node, emitter method or option is added.
 
 `day_count_wraps` ends as a departure from the SQL standard: 22008 past the range is the standard's

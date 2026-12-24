@@ -102,7 +102,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val expr = DateSub(DateAdd(d, Literal(1)), Literal(2))
     val compiled = VarkaExpressionCompiler.compile(Seq(out(expr)), childOutput).get
     assert(compiled.outputs.asScala.toSeq === Seq(
-      new SubDays(new AddDays(new ColumnRef(0), new LiteralSlot(0)), new LiteralSlot(1))))
+      new SubDays(new AddDays(inBound(0), new LiteralSlot(0)), new LiteralSlot(1))))
     assert(compiled.outputTypes.asScala.toSeq === Seq(DateType))
     assert(compiled.inputOrdinals.asScala.toSeq === Seq(0))
     assert(compiled.literals.asScala.toSeq === Seq(1, 2))
@@ -112,7 +112,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val a = DateAdd(d, Literal(1))
     val b = DateSub(DateAdd(d, Literal(1)), Literal(2))
     val compiled = VarkaExpressionCompiler.compile(Seq(out(a), out(b)), childOutput).get
-    val sharedNode = new AddDays(new ColumnRef(0), new LiteralSlot(0))
+    val sharedNode = new AddDays(inBound(0), new LiteralSlot(0))
     assert(compiled.outputs.asScala.toSeq === Seq(
       sharedNode, new SubDays(sharedNode, new LiteralSlot(1))))
     assert(compiled.outputs.asScala.head ===
@@ -139,7 +139,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       Some(d2))
     // Fuses through VARKA-11's recursion; the first branch wins first, SQL's rule.
     val compiled = VarkaExpressionCompiler.compile(Seq(out(expr)), childOutput).get
-    val c0 = new ColumnRef(0)
+    val c0 = inBound(0)
     val c1 = new ColumnRef(1)
     assert(compiled.outputs.asScala.toSeq === Seq(new IfElse(
       new Compare(CompareOp.LT, c0, c1),
@@ -163,7 +163,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       Greatest(Seq(d, d2, DateAdd(d, Literal(19000)))),
       d2)
     val compiled = VarkaExpressionCompiler.compile(Seq(out(expr)), childOutput).get
-    val c0 = new ColumnRef(0)
+    val c0 = inBound(0)
     val c1 = new ColumnRef(1)
     // The date literal and the equal-valued day offset share one slot, by value.
     assert(compiled.literals.asScala.toSeq === Seq(19000))
@@ -180,7 +180,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       Seq(out(DayOfWeek(d)), out(WeekDay(DateAdd(d, Literal(3))))), childOutput).get
     assert(compiled.outputs.asScala.toSeq === Seq(
       new IRDayOfWeek(new ColumnRef(0)),
-      new IRWeekDay(new AddDays(new ColumnRef(0), new LiteralSlot(0)))))
+      new IRWeekDay(new AddDays(inBound(0), new LiteralSlot(0)))))
     assert(compiled.outputTypes.asScala.toSeq === Seq(IntegerType, IntegerType))
   }
 
@@ -233,7 +233,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(compiled.outputs.asScala.toSeq === Seq(
       new IRNextDay(inBound(0), new ColumnRef(1)),
       new IRNextDay(inBound(2), new ColumnRef(1)),
-      new AddDays(new ColumnRef(0), new LiteralSlot(0))))
+      new AddDays(inBound(0), new LiteralSlot(0))))
     assert(compiled.inputOrdinals.asScala.toSeq === Seq(0, 5, 1))
     assert(compiled.derivedInputs.asScala.toSeq === Seq(new VarkaDerivedInput(1, 5,
         VarkaDerivedKind.WEEKDAY)))
@@ -646,7 +646,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     // safe, so it is quoted rather than deleted.
     assert(fuses(Year(AddMonths(DateAdd(d, i), i))))
     assert(ir(Year(AddMonths(DateAdd(d, i), i))) ===
-      "(year (guardedDay (addMonths (addDays col:0 col:1) col:1)))",
+      "(year (guardedDay (addMonths (addDays (guardedRange col:0 -719162 2932896) col:1) col:1)))",
       "the check belongs between the shift that overflowed and the node that decomposes")
     // The sibling arms take the same path. `trunc` shifts backward by a literal 365, so its
     // own shift is not runtime-valued and it still declines - the asymmetry VARKA-93 turns on.
@@ -1892,7 +1892,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("a column offset is admitted - the emitter guards that producer") {
     val compiled = VarkaExpressionCompiler.compile(Seq(out(Year(DateAdd(d, i)))), childOutput).get
-    assert(compiled.outputs.asScala.toSeq === Seq(new IRYear(new AddDays(new ColumnRef(0),
+    assert(compiled.outputs.asScala.toSeq === Seq(new IRYear(new AddDays(inBound(0),
         new ColumnRef(1)))))
     assert(fuses(Year(DateSub(DateAdd(d, Literal(shiftHi)), i))))
     assert(fuses(Year(Greatest(Seq(DateAdd(d, i), d2)))))
@@ -2031,7 +2031,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     // projection to the row path, as a declining UnixDate would take `a` with it.
     val mixed = VarkaExpressionCompiler.compile(
       Seq(out(DateAdd(d, Literal(1))), out(UnixDate(d))), childOutput).get
-    assert(mixed.outputs.asScala.toSeq === Seq(new AddDays(new ColumnRef(0), new LiteralSlot(0)),
+    assert(mixed.outputs.asScala.toSeq === Seq(new AddDays(inBound(0), new LiteralSlot(0)),
       new ColumnRef(0)))
     assert(mixed.outputTypes.asScala.toSeq === Seq(DateType, IntegerType))
     // A relabel compiles to a bare ColumnRef, the same IR shape a bare column produces -
@@ -2050,21 +2050,22 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(coalesced.outputTypes.asScala.toSeq === Seq(IntegerType))
   }
 
-  test("date_add/date_sub with an IntegerType column offset compile to a two-column " +
-      "AddDays/SubDays, and a foldable offset still compiles to a LiteralSlot") {
+  test("date_add/date_sub with an IntegerType column offset compile to a checked " +
+      "two-column sum, and a foldable offset still compiles to a LiteralSlot") {
     val addCompiled = VarkaExpressionCompiler.compile(Seq(out(DateAdd(d, i))), childOutput).get
-    assert(addCompiled.outputs.asScala.toSeq === Seq(new AddDays(new ColumnRef(0),
+    assert(addCompiled.outputs.asScala.toSeq === Seq(
+      new IntArith(IntOp.ADD, Overflow.FAIL, new ColumnRef(0),
         new ColumnRef(1))))
     assert(addCompiled.inputOrdinals.asScala.toSeq === Seq(0, 2))
     assert(addCompiled.outputTypes.asScala.toSeq === Seq(DateType))
     val subCompiled = VarkaExpressionCompiler.compile(Seq(out(DateSub(d, i))), childOutput).get
-    assert(subCompiled.outputs.asScala.toSeq === Seq(new SubDays(new ColumnRef(0),
+    assert(subCompiled.outputs.asScala.toSeq === Seq(
+      new IntArith(IntOp.SUB, Overflow.FAIL, new ColumnRef(0),
         new ColumnRef(1))))
-    // A foldable offset keeps today's LiteralSlot shape - existing plans and their cached
-    // kernels are untouched by the fallback path this task adds.
+    // A foldable offset is a plain shift: the bound on the date column proves it in range.
     val literalCompiled =
       VarkaExpressionCompiler.compile(Seq(out(DateAdd(d, Literal(3)))), childOutput).get
-    assert(literalCompiled.outputs.asScala.toSeq === Seq(new AddDays(new ColumnRef(0),
+    assert(literalCompiled.outputs.asScala.toSeq === Seq(new AddDays(inBound(0),
         new LiteralSlot(0))))
   }
 
@@ -2076,7 +2077,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     for ((offset, lane) <- Seq((sh, LaneType.SHORT), (by, LaneType.BYTE))) {
       val compiled = VarkaExpressionCompiler.compile(
         Seq(out(DateAdd(d, offset))), childOutput).get
-      assert(compiled.outputs.asScala.toSeq === Seq(new AddDays(new ColumnRef(0),
+      assert(compiled.outputs.asScala.toSeq === Seq(
+        new IntArith(IntOp.ADD, Overflow.FAIL, new ColumnRef(0),
         new WidenLane(new ColumnRef(1, lane), LaneType.INT))))
     }
     // `d + <non-foldable INTERVAL DAY column>` resolves to
@@ -2124,7 +2126,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     def ifThen(cond: Expression): Option[CompiledVarkaProjection] =
       VarkaExpressionCompiler.compile(
         Seq(out(If(cond, d2, DateAdd(d, Literal(1))))), childOutput).toScala
-    val c0 = new ColumnRef(0)
+    val c0 = inBound(0)
     val c1 = new ColumnRef(1)
     // Over values it is its own node, total in the emitter.
     val values = ifThen(EqualNullSafe(d, d2)).get
@@ -2550,8 +2552,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(viaNvl.outputs.asScala.toSeq === Seq(new IfElse(new IRIsNotNull(c0), c0, c1)))
     val viaNvl2 = VarkaExpressionCompiler.compile(
       Seq(out(new Nvl2(d, d2, DateAdd(d2, Literal(1))))), childOutput).get
-    assert(viaNvl2.outputs.asScala.toSeq === Seq(new IfElse(new IRIsNotNull(c0), c1,
-      new AddDays(c1, new LiteralSlot(0)))))
+    assert(viaNvl2.outputs.asScala.toSeq === Seq(new IfElse(new IRIsNotNull(c0), inBound(1),
+      new AddDays(inBound(1), new LiteralSlot(0)))))
     // A validity predicate over a computed operand declines: the emitter reads the child's
     // per-input validity word, which only a column has before value emission.
     val partial = VarkaExpressionCompiler.compilePartial(
@@ -2563,7 +2565,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   test("the identity date cast unwraps; a string-column cast still declines") {
     val compiled = VarkaExpressionCompiler.compile(
       Seq(out(Cast(DateAdd(d, Literal(3)), DateType))), childOutput).get
-    assert(compiled.outputs.asScala.toSeq === Seq(new AddDays(new ColumnRef(0),
+    assert(compiled.outputs.asScala.toSeq === Seq(new AddDays(inBound(0),
         new LiteralSlot(0))))
     // A string column cast is a per-row parse with no string lane.
     val s = AttributeReference("s", StringType)()
@@ -2728,7 +2730,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     // The depth budget is mirrored the same way: a 17-deep chain compiled fine before task
     // 20 and then failed at emission. A date chain is a tree of the int lane alone, whose
     // default cap is 64 (VARKA-629), so the chain is refused under a cap of 16, and under the
-    // default at 65 and not at 64.
+    // default at 65 and not at 64. The bound on the date column is one of the levels.
     def chainOf(depth: Int): NamedExpression =
       out((0 until depth).foldLeft[Expression](d)((e, k) => DateAdd(e, Literal(k + 1))))
     def partialOf(depth: Int, options: VarkaEmitOptions): PartialVarkaProjection =
@@ -2738,8 +2740,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val deepPartial = partialOf(17, sixteen)
     assert(deepPartial.specs.asScala.toSeq === Seq(VarkaOutputSpec.RESIDUAL, new FusedOutput(0)))
     assert(deepPartial.declines.asScala(0).reason === "exceeds the emitter's fused budget")
-    assert(partialOf(64, VarkaEmitOptions.DEFAULTS).specs.asScala.head.isInstanceOf[FusedOutput])
-    assert(partialOf(65, VarkaEmitOptions.DEFAULTS).specs.asScala.head ===
+    assert(partialOf(63, VarkaEmitOptions.DEFAULTS).specs.asScala.head.isInstanceOf[FusedOutput])
+    assert(partialOf(64, VarkaEmitOptions.DEFAULTS).specs.asScala.head ===
       VarkaOutputSpec.RESIDUAL)
     // The input-column budget is mirrored too: 33 shallow datediff entries over 66 distinct
     // columns. A bounded datediff carries its two column-bound guards (VARKA-379), so each
@@ -2806,8 +2808,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     // The fused sub-projection covers exactly the fused entries: their trees, types, columns
     // and literals - nothing of the residual entry leaks in.
     assert(partial.fused.outputs.asScala.toSeq === Seq(
-      new AddDays(new ColumnRef(0), new LiteralSlot(0)),
-      new SubDays(new ColumnRef(1), new LiteralSlot(1))))
+      new AddDays(inBound(0), new LiteralSlot(0)),
+      new SubDays(inBound(1), new LiteralSlot(1))))
     assert(partial.fused.outputTypes.asScala.toSeq === Seq(DateType, DateType))
     assert(partial.fused.inputOrdinals.asScala.toSeq === Seq(0, 1))
     assert(partial.fused.literals.asScala.toSeq === Seq(3, 2))
@@ -2846,7 +2848,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       "the declined entry's column registration must be rolled back")
     assert(partial.fused.literals.asScala.toSeq === Seq(1),
       "the declined entry's literal registration must be rolled back")
-    assert(partial.fused.outputs.asScala.toSeq === Seq(new AddDays(new ColumnRef(0),
+    assert(partial.fused.outputs.asScala.toSeq === Seq(new AddDays(inBound(0),
         new LiteralSlot(0))))
   }
 
@@ -3030,12 +3032,13 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   }
 
   test("a declining conjunct rolls the shared tables back") {
-    // The first conjunct registers d2 and the literal 9 before its int operand declines it;
-    // the second fuses. The kernel must read only what the fused conjunct references. The
-    // int operand is a date_add's start date, which a value position declines; a comparison
-    // against the int column itself would fuse, since dates and ints share the int lane.
+    // The first conjunct registers d2 and the literal 9 before its string match declines it;
+    // the second fuses. The kernel must read only what the fused conjunct references. The first
+    // conjunct cannot raise, so the second stays fused behind it (VarkaConjunctOrder).
     val condition = org.apache.spark.sql.catalyst.expressions.And(
-      LessThan(DateAdd(d2, Literal(9)), DateAdd(i, Literal(0))),
+      Or(LessThan(d2, Literal(9, DateType)),
+        org.apache.spark.sql.catalyst.expressions.StartsWith(
+          Cast(d2, StringType, Some("UTC")), Literal("1"))),
       GreaterThan(d, Literal(11, DateType)))
     val predicate = VarkaExpressionCompiler.compilePredicate(condition, childOutput,
       VarkaEmitOptions.DEFAULTS, VarkaAdmission.NO_HOST_REFUSAL).get
@@ -3314,7 +3317,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     // same three kinds.
     val shifted = VarkaExpressionCompiler.compile(
       Seq(out(DateAdd(d, Multiply(i, Literal(7), EvalMode.LEGACY)))), childOutput).get
-    assert(shifted.outputs.asScala.toSeq === Seq(new AddDays(new ColumnRef(0),
+    assert(shifted.outputs.asScala.toSeq === Seq(
+      new IntArith(IntOp.ADD, Overflow.FAIL, new ColumnRef(0),
       new IntArith(IntOp.MUL, Overflow.WRAP, new ColumnRef(1), new LiteralSlot(0)))))
     assert(shifted.outputTypes.asScala.toSeq === Seq(DateType))
     // A calendar node over such a producer still fuses: VARKA-52's range analysis reads any
@@ -3327,7 +3331,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(VarkaExpressionCompiler.compile(
       Seq(out(DateSub(d, Add(i, Literal(1),
           EvalMode.LEGACY)))), childOutput).get.outputs.asScala.toSeq ===
-      Seq(new SubDays(new ColumnRef(0),
+      Seq(new IntArith(IntOp.SUB, Overflow.FAIL, new ColumnRef(0),
         new IntArith(IntOp.ADD, Overflow.WRAP, new ColumnRef(1), new LiteralSlot(0)))))
     // An offset built from an operator no arm lowers still declines, with the offset's own
     // reason rather than a generic one - the message names this position.
@@ -3354,28 +3358,30 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
-  test("date + CAST(i AS INTERVAL DAY) compiles to AddDays with a bound on " +
+  test("date + CAST(i AS INTERVAL DAY) compiles to a checked sum with a bound on " +
       "the offset input") {
     val plus = resolved(Add(d, Cast(i, dayInterval)))
     assert(plus.isInstanceOf[DateAdd], plus)
     val compiled = VarkaExpressionCompiler.compile(Seq(out(plus)), childOutput).get
-    assert(compiled.outputs.asScala.toSeq === Seq(new AddDays(new ColumnRef(0), new ColumnRef(1))))
+    assert(compiled.outputs.asScala.toSeq === Seq(
+      new IntArith(IntOp.ADD, Overflow.FAIL, new ColumnRef(0), new ColumnRef(1))))
     assert(compiled.inputOrdinals.asScala.toSeq === Seq(0, 2))
     assert(compiled.inputBounds.asScala.toSeq === Seq(new VarkaInputBound(1, -limit, limit)))
     assert(compiled.outputTypes.asScala.toSeq === Seq(DateType))
-    // The same shape from a plain int column records no bound: date_add wraps in Spark too.
+    // The same shape from a plain int column records no bound: the checked sum is its guard.
     val plain = VarkaExpressionCompiler.compile(Seq(out(DateAdd(d, i))), childOutput).get
     assert(plain.outputs.asScala.toSeq === compiled.outputs.asScala.toSeq)
     assert(plain.inputBounds.asScala.toSeq === Nil)
   }
 
-  test("date - CAST(i AS INTERVAL DAY) is the negated extraction, compiled to SubDays " +
-      "under the same bound") {
+  test("date - CAST(i AS INTERVAL DAY) is the negated extraction, compiled to a " +
+      "checked difference under the same bound") {
     val minus = resolved(Subtract(d, Cast(i, dayInterval)))
     assert(minus.isInstanceOf[DateAdd], minus)
     assert(minus.asInstanceOf[DateAdd].days.isInstanceOf[UnaryMinus], minus)
     val compiled = VarkaExpressionCompiler.compile(Seq(out(minus)), childOutput).get
-    assert(compiled.outputs.asScala.toSeq === Seq(new SubDays(new ColumnRef(0), new ColumnRef(1))))
+    assert(compiled.outputs.asScala.toSeq === Seq(
+      new IntArith(IntOp.SUB, Overflow.FAIL, new ColumnRef(0), new ColumnRef(1))))
     assert(compiled.inputBounds.asScala.toSeq === Seq(new VarkaInputBound(1, -limit, limit)))
   }
 

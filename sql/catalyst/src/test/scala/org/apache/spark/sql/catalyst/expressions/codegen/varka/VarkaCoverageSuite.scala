@@ -325,6 +325,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private def dayShift(op: String, offset: String): String =
     s"CAST(unix_date(d) AS BIGINT) $op $offset BETWEEN ${Int.MinValue} AND ${Int.MaxValue}"
+  /** `l` as an offset of [[dayShift]]: a bigint sum with it could itself overflow. */
+  private val wideL = "CAST(l AS DECIMAL(20, 0))"
   /** The largest count of a unit inside the day: the time conversions' range guard. */
   private def dayOf(nanosPerUnit: Long): Long = (NANOS_PER_DAY - 1) / nanosPerUnit
   /** The largest day count whose microseconds are a long: `date - date`'s range guard. */
@@ -886,26 +888,32 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       // The common type of two scales is cast over each operand (VARKA-359's remainder): the
       // operand of the smaller scale times 10^k, k past 18 by the constant's two words, and,
       // where the integral digits and the larger scale pass 38, the finer operand's scale cut
-      // HALF_UP, so 0.5 equals 1 beside a scale of 0.
-      Row("d19 < d38s38", "DECIMAL(38, 21): d19 times 10^19 by two constant words, d38s38 "
-        + "cut by 17 digits and rounded HALF_UP"),
-      Row("d38s38 = d38s0", "DECIMAL(38, 0): d38s38 cut by all 38 digits, so it equals 0 "
+      // HALF_UP, so 0.5 equals 1 beside a scale of 0. Spark compares such a pair exactly, by the
+      // floor and the ceiling of the finer operand, which has no kernel (VARKA-810); the cut is
+      // what a query that casts the operand itself asks for.
+      Row("d19 < CAST(d38s38 AS DECIMAL(38, 21))",
+        "DECIMAL(38, 21): d19 times 10^19 by two constant words, d38s38 cut by 17 "
+        + "digits and rounded HALF_UP"),
+      Row("CAST(d38s38 AS DECIMAL(38, 0)) = d38s0",
+        "DECIMAL(38, 0): d38s38 cut by all 38 digits, so it equals 0 "
         + "below one half and 1 from it"),
-      Row("d3810 >= d38s0", "DECIMAL(38, 0): d3810 cut by 10 digits"),
-      Row("d38s38 <=> d19", "the null-safe equality at DECIMAL(38, 21)"),
-      Row("equal_null(d38, d38s38)", "the null-safe equality at DECIMAL(38, 20), d38 times 10^18"),
+      Row("CAST(d3810 AS DECIMAL(38, 0)) >= d38s0", "DECIMAL(38, 0): d3810 cut by 10 digits"),
+      Row("CAST(d38s38 AS DECIMAL(38, 21)) <=> d19", "the null-safe equality at DECIMAL(38, 21)"),
+      Row("equal_null(d38, CAST(d38s38 AS DECIMAL(38, 2)))",
+        "the null-safe equality at DECIMAL(38, 2), d38s38 cut by 36 digits"),
       Row("coalesce(d19, d38s38) >= d19", "a choice of two scales, each branch cast to "
         + "DECIMAL(38, 21)"),
       Row("IF(d9 > 0.00, d38s38, d19) >= d19", "the choice's branches cast to DECIMAL(38, 21)"),
       Row("CASE WHEN d9 > 0.00 THEN d38s38 ELSE d19 END >= d19"),
-      Row("d38s0 BETWEEN d38s38 AND d3810", "two comparisons at DECIMAL(38, 0)"),
-      Row("nullif(d38s38, d19) <=> d38s38", "if(d38s38 = d19, null, d38s38) compares at "
-        + "DECIMAL(38, 21)"),
-      Row("nvl2(d38s38, d19, d3810) > d38b",
-        "if(d38s38 IS NOT NULL, d19, d3810) at DECIMAL(38, 10)"),
+      Row("d38s0 BETWEEN CAST(d38s38 AS DECIMAL(38, 0)) AND CAST(d3810 AS DECIMAL(38, 0))",
+        "two comparisons at DECIMAL(38, 0)"),
+      Row("nullif(d19, CAST(d38s38 AS DECIMAL(38, 21))) <=> d19",
+        "if(d19 = d38s38, null, d19), the test at DECIMAL(38, 21)"),
+      Row("CAST(nvl2(d38s38, d19, d3810) AS DECIMAL(38, 2)) > d38b",
+        "if(d38s38 IS NOT NULL, d19, d3810) at DECIMAL(38, 10), cut to DECIMAL(38, 2)"),
       Row("ifnull(d38s38, d19) >= d19"),
       Row("nvl(d38s38, d3810) >= d3810"),
-      Row("nullifzero(d38s38) >= d38s38"),
+      Row("nullifzero(CAST(d38s38 AS DECIMAL(38, 28))) >= CAST(d38s38 AS DECIMAL(38, 28))"),
       // An integral column beside a wide decimal (VARKA-359c): the common type is wider than 18
       // digits, so the column's cast is the pair of the long widened and rescaled, and its
       // validity is the column's, which a choice and a coalesce read. No guard in any mode.
@@ -966,9 +974,11 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("date_add(d, CAST(l AS INT))", "a bigint offset, cast to int as the legacy type "
         + "coercion does and as a query may write it: under ANSI a value outside the int "
         + "raises, so the batch declines; elsewhere the cast wraps",
-        domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue} AND ${dayShift("+", "l")}")),
+        domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue} AND " +
+          dayShift("+", wideL))),
       Row("date_sub(d, CAST(l AS INT))", "the subtraction of the same narrowed offset",
-        domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue} AND ${dayShift("-", "l")}")),
+        domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue} AND " +
+          dayShift("-", wideL))),
       Row("datediff(d2, d)", "an int day count; Spark raises DATETIME_OVERFLOW where it " +
         "leaves INT, in every mode (SPARK-60910), so the answer rests on the column " +
         "bound and a batch past it declines", domain = Some(pairBound)),

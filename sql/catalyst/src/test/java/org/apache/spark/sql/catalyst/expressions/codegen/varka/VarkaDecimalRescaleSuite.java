@@ -41,9 +41,10 @@ import org.apache.spark.sql.types.DecimalType;
  * {@code widerDecimalType} (`DecimalPrecisionTypeCoercion`): the operand of the smaller scale
  * multiplied by {@code 10^k}, and, where {@code scale + range} passes 38, the scale cut so that
  * every integral digit stays, the operand of the finer scale rounded {@code HALF_UP} by
- * {@code 10^k} (Spark's {@code Decimal.changePrecision}), so {@code 0.5 = 1} holds for
- * {@code DECIMAL(1, 1)} against {@code DECIMAL(38, 0)}. The rows are the word edges
- * of each column and, for each cut, the values on either side of every rounding tie.
+ * {@code 10^k} (Spark's {@code Decimal.changePrecision}). A comparison that Spark coerces itself
+ * takes no cut, so the pairs with one are compared through casts to the common type. The rows are
+ * the word edges of each column and, for each cut, the values on either side of every rounding
+ * tie.
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaDecimalRescaleSuite {
@@ -66,6 +67,24 @@ public final class VarkaDecimalRescaleSuite {
 
   private static final List<String> OUTPUTS = List.of("coalesce(a, b)", "if(a > b, a, b)",
       "CASE WHEN a < b THEN a ELSE b END", "ifnull(a, b)", "nvl2(a, a, b)");
+
+  /**
+   * {@code sql} with each operand cast to the common type of the two where that type cuts a
+   * scale. Spark compares such a pair exactly, by the floor and the ceiling of the finer operand,
+   * which no kernel holds (VARKA-810); the cast asks for the rounded comparison, whose cut the
+   * kernels do hold.
+   */
+  private static String atCommonType(String sql, DecimalType ta, DecimalType tb) {
+    DecimalType common = DecimalPrecisionTypeCoercion$.MODULE$.widerDecimalType(ta, tb);
+    if (common.scale() >= Math.max(ta.scale(), tb.scale())) {
+      return sql;
+    }
+    // Spark reads the first argument of nullif and BETWEEN through a shared reference unless it
+    // is a column.
+    return sql.replace("nullif(a, b)", "if(a = b, null, a)")
+        .replace("a BETWEEN b AND a", "a >= b AND a <= a")
+        .replaceAll("\\b([ab])\\b", "CAST($1 AS " + common.sql() + ")");
+  }
 
   private static BigInteger bound(DecimalType t) {
     return BigInteger.TEN.pow(t.precision()).subtract(BigInteger.ONE);
@@ -164,7 +183,7 @@ public final class VarkaDecimalRescaleSuite {
       for (DecimalType[] p : PAIRS) {
         List<Row> rows = rows(p[0], p[1]);
         for (String sql : CONDITIONS) {
-          check(sql, p[0], p[1], rows, VarkaDecimalPairSuite.DEEP);
+          check(atCommonType(sql, p[0], p[1]), p[0], p[1], rows, VarkaDecimalPairSuite.DEEP);
         }
       }
     });
@@ -177,7 +196,8 @@ public final class VarkaDecimalRescaleSuite {
       for (DecimalType[] p : PAIRS) {
         List<Row> rows = rows(p[0], p[1]);
         for (String sql : OUTPUTS) {
-          checkStored(sql, p[0], p[1], rows, VarkaDecimalPairSuite.DEEP);
+          checkStored(atCommonType(sql, p[0], p[1]), p[0], p[1], rows,
+              VarkaDecimalPairSuite.DEEP);
         }
       }
     });

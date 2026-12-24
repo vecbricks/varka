@@ -234,7 +234,7 @@ class VarkaStandardDeltasSuite extends QueryTest with VarkaSharedSessions
     }
     withAnsi(enabled = true) {
       raises("SELECT 1 / 0", "DIVIDE_BY_ZERO", "22012")
-      raises(s"SELECT $past", "NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION", "22003")
+      raises(s"SELECT $past", "NUMERIC_VALUE_OUT_OF_RANGE.DEFAULT", "22003")
       raises("SELECT make_date(2024, 2, 30)",
         "DATETIME_FIELD_OUT_OF_BOUNDS.WITHOUT_SUGGESTION", "22023")
     }
