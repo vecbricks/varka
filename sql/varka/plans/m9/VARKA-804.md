@@ -13,8 +13,7 @@ generator, the skip list and the probes read. **Done when** a port's flag and de
 once, the docs, skips and probes derive from the table, and the bytes oracle is unchanged.
 
 The owner's order of 23 December 2026 puts this row last of the refactoring rows: rows 646 and
-653 (parts A1 and A2 only), then 642, 807, 803 and 804 (`m9/PLAN.md` on branch
-`varka-m9-vechrono-first`). Row 807's row is not on master yet (branch `varka-807`).
+653 (parts A1 and A2 only), then 642, 807, 803 and 804 (`m9/PLAN.md`, #2335).
 
 ## 2. The admission check, done
 
@@ -358,7 +357,7 @@ Shared files with the other refactoring rows:
 | :--- | :--- | :--- |
 | 642 | `ADDING_AN_OPTION.md`, `VarkaEmitOption.java`; the flags 642 declares | 642 first |
 | 807 | `MathFn`, `MathUnary` imports, if 807 moves them | 807 first |
-| 803 | none found; `VARKA-803.md` is not written yet | the owner's order: 803 first |
+| 803 | none: `VARKA-803.md` leaves `VarkaMathPort.java`'s lane guards | the owner's order: 803 first |
 | 653 | `VarkaCoverageSuite.scala`; parts B to F move the JSON and the skips | A1, A2 first |
 | 646 | none | beside |
 
