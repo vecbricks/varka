@@ -3,7 +3,8 @@
 *Opened 25 November 2026, while milestone 8 runs. The owner set the theme the same day:
 `TIMESTAMP_LTZ` at precision 6 to 9, `TIMESTAMP_NTZ` with nanoseconds, and the remaining features
 of the ANSI intervals, `TIME`, and `TIMESTAMP_NTZ` and `TIMESTAMP_LTZ` with `DATE`. The decisions
-in section 1 are the owner's and fixed; this plan works inside them.*
+in section 1 are the owner's and fixed; this plan works inside them. Milestone 8 closed on
+23 December 2026 (tag `varka-m8`).*
 
 This is a task plan, not a scope catalogue. Under the house rule (`sql/varka/AGENTS.md`), the
 catalogue that sat in this folder (`SCOPE.md`, with its reading note and the plans of the rows it
@@ -56,9 +57,13 @@ cheaper models from written task plans?
 9. "Significantly" is five times the row path's rate where a kernel reads the zone and twice
    elsewhere, with nothing slower (1.2, item 10).
 10. The cheaper models implement on the laptop (2.7).
+    *23 December 2026:* the owner confirmed it: the whole task is done there, the one named
+    exception to the rule that the laptop runs no suite before a push.
 11. The rows that bring a new type into the census, 654 and 656, wait for milestone 8's close
     (section 4).
 12. The pilot's first task goes to one of the three models, not to all three (2.7).
+    *23 December 2026:* the owner confirmed the reading: the other two take theirs once it has
+    merged.
 13. The batch forms of `java.time` get a library of their own, as vfdlibm is for the math: the
     first implementation of a form, and what Varka's tests check against (2.10).
 14. The milestone takes five more items of the scope catalogue, each for a goal (2.11): the gate
@@ -75,8 +80,10 @@ cheaper models from written task plans?
 17. The zone conversions are IR nodes, as 2.2 has them, and what several fields share they share
     through the node. The work of row 657 is regular rows, 657 and 682 to 692, not lettered
     parts of one row (`VARKA-657.md` 1).
-18. Milestone 9 has not started. While milestone 8 runs, only planning goes on: no row of this
-    plan is built before the owner's word (section 4).
+18. While milestone 8 runs, only planning goes on: no row of this plan is built before the
+    owner's word (section 4).
+    *23 December 2026:* milestone 8 is closed, so the wait on it is over. On that day the
+    owner had row 679 started and put row 806 first; section 4 has what follows.
 
 ### 1.1 Goals
 
@@ -176,19 +183,20 @@ entries and rows 654 and 661 add the new types.
 
 Section 4 has the waves. In short:
 
-0. **Before the fan-out:** milestone 8 closes; the upstream sync (row 663: the fork is 345
-   commits behind apache/spark, and the sync brings SPARK-61538's nanosecond fix among others);
+0. **Before the fan-out:** milestone 8 closes (done, 23 December 2026); the upstream sync (row
+   663, done on 27 November 2026; it brought SPARK-61538's nanosecond fix among others);
    the shared-file fixes (row 642; milestone 8's row 646, one file per plan row; and row 653,
    the files every type row appends to or regenerates); the baselines (row 655); the census and
    the cast matrix with `TIMESTAMP_LTZ` (row 654); the task template, its oracle and its ledger
    (row 658); the pilot (row 659); the register of upstream behaviours and the Build merged with
    master (rows 681 and 590); the never-slower gate from the close (row 680). Milestone 8's open
-   rows that wait on a carried row (340's
-   `SECOND` as a decimal waits on 351; 349's narrowing casts wait on 364) close in milestone 8
+   rows that waited on a carried row (340's
+   `SECOND` as a decimal on 351; 349's narrowing casts on 364) closed in milestone 8
    with that part named as milestone 9's (milestone 10's since 21 December 2026, when 351 and 364
    moved there). *21 December 2026, from the review at milestone 8's close (`m8/PLAN.md` 14):*
    rows 653 and 646 first among the shared-file fixes, then the harness rows 801, 802 and 805
-   and the function table 804; the lane refactoring 803 before row 662.
+   and the function table 804; the lane refactoring 803 before row 662. *23 December 2026:* the
+   start is row 806, a new sync with apache/spark, then rows 646 and 653 (section 4).
 1. **Phase 1:** the carried-over rows; the `TIMESTAMP_LTZ` lane and the time-zone design
    (rows 656, 657 and 682 to 692), built at full strength; then the fan-out over G1 and G3
    (rows 667 to 669 and 672), with the full-strength rows 664 to 666, 670 and 671 beside it.
@@ -217,11 +225,13 @@ Section 4 has the waves. In short:
 
 ### 1.6 Still open for the owner
 
-- **Two readings of the owner's answers of 25 November 2026,** which 2.7 takes until the owner
-  says otherwise: "impl on the laptop" as the whole task there (the compile, the suites the task
-  names and the regeneration), with CI verifying the pull request as it does every pull
-  request; and "one of" as the pilot's first task going to one model, the other two models
-  taking theirs once it has merged.
+Nothing. The owner confirmed on 23 December 2026 the two readings of the 25 November answers
+that stood here: "impl on the laptop" is the whole task there (the compile, the suites the task
+names and the regeneration), with CI verifying the pull request as it does every pull request.
+The laptop's run is the one named exception to the rule of `dev/varka_ops/AGENTS.md` that CI, and
+not the laptop, tests a change: a cheaper model needs a pass or a fail before the lead reads its
+work. And "one of" is the pilot's first task going to one model, the other two models taking theirs
+once it has merged.
 
 ## 2. Design
 
@@ -613,7 +623,8 @@ share.
 
 ### 2.8 The upstream sync (row 663)
 
-The fork's base is apache/spark of 10 November 2026, 345 commits back. The sync brings
+*Done on 27 November 2026 (#1773, row 663); this is the text it was planned from.* The fork's base
+is apache/spark of 10 November 2026, 345 commits back. The sync brings
 SPARK-61538 (special datetime values in casts to the nanosecond types), SPARK-62149 (`try_abs`
 and `try_negative`, which take the two interval types and so add census pairs to G3),
 SPARK-61352 (the query context of interval errors, which ends the reason of three
@@ -831,23 +842,32 @@ waits for that table to freeze at the close.
 
 ## 4. Order
 
-*25 November 2026, the owner, after this plan merged (decision 18): only milestone 8's tasks run
-now. Of wave 0 the plans and the catalogue's move go on; a row of this plan starts on his word.*
+*23 December 2026, the owner's order for the start,* milestone 8 being closed and wave 1 open:
 
-**Wave 0, now, while milestone 8 runs.** Nothing here adds a type to the census. This plan; the
+1. Row 806.
+2. A new sync with apache/spark, which gets a row of its own.
+3. Rows 646 and 653, two of the shared-file fixes, built: of row 653 the parts A1 and A2, since its
+   parts B to F wait for rows 654 and 656 (`VARKA-653.md` 12). The plans of rows 801, 802 and 805
+   are written meanwhile.
+
+Row 654 comes next, then row 655's `TIMESTAMP_LTZ` classes, which row 656 needs, then row 656. Row
+642, the third shared-file fix, is built before row 658, which needs it. What wave 0 left unbuilt
+has its state in the task table.
+
+**Wave 0, while milestone 8 ran.** Nothing here adds a type to the census. This plan; the
 catalogue's move; rows 646 and 642, which are milestone 8's throughput work too; the plans of rows
-653, 657 and 660; row 678, which is new classes and their tests (the library, row 679, starts after
-milestone 8 closes, on the owner's word of 27 November 2026, and ports row 678's merged files); row
-655's `TIMESTAMP_LTZ` classes, the second run of the `TIMESTAMP_NTZ` ones and its timestamp
-surface (`VARKA-655.md`, parts A to E); the carried rows' built parts; rows 590 and 681, which
-move no census cell; row 663 once #1708 and #1675 have merged.
-The carried parts and the sync move cells of milestone 8's census while it is open, as its own rows
-do; its note of 25 November 2026 says how its close reads them.
+653, 657 and 660; row 678, which is new classes and their tests (the library, row 679, was to start
+after milestone 8's close, on the owner's word of 27 November 2026, and ports row 678's merged
+files); row 655's `TIMESTAMP_LTZ` classes, the second run of the `TIMESTAMP_NTZ` ones and its
+timestamp surface (`VARKA-655.md`, parts A to E); the carried rows' built parts; rows 590 and 681,
+which move no census cell; row 663, once #1708 and #1675 had merged. The carried parts and the sync
+moved cells of milestone 8's census while it was open, as its own rows did; its note of 25 November
+2026 says how its close reads them.
 
 **Wave 1, from milestone 8's close** (decision 11): the census opens to the new type. Rows 654
 and 656; row 653's code, its parts that move a list after row 656's part B
 (`VARKA-653.md` 12); row 658; and row 680, whose findings before the close would fall on
-rows milestone 8 is still building. Row 806 goes first: until it lands, a wave 1 pull
+rows milestone 8 was still building. Row 806 goes first: until it lands, a wave 1 pull
 request that runs Spark's matrix can time out in the catalyst job.
 
 **Wave 2.** Rows 682 and 683, then row 657, and behind it rows 684 to 690; the pilot (row
@@ -864,21 +884,20 @@ and 664 to 666; rows 669 to 671 wait for row 690. Rows 691 and 692, the zone's m
 
 **Wave 6.** Rows 676 and 677.
 
-**The paths that set the length.** Zones: milestone 8's close, then 663, 654, 656, with 679
-and 678 beside them, then 682, 657 and 690, then 668 to 671. The cheaper models' machinery: 646,
+**The paths that set the length.** Zones: row 806 and the new sync, then 654, 655 and 656, with
+679 and 678 beside them, then 682, 657 and 690, then 668 to 671. The cheaper models' machinery: 646,
 642 and 653, then 658, 659, then every fan-out row. Nanoseconds: 660, 661, 662, then 673 to 675. The
 carried decimals: none left (351, 364 and 366 moved to milestone 10).
 
-**The length.** About 130 pull requests and about seven working weeks from the sync's merge
-(section 6), at the rate of 9 to 25 November 2026, when the last 200 merges took 17 days and 37
-of them were plans, and with milestone 8's tail sharing the slots. Decision 14's five additions
-are about eight pull requests more; prediction 1 of section 6 stays as registered and is scored
-so.
+**The length.** About 130 pull requests and about seven working weeks from row 663's merge (section
+6), at the rate of 9 to 25 November 2026, when the last 200 merges took 17 days and 37 of them were
+plans, and with milestone 8's tail then sharing the slots. Decision 14's five additions are about
+eight pull requests more; prediction 1 of section 6 stays as registered and is scored so.
 
 ## 5. Risks
 
-- **Milestone 8's close slips.** It has 102 open rows. Wave 0 does not wait for it; every later
-  wave does (decision 11), so a late close moves the whole length by as much.
+- **Milestone 8's close slips.** *Past: it closed on 23 December 2026.* It had 102 open rows when
+  this plan was written, and every wave after wave 0 waited for it (decision 11).
 - **The per-batch slot is a new kind of kernel argument,** and a pass before the kernel has cost
   10% to 17% before. The row's plan comes first, and "steps, carried" has no pass.
 - **Two 64-bit lanes.** This JVM compiles no mask there, and the probe's masked steps ran slower
