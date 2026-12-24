@@ -653,7 +653,7 @@ final class VarkaTimeCompiler {
    */
   private static boolean dividesByLongConstantTwice(long b) {
     long day = DateTimeConstants.MICROS_PER_DAY;
-    return b > 1 && b < day && day % b == 0 || b > day && b % day == 0;
+    return (b > 1 && b < day && day % b == 0) || (b > day && b % day == 0);
   }
 
   /**

@@ -168,6 +168,9 @@ ignored_file_patterns = (
 # the root README and not every README in the tree.
 varka_docs_regexes = (
     r"README\.md$",
+    # The root changelog is prose too, so an edit of it alone runs no Spark module. The quote
+    # check does not read it.
+    r"CHANGELOG\.md$",
     r"SKILLS\.md$",
     r"CONTRIBUTING\.md$",
     r"\.github/ISSUE_TEMPLATE/varka-",
@@ -304,6 +307,8 @@ def is_varka_doc(filename: str) -> bool:
     True
     >>> is_varka_doc("sql/varka/.agents/tools.md")
     True
+    >>> is_varka_doc("CHANGELOG.md")
+    True
     >>> is_varka_doc("dev/varka_matrix.sh")
     False
     """
@@ -326,6 +331,9 @@ def varka_change_scope(filenames) -> str:
     'docs'
     >>> varka_change_scope(["CONTRIBUTING.md", ".github/ISSUE_TEMPLATE/varka-take-a-task.md",
     ...                     "sql/varka/HARDWARE.md"])
+    'docs'
+    >>> varka_change_scope(["CHANGELOG.md", "README.md", "sql/varka/plans/m8/PLAN.md",
+    ...                     "sql/varka/plans/m8/POST_EVERY_NUMBER.md"])
     'docs'
     >>> varka_change_scope(["sql/core/src/main/scala/org/apache/spark/sql/execution/"
     ...                     "VarkaKernelEvaluator.scala",
@@ -361,6 +369,8 @@ def is_ignored_file(filename: str) -> bool:
     The Varka documents are claimed by the `varka-docs` module and never ignored,
     even where a bare pattern would match them:
     >>> is_ignored_file("README.md")
+    False
+    >>> is_ignored_file("CHANGELOG.md")
     False
     >>> is_ignored_file("SKILLS.md")
     False

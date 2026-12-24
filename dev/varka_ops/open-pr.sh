@@ -17,9 +17,10 @@
 #
 # open-pr.sh <worktree> <branch> <body-file> <lock> <title>: check the title and body
 # (dev/varka_msg_check.py pr), refuse a dirty worktree, a body that records no /code-review high
-# pass, a head no high review covers or a head without a pre-pr.sh stamp; then push to the fork and
-# open the PR on VARKA_REPO. <lock> names $VARKA_OPS_HOME/locks/<lock>.lock, the heavy-work lock
-# the message check's tools take. Push log: $VARKA_OPS_HOME/logs/push-<dir>.log
+# pass, a head without the current origin/master or one no high review covers; then push to the
+# fork and open the PR on VARKA_REPO. It asks for no local gate: CI verifies the push (AGENTS.md).
+# <lock> names $VARKA_OPS_HOME/locks/<lock>.lock, the heavy-work lock the message check's tools
+# take. Push log: $VARKA_OPS_HOME/logs/push-<dir>.log
 set -u
 . "$(dirname "$0")/common.sh"
 [ $# -ge 5 ] || { echo "usage: open-pr.sh <worktree> <branch> <body-file> <lock> <title>"; exit 2; }
@@ -35,9 +36,8 @@ grep -qiE "/code-review (high|xhigh|max)|code-review high" "$f" \
 python3 dev/varka_msg_check.py pr --title "$t" --body-file "$f" > /dev/null 2>&1 \
   || { echo "$n msg check failed"
        python3 dev/varka_msg_check.py pr --title "$t" --body-file "$f" 2>&1 | tail -n 3; exit 1; }
+ops_has_master "$W" || { echo "$n: not opened"; exit 1; }
 "$OPS_DIR/review-covers.sh" "$W" || { echo "$n: not opened"; exit 1; }
-[ "$(cat "$OPS/stamps/$n" 2>/dev/null)" = "$(git rev-parse HEAD)" ] \
-  || { echo "$n: no pre-pr.sh pass on this head; run $OPS_DIR/pre-pr.sh $n first"; exit 1; }
 git push -q "$FORK_REMOTE" HEAD:"$b" > "$OPS/logs/push-$n.log" 2>&1 \
-  || { echo "$n push failed"; tail -n 5 "$OPS/logs/push-$n.log"; exit 1; }
+  || { echo "$n push failed"; tail -n 40 "$OPS/logs/push-$n.log"; exit 1; }
 gh pr create --repo "$REPO" --base master --head "$FORK_OWNER:$b" --title "$t" --body-file "$f"
