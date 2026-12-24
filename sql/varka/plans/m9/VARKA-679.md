@@ -1460,9 +1460,14 @@ and are no result to quote. The runs of L17 are.
     bits the gather form allocates 404 bytes a value, and two scalar lookups none. Whether C2 does
     on Arm has not been tried; the library takes the loads at two lanes on every host. Row 686
     plans the same arm, `TABLE_SCALAR`.
-11. **`toInstant` still boxes at two lanes on x86.** `toLocal` has an arm with no mask there, as
-    Varka's kernels do, and `toInstant` has none in any shape: 232 bytes a value at 128 bits. Its
-    lanes are right. The library gets the arm after L12, before Varka's row 690 lowers the form.
+11. **`toInstant` boxed at two lanes on x86, and has an arm with no mask now.** `toLocal` had one,
+    as Varka's kernels do, and `toInstant` had none in any shape: 256 to 532 bytes a value with two
+    steps and 808 to 1,636 with eight (a laptop, `-XX:MaxVectorSize=16`, no inlining options). The
+    arm adds, under the sign of `threshold - 1 - x`, what each step changes, which is four
+    operations a step. A first form that picked between two values by XOR took nine, and C2 stopped
+    inlining it at two steps. With two steps nothing allocates now. With eight, `EARLIER` does not
+    either, `GAP_END` leaves 48 bytes and `KEPT` 312. Row 690 should count the nodes of its eight
+    steps at 128 bits before it lowers those two.
 
 What stays open for Varka: its kernels broadcast each number once before the loop and are not
 bound by the 325 bytes, so findings 4 and 5 do not carry over. Findings 1 to 3 are fewer
