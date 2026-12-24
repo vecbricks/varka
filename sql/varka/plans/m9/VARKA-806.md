@@ -313,4 +313,36 @@ runs in exactly one of them, and a change to `CHANGELOG.md` alone runs the docum
 
 ## 9. Outcome
 
-Not built yet.
+806 built on `varka-806-catalyst-jobs`, 23 December 2026, with no JVM on the laptop, so its Build
+is the first compile and the first test run of it.
+
+Built as 3.1 says: `--list` in `dev/varka_scoped_suites.sh`, `VarkaSuitesInOwnJobs` in
+`project/SparkBuild.scala`, `varka-modules` in the two workflows, `CHANGELOG.md` among the
+documents and `@VarkaSuite` on `VarkaConditionLiftSuite`. `--list` prints 177 suites for catalyst
+(176 before the annotation) and 94 for sql, and the four catalyst shards of
+`dev/varka_suite_shards.py` cover the 177 once each.
+
+Adapted: the two branches of the test options are typed `Seq[TestOption]`; the docstring of
+`dev/varka_matrix_reuse.py` is reflowed; the weekly workflow's header says what the new key is for.
+
+Beyond section 4's table, from the branch's review: the comments on the fork's job slots in
+`dev/varka_ci_admit.py` and on the PySpark jobs' `max-parallel` are recounted. The limits are
+unchanged, so two admitted runs can queue at their widest. Left open by the review: the three
+suites of 3.2 that no Varka job runs, and the "Report test results" check, which downloads only
+`test-*` artifacts and so no longer lists Varka failures on a Spark-scope Build. The change counts
+about 165 lines against the 120 of section 8.
+
+Read from the Build, run 51439789240 (merged as #2324, `0b06e70afb2`). It compiles, and the four
+predictions of 6.1 hold:
+
+| # | predicted | read |
+| ---: | :--- | :--- |
+| 1 | the catalyst module job takes 45 to 65 minutes | 54 |
+| 2 | each catalyst scoped job takes at most 45 minutes | 36 at most |
+| 3 | `sql - other tests` takes 90 to 110 minutes | 98 |
+| 4 | no suite is missing and none runs twice | none of 177 for catalyst and 94 for sql |
+
+The `VARKA-806:` line in the module jobs' logs gives the same 177 and 94. The one red job is
+`pyspark-ml`, on its four `torch.jit.script` errors, which are not of this change.
+
+Still owed: the first Build of a change to `CHANGELOG.md` alone (section 6), which the lead reads.

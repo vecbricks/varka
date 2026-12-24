@@ -26,6 +26,7 @@ import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.And;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondIf;
@@ -38,6 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not
  * lifted once and the copies share it, so a shared chain costs its nodes, not its paths
  * (VARKA-630; measured in {@code results/VARKA-630-lane-lifts.txt}).
  */
+@VarkaSuite
 class VarkaConditionLiftSuite {
 
   /** Level k is {@code level(k-1) AND NOT level(k-1)}, 2^k paths over k + 1 distinct nodes. */

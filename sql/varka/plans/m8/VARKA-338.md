@@ -332,3 +332,6 @@ the 52 configurations before the run was stopped: no NTZ test failed; under `val
 two narrow rows of row 480, `CAST(y1 AS INT) * CAST(y2 AS INT)` and its `SMALLINT` twin, failed,
 which this row does not touch. The rest of the matrix is owed. The review agent's findings, none of
 them a wrong answer, are fixed.
+
+*24 December 2026, VARKA-655 part D:* the baseline class was run again with its kernels on, at both
+widths on the EPYC 7763; the new files have `-kernels` in their names, beside the baseline.

@@ -20,6 +20,11 @@ expression compiler. Read `sql/varka/AGENTS.md` next.
   runbook, for apache/spark PRs).
 - Push and open a pull request with the scripts in `dev/varka_ops/`, never by hand: read
   `dev/varka_ops/AGENTS.md` first.
+- The owner has approved in advance, for the lead's own work: pushes of a reviewed branch to
+  `fork` and pull requests on `origin` through those scripts, and merges of green plan-only and
+  results-only pull requests. Spark's "always get user approval" below still holds for the rest:
+  merging code, and any post, push or pull request on another repository. A builder does only what
+  its brief grants (`sql/varka/.agents/pull-requests.md`, "Who merges").
 
 ## Agent Instructions in This Repo
 
