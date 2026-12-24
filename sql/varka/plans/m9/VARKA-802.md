@@ -105,8 +105,8 @@ Two new files hold it: `dev/varka_merge_check.py` decides, `dev/varka_ops/merge-
 **The Build, for every kind.** The head `H` must have a successful `Build` run of its own, in
 the fork, found by `head_sha == H`; one still running waits. `mergeStateStatus` does not prove
 it: `update_build_status.yml` adds the `Build` check to a pull request after the push, with a
-cron as the backstop, so a head can have no check yet, and whether `master` requires it is a
-repository setting that no file here holds. `--allow-unstable` accepts a completed Build with
+cron as the backstop, so a head can have no check yet, and `master` does not require it (no branch
+rule on 24 December 2026). `--allow-unstable` accepts a completed Build with
 failed jobs, never a running or missing one, and records their names.
 
 **The scope a run had (the workflow change).** A run's dispatch inputs are not in the runs API
@@ -262,20 +262,28 @@ head it merges is the one the checker printed.
 | pass (`none`, green, carried, an exception) | `success`, its title the `Varka-Matrix:` line |
 | refuse | `failure`, its title what is missing: no run, a red run, a scope too small |
 | wait | `in_progress`, with the run's link |
-| error | `neutral`, with the error: no verdict is not a green one |
+| error | `failure`, with the error: a required check counts `neutral` as passed |
 
 It judges the matrix alone. The Build has its own check, so a red Build does not turn this one red.
 
-`.github/workflows/varka-matrix-check.yml` runs it. Like `update_build_status.yml` it starts on
-`workflow_run`, from the default branch, with `checks: write`, and it checks out master and never
-the pull request's code. It starts when "On pull request update" completes (a new head) and when
-"Varka option matrix" completes on vecbricks/varka, and judges every open pull request, or the one
-that `workflow_dispatch` names. A matrix on the fork sends no event here, and an edited
-description none either: the updater's loop, which already passes over the open pull requests
-while a fork run is in flight, calls the same script, and a dispatch covers the rest.
+`.github/workflows/varka-matrix-check.yml` runs it, from the default branch, with `checks: write`.
+It checks out master with its history and fetches each open pull request's head as
+`refs/pull/<n>/head`, for the diff only: it never checks out or runs that code. It judges every
+open pull request, or the one that a `workflow_dispatch` names. It starts:
+
+- on `workflow_run`, when "On pull request update" completes, which is a new head;
+- on `workflow_run`, when "Varka option matrix" is requested or completes on vecbricks/varka;
+- on `workflow_dispatch`, for what sends no event here: a matrix on the fork, and an edited
+  description. The lead's script that dispatches a fork matrix dispatches this one too.
+
+While a verdict is "wait" the job stays and judges again every five minutes, one loop at a time,
+and dispatches itself again at its time cap, as `update_build_status.yml` does. So a fork matrix
+that ends after the Build still updates the check. `update_build_status.yml` is not edited: its
+loop ends with the last fork Build.
 
 Self-test, beside 802b's: each of the four states maps to its row of the table, and a head with
-no run is `failure`. **Planted:** `error` mapped to `success`.
+no run is `failure`. **Planted:** `error` mapped to
+`neutral`.
 
 ## 4. Files
 
@@ -287,10 +295,10 @@ no run is `failure`. **Planted:** `error` mapped to `success`.
 | `.github/workflows/build_and_test.yml` | the self-test in "The house rules' checks" | 802b, 802c |
 | `sql/varka/.agents/tools.md` | the checker's bullet, which the tools lint requires | 802b |
 | `dev/varka_ops/merge-pr.sh` (new) | the merge and its self-test | 802c |
-| `dev/varka_ops/merge-exceptions.tsv` (new) | the registry, with a licence header | 802c |
-| `sql/varka/.agents/pull-requests.md` | "Who merges": only this script; the line forms | 802c |
+| `dev/varka_ops/merge-exceptions.tsv` (new) | the registry, with a licence header | 802d |
+| `sql/varka/.agents/pull-requests.md` | "Who merges": agents only by this script; the line forms | 802c |
 | `dev/varka_ops/INDEX.md`, `README.md` | the entries | 802c |
-| `.github/workflows/varka-matrix-check.yml` (new), `update_build_status.yml` | post the verdict on each open pull request (3.6) | 802d |
+| `.github/workflows/varka-matrix-check.yml` (new) | post the verdict on each open pull request (3.6) | 802d |
 | `dev/varka_merge_check.py` | `--post` and its self-test | 802d |
 
 ## 5. Tests, and what each is for
@@ -391,7 +399,7 @@ Open questions, each with a recommendation:
 
 **Not checked on GitHub (no network):** that the verdict's notice is returned by
 `check-runs/<job id>/annotations`; the `head_sha` and `created` filters and their result cap;
-what `mergeStateStatus` says for a head with no check, and whether `master` requires one; a
+what `mergeStateStatus` says for a head with no check; a
 vecbricks run's `head_sha`, `head_branch` and `display_title` (taken from the workflow and the
 owner's scripts); that a failed-jobs rerun keeps the build job's outputs; that `--body` leaves
 the merge subject alone; the states of open pull requests; the row's 283 and 108.
@@ -406,13 +414,14 @@ merges alone and leaves master working.
   **Title:** `[VARKA-802] The option matrix records the scope it ran`.
   **Branch:** `varka-802a-record`, from master.
 - **802b, the check.** The checker and its self-test, about 550 counted lines, over half of
-  them tests. It reads no registry until 802c adds one.
+  them tests. It reads no registry until 802d adds one.
   **Title:** `[VARKA-802] Check that a pull request has the green matrix it needs`.
   **Branch:** `varka-802b-check`, from master after 802a merged.
-- **802d, the pull request shows it.** The workflow, `--post` and its self-test, about 200 counted
-  lines. **Title:** `[VARKA-802] Show the matrix verdict as a check on the pull request`.
+- **802d, the pull request shows it.** The workflow, `--post`, its self-test and the exception list
+  with its `pre-record` line, without which each run from before 802a would show red. About 250
+  counted lines. **Title:** `[VARKA-802] Show the matrix verdict as a check on the pull request`.
   **Branch:** `varka-802d-post`, from master after 802b merged.
-- **802c, the merge asks.** `merge-pr.sh`, the exception list and the documents, about 250
+- **802c, the merge asks.** `merge-pr.sh` and the documents, about 230
   counted lines.
   **Title:** `[VARKA-802] The merge refuses a diff without its green matrix`.
   **Branch:** `varka-802c-merge`, from master after 802b merged.
@@ -437,10 +446,10 @@ own `--selftest` and the last two.
 
 - **802a** changes the workflow, so `kind()` says `full`. `matrix-vb.sh` refuses it, since
   vecbricks runs master's workflow: dispatch it on the fork.
-- **802b** and **802c** touch `dev/`, `build_and_test.yml` and documents only, so they need no
-  matrix. Neither touches `dev/varka_bin_units_test.py`, for which `kind()` says `full`. The
-  checker's name must not start with `dev/varka_matrix`, which `FULL` matches. Both are merged
-  by the old script, the new one being what they add.
+- **802b**, **802c** and **802d** touch `dev/`, `build_and_test.yml`, a new workflow and documents
+  only, so they need no matrix. None touches `dev/varka_bin_units_test.py`, for which `kind()`
+  says `full`. The checker's name must not start with `dev/varka_matrix`, which `FULL` matches.
+  All are merged the old way, the new one being what they add.
 
 **Beside other rows.** 802a shares no file I found with rows 642, 646, 653, 803, 804 or 807;
 only the workflow's line numbers in others' plans may shift. 802b and 802c share
@@ -452,6 +461,6 @@ and 807 read from their local branches).
 **Row 805.** Its check (a) is this row; 805 only cites the self-test. Left to 805: checks (b)
 to (f) and the review stamp's findings file. Row 805's plan (`VARKA-805.md`) owns the lint on
 this list's expiry dates: its `--dated` check reads `row` and `expires` from
-`merge-exceptions.tsv` once 802c lands. 802 only refuses an expired entry at merge time.
+`merge-exceptions.tsv` once 802d lands. 802 only refuses an expired entry at merge time.
 
 ## 9. Outcome
