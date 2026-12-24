@@ -77,7 +77,7 @@ on:
         default: ''
       benchmark:
         type: choice
-        description: 'Which expressions. "surface" is one entry per expression, the coverage document, whose lightest rows are memory-bandwidth-bound and so cannot show a datapath difference. "chains" composes them three and four deep until the kernel is compute-bound, which is what a 512-bit run has to measure. See VARKA-62.md 11.13. "time" and "timechains" are the same pair over the TIME table (VARKA-164.md). "math" is one entry per fused DOUBLE math function (VARKA-633). "count" is the pi query, a counted filter over the unit table (VARKA-650).'
+        description: 'Which expressions. "surface" is one entry per expression, the coverage document, whose lightest rows are memory-bandwidth-bound and so cannot show a datapath difference. "chains" composes them three and four deep until the kernel is compute-bound, which is what a 512-bit run has to measure. See VARKA-62.md 11.13. "time" and "timechains" are the same pair over the TIME table (VARKA-164.md). "math" is one entry per fused DOUBLE math function (VARKA-633). "count" is the pi query, a counted filter over the unit table (VARKA-650). "timestamp" is one entry per TIMESTAMP expression under America/Los_Angeles, with a stock and a fork arm over the Arrow cache beside the others (VARKA-655).'
         required: true
         default: 'surface'
         options:
@@ -88,6 +88,7 @@ on:
           - 'ladder'
           - 'math'
           - 'count'
+          - 'timestamp'
       input:
         type: choice
         description: 'Where the table rows come from. "cache" is each distribution default cache (Arrow on the Varka arm). "parquet" writes the table to a Parquet file once and reads it back uncached, the path a query over a file takes; VARKA-194 asks the ladder both ways. The file name gains "-parquet".'
@@ -493,13 +494,25 @@ jobs:
           OTHERS=("spark-${VECRUNTIME_SPARK_VERSION}-jdk25$SUFFIX=$VR/spark-${VECRUNTIME_SPARK_VERSION}-bin-hadoop3:$J25$OPEN"
             "vecruntime-${VECRUNTIME_VERSION}-jdk25$SUFFIX=$VR/vecruntime-${VECRUNTIME_VERSION}:$J25:vecruntime$MORE")
         fi
-        # Varka last: the comparison table's ratios are the last file against the others.
+        # The timestamp surface's two cache arms (VARKA-655): the release and the fork with
+        # the Arrow cache and no engine, so that the cache format's share is read apart from
+        # the kernels'. The other surfaces keep their arms (m10/SCOPE.md item 132).
+        STOCK_CACHE=(); FORK_CACHE=()
+        if [ "$BENCHMARK" = timestamp ]; then
+          STOCK_CACHE=("spark-${STOCK_VERSION}-arrow-cache-jdk25$SUFFIX=$STOCK:$J25:arrow-cache$MORE")
+          FORK_CACHE=("varka-cache-jdk25$SUFFIX=$PWD:$J25:arrow-cache$MORE")
+        fi
+        # The stock Arrow arm last where there is one, so that an arm that has never run cannot
+        # stop the others; else Varka last: the comparison table's ratios are the last file
+        # against the others.
         dev/varka_bench_surface.sh "${ARGS[@]}" \
           "spark-${STOCK_VERSION}-jdk17$SUFFIX=$STOCK:$J17$OPEN" \
           "spark-${STOCK_VERSION}-jdk25$SUFFIX=$STOCK:$J25$OPEN" \
           "${OTHERS[@]}" \
           "varka-off-jdk25$SUFFIX=$PWD:$J25$OPEN" \
-          "varka-jdk25$SUFFIX=$PWD:$J25:varka$MORE"
+          "${FORK_CACHE[@]}" \
+          "varka-jdk25$SUFFIX=$PWD:$J25:varka$MORE" \
+          "${STOCK_CACHE[@]}"
 
     # `!cancelled()` and not the default, because the step this follows fails on purpose:
     # a run whose fixed share is over the ceiling has still done every measurement, and

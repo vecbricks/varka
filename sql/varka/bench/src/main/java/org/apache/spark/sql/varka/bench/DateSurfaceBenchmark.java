@@ -62,8 +62,9 @@ import scala.jdk.javaapi.CollectionConverters;
  * </pre>
  *
  * <p>The same driver runs the date chains ({@link DateChainBenchmark}), the {@code TIME}
- * surface ({@link TimeSurfaceBenchmark}), the math surface ({@link MathSurfaceBenchmark}) and
- * the count surface ({@link CountSurfaceBenchmark}); each hands {@link #run} its entry list and
+ * surface ({@link TimeSurfaceBenchmark}), the math surface ({@link MathSurfaceBenchmark}), the
+ * count surface ({@link CountSurfaceBenchmark}) and the timestamp surface
+ * ({@link TimestampSurfaceBenchmark}); each hands {@link #run} its entry list and
  * the {@link TableShape} its entries read.
  *
  * {@code --expect-fused} (the fork with Varka on) fails the run, after writing the file, when an
@@ -435,7 +436,7 @@ public final class DateSurfaceBenchmark {
    * because a silently shorter run produces a file that looks comparable and is not.
    */
   enum TableShape {
-    ALL, DATES, TIMES, DOUBLES, UNIT;
+    ALL, DATES, TIMES, DOUBLES, UNIT, TIMESTAMPS;
 
     static TableShape of(String s) {
       return switch (s) {
@@ -444,8 +445,10 @@ public final class DateSurfaceBenchmark {
         case "times" -> TIMES;
         case "doubles" -> DOUBLES;
         case "unit" -> UNIT;
+        case "timestamps" -> TIMESTAMPS;
         default -> throw new IllegalArgumentException(
-            "--table-columns takes all, dates, times, doubles or unit, not '" + s + "'");
+            "--table-columns takes all, dates, times, doubles, unit or timestamps, not '"
+                + s + "'");
       };
     }
 
@@ -457,6 +460,7 @@ public final class DateSurfaceBenchmark {
         case TIMES -> java.util.List.of("t", "t2", "dt", "dt2", "l", "l2");
         case DOUBLES -> java.util.List.of("x", "u", "p");
         case UNIT -> java.util.List.of("x", "y");
+        case TIMESTAMPS -> java.util.List.of("ts", "ts2");
       };
     }
 
@@ -475,6 +479,7 @@ public final class DateSurfaceBenchmark {
         case TIMES -> "varka_times";
         case DOUBLES -> "varka_doubles";
         case UNIT -> "varka_unit";
+        case TIMESTAMPS -> "varka_timestamps";
         case ALL, DATES -> "varka_dates";
       };
     }
@@ -488,6 +493,7 @@ public final class DateSurfaceBenchmark {
       return switch (this) {
         case TIMES -> "t";
         case DOUBLES, UNIT -> "x";
+        case TIMESTAMPS -> "ts";
         case ALL, DATES -> "d";
       };
     }
@@ -499,6 +505,7 @@ public final class DateSurfaceBenchmark {
         case TIMES -> "times (6)";
         case DOUBLES -> "doubles (3)";
         case UNIT -> "unit (2)";
+        case TIMESTAMPS -> "timestamps (2)";
       };
     }
   }
@@ -511,6 +518,10 @@ public final class DateSurfaceBenchmark {
     }
     if (shape == TableShape.DOUBLES) {
       buildDoublesTable(spark, rows, partitions, level);
+      return;
+    }
+    if (shape == TableShape.TIMESTAMPS) {
+      buildTimestampsTable(spark, rows, partitions, level);
       return;
     }
     if (shape == TableShape.UNIT) {
@@ -534,12 +545,13 @@ public final class DateSurfaceBenchmark {
    * The same table written once to a Parquet file under {@code dir} and read back from it,
    * uncached, so an arm times the path a query over a file takes - the vectorized Parquet
    * reader into the engine - rather than a cache (VARKA-194). Only the date tables: the
-   * {@code TIME} table's type is not one Parquet writes on every distribution, and the math and
-   * count surfaces are measured over the cache alone.
+   * {@code TIME} table's type is not one Parquet writes on every distribution, and the math,
+   * count and timestamp surfaces are measured over the cache alone.
    */
   static void buildParquetTable(SparkSession spark, long rows, int partitions, TableShape shape,
       Path dir) {
-    if (shape == TableShape.TIMES || shape == TableShape.DOUBLES || shape == TableShape.UNIT) {
+    if (shape == TableShape.TIMES || shape == TableShape.DOUBLES || shape == TableShape.UNIT
+        || shape == TableShape.TIMESTAMPS) {
       throw new IllegalArgumentException("--input parquet is for the date tables");
     }
     String file = dir.resolve("varka_dates").toString();
@@ -641,6 +653,35 @@ public final class DateSurfaceBenchmark {
     // MEMORY_ONLY for the reason the date table gives above.
     spark.catalog().cacheTable("varka_doubles", level);
     spark.sql("SELECT count(*) FROM varka_doubles").collect();
+  }
+
+  /**
+   * The timestamp surface's table, {@code varka_timestamps} (VARKA-655): {@code ts} and
+   * {@code ts2}, two {@code TIMESTAMP} columns over the 365 days from 1 January 2024 UTC,
+   * the second and the microsecond of each value picked by hashes of the row id, so every
+   * batch spans both of the year's changes of offset in {@code America/Los_Angeles}. It is
+   * {@code VarkaTimestampBaselineBase}'s year in no order. Every 31st row is null, at rows
+   * 0 and 15 of each 31 so the two never share a null row.
+   *
+   * <p>The session's time zone is set here, as {@link #buildTimesTable} sets the
+   * {@code TIME} flag: every arm, stock or fork, then reads a field in the same zone, and
+   * an arm that forgot the setting cannot disagree with the others' checksums.
+   */
+  static void buildTimestampsTable(SparkSession spark, long rows, int partitions,
+      StorageLevel level) {
+    spark.conf().set("spark.sql.session.timeZone", "America/Los_Angeles");
+    String micros = "timestamp_micros((1704067200L + pmod(xxhash64(id, %d), 31536000L))"
+        + " * 1000000L + pmod(xxhash64(id, %d), 1000000L))";
+    String select = "CASE WHEN id %% 31 = 0 THEN NULL ELSE "
+        + String.format(Locale.ROOT, micros, 0, 100) + " END AS ts,"
+        + " CASE WHEN id %% 31 = 15 THEN NULL ELSE "
+        + String.format(Locale.ROOT, micros, 1, 101) + " END AS ts2";
+    spark.sql(String.format(Locale.ROOT,
+        "SELECT " + select + " FROM range(0, %d, 1, %d)", rows, partitions))
+        .createOrReplaceTempView("varka_timestamps");
+    // MEMORY_ONLY for the reason the date table gives above.
+    spark.catalog().cacheTable("varka_timestamps", level);
+    spark.sql("SELECT count(*) FROM varka_timestamps").collect();
   }
 
   /**

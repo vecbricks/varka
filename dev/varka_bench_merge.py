@@ -201,6 +201,7 @@ STEMS = {
     "ladder": "VarkaLadder",
     "math": "MathSurface",
     "count": "CountSurface",
+    "timestamp": "TimestampSurface",
 }
 
 
