@@ -2470,6 +2470,17 @@ returns a Scala `Map` of the settings made; `contains` is its method.)
 master, and section 11 holds 4.10's verdict. **Not here:** an edit of `Surface`, `Times` or
 `Maths`; a change of the stock version; a README section, which is the post's (row 676).
 
+#### Part E's outcome
+
+Part E: the timestamp surface; first run pending. Built on `varka-655e-surface`. Master had
+gained a fifth surface, `count` over the table shape `UNIT` (VARKA-650), after 5.5 was written:
+the timestamp surface stands beside it in every switch, message and comment that 5.5 names, the
+label test also holds the entries against `Counts.ENTRIES`, and the refusal of a Parquet input
+keeps master's words. Nothing was compiled or run on the laptop but the shell checks (commands 2
+to 5); the module's tests and the planted faults have not been run. The review corrected 5.5's
+zone test, which read `getOption`: Spark 4.2.0 answers it with the entry's default, so the test
+reads `getAll`, which holds only what was set. The shard merge knows the new surface too.
+
 ### 5.6 Part F: the nanosecond zone-free forms and fields
 
 **B0, the premises.**
@@ -2961,15 +2972,6 @@ What not to do:
 ## 11. Outcome
 
 To be written when the row closes. Each part adds its lines here as it merges.
-
-Part E: the timestamp surface; first run pending. Built on `varka-655e-surface`. Master had
-gained a fifth surface, `count` over the table shape `UNIT` (VARKA-650), after 5.5 was written:
-the timestamp surface stands beside it in every switch, message and comment that 5.5 names, the
-label test also holds the entries against `Counts.ENTRIES`, and the refusal of a Parquet input
-keeps master's words. Nothing was compiled or run on the laptop but the shell checks (commands 2
-to 5); the module's tests and the planted faults have not been run. The review corrected 5.5's
-zone test, which read `getOption`: Spark 4.2.0 answers it with the entry's default, so the test
-reads `getAll`, which holds only what was set. The shard merge knows the new surface too.
 
 ## 12. Seams with the plans written beside this one
 
