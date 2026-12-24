@@ -39,7 +39,7 @@ emitted kernel to the library's form and to `java.time`. No kernel calls the lib
 **This plan is mostly about a second repository.** Nineteen of its twenty code parts belong
 to `vecbricks/vechrono` (its founding commit and eighteen parts, nineteen pull requests
 since the release is two); one is a pull request of Varka. Five more parts are written out and
-left to a later row (5.6). Part 0 is no pull request: it is what the owner must do or approve before
+left to a later row (5.6), but the fuzz, which comes before the release (4.0e). Part 0 is no pull request: it is what the owner must do or approve before
 anything is created or published.
 
 **What it gives the rows after it.**
@@ -1478,17 +1478,18 @@ instructions in any form. Row 682 measures 1 again in a kernel before it drops t
 
 The owner asked for the testing practices of Varka and `vfdlibm`, and for the tests of `java.time`
 itself: "I believe we should port JDK's internal tests for java.time and vechrono should pass all of
-them related to supported APIs." He decided three questions, each as recommended. Where a sentence
-below or in 5.1, 5.2, 5.6, 6 or 10.4 says otherwise, this section wins.
+them related to supported APIs." He decided three questions, each as recommended. Where any other
+sentence of this file says otherwise, above or below, this section wins.
 
 1. **The tests of `java.time` are ported from `threetenbp`,** ThreeTen's backport (BSD 3-clause),
    and not from the JDK. The JDK's tests are GPL v2 and stay closed. He first asked whether their
    data alone could be used, and then settled it: "let's take the tests from threetenbp only."
    Only the test files of `threetenbp` may be read; its main sources stay closed, as do those of
    OpenJDK's `java.time`, Joda-Time and cctz. The ported files are in a directory of their own,
-   with their copyright notice and licence. They alone may hold expected values, and each value is
-   compared with the running JVM's `java.time` as well. They are test code, so the jar does not
-   carry them.
+   with their copyright notice and licence. They may hold expected values, as test 8 of L4 does,
+   and no other file may. Each value is compared with the running JVM's `java.time` as well, and a
+   difference fails the test, except in a listed case on a region whose rules have changed since.
+   They are test code, so the jar does not carry them.
 2. **Release 0.1.0 waits for these checks:** the nightly sweep (L15, L16); a list of the scalar
    code that no test runs, with its gaps closed (vechrono issue 36); a mutation run, with a test or
    a written reason for each mutant that survives (issue 36); a fuzzer with a new seed every night
@@ -3223,7 +3224,8 @@ measurement with the results file it is from.
   a form is a patch. Changing which arm a form takes is a patch, since every arm gives the
   same lanes. The property `vechrono.fault` and the fault names are no part of the API.
 - **0.1.0** holds 4.1's first scope and is cut when L1 to L18 and the checks of 4.0e have
-  merged, the last night is green and the results files of L17 are committed. **0.1.x** adds forms as their Varka rows
+  merged, the last night is green and the results files of L17 are committed. **0.1.x** adds
+  forms as their Varka rows
   come, one release for a wave of forms, not one a form. **No later release changes a
   signature for nanoseconds:** the two words and the one long are both in 0.1.0, and a form
   added later is born in both shapes. 0.2.0 is not planned; it is the number a break of the
