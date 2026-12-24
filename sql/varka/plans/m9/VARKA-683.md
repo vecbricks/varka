@@ -694,7 +694,7 @@ suites have compiled. No fault has been seen to fail its test.
   removed.
 
 **Predictions 8 to 10.** 8 and 9, the two suites' times: not measured. 10, about 760 counted
-lines and under 900: wrong. The pull request counts SIZE, over the sheet's stop line of 900 and
+lines and under 900: wrong. The pull request counts 945, over the sheet's stop line of 900 and
 under the house's cap of 1000. The five Java files and `package-info.java` are 903 of them: the
 benchmark, the suite and the allocation suite each came out longer than section 5's estimate.
 The builder reports this to the lead and did not squeeze the code to fit.
