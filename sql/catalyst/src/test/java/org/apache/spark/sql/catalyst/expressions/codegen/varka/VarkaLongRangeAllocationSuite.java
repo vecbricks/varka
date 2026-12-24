@@ -43,7 +43,7 @@ import org.junit.jupiter.api.Test;
  */
 @VarkaSuite(ownJvm = true, jvmFlags = {"-XX:+IgnoreUnrecognizedVMOptions", "-XX:UseAVX=2",
     "-XX:MaxVectorSize=16", "-Dvarka.warmup.vectorTemplates=true"})
-public final class VarkaLongRangeAllocationSuite {
+public class VarkaLongRangeAllocationSuite {
 
   private static final int ROWS = 4096;
 
@@ -53,15 +53,20 @@ public final class VarkaLongRangeAllocationSuite {
 
   private static final int ROUNDS = 40;
 
+  /** The long lanes the suite's flags give. */
+  int lanes() {
+    return 2;
+  }
+
   @Test
   @Tag(VarkaSuite.C2_CODE)
-  @DisplayName("the pass at two long lanes allocates within the warm-up's allowance")
+  @DisplayName("the pass at its suite's width allocates within the warm-up's allowance")
   void staysWithinTheAllowance() {
     assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
     // The readings behind this test are x86's; UseAVX is dropped on other hosts.
     assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch", "")), "UseAVX is an x86 flag");
-    assumeTrue(LongVector.SPECIES_PREFERRED.length() == 2,
-        "the preferred species is not two long lanes; the JVM flags did not take");
+    assumeTrue(LongVector.SPECIES_PREFERRED.length() == lanes(),
+        "the preferred species is not of " + lanes() + " long lanes; the JVM flags did not take");
     try (Arena arena = Arena.ofConfined()) {
       MemorySegment data = arena.allocate(ROWS * 8L, 64);
       MemorySegment validity = arena.allocate((ROWS + 7) / 8L, 64);
