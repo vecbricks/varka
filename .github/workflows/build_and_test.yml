@@ -240,13 +240,15 @@ jobs:
           # Varka jobs beside the matrix: they write the classes archive, the reach record and
           # the harness store that the option matrix dispatched on the commit reads, and without
           # them it compiled for itself and ran every test under every configuration
-          # (m8/results/VARKA-matrix-bins-1030.txt). The test is the module graph's, not a list
+          # (m8/results/VARKA-matrix-bins-1030.txt). One that builds catalyst also runs
+          # catalyst's four jobs, and Spark's module jobs then leave the Varka suites to those
+          # jobs (`varka-modules` below). The test is the module graph's, not a list
           # of Varka files: a review found such a list wrong both ways. A Spark-only edit of a
           # shared hook (CodeGenerator, SQLConf, the Arrow serializer) changes the kernels; files
           # the suites read, such as sql/varka/coverage.json, had been classed as documents; and
           # CI tooling had been classed as code (section 6 there). Spark changes that build
-          # neither module are rare on this fork, so the four jobs they add cost little. Should
-          # the scope script fail, the run takes the widest choice and says so.
+          # neither module are rare on this fork, so the jobs beside the matrix cost little.
+          # Should the scope script fail, the run takes the widest choice and says so.
           varka_scope=spark
           if [ -n "${changed_files:-}" ]; then
             if ! varka_scope=$(echo "$changed_files" | ./dev/varka_scope.py); then
@@ -278,6 +280,18 @@ jobs:
             varka_scoped=true
           fi
           echo "varka jobs: $varka_scoped"
+          # The modules whose Varka suites run in Varka jobs, not in Spark's module jobs: what
+          # the `build` job's test filter and the `varka-scoped` matrix both read. Catalyst's
+          # jobs run when the change is scoped or builds catalyst, sql's whenever Varka's run.
+          varka_modules=
+          if [ "$varka_scoped" = "true" ]; then
+            varka_modules=sql
+            if [ "$varka_scope" = "scoped" ] \
+                || [ "$(./dev/is-changed.py -m catalyst)" = "true" ]; then
+              varka_modules=catalyst,sql
+            fi
+          fi
+          echo "varka suites in their own jobs: ${varka_modules:-none}"
           # Documents cannot change Spark's generated documentation either; the first
           # documents-only run after this shipped spent 44 minutes in the Java 25 Maven build
           # and 14 in documentation generation for a plan file (VARKA-160.md section 5).
@@ -378,6 +392,7 @@ jobs:
               \"varka-asm\": \"$varka_asm\",
               \"varka-scoped\": \"$varka_scoped\",
               \"varka-scope\": \"$varka_scope\",
+              \"varka-modules\": \"$varka_modules\",
               \"pyspark\": \"$pyspark\",
               \"pyspark-pandas\": \"$pandas\",
               \"pyspark-periodic\": \"$pyspark_periodic\",
@@ -561,6 +576,7 @@ jobs:
       SKIP_UNIDOC: true
       SKIP_MIMA: true
       SKIP_PACKAGING: true
+      VARKA_SUITES_IN_OWN_JOBS: ${{ fromJson(needs.precondition.outputs.required).varka-modules }}
     steps:
     - name: Bootstrap composite actions
       uses: actions/checkout@v7
@@ -825,8 +841,9 @@ jobs:
     strategy:
       fail-fast: false
       # On a fork the PySpark groups take at most 6 job slots, so that with the module matrix's
-      # 12 a full run stays near 20 of the fork's 40 and two admitted runs fit side by side
-      # (dev/varka_ci_admit.py --concurrent); apache/spark keeps 20.
+      # 12 the two stay under 20 of the fork's 40; the Varka jobs beside them come to 4, or 8
+      # where the run builds catalyst, so two admitted runs (dev/varka_ci_admit.py --concurrent)
+      # can queue for slots at their widest. apache/spark keeps 20.
       max-parallel: ${{ github.repository == 'apache/spark' && 20 || 6 }}
       matrix:
         java:
@@ -1149,6 +1166,84 @@ jobs:
         SKIP_SCALA_BUILD: true
         SKIP_MIMA: true
       run: ./dev/run-tests --modules lint-java
+    # The pinned solvers' archives come from the Actions cache, keyed on their versions and
+    # SHA-256s; the install checks each archive against its pin, cached or not, and downloads
+    # one that is missing with retries (VARKA-592). Only master saves: a branch's run restores
+    # its default branch's entry, so one entry serves every branch, and a branch saving its own
+    # 77 MB copy would evict others from the fork's 10 GB. The fork's master runs this job after
+    # each merge to seed the entry (varka-master.yml). The prefix restores an older key's entry
+    # after a pin changes, so the unchanged archive is not downloaded again, and the prune keeps
+    # the superseded one out of master's new entry. These steps run after the dependency test,
+    # whose Maven clean deletes target/. On master they run even after an earlier step failed,
+    # so that a linter's failure does not stop the save; on a branch they run only while every
+    # step has passed, as the proofs do, so a failed run downloads nothing. A failed save fails
+    # nothing.
+    - name: The pinned solvers' cache key
+      id: solvers-key
+      if: >-
+        (!cancelled()) && (success() || github.ref == 'refs/heads/master') &&
+        fromJson(needs.precondition.outputs.required).lint-code != 'false'
+      run: |
+        key="$(./dev/varka_prove.sh --cache-key)"
+        echo "key=varka-solvers-$key" >> "$GITHUB_OUTPUT"
+    - name: Restore the pinned solvers' archives
+      id: solvers-cache
+      if: >-
+        (!cancelled()) && (success() || github.ref == 'refs/heads/master') &&
+        fromJson(needs.precondition.outputs.required).lint-code != 'false'
+      uses: actions/cache/restore@v5
+      with:
+        path: target/varka-solvers/downloads
+        key: ${{ steps.solvers-key.outputs.key }}
+        restore-keys: varka-solvers-
+    - name: Install the pinned solvers
+      id: solvers-install
+      if: >-
+        (!cancelled()) && (success() || github.ref == 'refs/heads/master') &&
+        fromJson(needs.precondition.outputs.required).lint-code != 'false'
+      run: |
+        ./dev/varka_prove.sh --self-test-fetch
+        ./dev/varka_prove.sh --install both
+        ./dev/varka_prove.sh --prune-downloads
+    - name: Save the pinned solvers' archives
+      if: >-
+        (!cancelled()) && steps.solvers-install.outcome == 'success' &&
+        github.ref == 'refs/heads/master' && steps.solvers-cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v5
+      with:
+        path: target/varka-solvers/downloads
+        key: ${{ steps.solvers-key.outputs.key }}
+    # The SMT proofs of Varka's arithmetic lowerings under the pinned solvers (VARKA-240): the
+    # self-test first, so that a checker of verdicts that stopped failing cannot pass the proofs.
+    # --lint runs each file under Z3 but those the script lists for cvc5, the faster solver on
+    # them (VARKA-241.md 9.5; 87 s on the laptop, VARKA-350.md 10.4), and skips its NIGHTLY_ONLY,
+    # which varka-fuzz.yml runs.
+    - name: Varka proofs
+      if: fromJson(needs.precondition.outputs.required).lint-code != 'false'
+      run: |
+        ./dev/varka_prove.sh --self-test --solver both
+        ./dev/varka_prove.sh --lint
+    # Error Prone and NullAway over Varka's Java under -Werror (VARKA-266, here since VARKA-382):
+    # the gate ran them alone, and pull requests merged with findings. The check reads two
+    # refs: the merge base, whose pending-class list this branch's may not outgrow, and Varka's
+    # master, whose list may have shrunk since. On a fork origin/master is not Varka's, so both
+    # are named. A run of master, whose diff base is its own head, compares with itself: a newer
+    # merge may have shrunk the list for sources this run does not have. The script needs JDK 25
+    # and refuses another.
+    - name: Error Prone and NullAway over Varka's Java
+      if: >-
+        inputs.java == '25' &&
+        fromJson(needs.precondition.outputs.required).lint-errorprone != 'false'
+      run: |
+        if [ -n "${VARKA_DIFF_BASE:-}" ] && [ "$VARKA_DIFF_BASE" = "${VARKA_DIFF_HEAD:-}" ]; then
+          master=$VARKA_DIFF_BASE
+        else
+          git fetch --quiet "${VARKA_UPSTREAM_URL:-https://github.com/vecbricks/varka.git}" master
+          master=$(git rev-parse FETCH_HEAD)
+        fi
+        ./dev/varka_errorprone.sh --master "$master" \
+          ${VARKA_DIFF_BASE:+--base "$VARKA_DIFF_BASE"}
     - name: Spark connect jvm client mima check
       if: fromJson(needs.precondition.outputs.required).lint-spark != 'false'
       run: ./dev/connect-jvm-client-mima-check
@@ -1408,15 +1503,15 @@ jobs:
   # none of its steps fails the run: without its archive the matrix compiles for itself.
   #
   # A Spark change that builds catalyst or sql runs this job and sql's three beside Spark's module
-  # matrix (the precondition says why), and not catalyst's four: the module matrix runs every
-  # Varka suite of both modules, and catalyst's record nothing the option matrix reads. Such a
-  # change goes without catalyst's emitted-bytes verdict, its new tests' reruns and the lane walk,
-  # which a change confined to Varka's files gets. Nor do they save the dependency caches, their
-  # suites' times or the compile state: a Spark branch's entries would crowd the fork's cache and
-  # artifact quota, and its compile state must never become another pull request's base. These
-  # jobs wait on `admit` with the module matrix, so that a held run holds them; a run that skips
-  # `admit` - a Varka-scoped one, a documents-only one, the fork's master Build - runs them at
-  # once, and a held or failed `admit` skips them.
+  # matrix (the precondition says why), and catalyst's four too when it builds catalyst: the
+  # module jobs leave the Varka suites of those modules to them (`varka-modules`), so each suite
+  # runs once. With catalyst's jobs come their emitted-bytes verdict, their new tests' reruns and
+  # the lane walk; only the sql jobs' reach record is read by the option matrix. None of these
+  # jobs saves the dependency caches, its suites' times or the compile state: a Spark branch's
+  # entries would crowd the fork's cache and artifact quota, and its compile state must never
+  # become another pull request's base. These jobs wait on `admit` with the module matrix, so
+  # that a held run holds them; a run that skips `admit` - a Varka-scoped one, a documents-only
+  # one, the fork's master Build - runs them at once, and a held or failed `admit` skips them.
   varka-matrix-classes:
     needs: [precondition, admit]
     if: >-
@@ -1522,11 +1617,12 @@ jobs:
       VARKA_JOBS: ${{ matrix.module == 'catalyst' && '4' || '3' }}
     strategy:
       fail-fast: false
-      # Each module times each share; sql's alone beside Spark's module matrix (see above).
-      # The scope is absent from the jobs a caller passes, which run both modules.
+      # Each module times each share; sql's alone where `varka-modules` leaves catalyst to
+      # Spark's module job (see above). The key is absent from the jobs a caller passes without
+      # it, which run both modules.
       matrix:
         module: >-
-          ${{ fromJson(fromJson(needs.precondition.outputs.required).varka-scope == 'spark'
+          ${{ fromJson(fromJson(needs.precondition.outputs.required).varka-modules == 'sql'
           && '["sql"]' || '["catalyst", "sql"]') }}
         # Catalyst's suites take four jobs and sql's three (VARKA-695): catalyst's width audit
         # alone runs about as long as a third of the rest. The count is the job's `VARKA_JOBS` and

@@ -22,8 +22,8 @@
 #       [--driver-memory 16g] \
 #       [--max-fixed-share PERCENT] [--force] [--only REGEX] [--replace] [--shard I/N] \
 #       [--skip-build] \
-#       [--benchmark surface|chains|time|timechains|ladder|math|count] \
-#       [--table-columns all|dates|times|doubles|unit] \
+#       [--benchmark surface|chains|time|timechains|ladder|math|count|timestamp] \
+#       [--table-columns all|dates|times|doubles|unit|timestamps] \
 #       [--input cache|parquet] \
 #       LABEL=SPARK_HOME:JAVA_HOME[:conf=value,conf=value...] ...
 #
@@ -73,6 +73,11 @@
 # filter; the counted row is the pi number. Four times the share of rows it selects estimates
 # pi.
 #
+# --benchmark timestamp runs Timestamps, the timestamp surface (VARKA-655), writing
+# TimestampSurface-<label>-results.txt over its own table, varka_timestamps: two TIMESTAMP
+# columns over the year 2024 in no order. The driver sets spark.sql.session.timeZone to
+# America/Los_Angeles on every arm, so each reads the zone's two changes of offset.
+#
 # --benchmark ladder runs LadderBenchmark, VARKA-171's size ladder on every distribution
 # (VARKA-194), writing VarkaLadder-<label>-results.txt: the same projection widened rung by
 # rung, over the surface's date table at the ladder's row count (--rows 2000000), so a
@@ -117,7 +122,8 @@
 #
 # Each LABEL names one run and its results file,
 # sql/varka/bench/benchmarks/<STEM>-<LABEL>-results.txt, where STEM is DateSurface,
-# DateChain, TimeSurface, TimeChain, VarkaLadder, MathSurface or CountSurface by --benchmark.
+# DateChain, TimeSurface, TimeChain, VarkaLadder, MathSurface, CountSurface or
+# TimestampSurface by --benchmark.
 # SPARK_HOME is a
 # distribution's root - a downloaded release, or this checkout after
 # `build/sbt package` (its bin/spark-submit runs the assembled jars). The third
@@ -198,14 +204,16 @@ case "$benchmark" in
   ladder)  main_class=org.apache.spark.sql.varka.bench.LadderBenchmark;      stem=VarkaLadder ;;
   math)    main_class=org.apache.spark.sql.varka.bench.MathSurfaceBenchmark; stem=MathSurface ;;
   count)   main_class=org.apache.spark.sql.varka.bench.CountSurfaceBenchmark; stem=CountSurface ;;
-  *) echo "--benchmark wants surface, chains, time, timechains, ladder, math or count," \
+  timestamp) main_class=org.apache.spark.sql.varka.bench.TimestampSurfaceBenchmark; stem=TimestampSurface ;;
+  *) echo "--benchmark wants surface, chains, time, timechains, ladder, math, count or timestamp," \
        "got '$benchmark'" >&2
      exit 2 ;;
 esac
 
-# The math and count tables are measured over the cache only (VARKA-633, VARKA-650), refused
-# here rather than in the first arm's JVM after the machine checks.
-if [ "$input" = parquet ] && { [ "$benchmark" = math ] || [ "$benchmark" = count ]; }; then
+# The math, count and timestamp tables are measured over the cache only (VARKA-633, VARKA-650,
+# VARKA-655), refused here rather than in the first arm's JVM after the machine checks.
+if [ "$input" = parquet ] && { [ "$benchmark" = math ] || [ "$benchmark" = count ] \
+    || [ "$benchmark" = timestamp ]; }; then
   echo "--benchmark $benchmark is measured over the cache only; drop --input parquet" >&2
   exit 2
 fi

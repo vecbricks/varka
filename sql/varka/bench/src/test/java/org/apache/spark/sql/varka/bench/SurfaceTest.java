@@ -27,6 +27,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -126,20 +127,43 @@ public class SurfaceTest {
         assertEquals(shape.columns(), built, shape + " builds a different set than it claims");
       }
     } finally {
-      // `varka_dates` is the shared session's fixture and every other test in this class
-      // reads it, so a shape left behind here fails them instead of this one. Restoring it
-      // is not tidiness: without it, two unrelated tests fail with an unresolved interval
-      // column and a cache that is not cached.
-      // The times, doubles and unit tables are dropped for the same reason: the residency
-      // check counts every cached partition in the session, and the driver only ever caches
-      // one table.
-      for (String view : List.of("varka_times", "varka_doubles", "varka_unit")) {
+      restoreFixture();
+    }
+  }
+
+  /** No table shape may leave its session setting behind for the suites after it. */
+  @Test
+  public void theSessionZoneIsNotLeftSet() {
+    try {
+      DateSurfaceBenchmark.buildTable(spark, 1_000L, 1,
+          org.apache.spark.storage.StorageLevel.MEMORY_ONLY(),
+          DateSurfaceBenchmark.TableShape.TIMESTAMPS);
+      // getAll holds only what was set; getOption would answer the entry's default.
+      assertTrue(spark.conf().getAll().contains("spark.sql.session.timeZone"));
+    } finally {
+      restoreFixture();
+    }
+    assertFalse(spark.conf().getAll().contains("spark.sql.session.timeZone"));
+  }
+
+  private static void restoreFixture() {
+    // `varka_dates` is the shared session's fixture and every other test in this class
+    // reads it, so a shape left behind here fails them instead of this one. Restoring it
+    // is not tidiness: without it, two unrelated tests fail with an unresolved interval
+    // column and a cache that is not cached.
+    // The other tables are dropped for the same reason: the residency check counts every
+    // cached partition in the session, and the driver only ever caches one table. The
+    // timestamps table goes too, and the session zone it set.
+    for (String view : List.of(
+        "varka_times", "varka_doubles", "varka_unit", "varka_timestamps")) {
+      if (spark.catalog().tableExists(view)) {
         spark.catalog().uncacheTable(view);
         spark.catalog().dropTempView(view);
       }
-      DateSurfaceBenchmark.buildTable(spark, 1_000L, 2,
-          org.apache.spark.storage.StorageLevel.MEMORY_ONLY(), DateSurfaceBenchmark.TableShape.ALL);
     }
+    spark.conf().unset("spark.sql.session.timeZone");
+    DateSurfaceBenchmark.buildTable(spark, 1_000L, 2,
+        org.apache.spark.storage.StorageLevel.MEMORY_ONLY(), DateSurfaceBenchmark.TableShape.ALL);
   }
 
   /**

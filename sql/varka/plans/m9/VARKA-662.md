@@ -18,6 +18,13 @@ benchmark reads it. Section 3 says what ran and what it showed. The benchmark, t
 the suite, which need Spark on the class path, were compiled against stubs and not against
 Spark; 5.0 has the table of every name they use and the repair procedure.*
 
+*Amended on 23 December 2026: by the owner's answer of that day the study runs in `vechrono`,
+after its release 0.1.0, and not in Varka's harness (`VARKA-679.md` 4.0b). Varka then builds the
+storage and the kernels in row 699. The plan below is rewritten to that before the row starts: the
+operations, the four representations, the proofs and the rule stand; the harness, the oracle
+(`java.time`, since the library has no Spark class) and the list of files change, and the check
+against Spark's own methods moves to row 699's suites. No part below is built as it is written.*
+
 ## 1. What this row is
 
 **The row's text** (`m9/PLAN.md` section 3): "The nanosecond timestamps' layout." Its done-when

@@ -53,8 +53,8 @@
 # shared directory every worktree of a machine can read ($VARKA_SOLVERS_DIR, by default
 # ~/.cache/varka-solvers/, laid out as target/varka-solvers/ is), else from PATH.
 # VARKA_PROVE_LIMIT_MS bounds each check (default 10000) and VARKA_PROVE_RUN_LIMIT each
-# file's run under one solver, in seconds (default 300); a NIGHTLY_ONLY file's defaults are 30000
-# and 600. Exit status 0 when every proof holds.
+# file's run under one solver, in seconds (default 300); a NIGHTLY_ONLY or CVC5_ONLY file's
+# defaults are 30000 and 600. Exit status 0 when every proof holds.
 #
 # An install downloads the archives into <solvers>/downloads/, which the linters' job caches
 # under the --cache-key line; an archive already there is used when its SHA-256 matches the pin,
@@ -115,7 +115,8 @@ limit_ms="${VARKA_PROVE_LIMIT_MS:-10000}"
 run_limit="${VARKA_PROVE_RUN_LIMIT:-300}"
 # A NIGHTLY_ONLY file's limits where the environment sets none: cvc5 left one check of
 # fp_half_up.smt2 unknown at an 8 s limit and Z3 one past 10 s on a loaded laptop
-# (VARKA-342.md 5.2), too near the defaults for a runner. Two runs at the run limit fit the
+# (VARKA-342.md 5.2), too near the defaults for a runner. A CVC5_ONLY file takes them too: one
+# check of fp_remainder.smt2 needs over 5 s of the default 10 on an idle laptop. Two runs at the run limit fit the
 # nightly job's 30 minutes.
 nightly_limit_ms="${VARKA_PROVE_LIMIT_MS:-30000}"
 nightly_run_limit="${VARKA_PROVE_RUN_LIMIT:-600}"
@@ -730,7 +731,7 @@ else
         printf '%-5s %-28s cvc5 only: skipped under z3\n' - "$(basename "$f")"
         continue
       fi
-      if is_nightly_only "$f"; then
+      if is_nightly_only "$f" || is_cvc5_only "$f"; then
         limit_ms="$nightly_limit_ms" run_limit="$nightly_run_limit" \
           run_file "$name" "${paths[$name]}" "$f" || failed=$((failed + 1))
       else
