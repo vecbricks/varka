@@ -35,10 +35,12 @@ import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions.Attribute
 import org.apache.spark.sql.catalyst.expressions.codegen.UnsafeRowWriter
+import org.apache.spark.sql.catalyst.rules.Rule
 import org.apache.spark.sql.catalyst.types.DataTypeUtils
 import org.apache.spark.sql.columnar.{CachedBatch, SimpleMetricsCachedBatchSerializer}
 import org.apache.spark.sql.errors.ExecutionErrors
-import org.apache.spark.sql.execution.{SparkPlan, VarkaFusedTransition}
+import org.apache.spark.sql.execution.{ColumnarToRowExec, ColumnarToRowTransition, FileSourceScanExec, SparkPlan, VarkaFusedTransition}
+import org.apache.spark.sql.execution.adaptive.AdaptiveSparkPlanExec
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types._
 import org.apache.spark.sql.util.ArrowUtils
@@ -89,9 +91,42 @@ class ArrowCachedBatchSerializer extends SimpleMetricsCachedBatchSerializer {
   // is kept. Handled through the VarkaFusedTransition trait, not a node list (the review's
   // second pass): a future fused transition node is forced by the compiler to declare its
   // sibling and is handled here automatically, instead of silently reviving the strip bug.
-  override def convertToColumnarPlanIfPossible(plan: SparkPlan): SparkPlan = plan match {
-    case varka: VarkaFusedTransition => varka.columnarSibling
-    case other => super.convertToColumnarPlanIfPossible(other)
+  // The sibling's batches may still be the scan's own, so it passes the check below as well.
+  override def convertToColumnarPlanIfPossible(plan: SparkPlan): SparkPlan = {
+    // Without the CHAR/VARCHAR projection, a whole reader batch of widened values can reach
+    // the cache. Preserve the batching and statistics of the projected input.
+    def isNormalizingScan(p: SparkPlan): Boolean = p match {
+      case s: FileSourceScanExec => s.normalization.nonEmpty && s.supportsColumnar
+      case _ => false
+    }
+
+    plan match {
+      case a: AdaptiveSparkPlanExec if a.inputPlan.exists(isNormalizingScan) =>
+        // AQE requested columnar cache output even with the row projection. Retain the row
+        // boundary even for a scan below a join: replanning can eliminate the join and feed
+        // the scan directly into the cache.
+        val toRows = new Rule[SparkPlan] {
+          override def apply(p: SparkPlan): SparkPlan = p match {
+            case batchPlan if FileSourceScanExec.mayForwardNormalizedBatch(batchPlan) =>
+              // Keep a columnar operator's inputs columnar; convert its output instead.
+              val rows = ColumnarToRowExec(batchPlan)
+              rows.copyTagsFrom(batchPlan)
+              rows
+            case _: ColumnarToRowTransition => p
+            // AQE preparation can remove a redundant row operator above the scan.
+            case _ if !p.supportsColumnar => p.mapChildren(apply)
+            case _ => p
+          }
+        }
+        a.copy(inputPlan = toRows(a.inputPlan), preprocessingRules = a.preprocessingRules :+ toRows,
+          supportsColumnar = true)
+      case _ =>
+        val columnar = plan match {
+          case varka: VarkaFusedTransition => varka.columnarSibling
+          case other => super.convertToColumnarPlanIfPossible(other)
+        }
+        if (FileSourceScanExec.mayForwardNormalizedBatch(columnar)) plan else columnar
+    }
   }
 
   override def convertInternalRowToCachedBatch(
@@ -202,12 +237,15 @@ class ArrowCachedBatchSerializer extends SimpleMetricsCachedBatchSerializer {
     // Types not handled by ArrowColumnReader must use the fallback path.
     val needsFallback = selectedSchema.fields.exists { f =>
       f.dataType match {
-        case _: ArrayType | _: StructType | _: MapType => true
+        case _: ArrayType | _: MapType => true
+        case StructLike(_) => true
         case CalendarIntervalType | VariantType | NullType => true
         case _: UserDefinedType[_] => true
         // Geometry/Geography are represented as an Arrow struct (srid + wkb); the fast-path
         // ArrowColumnReader does not handle them, so route them through the fallback.
         case _: GeometryType | _: GeographyType => true
+        // FILE is likewise an Arrow struct (its six fields), which the fast path cannot read.
+        case _: FileType => true
         // Nanosecond timestamps write a 16-byte TimestampNanosVal payload into the UnsafeRow;
         // the fast-path typed readers only write fixed primitives, so use the fallback, which
         // reads through ArrowColumnVector.getTimestampNTZNanos/getTimestampLTZNanos.

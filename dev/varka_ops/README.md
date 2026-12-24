@@ -15,7 +15,7 @@ arguments.
    suites. It must not repeat entire CI."): merge `origin/master`, the push check's R1 text
    check, `dev/varka_push_check.py --no-jvm` (its findings, the pre-commit rules over the
    branch's range, the plan lint, the quote and census checks and the size cap) and
-   `dev/agent_docs_lint.py --strict`, then one sbt session: `Test/compile` of the modules the
+   `dev/lint-agent-docs`, then one sbt session: `Test/compile` of the modules the
    branch touches (the engine for its tests; catalyst for its tests; catalyst and sql for
    catalyst's or the engine's main code or a build file; sql for `sql/core/src`) and `testOnly`,
    once, under the defaults, of the suites it adds or changes and of those the push check's R1

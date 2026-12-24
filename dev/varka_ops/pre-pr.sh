@@ -26,7 +26,7 @@
 #      check's R1 text check (seconds, no JVM)
 #   2. the no-JVM checks: dev/varka_push_check.py --no-jvm (its findings, dev/varka_precommit.sh
 #      over the branch's range, the plan lint, the quote and census checks and the size cap), then
-#      dev/agent_docs_lint.py --strict
+#      dev/lint-agent-docs
 #   3. one sbt session: Test/compile of the modules the branch touches (the engine or catalyst
 #      for its tests; catalyst and sql for catalyst's or the engine's main code or a build file;
 #      sql for sql/core/src), then
@@ -301,13 +301,13 @@ if [ $FULL = 0 ]; then
   # pre-commit rules over the range and the size cap among them, and none of its suites.
   if [ "$DRY" = 1 ]; then
     would "run dev/varka_push_check.py --no-jvm (findings, pre-commit over the range, plan lint," \
-      "quote and census checks, size cap) and dev/agent_docs_lint.py --strict"
+      "quote and census checks, size cap) and dev/lint-agent-docs"
   else
     python3 dev/varka_push_check.py --no-jvm >> "$L" 2>&1 \
       || die "the push check's no-JVM rules (see $L)"
     say "push check, no JVM: passed ($(grep -o 'pull request size: [0-9]* counted lines' "$L" \
       | tail -1))"
-    python3 dev/agent_docs_lint.py --strict >> "$L" 2>&1 || die "agent docs lint (see $L)"
+    dev/lint-agent-docs >> "$L" 2>&1 || die "agent docs lint (see $L)"
     say "agent docs lint passed"
   fi
   # 3. the modules: sql depends on catalyst, and catalyst on the engine, so a change to the main
