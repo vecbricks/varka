@@ -22,8 +22,10 @@ sets for `try_add`, `try_subtract`, `try_multiply` and `try_divide`. Until then 
 - `IntArith` under `Kind.DAY` is unknown to `VarkaRangeAnalysis`, so a calendar field over a checked
   sum would decline. The plain node therefore stays under a calendar field.
 - `VarkaConjunctOrder` lists both functions as error-free.
-- A kernel takes its validity from its operands, so `try_add(d, i) IS NULL` would answer false on a
-  row that overflows.
+- No kernel node holds the NULL that `try_add(d, i)` gives where the day overflows; a kernel could
+  only decline the batch. 24 queries over `try_add` and `try_subtract` ran with the refusal of
+  section 3 taken out and none differed from Spark's, since `compileValidity` takes a null test
+  over a bare column, a predicate or a decimal only. The other `try_` forms were not run so.
 
 ## 3. The design
 
@@ -45,8 +47,9 @@ own answer (`DELTAS.md` 1.5).
 
 ### 3.1 What is deliberately unchanged
 
-- Fusing the `try_` forms. It needs a node whose validity carries the overflow; `IntArith` in `NULL`
-  mode has it for the shifts, and a row can take it when a workload asks.
+- Fusing the `try_` forms, which were not fused before the sync. Serving a batch that overflows
+  needs a node whose validity carries the overflow; `IntArith` in `NULL` mode has it for the
+  shifts, and a row can take it when a workload asks.
 - A byte or short offset is checked as an int one is, although the column bound would prove it
   exact. Teaching `dayShift` the narrow columns' ranges would remove that check.
 

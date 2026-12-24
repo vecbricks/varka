@@ -1695,9 +1695,9 @@ public sealed interface VarkaVectorIR
   /**
    * {@code days + offset}, lane-wise, wrapping on overflow. Spark's {@code DateAdd} raises there,
    * so the compiler builds this node only where no wrapped day can be answered and a checked
-   * {@link IntArith} elsewhere (VARKA-809). {@code offset} is a {@link LiteralSlot} for a foldable day count, or a {@link ColumnRef}
-   * for an {@code IntegerType} column - a nullable one makes the result's
-   * validity the AND of both children's, not just {@code days}' (see
+   * {@link IntArith} elsewhere (VARKA-809). {@code offset} is a {@link LiteralSlot} for a foldable
+   * day count, or a {@link ColumnRef} for an {@code IntegerType} column - a nullable one makes the
+   * result's validity the AND of both children's, not just {@code days}' (see
    * {@code Slots.planWordRef}).
    */
   record AddDays(VarkaVectorIR days, VarkaVectorIR offset, int hash) implements VarkaVectorIR {

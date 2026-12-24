@@ -183,7 +183,8 @@ final class VarkaRefinementFile {
       (define-fun spec.quot ((a Int) (b Int) (q Int)) Bool
         (let ((r (- a (* b q))))
           (and (< r b) (< (- b) r) (or (= r 0) (and (> r 0) (> a 0)) (and (< r 0) (< a 0))))))
-      ; overflow_wraps (DELTAS.md 1.1): the exact result reduced into the lane modulo 2^32, stated as a congruence rather than through the prelude's wrap.
+      ; overflow_wraps (DELTAS.md 1.1): the exact result reduced into the lane modulo \
+      2^32, stated as a congruence rather than through the prelude's wrap.
       (define-fun spec.wraps ((v Int) (e Int)) Bool
         (and (jint.in v) (= (mod (- v e) 4294967296) 0)))
       """;

@@ -335,10 +335,11 @@ final class VarkaNodeCompiler {
 
   /**
    * Whether {@code expr} is datetime or interval arithmetic in its {@code try_} form, which is
-   * NULL on a row where the plain form raises. A kernel takes such a node's validity from its
-   * operands, so {@code try_add(d, i) IS NULL} would miss those rows: the row engine answers.
-   * Two intervals of one kind add as {@code Add} in the TRY mode, with no flag. Over numbers that
-   * mode is not refused: {@code IntArith} in {@code NULL} mode holds its nulls.
+   * NULL on a row where the plain form raises. No kernel node holds that NULL: a kernel takes the
+   * validity of such a node from its operands, and could only decline a batch that has the row.
+   * These forms are not fused, so the row engine answers them. Two intervals of one kind add as
+   * {@code Add} in the TRY mode, with no flag. Over numbers that mode is not refused:
+   * {@code IntArith} in {@code NULL} mode holds its nulls.
    */
   private static boolean nullsOnError(Expression expr) {
     return expr instanceof NullOnErrorBinaryExpression n && n.nullOnError()

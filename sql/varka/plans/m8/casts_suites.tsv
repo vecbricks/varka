@@ -36,12 +36,15 @@ VarkaCastWithAnsiOffSuite	byte	int	TINYINT	INT	legacy	fused
 VarkaCastWithAnsiOffSuite	byte	short	TINYINT	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	date	-	DATE	STRING	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	date	-	DATE	TIMESTAMP	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	date	-	DATE	TIMESTAMP	try	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	date	-	DATE	TIMESTAMP_LTZ(7)	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	date	-	DATE	TIMESTAMP_LTZ(8)	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	date	-	DATE	TIMESTAMP_LTZ(9)	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	date	-	DATE	TIMESTAMP_LTZ(9)	try	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	date	-	DATE	TIMESTAMP_NTZ(7)	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	date	-	DATE	TIMESTAMP_NTZ(8)	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	date	-	DATE	TIMESTAMP_NTZ(9)	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	date	-	DATE	TIMESTAMP_NTZ(9)	try	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	date	bigint	DATE	BIGINT	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	date	bool	DATE	BOOLEAN	legacy	declined	unsupported predicate
 VarkaCastWithAnsiOffSuite	date	byte	DATE	TINYINT	legacy	declined	unsupported expression
@@ -54,6 +57,7 @@ VarkaCastWithAnsiOffSuite	date	double	DATE	DOUBLE	legacy	declined	a cast of DATE
 VarkaCastWithAnsiOffSuite	date	float	DATE	FLOAT	legacy	declined	a cast of DATE to a floating type, always null (row 343)
 VarkaCastWithAnsiOffSuite	date	int	DATE	INT	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	date	ntz	DATE	TIMESTAMP_NTZ	legacy	fused	
+VarkaCastWithAnsiOffSuite	date	ntz	DATE	TIMESTAMP_NTZ	try	fused	
 VarkaCastWithAnsiOffSuite	date	short	DATE	SMALLINT	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	dec	-	DECIMAL(10,0)	STRING	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	dec	-	DECIMAL(10,0)	TIMESTAMP	legacy	declined	unsupported expression
@@ -263,6 +267,7 @@ VarkaCastWithAnsiOffSuite	int	ym	INT	INTERVAL MONTH	legacy	fused
 VarkaCastWithAnsiOffSuite	int	ym	INT	INTERVAL YEAR	legacy	fused	
 VarkaCastWithAnsiOffSuite	ntz	-	TIMESTAMP_NTZ	STRING	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	ntz	-	TIMESTAMP_NTZ	TIMESTAMP	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	ntz	-	TIMESTAMP_NTZ	TIMESTAMP	try	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	ntz	-	TIMESTAMP_NTZ	TIMESTAMP_LTZ(7)	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	ntz	-	TIMESTAMP_NTZ	TIMESTAMP_LTZ(8)	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	ntz	-	TIMESTAMP_NTZ	TIMESTAMP_LTZ(9)	legacy	declined	unsupported expression
@@ -385,14 +390,18 @@ VarkaCastWithAnsiOnSuite	byte	int	TINYINT	INT	ansi	fused
 VarkaCastWithAnsiOnSuite	byte	short	TINYINT	SMALLINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	date	-	DATE	STRING	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	date	-	DATE	TIMESTAMP	ansi	declined	unsupported expression
+VarkaCastWithAnsiOnSuite	date	-	DATE	TIMESTAMP	try	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	date	-	DATE	TIMESTAMP_LTZ(7)	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	date	-	DATE	TIMESTAMP_LTZ(8)	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	date	-	DATE	TIMESTAMP_LTZ(9)	ansi	declined	unsupported expression
+VarkaCastWithAnsiOnSuite	date	-	DATE	TIMESTAMP_LTZ(9)	try	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	date	-	DATE	TIMESTAMP_NTZ(7)	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	date	-	DATE	TIMESTAMP_NTZ(8)	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	date	-	DATE	TIMESTAMP_NTZ(9)	ansi	declined	unsupported expression
+VarkaCastWithAnsiOnSuite	date	-	DATE	TIMESTAMP_NTZ(9)	try	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	date	date	DATE	DATE	ansi	fused	
 VarkaCastWithAnsiOnSuite	date	ntz	DATE	TIMESTAMP_NTZ	ansi	fused	
+VarkaCastWithAnsiOnSuite	date	ntz	DATE	TIMESTAMP_NTZ	try	fused	
 VarkaCastWithAnsiOnSuite	dec	-	DECIMAL(10,0)	STRING	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	dec	-	DECIMAL(2,1)	STRING	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	dec	-	DECIMAL(20,5)	STRING	ansi	declined	unsupported expression
@@ -541,6 +550,7 @@ VarkaCastWithAnsiOnSuite	int	int	INT	INT	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	int	short	INT	SMALLINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	ntz	-	TIMESTAMP_NTZ	STRING	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	ntz	-	TIMESTAMP_NTZ	TIMESTAMP	ansi	declined	unsupported expression
+VarkaCastWithAnsiOnSuite	ntz	-	TIMESTAMP_NTZ	TIMESTAMP	try	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	ntz	-	TIMESTAMP_NTZ	TIMESTAMP_LTZ(7)	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	ntz	-	TIMESTAMP_NTZ	TIMESTAMP_LTZ(8)	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	ntz	-	TIMESTAMP_NTZ	TIMESTAMP_LTZ(9)	ansi	declined	unsupported expression
