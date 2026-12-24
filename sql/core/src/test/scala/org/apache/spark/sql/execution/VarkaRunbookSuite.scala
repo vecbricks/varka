@@ -130,7 +130,14 @@ class VarkaRunbookSuite extends QueryTest with VarkaSharedSessions with VarkaTes
     withOptions(_.withGuardDayProducers(true))(slowQuery())
   }
 
-  private def slowQuery(): Unit = {
+  /** Runs `body` with `exactRefusalStatus` set, over what the option matrix may set. */
+  private def withExactStatus[T](exact: Boolean)(body: => T): T = {
+    val key = SQLConf.VARKA_EMIT_EXACT_REFUSAL_STATUS.key
+    varkaSpark.conf.set(key, exact.toString)
+    try body finally varkaSpark.conf.unset(key)
+  }
+
+  private def slowQuery(): Unit = withExactStatus(exact = false) {
     val df = varkaSpark.sql(farOffset)
     checkAnswer(df, spark.sql(farOffset))
     val node = varkaNode(df)
@@ -149,16 +156,14 @@ class VarkaRunbookSuite extends QueryTest with VarkaSharedSessions with VarkaTes
     val named = Set("day-producer", "value-range")
     assert(named.forall(shown(_).startsWith(VarkaReasonMetric.NOT_REPORTED)), shown)
     assert(shown.filterNot(r => named(r._1)).values.forall(_ == "0"), shown)
-    val key = SQLConf.VARKA_EMIT_EXACT_REFUSAL_STATUS.key
-    varkaSpark.conf.set(key, "true")
-    try {
+    withExactStatus(exact = true) {
       val exact = varkaSpark.sql(farOffset)
       checkAnswer(exact, spark.sql(farOffset))
       val counted = VarkaFallbackReasons.rendered(varkaSpark, varkaNode(exact)).asScala
       show("slow 2 reason, exactRefusalStatus", s"day-producer = ${counted("day-producer")}")
       assert(counted("day-producer") === declined.toString, counted)
       assert(counted.filterNot(_._1 == "day-producer").values.forall(_ == "0"), counted)
-    } finally varkaSpark.conf.unset(key)
+    }
     val explained = df.queryExecution.explainString(ExplainMode.fromString("formatted"))
     show("slow 3 EXPLAIN", explained)
     // A decline at run time is not in EXPLAIN: the entry still reads fused.

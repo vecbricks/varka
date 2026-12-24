@@ -2620,8 +2620,9 @@ symptom
    `[56782, -52735, ...]` off, and `numFallbackBatchesDeclined` is 0: nothing declined, the
    kernel answered.
 2. `dev/varka_emit.sh "year(date_add(d, off))" --columns d:date,off:int` prints the IR, the shape
-   hash and, per emitted method, the `VectorMask` count. A guard is a mask. The default emits 4 to
-   7 masks per method; with `--options guardDayProducers=false` every method shows 0.
+   hash and, per emitted method, the `VectorMask` count. A guard is a mask. The default emits 6 to
+   10 masks in each loop and epilogue; with `--options guardDayProducers=false` they show 4 or 5,
+   those of the guard on the date column.
 3. The fuzzers' shrinker works on a case a fuzzer drew, not on a query: no command takes your
    query and shrinks it. A developer writes the expression and the failing rows as a case for
    `VarkaIrFuzzSuite` (`sql/catalyst`), which shrinks every failure it finds. On a planted emitter
