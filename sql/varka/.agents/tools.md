@@ -219,7 +219,8 @@ fanned-out run in CI.
 - `dev/varka_regen_generated.sh`: regenerate the generated files (`coverage.json`,
   `emitted_bytes.json`, `width_audit.json`, the type and cast tables, the census, the docs
   blocks) in the order they read each other. With no argument only what the last merge owes;
-  after a rebase or a code change use `--all`. `width_audit.json` only on the CPU its
+  the runs a pull request needs take `--all` (when: `dev/varka_ops/AGENTS.md`, "Three
+  regenerations"). `width_audit.json` only on the CPU its
   `host.cpu` names: elsewhere it is skipped, and stays owed if a merge owed it, which the
   builder reports (`sql/varka/plans/m8/BUILD_SHEETS.md` 5). `[sbt]` **Takes the heavy lock itself.**
   `dev/varka_regen_generated.sh --all` (`--all --dry-run` prints the steps and runs nothing)
@@ -410,8 +411,8 @@ The order for a pull request is in `dev/varka_ops/AGENTS.md`. The tools of this 
 parts it is made of.
 
 - `dev/varka_ops/`: the scripts that gate, push and watch a pull request: `pre-pr.sh` through
-  `pre-pr-slot.sh` is the local smoke test that stamps a head for a push, or with `--full` the
-  optional full gate (`AGENTS.md` there), `open-pr.sh` and `push-ci.sh`
+  `pre-pr-slot.sh` is an optional local smoke test, or with `--full` the full gate, for when CI
+  cannot run or the owner asks (`AGENTS.md` there), `open-pr.sh` and `push-ci.sh`
   push. They have their own index, `dev/varka_ops/INDEX.md`, with inputs, outputs and exit
   codes, and their own rules, `dev/varka_ops/AGENTS.md`; read both before you use one. `[sbt]`
 - `dev/varka_precommit.sh`: the house rules over the files about to be committed, in about a

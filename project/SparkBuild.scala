@@ -474,6 +474,8 @@ object SparkBuild extends PomBuild {
   enable(VarkaEngine.settings)(varkaEngine)
   Seq(catalyst, sql).foreach(enable(VarkaEngineDependency.settings))
   enable(VarkaCatalystVector.settings)(catalyst)
+  enable(VarkaSuitesInOwnJobs.settings("catalyst"))(catalyst)
+  enable(VarkaSuitesInOwnJobs.settings("sql"))(sql)
 
   /* Hive console settings */
   enable(Hive.settings)(hive)
@@ -1542,6 +1544,31 @@ object VarkaEngineDependency {
   lazy val settings = Seq(
     (Test / unmanagedJars) +=
       Attributed.blank((LocalProject("engine") / Compile / packageBin).value)
+  )
+}
+
+/**
+ * Leaves a module's Varka suites out of its tests where CI runs them in jobs of their own
+ * (VARKA-806). The environment variable names those modules, comma-separated; unset, as on a
+ * laptop or in apache/spark, nothing changes. The list is the one the jobs split
+ * (dev/varka_scoped_suites.sh --list), so a suite it does not name still runs here. A nested
+ * class goes with its outer suite, and a script that fails fails the task.
+ */
+object VarkaSuitesInOwnJobs {
+  def settings(module: String) = Seq(
+    (Test / testOptions) ++= {
+      val root = (ThisBuild / baseDirectory).value
+      val own = sys.env.get("VARKA_SUITES_IN_OWN_JOBS").exists(_.split(',').contains(module))
+      if (own) {
+        val script = new File(root, "dev/varka_scoped_suites.sh").getPath
+        val listed =
+          scala.sys.process.Process(Seq(script, module, "--list"), root).!!.split('\n').toSet
+        println(s"[info] VARKA-806: ${listed.size} suites of $module run in their own jobs")
+        Seq[TestOption](Tests.Filter(name => !listed.contains(name.takeWhile(_ != '$'))))
+      } else {
+        Seq.empty[TestOption]
+      }
+    }
   )
 }
 
