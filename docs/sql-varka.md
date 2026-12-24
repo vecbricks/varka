@@ -2638,10 +2638,12 @@ batches, an entry that did not fuse, or a slow kernel.
    `numFallbackBatchesDeclined` count batches by path, `numVarkaRows` and `numFallbackRows` rows,
    `varkaKernelTime` the time in the kernels. On the planted query: 1 batch on the kernel, 1
    declined, 3 rows each way.
-2. `numDeclinedBatches[<reason>]` says why: `day-producer = 1`, the other nine `0`. A reason can
-   read "not reported" when a loop method holds guards of several reasons and reports them
-   together; `spark.sql.codegen.varka.emit.exactRefusalStatus=true` (internal, off by default)
-   gives each reason its own count, and its kernels are cached apart.
+2. `numDeclinedBatches[<reason>]` says why. A reason reads "not reported" when a loop method holds
+   guards of several reasons and reports them together. The planted query is such a one: its loop
+   guards the moved day (`day-producer`) and the date column (`value-range`), so both read `not
+   reported (1 batches named it among others)` and the rest `0`.
+   `spark.sql.codegen.varka.emit.exactRefusalStatus=true` (internal, off by default) gives each
+   reason its own count, here `day-producer = 1`, and its kernels are cached apart.
 3. `EXPLAIN FORMATTED` shows what did not fuse at planning: `Varka [2]: [a: fused, b: residual
    (unsupported expression: length(CAST(varka_dates.i AS STRING)))]`; a filter has one line per
    conjunct. It does not show a decline at run time: the planted query reads `y: fused`, and

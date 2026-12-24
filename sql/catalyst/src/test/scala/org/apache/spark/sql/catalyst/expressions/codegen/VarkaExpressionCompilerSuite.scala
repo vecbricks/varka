@@ -4402,13 +4402,15 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("under severalKernels a projection over more columns than a kernel reads is served by " +
       "two kernels, and an entry no kernel serves keeps its own reason") {
+    import org.apache.spark.sql.catalyst.expressions.BitwiseNot
     // MAX_INPUTS bounds a kernel's column set, a bitset in a long; past it an entry fits alone but
     // not beside the others, which is another kernel's entry. A checked bigint product over a
-    // column is not a size, so it stays residual whatever the option.
-    val columns = (0 until 70).map(c => AttributeReference(s"c$c", DateType)())
+    // column is not a size, so it stays residual whatever the option. Each other entry is one
+    // op, so that the op cap of methodByteBudget=0 is not met before MAX_INPUTS is.
+    val columns = (0 until 70).map(c => AttributeReference(s"c$c", IntegerType)())
     val longCol = AttributeReference("l", LongType)()
     val output = columns :+ longCol
-    val list = columns.map(c => out(DateAdd(c, Literal(1)))) :+
+    val list = columns.map(c => out(BitwiseNot(c))) :+
       out(Multiply(longCol, Literal(3L), EvalMode.ANSI))
     val one = VarkaExpressionCompiler.compilePartial(list, output,
       VarkaMatrix.base.withSeveralKernels(false)).get

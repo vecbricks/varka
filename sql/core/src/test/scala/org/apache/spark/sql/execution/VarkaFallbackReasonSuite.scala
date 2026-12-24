@@ -158,11 +158,25 @@ class VarkaFallbackReasonSuite extends QueryTest with VarkaSharedSessions with V
   test("a real out-of-range day is counted under the day producer's guard") {
     // VARKA-52's far rows push date_add(d, off) twenty million days past the calendar's range,
     // and the producer's guard declines the batch. Catches a reason that only the hook reaches.
+    // The loop also guards d itself, as `value-range`, so by default it names both reasons and
+    // counts neither; exactRefusalStatus counts the one that declined.
     cacheDatesFarOffset(spark)
     cacheDatesFarOffset(varkaSpark)
+    val query = "SELECT year(date_add(d, off)) AS y FROM varka_dates_far_offset"
     withDayGuard {
-      checkVarkaAnswerAndFallbackReason(
-        "SELECT year(date_add(d, off)) AS y FROM varka_dates_far_offset", "day-producer")
+      withExactStatus(exact = true) {
+        val counts = VarkaFallbackReasons.counts(
+          checkVarkaAnswerAndFallbackReason(query, "day-producer")).asScala
+        assert(counts("value-range") === 0L, counts)
+      }
+      withExactStatus(exact = false) {
+        val actual = varkaSpark.sql(query)
+        checkAnswer(actual, spark.sql(query))
+        val node = varkaNode(actual)
+        val unattributed = VarkaFallbackReasons.unattributed(node).asScala
+        assert(unattributed.filter(_._2 != 0L).keySet === Set("day-producer", "value-range"),
+          unattributed)
+      }
     }
   }
 
@@ -207,6 +221,8 @@ class VarkaFallbackReasonSuite extends QueryTest with VarkaSharedSessions with V
     // executed node's own, so both should survive; this holds them to it, through a shuffle.
     val aqe = varkaSpark.newSession()
     aqe.conf.set(SQLConf.ADAPTIVE_EXECUTION_ENABLED.key, "true")
+    // The loop holds guards of two reasons; this counts the one that declined.
+    aqe.conf.set(SQLConf.VARKA_EMIT_EXACT_REFUSAL_STATUS.key, "true")
     cacheDatesFarOffset(spark)
     cacheDatesFarOffset(aqe)
     val query = "SELECT year(date_add(d, off)) AS y, off % 7 AS r FROM varka_dates_far_offset"

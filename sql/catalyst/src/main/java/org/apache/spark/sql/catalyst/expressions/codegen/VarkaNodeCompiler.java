@@ -342,9 +342,9 @@ final class VarkaNodeCompiler {
    * {@code IntArith} in {@code NULL} mode holds its nulls.
    */
   private static boolean nullsOnError(Expression expr) {
-    return expr instanceof NullOnErrorBinaryExpression n && n.nullOnError()
-        || expr instanceof BinaryArithmetic a && a.dataType() instanceof AnsiIntervalType
-            && a.evalMode() == EvalMode$.MODULE$.TRY();
+    return (expr instanceof NullOnErrorBinaryExpression n && n.nullOnError())
+        || (expr instanceof BinaryArithmetic a && a.dataType() instanceof AnsiIntervalType
+            && EvalMode$.MODULE$.TRY().equals(a.evalMode()));
   }
 
   /** Whether {@code ir} is a narrow read widened to the int lane, which its load does. */
