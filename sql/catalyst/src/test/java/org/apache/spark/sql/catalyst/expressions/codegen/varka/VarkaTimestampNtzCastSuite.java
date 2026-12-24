@@ -424,7 +424,7 @@ public final class VarkaTimestampNtzCastSuite {
       + "range shares one kernel")
   void makeTimestampNtzOverALiteral() {
     for (long day : new long[] {-LAST_DAY, LAST_DAY}) {
-      Expression e = new MakeTimestampNTZ(Literal.create((int) day, DataTypes.DateType), tm);
+      Expression e = new MakeTimestampNTZ(Literal.create((int) day, DataTypes.DateType), tm, false);
       // On the last day, nothing past LAST_TIME is a long.
       long[][] times = day == LAST_DAY ? new long[][] {{0, 0}, {0, 1}, {0, LAST_TIME}}
           : new long[][] {{0, 0}, {0, LAST_TIME}, {0, LAST_NANO}};
@@ -437,12 +437,13 @@ public final class VarkaTimestampNtzCastSuite {
       }
     }
     for (long day : new long[] {-LAST_DAY - 1, LAST_DAY + 1}) {
-      Expression e = new MakeTimestampNTZ(Literal.create((int) day, DataTypes.DateType), tm);
+      Expression e = new MakeTimestampNTZ(Literal.create((int) day, DataTypes.DateType), tm, false);
       String reason = declineReason(e);
       assertTrue(reason.contains("midnight is not a long"), e.sql() + " declined with " + reason);
     }
-    byte[] first = emit(new MakeTimestampNTZ(Literal.create(0, DataTypes.DateType), tm), 0);
-    byte[] other = emit(new MakeTimestampNTZ(Literal.create(20_000, DataTypes.DateType), tm), 0);
+    byte[] first = emit(new MakeTimestampNTZ(Literal.create(0, DataTypes.DateType), tm, false), 0);
+    byte[] other = emit(
+        new MakeTimestampNTZ(Literal.create(20_000, DataTypes.DateType), tm, false), 0);
     assertTrue(Arrays.equals(first, other), "two date literals emitted two kernels");
   }
 

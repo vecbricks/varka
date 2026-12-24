@@ -319,6 +319,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   /** The column bound on both date columns: a datediff's answer rests on it. */
   private val pairBound = s"$dayBound AND unix_date(d2) BETWEEN " +
     s"${VarkaChrono.CONTRACT_MIN_DAYS} AND ${VarkaChrono.CONTRACT_MAX_DAYS}"
+  /**
+   * Where the day `d` moved by `offset` days is inside INT: past it Spark raises
+   * DATETIME_OVERFLOW in every mode (SPARK-59859), so the batch declines.
+   */
+  private def dayShift(op: String, offset: String): String =
+    s"CAST(unix_date(d) AS BIGINT) $op $offset BETWEEN ${Int.MinValue} AND ${Int.MaxValue}"
   /** The largest count of a unit inside the day: the time conversions' range guard. */
   private def dayOf(nanosPerUnit: Long): Long = (NANOS_PER_DAY - 1) / nanosPerUnit
   /** The largest day count whose microseconds are a long: `date - date`'s range guard. */
@@ -948,19 +954,21 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   private def coverageRows1: Seq[Family] = Seq(
     Family("Day arithmetic", predicates = false, Seq(
-      Row("date_add(d, 3)"),
-      Row("date_add(d, i)", "a column offset with no bound: the day sum wraps as Spark's own "
-        + "`+` does, and only a calendar node reading such a sum needs the range guard"),
-      Row("date_sub(d, 5)"),
+      Row("date_add(d, 3)", "Spark raises DATETIME_OVERFLOW where the day leaves INT, in every "
+        + "mode (SPARK-59859); the column bound keeps a literal shift clear of it",
+        domain = Some(dayBound)),
+      Row("date_add(d, i)", "a column offset has no bound, so the sum is checked, and the batch "
+        + "that overflows declines", domain = Some(dayShift("+", "i"))),
+      Row("date_sub(d, 5)", domain = Some(dayBound)),
       Row("d + CAST(i AS INTERVAL DAY)", "the day-interval spelling of a column offset; past the "
         + "bound the cast itself throws in every mode, so the batch declines and the row engine "
-        + "raises", domain = Some(s"i BETWEEN -$dayLimit AND $dayLimit")),
+        + "raises", domain = Some(s"i BETWEEN -$dayLimit AND $dayLimit AND ${dayShift("+", "i")}")),
       Row("date_add(d, CAST(l AS INT))", "a bigint offset, cast to int as the legacy type "
         + "coercion does and as a query may write it: under ANSI a value outside the int "
         + "raises, so the batch declines; elsewhere the cast wraps",
-        domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue}")),
+        domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue} AND ${dayShift("+", "l")}")),
       Row("date_sub(d, CAST(l AS INT))", "the subtraction of the same narrowed offset",
-        domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue}")),
+        domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue} AND ${dayShift("-", "l")}")),
       Row("datediff(d2, d)", "an int day count; Spark raises DATETIME_OVERFLOW where it " +
         "leaves INT, in every mode (SPARK-60910), so the answer rests on the column " +
         "bound and a batch past it declines", domain = Some(pairBound)),
@@ -1450,11 +1458,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CASE WHEN i < 0 THEN y1 END", "the byte lane's null beside an int guard: the choice "
         + "runs on the int lane and stores one byte a row"),
       Row("CASE WHEN i < 0 THEN s1 END", "the short twin"),
-      Row("date_add(d, y1)", "a byte offset, read widened to the int lane; the day sum wraps as "
-        + "the int offset's does"),
-      Row("date_add(d, s1)", "the short twin"),
-      Row("date_sub(d, y1)", "the offset subtracted: the same widened column"),
-      Row("date_sub(d, s1)"),
+      Row("date_add(d, y1)", "a byte offset, read widened to the int lane; the day sum is "
+        + "checked as the int offset's is", domain = Some(dayShift("+", "y1"))),
+      Row("date_add(d, s1)", "the short twin", domain = Some(dayShift("+", "s1"))),
+      Row("date_sub(d, y1)", "the offset subtracted: the same widened column",
+        domain = Some(dayShift("-", "y1"))),
+      Row("date_sub(d, s1)", domain = Some(dayShift("-", "s1"))),
       Row("CAST(s1 AS INT)", "the widening alone, stored four bytes a row"),
       Row("CAST(y1 AS INT) * CAST(y2 AS INT)", "an int multiply that cannot overflow, the byte "
         + "columns' range bounding the product by 2^14, so it needs no check (VARKA-480)"),

@@ -789,30 +789,20 @@ public final class VarkaCoverageHarnessSuite {
   }
 
   @Test
-  @DisplayName("date_add(d, i) carries no guard: at the int extremes its day wraps as the row "
-      + "engine's does")
-  void dateAddCarriesNoGuard() {
-    // The row's note once promised "a per-batch bound on its range" that its kernel does not
-    // carry, the open question of VARKA-279's admission check: the compiler records a bound only
-    // for the day-interval cast, and Spark's DateAdd is a plain int add. So the row has no domain,
-    // and this holds it to that over the edges fixture, i at both int extremes and d of year
-    // 9999 among its rows: the kernels serve every batch and the answer - the wrapped day,
-    // outside any calendar - is Spark's.
+  @DisplayName("date_add(d, i) declines the batch whose day leaves INT, where Spark raises")
+  void dateAddDeclinesPastInt() {
+    // The row names the sum as its domain, and the edges fixture holds i at both int extremes
+    // beside days of years 1 and 9999, so some batch must decline and none may answer a wrapped
+    // day (SPARK-59859).
     assertTrue(ROWS.stream().anyMatch(r -> r.sql().equals("date_add(d, i)")
-        && r.domain().isEmpty()), "date_add(d, i) is no domainless row of the table");
+        && r.domain().isPresent()), "date_add(d, i) names no domain in the table");
     SQLConf conf = conf(SQLConf.get().ansiEnabled());
     withConf(conf, () -> {
       VarkaExpressionHarness.Outcome outcome = VarkaExpressionHarness.projection(
           "date_add(d, i)", VarkaHarnessPlans.projection("date_add(d, i)", EDGES.columns()),
           EDGES, conf);
       assertTrue(outcome.ok(), String.join("\n", outcome.findings));
-      assertTrue(outcome.served(), outcome.answered + " batches answered, " + outcome.declined
-          + " declined, " + outcome.residual + " outputs residual");
-      long first = java.time.LocalDate.of(1, 1, 1).toEpochDay();
-      long last = java.time.LocalDate.of(9999, 12, 31).toEpochDay();
-      assertTrue(VarkaDomains.sparkValues("date_add(d, i)", EDGES).stream()
-          .anyMatch(v -> !v.isNullAt(0) && (v.getInt(0) < first || v.getInt(0) > last)),
-          "no row wrapped past the calendar");
+      assertTrue(outcome.declined > 0, "no batch declined over the int extremes");
       return null;
     });
   }

@@ -70,6 +70,7 @@ import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
 import org.apache.spark.sql.catalyst.expressions.NegateOrNull;
 import org.apache.spark.sql.catalyst.expressions.Murmur3Hash;
 import org.apache.spark.sql.catalyst.expressions.NaNvl;
+import org.apache.spark.sql.catalyst.expressions.NullOnErrorBinaryExpression;
 import org.apache.spark.sql.catalyst.expressions.Pmod;
 import org.apache.spark.sql.catalyst.expressions.Remainder;
 import org.apache.spark.sql.catalyst.expressions.Rint;
@@ -309,6 +310,9 @@ final class VarkaNodeCompiler {
     if (floating.isPresent()) {
       return sink.decline(floating.get(), expr);
     }
+    if (nullsOnError(expr)) {
+      return sink.decline("datetime or interval arithmetic that is NULL on an error", expr);
+    }
     for (Family family : FAMILIES) {
       VarkaFamilyArm arm;
       try {
@@ -326,6 +330,15 @@ final class VarkaNodeCompiler {
       }
     }
     return fallback(expr, inputs, literals, sink);
+  }
+
+  /**
+   * Whether {@code expr} is datetime or interval arithmetic in its {@code try_} form, which is
+   * NULL on a row where the plain form raises. A kernel takes such a node's validity from its
+   * operands, so {@code try_add(d, i) IS NULL} would miss those rows: the row engine answers.
+   */
+  private static boolean nullsOnError(Expression expr) {
+    return expr instanceof NullOnErrorBinaryExpression n && n.nullOnError();
   }
 
   /** Whether {@code ir} is a narrow read widened to the int lane, which its load does. */

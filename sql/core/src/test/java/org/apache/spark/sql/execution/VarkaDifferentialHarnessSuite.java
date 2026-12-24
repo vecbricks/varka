@@ -376,13 +376,12 @@ public final class VarkaDifferentialHarnessSuite {
 
   private static List<Case> cases() {
     var out = new ArrayList<Case>();
-    // Literal offsets, and the two that wrap the int32 day arithmetic: Spark's DateAdd is a
-    // plain int add that wraps, and the harness's oracle is that expression, so the wrapped
-    // days are compared as days rather than decoded as dates.
+    // Literal offsets, and the two that take a day of the fixture past INT: Spark raises
+    // DATETIME_OVERFLOW there, and the kernel's checked shift declines the batch.
     var literalOffsets = new ArrayList<Shape>();
     for (int off : new int[] {0, 3, -5, 100, Integer.MAX_VALUE - 1, Integer.MIN_VALUE}) {
       literalOffsets.add(shape("date_add(d, " + off + ") AS a, date_sub(d, " + off + ") AS b",
-          RUNS));
+          Math.abs((long) off) > 100 ? FUSED : RUNS));
     }
     out.add(new Case("date_add and date_sub match the row engine across literal offsets", DATES,
         literalOffsets));
@@ -574,10 +573,11 @@ public final class VarkaDifferentialHarnessSuite {
             shape("datediff(date_add(d, 3), date_sub(d2, 3)) AS diff", RUNS))));
     out.add(new Case("a shared subchain across outputs is fused and matches the row engine",
         PAIRS, List.of(shape("date_add(d, 1) AS a, datediff(date_add(d, 1), d2) AS b", RUNS))));
-    // The inner add leaves the date range and the outer sub wraps it back.
-    out.add(new Case("a nested chain wraps int32 day arithmetic exactly like the row engine",
+    // The inner add leaves INT for the days past 1970-01-02, and the outer sub cannot bring it
+    // back: Spark raises on the inner one.
+    out.add(new Case("a nested chain whose inner shift leaves INT raises as the row engine does",
         DATES, List.of(shape("date_sub(date_add(d, " + (Integer.MAX_VALUE - 1) + "), "
-            + (Integer.MAX_VALUE - 1) + ") AS a", RUNS))));
+            + (Integer.MAX_VALUE - 1) + ") AS a", FUSED))));
     out.add(new Case("a projection with a bare date column fuses and forwards the column "
         + "zero-copy", DATES, List.of(shape("date_add(d, 3) AS a, d", RUNS))));
     // Three branches, the first match winning; a CASE with no ELSE answers null where no

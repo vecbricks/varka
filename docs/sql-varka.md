@@ -103,6 +103,10 @@ becomes timestamp arithmetic) decline:
   in every mode: over columns the kernel rests on the column bound and declines a
   batch with a day outside it, and where no bound covers an operand it checks the
   subtraction and declines the batch that overflows, so the row engine raises.
+  `DATE_ADD` and `DATE_SUB` raise it where the moved day leaves INT: a literal shift
+  rests on the column bound the same way, a column shift is checked, and one under a
+  calendar field rests on that field's guard and the column bound. Their `try_` forms
+  stay on the row engine.
 * `CASE WHEN` and `IF` over date comparisons (`<`, `<=`, `>`, `>=`, `=`) and
   their `AND` / `OR` / `NOT` combinations - executed branch-free by mask
   blend, with SQL's three-valued null semantics. `BETWEEN` arrives from the
@@ -2258,9 +2262,10 @@ class has a deliberate method anatomy:
   `MAX_FUSED_NODES` (64 ops) applies only with the budget off. A chain past
   its depth falls back.
 
-Date arithmetic wraps on overflow, matching Spark's `DateAdd`/`DateSub`,
-which check nothing in any mode. The int arithmetic nodes VARKA-63 added are
-the exception and carry their evaluation mode instead, described in the
+The day-shift nodes wrap on overflow, so the compiler builds one only where no
+wrapped day can be answered, and a checked int operation elsewhere, since Spark's
+`DateAdd` and `DateSub` raise in every mode (VARKA-809). The int arithmetic nodes
+carry their evaluation mode, described in the
 surface list above; where a checked one is emitted, the sign test's mask joins
 the same accumulator VARKA-52's range guard uses, so both kinds of refusal
 leave the loop through one status bit. The rows past `loopBound` are one more iteration of the
@@ -2853,10 +2858,9 @@ descriptors (strings), so a missing engine jar degrades to the fallback.
 * **Ghost fallback and caching.** Any assembly or load failure lazily routes to
   Janino; the winning path is cached under the same key so a failed assembly is
   never retried and the job never crashes.
-* **Extreme-offset oracle.** At `INT` overflow (`Int.MaxValue - 1`,
-  `Int.MinValue`) the differential oracle is the plain int32 day wrap that
-  `DateAdd.eval` and the kernels implement; Spark's end-to-end row engine adds a
-  calendar-day rebase for out-of-range `DATE` results.
+* **Extreme-offset oracle.** Where a shifted day leaves `INT` (an offset of
+  `Int.MaxValue - 1` or `Int.MinValue`), Spark raises `DATETIME_OVERFLOW`; the kernel
+  declines the batch, and the differential oracle holds both engines to the same error.
 * **One value-range lattice.** The compiler's two range questions - can a
   calendar node's input leave the range the calendar lowering is exact in, and
   can a checked int operation overflow - are queries on one analysis

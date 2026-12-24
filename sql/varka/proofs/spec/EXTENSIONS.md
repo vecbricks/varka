@@ -18,9 +18,9 @@ that year's first Thursday - and the ordinal date's day of the year, from 1. Quo
 owed with the SQL standard's current edition.
 
 Every definition below holds over the int32 day counts of `proleptic_range` as long as its result
-and Spark's intermediate sums stay in int32. At the two ends they do not, and Spark's plain `Int`
-arithmetic wraps as `day_count_wraps` does (`DELTAS.md` 1.5). `last_day`, `next_day` and
-`trunc` no longer wrap: since SPARK-60929 (in the sync of 26 November 2026) each raises
+and Spark's intermediate sums stay in int32. At the two ends they do not: `date_add` and
+`date_sub` raise `DATETIME_OVERFLOW` there (SPARK-59859, `DELTAS.md` 1.5), and `last_day`,
+`next_day` and `trunc` do too: since SPARK-60929 (in the sync of 26 November 2026) each raises
 `DATETIME_OVERFLOW`, 22008, where its result would leave the DATE range, so
 `last_day(date_from_unix_date(2147483647))` raises (tested). Varka's kernels match that for a
 date column, whose days outside the column bound go to the row engine, and for a shift below
@@ -35,7 +35,7 @@ numberings: "ISO 8601's week rules, and Spark's own day-of-week numberings" in
 
 | operation | definition | deltas |
 | :--- | :--- | :--- |
-| `date_add(d, k)` | `d + CAST(k AS INTERVAL DAY)`, 4.14: `n + k` | `proleptic_range`, `day_count_wraps` |
+| `date_add(d, k)` | `d + CAST(k AS INTERVAL DAY)`, 4.14: `n + k` | `proleptic_range` |
 | `date_sub(d, k)` | `date_add(d, -k)`; Spark evaluates `n - k` | the same |
 | `datediff(a, b)` | `(a - b) DAY`, SQL-92 6.15 GR 6 over two dates: `n_a - n_b`, exact, as an int | `proleptic_range` |
 | `hour(t)`, `minute(t)` | `EXTRACT(HOUR ...)`, `EXTRACT(MINUTE ...)`, 4.11 | none |

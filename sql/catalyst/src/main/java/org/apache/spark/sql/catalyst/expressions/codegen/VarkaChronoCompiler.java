@@ -146,7 +146,7 @@ final class VarkaChronoCompiler {
           return node;
         }
         var offset = compileOffset(n.days(), inputs, literals, sink);
-        return offset.map(v -> new SubDays(node.get(), v));
+        return offset.map(v -> shiftedDay(IntOp.SUB, node.get(), v, literals, sink));
       };
       // datediff is an int day count, and Spark raises DATETIME_OVERFLOW where the count
       // leaves INT, in every mode. Where the operands' ranges keep it inside - two date
@@ -514,11 +514,59 @@ final class VarkaChronoCompiler {
       return VarkaNodeCompiler.inFamily(VarkaFamily.INTERVAL,
           () -> Optional.of(dayIntervalColumn(negated.get(), inputs, sink)),
           negatedNode.get(), sink)
-          .map(v -> (VarkaVectorIR) new SubDays(node.get(), v));
+          .map(v -> shiftedDay(IntOp.SUB, node.get(), v, literals, sink));
     }
     Optional<VarkaVectorIR> offset = compileOffset(days, inputs, literals, sink);
-    return offset.map(v -> new AddDays(node.get(), v));
+    return offset.map(v -> shiftedDay(IntOp.ADD, node.get(), v, literals, sink));
   }
+
+  /**
+   * {@code days} moved by {@code offset}, for {@code date_add} and {@code date_sub}. Spark raises
+   * {@code DATETIME_OVERFLOW} where the moved day leaves {@code INT}, in every evaluation mode, so
+   * the plain wrapping node is built only where a wrapped day cannot be answered:
+   *
+   * <ul>
+   * <li>a literal offset, where the range analysis keeps the moved day inside {@code INT};</li>
+   * <li>a runtime offset under a calendar consumer, whose guard holds the moved day to the narrow
+   *     range. A day within {@link #SHIFT_REACH} moved by any int wraps to within
+   *     {@code SHIFT_REACH} of the far end of {@code INT}, which the guard refuses.</li>
+   * </ul>
+   *
+   * <p>The date columns either answer rests on get the column bound as a guard. Anywhere else the
+   * shift is checked arithmetic. A batch that a guard or the check refuses goes to the row engine,
+   * which raises Spark's error on the row.
+   */
+  private static VarkaVectorIR shiftedDay(
+      IntOp op,
+      VarkaVectorIR days,
+      VarkaVectorIR offset,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    VarkaVectorIR plain = op == IntOp.ADD ? new AddDays(days, offset) : new SubDays(days, offset);
+    boolean literal = !shiftIsRuntime(offset);
+    if (literal || sink.underCalendar()) {
+      var columns = new ArrayList<Integer>();
+      var policy = sink.underCalendar()
+          ? VarkaRangeAnalysis.GuardPolicy.ARMED : VarkaRangeAnalysis.GuardPolicy.NONE;
+      VarkaValueRange.Range range = VarkaRangeAnalysis.range(literal ? plain : days,
+          VarkaRangeAnalysis.Kind.DAY, policy, VarkaNodeCompiler.literalAt(literals),
+          columns::add);
+      boolean exact = range instanceof VarkaValueRange.Bounded b && (literal
+          ? b.within(Integer.MIN_VALUE, Integer.MAX_VALUE) : b.within(-SHIFT_REACH, SHIFT_REACH));
+      if (exact) {
+        columns.forEach(sink::dayColumnBound);
+        return plain;
+      }
+    }
+    return new VarkaVectorIR.IntArith(op, Overflow.FAIL, days, offset);
+  }
+
+  /**
+   * How far from the epoch a day may be for {@link #shiftedDay} to leave a runtime shift of it to
+   * the calendar consumer's guard: 2^30 days, so that a wrapped sum is at least 2^30 days away
+   * from the epoch, far outside the narrow range the guard holds.
+   */
+  private static final int SHIFT_REACH = 1 << 30;
 
   /**
    * The {@code extract(DAYOFWEEK_ISO)} shape, which keeps its own node rather than becoming int

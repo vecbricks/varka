@@ -161,7 +161,7 @@ public final class VarkaTimestampNtzArithmeticSuite {
     // `ntz - INTERVAL '1' HOUR` as an optimized plan holds it: ConstantFolding has folded the
     // negation into the literal, which the plain checked sum takes in a slot.
     Expression minusHour = new TimestampAddInterval(ntz,
-        Literal.create(-3_600_000_000L, DayTimeIntervalType.apply()), Option.apply("UTC"));
+        Literal.create(-3_600_000_000L, DayTimeIntervalType.apply()), Option.apply("UTC"), false);
     Optional<CompiledVarkaProjection> p = compile(minusHour);
     assertTrue(p.isPresent(), () -> "ntz - INTERVAL '1' HOUR declined: " + declineOf(minusHour));
     assertEquals(new IntArith(IntOp.ADD, Overflow.FAIL, FIRST, new LiteralSlot(0, LaneType.LONG)),
@@ -289,7 +289,7 @@ public final class VarkaTimestampNtzArithmeticSuite {
   @Test
   @DisplayName("the legacy CalendarInterval difference and a zoned TIMESTAMP decline")
   void declines() {
-    Expression legacy = new SubtractTimestamps(ntz, ntz2, true, Option.apply("UTC"));
+    Expression legacy = new SubtractTimestamps(ntz, ntz2, true, Option.apply("UTC"), false);
     assertTrue(compile(legacy).isEmpty(), "the legacy difference fused");
     String reason = declineOf(legacy);
     assertTrue(reason.contains("legacy CalendarInterval"), reason);

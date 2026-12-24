@@ -456,7 +456,7 @@ range; 22007 for a value made any other way.
 one, casting the date to a timestamp and returning a timestamp
 (`BinaryArithmeticWithDatetimeResolver`), outside the coverage table: `date_add_time_field`
 (`DELTAS.md` 1.10). Spark's range is again the int32 day count (`proleptic_range`), and past it
-`n + k` wraps, `day_count_wraps` (1.5).
+`n + k` raises 22008 here too (`DELTAS.md` 1.5).
 
 ### 4.15 A time plus a day-time interval
 
