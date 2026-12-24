@@ -2300,11 +2300,11 @@ table of every section's ratio, which the command of step 5's line prints from g
                 DateSurfaceBenchmark.buildTable(spark, 1_000L, 1,
                     org.apache.spark.storage.StorageLevel.MEMORY_ONLY(),
                     DateSurfaceBenchmark.TableShape.TIMESTAMPS);
-                assertTrue(spark.conf().getOption("spark.sql.session.timeZone").isDefined());
+                assertTrue(spark.conf().getAll().contains("spark.sql.session.timeZone"));
               } finally {
                 restoreFixture();
               }
-              assertTrue(spark.conf().getOption("spark.sql.session.timeZone").isEmpty());
+              assertFalse(spark.conf().getAll().contains("spark.sql.session.timeZone"));
             }
 
    `restoreFixture` drops the three views whether or not each exists, as the loop did:
@@ -2463,8 +2463,8 @@ table of every section's ratio, which the command of step 5's line prints from g
 `noEntryIsHeldToAKernelYet` must fail. The `spark.conf().set(...)` line of
 `buildTimestampsTable` removed: `theTableHasTheShapeTheEntriesAssume` must fail on the session
 zone's value. The `unset` line of `SurfaceTest.restoreFixture` removed: step 7's test
-`theSessionZoneIsNotLeftSet` must fail on its last assertion. (`RuntimeConfig.getOption`
-returns a Scala `Option`; `isDefined()` and `isEmpty()` are its methods.)
+`theSessionZoneIsNotLeftSet` must fail on its last assertion. (`RuntimeConfig.getAll`
+returns a Scala `Map` of the settings made; `contains` is its method.)
 
 **Done when** the surface's code, its test and the twelve files of the first run are on
 master, and section 11 holds 4.10's verdict. **Not here:** an edit of `Surface`, `Times` or
@@ -2961,6 +2961,15 @@ What not to do:
 ## 11. Outcome
 
 To be written when the row closes. Each part adds its lines here as it merges.
+
+Part E: the timestamp surface; first run pending. Built on `varka-655e-surface`. Master had
+gained a fifth surface, `count` over the table shape `UNIT` (VARKA-650), after 5.5 was written:
+the timestamp surface stands beside it in every switch, message and comment that 5.5 names, the
+label test also holds the entries against `Counts.ENTRIES`, and the refusal of a Parquet input
+keeps master's words. Nothing was compiled or run on the laptop but the shell checks (commands 2
+to 5); the module's tests and the planted faults have not been run. The review corrected 5.5's
+zone test, which read `getOption`: Spark 4.2.0 answers it with the entry's default, so the test
+reads `getAll`, which holds only what was set. The shard merge knows the new surface too.
 
 ## 12. Seams with the plans written beside this one
 
