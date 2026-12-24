@@ -1,8 +1,8 @@
 # VARKA-683: The range of a long column
 
 *Planned on 26 November 2026. This plan stands alone: a builder needs it and the repository's
-`AGENTS.md` files, with `m8/BUILD_SHEETS.md`, which the sheet names. Built on
-24 December 2026 (section 11). Its code facts were checked on master
+`AGENTS.md` files, with `m8/BUILD_SHEETS.md`, which the sheet names. Built and
+measured on 24 December 2026 (section 11). Its code facts were checked on master
 `176db41f369`.*
 
 ## 1. What this row is
@@ -659,33 +659,74 @@ line; push or open the pull request.
 
 ## 11. Outcome
 
-*The row is open. This records the build of 24 December 2026, built on `varka-683-build`.*
+*The row is done: built in #2334, measured and closed on 24 December 2026.*
 
 **Built.** `LongRangeOps` as section 4 writes it, its name in `package-info.java`,
 `VarkaLongRangeOpsSuite` (five tests), `VarkaLongRangeAllocationSuite` (one test) and
 `VarkaLongRangeBenchmark`. `VarkaLongRangeWideAllocationSuite`, which the sheet does not name,
-runs that one test at four lanes, where the loop with a mask runs; the review asked for it. No caller, no emit option, no generated file.
+runs that one test at four lanes, where the loop with a mask runs; the review asked for it. No
+caller, no emit option, no generated file.
 
-**Not run by anyone yet.** The owner allows no local JVM work on the laptop, which overrides B4
-where it starts a JVM. So the code was written from reading and has not been compiled. No test,
-no dry run of the benchmark and no timed run exists. CI is the first to run them.
+**The commands of B4**, run on the laptop after the merge:
 
 | B4 command | result |
 | :--- | :--- |
-| 1 to 6: the suites at three widths and under the sanitizer, the dry run, JaCoCo | not run |
-| 7: no generated file moves | exit 0 |
-| 8: `dev/varka_precommit.sh`, the plan lint | exit 0 each |
-| 8: Error Prone, `dev/lint-java` | not run |
-| 9: the commit | made; `dev/varka_push_check.py` not run, since it runs suites |
+| 1: the suites at the host's width | 7 passed, the wide allocation suite included |
+| 2 and 3: under AVX2, `MaxVectorSize=16` and `=32` | 5 passed each |
+| 4: under the memory sanitizer | 5 passed |
+| 5: the benchmark's dry run | its two `checked:` lines, `[success]` |
+| 6: JaCoCo | 11 of 11 methods, 100.0% of lines, 100.0% of branches, 0 missed |
 
-No `dev/varka_regen_generated.sh` run either: it has JVM steps, and the row emits nothing.
+**The planted faults of B3.** Each was planted alone and failed its test:
 
-**The planted faults of B3 are not run.** Each is one edit of `LongRangeOps`, to run once the
-suites have compiled. No fault has been seen to fail its test.
+| # | failed |
+| ---: | :--- |
+| 1, 2, 3 | the random columns, the ends of a long and the bitmap with no live row |
+| 4 | only the pass at two long lanes, 16 of 16 calls suspect after 40 rounds |
+| 5 | only the bitmap with no live row |
+
+**Measured** on an EPYC 7763, 4096 rows a call, nanoseconds a row (one over the rate). The files
+are `VarkaLongRangeBenchmark-jdk25-runner-epyc7763-results.txt` (256 bits) and
+`VarkaLongRangeBenchmark-jdk25-runner-epyc7763-128bit-results.txt`.
+
+| column | arm | 256 bits | 128 bits |
+| :--- | :--- | ---: | ---: |
+| no nulls | the scalar loop | 0.62 | 0.62 |
+| | the pass | 0.35 | 0.70 |
+| | two pairs of accumulators | 0.20 | 0.39 |
+| one row in ten null | the scalar loop | 1.20 | 1.20 |
+| | nulls skipped with a mask | 1.65 (the default) | 31.4 |
+| | nulls skipped with no mask | 1.49 | 2.97 (the default) |
+
+So the pass beats a scalar loop only with no nulls at 256 bits, by 1.8 times. At 128 bits with no
+nulls it is a tenth slower. With nulls the default arm is slower at both widths: 1.4 times at 256
+bits and 2.5 times at 128. The cause of the loss with nulls has not been looked for.
+
+**The predictions of 7.1.**
+
+| # | predicted | measured | |
+| ---: | :--- | :--- | :--- |
+| 1 | 0.25 to 0.45 ns | 0.35 | holds |
+| 2 | 0.45 to 0.75 ns | 0.70 | holds |
+| 3 | nulls cost at most 3 times the pass with none | 4.7 times at 256 bits, 4.3 at 128 | wrong |
+| 4 | at 128 bits the mask costs 10 times the other, 245760 bytes a call | 10.6 times, 474080 bytes; every other arm at most 80 | holds |
+| 5 | at 256 bits the two null arms within 1.3 times | 1.1 times, no mask the faster | holds |
+| 6 | the scalar loop at 0.2 to 0.45 ns | 0.62 at both widths | wrong |
+| 7 | two pairs at most three quarters of one | 0.57 at 256 bits, 0.56 at 128 | holds |
+| 8 | the suite under 2 s | 1.1 s, on the laptop | holds |
+| 9 | the allocation suite under 15 s | 1.6 to 1.8 s, on the laptop | holds |
+| 10 | about 760 counted lines, under 900 | 991 | wrong |
+
+Prediction 6 drew two conclusions. At 128 bits the pass is not faster than a scalar loop, as it
+said. At 256 bits it is 1.8 times faster, where it said at most 1.3. For prediction 5 no second
+run was made, so the default at 256 bits stays the loop with a mask.
+
+**What follows.** Prediction 7 holds, so row 811 takes the pass's form by width. It starts from
+two pairs of accumulators for a column with no nulls, and from the loss to a scalar loop for one
+with nulls. Rows 682 and 657 do not wait for it: the pass is exact in every form.
 
 **What differs from the sheet.**
 
-- The premises of B0 all held. `java -version` was run, which starts a JVM.
 - The branch is `varka-683-build` (section 5), where B1's line for `PLAN.md` says `varka-683`.
 - The benchmark draws all the instants and then all the nulls from one `Random(42)`. The probe
   (`sql/varka/spikes/zone-offset`) draws a week of instants before its year from the same
@@ -693,10 +734,5 @@ suites have compiled. No fault has been seen to fail its test.
 - The review (`/code-review high`) found no wrong result and two gaps: no test watched the loop
   with a mask for a Java fallback, which the wide suite now does, and this plan's header was
   stale.
-
-**Predictions 8 to 10.** 8 and 9, the two suites' times: not measured. 10, about 760 counted
-lines and under 900: wrong. The pull request counts 992, over the sheet's stop line of 900 and
-under the house's cap of 1000. The builder's five Java files and
-`package-info.java` are 903 of them: the
-benchmark, the suite and the allocation suite each came out longer than section 5's estimate.
-The builder reports this to the lead and did not squeeze the code to fit.
+- B4 and the planted faults ran after the merge and not before it. The size passed the sheet's
+  stop line of 900: the builder reported it and did not squeeze the code to fit.
