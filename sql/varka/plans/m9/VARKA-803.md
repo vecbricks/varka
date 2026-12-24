@@ -7,8 +7,7 @@ close (`m8/PLAN.md` 14.5, item 14): "the per-lane facts those switches compute b
 the lane, or one visitor". **Done when** "a lane added in a test needs edits in `Lane` alone, and
 the bytes oracle is unchanged". The row was filed to run before row 662. It now runs before row
 661, the first that adds the nanosecond timestamp types, after row 807 (section 8). That order
-comes from the plan pull request of branch `varka-m9-vechrono-first`, which must be merged first:
-until then `PLAN.md` on master says row 662 and has no row 807. It builds on `VARKA-474.md` 2.1
+is the owner's of 23 December 2026 (`m9/PLAN.md`, #2335). It builds on `VARKA-474.md` 2.1
 (`Lane.of` became an exhaustive switch) and `VARKA-475.md` 4, rule 2 ("lane facts, not lane
 branches").
 
@@ -317,8 +316,7 @@ No benchmark: identical bytes are identical kernels (`VARKA-159.md` 2).
 
 ## 8. Sequencing
 
-The order of the refactoring rows is 642, 807, 803, 804, from the plan pull request of branch
-`varka-m9-vechrono-first`, which must be merged first.
+The order of the refactoring rows is 642, 807, 803, 804 (`m9/PLAN.md`, #2335).
 
 1. **803a**, the moves. Commands:
    `build/sbt catalyst/compile`;
