@@ -123,11 +123,6 @@ say() { echo "pre-pr: $*"; [ "$DRY" = 1 ] || echo "pre-pr: $*" >> "$L"; }
 die() { say "FAILED at $*"; exit 1; }
 would() { echo "pre-pr (dry): would $*"; }
 
-# The files a merge-only re-gate may carry: plans, prose and the generated files. The matrix's
-# skip list is hand-written and decides which arm failures pass, so it counts as code.
-NONCODE='^sql/varka/plans/|\.md$|^sql/varka/(coverage|emitted_bytes|width_audit)\.json$'
-NONCODE+='|^sql/varka/[^/]*\.tsv$|^sql/varka/matrix/[^/]*\.tsv$|^sql/varka/fuzz/types\.tsv$'
-code_files() { grep -vE "$NONCODE" | grep -vE '^$|^sql/varka/matrix/skips\.tsv$'; }
 SWEEP=${PRE_PR_SWEEP:-}
 case $SWEEP in ''|all) ;; *) echo "pre-pr: PRE_PR_SWEEP is empty or all, not $SWEEP"; exit 2;; esac
 # a forced sweep is the full gate's

@@ -213,7 +213,7 @@ tables a `\|` inside a command stands for `|`.
 | 4 | `m4/PLAN.md` "the task row": the table of today's tasks is `m9/PLAN.md` | `grep -c "^\| 658 \| The fan-out task" sql/varka/plans/m9/PLAN.md` | `1` |
 | 5 | Step 7 edits `VarkaCoverageSuite`'s `families` list and regenerates with `VARKA_COVERAGE_REGEN=true`, which also writes the docs table: after row 653 a new row is a file, the regeneration is `dev/varka_regen_generated.sh --all`, and no task writes the docs table | `VARKA-653.md` 4.5 and 4.6 | the plan's text |
 | 6 | The guide says nothing of the census, the cast table, the emitted bytes, the width audit, the matrix skips or the size cap, which 10 of #1584's 13 files and 12 of #1434's 23 are | `grep -c -i "census\|casts.tsv\|emitted_bytes\|width_audit\|skips\|1000" sql/varka/ADDING_AN_EXPRESSION.md` | `0` |
-| 7 | Its gate, `dev/varka_gate.sh`, is no longer the house's: the gate before a push is `dev/varka_ops/pre-pr.sh` | `grep -c "Gate before every push" dev/varka_ops/AGENTS.md` | `1` |
+| 7 | Its gate, `dev/varka_gate.sh`, is no longer the house's: CI is the gate, and the push scripts ask for a recorded review and the current master | `grep -c "CI is the gate, not the laptop" dev/varka_ops/AGENTS.md` | `1` |
 | 8 | Adding a node has a newer recipe than the guide's step 2 | `grep -c "^### Adding a node, after 489c" sql/varka/plans/m8/VARKA-489.md` | `1` |
 | 9 | The stale guide names no path and no class that has left the tree, so a check of names alone would pass it | the tool's `name_errors` over the committed guide, on a scratch copy | no error |
 
@@ -225,7 +225,7 @@ at part E, and by the names' check from then on.
 | # | fact | command | prints |
 | ---: | :--- | :--- | :--- |
 | 10 | No tool under `dev` names the fan-out, and the three files this row adds first do not exist | `git grep -l -i "fanout\|fan-out" -- dev \| wc -l`; `ls dev/varka_fanout.py dev/varka_rows.py sql/varka/plans/TEMPLATE_FANOUT.md 2>&1 \| grep -c "No such file"` | `0`; `3` |
-| 11 | The house's gate before a push needs a recorded review and a gate's stamp, which a cheaper model has neither of | `grep -c "no pre-pr.sh pass on this head" dev/varka_ops/open-pr.sh`; `grep -c "body records no /code-review high pass" dev/varka_ops/open-pr.sh` | `1`; `1` |
+| 11 | The house's push needs a recorded review, which a cheaper model does not have | `grep -c "review-covers.sh" dev/varka_ops/open-pr.sh`; `grep -c "body records no /code-review high pass" dev/varka_ops/open-pr.sh` | `1`; `1` |
 | 12 | The emit tool's default columns hold no long, time or timestamp column, so it cannot say of a coverage row whether it fuses without the row's own columns | `grep -c '"d:date,d2:date,i:int,sh:short,by:byte,ymm:ymm,ymy:ymy,ym:ym";' sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaEmitDump.java` | `1` |
 | 13 | One test compiles every coverage row over the coverage table's own columns and fails on a row that does not fuse | `grep -c 'test("every documented expression compiles to a fused kernel")' $TS/VarkaCoverageSuite.scala` | `1` |
 | 14 | A results file's section holds a line `varka on` whose last cell is its rate over the row path's | `grep -c "^varka on .* [0-9.]*X$" sql/core/benchmarks/VarkaTimestampNtzFieldsBaselineBenchmark-jdk25-runner-epyc7763-results.txt` | `14` |
@@ -791,16 +791,17 @@ as the house rules have it).
         oracle: <the fanout: PASSED line>
 
 2. *The lead*, in the builder's worktree: runs `ready` itself on that head with that body
-   file (the check of the builder's claim: it costs no JVM); runs the house's gate
-   (`dev/varka_ops/pre-pr-slot.sh`) and `/code-review high`; adds the review's line to the
+   file (the check of the builder's claim: it costs no JVM); merges `origin/master`,
+   with the regeneration the merge may owe (these two are "the gate" below; no local suite runs:
+   `dev/varka_ops/AGENTS.md`), and runs `/code-review high`; adds the review's line to the
    body file; and opens the pull request with `open-pr.sh <worktree> <branch> <body file>
-   <lock> "[VARKA-<row>] <title>"`, which refuses a head with no gate stamp and a body with no
-   recorded review (fact 11).
+   <lock> "[VARKA-<row>] <title>"`, which refuses a head without the current master, and a
+   head or a body with no recorded review (fact 11).
 3. *The tree after the gate.* The gate may merge master and commit a regeneration, so the
    pull request's head can be a descendant of the builder's head, with another tree. The
    `PASSED` line then stands for the builder's head, which the `READY` line names: the lead's
-   check is step 2's `ready` before the gate, not one after it. From the gate on, the gate's
-   stamp and the Build hold the head.
+   check is step 2's `ready` before the gate, not one after it. From the gate on, the
+   Build holds the head.
 4. *The fix round,* one for a task. Where the review has findings for the builder, the lead
    writes them to `target/varka-fanout/<id>/findings.md` in the worktree, one finding a
    paragraph under the first line `pushed: <commit>` (condition 8; the commit is the output
@@ -816,10 +817,10 @@ as the house rules have it).
 
 **The house rules, kept whole.** `dev/varka_ops/AGENTS.md` says "**Never `git push` by hand.**"
 and `sql/varka/AGENTS.md` says "**Review your own diff before opening the pull request**". A
-cheaper model has no `/code-review` and no gate stamp, so it opens nothing: the lead, which
-has both, does. `m9/PLAN.md` 2.7 has the model open the pull request; section 11's edit 5
-records the owner's answer there. Part D adds one sentence to `dev/varka_ops/AGENTS.md` and
-one to the root `AGENTS.md`'s section "Pull Requests": a fan-out task ends at `READY`.
+cheaper model has no `/code-review`, so it opens nothing: the lead, which has it, does.
+`m9/PLAN.md` 2.7 has the model open the pull request; section 11's edit 5 records the owner's
+answer there. Part D adds one sentence to `dev/varka_ops/AGENTS.md` and one to the root
+`AGENTS.md`'s section "Pull Requests": a fan-out task ends at `READY`.
 
 **The root `AGENTS.md` says otherwise, and the generated plan overrides it in words.** That
 file tells every agent to "read and follow every `AGENTS.md`", and its section "Pull Requests"
@@ -908,7 +909,7 @@ and is rewritten whole (appendix B). What changes, statement by statement:
 | step 6, "if it touches the calendar" | any guarded range; the two coverage suites |
 | step 7, a row of the Scala table and `VARKA_COVERAGE_REGEN=true` | a row file, the census's line, a skip file, `dev/varka_regen_generated.sh --all`, and no edit of the docs page |
 | step 8, a case id in `VarkaEmitterParityBenchmark` | the baseline class's section and its fusion class |
-| step 10, `dev/varka_gate.sh` and `m4/PLAN.md` | the oracle for a fan-out task; `dev/varka_ops/pre-pr.sh` for a row of its own |
+| step 10, `dev/varka_gate.sh` and `m4/PLAN.md` | the oracle for a fan-out task; CI, by `dev/varka_ops/AGENTS.md`, for a row of its own |
 | nothing on generated plans | "Two ways to take the path" and "The fan-out task" |
 
 `check` then holds the page to the tree: a token in backticks that is a path under `dev`,
@@ -1748,7 +1749,7 @@ benchmark run; the ledger; a card of row 659; a change of the tool beyond "The r
     git show -s --format='%ad %s' --date=short 43cf0d94acc                # 4: 2026-11-21 [VARKA-621] Fuse abs over an int (#1584)
     git show -s --format=%b 43cf0d94acc | grep -c "/code-review high (20 November 2026): 6 findings, fixed: 4, kept: 2"   # 5: 1
     git show -s --format=%b 43cf0d94acc | grep -c "^Generated-by: Claude Code (Claude Opus 5.5)$"   # 6: 1
-    grep -c -F -- '- **Never `git push` by hand.** Use `open-pr.sh`, `push-ci.sh` or `push-no-ci.sh`; they check' dev/varka_ops/AGENTS.md   # 7: 1
+    grep -c -F -- '- **Never `git push` by hand.** Use `open-pr.sh`, `push-ci.sh` or `push-no-ci.sh`; they refuse' dev/varka_ops/AGENTS.md   # 7: 1
     awk '/^## 11\. Outcome/{p=1} /^## 12\./{p=0} p' $M9/VARKA-655.md | grep -n "not fan-out"   # 8: nothing, or one line a part of row 655 that a cheaper model built
     git branch -a --list '*varka-658d*'                                   # 9: nothing
     grep -c -F "  PR URL for the user and recommend installing the GitHub CLI." AGENTS.md   # 10: 1
@@ -1788,8 +1789,8 @@ section 11, "Outcome", marked "not fan-out: VARKA-655 part B" (or C).
    them, `oracle_s=-`, `conflicts=-` and `note=not fan-out: VARKA-655 part <letter>`. A value
    that the section does not record is `-` where the column allows it; where it does not (a
    day, the outcome), stop and report the line. If premise 8 printed nothing, add none.
-5. In `dev/varka_ops/AGENTS.md`, after the bullet of premise 7 (it is two lines: the line of
-   premise 7 and the line `  both stamps and push to the fork remote only.`), add one bullet:
+5. In `dev/varka_ops/AGENTS.md`, after the bullet of premise 7 (it is three lines: the line of
+   premise 7 and two more, the last `  to the fork remote only.`), add one bullet:
 
         - **A fan-out task ends at `READY`, and the lead opens it.** Its builder runs
           `python3 dev/varka_fanout.py ready`, reports and stops; it never pushes. The lead gates
@@ -1927,7 +1928,7 @@ there.
 **The commands.**
 
     grep -c "int32 lanes\|m4/PLAN.md\|emitValue\|dev/varka_gate.sh\|VarkaEmitterParityBenchmark\|VarkaThroughputBenchmark\|VARKA_COVERAGE_REGEN" sql/varka/ADDING_AN_EXPRESSION.md   # 1: 0
-    for w in "six lane types" "VarkaVectorWalk" "sql/varka/rows/<family>/<slug>.row" "census_curated.txt" "dev/varka_regen_generated.sh --all" "dev/varka_rows.py --check" "dev/varka_fanout.py oracle" "dev/varka_ops/pre-pr.sh" "after 489c" "under 1000 counted lines" "fusion class"; do grep -c -F "$w" sql/varka/ADDING_AN_EXPRESSION.md; done   # 2: eleven numbers, none 0
+    for w in "six lane types" "VarkaVectorWalk" "sql/varka/rows/<family>/<slug>.row" "census_curated.txt" "dev/varka_regen_generated.sh --all" "dev/varka_rows.py --check" "dev/varka_fanout.py oracle" "dev/varka_ops/AGENTS.md" "after 489c" "under 1000 counted lines" "fusion class"; do grep -c -F "$w" sql/varka/ADDING_AN_EXPRESSION.md; done   # 2: eleven numbers, none 0
     python3 dev/varka_fanout.py check | tail -1                           # 3: fanout: check: 0 error(s)
     sed -i 's/`VarkaVectorWalk`, and/`VarkaVectorStroll`, and/' sql/varka/ADDING_AN_EXPRESSION.md; python3 dev/varka_fanout.py check | head -1; git checkout sql/varka/ADDING_AN_EXPRESSION.md   # 4: fanout: sql/varka/ADDING_AN_EXPRESSION.md: `VarkaVectorStroll`: no source file is named VarkaVectorStroll
     dev/varka_toc.py --check SKILLS.md --from sql/varka/skills; python3 dev/agent_docs_lint.py --strict; echo "exit $?"   # 5: exit 0
@@ -2078,7 +2079,7 @@ sheet; the owner decides, and the default is full strength.
     card's line.
 14. **The gate changes the head after `READY`,** so the pull request's tree is not the
     `PASSED` line's. Held by 4.6, step 3: the lead's `ready` runs before its gate, and the
-    gate's stamp and the Build hold the head from there.
+    Build holds the head from there.
 15. **sbt exits 0 on no test.** A `-z` sentence or a suite's name that matches nothing would
     pass a step that reads the exit status alone, and run 2 could then pass with the kernel
     deleted. Held by the report's check in `fused` and `suites` (4.5), by the self-test's
@@ -4093,7 +4094,7 @@ that no part's file imports a module it does not use.
 
     **A row of its own** is everything else: a new IR record, a new bounded lowering, a new
     family, a change to a default. It has a plan written by hand in the milestone's folder, and it
-    takes the same ten steps below with the house's gate at the end (step 10).
+    takes the same ten steps below with the house's review and CI at the end (step 10).
 
     ## The shape of the change
 
@@ -4214,12 +4215,12 @@ that no part's file imports a module it does not use.
     > *Check:* `dev/varka_toc.py --check SKILLS.md --from sql/varka/skills`.
 
     **10. Close it out.** A fan-out task runs its oracle and `ready`, reports and stops: the lead
-    opens its pull request. A row of its own runs the house's gate and its review as
+    opens its pull request. A row of its own is reviewed and goes to CI as
     `dev/varka_ops/AGENTS.md` says, and checks its title and body with
     `python3 dev/varka_msg_check.py pr`. A pull request stays under 1000 counted lines either way.
 
-    > *Check:* `python3 dev/varka_fanout.py oracle <card>` prints `fanout: PASSED`, or the gate of
-    > `dev/varka_ops/pre-pr.sh` passes.
+    > *Check:* `python3 dev/varka_fanout.py oracle <card>` prints `fanout: PASSED`, or the
+    > pull request's Build and option matrix are green.
 
     ## The fan-out task
 

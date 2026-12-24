@@ -213,9 +213,10 @@ Check: `dev/varka_toc.py --check SKILLS.md --from sql/varka/skills` exits 0 (no 
 `varka regen: done`; then read `git diff`, see that only your rows moved, and commit the files.
 
 - **No argument or `--all`.** With no argument the script regenerates only what the merge driver
-  recorded as owed by the last merge. After a rebase or a merge of master, and after a change to
-  the compiler or the coverage rows, run `--all`. `--all` skips the JVM steps when nothing they
-  read changed and says so; `--dry-run` prints the steps and runs no sbt.
+  recorded as owed by the last merge; the runs that a pull request needs take `--all`. When to run
+  it, and the commit's subject: `dev/varka_ops/AGENTS.md`, "Three regenerations". `--all` skips the
+  JVM steps when nothing they read changed and says so; `--dry-run` prints the steps and runs no
+  sbt.
 - **Never wrap it in the heavy lock.** It starts sbt under the machine's heavy lock
   (`VARKA_HEAVY_LOCK`, else `~/proj/.varka-locks/heavy.lock`) by itself; a caller that holds
   that lock blocks it forever.
@@ -223,8 +224,7 @@ Check: `dev/varka_toc.py --check SKILLS.md --from sql/varka/skills` exits 0 (no 
   on any other CPU the script skips it and prints that it is still owed on its host.
   `operator_census.json` is not in the list: `ADDING_A_TYPE.md` step 12 has its command.
   `SKILLS.md` is step 9's.
-- The gate below runs `--all` itself and commits what changed. The map of the code base (row
-  706 of `m8/PLAN.md`) lists every generated file.
+- The map of the code base (row 706 of `m8/PLAN.md`) lists every generated file.
 
 ## Closing a row
 
@@ -234,22 +234,19 @@ Each prints its usage when run with no argument. `<w>` is the worktree's directo
 1. **Mark the row, in the row's own pull request.** Fill the plan file's outcome and open the
    row's text in `PLAN.md` with its state in bold (`**Done**`, `**Done in part**` or
    `**Started**`, saying what is left). `python3 dev/varka_plan_lint.py --offline` (no JVM, done
-   at `0 finding(s)`) fails a row that has a `[VARKA-<n>]` commit and no state; the gate and
-   CI run it.
+   at `0 finding(s)`) fails a row that has a `[VARKA-<n>]` commit and no state; CI runs it.
 2. **Commit.** `dev/varka_precommit.sh --install-hook` once per clone installs the hooks.
-3. **Check.** `dev/varka_ops/pre-pr-slot.sh <w>` (**JVM**, started with `dev/varka_bg.sh` and
-   polled in short calls: `sql/varka/AGENTS.md`, "Processes"), a smoke test that stamps the
-   head; what else a push needs locally: `dev/varka_ops/AGENTS.md`, "CI is the gate, not the
-   laptop".
+3. **Check.** Merge `origin/master` and reread each changed file. CI compiles and tests the
+   change: `dev/varka_ops/AGENTS.md`, "CI is the gate, not the laptop".
 4. **Review.** `/code-review high` on the branch, however small the diff, one round of fixes for
-   the findings you verify, step 3 again if that round committed, then
+   the findings you verify, then
    `dev/varka_ops/mark-reviewed.sh <w> high <findings-file>`.
 5. **Open the pull request.** Never `git push` by hand.
    `dev/varka_ops/open-pr.sh <w> <branch> <absolute-body-file> <lock-name> "[VARKA-<n>] <goal>"`
    checks the title and body (`dev/varka_msg_check.py pr`: the headings of
-   `.github/PULL_REQUEST_TEMPLATE`, under 1000 counted lines), refuses a head without both
-   stamps or a body that does not record the review, pushes to the fork remote and opens the
-   pull request on `vecbricks/varka`. `<lock-name>` names a lock file under the ops home's
+   `.github/PULL_REQUEST_TEMPLATE`, under 1000 counted lines), refuses a head no
+   recorded review covers or a body that does not record the review, pushes to the fork remote and
+   opens the pull request on `vecbricks/varka`. `<lock-name>` names a lock file under the ops home's
    `locks/`. A later fix goes out with `dev/varka_ops/push-ci.sh <w> <branch> <pr>`.
 6. **The option matrix.** The Build runs the suites at the defaults only. `push-ci.sh` arms the
    waiter that dispatches the matrix after the Build and posts its link on the pull request;
