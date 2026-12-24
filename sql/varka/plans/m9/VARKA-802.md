@@ -1,4 +1,4 @@
-# VARKA-802: Refuse a merge whose diff lacks its green matrix
+# VARKA-802: Show on a pull request whether its diff has its green matrix
 
 ## 1. Where this came from
 
@@ -8,6 +8,13 @@ admission figure is that of 283 `[VARKA-n]` pull requests merged from 1 December
 a green option matrix on their final head. Its **Done when**: a test refuses a code merge with
 no green matrix on its head, passes one naming an exception and logs it, and passes a plan-only
 head with none.
+
+**The owner's answer of 24 December 2026.** He merges code with GitHub's merge button, which no
+script sees: #2334 and #2332 are squashes of that day, and `merge-pr.sh` would guard only the
+plan and results merges, which need no matrix. So the verdict is shown as a check on the pull
+request (3.6), before the click. It is not required: master has no branch rule today, and one
+can name the check later with no change here. The row's "refuses" then holds for the lead's
+script and for the check's red state, and `m9/PLAN.md`'s text is amended to say so.
 
 ## 2. The admission check, done
 
@@ -234,9 +241,10 @@ head it merges is the one the checker printed.
 
 ### 3.5 Alternatives rejected
 
-- **A required status check set by a workflow.** It would also guard the web button. It needs
-  branch protection, a workflow reading two repositories' runs and a re-run on every
-  description edit. Too much for one merger and one row (question 1).
+- **A required status check.** It would block the web button too. It needs a branch rule that
+  master does not have, and a way round it for each exception. The check of 3.6 is the same work
+  without the rule, which can follow.
+- **A report after the merge.** It finds the gap when it can no longer be stopped.
 - **The scope in the run's name.** A run name sees only inputs, not what `auto` resolved to.
 - **Inferring the scope from the job list.** Bins of both stages have the same names.
 - **Fixing `matrix-scope.sh` and `merge-verified.sh` in place.** Outside the repository there
@@ -244,6 +252,30 @@ head it merges is the one the checker printed.
 - **No carry, an exception per master merge.** Up to 65 of 141 merge commits that needed a
   matrix could call for one, and a line typed that often stops meaning anything. Question 2
   gives its size, since the row's text asks for it.
+
+### 3.6 The check on the pull request
+
+`varka_merge_check.py PR --post` writes a check run named `Matrix verdict` on the head it judged:
+
+| the checker says | the check |
+|---|---|
+| pass (`none`, green, carried, an exception) | `success`, its title the `Varka-Matrix:` line |
+| refuse | `failure`, its title what is missing: no run, a red run, a scope too small |
+| wait | `in_progress`, with the run's link |
+| error | `neutral`, with the error: no verdict is not a green one |
+
+It judges the matrix alone. The Build has its own check, so a red Build does not turn this one red.
+
+`.github/workflows/varka-matrix-check.yml` runs it. Like `update_build_status.yml` it starts on
+`workflow_run`, from the default branch, with `checks: write`, and it checks out master and never
+the pull request's code. It starts when "On pull request update" completes (a new head) and when
+"Varka option matrix" completes on vecbricks/varka, and judges every open pull request, or the one
+that `workflow_dispatch` names. A matrix on the fork sends no event here, and an edited
+description none either: the updater's loop, which already passes over the open pull requests
+while a fork run is in flight, calls the same script, and a dispatch covers the rest.
+
+Self-test, beside 802b's: each of the four states maps to its row of the table, and a head with
+no run is `failure`. **Planted:** `error` mapped to `success`.
 
 ## 4. Files
 
@@ -258,6 +290,8 @@ head it merges is the one the checker printed.
 | `dev/varka_ops/merge-exceptions.tsv` (new) | the registry, with a licence header | 802c |
 | `sql/varka/.agents/pull-requests.md` | "Who merges": only this script; the line forms | 802c |
 | `dev/varka_ops/INDEX.md`, `README.md` | the entries | 802c |
+| `.github/workflows/varka-matrix-check.yml` (new), `update_build_status.yml` | post the verdict on each open pull request (3.6) | 802d |
+| `dev/varka_merge_check.py` | `--post` and its self-test | 802d |
 
 ## 5. Tests, and what each is for
 
@@ -308,7 +342,7 @@ no longer runs `merge-pr.sh --selftest`, and `merge-pr.sh`'s when it no longer r
 checker's, so removing one line shows in the other. The checker's also fails on a `gh pr merge`
 or a merge API call in any tracked file under `dev/` or `.github/` other than `merge-pr.sh`, and
 on "Who merges" no longer naming the script. Neither sees a merge by the web button or by a
-script outside the repository; the missing trailer on master shows it (question 1).
+script outside the repository; the check of 3.6 shows the verdict before one.
 
 **Added CI time.** Both self-tests use fixtures, a scratch repository and a stub; my estimate
 is under 30 s together in "The house rules' checks". No run measured it.
@@ -343,15 +377,15 @@ open pull request and record what each would get.
 
 Open questions, each with a recommendation:
 
-1. **Does the owner merge by the web button?** A script cannot stop it. Recommend: ask the
-   owner to merge with `merge-pr.sh`; if a merge lands without the trailer, file a row for a
-   master audit or a required status check.
-2. **The row's text says "without that run green on the head"; the carry relaxes it.** The
-   owner must amend the row's text before 802b is built. Recommend the carry: it is the owner's
-   standing rule of 1 November. Without it, 802b is about 420 counted lines in place of 550:
-   no `carried_heads`, no `.gitattributes` reading, and the carry tests and their two planted
-   failures go. In their place: a clean master merge after a green run refuses, and passes with
-   an exception line. Each such head then needs a new dispatch or a line.
+1. **Does the owner merge by the web button?** Yes, and he keeps it: the verdict is a check on
+   the pull request (3.6), his answer of 24 December 2026.
+2. **The row's text says "without that run green on the head"; the carry relaxes it.** The lead
+   amends the row's text before 802b is built, on the owner's standing rule of 1 November, by
+   which a clean merge of master runs the Build alone. The carry stays. Without it, 802b is about
+   420 counted lines in place of 550: no `carried_heads`, no `.gitattributes` reading, and the
+   carry tests and their two planted failures go. In their place: a clean master merge after a
+   green run refuses, and passes with an exception line. Each such head then needs a new dispatch
+   or a line.
 3. **Is the free `owner -- words` form allowed, or registry ids only?** Recommend allowing it:
    a word for one pull request should not cost another pull request.
 
@@ -364,7 +398,8 @@ the merge subject alone; the states of open pull requests; the row's 283 and 108
 
 ## 8. Sequencing
 
-Three parts, one pull request each, in the order 802a, 802b, 802c, then the switch. Each part
+Four parts, one pull request each, in the order 802a, 802b, 802d, 802c, then the switch: the
+check that the owner sees comes before the lead's script. Each part
 merges alone and leaves master working.
 
 - **802a, the run says what it ran.** The workflow and its test, about 100 counted lines.
@@ -374,6 +409,9 @@ merges alone and leaves master working.
   them tests. It reads no registry until 802c adds one.
   **Title:** `[VARKA-802] Check that a pull request has the green matrix it needs`.
   **Branch:** `varka-802b-check`, from master after 802a merged.
+- **802d, the pull request shows it.** The workflow, `--post` and its self-test, about 200 counted
+  lines. **Title:** `[VARKA-802] Show the matrix verdict as a check on the pull request`.
+  **Branch:** `varka-802d-post`, from master after 802b merged.
 - **802c, the merge asks.** `merge-pr.sh`, the exception list and the documents, about 250
   counted lines.
   **Title:** `[VARKA-802] The merge refuses a diff without its green matrix`.
@@ -383,6 +421,9 @@ merges alone and leaves master working.
   callers of `merge-verified*.sh` point at it, the one-off ones and `merge-verified*.sh` go,
   and dispatches take `scope=auto` in place of `matrix-scope.sh`. Until then nothing is
   enforced, so the row is not **Done**.
+
+After 802d merges, the lead reads the check on three open pull requests: one whose matrix is green,
+one with no run, and a plan.
 
 The commands that prove them: the first two for 802a, with its full matrix; then each part's
 own `--selftest` and the last two.
