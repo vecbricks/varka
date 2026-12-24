@@ -1691,6 +1691,25 @@ empty after each.
 to 14b print what that sheet asks. **Not here:** any other class; an edit of
 `VarkaSqlBenchmarkBase` or of a `TIMESTAMP_NTZ` class; a section for `IN` or a null test.
 
+#### Part A's results, 24 December 2026
+
+Both runs are on the EPYC 7763 at `7496a16b6c4`: 51484839507 at 256 bits and 51484853919 at 128.
+Every check of 4.9 holds, with 50 sections and the notes of 10 and 8 fused twins.
+
+| # | answer | numbers |
+| ---: | :--- | :--- |
+| 1 | Yes for this class | no `TIMESTAMP` section fuses at either width |
+| 2 | No | of the 40 `TIMESTAMP` sections, 8 at 256 bits and 4 at 128 are over 10 percent apart, where 2 are allowed; the worst, the choice with nulls under `America/Los_Angeles`, is 1.33 times |
+| 3 | Yes | 2 of 50 sections are over 10 percent apart, both `timestamp_seconds`, 0.81 and 0.80 |
+| 4 | No | with one row in ten null each of the three forms is dearer under `America/Los_Angeles`: 58.2 ns a row against 43.3 and 45.4 for the comparison, 67.4 against 53.0 and 55.0 for `greatest`, 67.4 against 52.2 and 52.9 for the choice. With no nulls `greatest` and the choice are within 6 percent and the comparison within 19 |
+| 5 | Yes for the twins of this class | at 256 bits the least projection is 4.4 times the row path, the filter 1.6 and 2.1 times; at 128 the least projection is 1.19 times |
+
+**What to read with care.** None of these forms reads the zone, so the zone is not a likely cause of
+prediction 4's gap. The dear sections are also the ones that run after the twins in the same JVM,
+in both runs. A likely cause is what the JVM compiled before them; nothing here tests it. Until a
+run in another order does, a later row compares a kernel with the row path of its own section and
+not with another zone's.
+
 ### 5.2 Part B: the fields and the casts
 
 **B0, the premises.**
@@ -2966,7 +2985,7 @@ What not to do:
 
 To be written when the row closes. Each part adds its lines here as it merges.
 
-Part A: the base, the trait and the zone-free class; results pending. Built on
+Part A: the base, the trait and the zone-free class; its results are at the end of 5.1. Built on
 `varka-655a-zone-free` from the text of 4.2, 4.5 and 5.1 as it stands, with every premise of B0
 as printed there. The commands that start a JVM (1 to 5) are CI's: nothing was compiled or run on
 the laptop, and the planted faults have not been run. The review corrected one check of 5.1:
