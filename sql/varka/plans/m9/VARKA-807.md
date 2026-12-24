@@ -299,10 +299,12 @@ None: the bytes oracle shows that no kernel changes, so no benchmark runs.
 
 ## 8. Sequencing
 
-The parts below are option (c) of the open question; under (b), 807a comes first and the rest is
-one pull request. The whole move is about 11,600 counted lines, the table's sum.
+**Decided** (the owner, 24 December 2026): option (b) of the open question. 807a comes first and
+all the records move in one scripted pull request, 807b, before row 682, with the size cap waived
+for 807b. The table's later lines are the order in which the script moves the families, one commit
+each, and not pull requests. The whole move is about 11,600 counted lines, the table's sum.
 
-Every part merges alone and leaves master working. A part moves its records and rewrites every
+Each commit compiles. A commit moves its records and rewrites every
 use of them; a name cannot be staged. Counted lines are added plus removed, under the cap of
 `dev/varka_msg_check.py`, which has no exception for a move. The estimate is twice the records'
 lines plus twice each line that names them, plus 40; a line two records share counts once.
@@ -325,9 +327,9 @@ lines plus twice each line that names them, plus 40; a line two records share co
 | 807n | Cond: CondConst to Not, seven | 810 |
 | 807o | Cond: the other four; `MAP.md`; the layout check's last list removed | 720 |
 
-The parts are serial, after the sync: each edits `IR`'s `permits` list and shares users.
+807a and 807b are serial, after the sync: each edits `IR`'s `permits` list and shares users.
 
-Commands for each part, from the worktree's root:
+Commands for 807a and for 807b's head, from the worktree's root:
 
     build/sbt catalyst/Test/compile sql/Test/compile
     build/sbt 'catalyst/testOnly *VarkaNodePropsSuite *VarkaEmittedBytesSuite
@@ -360,13 +362,15 @@ files by their imports, so it shares files with most rows that touch Varka code.
    and 19 touched code outside the records (by line spans, so approximate). `m9/PLAN.md` puts
    807 before 682, on the path that sets the milestone's length.
 
-   * **(a) Recommended: only `VarkaZoneNodes`, made by row 682a; the 73 records move later.**
+   * **(a) Only `VarkaZoneNodes`, made by row 682a; the 73 records move later.** Not chosen: it
+     reverses the owner's order of 23 December 2026, 807 before 682.
      682a also carries the tool edits: `varka_push_check.py` (rule R1, `IMPLEMENTS_IR`, `BUILT`),
      the three sites of `VarkaEmitOptionClassSuite`, `varka_jfr_ir_hash.py`, the two `ADDING_*`
      recipes and `MAP.md`. The size of these is not estimated. The records move in a quiet
      window as one scripted pull request, which needs the cap exception of (b). Row 807 stays
      open until then, and `m9/PLAN.md`'s order changes.
-   * **(b) One scripted pull request after part a, before 682.** It needs the cap exception:
+   * **(b) Chosen by the owner on 24 December 2026: one scripted pull request after part a, before
+     682.** It needs the cap exception, which he gave for this pull request:
      either `dev/varka_msg_check.py` is changed, or a red `lint` check is accepted, since the
      Build's `lint` job enforces the cap too. Row 682 waits for both pull requests. The review
      is the script rerun and the command of section 5.
