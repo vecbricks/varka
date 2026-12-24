@@ -1529,6 +1529,10 @@ nothing: go on.
                       assert(answer.nonEmpty && answer.size < rows)
                     } else if (t.title.endsWith(VarkaTimestampBaselineBase.NO_NULLS)) {
                       assert(answer.count(_.isNullAt(0)) === 0)
+                    } else if (Seq("greatest(", "hash(", "xxhash64(").exists(t.title.contains)) {
+                      // greatest skips a null, the two columns of a row are never both null, and a
+                      // hash is never null.
+                      assert(answer.count(_.isNullAt(0)) === 0)
                     } else {
                       // One to three of the form's columns are null on one row in ten each.
                       val nulls = answer.count(_.isNullAt(0))
@@ -1628,7 +1632,7 @@ nothing: go on.
 
 | suite (language, module) | test | inputs | expected, and its oracle | the failure only it catches |
 | :--- | :--- | :--- | :--- | :--- |
-| `VarkaTimestampBaselineQueriesSuite` (ScalaTest, sql/core, `$S`) | every section of VarkaTimestampBaselineBenchmark runs, and both sessions answer it alike | the class's table at 2000 rows, cached under each of the three zones; all 50 sections | `settings()` is empty, as the suite's `settingKeys` is; 50 sections with distinct titles; `varkaSpark` answers each as `spark` does (`checkAnswer`; the oracle is Spark's row path); a filter keeps between 1 and 1999 rows; a projection over the columns with no null answers no null, one over the null columns between 200 and 600 | a form that does not analyze or raises; a title used twice; a count that drifts from the plan's |
+| `VarkaTimestampBaselineQueriesSuite` (ScalaTest, sql/core, `$S`) | every section of VarkaTimestampBaselineBenchmark runs, and both sessions answer it alike | the class's table at 2000 rows, cached under each of the three zones; all 50 sections | `settings()` is empty, as the suite's `settingKeys` is; 50 sections with distinct titles; `varkaSpark` answers each as `spark` does (`checkAnswer`; the oracle is Spark's row path); a filter keeps between 1 and 1999 rows; a projection over the columns with no null answers no null, one over the null columns between 200 and 600, but none for `greatest`, whose two columns are never both null, and for the hashes | a form that does not analyze or raises; a title used twice; a count that drifts from the plan's |
 | the same | each section of VarkaTimestampBaselineBenchmark fuses as its class lists it | the table at 100 rows, under each zone, with the two-lane refusal off and on | each section's plan has its listed class (`requireSection`); a `WHOLE` twin runs every batch as a kernel; the control `CAST(ntz_y AS DATE)` holds a Varka node | a row that fuses a form and does not list it; a twin that stopped fusing; a check that sees no Varka node at all |
 | the same | the data of VarkaTimestampBaselineBenchmark is what its class says | the table at 2000 rows under UTC; the data sets `YEAR` and `YEAR_ORDERED` | each `ts` column lies inside its range and spans over half of it; 200 nulls in its null variant; 0 descents in time order and over 666 in no order; 2 changes of `America/Los_Angeles` in each (`java.time`'s `ZoneRules.nextTransition`, a public API) | a data set whose constants are wrong: a range with another count of changes, an "ordered" column that is not |
 | `VarkaTimestampNtzBaselineQueriesSuite` (existing) | both | unchanged | passes | a change of `VarkaSqlBenchmarkBase` that this part must not make |
@@ -2333,11 +2337,11 @@ files still hold what the documents quote.
                 DateSurfaceBenchmark.buildTable(spark, 1_000L, 1,
                     org.apache.spark.storage.StorageLevel.MEMORY_ONLY(),
                     DateSurfaceBenchmark.TableShape.TIMESTAMPS);
-                assertTrue(spark.conf().getOption("spark.sql.session.timeZone").isDefined());
+                assertTrue(spark.conf().getAll().contains("spark.sql.session.timeZone"));
               } finally {
                 restoreFixture();
               }
-              assertTrue(spark.conf().getOption("spark.sql.session.timeZone").isEmpty());
+              assertFalse(spark.conf().getAll().contains("spark.sql.session.timeZone"));
             }
 
    `restoreFixture` drops the three views whether or not each exists, as the loop did:
@@ -2496,12 +2500,23 @@ files still hold what the documents quote.
 `noEntryIsHeldToAKernelYet` must fail. The `spark.conf().set(...)` line of
 `buildTimestampsTable` removed: `theTableHasTheShapeTheEntriesAssume` must fail on the session
 zone's value. The `unset` line of `SurfaceTest.restoreFixture` removed: step 7's test
-`theSessionZoneIsNotLeftSet` must fail on its last assertion. (`RuntimeConfig.getOption`
-returns a Scala `Option`; `isDefined()` and `isEmpty()` are its methods.)
+`theSessionZoneIsNotLeftSet` must fail on its last assertion. (`RuntimeConfig.getAll`
+returns a Scala `Map` of the settings made; `contains` is its method.)
 
 **Done when** the surface's code, its test and the twelve files of the first run are on
 master, and section 11 holds 4.10's verdict. **Not here:** an edit of `Surface`, `Times` or
 `Maths`; a change of the stock version; a README section, which is the post's (row 676).
+
+#### Part E's outcome
+
+Part E: the timestamp surface; first run pending. Built on `varka-655e-surface`. Master had
+gained a fifth surface, `count` over the table shape `UNIT` (VARKA-650), after 5.5 was written:
+the timestamp surface stands beside it in every switch, message and comment that 5.5 names, the
+label test also holds the entries against `Counts.ENTRIES`, and the refusal of a Parquet input
+keeps master's words. Nothing was compiled or run on the laptop but the shell checks (commands 2
+to 5); the module's tests and the planted faults have not been run. The review corrected 5.5's
+zone test, which read `getOption`: Spark 4.2.0 answers it with the entry's default, so the test
+reads `getAll`, which holds only what was set. The shard merge knows the new surface too.
 
 ### 5.6 Part F: the nanosecond zone-free forms and fields
 
@@ -2994,6 +3009,18 @@ What not to do:
 ## 11. Outcome
 
 To be written when the row closes. Each part adds its lines here as it merges.
+
+Part A: the base, the trait and the zone-free class; results pending. Built on
+`varka-655a-zone-free` from the text of 4.2, 4.5 and 5.1 as it stands, with every premise of B0
+as printed there. The commands that start a JVM (1 to 5) are CI's: nothing was compiled or run on
+the laptop, and the planted faults have not been run. The review corrected one check of 5.1:
+`greatest` and the two hashes answer no null over the null columns, so the suite expects 0 there.
+
+Part D: five of its six files were run again with their kernels before this row began (the
+arithmetic at both widths on 14 and 16 December, the fields on 28 November and 8 December, the
+zone-free class at 128 bits on 23 November). `VarkaTimestampNtzBaselineBenchmark` at 256 bits was
+left, and that class was dispatched at both widths on 24 December 2026. The list of baseline
+commits that 5.4 asks for comes with those results.
 
 ## 12. Seams with the plans written beside this one
 
