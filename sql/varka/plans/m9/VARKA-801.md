@@ -144,22 +144,25 @@ CLASSES = {
     "Neoverse-N2": (("arm",), 16),
     "AMD Ryzen AI 9 HX PRO 370": (("laptop",), 64),
 }
-def cpu_class(model: str, ratio: float | None) -> str | None   # slug; ratio is 512:256
+def cpu_class(model: str, width: int | None) -> str | None   # slug; width: default MaxVectorSize
 def table_classes(text: str, path: str, provenance: str | None) -> dict[tuple, str | None]
-def file_names(stem: str, model: str, java_options: str) -> list[str]   # preferred first
-# CLI: slug MODEL | --selftest
+def file_names(stem: str, cls: str, java_options: str) -> list[str]   # preferred first
+# CLI: slug MODEL [--width BYTES] | --selftest
 ```
 
 **The 9V74 is two classes.** GitHub's pool holds that model with AVX-512 and without. vfdlibm's
-`HARDWARE.md` counts 98 draws with it and 6 without from 3 to 19 November 2026, and Varka's own
-files hold both: `VarkaDecimalPairSpikeBenchmark-jdk25-runner-9v74-128bit-provenance.txt` reads
-56.3 / 112.7 / 102.6 lane operations a nanosecond, and
-`VarkaEmitterParityBenchmark-jdk25-runner-9v74-128bit-provenance.txt` 39.8 / 79.6 / 79.6. They differ by 40% at 128 bits too, so the vector width alone does not explain a
-row's difference. The key is the `512:256` ratio that `varka_datapath.sh` measures and every
-provenance with a `datapath:` line already holds: 0.90 to 0.91 with AVX-512, 1.00 without. Below
-0.95 is the class with it. A 9V74 with no ratio (the probe failed, or an old file has no
-`datapath:` line) has no class: it is kept, and the diff refuses it. `sql/varka/HARDWARE.md`,
-which says that the model exposes no AVX-512, is corrected in part A.
+`HARDWARE.md` counts 98 draws with it and 6 without from 3 to 19 November 2026, while Varka's
+three September draws (`VARKA-62.md` 11.9) had none. The key is the `MaxVectorSize` that the JVM
+picks with no option: 64 with AVX-512, 32 without. The measured `512:256` ratio cannot be the key:
+it is 0.90 to 0.91 with AVX-512 and 0.91 to 1.00 without. The run's own `MaxVectorSize` cannot
+either, since a 128-bit run sets it.
+
+Part A makes the workflow record the default width in a new provenance line,
+`vector:      MaxVectorSize=64 UseAVX=3 (the JVM's defaults)`, read with `-XX:+PrintFlagsFinal`
+as `varka_datapath.sh` does. The surface files, which have no provenance beside them, get the
+same line in their own header. A 9V74 result without that line has no class: it is kept, and the
+diff refuses it. That is every 9V74 file committed so far. `sql/varka/HARDWARE.md`, which says
+that the model exposes no AVX-512, is corrected in part A.
 
 `cpu_class` gives None for "" and "Unknown processor". A listed model matches as a substring, so a
 tail such as `, 24 hardware threads` falls away. An unlisted name is cut at the first ` (` or `,`,
@@ -168,26 +171,28 @@ becomes `-`. So `(R)` stays in and a comment goes.
 
 `table_classes` reads, in order: the line after a table's `... on Linux` line; the file's `cpu:`
 header; the provenance; the `-runner-<slug>` of a listed class in the file name. The last step
-covers old files with an empty `cpu:`. For a 9V74 none of the four is enough: its ratio comes from
-the provenance's `datapath:` line, and a file name with `9v74` alone gives no class.
+covers old files with an empty `cpu:`. For a 9V74 the `vector:` line is needed
+as well, and a file name with `9v74` alone gives no class.
 
-- **The pin stays as it is.** `expected-cpu` stays blank by default, and blank already runs on
-  any CPU: the three x86 classes are accepted and a run is never refused or rerun. A model
-  string still pins one CPU, for a claim against a stored number of that CPU. `datapath.sh`,
-  the retry tool, the pair job, the surface's survey gate and the accelerator's gate are
-  untouched. What changes is that no document or command in the tree asks for a pin.
+- **The pin stays as it is.** `expected-cpu` stays blank by default, and blank already runs on any
+  CPU: the four x86 classes are accepted and a run is never refused or rerun. A model string still
+  pins one CPU, for a claim against a stored number of that CPU. A pin names the model, so a 9V74
+  pin admits both kinds, and the class in the result tells which one ran. `datapath.sh`, the retry
+  tool, the pair job, the surface's survey gate and the accelerator's gate are untouched. What
+  changes is that no document or command in the tree asks for a pin.
 - **An unlisted CPU (a Xeon) is kept too**, under its own slug. It costs nothing, the diff keeps
   it apart, and refusing it would bring the retries back.
 - **The name comes from the machine, not the pin.** `varka_bench_sections.py` gets
-  `place --cpu MODEL [--java-options=O] [--sections "a|b"] [FILE...]`, replacing
+  `place --cpu MODEL [--width BYTES] [--java-options=O] [--sections "a|b"] [FILE...]`, replacing
   `restore --cpu-checked`. `benchmark.yml` calls it after every harness run, with or without
   `sections`. `place` decides by results file, not by the class input, which is a glob
   (`benchmark.yml` 293): a file whose name starts with `Varka`, or whose stem has a committed
   runner file, is placed, and its plain (laptop) file is put back. Spark's own files keep their
   plain names. For an unlisted CPU the width suffix comes from `-XX:MaxVectorSize` alone.
-- **One CPU string.** `--cpu` takes the probe's `cpu` output, and `--ratio` its 512:256 ratio.
-  When that is empty (the probe failed), `place` reads `/proc/cpuinfo`, as provenance does, and
-  fails if that is empty too. Provenance writes the same string, so Arm is not empty.
+- **One CPU string.** `--cpu` takes the probe's `cpu` output, and `--width` the JVM's default
+  `MaxVectorSize`. When that is empty (the probe failed), `place` reads `/proc/cpuinfo`, as
+  provenance does, and fails if that is empty too. Provenance writes the same string, so Arm is
+  not empty.
 - **`splice` refuses two classes.** Each replaced section must have the class of the section it
   replaces, and an appended one a class the old file already holds. So a mixed file can still be
   refreshed section by section. An unknown class on either side is refused. This covers a hand
@@ -230,7 +235,8 @@ Does not apply: no emitted code changes.
   appended to the results suffix, after any `label-suffix`. **Sharded runs are the exception to
   "not retried":** the merge refuses shards of two CPUs, so `varka_surface_shards.py` passes one
   `expected-cpu` to all shards, demands one when the datapath is `any`, and re-dispatches the
-  misses.
+  misses. A 9V74 shard whose `vector:` line differs from the first shard's is a miss too, since
+  the pin admits both kinds.
 - **The shard driver is broken today.** `measure_ran` looks for jobs `Date surface` and `Gate`;
   the workflow has `Survey this runner`, `Build` and `Measure ... at ... rows`, so it returns
   None for ever. A new name alone would count a pin miss as run. 801c rewrites it to read steps
@@ -253,10 +259,11 @@ Does not apply: no emitted code changes.
 - `varka_datapath.sh`, `varka_bench_cpu_retry.py` and its workflow. They act only on an explicit
   pin. Item 152 closes because no default or documented dispatch pins, not because code moved.
 - No surface retry is added. The row's answer replaces item 153.
-- `varka_kernel_history.py` keeps pooling by vector bits, so 7763 and 9V74 shards are one case.
-  It counts which JIT mode each fork landed in, cut at 40 ns a row for a loop stuck past C1's
-  limit; it does not compare one CPU's time with another's. Both run `UseAVX=2` at 256 bits,
-  and keying by class would halve each case's forks. Its report already lists CPUs by shard.
+- `varka_kernel_history.py` keeps pooling by vector bits, so 7763 shards and those of a 9V74
+  without AVX-512 are one case, and a 9V74 with it is another. It counts which JIT mode each fork
+  landed in, cut at 40 ns a row for a loop stuck past C1's limit; it does not compare one CPU's
+  time with another's. The first two run `UseAVX=2` at 256 bits, and keying by class would halve
+  each case's forks. Its report already lists CPUs by shard.
 - Committed file names, the plans, and source comments that cite a 7763 measurement. They record
   what was measured.
 - `history-bits` (a vector width, not a class), `varka_regen_generated.sh`'s host check and
@@ -287,6 +294,7 @@ Does not apply: no emitted code changes.
 | `varka-accelerator-benchmark.yml`, `varka_accel_bench.py` | C | slug, class check |
 | `varka-surface-benchmark.yml`, `varka_surface_shards.py` | C | datapath, suffix, pin |
 | `dev/varka_precommit.sh` | A | the new tool in the self-test loop |
+| `sql/varka/HARDWARE.md` | A | the 9V74 row: two kinds, with vfdlibm's count |
 | `skills/benchmarking.md`, `.agents/*.md`, 25 benchmarks | D | the new rule |
 | `m9/PLAN.md` 211 | D | the sentence that waits for this row |
 
@@ -298,7 +306,7 @@ be seen to fail before the fix is trusted. All of them run in the `lint` job of 
 | test | catches | planted failure |
 |---|---|---|
 | `varka_cpu_class.py --selftest` | a lost class, a wrong width | 9V74 removed from the table |
-| same | the two kinds of 9V74 taken for one | the ratio ignored |
+| same | the two kinds of 9V74 taken for one | the width ignored |
 | coupling, same file | a default pin coming back | a default in a copy of the YAML |
 | `sections.py --selftest` | a run written to another class's file | 9V74 run, 7763 baseline only |
 | same | a splice of two classes | a 9V74 section into a 7763 file |
