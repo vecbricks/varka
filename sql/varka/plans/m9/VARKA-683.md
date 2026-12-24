@@ -659,4 +659,42 @@ line; push or open the pull request.
 
 ## 11. Outcome
 
-*To be written when the row closes.*
+*The row is open. This records the build of 24 December 2026, built on `varka-683-build`.*
+
+**Built.** `LongRangeOps` as section 4 writes it, its name in `package-info.java`,
+`VarkaLongRangeOpsSuite` (five tests), `VarkaLongRangeAllocationSuite` (one test) and
+`VarkaLongRangeBenchmark`. No caller, no emit option, no generated file.
+
+**Not run by anyone yet.** The owner allows no local JVM work on the laptop, which overrides B4
+where it starts a JVM. So the code was written from reading and has not been compiled. No test,
+no dry run of the benchmark and no timed run exists. CI is the first to run them.
+
+| B4 command | result |
+| :--- | :--- |
+| 1 to 6: the suites at three widths and under the sanitizer, the dry run, JaCoCo | not run |
+| 7: no generated file moves | exit 0 |
+| 8: `dev/varka_precommit.sh`, the plan lint | exit 0 each |
+| 8: Error Prone, `dev/lint-java` | not run |
+| 9: the commit | made; `dev/varka_push_check.py` not run, since it runs suites |
+
+No `dev/varka_regen_generated.sh` run either: it has JVM steps, and the row emits nothing.
+
+**The planted faults of B3 are not run.** Each is one edit of `LongRangeOps`, to run once the
+suites have compiled. No fault has been seen to fail its test.
+
+**What differs from the sheet.**
+
+- The premises of B0 all held. `java -version` was run, which starts a JVM.
+- The branch is `varka-683-build` (section 5), where B1's line for `PLAN.md` says `varka-683`.
+- The benchmark draws all the instants and then all the nulls from one `Random(42)`. The probe
+  (`sql/varka/spikes/zone-offset`) draws a week of instants before its year from the same
+  generator, so the values are of its distribution and not its very column.
+- The review was the builder's reading of its own diff, with no `/code-review` run: it may start
+  no sub-agent. It found one needless list in the benchmark's allocation notes, which was
+  removed.
+
+**Predictions 8 to 10.** 8 and 9, the two suites' times: not measured. 10, about 760 counted
+lines and under 900: wrong. The pull request counts SIZE, over the sheet's stop line of 900 and
+under the house's cap of 1000. The five Java files and `package-info.java` are 903 of them: the
+benchmark, the suite and the allocation suite each came out longer than section 5's estimate.
+The builder reports this to the lead and did not squeeze the code to fit.
