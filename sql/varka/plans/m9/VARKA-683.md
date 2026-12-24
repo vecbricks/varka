@@ -661,7 +661,7 @@ line; push or open the pull request.
 
 *The row is done: built in #2334, measured and closed on 24 December 2026.*
 
-**Built.** `LongRangeOps` as section 4 writes it, its name in `package-info.java`,
+**Built.** `LongRangeOps` with section 4's loops, its name in `package-info.java`,
 `VarkaLongRangeOpsSuite` (five tests), `VarkaLongRangeAllocationSuite` (one test) and
 `VarkaLongRangeBenchmark`. `VarkaLongRangeWideAllocationSuite`, which the sheet does not name,
 runs that one test at four lanes, where the loop with a mask runs; the review asked for it. No
@@ -675,13 +675,16 @@ caller, no emit option, no generated file.
 | 2 and 3: under AVX2, `MaxVectorSize=16` and `=32` | 5 passed each |
 | 4: under the memory sanitizer | 5 passed |
 | 5: the benchmark's dry run | its two `checked:` lines, `[success]` |
-| 6: JaCoCo | 11 of 11 methods, 100.0% of lines, 100.0% of branches, 0 missed |
+| 6: JaCoCo | 11 of 11 methods, 100.0% of instructions, 100.0% of branches, 0 missed |
+| 7: no generated file moves | exit 0, at the build |
+| 8: `dev/varka_precommit.sh`, the plan lint, Error Prone, `dev/lint-java` | exit 0 each |
+| 9: the commit | merged as #2334; `dev/varka_push_check.py` not run, as CI verifies a push |
 
 **The planted faults of B3.** Each was planted alone and failed its test:
 
 | # | failed |
 | ---: | :--- |
-| 1, 2, 3 | the random columns, the ends of a long and the bitmap with no live row |
+| 1, 2, 3 | the random columns, the ends of a long and the bitmap with no live row; 2 also failed the wide allocation suite and 3 the two-lane one, on the answer |
 | 4 | only the pass at two long lanes, 16 of 16 calls suspect after 40 rounds |
 | 5 | only the bitmap with no live row |
 
@@ -713,7 +716,7 @@ bits and 2.5 times at 128. The cause of the loss with nulls has not been looked 
 | 5 | at 256 bits the two null arms within 1.3 times | 1.1 times, no mask the faster | holds |
 | 6 | the scalar loop at 0.2 to 0.45 ns | 0.62 at both widths | wrong |
 | 7 | two pairs at most three quarters of one | 0.57 at 256 bits, 0.56 at 128 | holds |
-| 8 | the suite under 2 s | 1.1 s, on the laptop | holds |
+| 8 | the suite under 2 s alone, under 1 s after another | 1.1 s beside the allocation suites, on the laptop; after another suite not measured | first part holds |
 | 9 | the allocation suite under 15 s | 1.6 to 1.8 s, on the laptop | holds |
 | 10 | about 760 counted lines, under 900 | 991 | wrong |
 
@@ -727,6 +730,8 @@ with nulls. Rows 682 and 657 do not wait for it: the pass is exact in every form
 
 **What differs from the sheet.**
 
+- The six-argument `leastAndGreatest` and `NO_MASK` are public, where section 4 keeps them in the
+  package: the benchmark calls them, and `spark-submit` loads its jar with another class loader.
 - The branch is `varka-683-build` (section 5), where B1's line for `PLAN.md` says `varka-683`.
 - The benchmark draws all the instants and then all the nulls from one `Random(42)`. The probe
   (`sql/varka/spikes/zone-offset`) draws a week of instants before its year from the same
