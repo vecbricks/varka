@@ -80,7 +80,7 @@ public final class LongRangeOps {
   }
 
   /** Which null-skipping loop this JVM runs: {@link #noMask} of its host and lane count. */
-  static final boolean NO_MASK =
+  public static final boolean NO_MASK =
       noMask(VarkaHostIsa.isX86(System.getProperty("os.arch", "")), LANES);
 
   private LongRangeOps() {}
@@ -116,10 +116,11 @@ public final class LongRangeOps {
 
   /**
    * {@link #leastAndGreatest(long, long, int, int, long[])} with its null-skipping loop named,
-   * so that a test or a benchmark runs either loop in any JVM.
+   * so that a test or a benchmark runs either loop in any JVM. Public for the benchmark, whose
+   * jar {@code spark-submit} loads with another class loader.
    */
-  static boolean leastAndGreatest(long srcData, long srcValidity, int srcNullCount, int length,
-      long[] out, boolean noMask) {
+  public static boolean leastAndGreatest(long srcData, long srcValidity, int srcNullCount,
+      int length, long[] out, boolean noMask) {
     out[0] = Long.MAX_VALUE;
     out[1] = Long.MIN_VALUE;
     if (length == 0 || srcNullCount == length) {
