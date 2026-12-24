@@ -260,7 +260,7 @@ by holder. The wildcard files of 2.3 overlap this list and add 24 files to the m
 * The compiler's exhaustiveness: in part a, add a record to a holder and to `permits` with no
   switch arm; `catalyst/compile` must fail and name the switches. Then remove it. No part adds a
   `default`.
-* The pure move, run by the builder and the reviewer on each part:
+* The pure move, run by the builder and the reviewer on each commit of 807b:
 
       norm() { git diff -U0 origin/master -- '*.java' '*.scala' | grep "^$1[^$1]" | cut -c2- |
         grep -v '^import ' | sed -E 's/Varka[A-Za-z]+Nodes/VarkaVectorIR/g' | sort; }
@@ -279,18 +279,18 @@ None: the bytes oracle shows that no kernel changes, so no benchmark runs.
 
 ### 6.1 Predictions, registered before the build
 
-1. `emitted_bytes.json` and every shape hash are unchanged after each part.
-2. No part passes 1000 counted lines.
+1. `emitted_bytes.json` and every shape hash are unchanged after 807a and after each commit of 807b.
+2. 807a stays under 1000 counted lines, and 807b is within a fifth of 11,000.
 3. `IR` ends between 1700 and 1900 lines.
 
 ## 7. Risks
 
-1. Holder names are longer than `VarkaVectorIR` in places, so lines rewrap and parts grow. The
-   parts are cut at 850 to leave room. A part over the cap moves a record to the next.
+1. Holder names are longer than `VarkaVectorIR` in places, so lines rewrap and the move grows. The
+   cap does not bind 807b; 807a holds only what the table gives it.
 2. A check passes for lack of anything to read (4). Part a changes the tools before any user of
    them moves, and adds the self-test case.
-3. The move conflicts with an open change to a user of a node, as one pull request or as fifteen,
-   which also take days of CI. No open pull request touched `IR` on 24 December 2026.
+3. The move conflicts with an open change to a user of a node, so 807b is run and merged in one
+   sitting. No open pull request touched `IR` on 24 December 2026.
 4. Rows 30 and 577 have unmerged branches that add records: `varka-30b2-r` (+95 lines,
    `IntDivide`) and `varka-577b2-remainder-arm` (+93, `PairRemainder`), both from November. They
    are carried over, not merged first: the new records go in `VarkaDivisionNodes`, and their
@@ -304,28 +304,30 @@ all the records move in one scripted pull request, 807b, before row 682, with th
 for 807b. The table's later lines are the order in which the script moves the families, one commit
 each, and not pull requests. The whole move is about 11,600 counted lines, the table's sum.
 
-Each commit compiles. A commit moves its records and rewrites every
-use of them; a name cannot be staged. Counted lines are added plus removed, under the cap of
-`dev/varka_msg_check.py`, which has no exception for a move. The estimate is twice the records'
-lines plus twice each line that names them, plus 40; a line two records share counts once.
+Each commit compiles. A commit moves its records and rewrites every use of them; a name cannot be
+staged. Counted lines are added plus removed, under the cap of `dev/varka_msg_check.py`, which has
+no exception for a move; 807b's red size step is accepted under the owner's waiver, as the sync's
+was, and its push skips rule R4 of `dev/varka_push_check.py`, whose other checks are then run by
+hand. The estimate is twice the records' lines plus twice each line that names them, plus 40; a
+line two records share counts once.
 
 | part | records moved | counted, est. |
 | :--- | :--- | ---: |
 | 807a | checks, tools, layout check, recipes, the move script; Choice | 830 |
-| 807b | Leaf: ColumnRef, DecimalColumn, DecimalWord | 770 |
-| 807c | Leaf: the other four | 690 |
-| 807d | Conversion: GuardedRange, WidenLane, NarrowLane | 840 |
-| 807e | Conversion: the other two; Decimal: WidenDecimal, InterleaveDecimal, WideMul | 840 |
-| 807f | Decimal: ScaleDown, PairMul | 420 |
-| 807g | Division | 820 |
-| 807h | Int | 850 |
-| 807i | Hash; Math: MathUnary, Fma, TableLookup | 810 |
-| 807j | Math: the other two; Rounding: RoundToIntegral, RoundToScale | 740 |
-| 807k | Rounding: CanonicalFloat; Date: GuardedDay to DayOfWeekIso, seven | 780 |
-| 807l | Date: NextDay, ThursdayOf; Chrono: AddMonths to Quarter, six | 790 |
-| 807m | Chrono: the other five; Cond: Compare, NullSafeEqual, BoolColumn | 850 |
-| 807n | Cond: CondConst to Not, seven | 810 |
-| 807o | Cond: the other four; `MAP.md`; the layout check's last list removed | 720 |
+| 807b, commit 1 | Leaf: ColumnRef, DecimalColumn, DecimalWord | 770 |
+| 807b, commit 2 | Leaf: the other four | 690 |
+| 807b, commit 3 | Conversion: GuardedRange, WidenLane, NarrowLane | 840 |
+| 807b, commit 4 | Conversion: the other two; Decimal: WidenDecimal, InterleaveDecimal, WideMul | 840 |
+| 807b, commit 5 | Decimal: ScaleDown, PairMul | 420 |
+| 807b, commit 6 | Division | 820 |
+| 807b, commit 7 | Int | 850 |
+| 807b, commit 8 | Hash; Math: MathUnary, Fma, TableLookup | 810 |
+| 807b, commit 9 | Math: the other two; Rounding: RoundToIntegral, RoundToScale | 740 |
+| 807b, commit 10 | Rounding: CanonicalFloat; Date: GuardedDay to DayOfWeekIso, seven | 780 |
+| 807b, commit 11 | Date: NextDay, ThursdayOf; Chrono: AddMonths to Quarter, six | 790 |
+| 807b, commit 12 | Chrono: the other five; Cond: Compare, NullSafeEqual, BoolColumn | 850 |
+| 807b, commit 13 | Cond: CondConst to Not, seven | 810 |
+| 807b, commit 14 | Cond: the other four; `MAP.md`; the layout check's last list removed | 720 |
 
 807a and 807b are serial, after the sync: each edits `IR`'s `permits` list and shares users.
 
@@ -370,10 +372,9 @@ files by their imports, so it shares files with most rows that touch Varka code.
      window as one scripted pull request, which needs the cap exception of (b). Row 807 stays
      open until then, and `m9/PLAN.md`'s order changes.
    * **(b) Chosen by the owner on 24 December 2026: one scripted pull request after part a, before
-     682.** It needs the cap exception, which he gave for this pull request:
-     either `dev/varka_msg_check.py` is changed, or a red `lint` check is accepted, since the
-     Build's `lint` job enforces the cap too. Row 682 waits for both pull requests. The review
-     is the script rerun and the command of section 5.
+     682.** It needs the cap exception, which he gave for this pull request: the size step of the
+     Build's `lint` job is red and is accepted, and no tool is changed. Row 682 waits for both
+     pull requests. The review is the script rerun and the command of section 5.
    * **(c) The 15 serial parts.** No exception. Row 682 waits for 15 pull requests and their CI,
      and each part conflicts with open changes to users of its nodes.
 
