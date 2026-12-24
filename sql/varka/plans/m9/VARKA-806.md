@@ -332,5 +332,17 @@ suites of 3.2 that no Varka job runs, and the "Report test results" check, which
 `test-*` artifacts and so no longer lists Varka failures on a Spark-scope Build. The change counts
 about 165 lines against the 120 of section 8.
 
-Still owed, all from the Build: the Scala compiles, the filter reaches the JUnit suites (section
-5's check) and the four predictions of 6.1.
+Read from the Build, run 51439789240 (merged as #2324, `0b06e70afb2`). It compiles, and the four
+predictions of 6.1 hold:
+
+| # | predicted | read |
+| ---: | :--- | :--- |
+| 1 | the catalyst module job takes 45 to 65 minutes | 54 |
+| 2 | each catalyst scoped job takes at most 45 minutes | 36 at most |
+| 3 | `sql - other tests` takes 90 to 110 minutes | 98 |
+| 4 | no suite is missing and none runs twice | none of 177 for catalyst and 94 for sql |
+
+The `VARKA-806:` line in the module jobs' logs gives the same 177 and 94. The one red job is
+`pyspark-ml`, on its four `torch.jit.script` errors, which are not of this change.
+
+Still owed: the first Build of a change to `CHANGELOG.md` alone (section 6), which the lead reads.

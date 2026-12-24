@@ -320,6 +320,9 @@ Edge cases:
   equals the padding's `at`.
 - **A batch with no live row.** `leastAndGreatest` returns false; the runner writes the
   neutral arguments and runs the kernel.
+- **The step's form is open again.** In `vechrono` a blend of the offset after the change beats the
+  masked add (`VARKA-679.md` 4.0d, finding 1). This row emits both on the kernel's shape, times
+  them at 512 and 256 bits, and keeps the faster one.
 - **Two lanes of 64 bits.** The same bytecode. The masked add falls to the Vector API's Java
   path there and is slow (section 2). Row 689's `zoneStepMask` answers it. Form `ONE` has no
   mask and is fast at every width.
