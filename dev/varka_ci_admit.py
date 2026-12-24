@@ -32,11 +32,12 @@ full run waiting, one that succeeded in a run still `queued` or `in_progress` is
 has fanned out. A run is ahead of this one when it has fanned out, or when its `admit` started
 waiting before this run's own (`started_at`, ties broken by the lower run id); this run's `admit`
 waits while N or more runs are ahead. N is `--concurrent`, 2 by default: the fork runs 40 jobs at
-once since its account moved to Pro, and a full run holds about 20 of them at its widest (twelve
-module slots and the jobs beside them), so two fit side by side and a third would share slots.
-A rerun starts a new `admit`, so a rerun of an old run queues behind the full runs already
-waiting instead of passing them on its first attempt's creation time. A run whose precondition
-is still choosing has no `admit` yet and takes its place when it has one.
+once since its account moved to Pro, and a full run holds up to about 26 of them at its widest
+(twelve module slots, six PySpark slots and the Varka jobs, eight where the run builds catalyst),
+so two can queue for slots at that peak and a third would add to it. A rerun starts a new `admit`,
+so a rerun of an old run queues behind the full runs already waiting instead of passing them on its
+first attempt's creation time. A run whose precondition is still choosing has no `admit` yet and
+takes its place when it has one.
 
 A pull request on the base repository labelled `ci-hold` fails the job with "held by ci-hold",
 so `Precompile Spark` and everything behind it skip; removing the label and rerunning the

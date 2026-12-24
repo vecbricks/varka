@@ -19,21 +19,20 @@
 Finds the pull request Build's archive of the test classes for the option matrix's build job
 (VARKA-507), so the matrix need not compile them again.
 
-A push that builds catalyst or sql runs the Build's varka-scoped jobs (all of them when it is
-confined to Varka's files, sql's beside Spark's module matrix otherwise), and a job of their own
-beside them ("Varka option matrix classes", VARKA-519) archives sql's test classes, whose classpath
-holds catalyst's too, as `varka-option-matrix-build` (dev/varka_matrix_archive.sh) right after
-building them. This prints `run=<id>` of the Build run of the commit that has the archive, waiting
-while a run of that commit may still upload one, or `run=` when none will, with `missing=` naming
-which: `classes` when a Build's classes job ran and uploaded nothing; `late` when it was still
-running after --wait minutes; `admit` when the Build was still waiting in its admit job (the fork's
-queue) after 30 minutes; `none` when no Build of the commit ran the job - none yet, one whose
-change builds neither catalyst nor sql or holds only documents, one held by ci-hold, or one whose
-job has not started within five minutes of the first poll or of its run leaving the admit job.
-`reason=` says it in a sentence. The matrix compiles for itself then. A run lists its classes
+A push that builds catalyst or sql runs the Build's varka-scoped jobs (sql's, and catalyst's when
+it builds catalyst, beside Spark's module matrix unless it is confined to Varka's files), and a job
+of their own beside them ("Varka option matrix classes", VARKA-519) archives sql's test classes,
+whose classpath holds catalyst's too, as `varka-option-matrix-build` (dev/varka_matrix_archive.sh)
+right after building them. This prints `run=<id>` of the Build run of the commit that has the
+archive, waiting while a run of that commit may still upload one, or `run=` when none will, with
+`missing=` naming which: `classes` when a Build's classes job ran and uploaded nothing; `late` when
+it was still running after --wait minutes; `admit` when the Build was still waiting in its admit
+job (the fork's queue) after 30 minutes; `none` when no Build of the commit ran the job - none yet,
+one whose change builds neither catalyst nor sql or holds only documents, one held by ci-hold, or
+one whose job has not started within five minutes of the first poll or of its run leaving the admit
+job. `reason=` says it in a sentence. The matrix compiles for itself then. A run lists its classes
 job a few seconds after its admit job succeeds or is skipped, so for two minutes after the first
-poll that sees the precondition and the admit done and no such job the run still counts as
-pending.
+poll that sees the precondition and the admit done and no such job the run still counts as pending.
 
 The same Build's varka-scoped sql jobs record, as they run the suites at the defaults, which
 configurations move each test (VarkaTestReach), one `varka-matrix-reach-<job>` artifact a job.

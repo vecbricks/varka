@@ -83,6 +83,24 @@ ops_regen_inputs() {
   return 0
 }
 
+# The files a merge of master may resolve by hand with no new review and no full gate: plans,
+# prose and the generated files. The matrix's skip list is hand-written and decides which arm
+# failures pass, so it counts as code.
+NONCODE='^sql/varka/plans/|\.md$|^sql/varka/(coverage|emitted_bytes|width_audit)\.json$'
+NONCODE+='|^sql/varka/[^/]*\.tsv$|^sql/varka/matrix/[^/]*\.tsv$|^sql/varka/fuzz/types\.tsv$'
+code_files() { grep -vE "$NONCODE" | grep -vE '^$|^sql/varka/matrix/skips\.tsv$'; }
+
+# ops_has_master <worktree>: fail unless HEAD holds the origin/master of this moment, so that CI
+# tests the change against the master it will merge into.
+ops_has_master() {
+  git -C "$1" fetch -q origin master \
+    || { echo "varka_ops: cannot fetch origin master"; return 1; }
+  git -C "$1" merge-base --is-ancestor origin/master HEAD && return 0
+  echo "varka_ops: HEAD lacks $(git -C "$1" rev-parse --short origin/master) of origin/master;" \
+    "merge it"
+  return 1
+}
+
 # ops_running <script>: how many bash processes run dev/varka_ops/<script> or an older copy of
 # it, whichever way bash was started (#!/bin/bash or #!/usr/bin/env bash, any directory).
 ops_running() {
