@@ -195,9 +195,14 @@ rule    torch-jit                 808     1  2027-01-31  job pyspark-ml...; torc
   lead files it before 805d, or the line says `lead`. Matrix rules are 802's registry.
 * `merge-exceptions.tsv`, once 802c lands, is read where it is: its `expires` and `row`.
 
-**Expiry.** Past the date, the lint fails a change that touches `accepted.tsv`, `skips.tsv`,
-`skips.d` or `merge-exceptions.tsv`, and warns everywhere else, from 14 days before. So a date
-never reds master with no change behind it. The lead re-dates. The lead also deletes 802's
+**Expiry.** Past the date, the lint fails every pull request, whatever it touches, until the line
+is removed or re-dated; master's own runs only warn. This is the owner's answer of 24 December
+2026 (question 7): a date that failed only a change to the lists would never expire a skip that
+nobody touches. So an expired date is no finding "the base already has": it is excepted from the
+base rule above, which would turn it into a warning, since the base holds the same line. The lint
+tells a pull request from master by its base: a head equal to `VARKA_DIFF_BASE` warns. The warning
+starts 14 days before. The lead writes the new date with a reason in its `why`, in a pull request
+of its own, which that same change turns green; the owner merges it. The lead also deletes 802's
 `pre-record` line when it expires, seven days after 802c merges. `accepted.tsv` joins `NONE` in
 `dev/varka_matrix_scope.py` (today `kind()` says `full` for it), so re-dating needs no matrix.
 
@@ -226,8 +231,9 @@ pass (#2241 and #2279 would have been refused). A path must exist at the head an
 come from a runner: its `-provenance.txt` sibling has a `where:` line naming a GitHub-hosted
 runner (`measurements.md` and `skills/benchmarking.md` take runner files; a laptop's numbers
 are exploration). Its class must match: `-arm` in the name is `arm`; else `-128bit` in the name
-or `MaxVectorSize=16` in `inputs:` is `w128`; else the `cpu:` line, 7763 is `avx2`, 9V45, 9V74
-and Xeon are `avx512`. An unknown CPU or a missing sibling is a finding (12 of 168 files
+or `MaxVectorSize=16` in `inputs:` is `w128`; else the `cpu:` line, 7763 is `avx2`, 9V45
+and Xeon are `avx512`, and 9V74 is read by the `datapath:` line, as in `VARKA-801.md` 3.1, since
+GitHub's pool holds it with AVX-512 and without. An unknown CPU or a missing sibling is a finding (12 of 168 files
 named `-runner-` have none: `ls sql/*/benchmarks/Varka*-runner-*-results.txt`).
 
 ```
@@ -316,8 +322,8 @@ No JVM, both widths not applicable. Every test plants on a temporary copy or in-
 | the same violation at base and head | warning, count 0 | c |
 | a skip with no line; a count grown by one; an `answers` row that is Done | fail each | d |
 | a table line with no entry; a flaky head with no line | fail each | d |
-| `--today` past a date, list touched; untouched; 10 days before | fail, warn, warn | d |
-| an expired `merge-exceptions.tsv` line, file touched | fail | d |
+| `--today` past a date: list touched; untouched; on master; 10 days before | fail, fail, warn, warn | d |
+| an expired `merge-exceptions.tsv` line, no list touched | fail | d |
 | `--today` 2027-01-17 with and without `POST.md` | warning, none; count 0 both | f |
 | a flipped `Flag`, a changed constant, a new on `Flag` | finding each | e |
 | four good lines; a missing isa; a path absent; an `avx512` file named `avx2` | 0, 1, 1, 1 | e |
@@ -347,8 +353,8 @@ No benchmark.
 
 ## 7. Risks
 
-1. An expired date warns until somebody touches a list, so it can sit unread. The warning is on
-   every run, and the next skip change meets it.
+1. Many groups share one date, so on that day every open pull request goes red at once. The cure
+   is one line a group in one pull request, and the warnings start 14 days before.
 2. Two branches that add to one group both write the same `count`, which merges cleanly. The
    group then holds one more than counted: a warning until the lead corrects the line.
 3. A new skip edits its group's line, a shared line row 653 is trying to remove.
@@ -391,7 +397,7 @@ adds the line: that is the check working, and the message names the file.
 5. Should `known_failures.tsv` be dated, though the row does not name it? **Yes**: it is empty.
 6. One registry of exceptions or two? **Two, with one lint over both dates**: in one file a
    Build rule's id would waive the matrix.
-7. The row says "the lint fails past the date"; here it fails only a change that touches a list.
-   **Accept that**, so that a date cannot red master; the owner can ask for the hard form.
+7. Does a past date fail every pull request, or only one that touches a list? **Every one**, with
+   master only warning: the owner's answer of 24 December 2026.
 
 ## 9. Outcome
