@@ -138,24 +138,38 @@ exist today: the splice and the diff.
 # model substring -> (file slugs, preferred first; default vector width in bytes)
 CLASSES = {
     "AMD EPYC 7763": (("epyc7763", "7763"), 32),
-    "AMD EPYC 9V74": (("epyc9v74", "9v74"), 32),
+    "AMD EPYC 9V74": (("epyc9v74", "9v74"), 32),            # no AVX-512 exposed
+    "AMD EPYC 9V74 avx512": (("epyc9v74avx512",), 64),      # the same model, exposing it
     "AMD EPYC 9V45": (("epyc9v45", "9v45"), 64),
     "Neoverse-N2": (("arm",), 16),
     "AMD Ryzen AI 9 HX PRO 370": (("laptop",), 64),
 }
-def cpu_class(model: str) -> str | None   # slug; None for "" and "Unknown processor"
+def cpu_class(model: str, ratio: float | None) -> str | None   # slug; ratio is 512:256
 def table_classes(text: str, path: str, provenance: str | None) -> dict[tuple, str | None]
 def file_names(stem: str, model: str, java_options: str) -> list[str]   # preferred first
 # CLI: slug MODEL | --selftest
 ```
 
-A listed model matches as a substring, so a tail such as `, 24 hardware threads` falls away.
-An unlisted name is cut at the first ` (` or `,`, loses a trailing `N-Core Processor`, is put in
-lower case, and each run of other characters becomes `-`. So `(R)` stays in and a comment goes.
+**The 9V74 is two classes.** GitHub's pool holds that model with AVX-512 and without. vfdlibm's
+`HARDWARE.md` counts 98 draws with it and 6 without from 3 to 19 November 2026, and Varka's own
+files hold both: `VarkaDecimalPairSpikeBenchmark-jdk25-runner-9v74-128bit-provenance.txt` reads
+56.3 / 112.7 / 102.6 lane operations a nanosecond, and
+`VarkaEmitterParityBenchmark-jdk25-runner-9v74-128bit-provenance.txt` 39.8 / 79.6 / 79.6. They differ by 40% at 128 bits too, so the vector width alone does not explain a
+row's difference. The key is the `512:256` ratio that `varka_datapath.sh` measures and every
+provenance with a `datapath:` line already holds: 0.90 to 0.91 with AVX-512, 1.00 without. Below
+0.95 is the class with it. A 9V74 with no ratio (the probe failed, or an old file has no
+`datapath:` line) has no class: it is kept, and the diff refuses it. `sql/varka/HARDWARE.md`,
+which says that the model exposes no AVX-512, is corrected in part A.
+
+`cpu_class` gives None for "" and "Unknown processor". A listed model matches as a substring, so a
+tail such as `, 24 hardware threads` falls away. An unlisted name is cut at the first ` (` or `,`,
+loses a trailing `N-Core Processor`, is put in lower case, and each run of other characters
+becomes `-`. So `(R)` stays in and a comment goes.
 
 `table_classes` reads, in order: the line after a table's `... on Linux` line; the file's `cpu:`
 header; the provenance; the `-runner-<slug>` of a listed class in the file name. The last step
-covers old files with an empty `cpu:`.
+covers old files with an empty `cpu:`. For a 9V74 none of the four is enough: its ratio comes from
+the provenance's `datapath:` line, and a file name with `9v74` alone gives no class.
 
 - **The pin stays as it is.** `expected-cpu` stays blank by default, and blank already runs on
   any CPU: the three x86 classes are accepted and a run is never refused or rerun. A model
@@ -171,9 +185,9 @@ covers old files with an empty `cpu:`.
   (`benchmark.yml` 293): a file whose name starts with `Varka`, or whose stem has a committed
   runner file, is placed, and its plain (laptop) file is put back. Spark's own files keep their
   plain names. For an unlisted CPU the width suffix comes from `-XX:MaxVectorSize` alone.
-- **One CPU string.** `--cpu` takes the probe's `cpu` output. When that is empty (the probe
-  failed), `place` reads `/proc/cpuinfo`, as provenance does, and fails if that is empty too.
-  Provenance writes the same string, so Arm is not empty.
+- **One CPU string.** `--cpu` takes the probe's `cpu` output, and `--ratio` its 512:256 ratio.
+  When that is empty (the probe failed), `place` reads `/proc/cpuinfo`, as provenance does, and
+  fails if that is empty too. Provenance writes the same string, so Arm is not empty.
 - **`splice` refuses two classes.** Each replaced section must have the class of the section it
   replaces, and an appended one a class the old file already holds. So a mixed file can still be
   refreshed section by section. An unknown class on either side is refused. This covers a hand
@@ -284,6 +298,7 @@ be seen to fail before the fix is trusted. All of them run in the `lint` job of 
 | test | catches | planted failure |
 |---|---|---|
 | `varka_cpu_class.py --selftest` | a lost class, a wrong width | 9V74 removed from the table |
+| same | the two kinds of 9V74 taken for one | the ratio ignored |
 | coupling, same file | a default pin coming back | a default in a copy of the YAML |
 | `sections.py --selftest` | a run written to another class's file | 9V74 run, 7763 baseline only |
 | same | a splice of two classes | a 9V74 section into a 7763 file |
@@ -327,7 +342,8 @@ No kernel is measured. The counts below are what is checked.
 
 1. **Draws outside the three are kept.** The September survey in `HARDWARE.md` had 6 Xeons in
    18 runners, classes with no baseline. The diff says so, and the pair run does not care.
-2. **7763 and 9V74 are both AVX2** but two classes; the refusal keeps them apart.
+2. **7763 and the 9V74 without AVX-512 are both AVX2** but two classes; the refusal keeps them
+   apart, and the two kinds of 9V74 as well.
 3. **Baselines thin out.** A new class has no history; the pair run covers it (2.2).
 4. **Old habits keep retrying.** Part D removes the pins from the tree; six scripts in
    `~/varka-ops` that name 7763 are the lead's to edit.
@@ -372,8 +388,8 @@ Old local branches `varka-30-standins`, `varka-383-profile-predicate` and `varka
 commits that touch these workflows or scripts; whether they are live was not checked.
 
 **Not checked on GitHub** (no network): the row's counts of failures (11 of 20, 5 of 10, about
-150); today's share of each CPU in the pool, so 9V74 exposing no AVX-512 rests on `HARDWARE.md`'s
-September runs; retry chains or runs in flight; open pull requests on these files.
+150); today's share of each CPU in the pool, for which vfdlibm's count of November stands in;
+retry chains or runs in flight; open pull requests on these files.
 
 ### 8.1 Decisions already made
 
