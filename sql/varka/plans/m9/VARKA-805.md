@@ -105,7 +105,7 @@ the fork's Build shows as a check on the pull request.
 
 | | runs in | reads | existing, day one | cost a run |
 |---|---|---|---|---|
-| (a) | merge step (802) | diff, Build, matrix | only later merges | a few calls |
+| (a) | a check on the pull request, merge step (802) | diff, Build, matrix | only later merges | a few calls |
 | (b) | report (`ops-status.sh`) | open pull requests | lists all of them | one `gh` call |
 | (c) | lint job, hook | the plan table | rows up to 806 exempt | under 1 s |
 | (d) | lint job, hook | dated table, lists | every group dated | under 1 s |
@@ -116,11 +116,12 @@ the fork's Build shows as a check on the pull request.
 Today, measured here: the plan lint offline 0.5 s, `varka_msg_check.py --selftest` 1.2 s.
 
 **(a) Row 802's.** Its plan (`VARKA-802.md` on branch `varka-802`, `0eae7806ad3`) holds the
-design and the test; 805 adds no code for it. A new `merge-pr.sh` asks for a green Build of the
+design and the test; 805 adds no code for it. A check on the pull request, `Matrix verdict`, shows
+the same verdict before the owner's merge. A new `merge-pr.sh` asks for a green Build of the
 head and the matrix the diff needs, prints one `Varka-Matrix:` trailer or a refusal, leaves past
 merges alone, and costs a few API calls a merge. Its exceptions are
 `dev/varka_ops/merge-exceptions.tsv` (tab-separated `id row granted expires pr words`), which
-lands with part 802c. It refuses an expired entry at merge time and leaves the lint that fails on
+lands with part 802d. It refuses an expired entry at merge time and leaves the lint that fails on
 the date to 805 (d).
 
 **(b) Old pull requests.** New `dev/varka_ops/stale_prs.py`, called by `ops-status.sh`, which
@@ -146,11 +147,12 @@ The reasons, all that apply: a `Held: <text>` line of the description; draft; co
 `CLEAN` as "waiting for a merge". None of these: "nothing recorded: add a Held: line". It is a
 report: exit 0, non-zero only if `gh` fails.
 
-**Which findings fail, (c) and (d).** `varka_plan_lint.py --dated [--base REV] [--today D]`
-runs in the `lint` job and the hook. It reads the tree at the head and at the base (the job's
-`VARKA_DIFF_BASE`, else the merge base). A finding the base already has is a `::warning`; only
-one the change adds fails. CI builds the branch head, so a branch cut before the check can land
-a violation: it then warns, on master's run and on later branches, and reds none of them.
+**Which findings fail, (c) and (d).** `varka_plan_lint.py --dated [--base REV] [--today D]` runs
+in the `lint` job and the hook. It reads the tree at the head and at the base (the job's
+`VARKA_DIFF_BASE`, else the merge base). A finding the base already has is a `::warning`, except
+an expired date (below); only one the change adds fails. CI builds the branch head, so a branch
+cut before the check can land a violation: it then warns, on master's run and on later branches,
+and reds none of them.
 
 **(c) Why now.** A row of the default plan numbered above the plan's floor holds, anywhere in
 it, `1.2 item <n>` (an item under "Done when") or `the owner's word of <day month year>`. No new
@@ -193,17 +195,24 @@ rule    torch-jit                 808     1  2027-01-31  job pyspark-ml...; torc
 * `rule torch-jit` is the one live accepted Build failure I know of (`m8/VARKA-354.md` 14.8
   answer 1); the owner may add others. Row 808, the next upstream sync, is not filed yet: the
   lead files it before 805d, or the line says `lead`. Matrix rules are 802's registry.
-* `merge-exceptions.tsv`, once 802c lands, is read where it is: its `expires` and `row`.
+* `merge-exceptions.tsv`, once 802d lands, is read where it is: its `expires` and `row`.
 
 **Expiry.** Past the date, the lint fails every pull request, whatever it touches, until the line
 is removed or re-dated; master's own runs only warn. This is the owner's answer of 24 December
 2026 (question 7): a date that failed only a change to the lists would never expire a skip that
 nobody touches. So an expired date is no finding "the base already has": it is excepted from the
-base rule above, which would turn it into a warning, since the base holds the same line. The lint
+base rule above, which would turn it into a warning, since the base holds the same line.
+
+The Build tests a branch's own head and merges no master into it, so a branch cut before a
+re-date still holds the old line. The lint therefore reads the two lists at the tip of Varka's
+master too, which `checkout-and-sync` fetches, and a line is expired only if the later of its two
+dates has passed, and not if master has removed it. One merge of the new date is then enough for
+every branch, at its next run. The lint
 tells a pull request from master by its base: a head equal to `VARKA_DIFF_BASE` warns. The warning
 starts 14 days before. The lead writes the new date with a reason in its `why`, in a pull request
 of its own, which that same change turns green; the owner merges it. The lead also deletes 802's
-`pre-record` line when it expires, seven days after 802c merges. `accepted.tsv` joins `NONE` in
+`pre-record` line, and any grant for one pull request, before it expires, or it fails every pull
+request. `accepted.tsv` joins `NONE` in
 `dev/varka_matrix_scope.py` (today `kind()` says `full` for it), so re-dating needs no matrix.
 
 The hook's trigger widens from plan and row files to these lists. A `skips.tsv` change alone does
@@ -225,16 +234,16 @@ Default run: <option> <isa> <path under sql/<module>/benchmarks/ ending -results
 Default run: <option> <isa> unchanged: <reason>
 ```
 
-`<isa>` is `avx2`, `avx512`, `w128` or `arm`, each once. At least one of a flip's four lines
-names a results file the pull request itself adds or changes, so four `unchanged` lines do not
-pass (#2241 and #2279 would have been refused). A path must exist at the head and
-come from a runner: its `-provenance.txt` sibling has a `where:` line naming a GitHub-hosted
-runner (`measurements.md` and `skills/benchmarking.md` take runner files; a laptop's numbers
-are exploration). Its class must match: `-arm` in the name is `arm`; else `-128bit` in the name
-or `MaxVectorSize=16` in `inputs:` is `w128`; else the `cpu:` line, 7763 is `avx2`, 9V45
-and Xeon are `avx512`, and 9V74 is read by the `datapath:` line, as in `VARKA-801.md` 3.1, since
-GitHub's pool holds it with AVX-512 and without. An unknown CPU or a missing sibling is a finding (12 of 168 files
-named `-runner-` have none: `ls sql/*/benchmarks/Varka*-runner-*-results.txt`).
+`<isa>` is `avx2`, `avx512`, `w128` or `arm`, each once. At least one of a flip's four lines names
+a results file the pull request itself adds or changes, so four `unchanged` lines do not pass
+(#2241 and #2279 would have been refused). A path must exist at the head and come from a runner:
+its `-provenance.txt` sibling has a `where:` line naming a GitHub-hosted runner (`measurements.md`
+and `skills/benchmarking.md` take runner files; a laptop's numbers are exploration). Its class
+must match: `-arm` in the name is `arm`; else `-128bit` in the name or `MaxVectorSize=16` in
+`inputs:` is `w128`; else the `cpu:` line, 7763 is `avx2`, 9V45 and Xeon are `avx512`, and 9V74 is
+read by the `datapath:` line, as in `VARKA-801.md` 3.1, since GitHub's pool holds it with AVX-512
+and without. An unknown CPU or a missing sibling is a finding (12 of 168 files named `-runner-`
+have none: `ls sql/*/benchmarks/Varka*-runner-*-results.txt`).
 
 ```
 pull request body: mathPortSin's default changes (false -> true) and no "Default run:" line
@@ -324,6 +333,7 @@ No JVM, both widths not applicable. Every test plants on a temporary copy or in-
 | a table line with no entry; a flaky head with no line | fail each | d |
 | `--today` past a date: list touched; untouched; on master; 10 days before | fail, fail, warn, warn | d |
 | an expired `merge-exceptions.tsv` line, no list touched | fail | d |
+| expired at the head, re-dated or removed at master's tip | pass | d |
 | `--today` 2027-01-17 with and without `POST.md` | warning, none; count 0 both | f |
 | a flipped `Flag`, a changed constant, a new on `Flag` | finding each | e |
 | four good lines; a missing isa; a path absent; an `avx512` file named `avx2` | 0, 1, 1, 1 | e |
@@ -353,8 +363,9 @@ No benchmark.
 
 ## 7. Risks
 
-1. Many groups share one date, so on that day every open pull request goes red at once. The cure
-   is one line a group in one pull request, and the warnings start 14 days before.
+1. Many groups share one date, so from that day each pull request goes red at its next run. One
+   that is green and has no new run stays green. The cure is one line a group in one pull request,
+   and the warnings start 14 days before.
 2. Two branches that add to one group both write the same `count`, which merges cleanly. The
    group then holds one more than counted: a warning until the lead corrects the line.
 3. A new skip edits its group's line, a shared line row 653 is trying to remove.
