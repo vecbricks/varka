@@ -31,7 +31,8 @@
 # pull request touching a shared file runs - and the Kubernetes and OIDC jobs off, as
 # build_and_test.yml switches them off on this fork; an explicit set bypasses that line.
 # The module jobs then test every module they name: dev/run-tests.py reads a diff base
-# equal to the head as no change to measure.
+# equal to the head as no change to measure. `varka-modules` names the modules whose Varka suites
+# the Varka jobs run, so that the module jobs leave them out.
 name: "Build / Weekly full matrix (Scala 2.13, JDK 25)"
 
 on:
@@ -78,6 +79,7 @@ jobs:
           "java25": "true",
           "docs": "true",
           "varka-scoped": "true",
+          "varka-modules": "catalyst,sql",
           "varka-engine": "true",
           "varka-bench": "true",
           "varka-asm": "true",

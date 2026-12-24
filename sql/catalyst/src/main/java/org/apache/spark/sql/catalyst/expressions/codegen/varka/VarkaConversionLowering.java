@@ -194,8 +194,8 @@ final class VarkaConversionLowering {
    * scalar lanes are a form at the unknown level too ({@link #takesScalarForm}).
    */
   static boolean takesWideForm(VarkaEmitOptions options, ConvertLane n) {
-    return options.convertsFallBack() && (toLong(n) && !takesIntForm(options, n)
-        || n.child().laneType() == LaneType.LONG && n.target().isFloating())
+    return (options.convertsFallBack() && ((toLong(n) && !takesIntForm(options, n))
+        || (n.child().laneType() == LaneType.LONG && n.target().isFloating())))
         || takesScalarForm(options, n);
   }
 
@@ -239,7 +239,7 @@ final class VarkaConversionLowering {
   /** {@link #takesMagic(Analysis, ConvertLane)} from the options the budget weighs with. */
   static boolean takesMagic(VarkaEmitOptions options, ConvertLane n) {
     return takesWideForm(options, n)
-        && (n.target() == LaneType.DOUBLE || toLong(n) && !n.portK())
+        && (n.target() == LaneType.DOUBLE || (toLong(n) && !n.portK()))
         && wideForm(options) == WideConversionForm.MAGIC;
   }
 
