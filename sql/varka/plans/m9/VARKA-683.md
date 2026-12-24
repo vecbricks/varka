@@ -1,8 +1,8 @@
 # VARKA-683: The range of a long column
 
 *Planned on 26 November 2026. This plan stands alone: a builder needs it and the repository's
-`AGENTS.md` files, with `m8/BUILD_SHEETS.md`, which the sheet names. Not started: milestone 9
-waits for the owner's word (`m9/PLAN.md` decision 18). Its code facts were checked on master
+`AGENTS.md` files, with `m8/BUILD_SHEETS.md`, which the sheet names. Built on
+24 December 2026 (section 11). Its code facts were checked on master
 `176db41f369`.*
 
 ## 1. What this row is
@@ -611,7 +611,7 @@ results files, scores section 7.1 in section 11 and turns the row's state to `**
 1. **A null row's storage is read as a value.** Held by the suite: both ends of a long under
    null rows, in a lane group and in the tail, through all three entries.
 2. **A loop is right and is not lowered.** Answer tests pass on a Java fallback at any width.
-   Held by the allocation suite at two lanes under AVX2, by planted fault 4 and by prediction 4.
+   Held by the allocation suites at two lanes and at four under AVX2, by planted fault 4 and by prediction 4.
 3. **The pass keeps an allocation after other vector code.** VARKA-604 found a long-lane loop
    that kept one `long[]` a lane group after a polluter of seven species, and the template
    warm-up removed it only where a call covered 64 rows (`m8/VARKA-604.md` 2). This pass covers
@@ -659,4 +659,44 @@ line; push or open the pull request.
 
 ## 11. Outcome
 
-*To be written when the row closes.*
+*The row is open. This records the build of 24 December 2026, built on `varka-683-build`.*
+
+**Built.** `LongRangeOps` as section 4 writes it, its name in `package-info.java`,
+`VarkaLongRangeOpsSuite` (five tests), `VarkaLongRangeAllocationSuite` (one test) and
+`VarkaLongRangeBenchmark`. `VarkaLongRangeWideAllocationSuite`, which the sheet does not name,
+runs that one test at four lanes, where the loop with a mask runs; the review asked for it. No caller, no emit option, no generated file.
+
+**Not run by anyone yet.** The owner allows no local JVM work on the laptop, which overrides B4
+where it starts a JVM. So the code was written from reading and has not been compiled. No test,
+no dry run of the benchmark and no timed run exists. CI is the first to run them.
+
+| B4 command | result |
+| :--- | :--- |
+| 1 to 6: the suites at three widths and under the sanitizer, the dry run, JaCoCo | not run |
+| 7: no generated file moves | exit 0 |
+| 8: `dev/varka_precommit.sh`, the plan lint | exit 0 each |
+| 8: Error Prone, `dev/lint-java` | not run |
+| 9: the commit | made; `dev/varka_push_check.py` not run, since it runs suites |
+
+No `dev/varka_regen_generated.sh` run either: it has JVM steps, and the row emits nothing.
+
+**The planted faults of B3 are not run.** Each is one edit of `LongRangeOps`, to run once the
+suites have compiled. No fault has been seen to fail its test.
+
+**What differs from the sheet.**
+
+- The premises of B0 all held. `java -version` was run, which starts a JVM.
+- The branch is `varka-683-build` (section 5), where B1's line for `PLAN.md` says `varka-683`.
+- The benchmark draws all the instants and then all the nulls from one `Random(42)`. The probe
+  (`sql/varka/spikes/zone-offset`) draws a week of instants before its year from the same
+  generator, so the values are of its distribution and not its very column.
+- The review (`/code-review high`) found no wrong result and two gaps: no test watched the loop
+  with a mask for a Java fallback, which the wide suite now does, and this plan's header was
+  stale.
+
+**Predictions 8 to 10.** 8 and 9, the two suites' times: not measured. 10, about 760 counted
+lines and under 900: wrong. The pull request counts 992, over the sheet's stop line of 900 and
+under the house's cap of 1000. The builder's five Java files and
+`package-info.java` are 903 of them: the
+benchmark, the suite and the allocation suite each came out longer than section 5's estimate.
+The builder reports this to the lead and did not squeeze the code to fit.
