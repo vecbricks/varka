@@ -1752,7 +1752,7 @@ def conformance_errors(root=ROOT):
     """
     errors = []
     if MILESTONE.types != ORDER or not set(MILESTONE.new) <= set(ORDER):
-        errors.append(f"milestone {CURRENT}'s types are not the census types {ORDER}")
+        errors.append(f"milestone {CURRENT}'s types are not the registry's census types {ORDER}")
     census = os.path.join(root, OUT)
     if os.path.exists(census):
         with open(census) as f:

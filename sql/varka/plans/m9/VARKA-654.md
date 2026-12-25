@@ -1110,6 +1110,10 @@ what the build did:
 - `grep -c 'plans/m8' dev/varka_regen_generated.sh` prints `1` and the generated files' list holds
   one `m8` path: the two-lane census, which is no census file of this row.
 - The sheet's title is longer than 80 characters; the commit says "freeze milestone 8's".
+- Step 10's row edit is in `rows/654.md`, the row's file, not in `PLAN.md`.
+- Premise 8 printed `varka-654a-census-by-milestone`, the branch this build was given.
+- `dev/varka_push_check.py --no-jvm` fails on R3 alone: the regeneration that starts a JVM is
+  owed.
 
 **B0, the premises.**
 
