@@ -239,6 +239,11 @@ checker, the scope script and the registry as extracted from a fetched `origin/m
 temporary directory: a stale main checkout or the pull request's own copy decides nothing. The
 head it merges is the one the checker printed.
 
+*Added on 25 December 2026.* `dev/varka_merge_pr.py`, made at the owner's word before 802c, merges
+with the pull request's description as the commit message and shows the matrix without enforcing
+it. 802c puts its check into that script in place of a second one, `merge-pr.sh`, and section 5's
+scan for other callers of the merge API names it.
+
 ### 3.5 Alternatives rejected
 
 - **A required status check.** It would block the web button too. It needs a branch rule that

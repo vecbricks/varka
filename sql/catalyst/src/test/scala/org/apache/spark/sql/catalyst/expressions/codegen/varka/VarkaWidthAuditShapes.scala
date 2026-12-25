@@ -103,13 +103,15 @@ object VarkaWidthAuditShapes {
   /**
    * The coverage rows whose SQL `keep` accepts, compiled under `admission` rather than the
    * host's: a test asks with `VarkaAdmission.NO_HOST_REFUSAL` whether the audit's path compiles
-   * a row that a two-lane host refuses, as `VarkaWarmupReach` does. Nothing that writes the
-   * census passes one.
+   * a row that a two-lane host refuses, as `VarkaWarmupReach` does. `options` are those the row
+   * is compiled with, for the ones the compiler reads and the emitter does not, as a math port's
+   * flag. Nothing that writes the census passes either.
    */
   def coverageRows(
       coverageJson: File,
       admission: VarkaAdmission,
-      keep: String => Boolean): Seq[Entry] = {
+      keep: String => Boolean,
+      options: VarkaEmitOptions = VarkaEmitOptions.DEFAULTS): Seq[Entry] = {
     val columns = VarkaCoverageRows.columns(coverageJson.toPath)
     val doc = new ObjectMapper().readTree(coverageJson)
     val rows = doc.get("expressions").elements().asScala.toSeq
@@ -130,19 +132,18 @@ object VarkaWidthAuditShapes {
             throw new IllegalArgumentException(s"coverage row '$sql': ${e.getMessage}", e)
         }
       if (form == "predicate") {
-        predicateRow(sql, resolved, columns, admission)
+        predicateRow(sql, resolved, columns, admission, options)
       } else {
         // On `admission`'s terms too: under the host's, a two-lane x86 host refuses a BOOLEAN
         // row over a decimal column (VARKA-596) and a checked BIGINT operation (VARKA-104), as
         // a predicate row's 64-bit condition is.
         val list = Seq[NamedExpression](Alias(resolved, "c")())
-        VarkaExpressionCompiler.compilePartial(list, columns, VarkaEmitOptions.DEFAULTS,
-            admission).toScala
+        VarkaExpressionCompiler.compilePartial(list, columns, options, admission).toScala
           .filter(_.specs.asScala.forall(_.isInstanceOf[VarkaOutputSpec.FusedOutput]))
           .map(_.fused) match {
           case Some(c) => Shape(sql, c.outputs.asScala.toSeq, c.inputOrdinals.size, c.numLiterals)
           case None => Declined(sql, VarkaExpressionCompiler.declines(list, columns,
-            VarkaEmitOptions.DEFAULTS, admission).asScala.values.map(_.reason).mkString("; "))
+            options, admission).asScala.values.map(_.reason).mkString("; "))
         }
       }
     }
@@ -164,9 +165,9 @@ object VarkaWidthAuditShapes {
    * is declined with every conjunct's reason.
    */
   private def predicateRow(sql: String, resolved: Expression, columns: Seq[Attribute],
-      admission: VarkaAdmission): Entry = {
+      admission: VarkaAdmission, options: VarkaEmitOptions): Entry = {
     val explained = VarkaExpressionCompiler.explainAndCompilePredicate(resolved, columns,
-      VarkaEmitOptions.DEFAULTS, admission)
+      options, admission)
     val specs = explained.specs.asScala.toSeq
     val refused = specs.filterNot(_.fused)
     // The spec carries the reason and not the refusal's kind; the reason is the kind's alone.
@@ -241,5 +242,9 @@ object VarkaWidthAuditShapes {
         Seq(new ConstDivide(ic, 3600)), 1, 0))
   }
 
-  def all(coverageJson: File): Seq[Entry] = coverageRows(coverageJson) ++ constructions
+  def all(coverageJson: File): Seq[Entry] = all(coverageJson, VarkaEmitOptions.DEFAULTS)
+
+  /** The rows compiled with `options` on the host's terms, and the constructions. */
+  def all(coverageJson: File, options: VarkaEmitOptions): Seq[Entry] =
+    coverageRows(coverageJson, hostAdmission, _ => true, options) ++ constructions
 }

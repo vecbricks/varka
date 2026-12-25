@@ -170,6 +170,23 @@ will say.)
 It and the two interval rows above are the only rows of the 63 where the two
 baselines disagree by more than 20%.
 
+### Small tables gain less
+
+The tables above read 200M rows and more. Every query first pays a fixed cost for
+parsing, planning and starting its job, with Varka or without. On a table of a
+thousand rows that is almost the whole query, so Varka makes little difference;
+the gain grows with the table. `date_add(d, 3)` on one core of an AMD EPYC 7763,
+JDK 25, Varka against this fork's own row engine:
+
+| Rows | Row engine | Varka | Gain |
+| ---: | ---: | ---: | ---: |
+| 1,000 | 9.4 ms | 8.9 ms | 1.1x |
+| 2 million | 73 ms | 9 ms | 7.9x |
+| 20 million | 661 ms | 26 ms | 25.7x |
+
+[`VarkaQueryCostBenchmark-jdk25-runner-epyc7763-results.txt`](sql/core/benchmarks/VarkaQueryCostBenchmark-jdk25-runner-epyc7763-results.txt)
+has these and two more projections, and what each step of a query costs.
+
 ### The TIME chains, on the same verified 512-bit machine
 
 `TimeChain-*-results.txt`. Twelve chained `TIME` expressions three to five

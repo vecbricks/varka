@@ -78,6 +78,10 @@ check for when CI cannot run or the owner asks), and the steps that open or fix 
 
 Before any merge, read `.agents/master-green.md`.
 
+`dev/varka_merge_pr.py <n>` merges with the pull request's title and description as the commit
+message. It shows the message, the checks and the state of the option matrix, and asks before it
+merges; `--dry-run` only shows them. It does not know whose merge it is.
+
 ## A small error found after the pull request opens
 
 Fix it and push, in the same session: a wrong count, a stale word, a missed line. A push costs

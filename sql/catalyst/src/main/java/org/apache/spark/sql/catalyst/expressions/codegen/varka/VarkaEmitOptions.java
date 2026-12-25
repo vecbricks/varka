@@ -1156,26 +1156,98 @@ public record VarkaEmitOptions(
    * What production always emits with; see the hashing note in the class doc. Written out rather
    * than built from {@link VarkaEmitOption#TABLE}: initialising the table links some eighty
    * method references, about 17 ms in a fresh JVM, which every executor would pay for options
-   * only tests vary. {@code VarkaEmitOptionSuite} checks each value here against its table entry.
+   * only tests vary. Each value is set by its option's name, one a line, so that two branches that
+   * change different options merge. {@code VarkaEmitOptionSuite} checks each against its table
+   * entry, so an option left out here fails there unless its default is false, zero or null.
    */
-  public static final VarkaEmitOptions DEFAULTS =
-      new VarkaEmitOptions(
-          VarkaEmitBudget.GROUP_BUDGET, VarkaEmitBudget.FUSED_CEILING,
-          true, true, true, true, true, true, true, true, true, true, true,
-          0,
-          TruncDateForm.SUBTRACT, FloorMod7.MAGIC, Division.MAGIC, USE_AVX_UNKNOWN,
-          false, false, true, true, false, true, false, true,
-          VarkaEmitBudget.HUGE_METHOD_LIMIT,
-          true, true, true, true,
-          VarkaEmitBudget.CALL_SITE_BUDGET, VarkaEmitBudget.HEAVY_GROUP_OUTPUTS,
-          true, true, true, true, true, true, true, 0, 0, 0, false, false, false, 0, false,
-          false, false, false, DecimalStore.REARRANGE, WideConversionForm.AUTO, false,
-          NarrowConversionForm.ROUND_TO_ODD, false, NarrowGroupStore.MASKED, FloatingFault.NONE,
-          IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
-          false, false, false, false, false,
-          false, false, false, false, false,
-          false, true, true, true, true, true, false,
-          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, true, TableLookupForm.AUTO, true, true);
+  public static final VarkaEmitOptions DEFAULTS = new Builder()
+      .groupBudget(VarkaEmitBudget.GROUP_BUDGET)
+      .fusedCeiling(VarkaEmitBudget.FUSED_CEILING)
+      .cse(true)
+      .shareChronoPrefix(true)
+      .denseValidityOnce(true)
+      .elideChronoMonth(true)
+      .neriSchneiderMonth(true)
+      .julianMap(true)
+      .guardDayProducers(true)
+      .validityByWidth(true)
+      .validityOrFirst(true)
+      .validityByBitmap(true)
+      .checkIntOverflow(true)
+      .lanesOverride(0)
+      .truncDate(TruncDateForm.SUBTRACT)
+      .floorMod7(FloorMod7.MAGIC)
+      .division(Division.MAGIC)
+      .useAVX(USE_AVX_UNKNOWN)
+      .misdescribeAdd(false)
+      .misdescribeWordLiveness(false)
+      .guardUnderArm(true)
+      .shareWholeNodes(true)
+      .validityByWord(false)
+      .mulHiDivide(true)
+      .narrowHalfSpecies(false)
+      .narrowLanes(true)
+      .methodByteBudget(VarkaEmitBudget.HUGE_METHOD_LIMIT)
+      .rangeSets(true)
+      .splitConditions(true)
+      .groupLocalSlots(true)
+      .materializeChronoPrefix(true)
+      .callSiteBudget(VarkaEmitBudget.CALL_SITE_BUDGET)
+      .heavyGroupOutputs(VarkaEmitBudget.HEAVY_GROUP_OUTPUTS)
+      .predictGrouping(true)
+      .driverOutputTable(true)
+      .exactGrouping(true)
+      .splitDriver(true)
+      .severalKernels(true)
+      .elideUnreadLocals(true)
+      .planSize(true)
+      .misdescribeDriverBytes(0)
+      .forceResidualAt(0)
+      .misdescribeRollback(0)
+      .exactRefusalStatus(false)
+      .groupBudgetUnderPrediction(false)
+      .dropStackMaps(false)
+      .misdescribeDataBytes(0)
+      .fromLongMasks(false)
+      .maskFromWord(false)
+      .decimalAbsLanewise(false)
+      .dropDecimalBound(false)
+      .decimalStore(DecimalStore.REARRANGE)
+      .wideConversionForm(WideConversionForm.AUTO)
+      .roundToOddByShifts(false)
+      .narrowConversionForm(NarrowConversionForm.ROUND_TO_ODD)
+      .mathUlpContract(false)
+      .narrowGroupStore(NarrowGroupStore.MASKED)
+      .floatingFault(FloatingFault.NONE)
+      .intervalFault(IntervalFault.NONE)
+      .maxChainDepth(VarkaEmitBudget.AUTO_CHAIN_DEPTH)
+      .uncountedMainLoop(false)
+      .chainCapLongBits(0)
+      .decimalLoad(DecimalLoad.REARRANGE)
+      .decimalCheckShuffleFree(false)
+      .decimalIntLane(false)
+      .mathPortSinh(false)
+      .mathPortCosh(false)
+      .mathPortTanh(false)
+      .mathPortExp(false)
+      .mathPortExpm1(false)
+      .mathPortLog(false)
+      .mathPortLog10(false)
+      .mathPortLog1p(false)
+      .mathPortPow(false)
+      .mathPortAsin(true)
+      .mathPortAcos(true)
+      .mathPortAtan(true)
+      .mathPortAtan2(true)
+      .mathPortHypot(true)
+      .mathPortDispatch(false)
+      .decimalWideMulLow(DecimalWideMulLow.LIMBS)
+      .decimalSignWord(DecimalSignWord.ASHR)
+      .stripCalls(true)
+      .tableLookup(TableLookupForm.AUTO)
+      .mathPortSin(true)
+      .mathPortCos(true)
+      .build();
 
   public VarkaEmitOptions {
     if (groupBudget < 1) {
@@ -1880,27 +1952,92 @@ public record VarkaEmitOptions(
 
     public VarkaEmitOptions build() {
       return new VarkaEmitOptions(
-          groupBudget, fusedCeiling, cse, shareChronoPrefix, denseValidityOnce,
-          elideChronoMonth, neriSchneiderMonth, julianMap, guardDayProducers,
-          validityByWidth, validityOrFirst, validityByBitmap, checkIntOverflow,
-          lanesOverride, truncDate, floorMod7, division, useAVX, misdescribeAdd,
-          misdescribeWordLiveness, guardUnderArm, shareWholeNodes, validityByWord,
-          mulHiDivide, narrowHalfSpecies, narrowLanes, methodByteBudget, rangeSets,
-          splitConditions, groupLocalSlots, materializeChronoPrefix, callSiteBudget,
-          heavyGroupOutputs, predictGrouping, driverOutputTable, exactGrouping, splitDriver,
+          groupBudget,
+          fusedCeiling,
+          cse,
+          shareChronoPrefix,
+          denseValidityOnce,
+          elideChronoMonth,
+          neriSchneiderMonth,
+          julianMap,
+          guardDayProducers,
+          validityByWidth,
+          validityOrFirst,
+          validityByBitmap,
+          checkIntOverflow,
+          lanesOverride,
+          truncDate,
+          floorMod7,
+          division,
+          useAVX,
+          misdescribeAdd,
+          misdescribeWordLiveness,
+          guardUnderArm,
+          shareWholeNodes,
+          validityByWord,
+          mulHiDivide,
+          narrowHalfSpecies,
+          narrowLanes,
+          methodByteBudget,
+          rangeSets,
+          splitConditions,
+          groupLocalSlots,
+          materializeChronoPrefix,
+          callSiteBudget,
+          heavyGroupOutputs,
+          predictGrouping,
+          driverOutputTable,
+          exactGrouping,
+          splitDriver,
           severalKernels,
-          elideUnreadLocals, planSize, misdescribeDriverBytes, forceResidualAt,
-          misdescribeRollback, exactRefusalStatus, groupBudgetUnderPrediction, dropStackMaps,
-          misdescribeDataBytes, fromLongMasks, maskFromWord, decimalAbsLanewise, dropDecimalBound,
-          decimalStore, wideConversionForm, roundToOddByShifts, narrowConversionForm,
+          elideUnreadLocals,
+          planSize,
+          misdescribeDriverBytes,
+          forceResidualAt,
+          misdescribeRollback,
+          exactRefusalStatus,
+          groupBudgetUnderPrediction,
+          dropStackMaps,
+          misdescribeDataBytes,
+          fromLongMasks,
+          maskFromWord,
+          decimalAbsLanewise,
+          dropDecimalBound,
+          decimalStore,
+          wideConversionForm,
+          roundToOddByShifts,
+          narrowConversionForm,
           mathUlpContract,
           narrowGroupStore,
-          floatingFault, intervalFault, maxChainDepth, uncountedMainLoop, chainCapLongBits,
-          decimalLoad, decimalCheckShuffleFree, decimalIntLane, mathPortSinh, mathPortCosh,
-          mathPortTanh, mathPortExp, mathPortExpm1, mathPortLog, mathPortLog10, mathPortLog1p,
-          mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2, mathPortHypot,
-          mathPortDispatch, decimalWideMulLow,
-          decimalSignWord, stripCalls, tableLookup, mathPortSin, mathPortCos);
+          floatingFault,
+          intervalFault,
+          maxChainDepth,
+          uncountedMainLoop,
+          chainCapLongBits,
+          decimalLoad,
+          decimalCheckShuffleFree,
+          decimalIntLane,
+          mathPortSinh,
+          mathPortCosh,
+          mathPortTanh,
+          mathPortExp,
+          mathPortExpm1,
+          mathPortLog,
+          mathPortLog10,
+          mathPortLog1p,
+          mathPortPow,
+          mathPortAsin,
+          mathPortAcos,
+          mathPortAtan,
+          mathPortAtan2,
+          mathPortHypot,
+          mathPortDispatch,
+          decimalWideMulLow,
+          decimalSignWord,
+          stripCalls,
+          tableLookup,
+          mathPortSin,
+          mathPortCos);
     }
   }
 

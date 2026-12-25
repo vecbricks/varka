@@ -427,6 +427,9 @@ parts it is made of.
   `dev/varka_precommit.sh` (the staged files) or `dev/varka_precommit.sh --working-tree`
 - `dev/varka_lint.py`: the rules of the pre-commit hook that need more than a line's regex, for
   example a license header on a new file. `[no JVM]` `dev/varka_lint.py --working-tree`
+- `dev/varka_merge_pr.py`: merges a pull request with its title and description as the commit
+  message, and Spark's trailers. It refuses one whose Build is not green, and shows the state of
+  the option matrix. `[no JVM]` (needs gh) `dev/varka_merge_pr.py 2352 --dry-run`
 - `dev/varka_msg_check.py`: the rules for commit messages and for a pull request's title, body
   and size. `[no JVM]` (`pr --number` and `pr --this-branch` need gh)
   `dev/varka_msg_check.py pr --title T --body-file F`

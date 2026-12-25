@@ -2524,6 +2524,8 @@ sum, no field.
 #### L11. The one-long arm of the steps
 
 *Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
+*Amended on 25 December 2026: its planted faults are waived and its test class is not written: see
+the note after the fault table of section 6.*
 
 *Title:* `[VECHRONO-<issue>] Add the forms over one long of nanoseconds, by steps`.
 *Branch:* `vechrono-l11-one-long-steps`.
@@ -2571,6 +2573,8 @@ sum, no field.
 #### L12. The one-long arm of the table
 
 *Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
+*Amended on 25 December 2026: its planted faults are waived and its test class is not written: see
+the note after the fault table of section 6.*
 
 *Title:* `[VECHRONO-<issue>] Add the table form over one long of nanoseconds`.
 *Branch:* `vechrono-l12-nano-table`.
@@ -3432,7 +3436,7 @@ on the same JVM, with that JVM's rules. No expected value is committed (4.6).
 | `ZoneDataTest` (11), `ZoneDataLocalTest` (11), `ZonesTest` (7) | row 678's tests of the zone data, ported, by number: every set of rules against `java.time` at every change, in the rule era, at the ends; the counts; the layouts; made-up rules; the cache | a zone whose data differs from `java.time` |
 | `OneLongTest`, `NanoTableTest`, `PlusNanosTest` | the one-long arm of every form against `nanosOf` of the oracle's pair, and against the two-word form on the same values; `plusNanos`' carry in both shapes | a shape that differs from the other; a second word that is wrong |
 | `ToLocalTest`, `TableTest`, `ToInstantTest`, `ToInstantKeptTest` | every form, arm, count and width against the oracle; masks; the there-and-back check | a form whose lanes differ from its definition |
-| `PlantedFaultTest` | 32 faults, each failing one named case in a JVM of its own | a test that passes for another reason |
+| `PlantedFaultTest` | the planted faults, each failing one named case in a JVM of its own | a test that passes for another reason |
 | `*BenchmarkTest` | each benchmark row's output against the oracle | a number that times a wrong answer |
 | `NightlyTest`, then `Sweep` every night | every second around every change of every set of rules, under each rule, at each width | a change or a zone no written case holds; a tzdb update |
 | `VarkaChronoLibrarySuite` (Varka, catalyst, JUnit 5) | Varka's reference, production data and emitted kernels against the library | a kernel and a library form that differ |
@@ -3478,6 +3482,15 @@ file exists. `Inputs.ends()` holds the calendar's ends and the long's.
 | `plusNanos.noCarry`, `plusNanos.carryAbove1000` | L13 | `PlusNanosTest.carryEdges` |
 | `plusNanos.maskedLaneTouched` | L13 | `PlusNanosTest.maskedLanes` |
 
+*Amended on 25 December 2026: the owner waived the three `nanos.*` faults and
+`nanoTable.beforeForAfter`, so the library does not plant them. Each bug was made once by hand, in
+the nanosecond path of a copy of the code, and the library's tests caught it at 256 and 128 bits;
+vecbricks/vechrono#9 lists what caught each. No CI run repeats this check. The nanosecond forms
+share their code with those of seconds and microseconds, and one `ZoneTable` serves all three units
+(4.0d, item 9). So there is no `NanoTable`, `OneLongTest` or `NanoTableTest`, whatever another
+section says: the nanosecond cases are in `ToLocalTest`, `ToInstantTest`, `ToInstantKeptTest` and
+`TableTest`.*
+
 Why each can fail by an assertion and not by another exception:
 
 - A fault inside `ZoneData` can make the build-time check refuse every zone. The tests of L3
@@ -3512,7 +3525,7 @@ branch instead:
   `TableTest.everyZoneAtEveryChange` runs both table arms; `maskedLanes` runs each masked
   form; `refusals`, `wrongRule`, `clamp`, `shortScratch`, `noTable` and `packRefuses` reach
   each `throw` of 4.8.
-- *The 32 planted faults* are the hand-written mutants: each shows that one of those cases
+- *The planted faults* are the hand-written mutants: each shows that one of those cases
   fails when its branch is wrong.
 
 In Varka, V1 adds no IR record and no coverage row, so no registry suite is touched.

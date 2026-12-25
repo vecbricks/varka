@@ -58,8 +58,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wid
  * <p>{@link #TABLE} lists every option once, in the record's declaration order, and everything
  * that treats the options as a set reads it rather than its own list: {@code canonical()} renders
  * from it, and the bytes suite's inventory, the IR fuzzer's draws and {@code VarkaEmitDump}'s
- * parser walk it. Adding an option is the record component, its builder setter and {@code with*}
- * method, its javadoc, its value in {@link VarkaEmitOptions#DEFAULTS}, and one entry here.
+ * parser walk it. {@code sql/varka/ADDING_AN_OPTION.md} lists the places an option is written in.
  */
 // Builder is VarkaEmitOptions.Builder everywhere here, the one builder an option sets;
 // qualifying each of its uses would only lengthen the options table's lines.

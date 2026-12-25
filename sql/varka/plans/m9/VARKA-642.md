@@ -6,8 +6,6 @@ unless that plan moved too (`m10/SCOPE.md` item 138).*
 
 *25 November 2026: milestone 9's task plan takes the row (`m9/PLAN.md` 3).*
 
-*25 November 2026: milestone 9's task plan takes the row (`m9/PLAN.md` 3).*
-
 ## 1. Where this came from
 
 On 22 and 23 November 2026, four pull requests built in parallel each added one emit option, and
@@ -71,16 +69,45 @@ rendering never load the table holds that today, and any design here must keep i
 3. Port the existing options in one change, behind no switch, with `emitted_bytes.json` and
    the canonical strings unchanged, and correct `VarkaEmitOption`'s class doc.
 
+*Decided on 25 December 2026:* style (c), without the sentinel; section 5 has why.
+
 ## 4. Done when
 
-Adding an option changes at most one declaration plus the code that reads it and the oracle
-lines that name it. A scratch merge of two branches shows no conflict in the option files or
-the derived lists for three cases: two options in the same family inserted after the same
-neighbour, two options both appended at the end, and two options that each add an import. The
-oracle lists conflict at most in one line each. `VarkaEmitOptionSuite`'s test that the defaults
-never load the table still passes, and the canonical strings and `emitted_bytes.json` are
-unchanged.
+Each hand-written list of options outside the table holds one option a line, and `DEFAULTS` names
+each value. `ADDING_AN_OPTION.md` says where a new option goes. `VarkaEmitOptionSuite`'s test that
+the defaults never load the table still passes, and the canonical strings and `emitted_bytes.json`
+are unchanged.
+
+*Relaxed by the owner on 25 December 2026.* The first version asked that an option be one
+declaration, and that two branches which insert at one point merge. Only styles (a) and (b) give
+that.
 
 ## 5. Outcome
 
-Not started.
+**The conflicts that happened.** From 23 November to 25 December 2026, 54 merges on master had
+an option file or an option suite changed on both sides. Replayed with `git merge-file`, the four
+styles give (measured for the first two rows, estimated for the others):
+
+| style | merges that conflict | lines the change counts |
+| :--- | ---: | ---: |
+| as it was | 29 | - |
+| (c) one value a line, `DEFAULTS` by name | 19 | about 400 |
+| (a) a file for each option | about 13 | about 8,500 |
+| (b) generated from one declaration each | about 13 | about 5,500 |
+| (a) for new options only, the old ones left | about 17 | 300 to 500 |
+
+By file, (c) takes `VarkaEmitOptions.java` from 25 conflicts to 8, and `VarkaMatrixSuite` from 7
+to 5. It changes nothing for `TABLE` (11), which had one option an entry already, and nothing for
+`VarkaMatrixRuns` (9) and `VarkaEmitOptionSuite` (12): their branches inserted at one point, and
+a line an option leaves both lines to keep, not a line to put together again.
+
+**The choice.** The owner chose (c). Milestone 9 plans about four new options, so the cases that
+only (a) and (b) solve will be rare. (a) also rewrites some 1,270 lines that read or set an
+option, and (b) takes `VarkaEmitOptions.java` out of the repository and adds a step to both
+builds. (a) for new options alone can still be added on top of (c).
+
+**What changed.** `DEFAULTS` is built by name, and `Builder.build()`, `C2_OPTIONS` and the
+suites' expected lists hold one option a line. Comments that repeated a list or its count no
+longer do. The sentinel of style (c) was dropped: it would be an entry of `TABLE` that is not an
+option. `ADDING_AN_OPTION.md` now sends a new option next to its family instead of to the end,
+where every branch met.
