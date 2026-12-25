@@ -690,11 +690,12 @@ the count; `dev/varka_msg_check.py pr` fails at the cap).
 | :--- | :--- | :--- | :--- | ---: |
 | a | `[VARKA-678] Lay a zone's changes out as sorted arrays, checked against java.time` | nothing | `VarkaChronoZoneChanges` with the instant line and checks C1 to C5; the fixtures | 950 |
 | a2 | `[VARKA-678] Hold with made-up rules what the zone layout refuses` | a | tests 9, 10, 11 and 13 to 15 of 5.1 | 340 |
-| b | `[VARKA-678] Add the local time line and the three rules to a zone's changes` | a | the local line, C6 and C7, the whole-minute instants, the table's inputs and `memo` | 990 |
+| b | `[VARKA-678] Add the local time line and the three rules to a zone's changes` | a2 | the local line, C6 and C7 | 950 |
+| b2 | `[VARKA-678] Give a zone's changes to the bucket table, and say when its offsets are whole` | b | the whole-minute instants, the table's inputs and `memo` | 290 |
 | c | `[VARKA-678] Keep one entry for each set of zone rules in a JVM, and measure it` | b | `VarkaChronoZones`, the benchmark and its results | 480 |
 | d | `[VARKA-678] Serve Varka's zone data from the JVM's own rules` | b, c, and row 682's part c | `VarkaChronoZone`, `PROVIDER`; the row's Outcome | 400 |
 
-The parts are built in the order a, a2, b, c, d, each after the one before has merged; no two are
+The parts are built in the order a, a2, b, b2, c, d, each after the one before has merged; no two are
 built side by side. Parts a and b both edit `VarkaChronoZoneChanges.java`, part c's benchmark
 reads part b's methods, and part d calls part c's cache. Part d also waits for row 682's part
 c. Part d is the part that row 657 and every row after it reads.
@@ -931,8 +932,8 @@ differ. Microseconds, and no import of the library, are as in 5.1.
 | the rules | `Resolve`, with a fourth, `LATER` | `enum Rule { EARLIER, GAP_END, KEPT }`, the line that row 690's B0 greps. No row of the milestone reads the later offset: Spark takes it only to rebase between calendars |
 | C7's points | each point, and the second before it | each point, and the microsecond before it, asked of `ZoneRules` with the microsecond of its second (below) |
 | near an end of a long | tests stop there | a window past a long, or a point of C7 within 36 hours of its end, is refused with C1's text: `localRank` could not look 18 hours either side of it |
-| `wholeMinutesFrom`, `wholeHoursFrom` | none | written from 4.7, for row 691 |
-| the kept table | `table(unit)`: of two threads that both build one, one wins | `memo` of 4.8, for row 686: the packing is not in this class, and one thread builds while the others wait |
+| `wholeMinutesFrom`, `wholeHoursFrom` (part b2) | none | written from 4.7, for row 691 |
+| the kept table (part b2) | `table(unit)`: of two threads that both build one, one wins | `memo` of 4.8, for row 686: one thread packs while the others wait |
 | `insideGap`, `instantOf`, `offsetOf`, the check of the last year | for its loops of rows and its `atZone`, which returns the offset beside the instant | none: Spark's row path answers what the steps do not, a `TIMESTAMP` holds no offset, and no long of microseconds reaches the last year of `LocalDateTime` |
 
 What the library learned after 4.4 and 4.5 were written:
@@ -949,27 +950,25 @@ What the library learned after 4.4 and 4.5 were written:
   change, be it by a microsecond, so an answer can step just after a whole second. The library's C7
   serves such rules where they end a second after that change; test 11 holds that this one does not.
 
-**B0.** Each prints what its comment says.
+**B0.**
 
     grep -c 'public static VarkaChronoZoneChanges build(ZoneRules rules)' $V/VarkaChronoZoneChanges.java   # 1
-    grep -c 'int localChanges(\|void toInstantArgs(\|enum Rule {' $V/VarkaChronoZoneChanges.java   # 0
+    grep -c 'int localChanges(\|void toInstantArgs(\|enum Rule {' $V/VarkaChronoZoneChanges.java   # 0: no such declaration yet (a comment may use the words)
     grep -c 'static ZoneRules outOfYear()' $T/VarkaChronoZoneFixtures.java                     # 1
     ls $T/VarkaChronoZoneLocalSuite.java 2>/dev/null | wc -l                                   # 0
+    git branch --list 'varka-678b-local-line' | wc -l                                          # 0
 
 **Steps.**
 
 1. `$V/VarkaChronoZoneChanges.java`: `MAX_OFFSET_MICROS`; `Rule`; `loOf` and `hiOf`, exact or an
    `ArithmeticException`; `localRank`, `localStarted`, `localChanges` and `toInstantArgs` of 4.5; C6
-   and C7 of 4.4, after C5, with `closestWindowsSeconds` in `Check` before `compared`;
-   `wholeMinutesFrom()` and `wholeHoursFrom()` of 4.7; `changesAt`, `changeOffsets` and `memo` of
-   4.8 (the one import added is `java.util.function.Function`).
+   and C7 of 4.4, after C5, with `closestWindowsSeconds` in `Check` before `compared`.
 2. `$T/VarkaChronoZoneFixtures.java`: `local(long micros)`, the `LocalDateTime` with the microsecond
-   of its second, and `micros(Instant)`. Served, and added to `withMadeUp()`: `touchingWindows()`;
-   `changesOfOneDay()`, three changes within a day, three times; `oddRules()`, whose offset is
-   3601 s for half of each year and whole at the end of a cycle. Not added there:
+   of its second, and `micros(Instant)`. Served, and added to `withMadeUp()`: `touchingWindows()`,
+   and `changesOfOneDay()`, three changes within a day, three times. Not added there:
    `gapBeforeTheEnd(hours)`, `overlapsThatShareTimes()`, and `ruleBeforeTheStoredChange(time)`,
    part a2's rules with the end of the rule's window given.
-3. `$T/VarkaChronoZoneLocalSuite.java`, new: the tests below but test 11.
+3. `$T/VarkaChronoZoneLocalSuite.java`, new: the tests below but 9 to 11.
 4. `$T/VarkaChronoZoneChangesSuite.java`: test 1's line gains, at its end, `, closest windows <s> s
    (<id>)`; test 13 has the new counts; test 15 becomes test 11 below. If C6 or C7 refuses a zone
    of the JDK, test 1 fails: that is a stop.
@@ -989,28 +988,27 @@ are `getTransition` and `getOffset` of the rules, read as fact 7 says.
 
 | # | test | inputs | expected, and its oracle | the failure only it catches |
 | ---: | :--- | :--- | :--- | :--- |
-| 1 | each window is a gap or an overlap as java.time has it | each set, each change `r`: `local(lo)`, `local(hi - 1)` (inside); `local(lo - 1)`, `local(hi)` (outside, where no other window touches) | `hi - lo` is the size of the change; inside, `getValidOffsets` has 0 elements for a gap and 2 for an overlap, and `getTransition` is the change at `atOf(r)`; outside, 1 | a window on the wrong side of its change |
+| 1 | each window is a gap or an overlap as java.time has it | each set, each change `r` whose `secondsOf(r)` and `secondsOf(r + 1)` differ: the local times `local(lo)`, `local(hi - 1)` (inside) and `local(lo - 1)`, `local(hi)` (outside) | inside: `rules.getValidOffsets` has 0 elements where `secondsOf(r + 1) > secondsOf(r)` and 2 where it is less, and `rules.getTransition(...).toEpochSecond() * 1000000` is `atOf(r)`; outside: 1 element | a window on the wrong side of its change |
 | 2 | the earlier offset is `LocalDateTime.atZone` | each set, the edges of every window, `EARLIER` | atZone | `min` for `max` in a threshold |
 | 3 | the kept offset is `ZonedDateTime.ofLocal` | the same, `KEPT`, with the kept value the offset before, the one after, an hour beside the one before, a microsecond past the one after, and 19 hours | ofLocal | a kept offset honoured inside a gap, or ignored inside an overlap |
 | 4 | the gap's end is the change's instant in a gap, and `LocalDate.atStartOfDay` | the same, `GAP_END`; and for `sets()` the midnights at or before `lo` and `hi`, each a range of its own | gap's end; `atStartOfDay(zone)`; prints `midnights strictly inside a gap: <count>`, which is not 0 | an overlap treated as a gap; the one rule Spark's cast from `DATE` reads |
 | 5 | the three rules in later cycles and in far years | the edges of each block change's window, 1, 10 and 700 cycles on; -62135596800000000, -12219292800000000 and 253402300799999999 | the three oracles | an image of a window from the wrong year of the block |
 | 6 | 20000 random local times a set, by seed, under the three rules in turn | half within 3 hours of a random window, with the offset before or after it kept; half uniform from 1800 to 2500 | the three oracles | a local time between windows that the edges do not reach |
-| 7 | `localChanges` counts the windows a range touches | 200 random pairs a set, in the order drawn; for each of 20 random changes `(lo, lo)`, `(lo - 1, lo - 1)`, `(hi, hi)`, `(hi - 1, hi - 1)`, `(hi, lo)` | 0 when `greatest < least`; else the changes of a walk of `nextTransition`, from 36 hours before the range to 36 after it, with `hi > least` and `lo <= greatest`, stopped at 4096 | a window that starts inside the range and ends outside it left out |
+| 7 | `localChanges` counts the windows a range touches | each set; 200 pairs with each end uniform over the set's domain, in the order drawn; and, for each of 20 random changes with `lo = loOf(r)`, `hi = hiOf(r)`: `(lo, lo)`, `(lo - 1, lo - 1)`, `(hi, hi)`, `(hi - 1, hi - 1)`, `(hi, lo)` | 0 when `greatest < least`; else the count, stopped at 4096, of the transitions `t` of a walk of `nextTransition` from `least - 2 * MAX_OFFSET_MICROS - 1000000` to `greatest + 2 * MAX_OFFSET_MICROS` for which, with `T = t.toEpochSecond() * 1000000` and `b`, `a` its two offsets in microseconds, `T + Math.max(b, a) > least` and `T + Math.min(b, a) <= greatest` | a window that starts inside the range and ends outside it left out, so that a kept offset there is missed |
 | 8 | `toInstantArgs` keeps its order, pads, and refuses too few steps | `America/Los_Angeles`, the local year 2025, each rule, 3 steps from index 2 of an array of -1 | the numbers written out in the test, among them 1741489200000000 (03:00 on 9 March), 1741485600000000, 1762048800000000 (02:00 on 2 November) and 1762045200000000; -1 around them; with 1 step an `IllegalArgumentException` | two arguments of a step swapped |
-| 9 | `wholeMinutesFrom` and `wholeHoursFrom` are the change that ends the last odd offset | each set, `g` of 60 and 3600 | from `java.time` alone: `Long.MAX_VALUE` if a rule that is read, or the last stored change, leaves an offset that is no multiple of `g`; else the last stored change whose offset before is none; else `Long.MIN_VALUE`. Prints `whole minutes from: <the latest> (<id>)` | an offset that is odd in the rule era and whole at the cycle's end |
-| 10 | `changesAt` and `changeOffsets` give the changes of 1900 to 2100, and of any range | each set: 1900 to 2100; `(Long.MIN_VALUE, Long.MIN_VALUE + 1)`; `until` before `from`; `(at, at + 1)` and `(at - 1, at)` of each change | a walk of `nextTransition`; no change, and the offset at the least long; no change; that change; none | a table packed from changes that the steps do not hold; an overflow at the least long |
+| 9 | `wholeMinutesFrom` and `wholeHoursFrom` are the change that ends the last odd offset | each set, with `g` of 60 and of 3600 | from `java.time` alone: `Long.MAX_VALUE` if any rule of `rules.getTransitionRules()` has a `getOffsetBefore()` or `getOffsetAfter()` that is no multiple of `g` and `rules.getTransitions()` is not empty; else, walking `rules.getTransitions()` from its last element to its first: `Long.MAX_VALUE` if the last element's `getOffsetAfter()` is no multiple; the instant in microseconds of the first element met whose `getOffsetBefore()` is no multiple; `Long.MIN_VALUE` if none is met. With no stored change: `Long.MIN_VALUE` if `rules.getOffset(Instant.EPOCH)` is a multiple, else `Long.MAX_VALUE`. Prints `whole minutes from: <the greatest value under Long.MAX_VALUE over sets()> (<id>)` | an instant from which `second` would be read with no offset, one change early |
+| 10 | `changesAt` and `changeOffsets` give the changes of 1900 to 2100 as a walk of `nextTransition` does, and `memo` builds once | (i) each set, `from = -2208988800000000`, `until = 4102444800000000`. (ii) the entry of `standardOnly()`, the same range; and each set's `changeOffsets(Long.MIN_VALUE, Long.MIN_VALUE + 1)`. (iii) a new entry `build(ZoneId.of("Europe/Podgorica").getRules())`: 8 threads, started by one latch, each call `memo` with one builder that adds 1 to an `AtomicInteger` and returns `new long[] {7}`. (iv) another new entry of the same rules: `memo` twice, with a builder that counts and returns `new long[0]` | (i): `changesAt` holds, element for element, `T * 1000000` of a walk of `nextTransition` from `from - 1` to `until - 1`; `changeOffsets` is one longer and holds `javaOffset(from - 1)`, then each walked transition's `getOffsetAfter().getTotalSeconds()`. (ii): `changesAt` is empty and `changeOffsets` is `{7200}`; `changeOffsets(Long.MIN_VALUE, Long.MIN_VALUE + 1)` has one element, `javaOffset(Long.MIN_VALUE)`, and throws nothing. (iii): the 8 results are one array object and the counter reads 1. (iv): both results are one empty array object and the counter reads 1 | a table packed from changes that the steps do not hold; an overflow at the least long |
 | 11 | rules whose local times the layout cannot hold are not served; two tests of `VarkaChronoZoneChangesSuite` | `meetingWindows()`, `gapOverNewYear()`, `ruleBeforeTheStoredChange()`, `overlapsThatShareTimes()`; and `ruleBeforeTheStoredChange(08:00:01)` | C6's text for the first and the fourth, C7's for the others. The premise of the fourth: `getOffset` differs between 19:15:49 and a microsecond later. Of the fifth: one valid offset at 08:00:00 and at 08:00:01, two a microsecond after 08:00:00, and it is refused at 08:00:00.999999 | a local time in two windows; an answer that is wrong for a part of a second |
 | 12 | a local range within 36 hours of an end of a long has no arguments | each set, with `E` and `S` the last and first local times inside the clamp: `(0, E + 1)`, `(S - 1, 0)`, `(E + 1, E + 1)`, every long; then `(E, E)` and `(S, S)` | `localChanges` is 4096 and `toInstantArgs` throws the clamp's text; at `E` and `S` at most one change, and atZone | a threshold that wraps and fires for every row |
 | 13 | a zone with a window within 36 hours of the end of a long is not served | `gapBeforeTheEnd` of 38, 37, 1 and 0 hours | 38 is served, and its window's end is atZone's; the others have C1's text | a window's end that wraps to the far past |
 | 14 | `toInstantArgs` refuses more changes than `MANY` | `threeRules()`, `(0, E)`, `steps = MANY` | `localChanges` is `MANY`; `IllegalArgumentException` | changes dropped in silence by the capped count |
-| 15 | `memo` builds its array once | one entry and 8 threads that ask together, with a builder that takes 50 ms; another with an empty array; a builder that returns null | one array and one build; the same empty array twice; a `NullPointerException` | two tables of one zone |
 
 Test 13 of 5.1 counts, for `threeRules()`, 8830 lookups and 5439600 s between the closest windows.
 
 **Commands.**
 
     flock "$VARKA_HEAVY_LOCK" build/sbt -batch 'catalyst/testOnly *VarkaChronoZoneLocalSuite *VarkaChronoZoneChangesSuite'
-        # Passed: Total 30, Failed 0, Errors 0, Passed 30
+        # Passed: Total 27, Failed 0, Errors 0, Passed 27
     git diff --exit-code -- sql/varka/coverage.json sql/varka/emitted_bytes.json sql/varka/width_audit.json sql/varka/operator_census.json sql/varka/types.tsv
     dev/varka_precommit.sh                                                                     # exits 0
     python3 dev/varka_push_check.py                                                            # exits 0
@@ -1028,22 +1026,19 @@ tests named are those that fail with C6 and C7 taken out too.
 | C6 removed; C7 removed; C7 without the rules' changes of `Y0` | test 11 |
 | C7 compares the second before a point, or asks with a microsecond of 0 | test 11, at `08:00:01` alone |
 | C7 without the starts of the years | test 13 of 5.1, by its count alone: no rules are known that need them |
-| the clamp removed from `localChanges`, or from `toInstantArgs` | test 12 |
-| the clamp removed from the build; `loOf` not exact | test 13 |
+| the clamp removed from `localChanges`, or from `toInstantArgs`; from the build, or `loOf` not exact | test 12; test 13 |
 | `toInstantArgs` reads the capped count | test 14 |
 | `localRank` counts `hi < L`, or looks at one change alone | every sweep, by C7: the second at `touchingWindows()` |
 | `localStarted` counts `lo < L`, or `hi <= L` | test 7 |
 | `toInstantArgs` pads with 0 | test 8 |
-| `changeOffsets` starts with the offset after the first change; the rank before the least long wraps; `changesAt` holds a change at `until` | test 10 |
-| an odd offset of the rule era not seen; the change before the right one | test 9 |
-| `memo` without its lock, or not kept | test 15 |
 
 Two changes go unnoticed. C6 without the window of the next cycle's first change, as in the library:
 that window is as far from the one before it as in an earlier year with the same calendar. And
 `hiOf` not exact: the clamp refuses the end that wrapped, with the same text.
 
-**The cut line,** not taken: `wholeMinutesFrom()`, `wholeHoursFrom()`, `oddRules()` and test 9,
-which no part of this row reads.
+**The cut line,** taken on 26 December 2026: with everything above written the count passes 1000
+lines. *Part b2*, `[VARKA-678] Give a zone's changes to the bucket table, and say when its offsets
+are whole`, branch `varka-678b2-table-inputs`, before part c: 4.7 and 4.8 with tests 9 and 10.
 
 **Done when** the commands print the above and the faults fail as named.
 
@@ -1224,7 +1219,7 @@ for CI's JDK and its time-zone data, and test 1 of part a prints which.
 | suite | what it holds | the failure only it catches |
 | :--- | :--- | :--- |
 | `VarkaChronoZoneChangesSuite` (parts a and a2, 15 tests, and one more of part b) | every set of rules of the JVM builds and passes its check; the offset at every change held, in the far past, at both ends of a long, cycles into the future, at random instants and around the changes of 2026 to 2040; `changes` and `toLocalArgs`; made-up rules that must not be served | a zone whose data differs from `java.time` on the instant line |
-| `VarkaChronoZoneLocalSuite` (part b, 14 tests) | each window against `java.time`; the three rules at the edges of every window, far away, at random and at the clamp; `localChanges`, `toInstantArgs`; the whole-minute instants; the table's inputs; `memo` | a local time resolved by another rule than Spark's row path takes |
+| `VarkaChronoZoneLocalSuite` (part b, 11 tests; b2, 3) | each window against `java.time`; the three rules at the edges of every window, far away, at random and at the clamp; `localChanges`, `toInstantArgs`; the whole-minute instants; the table's inputs; `memo` | a local time resolved by another rule than Spark's row path takes |
 | `VarkaChronoZonesSuite` (part c, 7 tests) | one entry for each set of rules, under 16 threads too; fixed zones not kept; a failed entry kept; nothing serializes; the sizes; no allocation on the methods a batch calls | two entries of one zone; a cache that grows with the offsets a query names |
 | `VarkaChronoZoneSuite` (part d, 8 tests) | every id, short id and spelling served as Spark resolves it; the production data against the reference, long for long | a zone Spark accepts and Varka declines; production data that differs from what the kernels were tested with |
 
@@ -1249,7 +1244,7 @@ read" holds that a program resolves its zone on the executor.
 - **Registry suites:** none applies. The row adds no IR record, so the registries of
   `m8/VARKA-489.md`'s recipe do not meet it.
 - **Mutation:** the family's mutation run (`VARKA-657.md` section 5) is over the programs'
-  `fill`. Here the planted faults of each part stand in for it: 15 in parts a and a2, 27 in part b,
+  `fill`. Here the planted faults of each part stand in for it: 15 in parts a and a2, 20 in part b,
   4 in part c, 4 in part d, each with the test it fails.
 
 ### 6.3 Coverage

@@ -29,19 +29,11 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.SplittableRandom;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ConcurrentSkipListMap;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Function;
-import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -62,8 +54,6 @@ public final class VarkaChronoZoneLocalSuite {
   private static final long HOUR = 3600 * MICROS;
   private static final long DAY = 24 * HOUR;
   private static final long YEAR_1800 = -5_364_662_400L * MICROS;
-  private static final long YEAR_1900 = -2_208_988_800L * MICROS;
-  private static final long YEAR_2100 = 4_102_444_800L * MICROS;
   private static final long YEAR_2500 = 16_725_225_600L * MICROS;
 
   /** The local times that an entry answers for, 36 hours from the ends of a long. */
@@ -435,130 +425,5 @@ public final class VarkaChronoZoneLocalSuite {
     assertEquals(many, data.localChanges(0, END));
     assertThrows(IllegalArgumentException.class,
         () -> data.toInstantArgs(Rule.EARLIER, 0, END, many, new long[1 + 2 * many], 0));
-  }
-
-  /** The instant from which every offset is a multiple of {@code grain}, by java.time alone. */
-  private static long wholeFrom(ZoneRules rules, int grain) {
-    List<ZoneOffsetTransition> stored = rules.getTransitions();
-    if (stored.isEmpty()) {
-      boolean whole = rules.getOffset(Instant.EPOCH).getTotalSeconds() % grain == 0;
-      return whole ? Long.MIN_VALUE : Long.MAX_VALUE;
-    }
-    boolean wholeRules = rules.getTransitionRules().stream()
-        .flatMap(rule -> Stream.of(rule.getOffsetBefore(), rule.getOffsetAfter()))
-        .allMatch(offset -> offset.getTotalSeconds() % grain == 0);
-    if (!wholeRules || stored.getLast().getOffsetAfter().getTotalSeconds() % grain != 0) {
-      return Long.MAX_VALUE;
-    }
-    for (ZoneOffsetTransition change : stored.reversed()) {
-      if (change.getOffsetBefore().getTotalSeconds() % grain != 0) {
-        return change.toEpochSecond() * MICROS;
-      }
-    }
-    return Long.MIN_VALUE;
-  }
-
-  @Test
-  @DisplayName("offsets are whole minutes and hours from the change that ends the last odd one")
-  void wholeMinutesAndHours() {
-    var last = new ConcurrentSkipListMap<Long, String>();
-    VarkaChronoZoneFixtures.eachSet(VarkaChronoZoneFixtures.withMadeUp(), (set, wrong) -> {
-      VarkaChronoZoneChanges data = entry(set, wrong);
-      long minutes = wholeFrom(set.rules(), 60);
-      if (data.wholeMinutesFrom() != minutes) {
-        wrong.add("whole minutes from " + data.wholeMinutesFrom() + " expected " + minutes);
-      }
-      long hours = wholeFrom(set.rules(), 3600);
-      if (data.wholeHoursFrom() != hours) {
-        wrong.add("whole hours from " + data.wholeHoursFrom() + " expected " + hours);
-      }
-      last.put(minutes, set.id());
-    });
-    // The rules of odd-rules are odd in every year, though the last offset held is whole.
-    assertEquals("made-up/odd-rules", last.get(Long.MAX_VALUE));
-    var latest = last.lowerEntry(Long.MAX_VALUE);
-    System.out.println("whole minutes from: " + latest.getKey() + " (" + latest.getValue() + ")");
-  }
-
-  @Test
-  @DisplayName("changesAt and changeOffsets give the changes of 1900 to 2100, and of any range")
-  void changesOfTheTable() {
-    VarkaChronoZoneFixtures.eachSet(VarkaChronoZoneFixtures.withMadeUp(), (set, wrong) -> {
-      VarkaChronoZoneChanges data = entry(set, wrong);
-      var changes = new ArrayList<Long>();
-      var offsets = new ArrayList<Integer>();
-      offsets.add(VarkaChronoZoneFixtures.javaOffset(set.rules(), YEAR_1900 - 1));
-      var next = set.rules().nextTransition(Instant.ofEpochSecond(YEAR_1900 / MICROS - 1));
-      while (next != null && next.toEpochSecond() < YEAR_2100 / MICROS) {
-        changes.add(next.toEpochSecond() * MICROS);
-        offsets.add(next.getOffsetAfter().getTotalSeconds());
-        next = set.rules().nextTransition(next.getInstant());
-      }
-      if (!Arrays.equals(data.changesAt(YEAR_1900, YEAR_2100),
-          changes.stream().mapToLong(Long::longValue).toArray())) {
-        wrong.add("the changes of 1900 to 2100");
-      }
-      if (!Arrays.equals(data.changeOffsets(YEAR_1900, YEAR_2100),
-          offsets.stream().mapToInt(Integer::intValue).toArray())) {
-        wrong.add("the offsets of 1900 to 2100");
-      }
-      long least = Long.MIN_VALUE;
-      int first = VarkaChronoZoneFixtures.javaOffset(set.rules(), least);
-      if (data.changesAt(least, least + 1).length != 0
-          || !Arrays.equals(data.changeOffsets(least, least + 1), new int[] {first})
-          || data.changesAt(YEAR_2100, YEAR_1900).length != 0) {
-        wrong.add("a range with no change");
-      }
-      for (int r = 0; r < data.size(); r++) {
-        long at = data.atOf(r);
-        if (!Arrays.equals(data.changesAt(at, at + 1), new long[] {at})
-            || data.changesAt(at - 1, at).length != 0) {
-          wrong.add("a range that starts or ends at the change of " + at);
-        }
-      }
-    });
-  }
-
-  @Test
-  @DisplayName("memo builds its array once, for eight threads that ask together too")
-  void memoBuildsOnce() throws Exception {
-    ZoneRules rules = ZoneId.of("Europe/Podgorica").getRules();
-    var shared = VarkaChronoZoneChanges.build(rules);
-    var built = new AtomicInteger();
-    var start = new CountDownLatch(1);
-    Callable<long[]> ask = () -> {
-      start.await();
-      return shared.memo(data -> {
-        built.incrementAndGet();
-        try {
-          // Long enough for the other threads to ask before the array is there.
-          Thread.sleep(50);
-        } catch (InterruptedException e) {
-          throw new IllegalStateException(e);
-        }
-        return new long[] {data.size()};
-      });
-    };
-    try (var threads = Executors.newFixedThreadPool(8)) {
-      var asked = new ArrayList<Future<long[]>>();
-      for (int i = 0; i < 8; i++) {
-        asked.add(threads.submit(ask));
-      }
-      start.countDown();
-      for (Future<long[]> one : asked) {
-        assertSame(asked.getFirst().get(), one.get());
-      }
-    }
-    assertEquals(1, built.get());
-    assertArrayEquals(new long[] {shared.size()}, shared.memo(data -> new long[0]));
-
-    // An empty array is kept as any other: it says that the zone has none.
-    var other = VarkaChronoZoneChanges.build(rules);
-    Function<VarkaChronoZoneChanges, long[]> none = data -> new long[0];
-    long[] empty = other.memo(none);
-    assertEquals(0, empty.length);
-    assertSame(empty, other.memo(none));
-    assertEquals("memo", assertThrows(NullPointerException.class,
-        () -> VarkaChronoZoneChanges.build(rules).memo(data -> null)).getMessage());
   }
 }
