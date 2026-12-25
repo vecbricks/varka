@@ -773,6 +773,13 @@ JVM cannot clear, so such a rung still throws there; the runners' `spark-submit`
 the full ladder runs. The quickest local check that a benchmark's fallback arm behaves as in
 production is `bin/spark-submit` from a stock distribution, not `build/sbt Test/runMain`.
 
+The flag also changes the default of settings that decide how long a query takes to analyze and
+plan: `spark.sql.analyzer.singlePassResolver.enabledTentatively` sends a query to another
+analyzer, and `spark.sql.planChangeValidation` checks the plan after each rule.
+`VarkaBenchmarkBase.main` turns both off, so a results file from before 25 December 2026 that
+times whole short queries is no baseline for one after it. A probe with its own `main` calls
+`setProductionDefaults()` first.
+
 ## A rate printed with one decimal cannot read a cold case
 
 Spark's benchmark tables print the rate in M/s and the time a row in nanoseconds, each with

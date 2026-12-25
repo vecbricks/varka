@@ -18,6 +18,7 @@
 package org.apache.spark.sql.execution.benchmark;
 
 import static org.apache.spark.sql.VarkaBenchmarkBase.require;
+import static org.apache.spark.sql.VarkaBenchmarkBase.setProductionDefaults;
 
 import java.util.Set;
 
@@ -52,6 +53,8 @@ public final class VarkaColdPathProbe {
     String entries = args[2];
     String seconds = args[3];
     require(Set.of("vanilla", "vanilla-rowwise", "varka").contains(arm), "unknown arm " + arm);
+    // As the benchmark it profiles, whose main does this.
+    setProductionDefaults();
     SparkSession session = VarkaArrowSessions.createSession(
         "VarkaColdPathProbe-" + arm, arm.equals("varka"), false, "local[1]");
     try {

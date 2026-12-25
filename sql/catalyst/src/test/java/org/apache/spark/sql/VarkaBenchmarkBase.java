@@ -75,7 +75,40 @@ public abstract class VarkaBenchmarkBase extends BenchmarkBase {
           + "be written to its results file: unset SPARK_GENERATE_BENCHMARK_FILES, or drop the "
           + "property");
     }
-    super.main(args);
+    List<String> set = setProductionDefaults();
+    try {
+      super.main(args);
+    } finally {
+      // Spark's Benchmarks runner may run a benchmark of Spark's own next in this JVM.
+      set.forEach(System::clearProperty);
+    }
+  }
+
+  /**
+   * The configurations that Spark turns on under {@code spark.testing}, which {@code
+   * BenchmarkBase.main} sets, and that change how long a query takes to analyze and plan. They are
+   * off in production. The first sends a query to the single-pass analyzer, the second checks the
+   * plan after each rule. Written out rather than read from {@code SQLConf}: to load that class
+   * here, before {@code spark.testing} is set, would fix every default of its kind to
+   * production's, such as whether the TIME type is on.
+   */
+  public static final List<String> OFF_IN_PRODUCTION = List.of(
+      "spark.sql.analyzer.singlePassResolver.enabledTentatively",
+      "spark.sql.planChangeValidation");
+
+  /**
+   * Turns {@link #OFF_IN_PRODUCTION} off for every session of this JVM, whoever makes it: a {@code
+   * SparkConf} takes its settings from the system properties. One that the caller gave stays.
+   * {@link #main} calls this; a probe with a {@code main} of its own calls it before it makes a
+   * session.
+   *
+   * @return the keys it set
+   */
+  public static List<String> setProductionDefaults() {
+    List<String> unset =
+        OFF_IN_PRODUCTION.stream().filter(key -> System.getProperty(key) == null).toList();
+    unset.forEach(key -> System.setProperty(key, "false"));
+    return unset;
   }
 
   // ---------------------------------------------------------------------------------------
