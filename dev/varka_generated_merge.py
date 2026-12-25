@@ -1400,7 +1400,7 @@ def review_cases(expect, merged):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     # 1. casts_fused.tsv has one row per form pair, so (from, to) repeats; a row added to it
     # must keep every committed row.
-    p = os.path.join(root, "sql", "varka", "plans", "m8", "casts_fused.tsv")
+    p = os.path.join(root, "sql", "varka", "plans", "m9", "casts_fused.tsv")
     if os.path.exists(p):
         with open(p, encoding="utf-8") as f:
             text = f.read()

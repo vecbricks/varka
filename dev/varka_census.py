@@ -15,15 +15,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""The census of Spark's scalar expressions over milestone 8's type set (m8/PLAN.md 2).
+"""The census of Spark's scalar expressions over the current milestone's type set (m8/PLAN.md 2).
 
   dev/varka_census.py            # rewrite the census, the cast matrix and the docs' support
                                  # table, print the summary
   dev/varka_census.py --check    # fail if any of the three differs from a fresh one
   dev/varka_census.py --summary  # print the counts only
+  dev/varka_census.py --milestone 8 --summary  # a closed milestone's counts
 
 The mechanical half reads `FunctionRegistry.scala`: every registered name, the class or builder
-it registers and the registry section it sits in. The judgement half is m8/census_curated.txt:
+it registers and the registry section it sits in. The judgement half is census_curated.txt:
 for each name whose inputs and result can all lie in the milestone's type set, the types it
 admits there, its result, the types Varka fuses today, and what is left to do. Every other name
 is excluded with a reason, by section or by name, below. Operators the parser or the analyzer
@@ -38,7 +39,7 @@ read, a type claimed as fused for a class that takes no operand of that type in 
 `sql/varka/coverage.json` (each row lists its classes' operand types, so `year(d) = 2021 AND
 i > 0` supports a date claim for Year and no int one; VARKA-328), and a cast pair the compiler
 fuses that no row casts, or one a row casts that it does not fuse. Which casts fuse is not
-curated: VarkaCastMatrixSuite asks the compiler and writes m8/casts_fused.tsv, from which
+curated: VarkaCastMatrixSuite asks the compiler and writes casts_fused.tsv, from which
 casts.tsv's fused_today is derived (VARKA-486). Both the cast matrix and the coverage table
 compile at emit level 2, an x86 session's (VarkaMatrixRuns.CREDIT, VARKA-343 part 343L), so a
 fused cell or row means fused on an x86 host at that level; the unknown level still declines a
@@ -62,6 +63,7 @@ coverage.json, so a new lowering moves the table in the same commit as the censu
 
 import argparse
 import collections
+import hashlib
 import json
 import os
 import re
@@ -72,8 +74,6 @@ REGISTRY = (
     "sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/analysis/FunctionRegistry.scala"
 )
 COVERAGE = "sql/varka/coverage.json"
-OUT = "sql/varka/plans/m8/census.tsv"
-CURATED = "sql/varka/plans/m8/census_curated.txt"
 SOURCES = ["sql/catalyst/src/main/scala", "sql/catalyst/src/main/java", "sql/api/src/main/scala"]
 
 TYPES = "sql/varka/types.tsv"
@@ -90,13 +90,52 @@ def types_rows(root=ROOT):
 
 # The census's types and their order are the registry's: every type it names.
 ORDER = [r["census"] for r in types_rows() if r["census"] != "-"]
-# The milestone's split of them, owner's decision of 14 October 2026: EXISTING are the types a
-# lane read before milestone 8, NEW the ones it adds. A judgement about the milestone, not a fact
-# of a type, so it stays here; conformance_errors() holds the two to the registry's set.
-EXISTING = ["int", "date", "ym", "bigint", "time", "dt"]
-# "dec" is DECIMAL up to precision 38 (owner's decision, 14 October 2026): an unscaled long up to
-# precision 18 and a 128-bit lane pair above it.
-NEW = ["bool", "byte", "short", "float", "double", "dec", "ntz"]
+
+
+class Milestone(collections.namedtuple("Milestone", "number types new closed")):
+    """One milestone's census. `types` are its census types in the census's order and `new`
+    the ones the milestone adds, the rest being the types a lane read before it: a judgement
+    about the milestone, not a fact of a type, so it stays here. `closed` is None while the
+    milestone is open, and once it is closed the sha256 of each of its files as its close
+    left them: the script then never writes them, --check holds them to it, and --milestone
+    prints their counts.
+    """
+
+    def path(self, name):
+        """A file of the milestone's, by its name in `FILES`."""
+        return f"sql/varka/plans/m{self.number}/{name}"
+
+
+# The files a milestone's census is: the census, its curated half, the cast matrix, the
+# compiler's cast probe and the record of Spark's cast suites.
+FILES = ("census.tsv", "census_curated.txt", "casts.tsv", "casts_fused.tsv", "casts_suites.tsv")
+# Milestone 8's types, owner's decision of 14 October 2026. "dec" is DECIMAL up to precision
+# 38: an unscaled long up to precision 18 and a 128-bit lane pair above it.
+M8_TYPES = ["bool", "byte", "short", "int", "bigint", "float", "double", "dec", "date", "ntz"]
+M8_TYPES += ["time", "ym", "dt"]
+M8_NEW = ["bool", "byte", "short", "float", "double", "dec", "ntz"]
+# Milestone 8's files as its close left them (the tag varka-m8), by sha256.
+M8_CLOSED = {
+    "census.tsv": "9a83032c16fe179e4bae16717a56bf34367487625245b34af965ec12c8c8123e",
+    "census_curated.txt": "74315bba85392f50e5a8d34476d7dde658937a8277718695894aa8a7b6030abe",
+    "casts.tsv": "e23de942f10b69817eb5ee99a63e88db6ece373bbdbb2ee679a51117f66f1738",
+    "casts_fused.tsv": "5ab5292c175b785d59fb871ccdbe783c9f84981737a2d08e93ff1cab735fd2a9",
+    "casts_suites.tsv": "e1f44b62f146d928a50344d80d86d971d923da781760db279825af2977b7549f",
+}
+MILESTONES = {
+    8: Milestone(8, M8_TYPES, M8_NEW, M8_CLOSED),
+    # Milestone 9 opens on milestone 8's types and split; the row that brings a type into
+    # the census adds it to both lists (m9/PLAN.md 2.4).
+    9: Milestone(9, M8_TYPES, M8_NEW, None),
+}
+# The milestone whose files this script writes and every reader reads (reader_errors()). To
+# close it: record its files' sha256 in `closed`, add the next milestone and move CURRENT
+# and the readers to it.
+CURRENT = 9
+MILESTONE = MILESTONES[CURRENT]
+OUT = MILESTONE.path("census.tsv")
+CURATED = MILESTONE.path("census_curated.txt")
+NEW = MILESTONE.new
 GROUPS = {
     "INTEGRAL": ["byte", "short", "int", "bigint"],
     "FLOAT": ["float", "double"],
@@ -682,7 +721,9 @@ def pair_counts(scoped):
     return admitted, fused
 
 
-def summary(out):
+def summary(out, milestone=MILESTONE, bands=True):
+    """The counts of a census's rows. `bands` adds the decimal lines, which read today's
+    coverage table and so are left out of a closed milestone's summary."""
     registered = [r for r in out if not r[2].startswith("implicit")]
     lines = []
     sections = collections.Counter(r[2] for r in registered)
@@ -711,10 +752,11 @@ def summary(out):
     total, total_fused = sum(per_type.values()), sum(per_type_fused.values())
     lines.append(f"(entry, type) pairs: {total}, fused today {total_fused}")
     lines.append("pairs by type (fused today / admitted):")
-    for t in ORDER:
-        tag = "new" if t in NEW else "existing"
+    for t in milestone.types:
+        tag = "new" if t in milestone.new else "existing"
         lines.append(f"  {t:7s} {tag:8s} {per_type_fused.get(t, 0):4d} / {per_type.get(t, 0)}")
-    lines.extend(decimal_representation_lines(scoped))
+    if bands:
+        lines.extend(decimal_representation_lines(scoped))
     full = [r for r in scoped if r[9] == "done"]
     lines.append(f"entries fused for every admitted type: {len(full)}")
     some = [r for r in scoped if r[7]]
@@ -724,7 +766,7 @@ def summary(out):
 
 # ---- the cast matrix ----------------------------------------------------------------------
 
-CASTS_OUT = "sql/varka/plans/m8/casts.tsv"
+CASTS_OUT = MILESTONE.path("casts.tsv")
 INTEGRAL = ["byte", "short", "int", "bigint"]
 NUMERIC = INTEGRAL + ["float", "double", "dec"]
 WIDTH = {"byte": 8, "short": 16, "int": 32, "bigint": 64}
@@ -960,7 +1002,7 @@ def cast_rows(src, dst):
 # every legal cast between two forms of the thirteen types (each interval field range, three time
 # precisions, two decimals) and fails when the compiler's answers move from the file (VARKA-486).
 # casts.tsv's fused_today is derived from it, so a claim cannot drift from the compiler.
-CASTS_FUSED = "sql/varka/plans/m8/casts_fused.tsv"
+CASTS_FUSED = MILESTONE.path("casts_fused.tsv")
 FUSED_MODES = ["legacy", "ansi", "try"]
 
 # The pairs that fuse only inside another operator, never as a bare cast over a column, each with
@@ -1139,7 +1181,7 @@ def cast_errors(cov, probe):
 # The verdicts of Spark's cast suites run under Varka, per suite, form pair and mode, written by
 # the VarkaCastWithAnsiOffSuite, VarkaCastWithAnsiOnSuite and VarkaTryCastSuite subclasses
 # (VARKA-368): a second witness beside the matrix, over the forms Spark's own tests reach.
-CASTS_SUITES = "sql/varka/plans/m8/casts_suites.tsv"
+CASTS_SUITES = MILESTONE.path("casts_suites.tsv")
 
 
 def casts_suites(root=ROOT):
@@ -1251,9 +1293,9 @@ def cast_matrix():
     return out
 
 
-def cast_summary(rows):
+def cast_summary(rows, types=len(ORDER)):
     lines = []
-    lines.append(f"cast pairs over the 13 types: {len(ORDER) ** 2} ordered, {len(rows)} legal")
+    lines.append(f"cast pairs over the {types} types: {types**2} ordered, {len(rows)} legal")
     lg = sum(r[2] == "yes" for r in rows)
     an = sum(r[3] == "yes" for r in rows)
     lines.append(f"legal under LEGACY: {lg}, under ANSI and TRY: {an}")
@@ -1709,8 +1751,8 @@ def conformance_errors(root=ROOT):
     ['short (SmallInt) is a landed type with no VarkaSmallIntConformanceSuite and no owing row']
     """
     errors = []
-    if sorted(EXISTING + NEW) != sorted(ORDER):
-        errors.append(f"EXISTING and NEW are not the registry's census types {ORDER}")
+    if MILESTONE.types != ORDER or not set(MILESTONE.new) <= set(ORDER):
+        errors.append(f"milestone {CURRENT}'s types are not the census types {ORDER}")
     census = os.path.join(root, OUT)
     if os.path.exists(census):
         with open(census) as f:
@@ -1729,6 +1771,178 @@ def conformance_errors(root=ROOT):
             owner = CONFORMANCE_OWED[t]
             errors.append(f"{t} has {suite}: its VarkaTypes entry still says row {owner} owes it")
     return errors
+
+
+def closed_errors(root=ROOT, milestones=None):
+    """Each file of a closed milestone that is not as its close left it, by its sha256.
+
+    >>> import tempfile
+    >>> m = Milestone(7, ["int"], [], {"census.tsv": hashlib.sha256(b"a\\n").hexdigest()})
+    >>> with tempfile.TemporaryDirectory() as d:
+    ...     os.makedirs(os.path.join(d, "sql/varka/plans/m7"))
+    ...     missing = closed_errors(d, [m])
+    ...     for text in ("a\\n", "b\\n"):
+    ...         with open(os.path.join(d, m.path("census.tsv")), "w") as f:
+    ...             _ = f.write(text)
+    ...         print(closed_errors(d, [m]) == missing, len(closed_errors(d, [m])))
+    False 0
+    True 1
+    >>> missing[0].startswith("sql/varka/plans/m7/census.tsv is not as milestone 7's close left")
+    True
+    """
+    errors = []
+    for m in milestones or MILESTONES.values():
+        for name, want in (m.closed or {}).items():
+            path = os.path.join(root, m.path(name))
+            got = None
+            if os.path.exists(path):
+                with open(path, "rb") as f:
+                    got = hashlib.sha256(f.read()).hexdigest()
+            if got != want:
+                errors.append(
+                    f"{m.path(name)} is not as milestone {m.number}'s close left it; restore it"
+                    f" with: git checkout varka-m{m.number} -- {m.path(name)}"
+                )
+    return errors
+
+
+# The files that name the census and cast files by a fixed path: each must name the current
+# milestone's and no other's, so that a milestone's close moves them all or fails here. The Java
+# suites read the folder from VarkaCensusFiles.
+CENSUS_FILES_JAVA = (
+    "sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka"
+    "/VarkaCensusFiles.java"
+)
+READERS = (
+    ".github/workflows/varka-fuzz.yml",
+    "README.md",
+    "dev/varka_generated_merge.py",
+    "dev/varka_matrix_scope.py",
+    "dev/varka_new_lane.py",
+    "dev/varka_nightly.sh",
+    "dev/varka_precommit.sh",
+    "dev/varka_regen_generated.sh",
+    "dev/varka_regen_inputs.py",
+    "docs/sql-varka.md",
+    "sql/varka/.gitattributes",
+    "sql/varka/ADDING_AN_EXPRESSION.md",
+    "sql/varka/MAP.md",
+    CENSUS_FILES_JAVA,
+)
+READER_NAMES = re.compile(
+    r'plans(?:/|",\s*")m(\d+)(?:/|",\s*")(?:census|casts)|MILESTONE = "m(\d+)"'
+)
+
+
+def reader_errors(root=ROOT, current=CURRENT, readers=READERS):
+    """Each reader that names a milestone's census or cast files other than the current one's,
+    or names none. A line that names a closed milestone's file and says "milestone <n>" itself
+    is a record of that milestone and stays. The generated support table is not read: this
+    script writes it from the current milestone's paths and --check holds it to what it renders,
+    so a stale block must not stop the run that rewrites it.
+
+    >>> import tempfile
+    >>> with tempfile.TemporaryDirectory() as d:
+    ...     for name, text in (("a.sh", "x sql/varka/plans/m9/casts_suites.tsv"),
+    ...                        ("b.py", 'join(root, "plans", "m8", "casts_fused.tsv")'),
+    ...                        ("C.java", 'String MILESTONE = "m8";'), ("d.md", "no file"),
+    ...                        ("f.md", "milestone 8 closed on plans/m8/census.tsv\\nnow m9"),
+    ...                        ("g.md", SUPPORT_MARKS[0] + "plans/m8/casts.tsv\\n"
+    ...                         + SUPPORT_MARKS[1] + "plans/m9/casts.tsv")):
+    ...         with open(os.path.join(d, name), "w") as f:
+    ...             _ = f.write(text)
+    ...     names = ("a.sh", "b.py", "C.java", "d.md", "e.sh", "f.md", "g.md")
+    ...     for e in reader_errors(d, 9, names):
+    ...         print(e)
+    b.py names milestone 8's census files, and the census is milestone 9's
+    C.java names milestone 8's census files, and the census is milestone 9's
+    d.md is listed as a reader of the census files and names none
+    e.sh is listed as a reader of the census files and is missing
+    """
+    errors = []
+    for path in readers:
+        full = os.path.join(root, path)
+        if not os.path.exists(full):
+            errors.append(f"{path} is listed as a reader of the census files and is missing")
+            continue
+        named, wrong, generated = set(), set(), False
+        with open(full, encoding="utf-8") as f:
+            for line in f:
+                if line in SUPPORT_MARKS:
+                    generated = line == SUPPORT_MARKS[0]
+                if generated:
+                    continue
+                for a, b in READER_NAMES.findall(line):
+                    n = int(a or b)
+                    named.add(n)
+                    closed = n in MILESTONES and MILESTONES[n].closed is not None
+                    if n != current and not (closed and f"milestone {n}" in line):
+                        wrong.add(n)
+        if not named:
+            errors.append(f"{path} is listed as a reader of the census files and names none")
+        for n in sorted(wrong):
+            errors.append(
+                f"{path} names milestone {n}'s census files, and the census is milestone"
+                f" {current}'s"
+            )
+    return errors
+
+
+def closed_summary(m, root=ROOT):
+    """A closed milestone's summary, from its two committed tables alone.
+
+    >>> import tempfile
+    >>> m = Milestone(7, ["int", "date"], ["date"], {})
+    >>> census = [["year", "Year", "datetimeExpressions", "in", "", "date", "int", "date", "date",
+    ...            "done", "", "", ""],
+    ...           ["hex", "Hex", "mathExpressions", "out", "STRING"] + [""] * 8]
+    >>> casts = [["int", "int", "yes", "yes", "yes", "identity", "", "exhaustion", "", "332", ""]]
+    >>> with tempfile.TemporaryDirectory() as d:
+    ...     os.makedirs(os.path.join(d, "sql/varka/plans/m7"))
+    ...     tables = (("census.tsv", HEADER, census), ("casts.tsv", CAST_HEADER, casts))
+    ...     for name, head, rows in tables:
+    ...         with open(os.path.join(d, m.path(name)), "w") as f:
+    ...             _ = f.write(render_rows(head, rows))
+    ...     text = closed_summary(m, d).splitlines()
+    >>> [line for line in text if line.startswith(("in scope:", "  int ", "  date ", "cast p"))]
+    ['in scope: 1 entries (1 classes)', '  int     existing    0 / 0', \
+'  date    new         1 / 1', 'cast pairs over the 2 types: 4 ordered, 1 legal']
+    >>> any(line.startswith("decimal entries") for line in text)
+    False
+    """
+    rows = {}
+    for name in ("census.tsv", "casts.tsv"):
+        with open(os.path.join(root, m.path(name)), encoding="utf-8") as f:
+            rows[name] = [line.split("\t") for line in f.read().splitlines()[1:]]
+    return (
+        summary(rows["census.tsv"], m, bands=False)
+        + "\n"
+        + cast_summary(rows["casts.tsv"], len(m.types))
+    )
+
+
+def closed_main(args):
+    """--milestone for a milestone that is not the current one: its counts from its committed
+    files, or its files held to its close. Nothing is rendered: the registry, the coverage table
+    and the compiler have moved on since its close."""
+    m = MILESTONES.get(args.milestone)
+    if m is None or m.closed is None:
+        print(f"census: no closed milestone {args.milestone}", file=sys.stderr)
+        return 2
+    if args.check:
+        errors = closed_errors(milestones=[m])
+        for e in errors:
+            print("census: " + e, file=sys.stderr)
+        return 1 if errors else 0
+    if not args.summary:
+        print(
+            f"census: milestone {m.number} is closed and its files are not rewritten; --summary"
+            " prints its counts and --check holds its files to its close",
+            file=sys.stderr,
+        )
+        return 2
+    sys.stdout.write(closed_summary(m))
+    return 0
 
 
 def stale(files, committed):
@@ -1755,6 +1969,12 @@ def main():
     ap.add_argument("--check", action="store_true", help="fail if the committed file is stale")
     ap.add_argument("--summary", action="store_true", help="print the counts only")
     ap.add_argument("--self-test", action="store_true", help="run the doctests and stop")
+    ap.add_argument(
+        "--milestone",
+        type=int,
+        default=CURRENT,
+        help="a closed milestone, for its --summary or --check (default: the current one)",
+    )
     args = ap.parse_args()
     if args.self_test or args.check:
         import doctest
@@ -1762,6 +1982,8 @@ def main():
         failed, _ = doctest.testmod()
         if failed or args.self_test:
             return 1 if failed else 0
+    if args.milestone != CURRENT:
+        return closed_main(args)
     out, errors = build()
     # A census that read no registry or no curated row would agree with an empty committed file.
     if not any(r[3] == "in" for r in out):
@@ -1772,6 +1994,8 @@ def main():
     for w in suite_warnings:
         print("census: warning: " + w, file=sys.stderr)
     errors += conformance_errors()
+    errors += closed_errors()
+    errors += reader_errors()
     if errors:
         for e in errors:
             print("census: " + e, file=sys.stderr)

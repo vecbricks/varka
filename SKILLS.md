@@ -262,5 +262,6 @@ the pre-commit hook also checks. Groups below are in file order.
 * [The pre-commit hook refuses a census claim that `coverage.json` cannot show yet](sql/varka/skills/working-in-this-repo.md#the-pre-commit-hook-refuses-a-census-claim-that-coveragejson-cannot-show-yet)
 * [The quote check reads a plan section numbered 10.1x as a measurement](sql/varka/skills/working-in-this-repo.md#the-quote-check-reads-a-plan-section-numbered-101x-as-a-measurement)
 * [A green conclusion can hide a red step](sql/varka/skills/working-in-this-repo.md#a-green-conclusion-can-hide-a-red-step)
+* [The census is by milestone: a closed milestone's files are a record](sql/varka/skills/working-in-this-repo.md#the-census-is-by-milestone-a-closed-milestones-files-are-a-record)
 
 <!-- END generated contents -->
