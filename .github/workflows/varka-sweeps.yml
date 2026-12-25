@@ -42,8 +42,8 @@
 # either checks the same lowering.
 #
 # And every Saturday, by the owner's word of 29 November 2026 (VARKA-712): the same suites at
-# the defaults on the Arm runner, whose answers the option matrix's `isa=arm` platform checks
-# only for the pull requests it is dispatched for.
+# the defaults on the Arm runner. The option matrix's `isa=arm` platform runs them there only for
+# the pull requests it is dispatched for, and not the suites of dev/varka_matrix.sh's EXCLUDED.
 name: Varka sweeps
 
 on:
@@ -333,8 +333,8 @@ jobs:
   # aarch64 lowers two-lane masks, so nothing is refused for the host there
   # (VarkaKernelPlan.twoLaneMasksFallBack). The same shares as the job above, by the
   # committed weights (dev/varka_suite_shards.py --job), each over two JVMs. The option
-  # matrix's `isa=arm` platform runs these suites for each pull request it is dispatched
-  # for; this is master's run.
+  # matrix's `isa=arm` platform runs them for each pull request it is dispatched for, all but
+  # the suites of dev/varka_matrix.sh's EXCLUDED; this is master's run.
   arm:
     name: "On Arm: ${{ matrix.module }} ${{ matrix.part }}"
     needs: build
