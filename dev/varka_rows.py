@@ -42,7 +42,10 @@ table are listed in _coverage.json and a family made of row files alone comes af
 its title.
 """
 
+import contextlib
+import fcntl
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -63,6 +66,8 @@ HEADS = {"coverage": "_coverage.json", "bytes": "_bytes.json", "audit": "_audit.
 SUFFIX = {"coverage": ".json", "bytes": ".bytes.json", "audit": ".audit.json"}
 CONSTRUCTION = "_construction"
 ADMITTED = "_admitted"
+SHAPE = "construction: "
+TEMPORARY = ".rows-"
 REGEN = "dev/varka_regen_generated.sh --all"
 
 
@@ -95,6 +100,21 @@ def dump(value):
     return render_json(value) + "\n"
 
 
+@contextlib.contextmanager
+def lock(root):
+    """One process at a time over the records and the views of `root`: several test JVMs of one
+    checkout run this tool, and a listed record could be gone when it is read. The lock file is
+    outside the tree, so that git never sees it."""
+    where = hashlib.sha256(os.path.realpath(root).encode("utf-8")).hexdigest()[:16]
+    path = os.path.join(tempfile.gettempdir(), f"varka-rows-{os.getuid()}-{where}.lock")
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 class Disk:
     """The files under a root directory."""
 
@@ -109,12 +129,32 @@ class Disk:
             return f.read()
 
     def names(self, rel):
-        """Every file under `rel`, as paths relative to it, sorted."""
+        """Every file under `rel`, as paths relative to it, sorted, but for the temporary files
+        of a run that was killed."""
         top = os.path.join(self.root, rel)
         found = []
         for where, _, files in os.walk(top):
-            found += [os.path.relpath(os.path.join(where, f), top) for f in files]
+            kept = [f for f in files if not f.startswith(TEMPORARY)]
+            found += [os.path.relpath(os.path.join(where, f), top) for f in kept]
         return sorted(found)
+
+
+class Planned:
+    """The files of `tree` as they will be once `want` replaces the records of `kind`."""
+
+    def __init__(self, tree, kind, want):
+        self.tree, self.kind, self.want = tree, kind, want
+
+    def read(self, rel):
+        name = rel[len(ROWS) + 1 :]
+        if owned(self.kind, name):
+            return self.want.get(name)
+        return self.tree.read(rel)
+
+    def names(self, rel):
+        kept = [n for n in self.tree.names(ROWS) if not owned(self.kind, n)]
+        paths = [f"{ROWS}/{n}" for n in kept + list(self.want)]
+        return sorted(p[len(rel) + 1 :] for p in paths if p.startswith(rel + "/"))
 
 
 class Revision:
@@ -236,17 +276,20 @@ def split(kind, view, hand):
     doc = json.loads(view)
     out = {}
     if kind == "coverage":
-        families, last = [], {}
+        families, last, seen = [], {}, set()
         for e in doc["expressions"]:
             f, s = family_slug(e["family"]), slug(e["sql"])
             if not f:
                 sys.exit(f"rows: the family title {e['family']!r} has no letter or digit")
+            if e["sql"] in seen:
+                sys.exit(f"rows: the view holds the row {e['sql']!r} twice")
+            seen.add(e["sql"])
             record = dict(e)
             if (f, s) not in hand:
                 if e["family"] not in families:
                     families.append(e["family"])
-                record["after"] = last.get(f, "")
-                last[f] = e["sql"]
+                record["after"] = last.get(e["family"], "")
+                last[e["family"]] = e["sql"]
             out[f"{f}/{s}.json"] = dump(record)
         own = ("expressions", "catalyst_classes_admitted")
         head = {k: v for k, v in doc.items() if k not in own}
@@ -254,7 +297,6 @@ def split(kind, view, hand):
         out[HEADS[kind]] = dump(head)
         for name in doc["catalyst_classes_admitted"]:
             out[f"{ADMITTED}/{name}.json"] = dump({})
-        return out
     return out
 
 
@@ -263,6 +305,12 @@ def split_keyed(kind, view, family_of):
     slug, and a width-audit shape that is no row goes under CONSTRUCTION."""
     doc = json.loads(view)
     out = {}
+
+    def place(sql):
+        if sql not in family_of:
+            sys.exit(f"rows: {sql!r} has no coverage record; regenerate {VIEWS['coverage']} first")
+        return family_of[sql]
+
     if kind == "bytes":
         rows = {}
         for lanes, section in doc["lanes"].items():
@@ -271,10 +319,10 @@ def split_keyed(kind, view, family_of):
         for arm, by_lanes in doc.get("option_arm_rows", {}).items():
             for lanes, digests in by_lanes.items():
                 for sql, digest in digests.items():
-                    arms = rows[sql].setdefault("arms", {})
+                    arms = rows.setdefault(sql, {"sql": sql, "lanes": {}}).setdefault("arms", {})
                     arms.setdefault(arm, {})[lanes] = digest
         for sql, record in rows.items():
-            out[f"{family_of[sql]}/{slug(sql)}.bytes.json"] = dump(record)
+            out[f"{place(sql)}/{slug(sql)}.bytes.json"] = dump(record)
         head = {k: v for k, v in doc.items() if k != "option_arm_rows"}
         head["lanes"] = {
             n: {k: v for k, v in section.items() if k != "coverage"}
@@ -289,7 +337,7 @@ def split_keyed(kind, view, family_of):
         for shape, lines in by_shape.items():
             shapes.setdefault(shape, {"shape": shape, "widths": {}})["widths"][width] = lines
     for shape, record in shapes.items():
-        where = family_of.get(shape, CONSTRUCTION)
+        where = CONSTRUCTION if shape.startswith(SHAPE) else place(shape)
         out[f"{where}/{slug(shape)}.audit.json"] = dump(record)
     head = {k: v for k, v in doc.items() if k != "widths"}
     head["widths"] = list(doc["widths"])
@@ -329,8 +377,10 @@ def owned(kind, name):
         return False
     if where == CONSTRUCTION:
         return kind == "audit"
-    if base.endswith(SUFFIX["bytes"]) or base.endswith(SUFFIX["audit"]):
-        return base.endswith(SUFFIX[kind])
+    # The coverage record's suffix ends the other two kinds' names too, so they are asked first.
+    for other in ("bytes", "audit"):
+        if base.endswith(SUFFIX[other]):
+            return kind == other
     return kind == "coverage" and base.endswith(".json")
 
 
@@ -341,18 +391,68 @@ def write_if_changed(path, text):
             if f.read() == text:
                 return False
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".rows-")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=TEMPORARY)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
     return True
+
+
+def refuse_a_loss(kind, tree, want, view):
+    """Exits, before anything is written, unless the records `want` give `view` back."""
+    again = assemble(kind, Planned(tree, kind, want))
+    if again == view:
+        return
+    pairs = itertools.zip_longest(view.splitlines(), again.splitlines())
+    line, (old, new) = next((n, p) for n, p in enumerate(pairs, 1) if p[0] != p[1])
+    sys.exit(
+        f"rows: the records of {kind} would not give the view back. Line {line} is {old!r} and "
+        f"would be {new!r}. A family's rows stand together, and {VIEWS['coverage']} gives the "
+        "other two views their order: regenerate it first if the table changed."
+    )
+
+
+def move_with_coverage(root, want):
+    """Moves the other two kinds' records of each row whose family changed its directory."""
+    top = os.path.join(root, ROWS)
+    rows = [n[: -len(".json")].split("/") for n in want if not n.startswith("_")]
+    family = {row: where for where, row in rows}
+    for name in Disk(root).names(ROWS):
+        where, _, base = name.rpartition("/")
+        row = base.split(".")[0]
+        other = owned("bytes", name) or owned("audit", name)
+        if other and not where.startswith("_") and where and family.get(row, where) != where:
+            os.makedirs(os.path.join(top, family[row]), exist_ok=True)
+            os.replace(os.path.join(top, name), os.path.join(top, family[row], base))
+
+
+def sweep(root):
+    """Removes the temporary files that a killed run left. The caller holds the lock."""
+    for where, _, files in os.walk(os.path.join(root, ROWS)):
+        for f in files:
+            if f.startswith(TEMPORARY):
+                os.remove(os.path.join(where, f))
 
 
 def do_split(root, kind, source):
     """Writes the records of `kind` from the view in the file `source`, removes the records it
     no longer gives, and writes the views again."""
+    with lock(root):
+        return split_locked(root, kind, source)
+
+
+def split_locked(root, kind, source):
     with open(source, encoding="utf-8") as f:
-        want = expected(Disk(root), kind, f.read())
+        view = f.read()
+    want = expected(Disk(root), kind, view)
+    refuse_a_loss(kind, Disk(root), want, view)
+    sweep(root)
+    if kind == "coverage":
+        move_with_coverage(root, want)
     top = os.path.join(root, ROWS)
     changed = sum(write_if_changed(os.path.join(top, name), text) for name, text in want.items())
     gone = 0
@@ -361,13 +461,18 @@ def do_split(root, kind, source):
             os.remove(os.path.join(top, name))
             gone += 1
     print(f"rows: split {kind}: {changed} written, {gone} removed, {len(want)} in all")
-    views(root)
+    write_views(root)
     return 0
 
 
 def views(root=ROOT):
     """Writes each view the records give, where the file differs; returns the paths written.
     Every tool that reads a view calls this first, and so does the test JVM (VarkaRowFiles)."""
+    with lock(root):
+        return write_views(root)
+
+
+def write_views(root):
     tree = Disk(root)
     written = []
     for kind, rel in VIEWS.items():
@@ -390,7 +495,10 @@ def check(root):
     want = split("coverage", views["coverage"], hand)
     for kind in ("bytes", "audit"):
         if views[kind] is not None:
-            want.update(split_keyed(kind, views[kind], families))
+            try:
+                want.update(split_keyed(kind, views[kind], families))
+            except SystemExit as e:
+                return [str(e.code).removeprefix("rows: ")]
     for name in tree.names(ROWS):
         if name.endswith(".row"):
             if name[: -len(".row")] + ".json" not in want:
@@ -408,12 +516,79 @@ def check(root):
         skipped = set(doc.get("coverage_rows_skipped", []))
         for key, section in sections.items():
             have = set(section["coverage"] if kind == "bytes" else section)
-            have = {s for s in have if not s.startswith("construction: ")}
+            have = {s for s in have if not s.startswith(SHAPE)}
             for sql in sorted(rows - have - skipped)[:3]:
                 errors.append(f"{VIEWS[kind]} at {key} lacks the row {sql!r}; run {REGEN}")
             for sql in sorted(have - rows)[:3]:
                 errors.append(f"{VIEWS[kind]} at {key} holds {sql!r}, no row; run {REGEN}")
     return errors
+
+
+def test_splits(root, coverage, texts):
+    """What a split must keep or refuse, on the records of `self_test`; returns the failures."""
+    failures = []
+
+    def do(kind, text):
+        source = os.path.join(root, "source.json")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write(text)
+        try:
+            do_split(root, kind, source)
+        except SystemExit as e:
+            return str(e.code)
+        return ""
+
+    def views_are(want, what):
+        for kind, text in want.items():
+            if assemble(kind, Disk(root)) != text:
+                failures.append(f"{what}: the {kind} view changed")
+        failures.extend(f"{what}: {e}" for e in check(root))
+
+    def with_rows(*rows):
+        made = [{"sql": sql, "family": family, "note": ""} for sql, family in rows]
+        return dump({**coverage, "expressions": made})
+
+    do("coverage", texts["coverage"])
+    views_are(texts, "a second split of coverage")
+    renamed = texts["coverage"].replace("Integer arithmetic", "Sums")
+    do("coverage", renamed)
+    views_are({**texts, "coverage": renamed}, "a family renamed")
+    do("coverage", texts["coverage"])
+    views_are(texts, "a family named back")
+    left = os.path.join(root, ROWS, ADMITTED, TEMPORARY + "x")
+    open(left, "w").close()
+    views_are(texts, "a killed run's file")
+    do("audit", texts["audit"])
+    if os.path.exists(left):
+        failures.append("a killed run's file is not swept")
+    refused = {
+        "would not give the view back": ("coverage", with_rows(("a", "F"), ("b", "G"), ("c", "F"))),
+        "holds the row 'a' twice": ("coverage", with_rows(("a", "F"), ("a", "F"))),
+        "'new' has no coverage record": ("audit", texts["audit"].replace("abs(i)", "new")),
+        "'newer' has no coverage record": ("bytes", texts["bytes"].replace("abs(i)", "newer")),
+    }
+    for message, (kind, text) in refused.items():
+        said = do(kind, text)
+        if message not in said:
+            failures.append(f"a split does not say {message!r} but {said!r}")
+        views_are(texts, f"after the refusal {message!r}")
+    with tempfile.TemporaryDirectory() as other:
+        os.makedirs(os.path.join(other, "sql/varka"))
+        rows = (
+            ("z", "Casts (int)"),
+            ("a", "Casts (int)"),
+            ("y", "Casts, int"),
+            ("b", "Casts, int"),
+        )
+        source = os.path.join(other, VIEWS["coverage"])
+        with open(source, "w", encoding="utf-8") as f:
+            f.write(with_rows(*rows))
+        do_split(other, "coverage", source)
+        if assemble("coverage", Disk(other)) != with_rows(*rows):
+            failures.append("two titles of one directory lose their rows' order")
+    for failure in failures:
+        print(f"self-test: {failure}")
+    return len(failures)
 
 
 def self_test():
@@ -461,6 +636,7 @@ def self_test():
         if check(root):
             print(f"self-test: a fresh split fails the check: {check(root)}")
             failed += 1
+        failed += test_splits(root, coverage, texts)
         # A row added as a file comes after its family's rows, whatever its slug.
         family = os.path.join(root, ROWS, "integer-arithmetic")
         added = {"sql": "+i", "family": "Integer arithmetic", "note": ""}

@@ -36,6 +36,12 @@ import java.util.List;
  */
 public final class VarkaRowFiles {
 
+  /**
+   * The tool takes seconds. It can wait for another test JVM's run on the same checkout, and must
+   * end before the watchdog ends the whole JVM.
+   */
+  private static final long BUDGET_SECONDS = 180;
+
   private static boolean assembled;
 
   private VarkaRowFiles() {
@@ -89,23 +95,18 @@ public final class VarkaRowFiles {
     var command = new ArrayList<String>(List.of("python3", "dev/varka_rows.py"));
     command.addAll(List.of(args));
     String shown = String.join(" ", command);
+    var printed = new StringBuilder();
     try {
-      Process process = new ProcessBuilder(command)
-          .directory(new File(home))
-          .redirectErrorStream(true)
-          .start();
-      String printed = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-      int status = process.waitFor();
-      if (status != 0) {
+      var builder = new ProcessBuilder(command).directory(new File(home));
+      var ended = VarkaChildProcess.run(shown, builder, BUDGET_SECONDS,
+          line -> printed.append(line).append('\n'));
+      if (ended.exitValue() != 0) {
         throw new IllegalStateException(
-            shown + " exited " + status + " in " + home + ":\n" + printed);
+            shown + " exited " + ended.exitValue() + " in " + home + ":\n" + printed);
       }
-      return printed;
+      return printed.toString();
     } catch (IOException e) {
       throw new UncheckedIOException("cannot run " + shown + " in " + home, e);
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException("interrupted while running " + shown, e);
     }
   }
 }
