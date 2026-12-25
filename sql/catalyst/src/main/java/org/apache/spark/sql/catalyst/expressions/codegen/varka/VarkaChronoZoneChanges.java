@@ -284,7 +284,7 @@ public final class VarkaChronoZoneChanges {
 
   private static void requireFits(long count, int steps) {
     if (count > steps) {
-      throw new IllegalArgumentException(
+      throw VarkaErrors.illegalArgument(
           "a range of " + count + " changes does not fit " + steps + " steps");
     }
   }
@@ -364,7 +364,7 @@ public final class VarkaChronoZoneChanges {
   public void toInstantArgs(
       Rule rule, long least, long greatest, int steps, long[] args, int first) {
     if (!insideClamp(least, greatest)) {
-      throw new IllegalArgumentException("a local range within 36 hours of an end of a long");
+      throw VarkaErrors.illegalArgument("a local range within 36 hours of an end of a long");
     }
     long count = localChangesBetween(least, greatest);
     requireFits(count, steps);
