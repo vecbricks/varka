@@ -9,8 +9,8 @@ the `java.time` facts in the source of OpenJDK 25 (`jdk-25-ga`). No JVM was run 
 kernels and that every design is checked there first (`VARKA-679.md` 4.0b). Parts a to c port the
 library's merged `ZoneData` and `Zones` (its parts L3 to L5) in place of writing them, with the
 unit changed from seconds to microseconds, and start when L5 has merged. Part d is Varka's own, as
-planned. Sections 2.4 and 11 are amended with it, and the sheets of parts a to c are rewritten to
-a port, against the merged files, in the pull request of part a. Until then sections 4.1 to 4.9
+planned. Sections 2.4 and 11 are amended with it, and the sheet of each of parts a to c is rewritten
+to a port, against the merged files, in that part's own pull request: 5.1 is. Sections 4.1 to 4.9
 stay the record of the design, which `VARKA-679.md` 4.2 restates for the library.*
 
 ## 1. What this row is
@@ -465,9 +465,8 @@ second half, which the check does not run.
 C4 runs before C5 on purpose: `offsetSecondsAt` is a binary search and a division that throw
 for no data, so it is safe on a block that C5 would refuse, and a set of rules that
 `java.time` reads in another year then fails with the text that says so. C5 is what the
-reduction by cycles of 4.2 rests on. No made-up rules known to this plan pass C4 and fail C5;
-its failure arm is reached by no test, only by part a's planted fault "C4 removed", and the
-pull request says so beside the JaCoCo line.
+reduction by cycles of 4.2 rests on. The library found made-up rules that pass C4 and fail C5, a
+change at 24:00 of 31 December: test 9 of part a holds them.
 
 `stored` is the count of stored changes and `ruleChanges` the head plus the block.
 `compared` counts the lookups of C4 and C7. `closestWindowsSeconds` is the least `loOf(r + 1) -
@@ -689,12 +688,13 @@ the count; `dev/varka_msg_check.py pr` fails at the cap).
 
 | part | title | needs | gives | lines |
 | :--- | :--- | :--- | :--- | ---: |
-| a | `[VARKA-678] Lay a zone's changes out as sorted arrays, checked against java.time` | nothing | `VarkaChronoZoneChanges` with the instant line and checks C1 to C5; the fixtures | 880 |
+| a | `[VARKA-678] Lay a zone's changes out as sorted arrays, checked against java.time` | nothing | `VarkaChronoZoneChanges` with the instant line and checks C1 to C5; the fixtures | 950 |
+| a2 | `[VARKA-678] Hold with made-up rules what the zone layout refuses` | a | tests 9, 10, 11, 13 and 14 of 5.1 | 220 |
 | b | `[VARKA-678] Add the local time line and the three rules to a zone's changes` | a | the local line, C6 and C7, the whole-minute instants, the table's inputs and `memo` | 800 |
 | c | `[VARKA-678] Keep one entry for each set of zone rules in a JVM, and measure it` | b | `VarkaChronoZones`, the benchmark and its results | 480 |
 | d | `[VARKA-678] Serve Varka's zone data from the JVM's own rules` | b, c, and row 682's part c | `VarkaChronoZone`, `PROVIDER`; the row's Outcome | 400 |
 
-The parts are built in the order a, b, c, d, each after the one before has merged; no two are
+The parts are built in the order a, a2, b, c, d, each after the one before has merged; no two are
 built side by side. Parts a and b both edit `VarkaChronoZoneChanges.java`, part c's benchmark
 reads part b's methods, and part d calls part c's cache. Part d also waits for row 682's part
 c. Part d is the part that row 657 and every row after it reads.
@@ -744,6 +744,27 @@ package-private view of 4.2.
 
 Branch `varka-678a-zone-changes`.
 
+**A port.** Written on 26 December 2026 against `vechrono`'s `origin/main` at `493d04a`. Taken: the
+instant line of `ZoneData`, its `Builder` and `Check`; the tests' inputs. No Varka file imports the
+library: the oracle is `java.time`. This sheet binds where it and 4.1 to 4.4 differ.
+
+| | the library | here, and why |
+| :--- | :--- | :--- |
+| unit | seconds | microseconds, a kernel's unit. `at`, `CYCLE_MICROS` and what `toLocalArgs` writes are in them; `offsetSecondsAt` floors nothing, since a change is on a whole second |
+| ends | tests stop where `LocalDateTime` does | every long is an instant of `java.time`, so the tests take all of them |
+| `tooFar()` | served, as `farChange()` | refused by C1, as is a cycle whose end, or whose next change, passes the greatest long. So each product and sum of the build is exact, C4's points included |
+| `java.time threw` | reached by a cycle past the year 999999999 | C1 is met first; a yearly rule of 29 February reaches it |
+| nullness | none | `@Nullable` (`javax.annotation`), the one import not of the JDK: `dev/varka_errorprone.sh` checks each new class |
+| the local line, the tables, `closestWindowsSeconds`, `MAX_OFFSET_MICROS` | there | part b |
+
+What the library learned after this sheet was first written, and 4.3 and 4.4 lack: `toLocalArgs`
+compares `steps` with the count before its cap at `MANY` (test 12); C3 covers the stored changes too
+and reads `a change's offset before is not the offset in force at <instant>`; two changes at one
+instant are out of order; a change at a year's first second, by a rule and by the last stored change
+(`newYearRules()`, `storedToNewYear()`: part a2 adds them to `withMadeUp()`); a refused entry still
+answers lookups, so each sweep asserts `served()`. Its hard zones (`zones.txt`) are all in `sets()`
+but a fixed offset, which test 10 has: no list is copied.
+
 **B0, the premises.** Each prints what its comment says.
 
     ls $V/VarkaChronoZoneChanges.java $T/VarkaChronoZoneFixtures.java $T/VarkaChronoZoneChangesSuite.java 2>/dev/null | wc -l   # 0
@@ -757,9 +778,9 @@ Branch `varka-678a-zone-changes`.
 1. `$V/VarkaChronoZoneChanges.java`, new: the constants, the fields and the three runs of 4.1;
    `build`, `served()`, `check()`, `fixed()`, `size()` (`n`), `bytes()`; the package-private view of
    4.2 (no modifier), without `loOf` and `hiOf`; the three methods of 4.3; the `Check` record and C1
-   to C5 of 4.4, in that order, with `closestWindowsSeconds` set to `Long.MAX_VALUE` and `gaps` and
+   to C5 of 4.4, in that order, with no `closestWindowsSeconds`, which is part b's, and `gaps` and
    `overlaps` counted from the offsets. The imports are of `java.time`, `java.time.zone` and
-   `java.util`, each class by name; no Spark class, no Varka class, no stream and no lambda outside
+   `java.util` by name, and `Nullable`; no Spark class, no Varka class, no stream, no lambda outside
    `build`.
 2. `$T/VarkaChronoZoneFixtures.java`, new, a final class of static helpers:
    - `record RuleSet(int index, String id, ZoneRules rules, List<String> ids)`, and `static
@@ -818,9 +839,9 @@ Branch `varka-678a-zone-changes`.
      `body` over `sets.parallelStream()`, each with its own list of failure lines, and fails
      with the first ten lines and the seed if any list is not empty. A failure line names the
      set's id, the instant and both answers.
-3. `$T/VarkaChronoZoneChangesSuite.java`, new: the eleven tests below.
-4. `sql/varka/plans/m9/PLAN.md`, row 678's status, as 5.5 has it for part a. If the row
-   still reads `**Filed**`, the plan's own pull request has not merged: stop.
+3. `$T/VarkaChronoZoneChangesSuite.java`, new: the tests below that the cut line leaves here.
+4. `sql/varka/plans/m9/rows/678.md`, the row's status, as 5.5 has it for part a. The lead adds the
+   pull request numbers at the merges.
 
 **Tests.** `VarkaChronoZoneChangesSuite`, JUnit 5, Java, catalyst, `@VarkaSuite`, each `@Test`
 with its sentence as a `@DisplayName`. The oracle of each is `java.time`. "Each set" is
@@ -833,27 +854,29 @@ with its sentence as a `@DisplayName`. The oracle of each is `java.time`. "Each 
 | 3 | the offset in the far past and at both ends of a long is java.time's | each set; `Long.MIN_VALUE`, `Long.MIN_VALUE + 1`, -62135596800000000 (0001-01-01), -12219292800000000 (1582-10-15), `atOf(0) - 1` where `size() > 0`, 253402300799999999 and 253402300800000000 (the year 9999's end), `Long.MAX_VALUE - MAX_OFFSET_MICROS`, `Long.MAX_VALUE` | the same | an overflow in the reduction by cycles; an offset before the first change taken from the first change's other side |
 | 4 | a rule change 1, 2, 10, 100 and 700 cycles on, and in the last cycle of a long, is java.time's | each set with `block() > 0`; each block change `r`; `x = atOf(r) + k * CYCLE_MICROS` for `k` of 1, 2, 10, 100, 700 and `(Long.MAX_VALUE - atOf(r)) / CYCLE_MICROS`: the instants `x - 1` and `x` | the same; and at least one set of `sets()` has `block() > 0` | a cycle that is a day short; an image indexed into the wrong year of the block |
 | 5 | 25000 random instants a set, by seed, are java.time's | each set; 20000 uniform over the set's domain, then 5000 from `random.nextLong()`, every long | the same | a stretch between changes that the edges do not reach |
-| 6 | every second for two hours either side of each change from 2026 to 2040 | each set; each change `r` below `size()` with `1767225600000000 <= atOf(r) < 2240611200000000` (2026-01-01 to 2041-01-01); `atOf(r) + s * 1000000` for `s` from -7200 to 7200 | the same; and among `sets()` at least one set with such a change has `block() > 0` and at least one has `block() == 0` (a stored change in the future) | a zone whose change in the future comes from a rule in one JDK and from the stored list in the next |
+| 6 | every second for two hours either side of each change from 2026 to 2040 | `sets()`; each change `r` below `size()` with `1767225600000000 <= atOf(r) < 2240611200000000` (2026-01-01 to 2041-01-01); `atOf(r) + s * 1000000` for `s` from -7200 to 7200 | the same; and at least one such change is of a set with `block() > 0` (that a set has a stored change in the future is a fact of one JDK's data, so it is not asserted) | a zone whose change in the future comes from a rule in one JDK and from the stored list in the next |
 | 7 | `changes` counts a change at `greatest` and not one at `least` | each set; 200 pairs `(least, greatest)`, each end uniform over the set's domain, in the order drawn; for each of 20 random changes, with `t = atOf(r)`, the pairs `(t, t)`, `(t - 1, t)`, `(t, t + 1)`, `(t + 1, t)`; and `(Long.MIN_VALUE, Long.MAX_VALUE)` | 0 when `greatest <= least`; else the length of a walk of `nextTransition` from `least` to `greatest`, stopped at 4096 | an end of the range off by one, which is a step the kernel lacks or one too many |
 | 8 | `toLocalArgs` writes the base, the steps in order and the padding, and a scalar step loop over them is java.time's local time | each set; for each of 20 random changes and each `k` of 0, 1, 2 and 8, the range of `k` changes at `r`, into a `new long[23]` filled with -1, with `first = 3` and `steps = 8` (the program is indexes 3 to 19); and, for each of those 20 changes, the inverted pair `(atOf(r) + 5, atOf(r) - 5)` with the same array, `first` and `steps` | `args[3]` is `javaOffset(least) * 1000000`; for `x` of `least`, `greatest` and, for each change of the range, `at - 1`, `at`, `at + 1`: `x + args[3] + sum over i of (x >= args[4 + 2 * i] ? args[5 + 2 * i] : 0)` equals `x + javaOffset(x) * 1000000`; steps `k` to 7 are `Long.MAX_VALUE`, 0; indexes 0 to 2 and 20 to 22 are still -1; for `k >= 1` the same call with `steps = k - 1` throws `IllegalArgumentException`; and for the inverted pair nothing throws, `args[3]` is `javaOffset(least) * 1000000`, all 8 steps are `Long.MAX_VALUE`, 0, and indexes 0 to 2 and 20 to 22 are still -1 | a difference written as the new offset; a step left from the batch before; a write outside the program |
-| 9 | made-up rules that the layout cannot hold are not served, each with its reason | `outOfYear()`, `outOfOrder()`, `brokenChain()`, `tooFar()` | for `outOfYear()` first the premise: `rules.getOffset(Instant.parse("2001-01-01T00:00:00Z"))` is -01:00, though the rule's change at that instant goes to +00:00; then, for each, `build` throws nothing, `served()` is false and the failure starts with, in order: `java.time differs at instant`, `changes out of order`, `a rule's offset before is not the offset in force`, `a change outside a long of microseconds` | a check that passes everything; a build that throws inside a compile |
+| 9 | made-up rules that the layout cannot hold are not served, each with its reason | `outOfYear()`, `outOfOrder()`, `brokenChain()`, `tooFar()`; and the library's `repeatedChange()`, `gapAtTheEndOfTheYear()` and two changes at one instant, and `leapDayRule()` | for `outOfYear()` first the premise: `rules.getOffset(Instant.parse("2001-01-01T00:00:00Z"))` is -01:00, though the rule's change at that instant goes to +00:00; then, for each, `build` throws nothing, `served()` is false and the failure starts with, in order: `java.time differs at instant`, `changes out of order`, `a change's offset before is not the offset in force`, `a change outside a long of microseconds`; and the third again, `a rule change outside its cycle at`, the second again, `java.time threw DateTimeException` | a check that passes everything; a build that throws inside a compile |
 | 10 | a zone with no change is not fixed unless java.time says so | `standardOnly()`; `rulesOnly()`; `ZoneOffset.ofHoursMinutes(5, 30).getRules()`. The five instants: `Long.MIN_VALUE`, 0, 1751328000000000 (2025-07-01), 1893456000000000 (2030-01-01), `Long.MAX_VALUE` | `standardOnly()`: `fixed()` false, `size()` 0, served, `offsetSecondsAt` 7200 at the five instants. `rulesOnly()`: first the premise, `rules.getOffset(Instant.parse("2030-07-01T00:00:00Z")).getTotalSeconds()` is 20700, the base offset, though a rule would have changed it; then `fixed()` false, `size()` 0, `block()` 0, served, 20700 at the five instants. The offset: `fixed()` true, `size()` 0, `check().failure()` null, `changes(Long.MIN_VALUE, Long.MAX_VALUE)` 0, and `toLocalArgs(0, 1, 2, new long[5], 0)` writes 19800000000, `Long.MAX_VALUE`, 0, `Long.MAX_VALUE`, 0 | a zone with one offset that declines; rules read where `java.time` does not read them |
-| 11 | 400 years are 146097 days, a whole number of weeks, and the made-up zone holds one cycle | - | `CYCLE_MICROS == 146097L * 86400 * 1000000`; `146097 % 7 == 0`; `LocalDate.of(2400, 1, 1).toEpochDay() - LocalDate.of(2000, 1, 1).toEpochDay() == 146097`; the entry of `threeRules()` has `size()` 1201 and `bytes()` 14416 | a block of 399 or 401 years |
+| 11 | 400 years are 146097 days, a whole number of weeks, and the made-up zone holds one cycle | - | `CYCLE_MICROS == 146097L * 86400 * 1000000`; `146097 % 7 == 0`; `LocalDate.of(2400, 1, 1).toEpochDay() - LocalDate.of(2000, 1, 1).toEpochDay() == 146097`; the entry of `threeRules()` has `size()` 1201 and `bytes()` 14416, and that of `storedToNewYear()` `size()` 802 | a block of 399 or 401 years |
+| 12 | `toLocalArgs` refuses more changes than `MANY` | `threeRules()`, the range `(0, Long.MAX_VALUE)`, `steps = MANY` | `changes` is `MANY`; `toLocalArgs` throws `IllegalArgumentException` | changes dropped in silence by the capped count |
+| 13 | the check counts the gaps, the overlaps and the lookups | `threeRules()`, `repeatedChange()` | 1 stored, 1200 by rule, 800 gaps, 401 overlaps, 3206 lookups; 400 gaps and 401 overlaps, a change to the offset in force being neither | a check that compares fewer points than it says |
+| 14 | rules whose cycle passes the end of a long are not served | `threeRules()` with the stored change in the year 294000, 293846, 293845 and -1000 | the first two fail with C1's text; the others are served, and equal `java.time` at `Long.MAX_VALUE` | a change that wraps to the far past; a signed division in `rank` |
 
 **Commands**, in order, with what each prints.
 
     flock "$VARKA_HEAVY_LOCK" build/sbt -batch 'catalyst/testOnly *VarkaChronoZoneChangesSuite'
-        # Passed: Total 11, Failed 0, Errors 0, Passed 11; and one line that starts "checked: "
+        # Passed: Total 9, Failed 0, Errors 0, Passed 9; and one line that starts "checked: "
     git diff --exit-code -- sql/varka/coverage.json sql/varka/emitted_bytes.json sql/varka/width_audit.json sql/varka/operator_census.json sql/varka/types.tsv
         # exits 0: no generated file moves
     dev/varka_precommit.sh                                                                     # exits 0
-    python3 dev/varka_push_check.py                                                            # exits 0, a size near 880
+    python3 dev/varka_push_check.py                                                            # exits 0, a size near 950
 
 Then JaCoCo over the class, with the commands of 6.3: every method of
 `VarkaChronoZoneChanges.java` entered, and each branch missed named in the pull request with
-its reason (test 9 reaches the failures of C1 to C4; C5's is reached only by a planted fault,
-4.4; the `DateTimeException` arm by nothing, since no made-up rules known here make
-`java.time` throw).
+its reason (part a2's tests reach the failures of C1 to C5 and the `DateTimeException` arm; only `a
+cycle that does not end as it starts` is reached by nothing, since C3 refuses such rules first).
 
 **Planted faults**, each planted after the commit, run, and reverted; the pull request lists
 each with the test that failed.
@@ -865,18 +888,18 @@ each with the test that failed.
 | C4 removed | test 9: `outOfYear()` fails with C5's text, not C4's |
 | `toLocalArgs` writes no padding | test 8 |
 | `toLocalArgs` writes the offset after as `delta` | test 8 |
+| `changes` counts a change at `least` | test 7 |
+| `toLocalArgs` reads the capped count | test 12 |
 
-**The cut line.** If, with everything above written, `python3 dev/varka_push_check.py`
-counts more than 900 lines, part a becomes two pull requests, and nothing else changes:
+**The cut line,** taken on 26 December 2026: with everything above written the count passes 900
+lines, so part a is two pull requests:
 
 - *Part a* keeps the class, the fixtures `sets()`, `withMadeUp()`, `threeRules()`,
-  `standardOnly()` and the helpers, and tests 1 to 8. Its command prints `Passed: Total 8`.
-  Of its planted faults it keeps the second, the fourth and the fifth, and `146_096L`, which
-  then fails test 4 alone.
+  `standardOnly()` and the helpers, and tests 1 to 8 and 12. It leaves the fault "C4 removed" to a2.
 - *Part a2*, `[VARKA-678] Hold with made-up rules what the zone layout refuses`, branch
   `varka-678a2-made-up-rules`, before part b: the fixtures `outOfYear()`, `outOfOrder()`,
-  `brokenChain()`, `tooFar()` and `rulesOnly()`, and tests 9, 10 and 11, added to the same
-  suite, which then prints `Passed: Total 11`; the planted fault "C4 removed"; about 200
+  `brokenChain()`, `tooFar()` and `rulesOnly()` and the library's others, and tests 9, 10, 11, 13
+  and 14, added to the same suite, which then prints `Passed: Total 14`; the fault "C4 removed"; 220
   lines. Its B0 is part b's first line and `grep -c 'static ZoneRules outOfYear()'
   $T/VarkaChronoZoneFixtures.java` printing 0. Row 678's status then names it as 5.5 says.
 
@@ -964,7 +987,7 @@ whole second within 18 hours; *gap's end* is, with `t = rules.getTransition(ldt)
 **Commands.**
 
     flock "$VARKA_HEAVY_LOCK" build/sbt -batch 'catalyst/testOnly *VarkaChronoZoneLocalSuite *VarkaChronoZoneChangesSuite'
-        # Passed: Total 22, Failed 0, Errors 0, Passed 22
+        # Passed: Total 25, Failed 0, Errors 0, Passed 25
     git diff --exit-code -- sql/varka/coverage.json sql/varka/emitted_bytes.json sql/varka/width_audit.json sql/varka/operator_census.json sql/varka/types.tsv
     dev/varka_precommit.sh                                                                     # exits 0
     python3 dev/varka_push_check.py                                                            # exits 0, a size near 800
@@ -1132,7 +1155,7 @@ stop: the order of the rows is not the one this plan was written for.
 wires `VarkaChronoZone.PROVIDER` in (`VARKA-657-PARTS.md` 4.2 and 5.2). No logging. No arm for a
 record that `Zoned` does not permit yet.
 
-### 5.5 The row's status in `m9/PLAN.md`, part by part
+### 5.5 The row's status in `m9/rows/678.md`, part by part
 
 The plan's own pull request leaves row 678 opening with ``**Planned** (`VARKA-678.md`, 27
 November 2026: four parts, `` (11.1, edit 1). Each part replaces the text from `**Planned**`
@@ -1160,7 +1183,7 @@ for CI's JDK and its time-zone data, and test 1 of part a prints which.
 
 | suite | what it holds | the failure only it catches |
 | :--- | :--- | :--- |
-| `VarkaChronoZoneChangesSuite` (part a, 11 tests) | every set of rules of the JVM builds and passes its check; the offset at every change held, in the far past, at both ends of a long, cycles into the future, at random instants and around the changes of 2026 to 2040; `changes` and `toLocalArgs`; made-up rules that must not be served | a zone whose data differs from `java.time` on the instant line |
+| `VarkaChronoZoneChangesSuite` (parts a and a2, 14 tests) | every set of rules of the JVM builds and passes its check; the offset at every change held, in the far past, at both ends of a long, cycles into the future, at random instants and around the changes of 2026 to 2040; `changes` and `toLocalArgs`; made-up rules that must not be served | a zone whose data differs from `java.time` on the instant line |
 | `VarkaChronoZoneLocalSuite` (part b, 11 tests) | each window against `java.time`; the three rules at the edges of every window, far away, at random and at the clamp; `localChanges`, `toInstantArgs`; the whole-minute instants; the table's inputs; `memo` | a local time resolved by another rule than Spark's row path takes |
 | `VarkaChronoZonesSuite` (part c, 7 tests) | one entry for each set of rules, under 16 threads too; fixed zones not kept; a failed entry kept; nothing serializes; the sizes; no allocation on the methods a batch calls | two entries of one zone; a cache that grows with the offsets a query names |
 | `VarkaChronoZoneSuite` (part d, 8 tests) | every id, short id and spelling served as Spark resolves it; the production data against the reference, long for long | a zone Spark accepts and Varka declines; production data that differs from what the kernels were tested with |
@@ -1186,7 +1209,7 @@ read" holds that a program resolves its zone on the executor.
 - **Registry suites:** none applies. The row adds no IR record, so the registries of
   `m8/VARKA-489.md`'s recipe do not meet it.
 - **Mutation:** the family's mutation run (`VARKA-657.md` section 5) is over the programs'
-  `fill`. Here the planted faults of each part stand in for it: 5 in part a, 6 in part b, 4 in
+  `fill`. Here the planted faults of each part stand in for it: 7 in part a, 6 in part b, 4 in
   part c, 4 in part d, each with the test it fails.
 
 ### 6.3 Coverage
