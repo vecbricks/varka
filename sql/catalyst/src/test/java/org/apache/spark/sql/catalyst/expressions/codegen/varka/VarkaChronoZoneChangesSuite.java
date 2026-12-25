@@ -18,7 +18,9 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.zone.ZoneRules;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -27,7 +29,9 @@ import java.util.SplittableRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -48,6 +52,7 @@ public final class VarkaChronoZoneChangesSuite {
   private static final long YEAR_2500 = 16_725_225_600L * MICROS;
   private static final long TEN_YEARS = 315_360_000L * MICROS;
 
+  /** The set's own draws, the same in any order of the parallel walk. */
   private static SplittableRandom random(RuleSet set) {
     return new SplittableRandom(VarkaChronoZoneFixtures.seed() + set.index());
   }
@@ -66,6 +71,7 @@ public final class VarkaChronoZoneChangesSuite {
     return data;
   }
 
+  /** Adds a line to {@code wrong} if the entry's offset is not java.time's. */
   private static void compare(
       RuleSet set, VarkaChronoZoneChanges data, long instant, List<String> wrong) {
     int expected = VarkaChronoZoneFixtures.javaOffset(set.rules(), instant);
@@ -234,6 +240,7 @@ public final class VarkaChronoZoneChangesSuite {
     });
   }
 
+  /** The local time of {@code x} by the arguments, as a kernel works it out. */
   private static long local(long[] args, int first, int steps, long x) {
     long local = x + args[first];
     for (int i = 0; i < steps; i++) {
@@ -304,5 +311,135 @@ public final class VarkaChronoZoneChangesSuite {
     assertEquals(many, data.changes(0, Long.MAX_VALUE));
     assertThrows(IllegalArgumentException.class,
         () -> data.toLocalArgs(0, Long.MAX_VALUE, many, new long[1 + 2 * many], 0));
+  }
+
+  @Test
+  @DisplayName("the check counts the gaps, the overlaps and the lookups")
+  void theCheckCounts() {
+    // One stored change, none left of its year, and 400 years of three: two gaps and an overlap.
+    VarkaChronoZoneChanges.Check check =
+        VarkaChronoZoneChanges.build(VarkaChronoZoneFixtures.threeRules()).check();
+    assertEquals(new VarkaChronoZoneChanges.Check(
+        1, 1200, 800, 401, 2 * (1201 + 1 + 401), null), check);
+
+    // A change to the offset already in force is neither, and only a refused entry has one.
+    VarkaChronoZoneChanges.Check repeated =
+        VarkaChronoZoneChanges.build(VarkaChronoZoneFixtures.repeatedChange()).check();
+    assertEquals(400, repeated.gaps());
+    assertEquals(401, repeated.overlaps());
+  }
+
+  /** The build throws nothing, and gives {@code reason} for not serving the rules. */
+  private static void assertRefused(ZoneRules rules, String reason) {
+    var data = VarkaChronoZoneChanges.build(rules);
+    assertFalse(data.served(), reason);
+    assertTrue(data.check().failure().startsWith(reason), data.check().failure());
+  }
+
+  @Test
+  @DisplayName("rules that the layout cannot hold are not served, each with its reason")
+  void refusesWhatItCannotHold() {
+    // The premise: java.time reads this instant in the year before, so not the rule's change.
+    assertEquals(-3600, VarkaChronoZoneFixtures.javaOffset(VarkaChronoZoneFixtures.outOfYear(),
+        Instant.parse("2001-01-01T00:00:00Z").getEpochSecond() * MICROS));
+    assertRefused(VarkaChronoZoneFixtures.outOfYear(), "java.time differs at instant");
+    assertRefused(VarkaChronoZoneFixtures.outOfOrder(), "changes out of order");
+    assertRefused(VarkaChronoZoneFixtures.twiceAtOnce(), "changes out of order");
+    String chain = "a change's offset before is not the offset in force";
+    assertRefused(VarkaChronoZoneFixtures.brokenChain(), chain);
+    assertRefused(VarkaChronoZoneFixtures.repeatedChange(), chain);
+    assertRefused(VarkaChronoZoneFixtures.gapAtTheEndOfTheYear(),
+        "a rule change outside its cycle at");
+    assertRefused(VarkaChronoZoneFixtures.leapDayRule(), "java.time threw DateTimeException");
+    assertEquals("rules", assertThrows(NullPointerException.class,
+        () -> VarkaChronoZoneChanges.build(null)).getMessage());
+  }
+
+  @Test
+  @DisplayName("rules whose changes or first cycle pass the end of a long are not served")
+  void refusesWhatALongCannotHold() {
+    String reason = "a change outside a long of microseconds";
+    assertRefused(VarkaChronoZoneFixtures.tooFar(), reason);
+    assertRefused(VarkaChronoZoneFixtures.threeRulesAfter(294_000), reason);
+    // The greatest long is in January of 294247. The cycle of the first rules ends as that year
+    // starts, and the change after it, which the build compares too, is past the long.
+    assertRefused(VarkaChronoZoneFixtures.threeRulesAfter(293_846), reason);
+    // A year earlier all fit. After the rules of year -1000 the greatest long is more than 2^63
+    // microseconds past the cycle.
+    for (int year : new int[] {293_845, -1000}) {
+      ZoneRules rules = VarkaChronoZoneFixtures.threeRulesAfter(year);
+      var data = VarkaChronoZoneChanges.build(rules);
+      assertTrue(data.served(), data.check().failure());
+      assertEquals(VarkaChronoZoneFixtures.javaOffset(rules, Long.MAX_VALUE),
+          data.offsetSecondsAt(Long.MAX_VALUE));
+    }
+  }
+
+  @Test
+  @DisplayName("a zone with no change is served, and is fixed only if java.time says so")
+  void zonesWithNoChange() {
+    long[] instants = {Long.MIN_VALUE, 0, 1_751_328_000_000_000L, 1_893_456_000_000_000L,
+        Long.MAX_VALUE};
+    // The premise: java.time does not read rules that follow no stored change.
+    assertEquals(20_700, VarkaChronoZoneFixtures.javaOffset(VarkaChronoZoneFixtures.rulesOnly(),
+        Instant.parse("2030-07-01T00:00:00Z").getEpochSecond() * MICROS));
+    for (ZoneRules rules : List.of(
+        VarkaChronoZoneFixtures.standardOnly(), VarkaChronoZoneFixtures.rulesOnly())) {
+      var data = VarkaChronoZoneChanges.build(rules);
+      assertTrue(data.served() && !data.fixed());
+      assertEquals(0, data.size() + data.block());
+      for (long instant : instants) {
+        assertEquals(
+            VarkaChronoZoneFixtures.javaOffset(rules, instant), data.offsetSecondsAt(instant));
+      }
+    }
+    var fixed = VarkaChronoZoneChanges.build(ZoneOffset.ofHoursMinutes(5, 30).getRules());
+    assertTrue(fixed.fixed() && fixed.served());
+    assertEquals(0, fixed.changes(Long.MIN_VALUE, Long.MAX_VALUE));
+    long[] args = new long[5];
+    fixed.toLocalArgs(0, 1, 2, args, 0);
+    assertArrayEquals(
+        new long[] {19_800_000_000L, Long.MAX_VALUE, 0, Long.MAX_VALUE, 0}, args);
+  }
+
+  @Test
+  @DisplayName("400 years are 146097 days, a whole number of weeks, and an entry holds one cycle")
+  void cycleIsWholeWeeks() {
+    assertEquals(146_097L * 86_400 * 1_000_000, VarkaChronoZoneChanges.CYCLE_MICROS);
+    assertEquals(0, 146_097 % 7);
+    assertEquals(146_097,
+        LocalDate.of(2400, 1, 1).toEpochDay() - LocalDate.of(2000, 1, 1).toEpochDay());
+    var data = VarkaChronoZoneChanges.build(VarkaChronoZoneFixtures.threeRules());
+    assertEquals(1201, data.size());
+    assertEquals(12 * 1201 + 4, data.bytes());
+    // The stored change, July of 2000, and 400 years of two.
+    assertEquals(802,
+        VarkaChronoZoneChanges.build(VarkaChronoZoneFixtures.storedToNewYear()).size());
+  }
+
+  @Test
+  @DisplayName("rules whose local times the layout could not hold are served for instants")
+  void servedForInstantsAlone() {
+    var sets = List.of(
+        new RuleSet(0, "made-up/gap-over-new-year", VarkaChronoZoneFixtures.gapOverNewYear(),
+            List.of()),
+        new RuleSet(1, "made-up/meeting-windows", VarkaChronoZoneFixtures.meetingWindows(),
+            List.of()),
+        new RuleSet(2, "made-up/rule-before-the-stored-change",
+            VarkaChronoZoneFixtures.ruleBeforeTheStoredChange(), List.of()));
+    VarkaChronoZoneFixtures.eachSet(sets, (set, wrong) -> {
+      VarkaChronoZoneChanges data = entry(set, wrong);
+      for (int r = 0; r < data.size(); r++) {
+        for (long d : new long[] {-MICROS, -1, 0, 1, MICROS}) {
+          compare(set, data, data.atOf(r) + d, wrong);
+        }
+      }
+      SplittableRandom random = random(set);
+      for (int i = 0; i < 5000; i++) {
+        compare(set, data, random.nextLong(), wrong);
+      }
+      compare(set, data, Long.MIN_VALUE, wrong);
+      compare(set, data, Long.MAX_VALUE, wrong);
+    });
   }
 }

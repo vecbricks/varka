@@ -689,7 +689,7 @@ the count; `dev/varka_msg_check.py pr` fails at the cap).
 | part | title | needs | gives | lines |
 | :--- | :--- | :--- | :--- | ---: |
 | a | `[VARKA-678] Lay a zone's changes out as sorted arrays, checked against java.time` | nothing | `VarkaChronoZoneChanges` with the instant line and checks C1 to C5; the fixtures | 950 |
-| a2 | `[VARKA-678] Hold with made-up rules what the zone layout refuses` | a | tests 9, 10, 11, 13 and 14 of 5.1 | 220 |
+| a2 | `[VARKA-678] Hold with made-up rules what the zone layout refuses` | a | tests 9, 10, 11 and 13 to 15 of 5.1 | 340 |
 | b | `[VARKA-678] Add the local time line and the three rules to a zone's changes` | a | the local line, C6 and C7, the whole-minute instants, the table's inputs and `memo` | 800 |
 | c | `[VARKA-678] Keep one entry for each set of zone rules in a JVM, and measure it` | b | `VarkaChronoZones`, the benchmark and its results | 480 |
 | d | `[VARKA-678] Serve Varka's zone data from the JVM's own rules` | b, c, and row 682's part c | `VarkaChronoZone`, `PROVIDER`; the row's Outcome | 400 |
@@ -863,6 +863,7 @@ with its sentence as a `@DisplayName`. The oracle of each is `java.time`. "Each 
 | 12 | `toLocalArgs` refuses more changes than `MANY` | `threeRules()`, the range `(0, Long.MAX_VALUE)`, `steps = MANY` | `changes` is `MANY`; `toLocalArgs` throws `IllegalArgumentException` | changes dropped in silence by the capped count |
 | 13 | the check counts the gaps, the overlaps and the lookups | `threeRules()`, `repeatedChange()` | 1 stored, 1200 by rule, 800 gaps, 401 overlaps, 3206 lookups; 400 gaps and 401 overlaps, a change to the offset in force being neither | a check that compares fewer points than it says |
 | 14 | rules whose cycle passes the end of a long are not served | `threeRules()` with the stored change in the year 294000, 293846, 293845 and -1000 | the first two fail with C1's text; the others are served, and equal `java.time` at `Long.MAX_VALUE` | a change that wraps to the far past; a signed division in `rank` |
+| 15 | rules whose local times the layout could not hold are served for instants | the library's `gapOverNewYear()`, `meetingWindows()` and `ruleBeforeTheStoredChange()`: each change and 1 and 1000000 either side, both ends of a long, 5000 random longs | `served()`, and the offset is `javaOffset`'s. Part b's C6 and C7 refuse the three, and it turns this test into that | a refusal for the local line before the build checks it |
 
 **Commands**, in order, with what each prints.
 
@@ -890,18 +891,22 @@ each with the test that failed.
 | `toLocalArgs` writes the offset after as `delta` | test 8 |
 | `changes` counts a change at `least` | tests 7 and 8 |
 | `toLocalArgs` reads the capped count | test 12 |
+| C3 removed; C5 removed; the `DateTimeException` not caught | test 9 |
+| the rules read with no stored change | test 10 |
+| a product, or the next cycle's first change, not exact; a signed division in `rank` | test 14 |
+| the rule years read at UTC, not at the last stored offset | test 2, at `newYearRules()` and `storedToNewYear()` |
 
 **The cut line,** taken on 26 December 2026: with everything above written the count passes 900
 lines, so part a is two pull requests:
 
 - *Part a* keeps the class, the fixtures `sets()`, `withMadeUp()`, `threeRules()`,
   `standardOnly()` and the helpers, and tests 1 to 8 and 12. The first two faults fail all of 1 to
-  8, since a sweep asserts `served()`; "C4 removed" is a2's.
+  8, since a sweep asserts `served()`; "C4 removed" and the last four rows are a2's.
 - *Part a2*, `[VARKA-678] Hold with made-up rules what the zone layout refuses`, branch
   `varka-678a2-made-up-rules`, before part b: the fixtures `outOfYear()`, `outOfOrder()`,
-  `brokenChain()`, `tooFar()` and `rulesOnly()` and the library's others, and tests 9, 10, 11, 13
-  and 14, added to the same suite, which then prints `Passed: Total 14`; the fault "C4 removed"; 220
-  lines. Its B0 is part b's first line and `grep -c 'static ZoneRules outOfYear()'
+  `brokenChain()`, `tooFar()` and `rulesOnly()` and the library's others, and tests 9, 10, 11
+  and 13 to 15, added to the same suite, which then prints `Passed: Total 15`; about 340 lines.
+  Its B0 is part b's first line and `grep -c 'static ZoneRules outOfYear()'
   $T/VarkaChronoZoneFixtures.java` printing 0. Row 678's status then names it as 5.5 says.
 
 Part b's B0 expects `outOfYear()` to exist, so part a2, where it exists, merges before part b.
@@ -988,7 +993,7 @@ whole second within 18 hours; *gap's end* is, with `t = rules.getTransition(ldt)
 **Commands.**
 
     flock "$VARKA_HEAVY_LOCK" build/sbt -batch 'catalyst/testOnly *VarkaChronoZoneLocalSuite *VarkaChronoZoneChangesSuite'
-        # Passed: Total 25, Failed 0, Errors 0, Passed 25
+        # Passed: Total 26, Failed 0, Errors 0, Passed 26
     git diff --exit-code -- sql/varka/coverage.json sql/varka/emitted_bytes.json sql/varka/width_audit.json sql/varka/operator_census.json sql/varka/types.tsv
     dev/varka_precommit.sh                                                                     # exits 0
     python3 dev/varka_push_check.py                                                            # exits 0, a size near 800
@@ -1184,7 +1189,7 @@ for CI's JDK and its time-zone data, and test 1 of part a prints which.
 
 | suite | what it holds | the failure only it catches |
 | :--- | :--- | :--- |
-| `VarkaChronoZoneChangesSuite` (parts a and a2, 14 tests) | every set of rules of the JVM builds and passes its check; the offset at every change held, in the far past, at both ends of a long, cycles into the future, at random instants and around the changes of 2026 to 2040; `changes` and `toLocalArgs`; made-up rules that must not be served | a zone whose data differs from `java.time` on the instant line |
+| `VarkaChronoZoneChangesSuite` (parts a and a2, 15 tests) | every set of rules of the JVM builds and passes its check; the offset at every change held, in the far past, at both ends of a long, cycles into the future, at random instants and around the changes of 2026 to 2040; `changes` and `toLocalArgs`; made-up rules that must not be served | a zone whose data differs from `java.time` on the instant line |
 | `VarkaChronoZoneLocalSuite` (part b, 11 tests) | each window against `java.time`; the three rules at the edges of every window, far away, at random and at the clamp; `localChanges`, `toInstantArgs`; the whole-minute instants; the table's inputs; `memo` | a local time resolved by another rule than Spark's row path takes |
 | `VarkaChronoZonesSuite` (part c, 7 tests) | one entry for each set of rules, under 16 threads too; fixed zones not kept; a failed entry kept; nothing serializes; the sizes; no allocation on the methods a batch calls | two entries of one zone; a cache that grows with the offsets a query names |
 | `VarkaChronoZoneSuite` (part d, 8 tests) | every id, short id and spelling served as Spark resolves it; the production data against the reference, long for long | a zone Spark accepts and Varka declines; production data that differs from what the kernels were tested with |
@@ -1210,8 +1215,8 @@ read" holds that a program resolves its zone on the executor.
 - **Registry suites:** none applies. The row adds no IR record, so the registries of
   `m8/VARKA-489.md`'s recipe do not meet it.
 - **Mutation:** the family's mutation run (`VARKA-657.md` section 5) is over the programs'
-  `fill`. Here the planted faults of each part stand in for it: 7 in part a, 6 in part b, 4 in
-  part c, 4 in part d, each with the test it fails.
+  `fill`. Here the planted faults of each part stand in for it: 15 in parts a and a2, 6 in part b,
+  4 in part c, 4 in part d, each with the test it fails.
 
 ### 6.3 Coverage
 
