@@ -405,7 +405,7 @@ def holder_text(family, chunks, ir, old, still):
     static |= {f"{PKG}.VarkaNodeChecks.{c}" for c in CHECKS if uses(body, c, False)}
     plain |= {f"{PKG}.VarkaVectorIR.{t}" for t in types if uses(body, t, False)}
     for record, family_of in FAMILY_OF.items():
-        if family_of != family and uses(body, record, False):
+        if record not in chunks and uses(body, record, False):
             owner = "VarkaVectorIR" if record in still else holder(record)
             plain.add(f"{PKG}.{owner}.{record}")
     for _, is_static, prefix, sels in imports(old + ir):
