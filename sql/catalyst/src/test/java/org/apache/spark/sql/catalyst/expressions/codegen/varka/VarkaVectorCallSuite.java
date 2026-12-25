@@ -45,8 +45,9 @@ import scala.jdk.javaapi.CollectionConverters;
  * returns is an object on the heap, on every iteration of the loop. The answers stay right, and a
  * benchmark of one shape need not show it, so this suite reads the bytes instead.
  *
- * <p>It scans every coverage row's kernel under this JVM's configuration: the defaults in a plain
- * run, and each option's value in the option matrix.
+ * <p>It scans every coverage row's kernel, compiled and emitted under this JVM's configuration: the
+ * defaults in a plain run, and each option's value in the option matrix. The compiler takes the
+ * configuration too, since it and not the emitter reads a math port's flag.
  */
 @VarkaSuite
 public final class VarkaVectorCallSuite {
@@ -98,7 +99,8 @@ public final class VarkaVectorCallSuite {
     int kernels = 0;
     var all = new ArrayList<String>();
     for (var entry : CollectionConverters.asJava(
-        VarkaWidthAuditShapes.all(new File(home, "sql/varka/coverage.json")))) {
+        VarkaWidthAuditShapes.all(new File(home, "sql/varka/coverage.json"),
+            VarkaMatrixRuns.BASE))) {
       if (!(entry instanceof VarkaWidthAuditShapes.Shape s)) {
         continue;
       }
