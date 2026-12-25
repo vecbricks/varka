@@ -3077,8 +3077,18 @@ JDK 25, Linux, machine otherwise idle; every number below is the best of at
 least five two-second-windowed iterations and lives in the committed results
 files, which are the source of truth as the code moves):
 
+* **The fixed cost of a query, and how the gain grows with the table**
+  (`VarkaQueryCostBenchmark-jdk25-runner-epyc7763-results.txt`, an EPYC 7763
+  runner): a query over 1,000 rows takes 9.4 ms with Janino and 8.9 ms with
+  Varka, nearly all of it parsing, planning and starting the job. At 2M rows
+  that cost is most of Varka's time, so `date_add` reads 8.0x, `year` 6.8x and
+  `year * 100 + month` 7.0x; at 20M rows they read 25.4x, 17.0x and 17.3x. At
+  128 bits, on an EPYC 9V45
+  (`VarkaQueryCostBenchmark-jdk25-runner-epyc9v45-128bit-results.txt`), the
+  three read 8.0x, 6.2x and 6.6x at 2M rows, and 18.5x, 12.2x and 11.5x at 20M.
 * **End-to-end columnar throughput** over 2M Arrow-cached rows
-  (`VarkaThroughputBenchmark`): 3.6-6.0x Janino for single ops and small
+  (`VarkaThroughputBenchmark`, on the laptop; at this size the fixed cost above
+  is a large part of every Varka number): 3.6-6.0x Janino for single ops and small
   trees (`date_add` 3.6x, `datediff` 4.8x, the nested
   `datediff(date_add(d, 1), d2)` 5.6x, the two-output shared subchain 6.0x),
   2.5x for a mixed projection where only one entry fuses. Before the class

@@ -135,6 +135,25 @@ Rerun alone the next morning it gave 82 and 83 M rows/s
 two rows read 21.8x and 20.2x, and against this fork's engine-off arm they read
 18.6x and 17.7x. Without them the projections span 11.4x to 36.5x.
 
+### Small tables gain less
+
+The tables above read 200M rows and more. Every query first pays a fixed cost for
+parsing, planning and starting its job, with Varka or without. On a table of a
+thousand rows that is almost the whole query, so Varka makes little difference;
+the gain grows with the table. `date_add(d, 3)` on one core of an AMD EPYC 7763,
+JDK 25, Varka against this fork's own row engine:
+
+| Rows | Row engine | Varka | Gain |
+| ---: | ---: | ---: | ---: |
+| 1,000 | 9.4 ms | 8.9 ms | 1.1x |
+| 2 million | 73 ms | 9 ms | 8.0x |
+| 20 million | 661 ms | 26 ms | 25.4x |
+
+[`VarkaQueryCostBenchmark-jdk25-runner-epyc7763-results.txt`](sql/core/benchmarks/VarkaQueryCostBenchmark-jdk25-runner-epyc7763-results.txt)
+has these and two more projections, and what each step of a query costs.
+
+### Where Varka still loses
+
 **The two remaining losses are both counted rows**, and neither is the kernel.
 (An earlier version of this section said all three were one bug; the
 measurement below disproved it.)
