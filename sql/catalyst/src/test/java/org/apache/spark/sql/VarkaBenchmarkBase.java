@@ -75,8 +75,13 @@ public abstract class VarkaBenchmarkBase extends BenchmarkBase {
           + "be written to its results file: unset SPARK_GENERATE_BENCHMARK_FILES, or drop the "
           + "property");
     }
-    setProductionDefaults();
-    super.main(args);
+    List<String> set = setProductionDefaults();
+    try {
+      super.main(args);
+    } finally {
+      // Spark's Benchmarks runner may run a benchmark of Spark's own next in this JVM.
+      set.forEach(System::clearProperty);
+    }
   }
 
   /**
@@ -87,20 +92,23 @@ public abstract class VarkaBenchmarkBase extends BenchmarkBase {
    * here, before {@code spark.testing} is set, would fix every default of its kind to
    * production's, such as whether the TIME type is on.
    */
-  static final List<String> OFF_IN_PRODUCTION = List.of(
+  public static final List<String> OFF_IN_PRODUCTION = List.of(
       "spark.sql.analyzer.singlePassResolver.enabledTentatively",
       "spark.sql.planChangeValidation");
 
   /**
    * Turns {@link #OFF_IN_PRODUCTION} off for every session of this JVM, whoever makes it: a {@code
    * SparkConf} takes its settings from the system properties. One that the caller gave stays.
+   * {@link #main} calls this; a probe with a {@code main} of its own calls it before it makes a
+   * session.
+   *
+   * @return the keys it set
    */
-  private static void setProductionDefaults() {
-    for (String key : OFF_IN_PRODUCTION) {
-      if (System.getProperty(key) == null) {
-        System.setProperty(key, "false");
-      }
-    }
+  public static List<String> setProductionDefaults() {
+    List<String> unset =
+        OFF_IN_PRODUCTION.stream().filter(key -> System.getProperty(key) == null).toList();
+    unset.forEach(key -> System.setProperty(key, "false"));
+    return unset;
   }
 
   // ---------------------------------------------------------------------------------------

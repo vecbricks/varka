@@ -109,6 +109,10 @@ public class VarkaWarmupDirectiveBenchmark extends VarkaSqlBenchmarkBase {
         command.add(option);
       }
     }
+    // Its settings too: those that main sets are not among the options this JVM started with.
+    for (String key : OFF_IN_PRODUCTION) {
+      command.add("-D" + key + "=" + System.getProperty(key, "false"));
+    }
     command.add("-cp");
     command.add(childClassPath());
     command.add(Child.class.getName());

@@ -28,13 +28,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 import org.apache.spark.sql.internal.SQLConf;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
- * That a benchmark measures the analyzer and the planner as production runs them, though {@code
- * spark.testing} is set: {@link VarkaBenchmarkBase#OFF_IN_PRODUCTION}.
+ * That a benchmark turns off what {@code spark.testing} turns on and a configuration can turn off:
+ * {@link VarkaBenchmarkBase#OFF_IN_PRODUCTION}. One check of the optimizer under test has no
+ * configuration, {@code RuleExecutor}'s second run of a batch that runs once, and stays on.
  *
- * <p>In its own JVM, since a benchmark's {@code main} sets system properties that every later
- * session of the JVM would take.
+ * <p>In its own JVM, since a benchmark's {@code main} sets system properties while it runs.
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaBenchmarkBaseSuite {
@@ -64,27 +65,34 @@ public final class VarkaBenchmarkBaseSuite {
   }
 
   @Test
-  @DisplayName("a benchmark's sessions have them off, unless the caller sets one")
+  @DisplayName("a benchmark's sessions have them off, unless the caller sets one, and no later one")
   void aBenchmarkHasThemOff() {
     var benchmark = new Recording();
     String first = VarkaBenchmarkBase.OFF_IN_PRODUCTION.get(0);
     String second = VarkaBenchmarkBase.OFF_IN_PRODUCTION.get(1);
-    String before = System.getProperty(second);
+    var before = new HashMap<String, String>();
+    VarkaBenchmarkBase.OFF_IN_PRODUCTION.forEach(key -> before.put(key, System.getProperty(key)));
     try {
+      before.keySet().forEach(System::clearProperty);
       benchmark.main(new String[0]);
       assertEquals("false", benchmark.seen.get(first));
       assertEquals("false", benchmark.seen.get(second));
+      assertNull(System.getProperty(first));
+      assertNull(System.getProperty(second));
       System.setProperty(second, "true");
       benchmark.main(new String[0]);
       assertEquals("false", benchmark.seen.get(first));
       assertEquals("true", benchmark.seen.get(second));
+      assertNull(System.getProperty(first));
+      assertEquals("true", System.getProperty(second));
     } finally {
-      System.clearProperty(first);
-      if (before == null) {
-        System.clearProperty(second);
-      } else {
-        System.setProperty(second, before);
-      }
+      before.forEach((key, value) -> {
+        if (value == null) {
+          System.clearProperty(key);
+        } else {
+          System.setProperty(key, value);
+        }
+      });
     }
   }
 }
