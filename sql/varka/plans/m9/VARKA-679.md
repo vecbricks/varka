@@ -3478,6 +3478,12 @@ file exists. `Inputs.ends()` holds the calendar's ends and the long's.
 | `plusNanos.noCarry`, `plusNanos.carryAbove1000` | L13 | `PlusNanosTest.carryEdges` |
 | `plusNanos.maskedLaneTouched` | L13 | `PlusNanosTest.maskedLanes` |
 
+*Amended on 25 December 2026: the three `nanos.*` faults and `nanoTable.beforeForAfter` are waived
+on the owner's word. Each bug was made once by hand, for nanoseconds only, and the library's tests
+caught it at 256 and 128 bits; the table of what caught each is in vecbricks/vechrono#9. The forms
+share the code of the other units, so `OneLongTest`, `NanoTable` and `NanoTableTest` do not exist:
+the cases are in the tests of each form. The check was made once, and no CI run repeats it.*
+
 Why each can fail by an assertion and not by another exception:
 
 - A fault inside `ZoneData` can make the build-time check refuse every zone. The tests of L3
