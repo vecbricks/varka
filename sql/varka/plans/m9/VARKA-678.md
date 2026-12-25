@@ -996,8 +996,6 @@ are `getTransition` and `getOffset` of the rules, read as fact 7 says.
 | 6 | 20000 random local times a set, by seed, under the three rules in turn | half within 3 hours of a random window, with the offset before or after it kept; half uniform from 1800 to 2500 | the three oracles | a local time between windows that the edges do not reach |
 | 7 | `localChanges` counts the windows a range touches | each set; 200 pairs with each end uniform over the set's domain, in the order drawn; and, for each of 20 random changes with `lo = loOf(r)`, `hi = hiOf(r)`: `(lo, lo)`, `(lo - 1, lo - 1)`, `(hi, hi)`, `(hi - 1, hi - 1)`, `(hi, lo)` | 0 when `greatest < least`; else the count, stopped at 4096, of the transitions `t` of a walk of `nextTransition` from `least - 2 * MAX_OFFSET_MICROS - 1000000` to `greatest + 2 * MAX_OFFSET_MICROS` for which, with `T = t.toEpochSecond() * 1000000` and `b`, `a` its two offsets in microseconds, `T + Math.max(b, a) > least` and `T + Math.min(b, a) <= greatest` | a window that starts inside the range and ends outside it left out, so that a kept offset there is missed |
 | 8 | `toInstantArgs` keeps its order, pads, and refuses too few steps | `America/Los_Angeles`, the local year 2025, each rule, 3 steps from index 2 of an array of -1 | the numbers written out in the test, among them 1741489200000000 (03:00 on 9 March), 1741485600000000, 1762048800000000 (02:00 on 2 November) and 1762045200000000; -1 around them; with 1 step an `IllegalArgumentException` | two arguments of a step swapped |
-| 9 | `wholeMinutesFrom` and `wholeHoursFrom` are the change that ends the last odd offset | each set, with `g` of 60 and of 3600 | from `java.time` alone: `Long.MAX_VALUE` if any rule of `rules.getTransitionRules()` has a `getOffsetBefore()` or `getOffsetAfter()` that is no multiple of `g` and `rules.getTransitions()` is not empty; else, walking `rules.getTransitions()` from its last element to its first: `Long.MAX_VALUE` if the last element's `getOffsetAfter()` is no multiple; the instant in microseconds of the first element met whose `getOffsetBefore()` is no multiple; `Long.MIN_VALUE` if none is met. With no stored change: `Long.MIN_VALUE` if `rules.getOffset(Instant.EPOCH)` is a multiple, else `Long.MAX_VALUE`. Prints `whole minutes from: <the greatest value under Long.MAX_VALUE over sets()> (<id>)` | an instant from which `second` would be read with no offset, one change early |
-| 10 | `changesAt` and `changeOffsets` give the changes of 1900 to 2100 as a walk of `nextTransition` does, and `memo` builds once | (i) each set, `from = -2208988800000000`, `until = 4102444800000000`. (ii) the entry of `standardOnly()`, the same range; and each set's `changeOffsets(Long.MIN_VALUE, Long.MIN_VALUE + 1)`. (iii) a new entry `build(ZoneId.of("Europe/Podgorica").getRules())`: 8 threads, started by one latch, each call `memo` with one builder that adds 1 to an `AtomicInteger` and returns `new long[] {7}`. (iv) another new entry of the same rules: `memo` twice, with a builder that counts and returns `new long[0]` | (i): `changesAt` holds, element for element, `T * 1000000` of a walk of `nextTransition` from `from - 1` to `until - 1`; `changeOffsets` is one longer and holds `javaOffset(from - 1)`, then each walked transition's `getOffsetAfter().getTotalSeconds()`. (ii): `changesAt` is empty and `changeOffsets` is `{7200}`; `changeOffsets(Long.MIN_VALUE, Long.MIN_VALUE + 1)` has one element, `javaOffset(Long.MIN_VALUE)`, and throws nothing. (iii): the 8 results are one array object and the counter reads 1. (iv): both results are one empty array object and the counter reads 1 | a table packed from changes that the steps do not hold; an overflow at the least long |
 | 11 | rules whose local times the layout cannot hold are not served; two tests of `VarkaChronoZoneChangesSuite` | `meetingWindows()`, `gapOverNewYear()`, `ruleBeforeTheStoredChange()`, `overlapsThatShareTimes()`; and `ruleBeforeTheStoredChange(08:00:01)` | C6's text for the first and the fourth, C7's for the others. The premise of the fourth: `getOffset` differs between 19:15:49 and a microsecond later. Of the fifth: one valid offset at 08:00:00 and at 08:00:01, two a microsecond after 08:00:00, and it is refused at 08:00:00.999999 | a local time in two windows; an answer that is wrong for a part of a second |
 | 12 | a local range within 36 hours of an end of a long has no arguments | each set, with `E` and `S` the last and first local times inside the clamp: `(0, E + 1)`, `(S - 1, 0)`, `(E + 1, E + 1)`, every long; then `(E, E)` and `(S, S)` | `localChanges` is 4096 and `toInstantArgs` throws the clamp's text; at `E` and `S` at most one change, and atZone | a threshold that wraps and fires for every row |
 | 13 | a zone with a window within 36 hours of the end of a long is not served | `gapBeforeTheEnd` of 38, 37, 1 and 0 hours | 38 is served, and its window's end is atZone's; the others have C1's text | a window's end that wraps to the far past |
@@ -1038,7 +1036,22 @@ that window is as far from the one before it as in an earlier year with the same
 
 **The cut line,** taken on 26 December 2026: with everything above written the count passes 1000
 lines. *Part b2*, `[VARKA-678] Give a zone's changes to the bucket table, and say when its offsets
-are whole`, branch `varka-678b2-table-inputs`, before part c: 4.7 and 4.8 with tests 9 and 10.
+are whole`, branch `varka-678b2-table-inputs`, before part c: 4.7 and 4.8 with the tests below in the same suite,
+which then prints `Passed: Total 14`, or 30 with `VarkaChronoZoneChangesSuite`. The one import added
+to the class is `java.util.function.Function`; `withMadeUp()` gains `oddRules()`, whose offset is
+3601 s for half of each year and whole at the end of a cycle.
+
+| # | test | inputs | expected, and its oracle | the failure only it catches |
+| ---: | :--- | :--- | :--- | :--- |
+| 9 | `wholeMinutesFrom` and `wholeHoursFrom` are the change that ends the last odd offset | each set, `g` of 60 and 3600 | from `java.time` alone: `Long.MAX_VALUE` if a rule that is read, or the last stored change, leaves an offset that is no multiple of `g`; else the last stored change whose offset before is none; else `Long.MIN_VALUE`. Prints `whole minutes from: <the latest> (<id>)` | an offset that is odd in the rule era and whole at the cycle's end |
+| 10 | `changesAt` and `changeOffsets` give the changes of 1900 to 2100, and of any range | each set: 1900 to 2100; `(Long.MIN_VALUE, Long.MIN_VALUE + 1)`; `until` before `from`; `(at, at + 1)` and `(at - 1, at)` of each change | a walk of `nextTransition`; no change, and the offset at the least long; no change; that change; none | a table packed from changes that the steps do not hold; an overflow at the least long |
+| 15 | `memo` builds its array once | one entry and 8 threads that ask together, with a builder that takes 50 ms; another with an empty array; a builder that returns null | one array and one build; the same empty array twice; a `NullPointerException` | two tables of one zone |
+
+| fault | fails |
+| :--- | :--- |
+| an odd offset of the rule era not seen; the change before the right one | test 9 |
+| `changeOffsets` starts with the offset after the first change; the rank before the least long wraps; `changesAt` holds a change at `until` | test 10 |
+| `memo` without its lock, or not kept | test 15 |
 
 **Done when** the commands print the above and the faults fail as named.
 
@@ -1245,7 +1258,7 @@ read" holds that a program resolves its zone on the executor.
   `m8/VARKA-489.md`'s recipe do not meet it.
 - **Mutation:** the family's mutation run (`VARKA-657.md` section 5) is over the programs'
   `fill`. Here the planted faults of each part stand in for it: 15 in parts a and a2, 20 in part b,
-  4 in part c, 4 in part d, each with the test it fails.
+  7 in part b2, 4 in part c, 4 in part d, each with the test it fails.
 
 ### 6.3 Coverage
 
