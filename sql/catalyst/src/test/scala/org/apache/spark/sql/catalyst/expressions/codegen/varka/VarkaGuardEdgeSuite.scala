@@ -763,15 +763,15 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
 
   test("VARKA-379: in a projection split across kernels, the kernel holding the guard declines " +
       "a far day while the one before it serves") {
-    // Under the op cap (the byte budget off) with several kernels, thirty-two entries over d2,
-    // 64 ops, fill the first kernel and the calendar fields over d are the second's, the only one
-    // with the guard. A far day in d is declined by the second kernel after the first has
-    // answered; the evaluator then sends the whole batch to the row engine, which
-    // `VarkaFarDaySuite` checks end to end. Inside the bound both kernels answer as the
-    // reference evaluator does.
+    // Under the op cap (the byte budget off) with several kernels, thirty-one entries over d2, 63
+    // ops with d2's guard, fill the first kernel and the calendar fields over d are the second's,
+    // the only one with a guard over d. A far day in d is declined by the second kernel after the
+    // first has answered; the evaluator then sends the whole batch to the row engine, which
+    // `VarkaFarDaySuite` checks end to end. Inside the bound both kernels answer as the reference
+    // evaluator does.
     val d = AttributeReference("d", DateType)()
     val d2 = AttributeReference("d2", DateType)()
-    val entries = (1 to 32).map(k => SqlDayOfWeek(SqlDateAdd(d2, Literal(k)))) ++
+    val entries = (1 to 31).map(k => SqlDayOfWeek(SqlDateAdd(d2, Literal(k)))) ++
       (1 to 12).map(k => SqlYear(SqlDateAdd(d, Literal(k))))
     val o = VarkaMatrix.base.withMethodByteBudget(0).withSeveralKernels(true)
       .withExactRefusalStatus(true)
@@ -782,8 +782,10 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
       s"declines ${partial.declines}")
     def guarded(n: VarkaVectorIR): Boolean =
       n.isInstanceOf[GuardedRange] || VarkaVectorIR.childrenOf(n).exists(guarded)
-    assert(kernels.map(_.outputs.asScala.exists(guarded)) == Seq(false, true),
-      "the guard belongs to the second kernel alone")
+    // Each kernel guards the date column it shifts, so what sets them apart is who reads d.
+    assert(kernels.map(_.outputs.asScala.exists(guarded)) == Seq(true, true))
+    assert(kernels.map(_.inputOrdinals.asScala.toSeq) == Seq(Seq(1), Seq(0)),
+      "the guard over d belongs to the second kernel alone")
     val bit = VarkaFusedKernel.STATUS_VALUE_RANGE
     for ((far, want) <- Seq(false -> Seq(0, 0), true -> Seq(0, bit))) {
       val statuses = kernels.map { k =>

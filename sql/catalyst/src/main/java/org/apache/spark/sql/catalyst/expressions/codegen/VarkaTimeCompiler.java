@@ -803,7 +803,7 @@ final class VarkaTimeCompiler {
     expressions.put(new TimeTrunc(u, t), "time_trunc");
     expressions.put(new SubtractTimes(t, t), "t1 - t2");
     expressions.put(new TimeDiff(u, t, t), "timediff");
-    expressions.put(new TimeAddInterval(t, dt), "t + interval");
+    expressions.put(new TimeAddInterval(t, dt, false), "t + interval");
     // Group E (VARKA-158): the conversions, and the one of them that returns a decimal.
     expressions.put(new TimeToSeconds(t), "time_to_seconds");
     expressions.put(new TimeToMillis(t), "time_to_millis");
@@ -813,7 +813,7 @@ final class VarkaTimeCompiler {
     expressions.put(new TimeFromMicros(l), "time_from_micros");
     // A date and a time of day to a TIMESTAMP_NTZ, which a cast of a TIME to TIMESTAMP_NTZ
     // also becomes (VARKA-340).
-    expressions.put(new MakeTimestampNTZ(Literal.create(0, DataTypes.DateType), t),
+    expressions.put(new MakeTimestampNTZ(Literal.create(0, DataTypes.DateType), t, false),
         "make_timestamp_ntz");
     Map<TimeTarget, String> targets = new HashMap<>();
     for (Map.Entry<Expression, String> entry : expressions.entrySet()) {

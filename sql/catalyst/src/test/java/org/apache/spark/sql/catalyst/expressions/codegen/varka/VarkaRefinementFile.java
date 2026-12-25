@@ -183,8 +183,8 @@ final class VarkaRefinementFile {
       (define-fun spec.quot ((a Int) (b Int) (q Int)) Bool
         (let ((r (- a (* b q))))
           (and (< r b) (< (- b) r) (or (= r 0) (and (> r 0) (> a 0)) (and (< r 0) (< a 0))))))
-      ; overflow_wraps and day_count_wraps (DELTAS.md 1.1, 1.5): the exact result reduced into the
-      ; lane modulo 2^32, stated as a congruence rather than through the prelude's wrap.
+      ; overflow_wraps (DELTAS.md 1.1): the exact result reduced into the lane modulo \
+      2^32, stated as a congruence rather than through the prelude's wrap.
       (define-fun spec.wraps ((v Int) (e Int)) Bool
         (and (jint.in v) (= (mod (- v e) 4294967296) 0)))
       """;
@@ -760,11 +760,12 @@ final class VarkaRefinementFile {
     section(out, "STANDARD.md 4.14 and 4.19, EXTENSIONS.md 1: a date plus days, and datediff");
     String di = "(declare-const d Int) (declare-const vd Bool) (declare-const i Int) "
         + "(declare-const vi Bool)\n(assert (and (jint.in d) (jint.in i)))";
-    var wraps = List.of(di, "(declare-const sv Int)", "(assert (spec.wraps sv (+ d i)))");
+    var sum = List.of(di);
     String both = "(and vd vi)";
-    refine(out, new Refinement("date_add(d, i), Spark mode (proleptic_range, day_count_wraps)",
-        wraps, contract("d", "vd"), "true", both, "false", both, "false", both,
-        "(not (= (jint.add d i) sv))", List.of()));
+    String sumRaises = "(and " + both + " (not (jint.in (+ d i))))";
+    refine(out, new Refinement("date_add(d, i), Spark mode (proleptic_range): a day past int32 "
+        + "raises 22008, and the checked add declines it", sum, contract("d", "vd"), "true", both,
+        sumRaises, both, sumRaises, both, "(not (= (jint.add d i) (+ d i)))", List.of()));
     String limit = "(and (<= " + lit(-VarkaChrono.INTERVAL_DAY_LIMIT_DAYS) + " i) (<= i "
         + VarkaChrono.INTERVAL_DAY_LIMIT_DAYS + "))";
     String castRaises = "(and " + both + " (not (jlong.in (* i " + MICROS_PER_DAY + "))))";
@@ -774,10 +775,12 @@ final class VarkaRefinementFile {
         List.of("(assert (and (not vd) (= i " + (VarkaChrono.INTERVAL_DAY_LIMIT_DAYS + 1) + ")))"),
         "(not vd)");
     refine(out, new Refinement("d + CAST(i AS INTERVAL DAY), Spark mode (interval_overflow_state, "
-        + "day_count_wraps): the input bound INTERVAL_DAY_LIMIT_DAYS, where the cast's multiply by "
-        + "MICROS_PER_DAY overflows", wraps, contract("d", "vd"),
+        + "proleptic_range): the input bound INTERVAL_DAY_LIMIT_DAYS, where the cast's multiply by "
+        + "MICROS_PER_DAY overflows, and the checked add", sum, contract("d", "vd"),
         "(=> " + both + " " + limit + ")", both,
-        castRaises, both, inputBound, both, "(not (= (jint.add d i) sv))", List.of(mayDecline)));
+        "(or " + castRaises + " " + sumRaises + ")", both,
+        "(or " + inputBound + " " + sumRaises + ")", both, "(not (= (jint.add d i) (+ d i)))",
+        List.of(mayDecline)));
     String inStd = "(and (<= " + lit(STD_MIN_DAYS) + " (+ d i)) (<= (+ d i) " + STD_MAX_DAYS
         + "))";
     refine(out, new Refinement("d + CAST(i AS INTERVAL DAY), standard mode: the kernel as built, "

@@ -103,6 +103,10 @@ becomes timestamp arithmetic) decline:
   in every mode: over columns the kernel rests on the column bound and declines a
   batch with a day outside it, and where no bound covers an operand it checks the
   subtraction and declines the batch that overflows, so the row engine raises.
+  `DATE_ADD` and `DATE_SUB` raise it where the moved day leaves INT: a literal shift
+  rests on the column bound the same way, a column shift is checked, and one under a
+  calendar field rests on that field's guard and the column bound. Their `try_` forms
+  stay on the row engine.
 * `CASE WHEN` and `IF` over date comparisons (`<`, `<=`, `>`, `>=`, `=`) and
   their `AND` / `OR` / `NOT` combinations - executed branch-free by mask
   blend, with SQL's three-valued null semantics. `BETWEEN` arrives from the
@@ -519,12 +523,12 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `date_add(d, 3)` | `calendar` |  |  | vector |
-| `date_add(d, i)` | `calendar` |  | a column offset with no bound: the day sum wraps as Spark's own `+` does, and only a calendar node reading such a sum needs the range guard | vector |
-| `date_sub(d, 5)` | `calendar` |  |  | vector |
-| `d + CAST(i AS INTERVAL DAY)` | `calendar`, `interval` | `i BETWEEN -106751991 AND 106751991` | the day-interval spelling of a column offset; past the bound the cast itself throws in every mode, so the batch declines and the row engine raises | vector |
-| `date_add(d, CAST(l AS INT))` | `calendar`, `intArithmetic` | `l BETWEEN -2147483648 AND 2147483647` | a bigint offset, cast to int as the legacy type coercion does and as a query may write it: under ANSI a value outside the int raises, so the batch declines; elsewhere the cast wraps | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
-| `date_sub(d, CAST(l AS INT))` | `calendar`, `intArithmetic` | `l BETWEEN -2147483648 AND 2147483647` | the subtraction of the same narrowed offset | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `date_add(d, 3)` | `calendar` | `unix_date(d) BETWEEN -719162 AND 2932896` | Spark raises DATETIME_OVERFLOW where the day leaves INT, in every mode (SPARK-59859); the column bound keeps a literal shift clear of it | vector |
+| `date_add(d, i)` | `calendar` | `CAST(unix_date(d) AS BIGINT) + i BETWEEN -2147483648 AND 2147483647` | a column offset has no bound, so the sum is checked, and the batch that overflows declines | vector |
+| `date_sub(d, 5)` | `calendar` | `unix_date(d) BETWEEN -719162 AND 2932896` |  | vector |
+| `d + CAST(i AS INTERVAL DAY)` | `calendar`, `interval` | `i BETWEEN -106751991 AND 106751991 AND CAST(unix_date(d) AS BIGINT) + i BETWEEN -2147483648 AND 2147483647` | the day-interval spelling of a column offset; past the bound the cast itself throws in every mode, so the batch declines and the row engine raises | vector |
+| `date_add(d, CAST(l AS INT))` | `calendar`, `intArithmetic` | `l BETWEEN -2147483648 AND 2147483647 AND CAST(unix_date(d) AS BIGINT) + CAST(l AS DECIMAL(20, 0)) BETWEEN -2147483648 AND 2147483647` | a bigint offset, cast to int as the legacy type coercion does and as a query may write it: under ANSI a value outside the int raises, so the batch declines; elsewhere the cast wraps | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `date_sub(d, CAST(l AS INT))` | `calendar`, `intArithmetic` | `l BETWEEN -2147483648 AND 2147483647 AND CAST(unix_date(d) AS BIGINT) - CAST(l AS DECIMAL(20, 0)) BETWEEN -2147483648 AND 2147483647` | the subtraction of the same narrowed offset | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `datediff(d2, d)` | `calendar` | `unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896` | an int day count; Spark raises DATETIME_OVERFLOW where it leaves INT, in every mode (SPARK-60910), so the answer rests on the column bound and a batch past it declines | vector |
 | `d2 - d` | `calendar` | `CAST(unix_date(d2) AS BIGINT) - unix_date(d) BETWEEN -106751991 AND 106751991` | a day-time interval in microseconds, not datediff's day count; Spark raises where the int day count overflows or its product overflows a long, in every mode, so the batch declines and the row engine raises. The legacy CalendarInterval result is not fused | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `unix_date(d)` | `calendar` |  |  | vector |
@@ -943,10 +947,10 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `y1 + i` | `intArithmetic` | `CAST(y1 AS BIGINT) + i BETWEEN -2147483648 AND 2147483647` | an int add over a widened byte load, checked under ANSI as any int add is | vector |
 | `CASE WHEN i < 0 THEN y1 END` | `predicate`, `condition` |  | the byte lane's null beside an int guard: the choice runs on the int lane and stores one byte a row | vector |
 | `CASE WHEN i < 0 THEN s1 END` | `predicate`, `condition` |  | the short twin | vector |
-| `date_add(d, y1)` | `calendar` |  | a byte offset, read widened to the int lane; the day sum wraps as the int offset's does | vector |
-| `date_add(d, s1)` | `calendar` |  | the short twin | vector |
-| `date_sub(d, y1)` | `calendar` |  | the offset subtracted: the same widened column | vector |
-| `date_sub(d, s1)` | `calendar` |  |  | vector |
+| `date_add(d, y1)` | `calendar` | `CAST(unix_date(d) AS BIGINT) + y1 BETWEEN -2147483648 AND 2147483647` | a byte offset, read widened to the int lane; the day sum is checked as the int offset's is | vector |
+| `date_add(d, s1)` | `calendar` | `CAST(unix_date(d) AS BIGINT) + s1 BETWEEN -2147483648 AND 2147483647` | the short twin | vector |
+| `date_sub(d, y1)` | `calendar` | `CAST(unix_date(d) AS BIGINT) - y1 BETWEEN -2147483648 AND 2147483647` | the offset subtracted: the same widened column | vector |
+| `date_sub(d, s1)` | `calendar` | `CAST(unix_date(d) AS BIGINT) - s1 BETWEEN -2147483648 AND 2147483647` |  | vector |
 | `CAST(s1 AS INT)` | none |  | the widening alone, stored four bytes a row | vector |
 | `CAST(y1 AS INT) * CAST(y2 AS INT)` | `intArithmetic` |  | an int multiply that cannot overflow, the byte columns' range bounding the product by 2^14, so it needs no check (VARKA-480) | vector |
 | `CAST(s1 AS INT) * CAST(s2 AS INT)` | `intArithmetic` |  | the short twin: a product of at most 2^30 | vector |
@@ -1871,20 +1875,20 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Predicate | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `d19 < d38s38` | `predicate`, `decimalCast` |  | DECIMAL(38, 21): d19 times 10^19 by two constant words, d38s38 cut by 17 digits and rounded HALF_UP | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
-| `d38s38 = d38s0` | `predicate`, `decimalCast` |  | DECIMAL(38, 0): d38s38 cut by all 38 digits, so it equals 0 below one half and 1 from it | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
-| `d3810 >= d38s0` | `predicate`, `decimalCast` |  | DECIMAL(38, 0): d3810 cut by 10 digits | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
-| `d38s38 <=> d19` | `predicate`, `decimalCast` |  | the null-safe equality at DECIMAL(38, 21) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
-| `equal_null(d38, d38s38)` | `predicate`, `decimalCast` |  | the null-safe equality at DECIMAL(38, 20), d38 times 10^18 | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `d19 < CAST(d38s38 AS DECIMAL(38, 21))` | `predicate`, `decimalCast` |  | DECIMAL(38, 21): d19 times 10^19 by two constant words, d38s38 cut by 17 digits and rounded HALF_UP | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `CAST(d38s38 AS DECIMAL(38, 0)) = d38s0` | `predicate`, `decimalCast` |  | DECIMAL(38, 0): d38s38 cut by all 38 digits, so it equals 0 below one half and 1 from it | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `CAST(d3810 AS DECIMAL(38, 0)) >= d38s0` | `predicate`, `decimalCast` |  | DECIMAL(38, 0): d3810 cut by 10 digits | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `CAST(d38s38 AS DECIMAL(38, 21)) <=> d19` | `predicate`, `decimalCast` |  | the null-safe equality at DECIMAL(38, 21) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `equal_null(d38, CAST(d38s38 AS DECIMAL(38, 2)))` | `predicate`, `decimalCast` |  | the null-safe equality at DECIMAL(38, 2), d38s38 cut by 36 digits | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `coalesce(d19, d38s38) >= d19` | `predicate`, `condition`, `decimalCast` |  | a choice of two scales, each branch cast to DECIMAL(38, 21) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `IF(d9 > 0.00, d38s38, d19) >= d19` | `predicate`, `condition`, `decimalCast` |  | the choice's branches cast to DECIMAL(38, 21) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `CASE WHEN d9 > 0.00 THEN d38s38 ELSE d19 END >= d19` | `predicate`, `condition`, `decimalCast` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
-| `d38s0 BETWEEN d38s38 AND d3810` | `predicate`, `decimalCast` |  | two comparisons at DECIMAL(38, 0) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
-| `nullif(d38s38, d19) <=> d38s38` | `predicate`, `condition`, `decimalCast` |  | if(d38s38 = d19, null, d38s38) compares at DECIMAL(38, 21) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
-| `nvl2(d38s38, d19, d3810) > d38b` | `predicate`, `condition`, `decimalCast` |  | if(d38s38 IS NOT NULL, d19, d3810) at DECIMAL(38, 10) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `d38s0 BETWEEN CAST(d38s38 AS DECIMAL(38, 0)) AND CAST(d3810 AS DECIMAL(38, 0))` | `predicate`, `decimalCast` |  | two comparisons at DECIMAL(38, 0) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `nullif(d19, CAST(d38s38 AS DECIMAL(38, 21))) <=> d19` | `predicate`, `condition`, `decimalCast` |  | if(d19 = d38s38, null, d19), the test at DECIMAL(38, 21) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `CAST(nvl2(d38s38, d19, d3810) AS DECIMAL(38, 2)) > d38b` | `predicate`, `condition`, `decimalCast` |  | if(d38s38 IS NOT NULL, d19, d3810) at DECIMAL(38, 10), cut to DECIMAL(38, 2) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `ifnull(d38s38, d19) >= d19` | `predicate`, `condition`, `decimalCast` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `nvl(d38s38, d3810) >= d3810` | `predicate`, `condition`, `decimalCast` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
-| `nullifzero(d38s38) >= d38s38` | `predicate`, `condition`, `decimalCast` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `nullifzero(CAST(d38s38 AS DECIMAL(38, 28))) >= CAST(d38s38 AS DECIMAL(38, 28))` | `predicate`, `condition`, `decimalCast` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `coalesce(d3810, i) >= d3810` | `predicate`, `condition` |  | an INT column cast to DECIMAL(38, 10): the int widened, times 10^10 | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `coalesce(d19, y1) >= d19` | `predicate`, `condition` |  | a TINYINT column cast to DECIMAL(19, 2) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `IF(d9 > 0.00, s1, d38) >= d38` | `predicate`, `condition` |  | a SMALLINT branch cast to DECIMAL(38, 2) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
@@ -2031,7 +2035,7 @@ operands (a row counts once for each type it reads):
 | `double` | 148 | 0 | 0 | 1 | 12 | 0 | 135 |
 | `dt` | 57 | 2 | 0 | 11 | 0 | 0 | 44 |
 | `float` | 81 | 0 | 0 | 0 | 0 | 0 | 81 |
-| `int` | 225 | 14 | 0 | 7 | 6 | 1 | 197 |
+| `int` | 226 | 14 | 0 | 8 | 6 | 1 | 197 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
@@ -2258,9 +2262,10 @@ class has a deliberate method anatomy:
   `MAX_FUSED_NODES` (64 ops) applies only with the budget off. A chain past
   its depth falls back.
 
-Date arithmetic wraps on overflow, matching Spark's `DateAdd`/`DateSub`,
-which check nothing in any mode. The int arithmetic nodes VARKA-63 added are
-the exception and carry their evaluation mode instead, described in the
+The day-shift nodes wrap on overflow, so the compiler builds one only where no
+wrapped day can be answered, and a checked int operation elsewhere, since Spark's
+`DateAdd` and `DateSub` raise in every mode (VARKA-809). The int arithmetic nodes
+carry their evaluation mode, described in the
 surface list above; where a checked one is emitted, the sign test's mask joins
 the same accumulator VARKA-52's range guard uses, so both kinds of refusal
 leave the loop through one status bit. The rows past `loopBound` are one more iteration of the
@@ -2615,8 +2620,9 @@ symptom
    `[56782, -52735, ...]` off, and `numFallbackBatchesDeclined` is 0: nothing declined, the
    kernel answered.
 2. `dev/varka_emit.sh "year(date_add(d, off))" --columns d:date,off:int` prints the IR, the shape
-   hash and, per emitted method, the `VectorMask` count. A guard is a mask. The default emits 4 to
-   7 masks per method; with `--options guardDayProducers=false` every method shows 0.
+   hash and, per emitted method, the `VectorMask` count. A guard is a mask. The default emits 6 to
+   10 masks in each loop and epilogue; with `--options guardDayProducers=false` they show 4 or 5,
+   those of the guard on the date column.
 3. The fuzzers' shrinker works on a case a fuzzer drew, not on a query: no command takes your
    query and shrinks it. A developer writes the expression and the failing rows as a case for
    `VarkaIrFuzzSuite` (`sql/catalyst`), which shrinks every failure it finds. On a planted emitter
@@ -2633,10 +2639,12 @@ batches, an entry that did not fuse, or a slow kernel.
    `numFallbackBatchesDeclined` count batches by path, `numVarkaRows` and `numFallbackRows` rows,
    `varkaKernelTime` the time in the kernels. On the planted query: 1 batch on the kernel, 1
    declined, 3 rows each way.
-2. `numDeclinedBatches[<reason>]` says why: `day-producer = 1`, the other nine `0`. A reason can
-   read "not reported" when a loop method holds guards of several reasons and reports them
-   together; `spark.sql.codegen.varka.emit.exactRefusalStatus=true` (internal, off by default)
-   gives each reason its own count, and its kernels are cached apart.
+2. `numDeclinedBatches[<reason>]` says why. A reason reads "not reported" when a loop method holds
+   guards of several reasons and reports them together. The planted query is such a one: its loop
+   guards the moved day (`day-producer`) and the date column (`value-range`), so both read `not
+   reported (1 batches named it among others)` and the rest `0`.
+   `spark.sql.codegen.varka.emit.exactRefusalStatus=true` (internal, off by default) gives each
+   reason its own count, here `day-producer = 1`, and its kernels are cached apart.
 3. `EXPLAIN FORMATTED` shows what did not fuse at planning: `Varka [2]: [a: fused, b: residual
    (unsupported expression: length(CAST(varka_dates.i AS STRING)))]`; a filter has one line per
    conjunct. It does not show a decline at run time: the planted query reads `y: fused`, and
@@ -2853,10 +2861,9 @@ descriptors (strings), so a missing engine jar degrades to the fallback.
 * **Ghost fallback and caching.** Any assembly or load failure lazily routes to
   Janino; the winning path is cached under the same key so a failed assembly is
   never retried and the job never crashes.
-* **Extreme-offset oracle.** At `INT` overflow (`Int.MaxValue - 1`,
-  `Int.MinValue`) the differential oracle is the plain int32 day wrap that
-  `DateAdd.eval` and the kernels implement; Spark's end-to-end row engine adds a
-  calendar-day rebase for out-of-range `DATE` results.
+* **Extreme-offset oracle.** Where a shifted day leaves `INT` (an offset of
+  `Int.MaxValue - 1` or `Int.MinValue`), Spark raises `DATETIME_OVERFLOW`; the kernel
+  declines the batch, and the differential oracle holds both engines to the same error.
 * **One value-range lattice.** The compiler's two range questions - can a
   calendar node's input leave the range the calendar lowering is exact in, and
   can a checked int operation overflow - are queries on one analysis

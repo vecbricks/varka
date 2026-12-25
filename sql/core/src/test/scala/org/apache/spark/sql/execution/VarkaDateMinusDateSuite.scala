@@ -70,7 +70,12 @@ class VarkaDateMinusDateSuite extends QueryTest with VarkaMaybeThrows with Varka
       Row(day(1), day(0), 1)),
     "varka_dmd_int_wrap_negative" -> Seq(Row(day(Int.MinValue), day(Int.MaxValue), 0),
       Row(day(1), day(0), 1)),
-    "varka_dmd_int_min" -> Seq(Row(day(Int.MinValue), day(0), 0), Row(day(1), day(0), 1)))
+    "varka_dmd_int_min" -> Seq(Row(day(Int.MinValue), day(0), 0), Row(day(1), day(0), 1)),
+    // Each day moved by its `i` leaves INT, and a wrapping add would answer a day near 1970.
+    "varka_dmd_wrap_back" -> Seq(Row(day(Int.MaxValue), day(0), Int.MaxValue),
+      Row(day(1), day(0), 1)),
+    "varka_dmd_wrap_back_negative" -> Seq(Row(day(Int.MinValue), day(0), Int.MinValue),
+      Row(day(1), day(0), 1)))
 
   private def cache(session: SparkSession): Unit = {
     val tables = Map("varka_dmd_pairs" -> pairRows, "varka_dmd_edges" -> edgeRows) ++
@@ -152,6 +157,44 @@ class VarkaDateMinusDateSuite extends QueryTest with VarkaMaybeThrows with Varka
           assertFused(varkaSpark.sql(query).queryExecution.executedPlan)
           val raised = checkSparkRaisesTheSame[SparkArithmeticException](query)
           assert(raised.condition === "DATETIME_OVERFLOW", s"$query, ANSI $ansi")
+        }
+      }
+    }
+  }
+
+  test("date_add and date_sub raise Spark's DATETIME_OVERFLOW where the day leaves INT, with " +
+      "ANSI on and off") {
+    // A literal shift, a column shift, and a column shift under a calendar field, whose own guard
+    // would pass a day that wrapped back beside 1970.
+    val past = Seq("date_add(d1, 1)", "date_sub(d1, -1)", "date_add(d1, i)",
+      "year(date_add(d1, i))", "datediff(date_add(d1, i), d2)", "date_sub(date_add(d1, 1), 1)")
+      .map("varka_dmd_wrap_back" -> _)
+    val before = Seq("date_add(d1, -1)", "date_sub(d1, 1)", "date_add(d1, i)",
+      "year(date_add(d1, i))").map("varka_dmd_wrap_back_negative" -> _)
+    for (ansi <- Seq(true, false)) {
+      withAnsi(enabled = ansi) {
+        for ((table, expr) <- past ++ before) {
+          val query = s"SELECT $expr AS v FROM $table"
+          assertFused(varkaSpark.sql(query).queryExecution.executedPlan)
+          val raised = checkSparkRaisesTheSame[SparkArithmeticException](query)
+          assert(raised.condition === "DATETIME_OVERFLOW", s"$query, ANSI $ansi")
+        }
+      }
+    }
+  }
+
+  test("a try_ form of date and interval arithmetic answers its NULLs from the row engine") {
+    // Its NULL is on a row whose operands are not null, which no kernel node holds.
+    val exprs = Seq("try_add(d1, i)", "try_add(d1, i) IS NULL", "try_subtract(d1, -i)",
+      "coalesce(try_add(d1, i), d2)", "try_subtract(d1, d2) IS NULL") ++
+      // Two intervals add as a plain Add in the TRY mode.
+      Seq("%s", "%s IS NULL", "%s IS NOT NULL", "coalesce(%s, INTERVAL '7' MONTH)").map(
+        _.format("try_add(CAST(i AS INTERVAL MONTH), CAST(i AS INTERVAL MONTH))"))
+    for (ansi <- Seq(true, false)) {
+      withAnsi(enabled = ansi) {
+        for (expr <- exprs) {
+          val query = s"SELECT $expr AS v FROM varka_dmd_wrap_back"
+          checkAnswer(varkaSpark.sql(query), expectedSql(query, varkaSpark.sql(query)))
         }
       }
     }

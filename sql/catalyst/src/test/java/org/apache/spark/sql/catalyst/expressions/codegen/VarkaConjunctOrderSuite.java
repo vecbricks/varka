@@ -235,6 +235,12 @@ public final class VarkaConjunctOrderSuite {
   }
 
   @Test
+  @DisplayName("date_add can raise in every mode, since its day can leave INT")
+  void dateAddCanRaise() {
+    assertTrue(VarkaConjunctOrder.canRaise(dateAddAfter2000(lit(1, IntegerType$.MODULE$))));
+  }
+
+  @Test
   @DisplayName("a widening cast cannot raise, and a narrowing one or a date to a timestamp can")
   void casts() {
     assertTrue(VarkaConjunctOrder.canRaise(new IsNotNull(

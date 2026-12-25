@@ -76,7 +76,9 @@ class VarkaSeveralKernelsSuite extends QueryTest with VarkaSharedSessions {
 
   test("seventy date columns, past the sixty-four a kernel reads, answer from two kernels") {
     withWideDates {
-      val outputs = (0 until columns).map(c => s"date_add(c$c, ${c % 9 - 4}) AS a$c") :+
+      // Each entry is one op with no guard, so that the op cap of methodByteBudget=0 is not met
+      // before the cap on a kernel's columns is.
+      val outputs = (0 until columns).map(c => s"~unix_date(c$c) AS a$c") :+
         "c3" :+ "i" :+ "concat(cast(i AS STRING), 'x') AS s"
       check(VarkaMatrix.base.withSeveralKernels(true),
         s"SELECT ${outputs.mkString(", ")} FROM $view")

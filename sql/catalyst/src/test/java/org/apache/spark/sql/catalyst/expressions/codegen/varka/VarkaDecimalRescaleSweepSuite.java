@@ -35,6 +35,7 @@ import scala.jdk.javaapi.CollectionConverters;
 import scala.runtime.BoxedUnit;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.ExactDecimalBound;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.internal.SQLConf;
@@ -50,7 +51,8 @@ import org.apache.spark.sql.types.DecimalType;
  * (cut to 38 digits with the integral digits kept). A "form" is one such expression over an
  * ordered pair of the 32 decimal types in {@link #TYPES}, as a projection's output and under a
  * comparison, with ANSI off and on and {@code allowPrecisionLoss} both ways. The suite fails on
- * a form the compiler declines. The census marks the entries {@code dec} (fused for every form)
+ * a form the compiler declines, but for the comparisons Spark makes exactly, which it counts
+ * ({@link #comparesExactly}). The census marks the entries {@code dec} (fused for every form)
  * on this sweep and the coverage rows, whose values the harness holds to Spark's. At two long
  * lanes (128-bit hardware) a form the chain cap declines, and that fuses at four, is counted and
  * not failed: see {@link #real}.
@@ -82,7 +84,7 @@ public final class VarkaDecimalRescaleSweepSuite {
 
   /**
    * Forms over {@code a} beside an int and a bigint column. Asserted (VARKA-359c) to decline only
-   * at the emitter's budget, and only for {@link #BUDGET_FORMS} and {@link #WIDEST_SCALE_FORMS}:
+   * at the emitter's budget, and only for {@link #WIDEST_SCALE_FORMS}:
    * an {@code INT}, {@code SMALLINT} or {@code TINYINT} cast straight into a wide choice type
    * ({@code coalesce(a, i)}, {@code CASE}, {@code nvl2}) and a {@code BIGINT} head of
    * {@code coalesce} or {@code ifnull} fuse at every other type.
@@ -93,30 +95,22 @@ public final class VarkaDecimalRescaleSweepSuite {
       "coalesce(a, y)", "if(c, s, a)");
 
   /**
-   * The integral forms that still decline, as the chain-depth cap: a comparison of the widest
-   * scales beside an int, whose cut and rescale chain is deeper than the cap allows at every
-   * width (the residual {@code VARKA-359.md} 10.10 names, group C).
-   */
-  private static final List<String> BUDGET_FORMS = List.of("a = i", "i < a",
-      "a BETWEEN i AND l");
-
-  /**
    * The choice forms of a {@code TINYINT}, {@code SMALLINT} or {@code INT} column beside
    * {@code DECIMAL(38, 37)} and {@code DECIMAL(38, 38)}, the two types whose cut by 9 or more
    * digits stands beside the column widened into the long chain. That tree holds two lanes, and
    * a tree of two lanes keeps the cap of 16 ({@code VarkaEmitBudget.chainDepthCap}): the same
    * forms fuse under an explicit {@code maxChainDepth} of 64, which is why a {@code BIGINT}
-   * head (one lane, 64 at 256 bits) fuses at the same types. The cap, the same as
-   * {@link #BUDGET_FORMS}'s, not a missing arm.
+   * head (one lane, 64 at 256 bits) fuses at the same types. The cap, not a
+   * missing arm.
    */
   private static final List<String> WIDEST_SCALE_FORMS = List.of("coalesce(a, i)",
       "CASE WHEN c THEN i ELSE a END", "nvl2(c, a, i)", "coalesce(a, y)", "if(c, s, a)");
 
-  /** Output forms that decline for the cap, per mode, over the 32 types: 12 and 5 forms by 2. */
-  private static final int INTEGRAL_BUDGET_OUTPUTS = 22;
+  /** Output forms that decline for the cap, per mode, over the 32 types: 5 forms by 2. */
+  private static final int INTEGRAL_BUDGET_OUTPUTS = 10;
 
-  /** Condition forms that decline for the cap, per mode, over the 32 types: 6 and 5 by 2. */
-  private static final int INTEGRAL_BUDGET_CONDITIONS = 16;
+  /** Condition forms that decline for the cap, per mode: none, Spark compares them exactly. */
+  private static final int INTEGRAL_BUDGET_CONDITIONS = 0;
 
   /** A form that is no boolean is compared with {@code a}, as a condition's operand. */
   private static String condition(String sql) {
@@ -143,6 +137,7 @@ public final class VarkaDecimalRescaleSweepSuite {
           var byForm = new TreeMap<String, Integer>();
           int forms = 0;
           atTwoLanes = 0;
+          atExactBound = 0;
           for (var ta : types) {
             for (var tb : types) {
               List<Attribute> columns = List.of(VarkaSqlResolve.column("a", ta),
@@ -189,6 +184,8 @@ public final class VarkaDecimalRescaleSweepSuite {
           assertEquals(2 * (OUTPUTS.size() * types.size() * types.size()
               + LITERALS.size() * types.size()), forms);
           checkIntegral(types, ansi, loss);
+          System.out.println("  " + atExactBound + " forms Spark compares exactly decline");
+          assertEquals(EXACT_BOUND_FORMS, atExactBound);
           return BoxedUnit.UNIT;
         });
       }
@@ -203,10 +200,25 @@ public final class VarkaDecimalRescaleSweepSuite {
   private static final String BUDGET = "exceeds the emitter's fused budget";
 
   /** Forms per mode that decline at two long lanes and fuse at four (x86 and Neoverse-N2). */
-  private static final int TWO_LANE_BUDGET_FORMS = 6898;
+  private static final int TWO_LANE_BUDGET_FORMS = 1926;
+
+  /** Forms per mode that decline for Spark's exact comparison, the integral ones included. */
+  private static final int EXACT_BOUND_FORMS = 5960;
 
   /** Forms declined at two long lanes only, as the budget, counted by the sweep's last pass. */
   private static int atTwoLanes;
+
+  /** Forms that decline for Spark's exact comparison, counted by the sweep's last pass. */
+  private static int atExactBound;
+
+  /**
+   * Whether Spark compares {@code e}'s decimals exactly, through {@code ExactDecimalBound}: a
+   * comparison whose common type drops fraction digits. No kernel holds that node (VARKA-810), so
+   * the row engine answers the form, and the sweep counts it rather than failing on it.
+   */
+  private static boolean comparesExactly(Expression e) {
+    return e.exists(x -> x instanceof ExactDecimalBound);
+  }
 
   /**
    * Why {@code sql} as an output declines, or null where it fuses or where it declines at two
@@ -218,6 +230,10 @@ public final class VarkaDecimalRescaleSweepSuite {
         CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns),
         VarkaMatrixRuns.CREDIT);
     String reason = d.isEmpty() ? null : d.get(d.firstKey()).reason();
+    if (reason != null && comparesExactly((Expression) entry)) {
+      atExactBound++;
+      return null;
+    }
     if (reason == null || HOST_LONG_LANES > 2 || !reason.equals(BUDGET)) {
       return reason;
     }
@@ -231,6 +247,10 @@ public final class VarkaDecimalRescaleSweepSuite {
   private static String condDecline(String cond, List<Attribute> columns) {
     Expression ce = VarkaSqlResolve.parse(cond, seq(columns));
     String reason = predicateReason(ce, columns, VarkaMatrixRuns.CREDIT);
+    if (reason != null && comparesExactly(ce)) {
+      atExactBound++;
+      return null;
+    }
     if (reason == null || HOST_LONG_LANES > 2 || !reason.equals(BUDGET)) {
       return reason;
     }
@@ -265,7 +285,7 @@ public final class VarkaDecimalRescaleSweepSuite {
 
   /**
    * Holds the {@link #INTEGRAL} forms, as an output and under a comparison, to fusing but for
-   * {@link #BUDGET_FORMS}, which may decline for the budget and no other reason, and counts
+   * {@link #WIDEST_SCALE_FORMS}, which may decline for the budget and no other reason, and counts
    * them against {@link #INTEGRAL_BUDGET_OUTPUTS} and {@link #INTEGRAL_BUDGET_CONDITIONS}.
    */
   private static void checkIntegral(List<DecimalType> types, boolean ansi, boolean loss) {
@@ -292,8 +312,7 @@ public final class VarkaDecimalRescaleSweepSuite {
         }
         for (String reason : Arrays.asList(out, cond)) {
           boolean cap = reason != null && reason.startsWith(BUDGET)
-              && (BUDGET_FORMS.contains(sql)
-                  || WIDEST_SCALE_FORMS.contains(sql) && ta.scale() >= 37);
+              && WIDEST_SCALE_FORMS.contains(sql) && ta.scale() >= 37;
           if (reason != null && !cap) {
             stray.add(sql + " over " + ta.simpleString() + ": " + reason);
           }

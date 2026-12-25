@@ -85,8 +85,8 @@ class VarkaStandardDeltasSuite extends QueryTest with VarkaSharedSessions
         |  (DATE'0001-01-01', -1),
         |  (NULL, NULL)
         |AS t(d, k)""".stripMargin)
-    // day_count_wraps: the two ends of the int32 day count, each stepped past.
-    cacheView(session, "varka_deltas_wrap",
+    // proleptic_range: the two ends of the int32 day count, each stepped past.
+    cacheView(session, "varka_deltas_ends",
       """SELECT date_from_unix_date(n) AS d, k FROM VALUES
         |  (2147483647, 1),
         |  (-2147483648, -1),
@@ -234,7 +234,7 @@ class VarkaStandardDeltasSuite extends QueryTest with VarkaSharedSessions
     }
     withAnsi(enabled = true) {
       raises("SELECT 1 / 0", "DIVIDE_BY_ZERO", "22012")
-      raises(s"SELECT $past", "NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION", "22003")
+      raises(s"SELECT $past", "NUMERIC_VALUE_OUT_OF_RANGE.DEFAULT", "22003")
       raises("SELECT make_date(2024, 2, 30)",
         "DATETIME_FIELD_OUT_OF_BOUNDS.WITHOUT_SUGGESTION", "22023")
     }
@@ -276,16 +276,15 @@ class VarkaStandardDeltasSuite extends QueryTest with VarkaSharedSessions
     }
   }
 
-  test("day_count_wraps: a day added past the int32 day count wraps to the other end") {
-    // STANDARD.md 4.14: n + k, or 22008 outside the range. Spark's DateAdd is a plain Int add,
-    // in either mode; a month added there raises 22003 rather than 22008.
+  test("not a delta: a day added past the int32 day count raises 22008") {
+    // STANDARD.md 4.14: n + k, or 22008 outside the range, which proleptic_range widens to int32's.
+    // A month added there raises 22003 rather than 22008.
     Seq(false, true).foreach { ansi =>
       withAnsi(ansi) {
-        bothAnswer("SELECT unix_date(date_add(d, k)), unix_date(d + CAST(k AS INTERVAL DAY)) " +
-          "FROM varka_deltas_wrap", Seq(
-          Row(Int.MinValue, Int.MinValue),
-          Row(Int.MaxValue, Int.MaxValue),
-          Row(null, null)), kernels = false)
+        Seq("date_add(d, k)", "date_sub(d, -k)", "d + CAST(k AS INTERVAL DAY)").foreach { shift =>
+          bothRaise(s"SELECT $shift FROM varka_deltas_ends", "DATETIME_OVERFLOW", "22008",
+            fused = true)
+        }
         raises("SELECT date_from_unix_date(2147483647) + INTERVAL '1' MONTH",
           "ARITHMETIC_OVERFLOW", "22003")
         // Spark's own functions differ (EXTENSIONS.md): last_day of the last representable date

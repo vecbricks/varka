@@ -27,6 +27,7 @@ import org.apache.logging.log4j.Level
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaEmitOptions, VarkaReproduction, VarkaTestWatchdog}
+import org.apache.spark.sql.execution.varka.VarkaReasonMetric
 import org.apache.spark.sql.internal.SQLConf
 
 /**
@@ -129,7 +130,14 @@ class VarkaRunbookSuite extends QueryTest with VarkaSharedSessions with VarkaTes
     withOptions(_.withGuardDayProducers(true))(slowQuery())
   }
 
-  private def slowQuery(): Unit = {
+  /** Runs `body` with `exactRefusalStatus` set, over what the option matrix may set. */
+  private def withExactStatus[T](exact: Boolean)(body: => T): T = {
+    val key = SQLConf.VARKA_EMIT_EXACT_REFUSAL_STATUS.key
+    varkaSpark.conf.set(key, exact.toString)
+    try body finally varkaSpark.conf.unset(key)
+  }
+
+  private def slowQuery(): Unit = withExactStatus(exact = false) {
     val df = varkaSpark.sql(farOffset)
     checkAnswer(df, spark.sql(farOffset))
     val node = varkaNode(df)
@@ -144,8 +152,18 @@ class VarkaRunbookSuite extends QueryTest with VarkaSharedSessions with VarkaTes
     assert(declined > 0L)
     assert(node.metrics.contains("varkaKernelTime") && !node.metrics.contains("fallbackTime"))
     val shown = VarkaFallbackReasons.rendered(varkaSpark, node).asScala
-    assert(shown("day-producer") === declined.toString, shown)
-    assert(shown.filterNot(_._1 == "day-producer").values.forall(_ == "0"), shown)
+    // The loop holds the guards of the moved day and of d itself, and names both.
+    val named = Set("day-producer", "value-range")
+    assert(named.forall(shown(_).startsWith(VarkaReasonMetric.NOT_REPORTED)), shown)
+    assert(shown.filterNot(r => named(r._1)).values.forall(_ == "0"), shown)
+    withExactStatus(exact = true) {
+      val exact = varkaSpark.sql(farOffset)
+      checkAnswer(exact, spark.sql(farOffset))
+      val counted = VarkaFallbackReasons.rendered(varkaSpark, varkaNode(exact)).asScala
+      show("slow 2 reason, exactRefusalStatus", s"day-producer = ${counted("day-producer")}")
+      assert(counted("day-producer") === declined.toString, counted)
+      assert(counted.filterNot(_._1 == "day-producer").values.forall(_ == "0"), counted)
+    }
     val explained = df.queryExecution.explainString(ExplainMode.fromString("formatted"))
     show("slow 3 EXPLAIN", explained)
     // A decline at run time is not in EXPLAIN: the entry still reads fused.

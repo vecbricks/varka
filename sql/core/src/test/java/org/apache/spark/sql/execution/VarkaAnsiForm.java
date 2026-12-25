@@ -286,8 +286,9 @@ public final class VarkaAnsiForm {
     // extremes row's lane condemns the batch although rid < 0 already rejected it.
     String unqualified = "a check on the right side of an AND condemns the batch from a lane "
         + "the left side rejected (m10/SCOPE.md item 96)";
-    for (String sql : List.of("make_date(2021, i, 1)", "add_months(d, i)", "d + ym", "d - ym",
-        "ym - ymm", "ym + ym", "i + 1", "year(d) + i", "if(i < 0, i, i + 1)", "y1 + y2",
+    for (String sql : List.of("make_date(2021, i, 1)", "date_add(d, i)", "add_months(d, i)",
+        "d + ym", "d - ym", "ym - ymm", "ym + ym", "i + 1", "year(d) + i",
+        "if(i < 0, i, i + 1)", "y1 + y2",
         "y1 - y2", "y1 * y2", "-y1", "abs(y1)", "s1 + s2", "s1 - s2", "s1 * s2", "-s1",
         "abs(s1)", "x / x2", "x % x2", "mod(x, x2)", "pmod(x, x2)", "f / f2", "ntz + dt",
         "CAST(s1 AS TINYINT)", "CAST(i AS TINYINT)",
@@ -471,11 +472,11 @@ public final class VarkaAnsiForm {
       Map.entry("BINARY_ARITHMETIC_OVERFLOW", "y1 + y2"),
       Map.entry("CAST_OVERFLOW", "d + CAST(i AS INTERVAL DAY)"),
       Map.entry("DATETIME_FIELD_OUT_OF_BOUNDS.WITHOUT_SUGGESTION", "make_date(2021, i, 1)"),
-      Map.entry("DATETIME_OVERFLOW", "timestampadd(MICROSECOND, l, ntz)"),
+      Map.entry("DATETIME_OVERFLOW", "date_add(d, i)"),
       Map.entry("DIVIDE_BY_ZERO", "x / x2"),
       Map.entry("INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION", "ym - ymm"),
       Map.entry("INVALID_PARAMETER_VALUE.BIT_POSITION_RANGE", "bit_get(i, i)"),
-      Map.entry("NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION", "d38 * d38b"),
+      Map.entry("NUMERIC_VALUE_OUT_OF_RANGE.DEFAULT", "d38 * d38b"),
       Map.entry("REMAINDER_BY_ZERO", "x % x2"),
       Map.entry("java.lang.ArithmeticException", "dt * 3"));
 

@@ -343,6 +343,17 @@ class VarkaTimestampNtzSuite extends VarkaMaybeThrows with VarkaTestWatchdog {
     }
   }
 
+  test("a null test and a coalesce over try_cast see the NULL of the day past the guard") {
+    val cast = "try_cast(d AS TIMESTAMP_NTZ)"
+    for (table <- Seq("varka_ntz_past", "varka_ntz_past_negative");
+        query <- Seq(s"SELECT i, $cast IS NULL AS n, $cast IS NOT NULL AS v, " +
+            s"coalesce($cast, TIMESTAMP_NTZ'2024-01-01 00:00:00') AS c FROM $table",
+          s"SELECT i FROM $table WHERE $cast IS NULL")) {
+      val actual = varkaSpark.sql(query)
+      checkAnswer(actual, expectedSql(query, actual))
+    }
+  }
+
   test("try_cast nulls the day past the guard, and only its batch leaves the kernel") {
     for (table <- Seq("varka_ntz_past", "varka_ntz_past_negative")) {
       val query = s"SELECT i, try_cast(d AS TIMESTAMP_NTZ) AS t FROM $table"

@@ -291,7 +291,7 @@ public final class VarkaHarnessParitySuite {
       assertEquals(Optional.of(name), VarkaAnsiForm.condition(() -> {
         new MultiplyDTInterval(Literal.create(micros, new DayTimeIntervalType((byte) 0,
             (byte) 3)), Literal.create(new java.math.BigDecimal("1.5"),
-            DataTypes.createDecimalType(2, 1))).eval(null);
+            DataTypes.createDecimalType(2, 1)), false).eval(null);
         return List.of();
       }));
     }
@@ -299,7 +299,7 @@ public final class VarkaHarnessParitySuite {
     for (double factor : new double[] {Double.NaN, 1e10}) {
       assertEquals(Optional.of(name), VarkaAnsiForm.condition(() -> {
         new MultiplyYMInterval(Literal.create(1_000_000, YearMonthIntervalType.apply()),
-            Literal.create(factor, DataTypes.DoubleType)).eval(null);
+            Literal.create(factor, DataTypes.DoubleType), false).eval(null);
         return List.of();
       }));
     }
@@ -308,24 +308,24 @@ public final class VarkaHarnessParitySuite {
     assertEquals(Optional.of("INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION"),
         VarkaAnsiForm.condition(() -> {
           new DivideYMInterval(Literal.create(Integer.MAX_VALUE, YearMonthIntervalType.apply()),
-              Literal.create(1e-30, DataTypes.DoubleType)).eval(null);
+              Literal.create(1e-30, DataTypes.DoubleType), false).eval(null);
           return List.of();
         }));
     assertEquals(Optional.of(name), VarkaAnsiForm.condition(() -> {
       new DivideYMInterval(Literal.create(1_000_000, YearMonthIntervalType.apply()),
-          Literal.create(Double.NaN, DataTypes.DoubleType)).eval(null);
+          Literal.create(Double.NaN, DataTypes.DoubleType), false).eval(null);
       return List.of();
     }));
     // dt / x the same: a NaN quotient is bare, one past the long is a condition.
     assertEquals(Optional.of("INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION"),
         VarkaAnsiForm.condition(() -> {
           new DivideDTInterval(Literal.create(Long.MAX_VALUE, DayTimeIntervalType.apply()),
-              Literal.create(1e-30, DataTypes.DoubleType)).eval(null);
+              Literal.create(1e-30, DataTypes.DoubleType), false).eval(null);
           return List.of();
         }));
     assertEquals(Optional.of(name), VarkaAnsiForm.condition(() -> {
       new DivideDTInterval(Literal.create(1_000_000L, DayTimeIntervalType.apply()),
-          Literal.create(Double.NaN, DataTypes.DoubleType)).eval(null);
+          Literal.create(Double.NaN, DataTypes.DoubleType), false).eval(null);
       return List.of();
     }));
     // C2's preallocated instance, which stands in for a hot site's overflow.

@@ -70,6 +70,7 @@ import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
 import org.apache.spark.sql.catalyst.expressions.NegateOrNull;
 import org.apache.spark.sql.catalyst.expressions.Murmur3Hash;
 import org.apache.spark.sql.catalyst.expressions.NaNvl;
+import org.apache.spark.sql.catalyst.expressions.NullOnErrorBinaryExpression;
 import org.apache.spark.sql.catalyst.expressions.Pmod;
 import org.apache.spark.sql.catalyst.expressions.Remainder;
 import org.apache.spark.sql.catalyst.expressions.Rint;
@@ -118,6 +119,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Nar
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero;
+import org.apache.spark.sql.types.AnsiIntervalType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DecimalType;
 
@@ -309,6 +311,9 @@ final class VarkaNodeCompiler {
     if (floating.isPresent()) {
       return sink.decline(floating.get(), expr);
     }
+    if (nullsOnError(expr)) {
+      return sink.decline("datetime or interval arithmetic that is NULL on an error", expr);
+    }
     for (Family family : FAMILIES) {
       VarkaFamilyArm arm;
       try {
@@ -326,6 +331,20 @@ final class VarkaNodeCompiler {
       }
     }
     return fallback(expr, inputs, literals, sink);
+  }
+
+  /**
+   * Whether {@code expr} is datetime or interval arithmetic in its {@code try_} form, which is
+   * NULL on a row where the plain form raises. No kernel node holds that NULL: a kernel takes the
+   * validity of such a node from its operands, and could only decline a batch that has the row.
+   * These forms are not fused, so the row engine answers them. Two intervals of one kind add as
+   * {@code Add} in the TRY mode, with no flag. Over numbers that mode is not refused:
+   * {@code IntArith} in {@code NULL} mode holds its nulls.
+   */
+  private static boolean nullsOnError(Expression expr) {
+    return (expr instanceof NullOnErrorBinaryExpression n && n.nullOnError())
+        || (expr instanceof BinaryArithmetic a && a.dataType() instanceof AnsiIntervalType
+            && EvalMode$.MODULE$.TRY().equals(a.evalMode()));
   }
 
   /** Whether {@code ir} is a narrow read widened to the int lane, which its load does. */

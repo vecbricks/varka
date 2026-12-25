@@ -116,7 +116,9 @@ jobs:
           pyspark_periodic=`./dev/is-changed.py -m pyspark-periodic`
           pyspark_connect_old_client="$pyspark"
           varka_sql=false
-          lint_python=true
+          lint_agent_docs=`./dev/is-changed.py -m lint-agent-docs`
+          lint_python=`./dev/is-changed.py -m lint-python`
+          lint_workflows=`./dev/is-changed.py -m lint-workflows`
           if [[ "${{ github.repository }}" != 'apache/spark' ]]; then
             yarn=`./dev/is-changed.py -m yarn`
             kubernetes=`./dev/is-changed.py -m kubernetes`
@@ -158,17 +160,6 @@ jobs:
               for f in $changed_files; do
                 case "$f" in
                   *transpile*) transpile=true; break ;;
-                esac
-              done
-              # Run the Python linter only when the files it checks, its configurations, its
-              # tools, or its steps in this workflow change.
-              lint_python=false
-              for f in $changed_files; do
-                case "$f" in
-                  *.py|*.pyi|*/tests/typing/*) lint_python=true; break ;;
-                  pyproject.toml|python/mypy.ini) lint_python=true; break ;;
-                  dev/lint-python|dev/spark-test-image/lint/*) lint_python=true; break ;;
-                  .github/workflows/build_and_test.yml) lint_python=true; break ;;
                 esac
               done
             fi
@@ -229,7 +220,7 @@ jobs:
             docs=false
             java25=false
           fi
-          build=`./dev/is-changed.py -m "core,unsafe,kvstore,avro,utils,utils-java,config,network-common,network-shuffle,repl,launcher,examples,sketch,variant,api,catalyst,hive-thriftserver,mllib-local,mllib,graphx,graph,streaming,sql-kafka-0-10,streaming-kafka-0-10,streaming-kinesis-asl,credential-aws,kubernetes,hadoop-cloud,spark-ganglia-lgpl,profiler,protobuf,yarn,connect,sql,hive,pipelines"`
+          build=`./dev/is-changed.py -m "core,unsafe,kvstore,avro,utils,utils-java,config,network-common,network-shuffle,repl,launcher,examples,sketch,variant,api,catalyst,hive-thriftserver,mllib-local,mllib,graphx,graph,streaming,sql-kafka-0-10,streaming-kafka-0-10,streaming-kinesis-asl,credential-aws,kubernetes,hadoop-cloud,spark-ganglia-lgpl,profiler,protobuf,yarn,connect,sql,hive,pipelines,udf-worker"`
           # A change confined to Varka's own files (VARKA-160, `modules.is_varka_scoped`) runs the
           # Varka suites of catalyst and sql/core in one job of its own and not Spark's module
           # matrix: Spark's tests run with the engine off and cannot see such a change, while the
@@ -335,7 +326,6 @@ jobs:
           # every step; the job reads a missing flag as true.
           lint_spark=true
           lint_code=true
-          lint_python=true
           if [ "$varka_scope" != "spark" ]; then
             lint_spark=false
             if ! echo "${changed_files:-}" | grep -qE '\.pyi?$'; then
@@ -400,7 +390,9 @@ jobs:
               \"tpcds-1g\": \"$tpcds\",
               \"docker-integration-tests\": \"$docker\",
               \"lint\" : \"true\",
+              \"lint-agent-docs\" : \"$lint_agent_docs\",
               \"lint-python\" : \"$lint_python\",
+              \"lint-workflows\" : \"$lint_workflows\",
               \"java25\" : \"$java25\",
               \"docs\" : \"$docs\",
               \"docs-api\" : \"$docs_api\",
@@ -509,7 +501,7 @@ jobs:
             core, unsafe, kvstore, utils, utils-java, config,
             network-common, network-shuffle, sketch, variant, launcher
           - >-
-            api, catalyst, hive-thriftserver
+            api, catalyst, hive-thriftserver, udf-worker
           - >-
             mllib-local, mllib, graphx, graph, profiler, pipelines, repl, examples
           - >-
@@ -557,7 +549,13 @@ jobs:
             java: ${{ inputs.java }}
             hadoop: ${{ inputs.hadoop }}
             hive: hive2.3
-            excluded-tags: org.apache.spark.tags.ExtendedSQLTest,org.apache.spark.tags.SlowSQLTest,org.apache.spark.tags.DataSourceV2Test
+            included-tags: org.apache.spark.tags.StreamingSQLTest
+            comment: "- streaming tests"
+          - modules: sql
+            java: ${{ inputs.java }}
+            hadoop: ${{ inputs.hadoop }}
+            hive: hive2.3
+            excluded-tags: org.apache.spark.tags.ExtendedSQLTest,org.apache.spark.tags.SlowSQLTest,org.apache.spark.tags.DataSourceV2Test,org.apache.spark.tags.StreamingSQLTest
             comment: "- other tests"
         exclude:
           - modules: ${{ fromJson(needs.precondition.outputs.required).yarn != 'true' && 'yarn' }}
@@ -1113,9 +1111,13 @@ jobs:
         free-disk-space: container
     - name: Install the Varka engine
       uses: ./.github/actions/install-varka-engine
+    # The callers that pass `jobs` without `lint-agent-docs`, e.g. scheduled builds, run this step.
     - name: Agent instruction files check
-      if: hashFiles('dev/agent_docs_lint.py') != ''
-      run: python3.12 ./dev/agent_docs_lint.py --strict
+      if: fromJson(needs.precondition.outputs.required).lint-agent-docs != 'false'
+      env:
+        SKIP_SCALA_BUILD: true
+        SKIP_MIMA: true
+      run: ./dev/run-tests --modules lint-agent-docs
     - name: License test
       run: ./dev/check-license
     # Which steps run for a change confined to Varka is decided in the precondition (row 225).
@@ -1160,6 +1162,12 @@ jobs:
       shell: 'script -q -e -c "bash {0}"'
       run: |
         python3.12 ./dev/structured_logging_style.py
+    # GitHub only runs scheduled workflows from the default branch, so the image only describes
+    # the real schedule on master. Branches cut from master set their own `branch` default.
+    # It knows only apache/spark's scheduled workflows, so it stays there.
+    - name: Scheduled CI image check
+      if: inputs.branch == 'master' && github.repository == 'apache/spark'
+      run: python3.12 ./dev/visualize_ci_schedule.py --check
     - name: Java linter
       if: fromJson(needs.precondition.outputs.required).lint-code != 'false'
       env:
@@ -1250,16 +1258,17 @@ jobs:
     # The callers that pass `jobs` without `lint-python`, e.g. scheduled builds, run these steps.
     - name: List Python packages
       if: fromJson(needs.precondition.outputs.required).lint-python != 'false'
-      shell: 'script -q -e -c "bash {0}"'
       run: |
         lsb_release -a
         python3.12 --version
         python3.12 -m pip list
     - name: Python linter
       if: fromJson(needs.precondition.outputs.required).lint-python != 'false'
-      shell: 'script -q -e -c "bash {0}"'
-      run: |
-        PYTHON_EXECUTABLE=python3.12 ./dev/lint-python
+      env:
+        SKIP_SCALA_BUILD: true
+        SKIP_MIMA: true
+        PYTHON_EXECUTABLE: python3.12
+      run: ./dev/run-tests --modules lint-python
     - name: JS linter
       env:
         SKIP_SCALA_BUILD: true
@@ -1270,6 +1279,12 @@ jobs:
       run: |
         echo "::error::the size cap step failed; its log says why"
         exit 1
+    - name: Workflow linter
+      if: fromJson(needs.precondition.outputs.required).lint-workflows != 'false'
+      env:
+        SKIP_SCALA_BUILD: true
+        SKIP_MIMA: true
+      run: ./dev/run-tests --modules lint-workflows
 
   java25:
     needs: [precondition]
@@ -2490,7 +2505,7 @@ jobs:
     # `ubuntu-slim` is lighter than `ubuntu-latest`.
     # Please see https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job#standard-github-hosted-runners-for-public-repositories
     runs-on: ubuntu-slim
-    timeout-minutes: 120
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - name: Use Node.js
@@ -2499,10 +2514,7 @@ jobs:
           node-version: 24.13.0
           cache: 'npm'
           cache-dependency-path: ui-test/package-lock.json
-      - run: |
-          cd ui-test
-          npm install --save-dev
-          node --experimental-vm-modules node_modules/.bin/jest
+      - run: ./ui-test/run-tests
 
   rust-sdk:
     needs: [precondition]

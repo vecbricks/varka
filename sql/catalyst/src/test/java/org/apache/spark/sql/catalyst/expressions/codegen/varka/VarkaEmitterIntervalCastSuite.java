@@ -295,7 +295,7 @@ public final class VarkaEmitterIntervalCastSuite {
         Integer.MAX_VALUE, Integer.MIN_VALUE};
     for (Enumeration.Value mode : MODES) {
       Expression shifted = new DateAddYMInterval(new Literal(19_000, DataTypes.DateType),
-          cast(i, YEAR_INTERVAL, mode));
+          cast(i, YEAR_INTERVAL, mode), false);
       Optional<CompiledVarkaProjection> plan = compile(shifted, List.of(i));
       if (plan.isEmpty()) {
         continue;
@@ -454,7 +454,7 @@ public final class VarkaEmitterIntervalCastSuite {
     for (long k : new long[] {2, -2, 3, 5, 24, -24, 1000, 8192, DAY, -DAY}) {
       Literal divisor = k == (int) k && k != 3 ? new Literal((int) k, DataTypes.IntegerType)
           : new Literal(k, DataTypes.LongType);
-      Function<Expression, Expression> form = x -> new DivideDTInterval(x, divisor);
+      Function<Expression, Expression> form = x -> new DivideDTInterval(x, divisor, false);
       Kernel kernel = kernel(form.apply(dt), List.of(dt));
       long[] values = LongStream.concat(LongStream.concat(LongStream.of(namedCells()),
           LongStream.of(aboutMultiples(Math.abs(k), rnd))), LongStream.of(drawn(rnd, 2000)))
@@ -472,7 +472,7 @@ public final class VarkaEmitterIntervalCastSuite {
     var faulty = VarkaMatrixRuns.BASE
         .withIntervalFault(VarkaEmitOptions.IntervalFault.HALF_UP_BIAS_UNSIGNED);
     Attribute dt = VarkaSqlResolve.column("dt", DT);
-    Kernel k = kernel(new DivideDTInterval(dt, new Literal(2, DataTypes.IntegerType)),
+    Kernel k = kernel(new DivideDTInterval(dt, new Literal(2, DataTypes.IntegerType), false),
         List.of(dt), faulty);
     assertTrue(k.answers(new long[] {0, 3, -2, -4, 5, Long.MAX_VALUE}),
         "the fault is wrong only at a negative tie");
@@ -497,8 +497,8 @@ public final class VarkaEmitterIntervalCastSuite {
     for (String[] c : cases) {
       Literal lit = decimal(c[0]);
       boolean product = c[1].equals("*");
-      Function<Expression, Expression> form = x -> product ? new MultiplyDTInterval(x, lit)
-          : new DivideDTInterval(x, lit);
+      Function<Expression, Expression> form = x -> product ? new MultiplyDTInterval(x, lit, false)
+          : new DivideDTInterval(x, lit, false);
       Kernel kernel = kernel(form.apply(dt), List.of(dt));
       BigInteger u = new BigDecimal(c[0]).unscaledValue();
       BigInteger p = BigInteger.TEN.pow(new BigDecimal(c[0]).scale());

@@ -231,6 +231,11 @@ public final class VarkaDomains {
     around(VarkaChrono.CONTRACT_MIN_DAYS, VarkaChrono.CONTRACT_MAX_DAYS)
         .forEach(v -> rows.add(row("d", day(v))));
     around(-lastNtzDay, lastNtzDay).forEach(v -> rows.add(row("d", day(v))));
+    // The DATE ends, where a shift by the default byte or short offset leaves INT. The low one is
+    // a day in, since the view takes the day count's `abs`. A null `i` keeps the rows out of the
+    // batch that CAST(i AS INTERVAL DAY) declines on its input bound.
+    rows.add(row("d", day(Integer.MAX_VALUE), "i", "NULL"));
+    rows.add(row("d", day(Integer.MIN_VALUE + 1L), "i", "NULL"));
     rows.add(row("d", day(lastNtzDay - 1), "d2", day(-(lastNtzDay - 1))));
     rows.add(row("d", day(-(lastNtzDay - 1)), "t", "TIME'00:00:00'",
         "dt", "INTERVAL '106751991 04:00:54.775807' DAY TO SECOND"));

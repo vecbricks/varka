@@ -96,7 +96,7 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
   private val LowWords = "the row reader's low words"
   private val Raises = "the accessor's NUMERIC_VALUE_OUT_OF_RANGE"
   private val NoRow = "no row"
-  private val OutOfRange = "NUMERIC_VALUE_OUT_OF_RANGE.WITHOUT_SUGGESTION"
+  private val OutOfRange = "NUMERIC_VALUE_OUT_OF_RANGE.WITH_ROUND_ATTEMPT"
 
   /** A named set of answers: the LEGACY casts of `a` and `b`, then their ANSI and TRY casts. */
   private case class Reading(name: String, answers: Seq[String])

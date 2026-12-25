@@ -30,7 +30,6 @@ make agree, so standard mode cannot buy it.
 | `overflow_yields_null` | 4.1 over `DECIMAL`; otherwise outside the fragment | non-ANSI | division by zero, Spark's `make_date`, and a decimal past its precision return null |
 | `clamp_to_month_end` | 4.13 | both | a month added to a day the target month lacks gives its last day |
 | `proleptic_range` | C1, 4.10, 4.13, 4.14 | both | a date is any int32 day count, not 0001 to 9999 |
-| `day_count_wraps` | 4.14 | both | a day added past the int32 day count wraps |
 | `interval_precision_unbounded` | C6, 4.17 to 4.19 | both | an interval's leading field has the lane's range, not two digits |
 | `interval_overflow_state` | 4.18, 4.19 | both | interval overflow raises 22003, or no SQLSTATE, where the standard says 22015 |
 | `time_add_raises` | 4.15 | both | a time plus an interval that leaves the day raises 22008, where the standard wraps |
@@ -126,7 +125,7 @@ raises 22008 (6.14 GR 3(c)).
 year and negative years as `java.time` numbers them. `DATE '9999-12-31' + INTERVAL '1' DAY` is
 `+10000-01-01`; `DATE '0001-01-01' - INTERVAL '1' DAY` is `0000-12-31`; `make_date(-1, 1, 1)` is
 `-0001-01-01`; the literal `DATE '+10000-01-01'` parses, where 5.3 SR 21 wants four digits. A
-result inside int32 is a value; past it, see `day_count_wraps`.
+result inside int32 is a value; past it, 22008 (1.5).
 
 **Test:** "proleptic_range: a step past 9999-12-31 or before 0001-01-01 is a date, not 22008",
 over `date_add(d, k)`, `d + CAST(k AS INTERVAL DAY)`, `d + ym` and `year(date_add(d, k))` fused.
@@ -135,25 +134,19 @@ over `date_add(d, k)`, `d + CAST(k AS INTERVAL DAY)`, `d + ym` and `year(date_ad
 (`SCOPE_STANDARD_MODE.md` 3.7); a batch outside it declines to the row engine, which returns
 Spark's year 10000.
 
-### 1.5 `day_count_wraps`
+### 1.5 Retired: a day past the int32 day count
 
-**Patches** 4.14: `n + k`, which is 22008 outside the range; under `proleptic_range` alone the range
-would be int32's and the result past it an exception.
+Spark's `date_add`, `date_sub` and a date plus a day interval raise `DATETIME_OVERFLOW`, 22008,
+where the day leaves int32 (SPARK-59859). That is 4.14's own answer, `n + k` or 22008 outside the
+range, over the range `proleptic_range` widens to int32's, so no delta is left. Varka declines a
+batch that holds such a day and the row engine raises (VARKA-809). A year-month interval added
+there raises `ARITHMETIC_OVERFLOW`, 22003, where 6.14 GR 3(c) says 22008:
+`DateTimeUtils.dateAddMonths` converts through `LocalDate` and `Math.toIntExact`. Of Spark's own
+date functions (`EXTENSIONS.md`), `last_day`, `next_day` and `trunc` raise `DATETIME_OVERFLOW`,
+22008, since SPARK-60929, and `add_months` raises 22003.
 
-**Modes:** both.
-
-**Patched definition.** `date_add(d, k)`, `date_sub(d, k)` and `d + CAST(k AS INTERVAL DAY)` are
-`n + k` reduced modulo `2^32` into int32: Spark's `DateAdd` is a plain `Int` add. So
-`date_add(date_from_unix_date(2147483647), 1)` is day `-2147483648`, the year -5877641. A
-year-month interval added there does not wrap: `DateTimeUtils.dateAddMonths` converts through
-`LocalDate` and `Math.toIntExact`, and raises `ARITHMETIC_OVERFLOW`, 22003, where 6.14 GR 3(c)
-says 22008. Spark's own date functions there differ (`EXTENSIONS.md`): `last_day`, `next_day`
-and `trunc` raise `DATETIME_OVERFLOW`, 22008, since SPARK-60929, and `add_months` raises 22003.
-
-**Test:** "day_count_wraps: a day added past the int32 day count wraps to the other end", over both
-coverage spellings fused, in both modes, and the month's 22003.
-
-**Standard mode:** subsumed by `proleptic_range`'s guard, whose range is far inside the wrap.
+**Test:** "not a delta: a day added past the int32 day count raises 22008", over three spellings
+fused, in both modes, and the month's 22003.
 
 ### 1.6 `interval_precision_unbounded`
 

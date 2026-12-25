@@ -257,8 +257,10 @@ class VarkaFilterRaiseOrderSuite extends QueryTest with VarkaMaybeThrows with Va
   }
 
   test("a projection of two kernels above the columnar filter raises its earlier error first") {
+    // Each wide entry is one op with no guard, so that the op cap of methodByteBudget=0 does not
+    // make a third kernel.
     val outputs = "make_date(2021, m1, 1) AS p" +:
-      (0 until wideColumns).map(c => s"date_add(c$c, 1) AS a$c")
+      (0 until wideColumns).map(c => s"~unix_date(c$c) AS a$c")
     val query = s"SELECT ${outputs.mkString(", ")} FROM $wideView WHERE y + 1 > 0"
     check(query, classOf[VarkaFilterExec], cacheWide, wideView,
       VarkaMatrix.base.withSeveralKernels(true),

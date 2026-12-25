@@ -213,7 +213,9 @@ class VarkaFarDaySuite extends QueryTest with VarkaMaybeThrows {
   }
 
   test("a column plus a literal, and a filter, over days past the bound") {
-    withDays(farDays, nulls = true) {
+    // Without the ends of int32, where Spark raises on the shift and no batch is answered.
+    val inside = farDays.filterNot(v => v == Int.MaxValue || v == Int.MinValue)
+    withDays(inside, nulls = true) {
       for (e <- Seq("year(date_add(d, 1))", "dayofmonth(date_sub(d, 1))",
           "month(d + INTERVAL 1 DAY)")) {
         withClue(e) {

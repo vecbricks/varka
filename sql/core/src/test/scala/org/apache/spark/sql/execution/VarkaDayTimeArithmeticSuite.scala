@@ -198,6 +198,22 @@ class VarkaDayTimeArithmeticSuite extends QueryTest with VarkaMaybeThrows with V
       "INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION")
   }
 
+  test("try_add and try_subtract of two day-time intervals are NULL where the count overflows") {
+    for ((op, table) <- Seq("try_add" -> "varka_dta_sum_overflows",
+        "try_subtract" -> "varka_dta_difference_overflows")) {
+      val sql = s"SELECT $op(dt, dt2) AS a, $op(dt, dt2) IS NULL AS b, " +
+        s"coalesce($op(dt, dt2), dt2) AS c FROM $table"
+      val onSpark = outcome(spark, sql)
+      onSpark match {
+        case VarkaMaybeThrows.Answered(rows) => assert(rows.exists(r => r.isNullAt(0) &&
+          r.getBoolean(1)), "no row overflows")
+        case other => fail(s"$sql raised: $other")
+      }
+      VarkaMaybeThrows.difference(onSpark, outcome(varkaSpark, sql)).foreach(d =>
+        fail(s"$sql\n$d"))
+    }
+  }
+
   test("-dt at Long.MIN_VALUE raises the interval condition, and abs(dt) ARITHMETIC_OVERFLOW") {
     assert(condition(checkCell("SELECT -dt AS a FROM TABLE", "varka_dta_min", raises = true)) ===
       "INTERVAL_ARITHMETIC_OVERFLOW.WITHOUT_SUGGESTION")

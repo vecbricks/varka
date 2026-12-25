@@ -20,7 +20,7 @@ package org.apache.spark.sql.execution
 import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.vector.{BaseFixedWidthVector, DateDayVector, IntervalYearVector, IntVector}
 
-import org.apache.spark.{Partition, TaskContext}
+import org.apache.spark.{Partition, SparkArithmeticException, TaskContext}
 import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.{QueryTest, Row}
 import org.apache.spark.sql.catalyst.InternalRow
@@ -115,13 +115,16 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
     assert(node.metrics("numVarkaBatches").value === 0)
   }
 
-  test("offsets near Integer.MAX_VALUE wrap like the scalar date expressions") {
-    val dates: Seq[java.lang.Integer] = Seq(Int.MaxValue - 1, Int.MinValue, 0)
-    val child = TestColumnarBatchPlan(
-      Seq(BatchSpec("arrow", Seq(dates))), Seq(attrD))
-    val node = VarkaColumnarToRowExec(
-      project(Alias(DateAdd(attrD, Literal(3)), "add")()), child)
-    assert(run(node).map(_.getInt(0)) === dates.map(_ + 3))
+  test("a day moved to the end of INT is answered, and one moved past it raises, as in the " +
+      "scalar date expressions") {
+    def moved(dates: java.lang.Integer*): VarkaColumnarToRowExec = VarkaColumnarToRowExec(
+      project(Alias(DateAdd(attrD, Literal(3)), "add")()),
+      TestColumnarBatchPlan(Seq(BatchSpec("arrow", Seq(dates))), Seq(attrD)))
+    assert(run(moved(Int.MaxValue - 3, Int.MinValue, 0)).map(_.getInt(0)) ===
+      Seq(Int.MaxValue, Int.MinValue + 3, 3))
+    val raised = intercept[SparkArithmeticException](run(moved(Int.MaxValue - 1, 0)))
+    assert(raised.getCondition === "DATETIME_OVERFLOW")
+    assert(raised.getMessage.contains("add 3 days to DATE '+5881580-07-10'"), raised.getMessage)
   }
 
   test("non-Arrow batch falls back to the per-row projection") {

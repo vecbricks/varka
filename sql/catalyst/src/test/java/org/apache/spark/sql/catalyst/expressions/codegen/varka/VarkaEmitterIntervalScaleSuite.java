@@ -165,10 +165,10 @@ public final class VarkaEmitterIntervalScaleSuite {
         : Literal$.MODULE$.create(Double.longBitsToDouble(bits), DataTypes.DoubleType);
     boolean months = form.lane() == LaneType.INT;
     Expression e = form.op() == IntOp.MUL
-        ? (months ? new MultiplyYMInterval(interval, factor)
-            : new MultiplyDTInterval(interval, factor))
-        : (months ? new DivideYMInterval(interval, factor)
-            : new DivideDTInterval(interval, factor));
+        ? (months ? new MultiplyYMInterval(interval, factor, false)
+            : new MultiplyDTInterval(interval, factor, false))
+        : (months ? new DivideYMInterval(interval, factor, false)
+            : new DivideDTInterval(interval, factor, false));
     try {
       Object v = e.eval(null);
       return Optional.of(v instanceof Integer i ? (long) i : (Long) v);

@@ -1819,26 +1819,40 @@ class VarkaCoverageCompositionFuzzSuite
   // ---------------------------------------------------------------------------------------------
 
   /**
-   * A planted-bug wide case's failure and its shrink: the first of ten draws that fails, each
-   * draw first passed through [[startAtDateAdd]].
+   * A planted-bug wide case's failure and its shrink: the first that fails of ten draws which
+   * hold the planted node, each first passed through [[startAtDateAdd]]. Few of the table's rows
+   * build that node, and a configuration that declines some row alone shifts every draw, so ten
+   * draws taken blindly can all miss it.
    */
   private def shrunkPlanted(name: String): (VarkaCompositionCase, VarkaFailureSignature,
       VarkaCompositionShrinker.Shrunk) = {
-    val found = (0 until 10).iterator.map(k => planted(startAtDateAdd(drawWide(seed, k)), name))
+    val found = (0 until 200).iterator.map(drawWide(seed, _))
+      .filter(_.entries.exists(e => isPlainDateAdd(e.expr))).take(10)
+      .map(c => planted(startAtDateAdd(c), name))
       .map(c => (c, outcomeOf(checkWide)(c))).collectFirst { case (c, Some(sig)) => (c, sig) }
-    val (c, sig) = found.getOrElse(fail(s"$name: no failing wide case in 10 draws"))
+    val (c, sig) = found.getOrElse(
+      fail(s"$name: no failing wide case in 10 draws that hold a plain date_add"))
     (c, sig, VarkaCompositionShrinker.shrink(c, sig, outcomeOf(checkWide)))
   }
 
   /**
+   * Whether `e` is a date_add of a literal day count, which compiles to `AddDays`, the node
+   * `misdescribeAdd` breaks. A runtime count compiles to checked arithmetic (VARKA-809).
+   */
+  private def isPlainDateAdd(e: Expression): Boolean = e match {
+    case add: DateAdd => add.days.foldable
+    case _ => false
+  }
+
+  /**
    * Under `severalKernels=false`, `c` rotated to start at its first entry whose root is a
-   * date_add; `c` itself under the defaults or when no root is one. With several kernels off a
-   * kernel holds one lane, the first entry's, so a draw that starts on the long lane leaves
+   * plain date_add; `c` itself under the defaults or when no root is one. With several kernels
+   * off a kernel holds one lane, the first entry's, so a draw that starts on the long lane leaves
    * every AddDays out of the kernel and the planted `misdescribeAdd` cannot fail it. The label
    * says the case was rotated, since `drawWide` alone gives the drawn order.
    */
   private def startAtDateAdd(c: VarkaCompositionCase): VarkaCompositionCase = {
-    val at = c.entries.indexWhere(_.expr.isInstanceOf[DateAdd])
+    val at = c.entries.indexWhere(e => isPlainDateAdd(e.expr))
     if (c.options.severalKernels() || at <= 0) c
     else c.copy(entries = c.entries.drop(at) ++ c.entries.take(at),
       label = s"${c.label}\n  (rotated to start at entry $at)")
