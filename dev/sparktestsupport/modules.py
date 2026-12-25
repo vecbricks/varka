@@ -191,6 +191,9 @@ varka_docs_regexes = (
 # sources add them, which `is-changed.py -m varka-docs` reads.
 varka_docs_check_regexes = (
     r"sql/varka/(width_audit|emitted_bytes)\.json$",
+    # The row records' tool and the merge demonstration (VARKA-653): the docs job runs their
+    # cases, and every test JVM runs the tool, so a change to either is code.
+    r"dev/varka_rows(_demo)?\.py$",
     # Intel's sin and cos table is read off its sources by script, and the docs job checks it
     # (VARKA-774).
     r"dev/varka_intel_table\.py$",
