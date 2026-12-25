@@ -234,4 +234,22 @@ mirror's dry run give the same output on the current tables and on a clone after
 (the mirror's lines compared sorted), and the lint's output equals the one captured before. The
 mirror differs from `before-issues.txt` in three rows by design: 646 (its states changed in this
 branch) and 694 and 695 (taken from milestone 8, where they are Done, not from milestone 9's
-`Moved` line, by the fix of section 2). Part 2, the move, is not done.
+`Moved` line, by the fix of section 2).
+
+Part 2 built (25 December 2026) on master `1e656dd857f`, while one other pull request was open and
+touched no plan. `split m8 m9` wrote 371 and 73 row files. Read against the predictions of
+section 6:
+
+1. Prediction 1 held in part: the move is one pull request under the size cap, but its size is
+   over the 830 lines predicted, since this file and the documents that name the table changed too.
+2. The merges were replayed again, over the 260 branch merges since 13 December 2026: 170 tables
+   were edited on both sides, and in 147 of them no row was edited two ways, so as files they have
+   nothing to resolve. The other 23 are two edits of one row, all in milestone 8's table. That is
+   86 percent against the 93 of section 2. This compares the rows of the two sides; the merges of
+   prediction 2 were not made again on converted trees, so it is not scored. None of the three
+   merges of 23 November 2026 (`8550a0025c3`, `a76f3aab990`, `2d23127b91e`) edits a row two ways.
+3. Prediction 3 held: the plan lint and the quote check print the same before and after, and each
+   printed table holds the same lines as before, now in number order. The issue mirror's dry run
+   differs in row 646 alone.
+
+No open branch edited a row when the move was built, so `cross` has met only its self-test.
