@@ -3484,7 +3484,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   }
 
   /**
-   * A row of `sql/varka/plans/m8/PLAN.md` that will verify it, and that is not done: a row
+   * A row of milestone 8's task table, `sql/varka/plans/m8/rows/<row>.md`, not done: a row
    * marked done with an entry still owed to it fails the check.
    */
   private case class Owed(row: Int) extends Verified {
@@ -3690,7 +3690,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       "refinement.smt2"))
     val rendered = Files.readString(getWorkspaceFilePath("sql", "varka", "proofs",
       "decimal_refinement.smt2"))
-    val plan = Files.readString(getWorkspaceFilePath("sql", "varka", "plans", "m8", "PLAN.md"))
+    def planRow(n: Int): Option[String] =
+      Some(getWorkspaceFilePath("sql", "varka", "plans", "m8", "rows", s"$n.md"))
+        .filter(Files.exists(_)).map(Files.readString)
     val testRoots = Seq(getWorkspaceFilePath("sql", "catalyst", "src", "test"))
     def suiteSource(name: String): Option[String] = testRoots.iterator.flatMap { root =>
       Files.walk(root).iterator().asScala.filter { p =>
@@ -3717,10 +3719,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
               Some(s"$suite's `$test` is opt-in, and runs in no build")
             case _ => None
           }
-          case Owed(n) => plan.linesIterator.find(_.startsWith(s"| $n |")) match {
-            case None => Some(s"PLAN.md has no row $n")
+          case Owed(n) => planRow(n) match {
+            case None => Some(s"sql/varka/plans/m8/rows has no row $n")
             case Some(line) if line.startsWith(s"| $n | **Done**") =>
-              Some(s"PLAN.md marks row $n done, and the row is still owed to it")
+              Some(s"m8/rows/$n.md marks the row done, and the row is still owed to it")
             case _ => None
           }
           case _ => None
