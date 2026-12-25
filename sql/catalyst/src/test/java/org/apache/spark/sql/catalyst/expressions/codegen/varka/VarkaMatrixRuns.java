@@ -142,27 +142,39 @@ public final class VarkaMatrixRuns {
    * kernel makes, not the species or the instructions; its configuration reaches C2 through its
    * table subject's {@code lanesOverride=4} ({@code VarkaEmitOption.TABLE}). Whether C2 counts
    * the main loop ({@code uncountedMainLoop}, VARKA-383) decides the loop nest and its traps. A
-   * math port ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh},
-   * math port ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh},
-   * {@code mathPortExp}, {@code mathPortExpm1}, {@code mathPortLog}, {@code mathPortLog10},
-   * {@code mathPortLog1p}, {@code mathPortPow}, {@code mathPortAsin}, {@code mathPortAcos},
-   * {@code mathPortAtan}, {@code mathPortAtan2}, {@code mathPortHypot},
-   * {@code mathPortDispatch}, {@code mathPortSin} and {@code mathPortCos}) is a sequence of
-   * Vector API calls in place of a per-lane call (of the row path, for hypot): its int lanes add
-   * the half-width int species to a 64-bit kernel, and its blends are masks, which box where C2
-   * lowers none (VARKA-636).
+   * math port (the options named {@code mathPort...}) is a sequence of Vector API calls in place
+   * of a per-lane call (of the row path, for hypot): its int lanes add the half-width int species
+   * to a 64-bit kernel, and its blends are masks, which box where C2 lowers none (VARKA-636).
    * The decimal int arm ({@code decimalIntLane}) drives a qualifying condition's kernel at the
    * int species in place of the long one, a second species in the JVM (VARKA-347 2.3). The strip
    * ({@code stripCalls}, VARKA-784) rewrites the main loop into a chunk loop of stages over a
    * scratch plane, and a scalar loop of library calls in place of unrolled lane reads.
    */
-  public static final Set<String> C2_OPTIONS = Set.of("lanesOverride", "narrowHalfSpecies",
-      "useAVX", "maskFromWord", "uncountedMainLoop", "mathPortSinh", "mathPortCosh",
-      "mathPortTanh", "mathPortExp", "mathPortExpm1", "mathPortLog", "mathPortLog10",
-      "mathPortLog1p", "mathPortPow", "mathPortAsin", "mathPortAcos", "mathPortAtan",
+  public static final Set<String> C2_OPTIONS = Set.of(
+      "lanesOverride",
+      "narrowHalfSpecies",
+      "useAVX",
+      "maskFromWord",
+      "uncountedMainLoop",
+      "mathPortSinh",
+      "mathPortCosh",
+      "mathPortTanh",
+      "mathPortExp",
+      "mathPortExpm1",
+      "mathPortLog",
+      "mathPortLog10",
+      "mathPortLog1p",
+      "mathPortPow",
+      "mathPortAsin",
+      "mathPortAcos",
+      "mathPortAtan",
       "mathPortAtan2",
-      "mathPortHypot", "mathPortDispatch", "mathPortSin", "mathPortCos",
-      "decimalIntLane", "stripCalls");
+      "mathPortHypot",
+      "mathPortDispatch",
+      "mathPortSin",
+      "mathPortCos",
+      "decimalIntLane",
+      "stripCalls");
 
   /** Whether {@code config} sets an option of {@link #C2_OPTIONS}. */
   public static boolean changesC2(String config) {

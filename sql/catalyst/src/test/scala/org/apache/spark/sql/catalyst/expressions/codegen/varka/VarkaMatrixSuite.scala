@@ -70,11 +70,17 @@ class VarkaMatrixSuite extends SparkFunSuite with VarkaTestWatchdog {
     // wideConversionForm, roundToOddByShifts and narrowConversionForm are read. The default
     // wideConversionForm is AUTO, so MAGIC is an arm of its own (VARKA-796).
     val levels = VarkaMatrix.configurations.filter(_.startsWith("useAVX="))
-    assert(levels === Seq("useAVX=0", "useAVX=2", "useAVX=3",
-      "useAVX=2,wideConversionForm=SPLIT", "useAVX=2,wideConversionForm=MAGIC",
-      "useAVX=2,wideConversionForm=XOR_SPLIT", "useAVX=2,wideConversionForm=SCALAR",
+    assert(levels === Seq(
+      "useAVX=0",
+      "useAVX=2",
+      "useAVX=3",
+      "useAVX=2,wideConversionForm=SPLIT",
+      "useAVX=2,wideConversionForm=MAGIC",
+      "useAVX=2,wideConversionForm=XOR_SPLIT",
+      "useAVX=2,wideConversionForm=SCALAR",
       "useAVX=2,roundToOddByShifts=true",
-      "useAVX=2,narrowConversionForm=WINDOWED", "useAVX=2,narrowConversionForm=SCALAR"))
+      "useAVX=2,narrowConversionForm=WINDOWED",
+      "useAVX=2,narrowConversionForm=SCALAR"))
     val configs = VarkaMatrix.configurations
     assert(configs.distinct === configs)
     assert(configs.map(VarkaMatrix.parse).map(VarkaMatrixRuns.emissionKey).distinct.size ===
