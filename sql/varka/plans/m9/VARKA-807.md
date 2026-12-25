@@ -299,6 +299,9 @@ None: the bytes oracle shows that no kernel changes, so no benchmark runs.
 
 ## 8. Sequencing
 
+**Changed on 26 December 2026**: 807a with Choice came to 1592 counted lines, the script alone to
+555, so the move of Choice is the first commit of 807b.
+
 **Decided** (the owner, 24 December 2026): option (b) of the open question. 807a comes first and
 all the records move in one scripted pull request, 807b, before row 682, with the size cap waived
 for 807b. The table's later lines are the order in which the script moves the families, one commit
@@ -313,7 +316,8 @@ line two records share counts once.
 
 | part | records moved | counted, est. |
 | :--- | :--- | ---: |
-| 807a | checks, tools, layout check, recipes, the move script; Choice | 830 |
+| 807a | checks, tools, layout check, recipes, the move script | 890 |
+| 807b, first commit | Choice | 820 |
 | 807b, commit 1 | Leaf: ColumnRef, DecimalColumn, DecimalWord | 770 |
 | 807b, commit 2 | Leaf: the other four | 690 |
 | 807b, commit 3 | Conversion: GuardedRange, WidenLane, NarrowLane | 840 |

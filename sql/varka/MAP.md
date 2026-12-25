@@ -197,9 +197,9 @@ change how outputs are grouped into methods, the `run` dispatch or the class fil
 
 ### The rest of the emitter side (`CG/varka/`)
 
-- `VarkaVectorIR` 4,807: the IR, a sealed interface of records, one per node; `LaneType`.
-- `Varka<Family>Nodes` (`VarkaChoiceNodes`): a family's node records, moved out of the IR family
-  by family (`dev/varka_move_nodes.py`); `VarkaNodeChecks` holds their lane checks.
+- `VarkaVectorIR` 4,946: the IR, a sealed interface of records, one per node; `LaneType`.
+- `Varka<Family>Nodes`: a family's node records, which `dev/varka_move_nodes.py` moves out of the
+  IR (VARKA-807; none has moved yet). `VarkaNodeChecks` holds the lane checks they share.
 - `Analysis` 2,008: known before emitting: validation, node order, validity words, guards.
 - `VarkaChronoLowering` 1,918: the bytecode of every calendar node.
 - `Slots` 1,874: the local-variable layout of one emitted method and the planner that assigns it.
