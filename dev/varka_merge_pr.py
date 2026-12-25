@@ -34,17 +34,21 @@ The message is the title, the description, and these trailers:
   Generated-by: <the line from the last section of the description>
   Signed-off-by: <who merges>
 
-A commit made under a placeholder address (example.com) counts as the account's that opened the
-pull request. Names and addresses of accounts are those of their public GitHub profiles.
+A commit counts if its subject starts with [VARKA, so that a sync with Apache Spark does not list
+Spark's authors, who keep their commits. One made under a placeholder address (example.com) counts
+as the account's that opened the pull request. Names and addresses of accounts are those of their
+public GitHub profiles.
 
 It refuses a pull request that is closed, a draft, based on a branch other than master, in
 conflict, or whose Build is not green, and a message that would make GitHub skip master's run. A
-failed Build passes with --allow-red alone, for a failure known to be another's.
+failed Build passes with --allow-red alone, for a failure known to be another's, and only if the
+run behind it ended in a failure: a run that never started, or runs again, reads as failed too.
 
-The option matrix is no check on GitHub, so it is shown and not enforced: which scope the diff needs
-(dev/varka_matrix_scope.py) and the last run for this pull request, with a warning unless that run
-is green on this very head. The title does not say which scope a run had. VARKA-802 is the row that
-enforces it. It needs `gh`, logged in, and a clone of the repository.
+The option matrix is no check on GitHub, so it is shown and not enforced: which scope the diff
+needs, by master's own dev/varka_matrix_scope.py, and the last run for this pull request, here or
+on its fork, with a warning unless that run is green on this very head. GitHub does not say which
+scope a run had, so its number of jobs is shown, and a run with few does not pass for a full one.
+VARKA-802 is the row that enforces it. It needs `gh`, logged in, and a clone of the repository.
 """
 
 import argparse
@@ -53,6 +57,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 REPO = "vecbricks/varka"
@@ -66,7 +71,10 @@ SKIPS_CI = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 MATRIX = "actions/workflows/varka-option-matrix.yml/runs?per_page=100"
+MASTER = "actions/workflows/varka-master.yml/runs?branch=master&per_page=20"
 GREEN = ("success", "skipped", "neutral")
+# A full matrix run has about 47 jobs, and one of the changed suites about 10.
+FULL_JOBS = 30
 
 
 class Refused(Exception):
@@ -88,17 +96,27 @@ def run(args, stdin=None, cwd=None):
 
 def api(path, method="GET", payload=None):
     """One call of GitHub's API. A list is its first page, of 100 at most."""
-    args = ["gh", "api", path if path.startswith("user") else f"repos/{REPO}/{path}"]
+    whole = path.startswith(("user", "repos/"))
+    args = ["gh", "api", path if whole else f"repos/{REPO}/{path}"]
     if method == "GET":
         return json.loads(run(args))
     return json.loads(run(args + ["--method", method, "--input", "-"], json.dumps(payload)))
 
 
+def pages(path):
+    """Every page of a list."""
+    return json.loads(run(["gh", "api", f"repos/{REPO}/{path}", "--paginate", "--slurp"]))
+
+
+def quiet(text):
+    """A name after an @ in a commit message would notify its owner; an address stays whole."""
+    return re.sub(r"(?<!\w)@+(?=\w)", "", text)
+
+
 def description(body):
     """The description as it goes into the commit, and its Generated-by lines."""
     body = re.sub(r"<!--.*?-->", "", (body or "").replace("\r\n", "\n"), flags=re.DOTALL)
-    # A name after an @ in a commit message would notify its owner; an address stays whole.
-    body = re.sub(r"(?<!\w)@(?=\w)", "", body)
+    body = quiet(body)
     text, heading, last = body.partition(AI_SECTION)
     generated = GENERATED.findall(last)
     last = GENERATED.sub("", last).strip()
@@ -115,16 +133,17 @@ def person(user):
 
 
 def authors(commits, opener):
-    """Who wrote the pull request's commits, in order; merges count only if there is no other."""
-    own = [c for c in commits if len(c["parents"]) < 2] or commits
+    """Who wrote the pull request's own commits, in order; who opened it, if none is seen."""
     people = {}
-    for c in own:
+    for c in commits:
+        if len(c["parents"]) > 1 or not c["commit"]["message"].startswith("[VARKA"):
+            continue
         a = c["commit"]["author"]
         who = f"{a['name']} <{a['email']}>"
         if PLACEHOLDER.search(a["email"]):
             who = opener
         people.setdefault(who.rpartition(" <")[2].lower(), who)
-    return list(people.values())
+    return list(people.values()) or [opener]
 
 
 def signer(people, me):
@@ -140,11 +159,14 @@ def message(pr, commits, opener, me):
     trailers = [f"Authored-by: {p}" for p in people] + generated
     trailers.append("Signed-off-by: " + signer(people, me))
     closes = f"Closes #{pr['number']} from {pr['head']['label'].replace(':', '/', 1)}."
-    return pr["title"], "\n\n".join(p for p in (text, closes, "\n".join(trailers)) if p)
+    return quiet(pr["title"]), "\n\n".join(p for p in (text, closes, "\n".join(trailers)) if p)
 
 
 def refusals(pr, checks, allow_red=False):
-    """Why the pull request may not merge now; empty if it may."""
+    """Why the pull request may not merge now; empty if it may.
+
+    `allow_red` says that the run behind the Build is known to have ended in a failure.
+    """
     if pr["merged"] or pr["state"] != "open":
         return ["it is " + ("merged" if pr["merged"] else "closed")]
     why = []
@@ -168,9 +190,9 @@ def refusals(pr, checks, allow_red=False):
     for name, c in sorted(last.items()):
         if c["status"] != "completed":
             why.append(f"the check {name} is {c['status']}")
-        elif c["conclusion"] not in GREEN:
+        elif c["conclusion"] not in (("success",) if name == "Build" else GREEN):
             red = True
-            if not (allow_red and c["conclusion"] == "failure"):
+            if not (allow_red and name == "Build" and c["conclusion"] == "failure"):
                 why.append(f"the check {name} is {c['conclusion']}")
     state = pr["mergeable_state"]
     if state != "clean" and not (state == "unstable" and red) and not why:
@@ -184,21 +206,57 @@ def refusals(pr, checks, allow_red=False):
     return why
 
 
-def matrix(number, sha, scope, runs):
+def really_failed(checks):
+    """Whether the run on the fork that the Build check stands for ended in a failure."""
+    builds = sorted((c for c in checks if c["name"] == "Build"), key=lambda c: c["id"])
+    try:
+        at = json.loads(builds[-1]["output"]["text"])
+        path = f"repos/{at['owner']}/{at['repo']}/actions/runs/{int(at['run_id'])}"
+    except (IndexError, KeyError, TypeError, ValueError) as e:
+        raise Refused(
+            "the Build check does not name its run, so --allow-red cannot judge it"
+        ) from e
+    build = api(path)
+    return build["status"] == "completed" and build["conclusion"] == "failure"
+
+
+def matrix_runs(pr):
+    """The matrix runs for a pull request, as (head, run), the newest first."""
+    title = re.compile(rf"Varka option matrix of #{pr['number']} at ([0-9a-f]+)")
+    here = api(MATRIX)["workflow_runs"]
+    runs = [(m.group(1), r) for r in here if (m := title.match(r["display_title"]))]
+    fork = (pr["head"]["repo"] or {}).get("full_name")
+    if fork and fork != REPO:
+        # A run on the fork is of the branch it was started on, and its title names nothing.
+        sha = pr["head"]["sha"]
+        there = api(f"repos/{fork}/{MATRIX}&head_sha={sha}")["workflow_runs"]
+        runs += [(sha, r) for r in there]
+    return sorted(runs, key=lambda r: r[1]["created_at"], reverse=True)
+
+
+def matrix(sha, scope, runs, jobs_of):
     """What to say of the option matrix, and whether it is a warning."""
     if scope == "none":
         return "Option matrix: this diff needs none.", False
-    title = re.compile(rf"Varka option matrix of #{number} at ([0-9a-f]+)")
-    mine = [(m.group(1), r) for r in runs if (m := title.match(r["display_title"]))]
     needs = f"Option matrix: this diff needs one of scope {scope}"
-    if not mine:
-        return f"{needs}, and none of the last {len(runs)} runs is for #{number}.", True
-    # The newest is first. A green run on this head counts even if a later one was cancelled.
-    green = [r for at, r in mine if at == sha and r["conclusion"] == "success"]
-    at, last = (sha, green[0]) if green else mine[0]
+    if not runs:
+        return f"{needs}, and no recent run is for this pull request.", True
+    # A cancelled run says nothing, so the one before it still counts.
+    told = [(at, r) for at, r in runs if at == sha and r["conclusion"] != "cancelled"]
+    at, last = (told or runs)[0]
     where = "this head" if at == sha else f"an older head, {at[:11]}"
     said = last["conclusion"] or last["status"]
-    return f"{needs}; the last is {said} on {where}: {last['html_url']}", not green
+    text = f"{needs}; the last is {said} on {where}: {last['html_url']}"
+    if at != sha or said != "success":
+        return text, True
+    jobs = jobs_of(last)
+    if scope == "full" and jobs < FULL_JOBS:
+        return f"{text}. It has {jobs} jobs, too few for a full run.", True
+    return f"{text} ({jobs} jobs)", False
+
+
+def jobs_of(r):
+    return api(r["jobs_url"].partition("api.github.com/")[2] + "?per_page=1")["total_count"]
 
 
 def read(number):
@@ -212,17 +270,22 @@ def read(number):
 
 
 def checks_of(ref):
-    """Every check of a commit; master's Build alone has more than one page of them."""
-    path = f"repos/{REPO}/commits/{ref}/check-runs?per_page=100"
-    pages = json.loads(run(["gh", "api", path, "--paginate", "--slurp"]))
-    return [c for page in pages for c in page["check_runs"]]
+    return [
+        c for page in pages(f"commits/{ref}/check-runs?per_page=100") for c in page["check_runs"]
+    ]
 
 
-def failed_builds(checks):
-    """The failed jobs of master's Build. A benchmark dispatched on master is a check of it too."""
-    last = {c["name"]: c for c in sorted(checks, key=lambda c: c["id"])}
-    bad = ("failure", "timed_out")
-    return sorted(n for n, c in last.items() if n.startswith("Run / ") and c["conclusion"] in bad)
+def master_state(head, runs):
+    """What is wrong with master's own Build, or None. A cancelled run says nothing."""
+    told = [r for r in runs if r["head_sha"] == head and r["conclusion"] != "cancelled"]
+    if not told:
+        return "has no Build that ended on its newest commit"
+    last = told[0]
+    if last["status"] != "completed":
+        return f"is still building its newest commit: {last['html_url']}"
+    if last["conclusion"] != "success":
+        return f"is red ({last['conclusion']}): {last['html_url']}"
+    return None
 
 
 def yes(question):
@@ -232,17 +295,23 @@ def yes(question):
         return False
 
 
-def local(number, head):
+def local(number, head, master):
     """The scope the diff needs, and the titles on master's own line that the head lacks."""
     here = os.path.dirname(os.path.abspath(__file__))
     git = ["git", "-C", here]
     url = f"https://github.com/{REPO}"
     # Into no ref of the clone: the commits are named by their hashes below.
     run(git + ["fetch", "-q", "--no-write-fetch-head", url, "master", f"refs/pull/{number}/head"])
-    master = api("commits/master")["sha"]
     base = run(git + ["merge-base", master, head]).strip()
-    tool = os.path.join(here, "varka_matrix_scope.py")
-    scope = run([sys.executable, tool, base, head, "--kind"], cwd=os.path.dirname(here)).strip()
+    with tempfile.TemporaryDirectory() as d:
+        # Master's rule, not that of this checkout, which may be old or the pull request's own.
+        tool = os.path.join(d, "varka_matrix_scope.py")
+        with open(tool, "w", encoding="utf-8") as f:
+            f.write(run(git + ["show", f"{master}:dev/varka_matrix_scope.py"]))
+        root = os.path.dirname(here)
+        scope = run([sys.executable, tool, base, head, "--kind"], cwd=root).strip()
+    if scope not in ("none", "changed", "full"):
+        raise Refused(f"varka_matrix_scope.py answered {scope!r}")
     log = git + ["log", "--first-parent", "--format=%s", f"{head}..{master}"]
     return scope, run(log).splitlines()
 
@@ -250,21 +319,26 @@ def local(number, head):
 def merge(number, squash=False, dry_run=False, allow_red=False):
     pr = read(number)
     head = pr["head"]["sha"]
-    commits = api(f"pulls/{number}/commits?per_page=100")
+    commits = [c for page in pages(f"pulls/{number}/commits?per_page=100") for c in page]
     opener = person(api(f"users/{pr['user']['login']}"))
     title, body = message(pr, commits, opener, person(api("user")))
     print(f"{title}\n\n{body}\n")
-    why = refusals(pr, checks_of(head), allow_red)
+    checks = checks_of(head)
+    why = refusals(pr, checks)
+    if why and allow_red and not refusals(pr, checks, True):
+        if not really_failed(checks):
+            raise Refused(f"#{number} may not merge: the Build's run did not end in a failure")
+        print("Warning: the Build failed, and --allow-red passes over it.")
+        why = []
     if why:
         raise Refused(f"#{number} may not merge: " + "; ".join(why))
-    if allow_red and pr["mergeable_state"] == "unstable":
-        print("Warning: a check of the pull request failed, and --allow-red passes over it.")
     # The lead's rule: a red master comes before every other merge.
-    red = failed_builds(checks_of("master"))
-    if red:
-        print("Warning: master itself is red: " + ", ".join(red))
-    scope, missing = local(number, head)
-    said, warn = matrix(number, head, scope, api(MATRIX)["workflow_runs"])
+    master = api("commits/master")["sha"]
+    wrong = master_state(master, api(MASTER)["workflow_runs"])
+    if wrong:
+        print("Warning: master " + wrong)
+    scope, missing = local(number, head, master)
+    said, warn = matrix(head, scope, matrix_runs(pr) if scope != "none" else [], jobs_of)
     print(("Warning. " if warn else "") + said)
     if missing:
         print(f"Warning: the checks ran without {len(missing)} later merge(s) of master:")
@@ -286,27 +360,37 @@ def merge(number, squash=False, dry_run=False, allow_red=False):
     unknown = f"#{number} may have merged: look at https://github.com/{REPO}/pull/{number}"
     try:
         done = api(f"pulls/{number}/merge", "PUT", payload)
+        print(f"Merged as {done['sha'][:11]}: https://github.com/{REPO}/commit/{done['sha']}")
     except KeyboardInterrupt:
         raise Refused("stopped during the merge. " + unknown) from None
     except Refused as e:
-        # An answer that was lost does not say that nothing happened.
-        try:
-            merged = api(f"pulls/{number}")["merged"]
-        except Refused:
-            raise Refused(f"{e}\n{unknown}") from e
-        if not merged:
+        # GitHub's own refusal is an answer. A lost one does not say that nothing happened.
+        if re.search(r"HTTP 4(03|04|05|09|22)\b", str(e)):
             raise
+        if not merged_later(number):
+            raise Refused(f"{e}\n{unknown}") from e
         print(f"Merged, though the call failed: {e}")
-    else:
-        print(f"Merged as {done['sha'][:7]}: https://github.com/{REPO}/commit/{done['sha']}")
+
+
+def merged_later(number):
+    """Whether a merge whose answer was lost shows within half a minute."""
+    try:
+        for _ in range(6):
+            time.sleep(5)
+            if api(f"pulls/{number}")["merged"]:
+                return True
+    except (KeyboardInterrupt, Refused):
+        pass
+    return False
 
 
 def self_test():
     import unittest
     from unittest.mock import patch
 
-    def commit(name, email, parents=1):
-        return {"parents": [{}] * parents, "commit": {"author": {"name": name, "email": email}}}
+    def commit(name, email, parents=1, subject="[VARKA-3] Do"):
+        author = {"name": name, "email": email}
+        return {"parents": [{}] * parents, "commit": {"author": author, "message": subject}}
 
     def pull(**changes):
         pr = {
@@ -318,7 +402,7 @@ def self_test():
             "draft": False,
             "user": {"login": "ann"},
             "base": {"ref": "master"},
-            "head": {"ref": "work", "label": "ann:work", "sha": "a" * 40},
+            "head": {"label": "ann:work", "sha": "a" * 40, "repo": {"full_name": "ann/spark"}},
             "mergeable_state": "clean",
         }
         return {**pr, **changes}
@@ -326,14 +410,8 @@ def self_test():
     def check(conclusion="success", status="completed", name="Build", id=1):
         return {"name": name, "status": status, "conclusion": conclusion, "id": id}
 
-    def matrix_run(sha, conclusion="success", number=7, status="completed"):
-        title = f"Varka option matrix of #{number} at {sha}"
-        return {
-            "display_title": title,
-            "conclusion": conclusion,
-            "status": status,
-            "html_url": "url-" + sha,
-        }
+    def ran(conclusion="success", status="completed", **more):
+        return {"conclusion": conclusion, "status": status, "html_url": "url", **more}
 
     ann, bob = commit("Ann", "ann@x.org"), commit("Bob", "bob@x.org")
     opener, cy = "Ann <ann@x.org>", "Cy <cy@x.org>"
@@ -360,6 +438,16 @@ def self_test():
             self.assertEqual(body.count("Ann"), 1)
             self.assertTrue(body.endswith("\nSigned-off-by: Cy <cy@x.org>"))
             self.assertNotIn("co-authored-by", body.lower())
+
+        def test_a_sync_lists_none_of_sparks_authors(self):
+            spark = commit("Eve", "eve@x.org", subject="[SPARK-1][SQL] Do")
+            self.assertEqual(authors([spark, ann], cy), [opener])
+            self.assertEqual(authors([spark] * 250, cy), [cy])
+
+        def test_title(self):
+            title = message(pull(title="[VARKA-3] Drop @Nullable"), [ann], opener, cy)[0]
+            self.assertEqual(title, "[VARKA-3] Drop Nullable")
+            self.assertEqual(description("see @@ann")[0], "see ann")
 
         def test_person(self):
             user = {"login": "ann", "id": 5, "name": None, "email": None}
@@ -399,6 +487,8 @@ def self_test():
                 ("no Build", pull(), [check(name="other")]),
                 ("Build is failure", pull(), [check("failure")]),
                 ("Build is cancelled", pull(), [check("cancelled")]),
+                ("Build is skipped", pull(), [check("skipped")]),
+                ("Build is neutral", pull(), [check("neutral")]),
                 ("Build is in_progress", pull(), [check(None, "in_progress")]),
                 ("Build is failure", pull(), [check("failure", id=2), check(id=1)]),
             ):
@@ -411,40 +501,88 @@ def self_test():
         def test_allow_red(self):
             red = pull(mergeable_state="unstable")
             self.assertEqual(refusals(red, [check("failure")], allow_red=True), [])
-            for checks in ([check("cancelled")], [check("timed_out")], [check(None, "queued")]):
+            other = [check(), check("failure", name="other")]
+            for checks in (
+                [check("cancelled")],
+                [check("skipped")],
+                [check(None, "queued")],
+                other,
+            ):
                 self.assertEqual(len(refusals(red, checks, allow_red=True)), 1)
             conflict = pull(mergeable_state="dirty")
             self.assertIn("conflict", refusals(conflict, [check("failure")], True)[0])
 
-        def test_failed_builds(self):
-            checks = [
-                check("failure", name="Run / a", id=1),
-                check(name="Run / a", id=2),
-                check("timed_out", name="Run / b"),
-                check("cancelled", name="Run / c"),
-                check("failure", name="Run benchmarks: X"),
+        def test_really_failed(self):
+            text = json.dumps({"owner": "ann", "repo": "spark", "run_id": 5})
+            build = [{**check("failure"), "output": {"text": text}}]
+            for run_, failed in (
+                (ran("failure"), True),
+                (ran("startup_failure"), False),
+                (ran(None, "in_progress"), False),
+            ):
+                asked = []
+                with patch.dict(globals(), api=lambda p, r=run_, a=asked: a.append(p) or r):
+                    self.assertEqual(really_failed(build), failed)
+                self.assertEqual(asked, ["repos/ann/spark/actions/runs/5"])
+            with self.assertRaisesRegex(Refused, "does not name its run"):
+                really_failed([{**check("failure"), "output": {"text": None}}])
+
+        def test_master_state(self):
+            def on(sha, *args):
+                return ran(*args, head_sha=sha)
+
+            for runs, said in (
+                ([on("new")], None),
+                ([on("new", "cancelled"), on("new")], None),
+                ([on("new", "failure"), on("old")], "red (failure)"),
+                ([on("new", None, "queued"), on("old")], "still building"),
+                ([on("new", "cancelled"), on("old")], "no Build"),
+                ([], "no Build"),
+            ):
+                found = master_state("new", runs)
+                self.assertTrue(found is None if said is None else said in found, found)
+
+        def test_matrix_runs(self):
+            def titled(title, created):
+                return ran(display_title=title, created_at=created)
+
+            here = [
+                titled("Varka option matrix of #77 at ab", "4"),
+                titled("Varka option matrix of #7 at cd", "1"),
             ]
-            self.assertEqual(failed_builds(checks), ["Run / b"])
+            there = [titled("Varka option matrix", "2")]
+            sha = "a" * 40
+            answers = {MATRIX: here, f"repos/ann/spark/{MATRIX}&head_sha={sha}": there}
+            with patch.dict(globals(), api=lambda p: {"workflow_runs": answers[p]}):
+                self.assertEqual(matrix_runs(pull()), [(sha, there[0]), ("cd", here[1])])
+                self.assertEqual(
+                    matrix_runs(pull(head={**pull()["head"], "repo": None}))[0][0], "cd"
+                )
 
         def test_matrix(self):
             head, old = "a" * 40, "b" * 40
-            for scope, runs, warn, said in (
-                ("none", [], False, "needs none"),
-                ("full", [], True, "none of the last 0"),
-                ("full", [matrix_run(head, number=77)], True, "none of the last 1"),
-                ("full", [matrix_run(head)], False, "scope full; the last is success on this head"),
-                ("changed", [matrix_run(old)], True, "success on an older head, " + old[:11] + ":"),
-                ("full", [matrix_run(head, "failure")], True, "failure on this head"),
-                ("full", [matrix_run(head, None, status="queued")], True, "queued on this head"),
-                ("full", [matrix_run(head, "cancelled"), matrix_run(head)], False, "success on"),
-                ("full", [matrix_run(old), matrix_run(head)], False, "on this head: url-" + head),
+            good, bad, stopped = (head, ran()), (head, ran("failure")), (head, ran("cancelled"))
+            for scope, runs, jobs, warn, said in (
+                ("none", [], 0, False, "needs none"),
+                ("full", [], 0, True, "no recent run"),
+                ("full", [good], 47, False, "scope full; the last is success on this head"),
+                ("full", [good], 10, True, "10 jobs, too few"),
+                ("changed", [good], 10, False, "success on this head"),
+                ("full", [(old, ran())], 47, True, "success on an older head, " + old[:11]),
+                ("full", [bad, good], 47, True, "failure on this head"),
+                ("full", [good, bad], 47, False, "success on this head"),
+                ("full", [stopped, good], 47, False, "success on this head"),
+                ("full", [stopped, bad, good], 47, True, "failure on this head"),
+                ("full", [stopped], 47, True, "cancelled on this head"),
+                ("full", [(head, ran(None, "queued")), good], 47, True, "queued on this head"),
+                ("full", [(old, ran()), good], 47, False, "success on this head"),
             ):
                 with self.subTest(said):
-                    text, warned = matrix(7, head, scope, runs)
+                    text, warned = matrix(head, scope, runs, lambda r, jobs=jobs: jobs)
                     self.assertIn(said, text)
                     self.assertEqual(warned, warn)
 
-        def merged(self, answers, pr=None, lost=None, checks=None, **options):
+        def merged(self, answers, pr=None, lost=None, checks=None, failed=True, **options):
             """What a merge wrote to GitHub, with these answers to its questions."""
             pr, wrote = pr or pull(), []
 
@@ -455,15 +593,15 @@ def self_test():
                         raise KeyboardInterrupt
                     if lost:
                         pr["merged"] = lost == "but merged"
-                        raise Refused("no answer")
+                        raise Refused(lost)
                     return {"sha": "b" * 40}
                 if path.startswith("user"):
                     return {"login": "ann", "id": 5, "name": "Ann", "email": "ann@x.org"}
-                if "/commits" in path:
-                    return [ann]
-                if path == MATRIX:
+                if path == "commits/master":
+                    return {"sha": "c" * 40}
+                if path.startswith("actions/") or "/actions/" in path:
                     return {"workflow_runs": []}
-                if wrote and lost == "unknown":
+                if wrote and lost == "no network":
                     raise Refused("no network")
                 return pr
 
@@ -471,9 +609,12 @@ def self_test():
                 patch.dict(
                     globals(),
                     api=fake_api,
+                    pages=lambda path: [[ann]],
                     checks_of=lambda ref: checks or [check()],
-                    local=lambda number, head: ("full", ["Another"]),
+                    really_failed=lambda checks: failed,
+                    local=lambda number, head, master: ("full", ["Another"]),
                 ),
+                patch("time.sleep"),
                 patch("builtins.input", side_effect=answers),
                 patch("builtins.print"),
             ):
@@ -496,6 +637,8 @@ def self_test():
             red = {"pr": pull(mergeable_state="unstable"), "checks": [check("failure")]}
             self.assertIn("Build is failure", self.merged([], **red)[0])
             self.assertEqual(self.merged(["y"], allow_red=True, **red)[0][0], "PUT")
+            never_ran = self.merged([], allow_red=True, failed=False, **red)
+            self.assertIn("did not end in a failure", never_ran[0])
 
         def test_nothing_written(self):
             self.assertEqual(self.merged([], dry_run=True), [])
@@ -505,10 +648,11 @@ def self_test():
             self.assertEqual(refused, ["#7 may not merge: it is a draft"])
 
         def test_lost_answer(self):
-            self.assertEqual(self.merged(["y"], lost="and not merged")[1:], ["no answer"])
+            refused = "Head branch was modified (HTTP 409)"
+            self.assertEqual(self.merged(["y"], lost=refused)[1:], [refused])
             self.assertEqual(len(self.merged(["y"], lost="but merged")), 1)
             # Nothing says whether it merged, and the message must not say that it did not.
-            for lost in ("unknown", "stopped"):
+            for lost in ("Bad gateway (HTTP 502)", "no network", "stopped"):
                 self.assertIn("#7 may have merged", self.merged(["y"], lost=lost)[-1])
 
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(Tests)
