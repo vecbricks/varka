@@ -232,7 +232,7 @@ public final class VarkaChronoZoneChanges {
     // Not the capped count of changes(), under which MANY steps would seem to hold any range.
     long count = changesBetween(least, greatest);
     if (count > steps) {
-      throw new IllegalArgumentException(
+      throw VarkaErrors.illegalArgument(
           "a range of " + count + " changes does not fit " + steps + " steps");
     }
     long r = rank(least);
