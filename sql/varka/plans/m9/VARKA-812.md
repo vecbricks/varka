@@ -92,4 +92,29 @@ same code as Varka's first.
 
 ## 9. Outcome
 
-Not measured yet.
+Measured on 25 December 2026. The default width ran on an EPYC 7763 (run 51763438604). The run at
+128 bits drew another CPU three times when it was pinned to the 7763, so it was run without the pin
+and drew an EPYC 9V45 (run 51779315166). Each run compares two sessions on one machine, so its
+ratios stand (they are the files' own, from times before rounding); no time of one run is compared with a time of the other.
+
+| best time | Janino, 7763 | Varka, 7763 | gain | Janino, 9V45 at 128 bits | Varka | gain |
+|---|---|---|---|---|---|---|
+| one query over 1,000 rows, written | 9.4 ms | 8.9 ms | 1.1x | 5.4 ms | 5.1 ms | 1.1x |
+| `date_add`, 2M rows | 73 ms | 9 ms | 7.9x | 40 ms | 5 ms | 7.9x |
+| `date_add`, 20M rows | 661 ms | 26 ms | 25.7x | 369 ms | 19 ms | 19.4x |
+| `year`, 2M rows | 79 ms | 12 ms | 6.8x | 47 ms | 8 ms | 6.2x |
+| `year`, 20M rows | 714 ms | 42 ms | 17.0x | 413 ms | 35 ms | 11.9x |
+| `year * 100 + month`, 2M rows | 88 ms | 13 ms | 7.0x | 55 ms | 8 ms | 6.6x |
+| `year * 100 + month`, 20M rows | 794 ms | 46 ms | 17.2x | 481 ms | 43 ms | 11.2x |
+
+The predictions of 6.1, on the 7763 and at 128 bits:
+
+1. Yes. Parsing and analysis take 0.46 ms and 0.17 ms a query, the same in both sessions within 1%.
+2. Yes. `date_add` over 2M rows takes Varka 9 ms and 5 ms, and one query over 1,000 rows 8.9 ms and
+   5.1 ms.
+3. Yes. Varka's lead on `date_add` grows 3.2 times and 2.4 times from 2M to 20M rows.
+4. Yes. A row costs Janino 7% to 13% less at 20M rows, over the three projections and both runs.
+
+So `VarkaThroughputBenchmark`, at 2M rows, mostly times the fixed cost in its fast Varka rows. A
+change there is not a change of a kernel until a larger table shows it too. Row 809 looks for what
+made the fixed cost higher after the merge of Apache Spark; these numbers are from after it.
