@@ -343,8 +343,10 @@ Five functions change or come in:
                             got = hashlib.sha256(f.read()).hexdigest()
                     if got != want:
                         errors.append(
-                            f"{m.path(name)} is not as milestone {m.number}'s close left it; restore it"
-                            f" with: git checkout varka-m{m.number} -- {m.path(name)}"
+                            f"{m.path(name)} is not as milestone {m.number}'s close left it. Move an edit"
+                            f" of it to {MILESTONES[CURRENT].path(name)} first"
+                            f" (skills/working-in-this-repo.md), since this discards it:"
+                            f" git checkout varka-m{m.number} -- {m.path(name)}"
                         )
             return errors
 
@@ -1234,7 +1236,7 @@ differs after that, the part ends: report the command and its output.
 
 | plant | the check that must fail | with |
 | :--- | :--- | :--- |
-| `echo x >> $M8/casts.tsv` | `python3 dev/varka_census.py --check` exits 1 | `census: sql/varka/plans/m8/casts.tsv is not as milestone 8's close left it; restore it with: git checkout varka-m8 -- sql/varka/plans/m8/casts.tsv` |
+| `echo x >> $M8/casts.tsv` | `python3 dev/varka_census.py --check` exits 1 | `census: sql/varka/plans/m8/casts.tsv is not as milestone 8's close left it. Move an edit of it to sql/varka/plans/m9/casts.tsv first (skills/working-in-this-repo.md), since this discards it: git checkout varka-m8 -- sql/varka/plans/m8/casts.tsv` |
 | `MILESTONE = "m8"` in `VarkaCensusFiles.java` | the same, exits 1 | `census: sql/catalyst/.../VarkaCensusFiles.java names milestone 8's census files, and the census is milestone 9's` |
 | `m9` back to `m8` in `dev/varka_nightly.sh` | the same, exits 1 | `census: dev/varka_nightly.sh names milestone 8's census files, and the census is milestone 9's` |
 

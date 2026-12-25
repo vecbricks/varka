@@ -1800,8 +1800,10 @@ def closed_errors(root=ROOT, milestones=None):
                     got = hashlib.sha256(f.read()).hexdigest()
             if got != want:
                 errors.append(
-                    f"{m.path(name)} is not as milestone {m.number}'s close left it; restore it"
-                    f" with: git checkout varka-m{m.number} -- {m.path(name)}"
+                    f"{m.path(name)} is not as milestone {m.number}'s close left it. Move an edit"
+                    f" of it to {MILESTONES[CURRENT].path(name)} first"
+                    f" (skills/working-in-this-repo.md), since this discards it:"
+                    f" git checkout varka-m{m.number} -- {m.path(name)}"
                 )
     return errors
 
