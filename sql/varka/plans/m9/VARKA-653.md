@@ -4112,7 +4112,8 @@ text and a `--help`, which the tools index now asks of every tool, and its outpu
 says. The siblings' model row is now `try_cast(dt AS TINYINT)`, the last of its family on today's
 master. Two of the six orders of round 2 conflict in 6 files and not in 8. Premise 7 did not
 hold: row 774 had added lines to the tuple in `modules.py`, so the new entry went into the longer
-tuple. Prediction 6 for this part: see the pull request's size.
+tuple. Prediction 6 holds for this part: 598 counted lines, under 540 times one and a half.
+Merged as #2350.
 
 **Part A2** (25 December 2026, on part A1). The sheet's text, with a `--help` in the tool, its
 line in the tools index, and these changes from the review, each with a case in the self-test
@@ -4127,7 +4128,8 @@ temporary file is no record, and the next split removes it. (6) The Java door st
 through `VarkaChildProcess`, through an entry point that leaves the test's class-use record
 alone, so a tool that hangs fails one test and not the JVM. The splits write 1,209, 1,090 and
 1,108 files on today's 1,089 rows, and the three files come back from them byte for byte. The
-demonstration prints what it printed for part A1, since no record is committed yet.
+demonstration prints what it printed for part A1, since no record is committed yet. Prediction 6
+fails for this part: 911 counted lines, under 715 times one and a half and over 900.
 
 ## Appendix A. For the new row's plan: design notes on the census's files
 
