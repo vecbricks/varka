@@ -840,8 +840,8 @@ but a fixed offset, which test 10 has: no list is copied.
      with the first ten lines and the seed if any list is not empty. A failure line names the
      set's id, the instant and both answers.
 3. `$T/VarkaChronoZoneChangesSuite.java`, new: the tests below that the cut line leaves here.
-4. `sql/varka/plans/m9/rows/678.md`, the row's status, first in the row as the plan lint
-   asks, with part a's words of 5.5. The lead adds the pull request numbers at the merges.
+4. `sql/varka/plans/m9/rows/678.md`, the row's status, in bold before its title, as the
+   plan lint asks: 5.5's texts are for the row's older form. The lead adds pull request numbers.
 
 **Tests.** `VarkaChronoZoneChangesSuite`, JUnit 5, Java, catalyst, `@VarkaSuite`, each `@Test`
 with its sentence as a `@DisplayName`. The oracle of each is `java.time`. "Each set" is
@@ -888,14 +888,15 @@ each with the test that failed.
 | C4 removed | test 9: `outOfYear()` fails with C5's text, not C4's |
 | `toLocalArgs` writes no padding | test 8 |
 | `toLocalArgs` writes the offset after as `delta` | test 8 |
-| `changes` counts a change at `least` | test 7 |
+| `changes` counts a change at `least` | tests 7 and 8 |
 | `toLocalArgs` reads the capped count | test 12 |
 
 **The cut line,** taken on 26 December 2026: with everything above written the count passes 900
 lines, so part a is two pull requests:
 
 - *Part a* keeps the class, the fixtures `sets()`, `withMadeUp()`, `threeRules()`,
-  `standardOnly()` and the helpers, and tests 1 to 8 and 12. It leaves the fault "C4 removed" to a2.
+  `standardOnly()` and the helpers, and tests 1 to 8 and 12. The first two faults fail all of 1 to
+  8, since a sweep asserts `served()`; "C4 removed" is a2's.
 - *Part a2*, `[VARKA-678] Hold with made-up rules what the zone layout refuses`, branch
   `varka-678a2-made-up-rules`, before part b: the fixtures `outOfYear()`, `outOfOrder()`,
   `brokenChain()`, `tooFar()` and `rulesOnly()` and the library's others, and tests 9, 10, 11, 13
