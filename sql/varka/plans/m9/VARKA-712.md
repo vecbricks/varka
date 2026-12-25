@@ -248,10 +248,12 @@ fork only, so the lead picks the repository; the workflow takes a dispatch on ei
 
 One fact of sections 1, 2 and 6.1 is narrower than written. The matrix plans its `isa=arm` bins
 from `--list-suites` without `--defaults`, so it leaves out the suites of `dev/varka_matrix.sh`'s
-`EXCLUDED`. This job lists with `--defaults`, as `avx2-128` does, and leaves out only the four of
-its `timing` pattern. So it also runs the other twelve excluded suites, which `isa=arm` never
-ran. Three of them (the width audit, the operator census, the math binding) have a workflow that
-runs on aarch64; prediction 1 has no earlier Arm reading for the rest.
+`EXCLUDED`. This job lists with `--defaults`, as `avx2-128` does, and leaves out the four of
+its `timing` pattern and `VarkaWidthAuditSuite`, which is red on this runner by design:
+`varka-width-audit.yml` takes that census there and lets it fail, for `CAST(y1 AS FLOAT)`. So it
+also runs the other eleven excluded suites, which `isa=arm` never ran. Two of them (the operator
+census, the math binding) have a workflow that runs on aarch64; prediction 1 has no earlier Arm
+reading for the rest.
 
 - **Title:** `[VARKA-712] Run the Varka suites on Arm every week on master`
 - **Branch:** `varka-712a-arm-weekly`, from `origin/master`. **Builder:** Sonnet-class.

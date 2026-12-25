@@ -380,14 +380,16 @@ jobs:
       # about the lowering this job checks. The sql run adds ArrowCachedBatchSerializerSuite, as
       # the Build's does, in the one share that holds it. VarkaEmittedBytesSuite is left out too:
       # it pins the production bytes at the host's width, which on this runner is two long
-      # lanes. --platform isa=arm names the run as the matrix's isa=arm bins do, so skips.tsv's
+      # lanes. So is VarkaWidthAuditSuite: varka-width-audit.yml takes that census on this runner
+      # and lets it fail, since C2 has no lowering there for one shape, CAST(y1 AS FLOAT).
+      # --platform isa=arm names the run as the matrix's isa=arm bins do, so skips.tsv's
       # isa=arm lines apply.
       run: |
         set -o pipefail
         extra=()
         [ "$MODULE" = sql ] && extra=(--extra-suite \
           sql:org.apache.spark.sql.execution.columnar.ArrowCachedBatchSerializerSuite)
-        timing='^(VarkaAssemblySuite|VarkaTierWitnessSuite|VarkaWarmupEndToEndSuite|VarkaEmittedBytesSuite)$'
+        timing='^(VarkaAssemblySuite|VarkaTierWitnessSuite|VarkaWarmupEndToEndSuite|VarkaEmittedBytesSuite|VarkaWidthAuditSuite)$'
         listed=$(./dev/varka_matrix.sh --defaults --list-suites --module "$MODULE" "${extra[@]}") \
           || { echo "::error::the suites of $MODULE did not list"; exit 1; }
         mapfile -t all < <(grep -oE '[^.]+$' <<< "$listed" | grep -vE "$timing")
