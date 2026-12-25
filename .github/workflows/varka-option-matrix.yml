@@ -113,6 +113,7 @@ jobs:
     outputs:
       first: ${{ steps.plan.outputs.first }}
       rest: ${{ steps.plan.outputs.rest }}
+      record: ${{ steps.plan.outputs.record }}
     steps:
     # vecbricks/varka, with 20 runners and no Build to reuse, tests only a pull request's head,
     # which the run's name gives, so the head must still be that commit. The fork tests the
@@ -394,6 +395,8 @@ jobs:
         # A run that tests a pull request's code: `pr` on vecbricks/varka, a branch but master on
         # the fork. Only master's dispatches run every configuration unasked.
         PR_RUN: ${{ inputs.pr != '' || github.ref_name != 'master' }}
+        # The commit under test, for the record at the end of the step.
+        HEAD_SHA: ${{ inputs.pr != '' && inputs.sha || github.sha }}
       run: |
         set -o pipefail
         for module in sql catalyst; do
@@ -485,6 +488,26 @@ jobs:
         echo "first=$(jq -c '[.first[] | del(.units)]' target/varka-bins/plan.json)" \
           >> "$GITHUB_OUTPUT"
         echo "rest=$(jq -c '[.rest[] | del(.units)]' target/varka-bins/plan.json)" \
+          >> "$GITHUB_OUTPUT"
+        # What this run runs, which the verdict job publishes on a green run (VARKA-802): a
+        # dispatch's inputs are not readable from the run afterwards, so a green run alone does
+        # not say whether it ran every bin. The scope is read here from the plan the bins run,
+        # not taken from a script of the tested head: `none` when it has no bin, `changed` when
+        # that scope was asked for and dropped every other bin, else `full`, a `changed` run with
+        # no changed suite included. `configs=named` says a list narrowed the configurations.
+        ran=full
+        if [ "$(jq '(.first | length) + (.rest | length)' target/varka-bins/plan.json)" = 0 ]
+        then
+          ran=none
+        elif [ "$resolved" = changed ] &&
+          [ "$(jq '.rest | length' target/varka-bins/plan.json)" = 0 ]; then
+          ran=changed
+        fi
+        named=all
+        if [[ "${CONFIGS:-}" =~ [^[:space:]] ]]; then
+          named=named
+        fi
+        echo "record=head=$HEAD_SHA scope=$ran matrix=${MATRIX:-auto} configs=$named" \
           >> "$GITHUB_OUTPUT"
     # Every entry of the test classpath, the build's class directories and the dependencies' jars
     # alike, archived at its absolute path, which is the same on every runner, with the classpath
@@ -1104,6 +1127,7 @@ jobs:
         REST: ${{ needs.rest.result }}
         GATE: ${{ needs.gate.outputs.tests }}
         REPORT: ${{ needs.report.result }}
+        RECORD: ${{ needs.build.outputs.record }}
         GH_TOKEN: ${{ github.token }}
       run: |
         red=() why=()
@@ -1165,6 +1189,11 @@ jobs:
         else
           echo "::notice title=Option matrix green::the build, every bin, the gate and the report" \
             "passed"
+        fi
+        # The build job's record of what the run ran (VARKA-802), a second notice that is read
+        # through the check run's annotations. A red run ends above and publishes none.
+        if [ -n "${RECORD:-}" ]; then
+          echo "::notice title=Option matrix record::$RECORD"
         fi
 
   report-failure:
