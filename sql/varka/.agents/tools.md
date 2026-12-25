@@ -368,6 +368,9 @@ their logs.
 - `dev/varka_census.py`: the census of Spark's scalar expressions over the milestone's types:
   rewrites the census, the cast matrix and the docs' support table; `--check` compares them.
   `[no JVM]` `dev/varka_census.py --check`
+- `dev/varka_rows_demo.py`: which files conflict when branches that each add a coverage row merge
+  as GitHub merges them, with no merge driver; exits 1 while any does. `[no JVM]`
+  `dev/varka_rows_demo.py`
 - `dev/varka_word_census.sh`: the validity-word census over the surface projections and the
   fuzzer's value grammar. `[sbt]` `dev/varka_word_census.sh`
 - `dev/varka_tpc_census.sh`: the largest generated method of every whole-stage codegen stage of
