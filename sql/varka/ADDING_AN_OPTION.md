@@ -4,7 +4,8 @@ An emit option is one component of the record `VarkaEmitOptions`: a switch that 
 write a kernel in another form. Tests, the fuzzer, benchmarks and the option matrix set it; a SQL
 session reaches only the few that step 7 names. The steps below add a boolean option, called
 `demoOption` here. The sibling to copy is `uncountedMainLoop`, the newest boolean option
-(`git log -1 -SuncountedMainLoop --format=%h -- '*VarkaEmitOptions.java'` finds its commit).
+(`git log --reverse -SuncountedMainLoop --format=%h -- '*VarkaEmitOptions.java' | head -1` finds
+its commit).
 
 `E` is `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/` and
 `T` is the same package under `sql/catalyst/src/test/`, in `java/` or `scala/`. Every `build/sbt`
