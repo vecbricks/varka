@@ -467,11 +467,8 @@ public class VarkaThroughputBenchmark extends VarkaSqlBenchmarkBase {
         "SELECT date_add(d, 3) AS a FROM varka_dates");
     runRowQueries(baseline, varka, "mixed projection, row consumer",
         "SELECT date_add(d, 3) AS a, i, i % 7 AS inc FROM varka_dates");
-    // Residual-heavy: the shape where merge-at-row would win if the extra materialisation
-    // of assemble-then-read costs anything worth building it for.
-    runRowQueries(baseline, varka, "residual-heavy projection, row consumer",
-        "SELECT date_add(d, 3) AS a, i % 7 AS r1, i % 9 AS r2, i % 11 AS r3, i % 13 AS r4 "
-            + "FROM varka_dates");
+    // A projection with more residual entries than fused ones is no case here: it is left whole
+    // to Spark (VarkaPartialDecline), so there is no kernel to time.
     // The heavy-op row twins (VARKA-19): every row-consumer case above fuses only cheap
     // adds, where the ~6 ns/row read-back is most likely to dominate - deciding the
     // profitability rule on them alone would decide it on the worst case. These four reuse
