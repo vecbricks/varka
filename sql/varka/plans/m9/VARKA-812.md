@@ -3,7 +3,9 @@
 ## 1. Where this came from
 
 Row 809 compared Varka before and after a sync with Apache Spark, and `VarkaThroughputBenchmark`'s
-Varka rows read slower after it, though the sync changed no code of Varka's. That benchmark times
+Varka rows read slower after it. The sync carried a guard of row 809's on `date_add` and `date_sub`,
+which explains some of that for their rows, but rows without either slowed too. The benchmark cannot
+say whether a kernel or Spark's work around it is the cause. It times
 a whole query over two million rows, from the SQL text to the write, and divides by the rows. A
 Varka query of that size takes a few milliseconds, so what Spark does once a query is a large part
 of the number, and nothing in the results says how large. The owner asked for larger tables beside
@@ -34,7 +36,8 @@ stay out of this file; the committed runs of section 6 replace them.
 Three guards. Every projection must run as a kernel (`requireKernel`). Every cached table must be
 whole in memory, since a table on disk times the disk and hides the fixed cost
 (`sql/varka/skills/benchmarking.md`). And 1,000 whole queries on each session, in turn, come before
-the first section: in a trial without them the first case paid for compiling Spark's own code.
+the first section, and each step runs as often: in a trial without them the first case paid for
+compiling Spark's own code.
 
 ### 3.2 What is deliberately unchanged
 

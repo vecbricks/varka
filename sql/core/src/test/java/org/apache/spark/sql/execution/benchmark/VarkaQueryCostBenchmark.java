@@ -17,7 +17,10 @@
 
 package org.apache.spark.sql.execution.benchmark;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeoutException;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
@@ -60,12 +63,21 @@ public class VarkaQueryCostBenchmark extends VarkaSqlBenchmarkBase {
       new Projection("year", "year(d)"),
       new Projection("year * 100 + month", "year(d) * 100 + month(d)"));
 
-  /** Whole queries on each session before the first section, about ten seconds of each. */
+  /** Runs of each step on each session before the first section. */
   private static final int WARM_UP_QUERIES = 1_000;
 
   /** One query on one session, run as far as the section times it. */
   private interface Step {
     void run(SparkSession session, String query);
+  }
+
+  private static final Map<String, Step> STEPS = new LinkedHashMap<>();
+
+  static {
+    STEPS.put("parse and analyze", (s, q) -> s.sql(q));
+    STEPS.put("the same, and plan", (s, q) -> s.sql(q).queryExecution().executedPlan());
+    STEPS.put("the same, and run", (s, q) -> s.sql(q).queryExecution().toRdd().count());
+    STEPS.put("parse, plan and write to noop", (s, q) -> noop(s.sql(q)));
   }
 
   private static String table(int rows) {
@@ -82,8 +94,8 @@ public class VarkaQueryCostBenchmark extends VarkaSqlBenchmarkBase {
   }
 
   /** Times {@code queries} runs of the query an iteration, since one takes a few milliseconds. */
-  private void runStep(
-      SparkSession baseline, SparkSession varka, String name, int queries, Step step) {
+  private void runStep(SparkSession baseline, SparkSession varka, String name, Step step) {
+    int queries = 200;
     String query = PROJECTIONS.getFirst().over(ONE_BATCH);
     section(name, () -> {
       VarkaBenchmark benchmark = benchmark(
@@ -109,14 +121,24 @@ public class VarkaQueryCostBenchmark extends VarkaSqlBenchmarkBase {
   private static void warmUp(SparkSession baseline, SparkSession varka) {
     String query = PROJECTIONS.getFirst().over(ONE_BATCH);
     for (int q = 0; q < WARM_UP_QUERIES; q++) {
-      noop(baseline.sql(query));
-      noop(varka.sql(query));
+      for (SparkSession session : List.of(baseline, varka)) {
+        STEPS.values().forEach(step -> step.run(session, query));
+      }
     }
   }
 
-  /** A table that went to disk, or is not cached whole, would time the disk or the source. */
-  private static void requireInMemory(SparkSession session) {
-    for (RDDInfo rdd : session.sparkContext().getRDDStorageInfo()) {
+  /** A table that went to disk, or was not cached, would time the disk or the source. */
+  private static void requireInMemory(SparkSession session, int tables) {
+    // The storage status is kept by a listener, which hears of the last block later.
+    try {
+      session.sparkContext().listenerBus().waitUntilEmpty();
+    } catch (TimeoutException e) {
+      throw new IllegalStateException("the listeners are still behind", e);
+    }
+    RDDInfo[] cached = session.sparkContext().getRDDStorageInfo();
+    // A table with no cached partition is not listed at all.
+    require(cached.length == tables, cached.length + " tables are cached, not " + tables);
+    for (RDDInfo rdd : cached) {
       require(rdd.diskSize() == 0 && rdd.numCachedPartitions() == rdd.numPartitions(),
           "a cached table is not whole in memory: " + rdd);
     }
@@ -149,15 +171,11 @@ public class VarkaQueryCostBenchmark extends VarkaSqlBenchmarkBase {
         cacheDates(session, ONE_BATCH);
         SIZES.forEach(rows -> cacheDates(session, rows));
       }
-      requireInMemory(varka);
+      // The two sessions share a context, and each caches its own tables.
+      requireInMemory(varka, 2 * (1 + SIZES.size()));
       requireKernel(varka, "one batch", PROJECTIONS.getFirst().over(ONE_BATCH));
       warmUp(baseline, varka);
-      runStep(baseline, varka, "parse and analyze", 500, (s, q) -> s.sql(q));
-      runStep(baseline, varka, "the same, and plan", 200,
-          (s, q) -> s.sql(q).queryExecution().executedPlan());
-      runStep(baseline, varka, "the same, and run", 100,
-          (s, q) -> s.sql(q).queryExecution().toRdd().count());
-      runStep(baseline, varka, "parse, plan and write to noop", 100, (s, q) -> noop(s.sql(q)));
+      STEPS.forEach((name, step) -> runStep(baseline, varka, name, step));
       for (int rows : SIZES) {
         for (Projection p : PROJECTIONS) {
           runSize(baseline, varka, p, rows);
