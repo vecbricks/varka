@@ -87,6 +87,8 @@ for the matrix: `flock ~/proj/.varka-locks/heavy.lock dev/varka_matrix.sh --conf
   suite need, without a JDK build. Needs gcc and libcapstone-dev; clones the JDK's hsdis source
   when no `--src` is given. `[java]` (one `java -version` to check the plugin loads)
   `dev/varka_hsdis_build.sh`
+- `dev/varka_move_nodes.py`: moves IR node records into their family's `Varka<Family>Nodes`
+  file and renames every use in Java and Scala. `[no JVM]` `dev/varka_move_nodes.py Choice`
 - `dev/varka_members.py`: the member map of Java and Scala files: each member, its lines, its
   doc comment's first sentence, what it calls. For the inventory of a refactor. `[no JVM]`
   `dev/varka_members.py FILE... --callees`
