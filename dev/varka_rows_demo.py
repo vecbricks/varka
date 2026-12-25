@@ -189,7 +189,15 @@ def add_to_views(root, sql, model, at_end):
     at = next(i for i, e in enumerate(rows) if e["sql"] == model)
     record = rows[at]
     if at_end:
-        at = max(i for i, e in enumerate(rows) if e["family"] == record["family"])
+        # Rows added as files stand after the table's rows of the family, by their slugs.
+        hand = varka_rows.hand_rows(varka_rows.Disk(root))
+        name = (varka_rows.family_slug(record["family"]), varka_rows.slug(sql))
+
+        def before(e):
+            other = (name[0], varka_rows.slug(e["sql"]))
+            return e["family"] == record["family"] and (other not in hand or other < name)
+
+        at = max(i for i, e in enumerate(rows) if before(e))
     rows.insert(at + 1, {**record, "sql": sql, "executable": sql})
     order = [e["sql"] for e in rows]
     for section in emitted["lanes"].values():
@@ -502,7 +510,7 @@ def main(argv):
     if argv[1:] and keep is None:
         print(__doc__, file=sys.stderr)
         return 2
-    top = keep or tempfile.mkdtemp(prefix="varka-rows-demo-")
+    top = os.path.abspath(keep) if keep else tempfile.mkdtemp(prefix="varka-rows-demo-")
     if keep and os.path.exists(top) and os.listdir(top):
         sys.exit(f"demo: {top} is not empty")
     print(f"layout: {', '.join(k for k, v in LAYOUT.items() if v) or 'every list in one file'}")
