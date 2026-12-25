@@ -36,9 +36,9 @@ Do this before any edit. The function's name is `<f>` below; the commands start 
    `python3 dev/varka_census.py` rewrites it and `python3 dev/varka_census.py --check` (prints
    nothing, exit 0) says it is current.
 3. **Which plan row owns it?** With row numbers from the census:
-   `grep -n '^| <n> |' sql/varka/plans/m*/PLAN.md`. With none, search by name:
-   `grep -nw '<f>' sql/varka/plans/m*/PLAN.md sql/varka/plans/m10/SCOPE.md`, and if no table row
-   names it, `grep -rnw '<f>' sql/varka/plans/m9 sql/varka/plans/m10`: a row often names a group
+   `dev/varka_plan_rows.py row <n>`. With none, search by name:
+   `grep -rnw '<f>' sql/varka/plans/m*/rows sql/varka/plans/m*/PLAN.md
+   sql/varka/plans/m10/SCOPE.md`, and if no table row names it, `grep -rnw '<f>' sql/varka/plans/m9 sql/varka/plans/m10`: a row often names a group
    of functions, and the row plans (`VARKA-<n>.md`) list the functions with the row's number.
    An `out` function's later row is named in `plans/m9/VARKA-654.md` (the census of the zoned
    `TIMESTAMP`); for `unix_seconds`, `unix_millis` and `unix_micros`, also in a comment beside
@@ -47,8 +47,8 @@ Do this before any edit. The function's name is `<f>` below; the commands start 
    of the text is the state: `Filed`, `Planned`, `Started`, `Done in part`, `Done`, `Withdrawn`
    or `Moved to milestone <n>` (then the row lives in that milestone's table). The provenance
    cell ends with what the row waits on, written "rows X and Y first". Print the state of each
-   row it names: `grep -E '^\| (X|Y) \|' sql/varka/plans/m*/PLAN.md | grep -oE
-   '^[^:]+:\| [0-9a-z]+ \|[^*]*\*\*[^*]+\*\*'`.
+   row it names: `for n in X Y; do dev/varka_plan_rows.py row $n | grep -oE
+   '^\| [0-9a-z]+ \|[^*]*\*\*[^*]+\*\*'; done`.
 
 **The rule. Stop and report, and do not port, when any of these holds:**
 
@@ -116,7 +116,7 @@ Two rules of the long lane that the int lane does not have:
 | `VarkaExpressionCompilerSuite.scala`: what compiles, what declines and why | always |
 | `VarkaCoverageSuite.scala`, then the generated files (step 7 and "Regenerating") | always |
 | `census_curated.txt`: the function's line, the types fused today | always |
-| the row's plan file and the row's state in its `PLAN.md` | always |
+| the row's plan file and the row's state in its row file (`m<k>/rows/<n>.md`) | always |
 | `VarkaVectorIR.java`, `VarkaVectorWalk.java` and the two emitters | a new node (steps 2, 4) |
 | `VarkaReference.java` (semantics), `VarkaIrGrammar.java` (the fuzzer) | a new node |
 | a file under `sql/varka/proofs/` (`proofs/README.md`) | a new lowering exact over a bound |
@@ -232,7 +232,7 @@ The scripts are in `dev/varka_ops/`; `README.md` there is the flow and `AGENTS.m
 Each prints its usage when run with no argument. `<w>` is the worktree's directory name.
 
 1. **Mark the row, in the row's own pull request.** Fill the plan file's outcome and open the
-   row's text in `PLAN.md` with its state in bold (`**Done**`, `**Done in part**` or
+   row's text in `m<k>/rows/<n>.md` with its state in bold (`**Done**`, `**Done in part**` or
    `**Started**`, saying what is left). `python3 dev/varka_plan_lint.py --offline` (no JVM, done
    at `0 finding(s)`) fails a row that has a `[VARKA-<n>]` commit and no state; CI runs it.
 2. **Commit.** `dev/varka_precommit.sh --install-hook` once per clone installs the hooks.
