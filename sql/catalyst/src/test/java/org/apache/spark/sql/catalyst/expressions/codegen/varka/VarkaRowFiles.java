@@ -98,7 +98,7 @@ public final class VarkaRowFiles {
     var printed = new StringBuilder();
     try {
       var builder = new ProcessBuilder(command).directory(new File(home));
-      var ended = VarkaChildProcess.run(shown, builder, BUDGET_SECONDS,
+      var ended = VarkaChildProcess.runTool(shown, builder, BUDGET_SECONDS,
           line -> printed.append(line).append('\n'));
       if (ended.exitValue() != 0) {
         throw new IllegalStateException(

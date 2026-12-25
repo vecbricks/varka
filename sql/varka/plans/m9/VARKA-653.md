@@ -1341,6 +1341,10 @@ exits 0); any list file.
 
 ### 5.2 Part A2: the tool and the test JVM's door
 
+*Built on 25 December 2026. Where the code differs from the text below, the code holds; section 14
+says what the review changed. For part E: a split refuses a view whose rows added as files do not
+stand after the table's rows of their family, by slug, so the suite must render them there.*
+
 **B0, the premises.**
 
     grep -c 'r"dev/varka_rows(_demo)?\\.py\$",' dev/sparktestsupport/modules.py   # 1: 1 (A1 merged)
@@ -4120,10 +4124,10 @@ orders, and a family whose title changes takes its bytes and audit records along
 at a time works on a checkout, by a lock file in the temporary folder; risk 2 of section 9 said
 that both write the same bytes, which does not hold while one of them splits. (5) A killed run's
 temporary file is no record, and the next split removes it. (6) The Java door starts the tool
-through `VarkaChildProcess`, so a tool that hangs fails one test and not the JVM. The splits
-write 1,209, 1,090 and 1,108 files on today's 1,089 rows, and the three files come back from them
-byte for byte. The demonstration prints what it printed for part A1, since no record is committed
-yet.
+through `VarkaChildProcess`, through an entry point that leaves the test's class-use record
+alone, so a tool that hangs fails one test and not the JVM. The splits write 1,209, 1,090 and
+1,108 files on today's 1,089 rows, and the three files come back from them byte for byte. The
+demonstration prints what it printed for part A1, since no record is committed yet.
 
 ## Appendix A. For the new row's plan: design notes on the census's files
 
