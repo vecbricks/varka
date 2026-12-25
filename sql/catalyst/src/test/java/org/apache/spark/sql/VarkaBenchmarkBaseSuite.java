@@ -66,7 +66,7 @@ public final class VarkaBenchmarkBaseSuite {
 
   @Test
   @DisplayName("a benchmark's sessions have them off, unless the caller sets one, and no later one")
-  void aBenchmarkHasThemOff() {
+  void benchmarksHaveThemOff() {
     var benchmark = new Recording();
     String first = VarkaBenchmarkBase.OFF_IN_PRODUCTION.get(0);
     String second = VarkaBenchmarkBase.OFF_IN_PRODUCTION.get(1);
