@@ -4102,6 +4102,13 @@ written on the decision.
 
 To be written when the row closes. Each part adds a dated paragraph here (5.0).
 
+**Part A1** (25 December 2026, on master `1e656dd857f`). `dev/varka_rows_demo.py` is the sheet's
+text and a `--help`, which the tools index now asks of every tool, and its output is `results/VARKA-653-demo.txt`: 6 files in conflict in round 1 and
+8 in round 2, as prediction 1 says. The siblings' model row is now `try_cast(dt AS TINYINT)`, the
+last of its family on today's master. Two of the six orders of round 2 conflict in 6 files and not
+in 8. Premise 7 did not hold: row 774 had added lines to the tuple in `modules.py`, so the new
+entry went into the longer tuple. Prediction 6 for this part: see the pull request's size.
+
 ## Appendix A. For the new row's plan: design notes on the census's files
 
 *These notes bind no builder of row 653. They are what this plan's first version designed

@@ -1,0 +1,57 @@
+# python3 dev/varka_rows_demo.py on 1c6b4a96c15, 25 December 2026
+layout: every list in one file
+round 1, the coverage row's lists:
+  base: 9 files, no attributes file, no merge driver
+  branch sibling-1: adds try_cast(dt AS TINYINT) -- demo row 1, changes 7 file(s)
+  branch sibling-2: adds try_cast(dt AS TINYINT) -- demo row 2, changes 7 file(s)
+  branch sibling-3: adds try_cast(dt AS TINYINT) -- demo row 3, changes 7 file(s)
+  branch family-a: adds date_add(d, 3) -- demo row 4, changes 7 file(s)
+  branch family-b: adds year(d) -- demo row 5, changes 7 file(s)
+  three siblings of one family:
+  sibling-1 then sibling-2 then sibling-3: merge 2 conflicts in 6 file(s)
+  sibling-1 then sibling-3 then sibling-2: merge 2 conflicts in 6 file(s)
+  sibling-2 then sibling-1 then sibling-3: merge 2 conflicts in 6 file(s)
+  sibling-2 then sibling-3 then sibling-1: merge 2 conflicts in 6 file(s)
+  sibling-3 then sibling-1 then sibling-2: merge 2 conflicts in 6 file(s)
+  sibling-3 then sibling-2 then sibling-1: merge 2 conflicts in 6 file(s)
+  in conflict: docs/sql-varka.md
+  in conflict: sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala
+  in conflict: sql/varka/coverage.json
+  in conflict: sql/varka/emitted_bytes.json
+  in conflict: sql/varka/matrix/skips.tsv
+  in conflict: sql/varka/width_audit.json
+  two rows of two families:
+  family-a then family-b: merge 2 conflicts in 2 file(s)
+  family-b then family-a: merge 2 conflicts in 2 file(s)
+  in conflict: sql/varka/emitted_bytes.json
+  in conflict: sql/varka/matrix/skips.tsv
+  files in conflict or stale in some order: 6
+round 2, with what the census needs (not counted):
+  base: 9 files, no attributes file, no merge driver
+  branch sibling-1: adds try_cast(dt AS TINYINT) -- demo row 1, changes 9 file(s)
+  branch sibling-2: adds try_cast(dt AS TINYINT) -- demo row 2, changes 9 file(s)
+  branch sibling-3: adds try_cast(dt AS TINYINT) -- demo row 3, changes 9 file(s)
+  branch family-a: adds date_add(d, 3) -- demo row 4, changes 9 file(s)
+  branch family-b: adds year(d) -- demo row 5, changes 9 file(s)
+  three siblings of one family:
+  sibling-1 then sibling-2 then sibling-3: merge 2 conflicts in 8 file(s)
+  sibling-1 then sibling-3 then sibling-2: merge 2 conflicts in 6 file(s)
+  sibling-2 then sibling-1 then sibling-3: merge 2 conflicts in 8 file(s)
+  sibling-2 then sibling-3 then sibling-1: merge 2 conflicts in 8 file(s)
+  sibling-3 then sibling-1 then sibling-2: merge 2 conflicts in 6 file(s)
+  sibling-3 then sibling-2 then sibling-1: merge 2 conflicts in 8 file(s)
+  in conflict: docs/sql-varka.md
+  in conflict: sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala
+  in conflict: sql/varka/coverage.json
+  in conflict: sql/varka/emitted_bytes.json
+  in conflict: sql/varka/matrix/skips.tsv
+  in conflict: sql/varka/plans/m8/census.tsv
+  in conflict: sql/varka/plans/m8/census_curated.txt
+  in conflict: sql/varka/width_audit.json
+  two rows of two families:
+  family-a then family-b: merge 2 conflicts in 2 file(s)
+  family-b then family-a: merge 2 conflicts in 2 file(s)
+  in conflict: sql/varka/emitted_bytes.json
+  in conflict: sql/varka/matrix/skips.tsv
+  files in conflict or stale in some order: 8
+round 1: 6 file(s) in conflict or stale
