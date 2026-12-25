@@ -840,8 +840,8 @@ but a fixed offset, which test 10 has: no list is copied.
      with the first ten lines and the seed if any list is not empty. A failure line names the
      set's id, the instant and both answers.
 3. `$T/VarkaChronoZoneChangesSuite.java`, new: the tests below that the cut line leaves here.
-4. `sql/varka/plans/m9/rows/678.md`, the row's status, as 5.5 has it for part a. The lead adds the
-   pull request numbers at the merges.
+4. `sql/varka/plans/m9/rows/678.md`, the row's status, first in the row as the plan lint
+   asks, with part a's words of 5.5. The lead adds the pull request numbers at the merges.
 
 **Tests.** `VarkaChronoZoneChangesSuite`, JUnit 5, Java, catalyst, `@VarkaSuite`, each `@Test`
 with its sentence as a `@DisplayName`. The oracle of each is `java.time`. "Each set" is
@@ -1155,7 +1155,7 @@ stop: the order of the rows is not the one this plan was written for.
 wires `VarkaChronoZone.PROVIDER` in (`VARKA-657-PARTS.md` 4.2 and 5.2). No logging. No arm for a
 record that `Zoned` does not permit yet.
 
-### 5.5 The row's status in `m9/rows/678.md`, part by part
+### 5.5 The row's status, the first words of `m9/rows/678.md`, part by part
 
 The plan's own pull request leaves row 678 opening with ``**Planned** (`VARKA-678.md`, 27
 November 2026: four parts, `` (11.1, edit 1). Each part replaces the text from `**Planned**`
