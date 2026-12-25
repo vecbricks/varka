@@ -288,7 +288,8 @@ if [ "${1:-}" = "--install-hook" ]; then
     chmod +x "$hooks/$1"
     echo "installed $hooks/$1"
   }
-  install_hook pre-commit 'exec "$top/dev/varka_precommit.sh"'
+  install_hook pre-commit \
+    '[ -x "$top/dev/varka_precommit.sh" ] || exit 0; exec "$top/dev/varka_precommit.sh"'
   install_hook commit-msg \
     '[ -x "$top/dev/varka_msg_check.py" ] || exit 0; exec "$top/dev/varka_msg_check.py" commit "$1"'
   install_hook pre-push \
