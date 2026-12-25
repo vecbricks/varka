@@ -1959,7 +1959,7 @@ them, and `--check` holds milestone 8's to the digests of its close.
   pairs, each twice as the sheet asks.
 - Command 6 did not run as written (the sheet refresh in 5.1); its diff is the three window names.
 - P1 holds: the summary is the same text and the four files are the same bytes. P2 does not apply.
-  P13 holds so far: the size check counts 663 lines. P15 holds: the check takes under 1 s.
+  P13 holds: the size check counts under 700 lines. P15 holds: the check takes under 1 s.
 - The JVM commands (11, 12) and the Java and Scala linters did not run here: CI runs them.
 - `sql/varka/plans/figures/` still calls `--summary` for milestone 8's figures, which prints the
   current milestone's counts. Those are equal today; part b moves them apart, and
