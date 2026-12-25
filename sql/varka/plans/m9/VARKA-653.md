@@ -4110,6 +4110,12 @@ master. Two of the six orders of round 2 conflict in 6 files and not in 8. Premi
 hold: row 774 had added lines to the tuple in `modules.py`, so the new entry went into the longer
 tuple. Prediction 6 for this part: see the pull request's size.
 
+**Part A2** (25 December 2026, on part A1). The tool, the two Java files and the three workflow
+and module edits are the sheet's text, with a `--help` in the tool and its line in the tools
+index. The splits write 1,209, 1,090 and 1,108 files on today's 1,089 rows, and the three files
+come back from them byte for byte. The demonstration prints what it printed for part A1, since no
+record is committed yet.
+
 ## Appendix A. For the new row's plan: design notes on the census's files
 
 *These notes bind no builder of row 653. They are what this plan's first version designed

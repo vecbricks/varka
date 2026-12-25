@@ -1978,6 +1978,8 @@ jobs:
       run: ./dev/varka_generated_merge.py --check
     - name: The generated files' merge driver
       run: python3 dev/varka_generated_merge.py --self-test
+    - name: The row records' tool
+      run: python3 dev/varka_rows.py --self-test
     # The table of Intel's sin and cos is read off the committed .S files by script (VARKA-774),
     # so it is read again and compared with the committed Java; the self-test plants a fault in
     # each check.
