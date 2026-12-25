@@ -490,7 +490,9 @@ Planted on the workflow, each failing one case and then restored:
 - `changed` recorded without looking for an empty second list: the run with no changed-suite bin
   says `changed`;
 - the record printed before the red verdict's exit: the red run publishes it;
-- `configs` always `all`: the named list is not recorded.
+- `configs` always `all`: the named list is not recorded;
+- `auto` recorded for a diff that could not be read: such a run plans the core list and says
+  `matrix=core`.
 
 Not yet seen: a live run's record through the annotations API, and that a rerun of failed jobs
 keeps the build job's outputs. The sheet estimated about 100 counted lines; the tests took it

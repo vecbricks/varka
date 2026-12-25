@@ -507,7 +507,14 @@ jobs:
         if [[ "${CONFIGS:-}" =~ [^[:space:]] ]]; then
           named=named
         fi
-        echo "record=head=$HEAD_SHA scope=$ran matrix=${MATRIX:-auto} configs=$named" \
+        # With no `kind` the diff was not read, so `auto` planned the core list without knowing
+        # whether the diff adds an option: the record then says `core`.
+        planned=${MATRIX:-auto}
+        if [ "$planned" = auto ] && [ "${PR_RUN:-false}" = true ] &&
+          [ ! -s target/varka-bins/kind ]; then
+          planned=core
+        fi
+        echo "record=head=$HEAD_SHA scope=$ran matrix=$planned configs=$named" \
           >> "$GITHUB_OUTPUT"
     # Every entry of the test classpath, the build's class directories and the dependencies' jars
     # alike, archived at its absolute path, which is the same on every runner, with the classpath

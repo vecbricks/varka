@@ -783,7 +783,8 @@ REST_ONLY = {"first": [], "rest": [one_bin("b000")]}
 def run_plan_step(plan, scope="full", configs="", matrix="auto", kind="changed"):
     """Runs the build job's `Plan the bins` step over `plan`, the stub planner's answer, with the
     real `dev/varka_matrix_scope.py` applying the scope to it; `kind` is the diff's scope, which
-    `auto` takes. Returns the step's outputs, name to value."""
+    `auto` takes, or None for a diff that could not be read. Returns the step's outputs, name to
+    value."""
     doc = load_yaml(WORKFLOW)
     script = next(
         s["run"] for s in doc["jobs"]["build"]["steps"] if s.get("name") == "Plan the bins"
@@ -800,8 +801,10 @@ def run_plan_step(plan, scope="full", configs="", matrix="auto", kind="changed")
         shutil.copy(ROOT / "sql/varka/matrix/core-configs.tsv", tmp / "sql/varka/matrix")
         (tmp / "target/varka-bins").mkdir(parents=True)
         (tmp / "target/varka-matrix").mkdir()
-        (tmp / "target/varka-bins/changed").write_text("p.SomeSuite\n", encoding="utf-8")
-        (tmp / "target/varka-bins/kind").write_text(kind + "\n", encoding="utf-8")
+        changed = "" if kind is None else "p.SomeSuite\n"
+        (tmp / "target/varka-bins/changed").write_text(changed, encoding="utf-8")
+        if kind is not None:
+            (tmp / "target/varka-bins/kind").write_text(kind + "\n", encoding="utf-8")
         out = tmp / "output"
         env = {
             "PATH": os.environ["PATH"],
@@ -860,6 +863,16 @@ class Record(unittest.TestCase):
             self.expected("full", matrix="core", configs="named"),
         )
         self.assertEqual(self.record(BOTH, configs=" "), self.expected("full"))
+
+    def test_a_diff_that_could_not_be_read_records_the_core_list(self):
+        # `auto` then plans the core list, whatever option the diff adds, so it may not say `auto`.
+        for scope in ("full", "auto"):
+            self.assertEqual(
+                self.record(BOTH, scope=scope, kind=None), self.expected("full", matrix="core")
+            )
+        self.assertEqual(
+            self.record(BOTH, matrix="full", kind=None), self.expected("full", matrix="full")
+        )
 
     def test_the_record_reaches_the_verdict_job_from_the_build_job(self):
         jobs = load_yaml(WORKFLOW)["jobs"]
