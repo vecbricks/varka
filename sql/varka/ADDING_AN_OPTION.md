@@ -1,8 +1,5 @@
 # Adding an emit option to Varka
 
-This page describes today's way; row 642 of `plans/m9/PLAN.md` will declare an option in one
-place, and that row updates this page.
-
 An emit option is one component of the record `VarkaEmitOptions`: a switch that makes the emitter
 write a kernel in another form. Tests, the fuzzer, benchmarks and the option matrix set it; a SQL
 session reaches only the few that step 7 names. The steps below add a boolean option, called
@@ -32,22 +29,24 @@ render as the empty string and every older variant renders as it did before.
 
 ## The path
 
-**1. Declare the option** in `E/VarkaEmitOptions.java`, at six places, each time after the
-record's last component, which
-`sed -n '/^public record VarkaEmitOptions(/,/) {$/p' <the file> | tail -1` prints:
+**1. Declare the option** in `E/VarkaEmitOptions.java`, at six places. Put it after the option it
+is closest to (a math port after the ports, a decimal form after the decimal forms), the same one
+at every place and in step 2, and at the end only when it is close to none: two branches that add
+at one point conflict, and the end is where every branch would add. Each list holds one option a
+line; keep it so.
 
 | place | what to add |
 | :--- | :--- |
 | the record's Javadoc | `@param demoOption ...`: what both values emit, and why the default |
-| the record header | `boolean demoOption` as the last component |
-| `DEFAULTS` | the default as the last argument (the call has no names: append only) |
+| the record header | the component `boolean demoOption` |
+| `DEFAULTS` | `.demoOption(false)` |
 | `toBuilder()` | `b.demoOption = demoOption;` |
-| `Builder` | the field, the setter `Builder demoOption(boolean)`, the last argument of `build()` |
+| `Builder` | the field, the setter `Builder demoOption(boolean)`, the argument of `build()`, at the component's position |
 | the `with*` methods | `withDemoOption(boolean)`, which is `toBuilder().demoOption(v).build()` |
 
 > *Check:* `build/sbt catalyst/Test/compile` passes.
 
-**2. Add the table entry** as the last element of `TABLE` in `E/VarkaEmitOption.java`:
+**2. Add the table entry** to `TABLE` in `E/VarkaEmitOption.java`, at the component's position:
 
     new Flag("demoOption", Reason.REFERENCE, false,
         VarkaEmitOptions::demoOption, Builder::demoOption,
@@ -161,7 +160,5 @@ this list of places that need nothing:
 * `sql/varka/plans/` and `sql/varka/skills/`: the sibling's task record (yours is your task's
   plan file, and a skills section if the work taught a lesson); `sql/varka/plans/m8/results/`
   quotes audits that named `demoOption`.
-
-`DEFAULTS` holds no names, so no search finds it: `VarkaEmitOptionSuite` checks it (step 2).
 
 > *Check:* the two searches. What a push needs besides: `dev/varka_ops/AGENTS.md`.
