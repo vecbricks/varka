@@ -1930,6 +1930,10 @@ of the base but none; a section for another cast pair (row 669).
 
 ### 5.3 Part C: the arithmetic and the zone functions
 
+**Sheet refresh (26 December 2026).** As the note of 5.2, but that B0's line 1, for
+`varka-655c`, counts the builder's own branch; part C is stacked on part B's branch, and its size
+is counted against it.
+
 **B0.** Part B's lines 1 to 4 and 8, with `varka-655c` in line 1, and:
 
     ls $B/VarkaTimestampArithmeticBaselineBenchmark.java $B/VarkaTimestampZoneFunctionsBaselineBenchmark.java 2>/dev/null | wc -l   # 0
@@ -3057,6 +3061,11 @@ commits that 5.4 asks for comes with those results.
 Part B: the fields and the casts classes; results pending. Built on `varka-655b-fields-casts`
 from the text of 5.2, with the refresh note there. The commands that start a JVM (1 to 5), the
 planted faults among them, are CI's and the lead's: nothing was compiled or run on the laptop.
+
+Part C: the arithmetic and the zone functions classes; results pending. Built on
+`varka-655c-arithmetic-zone`, stacked on part B's branch, from the text of 5.3, with the refresh
+note there. The commands that start a JVM, the planted faults among them, are CI's and the
+lead's: nothing was compiled or run on the laptop.
 
 ## 12. Seams with the plans written beside this one
 
