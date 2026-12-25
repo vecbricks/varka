@@ -94,8 +94,9 @@ historical), and the generated records listed above.
 
 ### Plans
 
-- `sql/varka/plans/m<n>/`: one folder a milestone, `m1` to `m10`. `PLAN.md` is the task table
-  (`m10` has `SCOPE.md`, not yet one). A row: `grep -n '^| <n> |' sql/varka/plans/m*/PLAN.md`.
+- `sql/varka/plans/m<n>/`: one folder a milestone, `m1` to `m10`. `PLAN.md` holds the
+  task table, which in `m8` and `m9` is one file a row under `rows/` (`m10` has `SCOPE.md`, not
+  yet a table). A row of any milestone: `dev/varka_plan_rows.py row <n>`.
 - `plans/m<n>/VARKA-<id>.md`: one task's plan and outcome. `READING_*.md`: reading notes.
 - `plans/m7/results/`, `plans/m8/results/`: committed measurements and reports of those rows.
 - `plans/TEMPLATE_TASK.md`: the task plan template, which `dev/varka_task_new.sh` copies.

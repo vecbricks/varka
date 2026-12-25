@@ -7,10 +7,10 @@ for each task, `VARKA-<n>.md`. How a plan is written and kept is in `sql/varka/.
 
 ## The milestone in flight
 
-**Milestone 9 is the milestone in flight.** Its task table is section 3 of `m9/PLAN.md`, or the files
-under `m9/rows/` once the table is moved (`dev/varka_plan_rows.py table` prints it; a row file is
-the row's own table line, and two pull requests editing two rows never touch one file). Its rows
-are built from the owner's word (`m9/PLAN.md` section 1, decision 18).
+**Milestone 9 is the milestone in flight.** Its task table is one file a row under `m9/rows/`
+(`dev/varka_plan_rows.py table m9` prints it; a row file is the row's own table line, and two pull
+requests editing two rows never touch one file). Its rows are built from the owner's word
+(`m9/PLAN.md` section 1, decision 18).
 
 Milestone 8 closed on 23 December 2026 (row 354, tag `varka-m8`). The scope catalogue, the work no
 milestone has taken yet, is `m10/SCOPE.md`.
