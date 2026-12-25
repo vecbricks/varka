@@ -48,7 +48,7 @@ Do this before any edit. The function's name is `<f>` below; the commands start 
    or `Moved to milestone <n>` (then the row lives in that milestone's table). The provenance
    cell ends with what the row waits on, written "rows X and Y first". Print the state of each
    row it names: `for n in X Y; do dev/varka_plan_rows.py row $n | grep -oE
-   '^\| [0-9a-z]+ \|[^*]*\*\*[^*]+\*\*'; done`.
+   '^m[0-9]+: \| [0-9a-z]+ \|[^*]*\*\*[^*]+\*\*'; done`.
 
 **The rule. Stop and report, and do not port, when any of these holds:**
 
