@@ -39,7 +39,7 @@ emitted kernel to the library's form and to `java.time`. No kernel calls the lib
 **This plan is mostly about a second repository.** Nineteen of its twenty code parts belong
 to `vecbricks/vechrono` (its founding commit and eighteen parts, nineteen pull requests
 since the release is two); one is a pull request of Varka. Five more parts are written out and
-left to a later row (5.6). Part 0 is no pull request: it is what the owner must do or approve before
+left to a later row (5.6), but the fuzz, which comes before the release (4.0e). Part 0 is no pull request: it is what the owner must do or approve before
 anything is created or published.
 
 **What it gives the rows after it.**
@@ -1096,7 +1096,8 @@ JVM it runs in, when `Zones.of` is first called for those rules. So:
   tzdb versions give two answers, and each equals its own `java.time`. That is the contract,
   not a defect, and it is what lets a kernel and Spark's row engine agree on one executor
   (`m9/PLAN.md` section 5, "Time-zone data differs").
-- No committed file holds an expected result. A hard-case file holds inputs only: a zone id
+- No committed file holds an expected result, except the ported tests (4.0e item 1). A
+  hard-case file holds inputs only: a zone id
   and an instant or a local time. The expected value is computed by `java.time` in the test.
 - No test asserts a count of zones, of rules or of changes of the JDK's data. Tests iterate
   `ZoneId.getAvailableZoneIds()` and print the counts with the tzdb version,
@@ -1473,6 +1474,34 @@ What stays open for Varka: its kernels broadcast each number once before the loo
 bound by the 325 bytes, so findings 4 and 5 do not carry over. Findings 1 to 3 are fewer
 instructions in any form. Row 682 measures 1 again in a kernel before it drops the masked add.
 
+### 4.0e The owner's decisions of 25 December 2026: what is tested before 0.1.0
+
+The owner asked for the testing practices of Varka and `vfdlibm`, and for the tests of `java.time`
+itself: "I believe we should port JDK's internal tests for java.time and vechrono should pass all of
+them related to supported APIs." He decided three questions, each as recommended. Where any other
+sentence of this file says otherwise, above or below, this section wins.
+
+1. **The tests of `java.time` are ported from `threetenbp`,** ThreeTen's backport (BSD 3-clause),
+   and not from the JDK. The JDK's tests are GPL v2 and stay closed. He first asked whether their
+   data alone could be used, and then settled it: "let's take the tests from threetenbp only."
+   Only the test files of `threetenbp` may be read; its main sources stay closed, as do those of
+   OpenJDK's `java.time`, Joda-Time and cctz. The ported files are in a directory of their own,
+   with their copyright notice and licence. They may hold expected values, as test 8 of L4 does,
+   and no other file may. Each value is compared with the running JVM's `java.time` as well, and a
+   difference fails the test, except in a listed case on a region whose rules have changed since.
+   They are test code, so the jar does not carry them.
+2. **Release 0.1.0 waits for these checks:** the nightly sweep (L15, L16); a list of the scalar
+   code that no test runs, with its gaps closed (vechrono issue 36); a mutation run, with a test or
+   a written reason for each mutant that survives (issue 36); a fuzzer with a new seed every night
+   (issue 37), which is part X3 of 5.6 moved before the release; and the ported tests of every
+   method the release has (issue 38). Runs under each JIT compiler, and proofs of the overflow
+   bounds, may come after it.
+3. **JaCoCo and PIT are used from scripts.** They, and PIT's own plugin for JUnit 5, are fetched
+   from Maven Central by the script that runs them. The pom keeps JUnit and JMH alone.
+
+`vechrono`'s `PLAN.md` holds the plan of these checks. The parts that build them take the shape
+that file gives them, not the sheet X3, which was written before the other forms existed.
+
 ## 5. The parts
 
 One list, one founding commit, nineteen pull requests of the library (L2 to L19; the release
@@ -1597,7 +1626,8 @@ parts in flight conflict there, and the second one merges `main` and keeps both 
   ThreeTen, Joda-Time or cctz, and never open those sources: no sheet names a JDK source
   file, and a builder reads `java.time` through its Javadoc and its behaviour alone. What
   `java.time` does is in 4.2, and each such fact is held through the public API by checks
-  C3, C4 and C7 and by the tests of L3 and L4.
+  C3, C4 and C7 and by the tests of L3 and L4. One exception since 25 December 2026: the test
+  files of `threetenbp` (4.0e item 1).
 - **Not here, in every part:** no time-zone data file, no `java.time` object in a vector
   loop, no dependency but JUnit and JMH (both test scope), no Spark and no Varka class.
 
@@ -1622,7 +1652,7 @@ him again before item 1; the other answers below hold from then.
 | 1 | The word that row 679 starts (`m9/PLAN.md` decision 18; section 4 puts "the library's start (row 679)" in wave 0) | start it beside milestone 8 | L1 | **Given, 23 December 2026:** "Let's do that as we did for jegg and vfdlibm", after milestone 8 closed |
 | 2 | Create the repository `vecbricks/vechrono`: public, default branch `main`, issues on, Actions on, the labels `nightly-failure` and `nightly-fault-test`, and no branch rule yet | as written | L1 | **decided: yes;** created 23 December 2026 as written |
 | 2a | After L1's first `CI` run is green: on `main`, the rule that a change needs a pull request whose four checks are green: `build (x86 as drawn)`, `build (x86 as AVX2)`, `build (x86 128 bits)`, `build (Arm 128 bits)`. A check can be required only after it has run once, and the rule would block item 5's push | the owner sets it once L1 is green; L7 adds `alloc (x86 as drawn)` and `alloc (x86 as AVX2)` to the list | L2 | **set, 23 December 2026,** on the owner's word, as the ruleset `main` with no bypass, L1's `CI` run 51282535833 being green. The owner's release commits of L19 then need a pull request, or a bypass he adds |
-| 3 | The licence: Apache-2.0, with `LICENSE` copied from vfdlibm, and a `NOTICE` of three lines (`vechrono`, `Copyright 2026 the vecbricks contributors`, `Licensed under the Apache License, Version 2.0 (see LICENSE).`). No third-party notice: the library ports no code and ships no zone data. And the licence rule of 5.1 | as written | L1 | **decided, 23 December 2026: as written** (the licence and the notice; the rule was decided earlier) |
+| 3 | The licence: Apache-2.0, with `LICENSE` copied from vfdlibm, and a `NOTICE` of three lines (`vechrono`, `Copyright 2026 the vecbricks contributors`, `Licensed under the Apache License, Version 2.0 (see LICENSE).`). No third-party notice: the library ports no code and ships no zone data. And the licence rule of 5.1 | as written | L1 | **decided, 23 December 2026: as written** (the licence and the notice; the rule was decided earlier). Amended on 25 December 2026: the tests ported from `threetenbp` carry its notice, in the repository and not in the jar (4.0e) |
 | 4 | The coordinates `io.github.vecbricks:vechrono`, the Java package and the module name `io.github.vecbricks.vechrono`. The namespace is verified at the Central portal already (vfdlibm's `AGENTS.md`, "Releases": "The same setup serves jegg's releases") | as written | L1, L19 | **decided: yes** |
 | 5 | The first commit goes straight to `main`, as vfdlibm's did (fact 12): an empty repository has no branch to open a pull request against. The lead prepares it locally and pushes it | the lead pushes | L1 | **decided: yes** |
 | 6 | Signing and publishing: after L19's pull request has merged, the owner tags its merge commit `v0.1.0`, pushes the tag, runs `mvn -B -Prelease clean deploy` on the tag with his GPG key and his `central` token in `~/.m2/settings.xml`, and publishes the deployment in the portal. No secret is stored in the repository and no workflow uploads | the owner, on his machine | L19 | open; it is his own step |
@@ -2948,7 +2978,8 @@ path too`, branch `vechrono-l18b-module-path`, which L19 does not need.
 *Title:* `[VECHRONO-<issue>] Release 0.1.0: the zone database, toLocal and the three rules`.
 *Branch:* `vechrono-l19-release-0.1.0`. Needs P0 item 6.
 
-**B0.** The last scheduled `Nightly` run on `main` is green (`gh run list --workflow
+**B0.** The checks of 4.0e item 2 have merged. The last scheduled `Nightly` run on `main` is
+green (`gh run list --workflow
 nightly.yml --event schedule --limit 1 --json conclusion --jq '.[0].conclusion'` prints
 `success`). `git tag --list 'v*'` prints nothing. `ls bench/results/*.txt | wc -l` prints at
 least `8`. `grep -c '<version>0.1.0-SNAPSHOT</version>' pom.xml` prints `1`.
@@ -3192,8 +3223,9 @@ measurement with the results file it is from.
 - **While the version is 0.x:** a minor may break the public API and a patch may not. Adding
   a form is a patch. Changing which arm a form takes is a patch, since every arm gives the
   same lanes. The property `vechrono.fault` and the fault names are no part of the API.
-- **0.1.0** holds 4.1's first scope and is cut when L1 to L18 have merged, the last night is
-  green and the results files of L17 are committed. **0.1.x** adds forms as their Varka rows
+- **0.1.0** holds 4.1's first scope and is cut when L1 to L18 and the checks of 4.0e have
+  merged, the last night is green and the results files of L17 are committed. **0.1.x** adds
+  forms as their Varka rows
   come, one release for a wave of forms, not one a form. **No later release changes a
   signature for nanoseconds:** the two words and the one long are both in 0.1.0, and a form
   added later is born in both shapes. 0.2.0 is not planned; it is the number a break of the
@@ -3216,7 +3248,8 @@ that checks a kernel against it. L1 to L19 and V1 give all of that. The five par
 of it. Each is a part of its own, after the release, and gates nothing. **The plan is written on
 leaving them to a later row** (the owner's decision 6 of 10.4, and P0 item 11): the row closes at
 L19 and V1 without them. If the owner wants one in this row, it is built from its sheet here,
-after L19, with no other sheet changed.
+after L19, with no other sheet changed. *Amended on 25 December 2026:* the fuzz of X3 comes before
+the release (4.0e item 2). The other four stay as they are.
 
 | part | what it is | needs | gives | est. lines |
 | :--- | :--- | :--- | :--- | ---: |
@@ -3294,6 +3327,9 @@ with "<line>"` and then `jar-check: self-test passed`.
 
 *Title:* `[VECHRONO-<issue>] Fuzz the forms from a fresh seed every night, as AVX2 and on Arm`.
 *Branch:* `vechrono-x3-fuzz`.
+
+*Amended by 4.0e (25 December 2026): built before the release, as vechrono issue 37, in the shape
+that `vechrono`'s `PLAN.md` gives it. The steps below are kept as the first plan of it.*
 
 **B0.** `ls T/Fuzz.java` fails. `grep -c 'fuzz-avx2\|ubuntu-24.04-arm'
 .github/workflows/nightly.yml` prints `0`.
@@ -3382,6 +3418,10 @@ refusal that names no zone.
 **Commands.** The oracle of 5.1. **Done when** CI is green.
 
 ## 6. Tests, proofs, fuzzing and coverage
+
+*Amended by 4.0e (25 December 2026): the ported tests hold expected values, and the library has a
+fuzzer, a list of the scalar code that no test runs, and a mutation run before 0.1.0. The
+paragraphs "Fuzzing" and "Coverage" below are what was planned before that.*
 
 **The method** is differential: every form is compared with `java.time`, called once a lane
 on the same JVM, with that JVM's rules. No expected value is committed (4.6).
@@ -3718,7 +3758,7 @@ None of those rows waits for it: each tests against `VarkaJavaTimeZoneData` unti
 | parsing, formatting, a zone read from a column | out of the milestone (`m9/PLAN.md` 1.3) |
 | the ledger line of a library pull request | row 658 |
 | the tzdb entry of the register of upstream behaviours | row 681, with row 657 |
-| the release script and its dry run, the jar check's self-test, the fuzz with its two nightly jobs, `PROOFS.md`, `Zones.of(ZoneId)` | a later row, by the owner's decision 6 of 10.4; their sheets are 5.6 |
+| the release script and its dry run, the jar check's self-test, `PROOFS.md`, `Zones.of(ZoneId)` | a later row, by the owner's decision 6 of 10.4; their sheets are 5.6 |
 
 ### 10.3 The house rules that bind this row
 
@@ -3784,7 +3824,8 @@ headline.
 5. *A standing approval of the library's benchmark and nightly dispatches?* **Decided: yes**
    (P0 items 7 and 9).
 6. *Build the five parts of 5.6 in row 679, or move them to a later row?* **Decided: a later
-   row,** keeping the every-zone sweep. The row closes at L19 and V1. (P0 item 11.)
+   row,** keeping the every-zone sweep. The row closes at L19 and V1. (P0 item 11.) *Amended on
+   25 December 2026:* the fuzz of X3 moves back into this row, before 0.1.0 (4.0e).
 6a. *Lanes are microseconds only in 0.1.x?* **Decided: no.** "we should focus on the
    nanosecond precision from the begining I believe. Nanosecond should be prime units."
    Asked which shape a value takes, he chose both: the two words as the contract over the
