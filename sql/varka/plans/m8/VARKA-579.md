@@ -214,6 +214,10 @@ tree as committed.
 | 300 | 0 | 1.7 s |
 | 10,000 | 0 | 15.0 s |
 
+Of the 10,000 draws at the committed seed, 1,211 hold a guarded narrowed day and 320 carry an
+end offset. 10,000 iterations also pass at seeds 1 to 7, with at most 3 shapes of a run skipped
+as over the chain cap (below).
+
 **Section 6.1's predictions.**
 
 1. Held: the 10,000 iterations pass with no disagreement.
@@ -226,7 +230,17 @@ Pinned slots are interned by value, as the compiler's table is. The new case is 
 nodes of the grammar's budget on top of its own, since its lowering is several. The side
 sequence attaches no reach report, so `coverage/reach/VarkaIrFuzzSuite.md` is unchanged.
 
+**A shape over the chain cap is skipped.** The calendar over the division is a deep chain, and at
+10,000 iterations four of six other seeds drew a tree past `maxChainDepth`, which the emitter
+refuses and `fitsBudgets` says the compiler would decline. The side sequence skips such a tree as
+`VarkaIrFuzzSuite` skips a composite past the cap (`emitOrSkip`), counts it, and fails if more
+than one in fifty is skipped. The committed mixed draw skips nothing, as before.
+
 **Read while building.** `WeekOfYear(ThursdayOf(day))` over a day within three of
 `NARROW_MAX_DAYS` decomposes a day past it. That is inside the range the narrowed lowering is
-exact over (`VarkaChrono`, the constant after `NARROW_MAX_DAYS`), so it is no defect. The pinned
-offsets leave the last days of each end rare in the data, not absent.
+exact over (`VarkaChrono`, the constant after `NARROW_MAX_DAYS`), so it is no defect.
+
+**The last days of each end.** As 3.1 has it, the draw pins a day at least one inside each end, so
+`NARROW_MAX_DAYS` itself is not drawn and the two days below it are close to never. A scratch copy
+of the grammar, not committed, put every draw at an end with no spare days, so that the data
+reaches both ends exactly: 10,000 iterations pass at the committed seed and at seeds 1 to 3.

@@ -574,7 +574,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     runOneMixed(iteration, mixedSeed, "mixed", VarkaIrGrammar.drawMixedShape(_))
 
   private def runOneMixed(iteration: Int, drawSeed: Long, lane: String,
-      draw: java.util.Random => VarkaIrGrammar.DrawnMixed): Unit = {
+      draw: java.util.Random => VarkaIrGrammar.DrawnMixed,
+      skipPastTheCap: Boolean = false): Unit = {
     val rnd = VarkaIrGrammar.shapeRandom(drawSeed, iteration)
     val drawn = draw(rnd)
     val roots = drawn.roots
@@ -605,7 +606,9 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     val numLiterals = drawn.numLiterals
     def emitWith(o: VarkaEmitOptions): Array[Byte] = VarkaLoopEmitter.emitTraced(
       className, roots, numInputs, numLiterals, o, randomTrace)
-    emitOrSkip(label, options)(emitWith).foreach { bytes =>
+    // A tree over the chain cap is one the compiler declines, so there is no kernel to check.
+    lazy val overTheCap = skipPastTheCap && !fitsWithoutBudget(roots, numInputs, options)
+    emitOrSkip(label, options, overTheCap)(emitWith).foreach { bytes =>
       VarkaKernelChecks.runAndCompareMixed(label, className, bytes, roots, numInputs, intLits,
         longLits, new VarkaKernelChecks.LongBatch(length,
           Array.tabulate(numInputs, length)((c, i) => patterns(c)(i)), data, forceMasked),
@@ -1652,7 +1655,12 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
   test(s"random NTZ-day trees of both lanes match the reference evaluator (seed $ntzDaySeed, " +
       s"$ntzDayIterations iterations)") {
     val ks = only.map(Seq(_)).getOrElse(0 until ntzDayIterations)
-    ks.foreach(runOneMixed(_, ntzDaySeed, "ntzDay", VarkaIrGrammar.drawMixedNtzDayShape(_)))
+    ks.foreach(runOneMixed(_, ntzDaySeed, "ntzDay", VarkaIrGrammar.drawMixedNtzDayShape(_),
+      skipPastTheCap = true))
+    // The calendar chain is deep, so some trees pass the cap: a few in a thousand, not most.
+    val skipped = skippedPastTheOpCap.getAndSet(0)
+    info(s"$skipped of ${ks.size} shape(s) over the chain cap, skipped")
+    assert(skipped <= 2 + ks.size / 50, s"$skipped of ${ks.size} shapes over the chain cap")
     reportSkipped()
   }
 
