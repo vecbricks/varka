@@ -289,8 +289,25 @@ public final class VarkaEmitOptionClassSuite {
   }
 
   /**
+   * The main sources that declare the IR's node types: the IR and each family's holder
+   * ({@code Varka<Family>Nodes.java}).
+   */
+  private static List<Path> irSources() {
+    Path dir = home().resolve(
+        "sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka");
+    try (var files = Files.list(dir)) {
+      return files
+          .filter(p -> p.getFileName().toString().matches("Varka(VectorIR|\\w+Nodes)\\.java"))
+          .sorted()
+          .collect(Collectors.toList());
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /**
    * Holds the second half of the local definition: a node kind only that family builds. Every
-   * main-source file that constructs the kind (its record copy in {@code VarkaVectorIR} aside)
+   * main-source file that constructs the kind (the files that declare the IR's nodes aside)
    * must be in the row's family, or a change outside the family can build the node the option
    * changes - the {@code wideConversionForm} defect that made this row. A {@code !} entry names
    * the construct itself, for a node kind whose other functions are built elsewhere
@@ -303,7 +320,10 @@ public final class VarkaEmitOptionClassSuite {
     if (selectors.isEmpty()) {
       for (String node : nodeKinds(row)) {
         constructs.add("new " + node + "(");
-        constructs.add("new VarkaVectorIR." + node + "(");
+        for (Path declaring : irSources()) {
+          String stem = declaring.getFileName().toString().replace(".java", "");
+          constructs.add("new " + stem + "." + node + "(");
+        }
         constructs.add(node + "::new");
       }
     } else {
@@ -314,7 +334,7 @@ public final class VarkaEmitOptionClassSuite {
       builders.addAll(filesContaining(sources, construct));
     }
     // The IR's closed-set copy of a node, not a compiler-family builder.
-    builders.remove("VarkaVectorIR.java");
+    irSources().forEach(p -> builders.remove(p.getFileName().toString()));
     assertFalse(builders.isEmpty(), row.name()
         + ": no main-source builder of its node kind is found");
     for (String builder : builders) {
@@ -324,19 +344,13 @@ public final class VarkaEmitOptionClassSuite {
     }
   }
 
-  /** Whether {@code VarkaVectorIR} declares {@code name} as a record, interface or enum. */
+  /**
+   * Whether the IR or a family's holder declares {@code name} as a record, interface or enum.
+   */
   private static boolean irTypeExists(String name) {
-    String text;
-    try {
-      text = Files.readString(home().resolve(
-          "sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/"
-              + "VarkaVectorIR.java"), StandardCharsets.UTF_8);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
     Pattern declaration = Pattern.compile(
         "\\b(?:record|interface|enum)\\s+" + Pattern.quote(name) + "\\b");
-    return declaration.matcher(text).find();
+    return irSources().stream().anyMatch(p -> declaration.matcher(read(p)).find());
   }
 
   /**

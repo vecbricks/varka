@@ -41,13 +41,13 @@ arguments.
    success either mode stamps HEAD in `stamps/<worktree-dir>` and appends it, with the mode
    (`smoke`, `full`, `merge-only` or `tree-equal:<sha>`), to that file's `.history`.
 2. **Review.** `/code-review high` on the branch, however small the diff, one triaged fix
-   round, then `mark-reviewed.sh <worktree> high [findings-file]`, which stamps the reviewed
-   HEAD.
+   round, then `mark-reviewed.sh <worktree> high <findings-file>`, which copies the findings to
+   `reviews/` and stamps the reviewed HEAD with the copy's path. The file must hold text.
 3. **Push.** `open-pr.sh` for a new pull request, `push-ci.sh` for a fix push with CI, and
    `push-no-ci.sh` for a push whose CI is not wanted yet. All three refuse a dirty worktree,
    a head without the current `origin/master` and a head no review covers. `review-covers.sh` decides whether the review still covers HEAD:
-   only merges whose code is git's own and "Regenerate the generated files" commits may follow the
-   reviewed commit.
+   the stamp must name a findings file that is not empty, and only merges whose code is git's own
+   and "Regenerate the generated files" commits may follow the reviewed commit.
 4. **Matrix.** `push-ci.sh` calls `start-waiter.sh`, which starts `matrix-after-build-link.sh`:
    it waits for the Build, dispatches the option matrix, and `matrix-link.sh` posts the matrix
    run's link on the pull request and keeps its state current. After `open-pr.sh`, start the
@@ -155,7 +155,7 @@ the `dev/varka_ops` they run from is not the gated worktree's and differs from i
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `VARKA_OPS_HOME` | `~/.varka-ops` | stamps, locks, logs, pids, matrix comment ids |
+| `VARKA_OPS_HOME` | `~/.varka-ops` | stamps, review findings, locks, logs, pids, matrix comment ids |
 | `VARKA_WORKTREES` | parent of the main checkout | where a bare worktree name is looked up |
 | `VARKA_FORK` | owner/repo of the `fork` remote's URL | where pushes go and CI runs |
 | `VARKA_FORK_REMOTE` | `fork` | the remote the scripts push to |
@@ -180,7 +180,7 @@ process keeps the copy it started, and a merge that changes `dev/varka_ops` reru
 copy with `--no-merge`.
 
 Two defaults to know before the first gate. `common.sh` creates the ops home and its `logs`,
-`stamps`, `locks`, `pids` and `matrix-comments` directories when a script first runs, so a new
+`stamps`, `reviews`, `locks`, `pids` and `matrix-comments` directories when a script first runs, so a new
 machine needs no setup for it. And the gate signs its own two commits, the merge of master and
 "Regenerate the generated files", with `VARKA_TRAILER`: set it to the tool and model that run
 the gate when they are not the default's.

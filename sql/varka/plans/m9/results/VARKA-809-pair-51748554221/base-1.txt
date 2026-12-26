@@ -1,0 +1,540 @@
+================================================================================================
+date_add
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+date_add over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                    76             83           8         26.5          37.8       1.0X
+varka (SIMD)                                         21             28           6         95.7          10.5       3.6X
+
+
+================================================================================================
+date_sub
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+date_sub over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                    75             82           5         26.7          37.5       1.0X
+varka (SIMD)                                         16             22           6        122.1           8.2       4.6X
+
+
+================================================================================================
+date_add, column offset (VARKA-56 control)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+date_add, column offset (VARKA-56 control) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                     89             93           4         22.4          44.7       1.0X
+varka (SIMD)                                                                          17             22           6        118.9           8.4       5.3X
+
+
+================================================================================================
+date + CAST(i AS INTERVAL DAY), bound checked (VARKA-56)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+date + CAST(i AS INTERVAL DAY), bound checked (VARKA-56) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                                   90             92           2         22.3          44.8       1.0X
+varka (SIMD)                                                                                        16             20           5        126.8           7.9       5.7X
+
+
+================================================================================================
+add_months, literal (VARKA-60 control)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+add_months, literal (VARKA-60 control) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                109            111           4         18.4          54.3       1.0X
+varka (SIMD)                                                                      17             21           6        118.4           8.4       6.4X
+
+
+================================================================================================
+add_months, column count (VARKA-60)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+add_months, column count (VARKA-60) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                             127            131          10         15.7          63.7       1.0X
+varka (SIMD)                                                                   17             20           4        117.7           8.5       7.5X
+
+
+================================================================================================
+add_months, int count (VARKA-67 control)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+add_months, int count (VARKA-67 control) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                  127            129           2         15.7          63.7       1.0X
+varka (SIMD)                                                                        17             19           4        120.5           8.3       7.7X
+
+
+================================================================================================
+d + interval column (VARKA-67)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+d + interval column (VARKA-67) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                        155            156           1         12.9          77.3       1.0X
+varka (SIMD)                                                              16             19           4        125.5           8.0       9.7X
+
+
+================================================================================================
+interval add, int count (VARKA-68 control)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+interval add, int count (VARKA-68 control) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                     92             94           3         21.7          46.1       1.0X
+varka (SIMD)                                                                          12             14           3        171.7           5.8       7.9X
+
+
+================================================================================================
+interval add, interval columns (VARKA-68)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+interval add, interval columns (VARKA-68) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                    93             95           3         21.6          46.4       1.0X
+varka (SIMD)                                                                         11             13           3        177.8           5.6       8.2X
+
+
+================================================================================================
+month composite, int form (VARKA-68 control)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+month composite, int form (VARKA-68 control) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                       85             87           2         23.5          42.6       1.0X
+varka (SIMD)                                                                            12             15           3        163.7           6.1       7.0X
+
+
+================================================================================================
+make_ym_interval (VARKA-68)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+make_ym_interval (VARKA-68) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                      83             86           3         24.0          41.6       1.0X
+varka (SIMD)                                                           13             15           2        157.0           6.4       6.5X
+
+
+================================================================================================
+make_date
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+make_date over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                   125            127           2         16.0          62.6       1.0X
+varka (SIMD)                                         13             15           2        152.9           6.5       9.6X
+
+
+================================================================================================
+datediff
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+datediff over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                    91             94           3         22.0          45.5       1.0X
+varka (SIMD)                                         10             11           3        208.1           4.8       9.5X
+
+
+================================================================================================
+nested projection
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+nested projection over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                            91             92           2         22.1          45.3       1.0X
+varka (SIMD)                                                 10             13           5        203.4           4.9       9.2X
+
+
+================================================================================================
+shared subchain (DAG-CSE)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+shared subchain (DAG-CSE) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                    93             98          10         21.4          46.6       1.0X
+varka (SIMD)                                                         10             13           3        200.2           5.0       9.3X
+
+
+================================================================================================
+case when, predictable data
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+case when, predictable data over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                      90             95           8         22.1          45.2       1.0X
+varka (SIMD)                                                           10             14           4        201.8           5.0       9.1X
+
+
+================================================================================================
+case when, unpredictable data
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+case when, unpredictable data over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                        98            105           8         20.4          49.0       1.0X
+varka (SIMD)                                                             10             16           4        191.6           5.2       9.4X
+
+
+================================================================================================
+dayofweek
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+dayofweek over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                    98            101           4         20.5          48.8       1.0X
+varka (SIMD)                                          9             14           4        232.5           4.3      11.3X
+
+
+================================================================================================
+next_day, literal weekday (VARKA-59 control)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+next_day, literal weekday (VARKA-59 control) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                       71             74           3         28.2          35.5       1.0X
+varka (SIMD)                                                                             9             14           4        215.2           4.6       7.6X
+
+
+================================================================================================
+next_day, weekday column (VARKA-59)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+next_day, weekday column (VARKA-59) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                             230            240          10          8.7         114.9       1.0X
+varka (SIMD)                                                                   53             58           5         37.6          26.6       4.3X
+
+
+================================================================================================
+next_day, weekday column reused by two outputs (VARKA-59)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+next_day, weekday column reused by two outputs (VARKA-59) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                                   338            344           9          5.9         168.8       1.0X
+varka (SIMD)                                                                                         54             59           4         36.7          27.2       6.2X
+
+
+================================================================================================
+trunc, literal format (VARKA-61 control)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+trunc, literal format (VARKA-61 control) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                   79             83           4         25.3          39.5       1.0X
+varka (SIMD)                                                                         9             14           4        213.3           4.7       8.4X
+
+
+================================================================================================
+trunc, format column (VARKA-61)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+trunc, format column (VARKA-61) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                         250            256           5          8.0         125.1       1.0X
+varka (SIMD)                                                              117            122           3         17.1          58.6       2.1X
+
+
+================================================================================================
+weekofyear
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+weekofyear over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                    134            137           3         14.9          66.9       1.0X
+varka (SIMD)                                          10             15           4        198.7           5.0      13.3X
+
+
+================================================================================================
+yearofweek
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+yearofweek over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                    103            107           3         19.5          51.4       1.0X
+varka (SIMD)                                          10             15           4        210.0           4.8      10.8X
+
+
+================================================================================================
+year * 100 + month (VARKA-63)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+year * 100 + month (VARKA-63) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                        85             89           5         23.6          42.4       1.0X
+varka (SIMD)                                                              9             14           4        218.3           4.6       9.3X
+
+
+================================================================================================
+datediff + 1 (VARKA-63)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+datediff + 1 (VARKA-63) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                  71             75           3         28.1          35.6       1.0X
+varka (SIMD)                                                        8             13           4        254.4           3.9       9.1X
+
+
+================================================================================================
+try_add over datediff (VARKA-63)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+try_add over datediff (VARKA-63) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                          114            116           2         17.5          57.1       1.0X
+varka (SIMD)                                                                 9             13           4        234.1           4.3      13.4X
+
+
+================================================================================================
+mixed projection, arithmetic entry fused (VARKA-63)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+mixed projection, arithmetic entry fused (VARKA-63) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                             114            117           2         17.5          57.1       1.0X
+varka (SIMD)                                                                                    9             14           4        221.5           4.5      12.6X
+
+
+================================================================================================
+mixed projection (partial fusion)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+mixed projection (partial fusion) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                           113            116           3         17.7          56.6       1.0X
+varka (SIMD)                                                                 42             45           3         47.6          21.0       2.7X
+
+
+================================================================================================
+chain depth 1
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+chain depth 1 over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                        68             71           3         29.3          34.1       1.0X
+varka (SIMD)                                              7             12           4        272.7           3.7       9.3X
+
+
+================================================================================================
+chain depth 2
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+chain depth 2 over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                        69             71           3         29.2          34.3       1.0X
+varka (SIMD)                                              7             12           4        281.7           3.5       9.7X
+
+
+================================================================================================
+chain depth 4
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+chain depth 4 over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                        69             72           3         29.0          34.5       1.0X
+varka (SIMD)                                              7             12           4        268.9           3.7       9.3X
+
+
+================================================================================================
+chain depth 8
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+chain depth 8 over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                        69             73           5         28.9          34.6       1.0X
+varka (SIMD)                                              8             12           4        261.3           3.8       9.0X
+
+
+================================================================================================
+chain depth 1, row consumer
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+chain depth 1, row consumer over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                      65             68           3         30.8          32.5       1.0X
+varka (SIMD)                                                           82             86           5         24.4          41.0       0.8X
+
+
+================================================================================================
+chain depth 2, row consumer
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+chain depth 2, row consumer over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                      65             68           3         30.6          32.7       1.0X
+varka (SIMD)                                                           82             86           4         24.4          41.1       0.8X
+
+
+================================================================================================
+chain depth 4, row consumer
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+chain depth 4, row consumer over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                      66             69           2         30.3          33.0       1.0X
+varka (SIMD)                                                           82             86           4         24.4          41.0       0.8X
+
+
+================================================================================================
+chain depth 8, row consumer
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+chain depth 8, row consumer over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                      66             69           3         30.2          33.1       1.0X
+varka (SIMD)                                                           83             85           4         24.2          41.3       0.8X
+
+
+================================================================================================
+date_add, row consumer
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+date_add, row consumer over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                 66             70           5         30.3          33.0       1.0X
+varka (SIMD)                                                      82             88          10         24.3          41.2       0.8X
+
+
+================================================================================================
+mixed projection, row consumer
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+mixed projection, row consumer over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                        112            115           2         17.9          55.9       1.0X
+varka (SIMD)                                                             109            114           5         18.3          54.7       1.0X
+
+
+================================================================================================
+dayofweek, row consumer
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+dayofweek, row consumer over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                  97            101           6         20.7          48.3       1.0X
+varka (SIMD)                                                       88             91           3         22.8          43.8       1.1X
+
+
+================================================================================================
+case when unpredictable, row consumer
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+case when unpredictable, row consumer over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                               101            104           4         19.8          50.5       1.0X
+varka (SIMD)                                                                     89             91           2         22.5          44.4       1.1X
+
+
+================================================================================================
+datediff, row consumer
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+datediff, row consumer over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                 90             93           3         22.2          45.1       1.0X
+varka (SIMD)                                                      89             91           2         22.5          44.4       1.0X
+
+
+================================================================================================
+nested projection, row consumer
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+nested projection, row consumer over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                          91             93           2         22.0          45.4       1.0X
+varka (SIMD)                                                               88             93           7         22.7          44.1       1.0X
+
+

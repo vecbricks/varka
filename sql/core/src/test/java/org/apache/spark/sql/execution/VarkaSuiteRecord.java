@@ -39,6 +39,7 @@ import javax.annotation.Nullable;
 import org.apache.spark.sql.catalyst.expressions.AttributeReference;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCensusFiles;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypeId;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
@@ -165,7 +166,7 @@ public final class VarkaSuiteRecord {
   }
 
   private static Path plans(String file) {
-    return Path.of(home(), "sql", "varka", "plans", "m8", file);
+    return VarkaCensusFiles.of(home(), file);
   }
 
   private static Path lists(String file) {

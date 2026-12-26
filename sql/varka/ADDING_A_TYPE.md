@@ -37,7 +37,8 @@ In this order, because each file names the next:
    spelling, its storage width, the forms the tests probe, the lanes its kernels reach and its
    conformance suite. `VarkaTypesSuite` writes it to `sql/varka/types.tsv`, which the Python
    tools read.
-2. `VarkaVectorIR.java` - the `LaneType` member and the leaves that read a column of the type.
+2. `VarkaVectorIR.java` - the `LaneType` member; and the leaves that read a column of the type, in
+   `VarkaLeafNodes.java`, or still in `VarkaVectorIR.java` until their family has that file.
 3. `Lane.java` - the runtime facts of a lane: its Vector API class and species constants, its
    width in bits and bytes, its conversions. `Lane.of` maps a `LaneType` to its entry, a switch
    with no `default`.

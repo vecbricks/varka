@@ -29,7 +29,7 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
   `dev/varka_bg.sh` and poll it in short calls (`sql/varka/AGENTS.md`, "Processes"), from your own
   worktree.
 - **Review once, then stamp.** `/code-review high` with the branch name, one triaged fix round,
-  then `mark-reviewed.sh` on that round's head. Never skip it for a small diff, nor review to
+  then `mark-reviewed.sh` on that round's head with its findings file. Never skip it for a small diff, nor review to
   zero findings.
 - **Never `git push` by hand.** Use `open-pr.sh`, `push-ci.sh` or `push-no-ci.sh`; they refuse
   a dirty worktree, a head without the current `origin/master` and one no review covers, and push

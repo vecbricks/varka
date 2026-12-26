@@ -1712,6 +1712,23 @@ not with another zone's.
 
 ### 5.2 Part B: the fields and the casts
 
+**Sheet refresh (26 December 2026, master at `a33e9ed4b1f`).** Where this note and the sheet
+below differ, the note holds.
+
+- B0 line 1 prints 1: the branch it counts is the builder's own. Lines 2 to 8 print as said.
+- The row's state is its own file, `rows/655.md`, not a cell of `PLAN.md`. It reads **Started**
+  already, so part B leaves it.
+- The size is read from `dev/varka_msg_check.py size --base origin/master`.
+- The two analyzer settings that are off in production (#2360) need nothing here: the classes
+  inherit `VarkaBenchmarkBase.main`, which turns them off.
+- The dispatches of 4.9 are the lead's. Step 6 and the second commit were built on
+  `varka-655b-results`: the artifacts came unrenamed and with no `minutes.txt`, so the files were
+  renamed as 4.9 says and the minutes read from the job logs.
+- A second commit whose subject is the part's title with ` (results)`, as 5.0 asks, is over 80
+  characters, so it opens `Results:` as part A's does.
+- The casts class's comment says one form has a `TIME` result, where step 2 says the table
+  holds one: the table has no `TIME` column.
+
 **B0, the premises.**
 
     git branch -a --list '*varka-655b*' | wc -l                                              # 1: 0
@@ -3040,6 +3057,46 @@ arithmetic at both widths on 14 and 16 December, the fields on 28 November and 8
 zone-free class at 128 bits on 23 November). `VarkaTimestampNtzBaselineBenchmark` at 256 bits was
 left, and that class was dispatched at both widths on 24 December 2026. The list of baseline
 commits that 5.4 asks for comes with those results.
+
+Part B: the fields and the casts classes; its results are below. Built on `varka-655b-fields-casts`
+from the text of 5.2, with the refresh note there. The commands that start a JVM (1 to 5), the
+planted faults among them, are CI's and the lead's: nothing was compiled or run on the laptop.
+
+#### Part B's results, 26 December 2026
+
+All four runs are on the EPYC 7763 at `eed9974aede`: the fields class is 51864198044 at 256 bits
+and 51865019649 at 128, the casts class 51865149157 at 256 bits and 51863666540 at 128. Every
+check of 4.9 holds, with 88 sections and 28 fused twins in each fields file and 52 sections and 2
+fused twins in each casts file. A time a row below is the `Per Row(ns)` of a section's
+`spark row path (varka off)` case, unless it says otherwise.
+
+| # | answer | numbers |
+| ---: | :--- | :--- |
+| 1 | Yes for both classes | the only fuse notes are those of the twins, at both widths (`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-results.txt`, `VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`, `VarkaTimestampCastsBaselineBenchmark-jdk25-runner-epyc7763-results.txt`, `VarkaTimestampCastsBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`) |
+| 2 | No for the fields, yes for the casts | fields: 3 of 60 sections are over 10 percent apart at each width, where 3 are allowed, but at 256 bits one is over 30: `second(ts)` under `+01:00` with no nulls, 61.6 ns a row with Varka off and 81.3 with it on, 1.33 times (`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-results.txt`); none is over 30 at 128 (`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`). Casts: 1 of 50 at 256 bits, `CAST(ts AS DATE)` under UTC with no nulls, 0.87 (`VarkaTimestampCastsBaselineBenchmark-jdk25-runner-epyc7763-results.txt`), and none at 128 (`VarkaTimestampCastsBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`) |
+| 3 | Yes for both | over the `TIMESTAMP` sections, 1 of 60 in the fields is over 10 percent apart, `second(ts)` over ten years, 110.1 ns a row at 256 bits against 90.4 at 128 (`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-results.txt`, `VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`), and 1 of 50 in the casts, `CAST(ts AS DATE)` under UTC, 85.3 against 75.2 (`VarkaTimestampCastsBaselineBenchmark-jdk25-runner-epyc7763-results.txt`, `VarkaTimestampCastsBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`) |
+| 5 | No for the fields at 128 bits, yes elsewhere | no filter twin. At 256 bits every twin is at least 4.6 times the row path in the fields (`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-results.txt`) and 7.2 times in the casts (`VarkaTimestampCastsBaselineBenchmark-jdk25-runner-epyc7763-results.txt`). At 128 bits 6 of the 28 fields twins are slower than the row path: `second(ntz)` and `minute(ntz)` at 0.68 to 0.71 of its rate, and `day(ntz)` (0.95) and `hour(ntz)` (0.99) with one row in ten null (`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`). The casts twin is 1.83 and 1.88 times it (`VarkaTimestampCastsBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`) |
+| 6 | Yes | with no nulls in G7's cell `hour(ts)` costs 92.8 ns a row and `hour(ntz)` 60.4, 32 ns more; under UTC `hour(ts)` costs 65.9, within 6 ns of the twin (`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-results.txt`) |
+| 7 | No, for `second(ts)` alone | over the four data sets under `America/Los_Angeles` the dearest is within 20 percent of the cheapest for `hour`, `minute` (`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-results.txt`) and the three casts (`VarkaTimestampCastsBaselineBenchmark-jdk25-runner-epyc7763-results.txt`). `second(ts)` is not: 89.2 ns a row in time order and 110.1 over ten years, 23 percent apart. The `varka on` case of the same ten-year section, which runs the same path, reads 92.3 (`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-results.txt`) |
+| 8 | No | `CAST(d AS TIMESTAMP)` is dearer than `CAST(ntz AS TIMESTAMP)`, 161.2 ns a row against 131.5 (`VarkaTimestampCastsBaselineBenchmark-jdk25-runner-epyc7763-results.txt`); the latter is dearer than `CAST(ts AS DATE)` at 101.2 (`VarkaTimestampCastsBaselineBenchmark-jdk25-runner-epyc7763-results.txt`) and than `hour(ts)`, `minute(ts)` and `second(ts)` at 92.8, 92.0 and 92.0 (`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-results.txt`) |
+| 12 | Yes | the part is 336 counted lines, within half of the estimate of 300 and under 900 (`dev/varka_msg_check.py size`) |
+| 18 | Not scored | nothing ran on the laptop |
+| 19 | No as 4.9 counts it | the step "Run benchmarks" took 29 minutes at each width for the fields, over 22, and 24 for the casts, over 13 (the job logs of the four runs). About 15 of them are the build before the first case: from the first case to the end of the step the two 256-bit runs took about 13 and 8 minutes |
+
+**What to read with care.** Predictions 6, 7 and 8 compare sections that ran at different points of
+one JVM, or, for 8's casts against its fields, in two runs, and part A found that such a comparison
+can move for reasons outside the form. The section over 30 percent in prediction 2 and the section
+behind prediction 7 are both `second(ts)`, and in each one arm is far from the other; nothing here
+tests why. A later row that kernels `second` runs that section again before it reads its own gain
+against it.
+
+**A finding for the lead.** At 128 bits the `TIMESTAMP_NTZ` kernels of `minute` and `second` run at
+about 0.7 of the row path's rate, and `hour`, and several other fields when one row in ten is null,
+only about tie it
+(`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`). Row 340 measured
+`hour(ntz)` as a tie at two lanes; no section of `sql/core/benchmarks` before these timed `minute`
+or `second` over a `TIMESTAMP_NTZ`. A zoned kernel for these fields at 128 bits would start from
+such a twin.
 
 ## 12. Seams with the plans written beside this one
 

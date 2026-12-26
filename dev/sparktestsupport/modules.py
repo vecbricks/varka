@@ -760,6 +760,8 @@ catalyst = Module(
         r"sql/varka/emitted_bytes\.json$",
         r"sql/varka/emit_cost_audit\.json$",
         r"sql/varka/width_audit\.json$",
+        # The row records' tool, which every test JVM runs (VARKA-653).
+        r"dev/varka_rows\.py$",
     ],
     sbt_test_goals=[
         "catalyst/test",

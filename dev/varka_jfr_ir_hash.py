@@ -21,8 +21,8 @@
 #   jfr print --events jdk.ExecutionSample --stack-depth 128 emit.jfr | dev/varka_jfr_ir_hash.py
 #
 # A sample counts as inside an IR hashCode (or equals) when any frame of its stack is a
-# VarkaVectorIR record's; the caller is the first frame past the outermost such frame that is
-# neither the IR nor java.util/java.lang.
+# record of the IR, declared in VarkaVectorIR or in a family's Varka<Family>Nodes; the caller is
+# the first frame past the outermost such frame that is in neither nor in java.util/java.lang.
 import collections
 import re
 import sys
@@ -46,19 +46,22 @@ if "-h" in sys.argv[1:] or "--help" in sys.argv[1:]:
     sys.exit(0)
 
 
+# The files an IR node is declared in, and so the classes a frame of its methods starts with.
+IR_CLASS = r"Varka(?:VectorIR|\w+Nodes)\b"
+
 events = sys.stdin.read().split("jdk.ExecutionSample")[1:]
 total = len(events)
 in_hash = in_equals = 0
 callers = collections.Counter()
 for event in events:
     frames = re.findall(r"^\s+([\w.$<>]+)\(", event, re.M)
-    hashing = [i for i, f in enumerate(frames) if re.search(r"VarkaVectorIR\$\w+\.hashCode", f)]
-    comparing = [i for i, f in enumerate(frames) if re.search(r"VarkaVectorIR\$\w+\.equals", f)]
+    hashing = [i for i, f in enumerate(frames) if re.search(IR_CLASS + r"\$\w+\.hashCode", f)]
+    comparing = [i for i, f in enumerate(frames) if re.search(IR_CLASS + r"\$\w+\.equals", f)]
     in_hash += bool(hashing)
     in_equals += bool(comparing)
     if hashing or comparing:
         for f in frames[max(hashing + comparing) + 1 :]:
-            if "VarkaVectorIR" not in f and "java.util" not in f and "java.lang" not in f:
+            if not re.search(IR_CLASS, f) and "java.util" not in f and "java.lang" not in f:
                 callers[f.rsplit(".", 2)[-2] + "." + f.rsplit(".", 1)[-1]] += 1
                 break
 
