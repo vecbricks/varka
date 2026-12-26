@@ -71,6 +71,10 @@ option is added.
 ### 3.2 What is deliberately unchanged
 
 - The datetime `try_` forms stay declined, as `VARKA-809.md` 3.1 left them.
+- `IS NULL` and `coalesce` over a computed value stay declined, as for any lane: a validity
+  test reads a column's validity word. So `coalesce(try_add(dt, dt2), dt2)` is evaluated per
+  row, and a projection in which such entries outnumber and outweigh the fused ones gets no
+  Varka node (`VarkaPartialDecline`).
 - `TryEval` stays unclaimed. No function builds it.
 - A divisor that could take a quotient past the long (-1, or a decimal under one) declines in
   both forms. In the plain form the reason is the lost SQL context (VARKA-414); in the `try_`

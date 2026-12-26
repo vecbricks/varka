@@ -235,8 +235,10 @@ class VarkaDayTimeArithmeticSuite extends QueryTest with VarkaMaybeThrows with V
   test("try_add and try_subtract of two day-time intervals are NULL where the count overflows") {
     for ((op, table) <- Seq("try_add" -> "varka_dta_sum_overflows",
         "try_subtract" -> "varka_dta_difference_overflows")) {
-      val sql = s"SELECT $op(dt, dt2) AS a, $op(dt, dt2) IS NULL AS b, " +
-        s"coalesce($op(dt, dt2), dt2) AS c FROM $table"
+      // `a` is the kernel's. `b` is a residual of the same projection, evaluated per row: a
+      // validity test reads a column's validity word, so `IS NULL` over a computed value
+      // declines.
+      val sql = s"SELECT $op(dt, dt2) AS a, $op(dt, dt2) IS NULL AS b FROM $table"
       val onSpark = outcome(spark, sql)
       onSpark match {
         case VarkaMaybeThrows.Answered(rows) => assert(rows.exists(r => r.isNullAt(0) &&
@@ -247,6 +249,13 @@ class VarkaDayTimeArithmeticSuite extends QueryTest with VarkaMaybeThrows with V
       VarkaMaybeThrows.difference(onSpark, onVarka).foreach(d => fail(s"$sql\n$d"))
       assertFused(plan.get)
       assertKernelsRan(plan.get)
+      // `coalesce` declines for the same reason ("coalesce operand before the last is not a
+      // bare column"), on either lane, so alone it has no kernel.
+      val picked = s"SELECT coalesce($op(dt, dt2), dt2) AS c FROM $table"
+      val (pickedOnVarka, pickedPlan) = runOutcome(varkaSpark, picked)
+      VarkaMaybeThrows.difference(expectedOutcome(picked, pickedPlan), pickedOnVarka).foreach(d =>
+        fail(s"$picked\n$d"))
+      assert(find(pickedPlan.get)(isVarkaNode).isEmpty, picked)
     }
   }
 
