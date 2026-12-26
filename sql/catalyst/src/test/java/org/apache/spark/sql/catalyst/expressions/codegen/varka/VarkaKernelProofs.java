@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.Script;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
@@ -50,6 +51,14 @@ final class VarkaKernelProofs {
       return VarkaLoopEmitter.emit("org.apache.spark.sql.varka.execution.VarkaProved", outputs,
           columns, literals, null, null,
           VarkaEmitOptions.DEFAULTS.withLanesOverride(shape.lanes()));
+    }
+
+    /** The file {@code dev/varka_prove.sh} proves the class {@code bytes} by. */
+    String proof(byte[] bytes) {
+      var script = new Script();
+      VarkaKernelWalk.checks(bytes, this)
+          .forEach(c -> script.check(c.what(), c.verdict(), c.asserted()));
+      return script.toString();
     }
   }
 
