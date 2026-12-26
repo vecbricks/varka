@@ -274,13 +274,6 @@ public final class VarkaAnsiForm {
     for (String position : List.of(CASE_ARM, COALESCE_TAIL, FALSE_AND)) {
       out.put("d + CAST(i AS INTERVAL DAY)\t" + position, columnBound);
     }
-    // A bigint into DECIMAL(18, 2) guards the column itself, so the guard is the column's input
-    // bound too (VARKA-350), and Long.MaxValue is past it.
-    String bigintBound = "the bigint column's bound of 10^16 is checked per batch whichever arm "
-        + "reads it, and Long.MaxValue is past it, so the batch declines (m10/SCOPE.md item 96)";
-    for (String position : List.of(CASE_ARM, COALESCE_TAIL)) {
-      out.put("CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)\t" + position, bigintBound);
-    }
     // A check that condemns the batch is qualified by a CASE arm's condition (guardUnderArm) but
     // not by the left side of an AND: the kernel computes the right side on every lane, and the
     // extremes row's lane condemns the batch although rid < 0 already rejected it.

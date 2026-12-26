@@ -201,8 +201,12 @@ whole by a kernel under ANSI on the extremes fixture in the untaken `CASE` arm a
 
 ## 11. Outcome
 
-Built on `varka-609-if-guard`, 26 December 2026. No local JVM ran, so CI is the first compile
-and run of it, and section 6.1's predictions are not scored yet.
+Built on `varka-609-if-guard`, 26 December 2026. No sbt run: `javac` and `scalac` against
+another worktree's classes, then `VarkaGuardEdgeSuite` (also under `-XX:UseAVX=2`),
+`VarkaEmitterChronoSuite`, `VarkaEmitterArithmeticSuite`, `VarkaIrFuzzSuite` and
+`VarkaCoverageSuite`, whose only failures are the stale generated files below. With the
+condition's chain put back to empty, five of the new guard cases fail. Section 6.1's predictions
+are not scored yet.
 
 The design held. `assignArmChain` enters the condition with `pushed`; both later passes are as
 section 3.1 says. The emitter needed no change: a one-chain guard inside a condition that
@@ -217,9 +221,21 @@ What this plan did not list:
   arm and the later `COALESCE` argument. `scaledHalfUp`'s guard is read by the value and by the
   conditions of its rounding step, so those conditions demoted it under an arm. It is qualified
   now, so the sixteen entries go; the false-`AND` ones stay.
+* `CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)` was declined in the same two positions, under a
+  reason that named a per-batch column bound. `VarkaInputBound` holds int bounds only: the check
+  on the bigint column is a `GuardedRange` in the kernel, which the sign step's condition reads.
+  It is qualified now, so those two entries go as well, eighteen in all.
 * A column bound (section 3.2's stored-value guard) in a condition under an arm has one chain, so
   it is now the per-group compares under the arm's mask and not the loop's min and max, as in an
   arm's value. A later `WHEN` of a `CASE` over a calendar field is such a condition.
 * A long-lane kernel with per-lane math calls declines the scalar strip where a guard in a
   condition is under an arm whose own condition holds a call of the guard's stage or above
   (`stripConditionsAvailable`); the lane form answers it.
+
+`VarkaGuardEdgeSuite`'s cases run at the JVM's own width for each lane type, not at 4 and 16
+int lanes as section 5 says: the shared test JVM keeps one species per lane type
+(`VarkaSpeciesGuard`), and the matrix's `lanesOverride` configurations run the other widths.
+
+Owed: `coverage.json`, `docs/sql-varka.md`, `emitted_bytes.json`, `width_audit.json` and
+`plans/m8/results/VARKA-612-refused.txt` (its header counts the value rows) are not regenerated
+for the new coverage row; the lead regenerates them.

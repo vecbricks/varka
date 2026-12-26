@@ -477,11 +477,14 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
   // A guard in a condition under an arm (VARKA-609)
   // ---------------------------------------------------------------------------------------------
 
-  /** The int lanes, narrow and wide, and the long lane: (the lanes override, long). */
-  private val condLanes = Seq((4, false), (16, false), (0, true))
+  /**
+   * The int and the long lane, each at the JVM's own width: this JVM keeps one species per lane
+   * type, and the matrix's {@code lanesOverride} configurations run these at the other widths.
+   */
+  private val condLanes = Seq(false, true)
 
   /** A column, a literal of zero and a checked operation on two columns, at one lane. */
-  private final case class Lanes(long: Boolean) {
+  private case class Lanes(long: Boolean) {
     private val lane = if (long) LaneType.LONG else LaneType.INT
     val max: Long = if (long) Long.MaxValue else Int.MaxValue.toLong
     val zero = new LiteralSlot(0, lane)
@@ -505,7 +508,7 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
     val name =
       s"org.apache.spark.sql.varka.execution.VarkaGuardCond${classCounter.incrementAndGet()}"
     val bytes = VarkaLoopEmitter.emit(name, roots.asJava, numInputs, 1, null, null, o)
-    val context = s"$label, row $at, long=${ls.long}, lanes=${o.lanesOverride}"
+    val context = s"$label, row $at, long=${ls.long}"
     val statuses = if (ls.long) {
       VarkaKernelCheck.runEachBodyLongStatus(context, name, bytes, roots, numInputs, Array(0L),
         VarkaKernelCheck.LongBatch(length, patterns, data, forceMasked = false))
@@ -532,8 +535,7 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
     }
   }
 
-  private def condOptions(lanes: Int): VarkaEmitOptions =
-    options.withGuardUnderArm(true).withLanesOverride(lanes)
+  private def condOptions: VarkaEmitOptions = options.withGuardUnderArm(true)
 
   /** The number of steps of each chain qualifying `node`'s guard. */
   private def chainLengths(roots: Seq[VarkaVectorIR], numInputs: Int, o: VarkaEmitOptions,
@@ -550,9 +552,9 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
     // the sum as the then value too, so that the condition and the arm share it. Row `at`
     // overflows the sum: it declines the batch where c0 takes the outer arm and not where c0
     // does not, or is null. The null case's second body has no nulls, so it reads c0's value.
-    for ((lanes, long) <- condLanes) {
+    for (long <- condLanes) {
       val ls = Lanes(long)
-      val o = condOptions(lanes)
+      val o = condOptions
       val sum = ls.checked(IntOp.ADD, 1, 2)
       val thenValues = Seq[(String, VarkaVectorIR)]("condition only" -> ls.col(4),
         "condition and arm" -> sum)
@@ -575,9 +577,9 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
     // if (c0 < 0) c3 else (if (c1 + c2 > c3) c4 else c3): an unknown outer condition takes the
     // else arm, so a null c0 reaches the inner condition and its overflow declines the batch. The
     // second body of the null case has no nulls and c0 takes the then arm, so it answers.
-    for ((lanes, long) <- condLanes) {
+    for (long <- condLanes) {
       val ls = Lanes(long)
-      val o = condOptions(lanes)
+      val o = condOptions
       val sum = ls.checked(IntOp.ADD, 1, 2)
       val roots = Seq[VarkaVectorIR](new IfElse(ls.lt(ls.col(0), ls.zero), ls.col(3),
         new IfElse(ls.gt(sum, ls.col(3)), ls.col(4), ls.col(3))))
@@ -596,9 +598,9 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
     // The checked sum sits in the condition of an IfElse under two arms (c0 < 0 and c3 < 0), and
     // then in the condition of an IfElse that is itself inside a condition under the first arm.
     // Either way it condemns only a row that both of c0 and c3 select.
-    for ((lanes, long) <- condLanes) {
+    for (long <- condLanes) {
       val ls = Lanes(long)
-      val o = condOptions(lanes)
+      val o = condOptions
       val sum = ls.checked(IntOp.ADD, 1, 2)
       val c0 = ls.lt(ls.col(0), ls.zero)
       val c3 = ls.lt(ls.col(3), ls.zero)
@@ -625,9 +627,9 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
     // a = if (c0 < 0) (if (c1 + c2 > 0) c4 else c3) else c3 and b = if (c0 > 0) c1 + c2 else c3:
     // one checked sum, in a condition under one arm and the value of another, so two chains. A
     // row with c0 = 0 takes neither and its overflow condemns nothing.
-    for ((lanes, long) <- condLanes) {
+    for (long <- condLanes) {
       val ls = Lanes(long)
-      val o = condOptions(lanes)
+      val o = condOptions
       val sum = ls.checked(IntOp.ADD, 1, 2)
       val roots = Seq[VarkaVectorIR](
         new IfElse(ls.lt(ls.col(0), ls.zero),
@@ -649,9 +651,9 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
     // b = if (c0 > 0) g else c3. g has two chains, so their conditions are emitted ahead of the
     // outputs, and n > 0 is one: computing it runs n's guard, which reads c0 < 0, so that must
     // be emitted before it, in either order of the outputs.
-    for ((lanes, long) <- condLanes) {
+    for (long <- condLanes) {
       val ls = Lanes(long)
-      val o = condOptions(lanes)
+      val o = condOptions
       val n = ls.checked(IntOp.ADD, 1, 2)
       val g = ls.checked(IntOp.SUB, 1, 2)
       val a = new IfElse(ls.lt(ls.col(0), ls.zero),
@@ -695,14 +697,12 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
       new ColumnRef(3))
     val roots = Seq[VarkaVectorIR](new IfElse(
       new Compare(CompareOp.GT, new ColumnRef(0), new LiteralSlot(0)), root, new ColumnRef(3)))
-    for ((lanes, long) <- condLanes if !long) {
-      val o = condOptions(lanes)
-      assert(VarkaLoopEmitter.guardsForTest(roots.asJava, 4, 1, o).get(sum).arms().isEmpty)
-      for ((at, _) <- positions) {
-        condCase("an overflow", roots, o, Lanes(long), at, Seq(2L, Int.MaxValue.toLong, 2L, 2L),
-          None, declines)
-        condCase("no overflow", roots, o, Lanes(long), at, Seq(2L, 2L, 2L, 2L), None, answers)
-      }
+    val o = condOptions
+    val ls = Lanes(long = false)
+    assert(VarkaLoopEmitter.guardsForTest(roots.asJava, 4, 1, o).get(sum).arms().isEmpty)
+    for ((at, _) <- positions) {
+      condCase("an overflow", roots, o, ls, at, Seq(2L, ls.max, 2L, 2L), None, declines)
+      condCase("no overflow", roots, o, ls, at, Seq(2L, 2L, 2L, 2L), None, answers)
     }
   }
 
