@@ -166,10 +166,11 @@ public final class VarkaRangeRulesSuite {
     // Found by VARKA-281's review: `arith` answered the sum's interval for SUB, which is the
     // difference's only over symmetric operands. Over two BoundedDivide answers, [0, 52] and
     // [0, 3], the sum's [0, 55] misses day_of_year 1 of a December: 0 - 3.
-    var c0 = new VarkaVectorIR.ColumnRef(0);
-    var dayOfYearWeeks = VarkaVectorIR.BoundedDivide.of(new VarkaVectorIR.DayOfYear(c0), 7, 367);
-    var monthQuarters = VarkaVectorIR.BoundedDivide.of(new VarkaVectorIR.Month(c0), 4, 13);
-    var difference = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.SUB,
+    var c0 = new VarkaLeafNodes.ColumnRef(0);
+    var dayOfYearWeeks = VarkaDivisionNodes.BoundedDivide.of(new VarkaChronoNodes.DayOfYear(c0), 7,
+        367);
+    var monthQuarters = VarkaDivisionNodes.BoundedDivide.of(new VarkaChronoNodes.Month(c0), 4, 13);
+    var difference = new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.SUB,
         VarkaVectorIR.Overflow.WRAP, dayOfYearWeeks, monthQuarters);
     VarkaValueRange.Range answer = VarkaRangeAnalysis.range(difference,
         VarkaRangeAnalysis.Kind.INT, VarkaRangeAnalysis.GuardPolicy.NONE, i -> {

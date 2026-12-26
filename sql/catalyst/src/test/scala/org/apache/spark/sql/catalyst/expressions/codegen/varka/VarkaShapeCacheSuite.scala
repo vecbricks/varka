@@ -42,17 +42,17 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
   /** Total budget (ms) for GC-retry loops; generous to stay robust on loaded JVMs. */
   private val gcTimeoutMs = 10000L
 
-  private def columnRef = new VarkaVectorIR.ColumnRef(0)
-  private def literal = new VarkaVectorIR.LiteralSlot(0)
+  private def columnRef = new VarkaLeafNodes.ColumnRef(0)
+  private def literal = new VarkaLeafNodes.LiteralSlot(0)
 
   /** An alternating add/sub chain whose op pattern is the bit pattern of `bits`. */
   private def chain(bits: Int, depth: Int): VarkaVectorIR = {
     var node: VarkaVectorIR = columnRef
     (0 until depth).foreach { j =>
       node = if (((bits >> j) & 1) == 1) {
-        new VarkaVectorIR.AddDays(node, literal)
+        new VarkaDateNodes.AddDays(node, literal)
       } else {
-        new VarkaVectorIR.SubDays(node, literal)
+        new VarkaDateNodes.SubDays(node, literal)
       }
     }
     node
@@ -86,7 +86,7 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   test("a condition-root shape - the filter kernel - caches and hits like any other") {
     val cache = new VarkaShapeCacheImpl(8)
-    val cond = new VarkaVectorIR.Compare(VarkaVectorIR.CompareOp.LT, columnRef, literal)
+    val cond = new VarkaCondNodes.Compare(VarkaVectorIR.CompareOp.LT, columnRef, literal)
     val first = cache.getOrEmit(parent, keyOf(cond), "execFilterA")
     val second = cache.getOrEmit(parent, keyOf(cond), "execFilterB")
     assert(!first.hit && second.hit)
@@ -94,19 +94,19 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
     // The mask root and the same condition inside a value root are different shapes: the
     // canonical rendering of the root differs, so a filter kernel can never be served a
     // projection's class or vice versa.
-    val asValue = keyOf(new VarkaVectorIR.IfElse(cond, columnRef, columnRef))
+    val asValue = keyOf(new VarkaChoiceNodes.IfElse(cond, columnRef, columnRef))
     assert(VarkaShapeCache.shapeHash(asValue) !== VarkaShapeCache.shapeHash(keyOf(cond)))
   }
 
   test("every byte-affecting difference gets its own class") {
     val cache = new VarkaShapeCacheImpl(16)
     val keys = Seq(
-      keyOf(new VarkaVectorIR.AddDays(columnRef, literal)),
-      keyOf(new VarkaVectorIR.SubDays(columnRef, literal)),
+      keyOf(new VarkaDateNodes.AddDays(columnRef, literal)),
+      keyOf(new VarkaDateNodes.SubDays(columnRef, literal)),
       // Same structure, one more (unreferenced) literal slot: numLiterals changes the emitted
       // bytecode (per-slot locals, the broadcast-hoist gate), so it must miss.
-      keyOf(new VarkaVectorIR.AddDays(columnRef, literal), numLiterals = 2),
-      keyOf(new VarkaVectorIR.AddDays(columnRef, literal), numInputs = 2),
+      keyOf(new VarkaDateNodes.AddDays(columnRef, literal), numLiterals = 2),
+      keyOf(new VarkaDateNodes.AddDays(columnRef, literal), numInputs = 2),
       // Swapped op order at depth 2: same op multiset, different structure.
       keyOf(chain(bits = 1, depth = 2)),
       keyOf(chain(bits = 2, depth = 2)))
@@ -198,8 +198,9 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
     // declines one make_date output, whose methods read over a thousand bytes.
     val cache = new VarkaShapeCacheImpl(8)
     val key = new VarkaShapeKey(
-      java.util.List.of[VarkaVectorIR](new VarkaVectorIR.MakeDate(
-        new VarkaVectorIR.Year(columnRef), new VarkaVectorIR.Month(columnRef), literal, true)),
+      java.util.List.of[VarkaVectorIR](new VarkaChronoNodes.MakeDate(
+        new VarkaChronoNodes.Year(columnRef), new VarkaChronoNodes.Month(
+            columnRef), literal, true)),
       1, 1, VarkaMatrix.base.withMethodByteBudget(300))
     val first = intercept[VarkaEmitDeclined] { cache.getOrEmit(parent, key, "exec") }
     val second = intercept[VarkaEmitDeclined] { cache.getOrEmit(parent, key, "exec") }
@@ -494,6 +495,13 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
     // side of a merge, since a hash that is right for one node set is wrong for the union of
     // two.
     import VarkaVectorIR._
+    import VarkaChoiceNodes.{Greatest, IfElse, Least}
+    import VarkaDateNodes.{
+      AddDays, DateDiff, DayOfWeek, DayOfWeekIso, NextDay, SubDays, ThursdayOf, WeekDay}
+    import VarkaChronoNodes.{
+      AddMonths, DayOfMonth, DayOfYear, LastDay, MakeDate, Month, Quarter, TruncDate,
+      TruncDateDynamic, WeekOfYear, Year}
+    import VarkaCondNodes.{And, Compare, IsNotNull, IsNull, Not, Or}
     val cond = new And(
       new Or(
         new Compare(CompareOp.LT, columnRef, literal),
