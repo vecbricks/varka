@@ -80,7 +80,6 @@ public final class VarkaNodePropsSuite {
    * moves them; it only shrinks.
    */
   private static final List<String> STILL_IN_THE_IR = List.of(
-      "AddMonths",
       "And",
       "BoolColumn",
       "BoolCompare",
@@ -89,22 +88,12 @@ public final class VarkaNodePropsSuite {
       "CondConst",
       "CondIf",
       "CrossLane",
-      "DayOfMonth",
-      "DayOfYear",
       "InRanges",
       "IsNotNull",
       "IsNull",
-      "LastDay",
-      "MakeDate",
-      "Month",
       "Not",
       "NullSafeEqual",
-      "Or",
-      "Quarter",
-      "TruncDate",
-      "TruncDateDynamic",
-      "WeekOfYear",
-      "Year");
+      "Or");
 
   /**
    * The roots of {@code shapes} drawn shapes, the grammars taken in turn, each seeded from the

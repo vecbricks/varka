@@ -22,6 +22,7 @@ import scala.jdk.CollectionConverters._
 import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
   BoolOutput, CondValue}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
   ConvertLane, GuardedRange, NarrowLane, ReinterpretLane, WidenLane}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{

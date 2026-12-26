@@ -27,6 +27,9 @@ import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
   BoolOutput, CondValue, Greatest, IfElse, Least}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
+  AddMonths, DayOfMonth, DayOfYear, LastDay, MakeDate, Month, Quarter, TruncDate,
+  TruncDateDynamic, WeekOfYear, Year}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
   ConvertLane, GuardedRange, NarrowLane, ReinterpretLane, WidenLane}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{

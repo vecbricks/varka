@@ -22,6 +22,8 @@ import scala.jdk.OptionConverters._
 
 import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
+  AddMonths, LastDay, Year}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{AddDays, SubDays}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{

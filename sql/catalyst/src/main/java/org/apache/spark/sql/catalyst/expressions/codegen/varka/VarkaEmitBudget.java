@@ -28,6 +28,8 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.function.ToIntFunction;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDateDynamic;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
@@ -763,7 +765,7 @@ final class VarkaEmitBudget {
   static final int TRUNC_DYNAMIC_TMP_COUNT = TRUNC_DYNAMIC_LEVEL_SLOT + 1;
 
   /**
-   * What {@link VarkaVectorIR.MakeDate} weighs against {@link #GROUP_BUDGET}, counted
+   * What {@link VarkaChronoNodes.MakeDate} weighs against {@link #GROUP_BUDGET}, counted
    * the way {@link #DAY_OF_YEAR_WEIGHT} is: the validity arithmetic (the clamp, the month length
    * with its leap flag, four compares) and {@code emitDaysFromCivil}'s recompose, 53 lane calls in
    * the dense body under {@code failOnError}. Read off the emitted bytes by the register in

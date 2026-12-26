@@ -366,11 +366,11 @@ public final class VarkaVectorIRSharingSuite {
     // walks' comments name.
     var date = new ColumnRef(0);
     java.util.function.Supplier<VarkaVectorIR> months = () ->
-        new VarkaVectorIR.AddMonths(new ColumnRef(0), new ColumnRef(0));
+        new VarkaChronoNodes.AddMonths(new ColumnRef(0), new ColumnRef(0));
     List<List<VarkaVectorIR>> shapes = List.of(
         List.of(months.get()),
-        List.of(new VarkaVectorIR.Year(months.get()), new VarkaVectorIR.Year(months.get())),
-        List.of(new VarkaChoiceNodes.Greatest(months.get(), new VarkaVectorIR.AddMonths(date,
+        List.of(new VarkaChronoNodes.Year(months.get()), new VarkaChronoNodes.Year(months.get())),
+        List.of(new VarkaChoiceNodes.Greatest(months.get(), new VarkaChronoNodes.AddMonths(date,
             date)),
             new VarkaDateNodes.DayOfWeek(months.get())));
     for (var options : List.of(VarkaMatrixRuns.BASE, VarkaEmitOptions.DEFAULTS)) {

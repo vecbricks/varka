@@ -1000,8 +1000,8 @@ public final class VarkaKernelPlan {
           VarkaChoiceNodes.IfElse _,
           VarkaChoiceNodes.CondValue _, VarkaChoiceNodes.Greatest _, VarkaChoiceNodes.Least _,
           VarkaDateNodes.DayOfWeek _, VarkaDateNodes.WeekDay _, VarkaDateNodes.DayOfWeekIso _,
-          VarkaDateNodes.NextDay _, VarkaDateNodes.ThursdayOf _, VarkaVectorIR.AddMonths _,
-          VarkaVectorIR.MakeDate _, VarkaDecimalNodes.WidenDecimal _, VarkaLeafNodes.NullValue _,
+          VarkaDateNodes.NextDay _, VarkaDateNodes.ThursdayOf _, VarkaChronoNodes.AddMonths _,
+          VarkaChronoNodes.MakeDate _, VarkaDecimalNodes.WidenDecimal _, VarkaLeafNodes.NullValue _,
           VarkaDecimalNodes.InterleaveDecimal _, ConvertLane _,
           ReinterpretLane _ ->
           LongNarrowRole.NONE;

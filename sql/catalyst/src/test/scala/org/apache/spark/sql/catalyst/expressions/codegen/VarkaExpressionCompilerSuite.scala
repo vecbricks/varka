@@ -32,6 +32,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaChrono, Var
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaFamily, VarkaHostIsa, VarkaKernelPlan, VarkaKernelWarmup, VarkaShapeKey}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
   BoolOutput, Greatest => IRGreatest, IfElse, Least => IRLeast}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
+  AddMonths => IRAddMonths, DayOfMonth => IRDayOfMonth, DayOfYear => IRDayOfYear,
+  LastDay => IRLastDay, MakeDate => IRMakeDate, Month => IRMonth, Quarter => IRQuarter,
+  TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, WeekOfYear => IRWeekOfYear,
+  Year => IRYear}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
   ConvertLane, GuardedRange, NarrowLane, WidenLane}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
@@ -49,12 +54,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNode
   CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{
-  AddMonths => IRAddMonths, And => IRAnd, BoolCompare, Compare, CompareOp,
-  DayOfMonth => IRDayOfMonth, DayOfYear => IRDayOfYear, IntOp, IsNotNull => IRIsNotNull,
-  LaneType, LastDay => IRLastDay, MakeDate => IRMakeDate, Month => IRMonth, Not => IRNot,
-  NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow, Quarter => IRQuarter, RoundMode,
-  ScaleMode, ScaleOut, TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic,
-  TruncLevel, WeekOfYear => IRWeekOfYear, Year => IRYear}
+  And => IRAnd, BoolCompare, Compare, CompareOp, IntOp, IsNotNull => IRIsNotNull, LaneType,
+  Not => IRNot, NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow, RoundMode, ScaleMode,
+  ScaleOut, TruncLevel}
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke
 import org.apache.spark.sql.catalyst.optimizer.{ConstantFolding, NormalizeNaNAndZero, ReplaceExpressions, UnwrapCastInBinaryComparison}
 import org.apache.spark.sql.catalyst.plans.logical.{LocalRelation, OneRowRelation, Project}

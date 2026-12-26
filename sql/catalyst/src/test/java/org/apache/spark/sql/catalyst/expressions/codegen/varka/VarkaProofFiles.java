@@ -1840,8 +1840,8 @@ final class VarkaProofFiles {
         + magnitude(new VarkaDateNodes.DateDiff(c0, c1), table) + ")");
     // The arithmetic, on symmetric operands (two literals) and on asymmetric ones (two bounded
     // divisions, [0, 52] and [0, 3]), which is where SUB's old answer was the sum's.
-    var weeks = VarkaDivisionNodes.BoundedDivide.of(new VarkaVectorIR.DayOfYear(c0), 7, 367);
-    var quarters = VarkaDivisionNodes.BoundedDivide.of(new VarkaVectorIR.Month(c0), 4, 13);
+    var weeks = VarkaDivisionNodes.BoundedDivide.of(new VarkaChronoNodes.DayOfYear(c0), 7, 367);
+    var quarters = VarkaDivisionNodes.BoundedDivide.of(new VarkaChronoNodes.Month(c0), 4, 13);
     for (VarkaVectorIR[] operands : new VarkaVectorIR[][] {{slot0, slot2}, {weeks, quarters}}) {
       String ab = ends(intRange(operands[0], table));
       String cd = ends(intRange(operands[1], table));
@@ -1860,7 +1860,7 @@ final class VarkaProofFiles {
           intRange(new VarkaIntNodes.IntNeg(VarkaVectorIR.Overflow.FAIL, operands[0]), table));
     }
     var product = new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.MUL, VarkaVectorIR.Overflow.WRAP,
-        new VarkaVectorIR.Year(c0), slot2);
+        new VarkaChronoNodes.Year(c0), slot2);
     for (int d : INT_DIVISORS) {
       pinEnds(eqs, "ra.constdiv", ends(intRange(product, table)) + " " + lit(d),
           intRange(new VarkaDivisionNodes.ConstDivide(product, d), table));

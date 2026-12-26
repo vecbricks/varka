@@ -198,8 +198,9 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
     // declines one make_date output, whose methods read over a thousand bytes.
     val cache = new VarkaShapeCacheImpl(8)
     val key = new VarkaShapeKey(
-      java.util.List.of[VarkaVectorIR](new VarkaVectorIR.MakeDate(
-        new VarkaVectorIR.Year(columnRef), new VarkaVectorIR.Month(columnRef), literal, true)),
+      java.util.List.of[VarkaVectorIR](new VarkaChronoNodes.MakeDate(
+        new VarkaChronoNodes.Year(columnRef), new VarkaChronoNodes.Month(
+            columnRef), literal, true)),
       1, 1, VarkaMatrix.base.withMethodByteBudget(300))
     val first = intercept[VarkaEmitDeclined] { cache.getOrEmit(parent, key, "exec") }
     val second = intercept[VarkaEmitDeclined] { cache.getOrEmit(parent, key, "exec") }
@@ -497,6 +498,9 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
     import VarkaChoiceNodes.{Greatest, IfElse, Least}
     import VarkaDateNodes.{
       AddDays, DateDiff, DayOfWeek, DayOfWeekIso, NextDay, SubDays, ThursdayOf, WeekDay}
+    import VarkaChronoNodes.{
+      AddMonths, DayOfMonth, DayOfYear, LastDay, MakeDate, Month, Quarter, TruncDate,
+      TruncDateDynamic, WeekOfYear, Year}
     val cond = new And(
       new Or(
         new Compare(CompareOp.LT, columnRef, literal),

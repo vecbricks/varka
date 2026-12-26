@@ -166,7 +166,7 @@ public final class VarkaAssemblyProbe {
       case "chronoFourFields" -> chronoFourFields();
       case "dateAddDays" -> dateAddDays();
       case "emittedYear" -> emittedProjection(
-          "emittedYear", List.of(new VarkaVectorIR.Year(COLUMN_0)), 1, 0);
+          "emittedYear", List.of(new VarkaChronoNodes.Year(COLUMN_0)), 1, 0);
       case "emittedDayOfWeek" -> emittedProjection(
           "emittedDayOfWeek", List.of(new VarkaDateNodes.DayOfWeek(COLUMN_0)), 1, 0);
       // VARKA-46's two arms, on the body the change touches: the masked year loop, emitted
@@ -174,10 +174,10 @@ public final class VarkaAssemblyProbe {
       // one option apart - so a difference in the printed instructions is the change and
       // nothing else.
       case "emittedYearMaskedByWidth" -> emittedProjection(
-          "emittedYearMaskedByWidth", List.of(new VarkaVectorIR.Year(COLUMN_0)), 1, 0,
+          "emittedYearMaskedByWidth", List.of(new VarkaChronoNodes.Year(COLUMN_0)), 1, 0,
           VarkaEmitOptions.DEFAULTS, true);
       case "emittedYearMaskedGeneral" -> emittedProjection(
-          "emittedYearMaskedGeneral", List.of(new VarkaVectorIR.Year(COLUMN_0)), 1, 0,
+          "emittedYearMaskedGeneral", List.of(new VarkaChronoNodes.Year(COLUMN_0)), 1, 0,
           VarkaEmitOptions.DEFAULTS.withValidityByWidth(false), true);
       case "emittedCompare" -> emittedProjection(
           "emittedCompare",

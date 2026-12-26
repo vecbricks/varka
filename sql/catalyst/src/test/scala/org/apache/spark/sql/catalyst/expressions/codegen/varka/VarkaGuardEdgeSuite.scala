@@ -27,6 +27,8 @@ import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, DateAdd => SqlDateAdd, DateDiff => SqlDateDiff, DayOfWeek => SqlDayOfWeek, EvalMode, Expression, Literal, Month => SqlMonth, WeekDay => SqlWeekDay, Year => SqlYear}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{CondValue, IfElse}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
+  AddMonths, MakeDate, Month, Year}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
   AddDays, GuardedDay, SubDays}

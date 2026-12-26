@@ -22,9 +22,10 @@ import java.lang.foreign.{Arena, ValueLayout}
 import scala.jdk.CollectionConverters._
 
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
+  MakeDate, Month, Year}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, LiteralSlot}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 
 /**
  * The child process behind [[VarkaHugeMethodSuite]] (VARKA-87). Launched in a forked JVM under

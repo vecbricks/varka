@@ -22,6 +22,7 @@ import java.util.Random
 import scala.jdk.CollectionConverters._
 
 import org.apache.spark.SparkFunSuite
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCompiledCheck.{History, Run,
   Settings, Tally}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange

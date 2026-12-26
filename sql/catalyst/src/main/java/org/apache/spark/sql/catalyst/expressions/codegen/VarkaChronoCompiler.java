@@ -36,6 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.DateDiff;
 import org.apache.spark.sql.catalyst.expressions.DateFromUnixDate;
 import org.apache.spark.sql.catalyst.expressions.DateSub;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes;
@@ -233,15 +234,16 @@ final class VarkaChronoCompiler {
       // VarkaChrono's narrowed range, and the compiler is where a shift that can leave it is
       // known before anything runs.
       case Year n ->
-          () -> calendarOver(n.child(), n, VarkaVectorIR.Year::new, inputs, literals, sink);
+          () -> calendarOver(n.child(), n, VarkaChronoNodes.Year::new, inputs, literals, sink);
       case Month n ->
-          () -> calendarOver(n.child(), n, VarkaVectorIR.Month::new, inputs, literals, sink);
+          () -> calendarOver(n.child(), n, VarkaChronoNodes.Month::new, inputs, literals, sink);
       case DayOfMonth n ->
-          () -> calendarOver(n.child(), n, VarkaVectorIR.DayOfMonth::new, inputs, literals, sink);
+          () -> calendarOver(n.child(), n, VarkaChronoNodes.DayOfMonth::new, inputs, literals,
+              sink);
       case Quarter n ->
-          () -> calendarOver(n.child(), n, VarkaVectorIR.Quarter::new, inputs, literals, sink);
+          () -> calendarOver(n.child(), n, VarkaChronoNodes.Quarter::new, inputs, literals, sink);
       case DayOfYear n ->
-          () -> calendarOver(n.child(), n, VarkaVectorIR.DayOfYear::new, inputs, literals, sink);
+          () -> calendarOver(n.child(), n, VarkaChronoNodes.DayOfYear::new, inputs, literals, sink);
       // make_date(y, m, d): three int operands, each a column or a literal, and the
       // evaluation mode captured on the expression - two modes are two shapes.
       case MakeDate n -> () -> {
@@ -258,21 +260,22 @@ final class VarkaChronoCompiler {
         var dd = VarkaNodeCompiler.compileIntOperand(
             n.day(), "make_date's day", inputs, literals, sink);
         return dd.map(v ->
-            new VarkaVectorIR.MakeDate(yy.get(), mm.get(), v, n.failOnError()));
+            new VarkaChronoNodes.MakeDate(yy.get(), mm.get(), v, n.failOnError()));
       };
       case LastDay n ->
-          () -> calendarOver(n.startDate(), n, VarkaVectorIR.LastDay::new, inputs, literals, sink);
+          () -> calendarOver(n.startDate(), n, VarkaChronoNodes.LastDay::new, inputs, literals,
+              sink);
       // weekofyear, extract(WEEK) and date_part: the ISO week by the Thursday rule - the
       // week tail over the Thursday of the day's week, two nodes so the prefix runs over the
       // shifted day and so extract(YEAROFWEEK) is Year over the same ThursdayOf. The
       // calendar node's child is the shift, so the range analysis admits the shift, not the day.
       case WeekOfYear n -> () -> thursdayOver(
-          n.child(), n, VarkaVectorIR.WeekOfYear::new, inputs, literals, sink);
+          n.child(), n, VarkaChronoNodes.WeekOfYear::new, inputs, literals, sink);
       // extract(YEAROFWEEK) / date_part('YEAROFWEEK'): the ISO week-based year is the
       // calendar year of the same Thursday, so Year over the same shift - one prefix for both
       // fields under CSE, and nothing in the emitter.
       case YearOfWeek n -> () -> thursdayOver(
-          n.child(), n, VarkaVectorIR.Year::new, inputs, literals, sink);
+          n.child(), n, VarkaChronoNodes.Year::new, inputs, literals, sink);
       // trunc(date, fmt): the format resolves at compile time, like next_day's weekday, because the
       // level chooses which code is emitted. YEAR, MONTH and QUARTER are one node with the level as
       // a shape-bearing field; WEEK is Spark's own definition, next_day(d - 7, 'MONDAY'),
@@ -291,7 +294,7 @@ final class VarkaChronoCompiler {
       case TruncDate n when n.format() instanceof BoundReference br
           && br.dataType() instanceof StringType -> () -> {
         var date = calendarInput(n.date(), n, inputs, literals, sink);
-        return date.map(v -> new VarkaVectorIR.TruncDateDynamic(
+        return date.map(v -> new VarkaChronoNodes.TruncDateDynamic(
             v, VarkaNodeCompiler.derivedRef(br, VarkaDerivedKind.TRUNC_LEVEL, inputs)));
       };
       case TruncDate n -> () -> sink.decline("trunc with a non-foldable format", n);
@@ -372,7 +375,7 @@ final class VarkaChronoCompiler {
       return node;
     }
     Optional<VarkaVectorIR> count = compileMonths(months, inputs, literals, sink);
-    return count.map(v -> new VarkaVectorIR.AddMonths(node.get(), v));
+    return count.map(v -> new VarkaChronoNodes.AddMonths(node.get(), v));
   }
 
   /**
@@ -397,7 +400,7 @@ final class VarkaChronoCompiler {
     VarkaVectorIR date = VarkaNodeCompiler.ntzDay(new VarkaConversionNodes.NarrowLane(
         VarkaNodeCompiler.floorDivLong(t, DateTimeConstants.MICROS_PER_DAY, sink)));
     return admitCalendar(date, whole, literals, sink).map(day -> {
-      var moved = new VarkaVectorIR.AddMonths(day, months);
+      var moved = new VarkaChronoNodes.AddMonths(day, months);
       var days = new VarkaConversionNodes.WidenLane(
           new VarkaIntNodes.IntArith(IntOp.SUB, Overflow.WRAP, moved, day));
       return new VarkaIntNodes.IntArith(IntOp.ADD, Overflow.WRAP, t, new VarkaIntNodes.IntArith(
@@ -984,18 +987,18 @@ final class VarkaChronoCompiler {
         yield new Rebuilt(new SubDays(d.node(), n.offset()), shiftIsRuntime(n.offset()),
             d.runtime());
       }
-      case VarkaVectorIR.AddMonths n -> {
+      case VarkaChronoNodes.AddMonths n -> {
         Rearmed d = rearm(n.days(), literals);
-        yield new Rebuilt(new VarkaVectorIR.AddMonths(d.node(), n.months()),
+        yield new Rebuilt(new VarkaChronoNodes.AddMonths(d.node(), n.months()),
             shiftIsRuntime(n.months()), d.runtime());
       }
-      case VarkaVectorIR.LastDay n -> {
+      case VarkaChronoNodes.LastDay n -> {
         Rearmed d = rearm(n.days(), literals);
-        yield new Rebuilt(new VarkaVectorIR.LastDay(d.node()), false, d.runtime());
+        yield new Rebuilt(new VarkaChronoNodes.LastDay(d.node()), false, d.runtime());
       }
-      case VarkaVectorIR.TruncDate n -> {
+      case VarkaChronoNodes.TruncDate n -> {
         Rearmed d = rearm(n.days(), literals);
-        yield new Rebuilt(new VarkaVectorIR.TruncDate(d.node(), n.level()), false, d.runtime());
+        yield new Rebuilt(new VarkaChronoNodes.TruncDate(d.node(), n.level()), false, d.runtime());
       }
       case VarkaDateNodes.NextDay n -> {
         Rearmed d = rearm(n.days(), literals);
@@ -1038,10 +1041,11 @@ final class VarkaChronoCompiler {
           VarkaDecimalNodes.WidenDecimal _, VarkaDecimalNodes.InterleaveDecimal _,
           VarkaDateNodes.DateDiff _,
           VarkaDateNodes.DayOfWeek _, VarkaDateNodes.WeekDay _, DayOfWeekIso _,
-              VarkaVectorIR.Year _,
-          VarkaVectorIR.Month _, VarkaVectorIR.DayOfMonth _, VarkaVectorIR.Quarter _,
-          VarkaVectorIR.DayOfYear _, VarkaVectorIR.TruncDateDynamic _, VarkaVectorIR.WeekOfYear _,
-          VarkaVectorIR.MakeDate _, VarkaVectorIR.Compare _, VarkaVectorIR.NullSafeEqual _,
+              VarkaChronoNodes.Year _,
+          VarkaChronoNodes.Month _, VarkaChronoNodes.DayOfMonth _, VarkaChronoNodes.Quarter _,
+          VarkaChronoNodes.DayOfYear _, VarkaChronoNodes.TruncDateDynamic _,
+              VarkaChronoNodes.WeekOfYear _,
+          VarkaChronoNodes.MakeDate _, VarkaVectorIR.Compare _, VarkaVectorIR.NullSafeEqual _,
           VarkaVectorIR.BoolColumn _, VarkaVectorIR.CondConst _, VarkaVectorIR.BoolCompare _,
           VarkaVectorIR.CondIf _, VarkaVectorIR.BoolNullSafeEq _, VarkaVectorIR.And _,
           VarkaVectorIR.Or _, VarkaVectorIR.Not _, VarkaVectorIR.IsNotNull _,
@@ -1241,7 +1245,7 @@ final class VarkaChronoCompiler {
     return switch (target.get()) {
       case ToLevel l -> {
         Optional<VarkaVectorIR> date = calendarInput(n.date(), n, inputs, literals, sink);
-        yield date.map(v -> new VarkaVectorIR.TruncDate(v, l.level()));
+        yield date.map(v -> new VarkaChronoNodes.TruncDate(v, l.level()));
       }
       case ToWeek w -> {
         Optional<VarkaVectorIR> date = nextDayOperand(n.date(), n, inputs, literals, sink);
