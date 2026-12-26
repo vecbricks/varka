@@ -1712,6 +1712,19 @@ not with another zone's.
 
 ### 5.2 Part B: the fields and the casts
 
+**Sheet refresh (26 December 2026, master at `a33e9ed4b1f`).** Where this note and the sheet
+below differ, the note holds.
+
+- B0 line 1 prints 1: the branch it counts is the builder's own. Lines 2 to 8 print as said.
+- The row's state is its own file, `rows/655.md`, not a cell of `PLAN.md`. It reads **Started**
+  already, so part B leaves it.
+- The size is read from `dev/varka_msg_check.py size --base origin/master`.
+- The two analyzer settings that are off in production (#2360) need nothing here: the classes
+  inherit `VarkaBenchmarkBase.main`, which turns them off.
+- Step 6 and the second commit are the lead's, with the dispatches of 4.9.
+- The casts class's comment says one form has a `TIME` result, where step 2 says the table
+  holds one: the table has no `TIME` column.
+
 **B0, the premises.**
 
     git branch -a --list '*varka-655b*' | wc -l                                              # 1: 0
@@ -3040,6 +3053,10 @@ arithmetic at both widths on 14 and 16 December, the fields on 28 November and 8
 zone-free class at 128 bits on 23 November). `VarkaTimestampNtzBaselineBenchmark` at 256 bits was
 left, and that class was dispatched at both widths on 24 December 2026. The list of baseline
 commits that 5.4 asks for comes with those results.
+
+Part B: the fields and the casts classes; results pending. Built on `varka-655b-fields-casts`
+from the text of 5.2, with the refresh note there. The commands that start a JVM (1 to 5), the
+planted faults among them, are CI's and the lead's: nothing was compiled or run on the laptop.
 
 ## 12. Seams with the plans written beside this one
 
