@@ -81,8 +81,12 @@ is unconditional and only a compile-time bound takes it off. A checked `*` has
 no int-lane overflow test, so `ym * k` fuses only where the bound proves it safe
 and is residual otherwise, exactly as VARKA-63's int multiply is; `abs` is not an
 op the IR has but the blend `if (ym < 0) -ym else ym`, whose negation arm alone
-can condemn a batch. `try_add(ym, ym)` and the other `try_*` spellings are
-residual, having no null-on-overflow lowering.
+can condemn a batch. In the `try_` form the operation's own error nulls the lane
+instead: `try_add` and `try_subtract` of two intervals of one kind, `try_multiply`
+and `try_divide` of an interval where the plain form fuses, and `try_abs` and
+`try_negative`. An error raised by an argument still declines the batch, so the
+row engine raises it. A form whose range check is wider than Spark's error, such
+as `try_multiply(dt, 1.5)`, stays residual, as does a divisor of zero.
 
 The supported expression surface, then, over those columns and day offsets that
 are a foldable integer literal, an

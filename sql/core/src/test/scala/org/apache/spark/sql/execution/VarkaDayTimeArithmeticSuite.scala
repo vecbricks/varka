@@ -71,6 +71,9 @@ class VarkaDayTimeArithmeticSuite extends QueryTest with VarkaMaybeThrows with V
     // product by 3, the greatest numerator of the decimal literals below.
     "varka_dta_quotients" -> quotientRows(_ => true),
     "varka_dta_quotients_guarded" -> quotientRows(insideTimesThree),
+    // Values past MAX / 3 whose product by 1.5 still fits, and one whose product does not.
+    "varka_dta_ratio" -> Seq(Long.MaxValue / 3 + 1, Long.MaxValue / 2, -(Long.MaxValue / 2),
+      Long.MaxValue, 7L).map(v => Row(micros(v), micros(0))),
     // A product by 1.5 past the long, which Spark raises on.
     "varka_dta_quotients_max" -> (quotientRows(insideTimesThree) :+
       Row(micros(Long.MaxValue), micros(0))))
@@ -198,6 +201,37 @@ class VarkaDayTimeArithmeticSuite extends QueryTest with VarkaMaybeThrows with V
       "INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION")
   }
 
+  test("try_multiply of a day-time interval is NULL one past each end of the guard, and the " +
+      "kernel declines no batch") {
+    // The guard's bounds are multiplyExact's domain: the value at each end answers, the next one
+    // is NULL, and a wider or a narrower guard would differ from the row engine on one of them.
+    for ((k, x, _) <- productCells) {
+      // Long.MIN_VALUE has no literal of its own, as in the plain product's test below.
+      val f = if (k == Long.MinValue) "(-9223372036854775807L - 1L)" else k.toString
+      checkCell(s"SELECT try_multiply(dt, $f) AS a, try_multiply(dt, $f) IS NULL AS b " +
+        "FROM TABLE", productTable(k, x), raises = false)
+    }
+  }
+
+  test("try_multiply and try_divide whose range guard is wider than Spark's error stay unfused") {
+    // HALF_UP(x * 3 / 2): x * 3 leaves the long for x past MAX / 3, where the product by 1.5
+    // still fits up to 2 * MAX / 3, so a guard on x would null rows Spark answers.
+    for (expr <- Seq("try_multiply(dt, 1.5)", "try_divide(dt, 1.5)")) {
+      val sql = s"SELECT $expr AS a FROM varka_dta_ratio"
+      val (onVarka, plan) = runOutcome(varkaSpark, sql)
+      VarkaMaybeThrows.difference(expectedOutcome(sql, plan), onVarka).foreach(d =>
+        fail(s"$sql\n$d"))
+      assert(find(plan.get)(isVarkaNode).isEmpty, sql)
+    }
+  }
+
+  test("an error of try_add's argument still raises, after the kernel declines its batch") {
+    // The inner sum is a plain dt + dt2, which raises; only the outer sum's own overflow is NULL.
+    assert(condition(checkCell("SELECT try_add(dt + dt2, dt2) AS a FROM TABLE",
+      "varka_dta_sum_overflows", raises = true)) ===
+      "INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION")
+  }
+
   test("try_add and try_subtract of two day-time intervals are NULL where the count overflows") {
     for ((op, table) <- Seq("try_add" -> "varka_dta_sum_overflows",
         "try_subtract" -> "varka_dta_difference_overflows")) {
@@ -209,8 +243,10 @@ class VarkaDayTimeArithmeticSuite extends QueryTest with VarkaMaybeThrows with V
           r.getBoolean(1)), "no row overflows")
         case other => fail(s"$sql raised: $other")
       }
-      VarkaMaybeThrows.difference(onSpark, outcome(varkaSpark, sql)).foreach(d =>
-        fail(s"$sql\n$d"))
+      val (onVarka, plan) = runOutcome(varkaSpark, sql)
+      VarkaMaybeThrows.difference(onSpark, onVarka).foreach(d => fail(s"$sql\n$d"))
+      assertFused(plan.get)
+      assertKernelsRan(plan.get)
     }
   }
 

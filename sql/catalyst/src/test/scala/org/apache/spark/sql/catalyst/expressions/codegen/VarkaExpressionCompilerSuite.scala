@@ -1722,6 +1722,55 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     ).foreach { case (e, reason) => assert(declineReason(e, cols) === reason, e.sql) }
   }
 
+  test("the try_ forms of interval arithmetic null their own error's lane and decline where " +
+      "the check is wider than Spark's error (VARKA-665)") {
+    val dt = AttributeReference("dt", DayTimeIntervalType())()
+    val dt2 = AttributeReference("dt2", DayTimeIntervalType())()
+    val cols = withIntervals ++ Seq(dt, dt2)
+    def dec(v: String): Literal = Literal(BigDecimal(v))
+    def roots(e: Expression): Seq[VarkaVectorIR] =
+      VarkaExpressionCompiler.compile(Seq(out(e)), cols).get.outputs.asScala.toSeq
+
+    for ((e, op) <- Seq(Add(ymm, ym, EvalMode.TRY) -> IntOp.ADD,
+        Subtract(ymm, ym, EvalMode.TRY) -> IntOp.SUB,
+        Add(dt, dt2, EvalMode.TRY) -> IntOp.ADD,
+        Subtract(dt, dt2, EvalMode.TRY) -> IntOp.SUB)) {
+      roots(e) match {
+        case Seq(a: IntArith) =>
+          assert(a.op() === op && a.mode() === Overflow.NULL, e.sql)
+        case other => fail(s"unexpected shape for ${e.sql}: $other")
+      }
+    }
+    // The guard of an integral factor, and of a decimal one with no division, is exact, so it
+    // nulls its lane.
+    for (num <- Seq[Literal](Literal(3), dec("3.0"))) {
+      roots(MultiplyDTInterval(dt, num, nullOnError = true)) match {
+        case Seq(m: IntArith) =>
+          m.left() match {
+            case g: GuardedRange => assert(g.mode() === Overflow.NULL, num)
+            case other => fail(s"unexpected operand for * $num: $other")
+          }
+        case other => fail(s"unexpected shape for * $num: $other")
+      }
+    }
+    // A form that cannot raise keeps the plain form's kernel.
+    for (e <- Seq(DivideDTInterval(dt, Literal(24), nullOnError = true),
+        DivideYMInterval(ymm, Literal(12), nullOnError = true),
+        MultiplyDTInterval(dt, dec("-0.5"), nullOnError = true))) {
+      assert(fuses(e, cols), e.sql)
+    }
+    def wider(n: Long, d: Long): String = s"day-time interval scaled by $n/$d in try_ form: " +
+      "its range guard is wider than Spark's error, and would null rows Spark answers"
+    Seq(
+      MultiplyDTInterval(dt, dec("1.5"), nullOnError = true) -> wider(3, 2),
+      DivideDTInterval(dt, dec("1.5"), nullOnError = true) -> wider(2, 3),
+      DivideDTInterval(dt, Literal(0L), nullOnError = true) ->
+        "day-time interval divided by a literal zero is NULL on every row",
+      DivideYMInterval(ymm, Literal(0), nullOnError = true) ->
+        "interval divided by a literal zero is NULL on every row"
+    ).foreach { case (e, reason) => assert(declineReason(e, cols) === reason, e.sql) }
+  }
+
   test("`extract(YEAR FROM ym)` fuses over a stored column, which no magic could serve") {
     // The point of the row: the operand is a stored month count with no bound at all, so the
     // calendar's range-narrowed magic is exact over about one forty-thousandth of it and cannot

@@ -119,7 +119,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Nar
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero;
-import org.apache.spark.sql.types.AnsiIntervalType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DecimalType;
 
@@ -334,17 +333,18 @@ final class VarkaNodeCompiler {
   }
 
   /**
-   * Whether {@code expr} is datetime or interval arithmetic in its {@code try_} form, which is
-   * NULL on a row where the plain form raises. No kernel node holds that NULL: a kernel takes the
-   * validity of such a node from its operands, and could only decline a batch that has the row.
-   * These forms are not fused, so the row engine answers them. Two intervals of one kind add as
-   * {@code Add} in the TRY mode, with no flag. Over numbers that mode is not refused:
-   * {@code IntArith} in {@code NULL} mode holds its nulls.
+   * Whether {@code expr} is datetime arithmetic in its {@code try_} form, which is NULL on a row
+   * where the plain form raises, and which is not fused, so the row engine answers it. The
+   * interval forms are not named here: a product or a quotient of an interval carries its own
+   * {@code NULL} mode into {@code VarkaIntervalCompiler}, and two intervals of one kind add as
+   * {@code Add} or {@code Subtract} in the TRY mode, whose {@code IntArith} holds the NULL, as
+   * it does over numbers. Only the node's own error is NULL: an operand's still raises, so an
+   * operand keeps its own mode and a batch with its error declines to the row engine (VARKA-665).
    */
   private static boolean nullsOnError(Expression expr) {
-    return (expr instanceof NullOnErrorBinaryExpression n && n.nullOnError())
-        || (expr instanceof BinaryArithmetic a && a.dataType() instanceof AnsiIntervalType
-            && EvalMode$.MODULE$.TRY().equals(a.evalMode()));
+    return expr instanceof NullOnErrorBinaryExpression n && n.nullOnError()
+        && !(expr instanceof MultiplyYMInterval || expr instanceof MultiplyDTInterval
+            || expr instanceof DivideYMInterval || expr instanceof DivideDTInterval);
   }
 
   /** Whether {@code ir} is a narrow read widened to the int lane, which its load does. */

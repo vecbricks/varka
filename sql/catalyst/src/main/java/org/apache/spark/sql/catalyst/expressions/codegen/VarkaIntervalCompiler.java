@@ -29,10 +29,12 @@ import javax.annotation.Nullable;
 import org.apache.spark.sql.catalyst.expressions.Abs;
 import org.apache.spark.sql.catalyst.expressions.AbsOrNull;
 import org.apache.spark.sql.catalyst.expressions.Add;
+import org.apache.spark.sql.catalyst.expressions.BinaryArithmetic;
 import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.DivideDTInterval;
 import org.apache.spark.sql.catalyst.expressions.DivideYMInterval;
+import org.apache.spark.sql.catalyst.expressions.EvalMode$;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalDays;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalHours;
@@ -45,6 +47,7 @@ import org.apache.spark.sql.catalyst.expressions.MakeYMInterval;
 import org.apache.spark.sql.catalyst.expressions.MultiplyDTInterval;
 import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
 import org.apache.spark.sql.catalyst.expressions.NegateOrNull;
+import org.apache.spark.sql.catalyst.expressions.NullOnErrorBinaryExpression;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
@@ -217,9 +220,9 @@ public final class VarkaIntervalCompiler {
       // rather than a widening of it, because int arithmetic is an int-typed concept and a
       // widened gate is how an interval reaches a position that reads it as a day count. Every
       // one of them is checked in every evaluation mode - Spark computes them with `addExact`,
-      // `subtractExact`, `negateExact` and `multiplyExact` - so the mode is `FAIL` and the bound is
-      // the only thing that takes the check off. The TRY mode never arrives here
-      // (`VarkaNodeCompiler.nullsOnError`).
+      // `subtractExact`, `negateExact` and `multiplyExact` - so the mode is `FAIL`, or `NULL` in
+      // the `try_` form of an add, a subtract, a product or a quotient (`ownError`), and the
+      // bound is the only thing that takes the check off.
       case Add a when a.dataType() instanceof YearMonthIntervalType ->
           () -> intervalArith(IntOp.ADD, a.left(), a.right(), a, inputs, literals, sink);
       case Subtract s when s.dataType() instanceof YearMonthIntervalType ->
@@ -245,7 +248,8 @@ public final class VarkaIntervalCompiler {
       // The day-time interval algebra, the year-month arms' twins on the long lane, a count of
       // microseconds (VARKA-103 2.1). Spark computes `dt + dt`, `dt - dt` and `-dt` with
       // `IntervalMathUtils.addExact`, `subtractExact` and `negateExact` in every evaluation
-      // mode, so the mode is `FAIL` unconditionally. `abs(dt)` is `LongExactNumeric.abs`,
+      // mode, so the mode is `FAIL`, or `NULL` in `try_add` and `try_subtract`
+      // (`try_negative` is `NegateOrNull`, above). `abs(dt)` is `LongExactNumeric.abs`,
       // which raises at `Long.MIN_VALUE` whatever `failOnError` says: the checked negation
       // under the blend fires exactly there. A declined batch is re-evaluated by the row
       // engine, which raises each form's own error class.
@@ -595,7 +599,8 @@ public final class VarkaIntervalCompiler {
     }
     int d = n.intValue();
     if (d == 0) {
-      return sink.decline("interval divided by a literal zero raises", m);
+      return sink.decline("interval divided by a literal zero "
+          + (m.nullOnError() ? "is NULL on every row" : "raises"), m);
     }
     if (d == -1) {
       return sink.decline("interval divided by -1 raises at Int.MinValue, and a declined "
@@ -738,7 +743,7 @@ public final class VarkaIntervalCompiler {
     }
     return Optional.of(scaledHalfUp(op, count.get(), x.get(),
         v -> VarkaNodeCompiler.doubleSlot(v, sink),
-        v -> VarkaNodeCompiler.bitsSlot(v, lane, literals, sink)));
+        v -> VarkaNodeCompiler.bitsSlot(v, lane, literals, sink), ownError(whole)));
   }
 
   /**
@@ -768,6 +773,18 @@ public final class VarkaIntervalCompiler {
    */
   public static VarkaVectorIR scaledHalfUp(IntOp op, VarkaVectorIR m, VarkaVectorIR x,
       DoubleFunction<VarkaVectorIR> doubleLit, LongFunction<VarkaVectorIR> countLit) {
+    return scaledHalfUp(op, m, x, doubleLit, countLit, Overflow.FAIL);
+  }
+
+  /**
+   * {@link #scaledHalfUp(IntOp, VarkaVectorIR, VarkaVectorIR, DoubleFunction, LongFunction)}
+   * with {@code own} what a lane does where Spark raises: {@code FAIL} declines the batch, and
+   * {@code NULL}, the {@code try_} form, nulls it. The zero divisor's test and the guard take
+   * it, and both are exact (VARKA-665.md 2).
+   */
+  private static VarkaVectorIR scaledHalfUp(IntOp op, VarkaVectorIR m, VarkaVectorIR x,
+      DoubleFunction<VarkaVectorIR> doubleLit, LongFunction<VarkaVectorIR> countLit,
+      Overflow own) {
     LaneType lane = m.laneType();
     if (lane != LaneType.INT && lane != LaneType.LONG) {
       throw VarkaErrors.illegalArgument("an interval count is on the int or the long lane, not "
@@ -783,10 +800,10 @@ public final class VarkaIntervalCompiler {
           + "floating lane, not " + x.laneType());
     };
     boolean months = lane == LaneType.INT;
-    VarkaVectorIR p = new IntArith(op, op == IntOp.DIV ? Overflow.FAIL : Overflow.WRAP,
+    VarkaVectorIR p = new IntArith(op, op == IntOp.DIV ? own : Overflow.WRAP,
         new ConvertLane(m, LaneType.DOUBLE), factor);
     VarkaVectorIR g = GuardedRange.floating(p, months ? HALF_UP_INT_LO : HALF_UP_LONG_LO,
-        months ? HALF_UP_INT_HI : HALF_UP_LONG_HI, Overflow.FAIL);
+        months ? HALF_UP_INT_HI : HALF_UP_LONG_HI, own);
     VarkaVectorIR t = new ConvertLane(g, lane);
     VarkaVectorIR f = new IntArith(IntOp.SUB, Overflow.WRAP, g,
         new ConvertLane(t, LaneType.DOUBLE));
@@ -798,11 +815,25 @@ public final class VarkaIntervalCompiler {
   }
 
   /**
+   * What a lane does where {@code e}'s own operation raises: {@code NULL} in its {@code try_}
+   * form, else {@code FAIL}, since Spark raises an interval's error in every other mode. The TRY
+   * form of {@code Add} and {@code Subtract} carries it as the evaluation mode, the products and
+   * quotients as {@code nullOnError}. It is the mode of the node's own check alone: an operand
+   * compiles with its own, so an error of an argument declines the batch to the row engine,
+   * which raises it (VARKA-665.md 3.1).
+   */
+  private static Overflow ownError(Expression e) {
+    boolean nulls = (e instanceof NullOnErrorBinaryExpression n && n.nullOnError())
+        || (e instanceof BinaryArithmetic a && EvalMode$.MODULE$.TRY().equals(a.evalMode()));
+    return nulls ? Overflow.NULL : Overflow.FAIL;
+  }
+
+  /**
    * The shared body of the binary interval arms. Spark computes {@code ym + ym} and
    * {@code ym - ym} with {@code IntervalMathUtils.addExact}/{@code subtractExact}, which throw in
-   * every evaluation mode but TRY, which {@code VarkaNodeCompiler.nullsOnError} declines. So the
-   * declared mode is {@code FAIL} rather than read off {@code evalMode}, and {@code arithOver}'s
-   * bound is the only thing that takes the check off.
+   * every evaluation mode but TRY, where the sum is NULL ({@link #ownError}). So the declared
+   * mode is read off that alone, never LEGACY's wrap, and {@code arithOver}'s bound is the only
+   * thing that takes the check off.
    */
   private static Optional<VarkaVectorIR> intervalArith(
       IntOp op,
@@ -824,7 +855,7 @@ public final class VarkaIntervalCompiler {
       return rolledBack(y, literals, mark);
     }
     return rolledBack(VarkaNodeCompiler.arithOver(
-        op, Overflow.FAIL, x.get(), y.get(), whole, literals, mark, sink), literals, mark);
+        op, ownError(whole), x.get(), y.get(), whole, literals, mark, sink), literals, mark);
   }
 
   /**
@@ -853,11 +884,11 @@ public final class VarkaIntervalCompiler {
 
   /**
    * {@code dt + dt2} and {@code dt - dt2}: {@code IntervalMathUtils.addExact} and
-   * {@code subtractExact}, which raise in every evaluation mode, so the declared mode is
-   * {@code FAIL} and {@code arithOver}'s bound is the only thing that takes the check off. Two
-   * units meet through type coercion's cast to the wider type, which the time family compiles to
-   * the child for a SECOND end field only: a coarser one truncates, and a stored count need not
-   * be a whole number of its own unit ({@code CAST(1.0001 AS INTERVAL HOUR)} is not).
+   * {@code subtractExact}, which raise in every evaluation mode but TRY, so the declared mode is
+   * {@link #ownError}'s and {@code arithOver}'s bound is the only thing that takes the check off.
+   * Two units meet through type coercion's cast to the wider type, which the time family compiles
+   * to the child for a SECOND end field only: a coarser one truncates, and a stored count need
+   * not be a whole number of its own unit ({@code CAST(1.0001 AS INTERVAL HOUR)} is not).
    */
   private static Optional<VarkaVectorIR> dayTimeArith(
       IntOp op,
@@ -880,7 +911,7 @@ public final class VarkaIntervalCompiler {
       return rolledBack(y, literals, mark, sink, longMark);
     }
     return rolledBack(VarkaNodeCompiler.arithOver(
-        op, Overflow.FAIL, x.get(), y.get(), whole, literals, mark, sink), literals, mark,
+        op, ownError(whole), x.get(), y.get(), whole, literals, mark, sink), literals, mark,
         sink, longMark);
   }
 
@@ -986,18 +1017,21 @@ public final class VarkaIntervalCompiler {
     if (x.isEmpty() || k == 1) {
       return rolledBack(x, literals, mark, sink, longMark);
     }
-    return Optional.of(dayTimeTimes(x.get(), k, sink));
+    return Optional.of(dayTimeTimes(x.get(), k, ownError(m), sink));
   }
 
   /**
    * {@code x * k} for a literal {@code k}, guarded to the longs whose product fits unless
-   * {@code k} is zero, the multiply wrapping under the guard.
+   * {@code k} is zero, the multiply wrapping under the guard. {@code own} is the guard's mode:
+   * its bounds are {@code multiplyExact}'s domain exactly, so {@code NULL} nulls the lanes Spark
+   * nulls and no other.
    */
-  private static VarkaVectorIR dayTimeTimes(VarkaVectorIR x, long k, DeclineSink sink) {
+  private static VarkaVectorIR dayTimeTimes(
+      VarkaVectorIR x, long k, Overflow own, DeclineSink sink) {
     VarkaVectorIR operand = x;
     if (k != 0) {
       long[] bounds = dayTimeProductBounds(k);
-      operand = new GuardedRange(operand, bounds[0], bounds[1]);
+      operand = new GuardedRange(operand, bounds[0], bounds[1], own);
     }
     return new IntArith(IntOp.MUL, Overflow.WRAP, operand, sink.longSlot(k));
   }
@@ -1063,7 +1097,8 @@ public final class VarkaIntervalCompiler {
       den = k.abs();
     }
     if (den.signum() == 0) {
-      return sink.decline("day-time interval divided by a literal zero raises", m);
+      return sink.decline("day-time interval divided by a literal zero "
+          + (m.nullOnError() ? "is NULL on every row" : "raises"), m);
     }
     if (num.abs().compareTo(den) > 0 || num.negate().equals(den)) {
       return sink.decline("day-time interval divisor under one in magnitude, or -1, gives a "
@@ -1120,6 +1155,14 @@ public final class VarkaIntervalCompiler {
     }
     long n = fraction[0];
     long d = fraction[1];
+    Overflow own = ownError(whole);
+    // With both a numerator past one and a denominator, the guard is on the product before the
+    // division, which Spark does not raise on: in the try_ form it would null lanes Spark
+    // answers, so the form declines.
+    if (own == Overflow.NULL && d != 1 && Math.abs(n) != 1) {
+      return sink.decline("day-time interval scaled by " + n + "/" + d + " in try_ form: its "
+          + "range guard is wider than Spark's error, and would null rows Spark answers", whole);
+    }
     int mark = literals.size();
     int longMark = sink.longMark();
     Optional<VarkaVectorIR> x =
@@ -1128,10 +1171,11 @@ public final class VarkaIntervalCompiler {
       return rolledBack(x, literals, mark, sink, longMark);
     }
     if (d == 1) {
-      return Optional.of(dayTimeTimes(x.get(), n, sink));
+      return Optional.of(dayTimeTimes(x.get(), n, own, sink));
     }
     long magnitude = Math.abs(n);
-    VarkaVectorIR scaled = magnitude == 1 ? x.get() : dayTimeTimes(x.get(), magnitude, sink);
+    VarkaVectorIR scaled =
+        magnitude == 1 ? x.get() : dayTimeTimes(x.get(), magnitude, own, sink);
     return Optional.of(VarkaNodeCompiler.halfUpDivLong(scaled, n < 0 ? -d : d, sink));
   }
 
