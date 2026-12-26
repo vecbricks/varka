@@ -62,6 +62,21 @@ From the main checkout, with the script's own two steps:
 
 The body's rules are in the header of `dev/varka_msg_check.py`.
 
+## A flipped emit option default names its runs
+
+A pull request that changes the default of an option of `VarkaEmitOption.TABLE` (its text or the
+`VarkaEmitBudget` value it names), or adds a `Flag` that is on, holds four lines in its
+description for each such option, one for each of `avx2`, `avx512`, `w128` and `arm`:
+
+    Default run: <option> <isa> sql/<module>/benchmarks/<name>-results.txt
+    Default run: <option> <isa> unchanged: <reason>
+
+At least one line names a results file the pull request itself adds or changes, so take the runs
+on a runner before the flip merges (`sql/varka/skills/benchmarking.md`). The header of
+`dev/varka_msg_check.py` says what a named file must hold and how its class is read. `open-pr.sh`
+refuses a description without the lines, and CI's `lint` job checks them; editing the description
+starts no run, so rerun that job.
+
 ## The gate, the review and the push
 
 Read `dev/varka_ops/AGENTS.md`: it holds the rule of what a push needs (a recorded high
