@@ -21,7 +21,7 @@
 # shellcheck disable=SC2034  # the scripts that source this file read these variables
 OPS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 OPS=${VARKA_OPS_HOME:-$HOME/.varka-ops}
-mkdir -p "$OPS"/logs "$OPS"/stamps "$OPS"/locks "$OPS"/pids "$OPS"/matrix-comments
+mkdir -p "$OPS"/logs "$OPS"/stamps "$OPS"/reviews "$OPS"/locks "$OPS"/pids "$OPS"/matrix-comments
 # The worktrees sit beside the main checkout unless VARKA_WORKTREES says otherwise.
 if [ -z "${VARKA_WORKTREES:-}" ]; then
   _common=$(git -C "$OPS_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null \
