@@ -30,10 +30,10 @@ import java.util.function.UnaryOperator;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
@@ -393,8 +393,8 @@ final class VarkaVariants {
       // withChildren hands a leaf back as it is, so the leaves are built here.
       case ColumnRef c -> new ColumnRef(c.ordinal(), c.lane());
       case DecimalColumn d -> new DecimalColumn(d.ordinal(), d.lane(), d.precision());
-      case VarkaVectorIR.DecimalWord d ->
-          new VarkaVectorIR.DecimalWord(d.ordinal(), d.word(), d.precision());
+      case VarkaLeafNodes.DecimalWord d ->
+          new VarkaLeafNodes.DecimalWord(d.ordinal(), d.word(), d.precision());
       case LiteralSlot l -> new LiteralSlot(l.index(), l.lane());
       default -> {
         VarkaVectorIR[] children = VarkaVectorIR.childrenOf(node);

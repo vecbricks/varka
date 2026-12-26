@@ -37,6 +37,7 @@ import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
@@ -95,9 +96,9 @@ public class VarkaCodegenBenchmark extends VarkaBenchmarkBase {
   // - two outputs, a shared subchain, two inputs, one literal slot. The same shape as the
   // throughput benchmark's DAG-CSE case, so the two committed files describe one kernel.
   private static final VarkaVectorIR SHARED_CHAIN = new VarkaVectorIR.AddDays(
-      new VarkaVectorIR.ColumnRef(0), new VarkaVectorIR.LiteralSlot(0));
+      new VarkaLeafNodes.ColumnRef(0), new VarkaLeafNodes.LiteralSlot(0));
   private static final List<VarkaVectorIR> FUSED_OUTPUTS = List.of(
-      SHARED_CHAIN, new VarkaVectorIR.DateDiff(SHARED_CHAIN, new VarkaVectorIR.ColumnRef(1)));
+      SHARED_CHAIN, new VarkaVectorIR.DateDiff(SHARED_CHAIN, new VarkaLeafNodes.ColumnRef(1)));
 
   /**
    * Keeps the compiled result alive so the compile work cannot be elided: a plain field written

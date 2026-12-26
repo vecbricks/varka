@@ -34,6 +34,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalWord;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddMonths;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.And;
@@ -44,7 +48,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Boo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolNullSafeEq;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CanonicalFloat;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
@@ -58,8 +61,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Day
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfWeek;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfWeekIso;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfYear;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InRanges;
@@ -69,7 +70,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LastDay;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
@@ -188,8 +188,8 @@ final class VarkaVectorWalk {
     // null of a lane are never shared (Slots), and are emitted again at each use; nor is a
     // decimal word, whose later visits read its parked local (emitDecimalWord).
     if (shared == null && analysis.options.cse() && !(node instanceof LiteralSlot)
-        && !(node instanceof VarkaVectorIR.WordConst)
-        && !(node instanceof VarkaVectorIR.NullValue) && !(node instanceof DecimalWord)
+        && !(node instanceof VarkaLeafNodes.WordConst)
+        && !(node instanceof VarkaLeafNodes.NullValue) && !(node instanceof DecimalWord)
         && !s.emittedUnshared.add(node)) {
       throw VarkaErrors.illegalState("the body visits " + VarkaVectorIR.canonicalBrief(node)
           + " twice without a shared slot: its use count (Slots.bodyUses) is too low");
@@ -234,8 +234,8 @@ final class VarkaVectorWalk {
       }
       case DecimalColumn c -> emitDecimalLoad(cb, c, dense, analysis, s);
       case DecimalWord w -> emitDecimalWord(cb, w, dense, analysis, s);
-      case VarkaVectorIR.DecimalPair p -> throw Analysis.pairNotWalked(p);
-      case VarkaVectorIR.NullValue n -> {
+      case VarkaLeafNodes.DecimalPair p -> throw Analysis.pairNotWalked(p);
+      case VarkaLeafNodes.NullValue n -> {
         // A broadcast zero, null on every lane: its word is all clear. Only the masked bodies
         // reach it, since a kernel holding one has no dense body (nullsFromValidInputs).
         line(cb, analysis, node);
@@ -273,7 +273,7 @@ final class VarkaVectorWalk {
         emitAndValidatedOp(cb, node, n.days(), n.offset(), "sub", LANEWISE_VV,
             dense, analysis, s, computed);
       }
-      case VarkaVectorIR.WordConst w -> {
+      case VarkaLeafNodes.WordConst w -> {
         // A constant in the code, so C2 sees a replicated constant (VarkaDecimalLowering). Its
         // word is all true, as a literal's is.
         line(cb, analysis, node);
@@ -1030,7 +1030,7 @@ final class VarkaVectorWalk {
   private static void emitDecimalWord(CodeBuilder cb, DecimalWord w, boolean dense,
       Analysis analysis, Slots s) {
     Lane lane = Lane.LONG;
-    VarkaVectorIR.DecimalPair key = w.pair();
+    VarkaLeafNodes.DecimalPair key = w.pair();
     int[] tmp = s.decimalTmp.get(key);
     if (analysis.laneOf(w) != lane || analysis.lane != lane) {
       throw VarkaErrors.illegalState("a decimal word read in a " + analysis.lane
@@ -2022,7 +2022,7 @@ final class VarkaVectorWalk {
   private static void emitBitOp(CodeBuilder cb, BitOp n, boolean dense, Analysis analysis,
       Slots s, Set<VarkaVectorIR> computed) {
     emitValue(cb, n.left(), dense, analysis, s, computed);
-    if (n.right() instanceof VarkaVectorIR.WordConst w) {
+    if (n.right() instanceof VarkaLeafNodes.WordConst w) {
       emitBitOpByConstant(cb, n, w, dense, analysis, s);
       return;
     }
@@ -2048,14 +2048,14 @@ final class VarkaVectorWalk {
   }
 
   /**
-   * A {@link BitOp} whose right operand is a {@link VarkaVectorIR.WordConst}, a lowering's mask
+   * A {@link BitOp} whose right operand is a {@link VarkaLeafNodes.WordConst}, a lowering's mask
    * or count, as {@code lanewise(op, long)}: the Vector API takes a shift to its scalar-count
    * form and a logical operator to a broadcast of the constant. Both leave the constant a
    * constant in C2's graph, a shift's count an {@code RShiftCntV} of a constant and a mask a
    * replicated one, the two forms {@code MulVLNode::has_uint_inputs} reads (`VARKA-361.md` 0.7).
    * The constant's word is all true, so the node's is the left operand's.
    */
-  private static void emitBitOpByConstant(CodeBuilder cb, BitOp n, VarkaVectorIR.WordConst w,
+  private static void emitBitOpByConstant(CodeBuilder cb, BitOp n, VarkaLeafNodes.WordConst w,
       boolean dense, Analysis analysis, Slots s) {
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);

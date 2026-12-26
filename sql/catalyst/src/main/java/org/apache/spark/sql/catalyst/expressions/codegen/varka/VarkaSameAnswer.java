@@ -300,11 +300,11 @@ public final class VarkaSameAnswer {
           // Listed, not defaulted, so that a new value node is a compile error here until it says
           // how its value is made from its children's (a condition or a calendar node, never
           // floating, is matched by its family).
-          case VarkaVectorIR.ColumnRef _, VarkaVectorIR.DecimalColumn _,
-              VarkaVectorIR.DecimalWord _, VarkaVectorIR.DecimalPair _,
-              VarkaVectorIR.LiteralSlot _, VarkaVectorIR.WordConst _, VarkaVectorIR.WideMul _,
+          case VarkaLeafNodes.ColumnRef _, VarkaLeafNodes.DecimalColumn _,
+              VarkaLeafNodes.DecimalWord _, VarkaLeafNodes.DecimalPair _,
+              VarkaLeafNodes.LiteralSlot _, VarkaLeafNodes.WordConst _, VarkaVectorIR.WideMul _,
               VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _,
-              VarkaVectorIR.NullValue _, VarkaVectorIR.AddDays _,
+              VarkaLeafNodes.NullValue _, VarkaVectorIR.AddDays _,
               VarkaVectorIR.SubDays _, VarkaVectorIR.DateDiff _, VarkaChoiceNodes.CondValue _,
               VarkaChoiceNodes.BoolOutput _, VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _,
               VarkaVectorIR.DayOfWeekIso _, VarkaVectorIR.NextDay _, VarkaVectorIR.ThursdayOf _,

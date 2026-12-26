@@ -33,6 +33,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
@@ -790,17 +793,17 @@ public final class VarkaGuardSpecs {
       }
       // No guard is placed on any other node; reaching one means the emitter placed a guard this
       // class does not know, which is the case to add.
-      case ColumnRef _, DecimalColumn _, VarkaVectorIR.DecimalWord _,
-          VarkaVectorIR.DecimalPair _, LiteralSlot _, DateDiff _,
+      case ColumnRef _, DecimalColumn _, VarkaLeafNodes.DecimalWord _,
+          VarkaLeafNodes.DecimalPair _, LiteralSlot _, DateDiff _,
           IfElse _, Greatest _, Least _,
           DayOfWeek _, WeekDay _, DayOfWeekIso _, NextDay _, ThursdayOf _, Chrono _, ConstDivide _,
           BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _, TableLookup _,
           MathBinary _,
           MathFinish _, RoundToScale _, Cond _, CondValue _,
-          VarkaVectorIR.NullValue _, BoolOutput _, WidenLane _, NarrowLane _,
+          VarkaLeafNodes.NullValue _, BoolOutput _, WidenLane _, NarrowLane _,
           ReinterpretLane _,
           WidenDecimal _, VarkaVectorIR.InterleaveDecimal _, CanonicalFloat _, CanonicalBits _,
-          HashStep _, VarkaVectorIR.WordConst _, VarkaVectorIR.WideMul _,
+          HashStep _, VarkaLeafNodes.WordConst _, VarkaVectorIR.WideMul _,
           VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _ ->
           throw new IllegalArgumentException("no guard spec for " + reason + " on " + node);
     };

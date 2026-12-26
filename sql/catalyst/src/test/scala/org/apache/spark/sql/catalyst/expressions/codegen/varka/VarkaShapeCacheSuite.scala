@@ -42,8 +42,8 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
   /** Total budget (ms) for GC-retry loops; generous to stay robust on loaded JVMs. */
   private val gcTimeoutMs = 10000L
 
-  private def columnRef = new VarkaVectorIR.ColumnRef(0)
-  private def literal = new VarkaVectorIR.LiteralSlot(0)
+  private def columnRef = new VarkaLeafNodes.ColumnRef(0)
+  private def literal = new VarkaLeafNodes.LiteralSlot(0)
 
   /** An alternating add/sub chain whose op pattern is the bit pattern of `bits`. */
   private def chain(bits: Int, depth: Int): VarkaVectorIR = {

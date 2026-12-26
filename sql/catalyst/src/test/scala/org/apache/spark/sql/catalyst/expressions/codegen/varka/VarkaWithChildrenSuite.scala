@@ -23,6 +23,8 @@ import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
   BoolOutput, CondValue}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar._
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
+  ColumnRef, DecimalColumn, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 
 /**

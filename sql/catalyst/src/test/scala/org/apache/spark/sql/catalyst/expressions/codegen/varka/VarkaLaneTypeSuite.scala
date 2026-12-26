@@ -27,6 +27,8 @@ import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
   BoolOutput, CondValue, Greatest, IfElse, Least}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
+  ColumnRef, DecimalColumn, DecimalWord, LiteralSlot, WordConst}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 import org.apache.spark.sql.varka.vector.VarkaVectorSupport
 
@@ -75,7 +77,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     new CondIf(new BoolColumn(0), new BoolColumn(1), new BoolColumn(2)),
     new BoolNullSafeEq(new BoolColumn(0), new BoolColumn(1)),
     new CondValue(new BoolColumn(0), LaneType.INT),
-    new VarkaVectorIR.NullValue(LaneType.INT),
+    new VarkaLeafNodes.NullValue(LaneType.INT),
     new BoolOutput(new BoolColumn(0)),
     new And(new IsNotNull(intCol), new IsNotNull(intCol)),
     new Or(new IsNotNull(intCol), new IsNotNull(intCol)),
@@ -136,7 +138,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       classOf[TableLookup] +
       classOf[RoundToIntegral] + classOf[RoundToScale] +
       classOf[CanonicalFloat] +
-      classOf[DecimalColumn] + classOf[DecimalWord] + classOf[VarkaVectorIR.DecimalPair] +
+      classOf[DecimalColumn] + classOf[DecimalWord] + classOf[VarkaLeafNodes.DecimalPair] +
       classOf[WidenDecimal] +
       classOf[VarkaVectorIR.InterleaveDecimal] + classOf[ConvertLane] + classOf[ReinterpretLane] +
       classOf[WideMul] + classOf[WordConst] + classOf[ScaleDown] +
@@ -241,7 +243,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     val calendarNodes = everyIntNode
       .filterNot(n => n.isInstanceOf[ColumnRef] || n.isInstanceOf[LiteralSlot] ||
         n.isInstanceOf[BoolColumn] || n.isInstanceOf[CondConst] ||
-        n.isInstanceOf[VarkaVectorIR.NullValue])
+        n.isInstanceOf[VarkaLeafNodes.NullValue])
       .filterNot(n => derivesItsLane.contains(n.getClass))
       // The narrowing is INT by construction too, but over a long child rather than over epoch
       // days; what it refuses is an int child, which the narrowing test below pins.
@@ -334,10 +336,10 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       assert(!a.isWiderThan(b), s"$a is wider than $b")
     }
     assert(LONG.isWiderThan(INT) && INT.isWiderThan(SHORT) && SHORT.isWiderThan(BYTE))
-    val col = new VarkaVectorIR.ColumnRef(0, INT)
+    val col = new VarkaLeafNodes.ColumnRef(0, INT)
     intercept[Exception](new VarkaVectorIR.WidenLane(col, DOUBLE))
     intercept[Exception](
-      new VarkaVectorIR.NarrowLane(new VarkaVectorIR.ColumnRef(0, DOUBLE), INT))
+      new VarkaVectorIR.NarrowLane(new VarkaLeafNodes.ColumnRef(0, DOUBLE), INT))
     for (lane <- Seq(Lane.FLOAT, Lane.DOUBLE)) {
       val e = intercept[Exception](lane.integral())
       assert(e.getMessage.contains("floating"), e.getMessage)
@@ -490,7 +492,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "BoolNullSafeEq" => new BoolNullSafeEq(new BoolColumn(0, lane),
           new BoolColumn(1, lane))
         case "CondValue" => new CondValue(new BoolColumn(0, lane), lane)
-        case "NullValue" => new VarkaVectorIR.NullValue(lane)
+        case "NullValue" => new VarkaLeafNodes.NullValue(lane)
         case "BoolOutput" => new BoolOutput(new BoolColumn(0, lane))
         case "And" => new And(new IsNotNull(c), new IsNotNull(c1))
         case "Or" => new Or(new IsNotNull(c), new IsNotNull(c1))

@@ -81,8 +81,8 @@ import org.apache.spark.sql.types.DataTypes;
 @VarkaSuite(ownJvm = true)
 public final class VarkaEmitterRoundingSuite {
 
-  private static final VarkaVectorIR.ColumnRef X =
-      new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE);
+  private static final VarkaLeafNodes.ColumnRef X =
+      new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE);
 
   private static final VarkaVectorIR RINT =
       new VarkaVectorIR.RoundToIntegral(VarkaVectorIR.RoundMode.RINT, X);
@@ -336,7 +336,7 @@ public final class VarkaEmitterRoundingSuite {
   @DisplayName("a rounding takes a double child only")
   void rejectsAnIntegralChild() {
     assertThrows(IllegalArgumentException.class, () -> new VarkaVectorIR.RoundToIntegral(
-        VarkaVectorIR.RoundMode.RINT, new VarkaVectorIR.ColumnRef(0)));
+        VarkaVectorIR.RoundMode.RINT, new VarkaLeafNodes.ColumnRef(0)));
   }
 
   /** The construction of {@code VarkaRoundingLowering} at {@code float}'s precision. */

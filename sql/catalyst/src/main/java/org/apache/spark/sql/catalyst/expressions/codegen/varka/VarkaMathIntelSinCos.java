@@ -74,6 +74,7 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathP
 
 import java.util.function.DoubleUnaryOperator;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.WordConst;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
@@ -86,7 +87,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Nar
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Or;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WordConst;
 
 /**
  * Intel's {@code sin} and {@code cos} for x86_64 (VARKA-774), from {@code s_sin.S} and

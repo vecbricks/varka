@@ -45,6 +45,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowGroupStore;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalWord;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Validity;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddMonths;
@@ -57,7 +61,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Boo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CanonicalBits;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CanonicalFloat;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondConst;
@@ -70,8 +73,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Day
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfWeek;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfWeekIso;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfYear;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.HashStep;
@@ -81,7 +82,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LastDay;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
@@ -378,7 +378,8 @@ final class Slots {
    * Per {@link DecimalColumn}: the two vectors of sixteen-byte slots a lane group loads, each
    * holding half the group's rows as low and high words, parked because both shuffles read both.
    * The low words the shuffle takes are parked in {@link #guardTmp}. Per 128-bit column, keyed
-   * by its {@link VarkaVectorIR.DecimalPair}: the same two vectors, then the low and the high words
+   * by its {@link VarkaLeafNodes.DecimalPair}: the same two vectors, then the low and the high
+   * words
    * the two shuffles take, which the check and every visit of either word read. On the int lane
    * the entry is instead the four long vectors of slots a group of int rows loads, then the low
    * words of its two halves, which are parked here and not in {@code guardTmp}.
@@ -550,12 +551,12 @@ final class Slots {
   final Set<VarkaVectorIR> emittedUnshared = new HashSet<>();
 
   /**
-   * The 128-bit decimal columns, by their {@link VarkaVectorIR.DecimalPair}, whose slots the body
+   * The 128-bit decimal columns, by their {@link VarkaLeafNodes.DecimalPair}, whose slots the body
    * being emitted has loaded and checked: the first visit of either word loads and parks both,
    * and every later one reads its parked word. Cleared with {@link #emittedUnshared}, at the
    * start of each body, so a group split by the budget loads its own.
    */
-  final Set<VarkaVectorIR.DecimalPair> pairLoaded = new HashSet<>();
+  final Set<VarkaLeafNodes.DecimalPair> pairLoaded = new HashSet<>();
 
   Slots(int numInputs, int numOutputs) {
     srcSeg = new int[numInputs];
@@ -838,7 +839,7 @@ final class Slots {
     Map<VarkaVectorIR.LaneType, java.util.BitSet> usedOtherLiterals = new HashMap<>();
     if (usedLiterals != null) {
       for (VarkaVectorIR node : body) {
-        if (node instanceof VarkaVectorIR.LiteralSlot l) {
+        if (node instanceof VarkaLeafNodes.LiteralSlot l) {
           // By the lane the literal is emitted at: a narrow literal of a 32-bit kernel is the
           // int drive's, widened as its column is.
           Lane at = analysis.laneOf(l);
@@ -1095,8 +1096,8 @@ final class Slots {
           // `cse`: the words are one network by construction (Analysis.sharedWords).
           if ((cse || analysis.sharedWords.contains(node))
               && bodyUses.getOrDefault(node, 0) > 1 && !(node instanceof LiteralSlot)
-              && !(node instanceof VarkaVectorIR.WordConst)
-              && !(node instanceof VarkaVectorIR.NullValue) && !(node instanceof DecimalWord)) {
+              && !(node instanceof VarkaLeafNodes.WordConst)
+              && !(node instanceof VarkaLeafNodes.NullValue) && !(node instanceof DecimalWord)) {
             s.sharedSlot.put(node, slot++);
           }
           // A floating pick reads each operand twice, so it parks both in either body, where an
@@ -1871,11 +1872,11 @@ final class Slots {
         case ColumnRef c -> { }
         case DecimalColumn c -> { }
         case DecimalWord c -> { }
-        case VarkaVectorIR.DecimalPair c -> { }
+        case VarkaLeafNodes.DecimalPair c -> { }
         case LiteralSlot l -> { }
-        case VarkaVectorIR.WordConst l -> { }
+        case VarkaLeafNodes.WordConst l -> { }
         // Writes its all-clear word itself and reads none.
-        case VarkaVectorIR.NullValue x -> { }
+        case VarkaLeafNodes.NullValue x -> { }
         case AddDays x -> { }
         case SubDays x -> { }
         case DateDiff x -> { }

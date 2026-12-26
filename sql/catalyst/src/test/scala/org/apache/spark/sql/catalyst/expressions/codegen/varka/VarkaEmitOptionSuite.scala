@@ -172,14 +172,14 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(table.filter(o => VarkaEmitOption.readOnlyBy(o).isPresent)
       .map(o => o.name -> VarkaEmitOption.readOnlyBy(o).get) ===
       Seq(
-        "decimalAbsLanewise" -> classOf[VarkaVectorIR.DecimalColumn],
+        "decimalAbsLanewise" -> classOf[VarkaLeafNodes.DecimalColumn],
         "decimalStore" -> classOf[VarkaVectorIR.WidenDecimal],
         "wideConversionForm" -> classOf[VarkaVectorIR.ConvertLane],
         "roundToOddByShifts" -> classOf[VarkaVectorIR.ConvertLane],
         "narrowConversionForm" -> classOf[VarkaVectorIR.ConvertLane],
-        "decimalLoad" -> classOf[VarkaVectorIR.DecimalColumn],
-        "decimalCheckShuffleFree" -> classOf[VarkaVectorIR.DecimalColumn],
-        "decimalIntLane" -> classOf[VarkaVectorIR.DecimalColumn],
+        "decimalLoad" -> classOf[VarkaLeafNodes.DecimalColumn],
+        "decimalCheckShuffleFree" -> classOf[VarkaLeafNodes.DecimalColumn],
+        "decimalIntLane" -> classOf[VarkaLeafNodes.DecimalColumn],
         "mathPortSinh" -> classOf[VarkaVectorIR.MathUnary],
         "mathPortCosh" -> classOf[VarkaVectorIR.MathUnary],
         "mathPortTanh" -> classOf[VarkaVectorIR.MathUnary],

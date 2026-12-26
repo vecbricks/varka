@@ -24,6 +24,7 @@ import scala.jdk.CollectionConverters._
 
 import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaLoopEmitter, VarkaVectorIR}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 
 /**
@@ -52,8 +53,8 @@ class VarkaGeneratedClassLoaderSuite extends SparkFunSuite with VarkaTestWatchdo
   private def generatedClass(name: String): Array[Byte] = {
     VarkaLoopEmitter.emit(name,
       java.util.List.of[VarkaVectorIR](
-        new VarkaVectorIR.AddDays(new VarkaVectorIR.ColumnRef(0),
-          new VarkaVectorIR.LiteralSlot(0))),
+        new VarkaVectorIR.AddDays(new VarkaLeafNodes.ColumnRef(0),
+          new VarkaLeafNodes.LiteralSlot(0))),
       1, 1)
   }
 

@@ -186,7 +186,7 @@ public final class VarkaKernelPlan {
         narrowMixed |= !VarkaVectorIR.narrowValuesIn(root).isEmpty();
       }
       for (VarkaVectorIR node : nodes) {
-        narrowMixed |= node.laneType().isNarrow() && !(node instanceof VarkaVectorIR.ColumnRef)
+        narrowMixed |= node.laneType().isNarrow() && !(node instanceof VarkaLeafNodes.ColumnRef)
             && !storeNarrowings.contains(node);
       }
       // A narrowing to a narrow type at its store makes the kernel convert between lanes only
@@ -741,7 +741,7 @@ public final class VarkaKernelPlan {
   private static boolean readsColumnWord(VarkaVectorIR n) {
     VarkaVectorIR child = n instanceof VarkaVectorIR.IsNotNull known ? known.child()
         : ((VarkaVectorIR.IsNull) n).child();
-    return VarkaVectorIR.unwidened(child) instanceof VarkaVectorIR.ColumnRef;
+    return VarkaVectorIR.unwidened(child) instanceof VarkaLeafNodes.ColumnRef;
   }
 
   /**
@@ -776,7 +776,7 @@ public final class VarkaKernelPlan {
       if (!seen.add(node)) {
         continue;
       }
-      if (node.laneType().isNarrow() && !(node instanceof VarkaVectorIR.ColumnRef)) {
+      if (node.laneType().isNarrow() && !(node instanceof VarkaLeafNodes.ColumnRef)) {
         return false;
       }
       if (node instanceof VarkaVectorIR.IsNotNull n
@@ -962,7 +962,7 @@ public final class VarkaKernelPlan {
   /** {@code node}'s {@link LongNarrowRole}, read as if {@code node} were narrow-typed. */
   static LongNarrowRole longNarrowRole(VarkaVectorIR node) {
     return switch (node) {
-      case VarkaVectorIR.ColumnRef c -> LongNarrowRole.COLUMN;
+      case VarkaLeafNodes.ColumnRef c -> LongNarrowRole.COLUMN;
       case NarrowLane n -> !n.target().isNarrow() ? LongNarrowRole.NONE
           : switch (n.child().laneType()) {
             case INT, LONG -> LongNarrowRole.NARROWING;
@@ -980,9 +980,9 @@ public final class VarkaKernelPlan {
       case VarkaVectorIR.IsNotNull _, VarkaVectorIR.IsNull _, VarkaVectorIR.InRanges _,
           VarkaVectorIR.BoolColumn _,
           VarkaVectorIR.CondConst _, VarkaVectorIR.BoolCompare _, VarkaVectorIR.CondIf _,
-          VarkaVectorIR.BoolNullSafeEq _, VarkaVectorIR.Chrono _, VarkaVectorIR.DecimalColumn _,
-          VarkaVectorIR.DecimalWord _, VarkaVectorIR.DecimalPair _,
-          VarkaVectorIR.LiteralSlot _, VarkaVectorIR.GuardedDay _, VarkaVectorIR.GuardedRange _,
+          VarkaVectorIR.BoolNullSafeEq _, VarkaVectorIR.Chrono _, VarkaLeafNodes.DecimalColumn _,
+          VarkaLeafNodes.DecimalWord _, VarkaLeafNodes.DecimalPair _,
+          VarkaLeafNodes.LiteralSlot _, VarkaVectorIR.GuardedDay _, VarkaVectorIR.GuardedRange _,
           WidenLane _, VarkaVectorIR.AddDays _, VarkaVectorIR.SubDays _,
           VarkaVectorIR.DateDiff _, IntArith _, VarkaVectorIR.IntNeg _,
           VarkaVectorIR.ConstDivide _, VarkaVectorIR.BoundedDivide _, VarkaVectorIR.BitOp _,
@@ -992,12 +992,12 @@ public final class VarkaKernelPlan {
           VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
           VarkaVectorIR.CanonicalFloat _, VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _,
           VarkaVectorIR.WideMul _, VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _,
-          VarkaVectorIR.WordConst _,
+          VarkaLeafNodes.WordConst _,
           VarkaChoiceNodes.IfElse _,
           VarkaChoiceNodes.CondValue _, VarkaChoiceNodes.Greatest _, VarkaChoiceNodes.Least _,
           VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _, VarkaVectorIR.DayOfWeekIso _,
           VarkaVectorIR.NextDay _, VarkaVectorIR.ThursdayOf _, VarkaVectorIR.AddMonths _,
-          VarkaVectorIR.MakeDate _, VarkaVectorIR.WidenDecimal _, VarkaVectorIR.NullValue _,
+          VarkaVectorIR.MakeDate _, VarkaVectorIR.WidenDecimal _, VarkaLeafNodes.NullValue _,
           VarkaVectorIR.InterleaveDecimal _, ConvertLane _,
           ReinterpretLane _ ->
           LongNarrowRole.NONE;

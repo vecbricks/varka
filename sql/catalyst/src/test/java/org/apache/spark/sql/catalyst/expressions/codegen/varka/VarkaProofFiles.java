@@ -1819,11 +1819,11 @@ final class VarkaProofFiles {
   private static List<String> analysisPins() {
     int[] lits = {10, -3, 7};
     IntUnaryOperator table = i -> lits[i];
-    var c0 = new VarkaVectorIR.ColumnRef(0);
-    var c1 = new VarkaVectorIR.ColumnRef(1);
-    var slot0 = new VarkaVectorIR.LiteralSlot(0);
-    var slot1 = new VarkaVectorIR.LiteralSlot(1);
-    var slot2 = new VarkaVectorIR.LiteralSlot(2);
+    var c0 = new VarkaLeafNodes.ColumnRef(0);
+    var c1 = new VarkaLeafNodes.ColumnRef(1);
+    var slot0 = new VarkaLeafNodes.LiteralSlot(0);
+    var slot1 = new VarkaLeafNodes.LiteralSlot(1);
+    var slot2 = new VarkaLeafNodes.LiteralSlot(2);
     var eqs = new ArrayList<String>();
     Range contract = day(c0, table);
     String c = ends(contract);
@@ -2125,7 +2125,7 @@ final class VarkaProofFiles {
    * reads it: the bound of a day's quotient by {@code d}.
    */
   private static long quotientBound(long day, long d) {
-    var dividend = new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.LONG);
+    var dividend = new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.LONG);
     return new VarkaVectorIR.ConstDivide(dividend, d, day).quotientBound();
   }
 
@@ -4933,7 +4933,7 @@ final class VarkaProofFiles {
   /**
    * {@code decimal_slot.smt2}: the digit check of a {@code DecimalColumn}'s load, one unsigned
    * compare, condemns exactly the low words outside {@code [-B, B]} with {@code B = 10^p - 1},
-   * the leaf's {@link VarkaVectorIR.DecimalColumn#bound}, at every precision the leaf admits; a
+   * the leaf's {@link VarkaLeafNodes.DecimalColumn#bound}, at every precision the leaf admits; a
    * comparand one off either way is refuted. The identity needs no more of the bound than that
    * it is a non-negative long, which the last check shows over a symbolic bound.
    */
@@ -4964,8 +4964,8 @@ final class VarkaProofFiles {
           (bvugt (bvadd lo b) c))
         """);
     String lo = "(declare-const lo (_ BitVec 64))";
-    for (int p = 1; p <= VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION; p++) {
-      long b = new VarkaVectorIR.DecimalColumn(0, VarkaVectorIR.LaneType.LONG, p).bound();
+    for (int p = 1; p <= VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION; p++) {
+      long b = new VarkaLeafNodes.DecimalColumn(0, VarkaVectorIR.LaneType.LONG, p).bound();
       for (long off : new long[] {0, -1, 1}) {
         String what = off == 0
             ? "precision " + p + ": (lo + " + b + ") UGT " + 2 * b + " is lo outside [-" + b
@@ -4991,7 +4991,7 @@ final class VarkaProofFiles {
   /**
    * {@code decimal64.smt2}: the lemmas the long lane's decimal forms rest on, over integers, every
    * multiplier a constant rendered from Spark's {@code Decimal.POW_10} up to
-   * {@link VarkaVectorIR.DecimalColumn#MAX_LONG_PRECISION}. The rescale by {@code 10^k} of a value
+   * {@link VarkaLeafNodes.DecimalColumn#MAX_LONG_PRECISION}. The rescale by {@code 10^k} of a value
    * within {@code p} digits does not wrap and stays within {@code p + k} digits wherever
    * {@code p + k <= 18}, and at {@code p + k = 19} the file says per pair whether it can wrap; a
    * comparison of the rescaled long is the comparison of the two rationals; and within 18 digits
@@ -4999,7 +4999,7 @@ final class VarkaProofFiles {
    * linear; {@link #decimal64Arithmetic}'s product bound multiplies two unknowns.
    */
   static String decimal64() {
-    int max = VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION;
+    int max = VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION;
     long[] pow = org.apache.spark.sql.types.Decimal.POW_10();
     var out = new StringBuilder(LICENSE);
     out.append("""
@@ -5274,7 +5274,7 @@ final class VarkaProofFiles {
         + "values", "unsat", nullSafe);
     List<String> u = List.of("(declare-const uh Int)", "(declare-const ul Int)",
         "(assert (and (w.hi uh) (w.lo ul)))");
-    for (int p = VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION + 1;
+    for (int p = VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION + 1;
         p <= org.apache.spark.sql.types.DecimalType.MAX_PRECISION(); p++) {
       DecimalWords b = DecimalWords.bound(p);
       BigInteger bound = b.value();
@@ -6306,7 +6306,7 @@ final class VarkaProofFiles {
       check(out, f[0] + " over the words, the carry an unsigned compare, is the value's modulo "
           + "2^128", "unsat", ring);
     }
-    for (int p = VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION + 1;
+    for (int p = VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION + 1;
         p <= org.apache.spark.sql.types.DecimalType.MAX_PRECISION(); p++) {
       String operand = lit(BigInteger.TEN.pow(p - 1).subtract(BigInteger.ONE));
       String wider = lit(BigInteger.TEN.pow(p).subtract(BigInteger.ONE));

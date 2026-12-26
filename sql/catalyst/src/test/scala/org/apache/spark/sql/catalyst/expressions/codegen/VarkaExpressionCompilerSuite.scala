@@ -32,18 +32,21 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaChrono, Var
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaFamily, VarkaHostIsa, VarkaKernelPlan, VarkaKernelWarmup, VarkaShapeKey}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
   BoolOutput, Greatest => IRGreatest, IfElse, Least => IRLeast}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
+  ColumnRef, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.isStage
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{
-  AddDays, AddMonths => IRAddMonths, And => IRAnd, BoolCompare, CanonicalFloat, ColumnRef,
-  Compare, CompareOp, ConstDivide, ConvertLane, DateDiff => IRDateDiff,
-  DayOfMonth => IRDayOfMonth, DayOfWeek => IRDayOfWeek, DayOfWeekIso, DayOfYear => IRDayOfYear,
-  GuardedRange, IntArith, IntNeg, IntOp, IsNotNull => IRIsNotNull, LaneType,
-  LastDay => IRLastDay, LiteralSlot, MakeDate => IRMakeDate, Month => IRMonth, NarrowLane,
-  NextDay => IRNextDay, Not => IRNot, NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow,
-  Quarter => IRQuarter, RoundMode, RoundToIntegral, RoundToScale, ScaleMode, ScaleOut, SubDays,
-  ThursdayOf, TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, TruncLevel,
+  AddDays, AddMonths => IRAddMonths, And => IRAnd, BoolCompare, CanonicalFloat, Compare,
+  CompareOp, ConstDivide, ConvertLane, DateDiff => IRDateDiff, DayOfMonth => IRDayOfMonth,
+  DayOfWeek => IRDayOfWeek, DayOfWeekIso, DayOfYear => IRDayOfYear, GuardedRange, IntArith,
+  IntNeg, IntOp, IsNotNull => IRIsNotNull, LaneType, LastDay => IRLastDay,
+  MakeDate => IRMakeDate, Month => IRMonth, NarrowLane, NextDay => IRNextDay, Not => IRNot,
+  NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow, Quarter => IRQuarter, RoundMode,
+  RoundToIntegral, RoundToScale, ScaleMode, ScaleOut, SubDays, ThursdayOf,
+  TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, TruncLevel,
   WeekDay => IRWeekDay, WeekOfYear => IRWeekOfYear, WidenLane, Year => IRYear}
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke
 import org.apache.spark.sql.catalyst.optimizer.{ConstantFolding, NormalizeNaNAndZero, ReplaceExpressions, UnwrapCastInBinaryComparison}
@@ -165,7 +168,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       Seq(out(CaseWhen(Seq(LessThan(d, d2) -> DateAdd(d, Literal(1))), None))),
       childOutput).get.outputs.asScala.toSeq === Seq(new IfElse(
         new Compare(CompareOp.LT, c0, c1), new AddDays(c0, new LiteralSlot(0)),
-        new VarkaVectorIR.NullValue(LaneType.INT))))
+        new VarkaLeafNodes.NullValue(LaneType.INT))))
   }
 
   test("n-ary greatest left-folds; connectives, NOT and date literals compile") {
@@ -2489,7 +2492,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
         out(Greatest(Seq(i, Literal(7))))), childOutput).get
     val (c0, c1, c2) = (new ColumnRef(0), new ColumnRef(1), new ColumnRef(2))
     val cmp = new Compare(CompareOp.LT, c0, c1)
-    val nullInt = new VarkaVectorIR.NullValue(LaneType.INT)
+    val nullInt = new VarkaLeafNodes.NullValue(LaneType.INT)
     assert(compiled.outputs.asScala.toSeq === Seq(new IfElse(cmp, c0, nullInt),
       new IfElse(cmp, c2, nullInt), new IRGreatest(c2, new LiteralSlot(0))))
     // A NULL operand of greatest or least is the null leaf too, which the pick skips as it skips

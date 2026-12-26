@@ -67,10 +67,11 @@ import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypeId;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
@@ -292,7 +293,7 @@ final class VarkaConditionCompiler {
   }
 
   /**
-   * The null of {@code e}'s type as a value ({@link VarkaVectorIR.NullValue}): the missing ELSE
+   * The null of {@code e}'s type as a value ({@link VarkaLeafNodes.NullValue}): the missing ELSE
    * of a {@code CASE WHEN}, or a {@code NULL} literal at a choice's position. It exists for the
    * types the narrow, int, long and floating lanes carry as plain values, and a TIMESTAMP_NTZ on
    * the long lane; every other type declines with its name.
@@ -321,7 +322,7 @@ final class VarkaConditionCompiler {
       return sink.decline("no null leaf for type " + t.simpleString()
           + (e instanceof CaseWhen ? ", the missing ELSE of a CASE WHEN" : ""), e);
     }
-    return Optional.of(new VarkaVectorIR.NullValue(lane.get()));
+    return Optional.of(new VarkaLeafNodes.NullValue(lane.get()));
   }
 
   /**
@@ -1108,7 +1109,7 @@ final class VarkaConditionCompiler {
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
-    if (type.precision() > VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION) {
+    if (type.precision() > VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION) {
       return compileWideDecimalIn(value, type, info, whole, inputs, literals, sink);
     }
     sink.enterDecimal();
@@ -1165,7 +1166,7 @@ final class VarkaConditionCompiler {
         VarkaDecimalCompiler.wideUnscaledAt(d, type).ifPresent(values::add);
         if (values.size() > MAX_WIDE_IN) {
           sink.note("IN list longer than the fused cap of " + MAX_WIDE_IN + " for a decimal "
-              + "wider than " + VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION + " digits",
+              + "wider than " + VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION + " digits",
               whole);
           return Optional.empty();
         }

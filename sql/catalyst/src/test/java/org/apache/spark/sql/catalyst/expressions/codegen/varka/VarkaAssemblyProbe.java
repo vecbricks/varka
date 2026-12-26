@@ -183,9 +183,9 @@ public final class VarkaAssemblyProbe {
           "emittedCompare",
           List.of(new VarkaChoiceNodes.IfElse(
               new VarkaVectorIR.Compare(
-                  VarkaVectorIR.CompareOp.GT, COLUMN_0, new VarkaVectorIR.LiteralSlot(0)),
+                  VarkaVectorIR.CompareOp.GT, COLUMN_0, new VarkaLeafNodes.LiteralSlot(0)),
               COLUMN_0,
-              new VarkaVectorIR.LiteralSlot(0))),
+              new VarkaLeafNodes.LiteralSlot(0))),
           1, 1);
       default -> {
         System.err.println("unknown case: " + name);
@@ -306,7 +306,7 @@ public final class VarkaAssemblyProbe {
 
   // --- The kernels and the emitted loops --------------------------------------------------------
 
-  private static final VarkaVectorIR COLUMN_0 = new VarkaVectorIR.ColumnRef(0);
+  private static final VarkaVectorIR COLUMN_0 = new VarkaLeafNodes.ColumnRef(0);
 
   /**
    * The prefix every emitted case's class name carries. Production names a generated class

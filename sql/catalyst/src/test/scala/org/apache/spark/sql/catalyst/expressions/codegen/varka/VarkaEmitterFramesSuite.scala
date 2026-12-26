@@ -22,6 +22,8 @@ import scala.jdk.CollectionConverters._
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{Greatest, IfElse}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar.{drawShape,
   shapeRandom, FUZZ_SEED}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
+  ColumnRef, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.isGroupMethod
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._

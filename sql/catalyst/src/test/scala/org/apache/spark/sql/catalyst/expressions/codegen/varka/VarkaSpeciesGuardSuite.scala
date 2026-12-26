@@ -20,7 +20,8 @@ import scala.jdk.CollectionConverters._
 
 import jdk.incubator.vector.{IntVector, LongVector}
 
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{ColumnRef, LiteralSlot}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
+  ColumnRef, LiteralSlot}
 
 /**
  * [[VarkaSpeciesGuard]] sees a second species in a kernel's bytes, and only there (VARKA-246).

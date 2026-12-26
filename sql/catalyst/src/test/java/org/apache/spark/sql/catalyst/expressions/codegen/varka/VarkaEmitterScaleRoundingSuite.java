@@ -223,10 +223,10 @@ public final class VarkaEmitterScaleRoundingSuite {
   @Test
   @DisplayName("a rounding to a scale takes a double child and a scale from 0 to 22 only")
   void rejectsAnIntegralChildAndAScaleOutOfRange() {
-    var doubleChild = new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE);
+    var doubleChild = new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE);
     assertThrows(IllegalArgumentException.class, () -> new VarkaVectorIR.RoundToScale(
         VarkaVectorIR.ScaleMode.HALF_UP, 2,
-        new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.INT),
+        new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.INT),
         VarkaVectorIR.ScaleOut.DOUBLE));
     for (int scale : new int[] {-1, VarkaVectorIR.RoundToScale.MAX_SCALE + 1}) {
       assertThrows(IllegalArgumentException.class, () -> new VarkaVectorIR.RoundToScale(

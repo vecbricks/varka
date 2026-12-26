@@ -90,8 +90,8 @@ public final class VarkaKernelWarmupProbe {
    * groups whose loop methods compile one after the other, so a verdict has to wait for both.
    */
   public static VarkaShapeKey shape() {
-    var d = new VarkaVectorIR.ColumnRef(0);
-    var k = new VarkaVectorIR.LiteralSlot(0);
+    var d = new VarkaLeafNodes.ColumnRef(0);
+    var k = new VarkaLeafNodes.LiteralSlot(0);
     List<VarkaVectorIR> roots = List.of(new VarkaVectorIR.AddMonths(d, k),
         new VarkaVectorIR.LastDay(d), new VarkaVectorIR.AddDays(d, k));
     return new VarkaShapeKey(roots, 1, 1, VarkaMatrixRuns.BASE, true);
@@ -105,10 +105,10 @@ public final class VarkaKernelWarmupProbe {
    * width whose warm-up the milestone 7 close found released on every machine (VARKA-389).
    */
   public static VarkaShapeKey wideShape() {
-    var d = new VarkaVectorIR.ColumnRef(0);
+    var d = new VarkaLeafNodes.ColumnRef(0);
     var roots = new java.util.ArrayList<VarkaVectorIR>();
     for (int i = 0; i < WIDE_OUTPUTS; i++) {
-      var k = new VarkaVectorIR.LiteralSlot(i);
+      var k = new VarkaLeafNodes.LiteralSlot(i);
       roots.add(new VarkaChoiceNodes.Greatest(
           new VarkaChoiceNodes.Greatest(new VarkaVectorIR.AddMonths(d, k),
               new VarkaVectorIR.AddDays(d, k)),
@@ -136,8 +136,8 @@ public final class VarkaKernelWarmupProbe {
    * with one input and one literal slot and {@link #laterOutputs} outputs.
    */
   static VarkaShapeKey laterShape(int i) {
-    var d = new VarkaVectorIR.ColumnRef(0);
-    var k = new VarkaVectorIR.LiteralSlot(0);
+    var d = new VarkaLeafNodes.ColumnRef(0);
+    var k = new VarkaLeafNodes.LiteralSlot(0);
     List<VarkaVectorIR> roots = switch (i) {
       case 0 -> List.of(new VarkaVectorIR.AddDays(d, k));
       case 1 -> List.of(new VarkaVectorIR.AddMonths(d, k));

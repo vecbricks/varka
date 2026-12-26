@@ -54,6 +54,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.And;
@@ -63,14 +66,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Com
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondConst;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NullSafeEqual;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Or;
@@ -2328,7 +2329,7 @@ final class VarkaDecimalCompiler {
           .orElse("a decimal column the registry does not read as two long words"), br);
     }
     int ordinal = inputs.intern(br.ordinal());
-    var pair = new VarkaVectorIR.DecimalPair(ordinal, type.precision());
+    var pair = new VarkaLeafNodes.DecimalPair(ordinal, type.precision());
     return Optional.of(new Pair(pair.low(), pair.high(), type));
   }
 
@@ -2347,7 +2348,7 @@ final class VarkaDecimalCompiler {
     if (value == null) {
       // The null of the long lane in each word, as nullValue() is one long's: the branch a CASE
       // without an ELSE lacks and nullif's NULL. valid() answers false for it.
-      var none = new VarkaVectorIR.NullValue(LaneType.LONG);
+      var none = new VarkaLeafNodes.NullValue(LaneType.LONG);
       return Optional.of(new Pair(none, none, type));
     }
     if (!(value instanceof Decimal d)) {
@@ -2610,7 +2611,7 @@ final class VarkaDecimalCompiler {
     return switch (e) {
       // A wide column's validity is its low word's, the test visiting the leaf for the check.
       case BoundReference br when isWide(br) -> Optional.of(new VarkaVectorIR.IsNotNull(
-          new VarkaVectorIR.DecimalPair(inputs.intern(br.ordinal()),
+          new VarkaLeafNodes.DecimalPair(inputs.intern(br.ordinal()),
               ((DecimalType) br.dataType()).precision()).low()));
       case BoundReference br -> Optional.of(new VarkaVectorIR.IsNotNull(leaf(br, inputs)));
       // A cast with no guard - a widening rescale, or one the types prove cannot overflow - is
@@ -3184,7 +3185,7 @@ final class VarkaDecimalCompiler {
    * within every precision, so the record's invariant holds; {@link #valid} answers false for it.
    */
   private static Scaled nullValue(DecimalType type) {
-    return new Scaled(new VarkaVectorIR.NullValue(LaneType.LONG), type);
+    return new Scaled(new VarkaLeafNodes.NullValue(LaneType.LONG), type);
   }
 
   /**

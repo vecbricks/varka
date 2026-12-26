@@ -37,10 +37,10 @@ import java.util.function.IntSupplier;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
@@ -481,8 +481,8 @@ public final class VarkaKernelChecks {
     while (!todo.isEmpty()) {
       VarkaVectorIR node = todo.pop();
       if (seen.add(node)) {
-        int ordinal = node instanceof VarkaVectorIR.DecimalColumn c ? c.ordinal()
-            : node instanceof VarkaVectorIR.DecimalWord w ? w.ordinal() : -1;
+        int ordinal = node instanceof VarkaLeafNodes.DecimalColumn c ? c.ordinal()
+            : node instanceof VarkaLeafNodes.DecimalWord w ? w.ordinal() : -1;
         if (ordinal >= Long.SIZE) {
           throw new IllegalArgumentException("a decimal column at ordinal " + ordinal
               + " is past the " + Long.SIZE + " this check's bit set holds");

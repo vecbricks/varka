@@ -470,7 +470,7 @@ class VarkaCoverageCompositionFuzzSuite
     val read = scala.collection.mutable.Set.empty[VarkaVectorIR]
     def reads(node: VarkaVectorIR): Unit = if (read.add(node)) {
       node match {
-        case c: VarkaVectorIR.ColumnRef => inputs += c.ordinal
+        case c: VarkaLeafNodes.ColumnRef => inputs += c.ordinal
         case _ => VarkaVectorIR.childrenOf(node).foreach(reads)
       }
     }
@@ -1620,7 +1620,7 @@ class VarkaCoverageCompositionFuzzSuite
     // c0 / (c1 - c2) at DOUBLE under ANSI. The last attempt draws no zero for c1 or c2, but where
     // c1 = c2 the divisor is still zero, which declines the batch: drawn so on every row, the
     // batch declines, and once the rows are drawn again it is answered and compared.
-    val c = (0 until 3).map(new VarkaVectorIR.ColumnRef(_, LaneType.DOUBLE))
+    val c = (0 until 3).map(new VarkaLeafNodes.ColumnRef(_, LaneType.DOUBLE))
     val roots = Seq[VarkaVectorIR](new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.DIV,
       VarkaVectorIR.Overflow.FAIL, c(0), new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.SUB,
         VarkaVectorIR.Overflow.WRAP, c(1), c(2))))
@@ -1661,7 +1661,7 @@ class VarkaCoverageCompositionFuzzSuite
     // infinity that would make c1 - c1 a NaN, so every row stays zero: each is drawn again,
     // each is reported, and the batch, which the guard declines, is the case `checkKernel`
     // counts apart from a compared kernel.
-    val c = (0 until 2).map(new VarkaVectorIR.ColumnRef(_, LaneType.DOUBLE))
+    val c = (0 until 2).map(new VarkaLeafNodes.ColumnRef(_, LaneType.DOUBLE))
     val roots = Seq[VarkaVectorIR](new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.DIV,
       VarkaVectorIR.Overflow.FAIL, c(0), new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.SUB,
         VarkaVectorIR.Overflow.WRAP, c(1), c(1))))
@@ -1688,7 +1688,7 @@ class VarkaCoverageCompositionFuzzSuite
       "reference cannot evaluate is no zero (VARKA-342)") {
     // c0 + c1 at FLOAT, 1.5f + -1.5f = +0.0f. Its bits sign-extended in the long harness's row:
     // an evaluation that added them as integers would answer -0x800000 and miss the zero.
-    val c = (0 until 2).map(new VarkaVectorIR.ColumnRef(_, LaneType.FLOAT))
+    val c = (0 until 2).map(new VarkaLeafNodes.ColumnRef(_, LaneType.FLOAT))
     val sum = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP,
       c(0), c(1))
     val row = Array(java.lang.Float.floatToRawIntBits(1.5f).toLong,
@@ -1700,7 +1700,7 @@ class VarkaCoverageCompositionFuzzSuite
     // A literal slot past the table throws no IllegalArgumentException; it is no value, not an
     // aborted case.
     val unreadable = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD,
-      VarkaVectorIR.Overflow.WRAP, c(0), new VarkaVectorIR.LiteralSlot(3, LaneType.FLOAT))
+      VarkaVectorIR.Overflow.WRAP, c(0), new VarkaLeafNodes.LiteralSlot(3, LaneType.FLOAT))
     assert(!zeroDivisor(unreadable, row, noNulls, long = true, Array.empty, Array.empty))
   }
 

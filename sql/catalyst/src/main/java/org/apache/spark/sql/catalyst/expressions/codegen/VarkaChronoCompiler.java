@@ -36,6 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.DateDiff;
 import org.apache.spark.sql.catalyst.expressions.DateFromUnixDate;
 import org.apache.spark.sql.catalyst.expressions.DateSub;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
 import org.apache.spark.sql.catalyst.expressions.DateVarkaSupport$;
 import org.apache.spark.sql.catalyst.expressions.DayOfMonth;
 import org.apache.spark.sql.catalyst.expressions.DayOfWeek;
@@ -64,6 +65,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandPosition;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
@@ -75,7 +77,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Gua
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.SubDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ThursdayOf;
@@ -711,7 +712,7 @@ final class VarkaChronoCompiler {
   }
 
   /** The bounded int column a {@code CAST(i AS INTERVAL DAY)} offset reads. */
-  private static VarkaVectorIR.ColumnRef dayIntervalColumn(
+  private static VarkaLeafNodes.ColumnRef dayIntervalColumn(
       BoundReference br, VarkaSlotTable inputs, DeclineSink sink) {
     sink.bound(br.ordinal(), -VarkaChrono.INTERVAL_DAY_LIMIT_DAYS,
         VarkaChrono.INTERVAL_DAY_LIMIT_DAYS);
@@ -1017,8 +1018,8 @@ final class VarkaChronoCompiler {
       // own interval is whatever `dayRange` already says. Listed, not defaulted, so that a new
       // IR node is a compile error here until it is classified as one that carries a day
       // interval (above) or one that does not.
-      case VarkaVectorIR.ColumnRef _, VarkaVectorIR.DecimalColumn _,
-          VarkaVectorIR.DecimalWord _, VarkaVectorIR.DecimalPair _, LiteralSlot _, GuardedDay _,
+      case VarkaLeafNodes.ColumnRef _, VarkaLeafNodes.DecimalColumn _,
+          VarkaLeafNodes.DecimalWord _, VarkaLeafNodes.DecimalPair _, LiteralSlot _, GuardedDay _,
           VarkaVectorIR.GuardedRange _,
           VarkaVectorIR.WidenLane _, VarkaVectorIR.NarrowLane _, VarkaVectorIR.ConvertLane _,
           VarkaVectorIR.ReinterpretLane _,
@@ -1032,7 +1033,7 @@ final class VarkaChronoCompiler {
           VarkaVectorIR.CondIf _, VarkaVectorIR.BoolNullSafeEq _, VarkaVectorIR.And _,
           VarkaVectorIR.Or _, VarkaVectorIR.Not _, VarkaVectorIR.IsNotNull _,
           VarkaVectorIR.IsNull _,
-          VarkaVectorIR.CrossLane _, VarkaVectorIR.NullValue _,
+          VarkaVectorIR.CrossLane _, VarkaLeafNodes.NullValue _,
           VarkaVectorIR.InRanges _, VarkaVectorIR.IntArith _, IntNeg _, VarkaVectorIR.ConstDivide _,
           VarkaVectorIR.BoundedDivide _, VarkaVectorIR.BitOp _, VarkaVectorIR.BitCount _,
           VarkaVectorIR.MathUnary _, VarkaVectorIR.Fma _, VarkaVectorIR.FloatRemainder _,
@@ -1043,7 +1044,7 @@ final class VarkaChronoCompiler {
           VarkaChoiceNodes.CondValue _, VarkaChoiceNodes.BoolOutput _,
               VarkaVectorIR.CanonicalFloat _,
           VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _, VarkaVectorIR.WideMul _,
-          VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _, VarkaVectorIR.WordConst _ ->
+          VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _, VarkaLeafNodes.WordConst _ ->
           new Rebuilt(node, false, false);
     };
     VarkaValueRange.Range range =

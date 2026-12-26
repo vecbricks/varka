@@ -841,7 +841,7 @@ public final class VarkaCompiledCheck {
       for (var g : guards.guards()) {
         if (g.reason() == Analysis.Refusal.DIVIDE_BY_ZERO
             && g.node() instanceof VarkaVectorIR.IntArith n
-            && n.right() instanceof VarkaVectorIR.ColumnRef divisor) {
+            && n.right() instanceof VarkaLeafNodes.ColumnRef divisor) {
           int col = divisor.ordinal();
           long negativeZero = divisor.lane() == LaneType.DOUBLE ? Long.MIN_VALUE
               : Integer.MIN_VALUE;

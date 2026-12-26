@@ -39,7 +39,7 @@ import org.junit.jupiter.api.function.Executable;
 
 import org.apache.spark.SparkThrowable;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.errors.QueryExecutionErrors;

@@ -39,6 +39,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalPair;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalWord;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.NullValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.WordConst;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSmtTerm.App;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSmtTerm.Flag;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSmtTerm.Num;
@@ -225,7 +232,7 @@ final class VarkaSmtNodes {
             : app(Op.DIV, u, num(VarkaSmtTerm.WORD));
         yield new Outcome(and(valid, outside(u, w.bound().value())), valid, data);
       }
-      case VarkaVectorIR.DecimalPair _ -> throw refused(node);
+      case VarkaLeafNodes.DecimalPair _ -> throw refused(node);
       case LiteralSlot l -> new Outcome(new Flag(false), new Flag(true), literal(l));
       case NullValue n -> new Outcome(new Flag(false), new Flag(false), num(0));
       case BoolColumn b -> {

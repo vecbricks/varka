@@ -61,7 +61,7 @@ public final class VarkaDecimalCastProofFile {
   }
 
   /** The widest precision on the long lane. */
-  private static final int MAX = VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION;
+  private static final int MAX = VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION;
 
   /** The exclusive bound on a long-lane constant division's dividend magnitude. */
   private static final long BOUND = VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND;

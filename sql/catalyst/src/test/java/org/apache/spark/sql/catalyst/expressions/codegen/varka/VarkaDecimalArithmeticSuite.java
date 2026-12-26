@@ -56,8 +56,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaPredicate;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaConjunctSpec;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.internal.SQLConf$;
 import org.apache.spark.sql.types.Decimal;
@@ -77,7 +77,7 @@ import org.apache.spark.sql.util.ArrowUtils;
 @VarkaSuite
 public final class VarkaDecimalArithmeticSuite {
 
-  private static final int MAX = VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION;
+  private static final int MAX = VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION;
 
   /** One operator: its SQL, Spark's node over two operands, and its exact result. */
   private enum Op {
@@ -246,7 +246,7 @@ public final class VarkaDecimalArithmeticSuite {
 
   /** The digits of an unscaled operand as the IR builds it, or -1 for a form it does not. */
   private static int digits(VarkaVectorIR node, List<Long> literals) {
-    if (node instanceof VarkaVectorIR.DecimalColumn c) {
+    if (node instanceof VarkaLeafNodes.DecimalColumn c) {
       return c.precision();
     }
     if (node instanceof VarkaVectorIR.IntArith a && a.op() == VarkaVectorIR.IntOp.MUL

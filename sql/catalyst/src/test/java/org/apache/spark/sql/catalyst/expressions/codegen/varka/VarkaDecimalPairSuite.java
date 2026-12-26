@@ -833,8 +833,8 @@ public final class VarkaDecimalPairSuite {
     var wide = new DecimalType(38, 2);
     assertTrue(VarkaTypes.decimalOutputDeclineReason(wide).isEmpty());
     VarkaVectorIR root = new VarkaVectorIR.InterleaveDecimal(
-        new VarkaVectorIR.DecimalWord(0, VarkaVectorIR.Word.LOW, 38),
-        new VarkaVectorIR.DecimalWord(0, VarkaVectorIR.Word.HIGH, 38));
+        new VarkaLeafNodes.DecimalWord(0, VarkaVectorIR.Word.LOW, 38),
+        new VarkaLeafNodes.DecimalWord(0, VarkaVectorIR.Word.HIGH, 38));
     assertEquals("(idec decw:0:lo:p38 decw:0:hi:p38)", VarkaVectorIR.canonical(root));
   }
 

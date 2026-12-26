@@ -28,6 +28,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
@@ -229,7 +232,7 @@ public final class VarkaCanonicalIr {
         Cond c = cond();
         yield new CondValue(c, c.laneType());
       }
-      case "null" -> new VarkaVectorIR.NullValue(lane(parts));
+      case "null" -> new VarkaLeafNodes.NullValue(lane(parts));
       case "bool-out" -> new BoolOutput(cond());
       case "condConst" -> condConst(parts);
       case "boolCmp" -> new BoolCompare(CompareOp.valueOf(parts[1]), cond(), cond());
@@ -382,7 +385,7 @@ public final class VarkaCanonicalIr {
         throw new IllegalArgumentException("not a decimal pair: '" + token + "'");
       }
       // The record refuses a precision outside 19 to 38.
-      return new VarkaVectorIR.DecimalPair(Integer.parseInt(parts[1]),
+      return new VarkaLeafNodes.DecimalPair(Integer.parseInt(parts[1]),
           Integer.parseInt(parts[2].substring(1)));
     }
     if (parts[0].equals("decw")) {
@@ -391,7 +394,7 @@ public final class VarkaCanonicalIr {
         throw new IllegalArgumentException("not a decimal word leaf: '" + token + "'");
       }
       // The record refuses a precision outside 19 to 38.
-      return new VarkaVectorIR.DecimalWord(Integer.parseInt(parts[1]),
+      return new VarkaLeafNodes.DecimalWord(Integer.parseInt(parts[1]),
           parts[2].equals("lo") ? VarkaVectorIR.Word.LOW : VarkaVectorIR.Word.HIGH,
           Integer.parseInt(parts[3].substring(1)));
     }
@@ -400,7 +403,7 @@ public final class VarkaCanonicalIr {
         throw new IllegalArgumentException("not a word constant: '" + token + "'");
       }
       // The record refuses a lane other than the long one.
-      return new VarkaVectorIR.WordConst(Long.parseLong(parts[1]),
+      return new VarkaLeafNodes.WordConst(Long.parseLong(parts[1]),
           LaneType.valueOf(parts[2].toUpperCase(Locale.ROOT)));
     }
     if (parts[0].equals("dec")) {

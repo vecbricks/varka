@@ -91,7 +91,6 @@ public final class VarkaNodePropsSuite {
       "BoundedDivide",
       "CanonicalBits",
       "CanonicalFloat",
-      "ColumnRef",
       "Compare",
       "CondConst",
       "CondIf",
@@ -103,9 +102,6 @@ public final class VarkaNodePropsSuite {
       "DayOfWeek",
       "DayOfWeekIso",
       "DayOfYear",
-      "DecimalColumn",
-      "DecimalPair",
-      "DecimalWord",
       "FloatRemainder",
       "Fma",
       "GuardedDay",
@@ -118,7 +114,6 @@ public final class VarkaNodePropsSuite {
       "IsNotNull",
       "IsNull",
       "LastDay",
-      "LiteralSlot",
       "MakeDate",
       "MathBinary",
       "MathFinish",
@@ -128,7 +123,6 @@ public final class VarkaNodePropsSuite {
       "NextDay",
       "Not",
       "NullSafeEqual",
-      "NullValue",
       "Or",
       "PairMul",
       "Quarter",
@@ -146,7 +140,6 @@ public final class VarkaNodePropsSuite {
       "WideMul",
       "WidenDecimal",
       "WidenLane",
-      "WordConst",
       "Year");
 
   /**
@@ -245,7 +238,7 @@ public final class VarkaNodePropsSuite {
     assertTrue(checked > 0 && narrowRing > 0, "drew " + checked + " checked nodes, "
         + narrowRing + " of them narrow ring arithmetic");
     // The one checked node the ring cannot name: an abs is never a ring node.
-    var abs = new VarkaVectorIR.IntNeg(Overflow.FAIL, new VarkaVectorIR.ColumnRef(0), true);
+    var abs = new VarkaVectorIR.IntNeg(Overflow.FAIL, new VarkaLeafNodes.ColumnRef(0), true);
     assertTrue(abs.props().intOverflowCheck());
     assertEquals(Ring.NEVER, abs.props().ring());
   }

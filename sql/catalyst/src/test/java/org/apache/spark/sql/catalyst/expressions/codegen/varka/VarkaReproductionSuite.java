@@ -53,6 +53,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.internal.SQLConf;
@@ -119,34 +122,34 @@ public final class VarkaReproductionSuite {
             new WidenLane(new ColumnRef(0), LaneType.LONG)),
         // The two words of a 128-bit decimal column (VARKA-359).
         new IntArith(IntOp.ADD, Overflow.WRAP,
-            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
-            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38)),
+            new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
+            new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38)),
         // The pair its two words project, which no tree holds but the renderer still writes
         // (VARKA-359).
-        new VarkaVectorIR.DecimalPair(2, 38),
+        new VarkaLeafNodes.DecimalPair(2, 38),
         // A 128-bit decimal output stored from its two words (VARKA-359).
         new VarkaVectorIR.InterleaveDecimal(
-            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
-            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38)),
+            new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
+            new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38)),
         // A decimal output over a long column's arithmetic.
         new WidenDecimal(new IntArith(IntOp.ADD, Overflow.WRAP, x,
             new LiteralSlot(0, LaneType.LONG))),
         new CondValue(new NullSafeEqual(new ColumnRef(0), new LiteralSlot(0)), LaneType.INT),
         // The missing ELSE of a CASE WHEN, at the long lane, whose lane the leaf names.
         new IfElse(new Compare(CompareOp.LT, x, new LiteralSlot(0, LaneType.LONG)), x,
-            new VarkaVectorIR.NullValue(LaneType.LONG)),
+            new VarkaLeafNodes.NullValue(LaneType.LONG)),
         new BitCount(new BitOp(BitOpKind.XOR, new ColumnRef(0), new LiteralSlot(0))),
         // A wide product's high word by a right operand masked to one limb (VARKA-360).
         new VarkaVectorIR.WideMul(x, new BitOp(BitOpKind.AND, new LiteralSlot(0, LaneType.LONG),
-            new VarkaVectorIR.WordConst(0xFFFFFFFFL)), VarkaVectorIR.Word.HIGH, true),
+            new VarkaLeafNodes.WordConst(0xFFFFFFFFL)), VarkaVectorIR.Word.HIGH, true),
         // A scale-down's word over two long columns, its k and rung carried in the rendering
         // (VARKA-363).
         new ScaleDown(List.of(x, new ColumnRef(2, LaneType.LONG)), 6,
             BigInteger.TEN.pow(19), ScaleRound.HALF_UP, 0),
         // A pair product's high word over a pair and a long (VARKA-362a).
-        new VarkaVectorIR.PairMul(new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
-            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38), x,
-            new BitOp(BitOpKind.SHR, x, new VarkaVectorIR.WordConst(63)), 2, 1, true),
+        new VarkaVectorIR.PairMul(new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
+            new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38), x,
+            new BitOp(BitOpKind.SHR, x, new VarkaLeafNodes.WordConst(63)), 2, 1, true),
         // An int column converted to the float lane, at the int lane's count.
         new ConvertLane(new ColumnRef(0), LaneType.FLOAT),
         // A double column's bits at the long lane, an fdlibm port's word access (VARKA-345).
@@ -162,7 +165,7 @@ public final class VarkaReproductionSuite {
             new ColumnRef(1, LaneType.DOUBLE)),
         // A table lookup at a narrowed, masked long (VARKA-772).
         VarkaVectorIR.TableLookup.of(new VarkaVectorIR.NarrowLane(new BitOp(BitOpKind.AND,
-            new ColumnRef(0, LaneType.LONG), new VarkaVectorIR.WordConst(3))),
+            new ColumnRef(0, LaneType.LONG), new VarkaLeafNodes.WordConst(3))),
             1.5, -0.0, Double.longBitsToDouble(0x7ff8000000000123L), 4.0),
         // A two-operand per-lane math call over two double columns (VARKA-358).
         new VarkaVectorIR.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE),
@@ -530,7 +533,7 @@ public final class VarkaReproductionSuite {
     assertThrows(IllegalArgumentException.class,
         () -> VarkaCanonicalIr.parse("(addDays  col:0 lit:0)"));
     // The int arm's leaf renders its lane, which the default lane's tag would elide.
-    var intArm = new VarkaVectorIR.DecimalColumn(0, VarkaVectorIR.LaneType.INT, 9);
+    var intArm = new VarkaLeafNodes.DecimalColumn(0, VarkaVectorIR.LaneType.INT, 9);
     assertEquals("dec:0:int:p9", VarkaVectorIR.canonicalOneLine(intArm));
     assertEquals(intArm, VarkaCanonicalIr.parse("dec:0:int:p9"));
     // A decimal leaf names its lane and precision: from 1 to 18 on the long lane, to 9 on the

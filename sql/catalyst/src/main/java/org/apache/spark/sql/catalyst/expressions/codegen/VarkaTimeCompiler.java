@@ -61,6 +61,7 @@ import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
@@ -280,7 +281,7 @@ final class VarkaTimeCompiler {
       case BoundReference br when br.dataType() instanceof DecimalType d ->
           () -> sink.decline(VarkaTypes.declineReason(d).orElse("a " + d.simpleString()
               + " column as a value: "
-              + (d.precision() > VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION
+              + (d.precision() > VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION
                   ? "its comparisons, null tests, negation, abs and choices fuse, as a "
                       + "decimal output too; its +, - and * are rows 360 to 363"
                   : "its comparisons, null tests, the values they read and a decimal output "

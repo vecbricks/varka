@@ -49,8 +49,8 @@ import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaConjunctSpec;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoundedDivide;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
@@ -475,7 +475,7 @@ public final class VarkaVectorIRSharingSuite {
     if (type == VarkaVectorIR.TableLookup.class) {
       return VarkaVectorIR.TableLookup.of(new VarkaVectorIR.NarrowLane(new VarkaVectorIR.BitOp(
           VarkaVectorIR.BitOpKind.AND, new ColumnRef(0, LaneType.LONG),
-          new VarkaVectorIR.WordConst(1))), 1.0, 2.0);
+          new VarkaLeafNodes.WordConst(1))), 1.0, 2.0);
     }
     // The bits of a floating value take its canonicalisation, never a leaf.
     if (type == VarkaVectorIR.CanonicalBits.class) {

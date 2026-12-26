@@ -37,6 +37,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalWord;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.catalyst.optimizer.NormalizeFloatingNumbers$;
@@ -103,12 +107,12 @@ public final class VarkaReference {
           : OptionalInt.of(row[c.ordinal()]);
       case DecimalColumn c ->
           throw new IllegalArgumentException("a decimal column is on the long lane: " + c);
-      case VarkaVectorIR.DecimalWord c ->
+      case VarkaLeafNodes.DecimalWord c ->
           throw new IllegalArgumentException("a decimal word is on the long lane: " + c);
-      case VarkaVectorIR.DecimalPair c ->
+      case VarkaLeafNodes.DecimalPair c ->
           throw new IllegalArgumentException("a decimal pair is no operand: " + c);
       case LiteralSlot l -> OptionalInt.of(lits[l.index()]);
-      case VarkaVectorIR.WordConst w ->
+      case VarkaLeafNodes.WordConst w ->
           throw new IllegalArgumentException("a word constant is on the long lane: " + w);
       case VarkaVectorIR.WideMul m ->
           throw new IllegalArgumentException("a wide product is on the long lane: " + m);
@@ -270,7 +274,7 @@ public final class VarkaReference {
         case UNKNOWN -> OptionalInt.empty();
       };
       // SQL's NULL of the lane's type: null on every row.
-      case VarkaVectorIR.NullValue n -> OptionalInt.empty();
+      case VarkaLeafNodes.NullValue n -> OptionalInt.empty();
       // Two bitmaps, not a lane value: a test answers it by cond(), its data bit the known-true
       // and its validity bit the known.
       case BoolOutput n -> throw new IllegalArgumentException(
@@ -567,13 +571,13 @@ public final class VarkaReference {
       // A row of lane values carries one long a column, which the harness lays out as a slot of
       // that long and its sign (VarkaKernelChecks), so its words are the long and its sign;
       // VarkaDecimalWordSuite checks the slots past 64 bits against Spark's column reader.
-      case VarkaVectorIR.DecimalWord c -> isNull[c.ordinal()] ? OptionalLong.empty()
+      case VarkaLeafNodes.DecimalWord c -> isNull[c.ordinal()] ? OptionalLong.empty()
           : OptionalLong.of(c.word() == VarkaVectorIR.Word.LOW ? row[c.ordinal()]
               : row[c.ordinal()] >> 63);
-      case VarkaVectorIR.DecimalPair c ->
+      case VarkaLeafNodes.DecimalPair c ->
           throw new IllegalArgumentException("a decimal pair is no operand: " + c);
       case LiteralSlot l -> OptionalLong.of(lits[l.index()]);
-      case VarkaVectorIR.WordConst w -> OptionalLong.of(w.value());
+      case VarkaLeafNodes.WordConst w -> OptionalLong.of(w.value());
       // The quotient's word from BigInteger division, not the table: the magnitude words read
       // unsigned, n / 10^k rounded half up as floor((n + 10^k / 2) / 10^k), or down. Null where
       // any word is.
@@ -840,7 +844,7 @@ public final class VarkaReference {
         case FALSE -> OptionalLong.of(0);
         case UNKNOWN -> OptionalLong.empty();
       };
-      case VarkaVectorIR.NullValue n -> OptionalLong.empty();
+      case VarkaLeafNodes.NullValue n -> OptionalLong.empty();
       case BoolOutput n -> throw new IllegalArgumentException(
           "boolean output " + n + " evaluated as a value; answer its condition");
       case BoundedDivide n -> throw new IllegalArgumentException(

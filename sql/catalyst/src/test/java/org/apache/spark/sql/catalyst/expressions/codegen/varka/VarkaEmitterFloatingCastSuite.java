@@ -39,8 +39,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoad
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.And;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
@@ -50,7 +51,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
@@ -733,16 +733,16 @@ public final class VarkaEmitterFloatingCastSuite {
         new And(cross(new VarkaVectorIR.Or(cross(overFloat, LaneType.INT), overInt),
             LaneType.DOUBLE), overDouble),
         new And(cross(range, LaneType.LONG), new And(overLong, cross(overDouble, LaneType.LONG))),
-        new IfElse(both, i, new VarkaVectorIR.NullValue(LaneType.INT)),
+        new IfElse(both, i, new VarkaLeafNodes.NullValue(LaneType.INT)),
         new CondValue(both, LaneType.INT),
         new BoolOutput(new VarkaVectorIR.Not(new VarkaVectorIR.Or(
             cross(overDouble, LaneType.FLOAT), overFloat))),
         // A value choice whose condition is of the other kind, its condition crossed (2.2.1).
-        new IfElse(cross(overFloat, LaneType.INT), i, new VarkaVectorIR.NullValue(LaneType.INT)),
+        new IfElse(cross(overFloat, LaneType.INT), i, new VarkaLeafNodes.NullValue(LaneType.INT)),
         new IfElse(cross(overInt, LaneType.DOUBLE), x, lit),
-        new IfElse(cross(overDouble, LaneType.INT), i, new VarkaVectorIR.NullValue(LaneType.INT)),
+        new IfElse(cross(overDouble, LaneType.INT), i, new VarkaLeafNodes.NullValue(LaneType.INT)),
         new IfElse(cross(overLong, LaneType.DOUBLE), x, lit),
-        new IfElse(cross(overFloat, LaneType.LONG), l, new VarkaVectorIR.NullValue(LaneType.LONG)),
+        new IfElse(cross(overFloat, LaneType.LONG), l, new VarkaLeafNodes.NullValue(LaneType.LONG)),
         // A long condition over float values, `IF(l > 5, f, f2)`: down by the word.
         new IfElse(cross(overLong, LaneType.FLOAT), f, new LiteralSlot(1, LaneType.FLOAT)),
         // A crossing over a NOT and an OR, `IF(NOT (x > 1.5D OR f > 1.5F), i, 7)`, and over a

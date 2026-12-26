@@ -40,6 +40,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.types.DataType;
@@ -149,10 +152,10 @@ public final class VarkaWordCensus {
     return switch (n) {
       case ColumnRef c -> new In(c.ordinal());
       case DecimalColumn c -> new In(c.ordinal());
-      case VarkaVectorIR.DecimalWord c -> new In(c.ordinal());
-      case VarkaVectorIR.DecimalPair c -> new In(c.ordinal());
+      case VarkaLeafNodes.DecimalWord c -> new In(c.ordinal());
+      case VarkaLeafNodes.DecimalPair c -> new In(c.ordinal());
       case LiteralSlot l -> CONSTANT;
-      case VarkaVectorIR.WordConst w -> CONSTANT;
+      case VarkaLeafNodes.WordConst w -> CONSTANT;
       case AddDays x -> andW(pure(x.days(), coalesce, absorb), pure(x.offset(), coalesce, absorb),
           absorb);
       case SubDays x -> andW(pure(x.days(), coalesce, absorb), pure(x.offset(), coalesce, absorb),
@@ -217,7 +220,7 @@ public final class VarkaWordCensus {
           ? orW(pure(x.thenNode(), coalesce, absorb), pure(x.elseNode(), coalesce, absorb), absorb)
           : null;
       case MakeDate _, IntArith _, IntNeg _, ConstDivide _, BoundedDivide _, Cond _,
-          CondValue _, VarkaVectorIR.NullValue _, BoolOutput _, GuardedDay _, GuardedRange _,
+          CondValue _, VarkaLeafNodes.NullValue _, BoolOutput _, GuardedDay _, GuardedRange _,
           WidenLane _, NarrowLane _, ConvertLane _, ReinterpretLane _, WidenDecimal _,
           VarkaVectorIR.InterleaveDecimal _ -> null;
     };
