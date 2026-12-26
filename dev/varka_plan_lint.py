@@ -110,7 +110,8 @@ STATE = re.compile(r"\*\*(?:Done|Done in part|Started|Withdrawn|Moved to milesto
 # What `--dated` knows of each plan: rows numbered above `floor` say why they are in it.
 Milestone = collections.namedtuple("Milestone", "floor")
 MILESTONES = {DEFAULT_PLAN: Milestone(floor=806)}
-ITEM_CITE = re.compile(r"\b1\.2 item (\d+)\b")
+# Not `4.1.2 item 3`, and not an item of another file: a `.md` name before it is caught as one.
+ITEM_CITE = re.compile(r"(\.md`?,? (?:section )?)?(?<![\d.])1\.2 item (\d+)\b")
 MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
 OWNERS_WORD = re.compile(rf"the owner's word of \d{{1,2}} (?:{MONTHS}) \d{{4}}\b")
 
@@ -237,7 +238,8 @@ def why_now(rows, floor, items):
             continue
         lines = [line for where, line in rows if line.startswith(f"| {number} |")]
         named = any(
-            OWNERS_WORD.search(x) or any(int(n) in items for n in ITEM_CITE.findall(x))
+            OWNERS_WORD.search(x)
+            or any(not other and int(n) in items for other, n in ITEM_CITE.findall(x))
             for x in lines
         )
         if not named:
@@ -487,6 +489,8 @@ def selftest():
             ("a row that names neither", "text", "origin", 1),
             ("a bare item 12", "item 12", "origin", 1),
             ("an item 1.2 does not have", "1.2 item 12", "origin", 1),
+            ("an item of another plan", "text", "`m8/PLAN.md` 1.2 item 4", 1),
+            ("an item of a longer section", "text", "`VARKA-660.md` 4.1.2 item 4", 1),
             ("the owner's word with no date", "on the owner's word", "origin", 1),
             ("1.2 item 4", "for 1.2 item 4", "origin", 0),
             ("the owner's word in the last cells", "text", word, 0),
