@@ -198,8 +198,9 @@ Janino arm of those nine is slower by median too, by 10.6% to 19.2%, and `chain 
 the same Varka rows with a row consumer read between -2.9% and +2.3% by median, and 9.6% to 13.9%
 faster by best.
 
-The two widths disagree, and at 128 bits single JVMs of one commit differ by more than the change
-at the default width. In millions of rows a second, base JVMs first, then head, from `VARKA-809-pair-51872559270/` and `VARKA-809-pair-51872562557/`:
+The two widths disagree, and at 128 bits single JVMs of one commit differ by more than the change at
+the default width. In millions of rows a second, base JVMs first, then head, from
+`VARKA-809-pair-51872559270/` and `VARKA-809-pair-51872562557/`:
 
 | `date_add, row consumer` | base | head |
 | :--- | :--- | :--- |
