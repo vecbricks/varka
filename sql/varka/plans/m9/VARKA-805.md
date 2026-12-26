@@ -497,7 +497,7 @@ refused. With the lines, #2241, #2279, #1605 (row 629) and #995 (row 329) would 
 refused, since none added or changed a results file. The other five held runner results of one or two classes, so lines naming them and saying
 `unchanged` for the rest would have passed.
 
-Of the committed `Varka*-runner-*-results.txt` files, the check refuses 24 as a run it can name:
+Of the 180 committed `Varka*-runner-*-results.txt` files, the check refuses 24 for every set:
 12 with no provenance beside them, 5 on a 9V74 and 7 run at 256 bits on an AVX-512 machine.
 
 Planted on a scratch copy, each of these fails the self-test: `pr` or the `flips` command no
@@ -505,7 +505,7 @@ longer reaching the check; comments or code blocks read; budget constants not re
 changed value ignored; a new flag that is on ignored; an option built outside the table or by a
 helper; `where:` or the class not asked; no own results file asked; a duplicate or a missing
 instruction set allowed; the wrapped-paragraph exemption or the master guard removed; a failed
-read that passes; the CI step removed or the self-test line commented out.
+read that passes; a narrowed run, `UseAVX`, a `-256bit` name or the file's tables ignored; or the self-test line commented out.
 
 `flips` finds no flip and reads the table of `fork/varka-807b`, and part 801a's
 `varka_cpu_class.py` gives the same classes for the committed files as master's.
