@@ -412,9 +412,11 @@ nothing and changes no file.
   changed file has the same tokens before and after each of the twelve commits, and the IR and
   the holders together hold the same tokens, but for the holders' own heading. Two commits add
   one `VarkaVectorIR` each, a javadoc link to a member of the IR from a moved record.
-* The command of section 5 prints more than that, all of it of these kinds: the holders' license,
-  package, comment and braces; lines rewrapped under 101 columns; the continuation lines of
-  Scala's braced imports, which its `^import` filter does not see.
+* The command of section 5 prints more than that. Its output was sorted into kinds for all
+  twelve commits, and nothing is left over: the holders' license, package, comment and braces;
+  the continuation lines of braced Scala imports, at the top of a file or inside a body, which
+  its `^import` filter does not see; the entries dropped from `STILL_IN_THE_IR`; and lines
+  rewrapped under 101 columns.
 
 **Hand edits**, which the script does not make: seven comments that name a record in code font
 (it rewrites javadoc links only); the line in `long_divide.smt2`, `decimal_divide.smt2` and
@@ -423,7 +425,9 @@ and `ADDING_AN_EXPRESSION.md`; and the list of records still in the IR, with the
 that rewrote it. The layout check now requires every record to be in a `Varka...Nodes` file.
 
 **Left as they are:** the names in `sql/varka/mutation/verdicts.md` (the next mutation run writes
-it) and one string of `varka_push_check.py`'s self-test, which tests the old name on purpose.
+it) and one string of `varka_push_check.py`'s self-test, which tests the old name on purpose;
+`sql/varka/coverage/emitter.md`, a measured snapshot that has no rows for the family files until
+`dev/varka_gen_coverage.sh` next runs.
 
 **Predictions of 6.1.** 1, `emitted_bytes.json` and the shape hashes unchanged: **open**, it
 needs `VarkaEmittedBytesSuite` and `VarkaShapeCacheSuite` in CI; no commit edits the file or a
