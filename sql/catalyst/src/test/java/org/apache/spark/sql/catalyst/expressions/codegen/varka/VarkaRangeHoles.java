@@ -163,7 +163,7 @@ public final class VarkaRangeHoles {
 
   /** What a parent can tell two trees apart by. */
   private record Key(long flags, String broken, Range intNone, Range intArmed, Range dayNone,
-      Range dayArmed, int contract, long values, long nulls, long plain, long armed) { }
+      Range dayArmed, List<Long> contract, long values, long nulls, long plain, long armed) { }
 
   private static final long[][] ROW_VALUES = rows();
 
@@ -200,7 +200,7 @@ public final class VarkaRangeHoles {
     var search = new VarkaRangeHoles(stopAtFirst);
     try {
       search.run(maxWeight, chunk, chunks);
-    } catch (Stop found) { }
+    } catch (Stop expected) { }
     search.report.kept = search.seen.size();
     return search.report;
   }
@@ -421,7 +421,7 @@ public final class VarkaRangeHoles {
           + (values >>> 29);
     }
     var key = new Key(flags, broken, ranges[0], ranges[1], ranges[2], ranges[3],
-        Arrays.hashCode(contract), values, e.nulls & live, e.plain, e.armed);
+        Arrays.stream(contract).boxed().toList(), values, e.nulls & live, e.plain, e.armed);
     if (seen.add(key)) {
       // Day nodes are built over values the analysis bounds as days without resting on a
       // column that holds other than dates.
