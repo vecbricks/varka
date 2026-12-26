@@ -40,10 +40,14 @@ final class VarkaZoneLowering {
    */
   static void emitToLocal(CodeBuilder cb, ToLocal n, boolean dense, Analysis analysis, Slots s,
       Set<VarkaVectorIR> computed) {
+    int[] args = s.batchArgLocal.get(n);
+    if (args == null) {
+      throw VarkaErrors.illegalState("a zone node with no batch arguments planned: " + n);
+    }
     emitValue(cb, n.instant(), dense, analysis, s, computed);
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
-    cb.lload(s.batchArgLocal.get(n)[0]);
+    cb.lload(args[0]);
     cb.invokevirtual(lane.vector, "add", lane.lanewiseVI);
   }
 
