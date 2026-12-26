@@ -84,13 +84,11 @@ final class VarkaKernelBatch {
   final VarkaTerm rows = new Var("n", 32);
   final VarkaTerm longRows = signExtend(rows, 64);
   final List<VarkaTerm> nulls;
-  final List<VarkaTerm> literals;
 
   VarkaKernelBatch(Kernel kernel) {
     this.kernel = kernel;
     this.shape = kernel.shape();
     this.nulls = unknowns("nulls", kernel.columns(), 32);
-    this.literals = unknowns("lit", kernel.literals(), shape.laneBits());
   }
 
   static List<VarkaTerm> unknowns(String name, int count, int width) {
@@ -106,6 +104,18 @@ final class VarkaKernelBatch {
       case NULLS, INTS, LONGS -> 0;
     };
     return IntStream.range(0, count).mapToObj(k -> new Buffer(array, k)).toList();
+  }
+
+  /**
+   * What an array of literals holds. The two arrays are apart, each at its own width: a kernel
+   * that reads the wrong one reads values its trees know nothing of.
+   */
+  List<VarkaTerm> literals(Array array) {
+    return switch (array) {
+      case INTS -> unknowns("ints", kernel.literals(), 32);
+      case LONGS -> unknowns("longs", kernel.literals(), 64);
+      default -> throw new IllegalArgumentException(array + " holds no literals");
+    };
   }
 
   /** The bytes a buffer holds. A column with no null, or nothing else, has no bitmap. */
@@ -156,7 +166,8 @@ final class VarkaKernelBatch {
   Answer answer(int output, List<VarkaTerm> bits, List<VarkaTerm> values) {
     return VarkaTermReference.of(kernel.outputs().get(output),
         IntStream.range(0, kernel.columns())
-            .mapToObj(c -> cell(c, bits.get(c), values.get(c))).toList(), literals);
+            .mapToObj(c -> cell(c, bits.get(c), values.get(c))).toList(),
+        literals(shape.laneBits() == 64 ? Array.LONGS : Array.INTS));
   }
 
   /**

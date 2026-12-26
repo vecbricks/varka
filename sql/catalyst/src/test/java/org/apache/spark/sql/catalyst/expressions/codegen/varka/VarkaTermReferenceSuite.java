@@ -39,7 +39,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelBatch.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelProofs.Kernel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTermReference.Answer;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTermReference.Cell;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 
 /**
  * The two sides of a kernel's proof that no solver checks (VARKA-684 part 4): what a tree means,
@@ -74,8 +79,10 @@ public final class VarkaTermReferenceSuite {
         Answer answer = VarkaTermReference.of(tree, cells, constants(literals, ints));
         OptionalLong expected = expected(tree, row, isNull, literals, ints);
         String what = k.name() + " of " + List.of(cells, answer);
-        boolean must = is(answer.mustDecline());
-        assertTrue(!must || is(answer.mayDecline()), what);
+        Declines declines = declines(tree, row, isNull, ints);
+        assertEquals(declines, new Declines(is(answer.mustDecline()), is(answer.mayDecline())),
+            what);
+        boolean must = declines.must();
         declined += must ? 1 : 0;
         // The other reference has no word for a decline: a checked sum that overflows is a null
         // there, and a value outside a guard goes through.
@@ -85,12 +92,57 @@ public final class VarkaTermReferenceSuite {
               answer.value().value(Map.of()), what));
         } else if (tree instanceof IntArith) {
           assertTrue(expected.isEmpty(), what);
-        } else {
-          assertTrue(!isNull[0] && (row[0] < VarkaChrono.CONTRACT_MIN_DAYS
-              || row[0] > VarkaChrono.CONTRACT_MAX_DAYS), what);
         }
       }
       assertEquals(k.name().startsWith("if"), declined == 0, k.name());
+    }
+  }
+
+  /** Whether the batch of a row must go to the row engine, and whether it may. */
+  private record Declines(boolean must, boolean may) { }
+
+  /** The same of the listed kernels' trees, worked out without a term. */
+  private static Declines declines(VarkaVectorIR tree, long[] row, boolean[] isNull,
+      boolean ints) {
+    return switch (tree) {
+      case IntArith _ -> {
+        boolean overflows = !isNull[0] && !isNull[1] && overflows(row[0], row[1], ints);
+        yield new Declines(overflows, overflows);
+      }
+      // A null row's stored date is checked too, and may send the batch away.
+      case AddDays n when n.days() instanceof GuardedRange g -> {
+        boolean outside = VarkaReference.outside(g, row[0]);
+        yield new Declines(!isNull[0] && outside, outside);
+      }
+      case IfElse _ -> new Declines(false, false);
+      default -> throw new IllegalArgumentException(VarkaVectorIR.canonical(tree));
+    };
+  }
+
+  private static boolean overflows(long a, long b, boolean ints) {
+    try {
+      if (ints) {
+        Math.addExact((int) a, (int) b);
+      } else {
+        Math.addExact(a, b);
+      }
+      return false;
+    } catch (ArithmeticException e) {
+      return true;
+    }
+  }
+
+  @Test
+  @DisplayName("a guard's bound past the int range is compared as the long it is")
+  void wideBound() {
+    for (long[] bounds : new long[][] {{0, 1L << 32}, {-(1L << 32), 0}, {1L << 32, 1L << 33}}) {
+      var guard = new GuardedRange(new ColumnRef(0, LaneType.INT), bounds[0], bounds[1]);
+      for (int v : new int[] {Integer.MIN_VALUE, -1, 0, 1, Integer.MAX_VALUE}) {
+        var cell = new Cell(VarkaTerm.TRUE, VarkaTerm.of(32, v));
+        assertEquals(VarkaReference.outside(guard, v),
+            is(VarkaTermReference.of(guard, List.of(cell), List.of()).mustDecline()),
+            guard + " of " + v);
+      }
     }
   }
 
