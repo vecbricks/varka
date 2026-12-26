@@ -568,10 +568,10 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
           within(v(x), VarkaChrono.NARROW_MIN_DAYS, VarkaChrono.NARROW_MAX_DAYS)) &&
           go(x.days(), armed)
       case x: GuardedDay =>
-        within(v(x.days()), VarkaChrono.NARROW_MIN_DAYS, VarkaChrono.NARROW_MAX_DAYS) &&
-          go(x.days(), armed)
+        go(x.days(), armed) &&
+          within(v(x.days()), VarkaChrono.NARROW_MIN_DAYS, VarkaChrono.NARROW_MAX_DAYS)
       case x: GuardedRange =>
-        within(v(x.child()), x.lo(), x.hi()) && go(x.child(), armed)
+        go(x.child(), armed) && within(v(x.child()), x.lo(), x.hi())
       // The narrowing changes no value and admits whatever its child admits.
       case x: WidenLane => go(x.child(), armed)
       case x: NarrowLane => go(x.child(), armed)
@@ -579,10 +579,11 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
       case x: WidenDecimal => go(x.child(), armed)
       case x: InterleaveDecimal => go(x.lo(), armed) && go(x.hi(), armed)
       case x: AddMonths =>
-        within(v(x.days()), VarkaChrono.NARROW_MIN_DAYS, VarkaChrono.NARROW_DECOMPOSE_MAX_DAYS) &&
+        go(x.days(), armed = true) &&
+          within(v(x.days()), VarkaChrono.NARROW_MIN_DAYS,
+            VarkaChrono.NARROW_DECOMPOSE_MAX_DAYS) &&
           (x.months().isInstanceOf[LiteralSlot] || within(v(x.months()),
-            VarkaChrono.MONTH_ARITH_MIN_MONTHS, VarkaChrono.MONTH_ARITH_MAX_MONTHS)) &&
-          go(x.days(), armed = true)
+            VarkaChrono.MONTH_ARITH_MIN_MONTHS, VarkaChrono.MONTH_ARITH_MAX_MONTHS))
       case x: Chrono =>
         val child = x match {
           case y: Year => y.days()
@@ -595,11 +596,11 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
           case y: TruncDate => y.days()
           case y: TruncDateDynamic => y.days()
         }
-        within(v(child), VarkaChrono.NARROW_MIN_DAYS, VarkaChrono.NARROW_DECOMPOSE_MAX_DAYS) &&
-          go(child, armed = true)
+        go(child, armed = true) &&
+          within(v(child), VarkaChrono.NARROW_MIN_DAYS, VarkaChrono.NARROW_DECOMPOSE_MAX_DAYS)
       case x: MakeDate =>
-        within(v(x.year()), VarkaChrono.MAKE_DATE_MIN_YEAR, VarkaChrono.MAKE_DATE_MAX_YEAR) &&
-          go(x.year(), armed) && go(x.month(), armed) && go(x.day(), armed)
+        go(x.year(), armed) && go(x.month(), armed) && go(x.day(), armed) &&
+          within(v(x.year()), VarkaChrono.MAKE_DATE_MIN_YEAR, VarkaChrono.MAKE_DATE_MAX_YEAR)
       case x: DateDiff => go(x.end(), armed = false) && go(x.start(), armed = false)
       case x: NextDay => go(x.days(), armed)
       case x: ThursdayOf => go(x.days(), armed)
@@ -725,7 +726,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
         case Role.Day => VarkaChrono.CONTRACT_MIN_DAYS + rnd.nextInt(
           VarkaChrono.CONTRACT_MAX_DAYS - VarkaChrono.CONTRACT_MIN_DAYS + 1)
         case Role.Offset => intWithin(rnd, Math.toIntExact(COLUMN_BOUND))
-        case Role.Int => rnd.nextInt()
+        case Role.Int => if (rnd.nextInt(4) == 0) edge(rnd) else rnd.nextInt()
       }
       val rows = Seq.fill(8)((0 until numInputs).map(c =>
         if (rnd.nextInt(8) == 0) None else Some(draw(c))))
