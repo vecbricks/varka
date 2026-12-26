@@ -7011,19 +7011,37 @@ one scalar function and one aggregate.
 
 *Added by the owner's word of 26 December 2026.* A cached batch, a Parquet row group or a table
 format's file carries the least and the greatest value of each column. From these, a filter can
-often be shown false for the whole batch, also where no range on one column says it:
-`month(d) = 7`, `year(ts) = 2024`, `price * qty > 50000`. Spark skips by a plain comparison of a
-column with a literal, and none of these is one.
+often be shown false for the whole batch, also where no range on one column says it: `month(d) =
+7`, `year(ts) = 2024`, `price * qty > 50000`. Spark skips by a plain comparison of a column with a
+literal, and none of these is one.
 
 **How.** The ranges go up the expression: each operator maps its inputs' ranges to a range that
 holds its result. An answer is "no row" or "maybe", and "maybe" only means that the batch is read.
-On "maybe" the widest column's range is halved, a few levels deep, and both halves are asked. The
-rules exist: `VarkaRangeAnalysis` has them at compile time, and `value_range.smt2`,
-`range_analysis.smt2` and `range_calendar.smt2` prove them, so the solver's part is done before
-release and none runs in a query. Row 688's range program evaluates such ranges once a batch, and
-row 687 hands it the cache's statistics; this item asks the filter's question of both. The same
-ranges can show that a checked operation does not overflow in a batch, so that it runs unchecked.
-For one `DATE` column with a narrow range, trying each day is the simpler form.
+On "maybe" the widest column's range is halved, a few levels deep, and both halves are asked. No
+solver runs in a query: each rule is proved once, before release. Row 688's range program evaluates
+ranges once a batch, and row 687 hands it the cache's statistics; this item asks the filter's
+question of both. The same ranges can show that a checked operation does not overflow in a batch,
+so that it runs unchecked. For one `DATE` column with a narrow range, trying each day is the
+simpler form.
+
+**The rules, read on 26 December 2026** in `VarkaRangeAnalysis` and in `value_range.smt2`,
+`range_analysis.smt2`, `range_calendar.smt2` and `time_bounds.smt2`:
+
+| State | Operators |
+| :--- | :--- |
+| proved, follows its input: dates | `date_add`, `date_sub`, `datediff`, `next_day`, `add_months` |
+| the same | `last_day`, `trunc`; `greatest`, `least` and `if` over dates |
+| the same: numbers | `+`, `-`, `*`, negation, division by a constant, `INT` to `BIGINT` |
+| proved, and one range whatever the input | the fields of a date and of a time, `make_date` |
+| the rule is proved and not connected | `abs` |
+| no rule: always "maybe" | `greatest`, `least` and `if` over numbers; a number column |
+| the same | bit operations, decimals, floating point, the math functions |
+
+So the main work is a rule for each date field that follows its input, with its proof: `year` never
+falls as the day grows; `quarter`, `month` and `dayofyear` do so within one year, `day` within one
+month and a weekday within one week, and past that the field's whole range is the answer. A
+comparison needs its own rule, whether it can be true over two ranges. The prototype below had
+these rules, written by hand and not proved.
 
 **A prototype** (the laptop, made-up files and rules without a batch's nulls or errors; not a
 benchmark): over 2,000 files each, with every answer checked by trying all values, it skipped no
@@ -7036,15 +7054,16 @@ file wrongly.
 | `p * q > 50000` | 1616 of 1616 | none | 15 ns | 0.1 ms |
 | `p * q - p * 90 > 9000` | 1247 of 1267 | 6 | 170 ns | 0.1 ms |
 
-Finding the exact range of one column from the condition alone, with Z3, took 263 ms for
-`year(d) = 2024` and 1.2 s for the same year of a timestamp in UTC.
+Finding the exact range of one column from the condition alone, with Z3, took 263 ms for `year(d) =
+2024` and 1.2 s for the same year of a timestamp in UTC.
 
 **What to watch.** A row that raises an error must still raise it, so a condition that can fail in
 the batch's range is not skipped. A range may be too wide and never too narrow, so a missing or
 truncated statistic is no range. Unchecked arithmetic trusts only ranges that Varka computed
 itself. Nothing is gained where every batch holds every value.
 
-**Done when** a query over the Arrow cache skips the batches that a calendar condition and a
-condition on two columns rule out, a planted range one too narrow is caught by a test, and its time
-against reading every batch is committed for sorted and for unsorted data. The first version covers
-integers, dates and comparisons, and no Parquet.
+**Done when** each date field has a proved rule that follows its input, a query over the Arrow
+cache skips the batches that a calendar condition and a condition on two columns rule out, a
+planted range one too narrow is caught by a test, and its time against reading every batch is
+committed for sorted and for unsorted data. The first version covers integers, dates and
+comparisons, and no Parquet.
