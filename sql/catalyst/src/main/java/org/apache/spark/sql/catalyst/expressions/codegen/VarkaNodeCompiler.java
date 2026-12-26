@@ -1414,15 +1414,17 @@ final class VarkaNodeCompiler {
 
   /**
    * Whether {@code node}'s magnitude - how large an int-valued result can be in absolute value,
-   * {@link VarkaRangeAnalysis}'s {@code INT} query - is known and at most {@code Int.MaxValue}.
-   * This exists so a checked operation that provably cannot overflow needs no check - which is
-   * what makes {@code year(d) * 100 + month(d)} fuse under ANSI, the shape {@code VARKA-63.md} 6
-   * measures. The compiler can do this and the emitter cannot: a {@code LiteralSlot} carries a
-   * slot index, and the value behind it only arrives in {@code scalarArgs} at run time.
-   * Conservative by construction: a no costs a check or a decline and never a wrong answer. A yes
-   * removes a check, so a date column the magnitude rests on - under a {@code datediff} - gets the
-   * column bound noted in {@code sink}, which the entry's compile turns into a guard in the
-   * kernel (VARKA-379).
+   * {@link VarkaRangeAnalysis}'s {@code INT} query - is known and at most {@code Int.MaxValue},
+   * so that its interval, and with it the value its lane holds, lies within int32. It is asked
+   * about a value: the operand of a negation or an {@code abs}, which overflows on
+   * {@code Int.MinValue} alone, or a {@code datediff}, whose arm of the analysis refuses operands
+   * past int32. Whether an int operation built over operands can overflow is
+   * {@link #cannotOverflow}'s question, which reads each operand's interval as well. The compiler
+   * can do this and the emitter cannot: a {@code LiteralSlot} carries a slot index, and the value
+   * behind it only arrives in {@code scalarArgs} at run time. Conservative by construction: a no
+   * costs a check or a decline and never a wrong answer. A yes removes a check, so a date column
+   * the magnitude rests on - under a {@code datediff} - gets the column bound noted in
+   * {@code sink}, which the entry's compile turns into a guard in the kernel (VARKA-379).
    */
   static boolean boundedByIntMax(VarkaVectorIR node, VarkaSlotTable literals, DeclineSink sink) {
     var columns = new ArrayList<Integer>();
@@ -1446,13 +1448,13 @@ final class VarkaNodeCompiler {
 
   /**
    * Whether {@code candidate}, a checked operation's node built only to ask, cannot overflow its
-   * lane. On the int lane that is whether {@link VarkaRangeAnalysis#operationMagnitude}, which
-   * reads an operand that may have wrapped as any int, is at most {@code Int.MaxValue}. On the
-   * long lane it is whether the
-   * candidate's range is bounded at all: the lattice saturates an interval that would leave the
-   * {@code long} to unknown, so a bounded long range is one no lane wraps to reach
-   * ({@code VARKA-104.md} 3.2, risk 1). On a narrow lane the range is unknown, so a narrow node
-   * keeps its check.
+   * lane. That is what makes {@code year(d) * 100 + month(d)} fuse under ANSI, the shape {@code
+   * VARKA-63.md} 6 measures. On the int lane it is whether {@link
+   * VarkaRangeAnalysis#operationMagnitude}, which reads an operand that may have wrapped as any
+   * int, is at most {@code Int.MaxValue}. On the long lane it is whether the candidate's range is
+   * bounded at all: the lattice saturates an interval that would leave the {@code long} to unknown,
+   * so a bounded long range is one no lane wraps to reach ({@code VARKA-104.md} 3.2, risk 1). On a
+   * narrow lane the range is unknown, so a narrow node keeps its check.
    */
   static boolean cannotOverflow(VarkaVectorIR candidate, VarkaSlotTable literals,
       DeclineSink sink) {

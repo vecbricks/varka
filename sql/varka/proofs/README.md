@@ -132,7 +132,9 @@ literal shift of 2^31 - 1 carries the contract's interval past it while the lane
 obligations are stated in the *witness* form: for every value of each child's interval there is a
 member of the node's interval congruent, modulo 2^32, to the lane value the node computes from the
 children's lane values. The compiler reads an interval only when it lies within int32, where the
-member is the lane value itself. Each check writes the witness out, so it is quantifier-free, and
+member is the lane value itself. Division keeps no residue, so a constant division over an int
+child past int32 divides the int range instead; and a checked int operation's check is removed
+only on the magnitude over operands read as their lanes hold them. Each check writes the witness out, so it is quantifier-free, and
 each rule has two `sat` neighbours, the rule narrowed by one at either end. The two product claims
 are over the reals (`Real` sorts under `ALL`): both solvers decide them in a fraction of a second,
 where over the integers Z3 proves the four-corner theorem and leaves the wrapped congruence

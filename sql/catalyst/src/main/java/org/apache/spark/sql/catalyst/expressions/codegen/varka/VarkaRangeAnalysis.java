@@ -496,13 +496,16 @@ public final class VarkaRangeAnalysis {
    */
   public static OptionalLong operationMagnitude(VarkaVectorIR node, Literals literals,
       IntConsumer columns) {
-    Range result = switch (node) {
-      case IntArith n when n.laneType() == VarkaVectorIR.LaneType.INT -> combine(n,
+    Range result;
+    if (node instanceof IntArith n && n.laneType() == VarkaVectorIR.LaneType.INT) {
+      result = combine(n,
           operand(n.left(), literals, columns), operand(n.right(), literals, columns));
-      case IntNeg n when n.laneType() == VarkaVectorIR.LaneType.INT && !n.abs() ->
-          operand(n.child(), literals, columns).neg();
-      default -> range(node, Kind.INT, GuardPolicy.NONE, literals, columns);
-    };
+    } else if (node instanceof IntNeg n && n.laneType() == VarkaVectorIR.LaneType.INT
+        && !n.abs()) {
+      result = operand(n.child(), literals, columns).neg();
+    } else {
+      result = range(node, Kind.INT, GuardPolicy.NONE, literals, columns);
+    }
     return result.magnitude();
   }
 

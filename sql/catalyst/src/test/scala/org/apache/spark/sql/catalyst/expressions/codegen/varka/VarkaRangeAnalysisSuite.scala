@@ -560,13 +560,11 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
     def within(x: Option[Int], lo: Long, hi: Long): Boolean = x.forall(i => i >= lo && i <= hi)
     def go(n: VarkaVectorIR, armed: Boolean): Boolean = n match {
       case x: AddDays =>
-        (!armed || x.offset().isInstanceOf[LiteralSlot] ||
-          within(v(x), VarkaChrono.NARROW_MIN_DAYS, VarkaChrono.NARROW_MAX_DAYS)) &&
-          go(x.days(), armed)
+        go(x.days(), armed) && (!armed || x.offset().isInstanceOf[LiteralSlot] ||
+          within(v(x), VarkaChrono.NARROW_MIN_DAYS, VarkaChrono.NARROW_MAX_DAYS))
       case x: SubDays =>
-        (!armed || x.offset().isInstanceOf[LiteralSlot] ||
-          within(v(x), VarkaChrono.NARROW_MIN_DAYS, VarkaChrono.NARROW_MAX_DAYS)) &&
-          go(x.days(), armed)
+        go(x.days(), armed) && (!armed || x.offset().isInstanceOf[LiteralSlot] ||
+          within(v(x), VarkaChrono.NARROW_MIN_DAYS, VarkaChrono.NARROW_MAX_DAYS))
       case x: GuardedDay =>
         go(x.days(), armed) &&
           within(v(x.days()), VarkaChrono.NARROW_MIN_DAYS, VarkaChrono.NARROW_MAX_DAYS)
