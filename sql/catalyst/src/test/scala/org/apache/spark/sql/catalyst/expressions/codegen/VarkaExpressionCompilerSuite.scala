@@ -48,7 +48,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
   SubDays, ThursdayOf, WeekDay => IRWeekDay}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{IntArith, IntNeg}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{BitCount, IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, LiteralSlot}
@@ -1164,6 +1164,31 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     intercept[IllegalArgumentException](VarkaDecimalCompiler.outputRoot(
       Literal(1L), value,
       new DeclineSink(childOutput, VarkaEmitOptions.DEFAULTS.withRangeSets(false))))
+  }
+
+  test("an int operation keeps its check over an operand whose lane may have wrapped, even " +
+      "where its result's interval fits int32") {
+    // p is the popcount to the fifth power, [0, 2^30], so p + p is [0, 2^31] and its lane is
+    // Int.MinValue with every bit of i set; subtracting [100, 200] from that overflows, though
+    // the difference of the intervals is within int32.
+    val count = new BitCount(new ColumnRef(0))
+    var p: VarkaVectorIR = count
+    for (_ <- 0 until 4) p = new IntArith(IntOp.MUL, Overflow.WRAP, p, count)
+    val sum = new IntArith(IntOp.ADD, Overflow.WRAP, p, p)
+    val literals = new VarkaSlotTable
+    val zero = VarkaNodeCompiler.intSlot(0, literals)
+    val sink = new DeclineSink(Seq(i, i), VarkaEmitOptions.DEFAULTS)
+    def removed(op: IntOp, l: VarkaVectorIR, r: VarkaVectorIR): Boolean =
+      VarkaNodeCompiler.cannotOverflow(op, l, r, literals, sink)
+    val positive = new GuardedRange(new ColumnRef(1), 100, 200)
+    val negative = new GuardedRange(new ColumnRef(1), -200, -100)
+    assert(!removed(IntOp.SUB, sum, positive))
+    assert(!removed(IntOp.ADD, sum, negative))
+    assert(!removed(IntOp.ADD, negative, sum))
+    // Over an operand within int32 the result's interval still decides.
+    assert(removed(IntOp.SUB, p, positive))
+    // A product by zero cannot overflow, whatever the other lane holds.
+    assert(removed(IntOp.MUL, sum, zero))
   }
 
   test("a TIME unit or level that is not a literal, or not a unit, declines with the reason") {
