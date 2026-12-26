@@ -281,21 +281,21 @@ public final class VarkaSameAnswer {
               a.op() == VarkaVectorIR.IntOp.ADD || a.op() == VarkaVectorIR.IntOp.MUL);
           case VarkaVectorIR.RoundToIntegral _ -> new Step.Canonical<>();
           case VarkaVectorIR.CanonicalFloat _ -> new Step.Canonical<>();
-          case VarkaVectorIR.Fma _ -> new Step.Unfixed<>();
+          case VarkaMathNodes.Fma _ -> new Step.Unfixed<>();
           // Java's % answers a computed NaN, whose bits the instruction fixes, as an FMA's.
           case VarkaDivisionNodes.FloatRemainder _ -> new Step.Unfixed<>();
           // A lookup answers the table's entry, its NaN's bits included: nothing is open.
-          case VarkaVectorIR.TableLookup _ -> new Step.Canonical<>();
+          case VarkaMathNodes.TableLookup _ -> new Step.Canonical<>();
           case VarkaChoiceNodes.IfElse i ->
               new Step.Pick<>(row.holds(i.cond()) ? i.thenNode() : i.elseNode());
           case VarkaChoiceNodes.Greatest g -> new Step.FirstNaN<>(List.of(g.left(), g.right()));
           case VarkaChoiceNodes.Least l -> new Step.FirstNaN<>(List.of(l.left(), l.right()));
           // fdlibm's pow answers the sum of two NaN operands, whose payload the same method gave
           // as either operand's on one JVM (VARKA-358).
-          case VarkaVectorIR.MathBinary m -> new Step.Arith<>(m.left(), m.right(), true);
+          case VarkaMathNodes.MathBinary m -> new Step.Arith<>(m.left(), m.right(), true);
           // A finished lane is the call's, two NaN operands open as MathBinary's; any other lane
           // is the vector's.
-          case VarkaVectorIR.MathFinish m -> row.holds(m.rare())
+          case VarkaMathNodes.MathFinish m -> row.holds(m.rare())
               ? new Step.Arith<>(m.left(), m.right(), true) : new Step.Pick<>(m.vector());
           // Listed, not defaulted, so that a new value node is a compile error here until it says
           // how its value is made from its children's (a condition or a calendar node, never
@@ -311,7 +311,7 @@ public final class VarkaSameAnswer {
               VarkaVectorIR.Chrono _, VarkaVectorIR.AddMonths _, VarkaVectorIR.MakeDate _,
               VarkaIntNodes.IntNeg _, VarkaDivisionNodes.ConstDivide _,
                   VarkaDivisionNodes.BoundedDivide _,
-              VarkaIntNodes.BitOp _, VarkaIntNodes.BitCount _, VarkaVectorIR.MathUnary _,
+              VarkaIntNodes.BitOp _, VarkaIntNodes.BitCount _, VarkaMathNodes.MathUnary _,
               VarkaVectorIR.RoundToScale _, VarkaVectorIR.Cond _, VarkaVectorIR.GuardedDay _,
               VarkaConversionNodes.GuardedRange _,
               VarkaConversionNodes.WidenLane _, VarkaConversionNodes.ConvertLane _,

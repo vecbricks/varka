@@ -61,6 +61,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.De
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.NullValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathFinish;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.TableLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Validity;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddMonths;
@@ -85,11 +90,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LastDay;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MakeDate;
@@ -1380,8 +1380,8 @@ final class Analysis {
         for (VarkaVectorIR child : childrenOf(node)) {
           below = Math.max(below, deepest.getOrDefault(child, 0));
         }
-        boolean binary = node instanceof VarkaVectorIR.MathBinary;
-        boolean call = binary || (node instanceof VarkaVectorIR.MathUnary m && m.fn().laneCall());
+        boolean binary = node instanceof VarkaMathNodes.MathBinary;
+        boolean call = binary || (node instanceof VarkaMathNodes.MathUnary m && m.fn().laneCall());
         if (call) {
           calls.put(node, new StripCall(node, below + 1, plane, binary));
           plane += binary ? 2 : 1;

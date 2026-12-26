@@ -306,7 +306,7 @@ public final class VarkaMatrixRuns {
    */
   static final Set<Class<? extends VarkaVectorIR>> COMPILED_NODE_KINDS = Set.of(
       VarkaDecimalNodes.WidenDecimal.class, VarkaConversionNodes.ConvertLane.class,
-      VarkaVectorIR.MathUnary.class, VarkaVectorIR.MathBinary.class,
+      VarkaMathNodes.MathUnary.class, VarkaMathNodes.MathBinary.class,
       VarkaDecimalNodes.WideMul.class);
 
   /**

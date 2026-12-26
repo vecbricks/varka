@@ -65,6 +65,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.De
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.NullValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.WordConst;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathFinish;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.TableLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSmtTerm.App;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSmtTerm.Flag;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSmtTerm.Num;

@@ -145,13 +145,13 @@ public final class VarkaKernelPlan {
     }
     // A per-lane math call is unrolled over the baked lane count of the 64-bit drive lane.
     for (VarkaVectorIR node : nodes) {
-      boolean call = (node instanceof VarkaVectorIR.MathUnary m && m.fn().laneCall())
-          || node instanceof VarkaVectorIR.MathBinary
-          || node instanceof VarkaVectorIR.MathFinish;
+      boolean call = (node instanceof VarkaMathNodes.MathUnary m && m.fn().laneCall())
+          || node instanceof VarkaMathNodes.MathBinary
+          || node instanceof VarkaMathNodes.MathFinish;
       if (call && (lanes == 0 || lane.bits != Long.SIZE)) {
         return refused(new Refusal(Kind.MATH_CALL, NO_BAKED_LANES_FOR_A_CALL));
       }
-      if (node instanceof VarkaVectorIR.TableLookup && lanes == 0
+      if (node instanceof VarkaMathNodes.TableLookup && lanes == 0
           && !VarkaTableLookup.gather(options, lanes)) {
         return refused(new Refusal(Kind.MATH_CALL, NO_BAKED_LANES_FOR_A_LOOKUP));
       }
@@ -988,10 +988,10 @@ public final class VarkaKernelPlan {
           VarkaVectorIR.DateDiff _, IntArith _, VarkaIntNodes.IntNeg _,
           VarkaDivisionNodes.ConstDivide _, VarkaDivisionNodes.BoundedDivide _,
               VarkaIntNodes.BitOp _,
-          VarkaIntNodes.BitCount _, VarkaVectorIR.MathUnary _, VarkaVectorIR.Fma _,
-          VarkaDivisionNodes.FloatRemainder _, VarkaVectorIR.MathBinary _,
-              VarkaVectorIR.MathFinish _,
-          VarkaVectorIR.TableLookup _,
+          VarkaIntNodes.BitCount _, VarkaMathNodes.MathUnary _, VarkaMathNodes.Fma _,
+          VarkaDivisionNodes.FloatRemainder _, VarkaMathNodes.MathBinary _,
+              VarkaMathNodes.MathFinish _,
+          VarkaMathNodes.TableLookup _,
           VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
           VarkaVectorIR.CanonicalFloat _, VarkaHashNodes.CanonicalBits _, VarkaHashNodes.HashStep _,
           VarkaDecimalNodes.WideMul _, VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _,

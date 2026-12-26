@@ -30,6 +30,8 @@ import java.util.function.ToIntFunction;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowConversionForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
 
 /**
@@ -329,7 +331,7 @@ final class VarkaEmitBudget {
    * {@link #PORT_MAX_CHAIN_DEPTH}. Like that cap this one only keeps a runaway expansion from
    * being emitted; the method byte budget bounds the size. Only {@code VarkaMathPort.pow} and
    * {@code VarkaMathPort.atan2Dispatched} (VARKA-784e, built under {@code mathPortDispatch}, a
-   * body far below this cap) build a two-operand {@link VarkaVectorIR.MathFinish}, so a tree
+   * body far below this cap) build a two-operand {@link VarkaMathNodes.MathFinish}, so a tree
    * holds this port when it holds one, and no other tree's cap moves: {@code sinh}'s,
    * {@code exp}'s, {@code sin}'s and {@code cos}'s one-operand finishes keep the port cap.
    */
@@ -350,7 +352,7 @@ final class VarkaEmitBudget {
    * 64-bit reading is of BIGINT arithmetic, not of floating operations. A tree that holds a port
    * takes {@link #PORT_MAX_CHAIN_DEPTH} by auto, whatever its lanes, and a tree that holds
    * {@code pow}'s port or {@code atan2}'s dispatched form, a two-operand
-   * {@link VarkaVectorIR.MathFinish}, takes {@link #POW_PORT_MAX_CHAIN_DEPTH}.
+   * {@link VarkaMathNodes.MathFinish}, takes {@link #POW_PORT_MAX_CHAIN_DEPTH}.
    *
    * <p>This is the cap of a value root, a projection's entry. A condition root, a filter's fold
    * of conjuncts, is held to it conjunct by conjunct ({@link #chainDepthExcess}).

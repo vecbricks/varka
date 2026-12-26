@@ -1169,7 +1169,7 @@ public final class VarkaLoopEmitter {
 
   /**
    * Declares a {@code private static final int[]} per {@link VarkaVectorIR.InRanges} range set and
-   * a {@code double[]} per {@link VarkaVectorIR.TableLookup} table, and fills them in the class
+   * a {@code double[]} per {@link VarkaMathNodes.TableLookup} table, and fills them in the class
    * initialiser, once per class: the bounds {@code InRanges} loops over, in the node's order,
    * lower and upper bound of each range in turn, and each table's entries (a zero is the array's
    * own). Nothing when the kernel has neither, so every other kernel's class is unchanged.

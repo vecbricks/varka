@@ -3021,7 +3021,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // Intel's sin and cos read no lane's bits: their mark is the finish of their own function
     // (row 774), which no call form and no other port holds.
     def intelFinish(ir: VarkaVectorIR): Boolean = ir match {
-      case f: VarkaVectorIR.MathFinish =>
+      case f: VarkaMathNodes.MathFinish =>
         f.fn == VarkaVectorIR.MathFn.SIN || f.fn == VarkaVectorIR.MathFn.COS
       case _ => false
     }

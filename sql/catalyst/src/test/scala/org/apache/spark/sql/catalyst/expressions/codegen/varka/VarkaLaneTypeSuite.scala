@@ -39,6 +39,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
   BitCount, BitOp, IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, DecimalColumn, DecimalWord, LiteralSlot, WordConst}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{
+  Fma, MathBinary, MathFinish, MathUnary, TableLookup}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 import org.apache.spark.sql.varka.vector.VarkaVectorSupport
 

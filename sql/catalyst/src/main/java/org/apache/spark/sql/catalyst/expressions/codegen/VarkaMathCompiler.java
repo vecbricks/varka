@@ -31,13 +31,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathDomain;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathHyperbolic;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathPort;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 
 import org.apache.spark.sql.catalyst.expressions.Acos;
@@ -357,7 +358,7 @@ final class VarkaMathCompiler {
   /**
    * {@code pow(x, y)}: the per-lane call, or under {@code mathPortPow} its fdlibm port,
    * {@link VarkaMathPort#pow}, {@code e_pow.c}'s common path as IR nodes with the lanes its guard
-   * names finished by a per-lane {@code StrictMath.pow} ({@link VarkaVectorIR.MathFinish}) inline
+   * names finished by a per-lane {@code StrictMath.pow} ({@link VarkaMathNodes.MathFinish}) inline
    * in the kernel ({@code VARKA-358.md} 12.3). Where built, both answer the bits of
    * {@code StrictMath.pow} in every lane ({@code VarkaPowPortSuite}, {@code VarkaMathExactSuite}),
    * so the choice is speed alone, and it is made here, where the node is built, never in the

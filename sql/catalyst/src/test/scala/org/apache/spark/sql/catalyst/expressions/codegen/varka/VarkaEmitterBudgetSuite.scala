@@ -34,6 +34,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
   BitCount, BitOp, IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, DecimalColumn, DecimalWord, LiteralSlot, WordConst}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{
+  Fma, MathBinary, MathFinish, MathUnary}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.{isEpilogue, isLoop}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
@@ -404,9 +406,9 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new FloatRemainder(dc, dc), 1, 0, VarkaMatrix.base),
       // A lookup gathers at four lanes or more: the spill and the load, and a clamp of a guarded
       // index (VARKA-772).
-      (VarkaVectorIR.TableLookup.of(new NarrowLane(new BitOp(BitOpKind.AND, lc,
+      (VarkaMathNodes.TableLookup.of(new NarrowLane(new BitOp(BitOpKind.AND, lc,
         new WordConst(1))), 1.0, 2.0), 1, 0, VarkaMatrix.base.withLanesOverride(4)),
-      (VarkaVectorIR.TableLookup.of(new GuardedRange(new NarrowLane(lc), 0, 1), 1.0, 2.0), 1, 0,
+      (VarkaMathNodes.TableLookup.of(new GuardedRange(new NarrowLane(lc), 0, 1), 1.0, 2.0), 1, 0,
         VarkaMatrix.base.withLanesOverride(4)),
       // A two-operand call extracts both operands' lanes and inserts the result's: 24 at eight.
       (new MathBinary(MathFn.POW, dc, dc1), 2, 0, laneForm8),

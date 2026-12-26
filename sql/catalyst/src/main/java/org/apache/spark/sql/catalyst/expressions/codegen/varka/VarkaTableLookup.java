@@ -19,7 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TableLookupForm;
 
 /**
- * Which form a {@link VarkaVectorIR.TableLookup} is lowered to: the Vector API's gather or one
+ * Which form a {@link VarkaMathNodes.TableLookup} is lowered to: the Vector API's gather or one
  * scalar load a lane. The one place the choice is made, so that the kernel plan's refusal, the
  * emitter and the benchmark agree on it.
  *

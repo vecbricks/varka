@@ -42,6 +42,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes;
 import org.apache.spark.sql.catalyst.expressions.DateVarkaSupport$;
 import org.apache.spark.sql.catalyst.expressions.DayOfMonth;
 import org.apache.spark.sql.catalyst.expressions.DayOfWeek;
@@ -1046,10 +1047,10 @@ final class VarkaChronoCompiler {
           VarkaVectorIR.InRanges _, VarkaIntNodes.IntArith _, IntNeg _,
               VarkaDivisionNodes.ConstDivide _,
           VarkaDivisionNodes.BoundedDivide _, VarkaIntNodes.BitOp _, VarkaIntNodes.BitCount _,
-          VarkaVectorIR.MathUnary _, VarkaVectorIR.Fma _, VarkaDivisionNodes.FloatRemainder _,
-          VarkaVectorIR.TableLookup _,
-          VarkaVectorIR.MathBinary _,
-          VarkaVectorIR.MathFinish _,
+          VarkaMathNodes.MathUnary _, VarkaMathNodes.Fma _, VarkaDivisionNodes.FloatRemainder _,
+          VarkaMathNodes.TableLookup _,
+          VarkaMathNodes.MathBinary _,
+          VarkaMathNodes.MathFinish _,
           VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
           VarkaChoiceNodes.CondValue _, VarkaChoiceNodes.BoolOutput _,
               VarkaVectorIR.CanonicalFloat _,

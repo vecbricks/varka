@@ -56,6 +56,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.Bit
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
@@ -64,7 +65,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cro
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 
@@ -602,7 +602,7 @@ public final class VarkaMathPort {
    */
   public VarkaVectorIR expDispatched(VarkaVectorIR x) {
     ExpBody b = expBody(x, Fault.NONE, false);
-    return VarkaVectorIR.MathFinish.unary(MathFn.EXP,
+    return VarkaMathNodes.MathFinish.unary(MathFn.EXP,
         at(new VarkaVectorIR.Or(b.filter(), b.belowNormal()), LaneType.DOUBLE), b.result(), x);
   }
 
@@ -1227,7 +1227,7 @@ public final class VarkaMathPort {
     Cond late = fault == Fault.GUARD_MISSES_SUBNORMAL ? bounds
         : new VarkaVectorIR.Or(bounds, new Compare(CompareOp.LE, sar(jr, lit(20L)), lit(0L)));
     VarkaVectorIR result = fromBits(bitOr(shl(jr, lit(32L)), bitAnd(zrb, lit(LOW_WORD))));
-    return new VarkaVectorIR.MathFinish(MathFn.POW,
+    return new VarkaMathNodes.MathFinish(MathFn.POW,
         at(new VarkaVectorIR.Or(rare, late), LaneType.DOUBLE), result, x, y);
   }
 
@@ -1506,7 +1506,7 @@ public final class VarkaMathPort {
         new BitOp(BitOpKind.AND, bits, lit(Long.MIN_VALUE)), lit(HALF_BITS)));
     VarkaVectorIR ordinary = sinhBelow22(x, absBits, ax, h, HX_ONE);
     // Line 56 and lines 61-81: |x| >= 22, the infinities and NaN are one compare.
-    return VarkaVectorIR.MathFinish.unary(MathFn.SINH,
+    return VarkaMathNodes.MathFinish.unary(MathFn.SINH,
         at(hiAtLeast(absBits, HX_22), LaneType.DOUBLE), ordinary, x);
   }
 
@@ -2312,7 +2312,7 @@ public final class VarkaMathPort {
    * {@code StrictMath.atan2(y, x)} in every lane of the double nodes {@code y} and {@code x}, bit
    * for bit, as a shape dispatch (VARKA-784e): the general path of lines 67-122 in every lane,
    * with none of the special lanes' blends (lines 71-108), and {@code Math.atan2}'s call over the
-   * lanes those blends answer, which {@link VarkaVectorIR.MathFinish} makes only where one is.
+   * lanes those blends answer, which {@link VarkaMathNodes.MathFinish} makes only where one is.
    * This is vfdlibm's guarded arm ({@code Atan2.atan2Guarded}: the special blends behind one
    * {@code anyTrue}) in the one form this IR has, a finish. The call is the library's own method
    * on those lanes, so a lane of two NaNs of different payloads answers {@code Math.atan2}'s
@@ -2335,7 +2335,7 @@ public final class VarkaMathPort {
         new Compare(CompareOp.GE, lanes.ax(), lit(ATAN2_INF_BITS)),
         new Compare(CompareOp.GE, lanes.ay(), lit(ATAN2_INF_BITS)));
     Cond zero = new VarkaVectorIR.Or(lanes.xZero(), lanes.yZero());
-    return new VarkaVectorIR.MathFinish(MathFn.ATAN2,
+    return new VarkaMathNodes.MathFinish(MathFn.ATAN2,
         at(new VarkaVectorIR.Or(nonFinite, zero), LaneType.DOUBLE), lanes.result(), y, x);
   }
 

@@ -472,8 +472,8 @@ public final class VarkaVectorIRSharingSuite {
       return new VarkaDecimalNodes.PairMul(column, column, column, column, 2, 0, false);
     }
     // A table lookup takes an index it can prove in range, never a leaf.
-    if (type == VarkaVectorIR.TableLookup.class) {
-      return VarkaVectorIR.TableLookup.of(new VarkaConversionNodes.NarrowLane(
+    if (type == VarkaMathNodes.TableLookup.class) {
+      return VarkaMathNodes.TableLookup.of(new VarkaConversionNodes.NarrowLane(
           new VarkaIntNodes.BitOp(
           VarkaVectorIR.BitOpKind.AND, new ColumnRef(0, LaneType.LONG),
           new VarkaLeafNodes.WordConst(1))), 1.0, 2.0);

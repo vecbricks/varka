@@ -69,6 +69,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
 import org.apache.spark.sql.internal.SQLConf;
 
@@ -170,22 +171,22 @@ public final class VarkaReproductionSuite {
         new MathUnary(MathFn.SQRT, new IntArith(IntOp.DIV, Overflow.NULL,
             new ColumnRef(0, LaneType.DOUBLE), new LiteralSlot(0, LaneType.DOUBLE))),
         // The single-rounding multiply-add over double columns and a literal (VARKA-342).
-        new VarkaVectorIR.Fma(new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(1, LaneType.DOUBLE),
+        new VarkaMathNodes.Fma(new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(1, LaneType.DOUBLE),
             new LiteralSlot(0, LaneType.DOUBLE)),
         // Java's floating remainder over two double columns (VARKA-346).
         new VarkaDivisionNodes.FloatRemainder(new ColumnRef(0, LaneType.DOUBLE),
             new ColumnRef(1, LaneType.DOUBLE)),
         // A table lookup at a narrowed, masked long (VARKA-772).
-        VarkaVectorIR.TableLookup.of(new VarkaConversionNodes.NarrowLane(new BitOp(BitOpKind.AND,
+        VarkaMathNodes.TableLookup.of(new VarkaConversionNodes.NarrowLane(new BitOp(BitOpKind.AND,
             new ColumnRef(0, LaneType.LONG), new VarkaLeafNodes.WordConst(3))),
             1.5, -0.0, Double.longBitsToDouble(0x7ff8000000000123L), 4.0),
         // A two-operand per-lane math call over two double columns (VARKA-358).
-        new VarkaVectorIR.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE),
+        new VarkaMathNodes.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE),
             new ColumnRef(2, LaneType.DOUBLE)),
         // A vector finished per lane by the two-operand call (VARKA-358).
-        new VarkaVectorIR.MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT,
+        new VarkaMathNodes.MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT,
             new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(2, LaneType.DOUBLE)),
-            new VarkaVectorIR.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE),
+            new VarkaMathNodes.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE),
                 new ColumnRef(2, LaneType.DOUBLE)),
             new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(2, LaneType.DOUBLE)),
         // The rint construction's node over a double column (VARKA-344).
