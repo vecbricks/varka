@@ -312,7 +312,8 @@ final class VarkaNodeCompiler {
       return sink.decline(floating.get(), expr);
     }
     if (nullsOnError(expr)) {
-      return sink.decline("datetime or interval arithmetic that is NULL on an error", expr);
+      return sink.decline(VarkaZonedDeclines.nullOnErrorReason(expr)
+          .orElse("datetime or interval arithmetic that is NULL on an error"), expr);
     }
     for (Family family : FAMILIES) {
       VarkaFamilyArm arm;

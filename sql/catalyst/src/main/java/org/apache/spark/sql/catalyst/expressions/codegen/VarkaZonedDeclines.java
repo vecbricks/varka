@@ -40,6 +40,7 @@ import org.apache.spark.sql.catalyst.expressions.TimeBucket;
 import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddYMInterval;
+import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
 import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.TruncTimestamp;
 import org.apache.spark.sql.catalyst.expressions.TryEval;
@@ -51,6 +52,8 @@ import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.StringType;
+import org.apache.spark.sql.types.TimestampLTZNanosType;
+import org.apache.spark.sql.types.TimestampNTZNanosType;
 
 /**
  * The reason an expression over a {@code TIMESTAMP} that no arm claimed declines with. Both ends
@@ -61,8 +64,9 @@ import org.apache.spark.sql.types.StringType;
  * <p>It answers for an expression with a {@code TIMESTAMP} operand or result, and for every
  * {@code ConvertTimezone}. A {@code RuntimeReplaceable} is compiled as its replacement before
  * this is asked, so the classes named here are the ones the compiler sees, not the ones SQL
- * writes. Every text but two is {@code <what> is row <n>'s: not fused yet}, naming the row that
- * fuses the expression.
+ * writes. A text is {@code <what> is row <n>'s: not fused yet}, naming the row that fuses the
+ * expression, but where no row does: a cast to or from a {@code STRING}, a form that is NULL on
+ * an error ({@link #nullOnErrorReason}), and what no row of the milestone names.
  */
 final class VarkaZonedDeclines {
 
@@ -126,6 +130,7 @@ final class VarkaZonedDeclines {
       case TimestampAddYMInterval _ ->
           notYet("a TIMESTAMP plus a year-month interval", 671);
       case TimestampAdd _ -> notYet("timestampadd of a TIMESTAMP", 671);
+      case TimestampDiff _ -> notYet("timestampdiff of a TIMESTAMP", 671);
       case SecondsToTimestamp _ -> notYet("timestamp_seconds", 667);
       case MillisToTimestamp _ -> notYet("timestamp_millis", 667);
       case MicrosToTimestamp _ -> notYet("timestamp_micros", 667);
@@ -138,6 +143,24 @@ final class VarkaZonedDeclines {
     });
   }
 
+  /**
+   * Why {@code e}, arithmetic that is NULL on an error, declines where it is over a TIMESTAMP;
+   * empty for any other expression. It is the form a {@code try_} function compiles to, and no
+   * row fuses it: row 671 takes the forms that raise.
+   */
+  static Optional<String> nullOnErrorReason(Expression e) {
+    if (!touches(e)) {
+      return Optional.empty();
+    }
+    String what = switch (e) {
+      case SubtractTimestamps _ -> "TIMESTAMP minus TIMESTAMP";
+      case TimestampAddInterval _ -> "a TIMESTAMP plus a day-time interval";
+      case TimestampAddYMInterval _ -> "a TIMESTAMP plus a year-month interval";
+      default -> e.nodeName() + " over a TIMESTAMP";
+    };
+    return Optional.of(what + " that is NULL on an error: no row fuses it yet");
+  }
+
   /** A cast with a TIMESTAMP side: the row of the pair, as the cast matrix has it. */
   private static String cast(Cast c) {
     DataType from = c.child().dataType();
@@ -147,6 +170,10 @@ final class VarkaZonedDeclines {
       return spelled + ": a STRING side is out by the owner's decision of 14 October 2026";
     }
     DataType other = VarkaTypes.isLtz(from) ? to : from;
+    // Ahead of the registry's lookup: the nanosecond casts are one row's, whatever it holds.
+    if (other instanceof TimestampLTZNanosType || other instanceof TimestampNTZNanosType) {
+      return notYet(spelled, 674);
+    }
     if (VarkaTypes.idOf(other) == null) {
       return c.nodeName() + " over a TIMESTAMP: no row of milestone 9 fuses it";
     }

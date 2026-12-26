@@ -38,6 +38,7 @@ import org.apache.spark.sql.catalyst.expressions.EvalMode;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.InSet;
 import org.apache.spark.sql.catalyst.expressions.KnownNotNull;
+import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.TryEval;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
@@ -47,8 +48,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 import org.apache.spark.sql.internal.SQLConf;
+import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.TimeType;
+import org.apache.spark.sql.types.TimestampLTZNanosType;
+import org.apache.spark.sql.types.TimestampNTZNanosType;
 
 /**
  * The declines by name of the expressions over a {@code TIMESTAMP} (VARKA-656): what no arm
@@ -201,6 +205,7 @@ public final class VarkaZonedDeclinesSuite {
     put(forms, later("a TIMESTAMP plus a day-time interval", 671), "ts + dt", "ts - dt");
     put(forms, later("a TIMESTAMP plus a year-month interval", 671), "ts + ym");
     put(forms, later("timestampadd of a TIMESTAMP", 671), "timestampadd(HOUR, i, ts)");
+    put(forms, later("timestampdiff of a TIMESTAMP", 671), "timestampdiff(HOUR, ts, ts2)");
     assertDeclines(forms);
   }
 
@@ -222,6 +227,36 @@ public final class VarkaZonedDeclinesSuite {
     put(forms, "CAST(TIMESTAMP AS STRING): a STRING side is out by the owner's decision of "
         + "14 October 2026", "CAST(ts AS STRING)");
     assertDeclines(forms);
+  }
+
+  @Test
+  @DisplayName("arithmetic over a TIMESTAMP that is NULL on an error names the type and what "
+      + "declines, while it declines")
+  void nullOnErrorFormsNameTheType() {
+    var forms = new LinkedHashMap<String, String>();
+    String tail = " that is NULL on an error: no row fuses it yet";
+    put(forms, "a TIMESTAMP plus a day-time interval" + tail,
+        "try_add(ts, dt)", "try_subtract(ts, dt)");
+    put(forms, "a TIMESTAMP plus a year-month interval" + tail,
+        "try_add(ts, ym)", "try_subtract(ts, ym)");
+    put(forms, "TIMESTAMP minus TIMESTAMP" + tail,
+        "try_subtract(ts, ts2)", "try_subtract(ts, d)", "try_subtract(d, ts)");
+    assertDeclines(forms);
+  }
+
+  @Test
+  @DisplayName("a cast between a TIMESTAMP and a nanosecond timestamp names row 674")
+  void nanosecondCastsName674() {
+    Attribute ts = column("ts");
+    for (DataType nanos : List.of(new TimestampLTZNanosType(9), new TimestampNTZNanosType(9))) {
+      Expression to = new Cast(ts, nanos, Option.empty(), EvalMode.LEGACY());
+      outcome(to).ifPresent(why ->
+          assertEquals(later("CAST(TIMESTAMP AS " + nanos.sql() + ")", 674), why));
+      Expression from = new Cast(Literal.create(null, nanos), DataTypes.TimestampType,
+          Option.empty(), EvalMode.LEGACY());
+      assertEquals(Optional.of(later("CAST(" + nanos.sql() + " AS TIMESTAMP)", 674)),
+          VarkaZonedDeclines.reason(from));
+    }
   }
 
   @Test
