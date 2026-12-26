@@ -1506,7 +1506,8 @@ that file gives them, not the sheet X3, which was written before the other forms
 
 On 26 December 2026 the owner chose what follows 0.1.0: the release that reads and groups
 timestamps. It is the milestone 0.2.0 of `vecbricks/vechrono`, and nothing of it merges before
-0.1.0 is released. This section wins over 5.3's table and template where they differ.
+0.1.0 is released. This section wins over 5.3's table and template and over 5.5's version numbers
+where they differ.
 
 | issue | what it adds | Varka rows it is the reference for |
 | :--- | :--- | :--- |
@@ -1514,9 +1515,12 @@ timestamps. It is the milestone 0.2.0 of `vecbricks/vechrono`, and nothing of it
 | vechrono #81 | `getYear`, `getMonthValue`, `getDayOfMonth`, `getDayOfYear`, `get(TemporalField)`; `VChrono.epochDay` | 668, 673 |
 | vechrono #82 | the same getters on `ZonedDateTimeVector` | 657, 668 |
 | vechrono #84 | `truncatedTo`, for the units up to a day | 670 |
-| vechrono #75 | `ofInstant` stays fast when one date is outside 1900 to 2100 | 686 |
+| vechrono #75 | `ofInstant` stays fast when one date is outside 1900 to 2100 | none yet; 686 declines such a batch |
 | vechrono #85 | `plusNanos` at 128 bits, which is slower than a plain loop there | 671 |
-| vechrono #83 | the release | the pin of 5.5 |
+| vechrono #83 | the release | the pin of 5.4, rule 4 |
+
+"Reference for" is not "waits for". By 4.0b's item 6 only a row whose algorithm is new to Varka
+waits. So row 657 does not wait, nor do 668 and 673 where they reuse the `TIMESTAMP_NTZ` kernels.
 
 1. **The API has two levels,** as `PLAN.md` section 4 of the library says since 25 December 2026:
    the base level works on one vector, the upper level on whole arrays. 4.0's item 3, whose
@@ -1536,7 +1540,8 @@ timestamps. It is the milestone 0.2.0 of `vecbricks/vechrono`, and nothing of it
    `minute` and `second` of a `TIMESTAMP_NTZ` lose to Spark's row path: 167 ms against 119, and
    174 against 119, over two million rows with no nulls
    (`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`). Issue #80
-   looks for the form that wins at two lanes. When it has one, a Varka row is filed to port it.
+   picks the best form at each width. If one beats Varka's kernels at two lanes, a Varka row is
+   filed to port it.
 
 ## 5. The parts
 
@@ -3260,6 +3265,9 @@ measurement with the results file it is from.
    Varka has it.
 
 ### 5.5 Releases and versions
+
+*Amended on 26 December 2026: 0.2.0 is planned, and it adds forms (4.0f). A release that adds forms
+raises the second number from then on; a patch only fixes.*
 
 - **Coordinates:** `io.github.vecbricks:vechrono`. **The contract** of 4.6 is the one thing
   no version changes; a lane that differs from `java.time`'s is a bug and a fix.
