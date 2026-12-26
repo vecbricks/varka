@@ -21,29 +21,37 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.OptionalLong;
+import java.util.SplittableRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.LongStream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import scala.Option;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.Literal;
+import org.apache.spark.sql.catalyst.expressions.TimeBucket;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecline;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.LongBatch;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.SparkAnswers;
 import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.YearMonthIntervalType;
 
 /**
  * The month forms of a {@code TIMESTAMP_NTZ} value (VARKA-339, `VARKA-339.md` 2.3 and 3.5):
@@ -55,6 +63,12 @@ import org.apache.spark.sql.types.DataTypes;
  * over the same days and counts. At pull-request time both walk a sample of the days, a day in
  * seven for the scalar form and in 2003 for the kernel, beside every day within 400 of the guard's
  * ends; {@code -Dvarka.sweep=true} walks every day at three times of day.
+ *
+ * <p>{@code time_bucket} by a year-month width (VARKA-664) is built from the same
+ * {@code AddMonths}: it is held, in scalar form and emitted, to Spark's
+ * {@code timeBucketYMInterval} at origins on month ends and ordinary days, over the ends of the
+ * buckets, of the guards and of the long, and a seeded draw. A width past one month is emitted
+ * under a raised chain cap, and declines at the default one.
  *
  * <p>In its own JVM: the kernels hold both lanes, whose int species is the long species' width.
  */
@@ -216,5 +230,217 @@ public final class VarkaTimestampNtzMonthSuite {
           .map(d -> d * DAY + drawnTime(d)).toArray();
       assertTrue(k.answers(sample, plusMonths(spellings.get(i), months[i])), spellings.get(i));
     }
+  }
+
+  private static final long MICROS_PER_HOUR = DateTimeConstants.MICROS_PER_HOUR;
+
+  /** The widths in months: one, a quarter, a year, odd ones, and the widest the kernel takes. */
+  private static final int[] WIDTHS = {1, 2, 3, 5, 7, 12, 13, 100,
+      VarkaChrono.MONTH_ARITH_MAX_MONTHS};
+
+  private static long at(int year, int month, int day, long ofDay) {
+    return LocalDate.of(year, month, day).toEpochDay() * DAY + ofDay;
+  }
+
+  /**
+   * The origins: the epoch, a leap day at noon, the last microsecond of a 31st, a 30th before the
+   * epoch, the first microsecond of a month, and days near both ends of the date guard.
+   */
+  private static final long[] BUCKET_ORIGINS = {0, at(2000, 2, 29, 12 * MICROS_PER_HOUR),
+      at(2021, 1, 31, DAY - 1), at(1969, 11, 30, 6 * MICROS_PER_HOUR), at(2024, 7, 1, 0),
+      (long) FIRST * DAY + 1, (long) LAST * DAY + 1};
+
+  /** Spark's start of the bucket. */
+  private static long sparkBucket(int n, long t, long o) {
+    return DateTimeUtils.timeBucketYMInterval(n, t, o, ZoneOffset.UTC);
+  }
+
+  private static boolean inMonthRange(long months) {
+    return months >= VarkaChrono.MONTH_ARITH_MIN_MONTHS
+        && months <= VarkaChrono.MONTH_ARITH_MAX_MONTHS;
+  }
+
+  private static long originMovedBy(long o, int months) {
+    long day = Math.floorDiv(o, DAY);
+    return DateTimeUtils.dateAddMonths((int) day, months) * DAY + (o - day * DAY);
+  }
+
+  /**
+   * The kernel's start in scalar form, or empty where it declines: the date of {@code t} outside
+   * the date guard, or either of the two {@code AddMonths} counts outside the month range.
+   */
+  private static OptionalLong bucketStart(int n, long t, long o) {
+    long day = Math.floorDiv(t, DAY);
+    if (day < FIRST || day > LAST) {
+      return OptionalLong.empty();
+    }
+    LocalDate date = LocalDate.ofEpochDay(day);
+    LocalDate origin = LocalDate.ofEpochDay(Math.floorDiv(o, DAY));
+    int months = date.getYear() * 12 + date.getMonthValue()
+        - (origin.getYear() * 12 + origin.getMonthValue());
+    int whole = Math.floorDiv(months, n) * n;
+    if (!inMonthRange(whole)) {
+      return OptionalLong.empty();
+    }
+    int count = originMovedBy(o, whole) > t ? whole - n : whole;
+    return inMonthRange(count)
+        ? OptionalLong.of(originMovedBy(o, count)) : OptionalLong.empty();
+  }
+
+  /**
+   * The counts a width and an origin are checked at: the starts of the buckets around the origin
+   * and at the ends of the month range, each with its neighbours and the ends of its month, the
+   * ends of the date guard and of the long, and a seeded draw.
+   */
+  private static long[] bucketValues(int n, long o, int draws) {
+    var out = new ArrayList<Long>(List.of(Long.MIN_VALUE, Long.MAX_VALUE, 0L, -1L,
+        (long) FIRST * DAY - 1, (long) FIRST * DAY, (long) LAST * DAY + DAY - 1,
+        ((long) LAST + 1) * DAY));
+    var ks = new ArrayList<Integer>(List.of(-3, -2, -1, 0, 1, 2, 3, 12));
+    ks.add(Math.ceilDiv(VarkaChrono.MONTH_ARITH_MIN_MONTHS, n));
+    ks.add(Math.floorDiv(VarkaChrono.MONTH_ARITH_MAX_MONTHS, n));
+    long originDay = Math.floorDiv(o, DAY);
+    for (int k : ks) {
+      int months = k * n;
+      long start = originMovedBy(o, months);
+      LocalDate date = LocalDate.ofEpochDay(Math.floorDiv(start, DAY));
+      long first = date.withDayOfMonth(1).toEpochDay() * DAY;
+      long next = date.withDayOfMonth(1).plusMonths(1).toEpochDay() * DAY;
+      for (long v : new long[] {start - 1, start, start + 1, first - 1, first, next - 1, next,
+          start - (o - originDay * DAY), start + DAY}) {
+        out.add(v);
+      }
+    }
+    var random = new SplittableRandom(20261226L ^ n ^ (o * 31));
+    for (int i = 0; i < draws; i++) {
+      out.add(random.nextLong());
+      out.add(o + random.nextLong(-2100L * 366 * DAY, 2100L * 366 * DAY));
+      out.add(o + random.nextLong(-1000 * DAY, 1000 * DAY));
+    }
+    return out.stream().mapToLong(Long::longValue).toArray();
+  }
+
+  @Test
+  @DisplayName("the month bucket's composition is Spark's timeBucketYMInterval wherever the "
+      + "kernel answers")
+  void scalarMonthBuckets() {
+    long compared = 0;
+    for (int n : WIDTHS) {
+      for (long o : BUCKET_ORIGINS) {
+        for (long t : bucketValues(n, o, 2000)) {
+          OptionalLong ours = bucketStart(n, t, o);
+          if (ours.isPresent()) {
+            assertEquals(sparkBucket(n, t, o), ours.getAsLong(),
+                "time_bucket(" + n + " months, " + t + ", " + o + ")");
+            compared++;
+          }
+        }
+      }
+    }
+    assertTrue(compared > 100_000, "compared " + compared);
+  }
+
+  /**
+   * The options a width is emitted under: past one month the tree stands over the default cap of
+   * a mixed-lane kernel, so the cap is raised to one that admits it.
+   */
+  private static VarkaEmitOptions optionsOf(int n) {
+    return n == 1 ? VarkaMatrixRuns.BASE
+        : VarkaMatrixRuns.BASE.withMaxChainDepth(VarkaEmitBudget.INT_LANE_MAX_CHAIN_DEPTH);
+  }
+
+  private Kernel kernelOf(Expression e, String sql, VarkaEmitOptions options) {
+    var cols = CollectionConverters.asScala(List.of(ntz)).toSeq();
+    CompiledVarkaProjection plan = VarkaExpressionCompiler.compile(
+        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "c"))).toSeq(), cols,
+        options).orElseThrow(() -> new AssertionError(sql + " declines"));
+    String className = "org.apache.spark.sql.varka.execution.VarkaNtzMonthBucket"
+        + CLASS_COUNTER.incrementAndGet();
+    return new Kernel(sql, plan, className, VarkaLoopEmitter.emit(className, plan.outputs(),
+        plan.inputOrdinals().size(), plan.numLiterals(), null, null, options));
+  }
+
+  private Expression bucket(Integer n, Long o) {
+    return new TimeBucket(new Literal(n, YearMonthIntervalType.apply()), ntz,
+        new Literal(o, DataTypes.TimestampNTZType), Option.empty());
+  }
+
+  @Test
+  @DisplayName("the emitted month bucket answers as Spark's timeBucketYMInterval does, and "
+      + "declines a batch holding a count past either of its guards")
+  void emittedMonthBuckets() {
+    for (int n : WIDTHS) {
+      for (long o : BUCKET_ORIGINS) {
+        String sql = "time_bucket(" + n + " months, ntz, " + o + ")";
+        Kernel k = kernelOf(bucket(n, o), sql, optionsOf(n));
+        SparkAnswers oracle = new SparkAnswers() {
+          @Override
+          public VarkaKernelChecks.Answer answer(int output, long[] row, boolean[] isNull) {
+            return isNull[0] ? new VarkaKernelChecks.Answer.Null()
+                : new VarkaKernelChecks.Answer.Value(sparkBucket(n, row[0], o));
+          }
+
+          @Override
+          public String sql(int output) {
+            return sql;
+          }
+        };
+        long[] values = bucketValues(n, o, 100);
+        long[] served = LongStream.of(values)
+            .filter(t -> bucketStart(n, t, o).isPresent()).toArray();
+        assertTrue(served.length >= 2, sql + " serves no pair");
+        assertTrue(k.answers(served, oracle), sql + " declined a batch inside its guards");
+        for (long t : values) {
+          if (bucketStart(n, t, o).isEmpty()) {
+            assertFalse(k.answers(new long[] {served[0], t, served[1]}, oracle),
+                sql + " answered a batch holding " + t);
+          }
+        }
+      }
+    }
+  }
+
+  private String declineOf(Expression e) {
+    return declineOf(e, VarkaMatrixRuns.BASE);
+  }
+
+  private String declineOf(Expression e, VarkaEmitOptions options) {
+    var entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "c"))).toList();
+    var cols = CollectionConverters.asScala(List.of(ntz)).toSeq();
+    return VarkaExpressionCompiler.declines(entry, cols, options).values()
+        .stream().findFirst().map(VarkaDecline::reason).orElse("nothing declined");
+  }
+
+  @Test
+  @DisplayName("the month bucket of one month fuses at the default chain cap of a mixed-lane "
+      + "kernel, and a wider width declines there")
+  void monthBucketDepth() {
+    VarkaEmitOptions capped =
+        VarkaMatrixRuns.BASE.withMaxChainDepth(VarkaEmitBudget.MAX_CHAIN_DEPTH);
+    for (long o : BUCKET_ORIGINS) {
+      assertEquals("nothing declined", declineOf(bucket(1, o), capped), "one month from " + o);
+      for (int n : new int[] {2, 3, 12}) {
+        assertTrue(declineOf(bucket(n, o), capped).contains("fused budget"),
+            n + " months from " + o + ": " + declineOf(bucket(n, o), capped));
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("the month bucket declines a null width or origin, a width that is not positive "
+      + "or past the month range, and an origin outside the calendar range")
+  void monthBucketDeclines() {
+    assertTrue(declineOf(bucket(null, 0L)).contains("folds to null"));
+    assertTrue(declineOf(bucket(1, null)).contains("folds to null"));
+    assertTrue(declineOf(bucket(0, 0L)).contains("not positive"));
+    assertTrue(declineOf(bucket(VarkaChrono.MONTH_ARITH_MAX_MONTHS + 1, 0L))
+        .contains("month arithmetic's range"));
+    long low = (long) VarkaChrono.NARROW_MIN_DAYS * DAY;
+    long high = (long) VarkaChrono.NARROW_MAX_DAYS * DAY + DAY - 1;
+    assertTrue(declineOf(bucket(1, low - 1)).contains("origin outside"));
+    assertTrue(declineOf(bucket(1, high + 1)).contains("origin outside"));
+    assertTrue(declineOf(bucket(1, Long.MIN_VALUE)).contains("origin outside"));
+    assertEquals("nothing declined", declineOf(bucket(1, low)));
+    assertEquals("nothing declined", declineOf(bucket(1, high)));
   }
 }

@@ -296,6 +296,7 @@ public final class VarkaCatalystGrammar {
     out.add(new Production(n,
         "time_bucket(INTERVAL '1' DAY, $0, TIMESTAMP_NTZ'1970-01-01 06:00:00')", List.of(n), 1));
     out.add(new Production(n, "time_bucket(INTERVAL '7' HOUR, $0)", List.of(n), 1));
+    out.add(new Production(n, "time_bucket(INTERVAL '1' MONTH, $0)", List.of(n), 1));
     choices(out, n, n, 1);
     // TINYINT and SMALLINT (VARKA-352): the narrow types' own arithmetic, a TINYINT beside a
     // SMALLINT and either beside an INT or a BIGINT, where both modes widen it. No product: a tree

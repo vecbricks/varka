@@ -25,83 +25,100 @@ here.
   negative `d`, which `floorDiv` rounds down.
 * **Month ends**: `plusMonths` clamps the origin's day to the month's length and keeps its time of
   day. The clamp is from the origin each time, so it does not accumulate.
-* **Overflow**: `plusMonths` and `instantToMicros` raise far outside the calendar.
+* **Overflow**: `plusMonths` and `instantToMicros` raise far outside the calendar; inside the two
+  guards of 3 neither can.
 * **Null**: `nullIntolerant`; a null width or origin makes every row null.
 * **ANSI**: `TimeBucket` has no ANSI flag, so both modes answer alike.
 
 ### 2.2 Vechrono
 
-`vecbricks/vechrono` at `a683ded` has no month arithmetic, month floor or `plusMonths` kernel
-(searched every ref): it holds instants, local date-times and zones. Nothing is taken.
+`vecbricks/vechrono` at `a683ded` has no month arithmetic, month floor or `plusMonths` kernel on
+any ref: its README lists `plusMonths` among what it does not have. Nothing is taken.
 
-### 2.3 The nodes, and what the day-time bucket shares
+### 2.3 The chain depth, which decides what fuses
 
-No new IR node is needed for the answer. `Year` and `Month` over the guarded date of the count
-(`ntzDay`, as `ntz + ym` uses), a bounded int division for `floorDiv(d, n)`, and two `AddMonths`
-over the origin's day. The step back is the sign of `ts - c` on the long lane narrowed to the int
-lane, so no long-lane mask is built. Shared with the day-time bucket: the folding of the origin
-(`foldedQuantity`) and the day's floor division. Its remainder forms and guard are not used.
+A kernel holding int and long lanes is capped at `MAX_CHAIN_DEPTH` = 16 levels. Found by
+compiling at rising `maxChainDepth`, on a laptop (see 9 for the build used):
 
-### 2.4 Checked, and what stops the row
+| form | one month | wider |
+|---|---|---|
+| candidate, step back, second `AddMonths` in sequence | 23 | 28 |
+| both candidates side by side, chosen on the int lane | 15 or 16 | 18 or 19 |
 
-A draft of the lowering, run on this laptop against classes built from the same master commit in
-another worktree (not an sbt build of this branch):
-
-* The scalar model and the emitted kernels answer as `timeBucketYMInterval` over 9 widths and
-  7 origins (month ends, a leap day, both ends of the date guard), and decline a batch past a
-  guard. The bucket and month suites passed, **only with `maxChainDepth` set to 64**.
-* At the default the compiler declines: "exceeds the emitter's fused budget". The kernel holds
-  int and long lanes, whose cap is `MAX_CHAIN_DEPTH` = 16. The draft needs 23 at one month and 28
-  at any wider width (`ntz + INTERVAL '1' MONTH` needs 12).
-* No reshaping with today's nodes reaches 16 for a general width. The date of the count is 8
-  levels, `Year` and the month index 4 more, the division 4, `AddMonths` 1 and the recombination
-  3: 20 before the step back.
-
-So the row as filed (every width, every origin) cannot fuse at the default cap with today's IR.
+The second form is the one built. The higher figure of each pair is for an origin with a time of
+day. So a width of one month fuses at the default cap, and a wider width, whose division of the
+month difference adds three levels, does not.
 
 ## 3. The design
 
-Waits on the decision of section 7. In every option the lowering belongs to the calendar family
-(`VarkaChronoCompiler`, as `timestampadd`'s month units do) and the time family's arm keeps the
-day-time widths. A batch goes to the row engine where a date is outside `ntzDay`'s range or a
-bucket starts more than about 2048 years from the origin (`AddMonths`' guard); an origin outside
-the calendar range declines at plan time.
+### 3.1 The lowering
+
+No new IR node. In the calendar family (`VarkaChronoCompiler`, as `timestampadd`'s month units;
+the time family's arm keeps the day-time widths):
+
+* `Year` and `Month` of the guarded date of the count (`ntzDay`, as `ntz + ym` uses) give `d`; a
+  wider width divides by `n` after a bias that makes the dividend non-negative.
+* Two `AddMonths` over the origin's day: `k * n` and `k * n - n`.
+* The step back: `c > ts` holds exactly where the candidate's date is past the date of `ts` less
+  the origin's time of day, so an int-lane compare and `IfElse` choose, with no long-lane mask.
+* The chosen date times a day, plus the origin's time of day.
+
+Shared with the day-time bucket: the folding of the origin (`foldedQuantity`) and the day's floor
+division. Its remainder forms and range guard are not used.
+
+A batch goes to the row engine where a date is outside `ntzDay`'s range or a bucket starts more
+than `MONTH_ARITH_*` months (about 2048 years) from the origin. An origin whose date is outside
+the calendar lowering's range, and a width past the month range, decline at compile time.
+
+The first shift sits in a condition, and an arm around the whole bucket does not qualify its month
+guard: under `CASE` or `coalesce` a row Spark skips can decline a batch. That is slower, never
+wrong.
+
+### 3.2 What is deliberately unchanged
+
+`TIMESTAMP_LTZ` (row 657 first); the day-time widths; `AddMonths` and its guard; the chain cap.
 
 ## 4. Files
 
-The draft touches `VarkaChronoCompiler`, `VarkaTimeCompiler`, `VarkaFamily`,
-`VarkaTimestampNtzMonthSuite`, `VarkaTimestampNtzBucketSuite`, `VarkaCoverageSuite`,
-`VarkaAnsiForm`, `VarkaCatalystGrammar`, `m9/census_curated.txt` and `docs/sql-varka.md`.
+`VarkaChronoCompiler`, `VarkaTimeCompiler`, `VarkaFamily`, the two NTZ bucket and month suites,
+`VarkaCoverageSuite`, `VarkaAnsiForm`, `VarkaCatalystGrammar`, `census_curated.txt`, and the
+generated `coverage.json`, `emitted_bytes.json`, `census.tsv`, `docs/sql-varka.md` and
+`VARKA-612-refused.txt`.
 
 ## 5. Tests, and what each is for
 
-In the draft, in `VarkaTimestampNtzMonthSuite` (its own JVM, for the two lane widths): the scalar
-composition against Spark, the emitted kernels against Spark with each declining value beside two
-served ones, and the compile-time declines.
+In `VarkaTimestampNtzMonthSuite` (its own JVM, for the two lane widths): the scalar composition
+against Spark over widths and origins on month ends, a leap day and both ends of the date guard;
+the emitted kernels against Spark, each declining value beside two served ones; which widths the
+default cap takes; and the compile-time declines. Widths past one month are emitted under a raised
+cap, so the lowering is proven for every width.
 
 ## 6. The measurement
 
-None yet. No benchmark times a year-month bucket.
+Owed. No benchmark section times a month bucket: add `time_bucket(INTERVAL '1' MONTH, ...)` to
+`VarkaTimestampNtzArithmeticBaselineBenchmark` and run it from `benchmark.yml`.
+
+### 6.1 Predictions, registered before the run
+
+None registered: nothing was measured.
 
 ## 7. Risks and the open decision
 
-1. **A. Raise the cap for this shape.** The draft as it is. The cap's readings are of single-lane
-   chains, so a mixed-lane calendar chain of depth 28 needs a benchmark before the default moves.
-2. **B. A new IR node** for the month index or the month bucket, one level high. It needs an
-   emitter lowering and waits for the node files of VARKA-807 to merge.
-3. **C. Fuse only the calendar-aligned cases** with `TruncDate`: widths of 1, 3 and 12 months from
-   an origin whose date starts such a period, as `TruncDate(date(ts - time of origin))`. About 12
-   levels, so under the cap, and no month guard. Every other width and origin stays declined,
-   with this record as the reason.
-4. **D. Leave the form declined**, with section 2.4 as the record.
-
-Recommendation: C now if the default origin's month, quarter and year are what users need, since
-it costs no policy change; A if the row must hold for every origin.
+A width past one month (quarter and year among them) stays declined, by the fused budget, because
+it stands 18 or 19 levels high against a cap of 16. Three ways on, not chosen here: raise the cap
+for this shape, which needs a reading of mixed-lane chains; an IR node for the month index, one
+level high; or `TruncDate` for widths of 3 and 12 months from an origin whose date starts such a
+period, whose depth was not measured.
 
 ## 8. Sequencing
 
-The decision, then the lowering with its tests, then the generated files and the benchmark.
+One change.
 
 ## 9. Outcome
 
-Not built: stopped at the decision of section 7.
+Built on `varka-664-ym-bucket` for a width of one month, at every origin the calendar range
+holds; wider widths stay declined for the reason in 7. Run on a laptop by `javac` and `scalac`
+against the classes of the `varka-609-if-guard` worktree at `281025dc207`, with `Analysis` and
+`VarkaBodyEmitter`, the two main files that branch changes, recompiled from this one: the NTZ
+bucket and month suites, `VarkaCoverageSuite` and `VarkaEmittedBytesSuite` passed. No sbt build,
+no `sql/core` suite, no option matrix. `width_audit.json` is owed on its host.
