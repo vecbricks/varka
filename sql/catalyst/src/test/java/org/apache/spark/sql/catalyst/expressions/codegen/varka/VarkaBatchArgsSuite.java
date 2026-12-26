@@ -138,7 +138,7 @@ public final class VarkaBatchArgsSuite {
 
   @Test
   @DisplayName("one zone node under two outputs gets one program")
-  void aSharedNodeHasOneProgram() {
+  void sharedNodeHasOneProgram() {
     // Two equal nodes, not one object: a node's identity is its value.
     List<VarkaVectorIR> outputs =
         List.of(new ToLocal(COL, 0), new NarrowLane(new ToLocal(COL, 0)));
@@ -216,7 +216,7 @@ public final class VarkaBatchArgsSuite {
 
   @Test
   @DisplayName("an int output over a local time reads the same argument")
-  void aNarrowingRoot() {
+  void narrowingRoot() {
     var root = new NarrowLane(new ToLocal(COL, 0));
     for (IntPredicate isNull : NULLS) {
       long[] got = run(List.of(root), 0, new int[0], new long[] {HOUR}, 1001, isNull).get(0);
@@ -244,7 +244,7 @@ public final class VarkaBatchArgsSuite {
 
   @Test
   @DisplayName("a local time over a computed value is refused by name, over a column it is not")
-  void aComputedOperandIsRefused() {
+  void computedOperandIsRefused() {
     var sum = new IntArith(IntOp.ADD, Overflow.WRAP, COL, COL);
     assertEquals(-1, VarkaBatchArgs.operandColumn(new ToLocal(sum, 0)));
     var refusal = VarkaKernelPlan.of(List.of(new ToLocal(sum, 0)), VarkaMatrixRuns.BASE).refusal();
