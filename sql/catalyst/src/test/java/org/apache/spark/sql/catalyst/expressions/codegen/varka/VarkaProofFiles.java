@@ -1529,6 +1529,9 @@ final class VarkaProofFiles {
         ; A division keeps no residue, so ConstDivide is the exception to the form above: its
         ; interval contains the lane quotient, and over an int child past int32 it divides the
         ; int range rather than the child's ends.
+        ; Overflow depends on the operands' lanes, not on the node's: to remove a checked int
+        ; operation's check the compiler reads an operand past int32 as the int range too
+        ; (ra.lane), and asks the magnitude of the operation over those.
         ;
         ; A child with witness m in [lo, hi] has the lane value (jint.wrap m); the node's lane value
         ; is written with the prelude's operators as the lanes compute it, and its witness is
@@ -1591,6 +1594,11 @@ final class VarkaProofFiles {
         (define-fun ra.constdiv.hi ((a Int) (b Int) (d Int)) Int
           (ra.max (trunc.div a d) (trunc.div b d)))
         (define-fun ra.boundeddiv.hi ((bound Int) (d Int)) Int (div (- bound 1) d))
+        ; What an int lane can hold of an operand whose interval is [a, b].
+        (define-fun ra.lane.lo ((a Int) (b Int)) Int
+          (ite (and (jint.in a) (jint.in b)) a jint.MIN))
+        (define-fun ra.lane.hi ((a Int) (b Int)) Int
+          (ite (and (jint.in a) (jint.in b)) b jint.MAX))
         """);
     // The literal.
     witnessRule(out, "LiteralSlot under INT: a literal v lies in [-|v|, |v|]",
@@ -1724,6 +1732,7 @@ final class VarkaProofFiles {
     witnessRule(out, "IntNeg: the lane's -x is congruent to -mx in [-b, -a], Integer.MIN_VALUE "
         + "included", List.of(INT_ONE), "(- mx)", "(jint.neg jx)", "(ra.neg.lo a b)",
         "(ra.neg.hi a b)");
+    removedChecks(out);
     for (int d : INT_DIVISORS) {
       String ints = "jint.MIN jint.MAX " + lit(d);
       rule(out, "ConstDivide by " + d + ", over a child interval past int32: whatever the lane "
@@ -1762,6 +1771,55 @@ final class VarkaProofFiles {
     out.append("\n; The stated rules against VarkaRangeAnalysis.range, on sample trees.\n");
     equations(out, "each rule as stated is the analysis's own answer", analysisPins());
     return out.toString();
+  }
+
+  /**
+   * What the compiler acts on when it removes a checked int operation's check: with the magnitude
+   * of the operation over the operands' lane ranges within int32, the operation on the lane values
+   * does not overflow. The sum and the difference need the lane ranges, shown by the refutation
+   * over the operands' own intervals; the product and the negation are safe either way, since a
+   * magnitude within int32 already puts a negated operand, and each factor beside a non-zero one,
+   * within int32.
+   */
+  private static void removedChecks(StringBuilder out) {
+    check(out, "Lane range: an operand's lane value lies in the lane range of its interval",
+        "unsat", List.of(INT_ONE,
+            "(assert (not (and (<= (ra.lane.lo a b) jx) (<= jx (ra.lane.hi a b)))))"));
+    check(out, "Lane range: its interval's own ends, one past int32, need not hold it", "sat",
+        List.of(INT_ONE, "(assert (= b (+ jint.MAX 1)))",
+            "(assert (not (and (<= a jx) (<= jx b))))"));
+    String lanes = "(ra.lane.lo a b) (ra.lane.hi a b) (ra.lane.lo c d) (ra.lane.hi c d)";
+    String own = "a b c d";
+    for (String[] op : new String[][] {{"ADD", "add", "+"}, {"SUB", "sub", "-"}}) {
+      String exact = "(" + op[2] + " jx jy)";
+      check(out, "Removed check, IntArith " + op[0] + ": within int32 over the lane ranges, the "
+          + "lanes' operation does not overflow", "unsat",
+          List.of(INT_GENERAL, withinInt("ra." + op[1], lanes),
+              "(assert (not (jint.in " + exact + ")))"));
+      check(out, "Removed check, IntArith " + op[0] + ": within int32 over the operands' own "
+          + "intervals, it can overflow", "sat",
+          List.of(INT_GENERAL, withinInt("ra." + op[1], own),
+              "(assert (not (jint.in " + exact + ")))"));
+    }
+    check(out, "Removed check, IntNeg: within int32, over the operand's own interval too, the "
+        + "lane's negation does not overflow", "unsat",
+        List.of(INT_ONE, withinInt("ra.neg", "a b"), "(assert (not (jint.in (- jx))))"));
+    // The product over the reals, as its corners are: the lanes' values lie in the lane ranges,
+    // by the first check above.
+    check(out, "Removed check, IntArith MUL: factors in ranges whose corner products are within "
+        + "m multiply to within m", "unsat",
+        List.of("(declare-const a Real) (declare-const b Real) (declare-const c Real)",
+            "(declare-const d Real) (declare-const x Real) (declare-const y Real)",
+            "(declare-const m Real)",
+            "(assert (and (<= a x) (<= x b) (<= c y) (<= y d)))",
+            "(assert (and (<= (- m) (ra.rmul.lo a b c d)) (<= (ra.rmul.hi a b c d) m)))",
+            "(assert (not (and (<= (- m) (* x y)) (<= (* x y) m))))"));
+  }
+
+  /** The premise that {@code fn}'s interval over {@code args} is within int32 in magnitude. */
+  private static String withinInt(String fn, String args) {
+    return "(assert (and (<= (- jint.MAX) (" + fn + ".lo " + args + ")) (<= (" + fn + ".hi "
+        + args + ") jint.MAX)))";
   }
 
   /**
@@ -1881,6 +1939,10 @@ final class VarkaProofFiles {
     // [0, 2^31], one past int32.
     var past = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP,
         power, power);
+    for (long[] ends : new long[][] {{-3, 7}, {0, 1L << 31}}) {
+      pinEnds(eqs, "ra.lane", ends(ends),
+          VarkaRangeAnalysis.onIntLane(VarkaValueRange.of(ends[0], ends[1])));
+    }
     for (int d : INT_DIVISORS) {
       pinEnds(eqs, "ra.constdiv", ends(VarkaRangeAnalysis.INT_RANGE) + " " + lit(d),
           intRange(new VarkaVectorIR.ConstDivide(past, d), table));

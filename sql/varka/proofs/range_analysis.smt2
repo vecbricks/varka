@@ -24,6 +24,9 @@
 ; A division keeps no residue, so ConstDivide is the exception to the form above: its
 ; interval contains the lane quotient, and over an int child past int32 it divides the
 ; int range rather than the child's ends.
+; Overflow depends on the operands' lanes, not on the node's: to remove a checked int
+; operation's check the compiler reads an operand past int32 as the int range too
+; (ra.lane), and asks the magnitude of the operation over those.
 ;
 ; A child with witness m in [lo, hi] has the lane value (jint.wrap m); the node's lane value
 ; is written with the prelude's operators as the lanes compute it, and its witness is
@@ -83,6 +86,11 @@
 (define-fun ra.constdiv.hi ((a Int) (b Int) (d Int)) Int
   (ra.max (trunc.div a d) (trunc.div b d)))
 (define-fun ra.boundeddiv.hi ((bound Int) (d Int)) Int (div (- bound 1) d))
+; What an int lane can hold of an operand whose interval is [a, b].
+(define-fun ra.lane.lo ((a Int) (b Int)) Int
+  (ite (and (jint.in a) (jint.in b)) a jint.MIN))
+(define-fun ra.lane.hi ((a Int) (b Int)) Int
+  (ite (and (jint.in a) (jint.in b)) b jint.MAX))
 
 (echo "LiteralSlot under INT: a literal v lies in [-|v|, |v|]: expect unsat")
 (push 1)
@@ -680,6 +688,98 @@
 (assert (and (<= a mx) (<= mx b)))
 (define-fun jx () Int (jint.wrap mx))
 (assert (not (and (<= (ra.neg.lo a b) (- mx)) (<= (- mx) (- (ra.neg.hi a b) 1)) (= (jint.wrap (- mx)) (jint.neg jx)))))
+(check-sat)
+(pop 1)
+
+(echo "Lane range: an operand's lane value lies in the lane range of its interval: expect unsat")
+(push 1)
+(declare-const a Int) (declare-const b Int) (declare-const mx Int)
+(assert (and (<= a mx) (<= mx b)))
+(define-fun jx () Int (jint.wrap mx))
+(assert (not (and (<= (ra.lane.lo a b) jx) (<= jx (ra.lane.hi a b)))))
+(check-sat)
+(pop 1)
+
+(echo "Lane range: its interval's own ends, one past int32, need not hold it: expect sat")
+(push 1)
+(declare-const a Int) (declare-const b Int) (declare-const mx Int)
+(assert (and (<= a mx) (<= mx b)))
+(define-fun jx () Int (jint.wrap mx))
+(assert (= b (+ jint.MAX 1)))
+(assert (not (and (<= a jx) (<= jx b))))
+(check-sat)
+(pop 1)
+
+(echo "Removed check, IntArith ADD: within int32 over the lane ranges, the lanes' operation does not overflow: expect unsat")
+(push 1)
+(declare-const a Int) (declare-const b Int) (declare-const mx Int)
+(assert (and (<= a mx) (<= mx b)))
+(define-fun jx () Int (jint.wrap mx))
+(declare-const c Int) (declare-const d Int) (declare-const my Int)
+(assert (and (<= c my) (<= my d)))
+(define-fun jy () Int (jint.wrap my))
+(assert (and (<= (- jint.MAX) (ra.add.lo (ra.lane.lo a b) (ra.lane.hi a b) (ra.lane.lo c d) (ra.lane.hi c d))) (<= (ra.add.hi (ra.lane.lo a b) (ra.lane.hi a b) (ra.lane.lo c d) (ra.lane.hi c d)) jint.MAX)))
+(assert (not (jint.in (+ jx jy))))
+(check-sat)
+(pop 1)
+
+(echo "Removed check, IntArith ADD: within int32 over the operands' own intervals, it can overflow: expect sat")
+(push 1)
+(declare-const a Int) (declare-const b Int) (declare-const mx Int)
+(assert (and (<= a mx) (<= mx b)))
+(define-fun jx () Int (jint.wrap mx))
+(declare-const c Int) (declare-const d Int) (declare-const my Int)
+(assert (and (<= c my) (<= my d)))
+(define-fun jy () Int (jint.wrap my))
+(assert (and (<= (- jint.MAX) (ra.add.lo a b c d)) (<= (ra.add.hi a b c d) jint.MAX)))
+(assert (not (jint.in (+ jx jy))))
+(check-sat)
+(pop 1)
+
+(echo "Removed check, IntArith SUB: within int32 over the lane ranges, the lanes' operation does not overflow: expect unsat")
+(push 1)
+(declare-const a Int) (declare-const b Int) (declare-const mx Int)
+(assert (and (<= a mx) (<= mx b)))
+(define-fun jx () Int (jint.wrap mx))
+(declare-const c Int) (declare-const d Int) (declare-const my Int)
+(assert (and (<= c my) (<= my d)))
+(define-fun jy () Int (jint.wrap my))
+(assert (and (<= (- jint.MAX) (ra.sub.lo (ra.lane.lo a b) (ra.lane.hi a b) (ra.lane.lo c d) (ra.lane.hi c d))) (<= (ra.sub.hi (ra.lane.lo a b) (ra.lane.hi a b) (ra.lane.lo c d) (ra.lane.hi c d)) jint.MAX)))
+(assert (not (jint.in (- jx jy))))
+(check-sat)
+(pop 1)
+
+(echo "Removed check, IntArith SUB: within int32 over the operands' own intervals, it can overflow: expect sat")
+(push 1)
+(declare-const a Int) (declare-const b Int) (declare-const mx Int)
+(assert (and (<= a mx) (<= mx b)))
+(define-fun jx () Int (jint.wrap mx))
+(declare-const c Int) (declare-const d Int) (declare-const my Int)
+(assert (and (<= c my) (<= my d)))
+(define-fun jy () Int (jint.wrap my))
+(assert (and (<= (- jint.MAX) (ra.sub.lo a b c d)) (<= (ra.sub.hi a b c d) jint.MAX)))
+(assert (not (jint.in (- jx jy))))
+(check-sat)
+(pop 1)
+
+(echo "Removed check, IntNeg: within int32, over the operand's own interval too, the lane's negation does not overflow: expect unsat")
+(push 1)
+(declare-const a Int) (declare-const b Int) (declare-const mx Int)
+(assert (and (<= a mx) (<= mx b)))
+(define-fun jx () Int (jint.wrap mx))
+(assert (and (<= (- jint.MAX) (ra.neg.lo a b)) (<= (ra.neg.hi a b) jint.MAX)))
+(assert (not (jint.in (- jx))))
+(check-sat)
+(pop 1)
+
+(echo "Removed check, IntArith MUL: factors in ranges whose corner products are within m multiply to within m: expect unsat")
+(push 1)
+(declare-const a Real) (declare-const b Real) (declare-const c Real)
+(declare-const d Real) (declare-const x Real) (declare-const y Real)
+(declare-const m Real)
+(assert (and (<= a x) (<= x b) (<= c y) (<= y d)))
+(assert (and (<= (- m) (ra.rmul.lo a b c d)) (<= (ra.rmul.hi a b c d) m)))
+(assert (not (and (<= (- m) (* x y)) (<= (* x y) m))))
 (check-sat)
 (pop 1)
 
@@ -2587,7 +2687,7 @@
 
 ; The stated rules against VarkaRangeAnalysis.range, on sample trees.
 
-(echo "each rule as stated is the analysis's own answer, on 143 operand sets: expect unsat")
+(echo "each rule as stated is the analysis's own answer, on 147 operand sets: expect unsat")
 (push 1)
 (assert (not (and
   (= (ra.nextday.lo (- 719162) 2932896) (- 719161))
@@ -2618,6 +2718,10 @@
   (= (ra.mul.hi 0 52 0 3) 156)
   (= (ra.neg.lo 0 52) (- 52))
   (= (ra.neg.hi 0 52) 0)
+  (= (ra.lane.lo (- 3) 7) (- 3))
+  (= (ra.lane.hi (- 3) 7) 7)
+  (= (ra.lane.lo 0 2147483648) (- 2147483648))
+  (= (ra.lane.hi 0 2147483648) 2147483647)
   (= (ra.constdiv.lo (- 2147483648) 2147483647 12) (- 178956970))
   (= (ra.constdiv.hi (- 2147483648) 2147483647 12) 178956970)
   (= (ra.constdiv.lo (- 296800) 296800 12) (- 24733))

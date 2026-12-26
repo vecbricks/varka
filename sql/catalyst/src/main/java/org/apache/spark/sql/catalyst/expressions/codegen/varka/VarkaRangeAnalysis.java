@@ -134,7 +134,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Yea
  * The lane then holds not the value but its residue modulo {@code 2^32}. Addition, subtraction,
  * multiplication and negation keep that residue, so their intervals still account for the lane.
  * Division does not: the quotient of a wrapped lane can lie anywhere the int lane's quotients do,
- * so an arm that divides must not take such an interval's ends.
+ * so an arm that divides must not take such an interval's ends. Nor does overflow: whether an
+ * operation overflows depends on the values its operands' lanes hold, so {@link
+ * #operationMagnitude} reads a wrapped operand as any int.
  *
  * <p>The switch over the sealed IR is exhaustive, so a node type without a transfer function
  * does not compile - which is the protection the two traversals this replaces did not have. The
@@ -183,8 +185,8 @@ public final class VarkaRangeAnalysis {
   public static final IntConsumer NO_COLUMNS = slot -> { };
 
   /**
-   * Every value an int lane holds: what a widened int is on the long lane, and what a division
-   * reads a dividend as when its interval leaves the lane.
+   * Every value an int lane holds: what a widened int is on the long lane, and what an int-lane
+   * operand is read as where its exact value matters and its interval leaves the lane.
    */
   static final Range INT_RANGE = VarkaValueRange.of(Integer.MIN_VALUE, Integer.MAX_VALUE);
 
@@ -405,9 +407,8 @@ public final class VarkaRangeAnalysis {
       // proved.
       case ConstDivide n when kind == Kind.INT -> {
         Range child = range(n.child(), Kind.INT, policy, literals, columns);
-        boolean wrapped = n.laneType() == VarkaVectorIR.LaneType.INT
-            && child instanceof VarkaValueRange.Bounded b && !b.fitsInt();
-        yield (wrapped ? INT_RANGE : child).divideBy(n.divisor());
+        yield (n.laneType() == VarkaVectorIR.LaneType.INT ? onIntLane(child) : child)
+            .divideBy(n.divisor());
       }
       case ConstDivide n -> VarkaValueRange.UNKNOWN;
       // The bound is the node's contract, so the quotient's range follows from it alone.
@@ -474,6 +475,39 @@ public final class VarkaRangeAnalysis {
   /** {@link #magnitude(VarkaVectorIR, IntUnaryOperator, IntConsumer)}, reporting nothing. */
   public static OptionalLong magnitude(VarkaVectorIR node, IntUnaryOperator literals) {
     return magnitude(node, literals, NO_COLUMNS);
+  }
+
+  /**
+   * What an int lane can hold of a value whose interval is {@code r}: {@code r} itself where it
+   * fits int32, and any int where it leaves it, since the lane has then wrapped. An unknown
+   * interval stays unknown.
+   */
+  static Range onIntLane(Range r) {
+    return r instanceof VarkaValueRange.Bounded b && !b.fitsInt() ? INT_RANGE : r;
+  }
+
+  /**
+   * The magnitude that decides whether the operation {@code node} can overflow its lane: it cannot
+   * where this is at most {@code Int.MaxValue}. It is {@link #magnitude} of the operation over
+   * operands as their lanes hold them ({@link #onIntLane}). The node's own interval can fit int32
+   * although an operand's does not - {@code [0, 2^31] - [100, 200]} - and there the lane
+   * subtracts from a wrapped value. A node that is not int arithmetic on the int lane has its own
+   * magnitude; a narrow one is not ranged, so it keeps its check.
+   */
+  public static OptionalLong operationMagnitude(VarkaVectorIR node, Literals literals,
+      IntConsumer columns) {
+    Range result = switch (node) {
+      case IntArith n when n.laneType() == VarkaVectorIR.LaneType.INT -> combine(n,
+          operand(n.left(), literals, columns), operand(n.right(), literals, columns));
+      case IntNeg n when n.laneType() == VarkaVectorIR.LaneType.INT && !n.abs() ->
+          operand(n.child(), literals, columns).neg();
+      default -> range(node, Kind.INT, GuardPolicy.NONE, literals, columns);
+    };
+    return result.magnitude();
+  }
+
+  private static Range operand(VarkaVectorIR node, Literals literals, IntConsumer columns) {
+    return onIntLane(range(node, Kind.INT, GuardPolicy.NONE, literals, columns));
   }
 
   /**
@@ -656,8 +690,12 @@ public final class VarkaRangeAnalysis {
    */
   private static Range arith(IntArith n, GuardPolicy policy, Literals literals,
       IntConsumer columns) {
-    Range l = range(n.left(), Kind.INT, policy, literals, columns);
-    Range r = range(n.right(), Kind.INT, policy, literals, columns);
+    return combine(n, range(n.left(), Kind.INT, policy, literals, columns),
+        range(n.right(), Kind.INT, policy, literals, columns));
+  }
+
+  /** The lattice's operation for {@code n}, over its operands' intervals. */
+  private static Range combine(IntArith n, Range l, Range r) {
     return switch (n.op()) {
       case ADD -> l.add(r);
       case SUB -> l.sub(r);

@@ -1446,7 +1446,9 @@ final class VarkaNodeCompiler {
 
   /**
    * Whether {@code candidate}, a checked operation's node built only to ask, cannot overflow its
-   * lane. On the int lane that is {@link #boundedByIntMax}. On the long lane it is whether the
+   * lane. On the int lane that is whether {@link VarkaRangeAnalysis#operationMagnitude}, which
+   * reads an operand that may have wrapped as any int, is at most {@code Int.MaxValue}. On the
+   * long lane it is whether the
    * candidate's range is bounded at all: the lattice saturates an interval that would leave the
    * {@code long} to unknown, so a bounded long range is one no lane wraps to reach
    * ({@code VARKA-104.md} 3.2, risk 1). On a narrow lane the range is unknown, so a narrow node
@@ -1454,10 +1456,16 @@ final class VarkaNodeCompiler {
    */
   static boolean cannotOverflow(VarkaVectorIR candidate, VarkaSlotTable literals,
       DeclineSink sink) {
-    if (candidate.laneType() != LaneType.LONG) {
-      return boundedByIntMax(candidate, literals, sink);
-    }
     var columns = new ArrayList<Integer>();
+    if (candidate.laneType() != LaneType.LONG) {
+      OptionalLong m = VarkaRangeAnalysis.operationMagnitude(
+          candidate, rangeLiterals(literals, sink), columns::add);
+      boolean bounded = m.isPresent() && m.getAsLong() <= Integer.MAX_VALUE;
+      if (bounded) {
+        columns.forEach(sink::dayColumnBound);
+      }
+      return bounded;
+    }
     boolean bounded = VarkaRangeAnalysis.range(candidate, VarkaRangeAnalysis.Kind.INT,
         VarkaRangeAnalysis.GuardPolicy.NONE, rangeLiterals(literals, sink), columns::add)
         instanceof VarkaValueRange.Bounded;
