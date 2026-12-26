@@ -516,6 +516,18 @@ final class VarkaChronoCompiler {
           negatedNode.get(), sink)
           .map(v -> shiftedDay(IntOp.SUB, node.get(), v, literals, sink));
     }
+    if (isStoredDayInterval(days)) {
+      // `d + dt` over a stored `INTERVAL DAY` column: the analyzer spells it
+      // `DateAdd(d, ExtractANSIIntervalDays(dt))`, whose day count is the interval family's
+      // truncating quotient of the column's microseconds, narrowed to the int lane. That
+      // narrowing is not a shape the offset position takes, but its negation is int
+      // arithmetic, so the shift is `d - (-days)`, the shape `d - dt` compiles to with the
+      // sides swapped. The quotient is at most 106,751,991 in magnitude, so negating it
+      // wraps nowhere, and the checked difference leaves INT exactly where Spark's sum does.
+      return VarkaNodeCompiler.compileNode(days, inputs, literals, sink)
+          .map(v -> shiftedDay(IntOp.SUB, node.get(), new IntNeg(Overflow.WRAP, v),
+              literals, sink));
+    }
     Optional<VarkaVectorIR> offset = compileOffset(days, inputs, literals, sink);
     return offset.map(v -> shiftedDay(IntOp.ADD, node.get(), v, literals, sink));
   }
@@ -680,8 +692,8 @@ final class VarkaChronoCompiler {
               "a bigint day offset that does not narrow as a bare column", sink));
     }
     if (days instanceof ExtractANSIIntervalDays e) {
-      // A stored INTERVAL DAY column is int64 microseconds, which no int32 lane can read;
-      // this is scoped to the int-cast form.
+      // The days of an interval other than a cast of an int column. A stored column is
+      // `dateAdd`'s to read; `date_sub` over its days declines here.
       return sink.decline("day interval is not an int column cast to days", e);
     }
     // Arithmetic over an int column as the offset, `date_add(d, i * 7)`. What makes this safe
@@ -715,6 +727,12 @@ final class VarkaChronoCompiler {
     sink.bound(br.ordinal(), -VarkaChrono.INTERVAL_DAY_LIMIT_DAYS,
         VarkaChrono.INTERVAL_DAY_LIMIT_DAYS);
     return VarkaNodeCompiler.columnRef(br, inputs, LaneType.INT);
+  }
+
+  /** The days of a stored day-time interval column, {@code extract(DAY FROM dt)} over it. */
+  private static boolean isStoredDayInterval(Expression e) {
+    return e instanceof ExtractANSIIntervalDays x && x.child() instanceof BoundReference br
+        && br.dataType() instanceof DayTimeIntervalType;
   }
 
   /**

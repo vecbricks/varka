@@ -94,8 +94,9 @@ literal interval folds to `date_add` before planning). The cast throws past
 106751991 days in every mode, so the evaluator checks the offset column per
 batch and a batch holding such a value is recomputed on the row engine, which
 raises that error, counted as `numFallbackBatchesDeclined`. A stored `INTERVAL
-DAY` column and `i * INTERVAL '1' DAY` (which widens to a sub-day interval and
-becomes timestamp arithmetic) decline:
+DAY` column is read the same way, as its whole days (`d + dt`, `d - dt`), and a
+moved day past INT sends the batch to the row engine. `i * INTERVAL '1' DAY`
+widens to a sub-day interval and becomes timestamp arithmetic instead:
 
 * `DATE_ADD` / `DATE_SUB` / `DATEDIFF`, nested to any depth up to the
   emitter's chain cap, including chains mixing them.
@@ -2466,8 +2467,8 @@ attributes alone did not answer:
   producer
   the range analysis does not know reports "day producer the calendar range
   analysis does not bound"; since VARKA-56, "day interval is not an int column
-  cast to days" names a day interval that is not `CAST(i AS INTERVAL DAY)`
-  over an int column. A Varka filter node (VARKA-21) reports its predicate the same
+  cast to days" names the days of an interval the date functions do not read,
+  such as a short column cast to days. A Varka filter node (VARKA-21) reports its predicate the same
   way, one line per conjunct. The same account goes to the debug log once per
   task.
 

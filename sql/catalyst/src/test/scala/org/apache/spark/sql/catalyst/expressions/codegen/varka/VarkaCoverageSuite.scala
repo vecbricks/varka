@@ -174,17 +174,24 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val d38s0 = AttributeReference("d38s0", DecimalType(38, 0))()
   }
 
+  // An INTERVAL DAY column (VARKA-666), the day-time type a date moves by without becoming a
+  // timestamp: `d + dtd` is a date. It lives in an object for CutColumns' reason.
+  private object DayColumns {
+    val dtd = AttributeReference("dtd", DayTimeIntervalType(DayTimeIntervalType.DAY))()
+  }
+
   // The InSet row's eleven elements at d18's scale: three the differential fixtures hold, a
   // negative one among them, and eight more.
   private val decimalSet = Seq("0.42", "50000000.00", "-50000000.00") ++
     (1 to 8).map(k => s"$k.0$k")
 
-  private val columns: Seq[Attribute] = Seq(d, d2, i, ymm, ymy, ym, l, l2, t, t2, dt, dt2, b, b2,
+  private lazy val columns: Seq[Attribute] = Seq(d, d2, i, ymm, ymy, ym, l, l2, t, t2, dt, dt2,
+    b, b2,
     y1, y2, s1, s2, ntz, ntz2, x, x2, f, f2, d9, d9b, d18, d18b,
     d9s4, d16s9, d8, d19, d20, d38, d38b, d3810, CutColumns.d19s8, CutColumns.d19s8b,
     CutColumns.d3810b, CutColumns.d38s10, CutColumns.d38s10b, CutColumns.d20s10,
     CutColumns.d20s10b, CutColumns.d38s38, CutColumns.d38s38b, CutColumns.d30s2,
-    CutColumns.d38s9, CutColumns.d38s0)
+    CutColumns.d38s9, CutColumns.d38s0, DayColumns.dtd)
 
   // Where a floating remainder fuses: a non-zero divisor, and a quotient below 2^53 where the
   // dividend is finite; `try_mod` answers a zero divisor too, null in every mode.
@@ -971,6 +978,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("d + CAST(i AS INTERVAL DAY)", "the day-interval spelling of a column offset; past the "
         + "bound the cast itself throws in every mode, so the batch declines and the row engine "
         + "raises", domain = Some(s"i BETWEEN -$dayLimit AND $dayLimit AND ${dayShift("+", "i")}")),
+      Row("d + dtd", "a stored INTERVAL DAY column as the day offset, its microseconds divided "
+        + "by a day toward zero; where the moved day leaves INT Spark raises DATETIME_OVERFLOW "
+        + "in every mode, so the batch declines",
+        domain = Some(dayShift("+", "extract(DAY FROM dtd)"))),
       Row("date_add(d, CAST(l AS INT))", "a bigint offset, cast to int as the legacy type "
         + "coercion does and as a query may write it: under ANSI a value outside the int "
         + "raises, so the batch declines; elsewhere the cast wraps",
@@ -1115,8 +1126,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "which cannot raise; a divisor under one declines (VARKA-414)",
         domain = Some(tryDomain("try_multiply(dt, 2)", "dt"))),
       Row("extract(DAY FROM dt)", "Java's truncating division by a day, exact over every long "
-        + "and never raising; inside `d + dt` over a stored `INTERVAL DAY` column it declines "
-        + "(`m10/SCOPE.md` item 126), inside `d - dt` it fuses as an int offset"),
+        + "and never raising; `d + dt` and `d - dt` over a stored `INTERVAL DAY` column read "
+        + "it as the date's day offset"),
       Row("extract(HOUR FROM dt)", "`((micros % DAY) / HOUR).toByte`: Java's remainder, which "
         + "keeps a negative interval's sign, and a truncating quotient, narrowed to the byte "
         + "lane"),
