@@ -88,9 +88,12 @@ TPC-H's text is in the tree (`sql/core/src/test/resources/tpch/q1.sql`, `q6.sql`
 has `DECIMAL(10, 0)` measures (`TPCHBase.scala`), which make every price a whole number; the
 specification's `DECIMAL(15, 2)` is what this milestone runs. The data is decision 7.
 
-The taxi queries are **not** in the tree. The text below is an assumption, from the structure in
-`m10/SCOPE.md` section 1.5, and row 813 pins it with the schema: `cab_type STRING`,
-`passenger_count INT`, `pickup_datetime TIMESTAMP`, `trip_distance DOUBLE`, `total_amount DOUBLE`.
+The taxi queries are **not** in the tree. The text below follows `m10/SCOPE.md` section 1.5 and the
+four queries that ClickHouse's documentation publishes for this data set
+(`https://clickhouse.com/docs/getting-started/example-datasets/nyc-taxi`; it takes the year of a
+`DATE` column, where these take it of the pickup time). Row 813 pins it with the schema: `cab_type
+STRING`, `passenger_count INT`, `pickup_datetime TIMESTAMP`, `trip_distance DOUBLE`, `total_amount
+DOUBLE`.
 
 - T1: `SELECT cab_type, count(*) FROM trips GROUP BY cab_type`
 - T2: `SELECT passenger_count, avg(total_amount) FROM trips GROUP BY passenger_count`
@@ -234,12 +237,14 @@ Where it holds, lanes add in any order. Where it does not, the batch is added in
 fallback, which is Spark's own behaviour. The bound is cheap where types give it:
 
 - A `DECIMAL(p, s)` with `p <= 28` has a buffer ten digits wider, so fewer than `10^10` rows
-  cannot overflow it. A count of rows is the whole guard. This covers every bare column of the
-  targets.
+  cannot overflow it. This covers every bare column of the targets.
 - `INT` and narrower into `BIGINT`: `2^32` rows are safe. A year-month interval is summed in an
   `INT`, so it reads the batch's largest magnitude, as `BIGINT` does.
 - q6's product at (31, 4) into (38, 4) and q1's at (32, 4) into (38, 4) have seven and six digits
   to spare, and q1's (38, 6) into (38, 6) none. These read the largest high word of the batch.
+
+The two limits on rows are guards that the node keeps: it counts the rows it has read in the
+partition, and past the limit it bounds each batch by its largest magnitude, as for `BIGINT`.
 
 **The ungrouped decimal sum looks different in Spark.** Generated code with no keys holds the
 buffer in Java variables (`AggregateCodegenSupport.scala`), and the check of the grouped path is in
@@ -295,28 +300,50 @@ with it.
 first, since the Vector API has no scatter to a memory segment (`m10/SCOPE.md` item 4). Several
 keys are packed into fixed words, with a bit for each null. Buffers are kept by column.
 
-**When memory runs out.** The table asks Spark's memory manager and may be refused. It can then
-write out what it holds as partial rows, clear itself and go on: the final aggregate merges two
-partial rows of one group in any case, and as 2.5 leaves no complete mode in Varka, every table has
-a final aggregate above it. Section 2.3 says what this may do to a `DOUBLE` sum. A checked integral
-or decimal sum may be split only under 2.4's bound taken over the whole partition, or a running sum
-that Spark would have caught is lost.
+**When memory runs out.** The table asks Spark's memory manager and may be refused. It then writes
+out what it holds as partial rows, clears itself and goes on, for every function: the final
+aggregate merges two partial rows of one group in any case, and as 2.5 leaves no complete mode in
+Varka, every table has a final aggregate above it. If even the emptied table is refused, the task
+stops with Spark's own out-of-memory error, as Spark's does
+(`TungstenAggregationIterator.scala:276`).
+
+This is what Spark does, and its answer is then its own second one. On a spill Spark starts new
+buffers (`TungstenAggregationIterator.scala:260`) and later adds the pieces by `mergeExpressions`
+(`Sum.scala:154-171`). So a checked sum is checked inside each piece and again where pieces are
+added, and not along the whole run of rows. Under ANSI a sum that would leave `BIGINT` across the
+split and come back does not raise; one that leaves it inside a piece does. Under `TRY`, and for
+decimals, a piece that overflowed is null and makes the whole null. Varka's split keeps these rules,
+though it may fall at another row than Spark's. So 2.3's definition holds for checked sums as it
+does for `DOUBLE`: equal to Spark with no spill while memory is granted, and an answer Spark could
+give at some spill when it is not.
 
 **Many groups.** A grouping that does not reduce its input gains nothing from a partial phase, and
-the number of groups is not known when the query is planned. So the way out is at run time. After a
-first run of rows, and at each growth of the table, the node compares rows with groups. Where the
-ratio is under a threshold:
+the number of groups is not known when the query is planned. So the rule is decided at run time
+only, by the rows and groups the node has seen, and **no aggregate declines at plan time because its
+key could have many groups**. After a first run of rows, and at each growth of the table, the node
+compares the two. A query with few groups, T2 for one, never meets the rule. Where the rows a group
+are under a threshold, passing the remaining rows through, one partial row each, is allowed only
+where splitting a buffer cannot change the answer, since memory is not short here:
 
-- **if every function's buffer may be split** (counts, bits, `min` and `max` but for floats, and
-  sums under the bound above), the table is written out and the remaining rows pass through as
-  partial rows of one row each, as Spark's adaptive pass-through does (off by default there);
-- **if one may not** (sums and averages of floats, `stddev`, `var`), passing through would break 2.3
-  with memory to spare, so the table goes on.
+| the buffer may be split | it may not |
+| :--- | :--- |
+| `count`, `bit_*`, `bool_*`; `min` and `max` but for floats | `min` and `max` of floats: which zero came first |
+| `sum` of integers in legacy mode, which wraps | `sum` of `BIGINT` under ANSI and `TRY` |
+| `sum` of `INT` and narrower, in every mode, under 2.4's guard of `2^32` rows | `sum` and `avg` of intervals, checked in every mode |
+| `sum` and `avg` of `DECIMAL(p, s)`, `p <= 28`, under 2.4's guard of `10^10` rows | `sum` and `avg` of wider decimals |
+| `avg` of `TINYINT` and `SMALLINT`: within `2^53` for `2^38` rows | `avg` of `INT` and `BIGINT`: `INT` passes `2^53` after `2^22` rows |
+| | `sum` and `avg` of floats, `stddev*`, `var*` |
 
-Row 819's first part measures Spark, the table and the pass-through at 1, 2, 10 and 1000 rows a
-group, before the table is wired in. That sets the threshold, and says whether the second case is
-ever slower than Spark; if it is, such an aggregate over keys of a type that allows many groups
-declines until row 823 lowers the price of rows.
+The right column needs a bound over rows not yet read, so there is none. An aggregate passes through
+only if all its functions are in the left column. If it then reaches a guard's limit of rows, it
+goes back to the table for the rest of the partition.
+
+An aggregate with a function in the right column has two ways on, and both keep every buffer whole:
+stay in the table, or copy the table's buffers into Spark's own hash map and let Spark's row code
+finish the partition. Row 819's part A measures Spark, the table, the pass-through and that handover
+at 1, 2, 10 and 1000 rows a group, before the table is wired in, and sets the threshold. If neither
+way reaches Spark's time at few rows a group, no rule is left that spares the queries with few
+groups, and part A's numbers go to the owner, who decides whether G6 takes an exception.
 
 ### 2.7 Strings
 
@@ -336,9 +363,8 @@ Only the default collation, where equality is equality of bytes. Any other decli
 ## 3. Tasks
 
 Sizes are the house's small, medium and large. A large row names its parts, each one pull request
-under 1000 counted lines. New rows start at 813 and open **Filed**; each gets
-its plan file in the pull request that opens it. A plan is self-contained, so that a builder needs
-no other context.
+under 1000 counted lines. New rows start at 813 and open **Filed**; each gets its plan file in the
+pull request that opens it. A plan is self-contained, so that a builder needs no other context.
 
 The table is one file a row under `rows/`, named by the row's number;
 `dev/varka_plan_rows.py table m10` prints it and `row <n>` prints one row.
@@ -352,7 +378,7 @@ The table is one file a row under `rows/`, named by the row's number;
 | G1 the six queries | 813, 815 to 820 |
 | G2 speed | 813, 815 to 820, 825 |
 | G3 the functions | 814, 816, 817, 822, and 351, 364 and 366 for their arguments |
-| G4 the keys | 818 to 821 |
+| G4 the keys | 814, 818 to 821 |
 | G5 Spark's answer | 824, and a test in every row |
 | G6 no shape slower | 819, 823, 824 |
 | G7 the post | 825 |
@@ -374,12 +400,12 @@ A strong model builds a row only where the owner names that row.
 Row 824 runs through every wave from W1: each row brings its cases, and its fuzzer part starts as
 soon as row 816 merges.
 
-**The critical path** is 813, 815, 816, 817, 818, 819, 820, 825. Rows 351, 364 and 366 are beside
-it and wait for no row here; their built parts are on local branches (`m9/PLAN.md` 3.2) and can land
-as soon as this milestone starts.
+**The critical path** is 813 and 814, then 815, 816, 817, 818, 819, 820, 825. Rows 351, 364 and 366
+are beside it and wait for no row here; their built parts are on local branches (`m9/PLAN.md` 3.2)
+and can land as soon as this milestone starts.
 
 **What it needs from milestone 9:** `year` over a `TIMESTAMP` (T3 and T4: row 668, behind 656, 657,
-659 and 682), the split of the IR's
+659 and 682), the `TIMESTAMP` lane (row 656, for its `min`, `max` and keys), the split of the IR's
 nodes (row 807, since row 815 adds nodes), and the never-slower gate (row 680).
 
 ## 5. Risks
@@ -399,8 +425,11 @@ nodes (row 807, since row 815 adds nodes), and the never-slower gate (row 680).
 - **String loads** may cost more than the lanes save on one-byte keys. Row 820 prices three forms of
   the load before it chooses (`m10/SCOPE.md` item 89 point 2).
 - **None of the data is in the tree**, TPC-H's or the taxi's. Row 813 writes both
-  generators first (decision 7).
-- **Milestone 9 closes late.** Then T3 and T4 wait, and the other four queries do not.
+  generators first (decision 7). No page that states the shares of the trips' columns was found in a
+  short search on 26 December 2026, and a generator with invented shares would not be "following the
+  published ones"; row 813 says what it does then.
+- **Milestone 9 closes late.** Then all of this waits (decision 9). If it closes without row 668, T3
+  and T4 wait for that row and the other four queries do not.
 
 ## 6. Tests
 
