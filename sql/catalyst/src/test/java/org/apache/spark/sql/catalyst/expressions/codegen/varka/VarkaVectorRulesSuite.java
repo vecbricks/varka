@@ -55,6 +55,7 @@ import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.Script;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.Var;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorRules.Meaning;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorRules.Rule;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorRules.Shape;
 import org.apache.spark.sql.varka.vector.VarkaVectorSupport;
@@ -108,6 +109,8 @@ public final class VarkaVectorRulesSuite {
     boolean returned;
     /** Whether each result and requirement of the rule has the value computed for it. */
     final List<VarkaTerm> printed = new ArrayList<>();
+    /** Whether each requirement and promise evaluated was false, by its kind and place. */
+    final Map<String, Boolean> broken = new LinkedHashMap<>();
 
     Trial(Rule rule, Shape shape, int round, Random random, Arena arena, String prefix) {
       this.rule = rule;
@@ -149,6 +152,12 @@ public final class VarkaVectorRulesSuite {
 
     void gives(long[] real, List<List<VarkaTerm>> operands) {
       returned = true;
+      conditions().forEach((kind, meaning) -> {
+        int evaluated = (int) broken.keySet().stream().filter(k -> k.startsWith(kind)).count();
+        if (meaning.of(shape, operands).size() != evaluated) {
+          wrong.add(shape + ": the test never evaluates what the rule " + kind);
+        }
+      });
       long[] ruled = values(rule.gives().of(shape, operands));
       if (!Arrays.equals(real, ruled)) {
         wrong.add(shape + ": the call gives " + Arrays.toString(real) + " and the rule "
@@ -156,10 +165,26 @@ public final class VarkaVectorRulesSuite {
       }
     }
 
+    private Map<String, Meaning> conditions() {
+      return Map.of("requires", rule.requires(), "promises", rule.promises());
+    }
+
+    private boolean met(String kind, List<List<VarkaTerm>> operands) {
+      long[] held = values(conditions().get(kind).of(shape, operands));
+      for (int k = 0; k < held.length; k++) {
+        broken.put(kind + " at " + k, held[k] == 0);
+      }
+      return Arrays.stream(held).allMatch(v -> v == 1);
+    }
+
+    /** Whether the operands keep the rule's promises; the call is not compared when they do not. */
+    boolean promised(List<List<VarkaTerm>> operands) {
+      return met("promises", operands);
+    }
+
     /** Whether the rule's requirements hold, which must be whether the call returned. */
     void requires(boolean returned, List<List<VarkaTerm>> operands) {
-      boolean met = Arrays.stream(values(rule.requires().of(shape, operands)))
-          .allMatch(v -> v == 1);
+      boolean met = met("requires", operands);
       if (met != returned) {
         wrong.add(shape + ": the call " + (returned ? "returns" : "throws")
             + " and the rule's requirements are " + (met ? "met" : "not met") + " at " + unknowns);
@@ -181,6 +206,12 @@ public final class VarkaVectorRulesSuite {
 
     long draw() {
       return fit(random.nextBoolean() ? random.nextLong() : EDGES[random.nextInt(EDGES.length)]);
+    }
+
+    /** An offset or a row far outside any segment, where a sum or a cut to an int can wrap. */
+    long drawFar() {
+      long[] far = {Long.MIN_VALUE, Long.MAX_VALUE, 1L << 32, 1L << 35};
+      return far[random.nextInt(far.length)] + random.nextInt(-70, 70);
     }
 
     int drawInt(int... edges) {
@@ -323,14 +354,16 @@ public final class VarkaVectorRulesSuite {
       t.gives(new long[] {t.species().loopBound(n)}, List.of(t.operand(32, n)));
     });
     c.put("VectorSpecies.indexInRange(int, int)", t -> {
-      // Every pair of these edges, then offsets near the limit.
+      // Every pair of these edges, a negative offset among them, then offsets near the limit.
       int[] edges = {0, 1, 5, 16, 100, Integer.MAX_VALUE - 1, Integer.MAX_VALUE, -3,
           Integer.MIN_VALUE};
-      boolean edge = t.round < 7 * edges.length;
-      int limit = edge ? edges[t.round / 7] : t.random.nextInt(Integer.MAX_VALUE);
-      int offset = edge ? edges[t.round % 7] : Math.max(0, limit - t.random.nextInt(20));
-      t.gives(longs(t.species().indexInRange(offset, limit)),
-          List.of(t.operand(32, offset), t.operand(32, limit)));
+      boolean edge = t.round < edges.length * edges.length;
+      int limit = edge ? edges[t.round / edges.length] : t.random.nextInt(Integer.MAX_VALUE);
+      int offset = edge ? edges[t.round % edges.length] : Math.max(0, limit - t.random.nextInt(20));
+      var operands = List.of(t.operand(32, offset), t.operand(32, limit));
+      if (t.promised(operands)) {
+        t.gives(longs(t.species().indexInRange(offset, limit)), operands);
+      }
     });
     c.put("Vector.fromMemorySegment(VectorSpecies, MemorySegment, long, ByteOrder)",
         data(false, false));
@@ -415,8 +448,9 @@ public final class VarkaVectorRulesSuite {
   }
 
   /**
-   * A load or a store, masked or not: at an offset that can leave the segment at either end, for
-   * the requirement, and inside it for the lanes. A store is held to every byte of the segment.
+   * A load or a store, masked or not: at an offset that can leave the segment at either end, by a
+   * little or by far, for the requirement, and inside it for the lanes. A store is held to every
+   * byte of the segment.
    */
   @SuppressWarnings({"unchecked", "rawtypes"})
   private static Check data(boolean store, boolean masked) {
@@ -425,7 +459,8 @@ public final class VarkaVectorRulesSuite {
       MemorySegment m = t.drawBytes(2L * span + t.random.nextInt(3));
       boolean[] set = t.drawMask();
       long[] lanes = t.drawLanes();
-      long offset = t.random.nextLong(-span - 1L, m.byteSize() + 2);
+      long offset = t.random.nextInt(5) == 0 ? t.drawFar()
+          : t.random.nextLong(-span - 1L, m.byteSize() + 2);
       Vector v = t.vector(lanes);
       byte[] before = m.toArray(BYTE);
       var loaded = new Vector[1];
@@ -472,11 +507,14 @@ public final class VarkaVectorRulesSuite {
     int bytes = t.shape.laneBits() / 8;
     return IntStream.range(0, t.shape.lanes()).mapToLong(j -> {
       long at = offset + (long) j * bytes;
+      if (at < 0 || at > from.length - bytes) {
+        return 77;
+      }
       long v = 0;
       for (int k = bytes - 1; k >= 0; k--) {
-        v = v << 8 | (at < 0 || at + bytes > from.length ? 0 : from[(int) at + k] & 0xFF);
+        v = v << 8 | from[(int) at + k] & 0xFF;
       }
-      return at < 0 || at + bytes > from.length ? 77 : bytes == 4 ? (int) v : v;
+      return bytes == 4 ? (int) v : v;
     }).toArray();
   }
 
@@ -631,17 +669,27 @@ public final class VarkaVectorRulesSuite {
   // The tests.
   // -------------------------------------------------------------------------------------------
 
-  /** What differs between {@code rule} and the call named {@code call} over {@code rounds}. */
+  /**
+   * What differs between {@code rule} and the call named {@code call} over {@code rounds}. A
+   * requirement that no round breaks counts too, since its bound was then not tried.
+   */
   private static List<String> differences(String call, Rule rule, Shape shape, int rounds) {
     var random = random(call, shape);
     var wrong = new ArrayList<String>();
+    var broken = new LinkedHashMap<String, Boolean>();
     for (int k = 0; k < rounds; k++) {
       try (Arena arena = Arena.ofConfined()) {
         var trial = new Trial(rule, shape, k, random, arena, "");
         CHECKS.get(call).run(trial);
         wrong.addAll(trial.wrong);
+        trial.broken.forEach((condition, b) -> broken.merge(condition, b, Boolean::logicalOr));
       }
     }
+    broken.forEach((condition, b) -> {
+      if (!b) {
+        wrong.add(shape + ": no round breaks what the rule " + condition);
+      }
+    });
     return wrong;
   }
 
@@ -738,6 +786,25 @@ public final class VarkaVectorRulesSuite {
         return real.gives().of(s, cleared);
       }, real.requires()), shape);
     }
+  }
+
+  @Test
+  @DisplayName("a requirement or promise that a rule's test does not evaluate, or break, fails it")
+  void everyRequirementIsTested() {
+    var at = new Shape(64, 2);
+    Meaning always = (s, a) -> List.of(VarkaTerm.TRUE);
+    Meaning none = (s, a) -> List.of();
+    String call = "Vector.add(Vector)";
+    var add = VarkaVectorRules.rule(call).gives();
+    for (Rule rule : List.of(new Rule(add, always), new Rule(add, none, always))) {
+      assertTrue(differences(call, rule, at, 1).get(0).contains("never evaluates"));
+    }
+    call = "VectorSpecies.indexInRange(int, int)";
+    var index = VarkaVectorRules.rule(call);
+    assertEquals(List.of(), differences(call, index, at, ROUNDS));
+    assertEquals(List.of(at + ": no round breaks what the rule promises at 1"),
+        differences(call, new Rule(index.gives(), none, (s, a) ->
+            List.of(index.promises().of(s, a).get(0), VarkaTerm.TRUE)), at, ROUNDS));
   }
 
   /** The first round in which the call returned, or null where none did. */
