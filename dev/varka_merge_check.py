@@ -30,17 +30,17 @@ pass, or why not. A pass needs a green Build of the head and, unless that scope 
 run of the option matrix whose record covers it, on this head or on an older one that only clean
 merges of master and changes no configuration tests lie between. A line `Matrix-Exception:` of
 the description names a line of master's dev/varka_ops/merge-exceptions.tsv, or the owner's words.
-The rules are in sql/varka/plans/m9/VARKA-802.md 3.4.
-
 It reads GitHub with `gh`, writes nothing there, and fetches the commits it lacks into no ref.
+The rules are in sql/varka/plans/m9/VARKA-802.md 3.4.
 """
 
 import argparse
+import collections
 import contextlib
-import dataclasses
 import datetime
 import importlib.util
 import io
+import itertools
 import json
 import os
 import re
@@ -66,62 +66,25 @@ OWNER = re.compile(r"owner -- .*\S.* \((\d{1,2} [A-Z][a-z]+ \d{4})\)")
 PASS, REFUSE, ERROR, WAIT = 0, 1, 2, 3
 # A branch with more heads than this to walk back over is judged on the first of them.
 MAX_HEADS = 100
+# The shortest time limit of a job of the matrix but the verdict's, in minutes.
+SHORTEST_LIMIT = 10
+TIMED_OUT = "exceeded the maximum execution time"
 
 
 class CheckError(Exception):
     """An answer that cannot be judged: GitHub, git, or a shape this file does not know."""
 
 
-@dataclasses.dataclass(frozen=True)
-class Pull:
-    number: int
-    head: str
-    fork: str  # "owner/name" of the head's repository, or "" if it is gone
-    ref: str
-    body: str
-    created_at: str
-
-
-@dataclasses.dataclass(frozen=True)
-class Build:
-    state: str  # green, red (failed jobs), broken, running or none
-    failed: tuple = ()
-    said: str = ""
-
-
-@dataclasses.dataclass(frozen=True)
-class Record:
-    head: str
-    scope: str
-    matrix: str
-    configs: str
-
-
-@dataclasses.dataclass(frozen=True)
-class Run:
-    url: str
-    created_at: str
-    state: str  # running, green, red or none (no evidence)
-    record: Record = None
-    why: str = ""  # why a run is no evidence
-
-
-@dataclasses.dataclass(frozen=True)
-class Grant:
-    id: str
-    row: int
-    granted: datetime.date
-    expires: datetime.date
-    pr: str
-    words: str
-
-
-@dataclasses.dataclass(frozen=True)
-class Verdict:
-    code: int
-    line: str
-    head: str = ""
-    need: str = ""
+# `fork` is "owner/name" of the head's repository, "" if it is gone.
+Pull = collections.namedtuple("Pull", "number head fork ref body created_at")
+# `state`: green, red (failed jobs), broken, running or none.
+Build = collections.namedtuple("Build", "state failed said", defaults=((), ""))
+Record = collections.namedtuple("Record", "head scope matrix configs")
+# `state`: running, green, red or none (no evidence, and `why`); `started_at` is of the latest
+# attempt.
+Run = collections.namedtuple("Run", "url started_at state record why", defaults=(None, ""))
+Grant = collections.namedtuple("Grant", "id row granted expires pr words")
+Verdict = collections.namedtuple("Verdict", "code line head need", defaults=("", ""))
 
 
 class GitHub:
@@ -147,8 +110,7 @@ class GitHub:
         items = [item for page in pages for item in (page[key] if key else page)]
         # A filtered listing stops at 1000 results and says how many there are.
         if key and pages and pages[0]["total_count"] > len(items):
-            total = pages[0]["total_count"]
-            raise CheckError(f"gh api {path}: {len(items)} of {total} listed")
+            raise CheckError(f"gh api {path}: not every item was listed, only {len(items)}")
         return items
 
 
@@ -285,55 +247,77 @@ def build_of(api, pr, head):
     if last["conclusion"] == "success":
         return Build("green", said=url)
     if last["conclusion"] == "failure":
-        jobs = api.items(f"repos/{repo}/actions/runs/{last['id']}/jobs?per_page=100", "jobs")
+        jobs = api.items(f"repos/{repo}/actions/runs/{last['id']}/jobs?per_page=50", "jobs")
         failed = tuple(sorted(j["name"] for j in jobs if j["conclusion"] in (*RED, "cancelled")))
         if failed:
             return Build("red", failed, url)
     return Build("broken", said=f"{last['conclusion']}, {url}")
 
 
+def annotations(api, repo, job):
+    check = job["check_run_url"].rsplit("/", 1)[1]
+    return api.items(f"repos/{repo}/check-runs/{check}/annotations?per_page=100")
+
+
 def record_of(api, repo, job):
     """The record of a verdict job, or None."""
-    check = job["check_run_url"].rsplit("/", 1)[1]
-    notes = api.items(f"repos/{repo}/check-runs/{check}/annotations?per_page=100")
-    found = [n for n in notes if n["title"] == RECORD_TITLE]
+    found = [n for n in annotations(api, repo, job) if n["title"] == RECORD_TITLE]
     if not found:
         return None
     match = RECORD.fullmatch(found[0]["message"])
     if len(found) > 1 or not match:
-        raise CheckError(f"check run {check} of {repo}: not one record that this file reads")
+        raise CheckError(f"job {job['check_run_url']}: not one record that this file reads")
     return Record(*match.groups())
 
 
+def timed_out(api, repo, job):
+    """Whether a cancelled job hit its time limit, which only its annotation tells from a cancel
+    by hand. A job that ran less than any limit is not asked."""
+    if job["conclusion"] != "cancelled" or not (job["started_at"] and job["completed_at"]):
+        return False
+    begun, ended = (datetime.datetime.fromisoformat(job[k]) for k in ("started_at", "completed_at"))
+    if ended - begun < datetime.timedelta(minutes=SHORTEST_LIMIT):
+        return False
+    return any(TIMED_OUT in n["message"] for n in annotations(api, repo, job))
+
+
+def red_job(api, repo, jobs):
+    """Whether a job ended red in an attempt that no later one passed. The verdict is left out:
+    it runs with always() and fails when a stage was cancelled."""
+    done = sorted((j for j in jobs if j["conclusion"] == "success"), key=lambda j: j["run_attempt"])
+    passed = {**{j["name"]: j["run_attempt"] for j in done}, VERDICT_JOB: float("inf")}
+    unpassed = (j for j in jobs if j["run_attempt"] > passed.get(j["name"], 0))
+    return any(j["conclusion"] in RED or timed_out(api, repo, j) for j in unpassed)
+
+
 def read_run(api, repo, raw):
-    """A run of the matrix workflow, judged by its latest attempt."""
-    url, created = raw["html_url"], raw["created_at"]
+    """A run of the matrix workflow, judged by its latest attempt; a cancelled one also by what
+    no attempt passed."""
+    url, started = raw["html_url"], raw["run_started_at"]
     conclusion = raw["conclusion"]
     if raw["status"] != "completed":
-        return Run(url, created, "running")
+        return Run(url, started, "running")
     if conclusion in RED:
-        return Run(url, created, "red")
+        return Run(url, started, "red")
     if conclusion in QUIET:
-        return Run(url, created, "none", why=f"{conclusion}")
+        return Run(url, started, "none", why=f"{conclusion}")
     if conclusion not in ("success", "cancelled"):
         raise CheckError(f"{url}: the conclusion {conclusion!r} is unknown")
-    jobs = api.items(
-        f"repos/{repo}/actions/runs/{raw['id']}/jobs?filter=latest&per_page=100", "jobs"
-    )
+    # Pages of 100 answer 502 for a rerun of over about 150 jobs.
+    path = f"repos/{repo}/actions/runs/{raw['id']}/jobs?filter=all&per_page=50"
+    jobs = api.items(path, "jobs")
     if conclusion == "cancelled":
-        # The verdict runs with always() and fails when a stage was cancelled.
-        failed = [j for j in jobs if j["name"] != VERDICT_JOB and j["conclusion"] in RED]
-        return Run(url, created, "red" if failed else "none", why="cancelled")
+        return Run(url, started, "red" if red_job(api, repo, jobs) else "none", why="cancelled")
     verdicts = [j for j in jobs if j["name"] == VERDICT_JOB]
     if not verdicts:
-        return Run(url, created, "none", why="it has no verdict job")
+        return Run(url, started, "none", why="it has no verdict job")
     verdict = max(verdicts, key=lambda j: (j["run_attempt"], j["id"]))
     if verdict["conclusion"] != "success":
-        return Run(url, created, "none", why=f"its verdict is {verdict['conclusion']}")
+        return Run(url, started, "none", why=f"its verdict is {verdict['conclusion']}")
     record = record_of(api, repo, verdict)
     if record is None:
-        return Run(url, created, "none", why="green without a record")
-    return Run(url, created, "green", record)
+        return Run(url, started, "none", why="green without a record")
+    return Run(url, started, "green", record)
 
 
 class Runs:
@@ -406,9 +390,9 @@ def judge_matrix(need, heads):
             elif r.state == "none":
                 short.append(f"{r.url}: {r.why}")
         if green or red:
-            last_green = max(green, key=lambda r: r.created_at) if green else None
-            last_red = max(red, key=lambda r: r.created_at) if red else None
-            if last_red and not (last_green and last_green.created_at > last_red.created_at):
+            last_green = max(green, key=lambda r: r.started_at) if green else None
+            last_red = max(red, key=lambda r: r.started_at) if red else None
+            if last_red and not (last_green and last_green.started_at > last_red.started_at):
                 return REFUSE, "", f"red {last_red.url}"
             said = f"{last_green.record.scope} {last_green.url}"
             if i:
@@ -540,7 +524,7 @@ def check(api, number, repo, exceptions=None, allow_unstable=False, today=None):
         return parse_exception(pr.body, read_registry(repo, master, exceptions), number, day)
 
     verdict = judge(need, build, heads, grant, allow_unstable)
-    return dataclasses.replace(verdict, head=pr.head)
+    return verdict._replace(head=pr.head)
 
 
 def main(argv, api=None):
@@ -582,6 +566,8 @@ REAL_ANNOTATIONS = [
     )
 ]
 
+BIN = "Option matrix: b001"
+DAY2, DAY3 = "2026-12-22T00:00:00Z", "2026-12-23T00:00:00Z"
 MAIN_A = "sql/core/src/main/scala/A.scala"
 MAIN_B = "sql/core/src/main/scala/B.scala"
 MAIN_C = "sql/core/src/main/scala/C.scala"
@@ -670,7 +656,7 @@ class FakeGitHub:
         self.scratch, self.head, self.fork = scratch, scratch.heads[branch], fork
         self.body, self.asked, self.jobs, self.notes = body, [], {}, {}
         self.matrix = {fork: [], REPO: []}
-        self.builds = []
+        self.builds, self.ids = [], itertools.count(1)
         self.build()
 
     def build(self, conclusion="success", status="completed", failed=(), head=None):
@@ -689,39 +675,31 @@ class FakeGitHub:
         self.jobs[ident] = [{"name": n, "conclusion": "failure"} for n in failed]
         return self
 
-    def run(
-        self,
-        conclusion="success",
-        head=None,
-        where=None,
-        status="completed",
-        record="",
-        title=None,
-        jobs=None,
-        day=1,
-    ):
-        """A run of the matrix on `head`; `record` is what differs from a full one."""
+    def run(self, conclusion="success", head=None, where=None, record="", jobs=(), **raw):
+        """A run of the matrix on `head`; `record` is what differs from a full one, `jobs` are
+        its jobs beside the verdict, and `raw` what differs in the run as GitHub lists it."""
         head = head or self.head
         where = where or self.fork
         ident = 1000 + sum(len(r) for r in self.matrix.values())
         here = where == REPO
+        title = f"Varka option matrix of #7 at {head}" if here else "Varka option matrix"
+        done = raw.get("status", "completed") == "completed"
         self.matrix[where].append(
             {
                 "id": ident,
                 "head_sha": self.scratch.master if here else head,
                 "head_branch": "master" if here else "work",
-                "display_title": title
-                or (f"Varka option matrix of #7 at {head}" if here else "Varka option matrix"),
-                "status": status,
-                "conclusion": conclusion if status == "completed" else None,
-                "created_at": f"2026-12-2{day}T00:00:00Z",
+                "display_title": title,
+                "status": "completed",
+                "conclusion": conclusion if done else None,
+                "created_at": "2026-12-21T00:00:00Z",
+                "run_started_at": raw.get("created_at", "2026-12-21T00:00:00Z"),
                 "html_url": f"run/{ident}",
+                **raw,
             }
         )
-        verdict = self.job(ident, VERDICT_JOB, "success" if conclusion == "success" else "failure")
-        self.jobs[ident] = [verdict] + [
-            self.job(ident, name, said) for name, said in (jobs or {}).items()
-        ]
+        verdict = self.job(VERDICT_JOB, "success" if conclusion == "success" else "failure")
+        self.jobs[ident] = [verdict] + [self.job(*job) for job in jobs]
         if record is not None:
             fields = {"head": head, "scope": "full", "matrix": "auto", "configs": "all"}
             fields.update(dict(f.split("=") for f in record.split()))
@@ -729,11 +707,13 @@ class FakeGitHub:
             self.notes[verdict["id"]] = [{**REAL_ANNOTATIONS[0], "message": message}]
         return self
 
-    def job(self, run, name, conclusion, attempt=1):
-        ident = run * 100 + len(self.jobs.get(run, [])) + len(self.notes) + len(name) + attempt
+    def job(self, name, conclusion, attempt=1, minutes=2):
+        ident = next(self.ids)
         url = f"https://api.github.com/repos/x/y/check-runs/{ident}"
         said = {"id": ident, "name": name, "conclusion": conclusion, "run_attempt": attempt}
-        return {**said, "check_run_url": url}
+        ended = f"2026-12-21T{minutes // 60:02d}:{minutes % 60:02d}:00Z"
+        times = {"started_at": "2026-12-21T00:00:00Z", "completed_at": ended}
+        return {**said, **times, "check_run_url": url}
 
     def get(self, path):
         self.asked.append(path)
@@ -748,7 +728,13 @@ class FakeGitHub:
         if "/annotations" in path:
             return self.notes.get(int(path.split("/")[-2]), [])
         if "/jobs" in path:
-            return self.jobs.get(int(path.split("/runs/")[1].split("/")[0]), [])
+            if "per_page=50" not in path:
+                raise CheckError("gh api: HTTP 502")
+            jobs = self.jobs.get(int(path.split("/runs/")[1].split("/")[0]), [])
+            if "filter=all" in path:
+                return jobs
+            last = sorted(jobs, key=lambda j: j.get("run_attempt", 1))
+            return list({j["name"]: j for j in last}.values())
         if BUILDS in path:
             return self.builds
         assert MATRIX in path, path
@@ -793,12 +779,16 @@ class Tests(unittest.TestCase):
         self.expect(self.hub(fork=REPO).run(where=REPO), PASS, line)
         self.expect(self.hub("suite"), REFUSE, "a changed matrix")
         self.expect(self.hub("suite").run(record="scope=changed"), PASS, "green changed")
+        # Done when 3: a plan-only diff passes, and the matrix runs are not listed.
+        plan = self.hub("plan")
+        self.expect(plan, PASS, "Varka-Matrix: none")
+        self.assertFalse([p for p in plan.asked if MATRIX in p])
 
     def test_done_when_refuses_a_code_diff_without_a_green_run(self):
         head = self.scratch.heads["code"]
 
         def titled(rest):
-            return self.hub().run(where=REPO, title=f"Varka option matrix of {rest}")
+            return self.hub().run(where=REPO, display_title=f"Varka option matrix of {rest}")
 
         for said, hub in (
             ("no covering run", self.hub()),
@@ -818,11 +808,6 @@ class Tests(unittest.TestCase):
         ):
             with self.subTest(said):
                 self.expect(hub, REFUSE, said)
-
-    def test_done_when_a_plan_passes_with_no_matrix(self):
-        hub = self.hub("plan")
-        self.expect(hub, PASS, "Varka-Matrix: none")
-        self.assertFalse([p for p in hub.asked if MATRIX in p])
 
     def test_the_build(self):
         def built(*args, **more):
@@ -844,23 +829,45 @@ class Tests(unittest.TestCase):
         self.expect(self.hub().build(status="queued"), REFUSE, "full matrix")
 
     def test_states(self):
-        stopped = {"Option matrix: b001": "cancelled"}
-        failed = {"Option matrix: b001": "failure"}
+        def stopped(*jobs):  # a green run, then a cancelled one
+            return self.hub().run().run("cancelled", jobs=jobs, run_started_at=DAY2)
+
+        passed = ((BIN, "failure"), (BIN, "success", 2), ("Option matrix: b002", "cancelled", 2))
+        # A rerun keeps the day it was created, and is judged by when it started again.
+        rerun = self.hub().run("failure", run_started_at=DAY3).run(created_at=DAY2)
         for code, said, hub in (
-            (PASS, "green", self.hub().run().run("cancelled", jobs=stopped, day=2)),
-            (REFUSE, "red", self.hub().run().run("cancelled", jobs=failed, day=2)),
-            (REFUSE, "red", self.hub().run().run("failure", day=2)),
-            (PASS, "green", self.hub().run("failure").run(day=2)),
-            (WAIT, "running", self.hub().run().run(status="in_progress", day=2)),
+            (PASS, "green", stopped((BIN, "cancelled"))),
+            (REFUSE, "red", stopped((BIN, "failure"))),
+            (REFUSE, "red", stopped((BIN, "failure"), (BIN, "cancelled", 2))),
+            (PASS, "green", stopped(*passed)),
+            (REFUSE, "red", rerun),
+            (REFUSE, "red", self.hub().run().run("failure", run_started_at=DAY2)),
+            (PASS, "green", self.hub().run("failure").run(run_started_at=DAY2)),
+            (WAIT, "running", self.hub().run().run(status="in_progress", run_started_at=DAY2)),
             (WAIT, "running", self.hub().run(status="queued", where=REPO)),
         ):
             with self.subTest(said):
                 self.expect(hub, code, said)
 
+    def test_a_cancelled_job_at_its_limit_is_red(self):
+        for code, ran, message in (
+            (REFUSE, 90, f"The job has {TIMED_OUT} of 1h30m0s"),
+            (PASS, 90, "The operation was canceled."),
+            (PASS, 2, f"The job has {TIMED_OUT} of 1h30m0s"),
+        ):
+            bins = [(BIN, "cancelled", 1, ran)]
+            hub = self.hub().run().run("cancelled", jobs=bins, run_started_at=DAY2)
+            job = hub.jobs[1001][1]
+            hub.notes[job["id"]] = [{"title": "", "message": message}]
+            self.expect(hub, code, "red" if code == REFUSE else "green")
+            # A job that ran less than any limit costs no request.
+            asked = any(f"check-runs/{job['id']}/" in p for p in hub.asked)
+            self.assertEqual(asked, ran >= SHORTEST_LIMIT)
+
     def test_a_rerun_is_judged_by_its_latest_attempt(self):
         hub = self.hub().run()
         verdict = hub.jobs[1000][0]
-        again = hub.job(1000, VERDICT_JOB, "success", attempt=2)
+        again = hub.job(VERDICT_JOB, "success", attempt=2)
         verdict["conclusion"] = "failure"
         hub.jobs[1000].append(again)
         hub.notes[again["id"]] = hub.notes[verdict["id"]]
@@ -898,7 +905,7 @@ class Tests(unittest.TestCase):
             (WAIT, "running", {"status": "queued"}),
         ):
             hub, _ = old("merged")
-            self.expect(hub.run(day=2, **run), code, said)
+            self.expect(hub.run(run_started_at=DAY2, **run), code, said)
         self.expect(old("merged", status="queued")[0], WAIT, "running")
         self.expect(old("merged", conclusion="failure")[0], REFUSE, "red")
 

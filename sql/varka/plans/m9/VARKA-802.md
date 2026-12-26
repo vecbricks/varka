@@ -145,14 +145,16 @@ matrix lookup.
 | `success`, verdict job `success`, record covers `need` | green candidate |
 | `success` without a record, or one that does not cover | no evidence, reason printed |
 | `failure`, `timed_out`, `startup_failure` | red |
-| `cancelled` with a failed or timed-out bin, build or report job | red |
+| `cancelled` with a job but the verdict failed or timed out, in an attempt no later one passed | red |
 | other `cancelled`, `neutral`, `skipped`, `stale`, `action_required` | no evidence |
 
 The verdict job is left out of the `cancelled` rows: it runs with `always()` and fails when a
 stage was cancelled, so every cancelled run holds a failed job. It passes when a green candidate
 exists and no red run was created after it. A **partly rerun**
 run is judged by its latest attempt: the run's conclusion, the latest verdict job and its
-record. `head` and the inputs cannot change between attempts. An API error or an unknown
+record; a cancelled one also by the red jobs of earlier attempts. A job cut at its time limit
+ends `cancelled`, and its annotation alone says it timed out. Runs are ordered by
+`run_started_at`. `head` and the inputs cannot change between attempts. An API error or an unknown
 shape exits 2: it never passes.
 
 **A merge of master after the run.** The new head has no run. The check walks the first
