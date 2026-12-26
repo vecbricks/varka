@@ -749,6 +749,7 @@ private object VarkaCoverageDifferentialSuite {
    * again: an uncached row engine would inline it, infer no `isnotnull(ntz)`, and raise on a
    * cast the cached plans never evaluate (VARKA-498).
    *
+   * `dtd` (`INTERVAL DAY`, VARKA-666) is `dt` cut to whole days.
    * The floating columns are derived too (VARKA-341), `floatingColumns` picked by `rid`, null
    * where `d`, `d2`, `i` and `l2` are. The DECIMAL columns are derived from the bigints:
    * `d9` and `d18` from `l`, `d9b`, `d18b`, `d16s9` and `d8` from `l2`. `d9s4` is no multiple of
@@ -789,6 +790,7 @@ private object VarkaCoverageDifferentialSuite {
        |       CAST(y AS INTERVAL YEAR) AS ymy,
        |       make_ym_interval(y, mm) AS ym,
        |       l, l2, CAST(t AS TIME(6)) AS t, CAST(t2 AS TIME(6)) AS t2, dt, dt2,
+       |       CAST(dt AS INTERVAL DAY) AS dtd,
        |       y1, y2, s1, s2,
        |       CASE WHEN rid % 4 = 3 THEN NULL ELSE rid % 2 = 0 END AS b,
        |       CASE WHEN rid % 5 = 4 THEN NULL ELSE rid % 3 = 0 END AS b2,

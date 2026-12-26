@@ -132,6 +132,7 @@ object VarkaSparkFuzz {
        |       CASE WHEN 12L * y + mm BETWEEN -2147483648L AND 2147483647L
        |            THEN make_ym_interval(y, mm) END AS ym,
        |       l, l2, CAST(t AS TIME(6)) AS t, CAST(t2 AS TIME(6)) AS t2, dt, dt2,
+       |       CAST(dt AS INTERVAL DAY) AS dtd,
        |       y1, y2, s1, s2, b, b2,
        |       CAST(d AS TIMESTAMP_NTZ) + (t - TIME'00:00:00') AS ntz,
        |       CAST(d2 AS TIMESTAMP_NTZ) + (t2 - TIME'00:00:00') AS ntz2,
