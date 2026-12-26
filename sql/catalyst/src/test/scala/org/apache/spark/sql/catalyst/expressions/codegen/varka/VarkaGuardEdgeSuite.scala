@@ -554,8 +554,9 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
       val ls = Lanes(long)
       val o = condOptions(lanes)
       val sum = ls.checked(IntOp.ADD, 1, 2)
-      for ((shape, thenValue) <- Seq("condition only" -> ls.col(4),
-          "condition and arm" -> sum)) {
+      val thenValues = Seq[(String, VarkaVectorIR)]("condition only" -> ls.col(4),
+        "condition and arm" -> sum)
+      for ((shape, thenValue) <- thenValues) {
         val roots = Seq[VarkaVectorIR](new IfElse(ls.lt(ls.col(0), ls.zero),
           new IfElse(ls.gt(sum, ls.col(3)), thenValue, ls.col(3)), ls.col(3)))
         assert(chainLengths(roots, 5, o, sum) == Seq(1), shape)
