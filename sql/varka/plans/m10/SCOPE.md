@@ -7075,3 +7075,78 @@ planted range one too narrow is caught by a test, and its time against reading e
 committed for sorted and for unsorted data. The first version covers integers, dates and
 comparisons, and neither timestamps nor Parquet. A comparison of `year(d)` with a literal may by
 then come from Spark, whose SPARK-62680 rewrites it to a date range.
+
+### Item 167. Options proved to give one answer (26 December 2026)
+
+*Items 167 to 172 were added by the owner's word of 26 December 2026.* Where Varka has two forms of
+a lowering behind an option, the matrix runs the suites under each. Row 684's part 4 proves a
+kernel's bytecode against the meaning of its tree, so two forms that are each proved against one
+tree agree with each other. A configuration whose forms are all proved, for every kernel and width
+its suites use, could leave a pull request's matrix and run nightly only. The proofs say nothing of
+the JVM's own compiler, of speed or of a kernel they do not cover, so the nightly keeps every
+configuration. It starts after part 4. **Done when** one option has both forms proved for every
+kernel its suites emit, a planted fault in one form is refused, and the jobs a pull request saves
+are counted. Item 122 narrows the matrix by the changed files; this narrows it by what is proved.
+
+### Item 168. How many rows a sum can add unchecked (26 December 2026)
+
+A sum of `DECIMAL(p, s)` whose values fit a long can add rows in a long lane with no overflow check,
+as long as a chunk is short enough, and then move the total to a 128-bit accumulator. The largest
+chunk is `floor((2^63 - 1) / (10^p - 1))` rows:
+
+| Precision | 12 | 15 | 16 | 17 | 18 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Rows | 9,223,372 | 9,223 | 922 | 92 | 9 |
+
+A proof for each precision states that no partial sum leaves the long, for either sign and however
+the rows are split over lanes, and that one row more can. The same question has an answer for
+`INT` and `BIGINT` sums and for the count behind an average. **Done when** the proofs stand in
+`sql/varka/proofs/`, the kernel's chunk length is read from the bound they prove, and a planted
+chunk one row too long is caught by a proof and by a test. It serves this milestone's sums, and the
+row that builds them may take it over.
+
+### Item 169. Unnoticed code changes, sorted by a solver (26 December 2026)
+
+A mutation run changes the code in small ways and lists the changes that no test notices. Each needs
+a test or a reason that it changes nothing, and today a person writes the reason: vechrono's two
+lists hold 88 such lines. For straight-line integer code a solver can compare the changed method
+with the original. It either proves them equal or returns an input on which they differ, which is
+the missing test. **Done when** it has run over vechrono's lists, each line is marked proved, given a
+test, or out of reach with the cause named, and no reason that a person wrote is contradicted, or
+the contradiction is fixed. vechrono comes first, after its release 0.1.0, and Varka's own code when
+item 82 runs mutations on it.
+
+### Item 170. The widest range each guard can admit (26 December 2026)
+
+A guard sends a batch to the row engine when a value leaves the range its lowering is proved for.
+The proofs show that the ranges are safe, and not in every case that they are the widest. For each
+guard, ask a solver for the first value on each side at which the lowering is wrong. If the guard
+stops short of it, the choice is to widen the guard or to write down why not, since a round bound
+can be cheaper to test. **Done when** each guard has its exact edge recorded beside its constant,
+and each one that was widened has a proof of the new edge and a test on both sides of it. Items 96
+and 102 are the neighbours: the first narrows where a guard applies, the second reads a column's
+bound per shape.
+
+### Item 171. Spark's old and new code, compared at each sync (26 December 2026)
+
+A sync brings changed versions of functions that Varka reproduces. SPARK-62950 changed what the
+`try_` functions turn into `NULL` this way, and row 665's plan had to follow. State the scalar core
+of a function before and after the sync as terms, and ask a solver for an input on which they
+disagree: the answer is a row to look at, or a proof that nothing moved. The translation is the hard
+part, so the first step covers static methods over integers with no loop and no call outside a
+named list, and reports what it cannot read. Row 681's register says which functions matter.
+**Done when** it has run over one past sync, found the behaviour changes known from it that are in
+its reach, and named those that are not.
+
+### Item 172. Casts proved to keep order (26 December 2026)
+
+Moving a cast from a column to a literal, as in `CAST(ts AS DATE) < DATE'2024-11-03'`, is right only
+while the cast keeps the order of the values around the literal. Apache Spark's
+`UnwrapCastInBinaryComparison` lost rows where a clock change breaks that order (SPARK-63330, found
+on 26 December 2026). Varka rests on the same property wherever a range or a comparison moves
+through a cast: items 162 and 166, and the zone rows of milestone 9. State the property once for
+each cast and prove it, with the zone's changes as data for the casts that read a time zone, and
+give the exact condition where it fails. The reading behind SPARK-63330 swept 42,099 clock changes
+with a model of the casts, and is the check beside the proof. **Done when** each cast between
+`DATE`, `TIMESTAMP`, `TIMESTAMP_NTZ` and the integral types has a proved condition, and each place
+in Varka that relies on the order names it.
