@@ -353,7 +353,7 @@ request's body, check it, report, and end your work.
 
    | the reason | what you do |
    | :--- | :--- |
-   | `<file> is changed and the plan does not name it` | the file is none of section 3: put it back as master has it (`git checkout origin/master -- <file>`, or delete it if you added it), then go back to section 4, step 2 |
+   | `<file> is changed and the plan does not name it` | the file is none of section 3: put it back as master has it (`git checkout "$(git merge-base HEAD origin/master)" -- <file>`, or delete it if you added it), then go back to section 4, step 2 |
    | ``the test `<name>` is not in the lines the change adds to <file>`` | the test of section 3 is missing or has another name: add it or rename it, then go back to section 4, step 2 |
    | `the worktree has uncommitted changes` | `git status --short` shows them; a file of section 3: go back to section 4, step 2; any other file: put it back with `git checkout -- <file>`, or delete it if it is new |
    | `the body holds <n> oracle line(s) of {{id}}, not one` | copy the oracle's last line into the body, once |

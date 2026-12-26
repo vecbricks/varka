@@ -432,8 +432,27 @@ def cmd_scope(argv):
 COMMANDS["scope"] = cmd_scope
 
 
+# What an `edit` line's `where` names as there already: `the <kind> <Name>`, a name with a capital.
+NAMED = re.compile(r"\bthe (record|class|object|enum|interface|method|table) ([a-z_]*[A-Z]\w*)")
+
+
+def where_errors(card, text_of):
+    """One error for each type that an `edit` line's `where` names and its file does not declare,
+    and each method or table that the file does not mention. `text_of(path)` is the file's text."""
+    errors = []
+    for value in card.get("edit", []):
+        path, _, what = value.partition(" | ")
+        for kind, name in NAMED.findall(what.partition("; when: ")[0]):
+            declared = kind not in ("method", "table")
+            pattern = rf"\b{kind}\s+{name}\b" if declared else rf"\b{name}\b"
+            if not re.search(pattern, text_of(path)):
+                errors.append(f"`edit: {path}`: the file has no {kind} {name}")
+    return errors
+
+
 def card_errors(root=ROOT):
-    """Every card parses; a pilot's merged commit touched only files its plan names."""
+    """Every card parses; a pilot's merged commit touched only files its plan names; what an
+    `edit` line names is in its file, in a pilot's merged commit or in the working tree."""
     errors = []
     folder = fanout_dir(root)
     top = os.path.join(root, folder)
@@ -442,6 +461,15 @@ def card_errors(root=ROOT):
             continue
         try:
             _, card = load_card(os.path.join(top, name), root)
+            merged = card.get("merged")
+
+            def text_of(path):
+                if merged:
+                    return git("show", f"{merged[0]}:{path}", root=root)
+                there = os.path.exists(os.path.join(root, path))
+                return read(path, root) if there else ""
+
+            errors += [f"{folder}/{name}: {e}" for e in where_errors(card, text_of)]
             for commit in card.get("merged", []):
                 _, found = scope_errors(card, commit, root)
                 errors += [f"{folder}/{name}: {commit}: {e}" for e in found]
@@ -566,6 +594,12 @@ SELF_TESTS.append(test_history)
 
 def test_cards():
     card = parse_card(CARD)
+    named = "where: the record IntNeg, after the method that reads it; when: c; copy: k; result: r"
+    spot = card | {"edit": [f"a.java | {named}"]}
+    assert where_errors(spot, lambda path: "record IntNeg(int x) {}") == []
+    assert where_errors(spot, lambda path: "permits IntNeg,") == [
+        "`edit: a.java`: the file has no record IntNeg"
+    ]
     assert card["coverage"][0]["domain"] == ["i > -2147483648"], card
     for bad, why in (
         (CARD.replace("row: 9", "row: 8"), "`id` must be"),
@@ -675,6 +709,14 @@ SELF_TESTS.append(test_cards)
 
 PATH_CLAIM = re.compile(r"^(dev|sql|docs|build|\.github)/[A-Za-z0-9_./-]+$")
 CLASS_CLAIM = re.compile(r"^(Varka[A-Za-z0-9]+)(\.java|\.scala|\.[a-z][A-Za-z0-9]*)?$")
+# A code span: one or two backticks around text that may wrap over one line end.
+SPAN = re.compile(r"(?<!`)(``?)(?!`)((?:(?!\1).)+(?:\n(?:(?!\1).)+)?)\1(?!`)")
+
+
+def code_spans(text):
+    """The text of each code span, paired within a paragraph, its white space closed up."""
+    paragraphs = re.split(r"\n\s*\n", text)
+    return {" ".join(m.group(2).split()) for p in paragraphs for m in SPAN.finditer(p)}
 
 
 def path_held(token, paths, dirs):
@@ -693,7 +735,7 @@ def name_errors(rel, text, files):
     dirs = {f[: i + 1] for f in files for i, c in enumerate(f) if c == "/"}
     stems = {os.path.basename(f).rsplit(".", 1)[0] for f in files}
     errors = []
-    for token in sorted(set(re.findall(r"`([^`\n]+)`", text))):
+    for token in sorted(code_spans(text)):
         if PATH_CLAIM.match(token):
             if not path_held(token, paths, dirs):
                 errors.append(f"{rel}: `{token}` is no file or directory of the tree")
@@ -757,6 +799,11 @@ def test_names():
         "g: `dev/varka_gone.sh` is no file or directory of the tree",
         "g: `sql/.../VarkaLost.java` is no file or directory of the tree",
     ], got
+    wrapped = "run `git show\nHEAD` and ``a ` b``, then `dev/varka_lost.sh`\n\nodd ` one\n\n"
+    assert name_errors("g", wrapped + "`VarkaLost`", files) == [
+        "g: `VarkaLost`: no source file is named VarkaLost",
+        "g: `dev/varka_lost.sh` is no file or directory of the tree",
+    ]
     rules = squeeze("**Never `git stash`.** The stash list is one per repository.")
     kept = "> **Never `git stash`.** The stash\n> list is one per repository.\n\ntext\n"
     assert quote_errors("t", kept, rules) == []
@@ -795,8 +842,21 @@ SIBLING = (
 ROW_FIELDS = ("note", "domain", "executable")
 
 
+def completes(types, fused, unit_type):
+    """Whether `unit_type` is the last of the types the entry admits (groups expanded, a `!` type
+    left out) that is not fused (a `^` type is not), as dev/varka_census.py holds `need`."""
+    if types == "legal" or fused == "matrix":
+        return False
+    from varka_census import expand
+
+    admitted = expand(",".join(x for x in types.split(",") if x and not x.endswith("!")))
+    done = expand(",".join(x for x in fused.split(",") if x and not x.endswith("^")))
+    return set(done) | {unit_type} == set(admitted)
+
+
 def curated_edit(line, fields, unit_type, row):
-    """The entry's line with the type among its fused types and the row among its rows."""
+    """The entry's line with the type among its fused types and the row among its rows, and its
+    need `done` where that was the last type."""
     at = 3 if len(fields) == 7 else 5
     fused = [t for t in fields[at].split(",") if t]
     rows = [r for r in fields[at + 2].split(",") if r]
@@ -804,6 +864,8 @@ def curated_edit(line, fields, unit_type, row):
         return None
     new = list(fields)
     new[at] = ",".join(fused + [unit_type])
+    if completes(fields[at - 2], fields[at], unit_type):
+        new[at + 1] = "done"
     new[at + 2] = ",".join(rows + ([row] if row not in rows else []))
     return "|".join(new)
 
@@ -1085,6 +1147,9 @@ def test_plans():
     want = "abs|NUM,IVL|same|byte,short,bigint,int|semantics|330,104,621|the minimum overflows"
     assert new == want, new
     assert curated_edit(new, new.split("|"), "int", "621") is None
+    last = "year|date,ntz,ltz|int|date,ntz~|semantics|340,668|note"
+    new = curated_edit(last, last.split("|"), "ltz", "999")
+    assert new == "year|date,ntz,ltz|int|date,ntz~,ltz|done|340,668,999|note", new
     part = "abs|NUM|same|byte,dec^|semantics|330|note"
     assert curated_edit(part, part.split("|"), "dec", "9") is None
     assert row_blocks("c", card) == (
