@@ -437,8 +437,10 @@ parts it is made of.
   message, and Spark's trailers. It refuses one whose Build is not green, and shows the state of
   the option matrix. `[no JVM]` (needs gh) `dev/varka_merge_pr.py 2352 --dry-run`
 - `dev/varka_merge_check.py`: whether a pull request has the green option matrix its diff needs
-  on its head, or an exception its description names. It changes nothing; it exits 0 to pass, 1
-  to refuse, 3 to wait and 2 on an error. `[no JVM]` (needs gh)
+  on its head, or an exception its description names. It exits 0 to pass, 1 to refuse, 3 to wait
+  and 2 on an error, and changes nothing but with `--post`, which writes the check run `Matrix
+  verdict` (the workflow `varka-matrix-check.yml` does; dispatch that after a matrix on the fork
+  or an edited description). `--post --dry-run` prints it instead. `[no JVM]` (needs gh)
   `dev/varka_merge_check.py 2352`
 - `dev/varka_msg_check.py`: the rules for commit messages and for a pull request's title, body
   and size. `[no JVM]` (`pr --number` and `pr --this-branch` need gh)

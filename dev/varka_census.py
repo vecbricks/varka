@@ -124,9 +124,9 @@ M8_CLOSED = {
 }
 MILESTONES = {
     8: Milestone(8, M8_TYPES, M8_NEW, M8_CLOSED),
-    # Milestone 9 opens on milestone 8's types and split; the row that brings a type into
-    # the census adds it to both lists (m9/PLAN.md 2.4).
-    9: Milestone(9, M8_TYPES, M8_NEW, None),
+    # Milestone 9 adds TIMESTAMP_LTZ, "ltz", to milestone 8's thirteen (m9/PLAN.md 2.4); the
+    # nanosecond types join both lists with row 661.
+    9: Milestone(9, M8_TYPES + ["ltz"], ["ltz"], None),
 }
 # The milestone whose files this script writes and every reader reads (reader_errors()). To
 # close it: record its files' sha256 in `closed`, add the next milestone and move CURRENT
@@ -147,8 +147,7 @@ NEEDS = ["done", "plumbing", "semantics", "ulp", "hard"]  # hard: empty since 14
 DECLINED = "owner's decision, 14 October 2026"
 
 STRING = "STRING input or output: owner's decision, 14 October 2026"
-LTZ = "TIMESTAMP with local time zone: owner's decision, 14 October 2026"
-UNIX_TS = LTZ + "; its NTZ half is row 667's (milestone 9)"
+NANOS = "nanosecond timestamps, precision 7 to 9: phase 2 of milestone 9, rows 661 and 675"
 FOLDED = "a constant per query: folded to a literal before Varka sees it"
 OPTIMIZER_ONLY = (
     "no query reaches Varka with it: the optimizer removes or adds it before Varka sees a plan;"
@@ -223,28 +222,10 @@ NAME_EXCLUSIONS = {
     "current_time": FOLDED,
     "localtime": FOLDED,
     "localtimestamp": FOLDED,
-    "current_timestamp": LTZ,
-    "now": LTZ,
-    "from_utc_timestamp": LTZ,
-    "to_utc_timestamp": LTZ,
-    "convert_timezone": LTZ,
-    "date_trunc": LTZ,
-    "months_between": LTZ,
-    "timestamp_seconds": LTZ,
-    "timestamp_millis": LTZ,
-    "timestamp_micros": LTZ,
-    "timestamp_nanos": LTZ,
-    # unix_seconds, unix_millis and unix_micros take AnyTimestampType and the nanosecond types
-    # (TimestampToLongBase), so their NTZ half is not LTZ's decision: row 667 opens it after row
-    # 654's part b, and rows 661 and 675 the nanosecond types (plans/m9/VARKA-654.md).
-    "unix_seconds": UNIX_TS,
-    "unix_millis": UNIX_TS,
-    "unix_micros": UNIX_TS,
-    "unix_nanos": LTZ,
-    "make_timestamp": LTZ + " (its NTZ form is make_timestamp_ntz)",
-    "try_make_timestamp": LTZ + " (its NTZ form is try_make_timestamp_ntz)",
-    "make_timestamp_ltz": LTZ,
-    "try_make_timestamp_ltz": LTZ,
+    "current_timestamp": FOLDED,
+    "now": FOLDED,
+    "timestamp_nanos": NANOS,
+    "unix_nanos": NANOS,
     "window": "STRUCT result: nested types, no representation",
     "session_window": "STRUCT result: nested types, no representation",
     "window_time": "STRUCT input: nested types, no representation",
@@ -258,7 +239,6 @@ NAME_EXCLUSIONS = {
     "farm_fingerprint": "BINARY input: outside the type set",
     "xxh3_128": "BINARY input or output: outside the type set",
     # conversion
-    "timestamp": LTZ,
     "binary": "BINARY: outside the type set",
     "string": STRING,
     # misc
@@ -315,6 +295,7 @@ CAST_ALIASES = {
     "decimal": "dec",
     "date": "date",
     "time": "time",
+    "timestamp": "ltz",
 }
 # The modes each cast entry can run in. An alias and `cast` are a Cast under the session's mode,
 # LEGACY or ANSI as spark.sql.ansi.enabled says, never TRY; `try_cast` is TRY alone.
@@ -775,13 +756,26 @@ MANTISSA = {"float": 24, "double": 53}
 
 
 def legal(src, dst):
-    """(LEGACY, ANSI) legality, transcribed from Cast.canCast (Cast.scala 249 to 340) and
-    Cast.canAnsiCast (92 to 205) for the type set; TRY follows canTryCast, which for atomic
-    types is canAnsiCast (211 to 239). The census's own check is row 328: a suite holds this
-    function's answers to Cast's over every pair."""
+    """(LEGACY, ANSI) legality, transcribed from Cast.canCast and Cast.canAnsiCast for the type
+    set; TRY follows Cast.canTryCast, which for atomic types is canAnsiCast. The census's own
+    check is row 328: a suite holds this function's answers to Cast's over every pair.
+
+    >>> [legal("ltz", t) for t in ("bool", "int", "date", "ym", "ltz")]
+    [(True, False), (True, True), (True, True), (False, False), (True, True)]
+    >>> types = M8_TYPES + ["ltz"]
+    >>> sum(any(legal(a, b)) for a in types for b in types if "ltz" in (a, b))
+    23
+    >>> sum(legal(a, b)[1] for a in types for b in types if "ltz" in (a, b))
+    21
+    """
     if src == dst:
         return True, True
     num = NUMERIC
+    if "ltz" in (src, dst):
+        other = dst if src == "ltz" else src
+        zoned = num + ["date", "ntz", "time"]
+        # TIMESTAMP with BOOLEAN, either way, is canCast's alone.
+        return other in zoned + ["bool"], other in zoned
     legacy = (
         (dst == "bool" and (src in num or src == "date"))
         or (src == "bool" and dst in num)
@@ -823,6 +817,8 @@ def cast_kind(src, dst):
         if src == "dec":
             return "rescale", "scale up multiplies by 10^k; scale down rounds HALF_UP; overflow"
         return "identity", ""
+    if "ltz" in (src, dst):
+        return ltz_cast_kind(src, dst)
     if dst == "bool":
         if src == "date":
             return "always null", "LEGACY returns null for every date"
@@ -956,20 +952,118 @@ def cast_kind(src, dst):
     return "?", ""
 
 
+def ltz_cast_kind(src, dst):
+    """cast_kind for a pair with TIMESTAMP_LTZ on one side, from Cast.castToTimestamp and the
+    TimestampType case of each other castTo method. A pair with DATE, TIMESTAMP_NTZ or TIME
+    reads the session time zone; the sixteen with a number or a BOOLEAN read none.
+
+    >>> ltz_cast_kind("date", "ltz")[0], cast_kind("date", "ltz")[0], cast_kind("ltz", "int")[0]
+    ('local to instant', 'local to instant', 'floor division')
+    """
+    if src == "bool":
+        return "select", "1 microsecond or 0"
+    if src in INTEGRAL:
+        return (
+            "scale up",
+            "seconds times a million by TimeUnit.SECONDS.toMicros, which saturates at a long's"
+            " ends: no error in any mode",
+        )
+    if src in MANTISSA:
+        return (
+            "truncation",
+            "seconds times a million in double, truncated toward zero; LEGACY saturates and"
+            " nulls a NaN or an infinity; ANSI and TRY range-check the product and reject a NaN"
+            " or an infinity",
+        )
+    if src == "dec":
+        return (
+            "scale up",
+            "seconds times a million, then BigDecimal.longValue: what is below a microsecond"
+            " is dropped and a product past a long keeps its low 64 bits, in every mode",
+        )
+    if src == "date":
+        return (
+            "local to instant",
+            "midnight of the day in the session zone; a midnight inside a gap takes the gap's"
+            " end (daysToMicros)",
+        )
+    if src == "ntz":
+        return (
+            "local to instant",
+            "the local time in the session zone: the earlier offset in an overlap, a time in a"
+            " gap moved later by the gap's length (convertTz)",
+        )
+    if src == "time":
+        return (
+            "session date",
+            "the date comes from CURRENT_DATE in the session zone, a literal after"
+            " ComputeCurrentTime; then local to instant",
+        )
+    if dst == "bool":
+        return "test", "t != 0"
+    if dst == "bigint":
+        return "floor division", "floorDiv of the microseconds by a million, exact"
+    if dst in INTEGRAL:
+        return (
+            "floor division",
+            "floorDiv of the microseconds by a million, then a range check: LEGACY and TRY null,"
+            " ANSI raises CAST_OVERFLOW",
+        )
+    if dst in MANTISSA:
+        return (
+            "rounding",
+            "the microseconds divided by a million in double; FLOAT narrows that quotient",
+        )
+    if dst == "dec":
+        return (
+            "rescale",
+            "the microseconds as DECIMAL(19, 6), HALF_UP to the target scale; overflow: LEGACY"
+            " null, ANSI NUMERIC_VALUE_OUT_OF_RANGE",
+        )
+    if dst == "date":
+        return (
+            "instant to local",
+            "the local date in the session zone: the instant plus the zone's offset,"
+            " floor-divided by a day (microsToDays)",
+        )
+    if dst == "ntz":
+        return "instant to local", "the instant plus the session zone's offset (convertTz)"
+    if dst == "time":
+        return (
+            "instant to local",
+            "the local time of day in the session zone, truncated to the precision",
+        )
+    return "?", ""
+
+
+# The proof of a pair that reads the session time zone: the sweep over every zone the session can
+# name, at each change of offset (m9/PLAN.md 2.2).
+ZONE_PROOF = "zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer"
+
+
 def cast_proof(src, dst):
     """How a pair is proven: exhaustion where the source has at most 32 bits; SMT for an integer
     rule over a 64-bit source; sampled regions and the fuzzer for a double source and for a
     64-bit source rounding to a floating type, which floating-point theory does not decide in
-    useful time (VARKA-241.md)."""
+    useful time (VARKA-241.md); the sweep of every zone where the pair reads the session time
+    zone, which no proof over one long decides."""
+    if "ltz" in (src, dst) and {src, dst} & {"date", "ntz", "time"}:
+        return ZONE_PROOF
     if src in ("bool", "byte", "short", "int", "date", "ym", "float"):
         return "exhaustion"
-    if src in ("bigint", "dt", "time", "ntz", "dec") and dst not in ("float", "double"):
+    if src in ("bigint", "dt", "time", "ntz", "ltz", "dec") and dst not in ("float", "double"):
         return "SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer"
     return "sampled regions and the fuzzer"
 
 
 def cast_rows(src, dst):
     lanes = {src, dst}
+    # TIMESTAMP_LTZ's pairs are row 669's (m9/PLAN.md 3), but the first kernel of each zone
+    # conversion: the cast to DATE is row 657's, the casts from DATE and TIMESTAMP_NTZ row 690's.
+    if "ltz" in lanes:
+        if (src, dst) == ("ltz", "date"):
+            return "657,669"
+        return "690,669" if dst == "ltz" and src in ("date", "ntz") else "669"
     # The decimal and interval casts both ways, and the coarser day-time interval casts, are row
     # 103's casts step (VARKA-103.md 8, settlement 5).
     if lanes in ({"dec", "ym"}, {"dec", "dt"}) or (src, dst) == ("dt", "dt"):
@@ -999,7 +1093,7 @@ def cast_rows(src, dst):
 
 
 # What the compiler fuses, per form pair and mode: written by VarkaCastMatrixSuite, which compiles
-# every legal cast between two forms of the thirteen types (each interval field range, three time
+# every legal cast between two forms of the census's types (each interval field range, three time
 # precisions, two decimals) and fails when the compiler's answers move from the file (VARKA-486).
 # casts.tsv's fused_today is derived from it, so a claim cannot drift from the compiler.
 CASTS_FUSED = MILESTONE.path("casts_fused.tsv")
@@ -1073,13 +1167,19 @@ def fused_cells(probe, src, dst):
 MODE_LEGAL = {"legacy": 0, "ansi": 1, "try": 1}
 
 
-def pair_credit(probe, cov, src, dst, modes):
+# The census types a kernel reads, from the registry's admission: an identity cast over any
+# other is no fused pair, since its column does not load.
+READ = {r["census"] for r in types_rows() if r["admission"] not in ("declined", "owed")}
+
+
+def pair_credit(probe, cov, src, dst, modes, read=None):
     """How far the cast src -> dst fuses under the given modes: None where it is legal in none of
     them, "all" where every form legal in each mode that admits it fuses there and a coverage row
     casts it, "part" where some form fuses in some such mode and a coverage row casts it, else "".
-    An identity (cast_kind's) is "all" with no fused form and no coverage row: the analyzer removes
-    it before a cast exists, so it never reaches Varka (the owner's decision, 11 November 2026). A
-    pair that fuses only inside another operator (CONTEXT_CASTS) is "".
+    An identity (cast_kind's) over a type a kernel reads (`read`, by default READ) is "all" with no
+    fused form and no coverage row: the analyzer removes it before a cast exists, so it never
+    reaches Varka (the owner's decision, 11 November 2026); over a type no kernel reads it is "".
+    A pair that fuses only inside another operator (CONTEXT_CASTS) is "".
 
     >>> probe = {("ym", "int"): ({"legacy": 3, "ansi": 3, "try": 3},
     ...                          {"legacy": 2, "ansi": 2, "try": 2}),
@@ -1096,13 +1196,15 @@ def pair_credit(probe, cov, src, dst, modes):
     ['', 'all']
     >>> pair_credit(probe, cov, "date", "int", ("try",)) is None
     True
+    >>> pair_credit(probe, cov, "int", "int", ("ansi",), read={"date"})  # no kernel reads it
+    ''
     """
     admitted = [m for m in modes if legal(src, dst)[MODE_LEGAL[m]]]
     if not admitted:
         return None
     shown = any((src, dst) == (s, d) for s, d, _ in cov["#casts"])
     if cast_kind(src, dst)[0] == "identity":
-        return "all"
+        return "all" if src in (READ if read is None else read) else ""
     if (src, dst) in CONTEXT_CASTS or not shown:
         return ""
     legal_forms, fused = probe.get((src, dst), ({}, {}))
@@ -1329,6 +1431,7 @@ SIMPLE_COLUMN_TYPES = {
     "double": "double",
     "date": "date",
     "timestamp_ntz": "ntz",
+    "timestamp": "ltz",
 }
 
 
@@ -1635,7 +1738,9 @@ def cast_tables(probe, shown, forms):
                     kind = cast_kind(src, dst)[0]
                     notes.append(f"* `{src}` to `{dst}` ({kind}), {c} forms; declined: {declined}")
         out.append(f'<details markdown="1">\n<summary>{mode.upper()}</summary>\n')
-        out.append(table(["from \\ to"] + [f"`{t}`" for t in ORDER], rows, [":---"] * 14))
+        out.append(
+            table(["from \\ to"] + [f"`{t}`" for t in ORDER], rows, [":---"] * (len(ORDER) + 1))
+        )
         if notes:
             out.append("\n" + "\n".join(notes) + "\n")
         out.append("\n</details>\n")
