@@ -321,7 +321,26 @@ holds.*
 - A changed file name that starts with a dash is an error: the scope rule hands it to `git grep`,
   which would read `-O` as a command to run.
 - A check that is not green makes GitHub call the pull request's state unstable, which scripts
-  that wait for `clean` take as not ready.
+  that wait for `clean` take as not ready. `watch-any-ready.sh` takes it as clean when this check
+  is all that is not green.
+
+*From the high review of 802d (26 December 2026). This holds over 3.6 and the list above.*
+
+- A check run is of a commit: one verdict a head, the worst of its pull requests', naming them.
+- The Details link is a run of this repository or of the head's, or none; the line is a code span
+  in the summary, since its words may be the author's.
+- An exception counts for the check only from an owner, member or collaborator, and shows as
+  `neutral` with the title `exception, not a green matrix`, not as `success`.
+- `matrix-after-build-link.sh` starts the workflow after it dispatches a matrix on the fork.
+- A 404 for the fork's matrix runs means none; any other failure is unknown.
+- Each git command has 120 s and each pull request 300 s, then unknown; more than 50 changed
+  benchmark classes under `src/test` need a full matrix. The scope script still gives
+  `git grep` a file name without `-F -e`: its change needs a full matrix, so it is a pull
+  request of its own.
+- A head that waited is waited for until a pass reads it, and an hourly schedule starts the
+  workflow again.
+- The workflow starts on `completed` alone, and passes every ten minutes: about 35 requests a
+  pass at ten open pull requests, six passes an hour, under a third of the token's 1000.
 
 ## 4. Files
 

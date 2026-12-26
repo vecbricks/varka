@@ -26,9 +26,13 @@
 name: Varka matrix verdict
 
 on:
+  # A backstop: for a loop that ended while GitHub was failing, and an event that was lost.
+  # GitHub runs a schedule late, at times by hours.
+  schedule:
+    - cron: '17 * * * *'
   workflow_run:
     workflows: ["On pull request update", "Varka option matrix"]
-    types: [requested, completed]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr:
