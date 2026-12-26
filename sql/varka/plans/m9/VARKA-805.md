@@ -458,6 +458,9 @@ what it reports:
   read by itself answered `clean` or `unstable`. An old pull request costs several calls and a
   `git fetch`, a recent one none; the live run over the four, with `--now` ahead, took 27 s.
 * It exits 1 when a read failed, after printing the rest.
+* The review found two faults, both fixed: an answer that is no JSON ended the whole report, and
+  `ops-status.sh` waited for the report before it said whether the watchers are alive. The report
+  now comes last there, under a limit of 90 s.
 * A record of `--input` is what `gather` returns, not `gh pr list`'s JSON.
 * What section 2 left unchecked: the rollup of an open pull request holds `Build`, which is the
   fork's run shown as a check, and the waiter's check; a matrix comment ends in a state, in job

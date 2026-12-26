@@ -16,9 +16,10 @@
 # limitations under the License.
 #
 # ops-status.sh: the overnight checklist in one command: each open VARKA_REPO PR with its merge
-# state and the last verdict of its matrix-link comment, what holds each pull request open for more
-# than three days (stale_prs.py), which watchers are alive, and the last lines of their logs. VARKA_OPS_WATCHERS lists the watcher scripts to look for (default
-# "watch-ready.sh watch-failed.sh", kept in the ops home; their output is expected in
+# state and the last verdict of its matrix-link comment, which watchers are alive, the last lines
+# of their logs, and what holds each pull request open for more than three days (stale_prs.py).
+# VARKA_OPS_WATCHERS lists the watcher scripts to look for (default "watch-ready.sh
+# watch-failed.sh", kept in the ops home; their output is expected in
 # $VARKA_OPS_HOME/logs/<name>.out). Run it at the start of every turn while a rule is active.
 set -u
 . "$(dirname "$0")/common.sh"
@@ -30,8 +31,6 @@ for n in $(gh pr list --repo "$REPO" --state open --json number --jq '.[].number
     | grep -oE '\((success|failure|cancelled)\)|no matrix link' | tail -1)
   echo "#$n $st matrix:${last:-pending}"
 done
-# What holds each pull request that is open for more than three days.
-python3 "$OPS_DIR/stale_prs.py" || echo "stale_prs.py failed"
 echo "== watchers"
 logs=()
 for w in ${VARKA_OPS_WATCHERS:-watch-ready.sh watch-failed.sh}; do
@@ -39,3 +38,5 @@ for w in ${VARKA_OPS_WATCHERS:-watch-ready.sh watch-failed.sh}; do
   logs+=("$OPS/logs/${w%.sh}.out")
 done
 tail -3 "${logs[@]}" 2>/dev/null
+# Last and under a limit: it asks GitHub several times for each old pull request, and may fetch.
+timeout 90 python3 "$OPS_DIR/stale_prs.py" || echo "stale_prs.py failed or ran out of time"

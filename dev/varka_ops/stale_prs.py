@@ -135,8 +135,9 @@ def gather(api, now, repo, check=judge, pause=time.sleep):
                 {k: c[k] for k in ("id", "name", "status", "conclusion")}
                 for c in api.items(path, "check_runs")
             ]
-        except merge_check.CheckError as e:
-            record["verdict"] = {"code": merge_check.ERROR, "line": str(e)}
+        except Exception as e:  # An answer of an odd shape too, so the others are still printed.
+            why = str(e) if isinstance(e, merge_check.CheckError) else repr(e)
+            record["verdict"] = {"code": merge_check.ERROR, "line": "cannot be read: " + why}
             ok = False
         else:
             record["verdict"], read = check(api, number, repo)
@@ -323,6 +324,16 @@ class Tests(unittest.TestCase):
         code, out = run(FakeGitHub(pulls, broken="pulls/2377"))
         self.assertEqual(code, 1)
         self.assertIn("HTTP 502", out.split("\n")[1])
+        self.assertIn("#2376 4d  waiting for a merge", out)
+
+        # So does an answer that is no JSON, which is not a CheckError.
+        class Odd(FakeGitHub):
+            def get(self, path):
+                return json.loads("") if path.endswith("/pulls/2377") else super().get(path)
+
+        code, out = run(Odd(pulls))
+        self.assertEqual(code, 1)
+        self.assertIn("cannot be read: JSONDecodeError", out.split("\n")[1])
         self.assertIn("#2376 4d  waiting for a merge", out)
 
     def test_a_matrix_check_that_fails_is_the_reason(self):
