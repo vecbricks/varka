@@ -739,7 +739,10 @@ final class VarkaBodyEmitter {
     }
   }
 
-  /** The batch arguments of the body's nodes, hoisted out of the loop as the literals are. */
+  /**
+   * The batch arguments of the body's nodes, hoisted out of the loop as the literals are, each in
+   * the form its node's lowering reads ({@code VarkaZoneLowering.emitPrepared}).
+   */
   private static void emitBatchArgs(CodeBuilder cb, Analysis analysis, Slots s) {
     for (VarkaBatchArgs.Program program : analysis.batchArgs) {
       int[] locals = s.batchArgLocal.get(program.node());
@@ -750,6 +753,7 @@ final class VarkaBodyEmitter {
         cb.aload(analysis.lane.pLongArgs);
         cb.loadConstant(program.first() + k);
         cb.laload();
+        VarkaZoneLowering.emitPrepared(cb, program.node(), k, locals, analysis.options);
         cb.lstore(locals[k]);
       }
     }

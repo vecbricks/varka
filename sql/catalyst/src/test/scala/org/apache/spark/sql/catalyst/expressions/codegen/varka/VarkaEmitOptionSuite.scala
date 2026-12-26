@@ -199,7 +199,9 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "decimalSignWord" -> classOf[VarkaDecimalNodes.WideMul],
         "tableLookup" -> classOf[VarkaMathNodes.TableLookup],
         "mathPortSin" -> classOf[VarkaMathNodes.MathUnary],
-        "mathPortCos" -> classOf[VarkaMathNodes.MathUnary]))
+        "mathPortCos" -> classOf[VarkaMathNodes.MathUnary],
+        "zoneForm" -> classOf[VarkaVectorIR.Zoned],
+        "zoneStep" -> classOf[VarkaVectorIR.Zoned]))
     for (name <- Seq(
       "decimalAbsLanewise",
       "decimalStore",
@@ -228,10 +230,14 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       "mathPortCos",
       "decimalWideMulLow",
       "decimalSignWord",
-      "tableLookup")) {
+      "tableLookup",
+      "zoneForm",
+      "zoneStep")) {
       assert(reasonOf(name) === Reason.MACHINE, name)
       assert(!VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named(name)), name)
     }
+    // No compiler arm builds a zone node yet, so the matrix runs neither of their options.
+    assert(!VarkaMatrixRuns.configurations().asScala.exists(_.startsWith("zone")))
     // The matrix runs an option of a node the compiler builds end to end (VARKA-157 157b): the
     // decimal store's, whose node every decimal output's root is, and the decimal load's forms,
     // which every kernel over a 64-bit decimal column reads (VARKA-347).
