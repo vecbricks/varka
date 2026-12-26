@@ -57,12 +57,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.Script;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.Var;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorRules.Rule;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorRules.Shape;
+import org.apache.spark.sql.varka.vector.VarkaVectorSupport;
 
 /**
  * The rules a kernel's proof rests on, against the code they describe (VARKA-684 part 4): every
- * rule of {@link VarkaVectorRules} beside the real Vector API method, over int and long lanes at
- * 128, 256 and 512 bits, on boundary and seeded random inputs. A species wider than the host's
- * vectors runs on the API's Java fallback.
+ * rule of {@link VarkaVectorRules} beside the real Vector API method or {@code VarkaVectorSupport}
+ * helper, over int and long lanes at 128, 256 and 512 bits, on boundary and seeded random inputs.
+ * A species wider than the host's vectors runs on the API's Java fallback.
  *
  * <p>The solvers are not run here. {@link #theSolversFile} writes {@code rules.smt2}, which holds
  * what each rule prints to the value it computed here, for
@@ -338,6 +339,49 @@ public final class VarkaVectorRulesSuite {
     c.put("Vector.intoMemorySegment(MemorySegment, long, ByteOrder)", data(true, false));
     c.put("Vector.intoMemorySegment(MemorySegment, long, ByteOrder, VectorMask)",
         data(true, true));
+    c.put("VarkaVectorSupport.ofAddress(long, long)", t -> {
+      long address = t.drawBytes(16).address();
+      long size = t.random.nextInt(19) - 2;
+      var operands = List.of(t.operand(64, address), t.operand(64, size));
+      boolean returned = returns(() -> VarkaVectorSupport.ofAddress(address, size));
+      t.requires(returned, operands);
+      if (returned) {
+        MemorySegment s = VarkaVectorSupport.ofAddress(address, size);
+        t.gives(new long[] {s.address(), s.byteSize()}, operands);
+      }
+    });
+    Map.<Integer, Access>of(2, (m, row, bits, rows) -> VarkaVectorSupport.validityBitsAt2(m, row),
+        4, (m, row, bits, rows) -> VarkaVectorSupport.validityBitsAt4(m, row),
+        8, (m, row, bits, rows) -> VarkaVectorSupport.validityBitsAt8(m, row),
+        16, (m, row, bits, rows) -> VarkaVectorSupport.validityBitsAt16(m, row))
+        .forEach((n, call) -> c.put("VarkaVectorSupport.validityBitsAt" + n
+            + "(MemorySegment, long)", group(n, false, call)));
+    Map.<Integer, Write>of(2, VarkaVectorSupport::orValidityBitsAt2,
+        4, VarkaVectorSupport::orValidityBitsAt4, 8, VarkaVectorSupport::orValidityBitsAt8,
+        16, VarkaVectorSupport::orValidityBitsAt16)
+        .forEach((n, call) -> c.put("VarkaVectorSupport.orValidityBitsAt" + n
+            + "(MemorySegment, long, long)", group(n, true, writing(call))));
+    c.put("VarkaVectorSupport.partialValidityBitsAt(MemorySegment, long, int)",
+        group(0, false, (m, row, bits, rows) ->
+            VarkaVectorSupport.partialValidityBitsAt(m, row, rows)));
+    c.put("VarkaVectorSupport.orPartialValidityBitsAt(MemorySegment, long, long, int)",
+        group(0, true, (m, row, bits, rows) -> {
+          VarkaVectorSupport.orPartialValidityBitsAt(m, row, bits, rows);
+          return 0;
+        }));
+    c.put("VarkaVectorSupport.prepareOutputValidity(long[], long[], int[], String, int)",
+        VarkaVectorRulesSuite::prepare);
+    c.put("VarkaVectorSupport.everyOutputReadsAnAllNullColumn(int[], String, int)", t -> {
+      int n = 1 + t.random.nextInt(3);
+      int[] nulls = t.random.ints(3, 0, n + 1).toArray();
+      var columns = new StringBuilder();
+      for (int o = t.random.nextInt(4); o > 0; o--) {
+        columns.append(ordinals(t, 1 + t.random.nextInt(3)));
+      }
+      t.gives(longs(VarkaVectorSupport.everyOutputReadsAnAllNullColumn(nulls,
+          columns.toString(), n)), List.of(t.operand(32, widen(nulls)), chars(columns),
+          t.operand(32, n)));
+    });
     return c;
   }
 
@@ -436,6 +480,153 @@ public final class VarkaVectorRulesSuite {
     }).toArray();
   }
 
+  /** A helper of one group; a write returns 0, and only the partial helpers use {@code rows}. */
+  private interface Access {
+    long at(MemorySegment validity, long row, long bits, int rows);
+  }
+
+  private interface Write {
+    void at(MemorySegment validity, long row, long bits);
+  }
+
+  /** A bitmap, and a group of it that starts at a multiple of the lanes and can lie outside. */
+  private record Group(MemorySegment bitmap, long row, int rows, int bytes) {
+    static Group draw(Trial t, int lanes) {
+      MemorySegment m = t.drawBytes(1 + t.random.nextInt(6));
+      int width = t.shape.lanes();
+      long row = (long) width * t.random.nextInt((int) (8 * m.byteSize()) / width + 2);
+      int rows = lanes == 0 ? 1 + t.random.nextInt(width) : lanes;
+      return new Group(m, row, rows, t.shape.maskBytes());
+    }
+
+    /** The group's bytes in {@code bitmap}, with 77 for one past its end. */
+    long[] of(byte[] from) {
+      return IntStream.range(0, bytes)
+          .mapToLong(k -> row / 8 + k < from.length ? from[(int) (row / 8) + k] : 77).toArray();
+    }
+  }
+
+  private static Access writing(Write call) {
+    return (m, row, bits, rows) -> {
+      call.at(m, row, bits);
+      return 0;
+    };
+  }
+
+  /**
+   * A read or a write of a group's validity, a write held to every byte of the bitmap;
+   * {@code lanes} is the width the helper is for, 0 for the partial ones.
+   */
+  private static Check group(int lanes, boolean write, Access call) {
+    return t -> {
+      if (lanes != 0 && lanes != t.shape.lanes()) {
+        return;
+      }
+      var g = Group.draw(t, lanes);
+      long bits = t.random.nextLong();
+      byte[] before = g.bitmap().toArray(BYTE);
+      var operands = new ArrayList<>(List.of(t.operand(8, g.of(before)),
+          t.operand(64, before.length), t.operand(64, g.row())));
+      if (write) {
+        operands.add(t.operand(64, bits));
+      }
+      if (lanes == 0) {
+        operands.add(t.operand(32, g.rows()));
+      }
+      var read = new long[1];
+      boolean returned =
+          returns(() -> read[0] = call.at(g.bitmap(), g.row(), bits, g.rows()));
+      t.requires(returned, operands);
+      if (returned) {
+        byte[] after = g.bitmap().toArray(BYTE);
+        t.gives(write ? g.of(after) : read, operands);
+        t.untouched(before, after, g.row() / 8, write ? g.bytes() : 0);
+      }
+    };
+  }
+
+  private static long[] widen(int... values) {
+    return Arrays.stream(values).asLongStream().toArray();
+  }
+
+  /** A string as a rule reads it: its characters, as constants. */
+  private static List<VarkaTerm> chars(CharSequence s) {
+    return s.chars().mapToObj(ch -> VarkaTerm.of(16, ch)).toList();
+  }
+
+  /** {@code count} ordinals of three columns, after their count, as the plan strings hold them. */
+  private static String ordinals(Trial t, int count) {
+    var out = new StringBuilder().append((char) count);
+    t.random.ints(count, 0, 3).forEach(c -> out.append((char) c));
+    return out.toString();
+  }
+
+  /**
+   * The driver's preparation of the outputs' bitmaps: every plan step, over columns with no null,
+   * some and all, held to every bit of each output's buffer, eight bytes past the bitmap included.
+   */
+  private static void prepare(Trial t) {
+    int[] lengths = {0, 1, 2, 7, 8, 9, 15, 16, 17, 63, 64, 65, 100};
+    int n = lengths[t.random.nextInt(lengths.length)];
+    var columns = new MemorySegment[3];
+    int[] nulls = new int[3];
+    for (int c = 0; c < 3; c++) {
+      columns[c] = t.drawBytes((n + 7) / 8 + 1);
+      nulls[c] = switch (t.random.nextInt(3)) {
+        case 0 -> 0;
+        case 1 -> n;
+        default -> t.random.nextInt(n + 1);
+      };
+    }
+    if (t.random.nextInt(8) == 0) {
+      nulls[t.random.nextInt(3)] = t.random.nextBoolean() ? -1 : n + 1;
+    }
+    var plan = new StringBuilder();
+    int outputs = 1 + t.random.nextInt(3);
+    for (int o = 0; o < outputs; o++) {
+      char step = "zZfc&|".charAt(t.random.nextInt(6));
+      plan.append(step).append(switch (step) {
+        case 'c' -> String.valueOf((char) t.random.nextInt(3));
+        case '&', '|' -> ordinals(t, 2 + t.random.nextInt(2));
+        default -> "";
+      });
+    }
+    int size = (n + 63) / 64 * 8 + 8;
+    var written = new MemorySegment[outputs];
+    Arrays.setAll(written, o -> t.drawBytes(size));
+    byte[][] before = Arrays.stream(written).map(m -> m.toArray(BYTE)).toArray(byte[][]::new);
+    // A column with no null or nothing else has no bitmap, and its address is 0.
+    long[] sources = IntStream.range(0, 3).mapToLong(
+        c -> nulls[c] == 0 || nulls[c] == n ? 0L : columns[c].address()).toArray();
+    boolean returned = returns(() -> VarkaVectorSupport.prepareOutputValidity(
+        Arrays.stream(written).mapToLong(MemorySegment::address).toArray(), sources, nulls,
+        plan.toString(), n));
+    var counts = t.operand(32, widen(nulls));
+    var rows = t.operand(32, n);
+    for (int r = 0; r < 8 * size; r++) {
+      int row = r;
+      boolean[] was = new boolean[outputs];
+      boolean[] is = new boolean[outputs];
+      for (int o = 0; o < outputs; o++) {
+        was[o] = (before[o][r / 8] >> r % 8 & 1) != 0;
+        is[o] = (written[o].get(BYTE, r / 8) >> r % 8 & 1) != 0;
+      }
+      boolean[] read = new boolean[3];
+      for (int c = 0; c < 3; c++) {
+        read[c] = row < n && (columns[c].get(BYTE, row / 8) >> row % 8 & 1) != 0;
+      }
+      var operands = List.of(t.operand(was), t.operand(read), counts, chars(plan), rows,
+          t.operand(64, row));
+      if (r == 0) {
+        t.requires(returned, operands);
+      }
+      if (!returned) {
+        return;
+      }
+      t.gives(longs(is), operands);
+    }
+  }
+
   // -------------------------------------------------------------------------------------------
   // The tests.
   // -------------------------------------------------------------------------------------------
@@ -478,7 +669,7 @@ public final class VarkaVectorRulesSuite {
     assertEquals(VarkaVectorRules.RULES.keySet(), CHECKS.keySet());
     var calls = new HashSet<String>();
     for (Class<?> owner : List.of(IntVector.class, LongVector.class, VectorMask.class,
-        VectorSpecies.class)) {
+        VectorSpecies.class, VarkaVectorSupport.class)) {
       for (Method m : owner.getMethods()) {
         for (String operator : List.of("AND", "XOR", "LT", "GT")) {
           calls.add(VarkaVectorRules.call(owner.describeConstable().get(), m.getName(),
@@ -513,6 +704,12 @@ public final class VarkaVectorRulesSuite {
     holds("VectorSpecies.");
   }
 
+  @Test
+  @DisplayName("the validity rules give what VarkaVectorSupport writes and reads")
+  void validityRules() {
+    holds("VarkaVectorSupport.");
+  }
+
   private static void caught(String call, Rule broken, Shape... at) {
     for (Shape shape : at) {
       assertFalse(differences(call, broken, shape, ROUNDS).isEmpty(),
@@ -521,7 +718,7 @@ public final class VarkaVectorRulesSuite {
   }
 
   @Test
-  @DisplayName("a rule broken on purpose fails its test: lane order, and GE for GT")
+  @DisplayName("a rule broken on purpose fails its test: lane order, GE for GT, a whole byte")
   void brokenRulesFail() {
     Shape[] every = SHAPES.toArray(Shape[]::new);
     caught("VectorMask.fromLong(VectorSpecies, long)", new Rule((s, a) ->
@@ -530,6 +727,17 @@ public final class VarkaVectorRulesSuite {
     var ge = VarkaVectorRules.lanewise((x, y) -> VarkaTerm.le(y, x));
     caught("Vector.compare(GT, Vector)", ge, every);
     caught("Vector.compare(GT, long)", ge, every);
+    for (Shape shape : List.of(new Shape(64, 2), new Shape(32, 4))) {
+      String call = "VarkaVectorSupport.orValidityBitsAt" + shape.lanes()
+          + "(MemorySegment, long, long)";
+      Rule real = VarkaVectorRules.rule(call);
+      // The group's own bits as the rule places them, over a byte that held nothing.
+      caught(call, new Rule((s, a) -> {
+        var cleared = new ArrayList<>(a);
+        cleared.set(0, List.of(VarkaTerm.of(8, 0)));
+        return real.gives().of(s, cleared);
+      }, real.requires()), shape);
+    }
   }
 
   /** The first round in which the call returned, or null where none did. */

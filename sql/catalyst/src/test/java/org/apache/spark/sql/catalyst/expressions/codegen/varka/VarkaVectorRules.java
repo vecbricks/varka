@@ -17,18 +17,25 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.FALSE;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.TRUE;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.add;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.all;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.and;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.any;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.bit;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.concat;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.eq;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.extract;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.ite;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.le;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.lshr;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.lt;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.not;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.of;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.or;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.reversed;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.shl;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.signExtend;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.sub;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.zeroExtend;
@@ -44,15 +51,24 @@ import java.util.function.BinaryOperator;
 import java.util.function.IntFunction;
 import java.util.stream.IntStream;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.Const;
+import org.apache.spark.sql.varka.vector.VarkaVectorSupport;
+
 /**
- * What each Vector API method of a proved kernel does, as terms (VARKA-684 part 4).
- * {@code VarkaVectorRulesSuite} runs every rule beside the real method at 128, 256 and 512 bits.
+ * What each Vector API method and {@code VarkaVectorSupport} helper of a proved kernel does, as
+ * terms (VARKA-684 part 4). {@code VarkaVectorRulesSuite} runs every rule beside the real method
+ * at 128, 256 and 512 bits.
  *
  * <p>A rule reads the call's operands and gives its result, each as a list of terms: a vector or a
- * mask is a term a lane, lane 0 first, and a scalar is a list of one. The species and the byte
- * order are left out, the first being the {@link Shape} and the second always little-endian, which
- * the caller checks. A segment is two operands: what it holds where the call reads or writes, a
- * term a lane, and its size in bytes. A call that writes gives the new content.
+ * mask is a term a lane, lane 0 first; a scalar is a list of one; an array is its elements and a
+ * string its characters, as constants. The species and the byte order are left out, the first
+ * being the {@link Shape} and the second always little-endian, which the caller checks. A
+ * segment is two operands: what it holds where the call reads or writes, and its size in bytes.
+ * That content is a term a lane for a load or a store, and for a bitmap a term for each of the
+ * {@link Shape#maskBytes} bytes from the group's first. A call that writes gives the new content.
+ *
+ * <p>{@code prepareOutputValidity} is a rule for one row, at any index: its two bitmap arrays are
+ * that row's bit in each bitmap, and the row's index is one operand more, at the end.
  */
 final class VarkaVectorRules {
 
@@ -60,7 +76,12 @@ final class VarkaVectorRules {
   }
 
   /** A species: the bits of a lane and the number of lanes. */
-  record Shape(int laneBits, int lanes) { }
+  record Shape(int laneBits, int lanes) {
+    /** The bytes a group's validity bits are in, one for a group that shares its byte. */
+    int maskBytes() {
+      return Math.max(1, lanes / 8);
+    }
+  }
 
   interface Meaning {
     List<VarkaTerm> of(Shape shape, List<List<VarkaTerm>> operands);
@@ -151,6 +172,44 @@ final class VarkaVectorRules {
     r.put("Vector.intoMemorySegment(MemorySegment, long, ByteOrder, VectorMask)",
         new Rule((s, a) -> lanes(s, j -> ite(a.get(4).get(j), a.get(0).get(j), a.get(1).get(j))),
             (s, a) -> inside(s, a.get(2), a.get(3), a.get(4))));
+    // Gives the two terms a segment is known by, its address and its size.
+    r.put("VarkaVectorSupport.ofAddress(long, long)",
+        new Rule((s, a) -> List.of(a.get(0).get(0), a.get(1).get(0)),
+            (s, a) -> List.of(le(of(64, 0), a.get(1).get(0)))));
+
+    // Validity, a group at a time: (bytes, size, first row, then the call's own operands).
+    for (int n : new int[] {2, 4, 8, 16}) {
+      int bytes = new Shape(0, n).maskBytes();
+      Meaning inside = (s, a) -> List.of(
+          le(add(lshr(a.get(2).get(0), of(64, 3)), of(64, bytes)), a.get(1).get(0)));
+      r.put("VarkaVectorSupport.validityBitsAt" + n + "(MemorySegment, long)",
+          new Rule((s, a) -> List.of(n >= 8 ? word(a.get(0))
+              : lshr(word(a.get(0)), and(a.get(2).get(0), of(64, 7)))), inside));
+      r.put("VarkaVectorSupport.orValidityBitsAt" + n + "(MemorySegment, long, long)",
+          new Rule((s, a) -> {
+            VarkaTerm bits = a.get(3).get(0);
+            VarkaTerm placed = n >= 8 ? bits
+                : shl(and(bits, of(64, (1 << n) - 1)), and(a.get(2).get(0), of(64, 7)));
+            return bytes(or(word(a.get(0)), placed), bytes);
+          }, inside));
+    }
+    r.put("VarkaVectorSupport.partialValidityBitsAt(MemorySegment, long, int)",
+        new Rule((s, a) -> List.of(and(
+            lshr(word(a.get(0)), and(a.get(2).get(0), of(64, 7))), lowBits(a.get(3)))),
+            (s, a) -> partialInside(s, a.get(1), a.get(2), a.get(3))));
+    r.put("VarkaVectorSupport.orPartialValidityBitsAt(MemorySegment, long, long, int)",
+        new Rule((s, a) -> bytes(or(word(a.get(0)),
+            shl(and(a.get(3).get(0), lowBits(a.get(4))), and(a.get(2).get(0), of(64, 7)))),
+            s.maskBytes()),
+            (s, a) -> partialInside(s, a.get(1), a.get(2), a.get(4))));
+
+    // The whole batch, seen from one row.
+    r.put("VarkaVectorSupport.prepareOutputValidity(long[], long[], int[], String, int)",
+        new Rule((s, a) -> prepared(a), (s, a) -> preparable(a)));
+    r.put("VarkaVectorSupport.everyOutputReadsAnAllNullColumn(int[], String, int)",
+        new Rule((s, a) -> List.of(all(counted(a.get(1), 0).stream()
+            .map(columns -> any(columns.stream()
+                .map(c -> eq(a.get(0).get(c), a.get(2).get(0))).toList())).toList()))));
     return r;
   }
 
@@ -180,5 +239,117 @@ final class VarkaVectorRules {
           le(offset.get(0), sub(size.get(0), of(64, (j + 1L) * bytes))));
       return mask == null ? fits : any(not(mask.get(j)), fits);
     });
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Bitmaps.
+  // -------------------------------------------------------------------------------------------
+
+  /** Bitmap bytes as a long, the first byte its lowest. */
+  private static VarkaTerm word(List<VarkaTerm> bytes) {
+    return zeroExtend(concat(reversed(bytes)), 64);
+  }
+
+  private static List<VarkaTerm> bytes(VarkaTerm word, int count) {
+    return IntStream.range(0, count).mapToObj(k -> extract(word, 8 * k, 8)).toList();
+  }
+
+  /** The low {@code rows} bits, for fewer than 64 rows. */
+  private static VarkaTerm lowBits(List<VarkaTerm> rows) {
+    return sub(shl(of(64, 1), rows.get(0)), of(64, 1));
+  }
+
+  /** The partial group has 1 to the species' rows, in the bytes given, inside the bitmap. */
+  private static List<VarkaTerm> partialInside(Shape s, List<VarkaTerm> size,
+      List<VarkaTerm> first, List<VarkaTerm> count) {
+    VarkaTerm row = first.get(0);
+    VarkaTerm rows = signExtend(count.get(0), 64);
+    VarkaTerm end = add(and(row, of(64, 7)), rows);
+    return List.of(le(of(64, 0), row), le(of(64, 1), rows), le(rows, of(64, s.lanes())),
+        le(end, of(64, 8L * s.maskBytes())),
+        le(add(lshr(row, of(64, 3)), lshr(add(end, of(64, 7)), of(64, 3))), size.get(0)));
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The driver's plan strings.
+  // -------------------------------------------------------------------------------------------
+
+  /** One output's step of a plan and the columns it reads. */
+  private record Step(char kind, List<Integer> columns) { }
+
+  private static int at(List<VarkaTerm> string, int k) {
+    return ((Const) string.get(k)).value().intValueExact();
+  }
+
+  /** Lists of column ordinals from {@code from} on, each after its length. */
+  private static List<List<Integer>> counted(List<VarkaTerm> string, int from) {
+    var out = new ArrayList<List<Integer>>();
+    for (int at = from; at < string.size(); at += 1 + at(string, at)) {
+      int first = at + 1;
+      out.add(IntStream.range(first, first + at(string, at))
+          .mapToObj(k -> at(string, k)).toList());
+    }
+    return out;
+  }
+
+  private static List<Step> steps(List<VarkaTerm> plan) {
+    var out = new ArrayList<Step>();
+    for (int at = 0; at < plan.size(); ) {
+      char kind = (char) at(plan, at++);
+      List<Integer> columns = switch (kind) {
+        case VarkaVectorSupport.PLAN_ZERO, VarkaVectorSupport.PLAN_ZERO_WORDS,
+            VarkaVectorSupport.PLAN_FILL -> List.of();
+        case VarkaVectorSupport.PLAN_COPY -> List.of(at(plan, at++));
+        case VarkaVectorSupport.PLAN_AND, VarkaVectorSupport.PLAN_OR -> {
+          List<Integer> read = counted(plan.subList(at, at + 1 + at(plan, at)), 0).get(0);
+          at += 1 + read.size();
+          if (read.size() < 2) {
+            throw new IllegalArgumentException("a plan step " + kind + " of " + read.size()
+                + " columns, where the helper reads two at least");
+          }
+          yield read;
+        }
+        default -> throw new IllegalArgumentException("no rule for the plan step " + kind);
+      };
+      out.add(new Step(kind, columns));
+    }
+    return out;
+  }
+
+  /** The row's bit of each output's bitmap, from (outputs, columns, null counts, plan, n, row). */
+  private static List<VarkaTerm> prepared(List<List<VarkaTerm>> a) {
+    VarkaTerm n = a.get(4).get(0);
+    VarkaTerm rows = signExtend(n, 64);
+    VarkaTerm row = a.get(5).get(0);
+    var out = new ArrayList<VarkaTerm>();
+    for (Step step : steps(a.get(3))) {
+      var valid = new ArrayList<VarkaTerm>();
+      for (int c : step.columns()) {
+        VarkaTerm nulls = a.get(2).get(c);
+        valid.add(ite(eq(nulls, of(32, 0)), TRUE, ite(eq(nulls, n), FALSE, a.get(1).get(c))));
+      }
+      VarkaTerm bit = switch (step.kind()) {
+        case VarkaVectorSupport.PLAN_ZERO, VarkaVectorSupport.PLAN_ZERO_WORDS -> FALSE;
+        case VarkaVectorSupport.PLAN_OR -> any(valid);
+        default -> all(valid);
+      };
+      int unit = step.kind() == VarkaVectorSupport.PLAN_ZERO_WORDS ? 64 : 8;
+      VarkaTerm written = and(add(rows, of(64, unit - 1)), of(64, -unit));
+      out.add(ite(lt(row, written), all(lt(row, rows), bit), a.get(0).get(out.size())));
+    }
+    return out;
+  }
+
+  /** The helper computes {@code n + 7} as an int, and refuses a null count outside 0 to n. */
+  private static List<VarkaTerm> preparable(List<List<VarkaTerm>> a) {
+    VarkaTerm n = a.get(4).get(0);
+    var out = new ArrayList<VarkaTerm>();
+    out.add(all(le(of(32, 0), n), le(n, of(32, Integer.MAX_VALUE - 7))));
+    for (Step step : steps(a.get(3))) {
+      for (int c : step.columns()) {
+        out.add(all(le(of(32, 0), a.get(2).get(c)), le(a.get(2).get(c), n)));
+      }
+    }
+    return out;
   }
 }

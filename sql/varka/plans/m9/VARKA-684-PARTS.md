@@ -215,6 +215,13 @@ The limit is for the check of `*` at 64 bits, which takes Z3 about 4 seconds on 
 rule named for a width, such as `validityBitsAt4`, is tested at the species of that many lanes; every
 other rule is tested at all three widths, for int and long lanes.
 
+*What it showed, 26 December 2026, on the laptop under JDK 25.0.5.* The 34 rules, inside prediction
+1's 25 to 45, agree with the real calls with the host's AVX-512 and under `-XX:UseAVX=2` and
+`-XX:UseAVX=1`. Both solvers hold the 364 checks of the two files. The three planted rules fail their
+tests, which the suite asserts. By hand, 25 more changes were made to the rules, one at a time: the
+suite refused 24, and the other, which operand `min` gives for equal lanes, changes no answer. The
+two suites take about 5 seconds together.
+
 ### 4.2 Part 4b: the walk, on kernels that exist
 
 Branch `varka-684e`; title `[VARKA-684] Prove emitted long and int kernels from their bytecode`.
