@@ -23,17 +23,17 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.And;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.And;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Not;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.NullSafeEqual;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Or;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NullSafeEqual;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Or;
 
 /**
  * The kernel plan's choice of the decimal int arm ({@code VARKA-347.md} 2.3), under
@@ -99,9 +99,9 @@ final class VarkaDecimalIntArm {
       case IsNull n -> narrowable(n.child());
       // A range set, a boolean column or constant and the boolean value nodes read no decimal
       // leaf the arm narrows, and a lane crossing is a tree of two lanes.
-      case VarkaVectorIR.CrossLane _, VarkaVectorIR.InRanges _, VarkaVectorIR.BoolColumn _,
-          VarkaVectorIR.CondConst _, VarkaVectorIR.BoolCompare _, VarkaVectorIR.CondIf _,
-          VarkaVectorIR.BoolNullSafeEq _ -> false;
+      case VarkaCondNodes.CrossLane _, VarkaCondNodes.InRanges _, VarkaCondNodes.BoolColumn _,
+          VarkaCondNodes.CondConst _, VarkaCondNodes.BoolCompare _, VarkaCondNodes.CondIf _,
+          VarkaCondNodes.BoolNullSafeEq _ -> false;
     };
     memo.put(cond, out);
     return out;
