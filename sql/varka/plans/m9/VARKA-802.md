@@ -292,55 +292,31 @@ Self-test, beside 802b's: each of the four states maps to its row of the table, 
 no run is `failure`. **Planted:** `error` mapped to
 `neutral`.
 
-*Corrected on 26 December 2026, before 802d, against the checker as merged and against GitHub's
-behaviour that `update_build_status.yml` records. Where this differs from the text above, this
-holds.*
+*Corrected on 26 December 2026, before and in the review of 802d. This holds over the text above.*
 
-- **The matrix alone needs a path of its own.** The merged `judge` refuses a head whose Build is
-  not green, so `--post` neither reads nor judges the Build.
-- **An error is "unknown".** The check is `failure`, its title `unknown:` and the read that
-  failed, so it reads as neither green nor a missing run. A read is tried three times, and the
-  loop tries an unknown again on its next passes.
-- **A completed check stays completed.** GitHub accepts a change back to `in_progress` and does
-  nothing, so only a check run in progress is patched; any other change is a new check run, and an
-  unchanged verdict writes nothing.
-- **A merge script must not refuse on it.** `dev/varka_merge_pr.py` refused every check that was
-  not green. It passes over this one, which is not required, and `stale_prs.py` does not name it
-  beside the verdict it already prints.
-- The head is fetched into no ref, as 802b merged it, not as `refs/pull/<n>/head`.
-- The workflow checks out master whatever started it and runs on master alone. Every start judges
-  every open pull request; a dispatch may name one, in a concurrency group of its own, so that it
-  does not wait for the loop. The job that dispatches the next loop is apart from the one that
-  reads pull requests, so only it may start workflows.
-- A checkout that is shallow is an error: it would answer the walk of 3.4 wrongly.
-- `--post --dry-run` prints the check runs and writes nothing.
-- The workflow's checkout takes every blob. In a clone without them the scope rule's `git grep`
-  over a head's tree fetched one blob at a time and had not ended one pull request after three
-  minutes; with them a pass over four open pull requests took 68 s (26 December 2026).
-- A check run is unchanged if its state and title are; the summary is not compared.
-- A changed file name that starts with a dash is an error: the scope rule hands it to `git grep`,
-  which would read `-O` as a command to run.
-- A check that is not green makes GitHub call the pull request's state unstable, which scripts
-  that wait for `clean` take as not ready. `watch-any-ready.sh` takes it as clean when this check
-  is all that is not green.
-
-*From the high review of 802d (26 December 2026). This holds over 3.6 and the list above.*
-
+- `--post` neither reads nor judges the Build: the merged `judge` refuses a red one. The head is
+  fetched into no ref, as 802b merged it, and a shallow clone is an error.
+- An error is "unknown": `failure`, titled so, with the read that failed. A 404 for the fork's
+  matrix runs alone means none. A read is tried three times.
+- A completed check stays completed on GitHub, so only one in progress is patched; another state
+  or title is a new check run, and neither changed writes nothing.
 - A check run is of a commit: one verdict a head, the worst of its pull requests', naming them.
 - The Details link is a run of this repository or of the head's, or none; the line is a code span
   in the summary, since its words may be the author's.
-- An exception counts for the check only from an owner, member or collaborator, and shows as
-  `neutral` with the title `exception, not a green matrix`, not as `success`.
-- `matrix-after-build-link.sh` starts the workflow after it dispatches a matrix on the fork.
-- A 404 for the fork's matrix runs means none; any other failure is unknown.
-- Each git command has 120 s and each pull request 300 s, then unknown; more than 50 changed
-  benchmark classes under `src/test` need a full matrix. The scope script still gives
-  `git grep` a file name without `-F -e`: its change needs a full matrix, so it is a pull
-  request of its own.
-- A head that waited is waited for until a pass reads it, and an hourly schedule starts the
-  workflow again.
-- The workflow starts on `completed` alone, and passes every ten minutes: about 35 requests a
-  pass at ten open pull requests, six passes an hour, under a third of the token's 1000.
+- An exception counts only from an owner, member or collaborator, and shows as `neutral`.
+- `varka_merge_pr.py` refused every check that was not green, and passes over this one. A check
+  that is not green makes GitHub call the state unstable, so `watch-any-ready.sh` takes that as
+  clean when this check is all that is not green; `matrix-after-build-link.sh` starts the
+  workflow after it dispatches a matrix on the fork.
+- Each git command has 120 s and each pull request 300 s; more than 50 changed benchmark classes
+  under `src/test` need a full matrix; a changed file name that starts with a dash is an error.
+  The scope script's own `git grep` needs `-F -e`: that change needs a full matrix, so it is a
+  pull request of its own.
+- The workflow runs on master alone, on `completed` events, on dispatch and hourly, and passes
+  every ten minutes: about 35 requests a pass at ten open pull requests, under a third of the
+  token's 1000 an hour. A head that waited is waited for until a pass reads it. No job
+  dispatches the next loop: the schedule does, so no job may start workflows.
+- The checkout takes every blob: without them the scope rule's `git grep` fetched one at a time.
 
 ## 4. Files
 
@@ -555,16 +531,9 @@ over that.
 
 ### 802d, built on `varka-802d-post`
 
-`dev/varka_merge_check.py --post` judges the matrix alone on one pull request or on every open one
-and writes the check run `Matrix verdict`; `--watch` repeats it every five minutes while a verdict
-waits, and `--dry-run` prints it. `.github/workflows/varka-matrix-check.yml` runs it from master.
-`dev/varka_ops/merge-exceptions.tsv` holds `pre-record` and `both-green-keep-both`; a line passes
-only a pull request whose description names it.
+The check of 3.6, as corrected there, with `dev/varka_ops/merge-exceptions.tsv` (`pre-record` and
+`both-green-keep-both`). Each correction has a case in the checker's self-test.
 
-Planted, each failing its case and then restored: an error mapped to `neutral`; a completed check
-run patched in place; the Build judged by the check.
-
-Not yet seen, since the workflow starts only once it is on master: that the `workflow_run` events
-start it; that its token creates a check run on a fork's head and reads the fork's runs and
-annotations; a completed check followed by a new one in progress, as GitHub's page shows it; the
-dispatch at the time cap; the requests an hour against the token's limit.
+Not yet seen, since the workflow starts only once it is on master: that its events start it; that
+its token creates a check run on a fork's head and reads the fork's runs and annotations; a new
+check run in progress after a completed one, as GitHub's page shows it; the requests an hour.

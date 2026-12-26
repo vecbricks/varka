@@ -63,8 +63,6 @@ jobs:
       pull-requests: read
       actions: read
       checks: write
-    outputs:
-      again: ${{ steps.judge.outputs.again }}
     steps:
       # The whole history, for the merge bases, and its blobs with it: no `filter`, and no
       # `sparse-checkout`, which implies one. The scope rule runs `git grep` over a head's tree,
@@ -76,7 +74,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Write the verdicts
-        id: judge
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr }}
@@ -84,27 +81,5 @@ jobs:
           [[ "$PR" =~ ^[0-9]*$ ]] || { echo "::error::pr is not a number"; exit 1; }
           rc=0
           python3 dev/varka_merge_check.py ${PR:+"$PR"} --post --watch 330 || rc=$?
-          # 3: a verdict still waits at the time cap.
-          if [ "$rc" = 3 ]; then
-            echo "again=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          exit "$rc"
-
-  # A job of its own, so that the one that reads pull requests cannot start workflows.
-  again:
-    name: Start the next loop
-    needs: judge
-    if: needs.judge.outputs.again == 'true'
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - name: Dispatch this workflow
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ inputs.pr }}
-        run: |
-          gh workflow run varka-matrix-check.yml --repo "$GITHUB_REPOSITORY" --ref master \
-            ${PR:+-f pr="$PR"}
+          # 3: a verdict still waits at the time cap; the next scheduled run takes it up.
+          [ "$rc" = 3 ] || exit "$rc"
