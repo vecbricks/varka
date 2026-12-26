@@ -90,10 +90,10 @@ public final class VarkaKernelWarmupProbe {
    * groups whose loop methods compile one after the other, so a verdict has to wait for both.
    */
   public static VarkaShapeKey shape() {
-    var d = new VarkaVectorIR.ColumnRef(0);
-    var k = new VarkaVectorIR.LiteralSlot(0);
-    List<VarkaVectorIR> roots = List.of(new VarkaVectorIR.AddMonths(d, k),
-        new VarkaVectorIR.LastDay(d), new VarkaVectorIR.AddDays(d, k));
+    var d = new VarkaLeafNodes.ColumnRef(0);
+    var k = new VarkaLeafNodes.LiteralSlot(0);
+    List<VarkaVectorIR> roots = List.of(new VarkaChronoNodes.AddMonths(d, k),
+        new VarkaChronoNodes.LastDay(d), new VarkaDateNodes.AddDays(d, k));
     return new VarkaShapeKey(roots, 1, 1, VarkaMatrixRuns.BASE, true);
   }
 
@@ -105,14 +105,14 @@ public final class VarkaKernelWarmupProbe {
    * width whose warm-up the milestone 7 close found released on every machine (VARKA-389).
    */
   public static VarkaShapeKey wideShape() {
-    var d = new VarkaVectorIR.ColumnRef(0);
+    var d = new VarkaLeafNodes.ColumnRef(0);
     var roots = new java.util.ArrayList<VarkaVectorIR>();
     for (int i = 0; i < WIDE_OUTPUTS; i++) {
-      var k = new VarkaVectorIR.LiteralSlot(i);
-      roots.add(new VarkaVectorIR.Greatest(
-          new VarkaVectorIR.Greatest(new VarkaVectorIR.AddMonths(d, k),
-              new VarkaVectorIR.AddDays(d, k)),
-          new VarkaVectorIR.LastDay(d)));
+      var k = new VarkaLeafNodes.LiteralSlot(i);
+      roots.add(new VarkaChoiceNodes.Greatest(
+          new VarkaChoiceNodes.Greatest(new VarkaChronoNodes.AddMonths(d, k),
+              new VarkaDateNodes.AddDays(d, k)),
+          new VarkaChronoNodes.LastDay(d)));
     }
     return new VarkaShapeKey(List.copyOf(roots), 1, WIDE_OUTPUTS, VarkaMatrixRuns.BASE, true);
   }
@@ -136,13 +136,13 @@ public final class VarkaKernelWarmupProbe {
    * with one input and one literal slot and {@link #laterOutputs} outputs.
    */
   static VarkaShapeKey laterShape(int i) {
-    var d = new VarkaVectorIR.ColumnRef(0);
-    var k = new VarkaVectorIR.LiteralSlot(0);
+    var d = new VarkaLeafNodes.ColumnRef(0);
+    var k = new VarkaLeafNodes.LiteralSlot(0);
     List<VarkaVectorIR> roots = switch (i) {
-      case 0 -> List.of(new VarkaVectorIR.AddDays(d, k));
-      case 1 -> List.of(new VarkaVectorIR.AddMonths(d, k));
-      case 2 -> List.of(new VarkaVectorIR.LastDay(d), new VarkaVectorIR.AddDays(d, k));
-      default -> List.of(new VarkaVectorIR.AddMonths(d, k), new VarkaVectorIR.LastDay(d));
+      case 0 -> List.of(new VarkaDateNodes.AddDays(d, k));
+      case 1 -> List.of(new VarkaChronoNodes.AddMonths(d, k));
+      case 2 -> List.of(new VarkaChronoNodes.LastDay(d), new VarkaDateNodes.AddDays(d, k));
+      default -> List.of(new VarkaChronoNodes.AddMonths(d, k), new VarkaChronoNodes.LastDay(d));
     };
     return new VarkaShapeKey(roots, 1, 1, VarkaMatrixRuns.BASE, true);
   }
