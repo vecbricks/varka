@@ -1986,6 +1986,8 @@ jobs:
       run: ./dev/varka_generated_merge.py --check
     - name: The generated files' merge driver
       run: python3 dev/varka_generated_merge.py --self-test
+    - name: The merge of master into a branch
+      run: ./dev/varka_ci_merge_test.sh
     - name: The row records' tool
       run: python3 dev/varka_rows.py --self-test
     # The table of Intel's sin and cos is read off the committed .S files by script (VARKA-774),
