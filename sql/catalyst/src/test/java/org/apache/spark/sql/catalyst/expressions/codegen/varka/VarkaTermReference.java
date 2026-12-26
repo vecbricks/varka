@@ -43,7 +43,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
 
 /**
  * What a tree of the kernels' IR means on one row, as terms (VARKA-684 part 4): the side of a
- * kernel's proof that knows nothing of how the kernel is emitted. {@code VarkaKernelProofsSuite}
+ * kernel's proof that knows nothing of how the kernel is emitted. {@code VarkaTermReferenceSuite}
  * holds it to {@link VarkaReference} on seeded rows. It has the nodes the proved kernels are made
  * of, and refuses any other by name.
  */
@@ -83,9 +83,10 @@ final class VarkaTermReference {
           of(n.right(), columns, literals));
       case GuardedRange n when n.mode() == Overflow.FAIL -> {
         Answer child = of(n.child(), columns, literals);
-        int width = child.value().width();
-        VarkaTerm outside = any(lt(child.value(), VarkaTerm.of(width, n.lo())),
-            lt(VarkaTerm.of(width, n.hi()), child.value()));
+        // The bounds are longs at every lane, and one cut to an int would be another bound.
+        VarkaTerm value = signExtend(child.value(), 64);
+        VarkaTerm outside = any(lt(value, VarkaTerm.of(64, n.lo())),
+            lt(VarkaTerm.of(64, n.hi()), value));
         yield new Answer(child.valid(), child.value(),
             any(child.mustDecline(), all(child.valid(), outside)),
             any(child.mayDecline(), outside));
