@@ -80,20 +80,51 @@ final class VarkaChronoZoneFixtures {
   static List<RuleSet> withMadeUp() {
     var sets = new ArrayList<>(sets());
     sets.add(new RuleSet(sets.size(), "made-up/three-rules", threeRules(), List.of()));
+    sets.add(new RuleSet(sets.size(), "made-up/new-year-rules", newYearRules(), List.of()));
+    sets.add(new RuleSet(sets.size(), "made-up/stored-to-new-year", storedToNewYear(), List.of()));
     sets.add(new RuleSet(sets.size(), "made-up/standard-only", standardOnly(), List.of()));
     return sets;
   }
 
-  private static ZoneOffsetTransitionRule rule(Month month, int day, DayOfWeek dayOfWeek, int hour,
-      ZoneOffset before, ZoneOffset after) {
+  /** A yearly rule at a wall-clock hour, of a day of the month or a day of the week from it. */
+  private static ZoneOffsetTransitionRule rule(Month month, int day, DayOfWeek dayOfWeek,
+      int hour, ZoneOffset before, ZoneOffset after) {
     return ZoneOffsetTransitionRule.of(month, day, dayOfWeek, LocalTime.of(hour, 0), false,
         TimeDefinition.WALL, STD, before, after);
   }
 
+  /** Rules read after one stored change, in October of {@code storedYear}. */
+  private static ZoneRules yearly(int storedYear, ZoneOffsetTransitionRule... rules) {
+    var stored = ZoneOffsetTransition.of(LocalDateTime.of(storedYear, 10, 28, 3, 0), DST, STD);
+    return ZoneRules.of(STD, DST, List.of(), List.of(stored), List.of(rules));
+  }
+
+  // Rules the layout holds.
+
   /** Three changes a year, by day of week. */
   static ZoneRules threeRules() {
-    var stored = ZoneOffsetTransition.of(LocalDateTime.of(1990, 10, 28, 3, 0), DST, STD);
-    return ZoneRules.of(STD, DST, List.of(), List.of(stored), List.of(MARCH, JUNE, OCTOBER));
+    return threeRulesAfter(1990);
+  }
+
+  /** The same three, after a stored change in October of {@code year}. */
+  static ZoneRules threeRulesAfter(int year) {
+    return yearly(year, MARCH, JUNE, OCTOBER);
+  }
+
+  /** A change at the first second of each year, which is where a cycle of the rules starts. */
+  static ZoneRules newYearRules() {
+    return yearly(1990, rule(Month.JANUARY, 1, null, 0, STD, DST),
+        rule(Month.OCTOBER, -1, DayOfWeek.SUNDAY, 3, DST, STD));
+  }
+
+  /**
+   * The last stored change ends at the first second of 2000 on the local line, so the rules are
+   * read from 2000 on, where the first of them is that change again.
+   */
+  static ZoneRules storedToNewYear() {
+    var stored = ZoneOffsetTransition.of(LocalDateTime.of(2000, 1, 1, 1, 0), DST, STD);
+    return ZoneRules.of(STD, DST, List.of(), List.of(stored), List.of(
+        rule(Month.JANUARY, 1, null, 1, DST, STD), rule(Month.JULY, 1, null, 2, STD, DST)));
   }
 
   /** The standard offset changes and the wall offset does not: not fixed, and no change. */
@@ -102,6 +133,107 @@ final class VarkaChronoZoneFixtures {
     var standard =
         ZoneOffsetTransition.of(LocalDateTime.of(2000, 1, 1, 0, 0), two, ZoneOffset.ofHours(3));
     return ZoneRules.of(two, two, List.of(standard), List.of(), List.of());
+  }
+
+  /** Yearly rules and no stored change, which java.time answers with the base offset alone. */
+  static ZoneRules rulesOnly() {
+    return ZoneRules.of(STD, STD, List.of(), List.of(), List.of(MARCH, JUNE, OCTOBER));
+  }
+
+  // Rules the layout must refuse.
+
+  /** A change at UTC midnight of a year that java.time reads in the year before. */
+  static ZoneRules outOfYear() {
+    ZoneOffset std = ZoneOffset.ofHours(-1);
+    ZoneOffset dst = ZoneOffset.UTC;
+    var stored = ZoneOffsetTransition.of(LocalDateTime.of(2000, 7, 1, 0, 0), dst, std);
+    return ZoneRules.of(std, dst, List.of(), List.of(stored), List.of(
+        ZoneOffsetTransitionRule.of(Month.JANUARY, 1, null, LocalTime.MIDNIGHT, false,
+            TimeDefinition.UTC, std, std, dst),
+        ZoneOffsetTransitionRule.of(Month.JULY, 1, null, LocalTime.MIDNIGHT, false,
+            TimeDefinition.UTC, std, dst, std)));
+  }
+
+  /** The three rules of {@link #threeRules}, latest in the year first. */
+  static ZoneRules outOfOrder() {
+    return yearly(1990, OCTOBER, JUNE, MARCH);
+  }
+
+  /** Two stored changes at one instant. */
+  static ZoneRules twiceAtOnce() {
+    ZoneOffset one = ZoneOffset.ofHours(1);
+    var first = LocalDateTime.of(2000, 1, 1, 0, 0);
+    return ZoneRules.of(ZoneOffset.UTC, ZoneOffset.UTC, List.of(), List.of(
+        ZoneOffsetTransition.of(first, ZoneOffset.UTC, one),
+        ZoneOffsetTransition.of(first.plusHours(1), one, ZoneOffset.ofHours(2))), List.of());
+  }
+
+  /** A rule that starts from another offset than the one before it left. */
+  static ZoneRules brokenChain() {
+    return yearly(1990, rule(Month.MARCH, -1, DayOfWeek.SUNDAY, 2, DOUBLE, DST), JUNE, OCTOBER);
+  }
+
+  /** Two rules in a row that end at the same offset, and only the first of them starts right. */
+  static ZoneRules repeatedChange() {
+    return yearly(1990, MARCH, rule(Month.JUNE, 1, DayOfWeek.SUNDAY, 2, STD, DST),
+        rule(Month.OCTOBER, -1, DayOfWeek.SUNDAY, 3, DST, STD));
+  }
+
+  /** One change in the year 900,000, past a long of microseconds. */
+  static ZoneRules tooFar() {
+    var far = ZoneOffsetTransition.of(LocalDateTime.of(900_000, 1, 1, 0, 0), STD, DST);
+    return ZoneRules.of(STD, STD, List.of(), List.of(far), List.of());
+  }
+
+  /** Yearly rules with a gap in the last night of the year, by a rule of 31 December. */
+  private static ZoneRules yearEndGap(LocalTime time, boolean endOfDay) {
+    var stored = ZoneOffsetTransition.of(LocalDateTime.of(2000, 6, 1, 3, 0), DST, STD);
+    return ZoneRules.of(STD, DST, List.of(), List.of(stored), List.of(
+        rule(Month.JUNE, 1, null, 3, DST, STD),
+        ZoneOffsetTransitionRule.of(Month.DECEMBER, 31, null, time, endOfDay,
+            TimeDefinition.WALL, STD, STD, DST)));
+  }
+
+  /** A gap from 24:00, whose change is the first second of the next cycle's year. */
+  static ZoneRules gapAtTheEndOfTheYear() {
+    return yearEndGap(LocalTime.MIDNIGHT, true);
+  }
+
+  /** A rule of 29 February, a day most years lack: java.time throws for them. */
+  static ZoneRules leapDayRule() {
+    return yearly(1990, rule(Month.FEBRUARY, 29, null, 2, STD, DST), JUNE, OCTOBER);
+  }
+
+  // Rules the layout holds for instants, and could not hold for local times.
+
+  /**
+   * A gap from 23:30 to 00:30. For a local time after midnight java.time reads the rules of the
+   * new year, so it sees no gap there.
+   */
+  static ZoneRules gapOverNewYear() {
+    return yearEndGap(LocalTime.of(23, 30), false);
+  }
+
+  /** A gap to 03:00, and an overlap from 02:30 to 03:30 of the same day. */
+  static ZoneRules meetingWindows() {
+    ZoneOffset one = ZoneOffset.ofHours(1);
+    ZoneOffset two = ZoneOffset.ofHours(2);
+    var gap = ZoneOffsetTransition.of(LocalDateTime.of(2000, 3, 26, 2, 0), one, two);
+    var back = ZoneOffsetTransition.of(LocalDateTime.of(2000, 3, 26, 3, 30), two, one);
+    return ZoneRules.of(one, one, List.of(), List.of(gap, back), List.of());
+  }
+
+  /** A rule's change four hours after the stored one on the local line, and before it in time. */
+  static ZoneRules ruleBeforeTheStoredChange() {
+    ZoneOffset utc = ZoneOffset.UTC;
+    ZoneOffset one = ZoneOffset.ofHours(1);
+    ZoneOffset five = ZoneOffset.ofHours(5);
+    var stored = ZoneOffsetTransition.of(LocalDateTime.of(2000, 3, 1, 8, 0), one, utc);
+    return ZoneRules.of(utc, one, List.of(), List.of(stored), List.of(
+        ZoneOffsetTransitionRule.of(Month.MARCH, 1, null, LocalTime.NOON, false,
+            TimeDefinition.WALL, utc, five, utc),
+        ZoneOffsetTransitionRule.of(Month.OCTOBER, 1, null, LocalTime.NOON, false,
+            TimeDefinition.WALL, utc, utc, five)));
   }
 
   // ---------------------------------------------------------------------------------------------
