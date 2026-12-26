@@ -37,10 +37,13 @@ The names after `<Class>-jdk25-` that the tree holds:
 `ls sql/*/benchmarks | grep <Class>` lists what a class has. The plain name is the laptop's
 unless the provenance file says otherwise (`VarkaCodegenBenchmark`'s holds runner sections); the
 machines are in `sql/varka/HARDWARE.md`. Do not rename a committed file: plans quote the names.
-A CI run always writes the plain name. For a class that has a runner results file, the workflow
-(`dev/varka_bench_sections.py restore`, when `sections` is set) splices the run into the runner
-file, and refuses when the run's CPU check did not pass against that CPU. For a class with no
-runner file yet, no tool names the file: rename the artifact's files by hand when committing.
+For a Varka class, and for a class that has a runner results file, the workflow names the run's
+files after it by the CPU class that measured them (`dev/varka_bench_sections.py place`, the
+classes of `dev/varka_cpu_class.py`) and leaves the plain file as committed. With `sections` set
+it splices the run into the committed file of that class, or writes the whole run when there is
+none, and the provenance says so. Spark's own files keep the plain name. A run with other JVM
+options than the committed file's, or one that lacks some of its tables, goes to a name tagged
+`-opts<hash>`, `-partial` or `-unmatched` and leaves that file as it is.
 
 **2. The expected CPU.** A committed runner baseline is measured on an AMD EPYC 7763, a 256-bit
 (AVX2) machine. A run states the CPU it needs in the workflow's `expected-cpu` input:
