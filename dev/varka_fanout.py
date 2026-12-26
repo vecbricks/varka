@@ -40,6 +40,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUIDE = "sql/varka/ADDING_AN_EXPRESSION.md"
@@ -327,8 +328,11 @@ def scope(card, against=None, root=ROOT):
     """(lines, unnamed): one line a changed path with how the plan names it."""
     named = names(card, milestone(root))
     if against:
-        paths = git("show", "--name-only", "--no-renames", "--format=", against, root=root)
+        # Against the first parent: `git show` of a clean merge lists no file.
+        paths = git("diff", "--name-only", "--no-renames", against + "^1", against, root=root)
         paths = sorted(p for p in paths.split("\n") if p)
+        if not paths:
+            raise Fail(f"{against} changes no file, so there is nothing to check")
     else:
         paths = changed_paths(root)
     lines, unnamed = [], 0
@@ -375,7 +379,7 @@ def change_diff(against=None, root=ROOT):
 
     def diff_of(path):
         if against:
-            return git("show", "--format=", against, "--", path, root=root)
+            return git("diff", against + "^1", against, "--", path, root=root)
         if git("ls-files", "--others", "--exclude-standard", "--", path, root=root).strip():
             return "".join("+" + line for line in read(path, root).splitlines(keepends=True))
         return git("diff", merge_base(root), "--", path, root=root)
@@ -434,10 +438,29 @@ def card_errors(root=ROOT):
     return errors
 
 
+def kept_cards(folder, branch, root=ROOT):
+    """One error for each card of the base that names `branch`, is not merged there, and is gone
+    or edited in the working tree."""
+    base, errors = merge_base(root), []
+    held = git("ls-tree", "--name-only", base, folder + "/", root=root).split("\n")
+    for rel in (p for p in held if p.endswith(".txt")):
+        text = git("show", f"{base}:{rel}", root=root)
+        card = parse_card(text, rel)
+        if card["branch"][0] != branch or card.get("merged"):
+            continue
+        if not os.path.exists(os.path.join(root, rel)) or read(rel, root) != text:
+            errors.append(f"{rel}: the branch it names removes or edits it")
+    return errors
+
+
 def branch_errors(branch):
-    """On the branch a card names, every changed file is one its plan names."""
+    """On the branch a card names, every changed file is one its plan names. A card the base
+    already has stays as it is there, so a branch cannot drop or edit its own card."""
     folder = fanout_dir()
     top = os.path.join(ROOT, folder)
+    changed = kept_cards(folder, branch) if branch else []
+    if changed:
+        return changed
     for name in sorted(os.listdir(top)) if branch and os.path.isdir(top) else []:
         if name.endswith(".txt"):
             _, card = load_card(os.path.join(top, name))
@@ -474,6 +497,59 @@ skip-reason: the check is off by design
 suite: catalyst | VarkaAbsIntSuite
 bench: none | no baseline class holds an int abs
 """
+
+
+def test_history():
+    """Over a repository of its own: a merge commit is read against its first parent, and a
+    branch that drops or edits its own card is told so."""
+    folder = "sql/varka/plans/m9/fanout"
+    rel = f"{folder}/VARKA-9-abs-int.txt"
+    with tempfile.TemporaryDirectory() as root:
+
+        def commit(name, text, message):
+            path = os.path.join(root, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            run("add", "-A")
+            run("commit", "-q", "-m", message)
+
+        def run(*args):
+            who = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+            return git(*who, "-c", "core.hooksPath=/dev/null", *args, root=root)
+
+        run("init", "-q", "-b", "master")
+        commit("dev/varka_census.py", "CURRENT = 9\n", "census")
+        commit(rel, CARD, "card")
+        run("checkout", "-q", "-b", "side")
+        commit("stray/File.java", "class File {}\n", "stray")
+        run("checkout", "-q", "master")
+        run("merge", "-q", "--no-ff", "-m", "merge", "side")
+        lines, unnamed = scope(parse_card(CARD), "HEAD", root)
+        assert (lines, unnamed) == (["stray/File.java\tNOT NAMED"], 1), lines
+        assert "+class File {}" in change_diff("HEAD", root)("stray/File.java")
+        run("commit", "-q", "--allow-empty", "-m", "nothing")
+        try:
+            scope(parse_card(CARD), "HEAD", root)
+            raise AssertionError("a commit that changes no file was accepted")
+        except Fail:
+            pass
+        before, OPTIONS["base"] = OPTIONS["base"], "HEAD"
+        try:
+            assert kept_cards(folder, "varka-9a-abs-int", root) == []
+            for text in (CARD.replace("branch: varka-9a", "branch: varka-9z"), None):
+                if text is None:
+                    os.remove(os.path.join(root, rel))
+                else:
+                    with open(os.path.join(root, rel), "w", encoding="utf-8") as f:
+                        f.write(text)
+                assert len(kept_cards(folder, "varka-9a-abs-int", root)) == 1, text
+                assert kept_cards(folder, "another", root) == []
+        finally:
+            OPTIONS["base"] = before
+
+
+SELF_TESTS.append(test_history)
 
 
 def test_cards():
