@@ -508,7 +508,6 @@ final class VarkaKernelWalk {
     List<VarkaTerm> live = IntStream.range(0, lanes)
         .mapToObj(j -> lt(rowOf(s, j), batch.longRows)).toList();
     for (int o = 0; o < outputs; o++) {
-      var valid = new ArrayList<VarkaTerm>();
       var past = new ArrayList<VarkaTerm>();
       var data = new Buffer(Array.OUT, o);
       var bitmap = new Buffer(Array.OUT_VALID, o);
@@ -519,14 +518,14 @@ final class VarkaKernelWalk {
         must.add(all(live.get(j), row.mustDecline()));
         may.add(all(live.get(j), row.mayDecline()));
         VarkaTerm stored = s.memory.get(data).get(j);
-        valid.add(any(not(live.get(j)), eq(newBits.get(j), row.valid())));
-        // A claim a lane: Z3 gives up on sixteen lanes' values at once.
+        // A claim a lane: Z3 can give up on sixteen lanes at once.
+        claim(s, "output " + o + " is valid when lane " + j + "'s row is",
+            any(not(live.get(j)), eq(newBits.get(j), row.valid())));
         claim(s, "output " + o + " has the right value in lane " + j,
             any(not(live.get(j)), not(row.valid()), eq(stored, row.value())));
         past.add(any(live.get(j), all(eq(stored, before(data).get(j)),
             any(not(newBits.get(j)), oldBits.get(j)))));
       }
-      claim(s, "output " + o + " is valid on the right rows", all(valid));
       claim(s, "output " + o + " is not written past the batch", all(past));
       VarkaTerm others = VarkaTerm.xor(of(64, -1), VarkaTerm.shl(
           of(64, (1L << lanes) - 1), and(signExtend(s.row, 64), of(64, 7))));
