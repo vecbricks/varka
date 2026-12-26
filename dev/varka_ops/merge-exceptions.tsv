@@ -1,0 +1,23 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# The exceptions a pull request's description may name, on a line `Matrix-Exception: <id>`, to be
+# merged without the option matrix its diff needs (sql/varka/plans/m9/VARKA-802.md 3.4).
+# dev/varka_merge_check.py reads master's copy. Tab-separated: id row granted expires pr words.
+# Dates are yyyy-mm-dd and pr is a number or `any`. A line that ends when something merges is
+# deleted then; a standing rule is renewed by the owner before it expires.
+pre-record	802	2026-12-26	2027-01-02	any	the matrix run was dispatched before runs recorded what they ran (802a)
+both-green-keep-both	802	2026-12-18	2027-01-31	any	two green matrices and a hand-resolved conflict keeping both sides; master gets a full matrix after
