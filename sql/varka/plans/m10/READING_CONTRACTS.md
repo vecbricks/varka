@@ -2,14 +2,14 @@
 
 Read on 26 December 2026 at the owner's request, after `READING_RATTLE.md`: can the emitter write a
 contract for each kernel it generates, and a checker prove the kernel's bytecode against it? Two
-papers were read, and one loop step was tried by hand on the solvers Varka pins.
+papers were read, and a small checker was tried on five kernels the emitter wrote.
 
 | paper | read |
 | :--- | :--- |
 | Paganoni and Furia, "Verifying Functional Correctness Properties At the Level of Java Bytecode", FM 2023, `arxiv.org/abs/2409.20071` | sections 3 to 6 |
-| van den Haak and others, "HaliVer: Deductive Verification and Scheduling Languages Join Forces", `arxiv.org/abs/2401.10778` | sections 1 and 4, parts of 3 and 5 |
+| van den Haak and others, "HaliVer: Deductive Verification and Scheduling Languages Join Forces", `arxiv.org/abs/2401.10778` | sections 1, 4 and 6, parts of 3 and 5 |
 
-Every claim carries how it was checked: **[R]** read in the paper or its tool's README, **[V]** read
+Every claim carries how it was checked: **[R]** read in the paper, its tool's README or repository page, **[V]** read
 in Varka's record or sources, **[M]** measured for this note, **[I]** this note's inference.
 
 **The boundary.** The owner set it on 26 December 2026: prove the vectorized code Varka generates,
@@ -30,8 +30,8 @@ It does not fit Varka as it is:
   "may miss overflow" [R]. The README's example proves that the `int` sum of two non-negative
   arguments is non-negative [R], which Java's wrap-around refutes [I]. A kernel's wrap, narrowing
   and multiply-high are what Varka has to prove [I].
-* **Frames are coarse**: a method modifies nothing or the whole heap [R], where a kernel's contract
-  must say which buffer it writes [I].
+* **Frames are coarse**: the inferred frame is nothing or the whole heap, and a finer one is written
+  by hand as postconditions [R], where a kernel's contract must say which buffer it writes [I].
 * **The tool's licence is GPL-3.0** [R], so its code cannot be copied into Varka; its method is
   published and can be followed [I].
 
@@ -43,63 +43,109 @@ permissions itself, and proves the C with VerCors [R]. This is the shape asked a
 paper gives its reason for not proving the compiler: a large first cost, and more for each change
 [R].
 
-* Memory safety was proved for 21 of 23 programs with no hand-written annotation, and the function
-  for 19 of 20, each within ten minutes [R]. By hand the annotations would be ten times as many [R].
-* A contract transformed wrongly fails to verify, so an error there costs a proof and not
-  soundness [R].
+* Memory safety was proved for 21 of 23 optimised programs with no annotation, and functional
+  correctness for 19 of 20 from the user's few lines of contract, each within ten minutes [R].
+  Annotating the C by hand would take at least ten times as much [R].
+* An intermediate annotation transformed wrongly fails to verify; the top-level contract's own
+  transformation is not proved, and rests on staying close to what the user wrote [R].
 * **Vectorised code is not supported**, since VerCors cannot verify it; it is named as future work
   [R]. No reading so far found a tool that does this for vector kernels [I].
-* **Some verdicts change from run to run**, and one failure is put down to quantifiers the solver
-  instantiates too often [R].
+* **Some verdicts change from run to run**, and one failure is suspected to come from quantifiers
+  the solver instantiates too often [R].
 
 ## 3. What a kernel's contract would say
 
-For a nullable `a + b` [I]:
+For a nullable `a + b` over `int` with ANSI off [I]:
 
 ```
-requires  the inputs and the output hold n rows; the output overlaps no input
-ensures   the kernel declined, or for every row i < n:
+requires  the inputs and the output hold n rows; the output overlaps no input;
+          the output's validity starts as the kernel's helper prepared it
+ensures   the batch was handed back to Spark's row engine, or for every row i < n:
             valid(out, i) = valid(a, i) and valid(b, i)
             valid(out, i) implies out[i] = wrap(a[i] + b[i])
 loop      rows [0, i) meet the ensures clause; i is a multiple of the group's rows
 ```
 
-Three rules follow from the readings [I]:
+With ANSI on, `ensures` also says that no live row overflowed. Three rules follow [I]:
 
 1. **`ensures` comes from the reference semantics, never from the emitter.** Otherwise one fault
    writes the wrong code and the contract that excuses it. The loop fact may come from the emitter,
    because the checker proves it.
-2. **No "for every row" reaches the solver.** The checker proves one group at a symbolic index, so
-   the loop fact is needed only at that group's rows; that every row belongs to one group is proved
-   once, for the loop's shape. This avoids HaliVer's unstable verdicts.
-3. **Contracts are data beside the class, not calls inside it**, so a kernel's bytes, which
-   `emitted_bytes.json` pins, do not change.
+2. **No "for every row" reaches the solver.** The checker proves one group at a symbolic index, and
+   that the step writes only that group's rows, so earlier rows stay right. This keeps quantifiers
+   out of the query, one suspected source of HaliVer's trouble.
+3. **Contracts are not calls inside the class**, so a kernel's bytes, which `emitted_bytes.json`
+   pins, do not change.
 
 Varka's helpers, such as `VarkaVectorSupport`'s, get contracts of their own, proved once and assumed
 at each call.
 
-## 4. One loop step, tried by hand
+## 4. A checker over emitted kernels, tried for an afternoon
 
 Item 90 names the risk that decides it: multiplies prove over integers, null masks over bits, and
-each encoding fails on the other's half. The trial states one step of the vector loop, eight `int`
-lanes at a symbolic group, with values as integers that wrap, validity as bytes of bits, and the two
-meeting only in booleans. It ran on the laptop under the pinned Z3 5.1.0 and cvc5 1.4.1 [M]:
+each encoding fails on the other's half. A prototype of about 470 lines of Python was written to see
+it on real classes [M]. It is not in the repository.
 
-| the step | verdict of both | Z3 | cvc5 |
-| :--- | :--- | ---: | ---: |
-| nullable `a + b` | proved | 25 ms | 29 ms |
-| nullable `a / 1000 + b`, by multiply and shift | proved | 625 ms | 498 ms |
+**What it reads.** `VarkaEmitDump --class-file` wrote the class the emitter makes for an expression
+under the default options, at 16 `int` lanes, and `javap -c -p` listed it. Nothing was added to the
+emitter.
 
-The times are the middle of three runs. Four faults were planted, and both solvers refuted each in
-under half a second [M]: validity read a byte a lane, `or` for `and` in the output's validity, no
-wrap on the sum, and the high lanes taken from the wrong half.
+**What it does** [M]:
 
-**What it does not show.** The step was written by hand from what a kernel does, not read from an
-emitted class. It has no `MemorySegment` addressing, no epilogue, no calendar arithmetic and no
-`DOUBLE`, and its division has a known multiplier. It says that the split of integers and bits can
-work on the smallest real shape, and not that it holds for a kernel of several expressions [I].
+* It runs each method symbolically, a term a lane, and forks on every case of the columns' null
+  counts: no nulls, some, all.
+* It cuts the loop at its head and proves one group at a symbolic row. The loop's fact about
+  declining needs no annotation: "a decline has been asked for" is what the code after the loop would
+  return, so the checker derives it from that code.
+* It compares each lane with a reference written from the expression's meaning, for the value, the
+  validity bit and the decline, and checks that each load and store is at the group's own rows and
+  in bounds, that the leftover rows are handled, and that `run` calls the right bodies.
+* It asks Z3 5.1.0 and cvc5 1.4.1, over bits, or over integers where the reference divides.
 
-This is the query for lane 7 of the second step; `unsat` means no input breaks the contract, and
+**What it proved** [M], on the laptop:
+
+| expression | goals | result |
+| :--- | ---: | :--- |
+| `i + j`, declining on overflow | 756 | both solvers, all goals |
+| `if(i > j, i, j)` | 700 | both solvers, all goals |
+| `date_add(d, 7)`, for any constant in place of 7 | 158 | both solvers, all goals |
+| `greatest(i, j)` and `i - j` in one kernel | 1188 | both solvers, all goals, in an earlier run |
+| `dayofweek(d)` | 120 | all goals by Z3 or cvc5, 85 by both |
+
+The first four took between 2 and 50 seconds each and `dayofweek` nearly four minutes.
+
+**The risk, met and passed once.** `dayofweek` divides by 7 with a fold, a multiply and a shift.
+Over bits both solvers ran out of 50 seconds on its arithmetic alone; over integers cvc5 proves it
+in 0.2 seconds and Z3 in 2. Inside the kernel either solver may stall on a query the other proves at
+once, and which one does changes with the facts around it: section 2's instability, for a query
+with no quantifier.
+
+**What it found** [M]:
+
+* A null row holding a far date makes `date_add` decline. That is VARKA-379's choice, "slower, never
+  wrong" [V], found again from the bytecode. So a contract needs two decline clauses: when a kernel
+  must decline and when it may.
+* The `if` kernel computes the word of rows whose condition is false and never reads it.
+
+**How far to trust the checker.** One instruction of two kernels was changed at a time, 264 changes in
+all, such as `and` to `or` or `>` to `>=` [M]. The first sweep found two holes in the checker: it did
+not look at the value returned for an empty batch, nor at the length given to a bitmap's segment.
+With both closed it refuses 220. The 44 it accepts were read by hand and leave the answer as it is:
+an empty batch taking the longer way, a value never read, `>=` where equal values give the same
+answer [I].
+
+**What it assumes** [I]: the Vector API's and `VarkaVectorSupport`'s methods do what their
+documentation says, the output overlaps no input, `VarkaMaskGuard.ones` is all ones, and a batch has
+at most 2^31 - 17 rows. Those rules are written by hand in the checker and were not tested against the
+real methods.
+
+**What it does not show**: 128 and 256 bits, where a group is less than one validity byte; long,
+double and narrow lanes; `convertShape` and the other calls that move values between lanes; kernels of
+many expressions; the step from Spark's expression to Varka's IR. The integer arithmetic of
+`month(d)` or of a decimal division is harder than any of the five.
+
+A single lane of the hand-written step that came before the prototype, `a` divided by the constant
+1000 as Java divides plus `b`, shows the style. `unsat` means that no input breaks the contract, and
 `bvor` for `bvand` turns the answer to `sat`:
 
 ```lisp
@@ -134,9 +180,11 @@ This is the query for lane 7 of the second step; `unsat` means no input breaks t
 
 ## 5. What it changes in the record
 
-Item 90 gains the boundary, the contract's shape and rule 2 above. Its spike stays as it is, two
-emitted kernels and two old bugs replanted, with one addition: the emitter writes the loop fact and
-the checker proves it. Nothing is started by this note; the owner left the spike out of the
-aggregation milestone on 26 December 2026.
+Item 90 gains the boundary, the contract's shape and these results; the rules of section 3 are
+recorded here only. The spike asked for two kernels at one width and two old bugs replanted. The
+prototype did the first and, in place of the second, the sweep of section 4. What a real tool needs
+next is the test of its rules against the real API, the narrower widths and `convertShape`. Nothing
+is started by this note: the owner left the spike out of the aggregation milestone on 26 December
+2026, and asked for this trial the same day.
 
 Tools: Z3 and cvc5, which Varka has. ByteBack and VerCors are read for their method only.
