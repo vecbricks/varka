@@ -292,6 +292,29 @@ Self-test, beside 802b's: each of the four states maps to its row of the table, 
 no run is `failure`. **Planted:** `error` mapped to
 `neutral`.
 
+*Corrected on 26 December 2026, before 802d, against the checker as merged and against GitHub's
+behaviour that `update_build_status.yml` records. Where this differs from the text above, this
+holds.*
+
+- **The matrix alone needs a path of its own.** The merged `judge` refuses a head whose Build is
+  not green, so `--post` neither reads nor judges the Build.
+- **An error is "unknown".** The check is `failure`, its title `unknown:` and the read that
+  failed, so it reads as neither green nor a missing run. A read is tried three times, and the
+  loop tries an unknown again on its next passes.
+- **A completed check stays completed.** GitHub accepts a change back to `in_progress` and does
+  nothing, so only a check run in progress is patched; any other change is a new check run, and an
+  unchanged verdict writes nothing.
+- **A merge script must not refuse on it.** `dev/varka_merge_pr.py` refused every check that was
+  not green. It passes over this one, which is not required, and `stale_prs.py` does not name it
+  beside the verdict it already prints.
+- The head is fetched into no ref, as 802b merged it, not as `refs/pull/<n>/head`.
+- The workflow checks out master whatever started it and runs on master alone. Every start judges
+  every open pull request; a dispatch may name one, in a concurrency group of its own, so that it
+  does not wait for the loop. The job that dispatches the next loop is apart from the one that
+  reads pull requests, so only it may start workflows.
+- A checkout that is shallow is an error: it would answer the walk of 3.4 wrongly.
+- `--post --dry-run` prints the check runs and writes nothing.
+
 ## 4. Files
 
 | file | what | part |
@@ -431,6 +454,9 @@ merges alone and leaves master working.
   them tests. It reads no registry until 802d adds one.
   **Title:** `[VARKA-802] Check that a pull request has the green matrix it needs`.
   **Branch:** `varka-802b-check`, from master after 802a merged.
+  *Since 802b.* The merged checker already reads master's registry and takes a missing file for
+  an empty one, so 802d adds the file alone. `pre-record` cannot expire "seven days after 802c
+  merges" before 802c exists: 802d dates it 2 January 2027, and 802c may move it.
 - **802d, the pull request shows it.** The workflow, `--post`, its self-test and the exception list
   with its `pre-record` line, without which each run from before 802a would show red. About 250
   counted lines. **Title:** `[VARKA-802] Show the matrix verdict as a check on the pull request`.
