@@ -1,0 +1,92 @@
+# Upstream behaviours Varka depends on or works around
+
+Varka's answers and tests rest on facts of Apache Spark and of the JDK that a new version can
+change. Each entry below says what upstream does, which Varka code leans on it, the test that
+pins it, and what to do when it changes. **Read this before a sync of apache/spark and before a
+change of JDK.** A *pin* is a test that fails when the upstream behaviour changes; a test that
+only holds Varka's workaround in place is not one.
+
+The entries still to come arrive with the rows that build their tests: rows 657 (the JDK's
+time-zone data), 661 and 662 (SPARK-56822 and SPARK-60335), item 50 (SPARK-57853, if taken),
+and SPARK-61352 and SPARK-61538, which were to come with row 663.
+
+`dev/varka_lint.py` (rule `upstream-register`) checks that every file, class and test case named
+here exists. It reads these forms, so keep to them: a path in backticks starts at the repository
+root; a bare capitalised name in backticks is a Scala or Java class declared in this repository
+(write JDK names in full, such as `java.lang.ArithmeticException`); a test case is written as
+the suite's name in backticks, the word case, and the case's whole name in double quotes.
+
+## 1. Spark's cache leaves NaN out of a cached batch's statistics (SPARK-58482)
+
+* **Upstream.** A batch whose only value is NaN records an empty range, so a predicate that NaN
+  passes, such as `NOT (x < 1.5D)`, prunes the batch and its rows are lost, on Spark's row
+  engine and on Varka alike.
+* **Version.** JIRA lists 4.0.0 as affected. On 26 December 2026 the issue is open, and so is
+  the fix, apache/spark#57701.
+* **Issue.** https://issues.apache.org/jira/browse/SPARK-58482
+* **Varka depends on it** in tests only: they turn the pruning off so that a kernel sees the NaN
+  rows. `VarkaFloatingLaneSuite` (`checkFused` and its filter tests), `VarkaSparkDifferential`
+  and `VarkaCoverageDifferentialSuite` (`withFloatingPruningOff`).
+* **Pin.** `VarkaFloatingLaneSuite` case "Spark's cache still prunes a batch of NaN from a
+  filter NaN passes (SPARK-58482), the behaviour the floating suites turn the cache's pruning
+  off for". `VarkaSparkFuzzSuite` case "a NaN pivot row whose batch Spark's cache prunes on both
+  sides is reported as missing (SPARK-58482), not passed as two engines agreeing" also fails on
+  a fix, since it expects the pivot row to be missing with the pruning on.
+* **When upstream changes it.** Both cases fail. Remove the pruning-off wraps in the three test
+  classes above and the two cases, and keep the fuzzer's pivot check, which other faults need.
+
+## 2. A hot exact-arithmetic overflow loses its message (HotSpot)
+
+* **Upstream.** Once a `java.lang.Math.addExact` site, or another of the `Exact` methods, has
+  trapped often enough, C2 throws a preallocated `java.lang.ArithmeticException` with no message
+  and no stack trace, under `-XX:+OmitStackTraceInFastThrow`, the default.
+* **Version.** Seen on JDK 25, the JDK this repository builds with. Where it began is not
+  traced.
+* **Issue.** None: it is a flag's designed behaviour.
+* **Varka depends on it** in tests, which take a missing message as equal to any:
+  `VarkaMaybeThrows` (`sameError`), `VarkaExpressionHarness`, `VarkaAnsiForm`,
+  `VarkaSuiteCheck` and `VarkaFilterRaiseOrderSuite`. The sql tests' JVM turns the flag off.
+* **Pin.** `VarkaUpstreamPinsSuite` case "a hot Math.addExact overflow loses its message under
+  OmitStackTraceInFastThrow, which VarkaMaybeThrows, VarkaExpressionHarness, VarkaAnsiForm and
+  VarkaFilterRaiseOrderSuite accept". It runs in its own JVM with the flag on, and is skipped,
+  not failed, where C2 does not run.
+* **When upstream changes it.** The case fails. Drop the allowance in the classes above, the
+  case of `VarkaFilterRaiseOrderSuite` that tests it, and then the pin.
+
+## 3. C2 miscompiles a mask round trip without AVX-512 (JDK-8378968)
+
+* **Upstream.** The Vector API's `fromLong(s, m.toLong())` round trip of a mask, compiled by C2
+  on x86 below AVX-512, gives a mask a select reads as false on every true lane: a wrong answer,
+  with no error.
+* **Version.** JBS lists JDK 20 as affected and JDK 27 as the fix version, and on 26 December
+  2026 shows no backport to JDK 25.
+* **Issue.** https://bugs.openjdk.org/browse/JDK-8378968
+* **Varka depends on it** in the emitter: `VarkaVectorWalk` ANDs every word it hands `fromLong`
+  with `VarkaMaskGuard` (`ones | OPEN`), which C2 cannot fold where `OPEN` is zero.
+* **Pin.** None: no test fails when a JDK fixes the bug. What holds the workaround, and passes
+  on a fixed JDK too, is `VarkaMaskOfWordSuite` (no emitted kernel hands `fromLong` an unguarded
+  round trip) and `VarkaAvx2SelectSuite` (the shrunk failing shapes, under `-XX:UseAVX=2`).
+* **When upstream changes it.** Nothing turns red, so a JDK upgrade checks this by hand: item
+  114 of `sql/varka/plans/m10/SCOPE.md` runs
+  `sql/varka/plans/m8/results/VARKA-396/Fold396.java` and the shrunk case with the guard off on
+  the new JDK. If they pass, open the guard for that JDK (`VarkaMaskGuard.openFor`).
+
+## 4. Spark casts the operands of division and the math functions to double
+
+* **Upstream.** The analyzer's `Division` rule casts an integral operand of `/` to double, and
+  the math functions (`UnaryMathExpression` and its binary kin) declare double inputs, so an
+  operand of another type reaches them under a cast.
+* **Version.** The behaviour of the Spark this repository holds (5.0.0-SNAPSHOT). Where it
+  began is not traced.
+* **Issue.** None: it is Spark's type coercion by design.
+* **Varka depends on it** in the compiler: `VarkaFloatingCompiler` and `VarkaMathCompiler` take
+  only an operand on the double lane and decline any other, and `VarkaFloatingCastCompiler`
+  lowers the cast.
+* **Pin.** `VarkaCoverageSuite` case "every documented expression compiles to a fused kernel"
+  (its rows such as `s1 / i`, `x / i` and `sqrt(i)`) and `VarkaMathCompilerSuite` case "the built
+  functions fuse, with the contract off and on" (`sin(i)`, `exp(i)`). If Spark gave one of these
+  its integral operand with no cast, the compiler would decline it and the case would fail.
+  Neither case looks for the cast itself.
+* **When upstream changes it.** Read the new analyzed form and either lower the operand's own
+  type in the family named above, with Spark's rounding, or let the row decline and say so in
+  `sql/varka/coverage.json`'s source table, `VarkaCoverageSuite`.

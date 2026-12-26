@@ -121,6 +121,8 @@ Each line names when to read a file; the file holds the rules for that case.
 - Before writing or touching Java, writing a suite or a benchmark, or passing a Guava,
   incubator-module or Class-File API type across a module or into Scala: read `.agents/java.md`.
 - Before citing or adding a paper under `papers/`: read `.agents/papers.md`.
+- Before a sync of apache/spark or a change of JDK: read `UPSTREAM.md`, the upstream behaviours
+  Varka depends on, and recheck each entry, the ones with no pin by hand.
 - Before merging, or when master's run is red: read `.agents/master-green.md`.
 - Before reading a red CI run of a Varka branch: read `.agents/ci-triage.md`.
 - To show that a change made no kernel slower, or to run a before/after benchmark:
