@@ -5755,6 +5755,7 @@ canonical booleans are needed, so a select takes its ELSE branch on every true l
 in every predicated select over columns with no nulls; row 491 keeps the emitter off the pattern
 on JDK 25. `openjdk/jdk25u` still has the rule; mainline has rewritten it, and item 56 lists the
 mask-cast change JDK-8370863 with fix version 27. This item is what follows on the JDK side.
+Before any change of JDK, read `sql/varka/UPSTREAM.md` and recheck each of its entries.
 
 1. **Verify JDK 27.** Run `m8/results/VARKA-396/Fold396.java` and the shrunk Varka case under
    `-XX:UseAVX=2` on a JDK 27 build; a pass with the guard of row 491 off is the evidence. The

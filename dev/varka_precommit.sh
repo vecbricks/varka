@@ -56,7 +56,8 @@
 #   * the rules of dev/varka_lint.py, which need more than a line's regex: a license header on a
 #     new source file, a third-party import no file of its module had, a new file no CI module
 #     claims, the integrity of the matrix's skip list, "task N" for VARKA-N, repeated benchmark
-#     case ids, a Varka conf without a binding policy, two shell traps and Guava in Varka code
+#     case ids, a Varka conf without a binding policy, two shell traps, Guava in Varka code
+#     and a name in sql/varka/UPSTREAM.md that nothing carries any more
 #     (VARKA-492; VARKA_LINT_SKIP=rule[,rule] skips named rules for one commit);
 #   * no raw `.reinterpret(` in the main Scala or Java of a Varka class: an address is mapped
 #     through VarkaSegments.map (catalyst) or VarkaVectorSupport.ofAddress (the engine), so that

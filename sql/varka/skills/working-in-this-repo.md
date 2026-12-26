@@ -181,6 +181,9 @@ Upstream changes arrive only through a sync pull request (branch
 its run is where an upstream conflict or an upstream test failure shows, once, and
 the checks below are for that run.
 
+**Before the sync, and before a change of JDK,** read `sql/varka/UPSTREAM.md`: the upstream
+behaviours Varka leans on, the test that pins each, and what to do when one changes.
+
 **The check, and the order to do it in.** Before investigating a test that fails
 on a sync pull request, grep the pre-sync master for its name. If the test is not
 there, the failure is upstream's and nothing in Varka can have caused it - stop.

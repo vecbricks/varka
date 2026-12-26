@@ -37,7 +37,8 @@ import javax.annotation.Nullable;
  * the last of them the yearly rules, worked out for the year asked. Here the rules are written out
  * once for the 400 years after the stored changes. The Gregorian calendar repeats after 400 years,
  * which are a whole number of weeks, so every later change is one of those moved by whole cycles.
- * A caller asks how many changes a batch's range holds and takes the few numbers a kernel needs.
+ * A caller asks how many changes a batch's range holds and takes the few numbers a kernel needs,
+ * for instants or, under a {@link Rule}, for local times.
  *
  * <p>An entry holds the running JVM's rules and is compared with them when it is built. One that
  * differs is not {@link #served()}, and only {@code served}, {@link #check()} and {@link #fixed()}
@@ -55,8 +56,21 @@ public final class VarkaChronoZoneChanges {
   /** 400 years in microseconds: 146,097 days, a whole number of weeks. */
   public static final long CYCLE_MICROS = 146_097L * 86_400L * MICROS;
 
-  /** The count that {@link #changes} gives for any range of so many changes or more. */
+  /** The most that a local time is from its instant: 18 hours, {@link ZoneOffset}'s bound. */
+  public static final long MAX_OFFSET_MICROS = 64_800L * MICROS;
+
+  /** The count that {@link #changes} and {@link #localChanges} give for so many or more. */
   public static final int MANY = 4096;
+
+  /**
+   * How a local time becomes an instant where a change of the offset leaves none, a gap, or two, an
+   * overlap. In a gap {@code EARLIER} and {@code KEPT} take the offset before it, so that the time
+   * moves later by the gap's length, and {@code GAP_END} takes the instant of the change. In an
+   * overlap the offset before it holds, unless {@code KEPT} is given the offset after it to keep.
+   * They are {@code LocalDateTime.atZone}, {@code LocalDate.atStartOfDay} at a midnight, and
+   * {@code ZonedDateTime.ofLocal}.
+   */
+  public enum Rule { EARLIER, GAP_END, KEPT }
 
   /**
    * What the comparison with {@code java.time} at build time counted.
@@ -65,11 +79,13 @@ public final class VarkaChronoZoneChanges {
    * @param ruleChanges the changes written out from the yearly rules
    * @param gaps the changes held that move the local time forward
    * @param overlaps the changes held that move it back
+   * @param closestWindowsSeconds the least local time between the gaps and overlaps of two
+   *     neighbouring changes, {@code Long.MAX_VALUE} if no two were compared
    * @param compared the lookups compared with {@code java.time}'s
    * @param failure why the entry is not served, or null when it is
    */
-  public record Check(int stored, int ruleChanges, int gaps, int overlaps, int compared,
-      @Nullable String failure) {}
+  public record Check(int stored, int ruleChanges, int gaps, int overlaps,
+      long closestWindowsSeconds, int compared, @Nullable String failure) {}
 
   private final boolean fixed;
 
@@ -120,8 +136,8 @@ public final class VarkaChronoZoneChanges {
   /** An entry of one offset: a fixed zone's, or that of rules refused for {@code failure}. */
   private static VarkaChronoZoneChanges changeless(
       boolean fixed, int offset, @Nullable String failure) {
-    return new VarkaChronoZoneChanges(
-        fixed, new long[0], new int[] {offset}, 0, 0, new Check(0, 0, 0, 0, 0, failure));
+    return new VarkaChronoZoneChanges(fixed, new long[0], new int[] {offset}, 0, 0,
+        new Check(0, 0, 0, 0, Long.MAX_VALUE, 0, failure));
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -195,6 +211,16 @@ public final class VarkaChronoZoneChanges {
     return offsetSeconds[first + (int) ((r - first) % block)];
   }
 
+  /** Where the window of change {@code r} starts: the first local time in its gap or overlap. */
+  long loOf(long r) {
+    return Math.addExact(atOf(r), Math.min(secondsOf(r), secondsOf(r + 1)) * MICROS);
+  }
+
+  /** Where the window of change {@code r} ends: the first local time after its gap or overlap. */
+  long hiOf(long r) {
+    return Math.addExact(atOf(r), Math.max(secondsOf(r), secondsOf(r + 1)) * MICROS);
+  }
+
   // ---------------------------------------------------------------------------------------------
   // The instant line, whose values are microseconds since the epoch in UTC. Every long is one.
 
@@ -231,10 +257,7 @@ public final class VarkaChronoZoneChanges {
   public void toLocalArgs(long least, long greatest, int steps, long[] args, int first) {
     // Not the capped count of changes(), under which MANY steps would seem to hold any range.
     long count = changesBetween(least, greatest);
-    if (count > steps) {
-      throw VarkaErrors.illegalArgument(
-          "a range of " + count + " changes does not fit " + steps + " steps");
-    }
+    requireFits(count, steps);
     long r = rank(least);
     int offset = secondsOf(r);
     args[first] = offset * MICROS;
@@ -250,6 +273,116 @@ public final class VarkaChronoZoneChanges {
     }
   }
 
+  private static void requireFits(long count, int steps) {
+    if (count > steps) {
+      throw VarkaErrors.illegalArgument(
+          "a range of " + count + " changes does not fit " + steps + " steps");
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The local line, whose values are local times as microseconds from 1970-01-01T00:00. A change
+  // that moves the clock takes one window of it: the local times that name no instant, or two. No
+  // local time is in two windows, which the build checks.
+
+  /** The number of windows that end at or before {@code local}. */
+  private long localRank(long local) {
+    // A window ends within 18 hours of its change, so only the changes that near are looked at.
+    long r = rank(local - MAX_OFFSET_MICROS);
+    long end = rank(local + MAX_OFFSET_MICROS);
+    while (r < end && hiOf(r) <= local) {
+      r++;
+    }
+    return r;
+  }
+
+  /** The number of windows that start at or before {@code local}. */
+  private long localStarted(long local) {
+    long r = rank(local - MAX_OFFSET_MICROS);
+    long end = rank(local + MAX_OFFSET_MICROS);
+    while (r < end && loOf(r) <= local) {
+      r++;
+    }
+    return r;
+  }
+
+  /** Whether no sum for a local time of the range leaves a long. */
+  private static boolean insideClamp(long least, long greatest) {
+    return least >= Long.MIN_VALUE + 2 * MAX_OFFSET_MICROS
+        && greatest <= Long.MAX_VALUE - 2 * MAX_OFFSET_MICROS;
+  }
+
+  /**
+   * How many changes a kernel's steps must hold for the local times from {@code least} to {@code
+   * greatest}: those whose gap or overlap ends after {@code least} and starts at or before {@code
+   * greatest}, at most {@link #MANY}. It is {@code MANY} for a range within 36 hours of an end of
+   * a long, which no steps can serve.
+   */
+  public int localChanges(long least, long greatest) {
+    return insideClamp(least, greatest)
+        ? (int) Math.min(localChangesBetween(least, greatest), MANY) : MANY;
+  }
+
+  /** {@link #localChanges} without the cap, for a range inside the clamp. */
+  private long localChangesBetween(long least, long greatest) {
+    return greatest < least ? 0 : localStarted(greatest) - localRank(least);
+  }
+
+  /**
+   * Writes the numbers that turn a local time from {@code least} to {@code greatest} into its
+   * instant under {@code rule}, all in microseconds: the offset before the first change, then for
+   * each of {@code steps} changes the thresholds of its window and the difference {@code delta} it
+   * makes. For a row {@code x}, the instant is {@code x} less that offset and less the {@code
+   * delta} of each step that fires.
+   *
+   * <table>
+   * <caption>The numbers of one step, in order</caption>
+   * <tr><th>rule</th><th>numbers</th><th>the step fires when</th></tr>
+   * <tr><td>{@code EARLIER}</td><td>{@code hi, delta}</td><td>{@code x >= hi}</td></tr>
+   * <tr><td>{@code GAP_END}</td><td>{@code hi, lo, delta}</td><td>{@code x >= hi}, after an
+   *     {@code x} from {@code lo} to before {@code hi} is made {@code hi}</td></tr>
+   * <tr><td>{@code KEPT}</td><td>{@code hi, lo, after, delta}</td><td>{@code x >= hi}, or {@code
+   *     x >= lo} and the kept offset is {@code after}</td></tr>
+   * </table>
+   *
+   * <p>{@code GAP_END} has {@code lo = hi} for an overlap, and {@code KEPT} for a gap. A step with
+   * no change left has {@code Long.MAX_VALUE} for its thresholds and 0 for the rest. Nothing is
+   * allocated.
+   *
+   * @throws IllegalArgumentException if the range holds more than {@code steps} changes, or is
+   *     within 36 hours of an end of a long
+   */
+  public void toInstantArgs(
+      Rule rule, long least, long greatest, int steps, long[] args, int first) {
+    if (!insideClamp(least, greatest)) {
+      throw VarkaErrors.illegalArgument("a local range within 36 hours of an end of a long");
+    }
+    long count = localChangesBetween(least, greatest);
+    requireFits(count, steps);
+    long r = localRank(least);
+    int before = secondsOf(r);
+    int next = first;
+    args[next++] = before * MICROS;
+    for (int i = 0; i < steps; i++, r++) {
+      boolean real = i < count;
+      long lo = real ? loOf(r) : Long.MAX_VALUE;
+      long hi = real ? hiOf(r) : Long.MAX_VALUE;
+      int after = real ? secondsOf(r + 1) : 0;
+      int delta = real ? after - before : 0;
+      args[next++] = hi;
+      switch (rule) {
+        case EARLIER -> {}
+        case GAP_END -> args[next++] = delta > 0 ? lo : hi;
+        case KEPT -> {
+          args[next++] = delta < 0 ? lo : hi;
+          args[next++] = after * MICROS;
+        }
+      }
+      args[next++] = delta * MICROS;
+      before = after;
+    }
+  }
+
   // ---------------------------------------------------------------------------------------------
   // Building
 
@@ -261,6 +394,7 @@ public final class VarkaChronoZoneChanges {
 
     private final ZoneRules rules;
     private final List<ZoneOffsetTransition> stored;
+    private final List<ZoneOffsetTransitionRule> yearly;
     private final long[] at;
     private final int[] offsets;
 
@@ -279,8 +413,7 @@ public final class VarkaChronoZoneChanges {
       this.rules = rules;
       this.stored = rules.getTransitions();
       // With no stored change java.time never reads the rules, so neither is one written here.
-      List<ZoneOffsetTransitionRule> yearly =
-          stored.isEmpty() ? List.of() : rules.getTransitionRules();
+      this.yearly = stored.isEmpty() ? List.of() : rules.getTransitionRules();
       this.block = yearly.size() * CYCLE_YEARS;
       int most = stored.size() + yearly.size() + block;
       this.at = new long[most];
@@ -328,6 +461,12 @@ public final class VarkaChronoZoneChanges {
           LocalDateTime.of(year, 1, 1, 0, 0).toEpochSecond(yearOffset), MICROS);
     }
 
+    /** The start of {@code year} on the local line. */
+    private static long localStartOf(int year) {
+      return Math.multiplyExact(
+          LocalDateTime.of(year, 1, 1, 0, 0).toEpochSecond(ZoneOffset.UTC), MICROS);
+    }
+
     /** The entry over the changes written, with what the check found. */
     private VarkaChronoZoneChanges data(Check check) {
       long end = block == 0 ? 0 : Math.addExact(startOf(firstYear + 1), CYCLE_MICROS);
@@ -343,18 +482,37 @@ public final class VarkaChronoZoneChanges {
         gaps += offsets[i + 1] > offsets[i] ? 1 : 0;
         overlaps += offsets[i + 1] < offsets[i] ? 1 : 0;
       }
+      VarkaChronoZoneChanges unchecked =
+          data(new Check(0, 0, 0, 0, Long.MAX_VALUE, 0, "not compared yet"));
       String failure = chainFailure();
       int compared = 0;
       if (failure == null) {
         long[] points = points();
         compared = 2 * points.length;
-        failure = instantFailure(data(new Check(0, 0, 0, 0, 0, "not compared yet")), points);
+        failure = instantFailure(unchecked, points);
       }
       if (failure == null) {
         failure = cycleFailure();
       }
+      long closest = Long.MAX_VALUE;
+      if (failure == null) {
+        // With yearly rules the first change of the next cycle exists, and its window counts too.
+        for (int r = 0; r + 1 < size + (block == 0 ? 0 : 1); r++) {
+          // In seconds the difference of any two is a long.
+          long between = unchecked.loOf(r + 1) / MICROS - unchecked.hiOf(r) / MICROS;
+          closest = Math.min(closest, between);
+          if (between < 0 && failure == null) {
+            failure = "two windows share a local time at " + Instant.ofEpochSecond(at[r] / MICROS);
+          }
+        }
+      }
+      if (failure == null) {
+        long[] points = localPoints(unchecked);
+        compared += 2 * points.length;
+        failure = localFailure(unchecked, points);
+      }
       return data(new Check(
-          stored.size(), size - stored.size(), gaps, overlaps, compared, failure));
+          stored.size(), size - stored.size(), gaps, overlaps, closest, compared, failure));
     }
 
     /** The changes must rise, and each must start from the offset the one before it left. */
@@ -403,6 +561,69 @@ public final class VarkaChronoZoneChanges {
         }
       }
       return null;
+    }
+
+    /**
+     * As {@link #points}, on the local line: both ends of every window, and each year's start. A
+     * rule's change that the entry leaves out, since it is not after the stored ones, counts too:
+     * {@code java.time} still reads it for a local time.
+     */
+    private long[] localPoints(VarkaChronoZoneChanges data) {
+      int years = block == 0 ? 0 : CYCLE_YEARS + 2;
+      int changes = size + (block == 0 ? 0 : 1);
+      long[] points = new long[2 * changes + years + 2 * yearly.size()];
+      for (int r = 0; r < changes; r++) {
+        points[2 * r] = data.loOf(r);
+        points[2 * r + 1] = data.hiOf(r);
+      }
+      int next = 2 * changes;
+      for (int y = 0; y < years; y++) {
+        points[next++] = localStartOf(firstYear + y);
+      }
+      for (ZoneOffsetTransitionRule rule : yearly) {
+        ZoneOffsetTransition change = rule.createTransition(firstYear);
+        for (LocalDateTime end : List.of(change.getDateTimeBefore(), change.getDateTimeAfter())) {
+          points[next++] = Math.multiplyExact(end.toEpochSecond(ZoneOffset.UTC), MICROS);
+        }
+      }
+      return points;
+    }
+
+    /**
+     * The first of {@code points}, or the microsecond before it, where {@code java.time} differs.
+     * It is not the second before: {@code java.time} reads the yearly rules for a local time past
+     * the last stored change, be it by a microsecond, so its answer can step inside a second.
+     */
+    private @Nullable String localFailure(VarkaChronoZoneChanges data, long[] points) {
+      for (long point : points) {
+        if (!insideClamp(point, point)) {
+          throw new ArithmeticException("a window within 36 hours of an end of a long");
+        }
+        for (long micros = point - 1; micros <= point; micros++) {
+          LocalDateTime local = LocalDateTime.ofEpochSecond(Math.floorDiv(micros, MICROS),
+              (int) Math.floorMod(micros, MICROS) * 1000, ZoneOffset.UTC);
+          if (!sameLocal(data, micros, local)) {
+            return "java.time differs at local time " + local;
+          }
+        }
+      }
+      return null;
+    }
+
+    /** Whether the entry and the rules give one local time the same offsets, or the same gap. */
+    private boolean sameLocal(VarkaChronoZoneChanges data, long micros, LocalDateTime local) {
+      List<ZoneOffset> valid = rules.getValidOffsets(local);
+      long r = data.localRank(micros);
+      int before = data.secondsOf(r);
+      boolean inside = (block > 0 || r < size) && data.loOf(r) <= micros;
+      int after = inside ? data.secondsOf(r + 1) : before;
+      if (after > before) {
+        return valid.isEmpty()
+            && rules.getTransition(local).toEpochSecond() == data.atOf(r) / MICROS;
+      }
+      return valid.size() == (after < before ? 2 : 1)
+          && valid.getFirst().getTotalSeconds() == before
+          && valid.getLast().getTotalSeconds() == after;
     }
 
     /** What reducing an instant by whole cycles rests on. */

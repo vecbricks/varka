@@ -89,10 +89,17 @@ Verdict = collections.namedtuple("Verdict", "code line head need", defaults=("",
 class GitHub:
     """The API, read only. A path starts with `repos/`."""
 
+    def __init__(self, timeout=120):
+        self.timeout = timeout
+
     def _gh(self, args):
         try:
             done = subprocess.run(
-                ["gh", "api", *args], capture_output=True, text=True, timeout=120, check=False
+                ["gh", "api", *args],
+                capture_output=True,
+                text=True,
+                timeout=self.timeout,
+                check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as e:
             raise CheckError(f"gh api {args[0]}: {e}") from e
