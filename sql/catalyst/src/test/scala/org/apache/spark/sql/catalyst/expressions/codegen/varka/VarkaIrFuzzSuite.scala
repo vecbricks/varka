@@ -26,6 +26,7 @@ import scala.jdk.OptionConverters._
 import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
   BoolOutput, CondValue, Greatest, IfElse, Least}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{Compare, CrossLane}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
   ConvertLane, GuardedRange, NarrowLane, WidenLane}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.AddDays
@@ -2328,7 +2329,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
           case _: VarkaChoiceNodes.IfElse => seen += "choice"
           case _: VarkaChoiceNodes.Greatest => seen += "greatest"
           case _: VarkaChoiceNodes.Least => seen += "least"
-          case _: VarkaVectorIR.IsNotNull => seen += "null test"
+          case _: VarkaCondNodes.IsNotNull => seen += "null test"
           case _ =>
         }
         VarkaVectorIR.childrenOf(n).foreach(walk)

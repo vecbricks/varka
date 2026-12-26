@@ -312,7 +312,7 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        measured. A small value is how a test sees a regroup or a decline on a shape of a few
  *        outputs. Fuzzed at 0 and at the default.
  * @param rangeSets whether the compiler lowers a disjunction of ranges over one int or date
- *        column to one {@link VarkaVectorIR.InRanges} node ({@code VARKA-172.md} 9.2), on by
+ *        column to one {@link VarkaCondNodes.InRanges} node ({@code VARKA-172.md} 9.2), on by
  *        default. Off, such a disjunction compiles as the comparisons it is written as, which
  *        is the arm the split below is measured on. Read by the compiler, not by the emitter.
  * @param splitConditions whether a filter predicate that no single method can hold is split

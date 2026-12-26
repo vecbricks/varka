@@ -50,6 +50,9 @@ import java.util.Objects;
 import javax.annotation.Nullable;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CrossLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
@@ -58,14 +61,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CrossLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 
 /**
@@ -516,10 +516,10 @@ public final class VarkaMathPort {
     // underflow to +0 (twom1000*twom1000), and the non-finite lanes last: x+x for a NaN, x for
     // +inf and 0.0 for -inf.
     Cond filterAtDouble = at(b.filter(), LaneType.DOUBLE);
-    result = blend(new VarkaVectorIR.And(filterAtDouble,
+    result = blend(new VarkaCondNodes.And(filterAtDouble,
         new Compare(CompareOp.IEEE_LT, lit(O_THRESHOLD), x)), lit(Double.POSITIVE_INFINITY),
         result);
-    result = blend(new VarkaVectorIR.And(filterAtDouble,
+    result = blend(new VarkaCondNodes.And(filterAtDouble,
         new Compare(CompareOp.IEEE_LT, x, lit(U_THRESHOLD))), lit(0.0), result);
     Cond isNaN = new Not(new Compare(CompareOp.IEEE_EQ, x, x));
     VarkaVectorIR special = blend(isNaN, add(x, x),
@@ -603,7 +603,7 @@ public final class VarkaMathPort {
   public VarkaVectorIR expDispatched(VarkaVectorIR x) {
     ExpBody b = expBody(x, Fault.NONE, false);
     return VarkaMathNodes.MathFinish.unary(MathFn.EXP,
-        at(new VarkaVectorIR.Or(b.filter(), b.belowNormal()), LaneType.DOUBLE), b.result(), x);
+        at(new VarkaCondNodes.Or(b.filter(), b.belowNormal()), LaneType.DOUBLE), b.result(), x);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -701,11 +701,11 @@ public final class VarkaMathPort {
     // The early returns, lines 146-158 and 177-179, a later blend winning where two overlap, as
     // the C's earlier return does. Lines 155-157: x < -56*ln2 returns tiny-one (-1.0) where
     // x+tiny < 0.0, which every such finite x is.
-    result = blend(new VarkaVectorIR.And(at(new VarkaVectorIR.And(negative, big),
+    result = blend(new VarkaCondNodes.And(at(new VarkaCondNodes.And(negative, big),
         LaneType.DOUBLE), new Compare(CompareOp.IEEE_LT, add(x, lit(TINY)), lit(0.0))),
         lit(TINY - ONE), result);
     // Line 153: x > o_threshold returns huge*huge, +inf.
-    result = blend(new VarkaVectorIR.And(at(filter, LaneType.DOUBLE),
+    result = blend(new VarkaCondNodes.And(at(filter, LaneType.DOUBLE),
         new Compare(CompareOp.IEEE_LT, lit(O_THRESHOLD), x)), lit(HUGE * HUGE), result);
     // Lines 148-151: x+x for a NaN, x for +inf and -1.0 for -inf.
     Cond isNaN = new Not(new Compare(CompareOp.IEEE_EQ, x, x));
@@ -754,11 +754,11 @@ public final class VarkaMathPort {
     VarkaVectorIR rMinusE = sub(r, em);
 
     // The masks of k. Line 197: k <= -2 || k > 56. Line 203: k < 20, among the rest of k >= 2.
-    Cond far = new VarkaVectorIR.Or(new Compare(CompareOp.LE, k, lit(-2L)),
+    Cond far = new VarkaCondNodes.Or(new Compare(CompareOp.LE, k, lit(-2L)),
         new Compare(CompareOp.GT, k, lit(kFar)));
-    Cond mid = new VarkaVectorIR.And(new Compare(CompareOp.GE, k, lit(2L)),
+    Cond mid = new VarkaCondNodes.And(new Compare(CompareOp.GE, k, lit(2L)),
         new Compare(CompareOp.LT, k, lit(K_SPLIT)));
-    Cond high = new VarkaVectorIR.And(new Compare(CompareOp.GE, k, lit(K_SPLIT)), new Not(far));
+    Cond high = new VarkaCondNodes.And(new Compare(CompareOp.GE, k, lit(K_SPLIT)), new Not(far));
     // Lines 202-208: __HI(t) = 0x3ff00000 - (0x200000>>k) below k = 20, (0x3ff-k)<<20 from it
     // on, and one's high word on the far lanes; t's low word is one's, 0.
     VarkaVectorIR midWord = sub(lit(ONE_HI), new BitOp(BitOpKind.USHR, lit(0x200000L), k));
@@ -859,8 +859,8 @@ public final class VarkaMathPort {
     // +inf and a positive NaN. Line 103: (x-x)/zero for a set sign bit, -inf and a negative NaN
     // among them. Line 102: -two54/zero, -inf, for +-0.
     Cond negative = new Compare(CompareOp.LT, bits, lit(0L));
-    Cond positiveNonFinite = new Not(new VarkaVectorIR.Or(
-        new VarkaVectorIR.Or(common, subnormal), negative));
+    Cond positiveNonFinite = new Not(new VarkaCondNodes.Or(
+        new VarkaCondNodes.Or(common, subnormal), negative));
     result = blend(positiveNonFinite, add(x, x), result);
     result = blend(negative, div(sub(x, x), lit(0.0)), result);
     return blend(new Compare(CompareOp.IEEE_EQ, x, lit(0.0)), lit(-TWO54 / 0.0), result);
@@ -925,7 +925,7 @@ public final class VarkaMathPort {
     // dk*ln2_hi-((R-dk*ln2_lo)-f). Lines 115-116, f == 0: dk*ln2_hi+dk*ln2_lo.
     VarkaVectorIR rSmall = mul(mul(f, f), sub(lit(0.5), mul(f, lit(THIRD))));
     result = blend(small, sub(dkHi, sub(sub(rSmall, dkLo), f)), result);
-    Cond fIsZero = new VarkaVectorIR.And(new Compare(CompareOp.IEEE_EQ, f, lit(0.0)),
+    Cond fIsZero = new VarkaCondNodes.And(new Compare(CompareOp.IEEE_EQ, f, lit(0.0)),
         at(small, LaneType.DOUBLE));
     return blend(fIsZero, add(dkHi, dkLo), result);
   }
@@ -973,7 +973,7 @@ public final class VarkaMathPort {
     double subnormalBound = fault == Fault.SUBNORMAL_THRESHOLD_MOVED
         ? Double.longBitsToDouble(fromHiBits(0x000fffff)) : Double.MIN_NORMAL;
     // Line 80: a subnormal is scaled by two54, and k starts at -54.
-    Cond subnormal = new VarkaVectorIR.And(new Compare(CompareOp.IEEE_LT, lit(0.0), x),
+    Cond subnormal = new VarkaCondNodes.And(new Compare(CompareOp.IEEE_LT, lit(0.0), x),
         new Compare(CompareOp.IEEE_LT, x, lit(subnormalBound)));
     VarkaVectorIR xs = blend(subnormal, mul(x, lit(TWO54)), x);
     // Lines 81 and 84: hx = __HI(x); k += (hx>>20)-1023.
@@ -1131,11 +1131,11 @@ public final class VarkaMathPort {
     // C's signed hx, one biased compare of x's bits (L9); the fault reads |x|'s bits.
     Cond common = inRange(fault == Fault.GUARD_ADMITS_NEGATIVE_X ? absBits(xb) : xb,
         COMMON_LO, COMMON_HI);
-    Cond rare = new VarkaVectorIR.Or(new Not(common), eq(xb, X_ONE_BITS));  // part 2, x == 1
-    rare = new VarkaVectorIR.Or(rare, eq(ay, 0L));                            // part 3, y zero
-    rare = new VarkaVectorIR.Or(rare, hiAbove(ay, HY_HUGE));                  // part 4, line 191
+    Cond rare = new VarkaCondNodes.Or(new Not(common), eq(xb, X_ONE_BITS));  // part 2, x == 1
+    rare = new VarkaCondNodes.Or(rare, eq(ay, 0L));                            // part 3, y zero
+    rare = new VarkaCondNodes.Or(rare, hiAbove(ay, HY_HUGE));                  // part 4, line 191
     for (long special : Y_SPECIAL_BITS) {
-      rare = new VarkaVectorIR.Or(rare, eq(yb, special));                     // part 5
+      rare = new VarkaCondNodes.Or(rare, eq(yb, special));                     // part 5
     }
     // Lines 214-215 (line 212 is not taken on a common lane, where ix = hx > 0):
     // n = (ix>>20)-0x3ff; j = ix&0x000fffff.
@@ -1146,8 +1146,8 @@ public final class VarkaMathPort {
     VarkaVectorIR ixn = bitOr(j, lit(ONE_HI));
     Cond pastLow = new Compare(CompareOp.GT, j, lit(SPLIT_LOW));
     Cond belowHigh = new Compare(CompareOp.LT, j, lit(SPLIT_HIGH));
-    Cond k1 = new VarkaVectorIR.And(pastLow, belowHigh);
-    Cond k2 = new VarkaVectorIR.And(pastLow, new Not(belowHigh));
+    Cond k1 = new VarkaCondNodes.And(pastLow, belowHigh);
+    Cond k2 = new VarkaCondNodes.And(pastLow, new Not(belowHigh));
     n = blend(k2, add(n, lit(1L)), n);
     ixn = blend(k2, sub(ixn, lit(0x00100000L)), ixn);
     VarkaVectorIR ax = fromBits(bitOr(shl(ixn, lit(32L)), bitAnd(xb, lit(LOW_WORD))));
@@ -1195,7 +1195,7 @@ public final class VarkaMathPort {
     VarkaVectorIR jz = sar(bits(add(pL2, pH2)), lit(32L));
     // L19 part 6: lines 266 and 272, each whole.
     VarkaVectorIR iz = bitAnd(jz, lit(0x7fffffffL));
-    Cond bounds = new VarkaVectorIR.Or(new Compare(CompareOp.GE, jz, lit(OVERFLOW_WORD)),
+    Cond bounds = new VarkaCondNodes.Or(new Compare(CompareOp.GE, jz, lit(OVERFLOW_WORD)),
         new Compare(CompareOp.GE, iz, lit(UNDERFLOW_WORD)));
     // Lines 282-293 under i > 0x3fe00000: n = j+(0x00100000>>(k+1)); k = new k for n;
     // __HI(t) = n&~(0x000fffff>>k); n = ((n&0x000fffff)|0x00100000)>>(20-k); j<0: n = -n;
@@ -1225,10 +1225,10 @@ public final class VarkaMathPort {
     VarkaVectorIR zrb = bits(zr);
     VarkaVectorIR jr = add(sar(zrb, lit(32L)), shl(nExp, lit(20L)));
     Cond late = fault == Fault.GUARD_MISSES_SUBNORMAL ? bounds
-        : new VarkaVectorIR.Or(bounds, new Compare(CompareOp.LE, sar(jr, lit(20L)), lit(0L)));
+        : new VarkaCondNodes.Or(bounds, new Compare(CompareOp.LE, sar(jr, lit(20L)), lit(0L)));
     VarkaVectorIR result = fromBits(bitOr(shl(jr, lit(32L)), bitAnd(zrb, lit(LOW_WORD))));
     return new VarkaMathNodes.MathFinish(MathFn.POW,
-        at(new VarkaVectorIR.Or(rare, late), LaneType.DOUBLE), result, x, y);
+        at(new VarkaCondNodes.Or(rare, late), LaneType.DOUBLE), result, x, y);
   }
 
   /**
@@ -1318,9 +1318,9 @@ public final class VarkaMathPort {
     // Line 118: of those, ax < 0x3e200000. Line 125: hx > 0 or hx <= (int)0xbfd2bec3, k = 0.
     // Line 128: hx >= 0x7ff00000. Line 130: hx >= 0x43400000, u = x.
     Cond below = signedHiBelow(bits, HX_BELOW_SQRT2_M1);
-    Cond atMostMinusOne = new VarkaVectorIR.And(below, hiAtLeast(absBits, AX_MINUS_ONE));
-    Cond tiny = new VarkaVectorIR.And(below, hiBelow(absBits, AX_TINY));
-    Cond kZeroPath = new VarkaVectorIR.And(below, new VarkaVectorIR.Or(
+    Cond atMostMinusOne = new VarkaCondNodes.And(below, hiAtLeast(absBits, AX_MINUS_ONE));
+    Cond tiny = new VarkaCondNodes.And(below, hiBelow(absBits, AX_TINY));
+    Cond kZeroPath = new VarkaCondNodes.And(below, new VarkaCondNodes.Or(
         signedHiAtLeast(bits, 1), signedHiBelow(bits, HX_NEGATIVE_K_ZERO + 1)));
     Cond nonFinite = signedHiAtLeast(bits, HX_NON_FINITE);
     Cond huge = signedHiAtLeast(bits, hxHuge);
@@ -2055,11 +2055,11 @@ public final class VarkaMathPort {
     // times 2^1022, k -= 1022, the words left stale) or not (both words up by 0x25800000, 2^600,
     // k -= 600).
     Cond low = new Compare(CompareOp.LT, hb2, lit((long) HYPOT_HB_SMALL));
-    Cond subnormal = new VarkaVectorIR.And(low,
+    Cond subnormal = new VarkaCondNodes.And(low,
         new Compare(CompareOp.LE, hb2, lit((long) HYPOT_HB_SUBNORMAL)));
-    Cond small = new VarkaVectorIR.And(low, new Not(subnormal));
+    Cond small = new VarkaCondNodes.And(low, new Not(subnormal));
     // Line 79, inside the subnormal branch: (hb|__LO(b))==0, b's bits being zero, returns a.
-    Cond zeroB = new VarkaVectorIR.And(subnormal, new Compare(CompareOp.EQ, b2Bits, lit(0L)));
+    Cond zeroB = new VarkaCondNodes.And(subnormal, new Compare(CompareOp.EQ, b2Bits, lit(0L)));
     VarkaVectorIR ha3 = blend(small, add(ha2, scale), ha2);
     VarkaVectorIR hb3 = blend(small, add(hb2, scale), hb2);
     k = blend(subnormal, sub(k, lit(1022L)), k);
@@ -2122,7 +2122,7 @@ public final class VarkaMathPort {
     }
     // A null operand: x == x or its negation holds on every valid lane, NaN included, and is
     // unknown on a null one, where the lane takes x + y, null there.
-    return blend(new VarkaVectorIR.And(known(x), known(y)), result, add(x, y));
+    return blend(new VarkaCondNodes.And(known(x), known(y)), result, add(x, y));
   }
 
   /** {@code __HI(bits)} of a sign-cleared long lane: its high word, a non-negative long. */
@@ -2180,7 +2180,7 @@ public final class VarkaMathPort {
    */
   private static Cond known(VarkaVectorIR v) {
     Cond self = new Compare(CompareOp.IEEE_EQ, v, v);
-    return new VarkaVectorIR.Or(self, new Not(self));
+    return new VarkaCondNodes.Or(self, new Not(self));
   }
 
   /**
@@ -2202,7 +2202,7 @@ public final class VarkaMathPort {
     VarkaVectorIR ax = absBits(xb);
     VarkaVectorIR ay = absBits(yb);
     // Lines 67-72: the NaN test is `(absBits > infinity's bits)` for each operand (L3's compare).
-    Cond nan = new VarkaVectorIR.Or(
+    Cond nan = new VarkaCondNodes.Or(
         new Compare(CompareOp.GT, ax, lit(ATAN2_INF_BITS)),
         new Compare(CompareOp.GT, ay, lit(ATAN2_INF_BITS)));
     // Line 75: m's two sign bits, read once as the operands' signs.
@@ -2224,11 +2224,11 @@ public final class VarkaMathPort {
     Cond kLow = new Compare(CompareOp.LT, k, lit(-ATAN2_K_MAX));
     // Lines 112-113: |y/x| > 2^60 takes the constant; |y|/x < -2^60, x negative, takes zero.
     z = blend(kHigh, lit(ATAN2_Z_HIGH), z);
-    z = blend(new VarkaVectorIR.And(negX, kLow), lit(0.0), z);
+    z = blend(new VarkaCondNodes.And(negX, kLow), lit(0.0), z);
     // Lines 115-122: the quadrant, m = 2*sign(x)+sign(y); z - pi_lo one operation, shared.
-    Cond case1 = new VarkaVectorIR.And(negY, new Not(negX));
-    Cond case2 = new VarkaVectorIR.And(new Not(negY), negX);
-    Cond case3 = new VarkaVectorIR.And(negY, negX);
+    Cond case1 = new VarkaCondNodes.And(negY, new Not(negX));
+    Cond case2 = new VarkaCondNodes.And(new Not(negY), negX);
+    Cond case3 = new VarkaCondNodes.And(negY, negX);
     VarkaVectorIR w = sub(z, lit(piLo));
     VarkaVectorIR result = z;
     result = blend(fault == Fault.ATAN2_QUADRANT_SWAPPED ? case2 : case1,
@@ -2288,7 +2288,7 @@ public final class VarkaMathPort {
     Cond yKnown = known(y);
     // Line 108: y infinite -> +-(pi_o_2 + tiny) by y's sign; gated by x's validity.
     VarkaVectorIR pio2 = blend(negY, lit(ATAN2_N_PI_O_2), lit(ATAN2_PI_O_2_P));
-    result = blend(new VarkaVectorIR.And(yInf, at(xKnown, LaneType.LONG)), pio2, result);
+    result = blend(new VarkaCondNodes.And(yInf, at(xKnown, LaneType.LONG)), pio2, result);
     // Lines 90-106: x infinite -> the diagonals when y is too, else +-0 and +-pi, by m.
     VarkaVectorIR finite = blend(case1, lit(-0.0), lit(0.0));
     finite = blend(case2, lit(ATAN2_PI_P), finite);
@@ -2296,14 +2296,14 @@ public final class VarkaMathPort {
     VarkaVectorIR diagonal = blend(case1, lit(ATAN2_N_PI_O_4), lit(ATAN2_PI_O_4_P));
     diagonal = blend(case2, lit(ATAN2_THREE_PI_O_4_P), diagonal);
     diagonal = blend(case3, lit(ATAN2_N_THREE_PI_O_4), diagonal);
-    result = blend(new VarkaVectorIR.And(xInf, at(yKnown, LaneType.LONG)),
+    result = blend(new VarkaCondNodes.And(xInf, at(yKnown, LaneType.LONG)),
         blend(yInf, diagonal, finite), result);
     // Line 87: x = +-0 -> +-(pi_o_2 + tiny) by y's sign; gated by y's validity.
-    result = blend(new VarkaVectorIR.And(xZero, at(yKnown, LaneType.LONG)), pio2, result);
+    result = blend(new VarkaCondNodes.And(xZero, at(yKnown, LaneType.LONG)), pio2, result);
     // Lines 78-85: y = +-0 -> y itself for x positive, +-(pi + tiny) for x negative.
     VarkaVectorIR zero = blend(negX,
         blend(negY, lit(ATAN2_N_PI), lit(ATAN2_PI_P)), y);
-    result = blend(new VarkaVectorIR.And(yZero, at(xKnown, LaneType.LONG)), zero, result);
+    result = blend(new VarkaCondNodes.And(yZero, at(xKnown, LaneType.LONG)), zero, result);
     // Lines 71-73: x + y for a NaN in either argument.
     return blend(nan, add(x, y), result);
   }
@@ -2331,12 +2331,12 @@ public final class VarkaMathPort {
           + " and " + x.laneType());
     }
     Atan2Lanes lanes = atan2General(y, x, Fault.NONE);
-    Cond nonFinite = new VarkaVectorIR.Or(
+    Cond nonFinite = new VarkaCondNodes.Or(
         new Compare(CompareOp.GE, lanes.ax(), lit(ATAN2_INF_BITS)),
         new Compare(CompareOp.GE, lanes.ay(), lit(ATAN2_INF_BITS)));
-    Cond zero = new VarkaVectorIR.Or(lanes.xZero(), lanes.yZero());
+    Cond zero = new VarkaCondNodes.Or(lanes.xZero(), lanes.yZero());
     return new VarkaMathNodes.MathFinish(MathFn.ATAN2,
-        at(new VarkaVectorIR.Or(nonFinite, zero), LaneType.DOUBLE), lanes.result(), y, x);
+        at(new VarkaCondNodes.Or(nonFinite, zero), LaneType.DOUBLE), lanes.result(), y, x);
   }
 
   /**

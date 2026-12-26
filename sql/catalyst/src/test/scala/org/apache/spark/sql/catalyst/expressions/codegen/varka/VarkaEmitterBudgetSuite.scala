@@ -24,6 +24,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
   AddMonths, DayOfMonth, DayOfYear, LastDay, MakeDate, Month, Quarter, TruncDate,
   TruncDateDynamic, WeekOfYear, Year}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
+  And, BoolColumn, BoolCompare, BoolNullSafeEq, Compare, CondConst, CondIf, CrossLane, InRanges,
+  IsNotNull, IsNull, Not, NullSafeEqual, Or}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
   ConvertLane, GuardedRange, NarrowLane, ReinterpretLane, WidenLane}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{

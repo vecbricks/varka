@@ -50,6 +50,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDateDynamic;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.WeekOfYear;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.AddDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DateDiff;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DayOfWeek;
@@ -67,7 +68,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.Li
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;

@@ -65,7 +65,7 @@ public final class VarkaDecimalStoreSuite extends VarkaDecimalStoreTables {
     assertNotEquals(VarkaVectorIR.canonical(column), decimal);
     assertThrows(IllegalArgumentException.class, () -> new WidenDecimal(new ColumnRef(0)));
     assertThrows(IllegalArgumentException.class, () -> new WidenDecimal(
-        new VarkaVectorIR.Compare(VarkaVectorIR.CompareOp.LT, column, column)));
+        new VarkaCondNodes.Compare(VarkaVectorIR.CompareOp.LT, column, column)));
     var below = List.<VarkaVectorIR>of(new IntArith(IntOp.ADD, Overflow.WRAP,
         new WidenDecimal(column), column));
     var e = assertThrows(IllegalArgumentException.class,

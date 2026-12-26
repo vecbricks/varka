@@ -24,6 +24,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
   AddMonths, DayOfMonth, DayOfYear, LastDay, Month, Quarter, TruncDate, TruncDateDynamic,
   WeekOfYear, Year}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.ThursdayOf
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, LiteralSlot}

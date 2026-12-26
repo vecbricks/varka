@@ -41,13 +41,13 @@ import org.apache.arrow.vector.DecimalVector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
@@ -443,7 +443,7 @@ abstract class VarkaDecimalLoadTables {
         return List.of(new IntArith(IntOp.ADD, Overflow.WRAP, d, d));
       }, 0, new long[0], x -> x + x, o);
       conditionTable("d IS NOT NULL, " + formName(o), PRECISIONS,
-          precision -> new VarkaVectorIR.IsNotNull(new DecimalColumn(0, LaneType.LONG,
+          precision -> new VarkaCondNodes.IsNotNull(new DecimalColumn(0, LaneType.LONG,
               precision)),
           new long[0], (u, isNull) -> isNull ? Truth.FALSE : Truth.TRUE, o);
       conditionTable("d < 5, " + formName(o), PRECISIONS,
@@ -600,11 +600,11 @@ abstract class VarkaDecimalLoadTables {
     var d9 = new DecimalColumn(0, LaneType.LONG, 9);
     var d9b = new DecimalColumn(1, LaneType.LONG, 9);
     var d10 = new DecimalColumn(1, LaneType.LONG, 10);
-    VarkaVectorIR both = new VarkaVectorIR.And(new Compare(CompareOp.LT, d9, d9b),
-        new VarkaVectorIR.Not(new VarkaVectorIR.IsNotNull(d9b)));
+    VarkaVectorIR both = new VarkaCondNodes.And(new Compare(CompareOp.LT, d9, d9b),
+        new VarkaCondNodes.Not(new VarkaCondNodes.IsNotNull(d9b)));
     assertEquals(LaneType.INT, VarkaKernelPlan.of(List.of(both), INT_LANE).drive());
     assertEquals(LaneType.INT, VarkaKernelPlan.of(
-        List.of(new VarkaChoiceNodes.BoolOutput(new VarkaVectorIR.NullSafeEqual(d9, d9b))),
+        List.of(new VarkaChoiceNodes.BoolOutput(new VarkaCondNodes.NullSafeEqual(d9, d9b))),
             INT_LANE)
         .drive());
     assertEquals(LaneType.LONG, VarkaKernelPlan.of(List.of(both), NO_INT_LANE).drive());
@@ -616,8 +616,8 @@ abstract class VarkaDecimalLoadTables {
           VarkaVectorIR.canonical(other));
     }
     // The emitter narrows what the plan narrows, and leaves the rest as it was.
-    assertEquals(List.of(new VarkaVectorIR.IsNotNull(new DecimalColumn(0, LaneType.INT, 9))),
-        VarkaDecimalIntArm.apply(List.of(new VarkaVectorIR.IsNotNull(d9)), INT_LANE));
+    assertEquals(List.of(new VarkaCondNodes.IsNotNull(new DecimalColumn(0, LaneType.INT, 9))),
+        VarkaDecimalIntArm.apply(List.of(new VarkaCondNodes.IsNotNull(d9)), INT_LANE));
     assertEquals(List.of(d9), VarkaDecimalIntArm.apply(List.of(d9), INT_LANE));
   }
 
@@ -627,7 +627,7 @@ abstract class VarkaDecimalLoadTables {
   void intLaneConditionTable() {
     record Case(String name, IntFunction<VarkaVectorIR.Cond> cond, RowTruth truth) { }
     for (Case c : List.of(
-        new Case("d IS NOT NULL", p -> new VarkaVectorIR.IsNotNull(
+        new Case("d IS NOT NULL", p -> new VarkaCondNodes.IsNotNull(
             new DecimalColumn(0, LaneType.LONG, p)), (u, isNull) -> isNull ? Truth.FALSE
             : Truth.TRUE),
         new Case("d = d", p -> {
@@ -636,7 +636,7 @@ abstract class VarkaDecimalLoadTables {
         }, (u, isNull) -> isNull ? Truth.UNKNOWN : Truth.TRUE),
         new Case("NOT (d <=> d)", p -> {
           var d = new DecimalColumn(0, LaneType.LONG, p);
-          return new VarkaVectorIR.Not(new VarkaVectorIR.NullSafeEqual(d, d));
+          return new VarkaCondNodes.Not(new VarkaCondNodes.NullSafeEqual(d, d));
         }, (u, isNull) -> Truth.FALSE))) {
       int declined = 0;
       for (int lanes : widths()) {
@@ -847,20 +847,20 @@ abstract class VarkaDecimalLoadTables {
       + "Spark's IS NULL reads a valid row's value")
   void conditionTableOfTheNullTest() {
     conditionTable("d IS NOT NULL",
-        precision -> new VarkaVectorIR.IsNotNull(new DecimalColumn(0, LaneType.LONG, precision)),
+        precision -> new VarkaCondNodes.IsNotNull(new DecimalColumn(0, LaneType.LONG, precision)),
         new long[0], (u, isNull) -> isNull ? Truth.FALSE : Truth.TRUE);
-    conditionTable("d IS NULL", precision -> new VarkaVectorIR.Not(
-        new VarkaVectorIR.IsNotNull(new DecimalColumn(0, LaneType.LONG, precision))),
+    conditionTable("d IS NULL", precision -> new VarkaCondNodes.Not(
+        new VarkaCondNodes.IsNotNull(new DecimalColumn(0, LaneType.LONG, precision))),
         new long[0], (u, isNull) -> isNull ? Truth.TRUE : Truth.FALSE);
   }
 
   @Test
   @DisplayName("a comparison of the leaf with a literal is the unscaled long compare")
   void conditionTableOfAComparison() {
-    conditionTable("d < 5", precision -> new VarkaVectorIR.Compare(VarkaVectorIR.CompareOp.LT,
+    conditionTable("d < 5", precision -> new VarkaCondNodes.Compare(VarkaVectorIR.CompareOp.LT,
         new DecimalColumn(0, LaneType.LONG, precision), new LiteralSlot(0, LaneType.LONG)),
         new long[] {5L}, (u, isNull) -> isNull ? Truth.UNKNOWN : u < 5 ? Truth.TRUE : Truth.FALSE);
-    conditionTable("d <=> 0", precision -> new VarkaVectorIR.NullSafeEqual(
+    conditionTable("d <=> 0", precision -> new VarkaCondNodes.NullSafeEqual(
         new DecimalColumn(0, LaneType.LONG, precision), new LiteralSlot(0, LaneType.LONG)),
         new long[] {0L}, (u, isNull) -> !isNull && u == 0 ? Truth.TRUE : Truth.FALSE);
   }
@@ -971,9 +971,9 @@ abstract class VarkaDecimalLoadTables {
     for (int lanes : widths()) {
       int precision = 9;
       var d = new DecimalColumn(0, LaneType.LONG, precision);
-      VarkaVectorIR.Cond inArm = new VarkaVectorIR.Compare(VarkaVectorIR.CompareOp.LT, d,
+      VarkaVectorIR.Cond inArm = new VarkaCondNodes.Compare(VarkaVectorIR.CompareOp.LT, d,
           new LiteralSlot(0, LaneType.LONG));
-      VarkaVectorIR.Cond taken = new VarkaVectorIR.Compare(VarkaVectorIR.CompareOp.GT,
+      VarkaVectorIR.Cond taken = new VarkaCondNodes.Compare(VarkaVectorIR.CompareOp.GT,
           new WidenLane(new ColumnRef(1, LaneType.INT)), new LiteralSlot(1, LaneType.LONG));
       VarkaVectorIR root = new VarkaChoiceNodes.IfElse(taken,
           new VarkaChoiceNodes.IfElse(inArm, new LiteralSlot(2, LaneType.LONG),

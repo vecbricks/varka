@@ -39,19 +39,19 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoad
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.And;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CrossLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.And;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CrossLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 
@@ -488,11 +488,11 @@ public final class VarkaEmitterFloatingCastSuite {
     var x2 = new ColumnRef(2, LaneType.DOUBLE);
     var i = new ColumnRef(3, LaneType.INT);
     var zero = new LiteralSlot(0, LaneType.DOUBLE);
-    var filter = new VarkaVectorIR.And(new Compare(CompareOp.LT, x, zero),
+    var filter = new VarkaCondNodes.And(new Compare(CompareOp.LT, x, zero),
         new Compare(CompareOp.EQ, convert(f, LaneType.DOUBLE), x2));
     check("x < 0.0 AND cast(f AS double) = x2", List.of(filter), 3, new int[0],
         new long[] {Double.doubleToRawLongBits(0.0)}, cells(DOUBLES, FLOATS, DOUBLES));
-    var withInt = new VarkaVectorIR.And(new Compare(CompareOp.LT, x, zero),
+    var withInt = new VarkaCondNodes.And(new Compare(CompareOp.LT, x, zero),
         new Compare(CompareOp.EQ, convert(i, LaneType.DOUBLE), x2));
     check("x < 0.0 AND cast(i AS double) = x2", List.of(withInt), 4, new int[0],
         new long[] {Double.doubleToRawLongBits(0.0)}, cells(DOUBLES, FLOATS, DOUBLES, INTS));
@@ -549,13 +549,13 @@ public final class VarkaEmitterFloatingCastSuite {
     // CAST(y IS NOT NULL AS DOUBLE), the test's one or zero converted: the test reads the
     // column's validity word alone, a bit per row at every lane, so it fuses under the double
     // drive as it does under the long one (VARKA-343.md 10, 343a5), and so does its FLOAT twin.
-    var known = new CondValue(new VarkaVectorIR.IsNotNull(widened), LaneType.INT);
+    var known = new CondValue(new VarkaCondNodes.IsNotNull(widened), LaneType.INT);
     if (VarkaMatrixRuns.BASE.validityByWidth()) {
       check("cast(y IS NOT NULL AS double)", List.of(convert(known, LaneType.DOUBLE)), 1,
           new int[0], new long[0], cells(shorts));
       // The filter the optimizer builds for CAST(y AS DOUBLE) = x: the null test it infers on y
       // beside the comparison, the test crossed to the comparison's lane.
-      var test = cross(new VarkaVectorIR.IsNotNull(widened), LaneType.DOUBLE);
+      var test = cross(new VarkaCondNodes.IsNotNull(widened), LaneType.DOUBLE);
       check("y IS NOT NULL AND cast(y AS double) = x", List.of(new And(test,
           new Compare(CompareOp.EQ, convert(widened, LaneType.DOUBLE), x))), 2, new int[0],
           new long[0], cells(shorts, DOUBLES));
@@ -580,12 +580,12 @@ public final class VarkaEmitterFloatingCastSuite {
     var y = new ColumnRef(0, LaneType.SHORT);
     var i = new ColumnRef(1, LaneType.INT);
     var l = new ColumnRef(2, LaneType.LONG);
-    var known = new VarkaVectorIR.IsNotNull(new WidenLane(y, LaneType.LONG));
+    var known = new VarkaCondNodes.IsNotNull(new WidenLane(y, LaneType.LONG));
     long[] shorts = {0, 1, -1, Short.MAX_VALUE, Short.MIN_VALUE, 12345};
     Data data = cells(shorts, INTS, LONGS);
     check("IF(y IS NOT NULL, i, l)", List.of(new IfElse(known, new WidenLane(i, LaneType.LONG),
         l)), 3, new int[0], new long[0], data);
-    check("y IS NOT NULL OR i > l", List.of(new VarkaChoiceNodes.BoolOutput(new VarkaVectorIR.Or(
+    check("y IS NOT NULL OR i > l", List.of(new VarkaChoiceNodes.BoolOutput(new VarkaCondNodes.Or(
         known, new Compare(CompareOp.GT, new WidenLane(i, LaneType.LONG), l)))), 3, new int[0],
         new long[0], data);
     var converted = convert(new NarrowLane(l, LaneType.INT), LaneType.DOUBLE);
@@ -653,7 +653,7 @@ public final class VarkaEmitterFloatingCastSuite {
     var x = new ColumnRef(1, LaneType.DOUBLE);
     Cond overLong = new Compare(CompareOp.GT, l, new LiteralSlot(0, LaneType.LONG));
     Cond overDouble = new Compare(CompareOp.LE, x, new LiteralSlot(1, LaneType.DOUBLE));
-    check("l > 2^40 OR x <= 0.1", List.of(new VarkaVectorIR.Or(overLong,
+    check("l > 2^40 OR x <= 0.1", List.of(new VarkaCondNodes.Or(overLong,
         cross(overDouble, LaneType.LONG))), 2, new int[0],
         new long[] {1L << 40, doubleBits(0.1)}, cells(LONGS, DOUBLES));
   }
@@ -727,15 +727,15 @@ public final class VarkaEmitterFloatingCastSuite {
     Cond overLong = new Compare(CompareOp.GT, l, new LiteralSlot(1, LaneType.LONG));
     Cond both = new And(cross(overFloat, LaneType.INT), overInt);
     // The range set has no long form, so a long meeting crosses it by its word.
-    Cond range = new VarkaVectorIR.InRanges(i, List.of(-5, 3, 1 << 24, 1 << 30));
+    Cond range = new VarkaCondNodes.InRanges(i, List.of(-5, 3, 1 << 24, 1 << 30));
     var lit = new LiteralSlot(0, LaneType.DOUBLE);
     List<VarkaVectorIR> shapes = List.of(
-        new And(cross(new VarkaVectorIR.Or(cross(overFloat, LaneType.INT), overInt),
+        new And(cross(new VarkaCondNodes.Or(cross(overFloat, LaneType.INT), overInt),
             LaneType.DOUBLE), overDouble),
         new And(cross(range, LaneType.LONG), new And(overLong, cross(overDouble, LaneType.LONG))),
         new IfElse(both, i, new VarkaLeafNodes.NullValue(LaneType.INT)),
         new CondValue(both, LaneType.INT),
-        new BoolOutput(new VarkaVectorIR.Not(new VarkaVectorIR.Or(
+        new BoolOutput(new VarkaCondNodes.Not(new VarkaCondNodes.Or(
             cross(overDouble, LaneType.FLOAT), overFloat))),
         // A value choice whose condition is of the other kind, its condition crossed (2.2.1).
         new IfElse(cross(overFloat, LaneType.INT), i, new VarkaLeafNodes.NullValue(LaneType.INT)),
@@ -747,10 +747,10 @@ public final class VarkaEmitterFloatingCastSuite {
         new IfElse(cross(overLong, LaneType.FLOAT), f, new LiteralSlot(1, LaneType.FLOAT)),
         // A crossing over a NOT and an OR, `IF(NOT (x > 1.5D OR f > 1.5F), i, 7)`, and over a
         // 64-bit null test, `IF(x IS NOT NULL, i, 7)`.
-        new IfElse(cross(new VarkaVectorIR.Not(new VarkaVectorIR.Or(overDouble,
+        new IfElse(cross(new VarkaCondNodes.Not(new VarkaCondNodes.Or(overDouble,
             cross(overFloat, LaneType.DOUBLE))), LaneType.INT), i,
             new LiteralSlot(0, LaneType.INT)),
-        new IfElse(cross(new VarkaVectorIR.IsNotNull(x), LaneType.INT), i,
+        new IfElse(cross(new VarkaCondNodes.IsNotNull(x), LaneType.INT), i,
             new LiteralSlot(0, LaneType.INT)));
     for (VarkaVectorIR root : shapes) {
       check(VarkaVectorIR.canonical(root), List.of(root), 4, new int[] {1 << 30, floatBits(1.5f)},
@@ -849,7 +849,7 @@ public final class VarkaEmitterFloatingCastSuite {
     // CAST(f AS BOOLEAN) is NOT (f = 0.0F): true for every NaN, false for both zeros. It is swept
     // as the condition's one or zero, the int lane's value of the same condition, crossed to it.
     var isZero = new Compare(CompareOp.EQ, F, new LiteralSlot(0, LaneType.FLOAT));
-    var nonZero = new CondValue(cross(new VarkaVectorIR.Not(isZero), LaneType.INT), LaneType.INT);
+    var nonZero = new CondValue(cross(new VarkaCondNodes.Not(isZero), LaneType.INT), LaneType.INT);
     sweep("cast(f AS boolean)", nonZero, new int[] {0}, every,
         v -> Float.intBitsToFloat(v) != 0.0f ? 1 : 0);
   }

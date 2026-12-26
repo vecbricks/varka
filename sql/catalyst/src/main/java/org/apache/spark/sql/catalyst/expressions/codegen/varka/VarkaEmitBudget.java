@@ -458,7 +458,7 @@ final class VarkaEmitBudget {
       deepest.put(cond, met);
       return 0;
     }
-    if (cond instanceof VarkaVectorIR.And and) {
+    if (cond instanceof VarkaCondNodes.And and) {
       int left = foldExcess(options, and.left(), levels + 1, height, deepest);
       return left != 0 ? left : foldExcess(options, and.right(), levels + 1, height, deepest);
     }

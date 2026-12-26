@@ -27,6 +27,7 @@ import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
   BoolOutput, Greatest, IfElse}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{Compare, IsNotNull}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith

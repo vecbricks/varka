@@ -25,6 +25,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
   BoolOutput, Greatest, IfElse, Least}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
   AddMonths, DayOfMonth, LastDay, MakeDate, Month, Quarter, TruncDateDynamic, Year}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
+  And, BoolColumn, Compare, IsNotNull, IsNull, Not, Or}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
   AddDays, DateDiff, DayOfWeek, GuardedDay, NextDay, SubDays}

@@ -29,6 +29,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{CondValue, IfElse}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
   AddMonths, MakeDate, Month, Year}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{Compare, Or}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
   AddDays, GuardedDay, SubDays}

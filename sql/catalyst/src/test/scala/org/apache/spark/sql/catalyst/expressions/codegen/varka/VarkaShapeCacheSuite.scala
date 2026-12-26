@@ -86,7 +86,7 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   test("a condition-root shape - the filter kernel - caches and hits like any other") {
     val cache = new VarkaShapeCacheImpl(8)
-    val cond = new VarkaVectorIR.Compare(VarkaVectorIR.CompareOp.LT, columnRef, literal)
+    val cond = new VarkaCondNodes.Compare(VarkaVectorIR.CompareOp.LT, columnRef, literal)
     val first = cache.getOrEmit(parent, keyOf(cond), "execFilterA")
     val second = cache.getOrEmit(parent, keyOf(cond), "execFilterB")
     assert(!first.hit && second.hit)
@@ -501,6 +501,7 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
     import VarkaChronoNodes.{
       AddMonths, DayOfMonth, DayOfYear, LastDay, MakeDate, Month, Quarter, TruncDate,
       TruncDateDynamic, WeekOfYear, Year}
+    import VarkaCondNodes.{And, Compare, IsNotNull, IsNull, Not, Or}
     val cond = new And(
       new Or(
         new Compare(CompareOp.LT, columnRef, literal),

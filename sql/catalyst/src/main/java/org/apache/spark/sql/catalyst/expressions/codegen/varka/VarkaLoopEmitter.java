@@ -54,11 +54,11 @@ import java.util.SortedMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CondConst;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondConst;
 
 /**
  * Emits a fused vector loop for a {@link VarkaVectorIR} DAG using the Class-File API: a class
@@ -1168,7 +1168,7 @@ public final class VarkaLoopEmitter {
   }
 
   /**
-   * Declares a {@code private static final int[]} per {@link VarkaVectorIR.InRanges} range set and
+   * Declares a {@code private static final int[]} per {@link VarkaCondNodes.InRanges} range set and
    * a {@code double[]} per {@link VarkaMathNodes.TableLookup} table, and fills them in the class
    * initialiser, once per class: the bounds {@code InRanges} loops over, in the node's order,
    * lower and upper bound of each range in turn, and each table's entries (a zero is the array's

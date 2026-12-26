@@ -55,6 +55,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.KernelO
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCompileObserver;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
@@ -1234,7 +1235,7 @@ public final class VarkaExpressionCompiler {
   }
 
   private static void collectDisjuncts(Cond c, List<Cond> leaves) {
-    if (c instanceof VarkaVectorIR.Or or) {
+    if (c instanceof VarkaCondNodes.Or or) {
       collectDisjuncts(or.left(), leaves);
       collectDisjuncts(or.right(), leaves);
     } else {

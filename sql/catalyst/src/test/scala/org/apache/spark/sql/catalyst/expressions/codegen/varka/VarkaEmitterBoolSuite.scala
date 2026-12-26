@@ -27,6 +27,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.{CompiledVarkaProjectio
   PartialVarkaProjection, VarkaOutputSpec}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
   BoolOutput, CondValue, Greatest, IfElse}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
+  And, BoolColumn, BoolCompare, BoolNullSafeEq, Compare, CondConst, CondIf, IsNotNull, Not, Or}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{BitCount, IntArith}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef

@@ -65,6 +65,9 @@ import org.apache.spark.sql.catalyst.expressions.Not;
 import org.apache.spark.sql.catalyst.expressions.Or;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.InRanges;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
@@ -73,10 +76,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.Co
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypeId;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InRanges;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
@@ -414,33 +415,33 @@ final class VarkaConditionCompiler {
     }
     Cond lifted = switch (cond) {
       case Compare c -> new Compare(c.op(), onIntValue(c.left()), onIntValue(c.right()));
-      case VarkaVectorIR.NullSafeEqual c ->
-          new VarkaVectorIR.NullSafeEqual(onIntValue(c.left()), onIntValue(c.right()));
+      case VarkaCondNodes.NullSafeEqual c ->
+          new VarkaCondNodes.NullSafeEqual(onIntValue(c.left()), onIntValue(c.right()));
       // Over a condition the test lifts with it; over a column it reads the column widened.
-      case VarkaVectorIR.IsNotNull n -> n.child() instanceof Cond c
-          ? new VarkaVectorIR.IsNotNull(onIntLane(c, memo))
-          : new VarkaVectorIR.IsNotNull(onIntValue(n.child()));
-      case VarkaVectorIR.IsNull n -> n.child() instanceof Cond c
-          ? new VarkaVectorIR.IsNull(onIntLane(c, memo))
-          : new VarkaVectorIR.IsNull(onIntValue(n.child()));
+      case VarkaCondNodes.IsNotNull n -> n.child() instanceof Cond c
+          ? new VarkaCondNodes.IsNotNull(onIntLane(c, memo))
+          : new VarkaCondNodes.IsNotNull(onIntValue(n.child()));
+      case VarkaCondNodes.IsNull n -> n.child() instanceof Cond c
+          ? new VarkaCondNodes.IsNull(onIntLane(c, memo))
+          : new VarkaCondNodes.IsNull(onIntValue(n.child()));
       case InRanges r -> new InRanges(onIntValue(r.child()), r.bounds());
-      case VarkaVectorIR.And a ->
-          new VarkaVectorIR.And(onIntLane(a.left(), memo), onIntLane(a.right(), memo));
-      case VarkaVectorIR.Or o ->
-          new VarkaVectorIR.Or(onIntLane(o.left(), memo), onIntLane(o.right(), memo));
-      case VarkaVectorIR.Not n -> new VarkaVectorIR.Not(onIntLane(n.child(), memo));
-      case VarkaVectorIR.BoolColumn b -> new VarkaVectorIR.BoolColumn(b.ordinal(), LaneType.INT);
-      case VarkaVectorIR.CondConst c -> new VarkaVectorIR.CondConst(c.value(), LaneType.INT);
+      case VarkaCondNodes.And a ->
+          new VarkaCondNodes.And(onIntLane(a.left(), memo), onIntLane(a.right(), memo));
+      case VarkaCondNodes.Or o ->
+          new VarkaCondNodes.Or(onIntLane(o.left(), memo), onIntLane(o.right(), memo));
+      case VarkaCondNodes.Not n -> new VarkaCondNodes.Not(onIntLane(n.child(), memo));
+      case VarkaCondNodes.BoolColumn b -> new VarkaCondNodes.BoolColumn(b.ordinal(), LaneType.INT);
+      case VarkaCondNodes.CondConst c -> new VarkaCondNodes.CondConst(c.value(), LaneType.INT);
       // A mask compared with a mask, at the lane its operands lift to, as on the long lane.
-      case VarkaVectorIR.BoolCompare c ->
-          new VarkaVectorIR.BoolCompare(c.op(), onIntLane(c.left(), memo),
+      case VarkaCondNodes.BoolCompare c ->
+          new VarkaCondNodes.BoolCompare(c.op(), onIntLane(c.left(), memo),
               onIntLane(c.right(), memo));
-      case VarkaVectorIR.BoolNullSafeEq c ->
-          new VarkaVectorIR.BoolNullSafeEq(onIntLane(c.left(), memo), onIntLane(c.right(), memo));
-      case VarkaVectorIR.CondIf c -> new VarkaVectorIR.CondIf(
+      case VarkaCondNodes.BoolNullSafeEq c ->
+          new VarkaCondNodes.BoolNullSafeEq(onIntLane(c.left(), memo), onIntLane(c.right(), memo));
+      case VarkaCondNodes.CondIf c -> new VarkaCondNodes.CondIf(
           onIntLane(c.cond(), memo), onIntLane(c.thenCond(), memo), onIntLane(c.elseCond(), memo));
       // Never narrow, so the return above takes it; named so that the switch stays exhaustive.
-      case VarkaVectorIR.CrossLane c -> c;
+      case VarkaCondNodes.CrossLane c -> c;
     };
     memo.put(cond, lifted);
     return lifted;
@@ -521,7 +522,7 @@ final class VarkaConditionCompiler {
    * themselves where it is integral ({@link #onLongLane}, {@link #onIntLane}), a narrow one to the
    * int lane first, and each condition still off it read there: a lane-free one - its leaves
    * boolean columns and constants - relabelled, any other through a
-   * {@link VarkaVectorIR.CrossLane}. A condition crossed before is crossed again from its own
+   * {@link VarkaCondNodes.CrossLane}. A condition crossed before is crossed again from its own
    * lane, so a meeting that grows, as a filter's conjuncts do, never stacks crossings.
    * Conditions of the integral kind alone are not this rule's: they meet as before, so their
    * kernels' bytes stay as they were.
@@ -529,7 +530,7 @@ final class VarkaConditionCompiler {
   static Optional<List<Cond>> acrossKinds(List<Cond> in) {
     List<Cond> own = new ArrayList<>();
     for (Cond c : in) {
-      own.add(c instanceof VarkaVectorIR.CrossLane x ? x.child() : c);
+      own.add(c instanceof VarkaCondNodes.CrossLane x ? x.child() : c);
     }
     Set<LaneType> lanes = EnumSet.noneOf(LaneType.class);
     for (Cond c : own) {
@@ -557,7 +558,7 @@ final class VarkaConditionCompiler {
   /** {@code c} at {@code lane}: a lane-free condition relabelled, any other crossed. */
   private static Cond crossTo(Cond c, LaneType lane) {
     return VarkaIntegralCastCompiler.onLane(c, lane)
-        .orElseGet(() -> new VarkaVectorIR.CrossLane(c, lane));
+        .orElseGet(() -> new VarkaCondNodes.CrossLane(c, lane));
   }
 
   /**
@@ -626,7 +627,7 @@ final class VarkaConditionCompiler {
           int n = c.size() - 1;
           List<Cond> values = c.subList(0, n);
           List<Cond> tests = values.stream()
-              .map(v -> (Cond) new VarkaVectorIR.IsNotNull(v)).toList();
+              .map(v -> (Cond) new VarkaCondNodes.IsNotNull(v)).toList();
           return foldChoice(tests, values, c.get(n), c.get(0).laneType());
         });
   }
@@ -638,9 +639,9 @@ final class VarkaConditionCompiler {
   private static Cond foldChoice(
       List<Cond> tests, List<Cond> values, Cond otherwise, LaneType lane) {
     Cond acc = otherwise != null ? otherwise
-        : new VarkaVectorIR.CondConst(VarkaVectorIR.Truth.NULL, lane);
+        : new VarkaCondNodes.CondConst(VarkaVectorIR.Truth.NULL, lane);
     for (int i = tests.size() - 1; i >= 0; i--) {
-      acc = new VarkaVectorIR.CondIf(tests.get(i), values.get(i), acc);
+      acc = new VarkaCondNodes.CondIf(tests.get(i), values.get(i), acc);
     }
     return acc;
   }
@@ -677,43 +678,44 @@ final class VarkaConditionCompiler {
       case Compare c -> Optional.of(new Compare(c.op(), new VarkaConversionNodes.WidenLane(
           c.left()),
           new VarkaConversionNodes.WidenLane(c.right())));
-      case VarkaVectorIR.NullSafeEqual c -> Optional.of(new VarkaVectorIR.NullSafeEqual(
+      case VarkaCondNodes.NullSafeEqual c -> Optional.of(new VarkaCondNodes.NullSafeEqual(
           new VarkaConversionNodes.WidenLane(c.left()), new VarkaConversionNodes.WidenLane(
               c.right())));
       // Over a condition the test lifts with it; over a column it reads the column widened,
       // once: a test the int lift already widened (onIntLane) reads the column, not the
       // widening, so the kernel holds no int node for it (VARKA-619).
-      case VarkaVectorIR.IsNotNull n -> n.child() instanceof Cond c
-          ? onLongLane(c, memo).map(l -> (Cond) new VarkaVectorIR.IsNotNull(l))
-          : Optional.of(new VarkaVectorIR.IsNotNull(
+      case VarkaCondNodes.IsNotNull n -> n.child() instanceof Cond c
+          ? onLongLane(c, memo).map(l -> (Cond) new VarkaCondNodes.IsNotNull(l))
+          : Optional.of(new VarkaCondNodes.IsNotNull(
               new VarkaConversionNodes.WidenLane(VarkaVectorIR.unwidened(n.child()))));
-      case VarkaVectorIR.IsNull n -> n.child() instanceof Cond c
-          ? onLongLane(c, memo).map(l -> (Cond) new VarkaVectorIR.IsNull(l))
-          : Optional.of(new VarkaVectorIR.IsNull(
+      case VarkaCondNodes.IsNull n -> n.child() instanceof Cond c
+          ? onLongLane(c, memo).map(l -> (Cond) new VarkaCondNodes.IsNull(l))
+          : Optional.of(new VarkaCondNodes.IsNull(
               new VarkaConversionNodes.WidenLane(VarkaVectorIR.unwidened(n.child()))));
-      case VarkaVectorIR.And a -> onLongLane(a.left(), memo).flatMap(l ->
-          onLongLane(a.right(), memo).map(r -> (Cond) new VarkaVectorIR.And(l, r)));
-      case VarkaVectorIR.Or o -> onLongLane(o.left(), memo).flatMap(l ->
-          onLongLane(o.right(), memo).map(r -> (Cond) new VarkaVectorIR.Or(l, r)));
-      case VarkaVectorIR.Not n ->
-          onLongLane(n.child(), memo).map(c -> (Cond) new VarkaVectorIR.Not(c));
-      case VarkaVectorIR.BoolColumn b -> Optional.of(new VarkaVectorIR.BoolColumn(
+      case VarkaCondNodes.And a -> onLongLane(a.left(), memo).flatMap(l ->
+          onLongLane(a.right(), memo).map(r -> (Cond) new VarkaCondNodes.And(l, r)));
+      case VarkaCondNodes.Or o -> onLongLane(o.left(), memo).flatMap(l ->
+          onLongLane(o.right(), memo).map(r -> (Cond) new VarkaCondNodes.Or(l, r)));
+      case VarkaCondNodes.Not n ->
+          onLongLane(n.child(), memo).map(c -> (Cond) new VarkaCondNodes.Not(c));
+      case VarkaCondNodes.BoolColumn b -> Optional.of(new VarkaCondNodes.BoolColumn(
           b.ordinal(), LaneType.LONG));
-      case VarkaVectorIR.CondConst c -> Optional.of(new VarkaVectorIR.CondConst(
+      case VarkaCondNodes.CondConst c -> Optional.of(new VarkaCondNodes.CondConst(
           c.value(), LaneType.LONG));
-      case VarkaVectorIR.BoolCompare c -> onLongLane(c.left(), memo).flatMap(l ->
-          onLongLane(c.right(), memo).map(r -> (Cond) new VarkaVectorIR.BoolCompare(c.op(), l, r)));
-      case VarkaVectorIR.BoolNullSafeEq c -> onLongLane(c.left(), memo).flatMap(l ->
-          onLongLane(c.right(), memo).map(r -> (Cond) new VarkaVectorIR.BoolNullSafeEq(l, r)));
-      case VarkaVectorIR.CondIf c -> onLongLane(c.cond(), memo).flatMap(k ->
+      case VarkaCondNodes.BoolCompare c -> onLongLane(c.left(), memo).flatMap(l ->
+          onLongLane(c.right(), memo).map(r -> (Cond) new VarkaCondNodes.BoolCompare(c.op(), l,
+              r)));
+      case VarkaCondNodes.BoolNullSafeEq c -> onLongLane(c.left(), memo).flatMap(l ->
+          onLongLane(c.right(), memo).map(r -> (Cond) new VarkaCondNodes.BoolNullSafeEq(l, r)));
+      case VarkaCondNodes.CondIf c -> onLongLane(c.cond(), memo).flatMap(k ->
           onLongLane(c.thenCond(), memo).flatMap(t -> onLongLane(c.elseCond(), memo).map(
-              e -> (Cond) new VarkaVectorIR.CondIf(k, t, e))));
+              e -> (Cond) new VarkaCondNodes.CondIf(k, t, e))));
       case InRanges r -> Optional.empty();
       // A crossing onto a floating lane leaves at the check above, which reads its target lane;
       // one from a floating lane onto an integral one reaches here and crosses straight to the
       // long lane instead, or is its child where that is already long.
-      case VarkaVectorIR.CrossLane c -> Optional.of(c.child().laneType() == LaneType.LONG
-          ? c.child() : new VarkaVectorIR.CrossLane(c.child(), LaneType.LONG));
+      case VarkaCondNodes.CrossLane c -> Optional.of(c.child().laneType() == LaneType.LONG
+          ? c.child() : new VarkaCondNodes.CrossLane(c.child(), LaneType.LONG));
     };
     memo.put(cond, lifted);
     return lifted;
@@ -728,7 +730,7 @@ final class VarkaConditionCompiler {
    * logarithmic.
    */
   static Cond andFold(List<Cond> conds) {
-    return balancedFold(new ArrayList<>(conds), VarkaVectorIR.And::new);
+    return balancedFold(new ArrayList<>(conds), VarkaCondNodes.And::new);
   }
 
   /**
@@ -772,7 +774,7 @@ final class VarkaConditionCompiler {
       if (rest.isEmpty()) {
         return rest;
       }
-      return Optional.of(new IfElse(new VarkaVectorIR.IsNotNull(ref), ref, rest.get()));
+      return Optional.of(new IfElse(new VarkaCondNodes.IsNotNull(ref), ref, rest.get()));
     }
     // A narrow column promoted to the int lane, as type coercion does in `zeroifnull(y1)` =
     // `coalesce(CAST(y1 AS INT), 0)` (VARKA-329): the null test reads the column's own validity
@@ -790,7 +792,7 @@ final class VarkaConditionCompiler {
         return Optional.empty();
       }
       return Optional.of(new IfElse(
-          onIntLane(new VarkaVectorIR.IsNotNull(ref)), compiled.get(), otherwise));
+          onIntLane(new VarkaCondNodes.IsNotNull(ref)), compiled.get(), otherwise));
     }
     return sink.decline("coalesce operand before the last is not a bare column", head);
   }
@@ -818,7 +820,7 @@ final class VarkaConditionCompiler {
     }
     Cond equal = constantCompare(CompareOp.EQ, x.get(), floatingBits(x.get().laneType(),
         Double.NaN), literals, sink);
-    return Optional.of(new VarkaVectorIR.And(new VarkaVectorIR.IsNotNull(equal), equal));
+    return Optional.of(new VarkaCondNodes.And(new VarkaCondNodes.IsNotNull(equal), equal));
   }
 
   /** {@code nanvl(a, b)}: {@code b} where {@code a} is NaN, and {@code a} everywhere else. */
@@ -942,7 +944,7 @@ final class VarkaConditionCompiler {
       DeclineSink sink) {
     // Positive zero is the all-zero bit pattern at either width.
     return VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink).map(x ->
-        new VarkaVectorIR.Not(new Compare(CompareOp.EQ, x,
+        new VarkaCondNodes.Not(new Compare(CompareOp.EQ, x,
             VarkaNodeCompiler.bitsSlot(0L, x.laneType(), literals, sink))));
   }
 
@@ -970,9 +972,9 @@ final class VarkaConditionCompiler {
       case EqualNullSafe n -> () -> nullSafeEqual(n, inputs, literals, sink);
       // A BOOLEAN column or literal in condition position, and the choices over booleans.
       case BoundReference br when br.dataType().equals(DataTypes.BooleanType) ->
-          () -> Optional.of(new VarkaVectorIR.BoolColumn(inputs.intern(br.ordinal())));
+          () -> Optional.of(new VarkaCondNodes.BoolColumn(inputs.intern(br.ordinal())));
       case Literal l when l.dataType().equals(DataTypes.BooleanType) -> () -> Optional.of(
-          new VarkaVectorIR.CondConst(l.value() == null ? VarkaVectorIR.Truth.NULL
+          new VarkaCondNodes.CondConst(l.value() == null ? VarkaVectorIR.Truth.NULL
               : (Boolean) l.value() ? VarkaVectorIR.Truth.TRUE : VarkaVectorIR.Truth.FALSE));
       case If i when i.dataType().equals(DataTypes.BooleanType) -> () -> boolChoice(expr,
           List.of(i.predicate()), List.of(i.trueValue()), i.falseValue(), inputs, literals, sink);
@@ -1015,7 +1017,7 @@ final class VarkaConditionCompiler {
           return right;
         }
         return meetAll(expr, sink, List.of(left.get(), right.get()))
-            .map(both -> new VarkaVectorIR.And(both.get(0), both.get(1)));
+            .map(both -> new VarkaCondNodes.And(both.get(0), both.get(1)));
       };
       case Or or -> () -> {
         // A disjunction of ranges over one int or date column - the partition-key filter a BI
@@ -1038,10 +1040,11 @@ final class VarkaConditionCompiler {
           return right;
         }
         return meetAll(expr, sink, List.of(left.get(), right.get()))
-            .map(both -> new VarkaVectorIR.Or(both.get(0), both.get(1)));
+            .map(both -> new VarkaCondNodes.Or(both.get(0), both.get(1)));
       };
       case Not not ->
-          () -> compileCond(not.child(), inputs, literals, sink).map(v -> new VarkaVectorIR.Not(v));
+          () -> compileCond(not.child(), inputs, literals, sink).map(v -> new VarkaCondNodes.Not(
+              v));
       // The validity predicates: IS NOT NULL is the IR's first total condition
       // (never unknown), and IS NULL of a predicate is its unknownness, one node over the
       // condition itself so that the derived null test costs one level of an operation path.
@@ -1049,11 +1052,11 @@ final class VarkaConditionCompiler {
       case IsNull n -> () -> {
         if (n.child().dataType().equals(DataTypes.BooleanType)) {
           return compileCond(n.child(), inputs, literals, sink)
-              .map(v -> new VarkaVectorIR.IsNull(v));
+              .map(v -> new VarkaCondNodes.IsNull(v));
         }
         // A value's null test: its validity-derived condition inverted, which is total.
         return compileValidity(n.child(), expr, inputs, literals, sink)
-            .map(v -> new VarkaVectorIR.Not(v));
+            .map(v -> new VarkaCondNodes.Not(v));
       };
       default -> null;
     };
@@ -1335,7 +1338,7 @@ final class VarkaConditionCompiler {
 
   /** Pairwise-reduces conditions into a balanced OR tree; the base of the cap arithmetic. */
   private static Cond balancedOr(List<Cond> level) {
-    return balancedFold(level, VarkaVectorIR.Or::new);
+    return balancedFold(level, VarkaCondNodes.Or::new);
   }
 
   /**
@@ -1385,7 +1388,7 @@ final class VarkaConditionCompiler {
     // A predicate's validity is whether it is known, true or false: `(a < b) IS NULL` is the
     // unknown partition of `a < b`, read off the masks the condition computes (VARKA-334).
     if (child.dataType().equals(DataTypes.BooleanType)) {
-      return compileCond(child, inputs, literals, sink).map(VarkaVectorIR.IsNotNull::new);
+      return compileCond(child, inputs, literals, sink).map(VarkaCondNodes.IsNotNull::new);
     }
     // A decimal value's null test reads its leaves' words, over the decimal leaf (VARKA-347,
     // VARKA-348).
@@ -1402,7 +1405,7 @@ final class VarkaConditionCompiler {
       return Optional.empty();
     }
     if (compiled.get() instanceof ColumnRef ref) {
-      return Optional.of(new VarkaVectorIR.IsNotNull(ref));
+      return Optional.of(new VarkaCondNodes.IsNotNull(ref));
     }
     return sink.decline("validity predicate over a non-column operand", whole);
   }
@@ -1599,7 +1602,7 @@ final class VarkaConditionCompiler {
     if (cmp.left().dataType().equals(DataTypes.BooleanType)) {
       return compileConds(List.of(cmp.left(), cmp.right()), inputs, literals, sink)
           .flatMap(both -> meetAll(cmp, sink, both))
-          .map(both -> new VarkaVectorIR.BoolCompare(op, both.get(0), both.get(1)));
+          .map(both -> new VarkaCondNodes.BoolCompare(op, both.get(0), both.get(1)));
     }
     // Two decimals compare as their unscaled values at the common scale coercion gave them,
     // longs within 18 digits (VARKA-347, VARKA-348) and two words each above (VARKA-359), read by
@@ -1707,7 +1710,7 @@ final class VarkaConditionCompiler {
     };
     if (nan) {
       return switch (op) {
-        case EQ, GE -> new VarkaVectorIR.Not(notNaN(x, literals, sink));
+        case EQ, GE -> new VarkaCondNodes.Not(notNaN(x, literals, sink));
         case LT -> notNaN(x, literals, sink);
         case LE, GT -> new Compare(op, x, VarkaNodeCompiler.bitsSlot(bits, lane, literals, sink));
         case ULT, ULE, UGT, UGE, IEEE_EQ, IEEE_LT, IEEE_LE ->
@@ -1719,8 +1722,8 @@ final class VarkaConditionCompiler {
       case EQ -> new Compare(CompareOp.IEEE_EQ, x, c);
       case LT -> new Compare(CompareOp.IEEE_LT, x, c);
       case LE -> new Compare(CompareOp.IEEE_LE, x, c);
-      case GT -> new VarkaVectorIR.Not(new Compare(CompareOp.IEEE_LE, x, c));
-      case GE -> new VarkaVectorIR.Not(new Compare(CompareOp.IEEE_LT, x, c));
+      case GT -> new VarkaCondNodes.Not(new Compare(CompareOp.IEEE_LE, x, c));
+      case GE -> new VarkaCondNodes.Not(new Compare(CompareOp.IEEE_LT, x, c));
       case ULT, ULE, UGT, UGE, IEEE_EQ, IEEE_LT, IEEE_LE ->
           throw VarkaErrors.illegalArgument("no SQL comparison is " + op);
     };
@@ -1744,7 +1747,7 @@ final class VarkaConditionCompiler {
 
   /**
    * {@code left <=> right}: never null, true where both operands are null or both are equal.
-   * Over value operands it is {@link VarkaVectorIR.NullSafeEqual}. A predicate against a boolean
+   * Over value operands it is {@link VarkaCondNodes.NullSafeEqual}. A predicate against a boolean
    * literal, which is how {@code p IS [NOT] TRUE|FALSE} parses and what the optimizer makes of
    * {@code IF(p, true, false)}, is composed from the nodes that exist: {@code p <=> true} is known
    * true exactly where {@code p} is, and known false everywhere else, which is {@code p AND p IS
@@ -1767,7 +1770,7 @@ final class VarkaConditionCompiler {
         // Two predicates (or two literals the optimizer left): a node of its own, total.
         return compileConds(List.of(n.left(), n.right()), inputs, literals, sink)
             .flatMap(both -> meetAll(n, sink, both))
-            .map(both -> new VarkaVectorIR.BoolNullSafeEq(both.get(0), both.get(1)));
+            .map(both -> new VarkaCondNodes.BoolNullSafeEq(both.get(0), both.get(1)));
       }
       Expression predicate = right.isPresent() ? n.left() : n.right();
       boolean expected = right.isPresent() ? right.get() : left.get();
@@ -1775,8 +1778,8 @@ final class VarkaConditionCompiler {
       if (p.isEmpty()) {
         return p;
       }
-      Cond known = expected ? p.get() : new VarkaVectorIR.Not(p.get());
-      return Optional.of(new VarkaVectorIR.And(known, new VarkaVectorIR.IsNotNull(known)));
+      Cond known = expected ? p.get() : new VarkaCondNodes.Not(p.get());
+      return Optional.of(new VarkaCondNodes.And(known, new VarkaCondNodes.IsNotNull(known)));
     }
     // Two decimals at their common scale, as compare takes them (VARKA-347, VARKA-348,
     // VARKA-359).
@@ -1796,7 +1799,7 @@ final class VarkaConditionCompiler {
     if (!sameLane(n, sink, left.get(), right.get())) {
       return Optional.empty();
     }
-    return Optional.of(new VarkaVectorIR.NullSafeEqual(left.get(), right.get()));
+    return Optional.of(new VarkaCondNodes.NullSafeEqual(left.get(), right.get()));
   }
 
   private static boolean isNullLiteral(Expression e) {

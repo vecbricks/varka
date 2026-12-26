@@ -20,6 +20,8 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka
 import org.apache.spark.sql.catalyst.expressions.{EqualNullSafe, Literal}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
   Greatest, IfElse, Least}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
+  And, Compare, Not, NullSafeEqual, Or}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{

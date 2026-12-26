@@ -79,21 +79,7 @@ public final class VarkaNodePropsSuite {
    * {@code Varka<Family>Nodes} file. {@code dev/varka_move_nodes.py} rewrites the list as it
    * moves them; it only shrinks.
    */
-  private static final List<String> STILL_IN_THE_IR = List.of(
-      "And",
-      "BoolColumn",
-      "BoolCompare",
-      "BoolNullSafeEq",
-      "Compare",
-      "CondConst",
-      "CondIf",
-      "CrossLane",
-      "InRanges",
-      "IsNotNull",
-      "IsNull",
-      "Not",
-      "NullSafeEqual",
-      "Or");
+  private static final List<String> STILL_IN_THE_IR = List.of();
 
   /**
    * The roots of {@code shapes} drawn shapes, the grammars taken in turn, each seeded from the

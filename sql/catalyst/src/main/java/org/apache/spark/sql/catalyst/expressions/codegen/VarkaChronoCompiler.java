@@ -37,6 +37,7 @@ import org.apache.spark.sql.catalyst.expressions.DateFromUnixDate;
 import org.apache.spark.sql.catalyst.expressions.DateSub;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes;
@@ -1045,13 +1046,13 @@ final class VarkaChronoCompiler {
           VarkaChronoNodes.Month _, VarkaChronoNodes.DayOfMonth _, VarkaChronoNodes.Quarter _,
           VarkaChronoNodes.DayOfYear _, VarkaChronoNodes.TruncDateDynamic _,
               VarkaChronoNodes.WeekOfYear _,
-          VarkaChronoNodes.MakeDate _, VarkaVectorIR.Compare _, VarkaVectorIR.NullSafeEqual _,
-          VarkaVectorIR.BoolColumn _, VarkaVectorIR.CondConst _, VarkaVectorIR.BoolCompare _,
-          VarkaVectorIR.CondIf _, VarkaVectorIR.BoolNullSafeEq _, VarkaVectorIR.And _,
-          VarkaVectorIR.Or _, VarkaVectorIR.Not _, VarkaVectorIR.IsNotNull _,
-          VarkaVectorIR.IsNull _,
-          VarkaVectorIR.CrossLane _, VarkaLeafNodes.NullValue _,
-          VarkaVectorIR.InRanges _, VarkaIntNodes.IntArith _, IntNeg _,
+          VarkaChronoNodes.MakeDate _, VarkaCondNodes.Compare _, VarkaCondNodes.NullSafeEqual _,
+          VarkaCondNodes.BoolColumn _, VarkaCondNodes.CondConst _, VarkaCondNodes.BoolCompare _,
+          VarkaCondNodes.CondIf _, VarkaCondNodes.BoolNullSafeEq _, VarkaCondNodes.And _,
+          VarkaCondNodes.Or _, VarkaCondNodes.Not _, VarkaCondNodes.IsNotNull _,
+          VarkaCondNodes.IsNull _,
+          VarkaCondNodes.CrossLane _, VarkaLeafNodes.NullValue _,
+          VarkaCondNodes.InRanges _, VarkaIntNodes.IntArith _, IntNeg _,
               VarkaDivisionNodes.ConstDivide _,
           VarkaDivisionNodes.BoundedDivide _, VarkaIntNodes.BitOp _, VarkaIntNodes.BitCount _,
           VarkaMathNodes.MathUnary _, VarkaMathNodes.Fma _, VarkaDivisionNodes.FloatRemainder _,

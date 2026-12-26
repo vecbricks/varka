@@ -739,8 +739,8 @@ public final class VarkaKernelPlan {
    * its own. Both null tests take this form over a column and read its word alone.
    */
   private static boolean readsColumnWord(VarkaVectorIR n) {
-    VarkaVectorIR child = n instanceof VarkaVectorIR.IsNotNull known ? known.child()
-        : ((VarkaVectorIR.IsNull) n).child();
+    VarkaVectorIR child = n instanceof VarkaCondNodes.IsNotNull known ? known.child()
+        : ((VarkaCondNodes.IsNull) n).child();
     return VarkaVectorIR.unwidened(child) instanceof VarkaLeafNodes.ColumnRef;
   }
 
@@ -779,12 +779,12 @@ public final class VarkaKernelPlan {
       if (node.laneType().isNarrow() && !(node instanceof VarkaLeafNodes.ColumnRef)) {
         return false;
       }
-      if (node instanceof VarkaVectorIR.IsNotNull n
+      if (node instanceof VarkaCondNodes.IsNotNull n
           && VarkaVectorIR.lanesIn(n).stream().anyMatch(LaneType::isNarrow)
           && !readsColumnWord(n)) {
         return false;
       }
-      if (node instanceof VarkaVectorIR.IsNull n
+      if (node instanceof VarkaCondNodes.IsNull n
           && VarkaVectorIR.lanesIn(n).stream().anyMatch(LaneType::isNarrow)
           && !readsColumnWord(n)) {
         return false;
@@ -969,18 +969,18 @@ public final class VarkaKernelPlan {
             case BYTE, SHORT -> LongNarrowRole.NARROWING_AT_ROOT;
             case FLOAT, DOUBLE -> LongNarrowRole.NONE;
           };
-      case VarkaVectorIR.Compare c -> LongNarrowRole.COND;
-      case VarkaVectorIR.NullSafeEqual e -> LongNarrowRole.COND;
-      case VarkaVectorIR.And a -> LongNarrowRole.COND;
-      case VarkaVectorIR.Or o -> LongNarrowRole.COND;
-      case VarkaVectorIR.Not n -> LongNarrowRole.COND;
-      case VarkaVectorIR.CrossLane c -> LongNarrowRole.COND;
+      case VarkaCondNodes.Compare c -> LongNarrowRole.COND;
+      case VarkaCondNodes.NullSafeEqual e -> LongNarrowRole.COND;
+      case VarkaCondNodes.And a -> LongNarrowRole.COND;
+      case VarkaCondNodes.Or o -> LongNarrowRole.COND;
+      case VarkaCondNodes.Not n -> LongNarrowRole.COND;
+      case VarkaCondNodes.CrossLane c -> LongNarrowRole.COND;
       case VarkaChoiceNodes.BoolOutput b -> LongNarrowRole.OUTPUT;
       // Every other node, each named so that a new one is a compile error until it is placed.
-      case VarkaVectorIR.IsNotNull _, VarkaVectorIR.IsNull _, VarkaVectorIR.InRanges _,
-          VarkaVectorIR.BoolColumn _,
-          VarkaVectorIR.CondConst _, VarkaVectorIR.BoolCompare _, VarkaVectorIR.CondIf _,
-          VarkaVectorIR.BoolNullSafeEq _, VarkaVectorIR.Chrono _, VarkaLeafNodes.DecimalColumn _,
+      case VarkaCondNodes.IsNotNull _, VarkaCondNodes.IsNull _, VarkaCondNodes.InRanges _,
+          VarkaCondNodes.BoolColumn _,
+          VarkaCondNodes.CondConst _, VarkaCondNodes.BoolCompare _, VarkaCondNodes.CondIf _,
+          VarkaCondNodes.BoolNullSafeEq _, VarkaVectorIR.Chrono _, VarkaLeafNodes.DecimalColumn _,
           VarkaLeafNodes.DecimalWord _, VarkaLeafNodes.DecimalPair _,
           VarkaLeafNodes.LiteralSlot _, VarkaDateNodes.GuardedDay _,
               VarkaConversionNodes.GuardedRange _,

@@ -182,7 +182,7 @@ public final class VarkaAssemblyProbe {
       case "emittedCompare" -> emittedProjection(
           "emittedCompare",
           List.of(new VarkaChoiceNodes.IfElse(
-              new VarkaVectorIR.Compare(
+              new VarkaCondNodes.Compare(
                   VarkaVectorIR.CompareOp.GT, COLUMN_0, new VarkaLeafNodes.LiteralSlot(0)),
               COLUMN_0,
               new VarkaLeafNodes.LiteralSlot(0))),

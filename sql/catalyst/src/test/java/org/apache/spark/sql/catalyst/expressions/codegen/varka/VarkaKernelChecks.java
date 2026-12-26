@@ -37,12 +37,12 @@ import java.util.function.IntSupplier;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalWord;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 
 /**
@@ -555,7 +555,8 @@ public final class VarkaKernelChecks {
    * other conversion is the mixed lane's.
    */
   private static boolean joinsBothLanes(VarkaVectorIR node) {
-    return node instanceof VarkaConversionNodes.WidenLane || node instanceof VarkaVectorIR.CrossLane
+    return node instanceof VarkaConversionNodes.WidenLane
+        || node instanceof VarkaCondNodes.CrossLane
         || node instanceof VarkaConversionNodes.ConvertLane c
             && !(c.child().laneType().bits() == Long.SIZE && c.target().bits() == Long.SIZE);
   }

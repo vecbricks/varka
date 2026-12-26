@@ -21,6 +21,7 @@ import scala.jdk.CollectionConverters._
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{Greatest, IfElse}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{AddMonths, LastDay}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{Compare, InRanges}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.AddDays
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar.{drawShape,

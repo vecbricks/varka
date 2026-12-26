@@ -49,17 +49,17 @@ import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaConjunctSpec;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CondIf;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.InRanges;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondIf;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InRanges;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.types.DataType;
@@ -330,7 +330,7 @@ public final class VarkaVectorIRSharingSuite {
     var third = new ColumnRef(2, LaneType.LONG);
     java.util.function.Supplier<VarkaVectorIR> chain = () -> new WidenLane(
         new WidenLane(new WidenLane(column, LaneType.SHORT), LaneType.INT), LaneType.LONG);
-    VarkaVectorIR entryA = new VarkaVectorIR.Or(new IsNotNull(chain.get()),
+    VarkaVectorIR entryA = new VarkaCondNodes.Or(new IsNotNull(chain.get()),
         new Compare(CompareOp.LT, other, third));
     VarkaVectorIR entryB = new Compare(CompareOp.LT, chain.get(), other);
     var options = VarkaEmitOptions.DEFAULTS;
@@ -387,7 +387,7 @@ public final class VarkaVectorIRSharingSuite {
   /** The narrow widening, byte to short, under {@code root}'s first null test or compare. */
   private static VarkaVectorIR narrowWidening(VarkaVectorIR root) {
     VarkaVectorIR v = switch (root) {
-      case VarkaVectorIR.Or o -> ((IsNotNull) o.left()).child();
+      case VarkaCondNodes.Or o -> ((IsNotNull) o.left()).child();
       case Compare c -> c.left();
       default -> throw new IllegalArgumentException(root.toString());
     };

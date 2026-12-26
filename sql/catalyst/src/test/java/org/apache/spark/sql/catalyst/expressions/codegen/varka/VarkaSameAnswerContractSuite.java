@@ -57,6 +57,8 @@ import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.UnsafeRow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
@@ -67,12 +69,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.Ma
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToIntegral;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSameAnswer.Level;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundMode;
 import org.apache.spark.sql.internal.SQLConf;
@@ -183,7 +183,7 @@ public final class VarkaSameAnswerContractSuite {
     var t = new ArrayList<Pair>();
     VarkaVectorIR sum = arith(IntOp.ADD, X_IR, X2_IR);
     VarkaVectorIR fsum = arith(IntOp.ADD, F_IR, F2_IR);
-    VarkaVectorIR.Cond isNullX = new Not(new VarkaVectorIR.IsNotNull(X_IR));
+    VarkaVectorIR.Cond isNullX = new Not(new VarkaCondNodes.IsNotNull(X_IR));
     // Open: an add or a multiply over two NaNs of different bits, which a tier may answer with
     // either operand's payload.
     t.add(otherNaN("x + x2", add(x, x2), sum, true));
@@ -202,21 +202,21 @@ public final class VarkaSameAnswerContractSuite {
         new IntNeg(Overflow.WRAP, arith(IntOp.ADD, X_IR, X2_IR), false), true));
     t.add(otherNaN("IF(x IS NOT NULL, x + x2, 0.0)",
         new If(new IsNotNull(x), add(x, x2), Literal.create(0.0d, DataTypes.DoubleType)),
-        new IfElse(new VarkaVectorIR.IsNotNull(X_IR), arith(IntOp.ADD, X_IR, X2_IR), X3_IR),
+        new IfElse(new VarkaCondNodes.IsNotNull(X_IR), arith(IntOp.ADD, X_IR, X2_IR), X3_IR),
         true));
     // A pick passes on the open NaN of the child its condition takes.
     t.add(otherNaN("IF(x IS NULL, x3, x + x2)", new If(new IsNull(x), x3, add(x, x2)),
         new IfElse(isNullX, X3_IR, sum), true));
     t.add(otherNaN("coalesce(n, x + x2), n null", new Coalesce(seq(n, add(x, x2))),
-        new IfElse(new VarkaVectorIR.IsNotNull(N_IR), N_IR, sum), true));
+        new IfElse(new VarkaCondNodes.IsNotNull(N_IR), N_IR, sum), true));
     t.add(otherNaN("coalesce(x + n, x + x2), over an arithmetic with one null operand",
         new Coalesce(seq(add(x, n), add(x, x2))), new IfElse(
-            new VarkaVectorIR.IsNotNull(arith(IntOp.ADD, X_IR, N_IR)),
+            new VarkaCondNodes.IsNotNull(arith(IntOp.ADD, X_IR, N_IR)),
             arith(IntOp.ADD, X_IR, N_IR), sum), true));
     t.add(otherNaN("CAST(IF(f IS NULL, f, f + f2) AS DOUBLE), a conversion of an open NaN",
         new Cast(new If(new IsNull(f), f, add(f, f2)), DataTypes.DoubleType, scala.Option.empty(),
             EvalMode.LEGACY()),
-        new ConvertLane(new IfElse(new Not(new VarkaVectorIR.IsNotNull(F_IR)), F_IR, fsum),
+        new ConvertLane(new IfElse(new Not(new VarkaCondNodes.IsNotNull(F_IR)), F_IR, fsum),
             LaneType.DOUBLE), true));
     // Fixed: rint answers the canonical NaN for every NaN (SPARK-61175), whatever its operand's
     // bits, an open sum's among them.
@@ -242,21 +242,21 @@ public final class VarkaSameAnswerContractSuite {
         false));
     t.add(otherNaN("abs(x)", new Abs(x, false), new IntNeg(Overflow.WRAP, X_IR, true), false));
     t.add(otherNaN("coalesce(x, x2)", new Coalesce(seq(x, x2)),
-        new IfElse(new VarkaVectorIR.IsNotNull(X_IR), X_IR, X2_IR), false));
+        new IfElse(new VarkaCondNodes.IsNotNull(X_IR), X_IR, X2_IR), false));
     t.add(otherNaN("greatest(x, x2)", new Greatest(seq(x, x2)),
         new VarkaChoiceNodes.Greatest(X_IR, X2_IR), false));
     t.add(otherNaN("nanvl(x, x2)", new NaNvl(x, x2), null, false));
     t.add(otherNaN("IF(x IS NOT NULL, x, x2)", new If(new IsNotNull(x), x, x2),
-        new IfElse(new VarkaVectorIR.IsNotNull(X_IR), X_IR, X2_IR), false));
+        new IfElse(new VarkaCondNodes.IsNotNull(X_IR), X_IR, X2_IR), false));
     t.add(otherNaN("coalesce(x3, x + x2), returning x3 beside an open sum",
         new Coalesce(seq(x3, add(x, x2))),
-        new IfElse(new VarkaVectorIR.IsNotNull(X3_IR), X3_IR, arith(IntOp.ADD, X_IR, X2_IR)),
+        new IfElse(new VarkaCondNodes.IsNotNull(X3_IR), X3_IR, arith(IntOp.ADD, X_IR, X2_IR)),
         false));
     t.add(otherNaN("CASE WHEN x IS NOT NULL THEN x3 ELSE x + x2 END",
         new CaseWhen(CollectionConverters.asScala(List.of(
             new Tuple2<Expression, Expression>(new IsNotNull(x), x3))).toSeq(),
             scala.Option.apply(add(x, x2))),
-        new IfElse(new VarkaVectorIR.IsNotNull(X_IR), X3_IR, arith(IntOp.ADD, X_IR, X2_IR)),
+        new IfElse(new VarkaCondNodes.IsNotNull(X_IR), X3_IR, arith(IntOp.ADD, X_IR, X2_IR)),
         false));
     t.add(otherNaN("greatest(f, f2)", new Greatest(seq(f, f2)),
         new VarkaChoiceNodes.Greatest(F_IR, F2_IR), false));
@@ -269,7 +269,7 @@ public final class VarkaSameAnswerContractSuite {
             scala.Option.apply(x3)),
         new IfElse(isNullX, sum, X3_IR), false));
     t.add(otherNaN("IF(f IS NULL, f + f2, f)", new If(new IsNull(f), add(f, f2), f),
-        new IfElse(new Not(new VarkaVectorIR.IsNotNull(F_IR)), fsum, F_IR), false));
+        new IfElse(new Not(new VarkaCondNodes.IsNotNull(F_IR)), fsum, F_IR), false));
     t.add(otherNaN("greatest(x3, x + x2)", new Greatest(seq(x3, add(x, x2))),
         new VarkaChoiceNodes.Greatest(X3_IR, sum), false));
     t.add(otherNaN("least(x3, x + x2)", new Least(seq(x3, add(x, x2))),
@@ -391,7 +391,7 @@ public final class VarkaSameAnswerContractSuite {
     // evaluated it returned x's payload, and excuse the pick; planting that value for the sum
     // shows the rule reads the condition instead.
     VarkaVectorIR sum = arith(IntOp.ADD, X_IR, X2_IR);
-    VarkaVectorIR pick = new IfElse(new VarkaVectorIR.IsNotNull(X_IR), X_IR, sum);
+    VarkaVectorIR pick = new IfElse(new VarkaCondNodes.IsNotNull(X_IR), X_IR, sum);
     VarkaSameAnswer.IrRow planted = new VarkaSameAnswer.IrRow() {
       @Override public OptionalLong value(VarkaVectorIR node) {
         return node.equals(sum) ? OptionalLong.of(X) : reference().value(node);
