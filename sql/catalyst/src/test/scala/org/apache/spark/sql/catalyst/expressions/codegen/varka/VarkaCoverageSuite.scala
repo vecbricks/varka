@@ -185,7 +185,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   private val decimalSet = Seq("0.42", "50000000.00", "-50000000.00") ++
     (1 to 8).map(k => s"$k.0$k")
 
-  private lazy val columns: Seq[Attribute] = Seq(d, d2, i, ymm, ymy, ym, l, l2, t, t2, dt, dt2,
+  private val columns: Seq[Attribute] = Seq(d, d2, i, ymm, ymy, ym, l, l2, t, t2, dt, dt2,
     b, b2,
     y1, y2, s1, s2, ntz, ntz2, x, x2, f, f2, d9, d9b, d18, d18b,
     d9s4, d16s9, d8, d19, d20, d38, d38b, d3810, CutColumns.d19s8, CutColumns.d19s8b,

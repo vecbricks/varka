@@ -19,9 +19,9 @@ interval's end field:
 | `d - dt`, the same type | `DateAdd(d, negate(ExtractANSIIntervalDays(dt)))` | `DATE` |
 | `d +- dt`, a wider day-time type | `TimestampAddInterval(Cast(d, TIMESTAMP), dt)` | a timestamp |
 
-The last row is not this task's: the date is cast to `TIMESTAMP`, which is
-`spark.sql.timestampType`, and under the default that is the zoned type, whose arithmetic is not
-lane arithmetic (`m10/SCOPE.md` item 31).
+The last row is not this task's: `dateToTimestamp` casts the date to the zoned `TimestampType`
+by name, whatever `spark.sql.timestampType` says, and that type's arithmetic is not lane
+arithmetic (`m10/SCOPE.md` item 31).
 
 - **Microseconds to days**: `IntervalUtils.getDays` is `(int) (micros / MICROS_PER_DAY)`, Java's
   division toward zero. The magnitude is at most 106,751,991, so the narrowing is exact. The
@@ -34,12 +34,14 @@ lane arithmetic (`m10/SCOPE.md` item 31).
 
 - `d - dt` fuses: its day count is `UnaryMinus(ExtractANSIIntervalDays(dt))`, which
   `compileOffset`'s arithmetic arm lowers to `IntNeg` over the interval family's
-  `NarrowLane(quotient)`, and `IntNeg` fills `DAY_OFFSET`. No test or coverage row pinned it.
+  `NarrowLane(quotient)`, and `IntNeg` fills `DAY_OFFSET`. `VarkaDayTimeArithmeticSuite` pinned
+  it, and pinned `d + dt` as declined; no coverage row named either.
 - `d + dt` declines, "day interval is not an int column cast to days": the count is a bare
   `NarrowLane`, which fills `DAY_OFFSET` only over a `bigint` column.
 
-**Vechrono** (the reference for datetime kernels, `origin/main`): its `main` sources follow
-`java.time`'s seconds and nanoseconds and have no day count from interval microseconds, so
+**Vechrono** (the reference for datetime kernels, `origin/main`): its long divisions are
+`java.time`'s floor forms, such as `SplitNanos`, which splits nanoseconds into seconds by
+`floorDiv`. `getDays` divides toward zero, and nothing there counts an interval's days, so
 nothing was taken. The division is VARKA-103's `truncDivLong`, proved in `long_divide.smt2`.
 
 ## 3. The design
@@ -78,10 +80,16 @@ No node's lowering changes. No emitter count is pinned for the new tree.
 |---|---|
 | `VarkaChronoCompiler.java` | the arm |
 | `VarkaStoredDayIntervalSuite.java` | new: trees and answers |
-| `VarkaExpressionCompilerSuite.scala` | the two assertions that a stored column declines |
+| `VarkaExpressionCompilerSuite.scala` | the two assertions that a stored column declines, removed |
+| `VarkaDayTimeArithmeticSuite.scala`, `VarkaDifferentialHarnessSuite.java` | the two end-to-end cases that expected the row engine |
+| `m9/census_curated.txt` | the `extract_dt_days` note |
 | `VarkaCoverageSuite.scala` | the column `dtd` (`INTERVAL DAY`), the row `d + dtd`, a note |
 | `VarkaCoverageDifferentialSuite.scala`, `VarkaSparkFuzz.scala` | derive `dtd` from `dt` |
 | `docs/sql-varka.md` | the prose that said a stored column declines |
+
+No `VarkaAnsiForm` entry and no `matrix/skips.tsv` line was added: under every position of the
+ANSI form the shape compiles (probed), and a configuration that cannot run it is the matrix's to
+find.
 
 `coverage.json` had no `INTERVAL DAY` column (`dt` is `DAY TO SECOND`, whose sum with a date is a
 timestamp), so the coverage row needs `dtd`. It is the last column, so no ordinal moves.
@@ -91,10 +99,12 @@ timestamp), so the coverage row needs `dtd`. It is the last column, so no ordina
 `VarkaStoredDayIntervalSuite`, in its own JVM:
 
 - `trees`: `d + dt` and `dt + d` in both modes are the checked difference over `IntNeg`; `d - dt`
-  keeps its sum over `IntNeg`; `try_add` declines.
+  keeps its sum over `IntNeg`; `try_add` declines; over a `DAY TO SECOND` column `DateAdd` of
+  its days fuses and `DateSub` does not.
 - `answersAsSpark`: raw microseconds, which no `INTERVAL DAY` literal writes, at `MIN`, `MAX`,
   `+-DAY`, `+-(DAY - 1)`, `+-1` and 0, with a null on either side and both, at the default lane
-  count and 2, against Spark's `eval`; `year` and `dayofweek` of the moved day.
+  count and 2, against Spark's `eval`; `year` and `dayofweek` of the moved day, and `year` of a
+  day past the calendar range declining.
 - `pastInt`: each INT end, one inside and one past, for `+` and `-`.
 
 The coverage row carries the fusion, the domain (`VarkaCoverageHarnessSuite`) and the

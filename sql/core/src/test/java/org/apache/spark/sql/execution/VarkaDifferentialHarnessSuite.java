@@ -536,12 +536,12 @@ public final class VarkaDifferentialHarnessSuite {
         + "side independently when read as a month count, and the guard stays silent",
         NULLABLE_OFFSET, List.of(shape("add_months(d, off) AS a", SERVED))));
     out.add(new Case("date +- CAST(i AS INTERVAL DAY) matches the row engine on the projection "
-        + "and filter paths, and a stored interval column stays residual", List.of(
+        + "and filter paths, and so does a date plus or minus a stored interval column", List.of(
             part(NULLABLE_OFFSET,
                 shape("d + CAST(off AS INTERVAL DAY) AS a, d - CAST(off AS INTERVAL DAY) AS b",
                     RUNS),
                 where("d + CAST(off AS INTERVAL DAY) > DATE'2024-01-01'", WHOLE)),
-            part(INTERVAL_COLUMN, shape("d + iv AS a", NOT_FUSED)))));
+            part(INTERVAL_COLUMN, shape("d + iv AS a, d - iv AS b", RUNS)))));
     // Spark's CAST(i AS INTERVAL DAY) throws past INTERVAL_DAY_LIMIT_DAYS in every mode; the
     // batch holding that row is not the kernel's to answer.
     out.add(new Case("an offset past the cast's limit raises the row engine's error through "

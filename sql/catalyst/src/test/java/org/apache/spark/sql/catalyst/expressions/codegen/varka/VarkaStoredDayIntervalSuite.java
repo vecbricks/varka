@@ -34,7 +34,10 @@ import scala.Option;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.DateAdd;
+import org.apache.spark.sql.catalyst.expressions.DateSub;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.LongBatch;
@@ -118,6 +121,18 @@ public final class VarkaStoredDayIntervalSuite {
           && a.right() instanceof IntNeg, "d - iv compiles to " + minus);
     }
     assertTrue(compile(resolve("try_add(d, iv)", true)).isEmpty(), "try_add fused");
+    // `date_add(d, extract(DAY FROM dt))` as the optimizer hands it over, `Extract` replaced, is
+    // the same expression over a column of any day-time end field; `date_sub` of it declines.
+    Attribute wide = VarkaSqlResolve.column("dt", new DayTimeIntervalType(
+        DayTimeIntervalType.DAY(), DayTimeIntervalType.SECOND()));
+    Expression days = new ExtractANSIIntervalDays(wide);
+    var withWide = CollectionConverters.asScala(List.of(d, wide)).toSeq();
+    for (Expression shift : List.of(new DateAdd(d, days, false), new DateSub(d, days, false))) {
+      boolean fused = VarkaExpressionCompiler.compile(
+          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(shift, "c"))).toSeq(),
+          withWide, VarkaMatrixRuns.BASE).isPresent();
+      assertEquals(shift instanceof DateAdd, fused, shift.sql());
+    }
   }
 
   @Test
@@ -149,6 +164,8 @@ public final class VarkaStoredDayIntervalSuite {
     for (String sql : List.of("year(d + iv)", "dayofweek(d + iv)")) {
       assertTrue(answers(resolve(sql, true), 0, near), sql + " declined");
     }
+    assertFalse(answers(resolve("year(d + iv)", true), 0,
+        List.of(new long[] {0, 100_000_000 * DAY})), "a day past the calendar range answered");
   }
 
   @Test
