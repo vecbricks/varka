@@ -1,0 +1,12 @@
+benchmark:   org.apache.spark.sql.execution.benchmark.VarkaSyncProbeBenchmark
+run:         https://github.com/MaxGekk/spark/actions/runs/51760785862
+commit:      1fc58e2826b
+date:        2026-12-25T09:17:06Z
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1024-azure
+cpu:         INTEL(R) XEON(R) PLATINUM 8573C
+power:       governor=schedutil epp=n/a profile=n/a
+pinned to:   taskset -c 0,1,2,3
+load at start: 0.73
+canary:      OFF
+wide run:    SPARK_GENERATE_BENCHMARK_FILES=1 taskset -c 0,1,2,3 build/sbt sql/Test/runMain org.apache.spark.sql.execution.benchmark.VarkaSyncProbeBenchmark
