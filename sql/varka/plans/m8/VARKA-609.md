@@ -234,8 +234,7 @@ What this plan did not list:
   rows that break the guard or overflow inside and outside the arm, answered as Spark on each of
   108 runs. The false-`AND` entries stay, with the guard as their reason: without them the
   harness reports each as 0 answered, 1 declined, 0 residual. At two long lanes the three rows
-  decline at compile, in the `CASE` arm too, so the platform bins `isa=w128` and `isa=arm`, and
-  the configurations that decline the arm, are expected to need skip lines.
+  decline at compile, in the `CASE` arm too; the matrix runs below say which skip lines that takes.
 
 The price tables moved (`VarkaEmitCostTable`) and with them `emit_cost_audit.json`. The prices
 are fitted on the classes of the fuzz shapes, and a shape with a guard in a condition under an
@@ -251,3 +250,14 @@ of `fuzz`, 21 of `fuzz_long`, 16 of `fuzz_mixed` and 1 of `fuzz_byte`. The fuzz 
 were not opened; every reader of a node's chains acts on guarded nodes only, by reading.
 Prediction 6.1-2 holds for the coverage rows and the minority of blocks, but did not name
 `fuzz_byte`. Predictions 6.1-1 and 6.1-3 are not scored.
+
+The settings a matrix could fail on were run on the laptop, 26 and 27 December, with
+`dev/varka_matrix.sh`: `VarkaCoverageHarnessSuite`, `VarkaCoverageDifferentialSuite` and
+`VarkaCoverageSuite` under `guardUnderArm=false`, `chainCapLongBits=128`, `maxChainDepth=32`,
+`methodByteBudget=0`, `cse=false` and the platform `isa=w128`. The five configurations pass with no
+line added. `isa=w128` failed on three tests, the ANSI form of the three guarded split sum rows,
+each in the `CASE` arm alone with 0 answered, 1 declined, 1 residual. Each now has a skip line
+for `isa=w128`, and the harness passes there with them; the three lines for `isa=arm` are
+derived from those, as arm cannot run on the laptop. No line was stale. No fused form is lost at
+two long lanes: the `CASE` arm's chain is 50 levels against a cap of 16 with or without this
+change, which touches the arm chains and not the depth, and the rows were on `DECLINED` there.
