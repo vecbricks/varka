@@ -1324,6 +1324,27 @@ patch does not apply, the branch's lines are typed into milestone 9's file by ha
 
 ### 5.2 Part b: `ltz` in the census and the cast matrix
 
+**Sheet refresh (26 December 2026, at the build, on master `f274d3fccf6`).** What had moved, and
+what the build did:
+
+- Premise 5 printed `17`: `unix_seconds`, `unix_millis` and `unix_micros` carried `UNIX_TS`,
+  built on `LTZ`. All 20 names were still there, so 4.6 was applied whole and `UNIX_TS` went with
+  `LTZ`.
+- The script of step 4 printed `67 entries edited, 46 of them no longer done, 16 added; 0 by
+  default, 0 skipped, 1 absent`, and `absent: known_not_null`: it left the census as an
+  optimizer-only entry.
+- The suite's `DECIMAL` has five forms, not two, so the probe gains 34 lines, not 28.
+- 23 lines of the suites' record hold a `TIMESTAMP` form, not 19.
+- `$T/lost.txt` held 9, not 3.
+- No JVM ran. The third field of `TIMESTAMP`'s line in `types.tsv` was edited without
+  `VarkaTypesSuite`, which checks it in CI. `casts_fused.tsv` and `casts_suites.tsv` are as the
+  base has them, owed to step 7. `census.tsv`, `casts.tsv` and the docs block were written by the
+  script with the probe's new lines predicted from `legal()` (each `declined` or `illegal`) in a
+  temporary copy of `casts_fused.tsv`, restored afterwards. So `--check` fails until step 7 has
+  run.
+- Step 10's row edit is in `rows/654.md`, which stays `**Started**` until CI has run the suites.
+- The three figure scripts that read milestone 8's counts now ask for `--milestone 8`.
+
 **B0, the premises.**
 
     test -f sql/varka/plans/m9/VARKA-654.md && echo merged              # merged
@@ -1966,3 +1987,18 @@ them, and `--check` holds milestone 8's to the digests of its close.
 - `sql/varka/plans/figures/` still calls `--summary` for milestone 8's figures, which prints the
   current milestone's counts. Those are equal today; part b moves them apart, and
   `--milestone 8 --summary` is what those scripts then need.
+
+**Part b (26 December 2026), built on `varka-654b-ltz`.** `TIMESTAMP` is the census type `ltz`:
+196 entries in scope, `ltz` admitted by 75 pairs and fused in none, 23 cast pairs of which 21 are
+legal under ANSI and TRY, and 129 legal pairs in all.
+
+- The pairs fused fall by 9, from 696 to 687, all in `cast` (`byte`, `int`, `ntz`, `short`) and
+  `try_cast` (those and `date`): each gains a legal pair to `ltz` that no kernel fuses.
+- P3 holds by its rule (the script's first number, 67, plus 8). P4 holds: the close's 106 pairs
+  plus 23. P7 and P8 hold by their rules: 46 entries no longer done, 16 added. P6 holds by its
+  rule, with 9 lines of `$T/lost.txt`. P10 holds: none of the four files moved.
+- P5 does not hold as a number: the probe gains 34 lines (the sheet refresh in 5.2).
+- P9, P11, P12 and P14 need a JVM and are CI's to score. P13 holds: under 500 counted lines.
+- Of the sheet's commands, those that start a JVM (step 7, command 14, the Java linters) did not
+  run here. Command 10 needs the regenerated record.
+

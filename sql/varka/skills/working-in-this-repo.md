@@ -393,3 +393,8 @@ dev/varka_regen_generated.sh --all
 
 Only the five files are restored: the branch's edits of milestone 8's plans stay. Where the patch
 does not apply, the branch's lines are typed into milestone 9's file by hand.
+
+A type enters the census by its census name in the registry, then the script's milestone entry,
+`legal`, the cast functions, a cast test and the curated cells (`ADDING_A_TYPE.md` step 4). A
+milestone's census is closed as the comment above `CURRENT` in `dev/varka_census.py` says: its
+files' sha256 in `closed`, the next milestone added, and `CURRENT` and every reader moved to it.
