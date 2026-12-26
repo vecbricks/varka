@@ -3965,7 +3965,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     new ObjectMapper().writerWithDefaultPrettyPrinter().writeValueAsString(doc) + "\n"
   }
 
-  /** A type's name in milestone 8's census and cast matrix, if any: the type registry's. */
+  /** A type's name in the census and the cast matrix, if any: the type registry's. */
   private def censusType(t: DataType): Option[String] =
     VarkaTypes.of(t).toScala.flatMap(id => Option(VarkaTypes.info(id).census))
 
@@ -3993,7 +3993,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   /**
    * The casts a row performs, as `from>to:mode` in the census's type names: what the census holds
-   * each pair `m8/casts.tsv` marks fused to (VARKA-328), since a cast's pair and mode are visible
+   * each pair `casts.tsv` marks fused to (VARKA-328), since a cast's pair and mode are visible
    * only in the resolved expression, not in the class list. The mode is ANSI's for every row this
    * suite resolves, Spark's default. They are read before the current-time rewrite, which turns
    * `CAST(t AS TIMESTAMP_NTZ)` into the `make_timestamp_ntz` it compiles as (VARKA-340).

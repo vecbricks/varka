@@ -38,7 +38,8 @@ The same is done for the sweep workflow's `Run the sweep` step (VARKA-573): its 
 runner arguments come from `dev/varka_sweeps.py`, and it must pass a failing sweep's status on.
 And for its `Run this share under AVX2 at 128 bits` step (VARKA-564): the three shares of a module
 must run every suite once but the JIT-measuring ones, under both flags, and a failing share must
-fail its job.
+fail its job. And for its Arm twin, `Run this share on Arm` (VARKA-712), which must pass no
+JVM flag.
 
   dev/varka_bin_units_test.py --selftest
 """
@@ -1085,15 +1086,16 @@ exit 0
 """
 
 AVX2_STEP = "Run this share under AVX2 at 128 bits"
+ARM_STEP = "Run this share on Arm"
 
 
-def run_avx2_step(part, suites, module="catalyst"):
+def run_avx2_step(part, suites, module="catalyst", job="avx2-128", step=AVX2_STEP):
     """Runs the sweep workflow's AVX2 step for share `part` of `module` over `suites` (fully
     qualified, `@own ` before one that runs alone); returns (exit status, the runner's
     arguments)."""
     doc = load_yaml(SWEEPS)
-    steps = doc["jobs"]["avx2-128"]["steps"]
-    script = next(s["run"] for s in steps if s.get("name") == AVX2_STEP)
+    steps = doc["jobs"][job]["steps"]
+    script = next(s["run"] for s in steps if s.get("name") == step)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         (tmp / "dev").mkdir()
@@ -1158,6 +1160,30 @@ class Avx2Step(unittest.TestCase):
     def test_a_failing_share_fails_the_step(self):
         statuses = [
             run_avx2_step(part, self.SUITES + ["p.FAILSuite"])[0] for part in ("0/3", "1/3", "2/3")
+        ]
+        self.assertEqual(sorted(statuses), [0, 0, 3])
+
+
+class ArmStep(unittest.TestCase):
+    SUITES = Avx2Step.SUITES
+
+    def run_arm(self, part, suites):
+        return run_avx2_step(part, suites, job="arm", step=ARM_STEP)
+
+    def test_the_three_shares_run_every_suite_once_with_no_flags(self):
+        ran = []
+        for part in ("0/3", "1/3", "2/3"):
+            status, args = self.run_arm(part, self.SUITES)
+            self.assertEqual(status, 0, args)
+            self.assertNotIn("--jvm-arg", args)
+            self.assertTrue(has_run(args, "--out", "target/varka-arm"), args)
+            ran.extend(args[args.index("--suites") + 1].split(","))
+        expected = sorted(s.rsplit(".", 1)[-1] for s in self.SUITES if "Assembly" not in s)
+        self.assertEqual(sorted(ran), expected)
+
+    def test_a_failing_share_fails_the_step(self):
+        statuses = [
+            self.run_arm(part, self.SUITES + ["p.FAILSuite"])[0] for part in ("0/3", "1/3", "2/3")
         ]
         self.assertEqual(sorted(statuses), [0, 0, 3])
 

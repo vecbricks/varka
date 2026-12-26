@@ -62,7 +62,7 @@ REGISTRY = f"{CODEGEN}/varka/VarkaTypes.java"
 WARMUP = f"{CODEGEN}/varka/VarkaVectorTemplateWarmup.java"
 FUZZ_TYPES = "sql/varka/fuzz/types.tsv"
 COVERAGE_SUITE = f"{CODEGEN_SCALA_TEST}/varka/VarkaCoverageSuite.scala"
-CENSUS = "sql/varka/plans/m8/census.tsv"
+CENSUS = "sql/varka/plans/m9/census.tsv"
 TYPES = "sql/varka/types.tsv"
 BENCHMARKS = [
     "sql/catalyst/src/test/java/org/apache/spark/sql",

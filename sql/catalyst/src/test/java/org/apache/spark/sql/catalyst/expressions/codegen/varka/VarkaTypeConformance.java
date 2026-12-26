@@ -27,7 +27,6 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -1362,13 +1361,13 @@ public abstract class VarkaTypeConformance {
       }
     }
 
-    /** The data lines of {@code m8/<name>}, split on tabs with empty fields kept. */
+    /** The data lines of the current milestone's {@code <name>}, split on tabs, empties kept. */
     private static List<String[]> tsv(String name) {
       String home = System.getProperty("spark.test.home", System.getenv("SPARK_HOME"));
       assertTrue(home != null, "spark.test.home or SPARK_HOME is not set.");
       try {
         List<String> lines = Files.readAllLines(
-            Path.of(home, "sql", "varka", "plans", "m8", name), StandardCharsets.UTF_8);
+            VarkaCensusFiles.of(home, name), StandardCharsets.UTF_8);
         return lines.stream().skip(1).filter(l -> !l.isBlank()).map(l -> l.split("\t", -1))
             .toList();
       } catch (IOException e) {

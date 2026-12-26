@@ -343,8 +343,10 @@ Five functions change or come in:
                             got = hashlib.sha256(f.read()).hexdigest()
                     if got != want:
                         errors.append(
-                            f"{m.path(name)} is not as milestone {m.number}'s close left it; restore it"
-                            f" with: git checkout varka-m{m.number} -- {m.path(name)}"
+                            f"{m.path(name)} is not as milestone {m.number}'s close left it. Move an edit"
+                            f" of it to {MILESTONES[CURRENT].path(name)} first"
+                            f" (skills/working-in-this-repo.md), since this discards it:"
+                            f" git checkout varka-m{m.number} -- {m.path(name)}"
                         )
             return errors
 
@@ -1096,6 +1098,25 @@ unquoted variable: write each `for f in ...` list out, as below.
 
 ### 5.1 Part a: the census by milestone
 
+**Sheet refresh (26 December 2026, at the build, on master `a33e9ed4b1f`).** What had moved, and
+what the build did:
+
+- `census.tsv` (the three `interpolate_*` names) and `casts_suites.tsv` (rows of `try`) of
+  milestone 8 moved after the tag: `m9/` holds the moved files and `m8/` the tag's, as step 2 says,
+  so command 6 does not apply. Its diff shows those three window names alone.
+- Readers the premises did not find: the fixture of `dev/varka_matrix_scope.py`, and
+  `ADDING_AN_EXPRESSION.md` and `MAP.md` of `sql/varka/`, outside the premise's paths. All three
+  moved to `m9` and joined `READERS`.
+- `reader_errors` does not read the generated support table. As written, a stale block, which the
+  script rewrites itself, failed the run before it could write it (step 9).
+- `grep -c 'plans/m8' dev/varka_regen_generated.sh` prints `1` and the generated files' list holds
+  one `m8` path: the two-lane census, which is no census file of this row.
+- The sheet's title is longer than 80 characters; the commit says "freeze milestone 8's".
+- Step 10's row edit is in `rows/654.md`, the row's file, not in `PLAN.md`.
+- Premise 8 printed `varka-654a-census-by-milestone`, the branch this build was given.
+- `dev/varka_push_check.py --no-jvm` fails on R3 alone: the regeneration that starts a JVM is
+  owed.
+
 **B0, the premises.**
 
     test -f sql/varka/plans/m9/VARKA-654.md && echo merged              # merged
@@ -1215,7 +1236,7 @@ differs after that, the part ends: report the command and its output.
 
 | plant | the check that must fail | with |
 | :--- | :--- | :--- |
-| `echo x >> $M8/casts.tsv` | `python3 dev/varka_census.py --check` exits 1 | `census: sql/varka/plans/m8/casts.tsv is not as milestone 8's close left it; restore it with: git checkout varka-m8 -- sql/varka/plans/m8/casts.tsv` |
+| `echo x >> $M8/casts.tsv` | `python3 dev/varka_census.py --check` exits 1 | `census: sql/varka/plans/m8/casts.tsv is not as milestone 8's close left it. Move an edit of it to sql/varka/plans/m9/casts.tsv first (skills/working-in-this-repo.md), since this discards it: git checkout varka-m8 -- sql/varka/plans/m8/casts.tsv` |
 | `MILESTONE = "m8"` in `VarkaCensusFiles.java` | the same, exits 1 | `census: sql/catalyst/.../VarkaCensusFiles.java names milestone 8's census files, and the census is milestone 9's` |
 | `m9` back to `m8` in `dev/varka_nightly.sh` | the same, exits 1 | `census: dev/varka_nightly.sh names milestone 8's census files, and the census is milestone 9's` |
 
@@ -1932,4 +1953,16 @@ of rows 657 and 682 to 692; the one name of theirs it writes is `VarkaZoneSweepS
 
 ## 12. Outcome
 
-To be written when the row closes.
+**Part a (26 December 2026), built on `varka-654a-census-by-milestone`.** The census and the cast
+matrix are written and read by milestone: `m9/` holds milestone 9's five files, every reader reads
+them, and `--check` holds milestone 8's to the digests of its close.
+
+- Command 5 printed 180 entries in scope, 131 fused for every admitted type and 106 legal cast
+  pairs, each twice as the sheet asks.
+- Command 6 did not run as written (the sheet refresh in 5.1); its diff is the three window names.
+- P1 holds: the summary is the same text and the four files are the same bytes. P2 does not apply.
+  P13 holds: the size check counts under 700 lines. P15 holds: the check takes under 1 s.
+- The JVM commands (11, 12) and the Java and Scala linters did not run here: CI runs them.
+- `sql/varka/plans/figures/` still calls `--summary` for milestone 8's figures, which prints the
+  current milestone's counts. Those are equal today; part b moves them apart, and
+  `--milestone 8 --summary` is what those scripts then need.

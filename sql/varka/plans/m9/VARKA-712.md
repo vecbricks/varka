@@ -239,6 +239,22 @@ not a part.
 
 ### 8.1 Part 712a, the build sheet
 
+**Sheet refresh, 26 December 2026** (master at `a33e9ed4b1f`). Steps B0 1 to 6 print what the
+sheet says, and the `avx2-128` job still reads as step 2 quotes it. What moved: the branch is
+`varka-712a`, in the lead's worktree (the branch line below and step 0); milestone 9 has started,
+so the wait for the owner's word is over; row 712 is the file `rows/712.md`, not a line of
+`PLAN.md` (section 4 and step 8), written with no pull request number. Step 9's dispatch names `-R vecbricks/varka`, while branches are pushed to the
+fork only, so the lead picks the repository; the workflow takes a dispatch on either.
+
+One fact of sections 1, 2 and 6.1 is narrower than written. The matrix plans its `isa=arm` bins
+from `--list-suites` without `--defaults`, so it leaves out the suites of `dev/varka_matrix.sh`'s
+`EXCLUDED`. This job lists with `--defaults`, as `avx2-128` does, and leaves out the four of
+its `timing` pattern and `VarkaWidthAuditSuite`, which is red on this runner by design:
+`varka-width-audit.yml` takes that census there and lets it fail, for `CAST(y1 AS FLOAT)`. So it
+also runs the other eleven excluded suites, which `isa=arm` never ran. Two of them (the operator
+census, the math binding) have a workflow that runs on aarch64; prediction 1 has no earlier Arm
+reading for the rest.
+
 - **Title:** `[VARKA-712] Run the Varka suites on Arm every week on master`
 - **Branch:** `varka-712a-arm-weekly`, from `origin/master`. **Builder:** Sonnet-class.
 - **Size:** about 145 counted lines (`dev/varka_msg_check.py size`): step 1 about 6, step 2
@@ -394,7 +410,11 @@ in it `dev/varka_precommit.sh --install-hook`.
 
 ## 9. Outcome
 
-Not built.
+**712a**: built on `varka-712a`. `varka-sweeps.yml` has the `arm` job and the `arm_defaults`
+input, and `dev/varka_bin_units_test.py` has `ArmStep` for the job's step, run against the stub
+runner. No Arm run of the job has been made: the predictions of 6.1 are not scored.
+
+**712b**: not built; it is sized by the first run.
 
 ## 10. Questions for the owner
 

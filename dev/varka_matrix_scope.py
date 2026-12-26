@@ -1199,7 +1199,7 @@ class KindSelfTest(unittest.TestCase):
             "sql/catalyst/src/test/java/org/a/VarkaChildProcess.java",
             "sql/core/src/test/resources/a.sql",
             "sql/varka/fuzz/expected_errors.tsv",
-            "sql/varka/plans/m8/census_curated.txt",
+            "sql/varka/plans/m9/census_curated.txt",
             "sql/varka/plans/m8/results/VARKA-376-census-neoverse-n2.json",
             "sql/varka/coverage/reach/a.tsv",
             "sql/varka/matrix/core-configs.tsv",

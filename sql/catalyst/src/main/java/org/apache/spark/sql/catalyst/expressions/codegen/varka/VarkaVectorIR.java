@@ -17,6 +17,9 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeChecks.requireInt;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeChecks.requireNarrowOrInt;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeChecks.requireSameLane;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.FILLS_NOTHING;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.RESTRICTS_NOTHING;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Ring.NEVER;
@@ -52,6 +55,10 @@ import org.apache.spark.sql.types.Decimal;
  * The vector IR a fused Varka loop is emitted from. A node is a value over
  * int32 lanes; {@link VarkaLoopEmitter} walks a tree of them post-order, leaving intermediates on
  * the JVM operand stack so they live in vector registers, never in memory.
+ *
+ * <p>The node records are declared by family in {@code Varka<Family>Nodes} interfaces of this
+ * package, which are namespaces and not types of the IR; those not moved there yet are nested
+ * here. Either way each is listed in this interface's {@code permits}.
  *
  * <p>Literal values never appear in the IR. A folded literal occupies a {@link LiteralSlot} - an
  * index into the {@code scalarArgs} array of {@link VarkaFusedKernel#run} - so one emitted class
@@ -502,51 +509,6 @@ public sealed interface VarkaVectorIR
       h = 31 * h + Objects.hashCode(c);
     }
     return h;
-  }
-
-  /**
-   * Refuses a child on any lane but the int one. The calendar lowerings decompose a 32-bit
-   * epoch day: a wider value reaching them would be reinterpreted rather than converted, so it
-   * has to be narrowed by a node above them instead.
-   */
-  private static void requireInt(String what, VarkaVectorIR... children) {
-    for (VarkaVectorIR child : children) {
-      if (child.laneType() != LaneType.INT) {
-        // The child's type name, not `canonical(child)`: that rendering recurses without a memo
-        // over what is a DAG in effect, so a shared subtree is re-rendered once per edge and a
-        // deep tree would cost exponential time to build a message nobody needs it in.
-        throw VarkaErrors.illegalArgument(what + " takes int lanes, not " + child.laneType()
-            + ", from a " + child.getClass().getSimpleName());
-      }
-    }
-  }
-
-  /**
-   * Refuses a child on the long lane, admitting the int lane and the two narrow ones: a node
-   * that reads one value against a constant - the range set is the one - carries the value's own
-   * lane, whichever of the three its type names, and compares it at that lane's width.
-   */
-  private static void requireNarrowOrInt(String what, VarkaVectorIR child) {
-    if (child.laneType() == LaneType.LONG) {
-      throw VarkaErrors.illegalArgument(what + " takes a narrow or int child, not "
-          + child.laneType() + ", from a " + child.getClass().getSimpleName());
-    }
-  }
-
-  /**
-   * Refuses operands that disagree on their lane. A node is emitted as vector instructions over
-   * one species - a blend and a comparison need their mask and their values to agree as much as
-   * an add needs its two operands to - so two lanes inside one node have no lowering. Mixing
-   * them is a conversion, which is a node in its own right rather than a silent widening here.
-   */
-  private static void requireSameLane(String what, VarkaVectorIR first, VarkaVectorIR... rest) {
-    LaneType lane = first.laneType();
-    for (VarkaVectorIR other : rest) {
-      if (other.laneType() != lane) {
-        throw VarkaErrors.illegalArgument(
-            what + " mixes lanes: " + lane + " and " + other.laneType());
-      }
-    }
   }
 
   /**
