@@ -7006,3 +7006,72 @@ right and then added, so the terms may be computed in lanes but the additions ke
 aggregates add element by element, so lanes across the elements keep the bits. **Done when** a study
 times Spark's loops, in elements per second on each CPU class, against a form with the same bits for
 one scalar function and one aggregate.
+
+### Item 166. Skip data by proved ranges (26 December 2026)
+
+*Added by the owner's word of 26 December 2026.* A cached batch, a Parquet row group or a table
+format's file carries the least and the greatest value of each column. From these, a filter can
+often be shown false for the whole batch, also where no range on one column says it: `month(d) =
+7`, `year(ts) = 2024`, `price * qty > 50000`. Spark skips by tests of a bare column against
+literals (comparisons, `IN`, null tests, prefixes), and none of these is one.
+
+**How.** The ranges go up the expression: each operator maps its inputs' ranges to a range that
+holds its result. An answer is "no row" or "maybe", and "maybe" only means that the batch is read.
+On "maybe" the widest column's range is halved, a few levels deep, and both halves are asked. No
+solver runs in a query: each rule is proved once, before release. Rows 687 and 688 are planned to
+hand over a cached timestamp column's range and to evaluate ranges once a batch. The ranges of
+integers and dates, and the skip itself, which must be decided before a batch is read, are this
+item's work. The same ranges can show that a checked operation does not overflow in a batch, so
+that it runs unchecked. For one `DATE` column with a narrow range, trying each day is the simpler
+form.
+
+**The rules, read on 26 December 2026** in `VarkaRangeAnalysis` and in `value_range.smt2`,
+`range_analysis.smt2`, `range_calendar.smt2` and `time_bounds.smt2`:
+
+| State | Operators |
+| :--- | :--- |
+| proved, follows its input: dates | `date_add`, `date_sub` (a literal), `next_day`, `add_months` |
+| the same | `last_day`, `trunc`; `greatest`, `least` and `if` over dates |
+| the same: numbers | `+`, `-`, `*`, negation, division by a constant, `INT` to `BIGINT` |
+| proved, follows its input in size only | `datediff` |
+| proved, and one range whatever the input | the fields of a date, `make_date` |
+| proved and not connected | `abs`; `greatest`, `least`, `if` over numbers; a time's fields |
+| no rule: always "maybe" | `TIMESTAMP` to `DATE`, decimals, floating point, the math functions |
+| the same | bit operations, other than `bit_count`, which is always 0 to 64 |
+
+No rule takes statistics today. A date column always has the range of the years 1 to 9999, an `INT`
+or `BIGINT` column has none, and an `INT` literal `v` counts as `-|v|` to `|v|`. All three must
+change here.
+
+So the main work is a rule for each date field that follows its input, with its proof: `year` never
+falls as the day grows; `quarter`, `month` and `dayofyear` do so within one calendar year, `day`
+within one calendar month, `weekofyear` within one ISO week-year, and a weekday within one week as
+that function counts it. Past that the field's whole range is the answer. A comparison needs its
+own rule, whether it can be true over two ranges. The prototype below had such rules for `year` and
+`month`, written by hand and not proved.
+
+**A prototype** (the laptop, made-up files and rules without a batch's nulls or errors; not a
+benchmark): the mini-solver ran over 2,000 files each and skipped none wrongly, which was checked
+by trying all values. Z3's times are medians over 150 of the files.
+
+| Condition | Skipped, of those that can be | Halvings | Mini-solver, a file | Z3, a file |
+| :--- | ---: | ---: | ---: | ---: |
+| `year(d) = 2024` | 1810 of 1810 | none | 57 ns | 0.4 ms |
+| `month(d) = 7` | 1488 of 1518 | 6 | 233 ns | 12.6 ms |
+| `p * q > 50000` | 1616 of 1616 | none | 15 ns | 0.1 ms |
+| `p * q - p * 90 > 9000` | 1247 of 1267 | 6 | 170 ns | 0.1 ms |
+
+Finding the exact range of one column from the condition alone, with Z3, took 263 ms for `year(d) =
+2024` and 1.2 s for the same year of a timestamp in UTC.
+
+**What to watch.** A row that raises an error must still raise it, so a condition that can fail in
+the batch's range is not skipped. A range may be too wide and never too narrow, so a missing or
+truncated statistic is no range. Unchecked arithmetic trusts only ranges that Varka computed
+itself. Nothing is gained where every batch holds every value.
+
+**Done when** each date field has a proved rule that follows its input, a query over the Arrow
+cache skips the batches that a calendar condition and a condition on two columns rule out, a
+planted range one too narrow is caught by a test, and its time against reading every batch is
+committed for sorted and for unsorted data. The first version covers integers, dates and
+comparisons, and neither timestamps nor Parquet. A comparison of `year(d)` with a literal may by
+then come from Spark, whose SPARK-62680 rewrites it to a date range.
