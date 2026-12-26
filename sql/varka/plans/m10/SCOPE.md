@@ -5562,6 +5562,7 @@ bit-vectors did not decide the divisions, Theorem 5.1 failing for the textbook's
 bounds labelled sufficient or exact, and the refinements in Spark mode and standard mode
 (`m7/VARKA-240.md` to `VARKA-245.md`, `m7/VARKA-281.md`). **Done when** the owner chooses it and
 it is published, or the record says it is not wanted.
+
 ### Item 105. A code generator of our own for the kernels, through JVMCI
 
 *Added 18 October 2026 at the owner's request, from the discussion of the post "Two compilers,
