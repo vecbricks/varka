@@ -1671,6 +1671,18 @@ class Tests(unittest.TestCase):
             with self.assertRaisesRegex(CheckError, "shallow"):
                 check(self.hub(), 7, str(Path(d, "shallow")))
 
+    def test_the_merge_script_is_tested_and_is_the_only_one_that_merges(self):
+        root = Path(__file__).resolve().parent.parent
+        workflow = (root / ".github/workflows/build_and_test.yml").read_text(encoding="utf-8")
+        self.assertIn("python3 dev/varka_merge_pr.py --self-test", workflow)
+        rules = (root / "sql/varka/.agents/pull-requests.md").read_text(encoding="utf-8")
+        who = rules.partition("\n## Who merges\n")[2].partition("\n## ")[0]
+        self.assertIn("dev/varka_merge_pr.py", who)
+        # Each pattern is written so that it does not match its own line.
+        calls = r"gh[ ]pr[ ]merge|pulls/[^ ]*/merge\b|merge[P]ullRequest"
+        found = git(root, "grep", "-l", "-E", calls, "--", "dev", ".github").stdout.split()
+        self.assertEqual(found, ["dev/varka_merge_pr.py"])
+
     def test_the_shipped_list_of_exceptions(self):
         root = Path(__file__).resolve().parent.parent
         ids = [g.id for g in parse_registry((root / EXCEPTIONS).read_text(encoding="utf-8"))]
