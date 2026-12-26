@@ -109,7 +109,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandPosition;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
@@ -1447,11 +1446,13 @@ final class VarkaNodeCompiler {
 
   /**
    * Whether {@code candidate}, a checked operation's node built only to ask, cannot overflow its
-   * lane: {@link VarkaRangeAnalysis#cannotOverflow}. That is what makes
-   * {@code year(d) * 100 + month(d)} fuse under ANSI, the shape {@code VARKA-63.md} 6 measures.
-   * On the int lane an operand that may have wrapped is read as any int; on the long lane a
-   * bounded range is one no lane wraps to reach ({@code VARKA-104.md} 3.2, risk 1). On a narrow
-   * lane the range is unknown, so a narrow node keeps its check.
+   * lane. That is what makes {@code year(d) * 100 + month(d)} fuse under ANSI, the shape {@code
+   * VARKA-63.md} 6 measures. On the int lane it is whether {@link
+   * VarkaRangeAnalysis#operationMagnitude}, which reads an operand that may have wrapped as any
+   * int, is at most {@code Int.MaxValue}. On the long lane it is whether the candidate's range is
+   * bounded at all: the lattice saturates an interval that would leave the {@code long} to unknown,
+   * so a bounded long range is one no lane wraps to reach ({@code VARKA-104.md} 3.2, risk 1). On a
+   * narrow lane the range is unknown, so a narrow node keeps its check.
    */
   static boolean cannotOverflow(VarkaVectorIR candidate, VarkaSlotTable literals,
       DeclineSink sink) {

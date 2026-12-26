@@ -6963,30 +6963,16 @@ The owner approved it that day. It searches trees where the item as filed takes 
 684's kernel terms: a range rule's fault needs a particular tree as much as a particular row, the
 trees exist today, and no solver is needed. `VarkaRangeHoles` (test code) enumerates IR trees by
 size, keeps one of those that behave alike, evaluates them on 64 edge rows with `VarkaReference`,
-and reports each removed overflow check that a live row overflows, and each lane value outside its
-node's interval, with a derived query where the nodes have SQL. `VarkaRangeHolesSuite` runs it at
-size 4 (about 12 seconds) and holds the set of rules known unsound, in one line,
-`KNOWN_UNSOUND`: the change that fixes a rule takes it out, and the suite is red until it does.
+and reports each removed overflow check that a live row overflows, asked through the tests the
+compiler calls, and each lane value outside its node's interval, with a derived query where the
+nodes have SQL. `VarkaRangeHolesSuite` runs it at size 4 (about 12 seconds); `KNOWN_UNSOUND`
+holds any rule left unfixed, and is empty.
 
-**Outcome.** On master two faults are found, the first within 3 seconds.
-
-* `ConstDivide` divides an int interval past int32 although the lane has wrapped. Over a
-  `smallint` column `s`, ANSI off, `try_add(CAST(extract(YEAR FROM CAST(CAST(CAST(s AS INT) *
-  CAST(s AS INT) + CAST(s AS INT) * CAST(s AS INT) AS INTERVAL MONTH) AS INTERVAL YEAR TO MONTH))
-  AS BIGINT), -9223372036675824299L)` over a cached row `s = -32768` is NULL on the row path and
-  9223372036854770347 from the kernel.
-* The drop test (`VarkaNodeCompiler.cannotOverflow`) reads only the result's interval, so an
-  operand interval past int32 passes where the other excludes zero:
-  `g + ConstDivide(g, -1)`, `g` a column guarded to `[Int.MinValue, -1]`. No query reaches it:
-  every int-lane `GuardedRange` the compiler builds, read site by site, holds zero, as every
-  other int interval does, and no hit was found without such a guard.
-
-With int-lane operands past int32 read as the whole lane, in `arith`, `IntNeg` and `ConstDivide`
-(a scratch copy), the suite's size finds nothing. Planted one at a time, a sum's upper end less
-one, `BitCount` bounded by 63, a hull keeping one side and `WidenLane` without its `fitsInt` test
-were each found within 4.2 seconds. Searched: every tree of size 5 (18.7 million), and sizes 6 and
-7 over the arithmetic core (`-Dvarka.rangeHoles.core=true`; 3.8 and 40 million); nothing else was
-found.
+**Outcome.** It found two faults, both fixed before it merged (#2404): `ConstDivide` divided an
+int interval past int32 although the lane had wrapped, which a query over a `smallint` column
+reached with a wrong answer; and the test for a removed check read only the result's interval,
+which no query reached. With both fixed: every tree of size 5, and sizes 6 and 7 over the
+arithmetic core (`-Dvarka.rangeHoles.core=true`), show nothing.
 
 `VarkaIrSeries` also lists trees by size, to run them through the emitter. Its gates keep the
 compiler's own bounds true, which leaves out the trees this search is for, so it is not reused.

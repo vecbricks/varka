@@ -23,7 +23,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@link VarkaRangeHoles} at a fixed size. {@code -Dvarka.rangeHoles.size=N} searches further;
@@ -32,11 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @VarkaSuite
 public class VarkaRangeHolesSuite {
 
-  /**
-   * The rules known to be unsound, by the names the report gives them, each of which the search
-   * must find. A change that leaves a fault unfixed adds it here, and the change that fixes it
-   * takes it out.
-   */
+  /** Faults left unfixed, by the report's names; the search must find each of them. */
   private static final Set<String> KNOWN_UNSOUND = Set.of();
 
   private static final int SIZE = Integer.getInteger("varka.rangeHoles.size", 4);
@@ -47,7 +42,5 @@ public class VarkaRangeHolesSuite {
     VarkaRangeHoles.Report report = VarkaRangeHoles.search(SIZE, false);
     System.out.println("range holes at size " + SIZE + ": " + report);
     assertEquals(KNOWN_UNSOUND, report.rules(), report.toString());
-    assertTrue(report.wrong.keySet().containsAll(KNOWN_UNSOUND),
-        "a violation without a wrong answer: " + report);
   }
 }

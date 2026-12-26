@@ -19,11 +19,12 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import java.time.DateTimeException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.function.IntConsumer;
@@ -103,10 +104,11 @@ public final class VarkaRangeHoles {
   /** A level 2 violation: a dropped check, the kernel's lane value and the reference's null. */
   public record Wrong(VarkaVectorIR tree, int[] ints, long[] longs, int row, long kernel) {
     @Override public String toString() {
+      var added = Arrays.toString(Arrays.copyOfRange(ints, INT_LITS.length, ints.length))
+          + " longs " + Arrays.toString(Arrays.copyOfRange(longs, LONG_LITS.length, longs.length));
       return VarkaVectorIR.canonical(tree) + " on " + describeRow(row) + ": kernel " + kernel
           + ", Spark null (overflow)" + (irOnly(tree) ? " [IR only]" : "") + "; ints "
-          + tail(ints, INT_LITS.length) + " longs "
-          + tail(longs, LONG_LITS.length) + (sql(tree, ints, longs) == null ? " [no SQL form]"
+          + added + (sql(tree, ints, longs) == null ? " [no SQL form]"
               : "; SQL: " + asChecked(tree, ints, longs));
     }
   }
@@ -121,19 +123,16 @@ public final class VarkaRangeHoles {
   /** What a search saw. Keys of the maps are rule names, the values the smallest instance. */
   public static final class Report {
     public final Map<String, Violation> violations = new LinkedHashMap<>();
-    public final Map<String, Violation> violationsWithSql = new LinkedHashMap<>();
     public final Map<String, Wrong> wrong = new LinkedHashMap<>();
     public final Map<String, Long> counts = new LinkedHashMap<>();
     public long candidates;
-    /** The wrapping checked operations whose check the analysis takes off. */
     public long removed;
     /** Of those, the ones that overflow on a live row, by rule. */
     public final Map<String, Long> overflowing = new java.util.TreeMap<>();
     public int kept;
     public long millisToFirst = -1;
 
-    /** The rules found broken: a level 1 one by its node's name, a fault of the drop test by
-     * the names the class comment gives. */
+    /** The names of the rules found broken, at either level. */
     public java.util.Set<String> rules() {
       var rules = new java.util.TreeSet<>(violations.keySet());
       rules.addAll(wrong.keySet());
@@ -146,8 +145,6 @@ public final class VarkaRangeHoles {
           + millisToFirst + " ms");
       violations.forEach((rule, v) -> out.append("\nlevel 1 ").append(rule).append(" (")
           .append(counts.get(rule)).append(" trees): ").append(describe(v)));
-      violationsWithSql.forEach((rule, v) -> out.append("\nlevel 1 ").append(rule)
-          .append(", smallest with a SQL form: ").append(describe(v)));
       wrong.forEach((rule, w) -> out.append("\nlevel 2 ").append(rule).append(": ").append(w));
       return out.toString();
     }
@@ -155,7 +152,7 @@ public final class VarkaRangeHoles {
     private static String describe(Violation v) {
       return VarkaVectorIR.canonical(v.tree) + " asked " + v.kind + "/" + v.policy + " says "
           + v.range + ", lane holds " + v.value + " on " + describeRow(v.row) + "; literals "
-          + java.util.Arrays.toString(INT_LITS);
+          + Arrays.toString(INT_LITS);
     }
   }
 
@@ -190,7 +187,6 @@ public final class VarkaRangeHoles {
   }
 
   private static final class Stop extends RuntimeException { }
-
   /**
    * Searches trees of up to {@code maxWeight} steps (a leaf is one step), stopping if asked at the
    * first finding.
@@ -204,9 +200,7 @@ public final class VarkaRangeHoles {
     var search = new VarkaRangeHoles(stopAtFirst);
     try {
       search.run(maxWeight, chunk, chunks);
-    } catch (Stop found) {
-      // The first finding is all the caller asked for.
-    }
+    } catch (Stop found) { }
     search.report.kept = search.seen.size();
     return search.report;
   }
@@ -230,30 +224,21 @@ public final class VarkaRangeHoles {
   private void leaves() {
     var leaves = new ArrayList<VarkaVectorIR>();
     // Narrow and guarded leaves first, so that the first tree found tends to have a SQL form.
-    leaves.add(new WidenLane(S, INT));
-    leaves.add(new WidenLane(Y, INT));
-    leaves.add(new BitCount(A));
-    leaves.add(new BitCount(B));
-    leaves.add(new CondValue(new Compare(CompareOp.LT, A, B), INT));
-    leaves.add(A);
-    leaves.add(B);
-    leaves.add(D);
+    Collections.addAll(leaves, new WidenLane(S, INT), new WidenLane(Y, INT), new BitCount(A),
+        new BitCount(B), new CondValue(new Compare(CompareOp.LT, A, B), INT), A, B, D);
     for (int i = 0; i < INT_LITS.length; i++) {
       leaves.add(new LiteralSlot(i));
     }
-    leaves.add(new NullValue(INT));
-    leaves.add(new NullValue(LONG));
+    Collections.addAll(leaves, new NullValue(INT), new NullValue(LONG));
     for (long[] r : new long[][] {{1, 65535}, {0, MAX}, {MIN, -1}, {-12, 7}}) {
       leaves.add(new GuardedRange(A, r[0], r[1]));
     }
-    leaves.add(L);
-    leaves.add(new BitCount(L));
-    leaves.add(new WidenLane(A, LONG));
+    Collections.addAll(leaves, L, new BitCount(L), new WidenLane(A, LONG));
     for (int i = 0; i < LONG_LITS.length; i++) {
       leaves.add(new LiteralSlot(i, LONG));
     }
-    leaves.add(new GuardedRange(L, 1, 65535));
-    leaves.add(new GuardedRange(L, 0, Long.MAX_VALUE));
+    Collections.addAll(leaves, new GuardedRange(L, 1, 65535),
+        new GuardedRange(L, 0, Long.MAX_VALUE));
     if (core) {
       leaves.removeIf(ir -> ir == D || ir == B || ir instanceof LiteralSlot s
           && s.index() > 2 && s.index() != 4 && s.index() != 6 && s.index() != 8);
@@ -393,10 +378,6 @@ public final class VarkaRangeHoles {
     }
   }
 
-  // ------------------------------------------------------------------------------------------
-  // One candidate: ranges, live rows, values, the two checks, and keeping it.
-  // ------------------------------------------------------------------------------------------
-
   private void offer(VarkaVectorIR ir, List<Entry> children) {
     report.candidates++;
     var ranges = new Range[4];
@@ -440,7 +421,7 @@ public final class VarkaRangeHoles {
           + (values >>> 29);
     }
     var key = new Key(flags, broken, ranges[0], ranges[1], ranges[2], ranges[3],
-        java.util.Arrays.hashCode(contract), values, e.nulls & live, e.plain, e.armed);
+        Arrays.hashCode(contract), values, e.nulls & live, e.plain, e.armed);
     if (seen.add(key)) {
       // Day nodes are built over values the analysis bounds as days without resting on a
       // column that holds other than dates.
@@ -699,10 +680,6 @@ public final class VarkaRangeHoles {
     return VarkaReference.mixedValue(ir, row, new boolean[COLUMNS], ints, longs);
   }
 
-  // ------------------------------------------------------------------------------------------
-  // Findings, and the derived last step.
-  // ------------------------------------------------------------------------------------------
-
   private void first() {
     if (report.millisToFirst < 0) {
       report.millisToFirst = (System.nanoTime() - start) / 1_000_000;
@@ -726,10 +703,6 @@ public final class VarkaRangeHoles {
     first();
     report.counts.merge(v.rule, 1L, Long::sum);
     if (report.violations.putIfAbsent(v.rule, v) == null) {
-      derive(v.tree).ifPresent(w -> report.wrong.put(v.rule, w));
-    }
-    if (!report.violationsWithSql.containsKey(v.rule) && sql(v.tree, INT_LITS, LONG_LITS) != null) {
-      report.violationsWithSql.put(v.rule, v);
       derive(v.tree).ifPresent(w -> report.wrong.put(v.rule, w));
     }
     if (stopAtFirst) {
@@ -810,28 +783,16 @@ public final class VarkaRangeHoles {
   }
 
   private static int[] append(int[] a, int v) {
-    var out = java.util.Arrays.copyOf(a, a.length + 1);
+    var out = Arrays.copyOf(a, a.length + 1);
     out[a.length] = v;
     return out;
   }
 
   private static long[] append(long[] a, long v) {
-    var out = java.util.Arrays.copyOf(a, a.length + 1);
+    var out = Arrays.copyOf(a, a.length + 1);
     out[a.length] = v;
     return out;
   }
-
-  private static String tail(int[] a, int from) {
-    return java.util.Arrays.toString(java.util.Arrays.copyOfRange(a, from, a.length));
-  }
-
-  private static String tail(long[] a, int from) {
-    return java.util.Arrays.toString(java.util.Arrays.copyOfRange(a, from, a.length));
-  }
-
-  // ------------------------------------------------------------------------------------------
-  // The rows, and the SQL form of the nodes the findings are made of.
-  // ------------------------------------------------------------------------------------------
 
   /**
    * One array per column, each ROWS long. Rows 0 to 4 hold every column's low end, high end, -1,
@@ -909,12 +870,9 @@ public final class VarkaRangeHoles {
 
   /** The offline search: {@code <max weight> [chunk chunks]}. */
   public static void main(String[] args) {
-    int max = Integer.parseInt(args[0]);
     int chunk = args.length > 1 ? Integer.parseInt(args[1]) : 0;
     int chunks = args.length > 2 ? Integer.parseInt(args[2]) : 1;
-    long start = System.nanoTime();
-    Report report = search(max, false, chunk, chunks);
-    System.out.println("weight " + max + " chunk " + chunk + "/" + chunks + ": "
-        + report + "\nseconds " + (System.nanoTime() - start) / 1_000_000_000);
+    System.out.println("chunk " + chunk + "/" + chunks + ": "
+        + search(Integer.parseInt(args[0]), false, chunk, chunks));
   }
 }
