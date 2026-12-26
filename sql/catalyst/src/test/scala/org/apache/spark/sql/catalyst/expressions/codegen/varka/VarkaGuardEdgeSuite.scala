@@ -488,10 +488,11 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
     private val lane = if (long) LaneType.LONG else LaneType.INT
     val max: Long = if (long) Long.MaxValue else Int.MaxValue.toLong
     val zero = new LiteralSlot(0, lane)
-    def col(c: Int) = new ColumnRef(c, lane)
-    def checked(op: IntOp, l: Int, r: Int) = new IntArith(op, Overflow.FAIL, col(l), col(r))
-    def lt(a: VarkaVectorIR, b: VarkaVectorIR) = new Compare(CompareOp.LT, a, b)
-    def gt(a: VarkaVectorIR, b: VarkaVectorIR) = new Compare(CompareOp.GT, a, b)
+    def col(c: Int): ColumnRef = new ColumnRef(c, lane)
+    def checked(op: IntOp, l: Int, r: Int): IntArith =
+      new IntArith(op, Overflow.FAIL, col(l), col(r))
+    def lt(a: VarkaVectorIR, b: VarkaVectorIR): Compare = new Compare(CompareOp.LT, a, b)
+    def gt(a: VarkaVectorIR, b: VarkaVectorIR): Compare = new Compare(CompareOp.GT, a, b)
   }
 
   /**

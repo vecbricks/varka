@@ -225,6 +225,15 @@ What this plan did not list:
   reason that named a per-batch column bound. `VarkaInputBound` holds int bounds only: the check
   on the bigint column is a `GuardedRange` in the kernel, which the sign step's condition reads.
   It is qualified now, so those two entries go as well, eighteen in all.
+* The three `DECIMAL guarded split sum` rows were declined in the untaken `CASE` arm under a
+  reason that named the chain depth. At four long lanes and more the shape compiles, and what
+  declined the batch was its `10^32 - 1` rescale guard, read by a condition. It is qualified
+  now, so those three entries go, twenty-one in all. A query over the two decimal columns, with
+  the sum, the difference and `try_add` in the `THEN` and the `ELSE` arm, both ANSI modes, and
+  rows that break the guard or overflow inside and outside the arm, answered as Spark on each of
+  108 runs. The false-`AND` entries stay, with the guard as their reason. At two long lanes these
+  three rows still decline at compile, in the `CASE` arm too, so the platform bins `isa=w128`
+  and `isa=arm` are expected to need a skip line each.
 * A column bound (section 3.2's stored-value guard) in a condition under an arm has one chain, so
   it is now the per-group compares under the arm's mask and not the loop's min and max, as in an
   arm's value. A later `WHEN` of a `CASE` over a calendar field is such a condition.
@@ -236,6 +245,12 @@ What this plan did not list:
 int lanes as section 5 says: the shared test JVM keeps one species per lane type
 (`VarkaSpeciesGuard`), and the matrix's `lanesOverride` configurations run the other widths.
 
-Owed: `coverage.json`, `docs/sql-varka.md`, `emitted_bytes.json`, `width_audit.json` and
-`plans/m8/results/VARKA-612-refused.txt` (its header counts the value rows) are not regenerated
-for the new coverage row; the lead regenerates them.
+The price tables moved (`VarkaEmitCostTable`) and with them `emit_cost_audit.json`. The prices
+are fitted on the classes of the fuzz shapes, and the shapes with a guard in a condition under
+an arm now emit a few more mask operations, so the least-squares fit moves. Only the fitted
+prices moved, by hundredths to tenths of a byte or call site, and the audit's percentages by 0.1
+or less, but for one count, `under-predicted past the margin` under 500 bytes, 1076 to 1082.
+`VarkaEmitCostRegister` did not move. `emitted_bytes.json` moved in the new coverage row,
+`pmod(x, x2)`, whose floating remainder is guarded and sits in a condition under the zero
+divisor's arm, and in fuzz blocks: per width, 5 of `fuzz`, 21 of `fuzz_long`, 16 of
+`fuzz_mixed` and 1 of `fuzz_byte`. `VARKA-199.md` 9.2 quotes the audit as it reads now.
