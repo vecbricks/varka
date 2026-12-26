@@ -140,6 +140,8 @@ Built on `varka-664-ym-bucket` for a width of one month, at every origin the cal
 holds; wider widths stay declined for the reason in 7. Run on a laptop by `javac` and `scalac`
 against the classes of the `varka-609-if-guard` worktree at `281025dc207`, with `Analysis` and
 `VarkaBodyEmitter`, the two main files that branch changes, recompiled from this one: the NTZ
-bucket and month suites, `VarkaCoverageSuite` and `VarkaEmittedBytesSuite` passed. No sbt build,
-no `sql/core` suite, no option matrix. `width_audit.json` is owed on its host: it has no entry for
+bucket and month suites, `VarkaCoverageSuite` and `VarkaEmittedBytesSuite` passed, as did the
+coverage row's ANSI form in `VarkaCoverageHarnessSuite` and the month suite with
+`guardUnderArm=false` and with `cse=false`. No sbt build, no other `sql/core` test, no option
+matrix. `width_audit.json` is owed on its host: it has no entry for
 the new coverage row at 128, 256 or 512 bits, so the docs check fails until it is regenerated.
