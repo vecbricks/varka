@@ -2436,8 +2436,8 @@ attributes alone did not answer:
   expression", "CASE WHEN without an ELSE branch", "non-date column of
   type ..." - in the query's own column names. A column of a type Varka plans
   but does not read yet names the type and the task that builds it ("a decimal
-  column: precision above 18 is row ..."), and the zoned `TIMESTAMP` the
-  decision that keeps it out (VARKA-494). Since VARKA-38, a `date_add`/
+  column: precision above 18 is row ..."), and a `TIMESTAMP` column the
+  row that puts it on the long lane (VARKA-656). Since VARKA-38, a `date_add`/
   `date_sub` day offset that is neither a foldable literal nor a supported
   column gets its own reasons: "non-integer day offset column of type ..."
   for a column that is not an integer one (`ByteType` and `ShortType` ones

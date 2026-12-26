@@ -23,7 +23,6 @@ import java.util.Random;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes.Admission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddMonths;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolColumn;
@@ -343,14 +342,6 @@ public final class VarkaFuzzTypes {
     return new FuzzType(id, ir, spark, values, List.of(tlpShapes));
   }
 
-  /** The registry's decision for a declined type, which no fuzzer draws. */
-  private static <T> Site<T> declined(VarkaTypeId id) {
-    if (VarkaTypes.info(id).admission() instanceof Admission.Declined d) {
-      return new NotApplicable<>("declined: " + d.decision());
-    }
-    throw new IllegalStateException(id + " is not declined in the registry");
-  }
-
   /** The entry of {@code id}. Adding a type to {@link VarkaTypeId} fails to compile here. */
   public static FuzzType of(VarkaTypeId id) {
     return switch (id) {
@@ -404,7 +395,7 @@ public final class VarkaFuzzTypes {
       case DT_INTERVAL -> entry(id, new Present<>(LONG_COLUMN),
           columns(col("dt", "INTERVAL DAY TO SECOND"), col("dt2", "INTERVAL DAY TO SECOND")),
           new Present<>(DT_VALUES));
-      case TIMESTAMP -> entry(id, declined(id), declined(id), declined(id));
+      case TIMESTAMP -> entry(id, new Owed<>("656"), new Owed<>("656"), new Owed<>("656"));
     };
   }
 

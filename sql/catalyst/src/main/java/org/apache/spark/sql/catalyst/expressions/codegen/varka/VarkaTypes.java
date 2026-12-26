@@ -452,6 +452,15 @@ public final class VarkaTypes {
     return DataTypes.TimestampNTZType.equals(dataType);
   }
 
+  /**
+   * Whether {@code dataType} is the microsecond {@code TIMESTAMP}, an instant: the test
+   * the zoned declines share. False for the nanosecond types and for
+   * {@code TIMESTAMP_NTZ}.
+   */
+  public static boolean isLtz(DataType dataType) {
+    return DataTypes.TimestampType.equals(dataType);
+  }
+
   /** The facts about {@code id}. */
   public static Info info(VarkaTypeId id) {
     return Objects.requireNonNull(TABLE.get(id), "every id has an entry");
@@ -725,12 +734,11 @@ public final class VarkaTypes {
           fields(DayTimeIntervalType$.MODULE$.DAY(), DayTimeIntervalType$.MODULE$.SECOND(),
               DayTimeIntervalType::new),
           List.of(LaneType.LONG), new Conformance.Suite("DayTimeInterval"));
-      // The zoned type is the same eight bytes as the others on the long lane, but its
-      // differences and interval additions are computed on local date-times in the session time
-      // zone, which is not lane arithmetic (`m10/SCOPE.md` item 31).
+      // The zoned type is the same eight bytes as the others on the long lane. Its comparisons,
+      // null tests and choices read no time zone; its fields, its casts with DATE and its
+      // arithmetic read the session time zone (`m9/PLAN.md` 2.1). Row 656 puts it on the lane.
       case TIMESTAMP -> new Info(id, "ltz", "TIMESTAMP",
-          new Admission.Declined("its arithmetic is in the session time zone, which is not lane "
-              + "arithmetic"),
+          new Admission.Owed("656"),
           plain(64), List.of(DataTypes.TimestampType), List.of(), new Conformance.NotLanded());
     };
   }

@@ -306,8 +306,9 @@ final class VarkaDecimalCompiler {
       case Add a -> sum(a, IntOp.ADD, a.left(), a.right(), type, inputs, literals, sink);
       case Subtract a -> sum(a, IntOp.SUB, a.left(), a.right(), type, inputs, literals, sink);
       case Multiply m -> product(m, type, inputs, literals, sink);
-      default -> sink.decline("a decimal operator no arm builds yet: the rounding functions are "
-          + "row 351's, and a quotient or a remainder is no row's in this milestone", e);
+      default -> sink.decline(VarkaZonedDeclines.reason(e).orElse("a decimal operator no arm "
+          + "builds yet: the rounding functions are row 351's, and a quotient or a remainder is "
+          + "no row's in this milestone"), e);
     };
   }
 
@@ -322,6 +323,11 @@ final class VarkaDecimalCompiler {
    * {@link #pair} reads before it builds any of them.
    */
   private static String wideReason(Expression e, DecimalType type) {
+    // A cast from a TIMESTAMP is named by its own row, whatever the target's width.
+    Optional<String> zoned = VarkaZonedDeclines.reason(e);
+    if (zoned.isPresent()) {
+      return zoned.get();
+    }
     return switch (e) {
       case RuntimeReplaceable r when r.replacement().dataType() instanceof DecimalType ->
           wideReason(r.replacement(), type);
@@ -2930,6 +2936,9 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Scaled> cast(Cast c, DecimalType to, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
+    if (VarkaTypes.isLtz(c.child().dataType())) {
+      return sink.decline(VarkaZonedDeclines.reason(c).orElseThrow(), c);
+    }
     if (!(c.child().dataType() instanceof DecimalType from)) {
       if (VarkaDecimalCastCompiler.claimsIntoDecimal(c)) {
         return VarkaNodeCompiler.inFamily(VarkaFamily.DECIMAL_CAST,

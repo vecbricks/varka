@@ -13,4 +13,4 @@ TIMESTAMP_NTZ	TimestampNTZType	ntz	TIMESTAMP_NTZ	on_lane	LONG	-	64	plain	1	LONG	
 TIME	TimeType	time	TIME	on_lane	LONG	-	64	plain	1	LONG	Time	-
 YM_INTERVAL	YearMonthIntervalType	ym	INTERVAL MONTH	on_lane	INT	-	32	plain	1	INT	YearMonthInterval	-
 DT_INTERVAL	DayTimeIntervalType	dt	INTERVAL DAY	on_lane	LONG	-	64	plain	1	LONG	DayTimeInterval	-
-TIMESTAMP	TimestampType	ltz	TIMESTAMP	declined	-	-	64	plain	-	-	-	-
+TIMESTAMP	TimestampType	ltz	TIMESTAMP	owed	-	656	64	plain	-	-	-	-

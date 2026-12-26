@@ -57,6 +57,7 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  *   dev/varka_emit.sh "year(d)"
  *   dev/varka_emit.sh "year(d)" "month(d)" --options shareChronoPrefix=false
  *   dev/varka_emit.sh "date_add(d, 7)" --columns d:date --asm
+ *   dev/varka_emit.sh "ts < ts2" --columns ts:timestamp,ts2:timestamp
  * </pre>
  *
  * <p>Expressions are SQL, parsed by Catalyst's parser and resolved against the columns given with
@@ -470,8 +471,10 @@ public final class VarkaEmitDump {
       case "double" -> DataTypes.DoubleType;
       case "float", "real" -> DataTypes.FloatType;
       case "time" -> new TimeType(TimeType.MICROS_PRECISION());
-      // The zone-free timestamp, on the long lane; the session-zone TIMESTAMP has no spelling.
+      // The long lane's two timestamps: the zone-free one, and the session-zone TIMESTAMP,
+      // which no kernel reads yet.
       case "timestamp_ntz" -> DataTypes.TimestampNTZType;
+      case "timestamp" -> DataTypes.TimestampType;
       case "dt", "interval day to second" -> DataTypes.createDayTimeIntervalType();
       default -> {
         if (t.startsWith("time(") && t.endsWith(")")) {
