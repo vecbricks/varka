@@ -586,8 +586,7 @@ class Scratch:
             self.git("config", key, value)
         files = {MAIN_A: "a\n", MAIN_B: "b\n", MAIN_C: "c\n", COVERAGE: "1\n", PLAN: "plan\n"}
         files["dev/varka_matrix_scope.py"] = (here / "varka_matrix_scope.py").read_text()
-        attributes = here.parent / "sql/varka/.gitattributes"
-        files["sql/varka/.gitattributes"] = attributes.read_text()
+        files["sql/varka/.gitattributes"] = (here.parent / "sql/varka/.gitattributes").read_text()
         self.commit("master", files)
         self.heads = {}
 
