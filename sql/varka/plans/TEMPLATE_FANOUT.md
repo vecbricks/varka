@@ -2,7 +2,7 @@
 
 *A fan-out task of row {{row}} of milestone {{milestone}}
 (`sql/varka/plans/m{{milestone}}/PLAN.md`, section 2.7). `dev/varka_fanout.py plan` wrote this
-plan from the card `{{card}}`. Every decision of the task is in this file; the four pages it
+plan from the card `{{card}}`. Every decision of the task is in this file; the pages it
 sends you to are listed in section 0, in reading order, with what to take from each. A pilot's
 card of a merged entry: {{merged}}.*
 
@@ -92,7 +92,7 @@ kernel declines and the row engine answers.
 
 {{sibling}}
 
-It is the commit below. Read it with `git show <its hash> -- <file>`, one file at a time. Copy
+It is the commit below. Read it with `git diff <its hash>^1 <its hash> -- <file>`, one file at a time. Copy
 the shape of its arm from its main source, and the shape of your tests from the one test file
 that is marked. Copy nothing from a file marked "do not copy" or "never".
 
