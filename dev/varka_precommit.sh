@@ -95,6 +95,7 @@
 #   dev/varka_precommit.sh FILE...         # these files
 #   dev/varka_precommit.sh --range A..B    # the files and lines a range of commits writes
 #   dev/varka_precommit.sh --install-hook  # install the pre-commit, commit-msg and pre-push hooks
+#   dev/varka_precommit.sh --install-merge-driver  # the generated files' merge driver alone
 #   dev/varka_precommit.sh --selftest      # check the column, history and merge rules' cases
 #
 # Exit status is the number of findings.
@@ -269,32 +270,7 @@ if [ "${1:-}" = "--selftest" ]; then
   exit "$fails"
 fi
 
-if [ "${1:-}" = "--install-hook" ]; then
-  # Hooks live in the main repository's .git/hooks and are shared by every worktree, so the
-  # hook must find this script through the worktree it runs in, never through the path of the
-  # worktree that installed it: a hardcoded root breaks every worktree's commits the day that
-  # one is removed (which is exactly what happened when the merged task worktrees were pruned).
-  # The commit-msg hook checks the message's attribution (dev/varka_msg_check.py), and the
-  # pre-push hook refuses a branch pushed to vecbricks/varka and re-runs both checks over what
-  # is pushed (dev/varka_prepush.sh). A worktree whose branch predates a script skips its hook.
-  hooks="$(git rev-parse --git-path hooks)"
-  install_hook() { # name command
-    # A hook this script did not write is kept beside it rather than lost.
-    if [ -f "$hooks/$1" ] && ! grep -q 'dev/varka_' "$hooks/$1"; then
-      mv "$hooks/$1" "$hooks/$1.before-varka"
-      echo "kept the existing $1 hook as $hooks/$1.before-varka"
-    fi
-    printf '#!/usr/bin/env bash\ntop="$(git rev-parse --show-toplevel)"\n%s\n' "$2" \
-      > "$hooks/$1"
-    chmod +x "$hooks/$1"
-    echo "installed $hooks/$1"
-  }
-  install_hook pre-commit \
-    '[ -x "$top/dev/varka_precommit.sh" ] || exit 0; exec "$top/dev/varka_precommit.sh"'
-  install_hook commit-msg \
-    '[ -x "$top/dev/varka_msg_check.py" ] || exit 0; exec "$top/dev/varka_msg_check.py" commit "$1"'
-  install_hook pre-push \
-    '[ -x "$top/dev/varka_prepush.sh" ] || exit 0; exec "$top/dev/varka_prepush.sh" "$@"'
+install_merge_driver() {
   # The merge driver for the generated files (VARKA-546), which sql/varka/.gitattributes names.
   # It finds the script through the worktree's top (the directory itself where git has none),
   # so it runs the script of the branch being merged into; a branch that predates the script
@@ -323,6 +299,42 @@ if [ "${1:-}" = "--install-hook" ]; then
     echo "$rule" >> "$attributes"
   fi
   echo "installed the varka-generated merge driver and $attributes"
+}
+
+if [ "${1:-}" = "--install-merge-driver" ]; then
+  # What a Build installs before it merges master into a branch (dev/varka_ci_checkout.sh):
+  # no hooks.
+  install_merge_driver
+  exit 0
+fi
+
+if [ "${1:-}" = "--install-hook" ]; then
+  # Hooks live in the main repository's .git/hooks and are shared by every worktree, so the
+  # hook must find this script through the worktree it runs in, never through the path of the
+  # worktree that installed it: a hardcoded root breaks every worktree's commits the day that
+  # one is removed (which is exactly what happened when the merged task worktrees were pruned).
+  # The commit-msg hook checks the message's attribution (dev/varka_msg_check.py), and the
+  # pre-push hook refuses a branch pushed to vecbricks/varka and re-runs both checks over what
+  # is pushed (dev/varka_prepush.sh). A worktree whose branch predates a script skips its hook.
+  hooks="$(git rev-parse --git-path hooks)"
+  install_hook() { # name command
+    # A hook this script did not write is kept beside it rather than lost.
+    if [ -f "$hooks/$1" ] && ! grep -q 'dev/varka_' "$hooks/$1"; then
+      mv "$hooks/$1" "$hooks/$1.before-varka"
+      echo "kept the existing $1 hook as $hooks/$1.before-varka"
+    fi
+    printf '#!/usr/bin/env bash\ntop="$(git rev-parse --show-toplevel)"\n%s\n' "$2" \
+      > "$hooks/$1"
+    chmod +x "$hooks/$1"
+    echo "installed $hooks/$1"
+  }
+  install_hook pre-commit \
+    '[ -x "$top/dev/varka_precommit.sh" ] || exit 0; exec "$top/dev/varka_precommit.sh"'
+  install_hook commit-msg \
+    '[ -x "$top/dev/varka_msg_check.py" ] || exit 0; exec "$top/dev/varka_msg_check.py" commit "$1"'
+  install_hook pre-push \
+    '[ -x "$top/dev/varka_prepush.sh" ] || exit 0; exec "$top/dev/varka_prepush.sh" "$@"'
+  install_merge_driver
   exit 0
 fi
 

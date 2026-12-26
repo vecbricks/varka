@@ -399,6 +399,11 @@ Workflow steps call these; a person runs them to read a run or to test the step.
   commit with no shared history, an unreachable apache/spark, a `git merge-base` that errors,
   and a run of master that must need no fetch. `[no JVM]`
   `dev/varka_action_check.py`
+- `dev/varka_ci_checkout.sh`: merge a commit of Varka's master into the checked-out head for a
+  Build, or keep the head and say why (a conflict, an owed regeneration, a stale census)
+  (VARKA-590). `[no JVM]` `dev/varka_ci_checkout.sh MASTER`
+- `dev/varka_ci_merge_test.sh`: run that script over a scratch repository, a branch for each of
+  its outcomes. `[no JVM]` `dev/varka_ci_merge_test.sh`
 - `dev/varka_scope.py`: classify a change by its files as `spark`, `scoped`, `docs` or `none`,
   for the Build's precondition. `[no JVM]` `git diff --name-only BASE HEAD | dev/varka_scope.py`
 - `dev/varka_ci_admit.py`: the Build's `admit` job: let a full-matrix Build start only while
