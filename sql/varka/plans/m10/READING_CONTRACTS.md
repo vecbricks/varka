@@ -9,8 +9,9 @@ papers were read, and a small checker was tried on five kernels the emitter wrot
 | Paganoni and Furia, "Verifying Functional Correctness Properties At the Level of Java Bytecode", FM 2023, `arxiv.org/abs/2409.20071` | sections 3 to 6 |
 | van den Haak and others, "HaliVer: Deductive Verification and Scheduling Languages Join Forces", `arxiv.org/abs/2401.10778` | sections 1, 4 and 6, parts of 3 and 5 |
 
-Every claim carries how it was checked: **[R]** read in the paper, its tool's README or repository page, **[V]** read
-in Varka's record or sources, **[M]** measured for this note, **[I]** this note's inference.
+Every claim carries how it was checked: **[R]** read in the paper, its tool's README or repository
+page, **[V]** read in Varka's record or sources, **[M]** measured for this note, **[I]** this note's
+inference.
 
 **The boundary.** The owner set it on 26 December 2026: prove the vectorized code Varka generates,
 down to its Vector API calls. The API's documented behaviour enters as assumptions, and the JVM
@@ -95,8 +96,8 @@ emitter.
 * It runs each method symbolically, a term a lane, and forks on every case of the columns' null
   counts: no nulls, some, all.
 * It cuts the loop at its head and proves one group at a symbolic row. The loop's fact about
-  declining needs no annotation: "a decline has been asked for" is what the code after the loop would
-  return, so the checker derives it from that code.
+  declining needs no annotation: "a decline has been asked for" is what the code after the loop
+  would return, so the checker derives it from that code.
 * It compares each lane with a reference written from the expression's meaning, for the value, the
   validity bit and the decline, and checks that each load and store is at the group's own rows and
   in bounds, that the leftover rows are handled, and that `run` calls the right bodies.
@@ -109,10 +110,10 @@ emitter.
 | `i + j`, declining on overflow | 756 | both solvers, all goals |
 | `if(i > j, i, j)` | 700 | both solvers, all goals |
 | `date_add(d, 7)`, for any constant in place of 7 | 158 | both solvers, all goals |
-| `greatest(i, j)` and `i - j` in one kernel | 1188 | both solvers, all goals, in an earlier run |
+| `greatest(i, j)` and `i - j` in one kernel | 1215 | both solvers, all goals |
 | `dayofweek(d)` | 120 | all goals by Z3 or cvc5, 85 by both |
 
-The first four took between 2 and 50 seconds each and `dayofweek` nearly four minutes.
+The first four took between 2 and 31 seconds each and `dayofweek` nearly four minutes.
 
 **The risk, met and passed once.** `dayofweek` divides by 7 with a fold, a multiply and a shift.
 Over bits both solvers ran out of 50 seconds on its arithmetic alone; over integers cvc5 proves it
@@ -127,21 +128,21 @@ with no quantifier.
   must decline and when it may.
 * The `if` kernel computes the word of rows whose condition is false and never reads it.
 
-**How far to trust the checker.** One instruction of two kernels was changed at a time, 264 changes in
-all, such as `and` to `or` or `>` to `>=` [M]. The first sweep found two holes in the checker: it did
-not look at the value returned for an empty batch, nor at the length given to a bitmap's segment.
-With both closed it refuses 220. The 44 it accepts were read by hand and leave the answer as it is:
-an empty batch taking the longer way, a value never read, `>=` where equal values give the same
-answer [I].
+**How far to trust the checker.** One instruction of two kernels was changed at a time, 264 changes
+in all, such as `and` to `or` or `>` to `>=` [M]. The first sweep found two holes in the checker: it
+did not look at the value returned for an empty batch, nor at the length given to a bitmap's
+segment. With both closed it refuses 220. The 44 it accepts were read by hand and leave the answer
+as it is: an empty batch taking the longer way, a value never read, `>=` where equal values give the
+same answer [I].
 
 **What it assumes** [I]: the Vector API's and `VarkaVectorSupport`'s methods do what their
 documentation says, the output overlaps no input, `VarkaMaskGuard.ones` is all ones, and a batch has
-at most 2^31 - 17 rows. Those rules are written by hand in the checker and were not tested against the
-real methods.
+at most 2^31 - 17 rows. Those rules are written by hand in the checker and were not tested against
+the real methods.
 
-**What it does not show**: 128 and 256 bits, where a group is less than one validity byte; long,
-double and narrow lanes; `convertShape` and the other calls that move values between lanes; kernels of
-many expressions; the step from Spark's expression to Varka's IR. The integer arithmetic of
+**What it does not show**: 256 bits, and 128, where a group is half a validity byte; long,
+double and narrow lanes; `convertShape` and the other calls that move values between lanes; kernels
+of many expressions; the step from Spark's expression to Varka's IR. The integer arithmetic of
 `month(d)` or of a decimal division is harder than any of the five.
 
 A single lane of the hand-written step that came before the prototype, `a` divided by the constant
