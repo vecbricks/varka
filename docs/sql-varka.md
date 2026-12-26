@@ -262,7 +262,7 @@ back to the standard row engine on any failure, so results are always correct.
 
 The tables below answer, per Spark type and per family of functions, how much of Spark's scalar
 surface fuses today. They are read from the census of Spark's function registry over the thirteen
-types (`sql/varka/plans/m8/census.tsv`), which lists every function and operator whose inputs and
+types (`sql/varka/plans/m9/census.tsv`), which lists every function and operator whose inputs and
 result can all be one of those types, and from the coverage table of the next section, one row
 per fused spelling. An entry absent from the census is out of scope with a recorded reason: a
 `STRING`, a nested type, an aggregate or a nondeterministic function, say.
@@ -292,7 +292,7 @@ so none computes under the contract and the setting changes no plan today: each 
 reads *exact; no contract*.
 
 <!-- BEGIN generated support table -->
-Written by `dev/varka_census.py` from the census (`sql/varka/plans/m8/census.tsv`, `sql/varka/plans/m8/casts.tsv`), the compiler's cast probe (`sql/varka/plans/m8/casts_fused.tsv`) and `sql/varka/coverage.json`; regenerate it with `python3 dev/varka_census.py`, and `python3 dev/varka_census.py --check` fails while it is stale.
+Written by `dev/varka_census.py` from the census (`sql/varka/plans/m9/census.tsv`, `sql/varka/plans/m9/casts.tsv`), the compiler's cast probe (`sql/varka/plans/m9/casts_fused.tsv`) and `sql/varka/coverage.json`; regenerate it with `python3 dev/varka_census.py`, and `python3 dev/varka_census.py --check` fails while it is stale.
 
 #### By type
 
@@ -3059,7 +3059,7 @@ exist.
   one more than the host's byte lanes, written into Arrow batches, a fused check's answers are held to
   Spark's over the rows read back from Arrow, and a declined batch's error
   must reach the caller as Spark raised it. Each bare cast's compile verdict
-  per form and mode is recorded in `sql/varka/plans/m8/casts_suites.tsv`,
+  per form and mode is recorded in `sql/varka/plans/m9/casts_suites.tsv`,
   which `dev/varka_census.py --check` holds to the cast matrix;
   `sql/varka/spark_suites/expression_excluded.tsv` and
   `expression_declines.tsv` list the tests and the batch declines that are

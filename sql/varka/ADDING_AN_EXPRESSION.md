@@ -27,12 +27,12 @@ Do this before any edit. The function's name is `<f>` below; the commands start 
    its SQL text, its `operands` (`Class:type`, so `Hour:ntz` is `hour` over `TIMESTAMP_NTZ`) and
    the `columns` map at the top names each column's type. A row with your function over your type
    means the work is done: stop and report.
-2. **What does the census say?** `awk -F'\t' '$1=="<f>"' sql/varka/plans/m8/census.tsv`. The
+2. **What does the census say?** `awk -F'\t' '$1=="<f>"' sql/varka/plans/m9/census.tsv`. The
    columns are name, class, section, scope, reason, types, result, fused_today, new_lanes, need,
    rows, note, fused_in_part. Scope `in` with your type under `types` and not under `fused_today`
    is open work, and `rows` holds its plan rows. Scope `out` means a decision excluded the
    function, and `reason` says which. `census.tsv` is generated: never edit it. Its inputs are
-   the hand-edited `sql/varka/plans/m8/census_curated.txt` (the `in` entries) and the exclusion
+   the hand-edited `sql/varka/plans/m9/census_curated.txt` (the `in` entries) and the exclusion
    tables `SECTION_EXCLUSIONS` and `NAME_EXCLUSIONS` in `dev/varka_census.py` (the `out` ones);
    `python3 dev/varka_census.py` rewrites it and `python3 dev/varka_census.py --check` (prints
    nothing, exit 0) says it is current.
@@ -210,9 +210,9 @@ Check: `dev/varka_toc.py --check SKILLS.md --from sql/varka/skills` exits 0 (no 
 ## Regenerating the generated files
 
 `dev/varka_regen_generated.sh --all` (**JVM**) rewrites, in the order they read each other:
-`types.tsv`, `fuzz/types.tsv`, the cast tables (`plans/m8/casts_fused.tsv`, `casts_suites.tsv`,
+`types.tsv`, `fuzz/types.tsv`, the cast tables (`plans/m9/casts_fused.tsv`, `casts_suites.tsv`,
 `casts.tsv`), `coverage.json` and the generated blocks of `docs/sql-varka.md`,
-`width_audit.json`, `emitted_bytes.json`, and last `plans/m8/census.tsv`.
+`width_audit.json`, `emitted_bytes.json`, and last `plans/m9/census.tsv`.
 `python3 dev/varka_generated_merge.py --list` prints the list. Done when the script prints
 `varka regen: done`; then read `git diff`, see that only your rows moved, and commit the files.
 

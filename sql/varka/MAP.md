@@ -51,9 +51,9 @@ right order (its header says why); `python3 dev/varka_generated_merge.py --list`
 - `sql/varka/emitted_bytes.json`: `VarkaEmittedBytesSuite`.
 - `sql/varka/width_audit.json`: `VarkaWidthAuditSuite`, only on the host the file names.
 - `sql/varka/types.tsv`: `VarkaTypesSuite`. `sql/varka/fuzz/types.tsv`: `VarkaFuzzTypesSuite`.
-- `sql/varka/plans/m8/casts_fused.tsv`: `VarkaCastMatrixSuite`. `casts_suites.tsv`: sql/core's
+- `sql/varka/plans/m9/casts_fused.tsv`: `VarkaCastMatrixSuite`. `casts_suites.tsv`: sql/core's
   `VarkaCastWithAnsiOffSuite`, `VarkaCastWithAnsiOnSuite` and `VarkaTryCastSuite`.
-- `sql/varka/plans/m8/census.tsv` and the docs' support table: `python3 dev/varka_census.py`.
+- `sql/varka/plans/m9/census.tsv` and the docs' support table: `python3 dev/varka_census.py`.
 
 Outside that script (each file's first lines name its own command):
 
