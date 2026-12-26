@@ -809,6 +809,11 @@ request and each missed branch named; and `dev/varka_pit.sh --classes
 VarkaBatchArgs,VarkaZoneLowering --suites VarkaIrFuzzSuite`, with each survivor answered in
 `sql/varka/mutation/notes.tsv` (section 6).
 
+### 5.4 Part 4: the kernels proved from their bytecode
+
+*Added on 26 December 2026, by the owner's word of that day.* `VARKA-684-PARTS.md` holds it. It is
+extra evidence, run nightly, and this row's "Done when" does not wait for it.
+
 ## 6. Tests, proofs, fuzzing and coverage
 
 | suite | what it holds | the failure only it catches |
