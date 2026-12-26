@@ -1,8 +1,9 @@
 # VARKA-682: `ToLocal` and its batch arguments
 
 *Planned on 26 November 2026. This plan stands alone: a builder needs this file and the
-repository's `AGENTS.md` files, nothing else. Not started: milestone 9 waits for the owner's
-word (`m9/PLAN.md` decision 18). The code facts below were checked on master `176db41f369`.*
+repository's `AGENTS.md` files, nothing else. The code facts below were checked on master
+`176db41f369`; those of part a were read again on 26 December 2026 over row 807's part b, which
+moved the IR's records into one file a family.*
 
 ## 1. What this row is
 
@@ -81,7 +82,7 @@ section 3.
 |---|---|---|
 | `VarkaVectorIR` | reads | the sealed IR interface; each node is a record with a cached `hash` |
 | `VarkaVectorIR.Zoned` | adds | `sealed interface Zoned extends VarkaVectorIR`, with `int zone()` and `VarkaVectorIR operand()` |
-| `VarkaVectorIR.ToLocal` | adds | `record ToLocal(VarkaVectorIR instant, int zone, int hash)`: instant to local time |
+| `VarkaZoneNodes.ToLocal` | adds | `record ToLocal(VarkaVectorIR instant, int zone, int hash)`: instant to local time |
 | `VarkaBatchArgs` | adds | the layout of the batch arguments: `Program`, `layout`, `count` |
 | `VarkaBatchArgs.Program` | adds | `record Program(Zoned node, int first, int count)` |
 | `VarkaZoneLowering` | adds | the emitter's lowering of zone nodes |
@@ -195,7 +196,8 @@ run cannot use the row's JUnit suites (section 6).
 
 ### 4.1 The node
 
-In `VarkaVectorIR`:
+`Zoned` is nested in `VarkaVectorIR`, beside `Cond` and `Chrono`; `ToLocal` is the first record of
+a new family file, `V/VarkaZoneNodes.java` (`VARKA-807.md` 3, the rule for a new node):
 
     sealed interface Zoned extends VarkaVectorIR permits ToLocal {
       int zone();
@@ -281,7 +283,10 @@ count 1. Part b adds the parameters shown above.
 ### 4.3 What the emitter reads
 
 - `Analysis` gains `List<VarkaBatchArgs.Program> batchArgs` and `Map<VarkaVectorIR, Program>
-  programOf`, set in `VarkaLoopEmitter.analyze`, the one place that builds an `Analysis`.
+  programOf`, empty until `VarkaLoopEmitter.emit` sets them from the outputs its caller passed.
+  `analyze` is not the place: `emit` gives it outputs that `VarkaDecimalLowering` has rewritten,
+  and the runner lays out the compile result's own outputs. A rewrite that visited two zone nodes
+  in another order would swap their programs, and nothing would fail.
 - `Slots` gains `Map<VarkaVectorIR, int[]> batchArgLocal` (one long local per argument) and
   `Map<VarkaVectorIR, int[]> zoneTmp` (one vector local, only when the form has steps). Both
   are planned in `Slots.plan`'s per-node loop, beside `canonTmp`.
@@ -322,7 +327,7 @@ Edge cases:
   neutral arguments and runs the kernel.
 - **The step's form is open again.** In `vechrono` a blend of the offset after the change beats the
   masked add (`VARKA-679.md` 4.0d, finding 1). This row emits both on the kernel's shape, times
-  them at 512 and 256 bits, and keeps the faster one.
+  them at 512 and 256 bits, and keeps the faster one. Section 4.9 says what `vechrono` does.
 - **Two lanes of 64 bits.** The same bytecode. The masked add falls to the Vector API's Java
   path there and is slow (section 2). Row 689's `zoneStepMask` answers it. Form `ONE` has no
   mask and is fast at every width.
@@ -429,12 +434,36 @@ jar): it reads `ZoneId.of(id).getRules()`. It compares in whole seconds
   file's long list to the kernel.
 - **Harness store:** no change (fact 17).
 
+### 4.9 What `vechrono` has, and what this row takes from it
+
+Read on 26 December 2026 at `vechrono`'s `e5be126`: `ToLocal`, `ZoneSteps`, `LocalSteps`,
+`ZoneData` and `ZoneOffsets`.
+
+| | `vechrono` | This row |
+|---|---|---|
+| Order of the arguments | `base`, then `at`, `delta` a step; padding is `at = Long.MAX_VALUE`, `delta = 0` | taken as it is |
+| A change's instant | belongs to the new offset (`GE`); a change at `least` is in the base | taken as it is |
+| No step | the local time is `x + base` | taken: part a's kernel is this one add |
+| Where the arguments live | fields of `ZoneSteps`, read once before the loop | entries of `longArgs`, read once a group body, as a literal is: one class serves every zone |
+| The steps | follow one value, the offset: blend in the offset after each change, add it to `x` once at the end | open, part b: section 4.4 adds each difference to the local time |
+| Two lanes of 64 bits | a form with no mask, `((at - (x + 1)) >> 63) & delta`, since a mask form allocates there | row 689 |
+| Room at the ends of a long | 36 hours | 18 hours, the greatest offset (part e) |
+
+Part b starts from `vechrono`'s form, one value followed and one add at the end, and measures the
+masked add against it. The blend needs the offset after each change. The kernel can make it from
+`base` and the differences once, before the loop, so the order of the arguments holds.
+
+Row 678 has merged as `V/VarkaChronoZoneChanges.java`. It has `changes(least, greatest)`, capped at
+4096, and `toLocalArgs(least, greatest, steps, args, first)`, both in microseconds and by the rule of
+section 4.7. Part c's sheet is refreshed over it before part c starts: the interface may be that
+class's own face, and `java.time` stays the reference of the tests.
+
 ## 5. The parts
 
 Six pull requests. Rule R1 (fact 3) makes part a carry the record, the layout, the emitter's
 read and the one-offset lowering together. Each sheet follows
 `sql/varka/plans/m8/BUILD_SHEETS.md`: the exports, the lock, the linters, one local commit, no
-push. Each part's last step edits row 682's line in `sql/varka/plans/m9/PLAN.md`: part a makes
+push. Each part's last step edits row 682's line, `sql/varka/plans/m9/rows/682.md`: part a makes
 it open with `**Started**`, part f with `**Done**`. Every shell starts with:
 
     export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64
@@ -447,16 +476,18 @@ it open with `**Started**`, part f with `**Done**`. Every shell starts with:
 ### Part a: the node, the layout and the one-offset kernel
 
 Title: `[VARKA-682] Add the ToLocal node, its batch arguments and the one-offset kernel`.
-Branch: `varka-682a-node`. Estimate: 650 counted lines.
+Branch: `varka-682a-node`. Estimate: 750 counted lines. Built on `varka-682a-node`, over row
+807's part b.
 
 **B0, the premises.** Each prints the number shown, or stop.
 
     grep -c 'ToLocal\|Zoned\|VarkaBatchArgs' $V/VarkaVectorIR.java                          # 0
     ls $V/VarkaBatchArgs.java $V/VarkaZoneLowering.java 2>/dev/null | wc -l                   # 0
-    grep -c 'record ReinterpretLane(VarkaVectorIR child, LaneType target, int hash)' $V/VarkaVectorIR.java   # 1
+    ls $V/VarkaZoneNodes.java 2>/dev/null | wc -l                                           # 0
+    grep -c 'record ReinterpretLane(VarkaVectorIR child, LaneType target, int hash)' $V/VarkaConversionNodes.java   # 1
     grep -c 'emitLiterals(cb, analysis, s);' $V/VarkaBodyEmitter.java                       # 2
     grep -c 'static void emitGroupBody(CodeBuilder cb, boolean dense, BodyMode mode, int group,' $V/VarkaBodyEmitter.java   # 1
-    grep -c 'private static Analysis analyze(List<VarkaVectorIR> outputs, int numInputs, int numLiterals,' $V/VarkaLoopEmitter.java   # 1
+    grep -c 'private static Analysis analyze(List<VarkaVectorIR> outputs, int numInputs, int numLiterals,' $V/VarkaLoopEmitter.java   # 2
     grep -c 'final Map<VarkaVectorIR, int\[\]> canonTmp = new HashMap<>();' $V/Slots.java   # 1
     grep -c 'static LongNarrowRole longNarrowRole(VarkaVectorIR node)' $V/VarkaKernelPlan.java   # 1
     grep -c 'private static Rearmed rearm(VarkaVectorIR node, VarkaSlotTable literals)' $C/VarkaChronoCompiler.java   # 1
@@ -465,42 +496,52 @@ Branch: `varka-682a-node`. Estimate: 650 counted lines.
 
 **Steps.**
 
-1. `V/VarkaVectorIR.java`: add `Zoned` and `ToLocal` (section 4.1) after `ReinterpretLane`, add
-`Zoned` to the interface's `permits` list, and add the arms of `laneType`, `narrowValuesIn`,
-`needsNarrowSpecies`, `canonicalWith`, `canonicalShallow`, `childrenOf` and `withChildren`.
-`props()` has weight 1. 2. `V/VarkaBatchArgs.java`: new, as section 4.2, without the form
-parameters: `count(node)` returns 1 through a switch over `Zoned`. 3. `V/Analysis.java`: the two
-fields of section 4.3 after `served`; the arms of `collectRefusals` and `analyze`.
-`V/VarkaLoopEmitter.java`, `analyze`: set both fields from `VarkaBatchArgs.layout(outputs,
-numLiterals)`. 4. `V/Slots.java`: `batchArgLocal` and `zoneTmp` after `canonTmp`; in `plan`'s
-per-node loop, for a `Zoned` node with a program, `batchArgLocal.put(node, <count long locals>)`;
-the empty arm of `WordWalk.visit`. 5. `V/VarkaBodyEmitter.java`: `emitBatchArgs` (section 4.3),
-called after `emitLiterals` in `emitGroupBody` only. 6. `V/VarkaZoneLowering.java`: new;
-`emitToLocal` emits steps 1 and 3 of section 4.4; `laneCalls()` returns 1.
-`V/VarkaVectorWalk.java`: the arm of `emitValue`. 7. `V/VarkaKernelPlan.java`:
-`Kind.ZONE_OPERAND`, `ZONE_OPERAND_REASON`, the refusal in `of`, and `ToLocal` in
-`longNarrowRole`'s `NONE` list. `C/VarkaExpressionCompiler.java`, `admission`: no new mapping; a
-refusal's reason already flows through unchanged. Check it with the suite. 8.
-`V/VarkaRangeAnalysis.java`, `V/VarkaSameAnswer.java`, `C/VarkaChronoCompiler.java`: the arms of
-the table in section 4.1. 9. Tests' registries, each as the table in section 4.1 or as named here:
-`TJ/VarkaReference.java` (the two refusing arms; new overloads `mixedValue` and `mixedCond` with a
-last parameter `List<String> zones`; `MixedRow` gains the field and the arm: `micros +
-rules.getOffset(Instant.ofEpochSecond(floorDiv(micros, 1_000_000), floorMod(micros, 1_000_000) *
-1000)).getTotalSeconds() * 1_000_000L`; the old overloads pass `List.of()`),
-`TJ/VarkaIrGrammar.java`, `TJ/VarkaGuardSpecs.java`, `TJ/VarkaWordCensus.java`,
-`TJ/VarkaCanonicalIr.java`, `TJ/VarkaSmtNodes.java` (`entry(ToLocal.class, ...)` in `REFUSED`),
-`TJ/VarkaReproductionSuite.java` (`theRest` builds one), `TJ/VarkaNodePropsSuite.java` (family
-list gains `VarkaVectorIR.Zoned.class`; the floor `61` becomes `62`). 10. Scala registries:
-`TS/VarkaLaneTypeSuite.scala` (`case "ToLocal"` in `instance`; in the
-    long set of `atLong`; and the suite's equation of `atInt` and the other sets with the types
-    must still hold, so `ToLocal` joins the set of types that have no int form, beside
-    `DecimalColumn` and `DecimalWord`, if the equation fails without it), `TS/VarkaIrFuzzSuite.scala` (`"ToLocal"` in `missing` and in
-    `outOfTheLongCorpora`), `TS/VarkaWithChildrenSuite.scala` (`"ToLocal"` in `undrawn`, and
-    one direct rebuild test), `TS/VarkaEmitCostSuite.scala` (`"ToLocal"` in `awaitingRefit`),
-    `TS/VarkaEmitterBudgetSuite.scala` (row `(new ToLocal(col, 0), 1, 0, defaults)`),
-    `TS/VarkaRangeAnalysisSuite.scala` (`case x: ToLocal` in `walk.value` and in
-    `admissible.go`).
-11. `TJ/VarkaBatchArgsSuite.java`: new (below).
+1. `V/VarkaVectorIR.java`: add `Zoned` (section 4.1) before `Chrono`, add it to the interface's
+   `permits` list, and add the arms of `laneType`, `narrowValuesIn`, `needsNarrowSpecies`,
+   `canonicalWith`, `canonicalShallow`, `childrenOf` and `withChildren`. `V/VarkaZoneNodes.java`:
+   new, with `ToLocal`, whose `props()` has weight 1. `sql/varka/MAP.md` names the family.
+   `dev/varka_move_nodes.py` needs no entry: its table is the records row 807 moves.
+2. `V/VarkaBatchArgs.java`: new, as section 4.2, without the form parameters: `count(node)`
+   returns 1 through a switch over `Zoned`.
+3. `V/Analysis.java`: the two fields of section 4.3 after `served`; the arms of `collectRefusals`
+   and `analyze`. `V/VarkaLoopEmitter.java`, `emit`: lay out the caller's outputs before the
+   decimal lowering, and set both fields after `analyze`.
+4. `V/Slots.java`: `batchArgLocal` after `canonTmp`; in `plan`'s per-node loop, for a node with a
+   program, one long local per argument; the empty arm of `WordWalk.visit`. `zoneTmp` waits for
+   part b, which is the first to need it.
+5. `V/VarkaBodyEmitter.java`: `emitBatchArgs` (section 4.3), called after `emitLiterals` in
+   `emitGroupBody` only.
+6. `V/VarkaZoneLowering.java`: new; `emitToLocal` emits steps 1 and 3 of section 4.4;
+   `laneCalls()` returns 1. `V/VarkaVectorWalk.java`: the arm of `emitValue`.
+7. `V/VarkaKernelPlan.java`: `Kind.ZONE_OPERAND`, `ZONE_OPERAND_REASON`, the refusal in `of`, and
+   `ToLocal` in `longNarrowRole`'s `NONE` list. `C/VarkaExpressionCompiler.java`, `admission`: no
+   new mapping, as a refusal's reason already flows through unchanged.
+8. `V/VarkaRangeAnalysis.java`, `V/VarkaSameAnswer.java`, `C/VarkaChronoCompiler.java`: the arms
+   of the table in section 4.1.
+9. Tests' registries, each as the table in section 4.1 or as named here:
+   - `TJ/VarkaReference.java`: the two refusing arms; new overloads of `mixedValue` and
+     `mixedCond` with the arguments of the longest one and a last parameter `List<String> zones`;
+     `MixedRow` gains the field and the arm: `micros +
+     rules.getOffset(Instant.ofEpochSecond(floorDiv(micros, 1_000_000), floorMod(micros,
+     1_000_000) * 1000)).getTotalSeconds() * 1_000_000L`; the old overloads pass `List.of()`.
+   - `TJ/VarkaIrGrammar.java`, `TJ/VarkaGuardSpecs.java`, `TJ/VarkaWordCensus.java`,
+     `TJ/VarkaCanonicalIr.java`.
+   - `TJ/VarkaSmtNodes.java`: `entry(ToLocal.class, ...)` in `REFUSED`, and the arm of `template`.
+   - `TJ/VarkaReproductionSuite.java`: `theRest` builds one.
+   - `TJ/VarkaNodePropsSuite.java`: the family list gains `VarkaVectorIR.Zoned.class`; the floor
+     `61` becomes `62`.
+10. Scala registries:
+   - `TS/VarkaLaneTypeSuite.scala`: `case "ToLocal"` in `instance`; the long set of `atLong`; out
+     of the types `atInt` is compared with, beside `DecimalWord`; and `classOf[ToLocal]` beside
+     the types the first test's int tree covers.
+   - `TS/VarkaIrFuzzSuite.scala`: `"ToLocal"` in `missing` and in `outOfTheLongCorpora`.
+   - `TS/VarkaWithChildrenSuite.scala`: `"ToLocal"` in `undrawn`, and one direct rebuild test.
+   - `TS/VarkaEmitCostSuite.scala`: `"ToLocal"` in `awaitingRefit`.
+   - `TS/VarkaEmitterBudgetSuite.scala`: row `(new ToLocal(lc, 0), 1, 0, VarkaMatrix.base)`.
+   - `TS/VarkaRangeAnalysisSuite.scala`: `case x: ToLocal` in `walk.value` and in `admissible.go`.
+11. `dev/varka_push_check.py`: `IMPLEMENTS_IR` gains `Zoned`. Without it R1 does not see a record
+   that implements `Zoned`, and passes with no registry asked.
+12. `TJ/VarkaBatchArgsSuite.java`: new (below).
 
 **Tests.** `VarkaBatchArgsSuite`, JUnit 5, `@VarkaSuite(ownJvm = true)`, each test with a
 `@DisplayName`, options from `VarkaMatrixRuns.BASE`:
