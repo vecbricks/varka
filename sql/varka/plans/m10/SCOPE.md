@@ -6957,6 +6957,40 @@ The rows join the parity harness beside its random streams, and also run through
 for each outcome or a proof that none exists, and a named planted fault that the random streams miss
 is caught.
 
+#### First part: a search over IR trees for unsound range rules (26 December 2026)
+
+The owner approved it that day. It searches trees where the item as filed takes rows from row
+684's kernel terms: a range rule's fault needs a particular tree as much as a particular row, the
+trees exist today, and no solver is needed. `VarkaRangeHoles` (test code) enumerates IR trees by
+size, keeps one of those that behave alike, evaluates them on 64 edge rows with `VarkaReference`,
+and reports each removed overflow check that a live row overflows, and each lane value outside its
+node's interval, with a derived query where the nodes have SQL. `VarkaRangeHolesSuite` runs it at
+size 4 (about 12 seconds) and holds the set of rules known unsound, in one line,
+`KNOWN_UNSOUND`: the change that fixes a rule takes it out, and the suite is red until it does.
+
+**Outcome.** On master two faults are found, the first within 3 seconds.
+
+* `ConstDivide` divides an int interval past int32 although the lane has wrapped. Over a
+  `smallint` column `s`, ANSI off, `try_add(CAST(extract(YEAR FROM CAST(CAST(CAST(s AS INT) *
+  CAST(s AS INT) + CAST(s AS INT) * CAST(s AS INT) AS INTERVAL MONTH) AS INTERVAL YEAR TO MONTH))
+  AS BIGINT), -9223372036675824299L)` over a cached row `s = -32768` is NULL on the row path and
+  9223372036854770347 from the kernel.
+* The drop test (`VarkaNodeCompiler.cannotOverflow`) reads only the result's interval, so an
+  operand interval past int32 passes where the other excludes zero:
+  `g + ConstDivide(g, -1)`, `g` a column guarded to `[Int.MinValue, -1]`. No query reaches it:
+  every int interval the compiler builds holds zero, and no hit was found without such a guard.
+
+With int-lane operands past int32 read as the whole lane, in `arith`, `IntNeg` and `ConstDivide`
+(a scratch copy), the suite's size finds nothing. Planted one at a time, a sum's upper end less
+one, `BitCount` bounded by 63, a hull keeping one side and `WidenLane` without its `fitsInt` test
+were each found within 4.2 seconds. Searched: every tree of size 5 (18.7 million), and sizes 6 and
+7 over the arithmetic core (`-Dvarka.rangeHoles.core=true`; 3.8 and 40 million); nothing else was
+found.
+
+**What remains.** Rows made from row 684's kernel terms, which is the item's **Done when**; a
+derived step through a calendar field for a day rule's fault; a count of the predicate sides each
+rule took; and a last step whose literal puts the bound one past the limit.
+
 ### Item 161. A search for shorter instruction sequences, proved before use (26 December 2026)
 
 A superoptimizer: for one small lane formula (a division by a constant, a saturating step, a
