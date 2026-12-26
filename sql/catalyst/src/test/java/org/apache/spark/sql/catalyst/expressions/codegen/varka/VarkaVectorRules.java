@@ -67,10 +67,15 @@ final class VarkaVectorRules {
   }
 
   /**
-   * One call's rule: what it gives, and what it {@code requires}, truth values that a proof must
-   * show before it may use the rule. A call that breaks them throws, or is outside the rule.
+   * One call's rule: what it gives, and the truth values that a proof must show before it may use
+   * the rule. A call that breaks what the rule {@code requires} throws. The call does not check
+   * what its caller {@code promises}, and gives something else, or nothing sure, when it is broken.
    */
-  record Rule(Meaning gives, Meaning requires) {
+  record Rule(Meaning gives, Meaning requires, Meaning promises) {
+    Rule(Meaning gives, Meaning requires) {
+      this(gives, requires, (s, a) -> List.of());
+    }
+
     Rule(Meaning gives) {
       this(gives, (s, a) -> List.of());
     }
@@ -137,7 +142,7 @@ final class VarkaVectorRules {
     // updates do not.
     r.put("VectorSpecies.indexInRange(int, int)", new Rule((s, a) -> lanes(s, j ->
         lt(add(signExtend(a.get(0).get(0), 64), of(64, j)), signExtend(a.get(1).get(0), 64))),
-        (s, a) -> List.of(le(of(32, 0), a.get(0).get(0)))));
+        (s, a) -> List.of(), (s, a) -> List.of(le(of(32, 0), a.get(0).get(0)))));
 
     // Data: (content, size, offset) for a load, and the vector before them for a store.
     r.put("Vector.fromMemorySegment(VectorSpecies, MemorySegment, long, ByteOrder)",
