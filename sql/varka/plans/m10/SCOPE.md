@@ -6965,7 +6965,7 @@ trees exist today, and no solver is needed. `VarkaRangeHoles` (test code) enumer
 size, keeps one of those that behave alike, evaluates them on 64 edge rows with `VarkaReference`,
 and reports each removed overflow check that a live row overflows, asked through the tests the
 compiler calls, and each lane value outside its node's interval, with a derived query where the
-nodes have SQL. `VarkaRangeHolesSuite` runs it at size 4 (about 12 seconds); `KNOWN_UNSOUND`
+nodes have SQL. `VarkaRangeHolesSuite` runs it at size 4 (about 10 seconds); `KNOWN_UNSOUND`
 holds any rule left unfixed, and is empty.
 
 **Outcome.** It found two faults, both fixed before it merged (#2404): `ConstDivide` divided an
