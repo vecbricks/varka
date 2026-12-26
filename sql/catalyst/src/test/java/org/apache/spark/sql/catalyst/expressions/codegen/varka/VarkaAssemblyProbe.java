@@ -168,7 +168,7 @@ public final class VarkaAssemblyProbe {
       case "emittedYear" -> emittedProjection(
           "emittedYear", List.of(new VarkaVectorIR.Year(COLUMN_0)), 1, 0);
       case "emittedDayOfWeek" -> emittedProjection(
-          "emittedDayOfWeek", List.of(new VarkaVectorIR.DayOfWeek(COLUMN_0)), 1, 0);
+          "emittedDayOfWeek", List.of(new VarkaDateNodes.DayOfWeek(COLUMN_0)), 1, 0);
       // VARKA-46's two arms, on the body the change touches: the masked year loop, emitted
       // with the width-named validity helpers and with the general pair. Same IR, same data,
       // one option apart - so a difference in the printed instructions is the change and

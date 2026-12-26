@@ -116,7 +116,7 @@ public final class VarkaKernelReuseSuite {
   void sameFailuresAtLoad() {
     VarkaEmitOptions planted = VarkaMatrixRuns.BASE.withMisdescribeAdd(true);
     // The trees of size 3 that add days, the smallest the misdescribed call reaches.
-    Predicate<VarkaVectorIR> adds = root -> root instanceof VarkaVectorIR.AddDays;
+    Predicate<VarkaVectorIR> adds = root -> root instanceof VarkaDateNodes.AddDays;
     List<String> fresh = outcomes(3, planted, false, adds);
     long failed = fresh.stream().filter(o -> o.contains("NoSuchMethodError")).count();
     assertTrue(failed > 0, "the misdescribed call failed no tree, so the comparison shows nothing");

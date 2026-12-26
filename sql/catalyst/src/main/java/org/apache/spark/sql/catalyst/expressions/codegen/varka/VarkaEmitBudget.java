@@ -779,7 +779,7 @@ final class VarkaEmitBudget {
   static final int MAKE_DATE_TMP_COUNT = 18;
 
   /**
-   * What {@link VarkaVectorIR.ThursdayOf} weighs against {@link #GROUP_BUDGET}, counted the way
+   * What {@link VarkaDateNodes.ThursdayOf} weighs against {@link #GROUP_BUDGET}, counted the way
    * {@link #NEXT_DAY_WEIGHT} is and read off the emitted bytes: the shift's dense loop carries 17
    * {@code IntVector} calls past its load and store ({@code weekday}'s 15 plus its add and
    * subtract). It is a plain node, not a calendar one: {@code WeekOfYear} decomposes the shifted
@@ -797,25 +797,25 @@ final class VarkaEmitBudget {
   static final int WEEK_OF_YEAR_WEIGHT = CHRONO_PREFIX_WEIGHT + WEEK_OF_YEAR_TAIL_WEIGHT;
 
   /**
-   * What {@link VarkaVectorIR.DayOfWeekIso} weighs against {@link #GROUP_BUDGET},
+   * What {@link VarkaDateNodes.DayOfWeekIso} weighs against {@link #GROUP_BUDGET},
    * counted the way {@link #NEXT_DAY_WEIGHT} is: {@link #WEEK_DAY_WEIGHT} plus one add.
    */
   static final int DAY_OF_WEEK_ISO_WEIGHT = 16;
 
   /**
-   * What {@link VarkaVectorIR.WeekDay} weighs: {@code emitFloorMod7}'s twelve vector ops under the
+   * What {@link VarkaDateNodes.WeekDay} weighs: {@code emitFloorMod7}'s twelve vector ops under the
    * shipped {@link VarkaEmitOptions.FloorMod7#MAGIC} lowering and the shift around it, counted
    * (VARKA-254): a flat weight of 1, a sixteenth of what it emits, would let a group of weekday
    * outputs pass the group budget unseen.
    */
   static final int WEEK_DAY_WEIGHT = 15;
 
-  /** What {@link VarkaVectorIR.DayOfWeek} weighs: {@link #WEEK_DAY_WEIGHT}'s floor modulus with a
+  /** What {@link VarkaDateNodes.DayOfWeek} weighs: {@link #WEEK_DAY_WEIGHT}'s floor modulus with a
    * Sunday-based shift, one op more, counted as {@code WeekDay}'s is. */
   static final int DAY_OF_WEEK_WEIGHT = 16;
 
   /**
-   * What a guard weighs: {@link VarkaVectorIR.GuardedDay}'s and
+   * What a guard weighs: {@link VarkaDateNodes.GuardedDay}'s and
    * {@link VarkaConversionNodes.GuardedRange}'s two range compares, whose masks fold into the
    * status.
    * Their mask calls are not lane calls, so the two are what a weight counts.
@@ -830,7 +830,7 @@ final class VarkaEmitBudget {
   static final int FLOATING_ORDER_WEIGHT = 5;
 
   /**
-   * What {@link VarkaVectorIR.NextDay} weighs against {@link #GROUP_BUDGET}, counted the same
+   * What {@link VarkaDateNodes.NextDay} weighs against {@link #GROUP_BUDGET}, counted the same
    * way as a calendar node: its own {@code w = k - d} subtract and the final
    * {@code d + r + 1} (two ops) plus {@code emitFloorMod7}'s twelve vector ops under the
    * shipped {@link VarkaEmitOptions.FloorMod7#MAGIC} lowering - fifteen real vector ops.

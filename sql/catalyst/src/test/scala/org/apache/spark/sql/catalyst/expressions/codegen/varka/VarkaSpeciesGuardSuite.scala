@@ -37,7 +37,7 @@ class VarkaSpeciesGuardSuite extends VarkaEmitterTestBase {
   private val otherIntLanes = if (preferredIntLanes == 4) 8 else 4
 
   private def bytesAt(options: VarkaEmitOptions): (String, Array[Byte]) =
-    emit(new VarkaVectorIR.AddDays(new ColumnRef(0), new LiteralSlot(0)), 1, options)
+    emit(new VarkaDateNodes.AddDays(new ColumnRef(0), new LiteralSlot(0)), 1, options)
 
   test("a kernel emitted for the JVM's own width names no second species",
       VarkaMatrix.PinsDefaults) {

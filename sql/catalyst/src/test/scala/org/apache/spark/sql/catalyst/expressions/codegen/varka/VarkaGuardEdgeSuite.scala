@@ -28,6 +28,8 @@ import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{CondValue, IfElse}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
+  AddDays, GuardedDay, SubDays}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaGuardSpec.{Shift, Verdict}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{

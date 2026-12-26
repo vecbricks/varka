@@ -50,9 +50,9 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
     var node: VarkaVectorIR = columnRef
     (0 until depth).foreach { j =>
       node = if (((bits >> j) & 1) == 1) {
-        new VarkaVectorIR.AddDays(node, literal)
+        new VarkaDateNodes.AddDays(node, literal)
       } else {
-        new VarkaVectorIR.SubDays(node, literal)
+        new VarkaDateNodes.SubDays(node, literal)
       }
     }
     node
@@ -101,12 +101,12 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
   test("every byte-affecting difference gets its own class") {
     val cache = new VarkaShapeCacheImpl(16)
     val keys = Seq(
-      keyOf(new VarkaVectorIR.AddDays(columnRef, literal)),
-      keyOf(new VarkaVectorIR.SubDays(columnRef, literal)),
+      keyOf(new VarkaDateNodes.AddDays(columnRef, literal)),
+      keyOf(new VarkaDateNodes.SubDays(columnRef, literal)),
       // Same structure, one more (unreferenced) literal slot: numLiterals changes the emitted
       // bytecode (per-slot locals, the broadcast-hoist gate), so it must miss.
-      keyOf(new VarkaVectorIR.AddDays(columnRef, literal), numLiterals = 2),
-      keyOf(new VarkaVectorIR.AddDays(columnRef, literal), numInputs = 2),
+      keyOf(new VarkaDateNodes.AddDays(columnRef, literal), numLiterals = 2),
+      keyOf(new VarkaDateNodes.AddDays(columnRef, literal), numInputs = 2),
       // Swapped op order at depth 2: same op multiset, different structure.
       keyOf(chain(bits = 1, depth = 2)),
       keyOf(chain(bits = 2, depth = 2)))
@@ -495,6 +495,8 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
     // two.
     import VarkaVectorIR._
     import VarkaChoiceNodes.{Greatest, IfElse, Least}
+    import VarkaDateNodes.{
+      AddDays, DateDiff, DayOfWeek, DayOfWeekIso, NextDay, SubDays, ThursdayOf, WeekDay}
     val cond = new And(
       new Or(
         new Compare(CompareOp.LT, columnRef, literal),

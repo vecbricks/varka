@@ -1827,17 +1827,17 @@ final class VarkaProofFiles {
     var eqs = new ArrayList<String>();
     Range contract = day(c0, table);
     String c = ends(contract);
-    pinEnds(eqs, "ra.nextday", c, day(new VarkaVectorIR.NextDay(c0, c1), table));
-    pinEnds(eqs, "ra.thursday", c, day(new VarkaVectorIR.ThursdayOf(c0), table));
-    var added = new VarkaVectorIR.AddDays(c0, slot0);
+    pinEnds(eqs, "ra.nextday", c, day(new VarkaDateNodes.NextDay(c0, c1), table));
+    pinEnds(eqs, "ra.thursday", c, day(new VarkaDateNodes.ThursdayOf(c0), table));
+    var added = new VarkaDateNodes.AddDays(c0, slot0);
     pinEnds(eqs, "ra.dayshift", c + " " + lits[0], day(added, table));
     pinEnds(eqs, "ra.dayshift", c + " " + lit(-lits[0]),
-        day(new VarkaVectorIR.SubDays(c0, slot0), table));
+        day(new VarkaDateNodes.SubDays(c0, slot0), table));
     pinEnds(eqs, "ra.hull", c + " " + ends(day(added, table)),
         day(new VarkaChoiceNodes.Greatest(c0, added), table));
     eqs.add("(= (ra.lit.m " + lit(lits[1]) + ") " + magnitude(slot1, table) + ")");
     eqs.add("(= (ra.datediff.m " + c + " " + c + ") "
-        + magnitude(new VarkaVectorIR.DateDiff(c0, c1), table) + ")");
+        + magnitude(new VarkaDateNodes.DateDiff(c0, c1), table) + ")");
     // The arithmetic, on symmetric operands (two literals) and on asymmetric ones (two bounded
     // divisions, [0, 52] and [0, 3]), which is where SUB's old answer was the sum's.
     var weeks = VarkaDivisionNodes.BoundedDivide.of(new VarkaVectorIR.DayOfYear(c0), 7, 367);

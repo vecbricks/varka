@@ -80,7 +80,6 @@ public final class VarkaNodePropsSuite {
    * moves them; it only shrinks.
    */
   private static final List<String> STILL_IN_THE_IR = List.of(
-      "AddDays",
       "AddMonths",
       "And",
       "BoolColumn",
@@ -90,28 +89,20 @@ public final class VarkaNodePropsSuite {
       "CondConst",
       "CondIf",
       "CrossLane",
-      "DateDiff",
       "DayOfMonth",
-      "DayOfWeek",
-      "DayOfWeekIso",
       "DayOfYear",
-      "GuardedDay",
       "InRanges",
       "IsNotNull",
       "IsNull",
       "LastDay",
       "MakeDate",
       "Month",
-      "NextDay",
       "Not",
       "NullSafeEqual",
       "Or",
       "Quarter",
-      "SubDays",
-      "ThursdayOf",
       "TruncDate",
       "TruncDateDynamic",
-      "WeekDay",
       "WeekOfYear",
       "Year");
 

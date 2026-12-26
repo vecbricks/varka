@@ -372,7 +372,7 @@ public final class VarkaVectorIRSharingSuite {
         List.of(new VarkaVectorIR.Year(months.get()), new VarkaVectorIR.Year(months.get())),
         List.of(new VarkaChoiceNodes.Greatest(months.get(), new VarkaVectorIR.AddMonths(date,
             date)),
-            new VarkaVectorIR.DayOfWeek(months.get())));
+            new VarkaDateNodes.DayOfWeek(months.get())));
     for (var options : List.of(VarkaMatrixRuns.BASE, VarkaEmitOptions.DEFAULTS)) {
       for (List<VarkaVectorIR> roots : shapes) {
         var interner = new VarkaVectorIR.Interner();

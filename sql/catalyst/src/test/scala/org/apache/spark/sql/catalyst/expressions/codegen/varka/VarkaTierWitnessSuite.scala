@@ -25,6 +25,7 @@ import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCompiledCheck.{History, Run,
   Settings, Tally}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.AddDays
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTierWitness._
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._

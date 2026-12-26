@@ -17,6 +17,7 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.ThursdayOf;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncLevel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.Slots.FragmentKey;
@@ -38,7 +39,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Las
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MakeDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Month;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Quarter;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ThursdayOf;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncDateDynamic;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekOfYear;
@@ -241,7 +241,7 @@ final class VarkaChronoLowering {
    * <p>Slot contract: {@code node}'s {@code dowTmp} entry supplies exactly the two scratch
    * locals this method uses as its own working storage ({@code tmp[0]} for the input value,
    * {@code tmp[1]} for the fold) - it touches no other local of the caller's. A caller needing
-   * the pre-mod value again afterward (as {@link VarkaVectorIR.NextDay} does) must keep its
+   * the pre-mod value again afterward (as {@link VarkaDateNodes.NextDay} does) must keep its
    * own copy some other way, since neither slot survives this call for that purpose.
    */
   static void emitFloorMod7(

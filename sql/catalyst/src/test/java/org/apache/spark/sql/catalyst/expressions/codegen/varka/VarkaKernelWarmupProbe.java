@@ -93,7 +93,7 @@ public final class VarkaKernelWarmupProbe {
     var d = new VarkaLeafNodes.ColumnRef(0);
     var k = new VarkaLeafNodes.LiteralSlot(0);
     List<VarkaVectorIR> roots = List.of(new VarkaVectorIR.AddMonths(d, k),
-        new VarkaVectorIR.LastDay(d), new VarkaVectorIR.AddDays(d, k));
+        new VarkaVectorIR.LastDay(d), new VarkaDateNodes.AddDays(d, k));
     return new VarkaShapeKey(roots, 1, 1, VarkaMatrixRuns.BASE, true);
   }
 
@@ -111,7 +111,7 @@ public final class VarkaKernelWarmupProbe {
       var k = new VarkaLeafNodes.LiteralSlot(i);
       roots.add(new VarkaChoiceNodes.Greatest(
           new VarkaChoiceNodes.Greatest(new VarkaVectorIR.AddMonths(d, k),
-              new VarkaVectorIR.AddDays(d, k)),
+              new VarkaDateNodes.AddDays(d, k)),
           new VarkaVectorIR.LastDay(d)));
     }
     return new VarkaShapeKey(List.copyOf(roots), 1, WIDE_OUTPUTS, VarkaMatrixRuns.BASE, true);
@@ -139,9 +139,9 @@ public final class VarkaKernelWarmupProbe {
     var d = new VarkaLeafNodes.ColumnRef(0);
     var k = new VarkaLeafNodes.LiteralSlot(0);
     List<VarkaVectorIR> roots = switch (i) {
-      case 0 -> List.of(new VarkaVectorIR.AddDays(d, k));
+      case 0 -> List.of(new VarkaDateNodes.AddDays(d, k));
       case 1 -> List.of(new VarkaVectorIR.AddMonths(d, k));
-      case 2 -> List.of(new VarkaVectorIR.LastDay(d), new VarkaVectorIR.AddDays(d, k));
+      case 2 -> List.of(new VarkaVectorIR.LastDay(d), new VarkaDateNodes.AddDays(d, k));
       default -> List.of(new VarkaVectorIR.AddMonths(d, k), new VarkaVectorIR.LastDay(d));
     };
     return new VarkaShapeKey(roots, 1, 1, VarkaMatrixRuns.BASE, true);
