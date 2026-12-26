@@ -1341,6 +1341,10 @@ exits 0); any list file.
 
 ### 5.2 Part A2: the tool and the test JVM's door
 
+*Built on 25 December 2026. Where the code differs from the text below, the code holds; section 14
+says what the review changed. For part E: a split refuses a view whose rows added as files do not
+stand after the table's rows of their family, by slug, so the suite must render them there.*
+
 **B0, the premises.**
 
     grep -c 'r"dev/varka_rows(_demo)?\\.py\$",' dev/sparktestsupport/modules.py   # 1: 1 (A1 merged)
@@ -4108,7 +4112,24 @@ text and a `--help`, which the tools index now asks of every tool, and its outpu
 says. The siblings' model row is now `try_cast(dt AS TINYINT)`, the last of its family on today's
 master. Two of the six orders of round 2 conflict in 6 files and not in 8. Premise 7 did not
 hold: row 774 had added lines to the tuple in `modules.py`, so the new entry went into the longer
-tuple. Prediction 6 for this part: see the pull request's size.
+tuple. Prediction 6 holds for this part: 598 counted lines, under 540 times one and a half.
+Merged as #2350.
+
+**Part A2** (25 December 2026, on part A1). The sheet's text, with a `--help` in the tool, its
+line in the tools index, and these changes from the review, each with a case in the self-test
+where the tool can show it. (1) A second split of coverage removed every bytes and audit record,
+since the coverage suffix `.json` ends their names too. (2) A split now refuses, before it
+writes, a view that its records would not give back: rows of a family that stand apart, a row
+twice, or a row that coverage does not know yet. (3) Two titles of one directory keep their
+orders, and a family whose title changes takes its bytes and audit records along. (4) One process
+at a time works on a checkout, by a lock file in the temporary folder; risk 2 of section 9 said
+that both write the same bytes, which does not hold while one of them splits. (5) A killed run's
+temporary file is no record, and the next split removes it. (6) The Java door starts the tool
+through `VarkaChildProcess`, through an entry point that leaves the test's class-use record
+alone, so a tool that hangs fails one test and not the JVM. The splits write 1,209, 1,090 and
+1,108 files on today's 1,089 rows, and the three files come back from them byte for byte. The
+demonstration prints what it printed for part A1, since no record is committed yet. Prediction 6
+fails for this part: 911 counted lines, under 715 times one and a half and over 900.
 
 ## Appendix A. For the new row's plan: design notes on the census's files
 
