@@ -421,7 +421,19 @@ before/after comparison. Questions 2 and 3 take the recommendation.
 2. **The retry watcher: keep or delete?** *Recommend:* keep, unchanged. It fires only on an
    explicit pin. Deleting it is about 900 lines, its own pull request, and
    `varka_matrix_stragglers.py` imports its `Api`.
-3. **Backfill 9V74 and 9V45 baselines for the 26 classes?** *Recommend:* no. Add one when a class
+3. **Backfill 9V74 and 9V45 baselines for the 30 classes?** *Recommend:* no. Add one when a class
    is next measured for another reason.
 
 ## 9. Outcome
+
+801a is two pull requests, because one would pass the size cap. Nothing was dispatched.
+
+**801a1, built on `varka-801a` (26 December 2026).** `dev/varka_cpu_class.py` holds the classes,
+reads the class that measured a results file's tables, and names a run's files. Nothing calls it
+yet. A listed CPU whose JVM picks another width than the table's is a class of its own
+(`epyc9v45vec256`), so that it is never taken for that CPU. `sql/varka/HARDWARE.md` has the two
+kinds of 9V74. `table_classes` of 3.1 is left to 801b, whose `row_classes` is its first caller.
+
+**801a2, on `varka-801a2`, stacked on 801a1.** `varka_bench_sections.py place` replaces
+`restore`, `splice` refuses two classes, `benchmark.yml` calls `place` after every run, and the
+coupling test of section 5 comes with that call.

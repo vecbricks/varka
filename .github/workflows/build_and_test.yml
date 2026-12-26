@@ -2033,6 +2033,7 @@ jobs:
         python3 dev/varka_matrix_shards.py --selftest
         python3 dev/varka_bench_cpu_retry.py --selftest
         python3 dev/varka_matrix_stragglers.py --selftest
+        python3 dev/varka_cpu_class.py --selftest
         python3 dev/varka_bench_sections.py --selftest
         dev/varka_precommit.sh --selftest
         dev/varka_surface_build.sh --selftest
