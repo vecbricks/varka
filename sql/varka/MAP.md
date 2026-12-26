@@ -89,7 +89,8 @@ Outside that script (each file's first lines name its own command):
 Files directly in `sql/varka/`: `AGENTS.md` (the rules; `CLAUDE.md` is a symlink to it),
 `ADDING_AN_EXPRESSION.md`, `ADDING_A_TYPE.md` (the two recipes), `WALKTHROUGH.md` (one
 expression end to end), `VISION.md` (the principles; its scope sections are historical),
-`HARDWARE.md` (the machines the numbers come from), `ISSUES.md` and `Varka_MVP.md` (closed,
+`HARDWARE.md` (the machines the numbers come from), `UPSTREAM.md` (the
+behaviours of Spark and the JDK Varka depends on), `ISSUES.md` and `Varka_MVP.md` (closed,
 historical), and the generated records listed above.
 
 ### Plans

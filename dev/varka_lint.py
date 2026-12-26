@@ -58,6 +58,10 @@ naming files on the command line turns that scoping off.
                    in a type whose name holds Fault: a JVM-wide fault leaks into other compiles,
                    and a class emitted under it can be cached under a clean key; hold the fault
                    in VarkaEmitOptions instead (VARKA-548)
+  upstream-register
+                  sql/varka/UPSTREAM.md names a file, a class or a test case that is not there;
+                  read whole on every run, since the rename that breaks it is elsewhere
+                  (VARKA-681)
 
   dev/varka_lint.py [--cached | --working-tree | --range A..B | FILE...]
   dev/varka_lint.py --selftest
@@ -110,6 +114,7 @@ NAN_COMPARES = (
 )
 _RUN_ON = re.compile(r"(&&|\|\||[!=]=|\(|,)\s*$")
 _RUN_FROM = re.compile(r"\s*(&&|\|\||[!=]=|\.)")
+REGISTER = "sql/varka/UPSTREAM.md"
 MATRIX_RUNS = (
     "sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/"
     "VarkaMatrixRuns.java"
@@ -342,8 +347,15 @@ def joined(text):
 
 
 def suite_text(suite):
-    """The suite's joined source (see `joined`), or None if absent."""
-    hits = git("ls-files", f"*/{suite}.scala", f"*/{suite}.java").split()
+    """The joined source (see `joined`) of the file named for the suite, or else of the test
+    source that declares its class, as one file declares a base and its suites; None if neither."""
+    named = (f"*/src/test/*/{suite}.scala", f"*/src/test/*/{suite}.java")
+    hits = git("ls-files", *named).split()
+    if not hits:
+        sources = ("*/src/test/*.scala", "*/src/test/*.java")
+        mentions = git("grep", "-l", "-w", "-F", f"class {suite}", "--", *sources, check=False)
+        declares = re.compile(rf"""^[^*/"\n]*\bclass +{re.escape(suite)}\b""", re.M)
+        hits = [f for f in mentions.split() if declares.search(read(f))]
     if not hits:
         return None
     return joined(read(hits[0]))
@@ -857,6 +869,53 @@ def rule_global_fault(ch):
                 last = m.end()
 
 
+def declared_classes(names):
+    """Which of `names` a Scala or Java source under sql/ declares, found in one search."""
+    if not names:
+        return set()
+    # git finds the lines that mention a name, which takes a fraction of a regular expression's
+    # search of the tree; Python then keeps the declarations.
+    words = [arg for name in sorted(names) for arg in ("-e", name)]
+    found = git("grep", "-h", "-w", "-F", *words, "--", "sql/*.java", "sql/*.scala", check=False)
+    # No `*`, `/` or quote before the keyword, so that a comment or a string declares nothing.
+    declares = r"""^[^*/"\n]*\b(?:class|object|interface|record|trait|enum) +(\w+)"""
+    return names & set(re.findall(declares, found, re.M))
+
+
+def rule_upstream_register(ch):
+    """Every backticked path, class and test case of the upstream register exists."""
+    register = read(REGISTER)
+    if not register:
+        return
+    # A case's name wraps over lines in the register and is joined by `+` in the source.
+    flat = " ".join(register.split())
+
+    def finding(token, message):
+        at = register.find(token.split()[0])
+        line = register.count("\n", 0, at) + 1 if at >= 0 else 1
+        return f"{REGISTER}:{line}: upstream-register: {message}"
+
+    cases = re.findall(r'`(\w+)` case "([^"]+)"', flat)
+    if not cases:
+        yield finding(REGISTER, 'no test case is named in the form `Suite` case "name"')
+    for suite, test in cases:
+        text = suite_text(suite)
+        if text is None:
+            unread = f"no test source declares {suite}, so its case '{test}' cannot be checked"
+            yield finding(f"`{suite}`", unread)
+        elif not any(form in text for form in (f'test("{test}"', f'@DisplayName("{test}"')):
+            yield finding(f"`{suite}`", f"{suite} has no test case '{test}'")
+    tokens = sorted(set(re.findall(r"`([^`]+)`", flat)))
+    classes = {t: m[0] for t in tokens if (m := re.match(r"[A-Z]\w*[a-z]\w*(?=$|\.\w)", t))}
+    declared = declared_classes(set(classes.values()))
+    for token in tokens:
+        if re.fullmatch(r"[\w.-]+(/[\w.-]+)+", token) and re.search(r"\.[a-z0-9]+$", token):
+            if not os.path.isfile(os.path.join(ROOT, token)):
+                yield finding(f"`{token}`", f"no file {token}")
+        elif token in classes and classes[token] not in declared:
+            yield finding(f"`{token}`", f"no class {classes[token]} is declared")
+
+
 RULES = {
     "license-header": rule_license_header,
     "import-root": rule_import_root,
@@ -871,6 +930,7 @@ RULES = {
     "nan-compare": rule_nan_compare,
     "arch-list": rule_arch_list,
     "global-fault": rule_global_fault,
+    "upstream-register": rule_upstream_register,
 }
 
 
@@ -1298,6 +1358,53 @@ def selftest():
             ),
         ):
             case(f"global-fault {flagged}: {path}", {path: lic + text}, "global-fault", flagged)
+        suite = "sql/m/src/test/java/VarkaPinSuite.java"
+        source = lic + 'class VarkaPinSuite {\n  @DisplayName("a long "\n      + "name")\n}\n'
+        good = (
+            '`VarkaPinSuite` case "a long\n  name", in `sql/m/src/test/java/VarkaPinSuite.java`.\n'
+        )
+        for label, register, flagged in (
+            ("every name exists", good, False),
+            ("a case of no such name", good.replace("a long", "a short"), True),
+            ("only the start of a case's name", good.replace("\n  name", ""), True),
+            ("a suite that is gone", good + '`VarkaGoneSuite` case "a long name"\n', True),
+            ("a class that is gone", good + "`VarkaGone.member` holds it.\n", True),
+            ("a file that is gone", good + "`sql/m/Gone.java`\n", True),
+            ("no test case at all", "`VarkaPinSuite`\n", True),
+        ):
+            case(
+                f"upstream register: {label}",
+                {suite: source, REGISTER: register},
+                "upstream-register",
+                flagged,
+            )
+        base = "sql/m/src/test/scala/VarkaBaseSuite.scala"
+        declared = (
+            lic + 'abstract class VarkaBase {\n  test("a case") {}\n}\n'
+            "class VarkaOnSuite extends VarkaBase\n"
+        )
+        other = "sql/m/src/main/java/VarkaMain.java"
+        for label, register, expected, flagged in (
+            ("a suite declared in another file", '`VarkaOnSuite` case "a case"\n', "", False),
+            (
+                "no such case in a suite declared in another file",
+                '`VarkaOnSuite` case "no case"\n',
+                "has no test case",
+                True,
+            ),
+            (
+                "a case of a class no test source declares",
+                '`VarkaMain` case "a case"\n',
+                "cannot be checked",
+                True,
+            ),
+        ):
+            case(
+                f"upstream register: {label}",
+                {base: declared, other: lic + "class VarkaMain {}\n", REGISTER: register},
+                f"upstream-register:{expected or 'upstream-register'}",
+                flagged,
+            )
     if fails == 0:
         print(f"varka_lint selftest: ok ({len(cases)} cases)")
     return fails
