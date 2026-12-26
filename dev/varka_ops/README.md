@@ -55,6 +55,9 @@ arguments.
 5. **Watch.** `watch-any-ready.sh` exits when a pull request is green and clean to merge.
    `watch-infra.sh` reruns a run's failed jobs once when every failure is a known runner or
    network fault, and exits on any other failure. `ops-status.sh` prints both views at once.
+   Its report also lists each pull request open for more than three days with what holds it
+   (`stale_prs.py`). For a wait that GitHub cannot show, such as an owner's answer, put a line
+   `Held: <what it waits for>` in the description.
 
 The sections below are the full gate's, but for the dry run, which serves both modes.
 

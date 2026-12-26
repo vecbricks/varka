@@ -427,3 +427,42 @@ copying onto itself; the CI line removed or commented out; each push script's ca
 Sheet refresh: the branch is `varka-805a`. Section 2's anchors moved (the callers are
 `open-pr.sh:40`, `push-ci.sh:31` and `push-no-ci.sh:30`; the printed hint is `pre-pr.sh:378` and
 needs no change; the house-rules step is in the `varka-docs` job); no design premise moved.
+
+### 805b, the pull requests open more than three days (26 December 2026)
+
+Built on `varka-805b-stale-prs`. `dev/varka_ops/stale_prs.py`, which `ops-status.sh` calls, lists
+the pull requests older than 72 hours, the oldest first, each with every reason from its record:
+`Held:` lines outside comments and fenced blocks, draft, conflicts, behind, checks that ended
+red, the verdict of `dev/varka_merge_check.py`, and "waiting for a merge" or "nothing recorded"
+when nothing else holds it. `--self-test` runs on recorded records and a fake API, with no
+network, and is in the docs job's house-rules step. Planted on a scratch copy, each of these
+fails it: the age filter dropped or made `>=`; `Held:` ignored, or read inside a fenced block; a
+rerun check not replacing the first run; an unknown merge state not asked again; recent pull
+requests read; a failed read that exits 0; a running matrix not said to be waited for; the call
+in `ops-status.sh` removed; the CI line commented out.
+
+On 26 December the live run printed `== open more than 3 days: 0`. With `--now` four days ahead
+it listed the four open ones: one waiting for a merge, one for its Build, one for a running
+matrix, and one refused for a red matrix run.
+
+Sheet refresh: the branch is `varka-805b-stale-prs`. Row 802b and a merge script
+(`dev/varka_merge_pr.py`) arrived after the sheet, so 3.1's (b) changed in how it reads, not in
+what it reports:
+
+* The report reads GitHub with 802's `GitHub` class, not one `gh pr list` call, and takes the
+  Build and matrix reason from 802's `check()`, not from `statusCheckRollup` job names and the
+  matrix comment: the comment can lack a state or show only a job count, and a plan-only pull
+  request has none. `GitHub` takes a timeout now, 60 seconds here.
+* The list of pull requests carries no merge state, so each old one is read by itself, and asked
+  again while GitHub answers `unknown`: `gh pr list` answered it for all four open ones, and each
+  read by itself answered `clean` or `unstable`. An old pull request costs several calls and a
+  `git fetch`, a recent one none; the live run over the four, with `--now` ahead, took 27 s.
+* It exits 1 when a read failed, after printing the rest.
+* The review found two faults, both fixed: an answer that is no JSON ended the whole report, and
+  `ops-status.sh` waited for the report before it said whether the watchers are alive. The report
+  now comes last there, under a limit of 90 s.
+* A record of `--input` is what `gather` returns, not `gh pr list`'s JSON.
+* What section 2 left unchecked: the rollup of an open pull request holds `Build`, which is the
+  fork's run shown as a check, and the waiter's check; a matrix comment ends in a state, in job
+  counts or in nothing.
+

@@ -19,5 +19,6 @@ Every script exits 2 on a usage error. The flow and the configuration are in `RE
 | `matrix-link.sh` | post the matrix run's link on the PR, keep its state current | `<branch> <run-url\|id>` | `matrix-comments/<pr>.id`; 1 no PR | `gh api` | by the waiter; by hand for a manual dispatch |
 | `watch-any-ready.sh` | exit when an open PR is clean with a green Build and matrix | `SKIP` | prints `READY #<pr> head <sha>` | `gh` | while waiting to merge |
 | `watch-infra.sh` | rerun failed jobs once when all are runner or network faults | none | `watch-infra.seen`; prints `INFRA` or `REAL` and exits | `gh run rerun` | while PRs run CI; restart after each exit |
-| `ops-status.sh` | open PRs, matrix verdicts, live watchers | `VARKA_OPS_WATCHERS` | prints only | `gh`, `ps` | at the start of a turn |
+| `ops-status.sh` | open PRs, matrix verdicts, old PRs, live watchers | `VARKA_OPS_WATCHERS` | prints only | `gh`, `ps`, `stale_prs.py` | at the start of a turn |
+| `stale_prs.py` | the PRs open more than 3 days, with what each waits for | `[--input FILE] [--now ISO]`, or `--self-test` | prints only, fetches commits into no ref; 0, 1 a read failed | `dev/varka_merge_check.py`, `gh`; by `ops-status.sh`, the self-test by CI | each merge round |
 | `common.sh` | the shared configuration, sourced | the variables in `README.md` | creates the ops home's directories | by every script | never run directly |
