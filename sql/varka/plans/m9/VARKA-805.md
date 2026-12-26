@@ -454,8 +454,12 @@ what it reports:
   matrix comment: the comment can lack a state or show only a job count, and a plan-only pull
   request has none. `GitHub` takes a timeout now, 60 seconds here.
 * The list of pull requests carries no merge state, so each old one is read by itself, and asked
-  again while GitHub answers `unknown` (all four open ones did right after a merge to master). An
-  old pull request costs several calls, a recent one none.
+  again while GitHub answers `unknown`: `gh pr list` answered it for all four open ones, and each
+  read by itself answered `clean` or `unstable`. An old pull request costs several calls and a
+  `git fetch`, a recent one none; the live run over the four, with `--now` ahead, took 27 s.
 * It exits 1 when a read failed, after printing the rest.
 * A record of `--input` is what `gather` returns, not `gh pr list`'s JSON.
+* What section 2 left unchecked: the rollup of an open pull request holds `Build`, which is the
+  fork's run shown as a check, and the waiter's check; a matrix comment ends in a state, in job
+  counts or in nothing.
 
