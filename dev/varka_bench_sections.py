@@ -19,8 +19,8 @@
 
     dev/varka_bench_sections.py list FILE
     dev/varka_bench_sections.py splice OLD NEW --sections "title one,title two" [--out FILE]
-    dev/varka_bench_sections.py restore --sections "title one" [FILE...]
-        [--cpu-checked MODEL] [--java-options=OPTS]
+    dev/varka_bench_sections.py place --cpu MODEL [--width BYTES] [--java-options=OPTS]
+        [--sections "title one"] [--whole FILE] [FILE...]
     dev/varka_bench_sections.py --selftest
 
 A results file is a run of sections, each opened by a rule of `=` characters, a title line (the
@@ -30,34 +30,45 @@ section replaces all the others' numbers with that machine's (VARKA-256, `m10/SC
 it happened on 30 September 2026 and was spliced back by hand). This is the splice.
 
 `splice` writes OLD with the named sections replaced by NEW's, in OLD's order; a named section
-OLD lacks is appended; every other section is OLD's bytes, unchanged. `restore` does it for the
-files a run just regenerated: for each results file that differs from HEAD (or the files named) it
-takes HEAD's version as OLD and the working-tree file as NEW, and writes the result back, which is
-what the benchmark workflow runs after the benchmark when a `sections` input is set. A file with
-no committed version is left as it is, unless it is a plain file of a class whose committed file
-is named for its runner (below). A named section the new file does not have is an error that
-lists the titles it has, since a misspelt title would otherwise silently keep the old numbers.
+OLD lacks is appended; every other section is OLD's bytes, unchanged. It refuses two CPU classes
+(`dev/varka_cpu_class.py`): a replaced section must have the class of the section it replaces,
+an appended one a class OLD already holds, and an unknown class on either side is refused. A
+file's `-provenance.txt` sibling is read for what the file does not say.
 
-A class whose committed file is named for the runner that measured it
-(`<Class>-jdk25-runner-epyc7763-results.txt`, with `-128bit` for a run at -XX:MaxVectorSize=16;
-on the 512-bit EPYC 9V45 the host's default width is unsuffixed and `-256bit` is =32; the Arm
-runner is `-arm`, plain or `-128bit`; see RUNNERS) gets its run's numbers under the plain name,
-`<Class>-results.txt` on JDK 21 and `<Class>-jdk25-results.txt` on JDK 25. `restore` splices that
-file into the runner-named one the run stands for, which must be committed, and removes it (or
-puts it back to HEAD where it is tracked), but only when the run's CPU check passed against that
-runner's model (--cpu-checked, which the benchmark workflow passes with the run's --java-options);
-any other run of such a class is refused (VARKA-599).
+`place` names the files a run just wrote (those that differ from HEAD, or the files named) by the
+machine that measured them, which is what the benchmark workflow runs after the benchmark.
+`--cpu` is the machine's CPU name (blank reads /proc/cpuinfo) and `--width` the JVM's default
+`MaxVectorSize`. A file whose name starts with `Varka`, or whose class has a committed runner
+file, goes to `<Class>-jdk25-runner-<class>-results.txt`, with `-128bit`, `-256bit` and the like
+for a run at another width than the machine's default, and its plain file is put back as
+committed. Spark's own files keep their plain names.
+
+A committed file is written over only by a run of the same JVM options, as its provenance
+records them, -XX:MaxVectorSize and --add-modules apart; a run with others goes to a name tagged
+`-opts<hash>`. A run that lacks sections or tables of the committed file, as one that crashed
+part way does, leaves it and goes to a name tagged `-partial`; an empty file is dropped.
+
+With `--sections`, the named sections are spliced into the committed file of this class. When
+there is none, the whole run is written under the class's name, and `--whole` lists the files
+written that way. A named section the run's file does not have is an error that lists the titles
+it has, since a misspelt title would otherwise silently keep the old numbers. A width that no
+file is named for (`-XX:UseAVX` without `-XX:MaxVectorSize`) is an error with `--sections`; else
+the file is left under its plain name with a warning.
 
 Titles are matched exactly, ignoring surrounding space. The text before the first rule (the
 provenance header of a file that has one) belongs to no section and is always OLD's.
 """
 
 import argparse
+import collections
+import hashlib
 import os
 import re
 import subprocess
 import sys
 import tempfile
+
+from varka_cpu_class import CLASSES, cpu_class, file_class, file_names, section_classes, tables
 
 RULE = re.compile(r"^={20,}\s*$")
 
@@ -126,14 +137,47 @@ def splice(old, new, titles):
     return "".join(out)
 
 
+def check_classes(old, old_path, old_provenance, new, new_path, new_provenance, titles):
+    """Refuses a splice of `titles` from NEW into OLD that would mix two CPU classes, or take
+    or replace a section whose class is not known; see the module doc."""
+    old_by = section_classes(old, old_path, old_provenance)
+    new_by = section_classes(new, new_path, new_provenance)
+    held = set().union(*old_by.values()) if old_by else set()
+    if not old_by:
+        held = {file_class(old, old_path, old_provenance)} - {None}
+    for title in titles:
+        have, was = new_by.get(title, set()), old_by.get(title, set())
+        # A section the old file has tables in is replaced like for like; else it is appended.
+        ok = have == was if was else have <= held
+        if not ok or None in have or None in was:
+            raise SystemExit(
+                f"section {title!r}: {new_path} has the CPU classes {sorted(map(str, have))} and "
+                f"{old_path} has {sorted(map(str, was or held))} there; a results file is spliced "
+                "only within one known class (dev/varka_cpu_class.py)"
+            )
+
+
+def sibling(path):
+    """The path of the provenance beside a results file, or None."""
+    m = PLAIN.match(path)
+    return m.group("stem") + "-provenance.txt" if m else None
+
+
+def read_sibling(path):
+    prov = sibling(path)
+    if not prov or not os.path.exists(prov):
+        return None
+    with open(prov, encoding="utf-8") as f:
+        return f.read()
+
+
 def committed(path):
     r = subprocess.run(["git", "show", f"HEAD:{path}"], capture_output=True, text=True)
     return r.stdout if r.returncode == 0 else None
 
 
 def changed_results():
-    """The results files a run wrote: those that differ from HEAD and the new, untracked ones (a
-    class whose committed file is named for its runner gets its run's file under the plain name)."""
+    """The results files a run wrote: those that differ from HEAD and the new, untracked ones."""
     out = []
     for cmd in (
         ["git", "diff", "--name-only", "--", "*benchmarks/*-results.txt"],
@@ -144,154 +188,178 @@ def changed_results():
     return out
 
 
-# The CPU models whose runs have committed files named for them: the slugs their names use, the
-# preferred spelling first, and the vector width in bytes a run has with no -XX:MaxVectorSize (the
-# host's own default). A file is named for the runner and, unless the run was at the host's default
-# width, for its width: `-128bit` at 16 bytes, `-256bit` at 32 bytes where the default is wider.
-# The Arm runner (Neoverse N2) has 128-bit vectors only; its committed files come both plain and
-# with `-128bit`, so a run there takes whichever of the two the class has.
-RUNNERS = {
-    "AMD EPYC 7763": (("epyc7763", "7763"), 32),
-    "AMD EPYC 9V45": (("epyc9v45", "9v45"), 64),
-    "Neoverse-N2": (("arm",), 16),
-}
-WIDTH_SUFFIXES = ("", "-128bit", "-256bit")
 PLAIN = re.compile(r"^(?P<stem>.*)-results\.txt$")
-VECTOR_SIZE = re.compile(r"-XX:MaxVectorSize=(\d+)")
+WIDTH_SUFFIXES = ("", "-128bit", "-256bit")
 
 
-def width_suffixes(width, default):
-    """The file-name suffixes a run at `width` bytes may have, the preferred first; [] when no
-    runner-named file is kept at that width. A run at the host's default width is unsuffixed (and
-    on a 128-bit-only host also `-128bit`, which some committed files use)."""
-    if width == default:
-        return [""] + (["-128bit"] if width == 16 else [])
-    if width == 16:
-        return ["-128bit"]
-    return ["-256bit"] if width == 32 and default > 32 else []
-
-
-def runner_target(path, is_committed, cpu_checked, java_options):
-    """The committed runner-named file a run's plain results file `path` stands for, as
-    (target, None); (None, None) when the class has no runner-named file, so the plain file is
-    restored as before; (None, why) when the run must not write into one. `is_committed` answers
-    whether a path has a version at HEAD; `cpu_checked` is the expected-cpu the run's CPU check
-    passed against ("" when no check passed); `java_options` is the run's extra JVM options. The
-    CPU names a runner when it contains the model's key string, as the probe's own check does."""
+def placed_stem(path, is_committed):
+    """The name of `path` without `-results.txt` when the run's numbers go to a file named for
+    its CPU class: a Varka class, or one with a committed runner file. Else None."""
     m = PLAIN.match(path)
-    if not m:
-        return None, None
+    if not m or "-runner" in os.path.basename(path):
+        return None
     stem = m.group("stem")
-    held = [
-        slug
-        for slugs, _ in RUNNERS.values()
-        for slug in slugs
-        if any(is_committed(f"{stem}-runner-{slug}{w}-results.txt") for w in WIDTH_SUFFIXES)
-    ]
-    if not held:
-        return None, None
-    checked = (cpu_checked or "").lower()
-    found = next(
-        (
-            (slug, default)
-            for model, (slugs, default) in RUNNERS.items()
-            if model.lower() in checked
-            for slug in slugs
-            if slug in held
-        ),
-        None,
+    if os.path.basename(stem).startswith("Varka"):
+        return stem
+    slugs = [s for names, _ in CLASSES.values() for s in names]
+    held = any(
+        is_committed(f"{stem}-runner-{s}{w}-results.txt") for s in slugs for w in WIDTH_SUFFIXES
     )
-    if found is None:
-        return None, (
-            f"{path}: the class's committed numbers are named for {held}, and this run's CPU "
-            f"was checked against {cpu_checked or 'nothing'}; dispatch with expected-cpu set to "
-            "that CPU"
-        )
-    slug, default = found
-    if not VECTOR_SIZE.search(java_options or "") and "UseAVX" in (java_options or ""):
-        return None, (
-            f"{path}: the run sets -XX:UseAVX and no -XX:MaxVectorSize, so its vector width is "
-            "not known here (-XX:UseAVX=0 forces 128 bits); pass -XX:MaxVectorSize (16, 32 or the "
-            "host's default)"
-        )
-    sizes = VECTOR_SIZE.findall(java_options or "")
-    width = int(sizes[-1]) if sizes else default
-    names = [f"{stem}-runner-{slug}{w}-results.txt" for w in width_suffixes(width, default)]
-    if not names:
-        return None, f"{path}: no runner-named file is kept at -XX:MaxVectorSize={width}"
-    target = next((n for n in names if is_committed(n)), None)
-    if target is None:
-        return None, f"{path}: {names[0]} has no committed version to splice into"
-    return target, None
+    return stem if held else None
 
 
-def restore(titles, files, cpu_checked="", java_options=""):
-    """Splices each regenerated file against HEAD's. A file that holds none of the titles (another
-    class's file under a wildcard) goes back to HEAD whole; a file that holds some and not all is
-    an error, as is a run in which no file will be spliced. Every file is checked before any is
-    removed or written, so a mistyped --sections leaves the run's output as it is. A plain file of
-    a class whose committed file is named for its runner is spliced into that file instead
-    (`runner_target`) and then removed, so only the runner-named file leaves the run; an unchecked
-    run of such a class whose file holds none of the titles is removed too, and a checked one
-    keeps its file."""
-    plans = []
-    writes = 0
+def baseline(names, cls):
+    """(name, its committed text) of the first of `names` that is committed and holds `cls`, or
+    (None, None). A file with no table is taken at its name's word."""
+    for name in names:
+        old = committed(name)
+        if old is None:
+            continue
+        held = section_classes(old, name, committed(sibling(name)))
+        if not held or any(cls in classes for classes in held.values()):
+            return name, old
+    return None, None
+
+
+def other_options(java_options):
+    """The JVM options that change what a run measures beyond its width: all but
+    -XX:MaxVectorSize and --add-modules, which the file names and every Vector API run have."""
+    rest = re.sub(r"-XX:MaxVectorSize=\d+|--add-modules[= ]\S+|<none>", " ", java_options or "")
+    return tuple(sorted(rest.split()))
+
+
+def recorded_options(provenance):
+    """other_options of the run a provenance describes; none when it records none."""
+    m = re.search(r"extra-java-options=(.*)$", provenance or "", re.MULTILINE)
+    return other_options(m.group(1) if m else "")
+
+
+def tagged(names, tag):
+    return [n[: -len("-results.txt")] + f"-{tag}-results.txt" for n in names]
+
+
+def shortfall(old, new, titles):
+    """The sections of OLD, among `titles` when there are any, that NEW lacks or has fewer tables
+    of, as a run of a class that crashed part way writes them."""
+
+    def count(text):
+        found = collections.Counter(section for section, _, _ in tables(text, ""))
+        return {t: found[t] for t, _ in split_sections(text) if t} or {"": found[""]}
+
+    was, have = count(old), count(new)
+    return [
+        t for t, n in was.items() if (not titles or t in titles or not t) and have.get(t, -1) < n
+    ]
+
+
+def cpuinfo_model():
+    """The model name /proc/cpuinfo gives, "" on a machine that gives none (Arm)."""
+    with open("/proc/cpuinfo", encoding="utf-8") as f:
+        m = re.search(r"^model name\s*:\s*(.*)$", f.read(), re.MULTILINE)
+    return m.group(1).strip() if m else ""
+
+
+def place(titles, files, cpu, width=None, java_options=""):
+    """Names each regenerated file by the CPU class that measured it; see the module doc. Returns
+    the files that got the whole run for want of a baseline to splice `titles` into. Every file
+    is checked before any is removed or written, so an error leaves the run's output as it is."""
+    cpu = cpu or cpuinfo_model()
+    if not cpu:
+        raise SystemExit("the CPU is not known: --cpu is blank and /proc/cpuinfo names none")
+    cls = cpu_class(cpu, width)
+    machine = f"cpu: {cpu}\n" + (f"vector: MaxVectorSize={width}\n" if width else "")
+    # [(path the run wrote, path to write or None, its text, whether it counts as written)]
+    plans, whole, notes, held_titles = [], [], [], False
     for path in files or changed_results():
         if not os.path.exists(path):
-            print(f"{path}: no committed version, left as it is")
+            notes.append(f"{path}: no committed version, left as it is")
             continue
-        target, refusal = runner_target(
-            path, lambda p: committed(p) is not None, cpu_checked, java_options
-        )
         with open(path, encoding="utf-8") as f:
             new = f.read()
         have = {t for t, _ in split_sections(new) if t}
         present = [t for t in titles if t in have]
-        if refusal and present:
-            raise SystemExit(refusal)
         if present and len(present) < len(titles):
             lacking = [t for t in titles if t not in have]
             raise SystemExit(f"{path}: lacks the sections {lacking}; it has {sorted(have)}")
-        old = committed(target or path)
-        if len(present) == len(titles) and old is not None:
-            writes += 1
-        plans.append((path, target, refusal, new, present, old))
-    if writes == 0:
-        raise SystemExit(f"no regenerated file holds the sections {titles}")
-    held = 0
-    for path, target, refusal, new, present, old in plans:
-        if target and not present:
-            # A class under a wildcard that holds none of the asked-for titles: the run is not
-            # splicing it, so its file stays as the run wrote it rather than being removed.
-            print(f"{path}: holds none of the sections; left as it is")
-            continue
-        if refusal or target:
-            # A runner-named class: the plain file never leaves the run under its plain name. A
-            # refusal only binds a file that holds sections the run was asked for (raised above).
-            plain = committed(path)
-            if plain is None:
-                os.remove(path)
-            else:
-                with open(path, "w", encoding="utf-8") as f:
-                    f.write(plain)
-            if not target:
-                print(f"{path}: holds none of the sections; removed")
+        stem = placed_stem(path, lambda p: committed(p) is not None)
+        if stem is None:
+            # Spark's own file, under its plain name: with sections, spliced into itself.
+            old = committed(path)
+            if not titles or old is None:
                 continue
-        dest = target or path
-        if old is None:
-            print(f"{path}: no committed version, left as it is")
+            if present:
+                held_titles = True
+                plans.append((path, path, splice(old, new, titles)))
+                notes.append(f"{path}: sections {titles} taken from the run")
+            else:
+                plans.append((path, path, old))
+                notes.append(f"{path}: holds none of the sections; restored to HEAD")
             continue
-        if not present:
-            print(f"{path}: holds none of the sections; restored to HEAD")
-            result = old
-        else:
+        plain = committed(path)
+        if titles and not present:
+            plans.append((path, path, plain))
+            notes.append(f"{path}: holds none of the sections; put back as committed")
+            continue
+        if not new.strip():
+            plans.append((path, path, plain))
+            notes.append(f"::warning::{path}: the run wrote nothing; put back as committed")
+            continue
+        names = file_names(stem, cls, java_options) if cls else []
+        if not names:
+            why = (
+                f"{path}: no file is named for a run on {cpu!r} with MaxVectorSize {width} and "
+                f"the options {java_options!r}"
+            )
+            if titles:
+                raise SystemExit(why + "; pass -XX:MaxVectorSize (16, 32 or the host's default)")
+            notes.append(f"::warning::{why}; left under its plain name")
+            continue
+        target, old = baseline(names, cls)
+        # A baseline is written over only by a run with the options it was measured with.
+        options = other_options(java_options)
+        if options != recorded_options(committed(sibling(target)) if target else None):
+            digest = hashlib.sha1(" ".join(options).encode()).hexdigest()[:8]
+            names = tagged(names, "opts" + digest)
+            notes.append(
+                f"::warning::{path}: other JVM options than the baseline's; see {names[0]}"
+            )
+            target, old = baseline(names, cls)
+        result = new
+        short = shortfall(old, new, titles) if target else []
+        if short:
+            # The committed file stays; what the run did write is kept beside it.
+            names, target = tagged([target], "partial"), None
+            notes.append(
+                f"::warning::{path}: lacks sections or tables of the committed file: {short}; "
+                f"the run is written to {names[0]} instead"
+            )
+        if titles and target:
             result = splice(old, new, titles)
-            held += 1
-            print(f"{dest}: sections {titles} taken from {path}, the rest as committed")
-        with open(dest, "w", encoding="utf-8") as f:
-            f.write(result)
-    if held == 0:
+            check_classes(old, target, committed(sibling(target)), new, path, machine, titles)
+            notes.append(f"{target}: sections {titles} taken from {path}, the rest as committed")
+        else:
+            if titles and not short and committed(names[0]) is not None:
+                raise SystemExit(f"{names[0]}: its committed tables are not of the class {cls}")
+            target = target or names[0]
+            if titles:
+                whole.append(target)
+                notes.append(f"{target}: the whole run is written, not spliced")
+            else:
+                notes.append(f"{target}: written from {path}")
+        held_titles = True
+        plans.append((path, target, result))
+        plans.append((path, path, plain))
+    if titles and not held_titles:
         raise SystemExit(f"no regenerated file holds the sections {titles}")
+    for _, dest, text in plans:
+        if text is None:
+            os.remove(dest)
+        else:
+            with open(dest, "w", encoding="utf-8") as f:
+                f.write(text)
+    for note in notes:
+        print(note)
+    return whole
 
 
 def selftest():
@@ -330,13 +398,63 @@ def selftest():
     )
     # Naming a section twice appends it once.
     assert splice(old, new, ["d", "d"]) == old + d2
-    restore_cases(sec)
+    class_cases(sec)
+    place_cases(sec)
     print("varka_bench_sections: selftest passed")
 
 
-def restore_cases(sec):
-    """`restore` in a scratch repository: a class whose committed file is named for its runner and
-    its legacy spelling, one with no runner-named file, and a narrow run with no companion."""
+def table(cpu):
+    """One table as the harness prints it, measured on `cpu`."""
+    return f"OpenJDK 25 on Linux 6.17\n{cpu}\nt:    Best Time(ms)   Avg Time(ms)\nrow\n"
+
+
+def class_cases(sec):
+    """`check_classes`: a splice stays within one known class."""
+    z3, z4, z5 = "AMD EPYC 7763", "AMD EPYC 9V74", "AMD EPYC 9V45"
+
+    def refused(old, new, titles, old_prov=None, new_prov=None):
+        try:
+            check_classes(old, "O-results.txt", old_prov, new, "N-results.txt", new_prov, titles)
+        except SystemExit:
+            return True
+        return False
+
+    old = sec("a", table(z3)) + sec("b", table(z3))
+    for cpu in (z4, z5, "Unknown processor"):
+        new = sec("a", table(cpu)) + sec("d", table(cpu))
+        assert refused(old, new, ["a"]) and refused(old, new, ["d"]), cpu
+    same = sec("a", table(z3)) + sec("d", table(z3))
+    assert not refused(old, same, ["a", "d"])
+    # An unknown class on the old side refuses too: a 9V74 with no vector line.
+    nine = sec("a", table(z4))
+    wide = f"cpu: {z4}\nvector:      MaxVectorSize=64 UseAVX=3\n"
+    assert refused(nine, nine, ["a"], None, wide)
+    assert not refused(nine, nine, ["a"], wide, wide)
+    # A mixed file is refreshed section by section, and takes a section of a class it holds.
+    mixed = sec("a", table(z3)) + sec("b", table(z5))
+    new = sec("a", table(z3)) + sec("b", table(z5)) + sec("d", table(z5))
+    assert not refused(mixed, new, ["a", "b", "d"])
+    assert refused(mixed, sec("a", table(z5)), ["a"])
+    # A file with no table takes a section of the class its name or provenance says.
+    add = sec("d", table(z3))
+    for name, prov in (("O-runner-epyc7763-results.txt", None), ("O-results.txt", f"cpu: {z3}")):
+        check_classes(sec("a", "prose\n"), name, prov, add, "N-results.txt", None, ["d"])
+    assert refused(sec("a", "prose\n"), add, ["d"])
+    # A crashed run's file: a section or a table short of the committed one, or nothing.
+    two = sec("a", table(z3) + table(z3)) + sec("b", table(z3))
+    assert shortfall(two, two, []) == []
+    assert shortfall(two, sec("a", table(z3) + table(z3)), []) == ["b"]
+    assert shortfall(two, sec("a", table(z3)) + sec("b", table(z3)), []) == ["a"]
+    assert shortfall(two, sec("a", table(z3)), ["b"]) == ["b"] and shortfall(two, "", []) != []
+    # The laptop's regeneration splices two temporary copies, with no name or sibling to read.
+    run = sec("a", table("AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M"))
+    assert not refused(run, run, ["a"])
+
+
+def place_cases(sec):
+    """`place` in a scratch repository: a class whose committed file is named for its runner and
+    its legacy spelling, one with no runner-named file, a run with no baseline of its class, and a
+    narrow run with no companion."""
     for key in [k for k in os.environ if k.startswith(("GIT_", "GITHEAD_"))]:
         del os.environ[key]
     env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
@@ -351,6 +469,12 @@ def restore_cases(sec):
     fresh_plain = d + "WBenchmark-jdk25-results.txt"
     bare = d + "VBenchmark-runner-epyc7763-results.txt"
     bare_plain = d + "VBenchmark-results.txt"
+    varka = d + "VarkaQBenchmark-jdk25-runner-epyc7763-results.txt"
+    varka_plain = d + "VarkaQBenchmark-jdk25-results.txt"
+    old_9v74 = d + "TBenchmark-jdk25-runner-9v74-results.txt"
+    tabled_plain = d + "TBenchmark-jdk25-results.txt"
+    misnamed = d + "UBenchmark-jdk25-runner-epyc7763-results.txt"
+    misnamed_plain = d + "UBenchmark-jdk25-results.txt"
     committed_text = "preamble\n" + sec("a", "old a\n") + sec("b", "old b\n")
     run_text = sec("a", "new a\n") + sec("b", "new b\n")
     spliced = "preamble\n" + sec("a", "old a\n") + sec("b", "new b\n")
@@ -379,6 +503,12 @@ def restore_cases(sec):
         with open(path, encoding="utf-8") as f:
             return f.read()
 
+    def run(titles, cpu, options="", width=None, files=()):
+        if width is None:
+            default = next((w for m, (_, w) in CLASSES.items() if m in cpu), None)
+            width = None if "9V74" in cpu else default
+        return place(titles, list(files), cpu, width, options)
+
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
         try:
@@ -396,8 +526,12 @@ def restore_cases(sec):
                 arm,
                 arm_128,
                 lone,
+                varka_plain,
             ):
                 write(path, committed_text)
+            v74 = "AMD EPYC 9V74 80-Core Processor"
+            write(old_9v74, sec("a", table(v74)) + sec("b", table(v74)))
+            write(misnamed, sec("a", table(zen5)) + sec("b", table(zen5)))
             git("init", "-q", ".")
             git("add", "-A")
             git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "base")
@@ -410,7 +544,7 @@ def restore_cases(sec):
                 (epyc, "-XX:MaxVectorSize=32", wide),
             ):
                 write(plain, run_text)
-                restore(["b"], [], cpu, options)
+                run(["b"], cpu, options)
                 assert read(written) == spliced, (options, read(written))
                 assert not os.path.exists(plain), options
                 for path in (wide, narrow):
@@ -426,7 +560,7 @@ def restore_cases(sec):
                 ("-XX:MaxVectorSize=16", z5_128),
             ):
                 write(z5_plain, run_text)
-                restore(["b"], [], zen5, options)
+                run(["b"], zen5, options)
                 assert read(written) == spliced, (options, read(written))
                 assert not os.path.exists(z5_plain), options
                 for path in (z5, z5_256, z5_128):
@@ -437,87 +571,160 @@ def restore_cases(sec):
             for plain_name, written in ((arm_plain, arm), (arm_128_plain, arm_128)):
                 for options in ("", "-XX:MaxVectorSize=16"):
                     write(plain_name, run_text)
-                    restore(["b"], [], "Neoverse-N2", options)
+                    run(["b"], "Neoverse-N2", options)
                     assert read(written) == spliced and not os.path.exists(plain_name), options
                     git("checkout", "-q", "--", ".")
-            # A run is refused into a class committed for another runner, whichever way round.
-            for cpu, name in ((zen5, plain), (epyc, z5_plain), ("Neoverse-N2", z5_plain)):
+
+            def refuses(name, cpu, options, width=None):
                 write(name, run_text)
                 try:
-                    restore(["b"], [], cpu, "")
-                    raise AssertionError(f"expected a refusal at {cpu!r}")
-                except SystemExit as e:
-                    assert os.path.basename(name) in str(e), e
-                os.remove(name)
-            # A 9V45 or Arm run at a width its runner keeps no file for, a 9V45 class without
-            # the `-256bit` file, and UseAVX without a width.
-            for cpu, name, options in (
-                (zen5, z5_plain, "-XX:MaxVectorSize=8"),
-                (zen5, lone_plain, "-XX:MaxVectorSize=32"),
-                (zen5, z5_plain, "-XX:UseAVX=0"),
-                ("Neoverse-N2", arm_plain, "-XX:MaxVectorSize=32"),
-            ):
-                write(name, run_text)
-                try:
-                    restore(["b"], [], cpu, options)
+                    run(["b"], cpu, options, width)
                     raise AssertionError(f"expected a refusal at {cpu!r} {options!r}")
                 except SystemExit as e:
                     assert os.path.basename(name) in str(e), (options, e)
-                os.remove(name)
-            # An unchecked CPU, another model, a width with no file and UseAVX without a width.
-            for cpu, options in (
-                ("", ""),
-                ("AMD EPYC 9V74", ""),
-                (epyc, "-XX:MaxVectorSize=64"),
-                (epyc, "-XX:UseAVX=0"),
-            ):
-                write(plain, run_text)
-                try:
-                    restore(["b"], [], cpu, options)
-                    raise AssertionError(f"expected a refusal at {cpu!r} {options!r}")
-                except SystemExit as e:
-                    assert "XBenchmark-jdk25-results.txt" in str(e), e
                     if "UseAVX" in options:
                         assert "UseAVX" in str(e), e
-                assert read(wide) == committed_text and read(narrow) == committed_text
-                os.remove(plain)
-            # A class with no runner-named file: its own committed file, spliced as before; an
-            # unchecked run's plain file of a runner-named class without the sections goes.
+                # Nothing is removed or written when the run is refused.
+                assert read(name) == run_text
+                assert subprocess.run(["git", "diff", "--quiet"], env=env).returncode == 0
+                os.remove(name)
+
+            # A width no file is named for: the sections cannot be placed.
+            refuses(z5_plain, zen5, "-XX:MaxVectorSize=8")
+            refuses(z5_plain, zen5, "-XX:UseAVX=0")
+            refuses(arm_plain, "Neoverse-N2", "-XX:MaxVectorSize=32")
+            refuses(plain, epyc, "-XX:MaxVectorSize=64")
+            refuses(plain, epyc, "-XX:UseAVX=0")
+            # A 9V74 whose default width is not known has no class.
+            refuses(plain, "AMD EPYC 9V74", "")
+            # Without sections such a run keeps its plain name, and the job goes on.
+            write(plain, run_text)
+            assert run([], epyc, "-XX:UseAVX=0") == []
+            assert read(plain) == run_text and read(wide) == committed_text
+            os.remove(plain)
+
+            # No baseline of the run's class: the whole run goes under the class's name, the
+            # other classes' files and the plain file stay as committed.
+            v74 = "AMD EPYC 9V74 80-Core Processor"
+            xeon = "Intel(R) Xeon(R) Platinum 8573C"
+            for cpu, width, options, name, made in (
+                (zen5, 64, "", plain, "X~epyc9v45"),
+                (epyc, 32, "", z5_plain, "P~epyc7763"),
+                (v74, 32, "", plain, "X~epyc9v74"),
+                (v74, 64, "", plain, "X~epyc9v74avx512"),
+                (zen5, 64, "-XX:MaxVectorSize=32", lone_plain, "N~epyc9v45-256bit"),
+                (epyc, 32, "-XX:MaxVectorSize=16", fresh_plain, "W~epyc7763-128bit"),
+                (xeon, 64, "", plain, "X~intel-r-xeon-r-platinum-8573c"),
+            ):
+                made = d + made.replace("~", "Benchmark-jdk25-runner-") + "-results.txt"
+                write(name, run_text)
+                assert run(["b"], cpu, options, width) == [made], made
+                assert read(made) == run_text and not os.path.exists(name), made
+                for path in (wide, narrow, z5, fresh, lone):
+                    assert read(path) == committed_text, (made, path)
+                os.remove(made)
+
+            # A Varka class with a plain committed file only: that file is the laptop's and
+            # stays; the run is named for the machine, with and without sections.
+            for titles in ([], ["b"]):
+                write(varka_plain, run_text)
+                run(titles, epyc, "", 32)
+                assert read(varka_plain) == committed_text and read(varka) == run_text, titles
+                os.remove(varka)
+            # Without sections the committed file of this class is rewritten, in its own
+            # spelling, and Spark's own file keeps its plain name.
+            write(legacy_plain, run_text)
+            write(other, run_text)
+            assert run([], epyc, "", 32) == []
+            assert read(legacy) == run_text and not os.path.exists(legacy_plain)
+            assert read(other) == run_text
+            git("checkout", "-q", "--", ".")
+
+            # A class with no runner-named file: its own committed file, spliced as before; a
+            # file of a placed class that holds none of the titles is put back.
             write(other, run_text)
             write(plain, sec("z", "z\n"))
-            restore(["b"], [], "", "")
+            run(["b"], epyc, "", 32)
             assert read(other) == spliced and not os.path.exists(plain)
             git("checkout", "-q", "--", ".")
-            # A checked run under a wildcard that holds none of the titles keeps its own file.
-            write(other, run_text)
-            write(plain, sec("z", "z\n"))
-            restore(["b"], [], epyc, "")
-            assert read(other) == spliced and read(plain) == sec("z", "z\n")
-            git("checkout", "-q", "--", ".")
-            os.remove(plain)
             # The legacy spelling of the runner's name holds the same CPU's files.
             write(legacy_plain, run_text)
-            restore(["b"], [], epyc, "")
+            run(["b"], epyc, "", 32)
             assert read(legacy) == spliced and not os.path.exists(legacy_plain)
             git("checkout", "-q", "--", ".")
             # The plain name without a -jdkNN segment (JDK 21) is accepted too.
             write(bare_plain, run_text)
-            restore(["b"], [], epyc, "")
+            run(["b"], epyc, "", 32)
             assert read(bare) == spliced and not os.path.exists(bare_plain)
             git("checkout", "-q", "--", ".")
-            # A narrow run whose -128bit companion is not committed is refused (the sheet's B1),
-            # and the refusal comes before the run's file is removed.
-            write(fresh_plain, run_text)
+
+            # A 9V74 run beside a 7763 baseline, and beside a 9V74 file with no vector line,
+            # which is no baseline: neither is touched.
+            tabled = sec("a", table(v74)) + sec("b", table(v74))
+            write(tabled_plain, tabled)
+            made = d + "TBenchmark-jdk25-runner-epyc9v74-results.txt"
+            assert run(["b"], v74, "", 32) == [made]
+            assert read(made) == tabled and read(old_9v74) == tabled
+            os.remove(made)
+            # A committed file whose tables are of another class is not spliced into.
+            write(misnamed_plain, sec("a", table(epyc)) + sec("b", table(epyc)))
             try:
-                restore(["b"], [], epyc, "-XX:MaxVectorSize=16")
-                raise AssertionError("expected a refusal without a committed companion")
+                run(["b"], epyc, "", 32)
+                raise AssertionError("expected a refusal for a misnamed file")
             except SystemExit as e:
-                assert "WBenchmark-jdk25-runner-epyc7763-128bit-results.txt" in str(e), e
-            assert os.path.exists(fresh_plain) and read(fresh) == committed_text
-            os.remove(fresh_plain)
+                assert "UBenchmark-jdk25-runner-epyc7763-results.txt" in str(e), e
+            os.remove(misnamed_plain)
+            # A run with other JVM options leaves the baseline, with and without sections; one
+            # with the options its provenance records writes over it.
+            flag = "-XX:CompileCommand=inline,x.*::*"
+            vector = "--add-modules jdk.incubator.vector -XX:MaxVectorSize=32 "
+            for titles in ([], ["b"]):
+                write(plain, run_text)
+                assert bool(run(titles, epyc, flag, 32)) == bool(titles)
+                assert read(wide) == committed_text and not os.path.exists(plain), titles
+                (made,) = [p for p in os.listdir(d) if "-opts" in p]
+                assert read(d + made) == run_text, made
+                os.remove(d + made)
+            write(sibling(wide), f"inputs: jdk=25 extra-java-options={flag}\n")
+            git("add", sibling(wide))
+            git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "prov")
+            write(plain, run_text)
+            run(["b"], epyc, vector + flag, 32)
+            assert read(wide) == spliced
+            git("checkout", "-q", "--", ".")
+            write(plain, run_text)
+            run([], epyc, "", 32)
+            assert read(wide) == committed_text and [p for p in os.listdir(d) if "-opts" in p]
+            git("clean", "-qfd")
+            # A run that is a section short, or empty, keeps the committed file.
+            part = wide.replace("-results", "-partial-results")
+            git("rm", "-q", sibling(wide))
+            git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "noprov")
+            for titles in ([], ["a"]):
+                write(plain, sec("a", "new a\n") if not titles else sec("b", "new b\n"))
+                if titles:
+                    write(wide, sec("a", table(epyc)) + sec("b", "old b\n"))
+                    git(
+                        "-c",
+                        "user.email=t@example.com",
+                        "-c",
+                        "user.name=t",
+                        "commit",
+                        "-qam",
+                        "tabled",
+                    )
+                    write(plain, sec("a", "no table\n"))
+                before = read(wide)
+                run(titles, epyc, "", 32)
+                assert read(wide) == before and os.path.exists(part), titles
+                os.remove(part)
+            write(plain, "")
+            run([], epyc, "", 32)
+            assert not os.path.exists(plain) and not os.path.exists(part)
+            git("checkout", "-q", "--", ".")
             # A path that does not exist is skipped with a message, not opened.
             try:
-                restore(["b"], [d + "Missing-jdk25-results.txt"], epyc, "")
+                run(["b"], epyc, "", 32, [d + "Missing-jdk25-results.txt"])
                 raise AssertionError("expected a run with no splice")
             except SystemExit as e:
                 assert "no regenerated file holds the sections" in str(e), e
@@ -538,10 +745,12 @@ def main():
     p.add_argument("new")
     p.add_argument("--sections", required=True)
     p.add_argument("--out")
-    p = sub.add_parser("restore")
-    p.add_argument("--sections", required=True)
-    p.add_argument("--cpu-checked", default="")
+    p = sub.add_parser("place")
+    p.add_argument("--cpu", required=True)
+    p.add_argument("--width", default="")
     p.add_argument("--java-options", default="")
+    p.add_argument("--sections", default="")
+    p.add_argument("--whole", help="write here the files that got the whole run")
     p.add_argument("files", nargs="*")
     args = ap.parse_args()
     titles = parse_titles(getattr(args, "sections", ""))
@@ -556,13 +765,20 @@ def main():
         with open(args.new, encoding="utf-8") as f:
             new = f.read()
         result = splice(old, new, titles)
+        check_classes(
+            old, args.old, read_sibling(args.old), new, args.new, read_sibling(args.new), titles
+        )
         if args.out:
             with open(args.out, "w", encoding="utf-8") as f:
                 f.write(result)
         else:
             sys.stdout.write(result)
     else:
-        restore(titles, args.files, args.cpu_checked, args.java_options)
+        width = int(args.width) if args.width else None
+        whole = place(titles, args.files, args.cpu, width, args.java_options)
+        if args.whole:
+            with open(args.whole, "w", encoding="utf-8") as f:
+                f.write("".join(f"{p}\n" for p in whole))
 
 
 if __name__ == "__main__":

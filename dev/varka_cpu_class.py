@@ -27,12 +27,17 @@ and without (32), so it is two classes, and without the width it has none. A lis
 picks another width than its own has a class of its own too (`epyc9v45vec256`). An unlisted CPU
 (a Xeon) has a class of its own, made from its name. An empty name or "Unknown processor" has no
 class, and `slug` prints nothing and exits 1.
+
+The self-test also reads the benchmark workflows: none may set a default for `expected-cpu`, and
+`benchmark.yml` must name its results files through `varka_bench_sections.py place`.
 """
 
 import argparse
 import os
 import re
 import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # A model, as a substring of the machine's CPU name: (the slugs its file names use, the preferred
 # first; its default vector width in bytes). The two 9V74 entries are one model at two widths.
@@ -191,6 +196,44 @@ def file_names(stem, cls, java_options=""):
     return [f"{stem}-runner-{slug}{w}-results.txt" for slug in slugs for w in suffixes]
 
 
+# The workflows that take `expected-cpu`, and the one that names its files through `place`.
+PINNED_INPUT = (
+    "benchmark.yml",
+    "varka-accelerator-benchmark.yml",
+    "varka-surface-benchmark.yml",
+)
+EXPECTED_CPU = re.compile(r"^      expected-cpu:\n((?:        .*\n)+)", re.MULTILINE)
+
+
+def check_workflows(texts):
+    """The findings on {file name: text} of the benchmark workflows: a default pin, or
+    `benchmark.yml` not naming its results files by the machine."""
+    findings = []
+    for name in PINNED_INPUT:
+        block = EXPECTED_CPU.search(texts[name])
+        if not block:
+            findings.append(f"{name}: no expected-cpu input found")
+            continue
+        default = re.search(r"^        default:(.*)$", block.group(1), re.MULTILINE)
+        if not default or default.group(1).strip() not in ("''", '""'):
+            findings.append(f"{name}: expected-cpu must have a blank default")
+    if not re.search(r"^[^#\n]*varka_bench_sections\.py\"? place\b", texts["benchmark.yml"], re.M):
+        findings.append("benchmark.yml: no `varka_bench_sections.py place` call")
+    # What `place` refuses must still be packed and uploaded.
+    for needed in ("|| PLACED=$?", 'exit "$PLACED"', "if: ${{ !cancelled() }}"):
+        if needed not in texts["benchmark.yml"]:
+            findings.append(f"benchmark.yml: a refused `place` would lose the output: no {needed}")
+    return findings
+
+
+def read_workflows():
+    out = {}
+    for name in PINNED_INPUT:
+        with open(os.path.join(ROOT, ".github/workflows", name), encoding="utf-8") as f:
+            out[name] = f.read()
+    return out
+
+
 def selftest():
     z3, z5 = "AMD EPYC 7763 64-Core Processor", "AMD EPYC 9V45 96-Core Processor"
     v74 = "AMD EPYC 9V74 80-Core Processor"
@@ -264,6 +307,20 @@ def selftest():
         f"{stem}-runner-{xeon}-128bit-results.txt"
     ]
 
+    workflows = read_workflows()
+    assert check_workflows(workflows) == [], check_workflows(workflows)
+    for name in PINNED_INPUT:
+        pinned = dict(workflows)
+        block = EXPECTED_CPU.search(pinned[name])
+        changed = block.group(0).replace("default: ''", "default: 'AMD EPYC 7763'")
+        pinned[name] = pinned[name].replace(block.group(0), changed)
+        assert pinned[name] != workflows[name] and check_workflows(pinned), name
+    unplaced = dict(
+        workflows, **{"benchmark.yml": workflows["benchmark.yml"].replace(" place ", " x ")}
+    )
+    assert check_workflows(unplaced)
+    lossy = workflows["benchmark.yml"].replace("|| PLACED=$?", "")
+    assert check_workflows(dict(workflows, **{"benchmark.yml": lossy}))
     print("varka_cpu_class: selftest passed")
 
 
