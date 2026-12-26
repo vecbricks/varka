@@ -473,6 +473,12 @@ final class VarkaNodeCompiler {
             && "timeFromSeconds".equals(si.functionName()))) {
       return Optional.empty();
     }
+    // An expression over a TIMESTAMP is named by the row that fuses it, whether or not it
+    // has a floating side: a cast, months_between, timestamp_seconds of a double.
+    Optional<String> zoned = VarkaZonedDeclines.reason(e);
+    if (zoned.isPresent()) {
+      return zoned;
+    }
     String what = switch (e) {
       case Cast c when DataTypes.DateType.equals(c.child().dataType()) ->
           "a cast of DATE to a floating type, always null (row 343)";
@@ -689,6 +695,12 @@ final class VarkaNodeCompiler {
           () -> dateOfNtz(c, inputs, literals, sink);
       case Cast c when VarkaTypes.isNtz(c.dataType())
           && VarkaTypes.isNtz(c.child().dataType()) ->
+          () -> compileNode(c.child(), inputs, literals, sink);
+      // The identity cast of a TIMESTAMP is its child, as the TIMESTAMP_NTZ one is, and reads no
+      // time zone. The optimizer removes it from every plan, so only a tree built by hand holds
+      // one.
+      case Cast c when VarkaTypes.isLtz(c.dataType())
+          && VarkaTypes.isLtz(c.child().dataType()) ->
           () -> compileNode(c.child(), inputs, literals, sink);
       // A narrow value promoted to the int lane, which is what Catalyst's coercion inserts where
       // a TINYINT or SMALLINT meets an int - `greatest(y1, y2) < i` arrives as
@@ -1274,7 +1286,8 @@ final class VarkaNodeCompiler {
   /**
    * What no arm claimed: a column of another type declines by its type, a
    * {@code RuntimeReplaceable} compiles what would run, and anything else declines as
-   * unsupported.
+   * unsupported. An expression over a TIMESTAMP that no arm claims declines naming the row that
+   * fuses it (VarkaZonedDeclines).
    */
   private static Optional<VarkaVectorIR> fallback(
       Expression e,
@@ -1295,7 +1308,7 @@ final class VarkaNodeCompiler {
     if (e instanceof RuntimeReplaceable r) {
       return compileNode(r.replacement(), inputs, literals, sink);
     }
-    return sink.decline("unsupported expression", e);
+    return sink.decline(VarkaZonedDeclines.reason(e).orElse("unsupported expression"), e);
   }
 
   /**

@@ -810,6 +810,19 @@ of this file, so each starts from master with the part before it merged.
 
 ### 5.1 Part A: the type named, every expression declining by name
 
+**Sheet refresh** (26 December 2026, after the upstream sync and row 654). B0 printed what the
+sheet says except as follows.
+
+- Line 5 reads `0 / 76`, not `0 / 77`, and line 6 reads 23, not 19.
+- Line 16 prints nothing: `VarkaDecimalCompiler.cast` words its decline of a cast from a
+  non-decimal type differently. The cast still declines there by its source's type, so step 6
+  puts its `isLtz` statement first in the method, as written.
+- Line 21 reads 3: `timestamp_ntz` has a spelling already, so step 8 adds `timestamp` alone.
+- The row's state is in `rows/656.md`, not `PLAN.md`.
+- `try_add` and `try_subtract` of a `TIMESTAMP` and an interval decline before the fallback,
+  with the text for arithmetic that is NULL on an error, which names no row. 4.3's table does
+  not list them.
+
 **B0, the premises.** Run each line; its comment is what it must print. A line that prints
 otherwise is a stop, but for the two cases under the block.
 
@@ -1216,6 +1229,19 @@ of `dev/varka_census.py`.
 Tests alone: one new file. It holds every `TIMESTAMP_NTZ` coverage row's twin over a
 `TIMESTAMP` to one rule: a twin that reads the session time zone is never computed as its row.
 
+**Sheet refresh** (26 December 2026, after the upstream sync and row 654). B0 printed what the
+sheet says except as follows.
+
+- Line 5 reads `0 / 76`, not `0 / 77`, and line 6 reads 23, not 19.
+- Line 16 prints nothing: `VarkaDecimalCompiler.cast` words its decline of a cast from a
+  non-decimal type differently. The cast still declines there by its source's type, so step 6
+  puts its `isLtz` statement first in the method, as written.
+- Line 21 reads 3: `timestamp_ntz` has a spelling already, so step 8 adds `timestamp` alone.
+- The row's state is in `rows/656.md`, not `PLAN.md`.
+- `try_add` and `try_subtract` of a `TIMESTAMP` and an interval decline before the fallback,
+  with the text for arithmetic that is NULL on an error, which names no row. 4.3's table does
+  not list them.
+
 **B0, the premises.** Run each line; its comment is what it must print. A line that prints
 otherwise is a stop, but for the case under the block.
 
@@ -1341,6 +1367,19 @@ says, and the review of the diff has no open finding. **Not here:** any producti
 edit of `VarkaFamilySwitchSuite` or `VarkaZonedDeclinesSuite`; a coverage row.
 
 ### 5.2 Part B: the lane
+
+**Sheet refresh** (26 December 2026, after the upstream sync and row 654). B0 printed what the
+sheet says except as follows.
+
+- Line 5 reads `0 / 76`, not `0 / 77`, and line 6 reads 23, not 19.
+- Line 16 prints nothing: `VarkaDecimalCompiler.cast` words its decline of a cast from a
+  non-decimal type differently. The cast still declines there by its source's type, so step 6
+  puts its `isLtz` statement first in the method, as written.
+- Line 21 reads 3: `timestamp_ntz` has a spelling already, so step 8 adds `timestamp` alone.
+- The row's state is in `rows/656.md`, not `PLAN.md`.
+- `try_add` and `try_subtract` of a `TIMESTAMP` and an interval decline before the fallback,
+  with the text for arithmetic that is NULL on an error, which names no row. 4.3's table does
+  not list them.
 
 **B0, the premises.** Run each line; its comment is what it must print. A line that prints
 otherwise is a stop, but for the cases under the block.
@@ -1812,6 +1851,19 @@ as a drawn setting; `VarkaSqlResolve`; `VarkaFamily`; the code of any `TIMESTAMP
 
 ### 5.3 Part C: the lane through sessions
 
+**Sheet refresh** (26 December 2026, after the upstream sync and row 654). B0 printed what the
+sheet says except as follows.
+
+- Line 5 reads `0 / 76`, not `0 / 77`, and line 6 reads 23, not 19.
+- Line 16 prints nothing: `VarkaDecimalCompiler.cast` words its decline of a cast from a
+  non-decimal type differently. The cast still declines there by its source's type, so step 6
+  puts its `isLtz` statement first in the method, as written.
+- Line 21 reads 3: `timestamp_ntz` has a spelling already, so step 8 adds `timestamp` alone.
+- The row's state is in `rows/656.md`, not `PLAN.md`.
+- `try_add` and `try_subtract` of a `TIMESTAMP` and an interval decline before the fallback,
+  with the text for arithmetic that is NULL on an error, which names no row. 4.3's table does
+  not list them.
+
 **B0, the premises.** Run each line; its comment is what it must print. A line that prints
 otherwise is a stop.
 
@@ -2155,7 +2207,20 @@ pass; print the environment; open `/home/max/proj/runtime-master`.
 
 ## 11. Outcome
 
-*To be written when the row closes.*
+*The row is open. Part by part:*
+
+**Part A** (26 December 2026). Built on `varka-656a-type-named`. The registry's entry is
+`Owed("656")`, `VarkaTypes.isLtz` and `VarkaZonedDeclines` are added, the six sites of 4.3 ask
+the table, `VarkaNodeCompiler.arithmeticArm` holds the identity cast,
+`dev/varka_emit.sh` takes `timestamp`, and `VarkaZonedDeclinesSuite` is new. It was written
+from reading, with no local build: CI compiles it and runs its suites.
+
+Regeneration is owed, and the first Build is expected to report these files stale:
+`sql/varka/types.tsv` and `sql/varka/fuzz/types.tsv` (the `TIMESTAMP` lines), and
+`plans/m9/casts_suites.tsv` (the reasons of the lines whose target is `TIMESTAMP`).
+
+Not run: the sheet's commands 1, 2, 5 and 10 and its planted faults. Prediction 1 of section 7
+is not scored until `python3 dev/varka_bytes_moved.py` and the regeneration have run.
 
 ## 12. Seams with the plans written beside this one
 

@@ -3397,7 +3397,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(scaled.dataType !== dayInterval, scaled)
       val plus = resolved(Add(d, scaled))
       assert(plus.isInstanceOf[TimestampAddInterval], plus)
-      assert(intervalDeclineReason(plus) === "unsupported expression")
+      assert(intervalDeclineReason(plus) ===
+        "a TIMESTAMP plus a day-time interval is row 671's: not fused yet")
     }
   }
 
@@ -3569,11 +3570,10 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   }
 
   test("a zoned timestamp column declines with its type's reason, and an NTZ one fuses") {
-    // The zoned type is out by decision (VarkaTypes, VARKA-494), and its reason names the type,
-    // so EXPLAIN tells a decision from a gap. NTZ is read on the long lane (VARKA-338): its
+    // The zoned type is owed to row 656 (VarkaTypes), and its reason names the type and the row,
+    // so EXPLAIN tells a plan from a gap. NTZ is read on the long lane (VARKA-338): its
     // comparison and its greatest each fuse into a kernel driven at the long lane.
-    val reason =
-      "a timestamp column: its arithmetic is in the session time zone, which is not lane arithmetic"
+    val reason = "a timestamp column: the TIMESTAMP lane is row 656's"
     val predicate = VarkaExpressionCompiler.compilePredicate(
       And(GreaterThan(d, d2), GreaterThan(ts, ts)), withLong, VarkaEmitOptions.DEFAULTS,
         VarkaAdmission.NO_HOST_REFUSAL).get
@@ -3593,6 +3593,13 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       Seq(out(Greatest(Seq(ntz, ntz)))), withLong).get
     assert(ntzProjection.specs.asScala.toSeq === Seq(new FusedOutput(0)))
     assert(ntzProjection.fused.lane(VarkaEmitOptions.DEFAULTS) === LaneType.LONG)
+  }
+
+  test("the identity cast of a TIMESTAMP is its child") {
+    // Built by hand, since the resolver and the optimizer strip it. The reason is the column's,
+    // so the arm compiled the cast as its child; with no arm it would name the cast.
+    assert(declineReason(Greatest(Seq(Cast(ts, TimestampType), ts)), withLong) ===
+      "a timestamp column: the TIMESTAMP lane is row 656's")
   }
 
   test("a month shift of a TIMESTAMP_NTZ's date fuses beside its fields, over the guarded date") {

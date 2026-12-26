@@ -922,7 +922,7 @@ final class VarkaConditionCompiler {
       throw new VarkaNodeCompiler.FamilyFailure(VarkaFamily.PREDICATE, e);
     }
     if (arm == null) {
-      return sink.decline("unsupported predicate", expr);
+      return sink.decline(VarkaZonedDeclines.reason(expr).orElse("unsupported predicate"), expr);
     }
     return VarkaNodeCompiler.inFamily(VarkaFamily.PREDICATE, arm, expr, sink);
   }
