@@ -150,7 +150,7 @@ matrix lookup.
 
 The verdict job is left out of the `cancelled` rows: it runs with `always()` and fails when a
 stage was cancelled, so every cancelled run holds a failed job. It passes when a green candidate
-exists and no red run was created after it. A **partly rerun**
+exists and no red run started after it. A **partly rerun**
 run is judged by its latest attempt: the run's conclusion, the latest verdict job and its
 record; a cancelled one also by the red jobs of earlier attempts. A job cut at its time limit
 ends `cancelled`, and its annotation alone says it timed out. Runs are ordered by
