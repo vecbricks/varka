@@ -433,8 +433,9 @@ parts it is made of.
   example a license header on a new file, or a name in `UPSTREAM.md` that no longer exists, which
   the Build's lint job checks too. `[no JVM]` `dev/varka_lint.py --working-tree`
 - `dev/varka_merge_pr.py`: merges a pull request with its title and description as the commit
-  message, and Spark's trailers. It refuses one whose Build is not green, and shows the state of
-  the option matrix. `[no JVM]` (needs gh) `dev/varka_merge_pr.py 2352 --dry-run`
+  message, and Spark's trailers. It refuses one whose Build is not green, or that
+  `dev/varka_merge_check.py` does not pass, and records what let it in.
+  `[no JVM]` (needs gh) `dev/varka_merge_pr.py 2352 --dry-run`
 - `dev/varka_merge_check.py`: whether a pull request has the green option matrix its diff needs
   on its head, or an exception its description names. It exits 0 to pass, 1 to refuse, 3 to wait
   and 2 on an error, and changes nothing but with `--post`, which writes the check run `Matrix

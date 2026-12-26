@@ -10,7 +10,7 @@ no green matrix on its head, passes one naming an exception and logs it, and pas
 head with none.
 
 **The owner's answer of 24 December 2026.** He merges code with GitHub's merge button, which no
-script sees: #2334 and #2332 are squashes of that day, and `merge-pr.sh` would guard only the
+script sees: #2334 and #2332 are squashes of that day, and a merge script would guard only the
 plan and results merges, which need no matrix. So the verdict is shown as a check on the pull
 request (3.6), before the click. It is not required: master has no branch rule today, and one
 can name the check later with no change here. The row's "refuses" then holds for the lead's
@@ -100,7 +100,7 @@ Does not apply: no emitter change. `emitted_bytes.json` and the shape hashes are
 
 ### 3.4 The mechanism
 
-Two new files hold it: `dev/varka_merge_check.py` decides, `dev/varka_ops/merge-pr.sh` merges.
+Two files hold it: `dev/varka_merge_check.py` decides, `dev/varka_merge_pr.py` merges.
 
 **The Build, for every kind.** The head `H` must have a successful `Build` run of its own, in
 the fork, found by `head_sha == H`; one still running waits. `mergeStateStatus` does not prove
@@ -233,18 +233,18 @@ beside it, and no `Co-Authored-By:`. `dev/varka_plan_lint.py` reads commit subje
 
     dev/varka_merge_check.py PR [--repo DIR] [--exceptions FILE] [--allow-unstable] | --selftest
         # 0 pass, 1 refuse, 3 wait, 2 error
-    dev/varka_ops/merge-pr.sh PR [--squash] [--allow-unstable] [--dry] | --selftest
+    dev/varka_merge_pr.py PR [--squash] [--allow-red] [--dry-run] | --self-test
 
-`parse_exception` raises `ValueError` on a bad line. `merge-pr.sh` is `merge-verified.sh`
-ported (state polling, `--match-head-commit`, the tree check) plus the check. It runs the
-checker, the scope script and the registry as extracted from a fetched `origin/master` into a
-temporary directory: a stale main checkout or the pull request's own copy decides nothing. The
-head it merges is the one the checker printed.
+`parse_exception` raises `ValueError` on a bad line. `dev/varka_merge_pr.py` calls the checker's
+`check` and merges only on its pass, for the head it printed. It runs master's copy of the
+checker, which reads master's scope rule and registry: a stale checkout or the pull request's own
+copy decides nothing.
 
-*Added on 25 December 2026.* `dev/varka_merge_pr.py`, made at the owner's word before 802c, merges
-with the pull request's description as the commit message and shows the matrix without enforcing
-it. 802c puts its check into that script in place of a second one, `merge-pr.sh`, and section 5's
-scan for other callers of the merge API names it.
+*Added on 25 December 2026.* `dev/varka_merge_pr.py`, made at the owner's word before 802c, merged
+with the pull request's description as the commit message and showed the matrix without enforcing
+it. 802c puts its check into that script in place of a second one, `merge-pr.sh`, which this sheet
+planned; every mention of it below is now of `dev/varka_merge_pr.py`. `--allow-red` is that
+script's name for `--allow-unstable`, and it passes the checker that flag.
 
 ### 3.5 Alternatives rejected
 
@@ -327,10 +327,10 @@ no run is `failure`. **Planted:** `error` mapped to
 | `dev/varka_merge_check.py` (new) | the decision and its self-test | 802b, 802c |
 | `.github/workflows/build_and_test.yml` | the self-test in "The house rules' checks" | 802b, 802c |
 | `sql/varka/.agents/tools.md` | the checker's bullet, which the tools lint requires | 802b |
-| `dev/varka_ops/merge-pr.sh` (new) | the merge and its self-test | 802c |
+| `dev/varka_merge_pr.py` | the check before the merge, the record, and its self-test | 802c |
 | `dev/varka_ops/merge-exceptions.tsv` (new) | the registry, with a licence header | 802d |
 | `sql/varka/.agents/pull-requests.md` | "Who merges": agents only by this script; the line forms | 802c |
-| `dev/varka_ops/INDEX.md`, `README.md` | the entries | 802c |
+| `sql/varka/.agents/tools.md` | the script's bullet | 802c |
 | `.github/workflows/varka-matrix-check.yml` (new) | post the verdict on each open pull request (3.6) | 802d |
 | `dev/varka_merge_check.py` | `--post` and its self-test | 802d |
 
@@ -364,9 +364,9 @@ repository. Each case has a green Build of the head unless it says otherwise.
   file edited (refuses); a plan-only commit after the run; a commit of `coverage.json` alone
   after it (refuses); a `configs=` run on the head over an older green (passes, carried).
 
-**802c**, `dev/varka_ops/merge-pr.sh --selftest`: a stub `gh` on `PATH` logs its calls, and the
-ops home is a temporary directory. On a refuse, wait or error from the checker, no `pr merge`
-call. On a pass, one call with `--match-head-commit` and the trailer, then one comment. **With
+**802c**, `dev/varka_merge_pr.py --self-test`: a stub `gh` on `PATH` logs its calls, and the
+ops home is a temporary directory. On a refuse, wait or error from the checker, no merge
+call. On a pass, one call with the head's `sha` and the trailer, then one comment. **With
 an exception:** a body naming a fixture id goes through the real checker, and the log line, the
 trailer in `--body` and the comment all hold the id and the state seen.
 
@@ -376,12 +376,12 @@ trailer in `--body` and the comment all hold the id and the state seen.
   title by prefix (the tie); it compares no head with the record's (the tie); the walk drops
   generated files from an ordinary commit (the carry); it skips the `merge-tree` comparison (the
   carry).
-- 802c: `merge-pr.sh` ignores the checker's exit code; it posts no comment.
+- 802c: `varka_merge_pr.py` ignores the checker's verdict; it posts no comment.
 
 **If it is undone later.** From 802c on, the checker's self-test fails when `build_and_test.yml`
-no longer runs `merge-pr.sh --selftest`, and `merge-pr.sh`'s when it no longer runs the
+no longer runs `varka_merge_pr.py --self-test`, and the script's when it no longer runs the
 checker's, so removing one line shows in the other. The checker's also fails on a `gh pr merge`
-or a merge API call in any tracked file under `dev/` or `.github/` other than `merge-pr.sh`, and
+or a merge API call in any tracked file under `dev/` or `.github/` other than the script, and
 on "Who merges" no longer naming the script. Neither sees a merge by the web button or by a
 script outside the repository; the check of 3.6 shows the verdict before one.
 
@@ -390,7 +390,7 @@ is under 30 s together in "The house rules' checks". No run measured it.
 
 ## 6. The measurement
 
-Does not apply: no kernel or benchmark change. After 802c, run `merge-pr.sh --dry` on every
+Does not apply: no kernel or benchmark change. After 802c, run `varka_merge_pr.py --dry-run` on every
 open pull request and record what each would get.
 
 ### 6.1 Predictions, registered before the run
@@ -464,12 +464,12 @@ merges alone and leaves master working.
   with its `pre-record` line, without which each run from before 802a would show red. About 250
   counted lines. **Title:** `[VARKA-802] Show the matrix verdict as a check on the pull request`.
   **Branch:** `varka-802d-post`, from master after 802b merged.
-- **802c, the merge asks.** `merge-pr.sh` and the documents, about 230
+- **802c, the merge asks.** `dev/varka_merge_pr.py` and the documents, about 230
   counted lines.
   **Title:** `[VARKA-802] The merge refuses a diff without its green matrix`.
   **Branch:** `varka-802c-merge`, from master after 802b merged.
 - **The switch, the row's last step** (the lead, no pull request). The lead's scripts in
-  `~/varka-ops` merge only through `merge-pr.sh`: the four that call `gh pr merge` and the live
+  `~/varka-ops` merge only through `dev/varka_merge_pr.py`: the four that call `gh pr merge` and the live
   callers of `merge-verified*.sh` point at it, the one-off ones and `merge-verified*.sh` go,
   and dispatches take `scope=auto` in place of `matrix-scope.sh`. Until then nothing is
   enforced, so the row is not **Done**.
@@ -483,7 +483,7 @@ own `--selftest` and the last two.
     python3 dev/varka_bin_units_test.py --selftest
     python3 dev/varka_matrix_scope.py --selftest
     python3 dev/varka_merge_check.py --selftest
-    dev/varka_ops/merge-pr.sh --selftest
+    python3 dev/varka_merge_pr.py --self-test
     python3 dev/varka_tools_lint.py
     python3 dev/varka_msg_check.py size
 
@@ -537,3 +537,22 @@ The check of 3.6, as corrected there, with `dev/varka_ops/merge-exceptions.tsv` 
 Not yet seen, since the workflow starts only once it is on master: that its events start it; that
 its token creates a check run on a fork's head and reads the fork's runs and annotations; a new
 check run in progress after a completed one, as GitHub's page shows it; the requests an hour.
+
+### 802c, built on `varka-802c-merge-step`
+
+`dev/varka_merge_pr.py` calls master's copy of the checker's `check` and merges only on its pass;
+a refusal, a wait and anything that cannot be judged print the reason and merge nothing. Its own
+reading of the matrix runs and of the scope is gone. A merge puts the `Varka-Matrix:` line in the
+commit's trailers, `merge-matrix.log` and a comment. The self-test runs the script against a stub
+`gh`, a scratch clone and the real checker; the checker's self-test now fails if CI stops running
+the script's, if "Who merges" stops naming it, or if another file under `dev/` or `.github/`
+merges.
+
+Planted, each failing the script's self-test and then restored:
+
+- the checker's verdict ignored: seven cases merged that must not (`missing`, `red`, `narrow`,
+  `wait`, `error`, `no clone`, and master's checker refusing);
+- no comment posted: five cases failed.
+
+Not done: the `--dry-run` over the open pull requests of section 6, and the switch of the scripts
+in `~/varka-ops`, the row's last step. `VARKA-805.md` 3.1 still names `merge-pr.sh`.

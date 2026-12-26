@@ -33,6 +33,7 @@ The message is the title, the description, and these trailers:
   Authored-by: <each author of the pull request's own commits, one line each>
   Generated-by: <the line from the last section of the description>
   Signed-off-by: <who merges>
+  Varka-Matrix: <what let the diff in: none, green, carried or an exception, with the run>
 
 A commit counts if its subject starts with [VARKA, so that a sync with Apache Spark does not list
 Spark's authors, who keep their commits. One made under a placeholder address (example.com) counts
@@ -44,15 +45,18 @@ conflict, or whose Build is not green, and a message that would make GitHub skip
 failed Build passes with --allow-red alone, for a failure known to be another's, and only if the
 run behind it ended in a failure: a run that never started, or runs again, reads as failed too.
 
-The option matrix is shown and not enforced, and the check run `Matrix verdict`
-(dev/varka_merge_check.py --post) refuses nothing here: which scope the diff
-needs, by master's own dev/varka_matrix_scope.py, and the last run for this pull request, here or
-on its fork, with a warning unless that run is green on this very head. GitHub does not say which
-scope a run had, so its number of jobs is shown, and a run with few does not pass for a full one.
-VARKA-802 is the row that enforces it. It needs `gh`, logged in, and a clone of the repository.
+The option matrix is enforced by dev/varka_merge_check.py, whose rules are not restated here:
+anything but its pass refuses, so does an error of it, and the reason is printed. Master's copy of
+the checker is the one that runs, so an old checkout or the pull request's own decides nothing. A
+pass by a `Matrix-Exception:` line of the description is warned of before the question. After a
+merge the `Varka-Matrix:` line is appended to $VARKA_OPS_HOME/logs/merge-matrix.log (~/.varka-ops
+by default) and posted as a comment on the pull request. The check run `Matrix verdict` (--post)
+is not read: it judges the matrix alone. It needs `gh`, logged in, and a clone of the repository.
 """
 
 import argparse
+import datetime
+import importlib.util
 import json
 import os
 import re
@@ -60,8 +64,12 @@ import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
-from varka_merge_check import CHECK_NAME as MATRIX_CHECK
+import varka_merge_check as merge_check
+
+MATRIX_CHECK = merge_check.CHECK_NAME
+ROOT = Path(__file__).resolve().parent.parent
 
 REPO = "vecbricks/varka"
 TITLE = re.compile(r"(\[VARKA(-[0-9]+)?\])+ \S")
@@ -73,11 +81,8 @@ SKIPS_CI = re.compile(
     r"\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks: *true",
     re.IGNORECASE | re.MULTILINE,
 )
-MATRIX = "actions/workflows/varka-option-matrix.yml/runs?per_page=100"
 MASTER = "actions/workflows/varka-master.yml/runs?branch=master&per_page=20"
 GREEN = ("success", "skipped", "neutral")
-# A full matrix run has about 47 jobs, and one of the changed suites about 10.
-FULL_JOBS = 30
 
 
 class Refused(Exception):
@@ -227,45 +232,6 @@ def really_failed(checks):
     return build["status"] == "completed" and build["conclusion"] == "failure"
 
 
-def matrix_runs(pr):
-    """The matrix runs for a pull request, as (head, run), the newest first."""
-    title = re.compile(rf"Varka option matrix of #{pr['number']} at ([0-9a-f]+)")
-    here = api(MATRIX)["workflow_runs"]
-    runs = [(m.group(1), r) for r in here if (m := title.match(r["display_title"]))]
-    fork = (pr["head"]["repo"] or {}).get("full_name")
-    if fork and fork != REPO:
-        # A run on the fork is of the branch it was started on, and its title names nothing.
-        sha = pr["head"]["sha"]
-        there = api(f"repos/{fork}/{MATRIX}&head_sha={sha}")["workflow_runs"]
-        runs += [(sha, r) for r in there]
-    return sorted(runs, key=lambda r: r[1]["created_at"], reverse=True)
-
-
-def matrix(sha, scope, runs, jobs_of):
-    """What to say of the option matrix, and whether it is a warning."""
-    if scope == "none":
-        return "Option matrix: this diff needs none.", False
-    needs = f"Option matrix: this diff needs one of scope {scope}"
-    if not runs:
-        return f"{needs}, and no recent run is for this pull request.", True
-    # A cancelled run says nothing, so the one before it still counts.
-    told = [(at, r) for at, r in runs if at == sha and r["conclusion"] != "cancelled"]
-    at, last = (told or runs)[0]
-    where = "this head" if at == sha else f"an older head, {at[:11]}"
-    said = last["conclusion"] or last["status"]
-    text = f"{needs}; the last is {said} on {where}: {last['html_url']}"
-    if at != sha or said != "success":
-        return text, True
-    jobs = jobs_of(last)
-    if scope == "full" and jobs < FULL_JOBS:
-        return f"{text}. It has {jobs} jobs, too few for a full run.", True
-    return f"{text} ({jobs} jobs)", False
-
-
-def jobs_of(r):
-    return api(r["jobs_url"].partition("api.github.com/")[2] + "?per_page=1")["total_count"]
-
-
 def read(number):
     """The pull request, once GitHub knows whether it merges, which it works out when asked."""
     for _ in range(5):
@@ -302,28 +268,66 @@ def yes(question):
         return False
 
 
-def local(number, head, master):
-    """The scope the diff needs, and the titles on master's own line that the head lacks."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    git = ["git", "-C", here]
-    url = f"https://github.com/{REPO}"
-    # Into no ref of the clone: the commits are named by their hashes below.
-    run(git + ["fetch", "-q", "--no-write-fetch-head", url, "master", f"refs/pull/{number}/head"])
-    base = run(git + ["merge-base", master, head]).strip()
+def masters_checker(repo, master):
+    """Master's dev/varka_merge_check.py, which reads master's scope rule and exceptions."""
+    source = merge_check.git(repo, "show", f"{master}:dev/varka_merge_check.py").stdout
     with tempfile.TemporaryDirectory() as d:
-        # Master's rule, not that of this checkout, which may be old or the pull request's own.
-        tool = os.path.join(d, "varka_matrix_scope.py")
-        with open(tool, "w", encoding="utf-8") as f:
-            f.write(run(git + ["show", f"{master}:dev/varka_matrix_scope.py"]))
-        root = os.path.dirname(here)
-        scope = run([sys.executable, tool, base, head, "--kind"], cwd=root).strip()
-    if scope not in ("none", "changed", "full"):
-        raise Refused(f"varka_matrix_scope.py answered {scope!r}")
-    log = git + ["log", "--first-parent", "--format=%s", f"{head}..{master}"]
-    return scope, run(log).splitlines()
+        path = Path(d, "varka_merge_check.py")
+        path.write_text(source, encoding="utf-8")
+        spec = importlib.util.spec_from_file_location("varka_merge_check_of_master", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return module
 
 
-def merge(number, squash=False, dry_run=False, allow_red=False):
+def matrix_verdict(repo, pr, master, allow_unstable):
+    """(whether the pull request passes, whether by an exception, what the checker says). What
+    cannot be judged does not pass."""
+    head = pr["head"]["sha"]
+    try:
+        merge_check.fetch(repo, pr["number"], master, head)
+        rule = masters_checker(repo, master)
+        verdict = rule.check(
+            rule.GitHub(tries=3),
+            pr["number"],
+            str(repo),
+            allow_unstable=allow_unstable,
+            raw=pr,
+            master=master,
+        )
+        passed = verdict.code == rule.PASS and verdict.head == head
+        return passed, verdict.excused, " ".join(verdict.line.split())
+    except Exception as e:  # Whatever went wrong, it is not a pass.
+        return False, False, f"it cannot be judged: {type(e).__name__}: {e}"
+
+
+def later_merges(repo, head, master):
+    """The titles on master's own line that the head lacks."""
+    log = ("log", "--first-parent", "--format=%s", f"{head}..{master}")
+    try:
+        return merge_check.git(repo, *log).stdout.splitlines()
+    except merge_check.CheckError:
+        return []
+
+
+def record(number, head, line):
+    """Keep what let a merged pull request in: in the log and in a comment. The merge is done,
+    so a failure here is a warning."""
+    ops = Path(os.environ.get("VARKA_OPS_HOME") or Path.home() / ".varka-ops")
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    try:
+        (ops / "logs").mkdir(parents=True, exist_ok=True)
+        with open(ops / "logs" / "merge-matrix.log", "a", encoding="utf-8") as f:
+            f.write(f"{now} #{number} {head} {line}\n")
+    except OSError as e:
+        print(f"Warning: not logged ({e}): #{number} {line}")
+    try:
+        api(f"issues/{number}/comments", "POST", {"body": line})
+    except (Refused, ValueError) as e:
+        print(f"Warning: the comment was not posted ({e}): {line}")
+
+
+def merge(number, squash=False, dry_run=False, allow_red=False, repo=ROOT):
     pr = read(number)
     head = pr["head"]["sha"]
     commits = [c for page in pages(f"pulls/{number}/commits?per_page=100") for c in page]
@@ -332,21 +336,33 @@ def merge(number, squash=False, dry_run=False, allow_red=False):
     print(f"{title}\n\n{body}\n")
     checks = checks_of(head)
     why = refusals(pr, checks)
+    unstable = False
     if why and allow_red and not refusals(pr, checks, True):
         if not really_failed(checks):
             raise Refused(f"#{number} may not merge: the Build's run did not end in a failure")
         print("Warning: the Build failed, and --allow-red passes over it.")
-        why = []
+        why, unstable = [], True
+    if pr["state"] == "open" and not pr["merged"]:
+        master = api("commits/master")["sha"]
+        passed, excused, line = matrix_verdict(repo, pr, master, unstable)
+        if not passed:
+            print(f"Warning. The option matrix refuses it: {line}")
+            why.append(f"the option matrix: {line}")
+        elif excused:
+            print(f"Warning. An exception, not a green matrix, lets it in: {line}")
+        else:
+            print(f"Option matrix: {line}")
     if why:
         raise Refused(f"#{number} may not merge: " + "; ".join(why))
+    # The checker's line, the last of the trailers.
+    trailer = quiet(line)
+    body += "\n" + trailer
+    print("The commit gets that line as its last trailer.")
     # The lead's rule: a red master comes before every other merge.
-    master = api("commits/master")["sha"]
     wrong = master_state(master, api(MASTER)["workflow_runs"])
     if wrong:
         print("Warning: master " + wrong)
-    scope, missing = local(number, head, master)
-    said, warn = matrix(head, scope, matrix_runs(pr) if scope != "none" else [], jobs_of)
-    print(("Warning. " if warn else "") + said)
+    missing = later_merges(repo, head, master)
     if missing:
         print(f"Warning: the checks ran without {len(missing)} later merge(s) of master:")
         print("\n".join("  " + m for m in missing[:10]))
@@ -377,6 +393,7 @@ def merge(number, squash=False, dry_run=False, allow_red=False):
         if not merged_later(number):
             raise Refused(f"{e}\n{unknown}") from e
         print(f"Merged, though the call failed: {e}")
+    record(number, head, trailer)
 
 
 def merged_later(number):
@@ -392,6 +409,7 @@ def merged_later(number):
 
 
 def self_test():
+    import shutil
     import unittest
     from unittest.mock import patch
 
@@ -556,46 +574,6 @@ def self_test():
                 found = master_state("new", runs)
                 self.assertTrue(found is None if said is None else said in found, found)
 
-        def test_matrix_runs(self):
-            def titled(title, created):
-                return ran(display_title=title, created_at=created)
-
-            here = [
-                titled("Varka option matrix of #77 at ab", "4"),
-                titled("Varka option matrix of #7 at cd", "1"),
-            ]
-            there = [titled("Varka option matrix", "2")]
-            sha = "a" * 40
-            answers = {MATRIX: here, f"repos/ann/spark/{MATRIX}&head_sha={sha}": there}
-            with patch.dict(globals(), api=lambda p: {"workflow_runs": answers[p]}):
-                self.assertEqual(matrix_runs(pull()), [(sha, there[0]), ("cd", here[1])])
-                self.assertEqual(
-                    matrix_runs(pull(head={**pull()["head"], "repo": None}))[0][0], "cd"
-                )
-
-        def test_matrix(self):
-            head, old = "a" * 40, "b" * 40
-            good, bad, stopped = (head, ran()), (head, ran("failure")), (head, ran("cancelled"))
-            for scope, runs, jobs, warn, said in (
-                ("none", [], 0, False, "needs none"),
-                ("full", [], 0, True, "no recent run"),
-                ("full", [good], 47, False, "scope full; the last is success on this head"),
-                ("full", [good], 10, True, "10 jobs, too few"),
-                ("changed", [good], 10, False, "success on this head"),
-                ("full", [(old, ran())], 47, True, "success on an older head, " + old[:11]),
-                ("full", [bad, good], 47, True, "failure on this head"),
-                ("full", [good, bad], 47, False, "success on this head"),
-                ("full", [stopped, good], 47, False, "success on this head"),
-                ("full", [stopped, bad, good], 47, True, "failure on this head"),
-                ("full", [stopped], 47, True, "cancelled on this head"),
-                ("full", [(head, ran(None, "queued")), good], 47, True, "queued on this head"),
-                ("full", [(old, ran()), good], 47, False, "success on this head"),
-            ):
-                with self.subTest(said):
-                    text, warned = matrix(head, scope, runs, lambda r, jobs=jobs: jobs)
-                    self.assertIn(said, text)
-                    self.assertEqual(warned, warn)
-
         def merged(self, answers, pr=None, lost=None, checks=None, failed=True, **options):
             """What a merge wrote to GitHub, with these answers to its questions."""
             pr, wrote = pr or pull(), []
@@ -603,6 +581,8 @@ def self_test():
             def fake_api(path, method="GET", payload=None):
                 if method != "GET":
                     wrote.append((method, path, payload))
+                    if method == "POST":
+                        return {}
                     if lost == "stopped":
                         raise KeyboardInterrupt
                     if lost:
@@ -626,8 +606,11 @@ def self_test():
                     pages=lambda path: [[ann]],
                     checks_of=lambda ref: checks or [check()],
                     really_failed=lambda checks: failed,
-                    local=lambda number, head, master: ("full", ["Another"]),
+                    matrix_verdict=lambda *a: (True, False, "Varka-Matrix: none"),
+                    later_merges=lambda *a: ["Another"],
                 ),
+                tempfile.TemporaryDirectory() as ops,
+                patch.dict(os.environ, VARKA_OPS_HOME=ops),
                 patch("time.sleep"),
                 patch("builtins.input", side_effect=answers),
                 patch("builtins.print"),
@@ -639,7 +622,9 @@ def self_test():
             return wrote
 
         def test_merge(self):
-            (put,) = self.merged(["y"])
+            put, comment = self.merged(["y"])
+            self.assertEqual(comment[:2], ("POST", "issues/7/comments"))
+            self.assertTrue(put[2]["commit_message"].endswith("\nVarka-Matrix: none"))
             self.assertEqual(put[:2], ("PUT", "pulls/7/merge"))
             self.assertEqual(put[2]["merge_method"], "merge")
             self.assertEqual(put[2]["sha"], "a" * 40)
@@ -664,12 +649,216 @@ def self_test():
         def test_lost_answer(self):
             refused = "Head branch was modified (HTTP 409)"
             self.assertEqual(self.merged(["y"], lost=refused)[1:], [refused])
-            self.assertEqual(len(self.merged(["y"], lost="but merged")), 1)
+            done = self.merged(["y"], lost="but merged")
+            self.assertEqual([w[0] for w in done], ["PUT", "POST"])
             # Nothing says whether it merged, and the message must not say that it did not.
             for lost in ("Bad gateway (HTTP 502)", "no network", "stopped"):
                 self.assertIn("#7 may have merged", self.merged(["y"], lost=lost)[-1])
 
-    suite = unittest.defaultTestLoader.loadTestsFromTestCase(Tests)
+    stub = """#!/usr/bin/env python3
+import json, pathlib, re, sys
+here = pathlib.Path(__file__).parent
+args = sys.argv[2:]
+method = args[args.index("--method") + 1] if "--method" in args else "GET"
+payload = json.loads(sys.stdin.read()) if method != "GET" else None
+with open(here / "calls", "a") as f:
+    f.write(json.dumps([method, args[0], payload]) + "\\n")
+for verb, pattern, answer in json.loads((here / "routes.json").read_text()):
+    if verb == method and re.search(pattern, args[0]):
+        print(json.dumps(answer))
+        sys.exit(0)
+sys.exit("no route: " + args[0])
+"""
+
+    class Boundary(unittest.TestCase):
+        """The script with a stub `gh` first on PATH, a scratch clone and the real checker."""
+
+        @classmethod
+        def setUpClass(cls):
+            cls.env = dict(os.environ)
+            # A hook's GIT_DIR would send the fixture's commits to this repository.
+            for key in [k for k in os.environ if k.startswith("GIT_")]:
+                del os.environ[key]
+            os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
+            cls.dir = Path(tempfile.mkdtemp())
+            (cls.dir / "clone").mkdir()
+            cls.scratch = merge_check.Scratch(cls.dir / "clone")
+            cls.scratch.git("checkout", "-q", "master")
+            granted = "fx\t802\t2026-12-01\t9999-01-01\tany\ta fixture\n"
+            source = (ROOT / "dev/varka_merge_check.py").read_text(encoding="utf-8")
+            files = {"dev/varka_merge_check.py": source, merge_check.EXCEPTIONS: granted}
+            cls.scratch.master = cls.scratch.commit("the checker", files)
+
+        @classmethod
+        def tearDownClass(cls):
+            shutil.rmtree(cls.dir)
+            os.environ.clear()
+            os.environ.update(cls.env)
+
+        def run_merge(self, run="success", body="", record="full", build="success", **options):
+            """(the writes the stub saw, what was printed, the ops home) of a merge of #7.
+            `run` is the matrix run's conclusion, "running" or None for no run."""
+            head, root = self.scratch.heads["code"], Path(tempfile.mkdtemp(dir=self.dir))
+            options.setdefault("repo", self.dir / "clone")
+            master = options.pop("master", self.scratch.master)
+            pr = pull(
+                body="It.\n\n" + body,
+                created_at="2026-12-19T00:00:00Z",
+                author_association="MEMBER",
+                head={
+                    "label": "ann:work",
+                    "ref": "work",
+                    "sha": head,
+                    "repo": {"full_name": "ann/spark"},
+                },
+                mergeable_state="clean" if build == "success" else "unstable",
+            )
+            commit_ = commit("Ann", "ann@x.org")
+            text = json.dumps({"owner": "ann", "repo": "spark", "run_id": 5})
+            built = {
+                "id": 5,
+                "head_sha": head,
+                "head_branch": "work",
+                "status": "completed",
+                "conclusion": build,
+                "created_at": "2026-12-20T00:00:00Z",
+                "html_url": "build/5",
+            }
+            runs = []
+            if run:
+                runs = [
+                    {
+                        "id": 9,
+                        "head_sha": head,
+                        "status": "queued" if run == "running" else "completed",
+                        "conclusion": None if run == "running" else run,
+                        "run_started_at": "2026-12-21T00:00:00Z",
+                        "html_url": "run/9",
+                    }
+                ]
+            job = {
+                "id": 1,
+                "name": merge_check.VERDICT_JOB,
+                "conclusion": "success",
+                "run_attempt": 1,
+                "check_run_url": "x/check-runs/1",
+            }
+            note = f"head={head} scope={record} matrix=auto configs=all"
+            user = {"login": "ann", "id": 5, "name": "Ann", "email": "ann@x.org"}
+
+            def listing(key, items):
+                return [{"total_count": len(items), key: items}]
+
+            failed = {"name": "b1", "conclusion": "failure"}
+            routes = [
+                ["PUT", r"pulls/7/merge$", {"sha": "b" * 40}],
+                ["POST", r"issues/7/comments$", {}],
+                ["GET", r"pulls/7$", pr],
+                ["GET", r"pulls/7/commits", [[commit_]]],
+                ["GET", r"^users?(/ann)?$", user],
+                [
+                    "GET",
+                    r"/check-runs\?per_page",
+                    [{"check_runs": [{**check(build), "output": {"text": text}}]}],
+                ],
+                ["GET", r"commits/master$", {"sha": master}],
+                ["GET", r"varka-master.yml", {"workflow_runs": [ran(head_sha=master)]}],
+                ["GET", r"runs/5$", ran("failure")],
+                ["GET", r"build_main.yml", listing("workflow_runs", [built])],
+                ["GET", r"runs/5/jobs", listing("jobs", [failed])],
+                ["GET", r"ann/spark/.*option-matrix", listing("workflow_runs", runs)],
+                ["GET", r"option-matrix", listing("workflow_runs", [])],
+                ["GET", r"runs/9/jobs", listing("jobs", [job])],
+                [
+                    "GET",
+                    r"check-runs/1/annotations",
+                    [[{"title": merge_check.RECORD_TITLE, "message": note}]],
+                ],
+            ]
+            (root / "routes.json").write_text(json.dumps(routes), encoding="utf-8")
+            (root / "gh").write_text(stub, encoding="utf-8")
+            (root / "gh").chmod(0o755)
+            said = []
+            env = {"PATH": f"{root}:{os.environ['PATH']}", "VARKA_OPS_HOME": str(root)}
+            with (
+                patch.dict(os.environ, env, GH_CONFIG_DIR=str(root)),
+                patch("builtins.input", return_value="y"),
+                patch("builtins.print", side_effect=lambda *a: said.append(" ".join(a))),
+            ):
+                # The fixtures name a real repository: no real gh may see them.
+                self.assertEqual(shutil.which("gh"), str(root / "gh"))
+                try:
+                    merge(7, **options)
+                except Refused as e:
+                    said.append(str(e))
+            calls = (root / "calls").read_text(encoding="utf-8").splitlines()
+            writes = [c for c in map(json.loads, calls) if c[0] != "GET"]
+            return writes, "\n".join(said), root
+
+        def assert_merged(self, writes, out, line):
+            self.assertEqual([w[0] for w in writes], ["PUT", "POST"], out)
+            self.assertEqual(writes[0][2]["sha"], self.scratch.heads["code"])
+            self.assertTrue(writes[0][2]["commit_message"].endswith("\n" + line))
+            self.assertEqual(writes[1][2], {"body": line})
+
+        def test_a_green_matrix_merges_and_is_recorded(self):
+            writes, out, ops = self.run_merge()
+            line = "Varka-Matrix: green full run/9"
+            self.assert_merged(writes, out, line)
+            self.assertIn("Option matrix: " + line, out)
+            logged = (ops / "logs/merge-matrix.log").read_text(encoding="utf-8")
+            self.assertIn(f"#7 {self.scratch.heads['code']} {line}", logged)
+
+        def test_no_verdict_but_a_pass_merges(self):
+            for why, said, options in (
+                ("missing", "saw no covering run", {"run": None}),
+                ("red", "saw red run/9", {"run": "failure"}),
+                ("narrow", "its scope is changed", {"record": "changed"}),
+                ("wait", "saw running run/9", {"run": "running"}),
+                ("error", "cannot be judged", {"run": "who knows"}),
+                ("no clone", "cannot be judged", {"repo": self.dir}),
+            ):
+                with self.subTest(why):
+                    writes, out, ops = self.run_merge(**options)
+                    self.assertEqual(writes, [], out)
+                    self.assertIn("The option matrix refuses it", out)
+                    self.assertIn(said, out)
+                    self.assertFalse((ops / "logs").exists())
+
+        def test_dry_run_writes_nothing(self):
+            for options in ({}, {"run": None}):
+                writes, out, ops = self.run_merge(dry_run=True, **options)
+                self.assertEqual(writes, [], out)
+                self.assertFalse((ops / "logs").exists())
+
+        def test_an_exception_merges_and_is_recorded(self):
+            writes, out, ops = self.run_merge(run=None, body="Matrix-Exception: fx")
+            line = "Varka-Matrix: exception fx; saw no covering run"
+            self.assert_merged(writes, out, line)
+            self.assertIn("Warning. An exception, not a green matrix, lets it in", out)
+            self.assertIn(line, (ops / "logs/merge-matrix.log").read_text(encoding="utf-8"))
+
+        def test_allow_red_reaches_the_checker(self):
+            writes, out, _ = self.run_merge(build="failure", allow_red=True)
+            self.assert_merged(writes, out, "Varka-Matrix: green full run/9; unstable: b1")
+            self.assertEqual(self.run_merge(build="failure")[0], [])
+
+        def test_masters_checker_decides(self):
+            stale = "PASS = 0\ndef GitHub(**k):\n    return None\n"
+            stale += "def check(*a, **k):\n    raise ValueError('master says no')\n"
+            self.scratch.git("checkout", "-q", "-B", "other-master", self.scratch.master)
+            other = self.scratch.commit("another checker", {"dev/varka_merge_check.py": stale})
+            writes, out, _ = self.run_merge(master=other)
+            self.assertEqual(writes, [], out)
+            self.assertIn("master says no", out)
+
+    class Wiring(unittest.TestCase):
+        def test_ci_runs_the_checkers_self_test(self):
+            workflow = (ROOT / ".github/workflows/build_and_test.yml").read_text(encoding="utf-8")
+            self.assertIn("python3 dev/varka_merge_check.py --selftest", workflow)
+
+    load = unittest.defaultTestLoader.loadTestsFromTestCase
+    suite = unittest.TestSuite(load(case) for case in (Tests, Boundary, Wiring))
     return 0 if unittest.TextTestRunner().run(suite).wasSuccessful() else 1
 
 
