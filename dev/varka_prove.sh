@@ -703,6 +703,17 @@ if [ "${#files[@]}" -eq 0 ]; then
     is_prelude "$f" || files+=("$f")
   done
 fi
+
+# Runs proof FILE under solver NAME with the limits it has: the nightly's for a NIGHTLY_ONLY or
+# CVC5_ONLY file, in the linters' job too, else the defaults.
+prove_file() {
+  if is_nightly_only "$2" || is_cvc5_only "$2"; then
+    limit_ms="$nightly_limit_ms" run_limit="$nightly_run_limit" run_file "$1" "${paths[$1]}" "$2"
+  else
+    run_file "$1" "${paths[$1]}" "$2"
+  fi
+}
+
 failed=0
 if [ "$mode" = lint ]; then
   for f in "${files[@]}"; do
@@ -713,7 +724,7 @@ if [ "$mode" = lint ]; then
     fi
     name=z3
     for c in "${CVC5_IN_LINT[@]}"; do [ "$(basename "$f")" = "$c" ] && name=cvc5; done
-    run_file "$name" "${paths[$name]}" "$f" || failed=$((failed + 1))
+    prove_file "$name" "$f" || failed=$((failed + 1))
   done
 else
   for name in "${names[@]}"; do
@@ -731,12 +742,7 @@ else
         printf '%-5s %-28s cvc5 only: skipped under z3\n' - "$(basename "$f")"
         continue
       fi
-      if is_nightly_only "$f" || is_cvc5_only "$f"; then
-        limit_ms="$nightly_limit_ms" run_limit="$nightly_run_limit" \
-          run_file "$name" "${paths[$name]}" "$f" || failed=$((failed + 1))
-      else
-        run_file "$name" "${paths[$name]}" "$f" || failed=$((failed + 1))
-      fi
+      prove_file "$name" "$f" || failed=$((failed + 1))
     done
   done
 fi
