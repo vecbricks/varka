@@ -133,8 +133,9 @@ named sketches below, never in forms (i) and (ii).
   lshr, add`; with `x - 7`, it finds the one subtraction. A review showed that a first version could
   not generate two independent operations on the same value, and a second one that value minus
   constant and two masked forms were missing. Both were fixed, and the table below is from the run
-  with every form above. The fold alone does not test the first fix: `x - (x >>> 15) * 0x7FFF` is
-  another 3-operation program for it.
+  with every form above. The added masked forms are counted as generated (`control_subc.py`), but no
+  target shows that a search needs one. The fold alone does not test the first fix:
+  `x - (x >>> 15) * 0x7FFF` is another 3-operation program for it.
 - **Pool (i):** 0, 1, 2, 3, 4, 8, 15, 16, 31, 32, 255, `0x7FFF`, `0xFFFF`, `0x7FFFFFFF`,
   `0x80000000`, -1, and the formula's own numbers (7, or 4, 100, 400). Shift counts 1, 2, 3, 4, 8,
   15, 16, 31.
@@ -366,7 +367,9 @@ author's machine, in `~/varka-ops/spikes/lane-search/`: `core.py`, `targets.py`,
 (evaluator, reference formulas, the run over all inputs), `search.py` and `search_full.py`
 (enumeration), `cegis.py` and `comp.py` (the solver's two methods), `calibrate.py`,
 `calibrate_forms.py`, `selftest.py`, `comptest.py`, `control.py`, `control_full.py`,
-`control_subc.py`, `recheck.py`, `step.py`, `drive.sh`, `drive2.sh`, `pair.sh` and two lists of
-runs. A reader of the repository alone cannot repeat part B. The core of the enumeration is one
-recursion: add one instruction, drop it if its values on the test lanes already exist, and at the
-last line compare with the target.
+`control_subc.py`, `recheck.py`, `step.py`, `drive.sh`, `drive2.sh`, `pair.sh`, two lists of runs,
+`edit_doc.py` (it edited an earlier draft of this note) and `FloorMod7All.java`. The last is a Java
+check of the 7-operation form with no log, so this note does not rely on it, and "no JVM" here means
+that no run behind these numbers used one. A reader of the repository alone cannot repeat part B.
+The core of the enumeration is one recursion: add one instruction, drop it if its values on the test
+lanes already exist, and at the last line compare with the target.
