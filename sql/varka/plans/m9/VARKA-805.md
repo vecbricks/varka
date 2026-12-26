@@ -485,7 +485,7 @@ Sheet refresh:
 * The `Default run:` lines are exempt from the hard-wrapped paragraph rule.
 
 The replay over the 102 first-parent commits of master that touch `VarkaEmitOption.java` or
-`VarkaEmitBudget.java` read every one and found nine flips, six of them since 1 December as
+`VarkaEmitBudget.java` read every one and found nine commits that flip a default, six of them since 1 December as
 section 2 counted. None of their descriptions has a `Default run:` line, so each would have been
 refused. With the lines, #2241, #2279, the pull request of row 629 (`509f39fc435`) and that of
 row 329 (`090819c9f2e`) would still have been refused, since none added or changed a results
