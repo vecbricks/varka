@@ -412,3 +412,18 @@ adds the line: that is the check working, and the message names the file.
    master only warning: the owner's answer of 24 December 2026.
 
 ## 9. Outcome
+
+### 805a, the review stamp's findings file (26 December 2026)
+
+Built on `varka-805a`. `mark-reviewed.sh` requires a findings file with text and copies it to
+`reviews/`; `review-covers.sh` refuses a stamp whose file is absent or empty, before it looks at
+HEAD. `dev/varka_ops/review-covers.sh --self-test` runs the cases on a temporary repository and
+ops home and is in the docs job's house-rules step. It also fails if `open-pr.sh`, `push-ci.sh`
+or `push-no-ci.sh` stops calling `review-covers.sh`. Planted on a scratch copy, each of these
+fails it: the findings check removed, moved after the early exit or reduced to existence; the
+file check removed from `mark-reviewed.sh`; the copy not made, not named or not guarded against
+copying onto itself; the CI line removed or commented out; each push script's call removed.
+
+Sheet refresh: the branch is `varka-805a`. Section 2's anchors moved (the callers are
+`open-pr.sh:40`, `push-ci.sh:31` and `push-no-ci.sh:30`; the printed hint is `pre-pr.sh:378` and
+needs no change; the house-rules step is in the `varka-docs` job); no design premise moved.
