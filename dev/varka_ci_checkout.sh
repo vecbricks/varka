@@ -31,7 +31,9 @@
 #   * the merge leaves a generated file to regenerate, or a tree whose generated files are stale:
 #     the Build's staleness checks would fail a tree the branch never committed.
 # The last three print a `::warning title=Not merged with master::` line that says why. Any other
-# failure of git ends the step with exit 1.
+# failure ends the step with exit 1: among them a worktree with uncommitted changes to tracked
+# files, which a fall back would discard, a merge that cannot be aborted, and a merge driver that
+# cannot be installed.
 #
 # It writes tree_sha (the commit left checked out) and merged (true or false) to GITHUB_OUTPUT,
 # and one line to GITHUB_STEP_SUMMARY; both default to stdout. A MASTER missing from the clone is
@@ -96,7 +98,7 @@ git merge-base "$master" "$head" > /dev/null || status=$?
 [ "$status" = 0 ] || fail "git merge-base failed (exit $status)"
 
 # The per-key merge of the generated files, without which every edit of one conflicts.
-dev/varka_precommit.sh --install-merge-driver
+dev/varka_precommit.sh --install-merge-driver || fail "could not install the merge driver"
 
 # Fixed to the head's, so the merge is the same commit in every job of the run.
 GIT_AUTHOR_NAME=$(git log -1 --format=%an "$head")
@@ -108,12 +110,22 @@ GIT_COMMITTER_DATE=$(git log -1 --format=%cI "$head")
 export GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_AUTHOR_DATE
 export GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_DATE
 
+# fall_back below resets the worktree, which would discard an uncommitted change.
+dirty=$(git status --porcelain --untracked-files=no) || fail "git status failed"
+[ -z "$dirty" ] || fail "the worktree has uncommitted changes: $(paste -sd, - <<< "$dirty")"
+
 status=0
 git -c commit.gpgsign=false -c i18n.commitEncoding=utf-8 merge --no-ff --no-verify --no-log \
   --no-stat -m "Merge Varka's master $master into $head" "$master" || status=$?
 if [ "$status" != 0 ]; then
   conflicts=$(git -c core.quotePath=false diff --name-only --diff-filter=U | paste -sd, -)
-  git merge --abort 2> /dev/null || true
+  # A merge that never started has nothing to abort.
+  if git rev-parse -q --verify MERGE_HEAD > /dev/null; then
+    git merge --abort || fail "could not abort the merge of $master"
+  fi
+  dirty=$(git status --porcelain --untracked-files=no) || fail "git status failed"
+  [ -z "$dirty" ] && [ "$(git rev-parse HEAD)" = "$head" ] ||
+    fail "the worktree is not clean at $head after the failed merge of $master"
   [ -n "$conflicts" ] || fail "git merge of $master failed (exit $status) with no conflict"
   not_merged "conflicts in $conflicts"
 fi

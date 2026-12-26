@@ -189,6 +189,8 @@ One pull request, about 250 counted lines.
 2. **A conflict: fall back or fail?** Recommended: fall back with the warning, as the row's
    done-when says. Failing would block a branch for a reason its own change may not cause. This
    is listed because failing is the stricter reading of "test the merge".
+3. **What may the option matrix reuse from a merged Build?** Added on 26 December 2026; the
+   four choices are in 11. Recommended: nothing.
 
 ## 10. Done when
 
@@ -216,7 +218,7 @@ Under 3.1 both come from the merged tree, while the matrix lists its suites and 
 `skips.tsv` from the head and records `head=`. The same record would then name one tree when
 the matrix compiles for itself (every dispatch with `pr` on vecbricks/varka) and another when it
 reuses. Risk 7.2 saw the mismatch of scripts and classes, but not that the record is now
-evidence. The choices:
+evidence. The choice is the owner's, and no workflow calls the script until it is made. The choices:
 
 1. **The matrix reuses nothing from a merged Build** (recommended). The Build marks a merged
    run's artifacts, `dev/varka_matrix_reuse.py` answers `missing`, and the matrix compiles the

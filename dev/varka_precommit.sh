@@ -280,23 +280,24 @@ install_merge_driver() {
   # the text merge, never the driver, since their result is only a base. The docs file sits
   # outside sql/varka, and a docs/.gitattributes would not be Varka-scoped, so its rule goes to
   # the repository's info/attributes, which every worktree reads.
-  git config merge.varka-generated.name "Varka generated files, merged per key"
+  git config merge.varka-generated.name "Varka generated files, merged per key" || return 1
   driver='s="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/dev/varka_generated_merge.py";'
   driver+=' if [ -x "$s" ]; then "$s" driver %O %A %B %P; else'
   driver+=' echo "varka merge: no $s, so a plain text merge of" %P >&2;'
   driver+=' git merge-file -L ours -L base -L theirs %A %O %B; fi'
-  git config merge.varka-generated.driver "$driver"
-  git config merge.varka-generated.recursive text
-  attributes="$(git rev-parse --git-common-dir)/info/attributes"
-  mkdir -p "$(dirname "$attributes")"
+  git config merge.varka-generated.driver "$driver" || return 1
+  git config merge.varka-generated.recursive text || return 1
+  common="$(git rev-parse --git-common-dir)" || return 1
+  attributes="$common/info/attributes"
+  mkdir -p "$(dirname "$attributes")" || return 1
   rule='docs/sql-varka.md merge=varka-generated'
   # A file someone else wrote may lack its final newline, and the rule would join its last
   # line; any rule already naming the docs file's merge, however spaced, is kept as it is.
   if ! grep -qE '^docs/sql-varka\.md[[:space:]]+merge=' "$attributes" 2>/dev/null; then
     if [ -s "$attributes" ] && [ -n "$(tail -c1 "$attributes")" ]; then
-      echo >> "$attributes"
+      echo >> "$attributes" || return 1
     fi
-    echo "$rule" >> "$attributes"
+    echo "$rule" >> "$attributes" || return 1
   fi
   echo "installed the varka-generated merge driver and $attributes"
 }
@@ -304,7 +305,7 @@ install_merge_driver() {
 if [ "${1:-}" = "--install-merge-driver" ]; then
   # What a Build installs before it merges master into a branch (dev/varka_ci_checkout.sh):
   # no hooks.
-  install_merge_driver
+  install_merge_driver || exit 1
   exit 0
 fi
 
@@ -334,7 +335,7 @@ if [ "${1:-}" = "--install-hook" ]; then
     '[ -x "$top/dev/varka_msg_check.py" ] || exit 0; exec "$top/dev/varka_msg_check.py" commit "$1"'
   install_hook pre-push \
     '[ -x "$top/dev/varka_prepush.sh" ] || exit 0; exec "$top/dev/varka_prepush.sh" "$@"'
-  install_merge_driver
+  install_merge_driver || exit 1
   exit 0
 fi
 

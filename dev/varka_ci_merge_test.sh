@@ -33,7 +33,11 @@
 #   * a coverage.json both sides changed, beside both sides' coverage suite, owes a regeneration
 #     and keeps the head, naming the file;
 #   * a merged tree whose census is stale keeps the head;
-#   * a clone without master's commit fetches it.
+#   * a clone without master's commit fetches it;
+#   * a clone with an uncommitted change fails, and keeps the change;
+#   * a merge --abort that fails, or that reports success and leaves the merge, fails the step;
+#   * a git config or an attributes write that fails makes the driver's installer and the step
+#     fail.
 #
 # The exit status is the number of failed cases.
 
@@ -212,6 +216,56 @@ run VARKA_UPSTREAM_URL="file://$origin"
 problems=$(merged)
 [ "$had" = no ] || problems+=" the clone already had master;"
 report "a clone without master's commit fetches it" "$problems"
+
+failed() { # the step ended red with this error, and wrote no tree
+  [ "$status" = 1 ] || printf ' exit %s, wanted 1;' "$status"
+  grep -qF -- "::error title=Merge with master failed::$1" <<< "$out" ||
+    printf ' no error %s;' "$1"
+  [ ! -s "$job.out" ] || printf ' it wrote an output;'
+}
+
+# A git on PATH that answers one command as told and passes every other to the real git.
+real_git=$(command -v git)
+shim() { # directory, the words that start the command, the exit status to answer with
+  mkdir -p "$1"
+  printf '#!/usr/bin/env bash\ncase "$*" in "%s"*) exit %s ;; esac\nexec "%s" "$@"\n' \
+    "$2" "$3" "$real_git" > "$1/git"
+  chmod +x "$1/git"
+}
+
+clone stale
+echo "not committed" >> "$job/notes.txt"
+run
+problems=$(failed "the worktree has uncommitted changes:  M notes.txt")
+grep -qx "not committed" "$job/notes.txt" || problems+=" the change is gone;"
+report "an uncommitted change fails the step and is kept" "$problems"
+
+clone conflict
+shim "$tmp/abort-fails" "merge --abort" 128
+run PATH="$tmp/abort-fails:$PATH"
+report "a merge --abort that fails fails the step" \
+  "$(failed "could not abort the merge of $master")"
+
+clone conflict
+shim "$tmp/abort-idle" "merge --abort" 0
+run PATH="$tmp/abort-idle:$PATH"
+report "a tree left half merged fails the step" \
+  "$(failed "the worktree is not clean at $head after the failed merge of $master")"
+
+# name, then the PATH entry: the installer alone, and the step that calls it.
+install_fails() {
+  out=$(cd "$job" && env PATH="$2$PATH" dev/varka_precommit.sh --install-merge-driver 2>&1) &&
+    problems=" the installer exited 0;" || problems=""
+  run PATH="$2$PATH"
+  report "$1" "$problems$(failed "could not install the merge driver")"
+}
+clone behind
+shim "$tmp/config-fails" "config merge." 1
+install_fails "a git config that fails fails the step" "$tmp/config-fails:"
+
+clone behind
+mkdir -p "$job/.git/info/attributes"
+install_fails "an attributes file that cannot be written fails the step" ""
 
 if [ "$fails" -eq 0 ]; then echo "all $n jobs passed"; else echo "$fails cases failed"; fi
 exit "$fails"
