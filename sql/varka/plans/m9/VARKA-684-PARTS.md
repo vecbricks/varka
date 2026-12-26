@@ -250,12 +250,11 @@ requests, the second on the first:
 | 4b1 | `varka-684e1`, `[VARKA-684] State a kernel's contract and its trees' meaning as terms` | `VarkaKernelBatch`, `VarkaTermReference`, `VarkaKernelProofs` (the list), `VarkaTermReferenceSuite`, this sheet |
 | 4b2 | `varka-684e`, the title above | `VarkaKernelWalk`, the proof files in `VarkaKernelProofs`, `VarkaKernelProofsSuite` |
 
-*Premises.* The kernels are built from IR and not from SQL, under `VarkaEmitOptions.DEFAULTS`, so no
-config and no cell of the option matrix decides what is proved. The fifteen classes were compared
-with the ones `VarkaEmitDump` writes for the SQL, each in a JVM of its own width: the bytecode is
-the same. One JVM emits all three widths by `lanesOverride`, and wrote the same fifteen files under
-AVX-512, under `-XX:UseAVX=2 -XX:MaxVectorSize=32` and under `-XX:MaxVectorSize=16`. The emitter was
-again the one built in the worktree of `varka-654b-ltz`.
+*Premises.* The kernels are built from IR and not from SQL, so no config decides what is proved. The
+fifteen classes were compared with the ones `VarkaEmitDump` writes for the SQL, each in a JVM of its
+own width: the bytecode is the same. One JVM emits all three widths by `lanesOverride`, and wrote the
+same fifteen files under AVX-512, under `-XX:UseAVX=2 -XX:MaxVectorSize=32` and under
+`-XX:MaxVectorSize=16`. The emitter was again the one built in the worktree of `varka-654b-ltz`.
 
 *What is taken as given*: `VarkaKernelBatch`, which is section 2's `requires`, `VarkaTermReference`,
 and the rules of 4a. Nothing else is: each requirement and promise of a rule is a claim where the
@@ -279,9 +278,7 @@ the reference to `VarkaReference` on seeded rows.
   overflow.
 
 `VarkaKernelWalk` refuses what the fifteen classes do not have, by name: another instruction, a
-second loop, a body in several groups. 4c brings the rules for `OR`, `LE`, `GE` and a compare by
-`LT` with a vector: without that one its fault of `LT` for `GT` stops the walk and is not refused by
-a claim.
+second loop, a body in several groups. 4c brings the rules for `OR`, `LE` and `GE`.
 
 *Commands.* `build/sbt 'catalyst/testOnly *VarkaTermReferenceSuite *VarkaKernelProofsSuite'` writes
 the files, and
@@ -290,31 +287,6 @@ the files, and
       target/varka-kernel-proofs/{add,if,date_add}_*.smt2
 
 proves them.
-
-*What it showed, 26 December 2026, on the laptop.* Both solvers prove all fifteen files, 21463
-checks in all, run nine at a time:
-
-| kernel | Z3 at 128, 256, 512 bits, seconds | cvc5, seconds |
-| :--- | ---: | ---: |
-| `a + b`, `bigint` | 11, 29, 95 | 19, 42, 123 |
-| `a + b`, `int` | 25, 40, 132 | 41, 107, 336 |
-| `if(a > b, a, b)`, `bigint` | 6, 10, 23 | 12, 38, 75 |
-| `if(a > b, a, b)`, `int` | 8, 26, 67 | 37, 97, 254 |
-| `date_add(d, 7)` | 4, 7, 21 | 2, 6, 27 |
-
-No exception of 3.6 was needed, and no kernel has a wrong answer. Z3 left some claims about all of 8
-or 16 lanes undecided at 30 seconds, so a load's bounds, a row's null bit and its value are now a
-claim a lane. The slowest file takes cvc5 336 of its 600 seconds, which 4c has to watch on a slower
-runner.
-
-Faults were tried by hand at 128 bits on `a + b` and `if` over `bigint` and on `date_add`: one
-instruction or constant changed at a time, 496 changes under Z3. The walk stopped at 61 and the
-solver refused 352. The 83 it accepted were classified by what reads the changed value: none changes
-a row or whether the batch declines. They are values no path reads, a flag of 2 for 1, a range check
-that starts one day inside the range, a shortcut taken less often, and the number of a nonzero
-status. That number is outside the claims, which ask only that a status is not zero: it names the
-reason in the metrics. The group store that overwrites its byte is refused by "keeps the other
-groups' validity", at 2 and at 4 lanes.
 
 ### 4.3 Part 4c: the planted faults and the nightly job
 

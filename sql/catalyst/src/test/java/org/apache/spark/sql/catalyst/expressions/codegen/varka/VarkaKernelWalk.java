@@ -41,6 +41,7 @@ import java.lang.classfile.instruction.ArrayLoadInstruction;
 import java.lang.classfile.instruction.BranchInstruction;
 import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.ConvertInstruction;
+import java.lang.classfile.instruction.ExceptionCatch;
 import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.LabelTarget;
@@ -187,8 +188,13 @@ final class VarkaKernelWalk {
       return stack.removeLast();
     }
 
-    VarkaTerm popBits() {
-      return ((Bits) pop()).term();
+    /** The int or the long on top of the stack; the other one, or no number, is refused. */
+    VarkaTerm popBits(int width) {
+      Value v = pop();
+      if (!(v instanceof Bits(var term)) || term.width() != width) {
+        throw unknown(v + " where a number of " + width + " bits is read");
+      }
+      return term;
     }
 
     void push(VarkaTerm term) {
@@ -235,6 +241,8 @@ final class VarkaKernelWalk {
             at.add(i);
           } else if (e instanceof LabelTarget t) {
             labels.put(t.label(), at.size());
+          } else if (e instanceof ExceptionCatch) {
+            throw unknown("the exception handler of " + m.methodName());
           }
         });
         codes.put(m.methodName().stringValue(), new Code(m.methodName().stringValue(), at, labels));
@@ -250,9 +258,20 @@ final class VarkaKernelWalk {
     if (types.size() == Array.values().length) {
       arrays.remove(Array.LONGS);
     }
+    var expected = new ArrayList<>(arrays.stream().map(a -> width(a) == 32 ? "int[]" : "long[]")
+        .toList());
+    expected.add("int");
+    if (!types.stream().map(ClassDesc::displayName).toList().equals(expected)) {
+      throw unknown("a kernel of " + types);
+    }
     parameters.put(0, new Token(Kind.THIS, ""));
     arrays.forEach(a -> parameters.put(parameters.size(), new Entry(a)));
     parameters.put(parameters.size(), new Bits(batch.rows));
+  }
+
+  /** The bits of an array's entry. */
+  private static int width(Array array) {
+    return array == Array.NULLS || array == Array.INTS ? 32 : 64;
   }
 
   /** What proves that {@code bytes}, a class emitted for the kernel, computes it on every batch. */
@@ -328,7 +347,10 @@ final class VarkaKernelWalk {
       }
       Instruction i = code.at().get(s.pc);
       if (i instanceof ReturnInstruction) {
-        returned(s, s.popBits());
+        if (!i.opcode().name().equals("IRETURN")) {
+          throw unknown(i.opcode());
+        }
+        returned(s, s.popBits(32));
         called.addAll(s.called.keySet());
         end(s);
         return;
@@ -341,6 +363,10 @@ final class VarkaKernelWalk {
       VarkaTerm taken = condition(s, b);
       int target = code.target(b);
       if (s.pc == back) {
+        if (!s.inLoop) {
+          throw new IllegalArgumentException("a way into the loop of " + code.name()
+              + " past its head");
+        }
         if (!taken.equals(TRUE)) {
           throw new IllegalArgumentException("a jump back under a condition in " + code.name());
         }
@@ -384,6 +410,13 @@ final class VarkaKernelWalk {
     return ((LoadInstruction) code.at().get(code.head())).slot();
   }
 
+  private VarkaTerm counted(State s) {
+    if (!(s.locals.get(counter()) instanceof Bits(var term)) || term.width() != 32) {
+      throw unknown("a loop of " + code.name() + " that counts by no int");
+    }
+    return term;
+  }
+
   /** Whether the code after the loop answers with a decline, from these locals. */
   private VarkaTerm asksToDecline(Map<Integer, Value> locals) {
     var s = new State();
@@ -396,9 +429,31 @@ final class VarkaKernelWalk {
     return asked;
   }
 
+  /** What is taken as given of the counter at the loop's head, so what each turn has to give. */
+  private Map<String, VarkaTerm> head(VarkaTerm i) {
+    var facts = new LinkedHashMap<String, VarkaTerm>();
+    facts.put("is not negative", le(ZERO, i));
+    facts.put("is not past the whole groups", le(i, grouped));
+    facts.put("starts a group", eq(and(i, of(32, shape.lanes() - 1)), ZERO));
+    return facts;
+  }
+
+  /** The cut carries the locals and one group's memory, so nothing else may cross it. */
+  private void nothingElse(State s, String where) {
+    if (!s.stack.isEmpty()) {
+      throw new IllegalArgumentException("a value on the stack " + where + " of " + code.name());
+    }
+  }
+
   /** Cuts the loop: from here the path is at any group, and what the loop changes is unknown. */
   private void enter(State s) {
-    claim(s, "the loop starts at row 0", eq(((Bits) s.locals.get(counter())).term(), ZERO));
+    nothingElse(s, "before the loop");
+    if (s.row != null) {
+      throw new IllegalArgumentException("a loop inside the group of " + code.name());
+    }
+    VarkaTerm first = counted(s);
+    claim(s, "the loop starts at row 0", eq(first, ZERO));
+    head(first).forEach((what, holds) -> claim(s, "the first row " + what, holds));
     claim(s, "nothing asks to decline before the loop", not(asksToDecline(s.locals)));
     for (int k = code.head(); k < code.back(); k++) {
       if (code.at().get(k) instanceof StoreInstruction store) {
@@ -413,8 +468,7 @@ final class VarkaKernelWalk {
     }
     var i = new Var("i", 32);
     s.locals.put(counter(), new Bits(i));
-    s.facts.addAll(List.of(le(ZERO, i), le(i, grouped),
-        eq(and(i, of(32, shape.lanes() - 1)), ZERO)));
+    s.facts.addAll(head(i).values());
     s.asked = asksToDecline(s.locals);
     s.inLoop = true;
     group(s, i);
@@ -424,6 +478,11 @@ final class VarkaKernelWalk {
     if (s.pc != code.exit()) {
       throw new IllegalArgumentException("two ways out of the loop of " + code.name());
     }
+    nothingElse(s, "at the end of the loop");
+    if (!addresses.values().stream().allMatch(b -> s.memory.get(b).equals(before(b)))) {
+      throw new IllegalArgumentException("a store before the way out of the loop of "
+          + code.name());
+    }
     claim(s, "the loop ends after the last whole group", eq(s.row, grouped));
     s.inLoop = false;
     s.row = null;
@@ -431,8 +490,10 @@ final class VarkaKernelWalk {
 
   /** The end of the loop's body: a group is done, and the head's facts hold of the next. */
   private void repeated(State s) {
-    claim(s, "the next row is a group on", eq(((Bits) s.locals.get(counter())).term(),
-        add(s.row, of(32, shape.lanes()))));
+    nothingElse(s, "at the jump back");
+    VarkaTerm next = counted(s);
+    claim(s, "the next row is a group on", eq(next, add(s.row, of(32, shape.lanes()))));
+    head(next).forEach((what, holds) -> claim(s, "the next row " + what, holds));
     groupIsDone(s, s.asked, asksToDecline(s.locals));
   }
 
@@ -451,6 +512,9 @@ final class VarkaKernelWalk {
     } else if (s.asked == null) {
       claim(s, "the loop is skipped only with no whole group", le(grouped, ZERO));
       claim(s, "a skipped loop declines nothing", not(declined));
+    } else {
+      // The head's locals were asked; the way out may have changed them.
+      claim(s, "the loop answers what its head asks", eq(declined, s.asked));
     }
   }
 
@@ -611,8 +675,8 @@ final class VarkaKernelWalk {
     if (!op.matches("IF(_ICMP)?(EQ|NE|LT|GE|GT|LE)")) {
       throw unknown(op);
     }
-    VarkaTerm y = op.startsWith("IF_ICMP") ? s.popBits() : ZERO;
-    VarkaTerm x = s.popBits();
+    VarkaTerm y = op.startsWith("IF_ICMP") ? s.popBits(32) : ZERO;
+    VarkaTerm x = s.popBits(32);
     return switch (op.substring(op.length() - 2)) {
       case "EQ" -> eq(x, y);
       case "NE" -> not(eq(x, y));
@@ -623,6 +687,21 @@ final class VarkaKernelWalk {
     };
   }
 
+  /** The value an instruction moves, once it is of the type the opcode's first letter names. */
+  private static Value typed(Instruction i, Value v) {
+    int width = v instanceof Bits(var term) ? term.width() : 0;
+    int named = switch (i.opcode().name().charAt(0)) {
+      case 'A' -> 0;
+      case 'I' -> 32;
+      case 'L' -> 64;
+      default -> -1;
+    };
+    if (width != named) {
+      throw unknown(i.opcode() + " of " + v);
+    }
+    return v;
+  }
+
   private void step(State s, Instruction i) {
     switch (i) {
       case LoadInstruction load -> {
@@ -630,9 +709,9 @@ final class VarkaKernelWalk {
         if (v == null) {
           throw unknown("what local " + load.slot() + " holds in " + code.name());
         }
-        s.stack.add(v);
+        s.stack.add(typed(load, v));
       }
-      case StoreInstruction store -> s.locals.put(store.slot(), s.pop());
+      case StoreInstruction store -> s.locals.put(store.slot(), typed(store, s.pop()));
       case ConstantInstruction constant -> s.stack.add(switch (constant.constantValue()) {
         case Integer v -> new Bits(of(32, v));
         case Long v -> new Bits(of(64, v));
@@ -642,10 +721,11 @@ final class VarkaKernelWalk {
       });
       case StackInstruction stack -> shuffle(s, stack.opcode().name());
       case ConvertInstruction convert when convert.opcode().name().equals("I2L") ->
-          s.push(signExtend(s.popBits(), 64));
+          s.push(signExtend(s.popBits(32), 64));
       case OperatorInstruction operator -> {
-        VarkaTerm y = s.popBits();
-        VarkaTerm x = s.popBits();
+        int width = operator.opcode().name().startsWith("L") ? 64 : 32;
+        VarkaTerm y = s.popBits(width);
+        VarkaTerm x = s.popBits(width);
         s.push(switch (operator.opcode().name()) {
           case "IADD", "LADD" -> add(x, y);
           case "ISUB", "LSUB" -> VarkaTerm.sub(x, y);
@@ -658,11 +738,15 @@ final class VarkaKernelWalk {
         });
       }
       case ArrayLoadInstruction load -> {
-        int k = ((VarkaTerm.Const) s.popBits()).value().intValueExact();
-        Array array = ((Entry) s.pop()).array();
+        if (!(s.popBits(32) instanceof VarkaTerm.Const index)
+            || !(s.pop() instanceof Entry(var array))
+            || !load.opcode().name().equals(width(array) == 32 ? "IALOAD" : "LALOAD")) {
+          throw unknown(load.opcode() + " of an unknown entry, or of an array of another type");
+        }
+        int k = index.value().intValueExact();
         List<VarkaTerm> entries = switch (array) {
           case NULLS -> batch.nulls;
-          case INTS, LONGS -> batch.literals;
+          case INTS, LONGS -> batch.literals(array);
           default -> batch.buffers(array).stream().map(Buffer::address).toList();
         };
         if (k < 0 || k >= entries.size()) {
@@ -695,8 +779,12 @@ final class VarkaKernelWalk {
     });
   }
 
+  private String vector() {
+    return shape.laneBits() == 64 ? "LongVector" : "IntVector";
+  }
+
   private Value field(String owner, String name) {
-    String type = shape.laneBits() == 64 ? "LongVector" : "IntVector";
+    String type = vector();
     return switch (owner + "." + name) {
       case String f when f.equals(type + ".SPECIES_" + shape.laneBits() * shape.lanes()) ->
           new Token(Kind.SPECIES, "");
@@ -719,6 +807,9 @@ final class VarkaKernelWalk {
     var from = s.stack.subList(s.stack.size() - count, s.stack.size());
     var arguments = List.copyOf(from);
     from.clear();
+    for (int k = 0; k < type.parameterCount(); k++) {
+      number(type.parameterType(k), arguments.get(count - type.parameterCount() + k));
+    }
     String method = call.name().stringValue();
     if (codes.containsKey(method) && arguments.get(0) instanceof Token(var kind, _)
         && kind == Kind.THIS) {
@@ -732,6 +823,10 @@ final class VarkaKernelWalk {
       s.push(result);
       return;
     }
+    String owner = call.owner().asSymbol().displayName();
+    if (owner.matches("[A-Z][a-z]+Vector") && !owner.equals(vector())) {
+      throw unknown("a call of " + owner + " at the lanes of " + vector());
+    }
     String operator = arguments.stream()
         .filter(a -> a instanceof Token t && t.kind() == Kind.OPERATOR)
         .map(a -> ((Token) a).text()).findFirst().orElse(null);
@@ -740,6 +835,18 @@ final class VarkaKernelWalk {
       prepare(s, arguments);
     } else {
       ruled(s, name, type.returnType(), arguments);
+    }
+  }
+
+  /** Refuses a number of another width than its type in a call has. */
+  private static void number(ClassDesc type, Value v) {
+    int width = switch (type.displayName()) {
+      case "int" -> 32;
+      case "long" -> 64;
+      default -> 0;
+    };
+    if (width != (v instanceof Bits(var term) ? term.width() : 0)) {
+      throw unknown(v + " as " + type.displayName());
     }
   }
 
@@ -764,15 +871,21 @@ final class VarkaKernelWalk {
         case Lanes l -> operands.add(l.terms());
         case Segment m -> {
           taken(s);
+          if (memory != null) {
+            throw unknown(name + ", which uses two segments");
+          }
           memory = m;
           if (s.row == null) {
             throw unknown("a use of " + m.buffer().named() + " outside a group of rows");
           }
           operands.add(s.memory.get(m.buffer()));
           operands.add(List.of(m.size()));
+          if (!(arguments.get(k + 1) instanceof Bits(var offset))) {
+            throw unknown(name + ", which has no offset after its segment");
+          }
           VarkaTerm row = signExtend(s.row, 64);
           claim(s, name + " is at the group's first row of " + m.buffer().named(),
-              eq(((Bits) arguments.get(k + 1)).term(), m.buffer().isBitmap() ? row
+              eq(offset, m.buffer().isBitmap() ? row
                   : mul(row, of(64, shape.laneBits() / 8))));
         }
         case Token t when t.kind() == Kind.TEXT -> operands.add(VarkaKernelBatch.text(t.text()));
@@ -800,7 +913,11 @@ final class VarkaKernelWalk {
         }
         s.memory.put(memory.buffer(), result);
       }
-      case "long", "int" -> s.push(result.get(0));
+      case "long", "int" -> {
+        var number = new Bits(result.get(0));
+        number(type, number);
+        s.stack.add(number);
+      }
       case "boolean" -> s.push(ite(result.get(0), of(32, 1), ZERO));
       default -> s.stack.add(new Lanes(result));
     }
