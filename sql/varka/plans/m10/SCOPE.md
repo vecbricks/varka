@@ -5553,6 +5553,8 @@ opens next.
 
 ### Item 104. A post on the proofs alone
 
+*Taken over by item 173 on 26 December 2026; its done-when is item 173's now.*
+
 *Added 17 October 2026 from `m7/VARKA-270.md` 9, at the coordinator's request.* Milestone 7's
 post (`m7/POST_CORRECTNESS.md`) gives the proofs one section among six. The record holds enough
 for a post of their own: Java's operators stated over integers and held to the JVM, why
@@ -7075,3 +7077,106 @@ planted range one too narrow is caught by a test, and its time against reading e
 committed for sorted and for unsorted data. The first version covers integers, dates and
 comparisons, and neither timestamps nor Parquet. A comparison of `year(d)` with a literal may by
 then come from Spark, whose SPARK-62680 rewrites it to a date range.
+
+### Item 167. Options proved to give one answer (26 December 2026)
+
+*Items 167 to 172 were added by the owner's word of 26 December 2026.* Where Varka has two forms of
+a lowering behind an option, the matrix runs the suites under each. Row 684's part 4 is being built
+to prove some kernels' bytecode against the meaning of their trees. Two forms that are each proved
+against one tree give the same values and the same validity, though they may still decline
+different batches. A configuration whose forms are all proved could then leave the core matrix of a
+pull request, if the proofs run on that pull request. Master's full matrix keeps every
+configuration, since the proofs say nothing of the JVM's own compiler, of speed, or of the trees
+the fuzzers draw. **Done when** a study names the core configurations that proofs can reach, one of
+them has both forms proved for a listed set of kernels, a planted fault in one form is refused, and
+the jobs saved are counted. Item 122 and the core list of row 780 narrow the matrix today.
+
+### Item 168. How many rows a sum can add unchecked (26 December 2026)
+
+A sum of `DECIMAL(p, s)` whose values fit a long can add rows in a long lane with no overflow
+check, and fold the lane into a 128-bit sum before it can wrap. Milestone 10's plan, not merged
+yet, has this step for its sums. This item adds the exact edge: one long accumulator takes
+`floor((2^63 - 1) / (10^p - 1))` rows, and one row more can overflow it.
+
+| Precision | 12 | 15 | 16 | 17 | 18 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Rows | 9,223,372 | 9,223 | 922 | 92 | 9 |
+
+The bound holds for each accumulator. Lanes that are folded one by one take that many rows each,
+and lanes that are first added together in a long share one bound. `INT` values have such a bound
+too; `BIGINT` values have none from their type. **Done when** the proofs stand in
+`sql/varka/proofs/`, the kernel reads its chunk length from the bound they prove, and a planted
+chunk one row too long is caught by a proof and by a test. The row that builds the sums may take
+this item over.
+
+### Item 169. Unnoticed code changes, sorted by a solver (26 December 2026)
+
+A mutation run changes the code in small ways and lists the changes that no test notices. Each
+needs a test or a reason, and today a person writes the reason: vechrono's two lists hold 88 such
+lines. For straight-line integer code a solver can compare the changed method with the original. It
+proves them equal, or it returns an input on which they differ. That input is a missing test, or
+one that no caller can pass, and then that is the reason. **Done when** it has run over vechrono's
+lists, each line is marked proved, given a test, unreachable, or out of the solver's reach with the
+cause named, and no reason that a person wrote is contradicted, or the contradiction is fixed.
+vechrono comes first, after its release 0.1.0, and Varka's own code when item 82 runs mutations on
+it.
+
+### Item 170. The widest range each guard can admit (26 December 2026)
+
+A guard sends a batch to the row engine when a value leaves the range its lowering is proved for.
+Some guards are already proved exact (`dt_arith.smt2`, `casts.smt2`, `fp_half_up.smt2`), and for
+the others the proofs show that the range is safe and not that it is the widest. For each of those,
+ask a solver for the first value on each side at which the lowering is wrong. If the guard stops
+short of it, the choice is to widen the guard or to write down why not, since a round bound can be
+cheaper to test. **Done when** each guard has its exact edge recorded beside its constant, and each
+one that was widened has a proof of the new edge and a test on both sides of it. Item 102 does this
+for the date column's bound, and item 96 narrows where a guard applies.
+
+### Item 171. Spark's old and new code, compared at each sync (26 December 2026)
+
+A sync can change the answers of functions that Varka reproduces, and today the suites and a reader
+find it. State the scalar core of a function before and after the sync as terms, and ask a solver
+for an input on which they disagree: the answer is a row to look at, or a proof that nothing moved.
+The translation is the hard part, so the first step covers static methods over integers with no
+loop and no call outside a named list, and reports what it cannot read. A change in how an
+expression is built, such as SPARK-62950's for the `try_` functions, is outside this method. The
+coverage table says which functions matter. **Done when** it has run over one past sync that
+changed at least one method in its reach, found that change, and named the changes it could not
+read.
+
+### Item 172. Casts proved to keep order (26 December 2026)
+
+Moving a cast from a column to a literal is right only while the cast keeps the order of the values
+around the literal. Where a clock change breaks that order, Apache Spark's
+`UnwrapCastInBinaryComparison` loses rows or returns extra ones (SPARK-63330; its fix was open on
+26 December 2026). Varka computes its casts row by row and does not depend on this today. It would
+wherever it moved a range or a comparison through a cast, as item 166 might, and the rule is a
+candidate for item 162's list. State the property once for each cast and prove it, with the zone's
+changes as data for the casts that read a time zone, and give the exact condition where it fails.
+**Done when** each cast between `DATE`, `TIMESTAMP`, `TIMESTAMP_NTZ` and the integral types has a
+proved condition.
+
+### Item 173. A publication on proving the kernels: a post, a talk or a paper (26 December 2026)
+
+*Added by the owner's word of 26 December 2026.* Row 684's part 4 is being built to prove an
+emitted kernel's bytecode against the meaning of its expression tree, taking the Vector API's calls
+as rules that are tested and not proved. On 26 December 2026 a run by hand proved five kernels at
+three widths; none of it was on master yet. A first search found no paper that does this for the
+generated code of a vectorized query engine, and none that verifies code written against that API.
+Two searches are not a survey, so the related work comes first. `READING_CONTRACTS.md` holds the
+start of it, on ByteBack and HaliVer.
+
+1. **The claim and its evidence.** One sentence that says what is new, set against the nearest
+   papers, and the numbers behind it: kernels, widths and claims proved, solver times, planted
+   faults caught and missed, and each real bug that a proof found, or that none did. What is
+   trusted and what is not covered is part of the claim.
+2. **The form, which the owner chooses** when the evidence is in: a blog post, a talk proposal, a
+   paper, or a post first and a paper from it. Each option comes with its venues, their dates and
+   page limits read from their own pages, and the work it needs.
+3. **The text.** The owner is the author. A venue's rules on text written with an AI are read
+   before the draft, and followed. Anyone can rerun the evidence from the repository.
+
+It takes over item 104: the material that item lists, on the proofs of milestone 7, is part of the
+evidence here, and a post on it alone remains one of the forms that the owner can choose. **Done
+when** the chosen text is submitted or published by the owner, or the survey shows that the work is
+not new enough for a paper and the owner has decided whether a post is still wanted.
