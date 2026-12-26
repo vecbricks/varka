@@ -479,8 +479,8 @@ public final class VarkaVectorIRSharingSuite {
           new VarkaLeafNodes.WordConst(1))), 1.0, 2.0);
     }
     // The bits of a floating value take its canonicalisation, never a leaf.
-    if (type == VarkaVectorIR.CanonicalBits.class) {
-      return new VarkaVectorIR.CanonicalBits(
+    if (type == VarkaHashNodes.CanonicalBits.class) {
+      return new VarkaHashNodes.CanonicalBits(
           VarkaVectorIR.CanonicalFloat.of(new ColumnRef(0, LaneType.FLOAT)));
     }
     // A rounding's mode and result must agree with its double child, a pair the reflective

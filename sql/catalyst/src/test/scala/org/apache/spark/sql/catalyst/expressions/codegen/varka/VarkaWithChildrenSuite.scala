@@ -24,6 +24,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
   BoolOutput, CondValue}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
   ConvertLane, GuardedRange, NarrowLane, ReinterpretLane, WidenLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
+  CanonicalBits, HashStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar._
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{

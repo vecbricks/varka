@@ -33,6 +33,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
   InterleaveDecimal, PairMul, ScaleDown, WideMul, WidenDecimal}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
   BoundedDivide, ConstDivide, FloatRemainder}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
+  CanonicalBits, HashStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
   BitCount, BitOp, IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar._

@@ -318,8 +318,8 @@ public final class VarkaSameAnswer {
                   VarkaConversionNodes.NarrowLane _,
               VarkaConversionNodes.ReinterpretLane _,
               VarkaDecimalNodes.WidenDecimal _, VarkaDecimalNodes.InterleaveDecimal _,
-              VarkaVectorIR.CanonicalBits _,
-              VarkaVectorIR.HashStep _ -> byValueChildren(n);
+              VarkaHashNodes.CanonicalBits _,
+              VarkaHashNodes.HashStep _ -> byValueChildren(n);
         };
       }
 

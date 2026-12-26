@@ -993,7 +993,7 @@ public final class VarkaKernelPlan {
               VarkaVectorIR.MathFinish _,
           VarkaVectorIR.TableLookup _,
           VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
-          VarkaVectorIR.CanonicalFloat _, VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _,
+          VarkaVectorIR.CanonicalFloat _, VarkaHashNodes.CanonicalBits _, VarkaHashNodes.HashStep _,
           VarkaDecimalNodes.WideMul _, VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _,
           VarkaLeafNodes.WordConst _,
           VarkaChoiceNodes.IfElse _,

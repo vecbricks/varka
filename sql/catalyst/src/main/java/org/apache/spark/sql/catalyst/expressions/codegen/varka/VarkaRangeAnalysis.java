@@ -417,8 +417,8 @@ public final class VarkaRangeAnalysis {
       case RoundToScale n -> VarkaValueRange.UNKNOWN;
       case CanonicalFloat n -> VarkaValueRange.UNKNOWN;
       // The bits of a float and a hash step span their whole lanes.
-      case VarkaVectorIR.CanonicalBits n -> VarkaValueRange.UNKNOWN;
-      case VarkaVectorIR.HashStep n -> VarkaValueRange.UNKNOWN;
+      case VarkaHashNodes.CanonicalBits n -> VarkaValueRange.UNKNOWN;
+      case VarkaHashNodes.HashStep n -> VarkaValueRange.UNKNOWN;
       // Not tracked: a product word spans its whole long lane, and a word constant is a
       // lowering's mask or count, which no compiled range reads.
       case VarkaDecimalNodes.WideMul n -> VarkaValueRange.UNKNOWN;

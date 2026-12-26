@@ -315,9 +315,9 @@ final class VarkaVectorWalk {
       case RoundToScale n ->
           VarkaScaleRoundingLowering.emit(cb, n, dense, analysis, s, computed);
       case CanonicalFloat n -> emitCanonicalFloat(cb, n, dense, analysis, s, computed);
-      case VarkaVectorIR.CanonicalBits n ->
+      case VarkaHashNodes.CanonicalBits n ->
           VarkaHashLowering.emitCanonicalBits(cb, n, dense, analysis, s, computed);
-      case VarkaVectorIR.HashStep n ->
+      case VarkaHashNodes.HashStep n ->
           VarkaHashLowering.emitHashStep(cb, n, dense, analysis, s, computed);
       case DateDiff n -> {
         lane.requireInt(n);

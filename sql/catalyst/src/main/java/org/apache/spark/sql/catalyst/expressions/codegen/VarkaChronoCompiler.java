@@ -39,6 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
 import org.apache.spark.sql.catalyst.expressions.DateVarkaSupport$;
@@ -1052,7 +1053,7 @@ final class VarkaChronoCompiler {
           VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
           VarkaChoiceNodes.CondValue _, VarkaChoiceNodes.BoolOutput _,
               VarkaVectorIR.CanonicalFloat _,
-          VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _, VarkaDecimalNodes.WideMul _,
+          VarkaHashNodes.CanonicalBits _, VarkaHashNodes.HashStep _, VarkaDecimalNodes.WideMul _,
           VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _, VarkaLeafNodes.WordConst _ ->
           new Rebuilt(node, false, false);
     };
