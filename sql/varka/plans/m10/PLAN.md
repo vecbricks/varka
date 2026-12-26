@@ -2,14 +2,13 @@
 
 *Opened 26 December 2026, while milestone 9 runs. The owner set the theme the same day: `GROUP BY`,
 sums and averages over every type Varka has, with strings as keys and filters. The decisions in
-section 1 are the owner's and fixed; this plan works inside them. No code of this milestone starts
-before milestone 9 closes, unless the owner answers question 7 of section 7 otherwise.*
+section 1 are fixed; this plan works inside them. No code of this milestone starts before milestone
+9 closes, unless the owner answers question 4 of section 7 otherwise.*
 
 This is a task plan, not a scope catalogue. The catalogue, `m10/SCOPE.md`, still sits in this
-folder. The house rule moves it on to the next milestone, by `dev/varka_catalogue_move.sh`, once
-milestone 9's part 807b has merged, in a pull request of its own; until then the two files stand
-side by side. Every citation of it here is by its path and an item number, so the script rewrites
-them all; the same pull request corrects this paragraph by hand.
+folder. It moves on to the next milestone, by `dev/varka_catalogue_move.sh`, in this plan's own pull
+request, once milestone 9's part 807b has merged. Every citation of it here is by its path and an
+item number, so the script rewrites them all; this paragraph is then corrected by hand.
 
 Spark and Varka were read for this plan at master `e2cd593b3da`. Line numbers are of that commit.
 
@@ -34,7 +33,8 @@ took 606 ms in Spark, 736 ms with the filter alone fused, and 60 ms once the cou
 4. **A sum of `DOUBLE` keeps Spark's order**, so it is bit-exact. There is no fast-order mode.
 5. **No Parquet measurement first, and no Parquet reader** in this milestone.
 6. **Every published number says it is on cached data**, in its headline, with the time to load the
-   cache shown apart.
+   cache shown apart. This was proposed to the owner and accepted with the scope; the words are not
+   the owner's. The published times are Varka and Spark on the same Arrow cache.
 
 ### 1.1 Goals
 
@@ -42,9 +42,9 @@ took 606 ms in Spark, 736 ms with the filter alone fused, and 60 ms once the cou
   queries. *Done when* the plan of each shows no Spark aggregate below the shuffle, no batch falls
   back on the benchmark's data, and its results equal Spark's.
 - **G2. Faster than Spark on the same cache.** *Done when* each of the six has committed times on
-  the EPYC 7763 at 256 bits, none is slower than Spark, and q6 and q1 are at least 3X. Row 813
-  measures Spark and its split between filter, expressions and grouping before any code; its
-  results may move the 3X, by a dated note, before row 815 starts and not after.
+  the EPYC 7763 at 256 bits, none is slower than Spark, and q6 and q1 meet the target the owner
+  sets for them. The owner sets it after row 813, which measures Spark and splits its time between
+  filter, expressions and grouping, and before row 815 starts.
 - **G3. The functions.** Group 1: `count`, `count_if`, `sum`, `try_sum`, `avg`, `mean`, `try_avg`,
   `min`, `max`. Group 2: the seven names of `stddev*` and `var*`, `bit_and`, `bit_or`, `bit_xor`,
   and the five of `bool_and`, `every`, `bool_or`, `any` and `some`. That is 24 of the 88 aggregate
@@ -53,10 +53,11 @@ took 606 ms in Spark, 736 ms with the filter alone fused, and 60 ms once the cou
 - **G4. The keys.** Any number of keys, of every fixed-width type Varka has and of strings.
   *Done when* the census of keys says so and a table test groups by each type, null, NaN and both
   zeros among the values.
-- **G5. Spark's answer.** *Done when* Spark's own aggregate suites pass with Varka on, the fuzzer
+- **G5. Spark's answer.** *Done when* Spark's own aggregate suites pass over inputs cached with the
+  Arrow serializer, with a committed count of the aggregates that fused (section 6), the fuzzer
   draws aggregates each night, and the sum arithmetic of 2.4 is proven.
-- **G6. No shape slower.** Milestone 9's gate (row 680) covers the aggregate shapes, a grouping
-  with as many groups as rows among them.
+- **G6. No shape slower.** *Done when* milestone 9's gate (row 680), which times scalar expressions,
+  times the aggregate shapes too (row 824), a grouping with as many groups as rows among them.
 - **G7. The post**, on the six queries.
 
 ### 1.2 What is out
@@ -78,7 +79,7 @@ took 606 ms in Spark, 736 ms with the filter alone fused, and 60 ms once the cou
 
 TPC-H's text is in the tree (`sql/core/src/test/resources/tpch/q1.sql`, `q6.sql`). Its schema there
 has `DECIMAL(10, 0)` measures (`TPCHBase.scala`), which make every price a whole number; the
-specification's `DECIMAL(15, 2)` is what this milestone runs.
+specification's `DECIMAL(15, 2)` is what this milestone runs. The data is question 2 of section 7.
 
 The taxi queries are **not** in the tree. The text below is an assumption, from the structure in
 `m10/SCOPE.md` section 1.5, and row 813 pins it with the schema: `cab_type STRING`,
@@ -113,19 +114,28 @@ a filter and a projection are rewritten, and of the aggregates only a lone `coun
 | T2 | `passenger_count` as a key | `INT` | the column, yes; a key, no | no |
 | T2 | `avg(total_amount)` | buffer `DOUBLE` and a count | the column, yes; the average, no | no |
 | T3, T4 | `year(pickup_datetime)` | `INT` | **no**: `TIMESTAMP` is declined whole, `VarkaTypes.java:732`; milestone 9's fields | no |
-| T4 | `round(trip_distance)` | `DOUBLE` | yes at scale 0, `VarkaRoundingCompiler.java:368`; a band of values declines its batch | yes, as a projection |
+| T4 | `round(trip_distance)` | `DOUBLE` | yes at scale 0, `VarkaRoundingCompiler.java:368`; a band of values declines its batch | yes, in a projection that fuses in part |
 | q1, T4 | `ORDER BY` | | Spark's sort, over few rows | no, and stays so |
+
+T4's projection carries `year(..)`, which declines, beside `round(..)`, which fuses. It is kept,
+since its entries left to Spark (one) do not outnumber its fused ones (one):
+`VarkaPartialDecline.java` leaves a projection whole to Spark only where they do and also outweigh
+them.
 
 What the table says:
 
 - **The expressions are nearly done and the aggregates are not begun.** Of the scalar expressions
-  only `year` over a `TIMESTAMP` is missing, and milestone 9 owns it.
+  only `year` over a `TIMESTAMP` is missing. It is milestone 9's row 668, which waits for the type
+  (656), the zone's node (682), the zone's kernels (657) and the pilot (659).
 - **The products compile and are never used.** Alone, over 2 million rows, `x * y` at (15, 2) takes
   24 ms against Spark's 398, and `x * (1 - y)` 26 against 476
   (`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-results.txt`). Moving the argument out of
   the aggregate is what lets q6 and q1 have that.
 - **Every decimal buffer of the targets is wider than 18 digits.** So the two-word sum is on the
   critical path of both TPC-H queries and is not a later refinement.
+- **What a bare `DOUBLE` column gains is not known.** T2's average has no expression under it and no
+  filter. Its additions stay in row order (2.3), so any gain comes from the keys and from not
+  building rows; row 813 measures Spark's share of each.
 - **q1 needs strings.** Its two keys are one character each, so row 820 is on q1's path.
 - **None of the six needs rows 351, 364 or 366.** An average of decimals divides only in Spark's
   final aggregate. The three widen the arguments an aggregate can take, beside the path.
@@ -134,8 +144,8 @@ What the table says:
 
 | function | buffer | what a kernel must keep |
 | :--- | :--- | :--- |
-| `count(x)`, `count(*)` | `count BIGINT`, from 0 (`Count.scala:94-104`) | nothing: any order |
-| `sum` of integers, intervals | `sum`, null until the first value; `isEmpty` too under `TRY` (`Sum.scala:113-137`) | the overflow of 2.4 |
+| `count(x)`, `count(*)` | `count BIGINT`, from 0 (`Count.scala:82-84,94-104`) | nothing: any order |
+| `sum` of integers, intervals | `sum`, null until the first value; under `TRY`, `sum` from 0 and `isEmpty` from true (`Sum.scala:106-137`) | the overflow of 2.4 |
 | `sum` of `DECIMAL(p, s)` | `sum (min(p + 10, 38), s)` from 0, and `isEmpty` (`Sum.scala:82`) | the overflow of 2.4 |
 | `sum` of `FLOAT`, `DOUBLE` | `sum DOUBLE`, null until the first value, then from `0.0` | row order |
 | `avg` of `DECIMAL(p, s)` | `sum (min(p + 10, 38), s)` and `count` (`Average.scala:81`) | the overflow of 2.4 |
@@ -157,8 +167,12 @@ Notes on the table:
   of two equal values (`arithmetic.scala:1768`, a strict `gt`). So the sign of a zero answer is the
   first zero's in row order. A lane reduction finds the value and, where it is a zero, reads the
   first one's sign.
-- **An average of integers is exact while its sum stays within `2^53`,** and an exact sum has the
-  same bits in every order. A bound on the batch proves it, and then lanes may be used.
+- **An average of integers is exact while every running sum stays within `2^53`,** and exact sums
+  have the same bits in every order. The last sum does not show it, since values of both signs
+  cancel: the magnitude bound of 2.4, taken against `2^53`, does. Where it holds, lanes may be
+  used.
+- **`min` and `max` over decimals keep their type.** The optimizer only moves a widening cast out of
+  them (`Optimizer.scala:3943-3956`), so row 817 takes them, in one word to 18 digits and two above.
 
 ### 2.3 The order in which a sum of doubles sees its rows
 
@@ -177,16 +191,21 @@ Three things follow.
 - **What the reference is.** Spark itself does not always give one answer. When its hash map runs
   out of memory it writes the map out, starts again and adds the partial sums
   (`TungstenAggregationIterator.scala:260`), its adaptive pass-through does the same, and the final
-  aggregate adds the partitions' buffers in the order the shuffle delivers them. The reference here
-  is **Spark's partial buffer over the same rows of the same partition with no spill**. Tests
-  compare those buffers, or run one partition; a test of a `DOUBLE` sum over several partitions
-  would fail at random against Spark itself.
+  aggregate adds the partitions' buffers in the order the shuffle delivers them. **By definition,
+  the reference here is Spark's partial buffer over the same rows of the same partition with no
+  spill.** Varka meets it to the bit while its memory is granted. When memory is refused it may
+  write its partial buffers out and go on, as Spark does on a spill, and a `DOUBLE` sum may then
+  differ in its last bits, as Spark's own does. This is the default, and row 819's plan settles the
+  mechanism. Tests compare partial buffers, or run one partition; a test of a `DOUBLE` sum over
+  several partitions would fail at random against Spark itself.
 
-**What this costs.** Spark's ungrouped sum already runs at 0.7 ns a row
-(`AggregateBenchmark-jdk25-results.txt`), which is about the price of one dependent addition. So
-`sum(x)` or `avg(x)` over a bare `DOUBLE` column, ungrouped, gains little or nothing from Varka; the
-gain is in what surrounds it, that is the filter, the argument, the keys and the row handover. The
-same holds for `stddev` and `var`, whose update divides once a row.
+**What this costs is not measured.** The additions of one group are a chain, so lanes do not speed
+them up. That bounds the kernel, not the query: over the Arrow cache Spark takes 26 to 30 ns a row
+for a filter and a count (`VarkaCountBenchmark`'s fused-count file), far more than one dependent
+addition, and a kernel that builds no rows saves part of that even for `sum(x)` over a bare `DOUBLE`
+column. Spark's own `AggregateBenchmark` does not answer it: its 0.7 ns a row is `sum(id)` over
+`spark.range`, a `BIGINT` with no cache. Row 813 times ungrouped `sum(x)`, `avg(x)` and `stddev(x)`
+over a cached `DOUBLE` column. `stddev` and `var` also divide once a row, in Spark and here.
 
 ### 2.4 Overflow at the right row
 
@@ -236,12 +255,14 @@ buffers, bit for bit. Spark's final aggregate reads them and never knows.
 - **It absorbs the filter**, as `VarkaFilterCountExec` does: the selection is a mask over the
   update and nothing is compacted. A `FILTER (WHERE ..)` clause is one more mask, for one function.
 - **It computes the arguments itself**, in the same kernel where they fit one (section 2.1).
-- **The keys arrive as a projection.** Spark puts a computed key such as `year(..)` in a `Project`
-  below the aggregate, so today's rewrite takes it. A `FLOAT` or `DOUBLE` key arrives under
-  `NormalizeNaNAndZero`, which the physical planner adds (`SparkStrategies.scala`) and Varka
-  compiles (`VarkaFloatingCompiler.java:122`). Two census
-  entries left the scope on 13 December 2026 because no query brings them to Varka; for a grouping
-  key that stops being true, and row 814 puts them back.
+- **It compiles its grouping expressions as well as its arguments.** Spark moves a computed key such
+  as `year(..)` into a `Project` below the aggregate, which today's rewrite takes. A `FLOAT` or
+  `DOUBLE` key does not stay a plain column: the physical planner wraps the aggregate's own grouping
+  expression in `KnownFloatingPointNormalized(NormalizeNaNAndZero(..))`
+  (`SparkStrategies.scala:493-500`). Varka compiles both (`VarkaNodeCompiler.java:307`,
+  `VarkaFloatingCompiler.java:122`), so the node only has to ask. The two left the census's scope on
+  13 December 2026 because no query brings them to Varka; for a grouping key that stops being true,
+  and row 814 puts them back.
 - **All or nothing.** If one function of the aggregate declines, the whole aggregate is Spark's.
   Splitting it would need two hash tables and a join of their results.
 - **A batch that cannot run** goes through Spark's own update expressions, row by row, into the same
@@ -267,15 +288,28 @@ with it.
 first, since the Vector API has no scatter to a memory segment (`m10/SCOPE.md` item 4). Several
 keys are packed into fixed words, with a bit for each null. Buffers are kept by column.
 
-**When memory runs out.** The table asks Spark's memory manager and may be refused. In partial mode
-it can then write out what it holds as partial rows, clear itself and go on: the final aggregate
-merges two partial rows of one group in any case. That is simpler than Spark's sort and as correct,
-**but it splits the running sum of a `DOUBLE`**, so the bits can differ from Spark's reference of
-2.3, just as Spark's own do when it spills. Question 1 of section 7 asks for the owner's rule. As
-2.5 leaves no complete mode in Varka, every table has a final aggregate above it.
+**When memory runs out.** The table asks Spark's memory manager and may be refused. It can then
+write out what it holds as partial rows, clear itself and go on: the final aggregate merges two
+partial rows of one group in any case, and as 2.5 leaves no complete mode in Varka, every table has
+a final aggregate above it. Section 2.3 says what this may do to a `DOUBLE` sum. A checked integral
+or decimal sum may be split only under 2.4's bound taken over the whole partition, or a running sum
+that Spark would have caught is lost.
 
-**Many groups.** A grouping that does not reduce its input gains nothing from a partial phase. Row
-819 measures it, and row 823 looks at handing over many rows.
+**Many groups.** A grouping that does not reduce its input gains nothing from a partial phase, and
+the number of groups is not known when the query is planned. So the way out is at run time. After a
+first run of rows, and at each growth of the table, the node compares rows with groups. Where the
+ratio is under a threshold:
+
+- **if every function's buffer may be split** (counts, bits, `min` and `max` but for floats, and
+  sums under the bound above), the table is written out and the remaining rows pass through as
+  partial rows of one row each, as Spark's adaptive pass-through does (off by default there);
+- **if one may not** (sums and averages of floats, `stddev`, `var`), passing through would break 2.3
+  with memory to spare, so the table goes on.
+
+Row 819's first part measures Spark, the table and the pass-through at 1, 2, 10 and 1000 rows a
+group, before the table is wired in. That sets the threshold, and says whether the second case is
+ever slower than Spark; if it is, such an aggregate over keys of a type that allows many groups
+declines until row 823 lowers the price of rows.
 
 ### 2.7 Strings
 
@@ -287,14 +321,15 @@ A string column of the Arrow cache is offsets and bytes (`VarCharVector`). Two u
 - **A longer key** is hashed over its bytes and compared by length and bytes on a match (row 821).
 - **A filter** `x = 'lit'`, `<=>` or `IN` compares the length first and then the same words.
 - **`min` and `max` of a string are another plan.** Their buffer has no fixed width, so Spark plans
-  a sort and a sort aggregate, and Varka's rule would have to replace both. They are last, and
-  question 4 asks whether they stay.
+  a sort and a sort aggregate, and Varka's rule would have to replace both. The owner put them last;
+  question 1 asks whether they stay, now that this is known.
 
 Only the default collation, where equality is equality of bytes. Any other declines.
 
 ## 3. Tasks
 
-Sizes are the house's small, medium and large. New rows start at 813 and open **Filed**; each gets
+Sizes are the house's small, medium and large. A large row names its parts, each one pull request
+under 1000 counted lines. New rows start at 813 and open **Filed**; each gets
 its plan file in the pull request that opens it. A plan is self-contained, so that a builder needs
 no other context.
 
@@ -320,9 +355,9 @@ The table is one file a row under `rows/`, named by the row's number;
 | wave | rows | builder |
 | :--- | :--- | :--- |
 | W0, what there is | 813 the baseline, 814 the census | cheaper model; the lead reads the results |
-| W1, the operator | 815 | strong model |
-| W2, ungrouped | 816, then 817. **q6 whole** | 816 cheaper, but the overflow rule strong; 817 strong for its first part |
-| W3, grouped | 818. **T2 whole**; then 819. **T3 and T4 whole**, with milestone 9's `year` | strong model |
+| W1, the operator | 815 | strong model (question 4) |
+| W2, ungrouped | 816, then 817. **q6 whole** | 816 cheaper, but the overflow rule strong; 817 strong for its parts A and B |
+| W3, grouped | 818, after 817. **T2 whole**; then 819. **T3 and T4 whole**, with milestone 9's `year` | strong model |
 | W4, strings | 820. **T1 and q1 whole**; then 821 | strong model |
 | W5, breadth | 822, 823, and 351, 364, 366 | cheaper; 823 strong if it changes the row format |
 | W6, the close | 825 | strong model |
@@ -334,16 +369,17 @@ soon as row 816 merges.
 it and wait for no row here; their built parts are on local branches (`m9/PLAN.md` 3.2) and can land
 whenever the merge queue has room.
 
-**What it needs from milestone 9:** `year` over a `TIMESTAMP` (T3 and T4), the split of the IR's
+**What it needs from milestone 9:** `year` over a `TIMESTAMP` (T3 and T4: row 668, behind 656, 657,
+659 and 682), the split of the IR's
 nodes (row 807, since row 815 adds nodes), and the never-slower gate (row 680).
 
 ## 5. Risks
 
 - **The gain is smaller than the pi query's.** That was a count, with no buffer to update. Row 813
-  splits Spark's time first, and G2's 3X is checked against it before the operator is built.
-- **`DOUBLE` measures bound T2.** Section 2.3 leaves its additions scalar. The query gains from the
-  keys and the handover, or it does not gain.
-- **The method size limit.** q1 has eight aggregates, three of them over products of two words. One
+  splits Spark's time first, and the owner sets G2's target on it before the operator is built.
+- **`DOUBLE` measures bound T2.** Section 2.3 leaves its additions scalar, so the gain has to come
+  from the keys and from building no rows. How much that is, row 813 says.
+- **The method size limit.** q1 has eight aggregates, two of them over products of two words. One
   kernel may pass the emitter's budget, and row 815 must be able to split a stage's arguments over
   several.
 - **Two paths into one buffer.** The kernel and the row fallback both write it, and an error there
@@ -353,7 +389,7 @@ nodes (row 807, since row 815 adds nodes), and the never-slower gate (row 680).
   with memory refused at each request in turn.
 - **String loads** may cost more than the lanes save on one-byte keys. Row 820 prices three forms of
   the load before it chooses (`m10/SCOPE.md` item 89 point 2).
-- **The taxi data is large and outside the tree.** Question 5.
+- **None of the data is in the tree**, TPC-H's or the taxi's. Row 813 waits for question 2.
 - **Milestone 9 closes late.** Then T3 and T4 wait, and the other four queries do not.
 
 ## 6. Tests
@@ -361,8 +397,10 @@ nodes (row 807, since row 815 adds nodes), and the never-slower gate (row 680).
 - **Buffers against Spark's**, one partition, no spill: every function, type, mode and null rate,
   the batch boundary inside a group, an empty input, and an all-null group.
 - **Overflow in the middle:** sums that leave the type and come back, for each row of 2.4's table.
-- **Spark's suites** with Varka on: `DataFrameAggregateSuite`, `HashAggregationQuerySuite` and the
-  `group-by*.sql` golden files.
+- **Spark's suites:** `DataFrameAggregateSuite` and the `group-by*.sql` golden files in `sql/core`,
+  and `HashAggregationQuerySuite` in `sql/hive`. Most of their inputs are not cached, so with Varka
+  merely on they pass with nothing fused. The run caches their tables and views with the Arrow
+  serializer, counts the aggregates that became Varka's node, and fails under the committed count.
 - **The fuzzer** draws keys, functions, a filter and a forced fallback, and checks each query
   against Spark and against its own split by a predicate (`m10/SCOPE.md` item 82).
 - **Proofs:** the bound of 2.4, and the two-word sum with its folding of long lanes, for the
@@ -372,27 +410,22 @@ nodes (row 807, since row 815 adds nodes), and the never-slower gate (row 680).
 
 Each lists its options with the recommended one first.
 
-1. **What may happen to a `DOUBLE` sum when memory runs out?** (a) Write out the partial buffers and
-   go on, as Spark does on a spill; bit-exact holds while nothing runs out of memory. (b) Never
-   split an order-bound buffer: fall back to Spark's sort for those functions. *Recommended: (a).*
-   Spark gives no fixed answer there itself, and (b) is a second operator for a rare case.
-2. **Which times are published?** (a) Three a query: Varka on the Arrow cache, Spark on the same
-   cache, and stock Spark on Parquet, with the load time apart. (b) The first two only.
-   *Recommended: (a).* Without the third a reader cannot tell what the cache itself gives. Decision
-   5 dropped the measurement of q6's Parquet scan as a step before the milestone; this is a line in
-   the final table and needs no reader.
-3. **Rows 351, 364 and 366** serve none of the six queries. (a) Keep them, beside the critical path,
-   for a cheaper model. (b) Leave them with the catalogue. *Recommended: (a).* Parts are built, and
-   they widen what a decimal aggregate can take.
-4. **`min` and `max` of a string.** (a) Out, with the finding of 2.7 recorded. (b) Last, if time
-   allows. *Recommended: (a).* They replace a sort as well as an aggregate, and no target has one.
-5. **The taxi data.** (a) A generator with a fixed seed whose distributions follow the published
-   trips. (b) The real files, fetched by the benchmark. *Recommended: (a) for the committed times*,
-   since a runner can make it and nothing is downloaded; one run on real files may go in the post.
-6. **The two side tracks** offered beside the theme: the two-kernel proof spike (`m10/SCOPE.md`
+1. **`min` and `max` of a string.** They were agreed as last. The code shows they are another plan:
+   a sort and a sort aggregate to replace, and not one more function of the operator (2.7), and no
+   target has one. (a) Out of the milestone. (b) Last, if time allows. *Recommended: (a).*
+2. **The data of the six queries.** (a) Our own generators with a fixed seed: `lineitem` by the
+   rules of TPC-H's specification, and trips whose distributions follow the published ones. A
+   runner can make both and nothing is downloaded. (b) `dbgen` for `lineitem` and the published
+   trip files. `dbgen` is a third-party tool, so its source and licence come to the owner for
+   approval first. *Recommended: (a)*, and the post then says "derived from TPC-H" and claims no
+   TPC result.
+3. **The two side tracks** offered beside the theme: the two-kernel proof spike (`m10/SCOPE.md`
    item 90) and the measurement of what an e-graph would find in the corpus (item 85, step 1).
    (a) Neither in this milestone. (b) Both, as small rows for idle slots. *Recommended: (a).* The
    proofs of section 6 are this milestone's, and neither track helps a target.
-7. **When does it start?** (a) Rows 813 and 814 as soon as milestone 9 has a free slot, the rest
-   after its close. (b) Everything after its close. *Recommended: (a).* The two change no compiler
-   code, and their numbers may change this plan.
+4. **When does it start, and who builds row 815?** (a) Rows 813 and 814 as soon as milestone 9 has a
+   free slot, the rest after its close; and row 815 named for Opus, since the owner's rule allows it
+   for named rows only and every later row stands on this one. (b) Everything after the close, and
+   row 815 by a cheaper model from a plan the strong model writes. *Recommended: (a).* Rows 813 and
+   814 change no compiler code, and their numbers may change this plan. The other rows that section
+   4 marks strong are asked for one by one, as their plans are written.
