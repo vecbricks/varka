@@ -278,6 +278,8 @@ an idle machine and refuse a busy one.
   `dev/varka_bench_gate.py sql/catalyst/benchmarks/VarkaEmitterParityBenchmark-jdk25-results.txt`
 - `dev/varka_bench_sections.py`: replace some sections of a results file and keep the others as
   committed. `[no JVM]` `dev/varka_bench_sections.py list FILE`
+- `dev/varka_cpu_class.py`: the CPU classes a benchmark result is compared within, and the file
+  names they give. `[no JVM]` `dev/varka_cpu_class.py slug "AMD EPYC 9V74" --width 64`
 - `dev/varka_bench_canary.sh`: is the machine in the state the committed files were measured
   in? About 35 seconds. A host with no baseline needs `--record` once. `[java]`
   `dev/varka_bench_canary.sh`
