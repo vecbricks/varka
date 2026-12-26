@@ -1,0 +1,105 @@
+Throughput pair 51748554221 (EPYC 9V74, default width, test analyzer settings)
+  date_add                                      varka (SIMD)       median   +0.9%  best   -3.4%
+  date_add                                      baseline (Janino)  median   -1.5%  best   -2.8%
+  date_sub                                      varka (SIMD)       median   -2.0%  best   -2.3%
+  date_sub                                      baseline (Janino)  median   +0.8%  best   +1.1%
+  date_add, column offset (VARKA-56 control)    varka (SIMD)       median   -1.1%  best   -8.0%
+  date_add, column offset (VARKA-56 control)    baseline (Janino)  median   -0.4%  best   +1.4%
+
+128 bits (two EPYC 7763 VMs, one run a side, test analyzer settings)
+  date_add                                      varka (SIMD)        -12.0%
+  date_add                                      baseline (Janino)    -6.0%
+  date_sub                                      varka (SIMD)        -10.7%
+  date_sub                                      baseline (Janino)    -3.9%
+  date_add, column offset (VARKA-56 control)    varka (SIMD)        -13.3%
+  date_add, column offset (VARKA-56 control)    baseline (Janino)    -1.1%
+  median change of the 45 rows of varka (SIMD): -10.3%
+  median change of the 45 rows of baseline (Janino): -3.9%
+
+Throughput pair 51872559270 (EPYC 7763, default width, production analyzer settings)
+  date_add                                      varka (SIMD)       median   -9.6%  best  -12.0%
+  date_add                                      baseline (Janino)  median  -13.8%  best   -7.7%
+  date_sub                                      varka (SIMD)       median   +0.2%  best   -8.8%
+  date_sub                                      baseline (Janino)  median   -1.9%  best   -4.1%
+  date_add, column offset (VARKA-56 control)    varka (SIMD)       median   -7.4%  best  -12.0%
+  date_add, column offset (VARKA-56 control)    baseline (Janino)  median   -2.0%  best   -3.5%
+  year of date_add, column offset               varka (SIMD)       median   -9.3%  best   -7.2%
+  year of date_add, column offset               baseline (Janino)  median   -2.5%  best   -2.5%
+  median change of the 46 rows of varka (SIMD): by median -7.0%, by best -5.7%
+  median change of the 46 rows of baseline (Janino): by median -2.4%, by best -2.0%
+  row consumer rows, and the two columnar rows 6.4 names
+  case when unpredictable, row consumer         baseline (Janino)  median  -18.7%  best   +1.4%
+  case when unpredictable, row consumer         varka (SIMD)       median  -22.3%  best  -13.9%
+  chain depth 1                                 baseline (Janino)  median  -14.2%  best   -3.6%
+  chain depth 1                                 varka (SIMD)       median  -21.1%  best   -3.6%
+  chain depth 1, row consumer                   baseline (Janino)  median  -12.7%  best   -2.4%
+  chain depth 1, row consumer                   varka (SIMD)       median  -22.9%  best  -14.0%
+  chain depth 2, row consumer                   baseline (Janino)  median  -14.7%  best   -4.6%
+  chain depth 2, row consumer                   varka (SIMD)       median  -23.3%  best  -14.4%
+  chain depth 4                                 baseline (Janino)  median  -14.2%  best   -4.2%
+  chain depth 4                                 varka (SIMD)       median  -19.0%  best   -4.0%
+  chain depth 4, row consumer                   baseline (Janino)  median  -15.1%  best   -5.7%
+  chain depth 4, row consumer                   varka (SIMD)       median  -23.2%  best  -13.7%
+  chain depth 8, row consumer                   baseline (Janino)  median  -19.2%  best   -9.4%
+  chain depth 8, row consumer                   varka (SIMD)       median  -23.6%  best  -15.2%
+  date_add, row consumer                        baseline (Janino)  median  -15.5%  best   -3.9%
+  date_add, row consumer                        varka (SIMD)       median  -23.0%  best  -14.1%
+  datediff, row consumer                        baseline (Janino)  median  -18.4%  best   -2.4%
+  datediff, row consumer                        varka (SIMD)       median  -21.4%  best  -13.1%
+  dayofweek, row consumer                       baseline (Janino)  median  -10.6%  best   -4.8%
+  dayofweek, row consumer                       varka (SIMD)       median  -22.5%  best  -13.0%
+  mixed projection, row consumer                baseline (Janino)  median   -3.5%  best   -2.4%
+  mixed projection, row consumer                varka (SIMD)       median   -2.2%  best   -3.1%
+  nested projection, row consumer               baseline (Janino)  median  -17.6%  best   +0.0%
+  nested projection, row consumer               varka (SIMD)       median  -22.2%  best  -12.9%
+  rates of single JVMs, M rows/s: base-1, base-2, base-3 | head-1, head-2, head-3
+  date_add, row consumer                        varka (SIMD)       26.8, 23.2, 26.6 | 20.5, 20.4, 23.0
+  date_add, row consumer                        baseline (Janino)  25.2, 25.4, 24.9 | 21.1, 21.3, 24.4
+  datediff, row consumer                        varka (SIMD)       24.3, 21.4, 24.8 | 19.1, 18.8, 21.6
+  datediff, row consumer                        baseline (Janino)  19.0, 18.4, 18.1 | 15.0, 15.0, 18.5
+  shared subchain (DAG-CSE)                     varka (SIMD)       142.8, 182.6, 175.8 | 144.9, 144.7, 146.0
+  shared subchain (DAG-CSE)                     baseline (Janino)  18.3, 18.2, 18.2 | 17.8, 18.0, 18.1
+
+Throughput pair 51872562557 (EPYC 7763, 128 bits, production analyzer settings)
+  date_add                                      varka (SIMD)       median   -8.1%  best   -6.8%
+  date_add                                      baseline (Janino)  median   -5.1%  best   -5.7%
+  date_sub                                      varka (SIMD)       median   +1.4%  best   +1.7%
+  date_sub                                      baseline (Janino)  median   -0.4%  best   -2.7%
+  date_add, column offset (VARKA-56 control)    varka (SIMD)       median  -11.8%  best  -10.7%
+  date_add, column offset (VARKA-56 control)    baseline (Janino)  median   +0.0%  best   -1.5%
+  year of date_add, column offset               varka (SIMD)       median   -4.6%  best   -9.4%
+  year of date_add, column offset               baseline (Janino)  median   -1.4%  best   -0.9%
+  median change of the 46 rows of varka (SIMD): by median -0.6%, by best +2.8%
+  median change of the 46 rows of baseline (Janino): by median +0.4%, by best -0.2%
+  row consumer rows, and the two columnar rows 6.4 names
+  case when unpredictable, row consumer         baseline (Janino)  median   -3.5%  best   -3.6%
+  case when unpredictable, row consumer         varka (SIMD)       median   -0.8%  best  +10.8%
+  chain depth 1                                 baseline (Janino)  median   +3.6%  best   +0.0%
+  chain depth 1                                 varka (SIMD)       median   -6.6%  best   +2.2%
+  chain depth 1, row consumer                   baseline (Janino)  median  +10.0%  best   +0.5%
+  chain depth 1, row consumer                   varka (SIMD)       median   +1.2%  best  +10.0%
+  chain depth 2, row consumer                   baseline (Janino)  median   +0.2%  best   -3.0%
+  chain depth 2, row consumer                   varka (SIMD)       median   +2.3%  best  +11.0%
+  chain depth 4                                 baseline (Janino)  median   +0.9%  best   -2.1%
+  chain depth 4                                 varka (SIMD)       median   -0.8%  best   +4.5%
+  chain depth 4, row consumer                   baseline (Janino)  median   -6.4%  best   -5.5%
+  chain depth 4, row consumer                   varka (SIMD)       median   +1.4%  best   +9.6%
+  chain depth 8, row consumer                   baseline (Janino)  median  -10.2%  best   -6.6%
+  chain depth 8, row consumer                   varka (SIMD)       median   +1.8%  best  +10.7%
+  date_add, row consumer                        baseline (Janino)  median   -3.7%  best   -2.8%
+  date_add, row consumer                        varka (SIMD)       median   +1.2%  best   +9.7%
+  datediff, row consumer                        baseline (Janino)  median   -2.9%  best   -2.2%
+  datediff, row consumer                        varka (SIMD)       median   -2.9%  best  +12.5%
+  dayofweek, row consumer                       baseline (Janino)  median   +9.4%  best   +5.9%
+  dayofweek, row consumer                       varka (SIMD)       median   -0.2%  best  +13.9%
+  mixed projection, row consumer                baseline (Janino)  median   +1.7%  best   +2.8%
+  mixed projection, row consumer                varka (SIMD)       median   +0.5%  best   +2.8%
+  nested projection, row consumer               baseline (Janino)  median   -3.4%  best   -3.3%
+  nested projection, row consumer               varka (SIMD)       median   -1.1%  best  +12.2%
+  rates of single JVMs, M rows/s: base-1, base-2, base-3 | head-1, head-2, head-3
+  date_add, row consumer                        varka (SIMD)       22.2, 23.2, 22.9 | 25.5, 20.5, 23.1
+  date_add, row consumer                        baseline (Janino)  22.1, 25.3, 25.7 | 25.0, 24.4, 22.7
+  datediff, row consumer                        varka (SIMD)       20.3, 21.4, 21.8 | 24.5, 19.0, 20.8
+  datediff, row consumer                        baseline (Janino)  15.4, 18.9, 18.9 | 18.3, 18.4, 15.9
+  shared subchain (DAG-CSE)                     varka (SIMD)       158.5, 140.7, 158.7 | 149.6, 147.6, 167.7
+  shared subchain (DAG-CSE)                     baseline (Janino)  18.1, 17.0, 18.5 | 18.0, 18.1, 18.1

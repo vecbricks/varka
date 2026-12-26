@@ -1,0 +1,40 @@
+### Benchmark pair: VarkaSyncProbeBenchmark
+
+| | |
+| --- | --- |
+| verdict | FAIL: a row is slower, or the pair did not finish (see the log) |
+| base | `1fc58e2826bb1a7e4f9d3e2915f5d09e8c577db2`, the base input '1fc58e2826bb1a7e4f9d3e2915f5d09e8c577db2' |
+| head | `412a304327cba897addf1e85970262e6ba093d15` |
+| rounds | at most 5 |
+| runner CPU | INTEL(R) XEON(R) PLATINUM 8573C |
+| datapath | 35.6 / 71.0 / 95.7 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 1.99 (control), 512:256 = 1.35 |
+
+Each row's change of the head against the base, + faster and - slower, from each
+side's median over its rounds and from each side's best round. The files of every
+round of both sides are the job's artifact.
+
+```
+ median     best  row
+  -25.7%   -25.1%  [parse and analyze] varka (SIMD)  <-- slower
+  -23.3%   -18.1%  [and plan] varka (SIMD)  <-- slower
+  -17.9%   -18.6%  [parse and analyze] baseline (Janino)  <-- slower
+  -10.6%   -12.1%  [and plan] baseline (Janino)  <-- slower
+   -5.4%    -2.7%  [date_add over 2000000 rows] varka (SIMD)
+   -5.2%    +0.4%  [year over 2000000 rows] varka (SIMD)
+   -3.6%    +3.6%  [and write to noop, 1 batch] baseline (Janino)
+   -2.4%    -5.7%  [and run, rows of 1 batch] baseline (Janino)
+   -2.1%    -1.8%  [date_add over 2000000 rows] baseline (Janino)
+   -1.4%    -1.1%  [date_add over 20000000 rows] baseline (Janino)
+   -0.8%    -0.3%  [year over 2000000 rows] baseline (Janino)
+   -0.5%    -3.3%  [and run, rows of 1 batch] varka (SIMD)
+   -0.3%    -0.3%  [year over 20000000 rows] baseline (Janino)
+   -0.2%    +2.6%  [year * 100 + month over 2000000 rows] baseline (Janino)
+   -0.1%    -2.6%  [and write to noop, 1 batch] varka (SIMD)
+   -0.0%    -0.1%  [year * 100 + month over 20000000 rows] varka (SIMD)
+   +0.0%    +4.1%  [year * 100 + month over 20000000 rows] baseline (Janino)
+   +0.2%    -0.1%  [year over 20000000 rows] varka (SIMD)
+   +1.0%    -2.9%  [year * 100 + month over 2000000 rows] varka (SIMD)
+   +1.6%    +1.9%  [date_add over 20000000 rows] varka (SIMD)
+
+20 rows, 4 slower and 0 faster by 10% or more by both the median and the best, of 5 base and 5 head runs; the widest change either way is 25.7% by median and 25.1% by best
+```

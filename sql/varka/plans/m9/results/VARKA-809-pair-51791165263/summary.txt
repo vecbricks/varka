@@ -1,0 +1,26 @@
+### Benchmark pair: VarkaSyncStepsBenchmark
+
+| | |
+| --- | --- |
+| verdict | pass: no row slower by 10% by both the median and the best |
+| base | `d7103f1f0388945635a77e796dfe55da14becd27`, the base input 'd7103f1f0388945635a77e796dfe55da14becd27' |
+| head | `b3d3a69ea2da4e98ab18059ad0426c5d29bbea55` |
+| rounds | at most 3 |
+| runner CPU | AMD EPYC 7763 64-Core Processor |
+| datapath | 45.1 / 90.4 / 90.4 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.00 (control), 512:256 = 1.00 |
+
+Each row's change of the head against the base, + faster and - slower, from each
+side's median over its rounds and from each side's best round. The files of every
+round of both sides are the job's artifact.
+
+```
+ median     best  row
+   -6.0%    -5.0%  [a query, written] varka (SIMD)
+   -4.5%    -4.4%  [a query, counted] varka (SIMD)
+   -3.6%    -5.1%  [a planned query] baseline (Janino)
+   -2.5%    -1.7%  [a query, written] baseline (Janino)
+   -0.5%    -0.7%  [a planned query] varka (SIMD)
+   -0.3%    -1.8%  [a query, counted] baseline (Janino)
+
+6 rows, 0 slower and 0 faster by 10% or more by both the median and the best, of 3 base and 3 head runs; the widest change either way is 6.0% by median and 5.1% by best
+```

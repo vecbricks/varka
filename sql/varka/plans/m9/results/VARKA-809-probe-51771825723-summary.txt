@@ -1,0 +1,32 @@
+### Benchmark pair: VarkaSyncStepsBenchmark
+
+| | |
+| --- | --- |
+| verdict | FAIL: a row is slower, or the pair did not finish (see the log) |
+| base | `32c1fc8d1df8db0134319c362d4008f3c871627f`, the base input '32c1fc8d1df8db0134319c362d4008f3c871627f' |
+| head | `1ac201b82307f945e0a11f3aa372b38add069742` |
+| rounds | at most 5 |
+| runner CPU | AMD EPYC 7763 64-Core Processor |
+| datapath | 45.0 / 90.5 / 90.5 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.01 (control), 512:256 = 1.00 |
+
+Each row's change of the head against the base, + faster and - slower, from each
+side's median over its rounds and from each side's best round. The files of every
+round of both sides are the job's artifact.
+
+```
+ median     best  row
+  -20.1%   -21.4%  [a query, counted] varka (SIMD)  <-- slower
+  -17.5%   -27.6%  [a query, counted] baseline (Janino)  <-- slower
+  -12.3%   -14.7%  [a job over the cached batch] baseline (Janino)  <-- slower
+  -11.4%    -0.6%  [a query, written] baseline (Janino)  <-- the median's alone
+   -6.3%    -6.5%  [a broadcast] varka (SIMD)
+   -5.6%    -4.8%  [a query, written] varka (SIMD)
+   -4.8%    +1.4%  [a planned query] baseline (Janino)
+   -3.6%    +0.6%  [a bare job] varka (SIMD)
+   -2.7%    -2.5%  [a bare job] baseline (Janino)
+   -2.7%    +0.6%  [a planned query] varka (SIMD)
+   -2.2%    -4.0%  [a broadcast] baseline (Janino)
+   +7.1%    -6.7%  [a job over the cached batch] varka (SIMD)
+
+12 rows, 3 slower and 0 faster by 10% or more by both the median and the best, of 5 base and 5 head runs; the widest change either way is 20.1% by median and 27.6% by best
+```

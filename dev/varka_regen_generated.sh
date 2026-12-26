@@ -88,9 +88,9 @@ want sql/varka/types.tsv && {
   envs+=(VARKA_TYPES_REGEN=true); steps+=("catalyst/testOnly *VarkaTypesSuite"); }
 want sql/varka/fuzz/types.tsv && {
   envs+=(VARKA_FUZZ_TYPES_REGEN=true); steps+=("catalyst/testOnly *VarkaFuzzTypesSuite"); }
-want sql/varka/plans/m8/casts_fused.tsv && {
+want sql/varka/plans/m9/casts_fused.tsv && {
   envs+=(VARKA_CASTS_REGEN=true); steps+=("catalyst/testOnly *VarkaCastMatrixSuite"); }
-want sql/varka/plans/m8/casts_suites.tsv && {
+want sql/varka/plans/m9/casts_suites.tsv && {
   envs+=(VARKA_SUITES_REGEN=true)
   steps+=("sql/testOnly *VarkaCastWithAnsiOffSuite *VarkaCastWithAnsiOnSuite *VarkaTryCastSuite"); }
 audit=0; bytes=0
