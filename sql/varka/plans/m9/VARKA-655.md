@@ -1934,6 +1934,10 @@ of the base but none; a section for another cast pair (row 669).
 
 ### 5.3 Part C: the arithmetic and the zone functions
 
+**Sheet refresh (26 December 2026).** As the note of 5.2, but that B0's line 1, for
+`varka-655c`, counts the builder's own branch; part C is stacked on part B's branch, and its size
+is counted against it.
+
 **B0.** Part B's lines 1 to 4 and 8, with `varka-655c` in line 1, and:
 
     ls $B/VarkaTimestampArithmeticBaselineBenchmark.java $B/VarkaTimestampZoneFunctionsBaselineBenchmark.java 2>/dev/null | wc -l   # 0
@@ -3097,6 +3101,11 @@ only about tie it
 `hour(ntz)` as a tie at two lanes; no section of `sql/core/benchmarks` before these timed `minute`
 or `second` over a `TIMESTAMP_NTZ`. A zoned kernel for these fields at 128 bits would start from
 such a twin.
+
+Part C: the arithmetic and the zone functions classes; results pending. Built on
+`varka-655c-arithmetic-zone`, stacked on part B's branch, from the text of 5.3, with the refresh
+note there. The commands that start a JVM, the planted faults among them, are CI's and the
+lead's: nothing was compiled or run on the laptop.
 
 ## 12. Seams with the plans written beside this one
 
