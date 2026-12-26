@@ -2212,15 +2212,20 @@ pass; print the environment; open `/home/max/proj/runtime-master`.
 **Part A** (26 December 2026). Built on `varka-656a-type-named`. The registry's entry is
 `Owed("656")`, `VarkaTypes.isLtz` and `VarkaZonedDeclines` are added, the six sites of 4.3 ask
 the table, `VarkaNodeCompiler.arithmeticArm` holds the identity cast,
-`dev/varka_emit.sh` takes `timestamp`, and `VarkaZonedDeclinesSuite` is new. It was written
-from reading, with no local build: CI compiles it and runs its suites.
+`dev/varka_emit.sh` takes `timestamp`, and `VarkaZonedDeclinesSuite` is new.
 
-Regeneration is owed, and the first Build is expected to report these files stale:
-`sql/varka/types.tsv` and `sql/varka/fuzz/types.tsv` (the `TIMESTAMP` lines), and
-`plans/m9/casts_suites.tsv` (the reasons of the lines whose target is `TIMESTAMP`).
+No sbt build ran. The catalyst Java compiled with `javac` against a sibling worktree's Scala
+classes, and in one JVM over them these passed: `VarkaZonedDeclinesSuite`, `VarkaTypesSuite`,
+`VarkaFuzzTypesSuite`, `VarkaFamilySwitchSuite`, `VarkaFamilyChainSuite` and
+`VarkaCoverageSuite`. Five of the sheet's planted faults were planted (`fallback`, `touches`,
+`toInstant`, `wideReason`, `floatingDecline`) and each failed its test. The two `types.tsv`
+files were written by their suites' own regeneration in that JVM. CI compiles the Scala test
+edits and the sql/core sources.
 
-Not run: the sheet's commands 1, 2, 5 and 10 and its planted faults. Prediction 1 of section 7
-is not scored until `python3 dev/varka_bytes_moved.py` and the regeneration have run.
+Owed: `plans/m9/casts_suites.tsv` (the reasons of the lines whose target is `TIMESTAMP`), which
+only the sql/core cast suites write, so the first Build is expected to report it stale.
+Prediction 1 of section 7 is not scored until that regeneration and
+`python3 dev/varka_bytes_moved.py` have run.
 
 ## 12. Seams with the plans written beside this one
 
