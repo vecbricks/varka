@@ -44,7 +44,8 @@ conflict, or whose Build is not green, and a message that would make GitHub skip
 failed Build passes with --allow-red alone, for a failure known to be another's, and only if the
 run behind it ended in a failure: a run that never started, or runs again, reads as failed too.
 
-The option matrix is no check on GitHub, so it is shown and not enforced: which scope the diff
+The option matrix is shown and not enforced, and the check run `Matrix verdict`
+(dev/varka_merge_check.py --post) refuses nothing here: which scope the diff
 needs, by master's own dev/varka_matrix_scope.py, and the last run for this pull request, here or
 on its fork, with a warning unless that run is green on this very head. GitHub does not say which
 scope a run had, so its number of jobs is shown, and a run with few does not pass for a full one.
@@ -59,6 +60,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from varka_merge_check import CHECK_NAME as MATRIX_CHECK
 
 REPO = "vecbricks/varka"
 TITLE = re.compile(r"(\[VARKA(-[0-9]+)?\])+ \S")
@@ -188,6 +191,10 @@ def refusals(pr, checks, allow_red=False):
         why.append("it has no Build")
     red = False
     for name, c in sorted(last.items()):
+        if name == MATRIX_CHECK:
+            # Not required, and GitHub calls the state unstable while it is not green.
+            red = red or c["status"] != "completed" or c["conclusion"] not in GREEN
+            continue
         if c["status"] != "completed":
             why.append(f"the check {name} is {c['status']}")
         elif c["conclusion"] not in (("success",) if name == "Build" else GREEN):
@@ -497,6 +504,13 @@ def self_test():
                     self.assertEqual(len(found), 1, found)
                     self.assertIn(why, found[0])
             self.assertEqual(refusals(pull(), [check("failure", id=1), check(id=2)]), [])
+
+        def test_the_matrix_verdict_refuses_nothing(self):
+            unstable = pull(mergeable_state="unstable")
+            for verdict in (check("failure"), check(None, "in_progress")):
+                verdict["name"] = MATRIX_CHECK
+                self.assertEqual(refusals(unstable, [check(), verdict]), [])
+                self.assertEqual(len(refusals(pull(), [verdict])), 1)  # no Build
 
         def test_allow_red(self):
             red = pull(mergeable_state="unstable")

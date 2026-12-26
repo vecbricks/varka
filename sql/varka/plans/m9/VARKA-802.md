@@ -525,3 +525,19 @@ Planted on the workflow, each failing one case and then restored:
 Not yet seen: a live run's record through the annotations API, and that a rerun of failed jobs
 keeps the build job's outputs. The sheet estimated about 100 counted lines; the tests took it
 over that.
+
+### 802d, built on `varka-802d-post`
+
+`dev/varka_merge_check.py --post` judges the matrix alone on one pull request or on every open one
+and writes the check run `Matrix verdict`; `--watch` repeats it every five minutes while a verdict
+waits, and `--dry-run` prints it. `.github/workflows/varka-matrix-check.yml` runs it from master.
+`dev/varka_ops/merge-exceptions.tsv` holds `pre-record` and `both-green-keep-both`; a line passes
+only a pull request whose description names it.
+
+Planted, each failing its case and then restored: an error mapped to `neutral`; a completed check
+run patched in place; the Build judged by the check.
+
+Not yet seen, since the workflow starts only once it is on master: that the `workflow_run` events
+start it; that its token creates a check run on a fork's head and reads the fork's runs and
+annotations; a completed check followed by a new one in progress, as GitHub's page shows it; the
+dispatch at the time cap; the requests an hour against the token's limit.

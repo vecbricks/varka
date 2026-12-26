@@ -22,6 +22,9 @@
   dev/varka_merge_check.py NUMBER                      judge a pull request, change nothing
   dev/varka_merge_check.py NUMBER --allow-unstable     accept a Build that ended with failed jobs
   dev/varka_merge_check.py NUMBER --exceptions FILE    another list of exceptions
+  dev/varka_merge_check.py [NUMBER] --post             write the check run `Matrix verdict`
+  dev/varka_merge_check.py [NUMBER] --post --dry-run   print what --post would write
+  dev/varka_merge_check.py [NUMBER] --post --watch 330 and again while a verdict may change
   dev/varka_merge_check.py --selftest                  the rules, on fixtures
 
 It exits 0 for a pass, 1 for a refusal, 3 to wait and 2 for an error, which never passes. It
@@ -30,8 +33,12 @@ pass, or why not. A pass needs a green Build of the head and, unless that scope 
 run of the option matrix whose record covers it, on this head or on an older one that only clean
 merges of master and changes no configuration tests lie between. A line `Matrix-Exception:` of
 the description names a line of master's dev/varka_ops/merge-exceptions.tsv, or the owner's words.
-It reads GitHub with `gh`, writes nothing there, and fetches the commits it lacks into no ref.
-The rules are in sql/varka/plans/m9/VARKA-802.md 3.4.
+It reads GitHub with `gh` and fetches the commits it lacks into no ref. It writes nothing there,
+but with --post, which judges the matrix alone (the Build has its own check) on one pull request
+or on every open one, and writes a check run on each head: success for a pass, failure for a
+refusal, in progress for a wait, and failure titled `unknown:` when GitHub or git could not be
+read. --post exits 0, or 2 if a verdict is unknown or a write failed, or 3 if one still waits.
+The rules are in sql/varka/plans/m9/VARKA-802.md 3.4 and 3.6.
 """
 
 import argparse
@@ -48,7 +55,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 REPO = "vecbricks/varka"
@@ -69,6 +78,13 @@ MAX_HEADS = 100
 # The shortest time limit of a job of the matrix but the verdict's, in minutes.
 SHORTEST_LIMIT = 10
 TIMED_OUT = "exceeded the maximum execution time"
+CHECK_NAME = "Matrix verdict"
+# Tells this file's check run from a job that some workflow names the same.
+EXTERNAL_ID = "varka-matrix-verdict"
+# Seconds between two passes of --watch, and how many passes in a row an unknown verdict is
+# tried for when nothing else waits.
+INTERVAL = 300
+UNKNOWN_PASSES = 3
 
 
 class CheckError(Exception):
@@ -87,32 +103,44 @@ Verdict = collections.namedtuple("Verdict", "code line head need", defaults=("",
 
 
 class GitHub:
-    """The API, read only. A path starts with `repos/`."""
+    """The API. A path starts with `repos/`. A read is tried `tries` times; a write, once."""
 
-    def __init__(self, timeout=120):
-        self.timeout = timeout
+    def __init__(self, timeout=120, tries=1, pause=5):
+        self.timeout, self.tries, self.pause, self.calls = timeout, tries, pause, 0
 
-    def _gh(self, args):
-        try:
-            done = subprocess.run(
-                ["gh", "api", *args],
-                capture_output=True,
-                text=True,
-                timeout=self.timeout,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as e:
-            raise CheckError(f"gh api {args[0]}: {e}") from e
-        if done.returncode != 0:
-            raise CheckError(f"gh api {args[0]}: {done.stderr.strip() or done.stdout.strip()}")
-        return json.loads(done.stdout)
+    def _gh(self, args, stdin=None):
+        tries = self.tries if stdin is None else 1
+        for attempt in range(1, tries + 1):
+            self.calls += 1
+            try:
+                done = subprocess.run(
+                    ["gh", "api", *args],
+                    input=stdin,
+                    capture_output=True,
+                    text=True,
+                    timeout=self.timeout,
+                    check=False,
+                )
+                if done.returncode == 0:
+                    return json.loads(done.stdout)
+                why, cause = done.stderr.strip() or done.stdout.strip(), None
+            except (OSError, subprocess.TimeoutExpired, ValueError) as e:
+                why, cause = str(e), e
+            if attempt < tries:
+                time.sleep(self.pause)
+        raise CheckError(f"gh api {args[0]}: {why}") from cause
 
     def get(self, path):
         return self._gh([path])
 
+    def send(self, method, path, body):
+        """A write. The body goes on standard input: a title may hold a description's words."""
+        return self._gh([path, "--method", method, "--input", "-"], json.dumps(body))
+
     def items(self, path, key=None):
         """Every item of a list over all its pages: of the lists themselves, or of their `key`."""
         pages = self._gh([path, "--paginate", "--slurp"])
+        self.calls += max(len(pages) - 1, 0)
         items = [item for page in pages for item in (page[key] if key else page)]
         # A filtered listing stops at 1000 results and says how many there are.
         if key and pages and pages[0]["total_count"] > len(items):
@@ -507,8 +535,12 @@ def read_registry(repo, master, path=None):
     return parse_registry(git(repo, "show", f"{master}:{EXCEPTIONS}").stdout)
 
 
-def check(api, number, repo, exceptions=None, allow_unstable=False, today=None):
-    """Judge a pull request. It raises CheckError when it cannot."""
+def check(api, number, repo, exceptions=None, allow_unstable=False, today=None, matrix_only=False):
+    """Judge a pull request. It raises CheckError when it cannot. `matrix_only` leaves the Build
+    out: it is neither read nor judged."""
+    # A shallow clone answers merge-base and the walk of first parents wrongly, not with an error.
+    if git(repo, "rev-parse", "--is-shallow-repository").stdout.strip() != "false":
+        raise CheckError(f"{repo} is a shallow clone")
     raw = api.get(f"repos/{REPO}/pulls/{number}")
     at, body = raw["head"], raw["body"] or ""
     fork = (at["repo"] or {}).get("full_name", "")
@@ -517,7 +549,7 @@ def check(api, number, repo, exceptions=None, allow_unstable=False, today=None):
     fetch(repo, number, master, pr.head)
     rule = scope_module(repo, master)
     need = required_scope(repo, master, pr.head, rule)
-    build = build_of(api, pr, pr.head)
+    build = Build("green") if matrix_only else build_of(api, pr, pr.head)
     runs = Runs(api, pr)
     heads = (
         (h, tied_runs(api, pr, h, runs))
@@ -532,6 +564,116 @@ def check(api, number, repo, exceptions=None, allow_unstable=False, today=None):
     return verdict._replace(head=pr.head)
 
 
+# The check run.
+
+
+def clip(text, most):
+    return text if len(text) <= most else text[: most - 3] + "..."
+
+
+def check_run(verdict):
+    """What the check run says of a verdict, without its name and head."""
+    # No @ reaches GitHub: the line may hold words of the description.
+    line = " ".join(verdict.line.split()).replace("@", "")
+    conclusion = {PASS: "success", WAIT: None}.get(verdict.code, "failure")
+    if verdict.code == ERROR:
+        line = f"unknown: {line}"
+    elif verdict.code == WAIT:
+        line = f"waiting: {line}"
+    needs = f"; the diff needs a {verdict.need} matrix" if verdict.need else ""
+    summary = f"Head {verdict.head}{needs}.\n\n{line}"
+    said = {
+        "status": "completed" if conclusion else "in_progress",
+        "external_id": EXTERNAL_ID,
+        "output": {"title": clip(line, 200), "summary": clip(summary, 60000)},
+    }
+    if conclusion:
+        said["conclusion"] = conclusion
+    url = re.search(r"https://[^\s;,]+?(?=:?(?:[\s;,]|$))", line)
+    if url:
+        said["details_url"] = url.group()
+    return said
+
+
+def post_check(api, head, said):
+    """Make the head's check run say `said`; what was done. GitHub keeps a completed check
+    completed, so only one in progress is patched, and any other change is a new check run."""
+    path = f"repos/{REPO}/commits/{head}/check-runs?check_name={CHECK_NAME.replace(' ', '%20')}"
+    listed = api.items(path + "&filter=all&per_page=100", "check_runs")
+    ours = [c for c in listed if c["external_id"] == EXTERNAL_ID]
+    last = max(ours, key=lambda c: c["id"], default=None)
+    if last:
+        if (last["status"], last["conclusion"]) == (said["status"], said.get("conclusion")) and all(
+            last["output"][k] == v for k, v in said["output"].items()
+        ):
+            return "unchanged"
+        if last["status"] != "completed":
+            api.send("PATCH", f"repos/{REPO}/check-runs/{last['id']}", said)
+            return "updated"
+    api.send("POST", f"repos/{REPO}/check-runs", {"name": CHECK_NAME, "head_sha": head, **said})
+    return "created"
+
+
+def post_pass(api, number, repo, exceptions=None, dry_run=False):
+    """Judge `number`, or every open pull request, and write the check runs. The number of
+    verdicts that wait, and of those unknown or not written."""
+    try:
+        if number is None:
+            listed = api.items(f"repos/{REPO}/pulls?state=open&per_page=100")
+        else:
+            listed = [api.get(f"repos/{REPO}/pulls/{number}")]
+        targets = [(number or p["number"], p["head"]["sha"]) for p in listed]
+    except Exception as e:
+        print(f"the pull requests cannot be read: {type(e).__name__}: {e}", flush=True)
+        return 0, 1
+    waiting = unknown = 0
+    for n, head in targets:
+        try:
+            verdict = check(api, n, repo, exceptions, matrix_only=True)
+        except Exception as e:  # An answer that cannot be judged is said so, on the listed head.
+            verdict = Verdict(ERROR, f"{type(e).__name__}: {e}", head)
+        said = check_run(verdict)
+        try:
+            done = "dry run" if dry_run else post_check(api, verdict.head, said)
+        except Exception as e:
+            done = f"NOT WRITTEN: {type(e).__name__}: {e}"
+        waiting += verdict.code == WAIT
+        unknown += verdict.code == ERROR or done.startswith("NOT WRITTEN")
+        state = said.get("conclusion") or said["status"]
+        print(f"#{n} {verdict.head[:11]} {state} ({done}): {said['output']['title']}", flush=True)
+        if dry_run:
+            body = {"name": CHECK_NAME, "head_sha": verdict.head, **said}
+            print(json.dumps(body, indent=1), flush=True)
+    return waiting, unknown
+
+
+def watch(one_pass, minutes, clock=time.monotonic, sleep=time.sleep):
+    """Pass again while a verdict waits or is unknown: 0, ERROR, or WAIT when the time is up."""
+    end = clock() + minutes * 60
+    failures = 0
+    while True:
+        waiting, unknown = one_pass()
+        failures = failures + 1 if unknown else 0
+        if not waiting and (not unknown or failures >= UNKNOWN_PASSES):
+            return ERROR if unknown else PASS
+        if clock() + INTERVAL > end:
+            return WAIT if waiting else ERROR
+        sleep(INTERVAL)
+
+
+def post(api, args):
+    def one_pass():
+        before = getattr(api, "calls", 0)
+        counts = post_pass(api, args.number, args.repo, args.exceptions, args.dry_run)
+        print(f"a pass: {getattr(api, 'calls', 0) - before} API requests", flush=True)
+        return counts
+
+    if args.watch is not None:
+        return watch(one_pass, args.watch)
+    waiting, unknown = one_pass()
+    return ERROR if unknown else WAIT if waiting else PASS
+
+
 def main(argv, api=None):
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -541,9 +683,18 @@ def main(argv, api=None):
     parser.add_argument("--exceptions")
     parser.add_argument("--allow-unstable", action="store_true")
     parser.add_argument("--selftest", action="store_true")
+    parser.add_argument("--post", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--watch", type=int, metavar="MINUTES")
     args = parser.parse_args(argv)
     if args.selftest:
         return self_test()
+    if (args.dry_run or args.watch is not None) and not args.post:
+        parser.error("--dry-run and --watch go with --post")
+    if args.post:
+        if args.allow_unstable:
+            parser.error("--post does not judge the Build")
+        return post(api or GitHub(timeout=60, tries=3), args)
     if args.number is None:
         parser.error("name a pull request")
     try:
@@ -656,6 +807,7 @@ class FakeGitHub:
         self.body, self.asked, self.jobs, self.notes = body, [], {}, {}
         self.matrix = {fork: [], REPO: []}
         self.builds, self.ids = [], itertools.count(1)
+        self.checks, self.sent, self.broken = [], [], ()
         self.build()
 
     def build(self, conclusion="success", status="completed", failed=(), head=None):
@@ -714,8 +866,19 @@ class FakeGitHub:
         times = {"started_at": "2026-12-21T00:00:00Z", "completed_at": ended, "runner_id": 1}
         return {**said, **times, "check_run_url": url}
 
+    def send(self, method, path, body):
+        assert body.get("conclusion") != "neutral", "a required check counts neutral as passed"
+        self.sent.append((method, path, body))
+        if method == "POST":
+            self.checks.append({"id": 9000 + len(self.checks), "conclusion": None, **body})
+        else:
+            self.checks[int(path.rsplit("/", 1)[1]) - 9000].update(body)
+        return {}
+
     def get(self, path):
         self.asked.append(path)
+        if any(part in path for part in self.broken):
+            raise CheckError(f"gh api {path}: HTTP 502")
         if path.endswith("/commits/master"):
             return {"sha": self.scratch.master}
         head = {"sha": self.head, "ref": "work", "repo": {"full_name": self.fork}}
@@ -723,6 +886,12 @@ class FakeGitHub:
 
     def items(self, path, key=None):
         self.asked.append(path)
+        if any(part in path for part in self.broken):
+            raise CheckError(f"gh api {path}: HTTP 502")
+        if path.endswith("/pulls?state=open&per_page=100"):
+            return [{"number": 7, "head": {"sha": self.head}}]
+        if "/check-runs?check_name=Matrix%20verdict&filter=all" in path:
+            return [c for c in self.checks if c["head_sha"] == path.split("/")[-2]]
         repo = path.split("/actions/")[0].split("/check-runs/")[0].partition("repos/")[2]
         if "/annotations" in path:
             return self.notes.get(int(path.split("/")[-2]), [])
@@ -982,6 +1151,164 @@ class Tests(unittest.TestCase):
         ):
             got, out = exits(hub)
             self.assertEqual(got, code, out)
+
+    def posted(self, hub, **options):
+        """One pass of --post over the open pull requests: what it counted, and said."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            counts = post_pass(hub, None, self.dir, **options)
+        return counts, out.getvalue()
+
+    def test_the_check_run_of_each_state(self):
+        for hub, status, conclusion, title in (
+            (self.hub().run(), "completed", "success", "Varka-Matrix: green full run/1000"),
+            (self.hub("plan"), "completed", "success", "Varka-Matrix: none"),
+            (self.hub(), "completed", "failure", "the diff needs a full matrix: saw no covering"),
+            (self.hub().run("failure"), "completed", "failure", "saw red run/1000"),
+            (self.hub().run(record="scope=changed"), "completed", "failure", "scope is changed"),
+            (self.hub().run(status="queued"), "in_progress", None, "waiting: saw running run/"),
+            (self.hub().run("surprise"), "completed", "failure", "unknown: CheckError: run/1000"),
+        ):
+            with self.subTest(title):
+                self.posted(hub)
+                (method, path, body) = hub.sent[0]
+                self.assertEqual((method, path), ("POST", f"repos/{REPO}/check-runs"))
+                said = (body["name"], body["head_sha"], body["status"], body.get("conclusion"))
+                self.assertEqual(said, (CHECK_NAME, hub.head, status, conclusion))
+                self.assertIn(title, body["output"]["title"])
+
+    def test_the_check_judges_the_matrix_alone(self):
+        for conclusion, hub in (("success", self.hub().run()), ("failure", self.hub())):
+            hub.builds.clear()
+            hub.build("failure", failed=["lint"])
+            self.posted(hub)
+            self.assertEqual(hub.sent[0][2]["conclusion"], conclusion)
+            self.assertNotIn("Build", hub.sent[0][2]["output"]["title"])
+            self.assertFalse([p for p in hub.asked if BUILDS in p])
+
+    def test_a_failed_read_is_unknown_not_green_or_missing(self):
+        # Each read the verdict needs, failing alone. The head listed is judged all the same.
+        for part in ("/pulls/7", "/commits/master", MATRIX, "/jobs", "/annotations"):
+            hub = self.hub().run()
+            hub.broken = (part,)
+            counts, _ = self.posted(hub)
+            with self.subTest(part):
+                body = hub.sent[0][2]
+                self.assertEqual(counts, (0, 1))
+                self.assertEqual((body["conclusion"], body["head_sha"]), ("failure", hub.head))
+                title = body["output"]["title"]
+                self.assertTrue(title.startswith("unknown: CheckError: gh api"), title)
+                self.assertNotIn("no covering run", title)
+        # Without the list of pull requests there is no head to say it on.
+        hub.broken, hub.sent = ("state=open",), []
+        counts, out = self.posted(hub)
+        self.assertEqual((counts, hub.sent), ((0, 1), []), out)
+        # A check run that cannot be written counts as unknown, so the watch tries again.
+        hub = self.hub().run()
+        hub.broken = ("check_name=",)
+        counts, out = self.posted(hub)
+        self.assertEqual(counts, (0, 1))
+        self.assertIn("NOT WRITTEN", out)
+
+    def test_a_check_run_is_patched_only_while_in_progress(self):
+        hub = self.hub()
+        other = {"id": 9000, "external_id": "a job of the same name", "head_sha": hub.head}
+        hub.checks.append({**other, "status": "completed", "conclusion": "success"})
+        sent = []
+        for step in (
+            lambda: None,  # no run: a new check run, not the other job's
+            lambda: None,  # the same: nothing is written
+            lambda: hub.run(status="queued"),  # completed to in progress: a new one
+            lambda: hub.matrix[hub.fork].clear() or hub.run(),  # in progress: patched
+            lambda: hub.run("failure", run_started_at=DAY2),  # completed to completed: a new one
+        ):
+            step()
+            hub.sent = []
+            self.posted(hub)
+            sent.append([(m, p.rpartition("/check-runs")[2]) for m, p, _ in hub.sent])
+        self.assertEqual(
+            sent, [[("POST", "")], [], [("POST", "")], [("PATCH", "/9002")], [("POST", "")]]
+        )
+
+    def test_the_line_of_a_check_run(self):
+        line = f"Varka-Matrix: exception owner -- @ann said so; saw red {DAY2} " + "x" * 300
+        said = check_run(Verdict(PASS, line, "a" * 40, "full"))
+        self.assertNotIn("@", json.dumps(said))
+        self.assertEqual(len(said["output"]["title"]), 200)
+        url = "https://github.com/a/b/actions/runs/1"
+        for line in (f"saw running {url}", f"red {url}: its scope is changed", f"{url}; x"):
+            self.assertEqual(check_run(Verdict(REFUSE, line))["details_url"], url)
+
+    def test_post_from_the_command_line(self):
+        def exits(hub, *args):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                return main([*args, "--post", "--repo", self.dir], hub), out.getvalue()
+
+        for code, hub in (
+            (PASS, self.hub()),
+            (WAIT, self.hub().run(status="queued")),
+            (ERROR, self.hub().run("surprise")),
+        ):
+            self.assertEqual(exits(hub)[0], code)
+            self.assertEqual(len(hub.sent), 1)
+        hub = self.hub().run()
+        code, out = exits(hub, "7", "--dry-run")
+        self.assertEqual((code, hub.sent), (PASS, []), out)
+        self.assertIn('"conclusion": "success"', out)
+        self.assertFalse([p for p in hub.asked if "state=open" in p or "check_name" in p])
+        hub = self.hub().run()
+        with contextlib.redirect_stdout(io.StringIO()):
+            main(["7", "--repo", self.dir], hub)
+        self.assertEqual(hub.sent, [])
+
+    def test_watch(self):
+        def watched(passes, minutes=60):
+            now, left = [0], list(passes)
+
+            def sleep(seconds):
+                now[0] += seconds
+
+            code = watch(lambda: left.pop(0), minutes, lambda: now[0], sleep)
+            return code, len(passes) - len(left)
+
+        quiet, waits, unknown = (0, 0), (1, 0), (0, 1)
+        self.assertEqual(watched([quiet]), (PASS, 1))
+        self.assertEqual(watched([waits, waits, quiet]), (PASS, 3))
+        self.assertEqual(watched([unknown, quiet]), (PASS, 2))
+        self.assertEqual(watched([unknown] * 3), (ERROR, 3))
+        self.assertEqual(watched([unknown, unknown, waits, unknown, quiet]), (PASS, 5))
+        self.assertEqual(watched([waits] * 3, minutes=10), (WAIT, 3))
+        self.assertEqual(watched([unknown] * 2, minutes=5), (ERROR, 2))
+
+    def test_a_read_is_tried_again_and_a_write_is_not(self):
+        calls = []
+
+        def gh(args, **options):
+            calls.append((args, options["input"]))
+            code = 0 if len(calls) == 3 else 1
+            return subprocess.CompletedProcess(args, code, '{"a": 1}', "HTTP 502")
+
+        # `gh` is mocked: no test reaches GitHub, and the failures are the point.
+        with unittest.mock.patch("subprocess.run", gh):
+            api = GitHub(tries=3, pause=0)
+            self.assertEqual((api.get("repos/x"), api.calls), ({"a": 1}, 3))
+            calls.clear()
+            with self.assertRaisesRegex(CheckError, "HTTP 502"):
+                api.send("POST", "repos/x", {"title": "$(no shell)"})
+        args = ["gh", "api", "repos/x", "--method", "POST", "--input", "-"]
+        self.assertEqual(calls, [(args, '{"title": "$(no shell)"}')])
+
+    def test_a_shallow_clone_is_an_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            git(d, "clone", "-q", "--depth", "1", Path(self.dir).as_uri(), "shallow")
+            with self.assertRaisesRegex(CheckError, "shallow"):
+                check(self.hub(), 7, str(Path(d, "shallow")))
+
+    def test_the_shipped_list_of_exceptions(self):
+        root = Path(__file__).resolve().parent.parent
+        ids = [g.id for g in parse_registry((root / EXCEPTIONS).read_text(encoding="utf-8"))]
+        self.assertIn("pre-record", ids)
 
 
 def self_test():
