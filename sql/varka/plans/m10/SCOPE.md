@@ -5220,6 +5220,10 @@ checker proved four emitted `int` kernels at 16 lanes under both Z3 and cvc5, an
 some goals under only one of them. It derived each loop's fact about declining from the code after
 the loop. It is evidence on the risk above, for one width and lane type, without `convertShape`.
 
+*26 December 2026, the owner's word:* the proofs start in milestone 9, as part 4 of row 684
+(`m9/VARKA-684-PARTS.md`): tested rules for the Vector API, `long` lanes and three widths, then the
+zone kernels. The division through `convertShape` and the two replanted bugs stay here.
+
 ### Item 91. Bit-sliced columns in the Arrow cache, for filters, measured against Varka's own scan
 
 *Added on 11 October 2026 from the owner's reading of Mathiyazhagan, "Direct-Operable SIMD
