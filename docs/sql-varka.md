@@ -311,7 +311,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `DateType` (`date`) | INT | 67 | 51 | 2 | semantics 14 | 0 | 111 |
 | `TimestampNTZType` (`ntz`) | LONG | 64 | 47 | 5 | plumbing 3, semantics 9 | 0 | 82 |
 | `TimeType` (`time`) | LONG | 53 | 38 | 3 | semantics 12 | 0 | 49 |
-| `YearMonthIntervalType` (`ym`) | INT | 55 | 46 | 2 | semantics 7 | 0 | 51 |
+| `YearMonthIntervalType` (`ym`) | INT | 55 | 45 | 3 | semantics 7 | 0 | 51 |
 | `DayTimeIntervalType` (`dt`) | LONG | 57 | 49 | 2 | semantics 6 | 0 | 50 |
 | `TimestampType` (`ltz`) | plain | 76 | 0 | 0 | plumbing 24, semantics 52 | 0 | 0 |
 
@@ -325,7 +325,7 @@ One row per section of Spark's function registry, and per family of the operator
 | predicate | 16 | 5 | 16 | 1 | bool, dec, ltz | 329, 331, 333, 334, 336, 338, 341, 347, 348, 359, 497, 656 |
 | math | 62 | 42 | 54 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt, ltz | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 360, 361, 362, 363, 577, 656 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
-| datetime | 56 | 11 | 38 | 3 | byte, short, int, bigint, float, double, dec, date, ntz, time, ltz | 103, 329, 339, 340, 343, 351, 657, 664, 667, 668, 670, 672 |
+| datetime | 56 | 11 | 38 | 4 | byte, short, int, bigint, float, double, dec, date, ntz, time, ym, ltz | 103, 329, 339, 340, 343, 351, 657, 664, 667, 668, 670, 672 |
 | hash | 2 | 0 | 2 | 2 | dec, ltz | 337, 359, 368, 667 |
 | conversion | 12 | 0 | 10 | 10 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz | 28, 332, 338, 340, 343, 350, 364, 365, 366, 368, 669 |
 | misc | 2 | 2 | 2 | 0 |  |  |

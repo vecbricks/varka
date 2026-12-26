@@ -47,7 +47,10 @@ compiling at rising `maxChainDepth`, on a laptop (see 9 for the build used):
 
 The second form is the one built. The higher figure of each pair is for an origin with a time of
 day. So a width of one month fuses at the default cap, and a wider width, whose division of the
-month difference adds three levels, does not.
+month difference adds three levels, does not. An origin with a time of day stands at exactly 16.
+
+This corrects the plan's first commit, which said that no reshaping with today's nodes reaches 16:
+it had measured the sequential form only.
 
 ## 3. The design
 
@@ -109,6 +112,10 @@ it stands 18 or 19 levels high against a cap of 16. Three ways on, not chosen he
 for this shape, which needs a reading of mixed-lane chains; an IR node for the month index, one
 level high; or `TruncDate` for widths of 3 and 12 months from an origin whose date starts such a
 period, whose depth was not measured.
+
+Unmeasured: an origin with a time of day divides by a day twice on the long lane, the pattern
+row 790 measured at 0.60x of the row path on two-lane hosts for the day-time bucket. No two-lane
+refusal is added for it; the benchmark of 6 should also run with `-XX:MaxVectorSize=16`.
 
 ## 8. Sequencing
 

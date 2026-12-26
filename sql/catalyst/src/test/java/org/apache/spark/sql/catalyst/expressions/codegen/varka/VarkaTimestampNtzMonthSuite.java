@@ -67,8 +67,8 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  * <p>{@code time_bucket} by a year-month width (VARKA-664) is built from the same
  * {@code AddMonths}: it is held, in scalar form and emitted, to Spark's
  * {@code timeBucketYMInterval} at origins on month ends and ordinary days, over the ends of the
- * buckets, of the guards and of the long, and a seeded draw. A width past one month is emitted
- * under a raised chain cap, and declines at the default one.
+ * buckets, of the guards and of the long, a seeded draw, and the walk of the guard's days. A
+ * width past one month is emitted under a raised chain cap, and declines at the default one.
  *
  * <p>In its own JVM: the kernels hold both lanes, whose int species is the long species' width.
  */
@@ -327,7 +327,9 @@ public final class VarkaTimestampNtzMonthSuite {
     long compared = 0;
     for (int n : WIDTHS) {
       for (long o : BUCKET_ORIGINS) {
-        for (long t : bucketValues(n, o, 2000)) {
+        long[] values = LongStream.concat(LongStream.of(bucketValues(n, o, 2000)),
+            LongStream.of(walk(2003))).toArray();
+        for (long t : values) {
           OptionalLong ours = bucketStart(n, t, o);
           if (ours.isPresent()) {
             assertEquals(sparkBucket(n, t, o), ours.getAsLong(),
@@ -385,7 +387,8 @@ public final class VarkaTimestampNtzMonthSuite {
             return sql;
           }
         };
-        long[] values = bucketValues(n, o, 100);
+        long[] values = LongStream.concat(LongStream.of(bucketValues(n, o, 100)),
+            LongStream.of(walk(20011))).toArray();
         long[] served = LongStream.of(values)
             .filter(t -> bucketStart(n, t, o).isPresent()).toArray();
         assertTrue(served.length >= 2, sql + " serves no pair");
