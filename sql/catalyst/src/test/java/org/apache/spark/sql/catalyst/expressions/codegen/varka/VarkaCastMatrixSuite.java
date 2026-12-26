@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -53,7 +54,7 @@ import org.apache.spark.sql.types.DecimalType;
  * by {@code dev/varka_census.py}) held to Spark's own legality rules (VARKA-328). The script
  * transcribes {@code Cast.canCast} and {@code Cast.canAnsiCast} by hand into its {@code legal()},
  * so a wrong transcription would stay consistent with itself; this suite asks {@code Cast} about
- * every ordered pair of the census's thirteen types instead, under each of the three modes, and
+ * every ordered pair of the census's types instead, under each of the three modes, and
  * requires the file's columns to agree and a pair the file leaves out to be illegal in all three.
  *
  * <p>It also asks Varka's compiler which casts it fuses (VARKA-486): every legal cast between two
@@ -168,7 +169,7 @@ public final class VarkaCastMatrixSuite {
     for (String key : file.keySet()) {
       String[] p = key.split(">");
       if (!TYPES.containsKey(p[0]) || !TYPES.containsKey(p[1])) {
-        wrong.add(key + ": casts.tsv names a type outside the census's thirteen");
+        wrong.add(key + ": casts.tsv names a type outside the census's types");
       }
     }
     return wrong;
@@ -197,6 +198,27 @@ public final class VarkaCastMatrixSuite {
     List<String> wrong = legalityErrors(file);
     assertFalse(wrong.isEmpty(), "a flipped answer for " + first.getKey() + " passed");
     assertTrue(wrong.stream().allMatch(w -> w.startsWith(first.getKey() + " (")), wrong.toString());
+  }
+
+  @Test
+  @DisplayName("TIMESTAMP's pairs are the 23 Cast allows, 21 of them under ANSI and TRY")
+  void timestampPairs() throws IOException {
+    Map<String, Legality> file = committed();
+    long pairs = 0;
+    long ansi = 0;
+    for (var e : file.entrySet()) {
+      if (List.of(e.getKey().split(">")).contains("ltz")) {
+        pairs++;
+        ansi += e.getValue().ansi() ? 1 : 0;
+      }
+    }
+    assertEquals(23, pairs);
+    assertEquals(21, ansi);
+    assertEquals(new Legality(true, false, false), file.get("bool>ltz"));
+    assertEquals(new Legality(true, false, false), file.get("ltz>bool"));
+    assertEquals(new Legality(true, true, true), file.get("ltz>ltz"));
+    assertNull(file.get("ltz>ym"));
+    assertNull(file.get("dt>ltz"));
   }
 
   // -------------------------------------------------------------------------------------------
