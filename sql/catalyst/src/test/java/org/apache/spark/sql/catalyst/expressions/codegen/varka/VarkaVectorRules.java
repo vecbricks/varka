@@ -68,7 +68,8 @@ import org.apache.spark.sql.varka.vector.VarkaVectorSupport;
  * {@link Shape#maskBytes} bytes from the group's first. A call that writes gives the new content.
  *
  * <p>{@code prepareOutputValidity} is a rule for one row, at any index: its two bitmap arrays are
- * that row's bit in each bitmap, and the row's index is one operand more, at the end.
+ * that row's bit in each bitmap. Five operands more follow the call's own: the row's index, and
+ * the address and then the size in bytes of each output's bitmap and of each column's.
  */
 final class VarkaVectorRules {
 
@@ -201,16 +202,19 @@ final class VarkaVectorRules {
     r.put("VarkaVectorSupport.partialValidityBitsAt(MemorySegment, long, int)",
         new Rule((s, a) -> List.of(and(
             lshr(word(a.get(0)), and(a.get(2).get(0), of(64, 7))), lowBits(a.get(3)))),
-            (s, a) -> partialInside(s, a.get(1), a.get(2), a.get(3))));
+            (s, a) -> partialInside(a.get(1), a.get(2), a.get(3)),
+            (s, a) -> partialGroup(s, a.get(2), a.get(3))));
     r.put("VarkaVectorSupport.orPartialValidityBitsAt(MemorySegment, long, long, int)",
         new Rule((s, a) -> bytes(or(word(a.get(0)),
             shl(and(a.get(3).get(0), lowBits(a.get(4))), and(a.get(2).get(0), of(64, 7)))),
             s.maskBytes()),
-            (s, a) -> partialInside(s, a.get(1), a.get(2), a.get(4))));
+            (s, a) -> partialInside(a.get(1), a.get(2), a.get(4)),
+            (s, a) -> partialGroup(s, a.get(2), a.get(4))));
 
     // The whole batch, seen from one row.
     r.put("VarkaVectorSupport.prepareOutputValidity(long[], long[], int[], String, int)",
-        new Rule((s, a) -> prepared(a), (s, a) -> preparable(a)));
+        new Rule((s, a) -> prepared(a), (s, a) -> List.of(countsInRange(a)),
+            (s, a) -> preparable(a)));
     r.put("VarkaVectorSupport.everyOutputReadsAnAllNullColumn(int[], String, int)",
         new Rule((s, a) -> List.of(all(counted(a.get(1), 0).stream()
             .map(columns -> any(columns.stream()
@@ -264,15 +268,29 @@ final class VarkaVectorRules {
     return sub(shl(of(64, 1), rows.get(0)), of(64, 1));
   }
 
-  /** The partial group has 1 to the species' rows, in the bytes given, inside the bitmap. */
-  private static List<VarkaTerm> partialInside(Shape s, List<VarkaTerm> size,
-      List<VarkaTerm> first, List<VarkaTerm> count) {
-    VarkaTerm row = first.get(0);
+  /** The bit after a partial group's last, counted from the first bit of the group's bytes. */
+  private static VarkaTerm end(List<VarkaTerm> first, List<VarkaTerm> count) {
+    return add(and(first.get(0), of(64, 7)), signExtend(count.get(0), 64));
+  }
+
+  /** The bytes a partial group's rows are in lie inside the bitmap. */
+  private static List<VarkaTerm> partialInside(List<VarkaTerm> size, List<VarkaTerm> first,
+      List<VarkaTerm> count) {
+    return List.of(le(add(lshr(first.get(0), of(64, 3)),
+        bytesOf(end(first, count))), size.get(0)));
+  }
+
+  /** The partial group has 1 to the species' rows, in the bytes the rule is given. */
+  private static List<VarkaTerm> partialGroup(Shape s, List<VarkaTerm> first,
+      List<VarkaTerm> count) {
     VarkaTerm rows = signExtend(count.get(0), 64);
-    VarkaTerm end = add(and(row, of(64, 7)), rows);
-    return List.of(le(of(64, 0), row), le(of(64, 1), rows), le(rows, of(64, s.lanes())),
-        le(end, of(64, 8L * s.maskBytes())),
-        le(add(lshr(row, of(64, 3)), lshr(add(end, of(64, 7)), of(64, 3))), size.get(0)));
+    return List.of(le(of(64, 0), first.get(0)), le(of(64, 1), rows),
+        le(rows, of(64, s.lanes())), le(end(first, count), of(64, 8L * s.maskBytes())));
+  }
+
+  /** The bytes that hold {@code bits} bits, a term of 64 that is not negative. */
+  private static VarkaTerm bytesOf(VarkaTerm bits) {
+    return lshr(add(bits, of(64, 7)), of(64, 3));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -338,23 +356,69 @@ final class VarkaVectorRules {
         case VarkaVectorSupport.PLAN_OR -> any(valid);
         default -> all(valid);
       };
-      int unit = step.kind() == VarkaVectorSupport.PLAN_ZERO_WORDS ? 64 : 8;
-      VarkaTerm written = and(add(rows, of(64, unit - 1)), of(64, -unit));
-      out.add(ite(lt(row, written), all(lt(row, rows), bit), a.get(0).get(out.size())));
+      out.add(ite(lt(row, written(step, rows)), all(lt(row, rows), bit),
+          a.get(0).get(out.size())));
     }
     return out;
   }
 
-  /** The helper computes {@code n + 7} as an int, and refuses a null count outside 0 to n. */
+  /** The bits a step writes, a multiple of 8 or of 64. */
+  private static VarkaTerm written(Step step, VarkaTerm rows) {
+    int unit = step.kind() == VarkaVectorSupport.PLAN_ZERO_WORDS ? 64 : 8;
+    return and(add(rows, of(64, unit - 1)), of(64, -unit));
+  }
+
+  /** The columns a plan reads. */
+  private static List<Integer> read(List<Step> steps) {
+    return steps.stream().flatMap(step -> step.columns().stream()).distinct().toList();
+  }
+
+  /** The helper refuses a null count outside 0 to n. */
+  private static VarkaTerm countsInRange(List<List<VarkaTerm>> a) {
+    VarkaTerm n = a.get(4).get(0);
+    return all(read(steps(a.get(3))).stream()
+        .map(c -> all(le(of(32, 0), a.get(2).get(c)), le(a.get(2).get(c), n))).toList());
+  }
+
+  /**
+   * What the helper trusts its caller for. It works on addresses, so nothing stops it at the end
+   * of a bitmap, and it writes one output before it reads the columns of the next.
+   */
   private static List<VarkaTerm> preparable(List<List<VarkaTerm>> a) {
     VarkaTerm n = a.get(4).get(0);
-    var out = new ArrayList<VarkaTerm>();
-    out.add(all(le(of(32, 0), n), le(n, of(32, Integer.MAX_VALUE - 7))));
-    for (Step step : steps(a.get(3))) {
-      for (int c : step.columns()) {
-        out.add(all(le(of(32, 0), a.get(2).get(c)), le(a.get(2).get(c), n)));
-      }
+    VarkaTerm rows = signExtend(n, 64);
+    List<Step> steps = steps(a.get(3));
+    var outputs = new ArrayList<Bytes>();
+    var fits = new ArrayList<VarkaTerm>();
+    for (Step step : steps) {
+      int o = outputs.size();
+      outputs.add(new Bytes(a.get(6).get(o), lshr(written(step, rows), of(64, 3))));
+      fits.add(le(outputs.get(o).size(), a.get(7).get(o)));
     }
-    return out;
+    var readable = new ArrayList<VarkaTerm>();
+    var kept = new ArrayList<VarkaTerm>();
+    for (int c : read(steps)) {
+      // A column with no null, or nothing else, needs no bitmap.
+      VarkaTerm nulls = a.get(2).get(c);
+      VarkaTerm unread = any(eq(nulls, of(32, 0)), eq(nulls, n));
+      var column = new Bytes(a.get(8).get(c), bytesOf(rows));
+      readable.add(any(unread, le(column.size(), a.get(9).get(c))));
+      outputs.forEach(o -> kept.add(any(unread, o.apart(column))));
+    }
+    var apart = new ArrayList<VarkaTerm>();
+    for (int o = 0; o < outputs.size(); o++) {
+      outputs.subList(0, o).stream().map(outputs.get(o)::apart).forEach(apart::add);
+    }
+    // It computes n + 7 as an int.
+    return List.of(le(of(32, 0), n), le(n, of(32, Integer.MAX_VALUE - 7)), all(fits),
+        all(readable), all(kept), all(apart));
+  }
+
+  /** Bytes in memory, by their address and their number, which is not negative. */
+  private record Bytes(VarkaTerm at, VarkaTerm size) {
+    /** Whether the two share no byte; the distance wraps as an address does. */
+    VarkaTerm apart(Bytes other) {
+      return any(le(size, sub(other.at, at)), le(other.size, sub(at, other.at)));
+    }
   }
 }
