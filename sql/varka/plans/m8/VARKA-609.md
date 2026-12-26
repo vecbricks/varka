@@ -206,7 +206,7 @@ another worktree's classes, then `VarkaGuardEdgeSuite` (also under `-XX:UseAVX=2
 `VarkaEmitterChronoSuite`, `VarkaEmitterArithmeticSuite`, `VarkaIrFuzzSuite` and
 `VarkaCoverageSuite`, whose only failures are the stale generated files below. With the
 condition's chain put back to empty, five of the new guard cases fail. Section 6.1's predictions
-are not scored yet.
+are scored below.
 
 The design held. `assignArmChain` enters the condition with `pushed`; both later passes are as
 section 3.1 says. The emitter needed no change: a one-chain guard inside a condition that
@@ -227,30 +227,27 @@ What this plan did not list:
   It is qualified now, so those two entries go as well, eighteen in all.
 * The three `DECIMAL guarded split sum` rows were declined in the untaken `CASE` arm under a
   reason that named the chain depth. At four long lanes and more the shape compiles, and what
-  declined the batch was its `10^32 - 1` rescale guard, read by a condition. It is qualified
+  declined the batch was its `10^32 - 1` rescale guard (`rescaleGuard` in `splitSum`), which the
+  condition `w` of the two `IfElse`s that pick the rounded words reads. It is qualified
   now, so those three entries go, twenty-one in all. A query over the two decimal columns, with
   the sum, the difference and `try_add` in the `THEN` and the `ELSE` arm, both ANSI modes, and
   rows that break the guard or overflow inside and outside the arm, answered as Spark on each of
-  108 runs. The false-`AND` entries stay, with the guard as their reason. At two long lanes these
-  three rows still decline at compile, in the `CASE` arm too, so the platform bins `isa=w128`
-  and `isa=arm` are expected to need a skip line each.
-* A column bound (section 3.2's stored-value guard) in a condition under an arm has one chain, so
-  it is now the per-group compares under the arm's mask and not the loop's min and max, as in an
-  arm's value. A later `WHEN` of a `CASE` over a calendar field is such a condition.
-* A long-lane kernel with per-lane math calls declines the scalar strip where a guard in a
-  condition is under an arm whose own condition holds a call of the guard's stage or above
-  (`stripConditionsAvailable`); the lane form answers it.
-
-`VarkaGuardEdgeSuite`'s cases run at the JVM's own width for each lane type, not at 4 and 16
-int lanes as section 5 says: the shared test JVM keeps one species per lane type
-(`VarkaSpeciesGuard`), and the matrix's `lanesOverride` configurations run the other widths.
+  108 runs. The false-`AND` entries stay, with the guard as their reason: without them the
+  harness reports each as 0 answered, 1 declined, 0 residual. At two long lanes the three rows
+  decline at compile, in the `CASE` arm too, so the platform bins `isa=w128` and `isa=arm`, and
+  the configurations that decline the arm, are expected to need skip lines.
 
 The price tables moved (`VarkaEmitCostTable`) and with them `emit_cost_audit.json`. The prices
-are fitted on the classes of the fuzz shapes, and the shapes with a guard in a condition under
-an arm now emit a few more mask operations, so the least-squares fit moves. Only the fitted
-prices moved, by hundredths to tenths of a byte or call site, and the audit's percentages by 0.1
+are fitted on the classes of the fuzz shapes, and a shape with a guard in a condition under an
+arm now ANDs the arm's mask into its collect, so the least-squares fit moves. In the table's
+102 changed rows only the masked loop's and masked epilogue's bytes moved; no dense value and no
+call-site value did. `VarkaEmitCostRegister` did not move. The audit's percentages moved by 0.1
 or less, but for one count, `under-predicted past the margin` under 500 bytes, 1076 to 1082.
-`VarkaEmitCostRegister` did not move. `emitted_bytes.json` moved in the new coverage row,
-`pmod(x, x2)`, whose floating remainder is guarded and sits in a condition under the zero
-divisor's arm, and in fuzz blocks: per width, 5 of `fuzz`, 21 of `fuzz_long`, 16 of
-`fuzz_mixed` and 1 of `fuzz_byte`. `VARKA-199.md` 9.2 quotes the audit as it reads now.
+`VARKA-199.md` 9.2 quotes the audit as it reads now.
+
+`emitted_bytes.json` moved in the new coverage row, in `pmod(x, x2)` (its floating remainder is
+guarded and sits in a condition under the zero divisor's arm), and in fuzz blocks: per width, 5
+of `fuzz`, 21 of `fuzz_long`, 16 of `fuzz_mixed` and 1 of `fuzz_byte`. The fuzz blocks' shapes
+were not opened; every reader of a node's chains acts on guarded nodes only, by reading.
+Prediction 6.1-2 holds for the coverage rows and the minority of blocks, but did not name
+`fuzz_byte`. Predictions 6.1-1 and 6.1-3 are not scored.
