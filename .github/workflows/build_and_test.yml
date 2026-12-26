@@ -1290,9 +1290,14 @@ jobs:
     # A row filed after its plan says why it is in the milestone (VARKA-805), against the base the
     # checkout found: what the base already holds only warns, so a run of master fails nothing.
     # Here because this job runs on every change and reads the whole history.
+    # The same command dates the accepted failures. A past date fails a branch unless Varka's
+    # master has a later one for that line, so master's tip is fetched.
     - name: A new row of the milestone says why it is there
       if: ${{ !cancelled() && github.repository != 'apache/spark' }}
-      run: python3 dev/varka_plan_lint.py --dated
+      run: |
+        git fetch -q "${VARKA_UPSTREAM_URL:-https://github.com/vecbricks/varka.git}" \
+          +master:refs/varka/master
+        python3 dev/varka_plan_lint.py --dated --master refs/varka/master
     - name: Workflow linter
       if: fromJson(needs.precondition.outputs.required).lint-workflows != 'false'
       env:

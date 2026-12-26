@@ -21,6 +21,11 @@ branches appending skips do not conflict (GitHub's own merge check may not use
 it). Union also keeps a line one side removed or edited next to the other's
 append, so after such a merge run `dev/varka_lint.py sql/varka/matrix/skips.tsv`,
 which reads every line and flags a test named twice.
+Every skip is dated: `dev/varka_ops/accepted.tsv` holds one line for each
+configuration and row its reasons name (`lead` where none is open), with the most
+entries it may have and the day it ends. `dev/varka_plan_lint.py --dated` fails a
+skip with no line or over its count, and every pull request once a date has passed
+(the header of that file says how a date is renewed).
 A Varka pull request's Build runs
 the suites at the defaults only: its option configurations are checked by the
 `varka-option-matrix` workflow, dispatched on its branch on the fork or with `pr` and `sha`
