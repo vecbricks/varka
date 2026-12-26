@@ -759,6 +759,9 @@ class Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.env = dict(os.environ)
+        # A hook's GIT_DIR or GIT_INDEX_FILE would send the fixture's commits to this repository.
+        for key in [k for k in os.environ if k.startswith("GIT_")]:
+            del os.environ[key]
         os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
         cls.dir = tempfile.mkdtemp()
         cls.scratch = Scratch(cls.dir)
@@ -809,7 +812,7 @@ class Tests(unittest.TestCase):
             ("neutral", self.hub().run("neutral")),
             ("cancelled", self.hub().run("cancelled")),
             ("record is of", self.hub().run(record="head=" + "f" * 40)),
-            ("no covering run", self.hub().run(head="e" * 40)),
+            ("no covering run", self.hub().run(head="e" * 40, record="head=" + head)),
             ("no covering run", titled(f"#7 at {head[:12]}")),
             ("no covering run", titled(f"#77 at {head}")),
         ):
