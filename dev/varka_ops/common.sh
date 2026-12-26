@@ -107,3 +107,6 @@ ops_running() {
   local s=${1//./\\.}
   ps -eo args= | grep -cE "^([^ ]*/)?bash ([^ ]*/)?$s( |$)"
 }
+
+# has_text <file>: a file with more in it than blanks.
+has_text() { [ -f "$1" ] && grep -q '[^[:space:]]' "$1"; }

@@ -55,10 +55,11 @@ self_test() {
   mark() { "$here/mark-reviewed.sh" "$w" high "$@"; }
   covers() { "$here/review-covers.sh" "$w"; }
 
-  : > empty; echo "no findings" > findings
+  : > empty; echo " " > blank; echo "no findings" > findings
   expect "no stamp" 1 "no high review recorded" covers
   expect "mark without a file" 2 "usage:" mark
   expect "mark with an empty file" 2 "missing or empty" mark "$tmp/empty"
+  expect "mark with a blank file" 2 "missing or empty" mark "$tmp/blank"
   expect "mark with an absent file" 2 "missing or empty" mark "$tmp/absent"
   expect "a refused mark writes no stamp" 1 "no high review recorded" covers
   echo "$sha high 2026-01-01_00:00 " > "$s"
@@ -77,6 +78,11 @@ self_test() {
   expect "the copy keeps the findings" 0 "no findings" cat "$copy"
   rm -f "$copy"
   expect "a mark whose copy is deleted" 1 "has no findings file" covers
+
+  # A commit after the review: the answer is a new review, whatever the stamp's file is.
+  git -C "$w" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false \
+    -c core.hooksPath=/dev/null commit -q --allow-empty -m two || exit 2
+  expect "a commit after a stamp with no file" 1 "need a new review" covers
 
   # Undone later: CI stops running these cases, or a push script stops asking.
   grep -v '^ *#' "$root/.github/workflows/build_and_test.yml" \
@@ -100,10 +106,15 @@ n=$(basename "$w"); s=$OPS/stamps/review-$n
   "then $OPS_DIR/mark-reviewed.sh $n high <findings-file>)"; exit 1; }
 # The last variable takes the rest of the line, so a summary of several words is one "file".
 read -r r _ _ f < "$s"
-[ -f "$f" ] && [ -s "$f" ] || { echo "review-covers: the stamp for $n has no findings file;" \
-  "run mark-reviewed.sh $n high <file>"; exit 1; }
+# The last check, of a stamp that covers HEAD: its hint is to mark HEAD again, which would pass
+# over a commit made after the review.
+covered() {
+  has_text "$f" && exit 0
+  echo "review-covers: the stamp for $n has no findings file; run mark-reviewed.sh $n high <file>"
+  exit 1
+}
 h=$(git -C "$w" rev-parse HEAD)
-[ "$r" = "$h" ] && exit 0
+[ "$r" = "$h" ] && covered
 git -C "$w" merge-base --is-ancestor "$r" "$h" \
   || { echo "review-covers: the reviewed ${r:0:11} is not an ancestor of HEAD ${h:0:11}"; exit 1; }
 other=$(git -C "$w" log --first-parent --no-merges --format='%h %s' "$r..$h" \
@@ -118,4 +129,4 @@ for m in $(git -C "$w" rev-list --first-parent --merges "$r..$h"); do
   echo "review-covers: the merge ${m:0:11} needs a new review, its code is not git's own merge:"
   echo "${files:-git merge-tree failed}" | head -5; exit 1
 done
-exit 0
+covered

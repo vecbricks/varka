@@ -30,7 +30,7 @@ case $lvl in
   high|xhigh|max) ;;
   *) echo "mark-reviewed: level must be high, xhigh or max"; exit 2;;
 esac
-[ -f "$f" ] && [ -s "$f" ] || { echo "mark-reviewed: the findings file $f is missing or empty"
+has_text "$f" || { echo "mark-reviewed: the findings file $f is missing or empty"
   exit 2; }
 n=$(basename "$w"); sha=$(git -C "$w" rev-parse HEAD) || exit 2
 # An absolute path, since review-covers.sh runs from other directories.
