@@ -27,6 +27,7 @@ import java.time.zone.ZoneRules;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 import javax.annotation.Nullable;
 
 /**
@@ -42,8 +43,8 @@ import javax.annotation.Nullable;
  *
  * <p>An entry holds the running JVM's rules and is compared with them when it is built. One that
  * differs is not {@link #served()}, and only {@code served}, {@link #check()} and {@link #fixed()}
- * may be asked of it. An entry never changes, so threads share it freely. The layout is that of
- * {@code ZoneData} in the library {@code vechrono} (VARKA-678).
+ * may be asked of it. An entry's answers never change, so threads share it freely. The layout is
+ * that of {@code ZoneData} in the library {@code vechrono} (VARKA-678).
  */
 public final class VarkaChronoZoneChanges {
 
@@ -103,6 +104,12 @@ public final class VarkaChronoZoneChanges {
 
   private final Check check;
 
+  private final long wholeMinutesFrom;
+  private final long wholeHoursFrom;
+
+  /** What {@link #memo} keeps; null until it is first asked. */
+  private volatile @Nullable long[] memo;
+
   /** An entry over arrays that no one else holds. */
   private VarkaChronoZoneChanges(
       boolean fixed, long[] at, int[] offsetSeconds, int block, long blockEnd, Check check) {
@@ -112,6 +119,8 @@ public final class VarkaChronoZoneChanges {
     this.block = block;
     this.blockEnd = blockEnd;
     this.check = check;
+    this.wholeMinutesFrom = wholeFrom(60, at, offsetSeconds, block);
+    this.wholeHoursFrom = wholeFrom(3600, at, offsetSeconds, block);
   }
 
   /**
@@ -163,7 +172,7 @@ public final class VarkaChronoZoneChanges {
     return at.length;
   }
 
-  /** The size of the entry's arrays in bytes. */
+  /** The size of the entry's arrays in bytes, without what {@link #memo} keeps. */
   public long bytes() {
     return (long) at.length * Long.BYTES + (long) offsetSeconds.length * Integer.BYTES;
   }
@@ -381,6 +390,84 @@ public final class VarkaChronoZoneChanges {
       args[next++] = delta * MICROS;
       before = after;
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // What a kernel is chosen and a table packed by
+
+  /**
+   * The instant from which every offset is a whole number of minutes, so that the second of a
+   * minute is the same in UTC: {@code Long.MIN_VALUE} if every offset is, {@code Long.MAX_VALUE}
+   * if there is no such instant.
+   */
+  public long wholeMinutesFrom() {
+    return wholeMinutesFrom;
+  }
+
+  /** As {@link #wholeMinutesFrom}, for hours: the minute of an hour is the same in UTC. */
+  public long wholeHoursFrom() {
+    return wholeHoursFrom;
+  }
+
+  /** The instant of the change that ends the last offset that is no multiple of {@code grain}. */
+  private static long wholeFrom(int grain, long[] at, int[] offsetSeconds, int block) {
+    int whole = offsetSeconds.length;
+    while (whole > 0 && offsetSeconds[whole - 1] % grain == 0) {
+      whole--;
+    }
+    if (whole == 0) {
+      return Long.MIN_VALUE;
+    }
+    // An odd offset inside the cycle comes back in every later one.
+    return whole > at.length - block ? Long.MAX_VALUE : at[whole - 1];
+  }
+
+  /** The number of changes before {@code instant}. */
+  private long rankBefore(long instant) {
+    return instant == Long.MIN_VALUE ? 0 : rank(instant - 1);
+  }
+
+  /** The number of changes from {@code from} to before {@code until}. */
+  private int countIn(long from, long until) {
+    return Math.toIntExact(Math.max(0, rankBefore(until) - rankBefore(from)));
+  }
+
+  /** The instants of the changes from {@code from} to before {@code until}, in a new array. */
+  public long[] changesAt(long from, long until) {
+    long first = rankBefore(from);
+    var changes = new long[countIn(from, until)];
+    Arrays.setAll(changes, i -> atOf(first + i));
+    return changes;
+  }
+
+  /**
+   * The offset before the first change of {@link #changesAt}, then the one after each, in seconds
+   * and in a new array.
+   */
+  public int[] changeOffsets(long from, long until) {
+    long first = rankBefore(from);
+    var offsets = new int[countIn(from, until) + 1];
+    Arrays.setAll(offsets, i -> secondsOf(first + i));
+    return offsets;
+  }
+
+  /**
+   * An array that the entry keeps for its caller, such as a table packed from its changes. The
+   * first call makes it by {@code build}, which must not return null, and other threads wait for
+   * it; every later call returns the same array, whatever its {@code build}. No one may write it.
+   */
+  public long[] memo(Function<VarkaChronoZoneChanges, long[]> build) {
+    long[] kept = memo;
+    if (kept == null) {
+      synchronized (this) {
+        kept = memo;
+        if (kept == null) {
+          kept = Objects.requireNonNull(build.apply(this), "memo");
+          memo = kept;
+        }
+      }
+    }
+    return kept;
   }
 
   // ---------------------------------------------------------------------------------------------

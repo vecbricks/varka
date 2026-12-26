@@ -1295,6 +1295,12 @@ jobs:
       run: |
         test -f sql/varka/UPSTREAM.md
         python3 dev/varka_lint.py sql/varka/UPSTREAM.md
+    # A row filed after its plan says why it is in the milestone (VARKA-805), against the base the
+    # checkout found: what the base already holds only warns, so a run of master fails nothing.
+    # Here because this job runs on every change and reads the whole history.
+    - name: A new row of the milestone says why it is there
+      if: ${{ !cancelled() && github.repository != 'apache/spark' }}
+      run: python3 dev/varka_plan_lint.py --dated
     - name: Workflow linter
       if: fromJson(needs.precondition.outputs.required).lint-workflows != 'false'
       env:
@@ -2047,6 +2053,7 @@ jobs:
         dev/varka_surface_build.sh --selftest
         dev/varka_ops/review-covers.sh --self-test
         python3 dev/varka_ops/stale_prs.py --self-test
+        python3 dev/varka_plan_lint.py --self-test
         python3 dev/varka_bin_units_test.py --selftest
         python3 dev/varka_matrix_bins.py --selftest
         python3 dev/varka_matrix_scope.py --selftest

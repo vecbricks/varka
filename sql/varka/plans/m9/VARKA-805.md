@@ -466,6 +466,29 @@ what it reports:
   fork's run shown as a check, and the waiter's check; a matrix comment ends in a state, in job
   counts or in nothing.
 
+### 805c, a new row says why it is in the milestone (26 December 2026)
+
+Built on `varka-805c-why-now`. `dev/varka_plan_lint.py --dated` reads the default plan in the tree
+and at the base, and fails a row above 806 that names neither an item of 1.2 nor the owner's word
+with its date, unless the base already has that row without one. The `lint` job runs it;
+`--self-test`, on a temporary repository, is in the docs job's house-rules step and fails if either
+line of the workflow is gone. Planted on a scratch copy, each of these fails it: the floor made
+`<` or dropped; the base ignored or taking everything; the item's range, the owner's word's date or
+the end of the 1.2 section not asked; `MERGE_HEAD` not read; a missing `MILESTONES` entry or an
+unreadable base passing; the table of a base without `rows/` not read; the exit status or the
+annotation lost; either workflow line removed or commented out.
+
+On 26 December the tree has four rows that only warn, since master holds them: 809, 810, 811 and
+812. Against a base of 22 December the same four fail. Rows 807 and 808 pass by the owner's word
+in their provenance cell. None of the four open pull requests adds a row. A branch gets the step
+only by merging master, whose rows are then in its base.
+
+Sheet refresh: a finding names the row file (`m9/rows/<n>.md:1`), not `m9/PLAN.md`, since each row
+is now a file, and the base is read from those files. The owner's word needs its date, and an item
+must be one that 1.2 has. `--today` is left to 805d, which is its first reader, and so is the
+commit hook's call, with its wider trigger. A merge being committed counts `MERGE_HEAD`'s rows as
+the base's too.
+
 ### 805e, the runs a flipped default names (26 December 2026)
 
 Built on `varka-805e-default-runs`. `dev/varka_msg_check.py flips` reads `TABLE` at the merge
@@ -519,4 +542,3 @@ The review's findings, fixed in one round:
   (`varka_docs_check_regexes`), whose self-test parses them.
 * Every table of a named file is of the claimed set, read with `varka_cpu_class.tables`, so a
   section spliced from the laptop under a runner's provenance is refused. Any Neoverse is Arm.
-
