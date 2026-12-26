@@ -65,6 +65,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.Li
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToIntegral;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSameAnswer.Level;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
@@ -74,7 +75,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundMode;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
@@ -231,10 +231,10 @@ public final class VarkaSameAnswerContractSuite {
     // sum's among them.
     t.add(otherNaN("NormalizeNaNAndZero(x)",
         new org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero(x),
-        VarkaVectorIR.CanonicalFloat.of(X_IR), false));
+        VarkaRoundingNodes.CanonicalFloat.of(X_IR), false));
     t.add(otherNaN("NormalizeNaNAndZero(x + x2), fixing an open sum's NaN",
         new org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero(add(x, x2)),
-        VarkaVectorIR.CanonicalFloat.of(sum), false));
+        VarkaRoundingNodes.CanonicalFloat.of(sum), false));
     // Fixed: a subtraction or a division returns its left operand's payload on every tier.
     t.add(otherNaN("x - x2", new Subtract(x, x2, ctx()), arith(IntOp.SUB, X_IR, X2_IR), false));
     // Fixed: a pick or a one-operand operation returns a NaN whose bits follow from its input.

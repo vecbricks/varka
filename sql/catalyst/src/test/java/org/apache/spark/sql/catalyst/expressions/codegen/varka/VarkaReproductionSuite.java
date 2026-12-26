@@ -190,16 +190,16 @@ public final class VarkaReproductionSuite {
                 new ColumnRef(2, LaneType.DOUBLE)),
             new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(2, LaneType.DOUBLE)),
         // The rint construction's node over a double column (VARKA-344).
-        new VarkaVectorIR.RoundToIntegral(VarkaVectorIR.RoundMode.RINT,
+        new VarkaRoundingNodes.RoundToIntegral(VarkaVectorIR.RoundMode.RINT,
             new ColumnRef(0, LaneType.DOUBLE)),
         // A double's rounding to a scale, the shortest decimal's (VARKA-346).
-        new VarkaVectorIR.RoundToScale(VarkaVectorIR.ScaleMode.HALF_EVEN, 2,
+        new VarkaRoundingNodes.RoundToScale(VarkaVectorIR.ScaleMode.HALF_EVEN, 2,
             new ColumnRef(0, LaneType.DOUBLE), VarkaVectorIR.ScaleOut.DOUBLE),
         // The cast's unscaled value, whose rendering carries the target's precision (VARKA-346).
-        new VarkaVectorIR.RoundToScale(VarkaVectorIR.ScaleMode.HALF_UP, 2,
+        new VarkaRoundingNodes.RoundToScale(VarkaVectorIR.ScaleMode.HALF_UP, 2,
             new ColumnRef(0, LaneType.DOUBLE), VarkaVectorIR.ScaleOut.UNSCALED, 10),
         // The canonicalisation over a float sum (VARKA-337).
-        VarkaVectorIR.CanonicalFloat.of(new IntArith(IntOp.ADD, Overflow.WRAP,
+        VarkaRoundingNodes.CanonicalFloat.of(new IntArith(IntOp.ADD, Overflow.WRAP,
             new ColumnRef(0, LaneType.FLOAT), new LiteralSlot(0, LaneType.FLOAT))),
         // Murmur3 over a double's canonical bits, its two halves (VARKA-337).
         VarkaEmitterHashSuite.step(false, new LiteralSlot(0), new ColumnRef(0, LaneType.DOUBLE),
@@ -207,7 +207,7 @@ public final class VarkaReproductionSuite {
         // XXH64 over a double's canonical bits, the step and the reinterpretation built by name.
         new VarkaHashNodes.HashStep(VarkaVectorIR.HashMix.XXH64_LONG,
             new LiteralSlot(0, LaneType.LONG), new VarkaHashNodes.CanonicalBits(
-                VarkaVectorIR.CanonicalFloat.of(new ColumnRef(0, LaneType.DOUBLE)))),
+                VarkaRoundingNodes.CanonicalFloat.of(new ColumnRef(0, LaneType.DOUBLE)))),
         // A double comparison crossed to the long lane of the choice's values (VARKA-343).
         new IfElse(new CrossLane(new Compare(CompareOp.GT, new ColumnRef(2, LaneType.DOUBLE),
             new LiteralSlot(1, LaneType.DOUBLE)), LaneType.LONG), x,

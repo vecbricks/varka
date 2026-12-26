@@ -32,6 +32,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, DecimalColumn, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{
   Fma, MathBinary, MathFinish, MathUnary}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.CanonicalFloat
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 
 /**

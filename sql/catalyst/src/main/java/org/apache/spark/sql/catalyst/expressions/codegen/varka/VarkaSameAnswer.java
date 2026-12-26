@@ -279,8 +279,8 @@ public final class VarkaSameAnswer {
         return switch (n) {
           case VarkaIntNodes.IntArith a -> new Step.Arith<>(a.left(), a.right(),
               a.op() == VarkaVectorIR.IntOp.ADD || a.op() == VarkaVectorIR.IntOp.MUL);
-          case VarkaVectorIR.RoundToIntegral _ -> new Step.Canonical<>();
-          case VarkaVectorIR.CanonicalFloat _ -> new Step.Canonical<>();
+          case VarkaRoundingNodes.RoundToIntegral _ -> new Step.Canonical<>();
+          case VarkaRoundingNodes.CanonicalFloat _ -> new Step.Canonical<>();
           case VarkaMathNodes.Fma _ -> new Step.Unfixed<>();
           // Java's % answers a computed NaN, whose bits the instruction fixes, as an FMA's.
           case VarkaDivisionNodes.FloatRemainder _ -> new Step.Unfixed<>();
@@ -312,7 +312,7 @@ public final class VarkaSameAnswer {
               VarkaIntNodes.IntNeg _, VarkaDivisionNodes.ConstDivide _,
                   VarkaDivisionNodes.BoundedDivide _,
               VarkaIntNodes.BitOp _, VarkaIntNodes.BitCount _, VarkaMathNodes.MathUnary _,
-              VarkaVectorIR.RoundToScale _, VarkaVectorIR.Cond _, VarkaVectorIR.GuardedDay _,
+              VarkaRoundingNodes.RoundToScale _, VarkaVectorIR.Cond _, VarkaVectorIR.GuardedDay _,
               VarkaConversionNodes.GuardedRange _,
               VarkaConversionNodes.WidenLane _, VarkaConversionNodes.ConvertLane _,
                   VarkaConversionNodes.NarrowLane _,

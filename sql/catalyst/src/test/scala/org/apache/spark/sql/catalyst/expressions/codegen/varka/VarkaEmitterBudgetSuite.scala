@@ -38,6 +38,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{
   Fma, MathBinary, MathFinish, MathUnary}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.{isEpilogue, isLoop}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.{
+  CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 
 /**

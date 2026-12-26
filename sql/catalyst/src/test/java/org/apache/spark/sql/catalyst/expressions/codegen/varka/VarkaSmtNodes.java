@@ -70,6 +70,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.Ma
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.TableLookup;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.CanonicalFloat;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToIntegral;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSmtTerm.App;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSmtTerm.Flag;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSmtTerm.Num;

@@ -43,6 +43,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{
   Fma, MathBinary, MathFinish, MathUnary, TableLookup}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis.{GuardPolicy, Kind}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.{
+  CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange.{Bounded, Range, UNKNOWN}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 import org.apache.spark.sql.catalyst.util.DateTimeUtils

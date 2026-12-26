@@ -481,12 +481,12 @@ public final class VarkaVectorIRSharingSuite {
     // The bits of a floating value take its canonicalisation, never a leaf.
     if (type == VarkaHashNodes.CanonicalBits.class) {
       return new VarkaHashNodes.CanonicalBits(
-          VarkaVectorIR.CanonicalFloat.of(new ColumnRef(0, LaneType.FLOAT)));
+          VarkaRoundingNodes.CanonicalFloat.of(new ColumnRef(0, LaneType.FLOAT)));
     }
     // A rounding's mode and result must agree with its double child, a pair the reflective
     // build below cannot reach: its lane and enum indices run in step.
-    if (type == VarkaVectorIR.RoundToIntegral.class) {
-      return new VarkaVectorIR.RoundToIntegral(VarkaVectorIR.RoundMode.FLOOR,
+    if (type == VarkaRoundingNodes.RoundToIntegral.class) {
+      return new VarkaRoundingNodes.RoundToIntegral(VarkaVectorIR.RoundMode.FLOOR,
           new ColumnRef(0, LaneType.DOUBLE), LaneType.LONG);
     }
     RecordComponent[] components = type.getRecordComponents();

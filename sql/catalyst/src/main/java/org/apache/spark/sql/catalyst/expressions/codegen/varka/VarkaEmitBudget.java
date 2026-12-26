@@ -949,13 +949,13 @@ final class VarkaEmitBudget {
     // correction's compare and blend and two reinterpretations (which emit nothing). The
     // default arm is the node's own weight: the rint construction, the correction and the
     // conversion to the long (VARKA-344 2.3).
-    if (node instanceof VarkaVectorIR.RoundToIntegral n
+    if (node instanceof VarkaRoundingNodes.RoundToIntegral n
         && VarkaRoundingLowering.takesMagic(options, n)) {
       return 10;
     }
     // Under wideConversionForm resolving to SCALAR the default arm's one conversion call is the
     // scalar lanes' calls, weighed at SCALAR_WEIGHT_LANES as a D2L's are (VARKA-796).
-    if (node instanceof VarkaVectorIR.RoundToIntegral n
+    if (node instanceof VarkaRoundingNodes.RoundToIntegral n
         && VarkaRoundingLowering.takesScalarLanes(options, n)) {
       return node.props().weight() - 1 + VarkaConversionLowering.scalarCalls(SCALAR_WEIGHT_LANES);
     }
