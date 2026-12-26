@@ -1,0 +1,19 @@
+Throughput pair 51748554221 (EPYC 9V74, default width, test analyzer settings)
+  date_add                                      varka (SIMD)       median   +0.9%  best   -3.4%
+  date_add                                      baseline (Janino)  median   -1.5%  best   -2.8%
+  date_sub                                      varka (SIMD)       median   -2.0%  best   -2.3%
+  date_sub                                      baseline (Janino)  median   +0.8%  best   +1.1%
+  date_add, column offset (VARKA-56 control)    varka (SIMD)       median   -1.1%  best   -8.0%
+  date_add, column offset (VARKA-56 control)    baseline (Janino)  median   -0.4%  best   +1.4%
+
+128 bits (two EPYC 7763 VMs, one run a side, test analyzer settings)
+  date_add                                      varka (SIMD)        -12.0%
+  date_add                                      baseline (Janino)    -6.0%
+  date_sub                                      varka (SIMD)        -10.7%
+  date_sub                                      baseline (Janino)    -3.9%
+  date_add, column offset (VARKA-56 control)    varka (SIMD)        -13.3%
+  date_add, column offset (VARKA-56 control)    baseline (Janino)    -1.1%
+  median change of the 45 rows of varka (SIMD): -10.3%
+  median change of the 45 rows of baseline (Janino): -3.9%
+
+Rows that time year(date_add(d, i)): 0

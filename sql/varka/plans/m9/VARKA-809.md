@@ -78,4 +78,73 @@ after the sync merges. A real slowdown past these is this row's to remove.
 
 ## 6. Outcome
 
-Built. The measurement of section 4 is owed.
+Built, and measured only in part (26 December 2026). No kernel answers a wrapped day and the
+`try_` forms answer Spark's NULLs (the tests of section 5 passed in the run of master after the
+merge, 51738839671). The pair that section 4 asks for, over the predicted rows on an EPYC 7763,
+has not run, so the row stays open.
+
+Sheet refresh: the predictions are section 4, and this section scores them. The files below are
+under `results/`.
+
+### 6.1 The runs
+
+| run | class, CPU, width | analyzer settings | files |
+| :--- | :--- | :--- | :--- |
+| 51748554221 | `VarkaThroughputBenchmark`, 9V74, default | tests | `VARKA-809-pair-51748554221/` |
+| 51749923791, 51753489277 | the same, 7763, 128 bits, one a side | tests | `VARKA-809-128bit/` |
+| 51760785862, 51760793400 | a scratch probe, Xeon 8573C and 9V45 | tests | `VARKA-809-probe-5176*-summary.txt` |
+| 51771825723 | a scratch probe of queries, 7763, default | tests | `VARKA-809-probe-51771825723-summary.txt` |
+| 51791165263 | the same, fewer rows | see below | `VARKA-809-pair-51791165263/` |
+
+"Tests" is what `spark.testing` sets, which `BenchmarkBase.main` turns on. The last run set
+`singlePassResolver.enabledTentatively` and `dualRunWithLegacy` to false on both sides.
+`VarkaSyncStepsBenchmark`, its class, is on scratch commits of MaxGekk/spark alone (base
+`d7103f1f038`, head `b3d3a69ea2d`), and times one `date_add` query, three ways.
+
+### 6.2 The predictions
+
+`VARKA-809-score.txt` holds the numbers, a change of the rate, + faster.
+
+| prediction | read | score |
+| :--- | :--- | :--- |
+| 1. literal shifts 3 to 7% slower | 9V74 pair: `date_add` +0.9%, `date_sub` -2.0% by median; 128 bits: -12.0%, -10.7% | not settled |
+| 2. `date_add(d, i)` up to 25% slower | 9V74 pair: -1.1% by median, -8.0% by best; 128 bits: -13.3% | within it in each reading |
+| 3. `year(date_add(d, i))` under 3% | no row of the class times it | not measured |
+
+None of the three is scored by the run section 4 names. The 9V74 pair is another CPU, and both it
+and the 128-bit runs carry the cost of section 6.3; the 128-bit runs are also two machines, where
+the row path's rows moved too (`date_add` -6.0%, `VARKA-809-score.txt`). Rows such as
+`year(d) * 100 + month(d)`, which the 9V74 pair read slower, are not prediction 3: they call no
+`date_add`, and this row changes nothing they compile to.
+
+### 6.3 What the first pairs read
+
+The 9V74 pair failed (`VARKA-809-pair-51748554221/summary.txt`): three Varka rows were 10 to 18%
+slower by median (10 to 15% by best), and six, all with a row consumer, 10 to 11% faster by median
+(13 to 15% by best). At 128 bits the median change over the 45 Varka rows was -10.3%
+(`VARKA-809-score.txt`).
+
+The probes read a cost that each query pays, on plain Spark as on Varka. On the Xeon only
+parsing, analyzing and planning got slower by 10% or more, and no row that runs rows did
+(`VARKA-809-probe-51760785862-summary.txt`). On the 9V45 the loss shrank as the rows grew: -44% for
+Varka's parse and analyze, -13% for its `date_add` over 20 million rows
+(`VARKA-809-probe-51760793400-summary.txt`).
+
+The sync changed how the analyzer runs under `spark.testing`. Before it, `dualRunWithLegacy`
+defaulted to `Utils.isTesting`; after it (SPARK-62750) that defaults to false and
+`enabledTentatively` to `Utils.isTesting`. The scratch probe of queries, on a 7763 with the tests'
+settings, read three of its twelve rows 10% or more slower (run 51771825723,
+`VARKA-809-probe-51771825723-summary.txt`). With both settings false on both sides, on newer scratch
+commits, all six of its rows in run 51791165263 were still slower by median, by 6.0% at most, and
+none by 10% (`VARKA-809-pair-51791165263/summary.txt`). So the large cost is one of test settings.
+That SPARK-62750 is its cause is **not** proven, and the throughput rows were not rerun with these
+settings.
+
+Since #2360 Varka's benchmarks turn off `enabledTentatively` and `spark.sql.planChangeValidation`,
+so later runs do not carry that cost.
+
+### 6.4 What is owed
+
+The pair of section 4: `VarkaThroughputBenchmark` on an EPYC 7763 at both widths, both sides with
+the settings of #2360, so the base needs that change on top of the commit before the sync. A
+benchmark row for `year(date_add(d, i))` is needed to score prediction 3.
