@@ -77,6 +77,9 @@
 #     file changed: a filled provenance cell, no row number twice, and every results file,
 #     plan section and row number a row cites exists; the run-head check needs `gh`, so the
 #     hook runs it offline and the docs job, which has a token, runs it whole;
+#   * the accepted failures have a row and a date that has not passed, and a new plan row says why
+#     it is in the milestone (dev/varka_plan_lint.py --dated), when a plan file, a list of skips,
+#     flaky suites or known failures, or one of the two registries of exceptions changed;
 #   * a Varka suite the commit adds or changes does not check expressions' answers row by row
 #     through a session (dev/varka_session_lint.py): beyond a few dozen answer checks, or a test
 #     generated a case from a collection, it is pointed at the expression harness, unless the
