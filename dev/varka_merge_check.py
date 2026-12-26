@@ -613,11 +613,9 @@ class Scratch:
         branch("side", lambda: self.commit("side", {MAIN_B: "side\n"}))
         # Master moves on: code elsewhere, and the generated file the branches also wrote.
         self.git("checkout", "-q", "master")
-        self.commit("later", {MAIN_B: "b2\n"})
-        self.master_clean = self.head()
+        self.master_clean = self.commit("later", {MAIN_B: "b2\n"})
         self.git("rm", "-q", MAIN_C)
-        self.commit("later coverage", {COVERAGE: "master\n"})
-        self.master = self.head()
+        self.master = self.commit("later coverage", {COVERAGE: "master\n"})
         self.merge("merged", self.master_clean)
         self.merge("resolved", self.master, {COVERAGE: "both\n"})
         self.merge("kept", self.master)
@@ -630,16 +628,13 @@ class Scratch:
     def git(self, *args, codes=(0,)):
         return git(self.root, *args, codes=codes).stdout
 
-    def head(self):
-        return self.git("rev-parse", "HEAD").strip()
-
     def commit(self, message, files):
         for path, text in files.items():
             Path(self.root, path).parent.mkdir(parents=True, exist_ok=True)
             Path(self.root, path).write_text(text, encoding="utf-8")
             self.git("add", "--", path)
         self.git("commit", "-q", "-m", message)
-        return self.head()
+        return self.git("rev-parse", "HEAD").strip()
 
     def merge(self, name, other, edits=None):
         """Merge `other` into the branch, then write `edits` into the merge commit."""
