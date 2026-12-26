@@ -171,11 +171,8 @@ public final class VarkaRangeHoles {
   private final HashSet<Key> seen = new HashSet<>();
   private final List<List<Entry>> ints = new ArrayList<>();
   private final List<List<Entry>> longs = new ArrayList<>();
-  /**
-   * {@code -Dvarka.rangeHoles.core=true}: the arithmetic core only, wrapping ADD, SUB, MUL and
-   * negation, the divisions, the widening and popcount, and few leaves, so that a search can go
-   * one step deeper in the same memory.
-   */
+  /** {@code -Dvarka.rangeHoles.core=true}: wrapping arithmetic, divisions, widening, popcount
+   * and few leaves, so that a search can go one step deeper in the same memory. */
   private final boolean core = Boolean.getBoolean("varka.rangeHoles.core");
   private final boolean stopAtFirst;
   private final long start = System.nanoTime();
@@ -702,7 +699,10 @@ public final class VarkaRangeHoles {
   private void found(Violation v) {
     first();
     report.counts.merge(v.rule, 1L, Long::sum);
-    if (report.violations.putIfAbsent(v.rule, v) == null) {
+    Wrong had = report.wrong.get(v.rule);
+    // A later tree with a SQL form replaces a find that has none, so that a fault gets a query.
+    if (report.violations.putIfAbsent(v.rule, v) == null || sql(v.tree, INT_LITS, LONG_LITS) != null
+        && (had == null || sql(had.tree, had.ints, had.longs) == null)) {
       derive(v.tree).ifPresent(w -> report.wrong.put(v.rule, w));
     }
     if (stopAtFirst) {
@@ -795,9 +795,8 @@ public final class VarkaRangeHoles {
   }
 
   /**
-   * One array per column, each ROWS long. Rows 0 to 4 hold every column's low end, high end, -1,
-   * 0 and 1 together, rows 5 and 6 the ends of a month count beside the far date; the rest pair
-   * the edges of different columns by different strides.
+   * One array per column. Rows 0 to 4 hold every column's low end, high end, -1, 0 and 1, rows 5
+   * and 6 the ends of a month count beside the far date; the rest pair edges by strides.
    */
   private static long[][] rows() {
     long months = VarkaChrono.MONTH_ARITH_MAX_MONTHS;
