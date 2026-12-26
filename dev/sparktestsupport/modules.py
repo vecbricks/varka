@@ -200,6 +200,8 @@ varka_docs_check_regexes = (
     r"sql/varka/third_party/intel-libm/",
     r"sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/"
     r"IntelSinCosTables\.java$",
+    # The Build's merge of master into a branch: the docs job runs its test (VARKA-590).
+    r"dev/varka_ci_(checkout|merge_test)\.sh$",
 )
 
 
