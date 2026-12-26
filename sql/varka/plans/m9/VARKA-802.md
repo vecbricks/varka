@@ -246,6 +246,11 @@ it. 802c puts its check into that script in place of a second one, `merge-pr.sh`
 planned; every mention of it below is now of `dev/varka_merge_pr.py`. `--allow-red` is that
 script's name for `--allow-unstable`, and it passes the checker that flag.
 
+*Corrected on 26 December 2026, in 802c. This holds over "The record" above.* The merge is the
+API's call, with the head as `sha`, so the trailer is the last line of the commit message the
+script builds from the description, for a squash too. The comment holds the line as a code span,
+since its words may be the author's. The log line adds the time, the pull request and its head.
+
 ### 3.5 Alternatives rejected
 
 - **A required status check.** It would block the web button too. It needs a branch rule that
@@ -550,8 +555,8 @@ merges.
 
 Planted, each failing the script's self-test and then restored:
 
-- the checker's verdict ignored: seven cases merged that must not (`missing`, `red`, `narrow`,
-  `wait`, `error`, `no clone`, and master's checker refusing);
+- the checker's verdict ignored: eight cases failed (`missing`, `red`, `narrow`,
+  `wait`, `error`, `no clone`, a pass of another head, and master's checker refusing);
 - no comment posted: five cases failed.
 
 Not done: the `--dry-run` over the open pull requests of section 6, and the switch of the scripts

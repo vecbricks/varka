@@ -51,7 +51,8 @@ the checker is the one that runs, so an old checkout or the pull request's own d
 pass by a `Matrix-Exception:` line of the description is warned of before the question. After a
 merge the `Varka-Matrix:` line is appended to $VARKA_OPS_HOME/logs/merge-matrix.log (~/.varka-ops
 by default) and posted as a comment on the pull request. The check run `Matrix verdict` (--post)
-is not read: it judges the matrix alone. It needs `gh`, logged in, and a clone of the repository.
+refuses nothing here: it judges the matrix alone, and the checker is asked again. It needs `gh`,
+logged in, and a clone of the repository.
 """
 
 import argparse
@@ -322,7 +323,8 @@ def record(number, head, line):
     except OSError as e:
         print(f"Warning: not logged ({e}): #{number} {line}")
     try:
-        api(f"issues/{number}/comments", "POST", {"body": line})
+        body = merge_check.code_span(line)
+        api(f"issues/{number}/comments", "POST", {"body": body})
     except (Refused, ValueError) as e:
         print(f"Warning: the comment was not posted ({e}): {line}")
 
@@ -799,7 +801,7 @@ sys.exit("no route: " + args[0])
             self.assertEqual([w[0] for w in writes], ["PUT", "POST"], out)
             self.assertEqual(writes[0][2]["sha"], self.scratch.heads["code"])
             self.assertTrue(writes[0][2]["commit_message"].endswith("\n" + line))
-            self.assertEqual(writes[1][2], {"body": line})
+            self.assertEqual(writes[1][2], {"body": f"` {line} `"})
 
         def test_a_green_matrix_merges_and_is_recorded(self):
             writes, out, ops = self.run_merge()
@@ -842,6 +844,14 @@ sys.exit("no route: " + args[0])
             writes, out, _ = self.run_merge(build="failure", allow_red=True)
             self.assert_merged(writes, out, "Varka-Matrix: green full run/9; unstable: b1")
             self.assertEqual(self.run_merge(build="failure")[0], [])
+
+        def test_a_pass_of_another_head_does_not_count(self):
+            other = "PASS = 0\ndef GitHub(**k):\n    return None\n"
+            other += "def check(*a, **k):\n    import types\n    return types.SimpleNamespace("
+            other += "code=0, head='d' * 40, excused=False, line='Varka-Matrix: none')\n"
+            self.scratch.git("checkout", "-q", "-B", "other-head", self.scratch.master)
+            master = self.scratch.commit("another head", {"dev/varka_merge_check.py": other})
+            self.assertEqual(self.run_merge(master=master)[0], [])
 
         def test_masters_checker_decides(self):
             stale = "PASS = 0\ndef GitHub(**k):\n    return None\n"
