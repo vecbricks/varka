@@ -30,10 +30,35 @@ import org.apache.spark.sql.catalyst.expressions.{Abs, AbsOrNull, Add, AddMonths
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{ForwardedOutput, FusedOutput, KernelOutput}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaChrono, VarkaDerivedKind, VarkaEmitOptions, VarkaEmitterHashSuite, VarkaEmitterTestSupport, VarkaLoopEmitter, VarkaMatrix, VarkaMatrixRuns, VarkaShapeCache, VarkaVectorIR}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaFamily, VarkaHostIsa, VarkaKernelPlan, VarkaKernelWarmup, VarkaShapeKey}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
+  BoolOutput, Greatest => IRGreatest, IfElse, Least => IRLeast}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
+  AddMonths => IRAddMonths, DayOfMonth => IRDayOfMonth, DayOfYear => IRDayOfYear,
+  LastDay => IRLastDay, MakeDate => IRMakeDate, Month => IRMonth, Quarter => IRQuarter,
+  TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, WeekOfYear => IRWeekOfYear,
+  Year => IRYear}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
+  And => IRAnd, BoolCompare, Compare, IsNotNull => IRIsNotNull, Not => IRNot,
+  NullSafeEqual => IRNullSafeEqual, Or => IROr}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
+  ConvertLane, GuardedRange, NarrowLane, WidenLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
+  AddDays, DateDiff => IRDateDiff, DayOfWeek => IRDayOfWeek, DayOfWeekIso, NextDay => IRNextDay,
+  SubDays, ThursdayOf, WeekDay => IRWeekDay}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{IntArith, IntNeg}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
+  ColumnRef, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.isStage
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.{
+  CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{AddDays, AddMonths => IRAddMonths, And => IRAnd, BoolCompare, BoolOutput, CanonicalFloat, ColumnRef, Compare, CompareOp, ConstDivide, ConvertLane, DateDiff => IRDateDiff, DayOfMonth => IRDayOfMonth, DayOfWeek => IRDayOfWeek, DayOfWeekIso, DayOfYear => IRDayOfYear, Greatest => IRGreatest, GuardedRange, IfElse, IntArith, IntNeg, IntOp, IsNotNull => IRIsNotNull, LaneType, LastDay => IRLastDay, Least => IRLeast, LiteralSlot, MakeDate => IRMakeDate, Month => IRMonth, NarrowLane, NextDay => IRNextDay, Not => IRNot, NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow, Quarter => IRQuarter, RoundMode, RoundToIntegral, RoundToScale, ScaleMode, ScaleOut, SubDays, ThursdayOf, TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, TruncLevel, WeekDay => IRWeekDay, WeekOfYear => IRWeekOfYear, WidenLane, Year => IRYear}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{
+  CompareOp, IntOp, LaneType, Overflow, RoundMode, ScaleMode, ScaleOut, TruncLevel}
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke
 import org.apache.spark.sql.catalyst.optimizer.{ConstantFolding, NormalizeNaNAndZero, ReplaceExpressions, UnwrapCastInBinaryComparison}
 import org.apache.spark.sql.catalyst.plans.logical.{LocalRelation, OneRowRelation, Project}
@@ -154,7 +179,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       Seq(out(CaseWhen(Seq(LessThan(d, d2) -> DateAdd(d, Literal(1))), None))),
       childOutput).get.outputs.asScala.toSeq === Seq(new IfElse(
         new Compare(CompareOp.LT, c0, c1), new AddDays(c0, new LiteralSlot(0)),
-        new VarkaVectorIR.NullValue(LaneType.INT))))
+        new VarkaLeafNodes.NullValue(LaneType.INT))))
   }
 
   test("n-ary greatest left-folds; connectives, NOT and date literals compile") {
@@ -1016,7 +1041,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   private def longDivisors(root: VarkaVectorIR): Set[Long] = root match {
     case c: ConstDivide => longDivisors(c.child) + c.divisor
     case a: IntArith => longDivisors(a.left) ++ longDivisors(a.right)
-    case w: VarkaVectorIR.WidenDecimal => longDivisors(w.child)
+    case w: VarkaDecimalNodes.WidenDecimal => longDivisors(w.child)
     case _ => Set.empty
   }
 
@@ -1024,7 +1049,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     // VARKA-157 2.3: time_to_seconds(t) is (n + 500) / 1000, and the second with its fraction
     // is s * 10^p + (n % 10^9) / 10^(9 - p), with no fraction division at p = 0 or p = 9.
     val compiled = VarkaExpressionCompiler.compile(Seq(out(TimeToSeconds(t6))), withLong).get
-    assert(compiled.outputs.asScala.toSeq === Seq(new VarkaVectorIR.WidenDecimal(
+    assert(compiled.outputs.asScala.toSeq === Seq(new VarkaDecimalNodes.WidenDecimal(
       new ConstDivide(new IntArith(IntOp.ADD, Overflow.WRAP, longCol, longSlot(0)), 1000L,
         86400L * 1000000000L + 500L))))
     assert(compiled.longLiterals.asScala.toSeq === Seq(500L))
@@ -1035,7 +1060,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
         Seq(tp)).toScala
       assert(fraction.isDefined, s"extract(SECOND) over TIME($p) declined")
       val root = fraction.get.outputs.asScala.head
-      assert(root.isInstanceOf[VarkaVectorIR.WidenDecimal], root)
+      assert(root.isInstanceOf[VarkaDecimalNodes.WidenDecimal], root)
       val fractionDivisor =
         if (p == 0 || p == 9) Set.empty[Long] else Set(Decimal.POW_10(9 - p))
       assert(longDivisors(root) === Set(1000000000L, 60L) ++ fractionDivisor, p)
@@ -1050,8 +1075,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       val sum = VarkaExpressionCompiler.compile(Seq(out(Add(e, e))), withLong).toScala
       assert(sum.isDefined, s"$e + $e declined")
       val root = sum.get.outputs.asScala.head
-      assert(root.isInstanceOf[VarkaVectorIR.WidenDecimal], root)
-      assert(root.asInstanceOf[VarkaVectorIR.WidenDecimal].child.isInstanceOf[IntArith], root)
+      assert(root.isInstanceOf[VarkaDecimalNodes.WidenDecimal], root)
+      assert(root.asInstanceOf[VarkaDecimalNodes.WidenDecimal].child.isInstanceOf[IntArith], root)
       assert(sum.get.outputTypes.asScala.toSeq === Seq(Add(e, e).dataType))
       val t = e.dataType.asInstanceOf[DecimalType]
       val below = LessThan(e, Literal(Decimal(BigDecimal("10.5"), t.precision, t.scale), t))
@@ -1074,7 +1099,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     for ((sum, column) <- Seq((Add(wide, wide), wide), (Add(capped, capped), capped))) {
       val stored = VarkaExpressionCompiler.compile(Seq(out(sum)), childOutput :+ column).toScala
       assert(stored.exists(_.outputs.asScala.forall(
-        _.isInstanceOf[VarkaVectorIR.InterleaveDecimal])), stored)
+        _.isInstanceOf[VarkaDecimalNodes.InterleaveDecimal])), stored)
     }
     // Part 363a3: a one-scale sum cut by one digit is the lane pair's too, a value now. Two
     // scales are the split form's and the digit form's where the coarser operand's rescale
@@ -1087,7 +1112,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       val stored = VarkaExpressionCompiler.compile(Seq(out(sum)),
         childOutput ++ Seq(cut, zeroScale), deep).toScala
       assert(stored.exists(_.outputs.asScala.forall(
-        _.isInstanceOf[VarkaVectorIR.InterleaveDecimal])), s"$sum: $stored")
+        _.isInstanceOf[VarkaDecimalNodes.InterleaveDecimal])), s"$sum: $stored")
     }
     }
     // The one sum form the pair still lacks: under allowPrecisionLoss=false Spark keeps the
@@ -1128,7 +1153,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     for (t <- Seq(DecimalType(1, 0), DecimalType(10, 2), DecimalType(18, 6))) {
       val sink = new DeclineSink(childOutput, VarkaEmitOptions.DEFAULTS.withRangeSets(false))
       val root = VarkaDecimalCompiler.outputRoot(Literal.create(null, t), value, sink)
-      assert(root.toScala === Some(new VarkaVectorIR.WidenDecimal(value)), t)
+      assert(root.toScala === Some(new VarkaDecimalNodes.WidenDecimal(value)), t)
       assert(sink.take().isEmpty, t)
     }
     for (t <- Seq(DecimalType(19, 0), DecimalType(30, 4), DecimalType(38, 18))) {
@@ -2149,12 +2174,12 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val gt = new Compare(CompareOp.GT, c0, c1)
     assert(ifThen(EqualNullSafe(LessThan(d, d2), GreaterThan(d, d2))).get
       .outputs.asScala.head.asInstanceOf[IfElse].cond() ===
-      new VarkaVectorIR.BoolNullSafeEq(lt, gt))
+      new VarkaCondNodes.BoolNullSafeEq(lt, gt))
     val flag = AttributeReference("flag", org.apache.spark.sql.types.BooleanType)()
     val flagged = VarkaExpressionCompiler.compile(
       Seq(out(If(flag, d2, DateAdd(d, Literal(1))))), childOutput :+ flag).get
     assert(flagged.outputs.asScala.head.asInstanceOf[IfElse].cond() ===
-      new VarkaVectorIR.BoolColumn(0))
+      new VarkaCondNodes.BoolColumn(0))
     // Each decline names its reason, the first note a declined entry carries.
     def reason(cond: Expression): String = {
       // A second output that fuses, so that the declined one is reported beside a plan.
@@ -2478,7 +2503,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
         out(Greatest(Seq(i, Literal(7))))), childOutput).get
     val (c0, c1, c2) = (new ColumnRef(0), new ColumnRef(1), new ColumnRef(2))
     val cmp = new Compare(CompareOp.LT, c0, c1)
-    val nullInt = new VarkaVectorIR.NullValue(LaneType.INT)
+    val nullInt = new VarkaLeafNodes.NullValue(LaneType.INT)
     assert(compiled.outputs.asScala.toSeq === Seq(new IfElse(cmp, c0, nullInt),
       new IfElse(cmp, c2, nullInt), new IRGreatest(c2, new LiteralSlot(0))))
     // A NULL operand of greatest or least is the null leaf too, which the pick skips as it skips
@@ -2503,9 +2528,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val wideNull = VarkaExpressionCompiler.compile(Seq(out(IsNull(wideCase))), childOutput).get
     val wideLt = new Compare(CompareOp.LT, new WidenLane(c0), new WidenLane(c1))
     def truth(t: VarkaVectorIR.Truth): VarkaVectorIR.Cond =
-      new VarkaVectorIR.CondConst(t, LaneType.LONG)
+      new VarkaCondNodes.CondConst(t, LaneType.LONG)
     assert(wideNull.outputs.asScala.toSeq === Seq(new BoolOutput(new IRNot(
-      new VarkaVectorIR.CondIf(wideLt, truth(VarkaVectorIR.Truth.TRUE),
+      new VarkaCondNodes.CondIf(wideLt, truth(VarkaVectorIR.Truth.TRUE),
         truth(VarkaVectorIR.Truth.FALSE))))))
     // The narrow lanes have their own null (VARKA-329): a byte CASE WHEN with no ELSE is a
     // choice with the byte lane's null, stored at the byte's width.
@@ -2860,7 +2885,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       VarkaEmitOptions.DEFAULTS, VarkaAdmission.NO_HOST_REFUSAL).get
     assert(predicate.specs.asScala.forall(_.fused))
     assert(predicate.residualConjuncts.asScala.isEmpty)
-    assert(predicate.fused.outputs.asScala.toSeq === Seq(new VarkaVectorIR.And(
+    assert(predicate.fused.outputs.asScala.toSeq === Seq(new VarkaCondNodes.And(
       new Compare(CompareOp.GT, new ColumnRef(0), new LiteralSlot(0)),
       new Compare(CompareOp.LT, new ColumnRef(0), new LiteralSlot(1)))))
     assert(predicate.fused.outputTypes.asScala.toSeq ===
@@ -2887,7 +2912,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val decline = predicate.specs.get(1).decline.get
     assert(decline.reason === "one kernel holds one lane, and this mixes the SHORT and INT lanes")
     // The fused root is the balanced AND of the two fused conjuncts, in query order.
-    assert(predicate.fused.outputs.asScala.toSeq === Seq(new VarkaVectorIR.And(
+    assert(predicate.fused.outputs.asScala.toSeq === Seq(new VarkaCondNodes.And(
       new Compare(CompareOp.LT, new ColumnRef(0), new ColumnRef(1)),
       new IRIsNotNull(new ColumnRef(0)))))
   }
@@ -4555,8 +4580,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   test("the bitwise operations and shifts compile to one node at the operand's lane") {
     import org.apache.spark.sql.catalyst.expressions.{BitwiseAnd, BitwiseNot, BitwiseOr,
       BitwiseXor, ShiftLeft, ShiftRight, ShiftRightUnsigned}
-    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BitOp,
-      BitOpKind}
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind
     val ints = VarkaExpressionCompiler.compile(Seq(
       out(BitwiseAnd(i, sh2)), out(BitwiseOr(i, Literal(7))), out(BitwiseXor(sh2, i)),
       out(BitwiseNot(i)), out(ShiftLeft(i, Literal(3))), out(ShiftRight(i, sh2)),
@@ -4591,8 +4616,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   test("a bigint shifted by an int column or expression carries the count under a widening") {
     import org.apache.spark.sql.catalyst.expressions.{ShiftLeft, ShiftRight,
       ShiftRightUnsigned}
-    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BitOp,
-      BitOpKind, WidenLane}
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind
     val result = VarkaExpressionCompiler.compile(Seq(
       out(ShiftLeft(l, i)), out(ShiftRight(l, Add(i, Literal(1)))),
       out(ShiftRightUnsigned(l, i))), withLong).get
@@ -4610,7 +4636,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("bit_count compiles to a popcount: over an int, and over a bigint narrowed anywhere") {
     import org.apache.spark.sql.catalyst.expressions.BitwiseCount
-    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitCount
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount
     val int = VarkaExpressionCompiler.compile(
       Seq(out(BitwiseCount(i)), out(Add(BitwiseCount(i), Literal(1)))), childOutput).get
     // The count is at most 64, so the checked add over it needs no check.
@@ -4636,8 +4662,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("the bitmap functions compile, as written and as the StaticInvoke they are replaced by") {
     import org.apache.spark.sql.catalyst.expressions.{BitmapBitPosition, BitmapBucketNumber}
-    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BitOp,
-      BitOpKind}
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind
     val positive = new Compare(CompareOp.GT, longCol, longSlot(0))
     val w = new IfElse(positive, new IntArith(IntOp.SUB, Overflow.WRAP, longCol, longSlot(1)),
       new IntNeg(Overflow.WRAP, longCol))
@@ -4662,8 +4688,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   test("bit_get compiles to a shift, a mask and a narrowing to TINYINT at every target type, " +
       "the position guarded unless it is a literal in range") {
     import org.apache.spark.sql.catalyst.expressions.BitwiseGet
-    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BitOp,
-      BitOpKind}
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind
     def bit(x: VarkaVectorIR, k: VarkaVectorIR, one: VarkaVectorIR): VarkaVectorIR =
       new NarrowLane(new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, x, k), one),
         LaneType.BYTE)
@@ -4705,8 +4731,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("bit_count of a boolean is the condition's value at the int lane") {
     import org.apache.spark.sql.catalyst.expressions.BitwiseCount
-    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BoolColumn,
-      CondValue}
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolColumn
     val b = AttributeReference("b", BooleanType)()
     val columns = childOutput ++ Seq(l, l2, b)
     val counted = VarkaExpressionCompiler.compile(Seq(out(BitwiseCount(b)),
@@ -4777,10 +4803,10 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(p.fused.outputs.size === 1)
       p.fused.outputs.get(0)
     }
-    def crossings(node: VarkaVectorIR): Seq[VarkaVectorIR.CrossLane] = {
+    def crossings(node: VarkaVectorIR): Seq[VarkaCondNodes.CrossLane] = {
       val below = VarkaVectorIR.childrenOf(node).toSeq.flatMap(crossings)
       node match {
-        case c: VarkaVectorIR.CrossLane => c +: below
+        case c: VarkaCondNodes.CrossLane => c +: below
         case _ => below
       }
     }
@@ -4796,7 +4822,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(twoWidths.laneType === LaneType.DOUBLE)
     assert(crossings(twoWidths).map(_.child.laneType).toSet ===
       Set(LaneType.FLOAT, LaneType.INT))
-    assert(crossings(twoWidths).forall(!_.child.isInstanceOf[VarkaVectorIR.CrossLane]))
+    assert(crossings(twoWidths).forall(!_.child.isInstanceOf[VarkaCondNodes.CrossLane]))
     // A boolean column names a lane but reads only bits, so it is relabelled, not crossed.
     val relabelled = root(And(LessThan(x, Literal(0.5D)), b))
     assert(relabelled.laneType === LaneType.DOUBLE)
@@ -4810,7 +4836,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       columns :+ l, VarkaEmitOptions.DEFAULTS, VarkaAdmission.NO_HOST_REFUSAL).get
     val ranged = p.fused.outputs.get(0)
     assert(p.specs.asScala.forall(_.fused) && ranged.laneType === LaneType.LONG, p.specs)
-    assert(crossings(ranged).exists(_.child.isInstanceOf[VarkaVectorIR.InRanges]), ranged)
+    assert(crossings(ranged).exists(_.child.isInstanceOf[VarkaCondNodes.InRanges]), ranged)
   }
 
   test("a value choice whose condition is of the other kind crosses it to the values' lane") {
@@ -4825,7 +4851,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       Seq(out(e)), columns, VarkaEmitOptions.DEFAULTS).toScala
       .map(_.outputs.get(0).asInstanceOf[IfElse].cond)
     def crossed(e: Expression, from: LaneType, to: LaneType): Unit = cond(e) match {
-      case Some(c: VarkaVectorIR.CrossLane) => assert(c.child.laneType === from && c.lane === to)
+      case Some(c: VarkaCondNodes.CrossLane) => assert(c.child.laneType === from && c.lane === to)
       case other => fail(s"$e: $other")
     }
     crossed(CaseWhen(Seq((GreaterThan(f, Literal(1.5f)), i))), LaneType.FLOAT, LaneType.INT)
@@ -4839,7 +4865,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     for ((e, lane) <- Seq(If(b, x, x2) -> LaneType.DOUBLE,
         CaseWhen(Seq((b, f)), f2) -> LaneType.FLOAT)) {
       cond(e) match {
-        case Some(c: VarkaVectorIR.BoolColumn) => assert(c.laneType === lane, e)
+        case Some(c: VarkaCondNodes.BoolColumn) => assert(c.laneType === lane, e)
         case other => fail(s"$e: $other")
       }
     }

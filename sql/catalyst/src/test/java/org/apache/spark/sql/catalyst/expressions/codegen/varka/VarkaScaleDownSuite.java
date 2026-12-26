@@ -38,13 +38,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalLowering.PlantedFault;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.ScaleDown;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.WordConst;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleDown;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleRound;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WordConst;
 
 /**
  * {@link ScaleDown}'s lowered network against {@link BigInteger} division (`VARKA-363.md` 3 item

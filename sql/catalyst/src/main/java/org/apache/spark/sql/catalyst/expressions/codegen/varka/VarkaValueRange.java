@@ -64,7 +64,7 @@ public final class VarkaValueRange {
 
     /**
      * {@code this / divisor} with the divisor a non-zero constant, truncating toward zero the
-     * way Java's {@code /} does - the range of {@link VarkaVectorIR.ConstDivide}.
+     * way Java's {@code /} does - the range of {@link VarkaDivisionNodes.ConstDivide}.
      *
      * <p>Truncation is monotone in the dividend, so the interval's own endpoints bound the
      * quotient; a negative divisor reverses their order, which is why they are sorted rather
