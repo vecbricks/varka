@@ -6978,7 +6978,8 @@ size 4 (about 12 seconds) and holds the set of rules known unsound, in one line,
 * The drop test (`VarkaNodeCompiler.cannotOverflow`) reads only the result's interval, so an
   operand interval past int32 passes where the other excludes zero:
   `g + ConstDivide(g, -1)`, `g` a column guarded to `[Int.MinValue, -1]`. No query reaches it:
-  every int interval the compiler builds holds zero, and no hit was found without such a guard.
+  every int-lane `GuardedRange` the compiler builds, read site by site, holds zero, as every
+  other int interval does, and no hit was found without such a guard.
 
 With int-lane operands past int32 read as the whole lane, in `arith`, `IntNeg` and `ConstDivide`
 (a scratch copy), the suite's size finds nothing. Planted one at a time, a sum's upper end less
@@ -6986,6 +6987,9 @@ one, `BitCount` bounded by 63, a hull keeping one side and `WidenLane` without i
 were each found within 4.2 seconds. Searched: every tree of size 5 (18.7 million), and sizes 6 and
 7 over the arithmetic core (`-Dvarka.rangeHoles.core=true`; 3.8 and 40 million); nothing else was
 found.
+
+`VarkaIrSeries` also lists trees by size, to run them through the emitter. Its gates keep the
+compiler's own bounds true, which leaves out the trees this search is for, so it is not reused.
 
 **What remains.** Rows made from row 684's kernel terms, which is the item's **Done when**; a
 derived step through a calendar field for a day rule's fault; a count of the predicate sides each
