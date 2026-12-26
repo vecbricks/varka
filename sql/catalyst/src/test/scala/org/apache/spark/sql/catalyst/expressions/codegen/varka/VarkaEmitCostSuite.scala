@@ -22,6 +22,7 @@ import java.nio.file.{Files, Path}
 
 import scala.jdk.CollectionConverters._
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults

@@ -312,9 +312,10 @@ public final class VarkaSameAnswer {
               VarkaVectorIR.IntNeg _, VarkaVectorIR.ConstDivide _, VarkaVectorIR.BoundedDivide _,
               VarkaVectorIR.BitOp _, VarkaVectorIR.BitCount _, VarkaVectorIR.MathUnary _,
               VarkaVectorIR.RoundToScale _, VarkaVectorIR.Cond _, VarkaVectorIR.GuardedDay _,
-              VarkaVectorIR.GuardedRange _,
-              VarkaVectorIR.WidenLane _, VarkaVectorIR.ConvertLane _, VarkaVectorIR.NarrowLane _,
-              VarkaVectorIR.ReinterpretLane _,
+              VarkaConversionNodes.GuardedRange _,
+              VarkaConversionNodes.WidenLane _, VarkaConversionNodes.ConvertLane _,
+                  VarkaConversionNodes.NarrowLane _,
+              VarkaConversionNodes.ReinterpretLane _,
               VarkaVectorIR.WidenDecimal _, VarkaVectorIR.InterleaveDecimal _,
               VarkaVectorIR.CanonicalBits _,
               VarkaVectorIR.HashStep _ -> byValueChildren(n);

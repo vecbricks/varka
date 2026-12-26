@@ -95,7 +95,6 @@ public final class VarkaNodePropsSuite {
       "CondConst",
       "CondIf",
       "ConstDivide",
-      "ConvertLane",
       "CrossLane",
       "DateDiff",
       "DayOfMonth",
@@ -105,7 +104,6 @@ public final class VarkaNodePropsSuite {
       "FloatRemainder",
       "Fma",
       "GuardedDay",
-      "GuardedRange",
       "HashStep",
       "InRanges",
       "IntArith",
@@ -119,14 +117,12 @@ public final class VarkaNodePropsSuite {
       "MathFinish",
       "MathUnary",
       "Month",
-      "NarrowLane",
       "NextDay",
       "Not",
       "NullSafeEqual",
       "Or",
       "PairMul",
       "Quarter",
-      "ReinterpretLane",
       "RoundToIntegral",
       "RoundToScale",
       "ScaleDown",
@@ -139,7 +135,6 @@ public final class VarkaNodePropsSuite {
       "WeekOfYear",
       "WideMul",
       "WidenDecimal",
-      "WidenLane",
       "Year");
 
   /**

@@ -80,7 +80,7 @@ public final class VarkaDecimalLoadSuite extends VarkaDecimalLoadTables {
     assertThrows(IllegalArgumentException.class,
         () -> new DecimalColumn(0, LaneType.SHORT, 4));
     var widened = List.<VarkaVectorIR>of(new IntArith(IntOp.ADD, Overflow.WRAP,
-        new VarkaVectorIR.WidenLane(new DecimalColumn(0, LaneType.INT, 9)),
+        new VarkaConversionNodes.WidenLane(new DecimalColumn(0, LaneType.INT, 9)),
         new ColumnRef(1, LaneType.LONG)));
     IllegalArgumentException offDrive = assertThrows(IllegalArgumentException.class,
         () -> VarkaEmitterFixtures.emit(widened, 2, 0, VarkaMatrixRuns.BASE));

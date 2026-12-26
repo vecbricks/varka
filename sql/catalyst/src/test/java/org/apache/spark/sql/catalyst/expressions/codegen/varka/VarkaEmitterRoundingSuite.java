@@ -301,7 +301,7 @@ public final class VarkaEmitterRoundingSuite {
       CompiledVarkaProjection plan =
           VarkaExpressionCompiler.compile(entry, cols, VarkaMatrixRuns.BASE).orElseThrow();
       VarkaVectorIR.RoundToIntegral node = findRint(plan.outputs().get(0));
-      assertTrue(node != null && node.child() instanceof VarkaVectorIR.ConvertLane,
+      assertTrue(node != null && node.child() instanceof VarkaConversionNodes.ConvertLane,
           sql + ": the rint's operand is not a conversion: " + plan.outputs());
       assertEquals(isFloat, VarkaRoundingLowering.mayHoldOtherNaN(node), sql + ": the blend");
       Expression spark = VarkaSqlResolve.bind(e, cols);

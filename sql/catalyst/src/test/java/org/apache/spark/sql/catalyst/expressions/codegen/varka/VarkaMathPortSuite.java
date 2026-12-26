@@ -1163,7 +1163,7 @@ public final class VarkaMathPortSuite {
   }
 
   private static long casts(Set<VarkaVectorIR> nodes) {
-    return nodes.stream().filter(n -> n instanceof VarkaVectorIR.ConvertLane).count();
+    return nodes.stream().filter(n -> n instanceof VarkaConversionNodes.ConvertLane).count();
   }
 
   /** The nodes of {@code root} that divide, a lane's {@code IntArith} of {@code DIV}. */
@@ -1356,8 +1356,8 @@ public final class VarkaMathPortSuite {
     vectors.add(0x7ff8000000000000L);
     vectors.add(0xfff800000000beefL);
     // As a long value, so the int is read by a consumer, the way a port reads its k.
-    VarkaVectorIR root = new VarkaVectorIR.WidenLane(
-        new VarkaVectorIR.ConvertLane(X, LaneType.INT), LaneType.LONG);
+    VarkaVectorIR root = new VarkaConversionNodes.WidenLane(
+        new VarkaConversionNodes.ConvertLane(X, LaneType.INT), LaneType.LONG);
     var failures = new ArrayList<String>();
     for (int lanes : new int[] {2, 4, 8}) {
       try (Kernel k = new Kernel(new Built(root, new long[0]), lanes);

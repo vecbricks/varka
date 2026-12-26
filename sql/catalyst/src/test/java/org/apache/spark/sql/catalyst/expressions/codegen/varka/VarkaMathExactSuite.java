@@ -410,7 +410,7 @@ public final class VarkaMathExactSuite {
   }
 
   private static boolean holdsPort(VarkaVectorIR node) {
-    if (node instanceof VarkaVectorIR.ReinterpretLane) {
+    if (node instanceof VarkaConversionNodes.ReinterpretLane) {
       return true;
     }
     for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {

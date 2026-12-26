@@ -49,6 +49,7 @@ import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaConjunctSpec;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
@@ -61,7 +62,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.YearMonthIntervalType;
@@ -473,7 +473,8 @@ public final class VarkaVectorIRSharingSuite {
     }
     // A table lookup takes an index it can prove in range, never a leaf.
     if (type == VarkaVectorIR.TableLookup.class) {
-      return VarkaVectorIR.TableLookup.of(new VarkaVectorIR.NarrowLane(new VarkaVectorIR.BitOp(
+      return VarkaVectorIR.TableLookup.of(new VarkaConversionNodes.NarrowLane(
+          new VarkaVectorIR.BitOp(
           VarkaVectorIR.BitOpKind.AND, new ColumnRef(0, LaneType.LONG),
           new VarkaLeafNodes.WordConst(1))), 1.0, 2.0);
     }

@@ -27,6 +27,8 @@ import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
   BoolOutput, CondValue, Greatest, IfElse, Least}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
+  ConvertLane, GuardedRange, NarrowLane, ReinterpretLane, WidenLane}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, DecimalColumn, DecimalWord, LiteralSlot, WordConst}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
@@ -337,9 +339,9 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     }
     assert(LONG.isWiderThan(INT) && INT.isWiderThan(SHORT) && SHORT.isWiderThan(BYTE))
     val col = new VarkaLeafNodes.ColumnRef(0, INT)
-    intercept[Exception](new VarkaVectorIR.WidenLane(col, DOUBLE))
+    intercept[Exception](new VarkaConversionNodes.WidenLane(col, DOUBLE))
     intercept[Exception](
-      new VarkaVectorIR.NarrowLane(new VarkaLeafNodes.ColumnRef(0, DOUBLE), INT))
+      new VarkaConversionNodes.NarrowLane(new VarkaLeafNodes.ColumnRef(0, DOUBLE), INT))
     for (lane <- Seq(Lane.FLOAT, Lane.DOUBLE)) {
       val e = intercept[Exception](lane.integral())
       assert(e.getMessage.contains("floating"), e.getMessage)

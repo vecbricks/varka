@@ -305,7 +305,7 @@ public final class VarkaMatrixRuns {
    * {@code decimalSignWord}'s two other arms run (VARKA-361.md 361b).
    */
   static final Set<Class<? extends VarkaVectorIR>> COMPILED_NODE_KINDS = Set.of(
-      VarkaVectorIR.WidenDecimal.class, VarkaVectorIR.ConvertLane.class,
+      VarkaVectorIR.WidenDecimal.class, VarkaConversionNodes.ConvertLane.class,
       VarkaVectorIR.MathUnary.class, VarkaVectorIR.MathBinary.class,
       VarkaVectorIR.WideMul.class);
 

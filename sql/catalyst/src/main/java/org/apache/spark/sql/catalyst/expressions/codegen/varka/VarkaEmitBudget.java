@@ -28,6 +28,7 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.function.ToIntFunction;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
 
@@ -310,7 +311,7 @@ final class VarkaEmitBudget {
    * rebalancing shortens: {@code exp}'s is 36 levels, its polynomial alone ten, over the double,
    * long and int lanes, so it hit {@link #MAX_CHAIN_DEPTH}. The cap keeps a runaway
    * expansion from being emitted at all; the method byte budget bounds a port's size, as
-   * it does every method's. The ports alone build {@link VarkaVectorIR.ReinterpretLane}, a
+   * it does every method's. The ports alone build {@link VarkaConversionNodes.ReinterpretLane}, a
    * value's raw bits at the other lane, so a tree holds a port exactly when it holds that node.
    * No single SQL function reaches this cap, but ports composed in one tree do: the
    * blended {@code atan2} port is 49 levels over operands that hold the {@code sin} and
@@ -423,7 +424,8 @@ final class VarkaEmitBudget {
    * nodes, is held to the cap of its own values at its own height, so a conjunct fits or not the
    * same alone, first or last in the WHERE. A conjunct of a narrower lane is lifted to the lane
    * the conjuncts meet on by widening the values it compares ({@code VarkaConditionCompiler}'s
-   * lifts). Such a conjunct, one whose every compared value is a {@link VarkaVectorIR.WidenLane},
+   * lifts). Such a conjunct, one whose every compared value is a {@link
+   * VarkaConversionNodes.WidenLane},
    * is read below the widenings, by the lanes and the height it has alone: an int conjunct beside
    * a BIGINT one keeps the int lane's cap, and the BIGINT one the long lane's. Any other
    * conjunct is read as it stands, so one that compares a BIGINT value with a widened int one is
@@ -464,7 +466,7 @@ final class VarkaEmitBudget {
     var values = new ArrayList<VarkaVectorIR>();
     comparedValues(cond, values, new HashSet<>());
     boolean lifted = !values.isEmpty()
-        && values.stream().allMatch(v -> v instanceof VarkaVectorIR.WidenLane);
+        && values.stream().allMatch(v -> v instanceof VarkaConversionNodes.WidenLane);
     if (!lifted) {
       int cap = chainDepthCap(options, cond);
       return height.applyAsInt(cond) > cap ? cap : 0;
@@ -812,7 +814,8 @@ final class VarkaEmitBudget {
 
   /**
    * What a guard weighs: {@link VarkaVectorIR.GuardedDay}'s and
-   * {@link VarkaVectorIR.GuardedRange}'s two range compares, whose masks fold into the status.
+   * {@link VarkaConversionNodes.GuardedRange}'s two range compares, whose masks fold into the
+   * status.
    * Their mask calls are not lane calls, so the two are what a weight counts.
    */
   static final int GUARD_WEIGHT = 2;

@@ -65,6 +65,7 @@ import org.apache.spark.sql.catalyst.expressions.Not;
 import org.apache.spark.sql.catalyst.expressions.Or;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
@@ -360,12 +361,13 @@ final class VarkaConditionCompiler {
    */
   private static VarkaVectorIR onIntValue(VarkaVectorIR node) {
     return node.laneType().isNarrow()
-        ? new VarkaVectorIR.WidenLane(node, LaneType.INT) : node;
+        ? new VarkaConversionNodes.WidenLane(node, LaneType.INT) : node;
   }
 
   /**
    * {@code node} as the value of a narrow-typed expression is stored: computed on the int lane
-   * and narrowed once at its store, which is a {@link VarkaVectorIR.NarrowLane} to the output's
+   * and narrowed once at its store, which is a {@link VarkaConversionNodes.NarrowLane} to the
+   * output's
    * lane that nothing else reads. A choice whose guard is int-typed - `CASE WHEN rid < 0 THEN y1
    * ELSE y2 END` - has its narrow branches widened to choose on the int lane ({@link
    * #onIntValue}), and this is what makes the root store one byte or two a row instead of a
@@ -377,7 +379,7 @@ final class VarkaConditionCompiler {
     if (narrow.isEmpty() || node.laneType() != LaneType.INT) {
       return node;
     }
-    return new VarkaVectorIR.NarrowLane(node, narrow.get());
+    return new VarkaConversionNodes.NarrowLane(node, narrow.get());
   }
 
   /**
@@ -672,21 +674,23 @@ final class VarkaConditionCompiler {
       return known;
     }
     Optional<Cond> lifted = switch (cond) {
-      case Compare c -> Optional.of(new Compare(c.op(), new VarkaVectorIR.WidenLane(c.left()),
-          new VarkaVectorIR.WidenLane(c.right())));
+      case Compare c -> Optional.of(new Compare(c.op(), new VarkaConversionNodes.WidenLane(
+          c.left()),
+          new VarkaConversionNodes.WidenLane(c.right())));
       case VarkaVectorIR.NullSafeEqual c -> Optional.of(new VarkaVectorIR.NullSafeEqual(
-          new VarkaVectorIR.WidenLane(c.left()), new VarkaVectorIR.WidenLane(c.right())));
+          new VarkaConversionNodes.WidenLane(c.left()), new VarkaConversionNodes.WidenLane(
+              c.right())));
       // Over a condition the test lifts with it; over a column it reads the column widened,
       // once: a test the int lift already widened (onIntLane) reads the column, not the
       // widening, so the kernel holds no int node for it (VARKA-619).
       case VarkaVectorIR.IsNotNull n -> n.child() instanceof Cond c
           ? onLongLane(c, memo).map(l -> (Cond) new VarkaVectorIR.IsNotNull(l))
           : Optional.of(new VarkaVectorIR.IsNotNull(
-              new VarkaVectorIR.WidenLane(VarkaVectorIR.unwidened(n.child()))));
+              new VarkaConversionNodes.WidenLane(VarkaVectorIR.unwidened(n.child()))));
       case VarkaVectorIR.IsNull n -> n.child() instanceof Cond c
           ? onLongLane(c, memo).map(l -> (Cond) new VarkaVectorIR.IsNull(l))
           : Optional.of(new VarkaVectorIR.IsNull(
-              new VarkaVectorIR.WidenLane(VarkaVectorIR.unwidened(n.child()))));
+              new VarkaConversionNodes.WidenLane(VarkaVectorIR.unwidened(n.child()))));
       case VarkaVectorIR.And a -> onLongLane(a.left(), memo).flatMap(l ->
           onLongLane(a.right(), memo).map(r -> (Cond) new VarkaVectorIR.And(l, r)));
       case VarkaVectorIR.Or o -> onLongLane(o.left(), memo).flatMap(l ->
@@ -774,7 +778,7 @@ final class VarkaConditionCompiler {
     // `coalesce(CAST(y1 AS INT), 0)` (VARKA-329): the null test reads the column's own validity
     // word, which the widening does not change, and the test and the value lift to the int lane
     // together, as an `IF` over a narrow test does.
-    if (compiled.get() instanceof VarkaVectorIR.WidenLane w && w.target() == LaneType.INT
+    if (compiled.get() instanceof VarkaConversionNodes.WidenLane w && w.target() == LaneType.INT
         && w.child() instanceof ColumnRef ref && ref.laneType().isNarrow()) {
       Optional<VarkaVectorIR> rest =
           compileCoalesce(whole, children, from + 1, inputs, literals, sink);

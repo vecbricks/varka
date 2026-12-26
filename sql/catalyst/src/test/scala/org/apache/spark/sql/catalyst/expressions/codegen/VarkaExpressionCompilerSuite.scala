@@ -32,6 +32,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaChrono, Var
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaFamily, VarkaHostIsa, VarkaKernelPlan, VarkaKernelWarmup, VarkaShapeKey}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
   BoolOutput, Greatest => IRGreatest, IfElse, Least => IRLeast}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
+  ConvertLane, GuardedRange, NarrowLane, WidenLane}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, LiteralSlot}
@@ -40,14 +42,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{
   AddDays, AddMonths => IRAddMonths, And => IRAnd, BoolCompare, CanonicalFloat, Compare,
-  CompareOp, ConstDivide, ConvertLane, DateDiff => IRDateDiff, DayOfMonth => IRDayOfMonth,
-  DayOfWeek => IRDayOfWeek, DayOfWeekIso, DayOfYear => IRDayOfYear, GuardedRange, IntArith,
-  IntNeg, IntOp, IsNotNull => IRIsNotNull, LaneType, LastDay => IRLastDay,
-  MakeDate => IRMakeDate, Month => IRMonth, NarrowLane, NextDay => IRNextDay, Not => IRNot,
-  NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow, Quarter => IRQuarter, RoundMode,
-  RoundToIntegral, RoundToScale, ScaleMode, ScaleOut, SubDays, ThursdayOf,
-  TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, TruncLevel,
-  WeekDay => IRWeekDay, WeekOfYear => IRWeekOfYear, WidenLane, Year => IRYear}
+  CompareOp, ConstDivide, DateDiff => IRDateDiff, DayOfMonth => IRDayOfMonth,
+  DayOfWeek => IRDayOfWeek, DayOfWeekIso, DayOfYear => IRDayOfYear, IntArith, IntNeg, IntOp,
+  IsNotNull => IRIsNotNull, LaneType, LastDay => IRLastDay, MakeDate => IRMakeDate,
+  Month => IRMonth, NextDay => IRNextDay, Not => IRNot, NullSafeEqual => IRNullSafeEqual,
+  Or => IROr, Overflow, Quarter => IRQuarter, RoundMode, RoundToIntegral, RoundToScale,
+  ScaleMode, ScaleOut, SubDays, ThursdayOf, TruncDate => IRTruncDate,
+  TruncDateDynamic => IRTruncDateDynamic, TruncLevel, WeekDay => IRWeekDay,
+  WeekOfYear => IRWeekOfYear, Year => IRYear}
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke
 import org.apache.spark.sql.catalyst.optimizer.{ConstantFolding, NormalizeNaNAndZero, ReplaceExpressions, UnwrapCastInBinaryComparison}
 import org.apache.spark.sql.catalyst.plans.logical.{LocalRelation, OneRowRelation, Project}
@@ -4605,8 +4607,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   test("a bigint shifted by an int column or expression carries the count under a widening") {
     import org.apache.spark.sql.catalyst.expressions.{ShiftLeft, ShiftRight,
       ShiftRightUnsigned}
-    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BitOp,
-      BitOpKind, WidenLane}
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BitOp, BitOpKind}
     val result = VarkaExpressionCompiler.compile(Seq(
       out(ShiftLeft(l, i)), out(ShiftRight(l, Add(i, Literal(1)))),
       out(ShiftRightUnsigned(l, i))), withLong).get

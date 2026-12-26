@@ -135,7 +135,7 @@ final class VarkaRoundingLowering {
    */
   static boolean mayHoldOtherNaN(RoundToIntegral n) {
     VarkaVectorIR child = n.child();
-    if (child instanceof VarkaVectorIR.ConvertLane c) {
+    if (child instanceof VarkaConversionNodes.ConvertLane c) {
       return c.child().laneType().isFloating();
     }
     return !(child instanceof RoundToIntegral r && r.mode() == VarkaVectorIR.RoundMode.RINT);

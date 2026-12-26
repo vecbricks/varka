@@ -506,7 +506,7 @@ class VarkaCoverageCompositionFuzzSuite
     var found = false
     def walk(node: VarkaVectorIR): Unit = if (!found && walked.add(node)) {
       node match {
-        case g: VarkaVectorIR.GuardedRange
+        case g: VarkaConversionNodes.GuardedRange
             if VarkaVectorIR.lanesIn(g.child).asScala.exists(_.isFloating()) => found = true
         case _ =>
       }
@@ -528,7 +528,7 @@ class VarkaCoverageCompositionFuzzSuite
     var found = false
     def walk(node: VarkaVectorIR): Unit = if (!found && walked.add(node)) {
       node match {
-        case g: VarkaVectorIR.GuardedRange
+        case g: VarkaConversionNodes.GuardedRange
             if g.child.laneType().isFloating() && g.loValue() > -2.5 => found = true
         case _ =>
       }

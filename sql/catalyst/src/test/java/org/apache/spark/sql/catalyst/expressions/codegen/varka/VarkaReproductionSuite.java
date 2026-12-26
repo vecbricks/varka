@@ -53,6 +53,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
@@ -164,7 +169,7 @@ public final class VarkaReproductionSuite {
         new VarkaVectorIR.FloatRemainder(new ColumnRef(0, LaneType.DOUBLE),
             new ColumnRef(1, LaneType.DOUBLE)),
         // A table lookup at a narrowed, masked long (VARKA-772).
-        VarkaVectorIR.TableLookup.of(new VarkaVectorIR.NarrowLane(new BitOp(BitOpKind.AND,
+        VarkaVectorIR.TableLookup.of(new VarkaConversionNodes.NarrowLane(new BitOp(BitOpKind.AND,
             new ColumnRef(0, LaneType.LONG), new VarkaLeafNodes.WordConst(3))),
             1.5, -0.0, Double.longBitsToDouble(0x7ff8000000000123L), 4.0),
         // A two-operand per-lane math call over two double columns (VARKA-358).
@@ -289,7 +294,7 @@ public final class VarkaReproductionSuite {
         }
         Object[] changed = values.clone();
         changed[i] = choice;
-        if (changed.length == 4 && node instanceof VarkaVectorIR.ConvertLane) {
+        if (changed.length == 4 && node instanceof VarkaConversionNodes.ConvertLane) {
           // The record's `hash` is derived from its other components; a variant that changes
           // one of them must carry the hash those components imply, as the constructor does.
           changed[3] = VarkaVectorIR.hashOf(changed[0], changed[1], changed[2]);

@@ -174,9 +174,9 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       Seq(
         "decimalAbsLanewise" -> classOf[VarkaLeafNodes.DecimalColumn],
         "decimalStore" -> classOf[VarkaVectorIR.WidenDecimal],
-        "wideConversionForm" -> classOf[VarkaVectorIR.ConvertLane],
-        "roundToOddByShifts" -> classOf[VarkaVectorIR.ConvertLane],
-        "narrowConversionForm" -> classOf[VarkaVectorIR.ConvertLane],
+        "wideConversionForm" -> classOf[VarkaConversionNodes.ConvertLane],
+        "roundToOddByShifts" -> classOf[VarkaConversionNodes.ConvertLane],
+        "narrowConversionForm" -> classOf[VarkaConversionNodes.ConvertLane],
         "decimalLoad" -> classOf[VarkaLeafNodes.DecimalColumn],
         "decimalCheckShuffleFree" -> classOf[VarkaLeafNodes.DecimalColumn],
         "decimalIntLane" -> classOf[VarkaLeafNodes.DecimalColumn],

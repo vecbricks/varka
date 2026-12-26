@@ -95,7 +95,7 @@ class VarkaSpeciesGuardSuite extends VarkaEmitterTestBase {
     // so the registry alone admits it, and only a lane configuration would refuse it.
     val sum = new VarkaVectorIR.IntArith(
       VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP, new ColumnRef(0), new LiteralSlot(0))
-    val (mixedName, mixed) = emit(new VarkaVectorIR.WidenLane(sum), 1)
+    val (mixedName, mixed) = emit(new VarkaConversionNodes.WidenLane(sum), 1)
     assert(new VarkaSpeciesGuard.Registry().admit(mixed).isEmpty)
     val refused = intercept[IllegalStateException] {
       VarkaSpeciesGuard.check(mixedName, mixed, "fail", new VarkaSpeciesGuard.Registry)
@@ -121,7 +121,7 @@ class VarkaSpeciesGuardSuite extends VarkaEmitterTestBase {
     assert(!VarkaSpeciesGuard.lanesTrapApplies("groupLocalSlots=false, division=DOUBLE_DIV"))
     val sum = new VarkaVectorIR.IntArith(
       VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP, new ColumnRef(0), new LiteralSlot(0))
-    val (mixedName, mixed) = emit(new VarkaVectorIR.WidenLane(sum), 1)
+    val (mixedName, mixed) = emit(new VarkaConversionNodes.WidenLane(sum), 1)
     VarkaSpeciesGuard.check(mixedName, mixed, "fail", new VarkaSpeciesGuard.Registry, false)
     intercept[IllegalStateException] {
       VarkaSpeciesGuard.check(mixedName, mixed, "fail", new VarkaSpeciesGuard.Registry, true)
@@ -142,7 +142,7 @@ class VarkaSpeciesGuardSuite extends VarkaEmitterTestBase {
       VarkaVectorIR.Overflow.WRAP, long, new LiteralSlot(0, VarkaVectorIR.LaneType.LONG))
     // Each kernel with whether the rule selects it: the two that hold two lane widths do.
     val kernels = Seq(
-      ("a widened int sum", new VarkaVectorIR.WidenLane(intSum), true),
+      ("a widened int sum", new VarkaConversionNodes.WidenLane(intSum), true),
       ("an int column divided by 7", new VarkaVectorIR.ConstDivide(int, 7), true),
       ("an int sum", intSum, false),
       ("a long sum", longSum, false))

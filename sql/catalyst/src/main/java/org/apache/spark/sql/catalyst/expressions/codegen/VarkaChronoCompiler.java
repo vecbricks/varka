@@ -36,6 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.DateDiff;
 import org.apache.spark.sql.catalyst.expressions.DateFromUnixDate;
 import org.apache.spark.sql.catalyst.expressions.DateSub;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
 import org.apache.spark.sql.catalyst.expressions.DateVarkaSupport$;
 import org.apache.spark.sql.catalyst.expressions.DayOfMonth;
@@ -386,11 +387,11 @@ final class VarkaChronoCompiler {
     if (t.laneType() != LaneType.LONG) {
       return sink.decline("a timestamp_ntz operand that is not on the long lane", whole);
     }
-    VarkaVectorIR date = VarkaNodeCompiler.ntzDay(new VarkaVectorIR.NarrowLane(
+    VarkaVectorIR date = VarkaNodeCompiler.ntzDay(new VarkaConversionNodes.NarrowLane(
         VarkaNodeCompiler.floorDivLong(t, DateTimeConstants.MICROS_PER_DAY, sink)));
     return admitCalendar(date, whole, literals, sink).map(day -> {
       var moved = new VarkaVectorIR.AddMonths(day, months);
-      var days = new VarkaVectorIR.WidenLane(
+      var days = new VarkaConversionNodes.WidenLane(
           new VarkaVectorIR.IntArith(IntOp.SUB, Overflow.WRAP, moved, day));
       return new VarkaVectorIR.IntArith(IntOp.ADD, Overflow.WRAP, t, new VarkaVectorIR.IntArith(
           IntOp.MUL, Overflow.WRAP, days, sink.longSlot(DateTimeConstants.MICROS_PER_DAY)));
@@ -435,14 +436,16 @@ final class VarkaChronoCompiler {
       count = quantity.map(i -> k == 1
           ? i
           : new VarkaVectorIR.IntArith(IntOp.MUL, Overflow.WRAP,
-              new VarkaVectorIR.GuardedRange(i, lo, hi), VarkaNodeCompiler.intSlot(k, literals)));
+              new VarkaConversionNodes.GuardedRange(i, lo, hi), VarkaNodeCompiler.intSlot(k,
+                  literals)));
     } else {
       count = VarkaNodeCompiler.compileNode(q, inputs, literals, sink).flatMap(v ->
           v.laneType() == LaneType.LONG ? Optional.of(v)
               : sink.decline("a timestampadd quantity that is not on the long lane", q))
           .map(v -> {
             VarkaVectorIR narrowed =
-                new VarkaVectorIR.NarrowLane(new VarkaVectorIR.GuardedRange(v, lo, hi));
+                new VarkaConversionNodes.NarrowLane(new VarkaConversionNodes.GuardedRange(v, lo,
+                    hi));
             return k == 1 ? narrowed : new VarkaVectorIR.IntArith(IntOp.MUL, Overflow.WRAP,
                 narrowed, VarkaNodeCompiler.intSlot(k, literals));
           });
@@ -478,9 +481,10 @@ final class VarkaChronoCompiler {
       return start;
     }
     var days = new VarkaVectorIR.IntArith(IntOp.SUB, Overflow.WRAP,
-        new VarkaVectorIR.WidenLane(end.get()), new VarkaVectorIR.WidenLane(start.get()));
+        new VarkaConversionNodes.WidenLane(end.get()), new VarkaConversionNodes.WidenLane(
+            start.get()));
     long maxDays = Long.MAX_VALUE / DateTimeConstants.MICROS_PER_DAY;
-    var guarded = new VarkaVectorIR.GuardedRange(days, -maxDays, maxDays);
+    var guarded = new VarkaConversionNodes.GuardedRange(days, -maxDays, maxDays);
     return Optional.of(new VarkaVectorIR.IntArith(IntOp.MUL, Overflow.WRAP, guarded,
         sink.longSlot(DateTimeConstants.MICROS_PER_DAY)));
   }
@@ -650,7 +654,7 @@ final class VarkaChronoCompiler {
       // kernel reads it widened to the int lane, a sign extension that is exact in every mode.
       Optional<LaneType> narrow = VarkaTypes.lane(br.dataType()).filter(LaneType::isNarrow);
       if (narrow.isPresent()) {
-        return Optional.of(new VarkaVectorIR.WidenLane(
+        return Optional.of(new VarkaConversionNodes.WidenLane(
             VarkaNodeCompiler.columnRef(br, inputs, narrow.get()), LaneType.INT));
       }
       return sink.decline("non-integer day offset column of type " + br.dataType().simpleString(),
@@ -1020,9 +1024,10 @@ final class VarkaChronoCompiler {
       // interval (above) or one that does not.
       case VarkaLeafNodes.ColumnRef _, VarkaLeafNodes.DecimalColumn _,
           VarkaLeafNodes.DecimalWord _, VarkaLeafNodes.DecimalPair _, LiteralSlot _, GuardedDay _,
-          VarkaVectorIR.GuardedRange _,
-          VarkaVectorIR.WidenLane _, VarkaVectorIR.NarrowLane _, VarkaVectorIR.ConvertLane _,
-          VarkaVectorIR.ReinterpretLane _,
+          VarkaConversionNodes.GuardedRange _,
+          VarkaConversionNodes.WidenLane _, VarkaConversionNodes.NarrowLane _,
+              VarkaConversionNodes.ConvertLane _,
+          VarkaConversionNodes.ReinterpretLane _,
           VarkaVectorIR.WidenDecimal _, VarkaVectorIR.InterleaveDecimal _,
           VarkaVectorIR.DateDiff _,
           VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _, DayOfWeekIso _, VarkaVectorIR.Year _,

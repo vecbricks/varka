@@ -3025,7 +3025,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         f.fn == VarkaVectorIR.MathFn.SIN || f.fn == VarkaVectorIR.MathFn.COS
       case _ => false
     }
-    def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
+    def holdsPort(
+        ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaConversionNodes.ReinterpretLane] ||
       intelFinish(ir) || VarkaVectorIR.childrenOf(ir).exists(holdsPort)
     // Every family, the one condition row included, which compiles as a filter's condition.
     val findings = families.flatMap(f => f.rows.map(f -> _)).filter(_._2.math.isDefined)
