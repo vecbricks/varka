@@ -7112,8 +7112,8 @@ A mutation run changes the code in small ways and lists the changes that no test
 a test or a reason that it changes nothing, and today a person writes the reason: vechrono's two
 lists hold 88 such lines. For straight-line integer code a solver can compare the changed method
 with the original. It either proves them equal or returns an input on which they differ, which is
-the missing test. **Done when** it has run over vechrono's lists, each line is marked proved, given a
-test, or out of reach with the cause named, and no reason that a person wrote is contradicted, or
+the missing test. **Done when** it has run over vechrono's lists, each line is marked proved, given
+a test, or out of reach with the cause named, and no reason that a person wrote is contradicted, or
 the contradiction is fixed. vechrono comes first, after its release 0.1.0, and Varka's own code when
 item 82 runs mutations on it.
 
