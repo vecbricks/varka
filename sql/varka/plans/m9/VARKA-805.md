@@ -497,8 +497,8 @@ refused. With the lines, #2241, #2279, #1605 (row 629) and #995 (row 329) would 
 refused, since none added or changed a results file. The other five held runner results of one or two classes, so lines naming them and saying
 `unchanged` for the rest would have passed.
 
-Of the committed `Varka*-runner-*-results.txt` files, the check refuses 17 as a run it can name:
-12 with no provenance beside them and 5 on a 9V74.
+Of the committed `Varka*-runner-*-results.txt` files, the check refuses 24 as a run it can name:
+12 with no provenance beside them, 5 on a 9V74 and 7 run at 256 bits on an AVX-512 machine.
 
 Planted on a scratch copy, each of these fails the self-test: `pr` or the `flips` command no
 longer reaching the check; comments or code blocks read; budget constants not resolved, or a
@@ -510,6 +510,13 @@ read that passes; the CI step removed or the self-test line commented out.
 `flips` finds no flip and reads the table of `fork/varka-807b`, and part 801a's
 `varka_cpu_class.py` gives the same classes for the committed files as master's.
 
-A run made with `-XX:UseAVX=2` on an AVX-512 machine is read as `avx512`; no committed
-provenance sets that option.
+The review's findings, fixed in one round:
+
+* An AVX-512 machine counts only at 512 bits and `UseAVX=3`, and an AVX2 one at `UseAVX=2` or
+  more. A run at 256 bits on an AVX-512 machine, by option, by a `-256bit` name or by its
+  `vector:` line, is refused: it measures neither set.
+* `VarkaEmitOption.java` and `VarkaEmitBudget.java` start the docs job
+  (`varka_docs_check_regexes`), whose self-test parses them.
+* Every table of a named file is of the claimed set, read with `varka_cpu_class.tables`, so a
+  section spliced from the laptop under a runner's provenance is refused. Any Neoverse is Arm.
 

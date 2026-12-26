@@ -48,7 +48,9 @@ At least one of an option's lines names a results file the pull request adds or 
 file is at the head, has a -provenance.txt sibling whose `where:` line names a GitHub-hosted
 runner, and was measured on <isa>: `-arm` in its name is arm; else `-128bit` in its name or
 MaxVectorSize=16 in the provenance's `inputs:` is w128; else the class (dev/varka_cpu_class.py)
-of the `cpu:` line, with the `vector:` line's width, which a 9V74 needs. It does not see a
+of the `cpu:` line, with the `vector:` line's width, which a 9V74 needs. An AVX-512 machine
+counts only at 512 bits and UseAVX=3, an AVX2 one at UseAVX=2 or more: a 256-bit run on an
+AVX-512 machine is neither. Every table of the file is of the claimed set. It does not see a
 default resolved in code (an AUTO form, a per-width cap), nor whether the run is of the affected
 workload: the review does.
 
@@ -981,8 +983,19 @@ def default_flips(base, head):
     return out
 
 
+def class_isa(cls):
+    """The instruction set of a `varka_cpu_class` slug at that class's own vector width; None
+    for the laptop, an unknown CPU or a listed one at another width."""
+    if cls in ("epyc7763", "epyc9v74"):
+        return "avx2"
+    if cls in ("epyc9v45", "epyc9v74avx512") or "xeon" in (cls or ""):
+        return "avx512"
+    # An unlisted Neoverse has a class of its own, and is Arm all the same.
+    return "arm" if cls == "arm" or (cls or "").startswith("neoverse") else None
+
+
 def run_isa(path, provenance):
-    """The instruction set a results file was measured on, or None when nothing says."""
+    """(the instruction set a results file was measured on, None), or (None, why not)."""
 
     def line(key):
         m = re.search(rf"^{key}:[ \t]*(.*)$", provenance, re.M)
@@ -990,33 +1003,61 @@ def run_isa(path, provenance):
 
     name = os.path.basename(path)
     if re.search(r"-arm(?=[-.])", name):
-        return "arm"
-    if "-128bit" in name or re.search(r"MaxVectorSize=16\b", line("inputs")):
-        return "w128"
-    width = re.search(r"MaxVectorSize=(\d+)", line("vector"))
-    cls = cpu_classes.cpu_class(line("cpu"), int(width.group(1)) if width else None) or ""
-    if cls.startswith(("epyc7763", "epyc9v74vec")) or cls == "epyc9v74":
-        return "avx2"
-    if cls.startswith("epyc9v45") or cls == "epyc9v74avx512" or "xeon" in cls:
-        return "avx512"
-    return "arm" if cls == "arm" else None
+        return "arm", None
+    sizes = re.findall(r"MaxVectorSize=(\d+)", line("inputs"))
+    if "-128bit" in name or sizes[-1:] == ["16"]:
+        return "w128", None
+    vector = re.search(r"MaxVectorSize=(\d+)", line("vector"))
+    default = int(vector.group(1)) if vector else None
+    cls = cpu_classes.cpu_class(line("cpu"), default) or ""
+    # The class of the machine at the width its JVM picks; the run may have narrowed it.
+    host = class_isa(re.sub(r"vec\d+$", "", cls))
+    if host is None:
+        return None, "names no CPU of a known class (a 9V74 needs a `vector:` line)"
+    if host == "arm":
+        return host, None
+    avx = re.findall(r"UseAVX=(\d+)", line("inputs"))
+    if avx and int(avx[-1]) < (3 if host == "avx512" else 2):
+        return None, f"ran an {host} machine with UseAVX={avx[-1]}, which measures neither"
+    width = 32 if "-256bit" in name else int(sizes[-1]) if sizes else default
+    if host == "avx512" and width not in (None, 64):
+        return None, f"ran an AVX-512 machine at {width * 8} bits, which measures neither"
+    return host, None
+
+
+def table_problem(path, isa, text, provenance):
+    """Why a table of the results file is not of the claimed set, or None: a file spliced from
+    several runs has a CPU for each table, and its provenance names only one of them."""
+    wanted = ("avx2", "avx512") if isa == "w128" else (isa,)
+    for section, table, cls in cpu_classes.tables(text, path, provenance):
+        # A 128-bit run is one on either x86 set, and a 9V74 table has no class without the
+        # width: the run's own class was judged above.
+        if isa == "w128":
+            cls = re.sub(r"vec\d+$", "", cls) if cls else "epyc7763"
+        if class_isa(cls) not in wanted:
+            found = cls or "of no known class"
+            return f"holds a table of another class ({found}: '{table}' of '{section}')"
+    return None
 
 
 def run_problem(path, isa, read):
     """Why `path` is no committed runner run of `isa`, or None. `read` gives a head's file."""
     if not RUN_PATH.fullmatch(path):
         return "is not sql/<module>/benchmarks/<name>-results.txt"
-    if read(path) is None:
+    text = read(path)
+    if text is None:
         return "is not at the head"
     provenance = read(path[: -len("-results.txt")] + "-provenance.txt")
     if provenance is None:
         return "has no -provenance.txt beside it"
     if not re.search(r"^where:.*GitHub-hosted runner", provenance, re.M):
         return "has no `where:` line naming a GitHub-hosted runner"
-    found = run_isa(path, provenance)
+    found, why = run_isa(path, provenance)
     if found is None:
-        return "names no CPU of a known class (a 9V74 needs a `vector:` line)"
-    return None if found == isa else f"was measured on {found}, not {isa}"
+        return why
+    if found != isa:
+        return f"was measured on {found}, not {isa}"
+    return table_problem(path, isa, text, provenance)
 
 
 def run_lines(body):
@@ -1180,6 +1221,25 @@ def flips_selftest():
         files[f"{d}{name}-results.txt"] = "numbers"
         if provenance:
             files[f"{d}{name}-provenance.txt"] = provenance
+
+    def table_text(cpu):
+        return f"OpenJDK on Linux 6\n{cpu}\nt:    Best Time(ms)   Avg Time(ms)\n"
+
+    xeon_cpu = "Intel(R) Xeon(R) Platinum 8573C"
+    laptop_cpu = "AMD Ryzen AI 9 HX PRO 370"
+    for name, provenance, text in (
+        ("wide", z5 + "inputs:      extra-java-options=-XX:MaxVectorSize=32\n", ""),
+        ("epyc9v45-256bit", z5, ""),
+        ("vec32", z5 + "vector:      MaxVectorSize=32 UseAVX=3\n", ""),
+        ("avx2on9v45", z5 + "inputs:      extra-java-options=-XX:UseAVX=2\n", ""),
+        ("sse", z3 + "inputs:      extra-java-options=-XX:UseAVX=1\n", ""),
+        ("spliced", z3, table_text("AMD EPYC 7763") + table_text(laptop_cpu)),
+        ("mixed512", z5, table_text("AMD EPYC 9V45") + table_text(xeon_cpu)),
+        ("spliced-128bit", z3, table_text("AMD EPYC 9V45") + table_text("Neoverse-N2")),
+        ("arm-mixed", "where:       a GitHub-hosted runner\n", table_text("Neoverse-V3")),
+    ):
+        files[f"{d}{name}-results.txt"] = text
+        files[f"{d}{name}-provenance.txt"] = provenance
     good = {
         isa: f"{d}{n}-results.txt"
         for isa, n in zip(ISAS, ("epyc7763", "epyc9v45", "epyc7763-128bit", "arm"))
@@ -1207,7 +1267,7 @@ def flips_selftest():
     with open(os.path.join(ROOT, BUDGET_JAVA), encoding="utf-8") as f:
         budget_java = f.read()
     committed = emit_options(option_java, budget_java)
-    raised = re.sub(r"\bGROUP_BUDGET = \d+", "GROUP_BUDGET = 999", budget_java)
+    raised = re.sub(r"(\bGROUP_BUDGET\s*=)[^;]+;", r"\1 999;", budget_java)
     raised = default_flips(committed, emit_options(option_java, raised))
     names = len(re.findall(r'\(\s*"\w+",\s*Reason\.', uncommented(option_java)))
     cases = [
@@ -1238,6 +1298,16 @@ def flips_selftest():
         ("a 9V74 with no vector line", one("avx512", "9v74"), 1),
         ("... and with one", one("avx512", "9v74v"), 0),
         ("a 128-bit input is w128", one("w128", "narrow"), 0),
+        ("a 256-bit option on an AVX-512 host", one("avx512", "wide"), 1),
+        ("... is not avx2 either", one("avx2", "wide"), 1),
+        ("a -256bit file of an AVX-512 host", one("avx512", "epyc9v45-256bit"), 1),
+        ("a 32-byte vector line on a 9V45", one("avx512", "vec32"), 1),
+        ("UseAVX=2 on an AVX-512 host", one("avx512", "avx2on9v45"), 1),
+        ("UseAVX=1 on an AVX2 host", one("avx2", "sse"), 1),
+        ("a laptop table under a runner's provenance", one("avx2", "spliced"), 1),
+        ("two AVX-512 machines in one file", one("avx512", "mixed512"), 0),
+        ("an Arm table in a 128-bit file", one("w128", "spliced-128bit"), 1),
+        ("a Neoverse-V3 table is Arm", one("arm", "arm-mixed"), 0),
         ("a laptop file", one("avx2", "laptop"), 1),
         ("a file with no provenance", one("avx2", "bare"), 1),
         ("four unchanged", check(unchanged), 1),
