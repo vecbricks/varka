@@ -181,6 +181,9 @@ Upstream changes arrive only through a sync pull request (branch
 its run is where an upstream conflict or an upstream test failure shows, once, and
 the checks below are for that run.
 
+**Before the sync, and before a change of JDK,** read `sql/varka/UPSTREAM.md`: the upstream
+behaviours Varka leans on, the test that pins each, and what to do when one changes.
+
 **The check, and the order to do it in.** Before investigating a test that fails
 on a sync pull request, grep the pre-sync master for its name. If the test is not
 there, the failure is upstream's and nothing in Varka can have caused it - stop.
@@ -376,3 +379,20 @@ allowlist, which is a ratchet that should only shrink.
   create ...` returned `tail`'s status, so an 81-character title passed the check and the pull
   request opened. A check whose status gates the next command is not piped; check `$?` or set
   `pipefail` (zsh: `setopt pipefail`).
+
+## The census is by milestone: a closed milestone's files are a record
+
+VARKA-654. The census and cast files are the current milestone's, `sql/varka/plans/m9/` today;
+`--check` holds each file of a closed milestone to the sha256 of its close. After merging master,
+a branch that edited milestone 8's curated file moves its edit and restores the closed files:
+
+```
+git diff $(git merge-base HEAD origin/master) HEAD -- sql/varka/plans/m8/census_curated.txt \
+  | sed 's#plans/m8/#plans/m9/#g' | git apply
+for f in census.tsv census_curated.txt casts.tsv casts_fused.tsv casts_suites.tsv; do
+  git checkout origin/master -- sql/varka/plans/m8/$f; done
+dev/varka_regen_generated.sh --all
+```
+
+Only the five files are restored: the branch's edits of milestone 8's plans stay. Where the patch
+does not apply, the branch's lines are typed into milestone 9's file by hand.

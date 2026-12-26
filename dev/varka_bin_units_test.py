@@ -30,11 +30,16 @@ carries, `target/varka-matrix/plan.json`, which `write_plan` writes here.
 The same matrix's stage gate (VARKA-637): a red first stage lets the second run when its failed
 bins failed no unit - stragglers and setup steps - and stops it after a failed unit.
 
+The record of what a matrix run ran (VARKA-802): the planning step's `run:` text runs over the
+stub planner's plan and the real scope script, and the verdict step publishes the record on a
+green run alone.
+
 The same is done for the sweep workflow's `Run the sweep` step (VARKA-573): its JVM options and
 runner arguments come from `dev/varka_sweeps.py`, and it must pass a failing sweep's status on.
 And for its `Run this share under AVX2 at 128 bits` step (VARKA-564): the three shares of a module
 must run every suite once but the JIT-measuring ones, under both flags, and a failing share must
-fail its job.
+fail its job. And for its Arm twin, `Run this share on Arm` (VARKA-712), which must pass no
+JVM flag.
 
   dev/varka_bin_units_test.py --selftest
 """
@@ -756,6 +761,132 @@ printf '%s\\n' 'GH_JOBS' | jq -r "$filter"
 """.replace("GH_JOBS", GH_JOBS)
 
 
+# Stand-ins for what the planning step runs before and for the plan: the suite listing, and the
+# planner, which writes the plan given in $PLAN.
+LIST_STUB = """#!/bin/bash
+echo p.SomeSuite
+"""
+PLANNER_STUB = """import os
+import sys
+
+print("--stages --configs" if "--help" in sys.argv else os.environ["PLAN"])
+"""
+
+
+def one_bin(name):
+    return {"bin": name, "seconds": 1, "runner": "x", "units": "defaults|sql|p.SomeSuite"}
+
+
+BOTH = {"first": [one_bin("b000")], "rest": [one_bin("b001")]}
+REST_ONLY = {"first": [], "rest": [one_bin("b000")]}
+
+
+def run_plan_step(plan, scope="full", configs="", matrix="auto", kind="changed"):
+    """Runs the build job's `Plan the bins` step over `plan`, the stub planner's answer, with the
+    real `dev/varka_matrix_scope.py` applying the scope to it; `kind` is the diff's scope, which
+    `auto` takes, or None for a diff that could not be read. Returns the step's outputs, name to
+    value."""
+    doc = load_yaml(WORKFLOW)
+    script = next(
+        s["run"] for s in doc["jobs"]["build"]["steps"] if s.get("name") == "Plan the bins"
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp / "dev").mkdir()
+        matrix_sh = tmp / "dev/varka_matrix.sh"
+        matrix_sh.write_text(LIST_STUB, encoding="utf-8")
+        matrix_sh.chmod(0o755)
+        (tmp / "dev/varka_matrix_bins.py").write_text(PLANNER_STUB, encoding="utf-8")
+        shutil.copy(ROOT / "dev/varka_matrix_scope.py", tmp / "dev")
+        (tmp / "sql/varka/matrix").mkdir(parents=True)
+        shutil.copy(ROOT / "sql/varka/matrix/core-configs.tsv", tmp / "sql/varka/matrix")
+        (tmp / "target/varka-bins").mkdir(parents=True)
+        (tmp / "target/varka-matrix").mkdir()
+        changed = "" if kind is None else "p.SomeSuite\n"
+        (tmp / "target/varka-bins/changed").write_text(changed, encoding="utf-8")
+        if kind is not None:
+            (tmp / "target/varka-bins/kind").write_text(kind + "\n", encoding="utf-8")
+        out = tmp / "output"
+        env = {
+            "PATH": os.environ["PATH"],
+            "GITHUB_OUTPUT": str(out),
+            "GITHUB_STEP_SUMMARY": str(tmp / "summary.md"),
+            "PLAN": json.dumps(plan),
+            "STAGES": "two",
+            "SCOPE": scope,
+            "CONFIGS": configs,
+            "MATRIX": matrix,
+            "PR_RUN": "true",
+            "HEAD_SHA": "a" * 40,
+        }
+        done = subprocess.run(
+            ["bash", "-e", "-c", script],
+            cwd=tmp,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert done.returncode == 0, done
+        return dict(x.split("=", 1) for x in out.read_text(encoding="utf-8").splitlines())
+
+
+class Record(unittest.TestCase):
+    """What a run says it ran (VARKA-802): the planning step's output `record`, read from the
+    plan the bins run."""
+
+    def record(self, plan, **inputs):
+        return run_plan_step(plan, **inputs)["record"]
+
+    def expected(self, scope, matrix="auto", configs="all"):
+        return f"head={'a' * 40} scope={scope} matrix={matrix} configs={configs}"
+
+    def test_a_full_run_says_full(self):
+        self.assertEqual(self.record(BOTH), self.expected("full"))
+        # A full run whose changed suites are all there is: no second list, and still full.
+        only_first = {"first": [one_bin("b000")], "rest": []}
+        self.assertEqual(self.record(only_first), self.expected("full"))
+
+    def test_a_changed_run_that_dropped_the_other_bins_says_changed(self):
+        for scope in ("changed", "auto"):
+            self.assertEqual(self.record(BOTH, scope=scope), self.expected("changed"))
+
+    def test_a_changed_run_with_no_changed_suite_bin_says_full(self):
+        for scope in ("changed", "auto"):
+            self.assertEqual(self.record(REST_ONLY, scope=scope), self.expected("full"))
+
+    def test_a_run_of_no_bin_says_none(self):
+        self.assertEqual(self.record(BOTH, scope="auto", kind="none"), self.expected("none"))
+
+    def test_a_named_configuration_list_and_the_matrix_input_are_recorded(self):
+        self.assertEqual(
+            self.record(BOTH, configs="defaults", matrix="core"),
+            self.expected("full", matrix="core", configs="named"),
+        )
+        self.assertEqual(self.record(BOTH, configs=" "), self.expected("full"))
+
+    def test_a_diff_that_could_not_be_read_records_the_core_list(self):
+        # `auto` then plans the core list, whatever option the diff adds, so it may not say `auto`.
+        for scope in ("full", "auto"):
+            self.assertEqual(
+                self.record(BOTH, scope=scope, kind=None), self.expected("full", matrix="core")
+            )
+        self.assertEqual(
+            self.record(BOTH, matrix="full", kind=None), self.expected("full", matrix="full")
+        )
+
+    def test_the_record_reaches_the_verdict_job_from_the_build_job(self):
+        jobs = load_yaml(WORKFLOW)["jobs"]
+        self.assertEqual(jobs["build"]["outputs"]["record"], "${{ steps.plan.outputs.record }}")
+        judge_step = next(s for s in jobs["verdict"]["steps"] if s.get("name") == "Judge the run")
+        self.assertEqual(judge_step["env"]["RECORD"], "${{ needs.build.outputs.record }}")
+        plan_step = next(s for s in jobs["build"]["steps"] if s.get("id") == "plan")
+        # The commit the other steps test: the pull request's `sha`, or the run's own.
+        self.assertEqual(
+            plan_step["env"]["HEAD_SHA"], "${{ inputs.pr != '' && inputs.sha || github.sha }}"
+        )
+
+
 class Verdict(unittest.TestCase):
     """The run's one terminal verdict (VARKA-722): the needs' results and the gate's answer
     turned into green or red, so a reader never assembles one from the jobs."""
@@ -792,6 +923,26 @@ class Verdict(unittest.TestCase):
         self.assertEqual(status, 0, stdout)
         self.assertIn("## Option matrix: green", summary)
         self.assertIn("Option matrix green", stdout)
+
+    def test_a_green_run_publishes_the_record_and_a_red_one_does_not(self):
+        record = "head=abc scope=full matrix=auto configs=all"
+        notice = f"::notice title=Option matrix record::{record}"
+        green = {"build": "success", "report": "success", "gate": ""}
+        for stages in ("success", "skipped"):
+            status, _, stdout = self.run_verdict(
+                extra_env={"RECORD": record}, first=stages, rest=stages, **green
+            )
+            self.assertEqual(status, 0, stdout)
+            self.assertIn(notice, stdout.splitlines())
+        status, _, stdout = self.run_verdict(
+            extra_env={"RECORD": record}, first="success", rest="failure", **green
+        )
+        self.assertEqual(status, 1)
+        self.assertNotIn("Option matrix record", stdout)
+        # A build job that wrote none leaves a green run without the notice, not with an empty one.
+        status, _, stdout = self.run_verdict(first="success", rest="success", **green)
+        self.assertEqual(status, 0)
+        self.assertNotIn("Option matrix record", stdout)
 
     def test_a_skipped_stage_waited_for_nothing_and_stays_green(self):
         for results in (
@@ -935,15 +1086,16 @@ exit 0
 """
 
 AVX2_STEP = "Run this share under AVX2 at 128 bits"
+ARM_STEP = "Run this share on Arm"
 
 
-def run_avx2_step(part, suites, module="catalyst"):
+def run_avx2_step(part, suites, module="catalyst", job="avx2-128", step=AVX2_STEP):
     """Runs the sweep workflow's AVX2 step for share `part` of `module` over `suites` (fully
     qualified, `@own ` before one that runs alone); returns (exit status, the runner's
     arguments)."""
     doc = load_yaml(SWEEPS)
-    steps = doc["jobs"]["avx2-128"]["steps"]
-    script = next(s["run"] for s in steps if s.get("name") == AVX2_STEP)
+    steps = doc["jobs"][job]["steps"]
+    script = next(s["run"] for s in steps if s.get("name") == step)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         (tmp / "dev").mkdir()
@@ -1008,6 +1160,30 @@ class Avx2Step(unittest.TestCase):
     def test_a_failing_share_fails_the_step(self):
         statuses = [
             run_avx2_step(part, self.SUITES + ["p.FAILSuite"])[0] for part in ("0/3", "1/3", "2/3")
+        ]
+        self.assertEqual(sorted(statuses), [0, 0, 3])
+
+
+class ArmStep(unittest.TestCase):
+    SUITES = Avx2Step.SUITES
+
+    def run_arm(self, part, suites):
+        return run_avx2_step(part, suites, job="arm", step=ARM_STEP)
+
+    def test_the_three_shares_run_every_suite_once_with_no_flags(self):
+        ran = []
+        for part in ("0/3", "1/3", "2/3"):
+            status, args = self.run_arm(part, self.SUITES)
+            self.assertEqual(status, 0, args)
+            self.assertNotIn("--jvm-arg", args)
+            self.assertTrue(has_run(args, "--out", "target/varka-arm"), args)
+            ran.extend(args[args.index("--suites") + 1].split(","))
+        expected = sorted(s.rsplit(".", 1)[-1] for s in self.SUITES if "Assembly" not in s)
+        self.assertEqual(sorted(ran), expected)
+
+    def test_a_failing_share_fails_the_step(self):
+        statuses = [
+            self.run_arm(part, self.SUITES + ["p.FAILSuite"])[0] for part in ("0/3", "1/3", "2/3")
         ]
         self.assertEqual(sorted(statuses), [0, 0, 3])
 

@@ -1,0 +1,110 @@
+### Benchmark pair: VarkaThroughputBenchmark
+
+| | |
+| --- | --- |
+| verdict | FAIL: a row is slower, or the pair did not finish (see the log) |
+| base | `15b7e107ff99fe0acf2b8f616eb7ab24076de964`, the base input '15b7e107ff99fe0acf2b8f616eb7ab24076de964' of vecbricks/varka |
+| head | `3765c834c112052077663b0aa5c3a8bc8de0fd73` |
+| rounds | at most 3 |
+| runner CPU | AMD EPYC 9V74 80-Core Processor |
+| datapath | 56.4 / 112.8 / 102.4 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.00 (control), 512:256 = 0.91 |
+
+Each row's change of the head against the base, + faster and - slower, from each
+side's median over its rounds and from each side's best round. The files of every
+round of both sides are the job's artifact.
+
+```
+ median     best  row
+  -17.6%   -14.5%  [year * 100 + month (VARKA-63) over 2000000 Arrow-cached rows] varka (SIMD)  <-- slower
+  -12.3%   -10.1%  [yearofweek over 2000000 Arrow-cached rows] varka (SIMD)  <-- slower
+  -10.7%   -10.7%  [datediff + 1 (VARKA-63) over 2000000 Arrow-cached rows] varka (SIMD)  <-- slower
+  -10.4%    -5.9%  [chain depth 8 over 2000000 Arrow-cached rows] varka (SIMD)  <-- the median's alone
+   -9.9%    -6.9%  [chain depth 1 over 2000000 Arrow-cached rows] varka (SIMD)
+   -9.8%    -4.5%  [try_add over datediff (VARKA-63) over 2000000 Arrow-cached rows] varka (SIMD)
+   -9.4%    -9.9%  [chain depth 8, row consumer over 2000000 Arrow-cached rows] baseline (Janino)
+   -8.2%    -5.6%  [chain depth 2 over 2000000 Arrow-cached rows] varka (SIMD)
+   -7.6%    -5.1%  [dayofweek over 2000000 Arrow-cached rows] varka (SIMD)
+   -6.8%    -6.4%  [date + CAST(i AS INTERVAL DAY), bound checked (VARKA-56) over 2000000 Arrow-cached rows] varka (SIMD)
+   -6.7%    -7.3%  [chain depth 4, row consumer over 2000000 Arrow-cached rows] baseline (Janino)
+   -5.6%    -3.4%  [chain depth 4 over 2000000 Arrow-cached rows] varka (SIMD)
+   -5.3%    -2.9%  [mixed projection, arithmetic entry fused (VARKA-63) over 2000000 Arrow-cached rows] varka (SIMD)
+   -4.8%    -4.5%  [trunc, literal format (VARKA-61 control) over 2000000 Arrow-cached rows] varka (SIMD)
+   -4.7%    -1.9%  [chain depth 1, row consumer over 2000000 Arrow-cached rows] baseline (Janino)
+   -4.1%    -4.2%  [chain depth 2, row consumer over 2000000 Arrow-cached rows] baseline (Janino)
+   -3.1%    -6.1%  [case when, predictable data over 2000000 Arrow-cached rows] varka (SIMD)
+   -2.4%    -4.2%  [weekofyear over 2000000 Arrow-cached rows] varka (SIMD)
+   -2.3%    -1.3%  [dayofweek, row consumer over 2000000 Arrow-cached rows] baseline (Janino)
+   -2.1%    -6.1%  [add_months, column count (VARKA-60) over 2000000 Arrow-cached rows] varka (SIMD)
+   -2.0%    -2.3%  [date_sub over 2000000 Arrow-cached rows] varka (SIMD)
+   -2.0%    -0.8%  [mixed projection (partial fusion) over 2000000 Arrow-cached rows] varka (SIMD)
+   -1.5%    +0.7%  [date + CAST(i AS INTERVAL DAY), bound checked (VARKA-56) over 2000000 Arrow-cached rows] baseline (Janino)
+   -1.5%    -1.7%  [trunc, format column (VARKA-61) over 2000000 Arrow-cached rows] varka (SIMD)
+   -1.5%    -2.8%  [date_add over 2000000 Arrow-cached rows] baseline (Janino)
+   -1.4%    +0.2%  [yearofweek over 2000000 Arrow-cached rows] baseline (Janino)
+   -1.4%    -4.2%  [chain depth 8 over 2000000 Arrow-cached rows] baseline (Janino)
+   -1.2%    -3.4%  [date_add, row consumer over 2000000 Arrow-cached rows] baseline (Janino)
+   -1.1%    -8.0%  [date_add, column offset (VARKA-56 control) over 2000000 Arrow-cached rows] varka (SIMD)
+   -0.9%    -1.3%  [nested projection, row consumer over 2000000 Arrow-cached rows] baseline (Janino)
+   -0.7%    -2.2%  [mixed projection, row consumer over 2000000 Arrow-cached rows] baseline (Janino)
+   -0.6%    -1.6%  [case when unpredictable, row consumer over 2000000 Arrow-cached rows] baseline (Janino)
+   -0.4%    +0.2%  [datediff, row consumer over 2000000 Arrow-cached rows] baseline (Janino)
+   -0.4%    +1.4%  [date_add, column offset (VARKA-56 control) over 2000000 Arrow-cached rows] baseline (Janino)
+   -0.3%    -6.6%  [add_months, literal (VARKA-60 control) over 2000000 Arrow-cached rows] varka (SIMD)
+   +0.8%    +1.1%  [date_sub over 2000000 Arrow-cached rows] baseline (Janino)
+   +0.9%    -3.4%  [date_add over 2000000 Arrow-cached rows] varka (SIMD)
+   +1.1%    -2.2%  [add_months, column count (VARKA-60) over 2000000 Arrow-cached rows] baseline (Janino)
+   +1.1%    +0.0%  [next_day, weekday column reused by two outputs (VARKA-59) over 2000000 Arrow-cached rows] varka (SIMD)
+   +1.1%    +1.5%  [next_day, weekday column (VARKA-59) over 2000000 Arrow-cached rows] baseline (Janino)
+   +1.5%    -1.5%  [add_months, int count (VARKA-67 control) over 2000000 Arrow-cached rows] baseline (Janino)
+   +1.7%    +0.0%  [shared subchain (DAG-CSE) over 2000000 Arrow-cached rows] varka (SIMD)
+   +1.9%    +1.3%  [next_day, weekday column (VARKA-59) over 2000000 Arrow-cached rows] varka (SIMD)
+   +1.9%    +0.6%  [trunc, format column (VARKA-61) over 2000000 Arrow-cached rows] baseline (Janino)
+   +2.0%    -1.4%  [d + interval column (VARKA-67) over 2000000 Arrow-cached rows] baseline (Janino)
+   +2.3%    -0.6%  [chain depth 4 over 2000000 Arrow-cached rows] baseline (Janino)
+   +2.5%    +2.7%  [mixed projection (partial fusion) over 2000000 Arrow-cached rows] baseline (Janino)
+   +2.6%    +0.7%  [next_day, weekday column reused by two outputs (VARKA-59) over 2000000 Arrow-cached rows] baseline (Janino)
+   +2.8%    +0.4%  [add_months, literal (VARKA-60 control) over 2000000 Arrow-cached rows] baseline (Janino)
+   +2.8%    +1.6%  [mixed projection, row consumer over 2000000 Arrow-cached rows] varka (SIMD)
+   +3.4%    -3.3%  [datediff over 2000000 Arrow-cached rows] varka (SIMD)
+   +3.5%    -0.3%  [chain depth 2 over 2000000 Arrow-cached rows] baseline (Janino)
+   +3.8%    +4.9%  [case when, unpredictable data over 2000000 Arrow-cached rows] varka (SIMD)
+   +3.9%    +1.3%  [make_date over 2000000 Arrow-cached rows] baseline (Janino)
+   +3.9%    +2.7%  [interval add, interval columns (VARKA-68) over 2000000 Arrow-cached rows] baseline (Janino)
+   +3.9%    +2.2%  [shared subchain (DAG-CSE) over 2000000 Arrow-cached rows] baseline (Janino)
+   +3.9%    -0.2%  [case when, predictable data over 2000000 Arrow-cached rows] baseline (Janino)
+   +4.0%    +1.4%  [datediff + 1 (VARKA-63) over 2000000 Arrow-cached rows] baseline (Janino)
+   +4.1%    +3.3%  [mixed projection, arithmetic entry fused (VARKA-63) over 2000000 Arrow-cached rows] baseline (Janino)
+   +4.3%    -3.1%  [next_day, literal weekday (VARKA-59 control) over 2000000 Arrow-cached rows] varka (SIMD)
+   +4.4%    -0.2%  [nested projection over 2000000 Arrow-cached rows] baseline (Janino)
+   +4.4%    +1.5%  [chain depth 1 over 2000000 Arrow-cached rows] baseline (Janino)
+   +4.6%    +1.3%  [interval add, int count (VARKA-68 control) over 2000000 Arrow-cached rows] baseline (Janino)
+   +4.6%    -3.7%  [nested projection over 2000000 Arrow-cached rows] varka (SIMD)
+   +4.9%    +3.4%  [try_add over datediff (VARKA-63) over 2000000 Arrow-cached rows] baseline (Janino)
+   +5.1%    +0.2%  [case when, unpredictable data over 2000000 Arrow-cached rows] baseline (Janino)
+   +5.2%    +2.7%  [dayofweek over 2000000 Arrow-cached rows] baseline (Janino)
+   +5.4%    +0.7%  [year * 100 + month (VARKA-63) over 2000000 Arrow-cached rows] baseline (Janino)
+   +5.5%    +1.2%  [month composite, int form (VARKA-68 control) over 2000000 Arrow-cached rows] baseline (Janino)
+   +5.5%    +0.8%  [weekofyear over 2000000 Arrow-cached rows] baseline (Janino)
+   +5.6%    +0.5%  [make_ym_interval (VARKA-68) over 2000000 Arrow-cached rows] baseline (Janino)
+   +5.7%    -3.6%  [d + interval column (VARKA-67) over 2000000 Arrow-cached rows] varka (SIMD)
+   +5.8%    -3.9%  [make_date over 2000000 Arrow-cached rows] varka (SIMD)
+   +6.0%    -7.1%  [make_ym_interval (VARKA-68) over 2000000 Arrow-cached rows] varka (SIMD)
+   +6.2%    +1.3%  [datediff over 2000000 Arrow-cached rows] baseline (Janino)
+   +6.5%    +3.4%  [trunc, literal format (VARKA-61 control) over 2000000 Arrow-cached rows] baseline (Janino)
+   +7.8%    -2.3%  [add_months, int count (VARKA-67 control) over 2000000 Arrow-cached rows] varka (SIMD)
+   +8.5%   +15.8%  [dayofweek, row consumer over 2000000 Arrow-cached rows] varka (SIMD)
+   +9.5%   +13.6%  [chain depth 2, row consumer over 2000000 Arrow-cached rows] varka (SIMD)
+   +9.6%    +3.8%  [next_day, literal weekday (VARKA-59 control) over 2000000 Arrow-cached rows] baseline (Janino)
+   +9.6%   +13.4%  [case when unpredictable, row consumer over 2000000 Arrow-cached rows] varka (SIMD)
+  +10.0%    -3.6%  [month composite, int form (VARKA-68 control) over 2000000 Arrow-cached rows] varka (SIMD)
+  +10.3%   +14.0%  [nested projection, row consumer over 2000000 Arrow-cached rows] varka (SIMD)  <-- faster
+  +10.3%   +12.6%  [chain depth 1, row consumer over 2000000 Arrow-cached rows] varka (SIMD)  <-- faster
+  +10.6%   +15.4%  [date_add, row consumer over 2000000 Arrow-cached rows] varka (SIMD)  <-- faster
+  +10.7%    -3.7%  [interval add, int count (VARKA-68 control) over 2000000 Arrow-cached rows] varka (SIMD)  <-- the median's alone
+  +10.7%   +14.1%  [datediff, row consumer over 2000000 Arrow-cached rows] varka (SIMD)  <-- faster
+  +11.4%   +14.2%  [chain depth 8, row consumer over 2000000 Arrow-cached rows] varka (SIMD)  <-- faster
+  +11.4%    -2.4%  [interval add, interval columns (VARKA-68) over 2000000 Arrow-cached rows] varka (SIMD)  <-- the median's alone
+  +11.4%   +13.8%  [chain depth 4, row consumer over 2000000 Arrow-cached rows] varka (SIMD)  <-- faster
+
+90 rows, 3 slower and 6 faster by 10% or more by both the median and the best, of 3 base and 3 head runs; the widest change either way is 17.6% by median and 15.8% by best
+```

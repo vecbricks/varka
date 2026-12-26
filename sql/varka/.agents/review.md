@@ -10,7 +10,8 @@ November 2026 skipped it because the diff looked small.
 and its base (`origin/master`): run bare from another directory, it reviews that directory's
 checkout, the main one's `master`, and finds nothing (part 357b1's builder, 29 November 2026).
 After the fix round, stamp the head it produced:
-`~/varka-ops/mark-reviewed.sh <worktree-dir> high "<summary>"`.
+`dev/varka_ops/mark-reviewed.sh <worktree-dir> high <findings-file>`; the file holds the findings
+and what was done with each, or "no findings".
 
 Beside the tool's findings, check these, which a diff does not show by itself:
 

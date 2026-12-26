@@ -1,0 +1,12 @@
+benchmark:   org.apache.spark.sql.execution.benchmark.VarkaThroughputBenchmark
+run:         https://github.com/MaxGekk/spark/actions/runs/51872559270
+commit:      ea7f0cf2b8d
+date:        2026-12-26T03:01:10Z
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1024-azure
+cpu:         AMD EPYC 7763 64-Core Processor
+power:       governor=n/a epp=n/a profile=n/a
+pinned to:   none (numbers are not comparable with a pinned run)
+load at start: 0.73
+canary:      OFF
+wide run:    SPARK_GENERATE_BENCHMARK_FILES=1  build/sbt sql/Test/runMain org.apache.spark.sql.execution.benchmark.VarkaThroughputBenchmark

@@ -87,6 +87,8 @@ for the matrix: `flock ~/proj/.varka-locks/heavy.lock dev/varka_matrix.sh --conf
   suite need, without a JDK build. Needs gcc and libcapstone-dev; clones the JDK's hsdis source
   when no `--src` is given. `[java]` (one `java -version` to check the plugin loads)
   `dev/varka_hsdis_build.sh`
+- `dev/varka_move_nodes.py`: moves IR node records into their family's `Varka<Family>Nodes`
+  file and renames every use in Java and Scala. `[no JVM]` `dev/varka_move_nodes.py Choice`
 - `dev/varka_members.py`: the member map of Java and Scala files: each member, its lines, its
   doc comment's first sentence, what it calls. For the inventory of a refactor. `[no JVM]`
   `dev/varka_members.py FILE... --callees`
@@ -368,6 +370,10 @@ their logs.
 - `dev/varka_census.py`: the census of Spark's scalar expressions over the milestone's types:
   rewrites the census, the cast matrix and the docs' support table; `--check` compares them.
   `[no JVM]` `dev/varka_census.py --check`
+- `dev/varka_rows.py`: each coverage row's generated records in files of its own, and the three
+  JSON files put together from them; `--check` fails on a record a regeneration would write
+  otherwise. No record is committed yet (row 653's part B). `[no JVM]` `dev/varka_rows.py --check`
+  (`--self-test` runs its cases)
 - `dev/varka_rows_demo.py`: which files conflict when branches that each add a coverage row merge
   as GitHub merges them, with no merge driver; exits 1 while any does. `[no JVM]`
   `dev/varka_rows_demo.py`
@@ -422,10 +428,15 @@ parts it is made of.
   second; `--install-hook` installs the pre-commit, commit-msg and pre-push hooks. `[no JVM]`
   `dev/varka_precommit.sh` (the staged files) or `dev/varka_precommit.sh --working-tree`
 - `dev/varka_lint.py`: the rules of the pre-commit hook that need more than a line's regex, for
-  example a license header on a new file. `[no JVM]` `dev/varka_lint.py --working-tree`
+  example a license header on a new file, or a name in `UPSTREAM.md` that no longer exists, which
+  the Build's lint job checks too. `[no JVM]` `dev/varka_lint.py --working-tree`
 - `dev/varka_merge_pr.py`: merges a pull request with its title and description as the commit
   message, and Spark's trailers. It refuses one whose Build is not green, and shows the state of
   the option matrix. `[no JVM]` (needs gh) `dev/varka_merge_pr.py 2352 --dry-run`
+- `dev/varka_merge_check.py`: whether a pull request has the green option matrix its diff needs
+  on its head, or an exception its description names. It changes nothing; it exits 0 to pass, 1
+  to refuse, 3 to wait and 2 on an error. `[no JVM]` (needs gh)
+  `dev/varka_merge_check.py 2352`
 - `dev/varka_msg_check.py`: the rules for commit messages and for a pull request's title, body
   and size. `[no JVM]` (`pr --number` and `pr --this-branch` need gh)
   `dev/varka_msg_check.py pr --title T --body-file F`

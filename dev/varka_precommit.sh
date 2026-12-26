@@ -56,7 +56,8 @@
 #   * the rules of dev/varka_lint.py, which need more than a line's regex: a license header on a
 #     new source file, a third-party import no file of its module had, a new file no CI module
 #     claims, the integrity of the matrix's skip list, "task N" for VARKA-N, repeated benchmark
-#     case ids, a Varka conf without a binding policy, two shell traps and Guava in Varka code
+#     case ids, a Varka conf without a binding policy, two shell traps, Guava in Varka code
+#     and a name in sql/varka/UPSTREAM.md that nothing carries any more
 #     (VARKA-492; VARKA_LINT_SKIP=rule[,rule] skips named rules for one commit);
 #   * no raw `.reinterpret(` in the main Scala or Java of a Varka class: an address is mapped
 #     through VarkaSegments.map (catalyst) or VarkaVectorSupport.ofAddress (the engine), so that
@@ -605,7 +606,7 @@ if printf '%s\n' "${files[@]}" \
   fi
 fi
 
-# Milestone 8 counts its progress in the census and the cast matrix, rendered from the registry,
+# A milestone counts its progress in the census and the cast matrix, rendered from the registry,
 # the coverage table and a curated half (VARKA-328): a change to any input that leaves the committed
 # files stale moves the milestone's headline without anyone seeing it. The docs file holds the
 # census's support table (VARKA-353), so a hand edit of that block fails here. The catalogue check
@@ -614,7 +615,7 @@ census_inputs='^(dev/varka_census\.py|dev/varka_catalogue_move\.sh|sql/varka/cov
 census_inputs+='|sql/varka/types\.tsv|docs/sql-varka\.md'
 census_inputs+='|sql/varka/plans/.*'
 census_inputs+='|sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka'
-census_inputs+='/Varka[A-Za-z]*Conformance(Suite)?\.java'
+census_inputs+='/Varka([A-Za-z]*Conformance(Suite)?|CensusFiles)\.java'
 census_inputs+='|sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/analysis'
 census_inputs+='/FunctionRegistry\.scala)$'
 if printf '%s\n' "${files[@]}" | grep -qE "$census_inputs"; then
@@ -653,7 +654,7 @@ fi
 # A lane is wired at sites no compiler checks (VARKA-474 2.3): a change to the lane's members,
 # its compiler admission, the script or a site it walks re-runs the walk, so a site a new lane
 # misses is a line here rather than a silent decline at run time.
-lane_inputs='^(dev/varka_new_lane\.py|sql/varka/plans/m8/census\.tsv|sql/varka/(fuzz/)?types\.tsv'
+lane_inputs='^(dev/varka_new_lane\.py|sql/varka/plans/m9/census\.tsv|sql/varka/(fuzz/)?types\.tsv'
 lane_inputs+='|sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen'
 lane_inputs+='/(varka/VarkaTypes|varka/VarkaVectorIR|varka/Lane|varka/VarkaVectorTemplateWarmup)'
 lane_inputs+='\.java|sql/catalyst/src/test/.*/(VarkaFuzzTypes\.java|VarkaCoverageSuite\.scala'

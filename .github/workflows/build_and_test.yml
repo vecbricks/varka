@@ -1279,6 +1279,14 @@ jobs:
       run: |
         echo "::error::the size cap step failed; its log says why"
         exit 1
+    # The register of upstream behaviours names files, classes and test cases (VARKA-681), which
+    # a rename elsewhere in the tree can break. Here because this job runs on every change, and
+    # after the linters so that a stale name does not stop them.
+    - name: The upstream register names only what exists
+      if: ${{ !cancelled() && github.repository != 'apache/spark' }}
+      run: |
+        test -f sql/varka/UPSTREAM.md
+        python3 dev/varka_lint.py sql/varka/UPSTREAM.md
     - name: Workflow linter
       if: fromJson(needs.precondition.outputs.required).lint-workflows != 'false'
       env:
@@ -1978,6 +1986,8 @@ jobs:
       run: ./dev/varka_generated_merge.py --check
     - name: The generated files' merge driver
       run: python3 dev/varka_generated_merge.py --self-test
+    - name: The row records' tool
+      run: python3 dev/varka_rows.py --self-test
     # The table of Intel's sin and cos is read off the committed .S files by script (VARKA-774),
     # so it is read again and compared with the committed Java; the self-test plants a fault in
     # each check.
@@ -2019,12 +2029,15 @@ jobs:
         python3 dev/varka_tools_lint.py --self-test
         python3 dev/varka_msg_check.py --selftest
         python3 dev/varka_merge_pr.py --self-test
+        python3 dev/varka_merge_check.py --selftest
         python3 dev/varka_matrix_shards.py --selftest
         python3 dev/varka_bench_cpu_retry.py --selftest
         python3 dev/varka_matrix_stragglers.py --selftest
         python3 dev/varka_bench_sections.py --selftest
         dev/varka_precommit.sh --selftest
         dev/varka_surface_build.sh --selftest
+        dev/varka_ops/review-covers.sh --self-test
+        python3 dev/varka_ops/stale_prs.py --self-test
         python3 dev/varka_bin_units_test.py --selftest
         python3 dev/varka_matrix_bins.py --selftest
         python3 dev/varka_matrix_scope.py --selftest

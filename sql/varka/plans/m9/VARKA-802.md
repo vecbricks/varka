@@ -145,14 +145,16 @@ matrix lookup.
 | `success`, verdict job `success`, record covers `need` | green candidate |
 | `success` without a record, or one that does not cover | no evidence, reason printed |
 | `failure`, `timed_out`, `startup_failure` | red |
-| `cancelled` with a failed or timed-out bin, build or report job | red |
+| `cancelled` with a job but the verdict failed or timed out, in an attempt no later one passed | red |
 | other `cancelled`, `neutral`, `skipped`, `stale`, `action_required` | no evidence |
 
 The verdict job is left out of the `cancelled` rows: it runs with `always()` and fails when a
 stage was cancelled, so every cancelled run holds a failed job. It passes when a green candidate
-exists and no red run was created after it. A **partly rerun**
+exists and no red run started after it. A **partly rerun**
 run is judged by its latest attempt: the run's conclusion, the latest verdict job and its
-record. `head` and the inputs cannot change between attempts. An API error or an unknown
+record; a cancelled one also by the red jobs of earlier attempts. A job cut at its time limit
+ends `cancelled`, and its annotation alone says it timed out. Runs are ordered by
+`run_started_at`. `head` and the inputs cannot change between attempts. An API error or an unknown
 shape exits 2: it never passes.
 
 **A merge of master after the run.** The new head has no run. The check walks the first
@@ -418,6 +420,13 @@ merges alone and leaves master working.
 - **802a, the run says what it ran.** The workflow and its test, about 100 counted lines.
   **Title:** `[VARKA-802] The option matrix records the scope it ran`.
   **Branch:** `varka-802a-record`, from master.
+
+  *Sheet refresh (26 December 2026).* The workflow, its test and the scope script are unchanged
+  since `b9236404ffb`, so the anchors hold. The branch is `varka-802a`, not
+  `varka-802a-record`. The first assumption of risk 1 holds for notices: the annotations API
+  returned the title and message of the verdict's `Option matrix green` notice of run
+  51835802159 on vecbricks/varka. The record's own notice is still to be read there.
+
 - **802b, the check.** The checker and its self-test, about 550 counted lines, over half of
   them tests. It reads no registry until 802d adds one.
   **Title:** `[VARKA-802] Check that a pull request has the green matrix it needs`.
@@ -469,3 +478,24 @@ this list's expiry dates: its `--dated` check reads `row` and `expires` from
 `merge-exceptions.tsv` once 802d lands. 802 only refuses an expired entry at merge time.
 
 ## 9. Outcome
+
+### 802a, built on `varka-802a`
+
+The build job's planning step writes the output `record`
+(`head=... scope=... matrix=... configs=...`, as 3.4 gives it), and the verdict job prints it as
+the notice `Option matrix record` on a green run. A green run of no bin prints it too, with
+`scope=none`. `dev/varka_bin_units_test.py` runs the planning step's text over a stub planner's
+plan and the real scope script, and the verdict step's text green and red.
+
+Planted on the workflow, each failing one case and then restored:
+
+- `changed` recorded without looking for an empty second list: the run with no changed-suite bin
+  says `changed`;
+- the record printed before the red verdict's exit: the red run publishes it;
+- `configs` always `all`: the named list is not recorded;
+- `auto` recorded for a diff that could not be read: such a run plans the core list and says
+  `matrix=core`.
+
+Not yet seen: a live run's record through the annotations API, and that a rerun of failed jobs
+keeps the build job's outputs. The sheet estimated about 100 counted lines; the tests took it
+over that.

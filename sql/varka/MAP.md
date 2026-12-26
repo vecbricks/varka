@@ -51,9 +51,9 @@ right order (its header says why); `python3 dev/varka_generated_merge.py --list`
 - `sql/varka/emitted_bytes.json`: `VarkaEmittedBytesSuite`.
 - `sql/varka/width_audit.json`: `VarkaWidthAuditSuite`, only on the host the file names.
 - `sql/varka/types.tsv`: `VarkaTypesSuite`. `sql/varka/fuzz/types.tsv`: `VarkaFuzzTypesSuite`.
-- `sql/varka/plans/m8/casts_fused.tsv`: `VarkaCastMatrixSuite`. `casts_suites.tsv`: sql/core's
+- `sql/varka/plans/m9/casts_fused.tsv`: `VarkaCastMatrixSuite`. `casts_suites.tsv`: sql/core's
   `VarkaCastWithAnsiOffSuite`, `VarkaCastWithAnsiOnSuite` and `VarkaTryCastSuite`.
-- `sql/varka/plans/m8/census.tsv` and the docs' support table: `python3 dev/varka_census.py`.
+- `sql/varka/plans/m9/census.tsv` and the docs' support table: `python3 dev/varka_census.py`.
 
 Outside that script (each file's first lines name its own command):
 
@@ -89,7 +89,8 @@ Outside that script (each file's first lines name its own command):
 Files directly in `sql/varka/`: `AGENTS.md` (the rules; `CLAUDE.md` is a symlink to it),
 `ADDING_AN_EXPRESSION.md`, `ADDING_A_TYPE.md` (the two recipes), `WALKTHROUGH.md` (one
 expression end to end), `VISION.md` (the principles; its scope sections are historical),
-`HARDWARE.md` (the machines the numbers come from), `ISSUES.md` and `Varka_MVP.md` (closed,
+`HARDWARE.md` (the machines the numbers come from), `UPSTREAM.md` (the
+behaviours of Spark and the JDK Varka depends on), `ISSUES.md` and `Varka_MVP.md` (closed,
 historical), and the generated records listed above.
 
 ### Plans
@@ -137,8 +138,8 @@ At planning, on the driver:
    `FAMILIES` list in order and runs the one that claims the node.
 4. `CG/Varka*Compiler` (the families, section 3): each one's `arm` is a `switch` over Catalyst
    expression classes that returns IR nodes or declines through the `DeclineSink` (section 4).
-5. `CG/varka/VarkaVectorIR`: the result, a tree of records; `VarkaKernelPlan` decides its lanes
-   or refuses it, `VarkaSizeAdmission` asks the emitter whether it fits in bytes.
+5. `CG/varka/VarkaVectorIR`: the result, a tree of records (declared in it or in a family's
+   `Varka<Family>Nodes`); `VarkaKernelPlan` decides its lanes or refuses it, `VarkaSizeAdmission` asks the emitter whether it fits in bytes.
 6. `CG/PartialVarkaProjection`, `CompiledVarkaProjection`, `CompiledVarkaPredicate`: the compiled
    plan the node keeps: IR roots, input ordinals, literal values, and the declines.
 7. `EX/VarkaProjectExec.scala`, `VarkaFilterExec.scala`, `VarkaFilterCountExec.scala`,
@@ -197,7 +198,9 @@ change how outputs are grouped into methods, the `run` dispatch or the class fil
 
 ### The rest of the emitter side (`CG/varka/`)
 
-- `VarkaVectorIR` 3,712: the IR, a sealed interface of records, one per node; `LaneType`.
+- `VarkaVectorIR` 4,946: the IR, a sealed interface of records, one per node; `LaneType`.
+- `Varka<Family>Nodes`: a family's node records, which `dev/varka_move_nodes.py` moves out of the
+  IR (VARKA-807; none has moved yet). `VarkaNodeChecks` holds the lane checks they share.
 - `Analysis` 2,008: known before emitting: validation, node order, validity words, guards.
 - `VarkaChronoLowering` 1,918: the bytecode of every calendar node.
 - `Slots` 1,874: the local-variable layout of one emitted method and the planner that assigns it.

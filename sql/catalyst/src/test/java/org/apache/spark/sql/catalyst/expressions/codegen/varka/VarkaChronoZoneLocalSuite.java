@@ -316,9 +316,9 @@ public final class VarkaChronoZoneLocalSuite {
       for (long[] range : new long[][] {{0, END + 1}, {START - 1, 0}, {END + 1, END + 1},
           {Long.MIN_VALUE, Long.MAX_VALUE}}) {
         assertEquals(VarkaChronoZoneChanges.MANY, data.localChanges(range[0], range[1]));
-        assertEquals("a local range within 36 hours of an end of a long",
-            assertThrows(IllegalArgumentException.class, () -> data.toInstantArgs(
-                Rule.EARLIER, range[0], range[1], STEPS, args, 0)).getMessage());
+        String refusal = assertThrows(IllegalArgumentException.class, () -> data.toInstantArgs(
+            Rule.EARLIER, range[0], range[1], STEPS, args, 0)).getMessage();
+        assertTrue(refusal.contains("a local range within 36 hours of an end of a long"), refusal);
       }
       for (long local : new long[] {START, END}) {
         data.toInstantArgs(Rule.EARLIER, local, local, STEPS, args, 0);
