@@ -2044,6 +2044,11 @@ jobs:
         python3 dev/varka_matrix_scope.py --selftest
         python3 dev/varka_matrix_yield.py --selftest
         dev/varka_prepush.sh --selftest
+        python3 dev/varka_fanout.py --self-test
+    # The fan-out tasks' files (VARKA-658): what `dev/varka_fanout.py check` holds to the
+    # tree, as the tool's own first lines list it.
+    - name: The fan-out cards match the tree
+      run: python3 dev/varka_fanout.py check
     - name: The branch's commit messages and its pull request follow the house rules
       env:
         GH_TOKEN: ${{ github.token }}
@@ -2058,6 +2063,12 @@ jobs:
           python3 dev/varka_msg_check.py range "$base..HEAD" --not refs/varka/master refs/apache/master
         fi
         python3 dev/varka_msg_check.py pr --this-branch
+        # On the branch that a fan-out card names, every changed file is one the card's plan
+        # names (VARKA-658).
+        if [ -n "$base" ]; then
+          branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          python3 dev/varka_fanout.py check --branch "$branch" --base "$base"
+        fi
 
   # Documentation build
   docs:

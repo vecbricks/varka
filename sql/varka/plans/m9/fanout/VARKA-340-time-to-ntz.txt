@@ -1,0 +1,63 @@
+# The second pilot of VARKA-658: the entry and the cast that pull request #1434 merged on
+# 10 November 2026, the pull request of m9/PLAN.md 2.6 (23 files, 18 of them shared).
+id: VARKA-340-time-to-ntz
+row: 340
+title: Fuse make_timestamp_ntz and the cast of a TIME to TIMESTAMP_NTZ
+branch: varka-340a-time-to-ntz
+merged: 39a404b73ec
+unit: entry make_timestamp_ntz date
+unit: entry make_timestamp_ntz time
+unit: cast time ntz
+spark: MakeTimestampNTZ.replacement: a StaticInvoke of DateTimeUtils.makeTimestampNTZ
+spark: DateTimeUtils.makeTimestampNTZ: the day's midnight plus the time's microseconds, raising past the long
+sibling: 77a323f0da3 | sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampNtzCastSuite.java | The casts between DATE and TIMESTAMP_NTZ: the arm in VarkaTimeCompiler, its cast suite and its coverage rows.
+lowering: The date's cast to TIMESTAMP_NTZ plus the time's whole microseconds, the add checked in every mode; the cast of a TIME is the same node over the query's current date, a literal.
+edit: dev/varka_census.py | where: the table VIA; when: the entry make_timestamp_ntz; copy: the line of time_from_micros above it; result: one line that gives make_timestamp_ntz the class MakeTimestampNTZ
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaNodeCompiler.java | where: after the method that casts a DATE to TIMESTAMP_NTZ; when: a day is taken to its midnight on the long lane; copy: the body of that cast, moved out of it; result: three static helpers that the cast and the time family both call, hasNtzMidnight(long day), midnightOf(day, sink) and ntzMidnightDay(day)
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaTimeCompiler.java | where: the switch over a StaticInvoke's method name, a new arm, with a new private method makeTimestampNtz; and the switch over expressions, a new arm for the cast; when: `case "makeTimestampNTZ"`, and a Cast of a TIME to TIMESTAMP_NTZ that the optimizer left unrewritten; copy: the neighbouring arms of the same two switches for the dispatch, and the guard of the cast of a DATE to TIMESTAMP_NTZ in VarkaNodeCompiler; result: the midnight plus the time's nanoseconds divided by 1000 in a checked add, a date column guarded to the days hasNtzMidnight admits, a date literal checked when the kernel compiles and taken as a slot, and the unrewritten cast declined with a reason that names the rewrite
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFamily.java | where: the description string of the TIME family's constant; when: always; copy: nothing, it is a text alone; result: the string names make_timestamp_ntz(date, time) and the cast of a TIME to TIMESTAMP_NTZ
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCatalystGrammar.java | where: the productions of TIME, after the casts to TIME; when: the fuzzer draws a TIMESTAMP_NTZ from a TIME; copy: the Production lines above it; result: one Production, make_timestamp_ntz(DATE'2021-06-01', $0), over a date literal alone, with a comment that says why not the cast and why not a date column
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampNtzCastSuite.java | where: new @Test methods after the tests of the date casts; when: the column form, the literal form and the cast; copy: the test dateToNtzExhausted of the same suite, with its helpers and its loop over the lane counts; result: the three tests of this card's `test` lines, each at the default, two and eight long lanes, in LEGACY and in ANSI mode
+edit: sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaSqlResolve.scala | where: the object VarkaSqlResolve; when: a test needs an expression as written, before the current-time rewrite; copy: the method resolve, cut in two; result: parseAsWritten and resolveAsWritten, and resolve applies ComputeCurrentTime after them
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java | where: the map of the rows whose domain is total; when: the row over a date literal and the row of the cast; copy: the entry of hour(t) + 1 above them; result: two Map.entry lines, each with the reason why its add cannot overflow
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampNtzFieldsBaselineBenchmark.java | where: the Section lines of CAST(tm AS TIMESTAMP_NTZ) and of make_timestamp_ntz(d, tm); when: always; copy: the Section line of CAST(ntz AS TIME(3)) above them; result: the last argument of each line, whether the section fuses, is true
+edit: sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala | where: new tests after the tests of the date casts; when: a session runs the two forms; copy: the tests of the date cast in the same suite, with withAnsi and the declined-batch metrics; result: the three tests of this card's `test` lines
+coverage: make_timestamp_ntz(d, t)
+coverage-family: TIMESTAMP_NTZ fields
+coverage-form: projection
+coverage-note: the date guarded to the days whose midnight is a long, as the cast of a date is
+coverage-domain: unix_date(d) BETWEEN -106751991 AND 106751991 AND if(d IS NULL OR t IS NULL, NULL, try_make_timestamp_ntz(d, t) IS NOT NULL)
+coverage: make_timestamp_ntz(DATE'2021-06-01', t)
+coverage-family: TIMESTAMP_NTZ fields
+coverage-form: projection
+coverage-note: a literal date is checked when the kernel is compiled and takes a slot, so every date shares one kernel
+coverage-domain: if(t IS NULL, NULL, try_make_timestamp_ntz(DATE'2021-06-01', t) IS NOT NULL)
+coverage: CAST(t AS TIMESTAMP_NTZ)
+coverage-family: TIMESTAMP_NTZ fields
+coverage-form: projection
+coverage-note: the query's current date at the time of day: the optimizer rewrites the cast to make_timestamp_ntz of the date literal
+coverage-domain: if(t IS NULL, NULL, try_make_timestamp_ntz(current_date(), t) IS NOT NULL)
+skip: checkIntOverflow=false
+skip-suite: VarkaTimestampNtzCastSuite
+skip-test: make_timestamp_ntz of a date and a time answers every day whose midnight is a long as Spark does, and declines a batch past those days or past the long
+skip-verdict: fails
+skip-reason: the overflow check is off by design, so an overflowing lane computes the wrapped value instead of raising or nulling
+skip: checkIntOverflow=false
+skip-suite: VarkaTimestampNtzCastSuite
+skip-test: a date literal is checked when make_timestamp_ntz compiles, and every date in range shares one kernel
+skip-verdict: fails
+skip-reason: the overflow check is off by design, so an overflowing lane computes the wrapped value instead of raising or nulling
+skip: checkIntOverflow=false
+skip-suite: VarkaTimestampNtzSuite
+skip-test: make_timestamp_ntz past the long raises from the row engine, and the day before the first is answered there, its batch alone leaving the kernel
+skip-verdict: fails
+skip-reason: the overflow check is off by design, so an overflowing lane computes the wrapped value instead of raising or nulling
+test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampNtzCastSuite.java | makeTimestampNtzAtTheEdges()
+test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampNtzCastSuite.java | makeTimestampNtzOverALiteral()
+test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampNtzCastSuite.java | timeToNtz()
+test: sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala | make_timestamp_ntz answers every day whose midnight is a long on the kernel, in every mode
+test: sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala | make_timestamp_ntz past the long raises from the row engine, and the day before the first is answered there, its batch alone leaving the kernel
+test: sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala | CAST(time AS TIMESTAMP_NTZ) carries one date a query, on the kernel and on the batches a date field declines, and two zones share its kernel and answer their own dates
+suite: catalyst | VarkaTimestampNtzCastSuite
+suite: sql | VarkaTimestampNtzSuite
+bench: VarkaTimestampNtzFieldsBaselineBenchmark | TIMESTAMP_NTZ make_timestamp_ntz(d, tm), no nulls
