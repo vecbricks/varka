@@ -630,6 +630,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       + "truncated by D2I and stepped away from zero at a half; outside the guard, NaN and the "
       + "infinities among it, the batch declines, as Spark raises",
       domain = Some(ymProductDomain("x"))),
+    Row("try_multiply(ym, x)", "the guard of `ym * x` nulls its lane, exact as it is "
+      + "(`fp_half_up.smt2`)"),
+    Row("try_divide(ym, x)", "as `ym / x`, with a zero divisor's lane NULL rather than "
+      + "declined"),
     Row("ym * f", "the float factor widened exactly, then the same rounding",
       domain = Some(ymProductDomain("CAST(f AS DOUBLE)"))),
     Row("ym * 0.5D", "a literal factor, every odd month count a tie",
@@ -1044,6 +1048,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("ym + ym", "the sum, exact in every mode as the difference is",
         domain = Some("CAST(ym AS BIGINT) + CAST(ym AS BIGINT) BETWEEN "
           + s"${Int.MinValue} AND ${Int.MaxValue}")),
+      Row("try_add(ym, ym)", "NULL where the sum leaves the month count's int, where `ym + ym` "
+        + "declines the batch"),
+      Row("try_subtract(ym, ymm)", "NULL where the difference leaves the month count's int"),
       Row("CAST(ymy AS INTERVAL MONTH)"),
       Row("CAST(i AS INTERVAL MONTH)",
         "a relabel of the count; `CAST(i AS INTERVAL YEAR)` multiplies by twelve, checked"),
@@ -1086,6 +1093,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "row engine raises", domain = Some(tryDomain("try_add(dt, dt2)", "dt", "dt2"))),
       Row("dt - dt2", "the difference, exact in every mode as the sum is",
         domain = Some(tryDomain("try_subtract(dt, dt2)", "dt", "dt2"))),
+      Row("try_add(dt, dt2)", "NULL where the sum leaves the long, where `dt + dt2` declines "
+        + "the batch"),
+      Row("try_subtract(dt, dt2)", "NULL where the difference leaves the long"),
+      Row("try_multiply(dt, 3)", "the guard of `dt * 3`, exactly multiplyExact's domain, nulls "
+        + "its lane; a fraction whose guard is wider than Spark's error stays on the row path"),
+      Row("try_divide(dt, 24)", "a literal divisor cannot raise, so the kernel is `dt / 24`'s; "
+        + "a literal zero stays on the row path"),
       Row("-dt", "negateExact raises on the least interval alone",
         domain = Some(s"dt <> $leastInterval")),
       Row("try_abs(dt)", "NULL on the least interval, where `abs(dt)` declines the batch"),

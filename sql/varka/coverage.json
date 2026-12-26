@@ -520,6 +520,30 @@
     "note" : "the sum, exact in every mode as the difference is",
     "verified" : "differential"
   }, {
+    "sql" : "try_add(ym, ym)",
+    "executable" : "try_add(ym, ym)",
+    "family" : "Months and year-month intervals",
+    "form" : "projection",
+    "catalyst" : [ "Add", "TryAdd" ],
+    "casts" : [ ],
+    "operands" : [ "Add:ym", "TryAdd:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "NULL where the sum leaves the month count's int, where `ym + ym` declines the batch",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_subtract(ym, ymm)",
+    "executable" : "try_subtract(ym, ymm)",
+    "family" : "Months and year-month intervals",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "Subtract", "TrySubtract" ],
+    "casts" : [ "ym>ym:try" ],
+    "operands" : [ "Cast:ym", "Subtract:ym", "TrySubtract:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "NULL where the difference leaves the month count's int",
+    "verified" : "differential"
+  }, {
     "sql" : "CAST(ymy AS INTERVAL MONTH)",
     "executable" : "CAST(ymy AS INTERVAL MONTH)",
     "family" : "Months and year-month intervals",
@@ -674,6 +698,54 @@
     "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
     "domain" : "if(dt IS NULL OR dt2 IS NULL, NULL, try_subtract(dt, dt2) IS NOT NULL)",
     "note" : "the difference, exact in every mode as the sum is",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_add(dt, dt2)",
+    "executable" : "try_add(dt, dt2)",
+    "family" : "Day-time interval arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "Add", "TryAdd" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dt", "TryAdd:dt" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "NULL where the sum leaves the long, where `dt + dt2` declines the batch",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_subtract(dt, dt2)",
+    "executable" : "try_subtract(dt, dt2)",
+    "family" : "Day-time interval arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "Subtract", "TrySubtract" ],
+    "casts" : [ ],
+    "operands" : [ "Subtract:dt", "TrySubtract:dt" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "NULL where the difference leaves the long",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_multiply(dt, 3)",
+    "executable" : "try_multiply(dt, 3)",
+    "family" : "Day-time interval arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "MultiplyDTInterval", "TryMultiply" ],
+    "casts" : [ ],
+    "operands" : [ "MultiplyDTInterval:dt", "MultiplyDTInterval:int", "TryMultiply:dt", "TryMultiply:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "the guard of `dt * 3`, exactly multiplyExact's domain, nulls its lane; a fraction whose guard is wider than Spark's error stays on the row path",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_divide(dt, 24)",
+    "executable" : "try_divide(dt, 24)",
+    "family" : "Day-time interval arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "DivideDTInterval", "TryDivide" ],
+    "casts" : [ ],
+    "operands" : [ "DivideDTInterval:dt", "DivideDTInterval:int", "TryDivide:dt", "TryDivide:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "a literal divisor cannot raise, so the kernel is `dt / 24`'s; a literal zero stays on the row path",
     "verified" : "differential"
   }, {
     "sql" : "-dt",
@@ -8258,6 +8330,30 @@
     "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
     "domain" : "CAST(ym AS INT) * x > -2147483648.0D - 0.5D AND CAST(ym AS INT) * x < 2147483647.0D + 0.5D",
     "note" : "the double product, guarded to the doubles whose HALF_UP fits the int, truncated by D2I and stepped away from zero at a half; outside the guard, NaN and the infinities among it, the batch declines, as Spark raises",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_multiply(ym, x)",
+    "executable" : "try_multiply(ym, x)",
+    "family" : "Floating arithmetic over other types",
+    "form" : "projection",
+    "catalyst" : [ "MultiplyYMInterval", "TryMultiply" ],
+    "casts" : [ ],
+    "operands" : [ "MultiplyYMInterval:double", "MultiplyYMInterval:ym", "TryMultiply:double", "TryMultiply:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "the guard of `ym * x` nulls its lane, exact as it is (`fp_half_up.smt2`)",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_divide(ym, x)",
+    "executable" : "try_divide(ym, x)",
+    "family" : "Floating arithmetic over other types",
+    "form" : "projection",
+    "catalyst" : [ "DivideYMInterval", "TryDivide" ],
+    "casts" : [ ],
+    "operands" : [ "DivideYMInterval:double", "DivideYMInterval:ym", "TryDivide:double", "TryDivide:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "as `ym / x`, with a zero divisor's lane NULL rather than declined",
     "verified" : "differential"
   }, {
     "sql" : "ym * f",

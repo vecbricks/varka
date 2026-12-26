@@ -81,8 +81,12 @@ is unconditional and only a compile-time bound takes it off. A checked `*` has
 no int-lane overflow test, so `ym * k` fuses only where the bound proves it safe
 and is residual otherwise, exactly as VARKA-63's int multiply is; `abs` is not an
 op the IR has but the blend `if (ym < 0) -ym else ym`, whose negation arm alone
-can condemn a batch. `try_add(ym, ym)` and the other `try_*` spellings are
-residual, having no null-on-overflow lowering.
+can condemn a batch. In the `try_` form the operation's own error nulls the lane
+instead: `try_add` and `try_subtract` of two intervals of one kind, `try_multiply`
+and `try_divide` of an interval where the plain form fuses, and `try_abs` and
+`try_negative`. An error raised by an argument still declines the batch, so the
+row engine raises it. A form whose range check is wider than Spark's error, such
+as `try_multiply(dt, 1.5)`, stays residual, as does a divisor of zero.
 
 The supported expression surface, then, over those columns and day offsets that
 are a foldable integer literal, an
@@ -306,13 +310,13 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `IntegerType` (`int`) | INT | 100 | 75 | 2 | plumbing 1, semantics 22 | 0 | 152 |
 | `LongType` (`bigint`) | LONG | 91 | 69 | 3 | plumbing 1, semantics 18 | 0 | 127 |
 | `FloatType` (`float`) | FLOAT | 66 | 49 | 3 | plumbing 1, semantics 13 | 0 | 80 |
-| `DoubleType` (`double`) | DOUBLE | 102 | 85 | 3 | semantics 14 | 0 | 132 |
+| `DoubleType` (`double`) | DOUBLE | 102 | 85 | 3 | semantics 14 | 0 | 134 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 29 | 18 | plumbing 1, semantics 24 | 3 | 220: 106 to precision 18, 114 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 67 | 51 | 2 | semantics 14 | 0 | 111 |
 | `TimestampNTZType` (`ntz`) | LONG | 64 | 47 | 5 | plumbing 3, semantics 9 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 53 | 38 | 3 | semantics 12 | 0 | 49 |
-| `YearMonthIntervalType` (`ym`) | INT | 54 | 45 | 2 | semantics 7 | 1 | 51 |
-| `DayTimeIntervalType` (`dt`) | LONG | 57 | 49 | 2 | semantics 6 | 0 | 50 |
+| `YearMonthIntervalType` (`ym`) | INT | 54 | 47 | 2 | semantics 5 | 1 | 55 |
+| `DayTimeIntervalType` (`dt`) | LONG | 57 | 51 | 2 | semantics 4 | 0 | 54 |
 | `TimestampType` (`ltz`) | plain | 76 | 0 | 0 | plumbing 24, semantics 52 | 0 | 0 |
 
 #### By family
@@ -323,7 +327,7 @@ One row per section of Spark's function registry, and per family of the operator
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
 | conditional | 11 | 2 | 11 | 1 | float, dec, ltz | 329, 331, 338, 341, 348, 359, 656, 778 |
 | predicate | 16 | 5 | 16 | 1 | bool, dec, ltz | 329, 331, 333, 334, 336, 338, 341, 347, 348, 359, 497, 656 |
-| math | 62 | 42 | 54 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt, ltz | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 360, 361, 362, 363, 577, 656 |
+| math | 62 | 44 | 54 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt, ltz | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 361, 362, 363, 577, 656 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
 | datetime | 56 | 11 | 38 | 3 | byte, short, int, bigint, float, double, dec, date, ntz, time, ltz | 103, 329, 339, 340, 343, 351, 657, 667, 668, 670, 672 |
 | hash | 2 | 0 | 2 | 2 | dec, ltz | 337, 359, 368, 667 |
@@ -576,6 +580,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `abs(ym)` | `interval` | `ym > INTERVAL '-178956970-8' YEAR TO MONTH` | interval arithmetic is exact in every mode: the one count whose negation overflows declines | vector |
 | `ym - ymm` | `interval` | `CAST(ym AS BIGINT) - CAST(ymm AS BIGINT) BETWEEN -2147483648 AND 2147483647` | exact in every mode: a difference outside the month count's int declines | vector |
 | `ym + ym` | `interval` | `CAST(ym AS BIGINT) + CAST(ym AS BIGINT) BETWEEN -2147483648 AND 2147483647` | the sum, exact in every mode as the difference is | vector |
+| `try_add(ym, ym)` | `interval` |  | NULL where the sum leaves the month count's int, where `ym + ym` declines the batch | vector |
+| `try_subtract(ym, ymm)` | `interval` |  | NULL where the difference leaves the month count's int | vector |
 | `CAST(ymy AS INTERVAL MONTH)` | none |  |  | vector |
 | `CAST(i AS INTERVAL MONTH)` | none |  | a relabel of the count; `CAST(i AS INTERVAL YEAR)` multiplies by twelve, checked | vector |
 | `CAST(i AS INTERVAL YEAR)` | `interval` | `i BETWEEN -178956970 AND 178956970` | a multiply by twelve behind a range guard on the year count, which Spark checks in every mode: a count past it declines the batch under LEGACY and ANSI, where the row engine raises, and nulls the lane under try_cast; inside it the wrapping multiply is exact | vector |
@@ -594,6 +600,10 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 |---|---|---|---|---|
 | `dt + dt2` | `interval` | `if(dt IS NULL OR dt2 IS NULL, NULL, try_add(dt, dt2) IS NOT NULL)` | a sum past the long raises in every mode, so its batch declines and the row engine raises | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `dt - dt2` | `interval` | `if(dt IS NULL OR dt2 IS NULL, NULL, try_subtract(dt, dt2) IS NOT NULL)` | the difference, exact in every mode as the sum is | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
+| `try_add(dt, dt2)` | `interval` |  | NULL where the sum leaves the long, where `dt + dt2` declines the batch | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
+| `try_subtract(dt, dt2)` | `interval` |  | NULL where the difference leaves the long | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
+| `try_multiply(dt, 3)` | `interval` |  | the guard of `dt * 3`, exactly multiplyExact's domain, nulls its lane; a fraction whose guard is wider than Spark's error stays on the row path | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
+| `try_divide(dt, 24)` | `interval` |  | a literal divisor cannot raise, so the kernel is `dt / 24`'s; a literal zero stays on the row path | not emitted: a day-time interval divided by a literal whose reciprocal in lowest terms has a denominator that is not a power of two, on an x86 host whose 64-bit species have two lanes or fewer: the fused quotient divides by a long constant twice, and that form ran slower than the row path there (VARKA-710) |
 | `-dt` | `interval` | `dt <> INTERVAL '-106751991 04:00:54.775808' DAY TO SECOND` | negateExact raises on the least interval alone | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `try_abs(dt)` | `interval` |  | NULL on the least interval, where `abs(dt)` declines the batch | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `try_negative(dt)` | `interval` |  | NULL on the least interval | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
@@ -1436,6 +1446,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `signum(ym)` | `floatingArithmetic` |  | the months' sign as a double: (m > 0) - (m < 0) on the int lane, then I2D, so a zero is +0.0 and a null null | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `signum(dt)` | `floatingArithmetic` |  | the microseconds' sign on the long lane, narrowed to the int lane, then I2D: no conversion from a long | per-lane: mask broadcast, mask cast, compare to mask, mask test, masked operation, mask logic, load or store, other |
 | `ym * x` | `interval` | `CAST(ym AS INT) * x > -2147483648.0D - 0.5D AND CAST(ym AS INT) * x < 2147483647.0D + 0.5D` | the double product, guarded to the doubles whose HALF_UP fits the int, truncated by D2I and stepped away from zero at a half; outside the guard, NaN and the infinities among it, the batch declines, as Spark raises | not emitted: a range guard on a DOUBLE lane (the ANSI cast of a DOUBLE to INT or BIGINT, a year-month interval times a DOUBLE), on x86 host whose 64-bit species have two lanes or fewer: the guard's compares and mask logic are double-lane masks, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, and those forms read no faster than the row path there, 0.97 and 0.69 times (VARKA-798) |
+| `try_multiply(ym, x)` | `interval` |  | the guard of `ym * x` nulls its lane, exact as it is (`fp_half_up.smt2`) | not emitted: a range guard on a DOUBLE lane (the ANSI cast of a DOUBLE to INT or BIGINT, a year-month interval times a DOUBLE), on x86 host whose 64-bit species have two lanes or fewer: the guard's compares and mask logic are double-lane masks, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, and those forms read no faster than the row path there, 0.97 and 0.69 times (VARKA-798) |
+| `try_divide(ym, x)` | `interval` |  | as `ym / x`, with a zero divisor's lane NULL rather than declined | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `ym * f` | `interval` | `CAST(ym AS INT) * CAST(f AS DOUBLE) > -2147483648.0D - 0.5D AND CAST(ym AS INT) * CAST(f AS DOUBLE) < 2147483647.0D + 0.5D` | the float factor widened exactly, then the same rounding | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, other |
 | `ym * 0.5D` | `interval` | `ym BETWEEN INTERVAL '-178956970-8' YEAR TO MONTH AND INTERVAL '178956970-7' YEAR TO MONTH` | a literal factor, every odd month count a tie | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, other |
 | `dt * x` | `interval` | `if(dt IS NULL OR x IS NULL, NULL, try_multiply(dt, x) IS NOT NULL)` | the long count's double product, guarded to the doubles whose HALF_UP fits the long, truncated by D2L and stepped away from zero at a half; each row's own product is the bound (Spark's try_multiply is null where the row engine raises), as a batch of one row sees it | not emitted: a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
@@ -2036,14 +2048,14 @@ operands (a row counts once for each type it reads):
 | `byte` | 69 | 0 | 0 | 1 | 0 | 10 | 58 |
 | `date` | 132 | 17 | 0 | 0 | 1 | 0 | 114 |
 | `dec` | 231 | 1 | 52 | 76 | 1 | 0 | 101 |
-| `double` | 148 | 0 | 0 | 1 | 12 | 0 | 135 |
-| `dt` | 57 | 2 | 0 | 11 | 0 | 0 | 44 |
+| `double` | 150 | 0 | 0 | 1 | 12 | 0 | 137 |
+| `dt` | 61 | 2 | 0 | 11 | 0 | 0 | 48 |
 | `float` | 81 | 0 | 0 | 0 | 0 | 0 | 81 |
-| `int` | 226 | 14 | 0 | 8 | 6 | 1 | 197 |
+| `int` | 228 | 14 | 0 | 8 | 6 | 1 | 199 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
-| `ym` | 54 | 7 | 0 | 2 | 0 | 2 | 43 |
+| `ym` | 58 | 7 | 0 | 2 | 0 | 2 | 47 |
 
 <!-- END generated verification counts -->
 
