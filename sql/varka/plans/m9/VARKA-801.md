@@ -2,7 +2,7 @@
 
 ## 1. Where this came from
 
-Row 801 of `m9/PLAN.md`, filed 21 December 2026 by the owner's answer 1(a) to the review at
+Row 801 of milestone 9 (`m9/rows/801.md`), filed 21 December 2026 by the owner's answer 1(a) to the review at
 milestone 8's close (`m8/PLAN.md` 14.5 item 6). It reverses the rule of 27 October 2026 that a
 benchmark run lands on an AMD EPYC 7763 or is retried. The row's reason: half of the sampled
 benchmark failures were CPU mismatches, and each retry holds a runner. The row asks that
@@ -17,7 +17,8 @@ diff tool refuses a pair of two classes and prints a baseline's age.
 
 ## 2. The admission check, done
 
-Read on this branch at `b9236404ffb`. Nothing was run on GitHub.
+Read at `b9236404ffb`, and read again before part 801a at `c8373b4622e` (26 December 2026),
+with the counts and anchors below as that second reading found them. Nothing was run on GitHub.
 
 - **A 9V74 run cannot be kept today.** `RUNNERS` in `dev/varka_bench_sections.py` (line 153) has
   no 9V74. Seven stored Varka `runner-9v74*` results files exist that no tool knows how to write.
@@ -28,19 +29,19 @@ Read on this branch at `b9236404ffb`. Nothing was run on GitHub.
   plain file at line 264 under `set -euo pipefail`. The pair job runs it on a runner, where that
   file is the laptop's. The refusal needs its own exit status and the caller must accept it.
 - **The diff's self-test does not run in CI.** It is in `dev/varka_precommit.sh` only. The list in
-  `build_and_test.yml` (lines 1906 to 1920) lacks it.
+  `build_and_test.yml` (lines 2023 to 2046) lacks it.
 - **A default run is already never refused.** `expected-cpu` is blank by default. The retries
   come from callers and documents that pin the 7763. So no new accept list is needed: the pin
   goes, and the run is named by the machine it got.
-- **The class cannot come from the file name alone.** Of 267 committed Varka results files, 96
+- **The class cannot come from the file name alone.** Of 279 committed Varka results files, 96
   name no runner and `VarkaCodegenBenchmark`'s holds tables of two CPUs. The harness prints the
   CPU above each table, so the class is read per table.
 - **The CPU line is not always there.** 13 files have no CPU line or `cpu:` header, and 11 more
   say only `Unknown processor` (Arm). Those take the CPU from the sibling provenance, whose
   `cpu:` line the workflow leaves empty on Arm (`benchmark.yml` 433 reads `model name`). Four of
   the 24 have no sibling provenance.
-- **Commit and date are usually there.** Of 195 Varka provenance files, all have a commit and a
-  date, and 194 of the commits resolve in this clone.
+- **Commit and date are usually there.** Of 207 Varka provenance files, all have a commit and a
+  date, and 206 of the commits resolve in this clone.
 
 The design would be rejected if results did not say which CPU made them. All but a few old files
 do, in their text or provenance; the tool refuses those.
@@ -53,7 +54,7 @@ Command, run on this branch:
       -- .github dev sql/core/src sql/catalyst/src docs sql/varka/skills sql/varka/.agents \
       sql/varka/HARDWARE.md sql/varka/spikes README.md CONTRIBUTING.md
 
-282 lines: 7 workflow files, 12 files under `dev/`, 31 benchmark classes, 24 other sources and 12
+294 lines: 7 workflow files, 12 files under `dev/`, 38 benchmark classes, 24 other sources and 12
 documents. Sites that compare or retry by CPU without naming one were found by reading the
 `dev/varka_bench_*` scripts; they are marked (+).
 
@@ -87,8 +88,8 @@ documents. Sites that compare or retry by CPU without naming one were found by r
 
 - `skills/benchmarking.md`, "Start here" points 1, 2 and 4, and line 990.
 - `.agents/measurements.md` (dispatch paragraph) and `.agents/tools.md`.
-- `m9/PLAN.md` line 211 ("every number from the AMD EPYC 7763 ... until row 801").
-- 25 benchmark classes hold 53 lines of `-f expected-cpu="AMD EPYC 7763"` in their Javadoc.
+- `m9/PLAN.md` line 220 ("every number from the AMD EPYC 7763 ... until row 801").
+- 32 benchmark classes hold 61 lines of `-f expected-cpu="AMD EPYC 7763"` in their Javadoc.
 
 **Retry and merge (read, mostly unchanged):** `dev/varka_bench_cpu_retry.py` (20 hits) and
 `varka-bench-cpu-retry.yml`; `dev/varka_bench_merge.py`, whose `MUST_MATCH` holds `cpu` (line 71).
@@ -106,9 +107,8 @@ This prints the counts below:
       END { for (k in all) { a++; if (has[k] && !other[k]) o++ }
             print "classes", a, "only7763", o; for (t in c) print t, c[t] }'
 
-Files by runner in the name: 7763 114, 9V45 32, Arm 11, 9V74 7, Xeon 4, runner without a CPU 3,
-no runner 96. Classes: 68. **26 have runner files for the 7763 only** (8 in catalyst, 18 in
-core). Three of them also have a laptop file.
+Files by runner in the name: 7763 125, 9V45 33, Arm 11, 9V74 7, Xeon 4, runner without a CPU 3,
+no runner 96. Classes: 73. **30 have runner files for the 7763 only.**
 
 **What happens to them: nothing.** They stay, under their names, in both spellings (`7763` and
 `epyc7763`). No file is renamed, since plans quote the names. They remain the 7763 baseline.
@@ -296,7 +296,7 @@ Does not apply: no emitted code changes.
 | `dev/varka_precommit.sh` | A | the new tool in the self-test loop |
 | `sql/varka/HARDWARE.md` | A | the 9V74 row: two kinds, with vfdlibm's count |
 | `skills/benchmarking.md`, `.agents/*.md`, 25 benchmarks | D | the new rule |
-| `m9/PLAN.md` 211 | D | the sentence that waits for this row |
+| `m9/PLAN.md` 220 | D | the sentence that waits for this row |
 
 ## 5. Tests, and what each is for
 
@@ -368,7 +368,7 @@ lines.
 | 801a | table, `place`, `splice`, `benchmark.yml`, `tools.md` | 480 | the self-tests of A |
 | 801b | diff refusal and age, regen exit 3 | 280 | self-tests of B |
 | 801c | accelerator, surface, shard driver, pair summary | 350 | self-tests of C, then dispatches |
-| 801d | documents, `m9/PLAN.md` 211, the 53 Javadoc lines | 180 | `git grep`, quote check, Build |
+| 801d | documents, `m9/PLAN.md` 220, the 61 Javadoc lines | 180 | `git grep`, quote check, Build |
 
 The commands, all without a JVM. Self-tests: `dev/varka_cpu_class.py`, `_bench_sections.py`,
 `_bench_diff.py`, `_bench_pair.py` and `_bench_cpu_retry.py` with `--selftest`;
@@ -405,11 +405,15 @@ retry chains or runs in flight; open pull requests on these files.
   512 admits only the 9V45. A 512-bit claim asks for 512.
 - **The pair summary prints the same-class baseline.** Item 112 check 2 asks for it
   (`m10/SCOPE.md` 5718) and the row names that check.
-- **No 7763 pin is usual after this row.** `m9/PLAN.md` 211 requires the 7763 only until row 801
+- **No 7763 pin is usual after this row.** `m9/PLAN.md` 220 requires the 7763 only until row 801
   makes the other classes comparable within their own class. A claim against a stored number
   compares within its class; otherwise use a pair run.
 
-### 8.2 Open questions, each with a recommendation
+### 8.2 Questions, answered
+
+The owner's word on question 1 (25 December 2026): a run that draws a rare CPU, a Xeon
+included, measures there and is kept under its own class; a CPU is pinned only for a
+before/after comparison. Questions 2 and 3 take the recommendation.
 
 1. **Keep Xeon draws, or refuse them?** The row names three classes and does not say what a
    fourth does. *Recommend:* keep, under its own class. Refusing costs a rerun an hour later on
