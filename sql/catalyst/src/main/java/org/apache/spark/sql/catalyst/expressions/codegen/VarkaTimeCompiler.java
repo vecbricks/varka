@@ -300,7 +300,7 @@ final class VarkaTimeCompiler {
       // returns its operand unchanged and compiles to the child, as the year-month MONTH relabel
       // does in the interval family. Narrowing drops digits: a floor of the non-negative count to
       // a multiple of 10^(9 - p), the exact form `ntzToTime` builds for CAST(ntz AS TIME(p))
-      // (VARKA-340). This cast is not built over it yet (`m8/casts.tsv` has the pair
+      // (VARKA-340). This cast is not built over it yet (the cast matrix has the pair
       // unclaimed), so it declines with its reason rather than falling through as unsupported.
       case Cast c when c.dataType() instanceof TimeType to
           && c.child().dataType() instanceof TimeType from

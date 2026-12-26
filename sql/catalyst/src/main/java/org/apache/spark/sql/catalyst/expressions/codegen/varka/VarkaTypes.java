@@ -728,7 +728,7 @@ public final class VarkaTypes {
       // The zoned type is the same eight bytes as the others on the long lane, but its
       // differences and interval additions are computed on local date-times in the session time
       // zone, which is not lane arithmetic (`m10/SCOPE.md` item 31).
-      case TIMESTAMP -> new Info(id, null, "TIMESTAMP",
+      case TIMESTAMP -> new Info(id, "ltz", "TIMESTAMP",
           new Admission.Declined("its arithmetic is in the session time zone, which is not lane "
               + "arithmetic"),
           plain(64), List.of(DataTypes.TimestampType), List.of(), new Conformance.NotLanded());
