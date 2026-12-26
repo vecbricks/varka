@@ -8,8 +8,8 @@ prototype it was tried on are `m10/READING_CONTRACTS.md`; the wider plan is item
 ## 1. What this part is
 
 `zone_step.smt2` (part 2) proves the zone step's formula. The sweep (part 1) runs the kernels on
-chosen instants. Nothing shows that the bytecode Varka emits computes that formula for every instant.
-This part does: it reads the emitted class, follows it with unknowns in place of values, and asks Z3
+chosen instants. Nothing shows that the bytecode Varka emits computes that formula for every
+instant. This part does: it reads the emitted class, follows it with unknowns in place of values, and asks Z3
 and cvc5 whether the result can ever differ from the node's meaning.
 
 **Extra evidence.** The proofs run nightly. Neither the row's "Done when" nor `m9/PLAN.md` 1.2 waits
@@ -120,8 +120,8 @@ by one named here with the reason, and every planted fault is refused.
 
 ### 4.3 Part 4c: `ToLocal`
 
-Branch `varka-684f`; title `[VARKA-684] Prove the zone kernels from their bytecode`. It waits for 4b,
-part 2, and rows 682 and 657, since no zone kernel can be emitted before them. It adds `ToLocal` in
+Branch `varka-684f`; title `[VARKA-684] Prove the zone kernels from their bytecode`. It waits for
+4b, part 2, and rows 682 and 657, since no zone kernel can be emitted before them. It adds `ToLocal` in
 the forms `ONE`, `STEPS_2` and `STEPS_8` at three widths, with a literal zone. The meaning is
 written with the select of `VARKA-684.md` 4.6 (`SEL`), so the paper proof and this one state the
 same step.
