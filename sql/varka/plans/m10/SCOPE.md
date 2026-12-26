@@ -5212,6 +5212,13 @@ classes replaces it.
 item: a proof chain from the reference evaluator can reach the bytecode Varka emits, given this
 item's semantics of that bytecode and its Vector API calls, with HotSpot and C2 the trusted base.
 
+*26 December 2026, the owner's boundary:* the proofs cover the generated code down to its Vector API
+calls; the API's documented behaviour is assumed and the JVM below it trusted. `READING_CONTRACTS.md`
+reads two verifiers against this item and proposes that each kernel carry a contract the emitter
+writes as data: `ensures` from the reference evaluator, the loop fact from the emitter and proved.
+One loop step stated by hand, mixing the multiply-high with null bits, is proved by Z3 and cvc5 in
+under a second, which is evidence on the risk above and does not replace the spike.
+
 ### Item 91. Bit-sliced columns in the Arrow cache, for filters, measured against Varka's own scan
 
 *Added on 11 October 2026 from the owner's reading of Mathiyazhagan, "Direct-Operable SIMD
