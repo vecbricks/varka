@@ -466,3 +466,35 @@ what it reports:
   fork's run shown as a check, and the waiter's check; a matrix comment ends in a state, in job
   counts or in nothing.
 
+### 805e, the runs a flipped default names (26 December 2026)
+
+Built on `varka-805e-default-runs`. `dev/varka_msg_check.py flips` reads `TABLE` at the merge
+base and at the head and asks the four `Default run:` lines of 3.1 for each flip; `pr --title`
+and `pr --number` include it, and the `lint` job runs it. `--selftest` holds its cases, parses
+the committed table and fails if either CI invocation is gone or commented out.
+
+Sheet refresh:
+
+* A 9V74 takes its class from the provenance's `vector:` line, as `VARKA-801.md` 3.1 now says:
+  the `datapath:` ratio of 3.1 above cannot tell its two classes apart. A 9V74 file with no such
+  line is refused, which is every one committed on this branch's base; the workflow writes the
+  line once part 801a merges. The class is read with master's `dev/varka_cpu_class.py`.
+* The parser splits each entry of `TABLE` into its arguments rather than matching the sheet's
+  regex; an entry it cannot read, a `new Flag`, `Count` or `Choice` outside the table, and a
+  budget constant it cannot resolve are findings. Row 642's layout needed nothing more.
+* The `Default run:` lines are exempt from the hard-wrapped paragraph rule.
+
+The replay over the 102 first-parent commits of master that touch `VarkaEmitOption.java` or
+`VarkaEmitBudget.java` read every one and found nine flips, six of them since 1 December as
+section 2 counted. None of their descriptions has a `Default run:` line, so each would have been
+refused. With the lines, #2241, #2279, the pull request of row 629 (`509f39fc435`) and that of
+row 329 (`090819c9f2e`) would still have been refused, since none added or changed a results
+file. The other five held runner results of one or two classes, so lines naming them and saying
+`unchanged` for the rest would have passed.
+
+Of the committed `Varka*-runner-*-results.txt` files, the check refuses 17 as a run it can name:
+12 with no provenance beside them and 5 on a 9V74.
+
+A run made with `-XX:UseAVX=2` on an AVX-512 machine is read as `avx512`; no committed
+provenance sets that option.
+
