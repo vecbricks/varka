@@ -83,6 +83,8 @@ final class VarkaChronoZoneFixtures {
     sets.add(new RuleSet(sets.size(), "made-up/new-year-rules", newYearRules(), List.of()));
     sets.add(new RuleSet(sets.size(), "made-up/stored-to-new-year", storedToNewYear(), List.of()));
     sets.add(new RuleSet(sets.size(), "made-up/standard-only", standardOnly(), List.of()));
+    sets.add(new RuleSet(sets.size(), "made-up/touching-windows", touchingWindows(), List.of()));
+    sets.add(new RuleSet(sets.size(), "made-up/changes-of-one-day", changesOfOneDay(), List.of()));
     return sets;
   }
 
@@ -138,6 +140,43 @@ final class VarkaChronoZoneFixtures {
   /** Yearly rules and no stored change, which java.time answers with the base offset alone. */
   static ZoneRules rulesOnly() {
     return ZoneRules.of(STD, STD, List.of(), List.of(), List.of(MARCH, JUNE, OCTOBER));
+  }
+
+  /** A gap from 02:00 to 03:00, and an overlap from 03:00 to 04:00 of the same day. */
+  static ZoneRules touchingWindows() {
+    ZoneOffset utc = ZoneOffset.UTC;
+    ZoneOffset one = ZoneOffset.ofHours(1);
+    var gap = ZoneOffsetTransition.of(LocalDateTime.of(2000, 3, 26, 2, 0), utc, one);
+    var back = ZoneOffsetTransition.of(LocalDateTime.of(2000, 3, 26, 4, 0), one, utc);
+    return ZoneRules.of(utc, utc, List.of(), List.of(gap, back), List.of());
+  }
+
+  /** Two gaps and an overlap within a day, three times, two days apart. */
+  static ZoneRules changesOfOneDay() {
+    var changes = new ArrayList<ZoneOffsetTransition>();
+    for (int i = 0; i < 3; i++) {
+      ZoneOffset two = ZoneOffset.ofHours(2 - i);
+      ZoneOffset three = ZoneOffset.ofHours(3 - i);
+      LocalDateTime day = LocalDateTime.of(2000, 6, 1 + 2 * i, 0, 0);
+      changes.add(ZoneOffsetTransition.of(day, ZoneOffset.ofHours(-i), two));
+      changes.add(ZoneOffsetTransition.of(day.plusHours(3), two, three));
+      changes.add(ZoneOffsetTransition.of(day.plusHours(20), three, ZoneOffset.ofHours(-1 - i)));
+    }
+    return ZoneRules.of(ZoneOffset.UTC, ZoneOffset.UTC, List.of(), changes, List.of());
+  }
+
+  /**
+   * A gap from an hour to two hours after UTC, so many hours before the greatest long of
+   * microseconds, and one from UTC to an hour a year before it.
+   */
+  static ZoneRules gapBeforeTheEnd(int hours) {
+    ZoneOffset utc = ZoneOffset.UTC;
+    ZoneOffset one = ZoneOffset.ofHours(1);
+    LocalDateTime at =
+        LocalDateTime.ofEpochSecond(Long.MAX_VALUE / 1_000_000L - hours * 3600L, 0, one);
+    return ZoneRules.of(utc, utc, List.of(), List.of(
+        ZoneOffsetTransition.of(at.minusYears(1), utc, one),
+        ZoneOffsetTransition.of(at, one, ZoneOffset.ofHours(2))), List.of());
   }
 
   // Rules the layout must refuse.
@@ -204,7 +243,7 @@ final class VarkaChronoZoneFixtures {
     return yearly(1990, rule(Month.FEBRUARY, 29, null, 2, STD, DST), JUNE, OCTOBER);
   }
 
-  // Rules the layout holds for instants, and could not hold for local times.
+  // Rules the layout could hold for instants, and refuses since it cannot for local times.
 
   /**
    * A gap from 23:30 to 00:30. For a local time after midnight java.time reads the rules of the
@@ -223,14 +262,33 @@ final class VarkaChronoZoneFixtures {
     return ZoneRules.of(one, one, List.of(), List.of(gap, back), List.of());
   }
 
+  /** An overlap from 08:15 to 19:15:49, and one from 07:45 to 09:45 of the same day. */
+  static ZoneRules overlapsThatShareTimes() {
+    ZoneOffset first = ZoneOffset.ofHoursMinutesSeconds(17, 0, 49);
+    ZoneOffset six = ZoneOffset.ofHours(6);
+    LocalDateTime day = LocalDateTime.of(2020, 12, 11, 0, 0);
+    return ZoneRules.of(first, first, List.of(), List.of(
+        ZoneOffsetTransition.of(day.plusHours(19).plusMinutes(15).plusSeconds(49), first, six),
+        ZoneOffsetTransition.of(day.plusHours(9).plusMinutes(45), six, ZoneOffset.ofHours(4))),
+        List.of());
+  }
+
   /** A rule's change four hours after the stored one on the local line, and before it in time. */
   static ZoneRules ruleBeforeTheStoredChange() {
+    return ruleBeforeTheStoredChange(LocalTime.NOON);
+  }
+
+  /**
+   * The stored change is an overlap that ends at 08:00 on 1 March of 2000. That day's rule makes
+   * an overlap of five hours that ends at {@code time}, at an instant before the stored one.
+   */
+  static ZoneRules ruleBeforeTheStoredChange(LocalTime time) {
     ZoneOffset utc = ZoneOffset.UTC;
     ZoneOffset one = ZoneOffset.ofHours(1);
     ZoneOffset five = ZoneOffset.ofHours(5);
     var stored = ZoneOffsetTransition.of(LocalDateTime.of(2000, 3, 1, 8, 0), one, utc);
     return ZoneRules.of(utc, one, List.of(), List.of(stored), List.of(
-        ZoneOffsetTransitionRule.of(Month.MARCH, 1, null, LocalTime.NOON, false,
+        ZoneOffsetTransitionRule.of(Month.MARCH, 1, null, time, false,
             TimeDefinition.WALL, utc, five, utc),
         ZoneOffsetTransitionRule.of(Month.OCTOBER, 1, null, LocalTime.NOON, false,
             TimeDefinition.WALL, utc, utc, five)));
@@ -252,6 +310,18 @@ final class VarkaChronoZoneFixtures {
   static int javaOffset(ZoneRules rules, long micros) {
     return rules.getOffset(Instant.ofEpochSecond(Math.floorDiv(micros, 1_000_000L)))
         .getTotalSeconds();
+  }
+
+  /** A local time of microseconds as java.time holds it, with the microsecond of its second. */
+  static LocalDateTime local(long micros) {
+    return LocalDateTime.ofEpochSecond(Math.floorDiv(micros, 1_000_000L),
+        (int) Math.floorMod(micros, 1_000_000L) * 1000, ZoneOffset.UTC);
+  }
+
+  /** An instant of java.time in microseconds. */
+  static long micros(Instant instant) {
+    return Math.addExact(
+        Math.multiplyExact(instant.getEpochSecond(), 1_000_000L), instant.getNano() / 1000);
   }
 
   /** Runs {@code body} over the sets in parallel; it adds a line for each wrong answer. */

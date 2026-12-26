@@ -19,6 +19,8 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.zone.ZoneRules;
@@ -26,12 +28,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.SplittableRandom;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -87,6 +91,7 @@ public final class VarkaChronoZoneChangesSuite {
     var changes = new AtomicLong();
     var compared = new AtomicLong();
     var equal = new AtomicLong();
+    var closest = new ConcurrentSkipListMap<Long, String>();
     List<RuleSet> sets = VarkaChronoZoneFixtures.sets();
     VarkaChronoZoneFixtures.eachSet(sets, (set, wrong) -> {
       VarkaChronoZoneChanges data = entry(set, wrong);
@@ -96,6 +101,7 @@ public final class VarkaChronoZoneChangesSuite {
       }
       changes.addAndGet(data.size());
       compared.addAndGet(check.compared());
+      closest.put(check.closestWindowsSeconds(), set.id());
       equal.addAndGet(set.rules().getTransitions().stream()
           .filter(change -> change.getOffsetBefore().equals(change.getOffsetAfter())).count());
     });
@@ -103,7 +109,8 @@ public final class VarkaChronoZoneChangesSuite {
     assertEquals(ZoneId.getAvailableZoneIds().size(), ids);
     System.out.println("checked: " + sets.size() + " sets of rules for " + ids + " zone ids, "
         + "tzdata " + VarkaChronoZoneFixtures.tzdata() + ", " + changes + " changes held, " + equal
-        + " stored changes with equal offsets, " + compared + " lookups");
+        + " stored changes with equal offsets, " + compared + " lookups, closest windows "
+        + closest.firstKey() + " s (" + closest.firstEntry().getValue() + ")");
   }
 
   @Test
@@ -319,8 +326,15 @@ public final class VarkaChronoZoneChangesSuite {
     // One stored change, none left of its year, and 400 years of three: two gaps and an overlap.
     VarkaChronoZoneChanges.Check check =
         VarkaChronoZoneChanges.build(VarkaChronoZoneFixtures.threeRules()).check();
+    // The closest two windows are June's, a gap to 03:00 on the first Sunday, and March's before
+    // it, a gap to 03:00 on the last: nine weeks less an hour in the years that have no tenth.
+    long closest = (9 * 7 * 24 - 1) * 3600;
+    // Looked up twice each: on the instant line the changes, the next cycle's first and 401 years'
+    // starts; on the local line both ends of each window, a year more, and the three rules' own
+    // changes of 1990, which the entry leaves out.
+    int lookups = 2 * (1202 + 401) + 2 * (2 * 1202 + 402 + 2 * 3);
     assertEquals(new VarkaChronoZoneChanges.Check(
-        1, 1200, 800, 401, 2 * (1201 + 1 + 401), null), check);
+        1, 1200, 800, 401, closest, lookups, null), check);
 
     // A change to the offset already in force is neither, and only a refused entry has one.
     VarkaChronoZoneChanges.Check repeated =
@@ -418,28 +432,32 @@ public final class VarkaChronoZoneChangesSuite {
   }
 
   @Test
-  @DisplayName("rules whose local times the layout could not hold are served for instants")
-  void servedForInstantsAlone() {
-    var sets = List.of(
-        new RuleSet(0, "made-up/gap-over-new-year", VarkaChronoZoneFixtures.gapOverNewYear(),
-            List.of()),
-        new RuleSet(1, "made-up/meeting-windows", VarkaChronoZoneFixtures.meetingWindows(),
-            List.of()),
-        new RuleSet(2, "made-up/rule-before-the-stored-change",
-            VarkaChronoZoneFixtures.ruleBeforeTheStoredChange(), List.of()));
-    VarkaChronoZoneFixtures.eachSet(sets, (set, wrong) -> {
-      VarkaChronoZoneChanges data = entry(set, wrong);
-      for (int r = 0; r < data.size(); r++) {
-        for (long d : new long[] {-MICROS, -1, 0, 1, MICROS}) {
-          compare(set, data, data.atOf(r) + d, wrong);
-        }
-      }
-      SplittableRandom random = random(set);
-      for (int i = 0; i < 5000; i++) {
-        compare(set, data, random.nextLong(), wrong);
-      }
-      compare(set, data, Long.MIN_VALUE, wrong);
-      compare(set, data, Long.MAX_VALUE, wrong);
-    });
+  @DisplayName("rules whose local times the layout cannot hold are not served, with the reason")
+  void refusesWhatItCannotHoldForLocalTimes() {
+    String shared = "two windows share a local time at ";
+    assertRefused(VarkaChronoZoneFixtures.meetingWindows(), shared + "2000-03-26T01:00:00Z");
+    assertRefused(VarkaChronoZoneFixtures.gapOverNewYear(),
+        "java.time differs at local time 2001-01-01T00:");
+    assertRefused(VarkaChronoZoneFixtures.ruleBeforeTheStoredChange(),
+        "java.time differs at local time 2000-03-01T");
+
+    // The premise: at the end of the first overlap java.time answers by the microsecond.
+    ZoneRules overlaps = VarkaChronoZoneFixtures.overlapsThatShareTimes();
+    LocalDateTime end = LocalDateTime.of(2020, 12, 11, 19, 15, 49);
+    assertNotEquals(overlaps.getOffset(end), overlaps.getOffset(end.plusNanos(1000)));
+    assertRefused(overlaps, shared + "2020-12-11T02:15:00Z");
+  }
+
+  @Test
+  @DisplayName("rules that java.time reads for a part of a second alone are not served")
+  void refusesARuleReadInsideASecond() {
+    // The stored overlap ends at 08:00 and the rule's a second later. At both whole seconds
+    // java.time has one offset, and between them two.
+    ZoneRules rules = VarkaChronoZoneFixtures.ruleBeforeTheStoredChange(LocalTime.of(8, 0, 1));
+    LocalDateTime end = LocalDateTime.of(2000, 3, 1, 8, 0);
+    assertEquals(1, rules.getValidOffsets(end).size());
+    assertEquals(2, rules.getValidOffsets(end.plusNanos(1000)).size());
+    assertEquals(1, rules.getValidOffsets(end.plusSeconds(1)).size());
+    assertRefused(rules, "java.time differs at local time 2000-03-01T08:00:00.999999");
   }
 }
