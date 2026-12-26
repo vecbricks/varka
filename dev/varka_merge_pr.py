@@ -297,6 +297,9 @@ def matrix_verdict(repo, pr, master, allow_unstable):
             master=master,
         )
         passed = verdict.code == rule.PASS and verdict.head == head
+        # The check on the pull request refuses an outsider's own exception, and so does this.
+        if passed and verdict.excused and pr.get("author_association") not in rule.TRUSTED:
+            return False, False, "an exception written by an author who is not a member"
         return passed, verdict.excused, " ".join(verdict.line.split())
     except Exception as e:  # Whatever went wrong, it is not a pass.
         return False, False, f"it cannot be judged: {type(e).__name__}: {e}"
@@ -359,6 +362,8 @@ def merge(number, squash=False, dry_run=False, allow_red=False, repo=ROOT):
     # The checker's line, the last of the trailers.
     trailer = quiet(line)
     body += "\n" + trailer
+    if SKIPS_CI.search(title + "\n" + body):
+        raise Refused(f"#{number} may not merge: {trailer!r} would make GitHub skip master's run")
     print("The commit gets that line as its last trailer.")
     # The lead's rule: a red master comes before every other merge.
     wrong = master_state(master, api(MASTER)["workflow_runs"])
@@ -706,7 +711,7 @@ sys.exit("no route: " + args[0])
             pr = pull(
                 body="It.\n\n" + body,
                 created_at="2026-12-19T00:00:00Z",
-                author_association="MEMBER",
+                author_association=options.pop("association", "MEMBER"),
                 head={
                     "label": "ann:work",
                     "ref": "work",
@@ -839,6 +844,18 @@ sys.exit("no route: " + args[0])
             self.assert_merged(writes, out, line)
             self.assertIn("Warning. An exception, not a green matrix, lets it in", out)
             self.assertIn(line, (ops / "logs/merge-matrix.log").read_text(encoding="utf-8"))
+
+        def test_an_outsiders_exception_is_refused(self):
+            given = {"run": None, "body": "Matrix-Exception: fx", "association": "CONTRIBUTOR"}
+            writes, out, _ = self.run_merge(**given)
+            self.assertEqual(writes, [], out)
+            self.assertIn("not a member", out)
+
+        def test_a_trailer_that_skips_masters_run_is_refused(self):
+            said = "Matrix-Exception: owner -- merge it [skip  ci] (26 December 2026)"
+            writes, out, _ = self.run_merge(run=None, body=said)
+            self.assertEqual(writes, [], out)
+            self.assertIn("skip master's run", out)
 
         def test_allow_red_reaches_the_checker(self):
             writes, out, _ = self.run_merge(build="failure", allow_red=True)
