@@ -72,10 +72,6 @@ def main():
             % (len(values), arm, statistics.median(values))
         )
 
-    print()
-    timed = [k for k in median if "year(date_add" in k[0]]
-    print("Rows that time year(date_add(d, i)): %d" % len(timed))
-
 
 if __name__ == "__main__":
     main()

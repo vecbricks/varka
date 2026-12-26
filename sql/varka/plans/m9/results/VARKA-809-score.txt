@@ -15,5 +15,3 @@ Throughput pair 51748554221 (EPYC 9V74, default width, test analyzer settings)
   date_add, column offset (VARKA-56 control)    baseline (Janino)    -1.1%
   median change of the 45 rows of varka (SIMD): -10.3%
   median change of the 45 rows of baseline (Janino): -3.9%
-
-Rows that time year(date_add(d, i)): 0
