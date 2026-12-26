@@ -19,9 +19,35 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka
 
 import scala.jdk.CollectionConverters._
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
+  BoolOutput, CondValue, Greatest, IfElse, Least}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
+  AddMonths, DayOfMonth, DayOfYear, LastDay, MakeDate, Month, Quarter, TruncDate,
+  TruncDateDynamic, WeekOfYear, Year}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
+  And, BoolColumn, BoolCompare, BoolNullSafeEq, Compare, CondConst, CondIf, CrossLane, InRanges,
+  IsNotNull, IsNull, Not, NullSafeEqual, Or}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
+  ConvertLane, GuardedRange, NarrowLane, ReinterpretLane, WidenLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
+  AddDays, DateDiff, DayOfWeek, DayOfWeekIso, GuardedDay, NextDay, SubDays, ThursdayOf, WeekDay}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
+  PairMul, ScaleDown, WideMul, WidenDecimal}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
+  BoundedDivide, ConstDivide, FloatRemainder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalStore
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
+  CanonicalBits, HashStep}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
+  BitCount, BitOp, IntArith, IntNeg}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
+  ColumnRef, DecimalColumn, DecimalWord, LiteralSlot, WordConst}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{
+  Fma, MathBinary, MathFinish, MathUnary}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.{isEpilogue, isLoop}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.{
+  CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 
 /**
@@ -390,9 +416,9 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new FloatRemainder(dc, dc), 1, 0, VarkaMatrix.base),
       // A lookup gathers at four lanes or more: the spill and the load, and a clamp of a guarded
       // index (VARKA-772).
-      (VarkaVectorIR.TableLookup.of(new NarrowLane(new BitOp(BitOpKind.AND, lc,
+      (VarkaMathNodes.TableLookup.of(new NarrowLane(new BitOp(BitOpKind.AND, lc,
         new WordConst(1))), 1.0, 2.0), 1, 0, VarkaMatrix.base.withLanesOverride(4)),
-      (VarkaVectorIR.TableLookup.of(new GuardedRange(new NarrowLane(lc), 0, 1), 1.0, 2.0), 1, 0,
+      (VarkaMathNodes.TableLookup.of(new GuardedRange(new NarrowLane(lc), 0, 1), 1.0, 2.0), 1, 0,
         VarkaMatrix.base.withLanesOverride(4)),
       // A two-operand call extracts both operands' lanes and inserts the result's: 24 at eight.
       (new MathBinary(MathFn.POW, dc, dc1), 2, 0, laneForm8),
@@ -440,7 +466,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
         VarkaMatrix.base),
       (new BoolNullSafeEq(new BoolColumn(0), new BoolColumn(1)), 2, 0, VarkaMatrix.base),
       (new CondValue(new BoolColumn(0), LaneType.INT), 1, 0, VarkaMatrix.base),
-      (new IfElse(lt, c, new VarkaVectorIR.NullValue(LaneType.INT)), 2, 0, VarkaMatrix.base),
+      (new IfElse(lt, c, new VarkaLeafNodes.NullValue(LaneType.INT)), 2, 0, VarkaMatrix.base),
       (new BoolOutput(new BoolColumn(0)), 1, 0, VarkaMatrix.base),
       (new And(lt, new Compare(CompareOp.GT, c, l)), 2, 1, VarkaMatrix.base),
       (new Or(lt, new Compare(CompareOp.GT, c, l)), 2, 1, VarkaMatrix.base),
@@ -509,7 +535,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new PairMul(lc, lc1, lc, new LiteralSlot(0, LaneType.LONG), 2, 0, false), 2, 1,
         VarkaMatrix.base),
       // A 128-bit output stored from its two words (VARKA-359).
-      (new VarkaVectorIR.InterleaveDecimal(new DecimalWord(0, Word.LOW, 38),
+      (new VarkaDecimalNodes.InterleaveDecimal(new DecimalWord(0, Word.LOW, 38),
         new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base))
     // The calendar nodes whose own tail reads no month, so their prefix elides the month step.
     def elidesMonthStep(n: VarkaVectorIR): Boolean =
@@ -539,7 +565,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
         // the row of the word that projects it.
         n match {
           case w: DecimalWord =>
-            covered += new VarkaVectorIR.DecimalPair(w.ordinal, w.precision).getClass
+            covered += new VarkaLeafNodes.DecimalPair(w.ordinal, w.precision).getClass
           case _ =>
         }
       }
@@ -561,7 +587,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       // offset, its half, its parity times the lane count and their sum, and under
       // REARRANGE the conversion to a shuffle (VarkaBodyEmitter.emitDecimalZip).
       val zipsDecimal = all.exists(n => n.isInstanceOf[WidenDecimal] ||
-        n.isInstanceOf[VarkaVectorIR.InterleaveDecimal])
+        n.isInstanceOf[VarkaDecimalNodes.InterleaveDecimal])
       val zip = if (!zipsDecimal) 0
         else 2 * 6 + 1 + (if (options.decimalStore() == DecimalStore.REARRANGE) 2 else 0)
       val overhead = loads + lits + store + zip
