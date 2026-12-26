@@ -347,8 +347,15 @@ def joined(text):
 
 
 def suite_text(suite):
-    """The suite's joined source (see `joined`), or None if absent."""
-    hits = git("ls-files", f"*/{suite}.scala", f"*/{suite}.java").split()
+    """The joined source (see `joined`) of the file named for the suite, or else of the test
+    source that declares its class, as one file declares a base and its suites; None if neither."""
+    named = (f"*/src/test/*/{suite}.scala", f"*/src/test/*/{suite}.java")
+    hits = git("ls-files", *named).split()
+    if not hits:
+        sources = ("*/src/test/*.scala", "*/src/test/*.java")
+        mentions = git("grep", "-l", "-w", "-F", f"class {suite}", "--", *sources, check=False)
+        declares = re.compile(rf"""^[^*/"\n]*\bclass +{re.escape(suite)}\b""", re.M)
+        hits = [f for f in mentions.split() if declares.search(read(f))]
     if not hits:
         return None
     return joined(read(hits[0]))
@@ -893,9 +900,10 @@ def rule_upstream_register(ch):
         yield finding(REGISTER, 'no test case is named in the form `Suite` case "name"')
     for suite, test in cases:
         text = suite_text(suite)
-        if text is not None and not any(
-            form in text for form in (f'test("{test}"', f'@DisplayName("{test}"')
-        ):
+        if text is None:
+            unread = f"no test source declares {suite}, so its case '{test}' cannot be checked"
+            yield finding(f"`{suite}`", unread)
+        elif not any(form in text for form in (f'test("{test}"', f'@DisplayName("{test}"')):
             yield finding(f"`{suite}`", f"{suite} has no test case '{test}'")
     tokens = sorted(set(re.findall(r"`([^`]+)`", flat)))
     classes = {t: m[0] for t in tokens if (m := re.match(r"[A-Z]\w*[a-z]\w*(?=$|\.\w)", t))}
@@ -1368,6 +1376,33 @@ def selftest():
                 f"upstream register: {label}",
                 {suite: source, REGISTER: register},
                 "upstream-register",
+                flagged,
+            )
+        base = "sql/m/src/test/scala/VarkaBaseSuite.scala"
+        declared = (
+            lic + 'abstract class VarkaBase {\n  test("a case") {}\n}\n'
+            "class VarkaOnSuite extends VarkaBase\n"
+        )
+        other = "sql/m/src/main/java/VarkaMain.java"
+        for label, register, expected, flagged in (
+            ("a suite declared in another file", '`VarkaOnSuite` case "a case"\n', "", False),
+            (
+                "no such case in a suite declared in another file",
+                '`VarkaOnSuite` case "no case"\n',
+                "has no test case",
+                True,
+            ),
+            (
+                "a case of a class no test source declares",
+                '`VarkaMain` case "a case"\n',
+                "cannot be checked",
+                True,
+            ),
+        ):
+            case(
+                f"upstream register: {label}",
+                {base: declared, other: lic + "class VarkaMain {}\n", REGISTER: register},
+                f"upstream-register:{expected or 'upstream-register'}",
                 flagged,
             )
     if fails == 0:

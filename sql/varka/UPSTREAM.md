@@ -62,10 +62,11 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **Issue.** https://bugs.openjdk.org/browse/JDK-8378968
 * **Varka depends on it** in the emitter: `VarkaVectorWalk` ANDs every word it hands `fromLong`
   with `VarkaMaskGuard` (`ones | OPEN`), which C2 cannot fold where `OPEN` is zero.
-* **Pin.** None: no test fails when a JDK fixes the bug. What holds the workaround, and passes
+* **Pin.** None, by the owner's decision of 26 December 2026: a test of the miscompile would
+  depend on the compiler's timing, and the check is the manual one below. What holds the workaround, and passes
   on a fixed JDK too, is `VarkaMaskOfWordSuite` (no emitted kernel hands `fromLong` an unguarded
   round trip) and `VarkaAvx2SelectSuite` (the shrunk failing shapes, under `-XX:UseAVX=2`).
-* **When upstream changes it.** Nothing turns red, so a JDK upgrade checks this by hand: item
+* **When upstream changes it.** Nothing turns red, so **at each JDK upgrade, check by hand**: item
   114 of `sql/varka/plans/m10/SCOPE.md` runs
   `sql/varka/plans/m8/results/VARKA-396/Fold396.java` and the shrunk case with the guard off on
   the new JDK. If they pass, open the guard for that JDK (`VarkaMaskGuard.openFor`).
@@ -98,17 +99,20 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **Version.** JIRA lists the fix in 4.2.2, 4.3.1 and 4.4.0; this repository holds it (commit
   `8621489fe80`).
 * **Issue.** https://issues.apache.org/jira/browse/SPARK-61352
-* **Varka depends on it** by still working around its absence: `VarkaIntervalCompiler` declines
-  `DivideYMInterval` by `-1`, and `DivideDTInterval` by `-1` or by a decimal under one, because
-  a declined batch's fallback raised without the block. The reason of the three declines is
-  gone, and no Varka run has shown it gone.
-* **Pin.** None in Varka: no Varka test runs such a raise. `VarkaExpressionCompilerSuite` holds
-  the declines, and passes whatever upstream does. Upstream's `QueryExecutionAnsiErrorsSuite`
-  case "SPARK-61352: an interval division error keeps its query context" checks the behaviour,
-  but a change upstream would bring its new form of that test along.
-* **When upstream changes it.** A sync brings no red Varka test. Row 672 lifts the three
-  declines and owes the pin: a mixed query whose residual division raises, compared with Spark's
-  error, the block included.
+* **Varka depends on it** in the fused `ym / x` and `dt / x` by a floating divisor
+  (`floatingQuotient` in `VarkaIntervalCompiler`): a zero divisor declines the batch, and the
+  fallback, compiled on the executor, must raise with the query's context. It also still works
+  around the old behaviour: the same class declines `DivideYMInterval` by `-1`, and
+  `DivideDTInterval` by `-1` or by a decimal under one, for a reason that is gone.
+* **Pin.** `VarkaFloatingLaneSuite` case "ym / x by a zero divisor raises
+  INTERVAL_DIVIDED_BY_ZERO with the query's context, and past the int Guava's error, as the row
+  engine does", and `VarkaFloatingLaneSuite` case "dt / x by a zero divisor raises
+  INTERVAL_DIVIDED_BY_ZERO with the query's context, and past the long
+  INTERVAL_ARITHMETIC_OVERFLOW, as the row engine does (VARKA-342, 342f)". Both require
+  `== SQL` in the error of the fallback and compare it with Spark's.
+* **When upstream changes it.** Both cases fail. The fused quotients then raise an error that is
+  not Spark's: decline them until the context is kept again. Row 672 lifts the three declines,
+  which no run has yet shown to raise with the context.
 
 ## 6. Special datetime strings cast to nanosecond timestamps (SPARK-61538)
 
