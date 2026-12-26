@@ -33,6 +33,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysi
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis.Kind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange.Bounded;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange.Range;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.*;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.*;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.*;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.*;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.*;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.*;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.*;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.*;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
 
 /**
