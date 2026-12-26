@@ -384,6 +384,34 @@ def ir_members(text):
     return types, members
 
 
+def holder_head(family):
+    """The comment and the opening line of the holder of `family`."""
+    return (
+        f"/**\n * The IR's {family.lower()} nodes. A namespace for them in the package, not a"
+        " type of the IR: each is a\n * {@link VarkaVectorIR}, listed in its `permits`.\n */\n"
+        f"public interface Varka{family}Nodes {{\n"
+    )
+
+
+def holder_records(family, old, coming):
+    """The records of the holder `old`, name to text. The holder is written anew from them, so
+    this stops at anything else in it, and at a record that is also `coming` from the IR."""
+    name = f"Varka{family}Nodes"
+    found = records_in(old)
+    both = sorted(set(found) & set(coming))
+    if both:
+        sys.exit(f"{', '.join(both)}: in both the IR and {name}; remove one of the two")
+    unlisted = sorted(set(found) - set(FAMILIES[family]))
+    if unlisted:
+        sys.exit(f"{', '.join(unlisted)}: in {name}, not in the script's FAMILIES; add it there")
+    head, _, rest = old.partition(holder_head(family))
+    for a, b in found.values():
+        rest = rest.replace(old[a:b], "", 1)
+    if not head or rest.split() != ["}"]:
+        sys.exit(f"{name}: holds more than its records and the script's own comment")
+    return {r: old[a:b] for r, (a, b) in found.items()}
+
+
 def holder_text(family, chunks, ir, old, still):
     """The holder of `family` over its records' text, with the imports that text needs."""
     name = f"Varka{family}Nodes"
@@ -419,16 +447,12 @@ def holder_text(family, chunks, ir, old, still):
     lines += [f"import {i};" for i in java] + [""] * bool(java)
     lines += [f"import {i};" for i in spark] + [""] * bool(spark)
     license_ = ir[: ir.index("\npackage ")]
-    doc = (
-        f"/**\n * The IR's {family.lower()} nodes. A namespace for them in the package, not a"
-        " type of the IR: each is a\n * {@link VarkaVectorIR}, listed in its `permits`.\n */\n"
-    )
     return (
         f"{license_}\npackage {PKG};\n\n"
         + "\n".join(lines)
         + "\n"
-        + doc
-        + f"public interface {name} {{\n\n{body}}}\n"
+        + holder_head(family)
+        + f"\n{body}}}\n"
     )
 
 
@@ -458,8 +482,8 @@ def move(names):
             continue
         path = f"{CODEGEN}/Varka{family}Nodes.java"
         old = read(path) if os.path.exists(path) else ""
-        for r, (a, b) in records_in(old).items():
-            chunks[r] = old[a:b]
+        if old:
+            chunks |= holder_records(family, old, chunks)
         holders[path] = holder_text(family, chunks, ir, old, still)
     ir_types, ir_static = ir_members(ir)
     ir_names = ir_types + list(ir_static) + sorted(still)
