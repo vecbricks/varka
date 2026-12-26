@@ -21,6 +21,8 @@
   dev/varka_plan_lint.py --check FILE...     # check these plan files
   dev/varka_plan_lint.py --offline           # skip the run-head check that needs `gh`
   dev/varka_plan_lint.py --require-gh        # a run head that cannot be read is a finding
+  dev/varka_plan_lint.py --dated [--base REV]  # the checks that compare with the base
+  dev/varka_plan_lint.py --self-test         # the cases of --dated, on a temporary repository
 
 A row of a milestone plan is the only record of why a change exists, and it is
 prose: nothing stops it naming a run whose head is another commit, citing a
@@ -60,13 +62,27 @@ The default file is `sql/varka/plans/m9/PLAN.md`, the plan of the milestone in f
 other milestone plans are read for the row numbers a citation may name, and are checked when
 named with `--check`. The exit status is the number of
 findings, and `--offline` leaves the run-head check to CI, which has `gh`.
+
+`--dated` is a mode of its own, with none of the checks above and no network (VARKA-805.md
+3.1). It reads the default plan in the tree and at the base: `--base`, else `VARKA_DIFF_BASE`,
+else the merge base of HEAD and origin/master (with MERGE_HEAD beside it, while a merge is being
+committed). A finding the base already has is a warning; only one the change adds counts. So a
+run of master, whose base is its head, only warns, and a branch that merges master is not failed
+for what master holds. Its one check:
+
+  * why now: a row numbered above the plan's floor in `MILESTONES` names, in any of its cells,
+    `1.2 item <n>`, an item of the plan's "Done when", or `the owner's word of <day month year>`.
+    Row numbers are handed out in order, so the floor means "filed after this check". A default
+    plan with no entry is a finding.
 """
 
 import argparse
+import collections
 import os
 import re
 import subprocess
 import sys
+import tempfile
 
 import varka_plan_rows
 
@@ -90,6 +106,14 @@ NOT_WORK = re.compile(
     r"^(?:Plan\b|Re-?plan\b|Rework the plan\b|Add (?:\w+ )?(?:plan )?rows?\b|File \w+ rows?\b)"
 )
 STATE = re.compile(r"\*\*(?:Done|Done in part|Started|Withdrawn|Moved to milestone \d+)\*\*")
+
+# What `--dated` knows of each plan: rows numbered above `floor` say why they are in it.
+Milestone = collections.namedtuple("Milestone", "floor")
+MILESTONES = {DEFAULT_PLAN: Milestone(floor=806)}
+# Not `4.1.2 item 3`, and not an item of another file: a `.md` name before it is caught as one.
+ITEM_CITE = re.compile(r"(\.md`?,? (?:section )?)?(?<![\d.])1\.2 item (\d+)\b")
+MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
+OWNERS_WORD = re.compile(rf"the owner's word of \d{{1,2}} (?:{MONTHS}) \d{{4}}\b")
 
 
 def work_commits():
@@ -192,6 +216,111 @@ def run_head(run_id, cache):
     return cache[run_id]
 
 
+def done_when_items(text):
+    """The numbers of the items under the plan's "### 1.2" heading."""
+    items, inside = set(), False
+    for line in text.splitlines():
+        if line.startswith("#"):
+            inside = line.startswith("### 1.2 ")
+        elif inside:
+            m = re.match(r"(\d+)\. ", line)
+            if m:
+                items.add(int(m.group(1)))
+    return items
+
+
+def why_now(rows, floor, items):
+    """Row number -> (where, message) for the rows above `floor` that do not say why they are in
+    the milestone. `rows` is [(where, line)], and the whole line is read, every cell of it."""
+    findings = {}
+    for number, entries in table_rows(rows).items():
+        if number <= floor:
+            continue
+        lines = [line for where, line in rows if line.startswith(f"| {number} |")]
+        named = any(
+            OWNERS_WORD.search(x)
+            or any(not other and int(n) in items for other, n in ITEM_CITE.findall(x))
+            for x in lines
+        )
+        if not named:
+            findings[number] = (
+                entries[0][0],
+                f'row {number} is above the floor and names neither "1.2 item <n>" nor '
+                f'"the owner\'s word of <date>"',
+            )
+    return findings
+
+
+def rows_at(top, rev, plan, floor):
+    """The table lines of `plan` at `rev`, as [(where, line)]: the row files above `floor`, or
+    the table in the plan where there is no rows/ directory."""
+    directory = os.path.dirname(plan) + "/rows/"
+    names = varka_plan_rows.git(top, "ls-tree", "--name-only", rev, "--", directory).stdout
+    if not names:
+        table = varka_plan_rows.table_at(top, rev, plan) or []
+        return [(plan, line) for line in table]
+    out = []
+    for path in names.splitlines():
+        m = varka_plan_rows.FILE_NAME.match(os.path.basename(path))
+        if m and int(m.group(1)) > floor:
+            text = varka_plan_rows.git(top, "show", f"{rev}:{path}").stdout
+            out += [(path, line) for line in text.splitlines()]
+    return out
+
+
+def base_revs(top, base):
+    """The commits the change is compared with, or None when there is no readable base."""
+    if not base:
+        found = varka_plan_rows.git(top, "merge-base", "HEAD", "origin/master", check=False)
+        base = found.stdout.strip()
+
+    def commit(rev):
+        args = ("rev-parse", "-q", "--verify", f"{rev}^{{commit}}")
+        return varka_plan_rows.git(top, *args, check=False).returncode == 0
+
+    if not base or not commit(base):
+        return None
+    # A merge being committed brings the other side's rows before any commit holds them.
+    return [base] + (["MERGE_HEAD"] if commit("MERGE_HEAD") else [])
+
+
+def dated(top, plan, base, milestones=MILESTONES):
+    """(failures, warnings), each a list of (where, message): what the change adds, and what the
+    base already had."""
+    if plan not in milestones:
+        return [(plan, "the default plan has no entry in MILESTONES")], []
+    floor = milestones[plan].floor
+    revs = base_revs(top, base)
+    if revs is None:
+        return [(plan, f"cannot read the base {base or 'of HEAD and origin/master'}")], []
+    path = os.path.join(top, plan)
+    head = why_now(
+        varka_plan_rows.table_region(path, top),
+        floor,
+        done_when_items(varka_plan_rows.expanded_text(path)),
+    )
+    old = set()
+    for rev in revs:
+        text = varka_plan_rows.git(top, "show", f"{rev}:{plan}", check=False).stdout
+        old |= set(why_now(rows_at(top, rev, plan, floor), floor, done_when_items(text)))
+    failures = [head[n] for n in sorted(head) if n not in old]
+    warnings = [head[n] for n in sorted(head) if n in old]
+    return failures, warnings
+
+
+def print_dated(failures, warnings):
+    for where, message in warnings:
+        if os.environ.get("GITHUB_ACTIONS"):
+            path, _, line = where.partition(":")
+            print(f"::warning file={path},line={line or 1}::{message}")
+        else:
+            print(f"warning: {where}: {message}")
+    for where, message in failures:
+        print(f"{where}: {message}")
+    print(f"{len(failures)} finding(s), {len(warnings)} warning(s) the base already has")
+    return len(failures)
+
+
 def main():
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -200,7 +329,19 @@ def main():
     p.add_argument("--check", action="store_true", help="the default action; accepted for symmetry")
     p.add_argument("--offline", action="store_true", help="skip the run-head check")
     p.add_argument("--require-gh", action="store_true", help="a run head that cannot be read fails")
+    p.add_argument("--dated", action="store_true", help="the checks that compare with the base")
+    p.add_argument("--base", help="with --dated: the commit the change is compared with")
+    p.add_argument("--self-test", action="store_true", help="run the cases of --dated")
     args = p.parse_args()
+    if args.self_test:
+        return selftest()
+    if args.dated:
+        if args.files:
+            p.error("--dated checks the default plan and takes no files")
+        base = args.base or os.environ.get("VARKA_DIFF_BASE")
+        return print_dated(*dated(TOP, DEFAULT_PLAN, base))
+    if args.base:
+        p.error("--base goes with --dated")
     files = tree_files()
     plans = args.files or [DEFAULT_PLAN]
     all_rows = set()
@@ -285,6 +426,148 @@ def main():
         )
     print(summary)
     return len(findings)
+
+
+def invoked(workflow, option):
+    """Whether a line of the workflow, not a comment, runs this script with `option`."""
+    pattern = rf"^\s*(?:run:\s*)?(?:python3 |\./)?dev/varka_plan_lint\.py {option}(?:\s|$)"
+    return re.search(pattern, workflow, re.MULTILINE) is not None
+
+
+def selftest():
+    """The cases of --dated on a temporary repository that holds the default plan's path."""
+    failed = []
+
+    def case(name, ok):
+        print(("ok   " if ok else "FAIL ") + name)
+        if not ok:
+            failed.append(name)
+
+    floor = MILESTONES[DEFAULT_PLAN].floor
+    rows = os.path.dirname(DEFAULT_PLAN) + "/rows"
+    items = "".join(f"{i}. item\n" for i in range(1, 12))
+    # The decisions of section 1 are numbered too, and are not items of "Done when".
+    plan_text = (
+        "# Plan\n\n## 1. Why\n\n12. a decision\n\n### 1.2 Done when\n\n"
+        f"{items}\n### 1.3 Out\n\n{varka_plan_rows.MARKER}\n"
+    )
+
+    def row(n, text="text", origin="origin"):
+        return f"| {n} | {text} | {origin} | small |\n"
+
+    with tempfile.TemporaryDirectory() as top:
+
+        def git(*args):
+            return varka_plan_rows.git(top, *args).stdout.strip()
+
+        def write(path, text):
+            full = os.path.join(top, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w", encoding="utf-8") as f:
+                f.write(text)
+
+        def commit(message):
+            git("add", "-A")
+            git("commit", "-qm", message, "--allow-empty")
+            return git("rev-parse", "HEAD")
+
+        git("init", "-q", "-b", "master")
+        git("config", "user.email", "t@example.com")
+        git("config", "user.name", "t")
+        write(DEFAULT_PLAN, plan_text)
+        write(f"{rows}/{floor}.md", row(floor))
+        base = commit("base")
+
+        def check(text, origin="origin", number=floor + 1):
+            git("reset", "-q", "--hard", base)
+            git("clean", "-fdq")
+            write(f"{rows}/{number}.md", row(number, text, origin))
+            return dated(top, DEFAULT_PLAN, base)
+
+        word = "the owner's word of 23 December 2026"
+        for name, text, origin, want in (
+            ("a row that names neither", "text", "origin", 1),
+            ("a bare item 12", "item 12", "origin", 1),
+            ("an item 1.2 does not have", "1.2 item 12", "origin", 1),
+            ("an item of another plan", "text", "`m8/PLAN.md` 1.2 item 4", 1),
+            ("an item of a longer section", "text", "`VARKA-660.md` 4.1.2 item 4", 1),
+            ("the owner's word with no date", "on the owner's word", "origin", 1),
+            ("1.2 item 4", "for 1.2 item 4", "origin", 0),
+            ("the owner's word in the last cells", "text", word, 0),
+        ):
+            failures, warnings = check(text, origin)
+            case(f"{name}: {want} finding(s)", (len(failures), len(warnings)) == (want, 0))
+        case("a row at the floor is not asked", check("text", number=floor) == ([], []))
+        failures, warnings = dated(top, DEFAULT_PLAN, base, milestones={})
+        case("a default plan with no MILESTONES entry is a finding", len(failures) == 1)
+        case("the default plan has its entry", DEFAULT_PLAN in MILESTONES)
+        failures, _ = dated(top, DEFAULT_PLAN, "no-such-rev")
+        case("a base that cannot be read is a finding", len(failures) == 1)
+
+        git("reset", "-q", "--hard", base)
+        write(f"{rows}/{floor + 1}.md", row(floor + 1))
+        old = commit("a violation lands")
+        write(f"{rows}/{floor + 1}.md", row(floor + 1, "edited"))
+        edited = dated(top, DEFAULT_PLAN, old)
+        case("the same violation at base and head only warns", [len(x) for x in edited] == [0, 1])
+        write(f"{rows}/{floor + 1}.md", row(floor + 1, word))
+        named = commit("the row says why")
+        write(f"{rows}/{floor + 1}.md", row(floor + 1))
+        failures, _ = dated(top, DEFAULT_PLAN, named)
+        case("a change that takes the reason away fails", len(failures) == 1)
+
+        # The command itself, as the workflow runs it.
+        def command(rev):
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(VARKA_DIFF_BASE=rev, GITHUB_ACTIONS="true")
+            return subprocess.run(
+                [sys.executable, os.path.abspath(__file__), "--dated"],
+                cwd=top,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+
+        out = command(named)
+        case(
+            "the command exits with its finding count",
+            out.returncode == 1 and f"{rows}/{floor + 1}.md:1: row {floor + 1}" in out.stdout,
+        )
+        out = command(old)
+        case(
+            "the command annotates a warning and passes",
+            out.returncode == 0
+            and f"::warning file={rows}/{floor + 1}.md,line=1::row" in out.stdout,
+        )
+
+        # A merge being committed: the other side's row is not this change's.
+        git("checkout", "-qf", "-B", "side", base)
+        write("side.txt", "x\n")
+        commit("side")
+        git("merge", "-q", "--no-ff", "--no-commit", old)
+        merging = dated(top, DEFAULT_PLAN, base)
+        case("a merged row warns while the merge is open", [len(x) for x in merging] == [0, 1])
+        git("merge", "--abort")
+
+        # A base from before the move to row files holds the table in the plan.
+        git("checkout", "-qf", "master")
+        git("rm", "-rq", rows)
+        table = "| task | what | from | size |\n| ---: | :- | :- | :- |\n" + row(floor + 1)
+        write(DEFAULT_PLAN, plan_text.replace(varka_plan_rows.MARKER + "\n", table))
+        unsplit = commit("a table in the plan")
+        git("rm", "-q", DEFAULT_PLAN)
+        write(DEFAULT_PLAN, plan_text)
+        write(f"{rows}/{floor + 1}.md", row(floor + 1))
+        moved = dated(top, DEFAULT_PLAN, unsplit)
+        case("a base with the table in the plan is read", [len(x) for x in moved] == [0, 1])
+
+    workflow = os.path.join(os.path.dirname(__file__), "../.github/workflows/build_and_test.yml")
+    with open(workflow, encoding="utf-8") as f:
+        yml = f.read()
+    for option in ("--dated", "--self-test"):
+        case(f"the workflow runs {option}", invoked(yml, option))
+    print(f"self-test: {len(failed)} failed" if failed else "self-test: all cases passed")
+    return len(failed)
 
 
 if __name__ == "__main__":

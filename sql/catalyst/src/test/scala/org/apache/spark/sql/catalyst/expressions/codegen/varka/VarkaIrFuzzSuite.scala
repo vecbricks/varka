@@ -27,7 +27,18 @@ import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.{Alias, AttributeReference, Cast, NamedExpression}
 import org.apache.spark.sql.catalyst.expressions.{Year => CatalystYear}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
+  BoolOutput, CondValue, Greatest, IfElse, Least}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{LastDay, WeekOfYear, Year}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{Compare, CrossLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
+  ConvertLane, GuardedRange, NarrowLane, WidenLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{AddDays, ThursdayOf}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar.Drawn
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{ColumnRef, LiteralSlot}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{Fma, MathUnary}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 import org.apache.spark.sql.catalyst.util.{DateTimeConstants, DateTimeUtils}
 import org.apache.spark.sql.types.{DateType, TimestampNTZType}
@@ -234,7 +245,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
    */
   private val decimalColumnOptions = VarkaEmitOption.TABLE.asScala.toSeq
     .filter(o => o.reason.drawn &&
-      VarkaEmitOption.readOnlyBy(o).toScala.contains(classOf[VarkaVectorIR.DecimalColumn]))
+      VarkaEmitOption.readOnlyBy(o).toScala.contains(classOf[VarkaLeafNodes.DecimalColumn]))
 
   /** The decimal column options the case's own stream draws: those the committed seeds hold. */
   private val decimalColumnCaseStream = Set("decimalAbsLanewise")
@@ -2249,7 +2260,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
   test("the null-lane draw reaches every lane at each of the null's positions") {
     def position(n: VarkaVectorIR): String = n match {
       case x: IfElse if x.elseNode().isInstanceOf[IfElse] => "twice"
-      case x: IfElse if x.elseNode().isInstanceOf[VarkaVectorIR.NullValue] => "else"
+      case x: IfElse if x.elseNode().isInstanceOf[VarkaLeafNodes.NullValue] => "else"
       case _: IfElse => "then"
       case _ => "pick"
     }
@@ -2408,8 +2419,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       def walk(n: VarkaVectorIR): Unit = {
         n match {
           // A rescale multiplies by a slot; a product (VARKA-349) by a column or a value.
-          case m: VarkaVectorIR.IntArith => seen += (m.op() match {
-            case VarkaVectorIR.IntOp.MUL if m.right().isInstanceOf[VarkaVectorIR.LiteralSlot] =>
+          case m: VarkaIntNodes.IntArith => seen += (m.op() match {
+            case VarkaVectorIR.IntOp.MUL if m.right().isInstanceOf[VarkaLeafNodes.LiteralSlot] =>
               "rescale"
             case VarkaVectorIR.IntOp.MUL => "product"
             case VarkaVectorIR.IntOp.ADD => "sum"
@@ -2417,11 +2428,11 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
             // The floating division (VARKA-342); the decimal draw builds none.
             case VarkaVectorIR.IntOp.DIV => "division"
           })
-          case m: VarkaVectorIR.IntNeg => seen += (if (m.abs()) "abs" else "neg")
-          case _: VarkaVectorIR.IfElse => seen += "choice"
-          case _: VarkaVectorIR.Greatest => seen += "greatest"
-          case _: VarkaVectorIR.Least => seen += "least"
-          case _: VarkaVectorIR.IsNotNull => seen += "null test"
+          case m: VarkaIntNodes.IntNeg => seen += (if (m.abs()) "abs" else "neg")
+          case _: VarkaChoiceNodes.IfElse => seen += "choice"
+          case _: VarkaChoiceNodes.Greatest => seen += "greatest"
+          case _: VarkaChoiceNodes.Least => seen += "least"
+          case _: VarkaCondNodes.IsNotNull => seen += "null test"
           case _ =>
         }
         VarkaVectorIR.childrenOf(n).foreach(walk)
@@ -2732,16 +2743,16 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     // `emitted_bytes.json` pins do not move: reached at each lane, as a choice's ELSE and its
     // THEN, as an operand of greatest and least, and twice in one tree, where CSE leaves the two
     // equal leaves unshared and the walk emits each; never committed.
-    def nulls(roots: java.util.List[VarkaVectorIR]): Seq[VarkaVectorIR.NullValue] = {
-      def walk(n: VarkaVectorIR): Seq[VarkaVectorIR.NullValue] = (n match {
-        case v: VarkaVectorIR.NullValue => Seq(v)
+    def nulls(roots: java.util.List[VarkaVectorIR]): Seq[VarkaLeafNodes.NullValue] = {
+      def walk(n: VarkaVectorIR): Seq[VarkaLeafNodes.NullValue] = (n match {
+        case v: VarkaLeafNodes.NullValue => Seq(v)
         case _ => Seq.empty
       }) ++ VarkaVectorIR.childrenOf(n).toSeq.flatMap(walk)
       roots.asScala.toSeq.flatMap(walk)
     }
     // The parents of the null leaves in one tree, by the position the leaf holds.
     def positions(root: VarkaVectorIR): Seq[String] = {
-      val isNull = (n: VarkaVectorIR) => n.isInstanceOf[VarkaVectorIR.NullValue]
+      val isNull = (n: VarkaVectorIR) => n.isInstanceOf[VarkaLeafNodes.NullValue]
       (root match {
         case n: IfElse if isNull(n.elseNode()) => Seq("else")
         case n: IfElse if isNull(n.thenNode()) => Seq("then")

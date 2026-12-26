@@ -277,7 +277,8 @@ an idle machine and refuse a busy one.
   example that the fused kernel beats the separate passes. `[no JVM]`
   `dev/varka_bench_gate.py sql/catalyst/benchmarks/VarkaEmitterParityBenchmark-jdk25-results.txt`
 - `dev/varka_bench_sections.py`: replace some sections of a results file and keep the others as
-  committed. `[no JVM]` `dev/varka_bench_sections.py list FILE`
+  committed, and name a run's files by the CPU class that measured them (`place`, the benchmark
+  workflow's step). `[no JVM]` `dev/varka_bench_sections.py list FILE`
 - `dev/varka_cpu_class.py`: the CPU classes a benchmark result is compared within, and the file
   names they give. `[no JVM]` `dev/varka_cpu_class.py slug "AMD EPYC 9V74" --width 64`
 - `dev/varka_bench_canary.sh`: is the machine in the state the committed files were measured
@@ -361,6 +362,8 @@ their logs.
 - `dev/varka_plan_lint.py`: do a milestone plan's rows hold against the tree: provenance, cited
   files, sections, row numbers, run heads. The default file is `sql/varka/plans/m9/PLAN.md`.
   `[no JVM]` (uses `gh` unless `--offline`) `dev/varka_plan_lint.py --offline`
+  `--dated` checks a row filed after the plan says why it is in the milestone (`1.2 item <n>` or
+  `the owner's word of <date>`), failing only what the change adds. `dev/varka_plan_lint.py --dated`
 - `dev/varka_plan_rows.py`: a milestone's task table kept one file a row (`m<n>/rows/<n>.md`), so
   pull requests that edit neighbouring rows do not conflict; prints the table, one row, checks the
   files, makes the move (`split`) and carries an open branch's row edits across it (`cross`).
@@ -433,8 +436,9 @@ parts it is made of.
   example a license header on a new file, or a name in `UPSTREAM.md` that no longer exists, which
   the Build's lint job checks too. `[no JVM]` `dev/varka_lint.py --working-tree`
 - `dev/varka_merge_pr.py`: merges a pull request with its title and description as the commit
-  message, and Spark's trailers. It refuses one whose Build is not green, and shows the state of
-  the option matrix. `[no JVM]` (needs gh) `dev/varka_merge_pr.py 2352 --dry-run`
+  message, and Spark's trailers. It refuses one whose Build is not green, or that
+  `dev/varka_merge_check.py` does not pass, and records what let it in.
+  `[no JVM]` (needs gh) `dev/varka_merge_pr.py 2352 --dry-run`
 - `dev/varka_merge_check.py`: whether a pull request has the green option matrix its diff needs
   on its head, or an exception its description names. It exits 0 to pass, 1 to refuse, 3 to wait
   and 2 on an error, and changes nothing but with `--post`, which writes the check run `Matrix
