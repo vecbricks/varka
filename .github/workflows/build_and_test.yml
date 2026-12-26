@@ -2019,6 +2019,7 @@ jobs:
         python3 dev/varka_tools_lint.py --self-test
         python3 dev/varka_msg_check.py --selftest
         python3 dev/varka_merge_pr.py --self-test
+        python3 dev/varka_merge_check.py --selftest
         python3 dev/varka_matrix_shards.py --selftest
         python3 dev/varka_bench_cpu_retry.py --selftest
         python3 dev/varka_matrix_stragglers.py --selftest
