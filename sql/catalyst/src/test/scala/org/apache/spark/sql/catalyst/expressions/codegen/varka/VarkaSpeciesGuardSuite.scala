@@ -82,7 +82,7 @@ class VarkaSpeciesGuardSuite extends VarkaEmitterTestBase {
     val otherLongLanes = if (preferredLongLanes == 2) 4 else 2
     val col = new ColumnRef(0, VarkaVectorIR.LaneType.LONG)
     val lit = new LiteralSlot(0, VarkaVectorIR.LaneType.LONG)
-    val root = new VarkaVectorIR.IntArith(
+    val root = new VarkaIntNodes.IntArith(
       VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP, col, lit)
     val (_, bytes) = emit(root, 1, VarkaMatrix.base.withLanesOverride(otherLongLanes))
     assert(VarkaSpeciesGuard.secondSpecies(bytes).asScala
@@ -93,7 +93,7 @@ class VarkaSpeciesGuardSuite extends VarkaEmitterTestBase {
       + "its own JVM", VarkaMatrix.PinsDefaults) {
     // A long kernel holding an int value: at the defaults both species are the preferred width,
     // so the registry alone admits it, and only a lane configuration would refuse it.
-    val sum = new VarkaVectorIR.IntArith(
+    val sum = new VarkaIntNodes.IntArith(
       VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP, new ColumnRef(0), new LiteralSlot(0))
     val (mixedName, mixed) = emit(new VarkaConversionNodes.WidenLane(sum), 1)
     assert(new VarkaSpeciesGuard.Registry().admit(mixed).isEmpty)
@@ -119,7 +119,7 @@ class VarkaSpeciesGuardSuite extends VarkaEmitterTestBase {
     assert(!VarkaSpeciesGuard.lanesTrapApplies("division=DOUBLE_RECIP"))
     assert(!VarkaSpeciesGuard.lanesTrapApplies("division=DOUBLE_DIV"))
     assert(!VarkaSpeciesGuard.lanesTrapApplies("groupLocalSlots=false, division=DOUBLE_DIV"))
-    val sum = new VarkaVectorIR.IntArith(
+    val sum = new VarkaIntNodes.IntArith(
       VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP, new ColumnRef(0), new LiteralSlot(0))
     val (mixedName, mixed) = emit(new VarkaConversionNodes.WidenLane(sum), 1)
     VarkaSpeciesGuard.check(mixedName, mixed, "fail", new VarkaSpeciesGuard.Registry, false)
@@ -136,9 +136,9 @@ class VarkaSpeciesGuardSuite extends VarkaEmitterTestBase {
     // configuration, and one it passes under none.
     val int = new ColumnRef(0)
     val long = new ColumnRef(0, VarkaVectorIR.LaneType.LONG)
-    val intSum = new VarkaVectorIR.IntArith(
+    val intSum = new VarkaIntNodes.IntArith(
       VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP, int, new LiteralSlot(0))
-    val longSum = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD,
+    val longSum = new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.ADD,
       VarkaVectorIR.Overflow.WRAP, long, new LiteralSlot(0, VarkaVectorIR.LaneType.LONG))
     // Each kernel with whether the rule selects it: the two that hold two lane widths do.
     val kernels = Seq(

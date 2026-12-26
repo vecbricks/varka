@@ -52,15 +52,15 @@ import javax.annotation.Nullable;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CrossLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
@@ -1209,7 +1209,7 @@ public final class VarkaMathPort {
     VarkaVectorIR nAbs = sar(bitOr(bitAnd(nz, lit(HI_SIGNIFICAND)), lit(0x00100000L)),
         sub(lit(20L), kn));
     VarkaVectorIR nExp = blend(aboveHalf, blend(new Compare(CompareOp.LT, jz, lit(0L)),
-        new VarkaVectorIR.IntNeg(Overflow.WRAP, nAbs), nAbs), lit(0L));
+        new VarkaIntNodes.IntNeg(Overflow.WRAP, nAbs), nAbs), lit(0L));
     pH2 = blend(aboveHalf, sub(pH2, tz), pH2);
     // Lines 294-303.
     VarkaVectorIR te = lowCleared(add(pL2, pH2));

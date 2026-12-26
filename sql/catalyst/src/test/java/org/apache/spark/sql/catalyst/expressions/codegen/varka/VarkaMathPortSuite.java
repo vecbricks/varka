@@ -468,7 +468,7 @@ public final class VarkaMathPortSuite {
     list.add(helper("lo", p -> p.lo(X), (x, y) -> x & low));
     list.add(helper("withHi", p -> p.withHi(X, Y), (x, y) -> (x & low) | (y << 32)));
     list.add(helper("withLo", p -> p.withLo(X, Y), (x, y) -> (x & ~low) | (y & low)));
-    list.add(helper("fromHiLo", p -> p.fromHiLo(new VarkaVectorIR.BitOp(
+    list.add(helper("fromHiLo", p -> p.fromHiLo(new VarkaIntNodes.BitOp(
         VarkaVectorIR.BitOpKind.USHR, Y, p.lit(7L)), Y), (x, y) -> ((y >>> 7) << 32) | (y & low)));
     list.add(helper("absBits", p -> p.absBits(VarkaMathPort.bits(X)),
         (x, y) -> x & Long.MAX_VALUE));
@@ -1171,7 +1171,7 @@ public final class VarkaMathPortSuite {
     var seen = new HashSet<VarkaVectorIR>();
     collect(root, seen);
     return seen.stream()
-        .filter(n -> n instanceof VarkaVectorIR.IntArith a && a.op() == VarkaVectorIR.IntOp.DIV)
+        .filter(n -> n instanceof VarkaIntNodes.IntArith a && a.op() == VarkaVectorIR.IntOp.DIV)
         .count();
   }
 

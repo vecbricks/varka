@@ -29,6 +29,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
   ConvertLane, GuardedRange, NarrowLane, WidenLane}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar.Drawn
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
@@ -2312,7 +2313,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       def walk(n: VarkaVectorIR): Unit = {
         n match {
           // A rescale multiplies by a slot; a product (VARKA-349) by a column or a value.
-          case m: VarkaVectorIR.IntArith => seen += (m.op() match {
+          case m: VarkaIntNodes.IntArith => seen += (m.op() match {
             case VarkaVectorIR.IntOp.MUL if m.right().isInstanceOf[VarkaLeafNodes.LiteralSlot] =>
               "rescale"
             case VarkaVectorIR.IntOp.MUL => "product"
@@ -2321,7 +2322,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
             // The floating division (VARKA-342); the decimal draw builds none.
             case VarkaVectorIR.IntOp.DIV => "division"
           })
-          case m: VarkaVectorIR.IntNeg => seen += (if (m.abs()) "abs" else "neg")
+          case m: VarkaIntNodes.IntNeg => seen += (if (m.abs()) "abs" else "neg")
           case _: VarkaChoiceNodes.IfElse => seen += "choice"
           case _: VarkaChoiceNodes.Greatest => seen += "greatest"
           case _: VarkaChoiceNodes.Least => seen += "least"

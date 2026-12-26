@@ -83,8 +83,6 @@ public final class VarkaNodePropsSuite {
       "AddDays",
       "AddMonths",
       "And",
-      "BitCount",
-      "BitOp",
       "BoolColumn",
       "BoolCompare",
       "BoolNullSafeEq",
@@ -103,8 +101,6 @@ public final class VarkaNodePropsSuite {
       "GuardedDay",
       "HashStep",
       "InRanges",
-      "IntArith",
-      "IntNeg",
       "IsNotNull",
       "IsNull",
       "LastDay",
@@ -225,7 +221,7 @@ public final class VarkaNodePropsSuite {
     assertTrue(checked > 0 && narrowRing > 0, "drew " + checked + " checked nodes, "
         + narrowRing + " of them narrow ring arithmetic");
     // The one checked node the ring cannot name: an abs is never a ring node.
-    var abs = new VarkaVectorIR.IntNeg(Overflow.FAIL, new VarkaLeafNodes.ColumnRef(0), true);
+    var abs = new VarkaIntNodes.IntNeg(Overflow.FAIL, new VarkaLeafNodes.ColumnRef(0), true);
     assertTrue(abs.props().intOverflowCheck());
     assertEquals(Ring.NEVER, abs.props().ring());
   }

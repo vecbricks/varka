@@ -192,13 +192,13 @@ public final class VarkaDecimalArithmeticSuite {
    * pair of column types, a product by a literal not among them.
    */
   private static String reduction(CompiledVarkaProjection fused, int precision) {
-    var nodes = new ArrayList<VarkaVectorIR.IntArith>();
+    var nodes = new ArrayList<VarkaIntNodes.IntArith>();
     for (VarkaVectorIR out : fused.outputs()) {
       arithmetic(out, nodes);
     }
     var found = new ArrayList<String>();
     int sites = 0;
-    for (VarkaVectorIR.IntArith n : nodes) {
+    for (VarkaIntNodes.IntArith n : nodes) {
       boolean rescale = n.op() == VarkaVectorIR.IntOp.MUL && n.right() instanceof LiteralSlot;
       if (rescale) {
         continue;
@@ -221,8 +221,8 @@ public final class VarkaDecimalArithmeticSuite {
   }
 
   /** Every {@code IntArith} under {@code node}, found through the records' components. */
-  private static void arithmetic(VarkaVectorIR node, List<VarkaVectorIR.IntArith> into) {
-    if (node instanceof VarkaVectorIR.IntArith a) {
+  private static void arithmetic(VarkaVectorIR node, List<VarkaIntNodes.IntArith> into) {
+    if (node instanceof VarkaIntNodes.IntArith a) {
       into.add(a);
     }
     for (var component : node.getClass().getRecordComponents()) {
@@ -249,7 +249,7 @@ public final class VarkaDecimalArithmeticSuite {
     if (node instanceof VarkaLeafNodes.DecimalColumn c) {
       return c.precision();
     }
-    if (node instanceof VarkaVectorIR.IntArith a && a.op() == VarkaVectorIR.IntOp.MUL
+    if (node instanceof VarkaIntNodes.IntArith a && a.op() == VarkaVectorIR.IntOp.MUL
         && a.right() instanceof LiteralSlot slot) {
       long factor = literals.get(slot.index());
       int k = 0;

@@ -28,6 +28,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.{CompiledVarkaProjectio
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
   BoolOutput, CondValue, Greatest, IfElse}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{BitCount, IntArith}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaReference.{Truth => Tri}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._

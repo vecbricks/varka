@@ -39,6 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
 import org.apache.spark.sql.catalyst.expressions.DateVarkaSupport$;
 import org.apache.spark.sql.catalyst.expressions.DayOfMonth;
@@ -68,6 +69,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandPosition;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis;
@@ -77,7 +79,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfWeekIso;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedDay;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -170,7 +171,7 @@ final class VarkaChronoCompiler {
         var diff = new VarkaVectorIR.DateDiff(end.get(), start.get());
         VarkaVectorIR checked = VarkaNodeCompiler.boundedByIntMax(diff, literals, sink)
             ? diff
-            : new VarkaVectorIR.IntArith(IntOp.SUB, Overflow.FAIL, end.get(), start.get());
+            : new VarkaIntNodes.IntArith(IntOp.SUB, Overflow.FAIL, end.get(), start.get());
         return Optional.of(checked);
       };
       // date - date is a day-time interval in microseconds, Spark's
@@ -394,8 +395,8 @@ final class VarkaChronoCompiler {
     return admitCalendar(date, whole, literals, sink).map(day -> {
       var moved = new VarkaVectorIR.AddMonths(day, months);
       var days = new VarkaConversionNodes.WidenLane(
-          new VarkaVectorIR.IntArith(IntOp.SUB, Overflow.WRAP, moved, day));
-      return new VarkaVectorIR.IntArith(IntOp.ADD, Overflow.WRAP, t, new VarkaVectorIR.IntArith(
+          new VarkaIntNodes.IntArith(IntOp.SUB, Overflow.WRAP, moved, day));
+      return new VarkaIntNodes.IntArith(IntOp.ADD, Overflow.WRAP, t, new VarkaIntNodes.IntArith(
           IntOp.MUL, Overflow.WRAP, days, sink.longSlot(DateTimeConstants.MICROS_PER_DAY)));
     });
   }
@@ -437,7 +438,7 @@ final class VarkaChronoCompiler {
           : VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
       count = quantity.map(i -> k == 1
           ? i
-          : new VarkaVectorIR.IntArith(IntOp.MUL, Overflow.WRAP,
+          : new VarkaIntNodes.IntArith(IntOp.MUL, Overflow.WRAP,
               new VarkaConversionNodes.GuardedRange(i, lo, hi), VarkaNodeCompiler.intSlot(k,
                   literals)));
     } else {
@@ -448,7 +449,7 @@ final class VarkaChronoCompiler {
             VarkaVectorIR narrowed =
                 new VarkaConversionNodes.NarrowLane(new VarkaConversionNodes.GuardedRange(v, lo,
                     hi));
-            return k == 1 ? narrowed : new VarkaVectorIR.IntArith(IntOp.MUL, Overflow.WRAP,
+            return k == 1 ? narrowed : new VarkaIntNodes.IntArith(IntOp.MUL, Overflow.WRAP,
                 narrowed, VarkaNodeCompiler.intSlot(k, literals));
           });
     }
@@ -482,12 +483,12 @@ final class VarkaChronoCompiler {
     if (start.isEmpty()) {
       return start;
     }
-    var days = new VarkaVectorIR.IntArith(IntOp.SUB, Overflow.WRAP,
+    var days = new VarkaIntNodes.IntArith(IntOp.SUB, Overflow.WRAP,
         new VarkaConversionNodes.WidenLane(end.get()), new VarkaConversionNodes.WidenLane(
             start.get()));
     long maxDays = Long.MAX_VALUE / DateTimeConstants.MICROS_PER_DAY;
     var guarded = new VarkaConversionNodes.GuardedRange(days, -maxDays, maxDays);
-    return Optional.of(new VarkaVectorIR.IntArith(IntOp.MUL, Overflow.WRAP, guarded,
+    return Optional.of(new VarkaIntNodes.IntArith(IntOp.MUL, Overflow.WRAP, guarded,
         sink.longSlot(DateTimeConstants.MICROS_PER_DAY)));
   }
 
@@ -566,7 +567,7 @@ final class VarkaChronoCompiler {
         return plain;
       }
     }
-    return new VarkaVectorIR.IntArith(op, Overflow.FAIL, days, offset);
+    return new VarkaIntNodes.IntArith(op, Overflow.FAIL, days, offset);
   }
 
   /**
@@ -1041,9 +1042,9 @@ final class VarkaChronoCompiler {
           VarkaVectorIR.Or _, VarkaVectorIR.Not _, VarkaVectorIR.IsNotNull _,
           VarkaVectorIR.IsNull _,
           VarkaVectorIR.CrossLane _, VarkaLeafNodes.NullValue _,
-          VarkaVectorIR.InRanges _, VarkaVectorIR.IntArith _, IntNeg _,
+          VarkaVectorIR.InRanges _, VarkaIntNodes.IntArith _, IntNeg _,
               VarkaDivisionNodes.ConstDivide _,
-          VarkaDivisionNodes.BoundedDivide _, VarkaVectorIR.BitOp _, VarkaVectorIR.BitCount _,
+          VarkaDivisionNodes.BoundedDivide _, VarkaIntNodes.BitOp _, VarkaIntNodes.BitCount _,
           VarkaVectorIR.MathUnary _, VarkaVectorIR.Fma _, VarkaDivisionNodes.FloatRemainder _,
           VarkaVectorIR.TableLookup _,
           VarkaVectorIR.MathBinary _,

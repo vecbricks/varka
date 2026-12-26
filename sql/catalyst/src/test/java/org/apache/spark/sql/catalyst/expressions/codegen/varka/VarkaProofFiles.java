@@ -1851,15 +1851,15 @@ final class VarkaProofFiles {
         if (op == VarkaVectorIR.IntOp.DIV) {
           continue;
         }
-        var node = new VarkaVectorIR.IntArith(op, VarkaVectorIR.Overflow.WRAP, operands[0],
+        var node = new VarkaIntNodes.IntArith(op, VarkaVectorIR.Overflow.WRAP, operands[0],
             operands[1]);
         pinEnds(eqs, "ra." + op.name().toLowerCase(Locale.ROOT), ab + " " + cd,
             intRange(node, table));
       }
       pinEnds(eqs, "ra.neg", ab,
-          intRange(new VarkaVectorIR.IntNeg(VarkaVectorIR.Overflow.FAIL, operands[0]), table));
+          intRange(new VarkaIntNodes.IntNeg(VarkaVectorIR.Overflow.FAIL, operands[0]), table));
     }
-    var product = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.MUL, VarkaVectorIR.Overflow.WRAP,
+    var product = new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.MUL, VarkaVectorIR.Overflow.WRAP,
         new VarkaVectorIR.Year(c0), slot2);
     for (int d : INT_DIVISORS) {
       pinEnds(eqs, "ra.constdiv", ends(intRange(product, table)) + " " + lit(d),

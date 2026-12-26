@@ -277,7 +277,7 @@ public final class VarkaSameAnswer {
 
       @Override public Step<VarkaVectorIR> step(VarkaVectorIR n) {
         return switch (n) {
-          case VarkaVectorIR.IntArith a -> new Step.Arith<>(a.left(), a.right(),
+          case VarkaIntNodes.IntArith a -> new Step.Arith<>(a.left(), a.right(),
               a.op() == VarkaVectorIR.IntOp.ADD || a.op() == VarkaVectorIR.IntOp.MUL);
           case VarkaVectorIR.RoundToIntegral _ -> new Step.Canonical<>();
           case VarkaVectorIR.CanonicalFloat _ -> new Step.Canonical<>();
@@ -309,9 +309,9 @@ public final class VarkaSameAnswer {
               VarkaChoiceNodes.BoolOutput _, VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _,
               VarkaVectorIR.DayOfWeekIso _, VarkaVectorIR.NextDay _, VarkaVectorIR.ThursdayOf _,
               VarkaVectorIR.Chrono _, VarkaVectorIR.AddMonths _, VarkaVectorIR.MakeDate _,
-              VarkaVectorIR.IntNeg _, VarkaDivisionNodes.ConstDivide _,
+              VarkaIntNodes.IntNeg _, VarkaDivisionNodes.ConstDivide _,
                   VarkaDivisionNodes.BoundedDivide _,
-              VarkaVectorIR.BitOp _, VarkaVectorIR.BitCount _, VarkaVectorIR.MathUnary _,
+              VarkaIntNodes.BitOp _, VarkaIntNodes.BitCount _, VarkaVectorIR.MathUnary _,
               VarkaVectorIR.RoundToScale _, VarkaVectorIR.Cond _, VarkaVectorIR.GuardedDay _,
               VarkaConversionNodes.GuardedRange _,
               VarkaConversionNodes.WidenLane _, VarkaConversionNodes.ConvertLane _,

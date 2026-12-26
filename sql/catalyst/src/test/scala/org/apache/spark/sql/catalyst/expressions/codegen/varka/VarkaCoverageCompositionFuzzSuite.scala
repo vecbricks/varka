@@ -446,14 +446,14 @@ class VarkaCoverageCompositionFuzzSuite
    * The ANSI floating divisions of `roots`, each an `IntArith` `DIV` under `FAIL` and listed
    * once: the only guard whose zero divisor declines a batch (VARKA-342).
    */
-  private def failDivisions(roots: Seq[VarkaVectorIR]): Seq[VarkaVectorIR.IntArith] = {
+  private def failDivisions(roots: Seq[VarkaVectorIR]): Seq[VarkaIntNodes.IntArith] = {
     // Each node is walked once: the outputs are a DAG, and a shared subtree walked once per path
     // to it would cost exponentially many visits in the depth of the sharing.
     val walked = scala.collection.mutable.Set.empty[VarkaVectorIR]
-    val divisions = Seq.newBuilder[VarkaVectorIR.IntArith]
+    val divisions = Seq.newBuilder[VarkaIntNodes.IntArith]
     def walk(node: VarkaVectorIR): Unit = if (walked.add(node)) {
       node match {
-        case a: VarkaVectorIR.IntArith
+        case a: VarkaIntNodes.IntArith
             if a.op == VarkaVectorIR.IntOp.DIV && a.mode == VarkaVectorIR.Overflow.FAIL =>
           divisions += a
         case _ =>
@@ -1622,8 +1622,8 @@ class VarkaCoverageCompositionFuzzSuite
     // c1 = c2 the divisor is still zero, which declines the batch: drawn so on every row, the
     // batch declines, and once the rows are drawn again it is answered and compared.
     val c = (0 until 3).map(new VarkaLeafNodes.ColumnRef(_, LaneType.DOUBLE))
-    val roots = Seq[VarkaVectorIR](new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.DIV,
-      VarkaVectorIR.Overflow.FAIL, c(0), new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.SUB,
+    val roots = Seq[VarkaVectorIR](new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.DIV,
+      VarkaVectorIR.Overflow.FAIL, c(0), new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.SUB,
         VarkaVectorIR.Overflow.WRAP, c(1), c(2))))
     val divisors = failDivisorInputs(roots)
     assert(divisors == Set(1, 2), s"divisor inputs $divisors")
@@ -1663,8 +1663,8 @@ class VarkaCoverageCompositionFuzzSuite
     // each is reported, and the batch, which the guard declines, is the case `checkKernel`
     // counts apart from a compared kernel.
     val c = (0 until 2).map(new VarkaLeafNodes.ColumnRef(_, LaneType.DOUBLE))
-    val roots = Seq[VarkaVectorIR](new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.DIV,
-      VarkaVectorIR.Overflow.FAIL, c(0), new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.SUB,
+    val roots = Seq[VarkaVectorIR](new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.DIV,
+      VarkaVectorIR.Overflow.FAIL, c(0), new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.SUB,
         VarkaVectorIR.Overflow.WRAP, c(1), c(1))))
     val divisors = failDivisorInputs(roots)
     assert(divisors == Set(1), s"divisor inputs $divisors")
@@ -1690,7 +1690,7 @@ class VarkaCoverageCompositionFuzzSuite
     // c0 + c1 at FLOAT, 1.5f + -1.5f = +0.0f. Its bits sign-extended in the long harness's row:
     // an evaluation that added them as integers would answer -0x800000 and miss the zero.
     val c = (0 until 2).map(new VarkaLeafNodes.ColumnRef(_, LaneType.FLOAT))
-    val sum = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP,
+    val sum = new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP,
       c(0), c(1))
     val row = Array(java.lang.Float.floatToRawIntBits(1.5f).toLong,
       java.lang.Float.floatToRawIntBits(-1.5f).toLong)
@@ -1700,7 +1700,7 @@ class VarkaCoverageCompositionFuzzSuite
     assert(!zeroDivisor(sum, row, Array(true, false), long = true, Array.empty, Array.empty))
     // A literal slot past the table throws no IllegalArgumentException; it is no value, not an
     // aborted case.
-    val unreadable = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD,
+    val unreadable = new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.ADD,
       VarkaVectorIR.Overflow.WRAP, c(0), new VarkaLeafNodes.LiteralSlot(3, LaneType.FLOAT))
     assert(!zeroDivisor(unreadable, row, noNulls, long = true, Array.empty, Array.empty))
   }

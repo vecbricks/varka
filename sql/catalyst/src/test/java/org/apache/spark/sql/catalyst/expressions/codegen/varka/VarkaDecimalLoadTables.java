@@ -43,12 +43,12 @@ import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -877,12 +877,12 @@ abstract class VarkaDecimalLoadTables {
             new LiteralSlot(0, LaneType.LONG)),
         new long[] {5L, 100L},
         (u, isNull) -> isNull ? Truth.UNKNOWN : u * 100 < 5 ? Truth.TRUE : Truth.FALSE);
-    conditionTable("-d < 5", precision -> new Compare(CompareOp.LT, new VarkaVectorIR.IntNeg(
+    conditionTable("-d < 5", precision -> new Compare(CompareOp.LT, new VarkaIntNodes.IntNeg(
             Overflow.WRAP, new DecimalColumn(0, LaneType.LONG, precision)),
             new LiteralSlot(0, LaneType.LONG)),
         new long[] {5L}, (u, isNull) -> isNull ? Truth.UNKNOWN : -u < 5 ? Truth.TRUE : Truth.FALSE);
     IntFunction<VarkaVectorIR.Cond> abs = precision -> new Compare(CompareOp.GE,
-        new VarkaVectorIR.IntNeg(Overflow.WRAP, new DecimalColumn(0, LaneType.LONG, precision),
+        new VarkaIntNodes.IntNeg(Overflow.WRAP, new DecimalColumn(0, LaneType.LONG, precision),
             true),
         new LiteralSlot(0, LaneType.LONG));
     RowTruth absTruth =

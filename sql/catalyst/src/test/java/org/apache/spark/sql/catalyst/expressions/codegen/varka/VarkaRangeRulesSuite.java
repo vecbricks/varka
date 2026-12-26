@@ -170,7 +170,7 @@ public final class VarkaRangeRulesSuite {
     var dayOfYearWeeks = VarkaDivisionNodes.BoundedDivide.of(new VarkaVectorIR.DayOfYear(c0), 7,
         367);
     var monthQuarters = VarkaDivisionNodes.BoundedDivide.of(new VarkaVectorIR.Month(c0), 4, 13);
-    var difference = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.SUB,
+    var difference = new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.SUB,
         VarkaVectorIR.Overflow.WRAP, dayOfYearWeeks, monthQuarters);
     VarkaValueRange.Range answer = VarkaRangeAnalysis.range(difference,
         VarkaRangeAnalysis.Kind.INT, VarkaRangeAnalysis.GuardPolicy.NONE, i -> {

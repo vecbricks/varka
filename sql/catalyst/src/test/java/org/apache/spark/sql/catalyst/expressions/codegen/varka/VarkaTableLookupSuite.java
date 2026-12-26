@@ -46,9 +46,9 @@ import org.objectweb.asm.tree.MethodNode;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TableLookupForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.WordConst;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -214,7 +214,7 @@ public final class VarkaTableLookupSuite {
   @Test
   @DisplayName("a gathering body spills into the thread's int[] and makes none of its own")
   void gatherSpillsIntoTheThreadsArray() {
-    var guardedTwo = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD, Overflow.WRAP,
+    var guardedTwo = new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.ADD, Overflow.WRAP,
         TableLookup.of(guarded(100), table(100)), TableLookup.of(guarded(90), table(90)));
     // The AND index needs no clamp, a guarded one is clamped, and two lookups share one spill.
     var roots = List.of(TableLookup.of(masked(15), table(16)),
@@ -366,7 +366,7 @@ public final class VarkaTableLookupSuite {
     }
     var a = TableLookup.of(guarded(size), big);
     var b = TableLookup.of(guarded(size), other);
-    var sum = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD, Overflow.WRAP, a, b);
+    var sum = new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.ADD, Overflow.WRAP, a, b);
     // A methodByteBudget of 0 is the unmeasured form, which declines only what the class-file
     // cap does, and two tables of this size fit that cap: the decline is the budget's, so the
     // test pins it.
@@ -375,7 +375,7 @@ public final class VarkaTableLookupSuite {
     assertThrows(VarkaEmitDeclined.class, () -> VarkaEmitterFixtures.emit(List.of(sum), 1, 0,
         measured));
     double[] small = table(100);
-    var two = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD, Overflow.WRAP,
+    var two = new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.ADD, Overflow.WRAP,
         TableLookup.of(guarded(100), small), TableLookup.of(guarded(90), table(90)));
     long[] values = rows(90, 30, 9L);
     var got = run(two, options(TableLookupForm.GATHER, lanes().get(0)), values, i -> false);

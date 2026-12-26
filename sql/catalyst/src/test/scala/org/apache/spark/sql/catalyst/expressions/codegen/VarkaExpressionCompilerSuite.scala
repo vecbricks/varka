@@ -36,6 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
   ConvertLane, GuardedRange, NarrowLane, WidenLane}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, LiteralSlot}
@@ -45,8 +46,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{
   AddDays, AddMonths => IRAddMonths, And => IRAnd, BoolCompare, CanonicalFloat, Compare,
   CompareOp, DateDiff => IRDateDiff, DayOfMonth => IRDayOfMonth, DayOfWeek => IRDayOfWeek,
-  DayOfWeekIso, DayOfYear => IRDayOfYear, IntArith, IntNeg, IntOp, IsNotNull => IRIsNotNull,
-  LaneType, LastDay => IRLastDay, MakeDate => IRMakeDate, Month => IRMonth, NextDay => IRNextDay,
+  DayOfWeekIso, DayOfYear => IRDayOfYear, IntOp, IsNotNull => IRIsNotNull, LaneType,
+  LastDay => IRLastDay, MakeDate => IRMakeDate, Month => IRMonth, NextDay => IRNextDay,
   Not => IRNot, NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow, Quarter => IRQuarter,
   RoundMode, RoundToIntegral, RoundToScale, ScaleMode, ScaleOut, SubDays, ThursdayOf,
   TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, TruncLevel,
@@ -4572,8 +4573,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   test("the bitwise operations and shifts compile to one node at the operand's lane") {
     import org.apache.spark.sql.catalyst.expressions.{BitwiseAnd, BitwiseNot, BitwiseOr,
       BitwiseXor, ShiftLeft, ShiftRight, ShiftRightUnsigned}
-    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BitOp,
-      BitOpKind}
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind
     val ints = VarkaExpressionCompiler.compile(Seq(
       out(BitwiseAnd(i, sh2)), out(BitwiseOr(i, Literal(7))), out(BitwiseXor(sh2, i)),
       out(BitwiseNot(i)), out(ShiftLeft(i, Literal(3))), out(ShiftRight(i, sh2)),
@@ -4609,7 +4610,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     import org.apache.spark.sql.catalyst.expressions.{ShiftLeft, ShiftRight,
       ShiftRightUnsigned}
     import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane
-    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BitOp, BitOpKind}
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind
     val result = VarkaExpressionCompiler.compile(Seq(
       out(ShiftLeft(l, i)), out(ShiftRight(l, Add(i, Literal(1)))),
       out(ShiftRightUnsigned(l, i))), withLong).get
@@ -4627,7 +4629,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("bit_count compiles to a popcount: over an int, and over a bigint narrowed anywhere") {
     import org.apache.spark.sql.catalyst.expressions.BitwiseCount
-    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitCount
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount
     val int = VarkaExpressionCompiler.compile(
       Seq(out(BitwiseCount(i)), out(Add(BitwiseCount(i), Literal(1)))), childOutput).get
     // The count is at most 64, so the checked add over it needs no check.
@@ -4653,8 +4655,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("the bitmap functions compile, as written and as the StaticInvoke they are replaced by") {
     import org.apache.spark.sql.catalyst.expressions.{BitmapBitPosition, BitmapBucketNumber}
-    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BitOp,
-      BitOpKind}
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind
     val positive = new Compare(CompareOp.GT, longCol, longSlot(0))
     val w = new IfElse(positive, new IntArith(IntOp.SUB, Overflow.WRAP, longCol, longSlot(1)),
       new IntNeg(Overflow.WRAP, longCol))
@@ -4679,8 +4681,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   test("bit_get compiles to a shift, a mask and a narrowing to TINYINT at every target type, " +
       "the position guarded unless it is a literal in range") {
     import org.apache.spark.sql.catalyst.expressions.BitwiseGet
-    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BitOp,
-      BitOpKind}
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind
     def bit(x: VarkaVectorIR, k: VarkaVectorIR, one: VarkaVectorIR): VarkaVectorIR =
       new NarrowLane(new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, x, k), one),
         LaneType.BYTE)
