@@ -650,7 +650,7 @@ public final class VarkaEmitterIntegralCastSuite {
     }
     boolean subDay = from.spark() instanceof DayTimeIntervalType dt
         && dt.endField() != DayTimeIntervalType.DAY();
-    long hi = subDay ? VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND - 1 : r.max();
+    long hi = subDay ? VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND - 1 : r.max();
     long lo = subDay ? -hi : r.min();
     var out = new java.util.TreeSet<Long>(List.of(lo, lo + 1, hi));
     for (long m : magnitudes) {

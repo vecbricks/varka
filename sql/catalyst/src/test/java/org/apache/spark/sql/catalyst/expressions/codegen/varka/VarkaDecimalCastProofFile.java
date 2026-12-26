@@ -27,7 +27,7 @@ import org.apache.spark.sql.types.Decimal;
  * {@code sql/varka/proofs/decimal_casts.smt2}: the integer rules of the 64-bit decimal casts
  * ({@code VarkaDecimalCastCompiler}, `VARKA-350.md` 3 item 4), over integers under
  * {@code java.smt2}'s operators, rendered from the constants the compiler reads - Spark's
- * {@code Decimal.POW_10} and {@link VarkaVectorIR.ConstDivide#EXACT_DIVIDEND_BOUND} - and from
+ * {@code Decimal.POW_10} and {@link VarkaDivisionNodes.ConstDivide#EXACT_DIVIDEND_BOUND} - and from
  * {@link #divisions()}, the table of every division by a power of ten the compiler builds, which
  * {@code VarkaDecimalCastTableSuite} holds to the IR the compiler builds. It proves:
  *
@@ -64,7 +64,7 @@ public final class VarkaDecimalCastProofFile {
   private static final int MAX = VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION;
 
   /** The exclusive bound on a long-lane constant division's dividend magnitude. */
-  private static final long BOUND = VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND;
+  private static final long BOUND = VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND;
 
   /** The widest precision whose {@code HALF_UP} division adds a signed half below {@code 2^52}. */
   private static final int SIGNED_HALF_MAX = 15;

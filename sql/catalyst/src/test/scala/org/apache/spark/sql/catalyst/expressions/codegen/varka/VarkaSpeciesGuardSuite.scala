@@ -143,7 +143,7 @@ class VarkaSpeciesGuardSuite extends VarkaEmitterTestBase {
     // Each kernel with whether the rule selects it: the two that hold two lane widths do.
     val kernels = Seq(
       ("a widened int sum", new VarkaConversionNodes.WidenLane(intSum), true),
-      ("an int column divided by 7", new VarkaVectorIR.ConstDivide(int, 7), true),
+      ("an int column divided by 7", new VarkaDivisionNodes.ConstDivide(int, 7), true),
       ("an int sum", intSum, false),
       ("a long sum", longSum, false))
     val configurations = Seq("lanesOverride=4", "lanesOverride=16", "narrowHalfSpecies=true")

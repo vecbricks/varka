@@ -38,6 +38,7 @@ import org.apache.spark.sql.catalyst.expressions.DateSub;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
 import org.apache.spark.sql.catalyst.expressions.DateVarkaSupport$;
 import org.apache.spark.sql.catalyst.expressions.DayOfMonth;
@@ -1040,9 +1041,10 @@ final class VarkaChronoCompiler {
           VarkaVectorIR.Or _, VarkaVectorIR.Not _, VarkaVectorIR.IsNotNull _,
           VarkaVectorIR.IsNull _,
           VarkaVectorIR.CrossLane _, VarkaLeafNodes.NullValue _,
-          VarkaVectorIR.InRanges _, VarkaVectorIR.IntArith _, IntNeg _, VarkaVectorIR.ConstDivide _,
-          VarkaVectorIR.BoundedDivide _, VarkaVectorIR.BitOp _, VarkaVectorIR.BitCount _,
-          VarkaVectorIR.MathUnary _, VarkaVectorIR.Fma _, VarkaVectorIR.FloatRemainder _,
+          VarkaVectorIR.InRanges _, VarkaVectorIR.IntArith _, IntNeg _,
+              VarkaDivisionNodes.ConstDivide _,
+          VarkaDivisionNodes.BoundedDivide _, VarkaVectorIR.BitOp _, VarkaVectorIR.BitCount _,
+          VarkaVectorIR.MathUnary _, VarkaVectorIR.Fma _, VarkaDivisionNodes.FloatRemainder _,
           VarkaVectorIR.TableLookup _,
           VarkaVectorIR.MathBinary _,
           VarkaVectorIR.MathFinish _,

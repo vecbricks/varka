@@ -60,6 +60,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.ScaleDown;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
@@ -167,7 +169,7 @@ public final class VarkaReproductionSuite {
         new VarkaVectorIR.Fma(new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(1, LaneType.DOUBLE),
             new LiteralSlot(0, LaneType.DOUBLE)),
         // Java's floating remainder over two double columns (VARKA-346).
-        new VarkaVectorIR.FloatRemainder(new ColumnRef(0, LaneType.DOUBLE),
+        new VarkaDivisionNodes.FloatRemainder(new ColumnRef(0, LaneType.DOUBLE),
             new ColumnRef(1, LaneType.DOUBLE)),
         // A table lookup at a narrowed, masked long (VARKA-772).
         VarkaVectorIR.TableLookup.of(new VarkaConversionNodes.NarrowLane(new BitOp(BitOpKind.AND,

@@ -31,6 +31,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
   ConvertLane, GuardedRange, NarrowLane, ReinterpretLane, WidenLane}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
   InterleaveDecimal, PairMul, ScaleDown, WideMul, WidenDecimal}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
+  BoundedDivide, ConstDivide, FloatRemainder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar._
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, DecimalColumn, DecimalPair, DecimalWord, LiteralSlot, NullValue, WordConst}

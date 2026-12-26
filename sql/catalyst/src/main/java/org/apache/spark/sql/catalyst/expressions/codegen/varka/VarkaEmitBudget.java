@@ -837,14 +837,14 @@ final class VarkaEmitBudget {
   static final int NEXT_DAY_WEIGHT = 15;
 
   /**
-   * {@link VarkaVectorIR.ConstDivide}'s weight at the long lane: the fourteen lane operations
+   * {@link VarkaDivisionNodes.ConstDivide}'s weight at the long lane: the fourteen lane operations
    * {@code emitMagicDivide} spends, the larger of the lane's two lowerings - the conversion form
    * spends three. See the note in {@code ConstDivide.props()}.
    */
   static final int LONG_CONST_DIVIDE_WEIGHT = 14;
 
   /**
-   * {@link VarkaVectorIR.ConstDivide}'s weight at the int lane: the eleven lane operations
+   * {@link VarkaDivisionNodes.ConstDivide}'s weight at the int lane: the eleven lane operations
    * {@code emitMulHiDivide} spends for a positive divisor, the larger of the lane's two
    * lowerings - the conversion through double lanes spends seven. Each int half widens,
    * multiplies, shifts and narrows, eight operations on {@code LongVector} and {@code Vector},

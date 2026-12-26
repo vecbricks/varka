@@ -22,6 +22,8 @@ import java.lang.foreign.{Arena, ValueLayout}
 import scala.jdk.CollectionConverters._
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
+  BoundedDivide, ConstDivide}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._

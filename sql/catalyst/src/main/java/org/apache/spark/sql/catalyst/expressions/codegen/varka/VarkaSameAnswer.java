@@ -283,7 +283,7 @@ public final class VarkaSameAnswer {
           case VarkaVectorIR.CanonicalFloat _ -> new Step.Canonical<>();
           case VarkaVectorIR.Fma _ -> new Step.Unfixed<>();
           // Java's % answers a computed NaN, whose bits the instruction fixes, as an FMA's.
-          case VarkaVectorIR.FloatRemainder _ -> new Step.Unfixed<>();
+          case VarkaDivisionNodes.FloatRemainder _ -> new Step.Unfixed<>();
           // A lookup answers the table's entry, its NaN's bits included: nothing is open.
           case VarkaVectorIR.TableLookup _ -> new Step.Canonical<>();
           case VarkaChoiceNodes.IfElse i ->
@@ -309,7 +309,8 @@ public final class VarkaSameAnswer {
               VarkaChoiceNodes.BoolOutput _, VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _,
               VarkaVectorIR.DayOfWeekIso _, VarkaVectorIR.NextDay _, VarkaVectorIR.ThursdayOf _,
               VarkaVectorIR.Chrono _, VarkaVectorIR.AddMonths _, VarkaVectorIR.MakeDate _,
-              VarkaVectorIR.IntNeg _, VarkaVectorIR.ConstDivide _, VarkaVectorIR.BoundedDivide _,
+              VarkaVectorIR.IntNeg _, VarkaDivisionNodes.ConstDivide _,
+                  VarkaDivisionNodes.BoundedDivide _,
               VarkaVectorIR.BitOp _, VarkaVectorIR.BitCount _, VarkaVectorIR.MathUnary _,
               VarkaVectorIR.RoundToScale _, VarkaVectorIR.Cond _, VarkaVectorIR.GuardedDay _,
               VarkaConversionNodes.GuardedRange _,

@@ -479,12 +479,12 @@ class VarkaCoverageCompositionFuzzSuite
   }
 
   /** The floating remainders of `roots`, each listed once, whose band declines a batch. */
-  private def remainders(roots: Seq[VarkaVectorIR]): Seq[VarkaVectorIR.FloatRemainder] = {
+  private def remainders(roots: Seq[VarkaVectorIR]): Seq[VarkaDivisionNodes.FloatRemainder] = {
     val walked = scala.collection.mutable.Set.empty[VarkaVectorIR]
-    val found = Seq.newBuilder[VarkaVectorIR.FloatRemainder]
+    val found = Seq.newBuilder[VarkaDivisionNodes.FloatRemainder]
     def walk(node: VarkaVectorIR): Unit = if (walked.add(node)) {
       node match {
-        case r: VarkaVectorIR.FloatRemainder => found += r
+        case r: VarkaDivisionNodes.FloatRemainder => found += r
         case _ =>
       }
       VarkaVectorIR.childrenOf(node).foreach(walk)
@@ -590,7 +590,7 @@ class VarkaCoverageCompositionFuzzSuite
   }
 
   /** Whether the reference puts a remainder's lane in its band (long harness only). */
-  private def inBand(r: VarkaVectorIR.FloatRemainder, values: Array[Long],
+  private def inBand(r: VarkaDivisionNodes.FloatRemainder, values: Array[Long],
       isNull: Array[Boolean], long: Boolean, lits: Array[Long], intLits: Array[Int]): Boolean =
     long && {
       try {

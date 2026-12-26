@@ -311,7 +311,7 @@ final class VarkaProofFiles {
   static long dividendBound(long d) {
     int k = ROUNDING_DIVISORS.indexOf(d) + 1;
     if (k == 0) {
-      return VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND;
+      return VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND;
     }
     long[] g = VarkaRoundingCompiler.preShiftGuard(k);
     return VarkaRoundingCompiler.preShiftBound(k, g[0], g[1]);
@@ -346,7 +346,7 @@ final class VarkaProofFiles {
    * quotient out.
    */
   static String longDivide() {
-    if (VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND != P52
+    if (VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND != P52
         || VarkaDivisionLowering.MANTISSA_52 != P52 - 1
         || VarkaDivisionLowering.TWO_52_BITS != 0x433L << 52) {
       throw new IllegalStateException("long_divide.smt2 is stated for a dividend bound of 2^52 "
@@ -622,7 +622,7 @@ final class VarkaProofFiles {
           + n * day + ")", "unsat", remainder);
     }
     long b = 7 * DateTimeConstants.MICROS_PER_HOUR;
-    long window = VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND - b;
+    long window = VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND - b;
     var steps = List.of("(declare-const x Int)", "(assert (jlong.in x))",
         "(define-fun y () Int (jlong.add x (* (- (jlong.shr x 63)) " + lit(1 - b) + ")))",
         "(define-fun k () Int (jlong.div y " + b + "))",
@@ -1840,8 +1840,8 @@ final class VarkaProofFiles {
         + magnitude(new VarkaVectorIR.DateDiff(c0, c1), table) + ")");
     // The arithmetic, on symmetric operands (two literals) and on asymmetric ones (two bounded
     // divisions, [0, 52] and [0, 3]), which is where SUB's old answer was the sum's.
-    var weeks = VarkaVectorIR.BoundedDivide.of(new VarkaVectorIR.DayOfYear(c0), 7, 367);
-    var quarters = VarkaVectorIR.BoundedDivide.of(new VarkaVectorIR.Month(c0), 4, 13);
+    var weeks = VarkaDivisionNodes.BoundedDivide.of(new VarkaVectorIR.DayOfYear(c0), 7, 367);
+    var quarters = VarkaDivisionNodes.BoundedDivide.of(new VarkaVectorIR.Month(c0), 4, 13);
     for (VarkaVectorIR[] operands : new VarkaVectorIR[][] {{slot0, slot2}, {weeks, quarters}}) {
       String ab = ends(intRange(operands[0], table));
       String cd = ends(intRange(operands[1], table));
@@ -1863,9 +1863,9 @@ final class VarkaProofFiles {
         new VarkaVectorIR.Year(c0), slot2);
     for (int d : INT_DIVISORS) {
       pinEnds(eqs, "ra.constdiv", ends(intRange(product, table)) + " " + lit(d),
-          intRange(new VarkaVectorIR.ConstDivide(product, d), table));
+          intRange(new VarkaDivisionNodes.ConstDivide(product, d), table));
       pinEnds(eqs, "ra.constdiv", ends(intRange(weeks, table)) + " " + lit(d),
-          intRange(new VarkaVectorIR.ConstDivide(weeks, d), table));
+          intRange(new VarkaDivisionNodes.ConstDivide(weeks, d), table));
     }
     eqs.add("(= (ra.boundeddiv.hi 367 7) " + lit(((VarkaValueRange.Bounded) intRange(weeks,
         table)).hi()) + ")");
@@ -2126,7 +2126,7 @@ final class VarkaProofFiles {
    */
   private static long quotientBound(long day, long d) {
     var dividend = new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.LONG);
-    return new VarkaVectorIR.ConstDivide(dividend, d, day).quotientBound();
+    return new VarkaDivisionNodes.ConstDivide(dividend, d, day).quotientBound();
   }
 
   /**
@@ -2161,7 +2161,8 @@ final class VarkaProofFiles {
         + ") (<= 0 s) (< s " + day + ")))";
     check(out, "the dividend bound is one the long lane's forms honour: DAY_OF_NANOS is at most "
         + "ConstDivide.EXACT_DIVIDEND_BOUND", "unsat",
-        List.of("(assert (not (<= " + day + " " + VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND
+        List.of("(assert (not (<= " + day + " "
+            + VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND
             + ")))"));
     check(out, "subtractTimes, timeDiff: a difference of two times does not wrap and is under "
         + "DAY_OF_NANOS in magnitude", "unsat",
@@ -4788,7 +4789,7 @@ final class VarkaProofFiles {
       check(out, "k = " + k + ": over " + window + " the dividend a >>> k lies in [0, " + bound
           + "), the bound the division is told, at most 2^52", "unsat",
           List.of(x, in, shift, "(assert (not (and (<= 0 t) (< t " + bound + ") (<= " + bound
-              + " " + VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND + "))))"));
+              + " " + VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND + "))))"));
       check(out, "k = " + k + ": over " + window + " Q = (a >>> k) / " + five
           + " is |x| / 10^" + k, "unsat",
           List.of(x, in, shift, "(declare-const Q Int)", "(assert (= Q (div t " + five + ")))",
@@ -4797,7 +4798,7 @@ final class VarkaProofFiles {
         long past = k == 11 ? Long.MIN_VALUE : g[1] + 1;
         check(out, "k = " + k + ": and at x = " + past + ", one past the guard, the dividend "
             + "reaches 2^52", "sat", List.of(x, "(assert (= x " + lit(past) + "))", shift,
-                "(assert (>= t " + VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND + "))"));
+                "(assert (>= t " + VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND + "))"));
       }
       for (Rounding m : ROUNDINGS) {
         // Under ANSI the guard is the pre-shift's narrowed by the mode's window, and the bound

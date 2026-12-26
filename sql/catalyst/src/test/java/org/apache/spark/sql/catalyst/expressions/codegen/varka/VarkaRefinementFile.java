@@ -883,7 +883,7 @@ final class VarkaRefinementFile {
 
   /** {@code SCOPE_STANDARD_MODE.md} 3.2's bound, as a theorem over the long lane's divisions. */
   private static void dayTimeBound(StringBuilder out) {
-    long bound = VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND;
+    long bound = VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND;
     check(out, "standard mode, SCOPE_STANDARD_MODE.md 3.2: a day-time interval of the standard's "
         + "two-digit days, under " + (STD_DAYS + 1) + " days of microseconds, lies under "
         + "ConstDivide.EXACT_DIVIDEND_BOUND, the dividend bound under which long_divide.smt2 "

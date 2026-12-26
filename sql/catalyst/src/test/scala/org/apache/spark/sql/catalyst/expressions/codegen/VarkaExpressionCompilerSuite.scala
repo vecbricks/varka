@@ -35,6 +35,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
   ConvertLane, GuardedRange, NarrowLane, WidenLane}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, LiteralSlot}
@@ -43,14 +44,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{
   AddDays, AddMonths => IRAddMonths, And => IRAnd, BoolCompare, CanonicalFloat, Compare,
-  CompareOp, ConstDivide, DateDiff => IRDateDiff, DayOfMonth => IRDayOfMonth,
-  DayOfWeek => IRDayOfWeek, DayOfWeekIso, DayOfYear => IRDayOfYear, IntArith, IntNeg, IntOp,
-  IsNotNull => IRIsNotNull, LaneType, LastDay => IRLastDay, MakeDate => IRMakeDate,
-  Month => IRMonth, NextDay => IRNextDay, Not => IRNot, NullSafeEqual => IRNullSafeEqual,
-  Or => IROr, Overflow, Quarter => IRQuarter, RoundMode, RoundToIntegral, RoundToScale,
-  ScaleMode, ScaleOut, SubDays, ThursdayOf, TruncDate => IRTruncDate,
-  TruncDateDynamic => IRTruncDateDynamic, TruncLevel, WeekDay => IRWeekDay,
-  WeekOfYear => IRWeekOfYear, Year => IRYear}
+  CompareOp, DateDiff => IRDateDiff, DayOfMonth => IRDayOfMonth, DayOfWeek => IRDayOfWeek,
+  DayOfWeekIso, DayOfYear => IRDayOfYear, IntArith, IntNeg, IntOp, IsNotNull => IRIsNotNull,
+  LaneType, LastDay => IRLastDay, MakeDate => IRMakeDate, Month => IRMonth, NextDay => IRNextDay,
+  Not => IRNot, NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow, Quarter => IRQuarter,
+  RoundMode, RoundToIntegral, RoundToScale, ScaleMode, ScaleOut, SubDays, ThursdayOf,
+  TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, TruncLevel,
+  WeekDay => IRWeekDay, WeekOfYear => IRWeekOfYear, Year => IRYear}
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke
 import org.apache.spark.sql.catalyst.optimizer.{ConstantFolding, NormalizeNaNAndZero, ReplaceExpressions, UnwrapCastInBinaryComparison}
 import org.apache.spark.sql.catalyst.plans.logical.{LocalRelation, OneRowRelation, Project}
