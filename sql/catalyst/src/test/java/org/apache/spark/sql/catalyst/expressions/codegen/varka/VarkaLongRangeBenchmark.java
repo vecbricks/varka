@@ -34,16 +34,21 @@ import org.apache.spark.sql.VarkaBenchmarkBase;
 
 /**
  * What a row costs {@link LongRangeOps#leastAndGreatest}, the pass for the least and greatest
- * live value of a long column, alone: no kernel calls it in this benchmark. Three tables over one
- * batch of instants of 2025 in no order, in native memory:
+ * live value of a long column, alone: no kernel calls it in this benchmark. Columns of instants
+ * of 2025 in no order, in native memory, 4096 rows each. Four tables:
  * <ul>
  *   <li>no nulls: a scalar loop (the control), the pass as called by default, and each
- *       {@link LongRangeOps.Dense} form by name;
- *   <li>one row in ten null: a scalar loop (the control) and each {@link LongRangeOps.Nulls}
- *       form by name;
- *   <li>one row in a thousand null: the same arms, on a column where nearly every 64-row word of
- *       the bitmap has all its rows live.
+ *       {@link LongRangeOps.Dense} form by name, over one column;
+ *   <li>one row in ten null, the same column every call: a scalar loop (the control) and each
+ *       {@link LongRangeOps.Nulls} form by name. A branch predictor can learn one bitmap of 4096
+ *       rows, so a loop that branches on validity looks better here than over a query's batches.
+ *       The table stands for comparison with earlier files;
+ *   <li>one row in ten null, and one row in a thousand null, 64 columns in turn: the same arms,
+ *       each call on the next of 64 different columns and bitmaps. These say what a form costs.
  * </ul>
+ * The 64 columns are 2 MB of data, past the 512 KB L2 of an EPYC 7763 core and inside its L3,
+ * where the one column of the other tables stays in cache: compare arms within a table only.
+ *
  * Before a table is timed, every arm's answer is checked against its control's. A dry run,
  * {@code -Dvarka.bench.dryRun=true}, checks and times nothing.
  *
@@ -72,12 +77,20 @@ public class VarkaLongRangeBenchmark extends VarkaBenchmarkBase {
   /** Rows a call covers, and calls an iteration makes. */
   private static final int ROWS = 4096;
   private static final int CALLS = 32768;
+  /** The columns the calls walk in turn, a power of two. */
+  private static final int COLUMNS = 64;
 
-  /** One arm's call: writes the range to {@code out} and says whether any row is live. */
+  /**
+   * One arm's call, number {@code call} of its loop: writes the range to {@code out} and says
+   * whether any row is live.
+   */
   @FunctionalInterface
   private interface Pass {
-    boolean run(long[] out);
+    boolean run(int call, long[] out);
   }
+
+  /** A column as Arrow lays it, with its count of null rows. */
+  private record Column(MemorySegment data, MemorySegment validity, int nulls) { }
 
   private record Arm(String label, Pass pass) { }
 
@@ -88,44 +101,61 @@ public class VarkaLongRangeBenchmark extends VarkaBenchmarkBase {
   public void runBenchmarkSuite(String[] mainArgs) {
     section("the least and greatest live value of a long column", () -> {
       try (Arena arena = Arena.ofConfined()) {
-        MemorySegment data = arena.allocate(ROWS * 8L, 64);
-        MemorySegment validity = arena.allocate((ROWS + 7) / 8L, 64);
-        MemorySegment sparse = arena.allocate((ROWS + 7) / 8L, 64);
         var random = new Random(42);
-        fill(data, random);
-        int nulls = fillValidity(validity, random, 10);
-        int sparseNulls = fillValidity(sparse, random, 1000);
+        // Column 0 and its bitmap take the generator's first draws: the one column of the
+        // tables that repeat.
+        var tenth = new Column[COLUMNS];
+        for (int c = 0; c < COLUMNS; c++) {
+          MemorySegment data = arena.allocate(ROWS * 8L, 64);
+          fill(data, random);
+          tenth[c] = withNulls(arena, data, random, 10);
+        }
+        var thousandth = new Column[COLUMNS];
+        for (int c = 0; c < COLUMNS; c++) {
+          thousandth[c] = withNulls(arena, tenth[c].data(), random, 1000);
+        }
+        MemorySegment data = tenth[0].data();
         long src = data.address();
         note("lanes of 64 bits: " + LANES + "; default forms: " + LongRangeOps.DEFAULT_DENSE
             + " with no nulls, " + LongRangeOps.DEFAULT_NULLS + " with nulls");
-        table("no nulls, " + ROWS + " rows a call", List.of(
-            new Arm("a scalar loop (the control)", out -> scalar(data, out)),
+        table("no nulls, " + ROWS + " rows a call", 1, List.of(
+            new Arm("a scalar loop (the control)", (call, out) -> scalar(data, out)),
             new Arm("LongRangeOps.leastAndGreatest",
-                out -> LongRangeOps.leastAndGreatest(src, 0L, 0, ROWS, out)),
+                (call, out) -> LongRangeOps.leastAndGreatest(src, 0L, 0, ROWS, out)),
             dense("the scalar form", src, LongRangeOps.Dense.SCALAR),
             dense("one pair of accumulators", src, LongRangeOps.Dense.ONE_PAIR),
             dense("two pairs of accumulators", src, LongRangeOps.Dense.TWO_PAIRS)));
-        nullTable("one row in ten null", data, validity, nulls);
-        nullTable("one row in a thousand null", data, sparse, sparseNulls);
+        note("the next table times the same column every call, which a branch predictor can "
+            + "learn; the tables after it walk " + COLUMNS + " different columns");
+        nullTable("one row in ten null, " + ROWS + " rows a call", new Column[] {tenth[0]});
+        nullTable("one row in ten null, " + COLUMNS + " columns in turn", tenth);
+        nullTable("one row in a thousand null, " + COLUMNS + " columns in turn", thousandth);
       }
     });
   }
 
   private static Arm dense(String label, long src, LongRangeOps.Dense form) {
-    return new Arm(label, out -> LongRangeOps.leastAndGreatest(
+    return new Arm(label, (call, out) -> LongRangeOps.leastAndGreatest(
         src, 0L, 0, ROWS, out, form, LongRangeOps.DEFAULT_NULLS));
   }
 
-  private void nullTable(String title, MemorySegment data, MemorySegment validity, int nulls) {
-    long src = data.address();
-    long bits = validity.address();
+  /** Each arm over {@code columns} in turn, a power of two of them. */
+  private void nullTable(String title, Column[] columns) {
+    int last = columns.length - 1;
     var arms = new ArrayList<Arm>();
-    arms.add(new Arm("a scalar loop (the control)", out -> scalarNulls(data, validity, out)));
+    arms.add(new Arm("a scalar loop (the control)", (call, out) -> {
+      Column column = columns[call & last];
+      return scalarNulls(column.data(), column.validity(), out);
+    }));
     for (LongRangeOps.Nulls form : LongRangeOps.Nulls.values()) {
-      arms.add(new Arm(label(form), out -> LongRangeOps.leastAndGreatest(
-          src, bits, nulls, ROWS, out, LongRangeOps.DEFAULT_DENSE, form)));
+      arms.add(new Arm(label(form), (call, out) -> {
+        Column column = columns[call & last];
+        return LongRangeOps.leastAndGreatest(column.data().address(),
+            column.validity().address(), column.nulls(), ROWS, out,
+            LongRangeOps.DEFAULT_DENSE, form);
+      }));
     }
-    table(title + ", " + ROWS + " rows a call", arms);
+    table(title, columns.length, arms);
   }
 
   private static String label(LongRangeOps.Nulls form) {
@@ -147,19 +177,32 @@ public class VarkaLongRangeBenchmark extends VarkaBenchmarkBase {
     }
   }
 
-  /** Marks one row in {@code oneIn} null, at random; returns the null count. */
-  private static int fillValidity(MemorySegment validity, Random random, int oneIn) {
+  /**
+   * {@code data} with a bitmap of its own, one row in {@code oneIn} null, at random, and one row
+   * at least, so that the pass takes its loops for nulls.
+   */
+  private static Column withNulls(Arena arena, MemorySegment data, Random random, int oneIn) {
+    MemorySegment validity = arena.allocate((ROWS + 7) / 8L, 64);
     int nulls = 0;
     for (int i = 0; i < ROWS; i++) {
       if (random.nextInt(oneIn) == 0) {
         nulls++;
       } else {
-        long at = i / 8;
-        int old = validity.get(ValueLayout.JAVA_BYTE, at);
-        validity.set(ValueLayout.JAVA_BYTE, at, (byte) (old | (1 << (i % 8))));
+        setValid(validity, i, true);
       }
     }
-    return nulls;
+    if (nulls == 0) {
+      setValid(validity, random.nextInt(ROWS), false);
+      nulls = 1;
+    }
+    return new Column(data, validity, nulls);
+  }
+
+  private static void setValid(MemorySegment validity, int row, boolean valid) {
+    long at = row / 8;
+    int old = validity.get(ValueLayout.JAVA_BYTE, at);
+    int bit = 1 << (row % 8);
+    validity.set(ValueLayout.JAVA_BYTE, at, (byte) (valid ? old | bit : old & ~bit));
   }
 
   /** The first instant of {@code year}, in microseconds since the epoch. */
@@ -167,16 +210,22 @@ public class VarkaLongRangeBenchmark extends VarkaBenchmarkBase {
     return LocalDate.of(year, 1, 1).toEpochDay() * 86_400_000_000L;
   }
 
-  /** Checks every arm against the first, times them, and notes what a call of each allocates. */
-  private void table(String title, List<Arm> arms) {
-    long[] expected = new long[2];
-    boolean any = arms.get(0).pass().run(expected);
-    for (Arm arm : arms) {
-      long[] out = new long[2];
-      boolean got = arm.pass().run(out);
-      require(got == any && out[0] == expected[0] && out[1] == expected[1],
-          title + ", " + arm.label() + ": (" + got + ", " + out[0] + ", " + out[1]
-              + "), the scalar loop's (" + any + ", " + expected[0] + ", " + expected[1] + ")");
+  /**
+   * Checks every arm against the first on each of the {@code columns} it walks, times them, and
+   * notes what a call of each allocates.
+   */
+  private void table(String title, int columns, List<Arm> arms) {
+    for (int call = 0; call < columns; call++) {
+      long[] expected = new long[2];
+      boolean any = arms.get(0).pass().run(call, expected);
+      for (Arm arm : arms) {
+        long[] out = new long[2];
+        boolean got = arm.pass().run(call, out);
+        require(got == any && out[0] == expected[0] && out[1] == expected[1],
+            title + ", column " + call + ", " + arm.label() + ": (" + got + ", " + out[0] + ", "
+                + out[1] + "), the scalar loop's (" + any + ", " + expected[0] + ", "
+                + expected[1] + ")");
+      }
     }
     note("checked: every arm's range equals the scalar loop's, " + title);
     VarkaBenchmark benchmark = benchmark(title, (long) ROWS * CALLS).timed().build();
@@ -185,7 +234,7 @@ public class VarkaLongRangeBenchmark extends VarkaBenchmarkBase {
         long[] out = new long[2];
         long folded = 0L;
         for (int c = 0; c < CALLS; c++) {
-          arm.pass().run(out);
+          arm.pass().run(c, out);
           folded ^= out[0] ^ out[1];
         }
         sink ^= folded;
@@ -207,7 +256,7 @@ public class VarkaLongRangeBenchmark extends VarkaBenchmarkBase {
     long least = Long.MAX_VALUE;
     for (int s = 0; s < 8; s++) {
       long before = VarkaAllocationSampler.allocatedBytes();
-      pass.run(out);
+      pass.run(0, out);
       long bytes = VarkaAllocationSampler.allocatedBytes() - before;
       least = Math.min(least, bytes);
     }

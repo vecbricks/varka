@@ -22,6 +22,10 @@ The record is `VarkaLongRangeBenchmark-jdk25-runner-epyc7763-results.txt` (256 b
 | | a mask | 1.65 | 31.4 |
 | | no mask | 1.49 | 2.97 |
 
+The figures with nulls time one bitmap of 4096 rows again and again, which a branch predictor can
+learn: `m8/VARKA-359.md` 11.1 point 4 found such a loop at 1.4 ns a row there and 5.9 past L2. So
+the scalar loop's 1.20 may flatter it, and section 6 times it on columns that do not repeat.
+
 So a form that beats the default exists for a column with no nulls, and none yet for one with
 nulls. A lane group with nulls costs about the same time at both widths (1.49 ns a row over four
 lanes, 2.97 over two), and so does a group without them (0.35 over four, 0.70 over two): the
@@ -105,7 +109,7 @@ method. No workflow step prints assembly of a benchmark, so this is not a CI com
 | file | what |
 |---|---|
 | `LongRangeOps.java` | the forms and the entry that names them |
-| `VarkaLongRangeBenchmark.java` | an arm for each form; a third column, one null in a thousand |
+| `VarkaLongRangeBenchmark.java` | an arm for each form; tables that walk 64 columns |
 | `VarkaLongRangeOpsSuite.java` | every form against the scalar loop |
 | `VarkaLongRangeNarrowOpsSuite.java` | the same at 128 bits |
 | `VarkaLongRangeAllocationSuite.java` | every form, and a column of whole words |
@@ -125,34 +129,50 @@ method. No workflow step prints assembly of a benchmark, so this is not a CI com
 
 `VarkaLongRangeBenchmark`, dispatched as its class comment says, on the 7763 at both widths. The
 arms of `two pairs of accumulators` now run the engine's loop, and the label lost "(this
-benchmark's loop)". The one-in-ten column is the one committed before, value for value.
+benchmark's loop)". Four tables:
+
+* no nulls, one column;
+* `one row in ten null, 4096 rows a call`: the committed column, value for value, the same one
+  every call. It keeps its name so that the old files compare, a note above it says that it
+  repeats, and it decides nothing;
+* one in ten and one in a thousand, `64 columns in turn`: each call takes the next of 64 columns
+  with their bitmaps, 2 MB of data, past L2 and inside L3.
+
+The no-null table stays on one 32 KB column in cache, so the larger data moves only the walked
+tables out of L2: their figures hold a memory cost and compare only within their own table.
 
 ### 6.1 Predictions, registered before the run
 
-In nanoseconds a row at 256 and then 128 bits.
+Registered again on 26 December 2026 for the walked tables, which the review of the first commit
+asked for. Nothing had run. In nanoseconds a row at 256 and then 128 bits.
 
 1. No nulls reproduces the record within 15%: one pair 0.35 and 0.70, two pairs 0.20 and 0.39.
    `Dense.SCALAR` is 0.55 to 0.75 at both. Two pairs is the fastest at both.
-2. One in ten null: `NO_MASK` 1.49 and 2.97 and `MASK` 1.65 and 31.4, each within 15%;
-   `Nulls.SCALAR` 1.0 to 1.4 at both.
-3. One in ten: `TWO_PAIRS` is 0.85 to 1.1 times `NO_MASK`, since the carried chain is not what
-   costs.
-4. One in ten: `WORDS` is 0.5 to 0.85 times `NO_MASK`. At 128 bits it is still slower than the
-   scalar loop. Nearly every word there is mixed (0.9 to the 64th is 0.1%), so its all-live loop
-   barely runs and its all-null one does not.
-5. One in a thousand: `WORDS` is 0.3 to 0.6 at 256 bits and 0.6 to 1.0 at 128, about 94% of the
-   words being all live. `NO_MASK` and `MASK` (256) cost within 10% of their one-in-ten figures.
-6. No arm allocates more than 4096 bytes a call, `MASK` at 128 bits aside.
-7. The ops suites take under 2 s of test time each, the allocation suites under 3 s.
+2. The repeated table reproduces the record within 15%: `NO_MASK` 1.49 and 2.97, `MASK` 1.65 and
+   31.4; `Nulls.SCALAR` 1.0 to 1.4 at both.
+3. Walked, one in ten: `Nulls.SCALAR` is 1.6 to 2.8, at least 1.3 times its repeated figure, the
+   branch now missing on about one row in ten. `NO_MASK` and `MASK` are 1.0 to 1.2 times their
+   repeated figures, having no branch on a row's validity.
+4. Walked, one in ten: `TWO_PAIRS` is 0.85 to 1.1 times `NO_MASK`, since the carried chain is not
+   what costs.
+5. Walked, one in ten: `WORDS` is 0.5 to 0.85 times `NO_MASK`. It is faster than the scalar form
+   at 256 bits, and within 0.7 to 1.4 times of it at 128. Nearly every word there is mixed (0.9
+   to the 64th is 0.1%), so its all-live loop barely runs and its all-null one does not.
+6. Walked, one in a thousand: `WORDS` is 0.3 to 0.7 at 256 bits and 0.6 to 1.1 at 128, about 94%
+   of the words being all live. `Nulls.SCALAR` is 1.0 to 1.5, and `NO_MASK` and `MASK` (256) are
+   within 10% of their walked one-in-ten figures.
+7. No arm allocates more than 4096 bytes a call, `MASK` at 128 bits aside.
+8. The ops suites take under 2 s of test time each, the allocation suites under 3 s.
 
 ### 6.2 How the default is chosen
 
 For each width, 128 and 256, and each kind of column, the fastest arm that the suites hold, from
-the 7763. With nulls the one-in-ten table decides, and an arm that is more than 1.1 times slower
-than the present default on the one-in-a-thousand table is refused. The default moves only for a
-gain of more than 5%, and a gain under 15% needs a second run that agrees. If the scalar form is
-fastest, it is the default at that width. 512 bits takes the 256-bit choice unless a run on the
-laptop says otherwise. A host that is not x86 keeps its default until measured.
+the 7763. With nulls only the walked tables decide: the one-in-ten one chooses, and an arm that
+is more than 1.1 times slower than the present default on the one-in-a-thousand one is refused.
+The default moves only for a gain of more than 5%, and a gain under 15% needs a second run that
+agrees. If the scalar form is fastest, it is the default at that width. 512 bits takes the
+256-bit choice unless a run on the laptop says otherwise. A host that is not x86 keeps its default
+until measured.
 
 ## 7. Risks
 
