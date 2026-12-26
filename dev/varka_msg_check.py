@@ -1095,6 +1095,12 @@ def flips_command(argv):
     rest = [a for a in argv if a != "--this-branch"]
     opts = dict(zip(rest[::2], rest[1::2]))
     base = opts["--base"] if "--base" in opts else default_base()
+    # A run of master has no change to read, and checkout-and-sync may find it no base; the
+    # size cap step skips it too.
+    master = os.environ.get("GITHUB_REF_NAME") == "master"
+    if not base and master and os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+        print("default flips: a run of master has no change to read")
+        return []
     flipped, findings = changed_defaults(base)
     if flipped:
         body = None
@@ -1201,9 +1207,12 @@ def flips_selftest():
     with open(os.path.join(ROOT, BUDGET_JAVA), encoding="utf-8") as f:
         budget_java = f.read()
     committed = emit_options(option_java, budget_java)
+    raised = re.sub(r"\bGROUP_BUDGET = \d+", "GROUP_BUDGET = 999", budget_java)
+    raised = default_flips(committed, emit_options(option_java, raised))
     names = len(re.findall(r'\(\s*"\w+",\s*Reason\.', uncommented(option_java)))
     cases = [
         ("the committed table is read whole", wrong(len(committed), names), 0),
+        ("a committed budget changed", wrong([n for n, _ in raised], ["groupBudget"]), 0),
         ("the lint and docs jobs run the check", steps(workflow), 0),
         ("... and a commented-out line does not", steps(workflow.replace("python3", "# ")), 2),
         ("no flip", wrong(flipped(*same), []), 0),
@@ -1245,6 +1254,11 @@ def flips_selftest():
             1,
         ),
         (
+            "lines in a comment do not count",
+            default_run_findings([("a", "x")], f"<!--\n{lines}-->\n", changed, files.get),
+            1,
+        ),
+        (
             "the lines are no wrapped paragraph",
             [
                 f
@@ -1254,7 +1268,37 @@ def flips_selftest():
             0,
         ),
     ]
-    return cases + flips_git_selftest(flag)
+    return cases + flips_git_selftest(flag) + flips_main_selftest()
+
+
+def flips_main_selftest():
+    """Both commands that reach the check, and a run of master with no base, through `main`."""
+    saved = dict(globals()), dict(os.environ)
+    with tempfile.NamedTemporaryFile("w", suffix=".md", encoding="utf-8") as f:
+        f.write("".join(f"{h}\n\nText.\n\n" for h in headings()))
+        f.flush()
+        try:
+            globals().update(
+                size_findings=lambda *a: [], flip_findings=lambda *a, **k: ["planted"] * 2
+            )
+            through_pr = main(["pr", "--title", "t", "--body-file", f.name, "--base", "HEAD"])
+            globals().update(flips_command=lambda argv: ["planted"])
+            through_flips = main(["flips", "--base", "HEAD"])
+            globals().update(flips_command=saved[0]["flips_command"])
+            os.environ.update(GITHUB_REF_NAME="master", GITHUB_EVENT_NAME="push")
+            on_master = flips_command(["--base", "", "--this-branch"])
+            os.environ.update(GITHUB_EVENT_NAME="pull_request")
+            on_pull_request = flips_command(["--base", "", "--this-branch"])
+        finally:
+            globals().update(saved[0])
+            os.environ.clear()
+            os.environ.update(saved[1])
+    return [
+        ("`pr` runs the check", [] if through_pr == 2 else [through_pr], 0),
+        ("`flips` runs the check", [] if through_flips == 1 else [through_flips], 0),
+        ("a run of master with no base", on_master, 0),
+        ("a pull request with no base", on_pull_request, 1),
+    ]
 
 
 def flips_git_selftest(flag):
