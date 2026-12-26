@@ -164,6 +164,11 @@ public final class VarkaStoredDayIntervalSuite {
     for (String sql : List.of("year(d + iv)", "dayofweek(d + iv)")) {
       assertTrue(answers(resolve(sql, true), 0, near), sql + " declined");
     }
+  }
+
+  @Test
+  @DisplayName("a calendar field of a day moved past the calendar range declines the batch")
+  void pastCalendarRange() {
     assertFalse(answers(resolve("year(d + iv)", true), 0,
         List.of(new long[] {0, 100_000_000 * DAY})), "a day past the calendar range answered");
   }

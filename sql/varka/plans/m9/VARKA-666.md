@@ -87,9 +87,10 @@ No node's lowering changes. No emitter count is pinned for the new tree.
 | `VarkaCoverageDifferentialSuite.scala`, `VarkaSparkFuzz.scala` | derive `dtd` from `dt` |
 | `docs/sql-varka.md` | the prose that said a stored column declines |
 
-No `VarkaAnsiForm` entry and no `matrix/skips.tsv` line was added: under every position of the
-ANSI form the shape compiles (probed), and a configuration that cannot run it is the matrix's to
-find.
+No `VarkaAnsiForm` entry was added: under every position of the ANSI form the shape compiles
+(probed). `matrix/skips.tsv` lists the domain test of `d + dtd` and `pastInt` under
+`checkIntOverflow=false`, and `pastCalendarRange` under `guardDayProducers=false`, each of which
+turns off the check the test is about.
 
 `coverage.json` had no `INTERVAL DAY` column (`dt` is `DAY TO SECOND`, whose sum with a date is a
 timestamp), so the coverage row needs `dtd`. It is the last column, so no ordinal moves.
@@ -103,8 +104,8 @@ timestamp), so the coverage row needs `dtd`. It is the last column, so no ordina
   its days fuses and `DateSub` does not.
 - `answersAsSpark`: raw microseconds, which no `INTERVAL DAY` literal writes, at `MIN`, `MAX`,
   `+-DAY`, `+-(DAY - 1)`, `+-1` and 0, with a null on either side and both, at the default lane
-  count and 2, against Spark's `eval`; `year` and `dayofweek` of the moved day, and `year` of a
-  day past the calendar range declining.
+  count and 2, against Spark's `eval`; `year` and `dayofweek` of the moved day.
+- `pastCalendarRange`: `year` of a day moved past the calendar range declines.
 - `pastInt`: each INT end, one inside and one past, for `+` and `-`.
 
 The coverage row carries the fusion, the domain (`VarkaCoverageHarnessSuite`) and the
@@ -128,7 +129,7 @@ One change, one pull request. #2381 does not touch the arm.
 
 ## 9. Outcome
 
-Built on `varka-666-stored-day`. `VarkaStoredDayIntervalSuite`'s three tests pass when run in a
+Built on `varka-666-stored-day`. `VarkaStoredDayIntervalSuite`'s four tests pass when run in a
 plain JVM against another worktree's build with this compiler class compiled over it, at the
-default width and under `-XX:UseAVX=2`; a copy of the arm without the negation failed all three.
+default width and under `-XX:UseAVX=2`; a copy of the arm without the negation failed all three it then had.
 The Scala suites, the generated files and CI have not run.
