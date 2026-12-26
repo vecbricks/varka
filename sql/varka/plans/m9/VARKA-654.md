@@ -1342,6 +1342,9 @@ what the build did:
   script with the probe's new lines predicted from `legal()` (each `declined` or `illegal`) in a
   temporary copy of `casts_fused.tsv`, restored afterwards. So `--check` fails until step 7 has
   run.
+- `casts.tsv` is committed with the `ltz` pairs, so step 7's first run of
+  `VarkaCastMatrixSuite` is expected to fail no test, not three: `dev/varka_regen_generated.sh
+  --all` does the whole step, and any failure in it is a real one.
 - Step 10's row edit is in `rows/654.md`, which stays `**Started**` until CI has run the suites.
 - The three figure scripts that read milestone 8's counts now ask for `--milestone 8`.
 
@@ -1996,7 +1999,8 @@ legal under ANSI and TRY, and 129 legal pairs in all.
   `try_cast` (those and `date`): each gains a legal pair to `ltz` that no kernel fuses.
 - P3 holds by its rule (the script's first number, 67, plus 8). P4 holds: the close's 106 pairs
   plus 23. P7 and P8 hold by their rules: 46 entries no longer done, 16 added. P6 holds by its
-  rule, with 9 lines of `$T/lost.txt`. P10 holds: none of the four files moved.
+  rule, with 9 lines of `$T/lost.txt`. P10's four files are unchanged here, but nothing
+  regenerated them: the regeneration of step 7 scores it.
 - P5 does not hold as a number: the probe gains 34 lines (the sheet refresh in 5.2).
 - P9, P11, P12 and P14 need a JVM and are CI's to score. P13 holds: under 500 counted lines.
 - Of the sheet's commands, those that start a JVM (step 7, command 14, the Java linters) did not
