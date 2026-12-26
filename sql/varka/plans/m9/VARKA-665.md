@@ -98,7 +98,7 @@ option is added.
   inexact forms over values past `MAX / 3` that Spark answers; an argument's overflow still
   raising; the sum and difference now in the kernel.
 - `VarkaDifferentialHarnessSuite`: `try_add` and `try_subtract` of year-month intervals move
-  from not fused to served.
+  from not fused to served, in a case of their own, which `checkIntOverflow=false` skips.
 - `VarkaFloatingLaneSuite`: `try_multiply` and `try_divide` of a day-time interval by a double
   at emit level 2, over the long's ends, zero, NaN and quotients past the long.
 - Coverage rows: `try_add(ym, ym)`, `try_subtract(ym, ymm)`, `try_multiply(ym, x)`,
@@ -128,9 +128,12 @@ One commit: the compiler, its tests, the coverage rows, this plan.
 
 ## 9. Outcome
 
-Built on `varka-665-try-subtree`. Left of the done-when: `try_multiply(dt, x)` and
-`try_divide(dt, x)` with a floating `x` have the session test and no coverage row, since a row
-would need the plain forms' window under MAGIC (`VarkaMatrixRuns`). The generated files are owed to CI:
+Built on `varka-665-try-subtree`. **The done-when is not met.** `try_multiply(dt, x)` and `try_divide(dt, x)` with a floating `x`
+fuse and have a session test, but no coverage row. The plain rows' window cannot be copied: their
+domain is Spark's own `try_` expression, which `VarkaMatrixRuns` rewrites to add the window of the
+bounded conversions, the default form except at two long lanes. A `try_` row has no domain of
+Spark's, so it needs a window-only domain over the count and the result, and a rewrite for it.
+The generated files are owed to CI:
 `sql/varka/coverage.json`, `docs/sql-varka.md`'s generated tables, `sql/varka/emitted_bytes.json`,
 `sql/varka/width_audit.json`, the two-lane census and `census.tsv`.
 
