@@ -40,6 +40,10 @@
 # platform forces only MaxVectorSize=16, so it meets AVX2's lowering only when it draws an AVX2
 # host. On an AVX-512 runner the flags make the JVM emulate AVX2; on an AVX2 one they are its own;
 # either checks the same lowering.
+#
+# And every Saturday, by the owner's word of 29 November 2026 (VARKA-712): the same suites at
+# the defaults on the Arm runner. The option matrix's `isa=arm` platform runs them there only for
+# the pull requests it is dispatched for, and not the suites of dev/varka_matrix.sh's EXCLUDED.
 name: Varka sweeps
 
 on:
@@ -62,6 +66,12 @@ on:
         default: 'all'
       avx2_128:
         description: 'The suites under -XX:UseAVX=2 -XX:MaxVectorSize=16: no, also (beside the sweeps) or only. A scheduled run always runs them beside the sweeps.'
+        type: choice
+        options: ['no', 'also', 'only']
+        required: false
+        default: 'no'
+      arm_defaults:
+        description: 'The suites at the defaults on the Arm runner (ubuntu-24.04-arm): no, also (beside the sweeps) or only. A scheduled run always runs them beside the sweeps.'
         type: choice
         options: ['no', 'also', 'only']
         required: false
@@ -157,7 +167,7 @@ jobs:
   sweep:
     name: "Sweep: ${{ matrix.sweep.label }} on ${{ matrix.runner }}"
     needs: build
-    if: inputs.avx2_128 != 'only'
+    if: inputs.avx2_128 != 'only' && inputs.arm_defaults != 'only'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 350
     strategy:
@@ -318,11 +328,107 @@ jobs:
         if-no-files-found: ignore
         retention-days: 30
 
+  # The same Varka suites at the defaults on the Arm runner (VARKA-712), with no JVM flag,
+  # so at the width the runner's JVM chooses, which the platform record below prints;
+  # aarch64 lowers two-lane masks, so nothing is refused for the host there
+  # (VarkaKernelPlan.twoLaneMasksFallBack). The same shares as the job above, by the
+  # committed weights (dev/varka_suite_shards.py --job), each over two JVMs. The option
+  # matrix's `isa=arm` platform runs them for each pull request it is dispatched for, all but
+  # the suites of dev/varka_matrix.sh's EXCLUDED; this is master's run.
+  arm:
+    name: "On Arm: ${{ matrix.module }} ${{ matrix.part }}"
+    needs: build
+    if: >-
+      github.event_name == 'schedule' || inputs.arm_defaults == 'also'
+      || inputs.arm_defaults == 'only'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [catalyst, sql]
+        part: [0/3, 1/3, 2/3]
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+    - name: Install Java 25
+      uses: actions/setup-java@v5
+      with:
+        distribution: zulu
+        java-version: '25'
+    # The runner's CPU and the JVM's own vector width, which the summary's reader needs.
+    - name: Record the CPU and the vector width
+      uses: ./.github/actions/record-runner-platform
+      with:
+        dir: target/varka-arm/platform
+    - name: Download the classpath
+      uses: actions/download-artifact@v4
+      with:
+        name: varka-sweeps-build
+        path: target
+    - name: Unpack the classpath
+      run: |
+        ./dev/varka_matrix_archive.sh unpack target/varka-sweeps.tar target/varka-sweeps
+        rm target/varka-sweeps.tar
+    - name: Run this share on Arm
+      env:
+        MODULE: ${{ matrix.module }}
+        PART: ${{ matrix.part }}
+      # The suites that measure the JIT rather than answers are left out: the Build runs them
+      # alone, without the sanitizer and with retries (dev/varka_scoped_suites.sh), since beside
+      # another JVM on four cores their first compiles land late, a failure that says nothing
+      # about the lowering this job checks. The sql run adds ArrowCachedBatchSerializerSuite, as
+      # the Build's does, in the one share that holds it. VarkaEmittedBytesSuite is left out too:
+      # it pins the production bytes at the host's width, which on this runner is two long
+      # lanes. So is VarkaWidthAuditSuite: varka-width-audit.yml takes that census on this runner
+      # and lets it fail, since C2 has no lowering there for one shape, CAST(y1 AS FLOAT).
+      # --platform isa=arm names the run as the matrix's isa=arm bins do, so skips.tsv's
+      # isa=arm lines apply.
+      run: |
+        set -o pipefail
+        extra=()
+        [ "$MODULE" = sql ] && extra=(--extra-suite \
+          sql:org.apache.spark.sql.execution.columnar.ArrowCachedBatchSerializerSuite)
+        timing='^(VarkaAssemblySuite|VarkaTierWitnessSuite|VarkaWarmupEndToEndSuite|VarkaEmittedBytesSuite|VarkaWidthAuditSuite)$'
+        listed=$(./dev/varka_matrix.sh --defaults --list-suites --module "$MODULE" "${extra[@]}") \
+          || { echo "::error::the suites of $MODULE did not list"; exit 1; }
+        mapfile -t all < <(grep -oE '[^.]+$' <<< "$listed" | grep -vE "$timing")
+        [ ${#all[@]} -gt 0 ] || { echo "::error::no suite of $MODULE"; exit 1; }
+        mine=$(python3 dev/varka_suite_shards.py --job "$PART" sql/varka/ci/suite-times.tsv \
+          "${all[@]}" | paste -sd, -) || { echo "::error::share $PART did not split"; exit 1; }
+        [ -n "$mine" ] || { echo "::error::share $PART of $MODULE is empty"; exit 1; }
+        echo "== share $PART of $MODULE: $mine"
+        # The runner lists an extra suite whatever --suites says, so only its share passes it.
+        mine_extra=()
+        [[ ",$mine," == *",ArrowCachedBatchSerializerSuite,"* ]] && mine_extra=("${extra[@]}")
+        status=0
+        ./dev/varka_matrix.sh --defaults --skip-build --build-dir target/varka-sweeps \
+          --out target/varka-arm --module "$MODULE" --suites "$mine" "${mine_extra[@]}" \
+          --split 2 -j 2 --split-weights sql/varka/ci/suite-times.tsv \
+          --platform isa=arm || status=$?
+        {
+          echo "## On Arm: $MODULE $PART, exit $status"
+          grep -h -E "FAILED|^failed " target/varka-arm/runs/*/*/run.log | head -20 || true
+        } >> "$GITHUB_STEP_SUMMARY"
+        exit "$status"
+    - name: Upload the reports
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: varka-arm-${{ strategy.job-index }}
+        path: |
+          target/varka-arm/platform/platform.txt
+          target/varka-arm/runs/*/*/run.log
+          target/varka-arm/runs/*/*/exit
+          target/varka-arm/runs/*/*/junit/*.xml
+        if-no-files-found: ignore
+        retention-days: 30
+
   report-failure:
     name: Report a failed run
     # Only a scheduled run, since a person who dispatches one sees its result; only on the
     # project's own repository, where issues are on; and when a job failed or was cancelled.
-    needs: [build, sweep, avx2-128]
+    needs: [build, sweep, avx2-128, arm]
     if: >-
       always() && github.event_name == 'schedule' && github.repository == 'vecbricks/varka'
       && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))

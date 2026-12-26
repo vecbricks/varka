@@ -74,6 +74,8 @@ MAIN_TREES = ("sql/catalyst/src/main", "sql/core/src/main", "sql/varka/engine/sr
 MODULES = {"sql/catalyst/": "catalyst", "sql/core/": "sql"}
 IR_FILE = "sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/"
 IR_FILE += "VarkaVectorIR.java"
+# The files that declare node records beside the IR: a holder for each family of nodes.
+IR_HOLDER = re.compile(re.escape(os.path.dirname(IR_FILE)) + r"/Varka\w+Nodes\.java$")
 # A suite that enumerates node types says so in one of these words; the named suites walk or
 # match every node type too, whatever words they use.
 REGISTRY_PATTERN = "getPermittedSubclasses|concreteNodeTypes|a node type was added|never drew"
@@ -101,7 +103,7 @@ OUT = "target/varka-push-check"
 RULES = ("R1", "R2", "R3", "R4")
 SUITE_CLASS = re.compile(r"^(?:public )?(?:final )?class (\w+Suite)\b", re.M)
 RECORD = re.compile(r"\brecord\s+(\w+)\s*(\([^)]*\))\s*(implements\b[^{]*)?\{")
-IMPLEMENTS_IR = re.compile(r"\bimplements\b[^{;]*\b(VarkaVectorIR|Cond)\b")
+IMPLEMENTS_IR = re.compile(r"\bimplements\b[^{;]*\b(VarkaVectorIR|Cond|Chrono)\b")
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 JOIN = re.compile(r'"\s*\+\s*"')
 COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
@@ -273,7 +275,15 @@ def ir_records_changed(repo, changed):
             continue
         old, new = records(base), records(head)
         moved += sorted(n for n in old.keys() | new.keys() if old.get(n) != new.get(n))
-    return moved
+    return sorted(set(moved))  # a record moved between files is one change, not two
+
+
+def declared_records(repo, names):
+    """Those of names that the IR or a family's holder declares a record under."""
+    beside = repo.tracked((os.path.dirname(IR_FILE),))
+    paths = [IR_FILE] + [p for p in beside if IR_HOLDER.match(p)]
+    ir = "".join(COMMENT.sub(" ", repo.text("HEAD", p)) for p in paths)
+    return [n for n in names if f"record {n}(" in ir]
 
 
 def suites_in(repo, paths, rev="HEAD"):
@@ -307,7 +317,7 @@ def registry_suites(repo):
 # no JVM is needed: a pattern over the suite and the files it draws from, {n} the record's name.
 # None marks a registry that names no record, enumerating them reflectively (or a grep match that
 # is not of nodes); a registry missing here is reported as unchecked, which the JVM run covers.
-BUILT = r"new (?:VarkaVectorIR\.)?{n}\(|\b{n}\.of\("
+BUILT = r"new (?:Varka(?:VectorIR|\w+Nodes)\.)?{n}\(|\b{n}\.of\("
 TEST_JAVA = "sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/"
 REGISTRIES = {
     "VarkaWithChildrenSuite": ("undrawn entry or draw", r'"{n}"|' + BUILT, ("IrGrammar",)),
@@ -498,8 +508,7 @@ def plan(repo, args, line_base=None):
     if moved:
         print(f"R1: the IR records {', '.join(moved)} changed; the registry suites run")
         want(registry_suites(repo), "R1")
-        ir = COMMENT.sub(" ", repo.text("HEAD", IR_FILE))
-        found, notes = registry_findings(repo, [n for n in moved if f"record {n}(" in ir])
+        found, notes = registry_findings(repo, declared_records(repo, moved))
         findings += [("R1", f) for f in found]
         for note in notes:
             print(f"R1: {note}")
@@ -768,6 +777,21 @@ class SelfTest(unittest.TestCase):
         wrapped = IR_BASE.replace("(Cond child, int hash)", "(Cond child,\n      int hash, int z)")
         repo = FakeRepo({IR_FILE: IR_BASE}, {IR_FILE: wrapped})
         self.assertEqual(ir_records_changed(repo, [IR_FILE]), ["Not"])
+
+    def test_r1_reads_a_record_in_a_familys_holder(self):
+        nodes = os.path.dirname(IR_FILE) + "/VarkaCondNodes.java"
+        holder = "public interface VarkaCondNodes {\n  record Not(Cond child, int hash)"
+        holder += " implements Cond {\n  }\n}\n"
+        emptied = "public sealed interface VarkaVectorIR {\n}\n"
+        repo = FakeRepo({IR_FILE: IR_BASE}, {IR_FILE: emptied, nodes: holder})
+        # A move is one change of one record, which the registries still have to name.
+        self.assertEqual(ir_records_changed(repo, [IR_FILE, nodes]), ["Not"])
+        self.assertEqual(declared_records(repo, ["Not", "Gone"]), ["Not"])
+        added = holder[:-2] + "  record Z(Year y) implements Chrono {\n  }\n}\n"
+        repo = FakeRepo({nodes: holder}, {nodes: added})
+        self.assertEqual(ir_records_changed(repo, [nodes]), ["Z"])
+        for built in ("new VarkaCondNodes.Not(c)", "new VarkaVectorIR.Not(c)", "new Not(c)"):
+            self.assertRegex(built, BUILT.format(n="Not"))
 
     def test_r1_finds_the_registry_suites_by_grep(self):
         t = "sql/catalyst/src/test/scala/a/"

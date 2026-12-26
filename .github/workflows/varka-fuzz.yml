@@ -444,7 +444,7 @@ jobs:
           'testOnly *VarkaCastWithAnsiOffSuite *VarkaCastWithAnsiOnSuite *VarkaTryCastSuite'
     - name: Hold the record to the committed one and to the matrix
       run: |
-        git diff --exit-code -- sql/varka/plans/m8/casts_suites.tsv
+        git diff --exit-code -- sql/varka/plans/m9/casts_suites.tsv
         python3 dev/varka_census.py --check
 
   report-failure:

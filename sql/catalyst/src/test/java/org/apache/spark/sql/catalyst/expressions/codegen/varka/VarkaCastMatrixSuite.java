@@ -49,8 +49,8 @@ import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DecimalType;
 
 /**
- * Milestone 8's cast matrix ({@code sql/varka/plans/m8/casts.tsv}, written by
- * {@code dev/varka_census.py}) held to Spark's own legality rules (VARKA-328). The script
+ * The current milestone's cast matrix ({@code casts.tsv} of {@link VarkaCensusFiles}, written
+ * by {@code dev/varka_census.py}) held to Spark's own legality rules (VARKA-328). The script
  * transcribes {@code Cast.canCast} and {@code Cast.canAnsiCast} by hand into its {@code legal()},
  * so a wrong transcription would stay consistent with itself; this suite asks {@code Cast} about
  * every ordered pair of the census's thirteen types instead, under each of the three modes, and
@@ -130,7 +130,7 @@ public final class VarkaCastMatrixSuite {
 
   private static Map<String, Legality> committed() throws IOException {
     List<String> lines = Files.readAllLines(
-        Path.of(home(), "sql", "varka", "plans", "m8", "casts.tsv"), StandardCharsets.UTF_8);
+        VarkaCensusFiles.of(home(), "casts.tsv"), StandardCharsets.UTF_8);
     assertTrue(lines.get(0).startsWith("from\tto\tlegacy\tansi\ttry\t"), lines.get(0));
     Map<String, Legality> out = new LinkedHashMap<>();
     for (String line : lines.subList(1, lines.size())) {
@@ -295,7 +295,7 @@ public final class VarkaCastMatrixSuite {
   @Tag(VarkaSuite.PINS_DEFAULTS)
   @DisplayName("casts_fused.tsv is what the compiler fuses, over every form of every legal cast")
   void fusion() throws IOException {
-    Path file = Path.of(home(), "sql", "varka", "plans", "m8", FUSED_FILE);
+    Path file = VarkaCensusFiles.of(home(), FUSED_FILE);
     List<String> fresh = probe();
     if ("true".equals(System.getenv("VARKA_CASTS_REGEN"))) {
       Files.write(file, fresh, StandardCharsets.UTF_8);
@@ -345,7 +345,7 @@ public final class VarkaCastMatrixSuite {
   void plantedFusion() throws IOException {
     // VARKA-504's planted fault: the committed file stands in for the compiler's answers, so the
     // plant needs no probe, and one line's answer is changed in memory.
-    Path file = Path.of(home(), "sql", "varka", "plans", "m8", FUSED_FILE);
+    Path file = VarkaCensusFiles.of(home(), FUSED_FILE);
     List<String> committed = Files.readAllLines(file, StandardCharsets.UTF_8);
     assertTrue(fusionMoves(committed, committed).isEmpty());
     int at = 1;
