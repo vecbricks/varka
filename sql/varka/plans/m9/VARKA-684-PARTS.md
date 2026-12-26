@@ -288,6 +288,29 @@ the files, and
 
 proves them.
 
+*What it showed, 26 December 2026, on the laptop.* Both solvers prove all fifteen files, 21463
+checks in all, run nine at a time:
+
+| kernel | Z3 at 128, 256, 512 bits, seconds | cvc5, seconds |
+| :--- | ---: | ---: |
+| `a + b`, `bigint` | 11, 29, 95 | 19, 42, 123 |
+| `a + b`, `int` | 25, 40, 132 | 41, 107, 336 |
+| `if(a > b, a, b)`, `bigint` | 6, 10, 23 | 12, 38, 75 |
+| `if(a > b, a, b)`, `int` | 8, 26, 67 | 37, 97, 254 |
+| `date_add(d, 7)` | 4, 7, 21 | 2, 6, 27 |
+
+No exception of 3.6 was needed, and no kernel has a wrong answer. Z3 left some claims about all of 8
+or 16 lanes undecided at 30 seconds, so a load's bounds, a row's null bit and its value are now a
+claim a lane. The slowest file takes cvc5 336 of its 600 seconds, which 4c has to watch on a slower
+runner.
+
+Faults were tried by hand at 128 bits on `a + b` and `if` over `bigint` and on `date_add`: one
+instruction or constant changed at a time, 498 changes under Z3. The walk stopped at 61 and the
+solver refused 352. The 85 it accepted were read one by one, and none changes an answer: a constant
+or a flag no path reads, a flag of 2 for 1, another nonzero status, `if`'s unread word of false rows,
+a range check that starts one day inside the range, a shortcut taken less often. The group store that
+overwrites its byte is refused by "keeps the other groups' validity", at 2 and at 4 lanes.
+
 ### 4.3 Part 4c: the planted faults and the nightly job
 
 Branch `varka-684f`; title `[VARKA-684] Run the bytecode proofs nightly and plant faults in them`.
