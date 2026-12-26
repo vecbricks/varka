@@ -49,37 +49,40 @@ import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.DecimalWords;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.And;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CondConst;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Not;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.NullSafeEqual;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Or;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.InterleaveDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.PairMul;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.ScaleDown;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WideMul;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.And;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondConst;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NullSafeEqual;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Or;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.PairMul;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleDown;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleRound;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Truth;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WideMul;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
 import org.apache.spark.sql.types.DataType;
@@ -296,10 +299,10 @@ final class VarkaDecimalCompiler {
           () -> coalesce(c, type, inputs, literals, sink), c, sink);
       case Greatest g -> VarkaNodeCompiler.inFamily(VarkaFamily.INT_ARITHMETIC,
           () -> pick(g, CollectionConverters.asJava(g.children()), type, inputs, literals, sink,
-              VarkaVectorIR.Greatest::new), g, sink);
+              VarkaChoiceNodes.Greatest::new), g, sink);
       case Least l -> VarkaNodeCompiler.inFamily(VarkaFamily.INT_ARITHMETIC,
           () -> pick(l, CollectionConverters.asJava(l.children()), type, inputs, literals, sink,
-              VarkaVectorIR.Least::new), l, sink);
+              VarkaChoiceNodes.Least::new), l, sink);
       // try_add, try_subtract and try_multiply over two numerics are Add, Subtract and Multiply
       // in TRY mode, which an analysed tree carries as their replacement.
       case RuntimeReplaceable r -> value(r.replacement(), inputs, literals, sink);
@@ -1382,11 +1385,11 @@ final class VarkaDecimalCompiler {
       Pair b = v.get();
       // acc and accValid are set together on the first operand, so accValid is set here.
       Cond seen = Objects.requireNonNull(accValid);
-      Cond keepAcc = new VarkaVectorIR.Or(new VarkaVectorIR.Not(ok.get()),
-          new VarkaVectorIR.And(seen, DecimalWords.compare(keep, acc.lo(), acc.hi(), b.lo(),
+      Cond keepAcc = new VarkaCondNodes.Or(new VarkaCondNodes.Not(ok.get()),
+          new VarkaCondNodes.And(seen, DecimalWords.compare(keep, acc.lo(), acc.hi(), b.lo(),
               b.hi())));
       acc = chosen(keepAcc, acc, b, type);
-      accValid = new VarkaVectorIR.Or(seen, ok.get());
+      accValid = new VarkaCondNodes.Or(seen, ok.get());
     }
     if (acc == null) {
       return sink.decline("a pick with no operand", whole);
@@ -2327,7 +2330,7 @@ final class VarkaDecimalCompiler {
           .orElse("a decimal column the registry does not read as two long words"), br);
     }
     int ordinal = inputs.intern(br.ordinal());
-    var pair = new VarkaVectorIR.DecimalPair(ordinal, type.precision());
+    var pair = new VarkaLeafNodes.DecimalPair(ordinal, type.precision());
     return Optional.of(new Pair(pair.low(), pair.high(), type));
   }
 
@@ -2346,7 +2349,7 @@ final class VarkaDecimalCompiler {
     if (value == null) {
       // The null of the long lane in each word, as nullValue() is one long's: the branch a CASE
       // without an ELSE lacks and nullif's NULL. valid() answers false for it.
-      var none = new VarkaVectorIR.NullValue(LaneType.LONG);
+      var none = new VarkaLeafNodes.NullValue(LaneType.LONG);
       return Optional.of(new Pair(none, none, type));
     }
     if (!(value instanceof Decimal d)) {
@@ -2586,7 +2589,7 @@ final class VarkaDecimalCompiler {
    * over its leaves: a column's validity word, through every null-intolerant form over it (a
    * rescale, a negation, {@code abs}); always for a constant but the null one, never for that
    * ({@link #nullValue}); the choice's condition picking its branches' validity for {@code If}
-   * and {@code CASE}, whose unknown condition takes the ELSE as {@link VarkaVectorIR.CondIf}
+   * and {@code CASE}, whose unknown condition takes the ELSE as {@link VarkaCondNodes.CondIf}
    * does, a missing ELSE being the null; and any child's for {@code coalesce}, {@code greatest}
    * and {@code least}, which are null only where every child is. A capped sum with its scale kept
    * ({@link #cappedKeepingScale}) declines: its own overflow nulls or fails rows its leaves do
@@ -2608,10 +2611,10 @@ final class VarkaDecimalCompiler {
     }
     return switch (e) {
       // A wide column's validity is its low word's, the test visiting the leaf for the check.
-      case BoundReference br when isWide(br) -> Optional.of(new VarkaVectorIR.IsNotNull(
-          new VarkaVectorIR.DecimalPair(inputs.intern(br.ordinal()),
+      case BoundReference br when isWide(br) -> Optional.of(new VarkaCondNodes.IsNotNull(
+          new VarkaLeafNodes.DecimalPair(inputs.intern(br.ordinal()),
               ((DecimalType) br.dataType()).precision()).low()));
-      case BoundReference br -> Optional.of(new VarkaVectorIR.IsNotNull(leaf(br, inputs)));
+      case BoundReference br -> Optional.of(new VarkaCondNodes.IsNotNull(leaf(br, inputs)));
       // A cast with no guard - a widening rescale, or one the types prove cannot overflow - is
       // valid where its operand is. One with a guard is left to the row engine: under LEGACY and
       // TRY the guard nulls lanes this validity would not see, and under ANSI the guard's
@@ -2638,7 +2641,7 @@ final class VarkaDecimalCompiler {
       case If i -> condition(i.predicate(), i, inputs, literals, sink).flatMap(k ->
           valid(i.trueValue(), inputs, literals, sink).flatMap(t ->
               valid(i.falseValue(), inputs, literals, sink)
-                  .map(f -> (Cond) new VarkaVectorIR.CondIf(k, t, f))));
+                  .map(f -> (Cond) new VarkaCondNodes.CondIf(k, t, f))));
       case CaseWhen c -> {
         // Compiled in the order value() compiles the choice, branch by branch and the ELSE last,
         // so that the leaves take their slots in one order, and folded from the right.
@@ -2665,7 +2668,7 @@ final class VarkaDecimalCompiler {
         }
         Cond folded = otherwise.get();
         for (int b = conds.size() - 1; b >= 0; b--) {
-          folded = new VarkaVectorIR.CondIf(conds.get(b), branchesValid.get(b), folded);
+          folded = new VarkaCondNodes.CondIf(conds.get(b), branchesValid.get(b), folded);
         }
         yield Optional.of(folded);
       }
@@ -3183,7 +3186,7 @@ final class VarkaDecimalCompiler {
    * within every precision, so the record's invariant holds; {@link #valid} answers false for it.
    */
   private static Scaled nullValue(DecimalType type) {
-    return new Scaled(new VarkaVectorIR.NullValue(LaneType.LONG), type);
+    return new Scaled(new VarkaLeafNodes.NullValue(LaneType.LONG), type);
   }
 
   /**

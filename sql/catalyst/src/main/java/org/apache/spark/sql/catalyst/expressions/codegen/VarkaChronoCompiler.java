@@ -35,6 +35,18 @@ import org.apache.spark.sql.catalyst.expressions.DateAddYMInterval;
 import org.apache.spark.sql.catalyst.expressions.DateDiff;
 import org.apache.spark.sql.catalyst.expressions.DateFromUnixDate;
 import org.apache.spark.sql.catalyst.expressions.DateSub;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes;
 import org.apache.spark.sql.catalyst.expressions.DateVarkaSupport$;
 import org.apache.spark.sql.catalyst.expressions.DayOfMonth;
 import org.apache.spark.sql.catalyst.expressions.DayOfWeek;
@@ -59,25 +71,25 @@ import org.apache.spark.sql.catalyst.expressions.WeekDay;
 import org.apache.spark.sql.catalyst.expressions.WeekOfYear;
 import org.apache.spark.sql.catalyst.expressions.Year;
 import org.apache.spark.sql.catalyst.expressions.YearOfWeek;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.AddDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DayOfWeekIso;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.GuardedDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.SubDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.ThursdayOf;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandPosition;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddDays;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfWeekIso;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedDay;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.SubDays;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ThursdayOf;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncLevel;
 import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
@@ -162,10 +174,10 @@ final class VarkaChronoCompiler {
         if (start.isEmpty()) {
           return start;
         }
-        var diff = new VarkaVectorIR.DateDiff(end.get(), start.get());
+        var diff = new VarkaDateNodes.DateDiff(end.get(), start.get());
         VarkaVectorIR checked = VarkaNodeCompiler.boundedByIntMax(diff, literals, sink)
             ? diff
-            : new VarkaVectorIR.IntArith(IntOp.SUB, Overflow.FAIL, end.get(), start.get());
+            : new VarkaIntNodes.IntArith(IntOp.SUB, Overflow.FAIL, end.get(), start.get());
         return Optional.of(checked);
       };
       // date - date is a day-time interval in microseconds, Spark's
@@ -182,8 +194,8 @@ final class VarkaChronoCompiler {
         return Optional.empty();
       };
       case DayOfWeek n ->
-          () -> over(n.child(), VarkaVectorIR.DayOfWeek::new, inputs, literals, sink);
-      case WeekDay n -> () -> over(n.child(), VarkaVectorIR.WeekDay::new, inputs, literals, sink);
+          () -> over(n.child(), VarkaDateNodes.DayOfWeek::new, inputs, literals, sink);
+      case WeekDay n -> () -> over(n.child(), VarkaDateNodes.WeekDay::new, inputs, literals, sink);
       case Add a when dayOfWeekIsoChild(a).isPresent() -> () -> over(
           dayOfWeekIsoChild(a).get(), DayOfWeekIso::new, inputs, literals, sink);
       // next_day: a foldable weekday is resolved at compile time and travels as a
@@ -199,7 +211,7 @@ final class VarkaChronoCompiler {
           return Optional.empty();
         }
         var d = nextDayOperand(n.startDate(), n, inputs, literals, sink);
-        return d.map(v -> new VarkaVectorIR.NextDay(
+        return d.map(v -> new VarkaDateNodes.NextDay(
             v, VarkaNodeCompiler.intSlot(k.getAsInt(), literals)));
       };
       // A weekday column: the kernel reads an int32 column the evaluator derives
@@ -212,26 +224,27 @@ final class VarkaChronoCompiler {
           && br.dataType() instanceof StringType -> () -> {
         var kind = n.failOnError() ? VarkaDerivedKind.WEEKDAY_ANSI : VarkaDerivedKind.WEEKDAY;
         var d = nextDayOperand(n.startDate(), n, inputs, literals, sink);
-        return d.map(v -> new VarkaVectorIR.NextDay(
+        return d.map(v -> new VarkaDateNodes.NextDay(
             v, VarkaNodeCompiler.derivedRef(br, kind, inputs)));
       };
       case NextDay n ->
           () -> sink.decline("next_day with a weekday that is neither a literal nor a column", n);
       // The calendar extractions. One civil-from-days decomposition per node, so two
-      // fields of the same date are computed twice - see VarkaVectorIR.Year for why. The child
+      // fields of the same date are computed twice - see VarkaChronoNodes.Year for why. The child
       // goes through `calendarInput`: the decomposition is exact only over
       // VarkaChrono's narrowed range, and the compiler is where a shift that can leave it is
       // known before anything runs.
       case Year n ->
-          () -> calendarOver(n.child(), n, VarkaVectorIR.Year::new, inputs, literals, sink);
+          () -> calendarOver(n.child(), n, VarkaChronoNodes.Year::new, inputs, literals, sink);
       case Month n ->
-          () -> calendarOver(n.child(), n, VarkaVectorIR.Month::new, inputs, literals, sink);
+          () -> calendarOver(n.child(), n, VarkaChronoNodes.Month::new, inputs, literals, sink);
       case DayOfMonth n ->
-          () -> calendarOver(n.child(), n, VarkaVectorIR.DayOfMonth::new, inputs, literals, sink);
+          () -> calendarOver(n.child(), n, VarkaChronoNodes.DayOfMonth::new, inputs, literals,
+              sink);
       case Quarter n ->
-          () -> calendarOver(n.child(), n, VarkaVectorIR.Quarter::new, inputs, literals, sink);
+          () -> calendarOver(n.child(), n, VarkaChronoNodes.Quarter::new, inputs, literals, sink);
       case DayOfYear n ->
-          () -> calendarOver(n.child(), n, VarkaVectorIR.DayOfYear::new, inputs, literals, sink);
+          () -> calendarOver(n.child(), n, VarkaChronoNodes.DayOfYear::new, inputs, literals, sink);
       // make_date(y, m, d): three int operands, each a column or a literal, and the
       // evaluation mode captured on the expression - two modes are two shapes.
       case MakeDate n -> () -> {
@@ -248,21 +261,22 @@ final class VarkaChronoCompiler {
         var dd = VarkaNodeCompiler.compileIntOperand(
             n.day(), "make_date's day", inputs, literals, sink);
         return dd.map(v ->
-            new VarkaVectorIR.MakeDate(yy.get(), mm.get(), v, n.failOnError()));
+            new VarkaChronoNodes.MakeDate(yy.get(), mm.get(), v, n.failOnError()));
       };
       case LastDay n ->
-          () -> calendarOver(n.startDate(), n, VarkaVectorIR.LastDay::new, inputs, literals, sink);
+          () -> calendarOver(n.startDate(), n, VarkaChronoNodes.LastDay::new, inputs, literals,
+              sink);
       // weekofyear, extract(WEEK) and date_part: the ISO week by the Thursday rule - the
       // week tail over the Thursday of the day's week, two nodes so the prefix runs over the
       // shifted day and so extract(YEAROFWEEK) is Year over the same ThursdayOf. The
       // calendar node's child is the shift, so the range analysis admits the shift, not the day.
       case WeekOfYear n -> () -> thursdayOver(
-          n.child(), n, VarkaVectorIR.WeekOfYear::new, inputs, literals, sink);
+          n.child(), n, VarkaChronoNodes.WeekOfYear::new, inputs, literals, sink);
       // extract(YEAROFWEEK) / date_part('YEAROFWEEK'): the ISO week-based year is the
       // calendar year of the same Thursday, so Year over the same shift - one prefix for both
       // fields under CSE, and nothing in the emitter.
       case YearOfWeek n -> () -> thursdayOver(
-          n.child(), n, VarkaVectorIR.Year::new, inputs, literals, sink);
+          n.child(), n, VarkaChronoNodes.Year::new, inputs, literals, sink);
       // trunc(date, fmt): the format resolves at compile time, like next_day's weekday, because the
       // level chooses which code is emitted. YEAR, MONTH and QUARTER are one node with the level as
       // a shape-bearing field; WEEK is Spark's own definition, next_day(d - 7, 'MONDAY'),
@@ -281,7 +295,7 @@ final class VarkaChronoCompiler {
       case TruncDate n when n.format() instanceof BoundReference br
           && br.dataType() instanceof StringType -> () -> {
         var date = calendarInput(n.date(), n, inputs, literals, sink);
-        return date.map(v -> new VarkaVectorIR.TruncDateDynamic(
+        return date.map(v -> new VarkaChronoNodes.TruncDateDynamic(
             v, VarkaNodeCompiler.derivedRef(br, VarkaDerivedKind.TRUNC_LEVEL, inputs)));
       };
       case TruncDate n -> () -> sink.decline("trunc with a non-foldable format", n);
@@ -362,7 +376,7 @@ final class VarkaChronoCompiler {
       return node;
     }
     Optional<VarkaVectorIR> count = compileMonths(months, inputs, literals, sink);
-    return count.map(v -> new VarkaVectorIR.AddMonths(node.get(), v));
+    return count.map(v -> new VarkaChronoNodes.AddMonths(node.get(), v));
   }
 
   /**
@@ -384,13 +398,13 @@ final class VarkaChronoCompiler {
     if (t.laneType() != LaneType.LONG) {
       return sink.decline("a timestamp_ntz operand that is not on the long lane", whole);
     }
-    VarkaVectorIR date = VarkaNodeCompiler.ntzDay(new VarkaVectorIR.NarrowLane(
+    VarkaVectorIR date = VarkaNodeCompiler.ntzDay(new VarkaConversionNodes.NarrowLane(
         VarkaNodeCompiler.floorDivLong(t, DateTimeConstants.MICROS_PER_DAY, sink)));
     return admitCalendar(date, whole, literals, sink).map(day -> {
-      var moved = new VarkaVectorIR.AddMonths(day, months);
-      var days = new VarkaVectorIR.WidenLane(
-          new VarkaVectorIR.IntArith(IntOp.SUB, Overflow.WRAP, moved, day));
-      return new VarkaVectorIR.IntArith(IntOp.ADD, Overflow.WRAP, t, new VarkaVectorIR.IntArith(
+      var moved = new VarkaChronoNodes.AddMonths(day, months);
+      var days = new VarkaConversionNodes.WidenLane(
+          new VarkaIntNodes.IntArith(IntOp.SUB, Overflow.WRAP, moved, day));
+      return new VarkaIntNodes.IntArith(IntOp.ADD, Overflow.WRAP, t, new VarkaIntNodes.IntArith(
           IntOp.MUL, Overflow.WRAP, days, sink.longSlot(DateTimeConstants.MICROS_PER_DAY)));
     });
   }
@@ -432,16 +446,18 @@ final class VarkaChronoCompiler {
           : VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
       count = quantity.map(i -> k == 1
           ? i
-          : new VarkaVectorIR.IntArith(IntOp.MUL, Overflow.WRAP,
-              new VarkaVectorIR.GuardedRange(i, lo, hi), VarkaNodeCompiler.intSlot(k, literals)));
+          : new VarkaIntNodes.IntArith(IntOp.MUL, Overflow.WRAP,
+              new VarkaConversionNodes.GuardedRange(i, lo, hi), VarkaNodeCompiler.intSlot(k,
+                  literals)));
     } else {
       count = VarkaNodeCompiler.compileNode(q, inputs, literals, sink).flatMap(v ->
           v.laneType() == LaneType.LONG ? Optional.of(v)
               : sink.decline("a timestampadd quantity that is not on the long lane", q))
           .map(v -> {
             VarkaVectorIR narrowed =
-                new VarkaVectorIR.NarrowLane(new VarkaVectorIR.GuardedRange(v, lo, hi));
-            return k == 1 ? narrowed : new VarkaVectorIR.IntArith(IntOp.MUL, Overflow.WRAP,
+                new VarkaConversionNodes.NarrowLane(new VarkaConversionNodes.GuardedRange(v, lo,
+                    hi));
+            return k == 1 ? narrowed : new VarkaIntNodes.IntArith(IntOp.MUL, Overflow.WRAP,
                 narrowed, VarkaNodeCompiler.intSlot(k, literals));
           });
     }
@@ -475,11 +491,12 @@ final class VarkaChronoCompiler {
     if (start.isEmpty()) {
       return start;
     }
-    var days = new VarkaVectorIR.IntArith(IntOp.SUB, Overflow.WRAP,
-        new VarkaVectorIR.WidenLane(end.get()), new VarkaVectorIR.WidenLane(start.get()));
+    var days = new VarkaIntNodes.IntArith(IntOp.SUB, Overflow.WRAP,
+        new VarkaConversionNodes.WidenLane(end.get()), new VarkaConversionNodes.WidenLane(
+            start.get()));
     long maxDays = Long.MAX_VALUE / DateTimeConstants.MICROS_PER_DAY;
-    var guarded = new VarkaVectorIR.GuardedRange(days, -maxDays, maxDays);
-    return Optional.of(new VarkaVectorIR.IntArith(IntOp.MUL, Overflow.WRAP, guarded,
+    var guarded = new VarkaConversionNodes.GuardedRange(days, -maxDays, maxDays);
+    return Optional.of(new VarkaIntNodes.IntArith(IntOp.MUL, Overflow.WRAP, guarded,
         sink.longSlot(DateTimeConstants.MICROS_PER_DAY)));
   }
 
@@ -558,7 +575,7 @@ final class VarkaChronoCompiler {
         return plain;
       }
     }
-    return new VarkaVectorIR.IntArith(op, Overflow.FAIL, days, offset);
+    return new VarkaIntNodes.IntArith(op, Overflow.FAIL, days, offset);
   }
 
   /**
@@ -648,7 +665,7 @@ final class VarkaChronoCompiler {
       // kernel reads it widened to the int lane, a sign extension that is exact in every mode.
       Optional<LaneType> narrow = VarkaTypes.lane(br.dataType()).filter(LaneType::isNarrow);
       if (narrow.isPresent()) {
-        return Optional.of(new VarkaVectorIR.WidenLane(
+        return Optional.of(new VarkaConversionNodes.WidenLane(
             VarkaNodeCompiler.columnRef(br, inputs, narrow.get()), LaneType.INT));
       }
       return sink.decline("non-integer day offset column of type " + br.dataType().simpleString(),
@@ -710,7 +727,7 @@ final class VarkaChronoCompiler {
   }
 
   /** The bounded int column a {@code CAST(i AS INTERVAL DAY)} offset reads. */
-  private static VarkaVectorIR.ColumnRef dayIntervalColumn(
+  private static VarkaLeafNodes.ColumnRef dayIntervalColumn(
       BoundReference br, VarkaSlotTable inputs, DeclineSink sink) {
     sink.bound(br.ordinal(), -VarkaChrono.INTERVAL_DAY_LIMIT_DAYS,
         VarkaChrono.INTERVAL_DAY_LIMIT_DAYS);
@@ -971,22 +988,22 @@ final class VarkaChronoCompiler {
         yield new Rebuilt(new SubDays(d.node(), n.offset()), shiftIsRuntime(n.offset()),
             d.runtime());
       }
-      case VarkaVectorIR.AddMonths n -> {
+      case VarkaChronoNodes.AddMonths n -> {
         Rearmed d = rearm(n.days(), literals);
-        yield new Rebuilt(new VarkaVectorIR.AddMonths(d.node(), n.months()),
+        yield new Rebuilt(new VarkaChronoNodes.AddMonths(d.node(), n.months()),
             shiftIsRuntime(n.months()), d.runtime());
       }
-      case VarkaVectorIR.LastDay n -> {
+      case VarkaChronoNodes.LastDay n -> {
         Rearmed d = rearm(n.days(), literals);
-        yield new Rebuilt(new VarkaVectorIR.LastDay(d.node()), false, d.runtime());
+        yield new Rebuilt(new VarkaChronoNodes.LastDay(d.node()), false, d.runtime());
       }
-      case VarkaVectorIR.TruncDate n -> {
+      case VarkaChronoNodes.TruncDate n -> {
         Rearmed d = rearm(n.days(), literals);
-        yield new Rebuilt(new VarkaVectorIR.TruncDate(d.node(), n.level()), false, d.runtime());
+        yield new Rebuilt(new VarkaChronoNodes.TruncDate(d.node(), n.level()), false, d.runtime());
       }
-      case VarkaVectorIR.NextDay n -> {
+      case VarkaDateNodes.NextDay n -> {
         Rearmed d = rearm(n.days(), literals);
-        yield new Rebuilt(new VarkaVectorIR.NextDay(d.node(), n.offset()), false, d.runtime());
+        yield new Rebuilt(new VarkaDateNodes.NextDay(d.node(), n.offset()), false, d.runtime());
       }
       case ThursdayOf n -> {
         Rearmed d = rearm(n.days(), literals);
@@ -994,16 +1011,16 @@ final class VarkaChronoCompiler {
       }
       // The hull nodes: both operands are day-typed, so both are re-armed and either's runtime
       // contribution counts for the pair.
-      case VarkaVectorIR.Greatest n -> {
+      case VarkaChoiceNodes.Greatest n -> {
         Rearmed a = rearm(n.left(), literals);
         Rearmed b = rearm(n.right(), literals);
-        yield new Rebuilt(new VarkaVectorIR.Greatest(a.node(), b.node()), false,
+        yield new Rebuilt(new VarkaChoiceNodes.Greatest(a.node(), b.node()), false,
             a.runtime() || b.runtime());
       }
-      case VarkaVectorIR.Least n -> {
+      case VarkaChoiceNodes.Least n -> {
         Rearmed a = rearm(n.left(), literals);
         Rearmed b = rearm(n.right(), literals);
-        yield new Rebuilt(new VarkaVectorIR.Least(a.node(), b.node()), false,
+        yield new Rebuilt(new VarkaChoiceNodes.Least(a.node(), b.node()), false,
             a.runtime() || b.runtime());
       }
       case IfElse n -> {
@@ -1016,32 +1033,37 @@ final class VarkaChronoCompiler {
       // own interval is whatever `dayRange` already says. Listed, not defaulted, so that a new
       // IR node is a compile error here until it is classified as one that carries a day
       // interval (above) or one that does not.
-      case VarkaVectorIR.ColumnRef _, VarkaVectorIR.DecimalColumn _,
-          VarkaVectorIR.DecimalWord _, VarkaVectorIR.DecimalPair _, LiteralSlot _, GuardedDay _,
-          VarkaVectorIR.GuardedRange _,
-          VarkaVectorIR.WidenLane _, VarkaVectorIR.NarrowLane _, VarkaVectorIR.ConvertLane _,
-          VarkaVectorIR.ReinterpretLane _,
-          VarkaVectorIR.WidenDecimal _, VarkaVectorIR.InterleaveDecimal _,
-          VarkaVectorIR.DateDiff _,
-          VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _, DayOfWeekIso _, VarkaVectorIR.Year _,
-          VarkaVectorIR.Month _, VarkaVectorIR.DayOfMonth _, VarkaVectorIR.Quarter _,
-          VarkaVectorIR.DayOfYear _, VarkaVectorIR.TruncDateDynamic _, VarkaVectorIR.WeekOfYear _,
-          VarkaVectorIR.MakeDate _, VarkaVectorIR.Compare _, VarkaVectorIR.NullSafeEqual _,
-          VarkaVectorIR.BoolColumn _, VarkaVectorIR.CondConst _, VarkaVectorIR.BoolCompare _,
-          VarkaVectorIR.CondIf _, VarkaVectorIR.BoolNullSafeEq _, VarkaVectorIR.And _,
-          VarkaVectorIR.Or _, VarkaVectorIR.Not _, VarkaVectorIR.IsNotNull _,
-          VarkaVectorIR.IsNull _,
-          VarkaVectorIR.CrossLane _, VarkaVectorIR.NullValue _,
-          VarkaVectorIR.InRanges _, VarkaVectorIR.IntArith _, IntNeg _, VarkaVectorIR.ConstDivide _,
-          VarkaVectorIR.BoundedDivide _, VarkaVectorIR.BitOp _, VarkaVectorIR.BitCount _,
-          VarkaVectorIR.MathUnary _, VarkaVectorIR.Fma _, VarkaVectorIR.FloatRemainder _,
-          VarkaVectorIR.TableLookup _,
-          VarkaVectorIR.MathBinary _,
-          VarkaVectorIR.MathFinish _,
-          VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
-          VarkaVectorIR.CondValue _, VarkaVectorIR.BoolOutput _, VarkaVectorIR.CanonicalFloat _,
-          VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _, VarkaVectorIR.WideMul _,
-          VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _, VarkaVectorIR.WordConst _ ->
+      case VarkaLeafNodes.ColumnRef _, VarkaLeafNodes.DecimalColumn _,
+          VarkaLeafNodes.DecimalWord _, VarkaLeafNodes.DecimalPair _, LiteralSlot _, GuardedDay _,
+          VarkaConversionNodes.GuardedRange _,
+          VarkaConversionNodes.WidenLane _, VarkaConversionNodes.NarrowLane _,
+              VarkaConversionNodes.ConvertLane _,
+          VarkaConversionNodes.ReinterpretLane _,
+          VarkaDecimalNodes.WidenDecimal _, VarkaDecimalNodes.InterleaveDecimal _,
+          VarkaDateNodes.DateDiff _,
+          VarkaDateNodes.DayOfWeek _, VarkaDateNodes.WeekDay _, DayOfWeekIso _,
+              VarkaChronoNodes.Year _,
+          VarkaChronoNodes.Month _, VarkaChronoNodes.DayOfMonth _, VarkaChronoNodes.Quarter _,
+          VarkaChronoNodes.DayOfYear _, VarkaChronoNodes.TruncDateDynamic _,
+              VarkaChronoNodes.WeekOfYear _,
+          VarkaChronoNodes.MakeDate _, VarkaCondNodes.Compare _, VarkaCondNodes.NullSafeEqual _,
+          VarkaCondNodes.BoolColumn _, VarkaCondNodes.CondConst _, VarkaCondNodes.BoolCompare _,
+          VarkaCondNodes.CondIf _, VarkaCondNodes.BoolNullSafeEq _, VarkaCondNodes.And _,
+          VarkaCondNodes.Or _, VarkaCondNodes.Not _, VarkaCondNodes.IsNotNull _,
+          VarkaCondNodes.IsNull _,
+          VarkaCondNodes.CrossLane _, VarkaLeafNodes.NullValue _,
+          VarkaCondNodes.InRanges _, VarkaIntNodes.IntArith _, IntNeg _,
+              VarkaDivisionNodes.ConstDivide _,
+          VarkaDivisionNodes.BoundedDivide _, VarkaIntNodes.BitOp _, VarkaIntNodes.BitCount _,
+          VarkaMathNodes.MathUnary _, VarkaMathNodes.Fma _, VarkaDivisionNodes.FloatRemainder _,
+          VarkaMathNodes.TableLookup _,
+          VarkaMathNodes.MathBinary _,
+          VarkaMathNodes.MathFinish _,
+          VarkaRoundingNodes.RoundToIntegral _, VarkaRoundingNodes.RoundToScale _,
+          VarkaChoiceNodes.CondValue _, VarkaChoiceNodes.BoolOutput _,
+              VarkaRoundingNodes.CanonicalFloat _,
+          VarkaHashNodes.CanonicalBits _, VarkaHashNodes.HashStep _, VarkaDecimalNodes.WideMul _,
+          VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _, VarkaLeafNodes.WordConst _ ->
           new Rebuilt(node, false, false);
     };
     VarkaValueRange.Range range =
@@ -1224,7 +1246,7 @@ final class VarkaChronoCompiler {
     return switch (target.get()) {
       case ToLevel l -> {
         Optional<VarkaVectorIR> date = calendarInput(n.date(), n, inputs, literals, sink);
-        yield date.map(v -> new VarkaVectorIR.TruncDate(v, l.level()));
+        yield date.map(v -> new VarkaChronoNodes.TruncDate(v, l.level()));
       }
       case ToWeek w -> {
         Optional<VarkaVectorIR> date = nextDayOperand(n.date(), n, inputs, literals, sink);
@@ -1237,7 +1259,7 @@ final class VarkaChronoCompiler {
         LiteralSlot monday = VarkaNodeCompiler.intSlot(
             DateTimeUtils.getDayOfWeekFromString(UTF8String.fromString("MONDAY")) - 1, literals);
         yield Optional.of(
-            new VarkaVectorIR.NextDay(new SubDays(date.get(), week), monday));
+            new VarkaDateNodes.NextDay(new SubDays(date.get(), week), monday));
       }
     };
   }
