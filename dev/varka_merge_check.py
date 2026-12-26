@@ -80,8 +80,7 @@ Pull = collections.namedtuple("Pull", "number head fork ref body created_at")
 # `state`: green, red (failed jobs), broken, running or none.
 Build = collections.namedtuple("Build", "state failed said", defaults=((), ""))
 Record = collections.namedtuple("Record", "head scope matrix configs")
-# `state`: running, green, red or none (no evidence, and `why`); `started_at` is of the latest
-# attempt.
+# `state`: running, green, red or none (no evidence, see `why`); `started_at`: the latest attempt.
 Run = collections.namedtuple("Run", "url started_at state record why", defaults=(None, ""))
 Grant = collections.namedtuple("Grant", "id row granted expires pr words")
 Verdict = collections.namedtuple("Verdict", "code line head need", defaults=("", ""))
@@ -272,13 +271,12 @@ def record_of(api, repo, job):
 
 def timed_out(api, repo, job):
     """Whether a cancelled job hit its time limit, which only its annotation tells from a cancel
-    by hand. A job that ran less than any limit is not asked."""
-    if job["conclusion"] != "cancelled" or not (job["started_at"] and job["completed_at"]):
+    by hand. Not asked: a job with no runner, whose times span its wait, or one under any limit."""
+    if job["conclusion"] != "cancelled" or not job["runner_id"]:
         return False
     begun, ended = (datetime.datetime.fromisoformat(job[k]) for k in ("started_at", "completed_at"))
-    if ended - begun < datetime.timedelta(minutes=SHORTEST_LIMIT):
-        return False
-    return any(TIMED_OUT in n["message"] for n in annotations(api, repo, job))
+    long = ended - begun >= datetime.timedelta(minutes=SHORTEST_LIMIT)
+    return long and any(TIMED_OUT in n["message"] for n in annotations(api, repo, job))
 
 
 def red_job(api, repo, jobs):
@@ -707,7 +705,7 @@ class FakeGitHub:
         url = f"https://api.github.com/repos/x/y/check-runs/{ident}"
         said = {"id": ident, "name": name, "conclusion": conclusion, "run_attempt": attempt}
         ended = f"2026-12-21T{minutes // 60:02d}:{minutes % 60:02d}:00Z"
-        times = {"started_at": "2026-12-21T00:00:00Z", "completed_at": ended}
+        times = {"started_at": "2026-12-21T00:00:00Z", "completed_at": ended, "runner_id": 1}
         return {**said, **times, "check_run_url": url}
 
     def get(self, path):
@@ -845,19 +843,22 @@ class Tests(unittest.TestCase):
                 self.expect(hub, code, said)
 
     def test_a_cancelled_job_at_its_limit_is_red(self):
-        for code, ran, message in (
-            (REFUSE, 90, f"The job has {TIMED_OUT} of 1h30m0s"),
-            (PASS, 90, "The operation was canceled."),
-            (PASS, 2, f"The job has {TIMED_OUT} of 1h30m0s"),
+        cut = f"The job has {TIMED_OUT} of 1h30m0s"
+        for code, ran, runner, message in (
+            (REFUSE, 90, 1, cut),
+            (PASS, 90, 1, "The operation was canceled."),
+            (PASS, 2, 1, cut),
+            (PASS, 90, 0, cut),  # queued until the cancel
         ):
             bins = [(BIN, "cancelled", 1, ran)]
             hub = self.hub().run().run("cancelled", jobs=bins, run_started_at=DAY2)
             job = hub.jobs[1001][1]
+            job["runner_id"] = runner
             hub.notes[job["id"]] = [{"title": "", "message": message}]
             self.expect(hub, code, "red" if code == REFUSE else "green")
-            # A job that ran less than any limit costs no request.
+            # A job that ran less than any limit, or not at all, costs no request.
             asked = any(f"check-runs/{job['id']}/" in p for p in hub.asked)
-            self.assertEqual(asked, ran >= SHORTEST_LIMIT)
+            self.assertEqual(asked, ran >= SHORTEST_LIMIT and runner > 0)
 
     def test_a_rerun_is_judged_by_its_latest_attempt(self):
         hub = self.hub().run()
