@@ -33,13 +33,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class VarkaRangeHolesSuite {
 
   /**
-   * The rules known to be unsound, each of which the search must find. A rule that is fixed comes
-   * out of this set in the change that fixes it. {@code ConstDivide} divides an interval past
-   * int32 although the lane has wrapped. {@code DroppedCheckOffZero} is the drop test reading
-   * an interval that holds only modulo 2^32 as a bound, which it can be led to only by operand
-   * intervals that exclude zero; the compiler builds none, so no query reaches it.
+   * The rules known to be unsound, by the names the report gives them, each of which the search
+   * must find. A change that leaves a fault unfixed adds it here, and the change that fixes it
+   * takes it out.
    */
-  private static final Set<String> KNOWN_UNSOUND = Set.of("ConstDivide", "DroppedCheckOffZero");
+  private static final Set<String> KNOWN_UNSOUND = Set.of();
 
   private static final int SIZE = Integer.getInteger("varka.rangeHoles.size", 4);
 

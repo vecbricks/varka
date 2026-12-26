@@ -19,7 +19,6 @@ package org.apache.spark.sql.catalyst.expressions.codegen;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.function.IntUnaryOperator;
 import java.util.function.Supplier;
 
@@ -1430,10 +1429,8 @@ final class VarkaNodeCompiler {
    */
   static boolean boundedByIntMax(VarkaVectorIR node, VarkaSlotTable literals, DeclineSink sink) {
     var columns = new ArrayList<Integer>();
-    OptionalLong m = VarkaRangeAnalysis.range(node, VarkaRangeAnalysis.Kind.INT,
-        VarkaRangeAnalysis.GuardPolicy.NONE, rangeLiterals(literals, sink), columns::add)
-        .magnitude();
-    boolean bounded = m.isPresent() && m.getAsLong() <= Integer.MAX_VALUE;
+    boolean bounded = VarkaRangeAnalysis.boundedByIntMax(
+        node, rangeLiterals(literals, sink), columns::add);
     if (bounded) {
       columns.forEach(sink::dayColumnBound);
     }
@@ -1450,29 +1447,17 @@ final class VarkaNodeCompiler {
 
   /**
    * Whether {@code candidate}, a checked operation's node built only to ask, cannot overflow its
-   * lane. That is what makes {@code year(d) * 100 + month(d)} fuse under ANSI, the shape {@code
-   * VARKA-63.md} 6 measures. On the int lane it is whether {@link
-   * VarkaRangeAnalysis#operationMagnitude}, which reads an operand that may have wrapped as any
-   * int, is at most {@code Int.MaxValue}. On the long lane it is whether the candidate's range is
-   * bounded at all: the lattice saturates an interval that would leave the {@code long} to unknown,
-   * so a bounded long range is one no lane wraps to reach ({@code VARKA-104.md} 3.2, risk 1). On a
-   * narrow lane the range is unknown, so a narrow node keeps its check.
+   * lane: {@link VarkaRangeAnalysis#cannotOverflow}. That is what makes
+   * {@code year(d) * 100 + month(d)} fuse under ANSI, the shape {@code VARKA-63.md} 6 measures.
+   * On the int lane an operand that may have wrapped is read as any int; on the long lane a
+   * bounded range is one no lane wraps to reach ({@code VARKA-104.md} 3.2, risk 1). On a narrow
+   * lane the range is unknown, so a narrow node keeps its check.
    */
   static boolean cannotOverflow(VarkaVectorIR candidate, VarkaSlotTable literals,
       DeclineSink sink) {
     var columns = new ArrayList<Integer>();
-    if (candidate.laneType() != LaneType.LONG) {
-      OptionalLong m = VarkaRangeAnalysis.operationMagnitude(
-          candidate, rangeLiterals(literals, sink), columns::add);
-      boolean bounded = m.isPresent() && m.getAsLong() <= Integer.MAX_VALUE;
-      if (bounded) {
-        columns.forEach(sink::dayColumnBound);
-      }
-      return bounded;
-    }
-    boolean bounded = VarkaRangeAnalysis.range(candidate, VarkaRangeAnalysis.Kind.INT,
-        VarkaRangeAnalysis.GuardPolicy.NONE, rangeLiterals(literals, sink), columns::add)
-        instanceof VarkaValueRange.Bounded;
+    boolean bounded = VarkaRangeAnalysis.cannotOverflow(
+        candidate, rangeLiterals(literals, sink), columns::add);
     if (bounded) {
       columns.forEach(sink::dayColumnBound);
     }
