@@ -2,8 +2,8 @@
 
 *Opened 26 December 2026, while milestone 9 runs. The owner set the theme the same day: `GROUP BY`,
 sums and averages over every type Varka has, with strings as keys and filters. The decisions in
-section 1 are fixed; this plan works inside them. No code of this milestone starts before milestone
-9 closes, unless the owner answers question 4 of section 7 otherwise.*
+section 1 are fixed; this plan works inside them. No row of this milestone starts before
+milestone 9 closes.*
 
 This is a task plan, not a scope catalogue. The catalogue, `m10/SCOPE.md`, still sits in this
 folder. It moves on to the next milestone, by `dev/varka_catalogue_move.sh`, in this plan's own pull
@@ -25,16 +25,23 @@ took 606 ms in Spark, 736 ms with the filter alone fused, and 60 ms once the cou
 1. **The theme** is whole aggregation queries: `GROUP BY`, sums and averages over every type Varka
    has, plus strings as grouping keys and in filters.
 2. **A hard limit on other types.** `STRING`, with `CHAR` and `VARCHAR`, gets grouping keys,
-   `count`, `=`, `<=>`, `IN` and `IS NULL`, and `min` and `max` last. `BINARY` comes in only if the
-   string design covers it cheaply. `count(x)` takes any type, since it reads validity alone. No
-   string functions, no `LIKE`, no casts, no collation but the default; `UUID` later; no `ARRAY`,
-   `STRUCT`, `MAP` or `VARIANT`.
+   `count`, `=`, `<=>`, `IN` and `IS NULL`. `min` and `max` of a string are out: the code showed
+   that they are another plan (2.7). `BINARY` comes in only if the string design covers it cheaply.
+   `count(x)` takes any type, since it reads validity alone. No string functions, no `LIKE`, no
+   casts, no collation but the default; `UUID` later; no `ARRAY`, `STRUCT`, `MAP` or `VARIANT`.
 3. **Window functions are out.**
 4. **A sum of `DOUBLE` keeps Spark's order**, so it is bit-exact. There is no fast-order mode.
 5. **No Parquet measurement first, and no Parquet reader** in this milestone.
 6. **Every published number says it is on cached data**, in its headline, with the time to load the
    cache shown apart. This was proposed to the owner and accepted with the scope; the words are not
    the owner's. The published times are Varka and Spark on the same Arrow cache.
+7. **The data comes from our own generators with a fixed seed**: `lineitem` by the rules of TPC-H's
+   specification, and trips whose distributions follow the published ones. A runner can make both
+   and nothing is downloaded. The post says "derived from TPC-H" and claims no TPC result.
+8. **No side tracks**: neither the two-kernel proof spike (`m10/SCOPE.md` item 90) nor the
+   measurement of what an e-graph would find in the corpus (item 85, step 1).
+9. **Nothing starts before milestone 9 closes**, rows 813 and 814 included. Row 815 is built by a
+   cheaper model, from a plan that a strong model writes.
 
 ### 1.1 Goals
 
@@ -79,7 +86,7 @@ took 606 ms in Spark, 736 ms with the filter alone fused, and 60 ms once the cou
 
 TPC-H's text is in the tree (`sql/core/src/test/resources/tpch/q1.sql`, `q6.sql`). Its schema there
 has `DECIMAL(10, 0)` measures (`TPCHBase.scala`), which make every price a whole number; the
-specification's `DECIMAL(15, 2)` is what this milestone runs. The data is question 2 of section 7.
+specification's `DECIMAL(15, 2)` is what this milestone runs. The data is decision 7.
 
 The taxi queries are **not** in the tree. The text below is an assumption, from the structure in
 `m10/SCOPE.md` section 1.5, and row 813 pins it with the schema: `cab_type STRING`,
@@ -321,8 +328,8 @@ A string column of the Arrow cache is offsets and bytes (`VarCharVector`). Two u
 - **A longer key** is hashed over its bytes and compared by length and bytes on a match (row 821).
 - **A filter** `x = 'lit'`, `<=>` or `IN` compares the length first and then the same words.
 - **`min` and `max` of a string are another plan.** Their buffer has no fixed width, so Spark plans
-  a sort and a sort aggregate, and Varka's rule would have to replace both. The owner put them last;
-  question 1 asks whether they stay, now that this is known.
+  a sort and a sort aggregate, and Varka's rule would have to replace both. So they are out
+  (decision 2), and such an aggregate stays Spark's.
 
 Only the default collation, where equality is equality of bytes. Any other declines.
 
@@ -355,19 +362,21 @@ The table is one file a row under `rows/`, named by the row's number;
 | wave | rows | builder |
 | :--- | :--- | :--- |
 | W0, what there is | 813 the baseline, 814 the census | cheaper model; the lead reads the results |
-| W1, the operator | 815 | strong model (question 4) |
-| W2, ungrouped | 816, then 817. **q6 whole** | 816 cheaper, but the overflow rule strong; 817 strong for its parts A and B |
-| W3, grouped | 818, after 817. **T2 whole**; then 819. **T3 and T4 whole**, with milestone 9's `year` | strong model |
-| W4, strings | 820. **T1 and q1 whole**; then 821 | strong model |
-| W5, breadth | 822, 823, and 351, 364, 366 | cheaper; 823 strong if it changes the row format |
-| W6, the close | 825 | strong model |
+| W1, the operator | 815 | cheaper model, from a strong model's plan |
+| W2, ungrouped | 816, then 817. **q6 whole** | cheaper model; a strong model plans the overflow rule, and parts A and B of 817 |
+| W3, grouped | 818, after 817. **T2 whole**; then 819. **T3 and T4 whole**, with milestone 9's `year` | as row 815 |
+| W4, strings | 820. **T1 and q1 whole**; then 821 | as row 815 |
+| W5, breadth | 822, 823, and 351, 364, 366 | cheaper model; a strong model plans 823 if it changes the row format |
+| W6, the close | 825 | a strong model drafts the post |
+
+A strong model builds a row only where the owner names that row.
 
 Row 824 runs through every wave from W1: each row brings its cases, and its fuzzer part starts as
 soon as row 816 merges.
 
 **The critical path** is 813, 815, 816, 817, 818, 819, 820, 825. Rows 351, 364 and 366 are beside
 it and wait for no row here; their built parts are on local branches (`m9/PLAN.md` 3.2) and can land
-whenever the merge queue has room.
+as soon as this milestone starts.
 
 **What it needs from milestone 9:** `year` over a `TIMESTAMP` (T3 and T4: row 668, behind 656, 657,
 659 and 682), the split of the IR's
@@ -389,7 +398,8 @@ nodes (row 807, since row 815 adds nodes), and the never-slower gate (row 680).
   with memory refused at each request in turn.
 - **String loads** may cost more than the lanes save on one-byte keys. Row 820 prices three forms of
   the load before it chooses (`m10/SCOPE.md` item 89 point 2).
-- **None of the data is in the tree**, TPC-H's or the taxi's. Row 813 waits for question 2.
+- **None of the data is in the tree**, TPC-H's or the taxi's. Row 813 writes both
+  generators first (decision 7).
 - **Milestone 9 closes late.** Then T3 and T4 wait, and the other four queries do not.
 
 ## 6. Tests
@@ -406,26 +416,7 @@ nodes (row 807, since row 815 adds nodes), and the never-slower gate (row 680).
 - **Proofs:** the bound of 2.4, and the two-word sum with its folding of long lanes, for the
   solvers that `sql/varka/proofs` already runs.
 
-## 7. Open questions for the owner
+## 7. Questions for the owner
 
-Each lists its options with the recommended one first.
-
-1. **`min` and `max` of a string.** They were agreed as last. The code shows they are another plan:
-   a sort and a sort aggregate to replace, and not one more function of the operator (2.7), and no
-   target has one. (a) Out of the milestone. (b) Last, if time allows. *Recommended: (a).*
-2. **The data of the six queries.** (a) Our own generators with a fixed seed: `lineitem` by the
-   rules of TPC-H's specification, and trips whose distributions follow the published ones. A
-   runner can make both and nothing is downloaded. (b) `dbgen` for `lineitem` and the published
-   trip files. `dbgen` is a third-party tool, so its source and licence come to the owner for
-   approval first. *Recommended: (a)*, and the post then says "derived from TPC-H" and claims no
-   TPC result.
-3. **The two side tracks** offered beside the theme: the two-kernel proof spike (`m10/SCOPE.md`
-   item 90) and the measurement of what an e-graph would find in the corpus (item 85, step 1).
-   (a) Neither in this milestone. (b) Both, as small rows for idle slots. *Recommended: (a).* The
-   proofs of section 6 are this milestone's, and neither track helps a target.
-4. **When does it start, and who builds row 815?** (a) Rows 813 and 814 as soon as milestone 9 has a
-   free slot, the rest after its close; and row 815 named for Opus, since the owner's rule allows it
-   for named rows only and every later row stands on this one. (b) Everything after the close, and
-   row 815 by a cheaper model from a plan the strong model writes. *Recommended: (a).* Rows 813 and
-   814 change no compiler code, and their numbers may change this plan. The other rows that section
-   4 marks strong are asked for one by one, as their plans are written.
+None is open. The four that the draft asked were answered on 26 December 2026: decision 2 for `min`
+and `max` of a string, and decisions 7 to 9.
