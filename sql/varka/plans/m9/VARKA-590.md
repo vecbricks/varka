@@ -228,4 +228,19 @@ evidence. The choices:
    they are, but the Build's own Varka suites then do not test the merge, which is the row's
    point.
 4. **Accept 7.2 as written** and say in the record's rules that a reused run tested the merge.
+   Row 802 already counts a green run of an older head across clean merges of master that change
+   nothing a matrix tests (`VARKA-802.md` 3.4), and a pull request lands merged with master, so
+   this costs nothing. Its weak point: the run can be green where the head alone is red, and a
+   suite master added or removed makes the head's suite list disagree with the classes.
+
+Option 1's price, on a fork only: a matrix of a branch behind master compiles for itself, about
+12 minutes, and runs without the reach record, about 136 bin-minutes (both figures from
+`dev/varka_matrix_reuse.py`'s header). 47 of the 60 heads of 2 were behind master.
+
+**Prediction 1 cannot run as 6.1 writes it.** A push Build runs the workflow and the action of
+the pushed commit, so a branch cut at `d1e1a2c48f0^1` has no merge step, and copying this row's
+files onto it makes them differ from master's on both sides of the merge. The same holds for any
+branch forked before the workflow step merges: it is tested merged only after it takes master
+once. Step 3's replay must instead be a branch cut from a commit that has the step, taken after
+master gains a later fix.
 
