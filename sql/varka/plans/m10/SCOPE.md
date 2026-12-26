@@ -5560,6 +5560,7 @@ bit-vectors did not decide the divisions, Theorem 5.1 failing for the textbook's
 bounds labelled sufficient or exact, and the refinements in Spark mode and standard mode
 (`m7/VARKA-240.md` to `VARKA-245.md`, `m7/VARKA-281.md`). **Done when** the owner chooses it and
 it is published, or the record says it is not wanted.
+*Taken over by item 173 on 26 December 2026.*
 
 ### Item 105. A code generator of our own for the kernels, through JVMCI
 
@@ -7150,3 +7151,25 @@ give the exact condition where it fails. The reading behind SPARK-63330 swept 42
 with a model of the casts, and is the check beside the proof. **Done when** each cast between
 `DATE`, `TIMESTAMP`, `TIMESTAMP_NTZ` and the integral types has a proved condition, and each place
 in Varka that relies on the order names it.
+
+### Item 173. A publication on proving the kernels: a post, a talk or a paper (26 December 2026)
+
+*Added by the owner's word of 26 December 2026.* Row 684's part 4 proves the bytecode of each
+emitted kernel against the meaning of its expression tree, down to the calls of the Vector API. A
+first search found no paper that does this for the generated code of a vectorized query engine, and
+none that verifies code written against that API. Two searches are not a survey, so the related work
+comes first: `READING_PROOF_SYSTEMS.md`, being written.
+
+1. **The claim and its evidence.** One sentence that says what is new, set against the nearest
+   papers, and the numbers behind it: kernels, widths and claims proved, solver times, planted
+   faults caught and missed, and the real bugs that the proofs found or would have found. What is
+   trusted and what is not covered is part of the claim.
+2. **The form, which the owner chooses** when the evidence is in: a blog post, a talk proposal, a
+   paper, or a post first and a paper from it. Each option comes with its venues, their dates and
+   page limits read from their own pages, and the work it needs.
+3. **The text.** The owner is the author. A venue's rules on text written with an AI are read
+   before the draft, and followed. Anyone can rerun the evidence from the repository.
+
+It takes over item 104, a post on the proofs of milestone 7, whose material becomes its background.
+**Done when** the chosen text is submitted or published by the owner, or the survey shows that the
+work is not new enough for a paper and the owner has decided whether a post is still wanted.
