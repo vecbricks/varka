@@ -354,7 +354,7 @@ final class VarkaProofFiles {
     }
     var out = new StringBuilder(LICENSE);
     out.append("""
-        ; The long lane's constant division (VarkaVectorIR.ConstDivide) is exact under its
+        ; The long lane's constant division (VarkaDivisionNodes.ConstDivide) is exact under its
         ; dividend bound, ConstDivide.EXACT_DIVIDEND_BOUND = 2^52, in both of the forms
         ; VarkaDivisionLowering.emitConstDivide emits (VARKA-241). Per lane:
         ;

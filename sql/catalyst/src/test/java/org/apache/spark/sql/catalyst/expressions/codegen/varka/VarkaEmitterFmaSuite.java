@@ -54,7 +54,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
  * <p>No Spark expression is an FMA, so the reference is the only oracle. A non-NaN answer is
  * held bit for bit, a zero's sign included: the fused operation is IEEE's on every host, rounded
  * once. A NaN answer is held by NaN-ness, through {@link VarkaSameAnswer}'s row level, whose
- * rule opens every NaN of the node ({@code VarkaVectorIR.Fma}).
+ * rule opens every NaN of the node ({@code VarkaMathNodes.Fma}).
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaEmitterFmaSuite {

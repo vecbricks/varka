@@ -730,7 +730,7 @@ public final class VarkaReference {
             Double.longBitsToDouble(l.getAsLong()), Double.longBitsToDouble(r.getAsLong()))));
       }
       // A null vector lane is null; where the condition holds, the call's answer, else the
-      // vector's own lane (VarkaVectorIR.MathFinish).
+      // vector's own lane (VarkaMathNodes.MathFinish).
       case MathFinish n -> {
         var v = longValue(n.vector(), row, isNull, lits);
         if (v.isEmpty() || !longCond(n.rare(), row, isNull, lits).isTrue()) {

@@ -13,7 +13,7 @@
 ; See the License for the specific language governing permissions and
 ; limitations under the License.
 
-; The long lane's constant division (VarkaVectorIR.ConstDivide) by the divisors of the
+; The long lane's constant division (VarkaDivisionNodes.ConstDivide) by the divisors of the
 ; 64-bit decimal casts (VarkaDecimalCastCompiler, VARKA-350) that long_divide.smt2 does
 ; not state: 10^k for k from 10 to 15, below 2^52 where a value of up to 15 digits is
 ; divided whole, and 5^k for k from 1 to 18 but 2, 7 and 9, the magnitude form's divisor

@@ -230,7 +230,7 @@ final class VarkaChronoCompiler {
       case NextDay n ->
           () -> sink.decline("next_day with a weekday that is neither a literal nor a column", n);
       // The calendar extractions. One civil-from-days decomposition per node, so two
-      // fields of the same date are computed twice - see VarkaVectorIR.Year for why. The child
+      // fields of the same date are computed twice - see VarkaChronoNodes.Year for why. The child
       // goes through `calendarInput`: the decomposition is exact only over
       // VarkaChrono's narrowed range, and the compiler is where a shift that can leave it is
       // known before anything runs.

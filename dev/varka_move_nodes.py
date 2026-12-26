@@ -21,8 +21,8 @@ use (VARKA-807).
     dev/varka_move_nodes.py NAME...   # NAME: a family (Choice), a record (IfElse), or all
 
 A record goes to Varka<Family>Nodes.java (the table FAMILIES), and its `permits` entry, imports,
-qualified uses and javadoc links, in Java and Scala, are renamed with it, as are the pending
-list of VarkaNodePropsSuite and the descriptors of sql/varka/mutation/notes.tsv. Records that
+qualified uses and javadoc links, in Java and Scala, are renamed with it, as are the
+descriptors of sql/varka/mutation/notes.tsv. Records that
 have already moved are not moved again, but uses of their old names (a rebased branch's) are
 renamed. String literals and comments other than javadoc links are never rewritten: the old
 names left in them are listed at the end, as is every line that was wrapped or is over 100
@@ -56,7 +56,6 @@ FAMILY_OF = {r: f for f, names in FAMILIES.items() for r in names}
 CODEGEN = "sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka"
 PKG = "org.apache.spark.sql.catalyst.expressions.codegen.varka"
 IR = f"{CODEGEN}/VarkaVectorIR.java"
-SUITE = IR.replace("/main/", "/test/").replace("VarkaVectorIR", "VarkaNodePropsSuite")
 NOTES = "sql/varka/mutation/notes.tsv"
 CHECKS = ("requireInt", "requireNarrowOrInt", "requireSameLane")
 LINK = r"(?:\{@link(?:plain)?|@see)\s+"
@@ -517,9 +516,6 @@ def move(names):
                 if new != text:
                     put(path, new)
 
-    pending = "".join(f'\n      "{r}",' for r in sorted(still)).rstrip(",")
-    block = re.compile(r"(STILL_IN_THE_IR = List\.of\().*?(\);)", re.S)
-    put(SUITE, block.sub(lambda m: m[1] + pending + m[2], read(SUITE)))
     notes = read(NOTES)
     for r in sorted(moved):
         notes = notes.replace(f"/VarkaVectorIR${r};", f"/{holder(r)}${r};")
