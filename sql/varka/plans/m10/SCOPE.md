@@ -6928,68 +6928,81 @@ or the gap is diagnosed and fixed.
 
 ### Item 159. A playground: an expression in, its kernel and its proof out (26 December 2026)
 
-*Items 159 to 165 were added by the owner's word of 26 December 2026; the owner named 159, 160 and
-161 first.* A web page where a reader picks or types a SQL expression and sees what Varka makes of
-it: the plan, the emitted class as readable bytecode, the reason where it declines, the contract
-and the solvers' answer. Three steps, each useful alone:
+*Items 159 to 165 were added by the owner's word of 26 December 2026; the owner liked 159, 160 and
+161 most.* A web page where a reader picks or types a SQL expression and sees what Varka makes of
+it: the IR, the emitted class as readable bytecode, the reason where it declines, and, for the
+shapes that have a proof, what was proved (`READING_CONTRACTS.md` section 3) and the solvers'
+answer. Three steps, each useful alone:
 
 1. **A recorded gallery**: a static page over a fixed list of expressions at the three widths, made
-   by a script from `VarkaEmitDump` and the proof files, with no server.
+   by a script from `VarkaEmitDump`, `javap` and the proofs, with no server. An expression without
+   a proof says so.
 2. **A local tool**: one command on a developer's machine that serves the same page for any
    expression typed into it.
 3. **A hosted service.** It compiles text from strangers, so it needs limits on time and memory, a
    process with no access to anything else, and an owner for its cost.
 
-**Done when** step 1 is published from committed files and a script regenerates it. Steps 2 and 3
-each need the owner's word.
+**Done when** step 1 is published at a place the owner names and one script regenerates it from a
+checkout. Steps 2 and 3 each need the owner's word.
 
 ### Item 160. Test data that a solver makes (26 December 2026)
 
-Random rows seldom reach a branch that needs one exact value. The formulas of item 90 describe each
-path of a kernel, so a solver can be asked for a row that takes it: the last day before a guard, a
-quotient one off, a null in one lane of a group. The rows join the parity harness beside its random
-streams, and also run through Spark's row path. **Done when** every branch of the kernels that
-row 684 proves has a row that reaches it or a proof that none does, and a planted fault that the
-random streams miss is caught.
+Random rows seldom reach a case that needs one exact value. The terms that row 684's part 4 builds
+from a kernel's bytecode (item 90) describe each case in it, so a solver can be asked for a row that
+takes it: the last day before a guard, the instant of a zone change, a null in one lane of a group.
+The rows join the parity harness beside its random streams, and also run through Spark's row path.
+**Done when**, for every kernel in row 684's part 4, each compare, select and decline test has a row
+for each outcome or a proof that none exists, and a named planted fault that the random streams miss
+is caught.
 
 ### Item 161. A search for shorter instruction sequences, proved before use (26 December 2026)
 
 A superoptimizer: for one small lane formula (a division by a constant, a saturating step, a
 three-way choice), a program lists sequences of the Vector API calls Varka emits, drops those that
-fail on test lanes, and asks the solvers of item 90 to prove the rest. A proved sequence that is
-faster becomes an emit option, measured per CPU class and width as every option is. The search runs
-offline, never in a query. **Done when** the search finds again two forms Varka already has, and
-reads at least five of today's formulas for a better one, with each result recorded.
+fail on test lanes, and asks Z3 and cvc5 (`dev/varka_prove.sh`, with item 90's model of the calls) to
+prove the rest; a division is stated over integers, since bit-vectors did not decide one (item 58).
+A proved sequence that is faster becomes an emit option, measured per CPU class and width as every
+option is. The search runs offline, never in a query. Item 85's rewrites by e-graph are the nearest
+relative. **Done when** the search finds again `floorMod7`'s fold and the leap hash's unsigned
+compare from their reference formulas, and has been run on five more named lowerings, with each
+result recorded.
 
 ### Item 162. Proofs of the optimizer rules Varka's inputs pass through (26 December 2026)
 
 Catalyst rewrites an expression before Varka sees it, and a wrong rule gives a wrong answer with or
 without Varka. The question for a solver is whether the rule's two sides agree for every input:
-value, null and error, in both ANSI modes. **Done when** about ten rules over dates and integers are
-each proved or refuted, and a refuted one has a query that shows it on stock Spark. A finding is
-shown to the owner before anything is posted to Apache Spark.
+value, null and error, in both ANSI modes. **Done when** ten rules over dates and integers, listed
+by name before the work starts, are each proved or refuted, and a refuted one has a query that shows
+it on stock Spark. A finding is shown to the owner before anything is posted to Apache Spark.
 
 ### Item 163. Shadow checking on a user's own data (26 December 2026)
 
 An option, off by default, that runs a small share of batches through the row path as well and
 compares the answers bit for bit. A difference is counted as a SQL metric and logged with the
-expression and the option values; whether the data may be logged is the user's setting. **Done
-when** a planted wrong kernel is reported by a query at a sampling rate of one batch in a thousand,
-and the cost at that rate is measured.
+expression and the option values; whether the data may be logged is the user's setting. It reuses
+item 65's metrics and VARKA-315's reproduction file, and shares the second run with item 119.
+**Done when**, with every thousandth batch checked from the first, a query of 2,000 batches over a
+planted wrong kernel reports it twice, and the cost at that rate is measured.
 
 ### Item 164. Simple Scala and Java functions, compiled (26 December 2026)
 
-Catalyst cannot see inside a user-defined function such as `x => x * 2 + 1`. Its class holds the
-bytecode, and a small reader can turn arithmetic, comparisons and choices over primitives into a
-Varka expression, declining everything else: a call it does not know, a loop, a field. Null and
-overflow behave as the JVM's do, not as SQL's. Earlier attempts in Apache Spark are to be read
-first. This is a theme for a milestone and not one row. **Done when** a study lists what share of
-the functions in public Spark code such a reader takes, and what one of them gains.
+Catalyst cannot see inside a user-defined function such as `x => x * 2 + 1`. The JVM has its
+bytecode (a Scala lambda's body is a method of the class that defines it), and a small reader can
+turn arithmetic, comparisons and choices over primitives into a Varka expression, declining
+everything else: a call it does not know, a loop, a field. Null and overflow behave as the same
+function does on Spark's row path (a Scala function gives null for a null input of a primitive
+parameter; arithmetic wraps as the JVM's does), not as SQL's operators do. Earlier attempts in
+Apache Spark are to be found and read first. This is a theme for a milestone and not one row.
+**Done when** a study names a fixed set of public repositories, counts the share of their functions
+such a reader takes, and measures one of them against Spark's row path.
 
 ### Item 165. The vector search functions (26 December 2026)
 
-Spark has `vector_cosine_similarity`, `vector_inner_product`, `vector_norm`, `vector_normalize`,
-`vector_sum` and `vector_avg` over arrays of floats. Varka has no array columns, and a sum of floats
-depends on its order, so lanes may be used only as far as the answer stays Spark's bit for bit.
-**Done when** a study gives the order Spark sums in, what its own loop reaches on each CPU class,
-and whether a form with the same bits is faster.
+Spark has `vector_cosine_similarity`, `vector_inner_product`, `vector_l2_distance`, `vector_norm`
+and `vector_normalize` over arrays of floats, and the aggregates `vector_sum` (floats or doubles)
+and `vector_avg` (floats). Varka has no array columns, and lanes here would run inside one row's
+array, not across rows. The sums add in double into one total, eight terms at a time summed left to
+right and then added, so the terms may be computed in lanes but the additions keep that order. The
+aggregates add element by element, so lanes across the elements keep the bits. **Done when** a study
+times Spark's loops, in elements per second on each CPU class, against a form with the same bits for
+one scalar function and one aggregate.
