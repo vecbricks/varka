@@ -73,9 +73,20 @@ A batch goes to the row engine where a date is outside `ntzDay`'s range or a buc
 than `MONTH_ARITH_*` months (about 2048 years) from the origin. An origin whose date is outside
 the calendar lowering's range, and a width past the month range, decline at compile time.
 
-The first shift sits in a condition, and an arm around the whole bucket does not qualify its month
-guard: under `CASE` or `coalesce` a row Spark skips can decline a batch. That is slower, never
-wrong.
+The first shift sits in a condition. An arm around the whole bucket qualifies its month guard only
+with VARKA-609's change, which makes a guard in an `IfElse` condition inherit the arms around it;
+without it a row Spark skips under `CASE` or `coalesce` declines its batch. **This row therefore
+merges after #2397**, whose branch is merged into this one, and `VarkaAnsiForm` expects both
+positions served.
+
+The second shift, `k * n - n`, is under the step back's arm, so its guard is checked where the arm
+is taken. With `guardUnderArm` off it is checked on every row, and a batch holding a value of the
+lowest admitted bucket declines.
+
+At a two-lane host whose long-to-double conversions fall back, an origin with a time of day
+declines with `TWO_LANE_TIME_BUCKET_REASON`: it divides by a day twice on the long lane, the form
+row 790 measured at 0.60x of the row path for the day-time bucket. The month form itself was not
+timed there.
 
 ### 3.2 What is deliberately unchanged
 
@@ -83,7 +94,8 @@ wrong.
 
 ## 4. Files
 
-`VarkaChronoCompiler`, `VarkaTimeCompiler`, `VarkaFamily`, the two NTZ bucket and month suites,
+`VarkaChronoCompiler`, `VarkaTimeCompiler`, `VarkaFamily`, `VarkaKernelPlan`, the two NTZ bucket
+and month suites,
 `VarkaCoverageSuite`, `VarkaAnsiForm`, `VarkaCatalystGrammar`, `census_curated.txt`, and the
 generated `coverage.json`, `emitted_bytes.json`, `census.tsv`, `docs/sql-varka.md` and
 `VARKA-612-refused.txt`.
@@ -93,8 +105,10 @@ generated `coverage.json`, `emitted_bytes.json`, `census.tsv`, `docs/sql-varka.m
 In `VarkaTimestampNtzMonthSuite` (its own JVM, for the two lane widths): the scalar composition
 against Spark over widths and origins on month ends, a leap day and both ends of the date guard;
 the emitted kernels against Spark, each declining value beside two served ones; which widths the
-default cap takes; and the compile-time declines. Widths past one month are emitted under a raised
-cap, so the lowering is proven for every width.
+default cap takes; the compile-time declines and the two-lane refusal. Widths past one month are
+emitted under a raised cap, so the lowering is proven for every width. Under `-Dvarka.sweep=true`
+the bucket tests take every 101st day in scalar form and every 1009th emitted, not every day: they
+run 63 width and origin pairs.
 
 ## 6. The measurement
 
@@ -113,9 +127,8 @@ for this shape, which needs a reading of mixed-lane chains; an IR node for the m
 level high; or `TruncDate` for widths of 3 and 12 months from an origin whose date starts such a
 period, whose depth was not measured.
 
-Unmeasured: an origin with a time of day divides by a day twice on the long lane, the pattern
-row 790 measured at 0.60x of the row path on two-lane hosts for the day-time bucket. No two-lane
-refusal is added for it; the benchmark of 6 should also run with `-XX:MaxVectorSize=16`.
+Unmeasured: the two-lane refusal of 3.1 rests on the day-time bucket's figure. The benchmark of 6
+should also run with `-XX:MaxVectorSize=16`, to keep or lift it.
 
 ## 8. Sequencing
 
@@ -128,4 +141,5 @@ holds; wider widths stay declined for the reason in 7. Run on a laptop by `javac
 against the classes of the `varka-609-if-guard` worktree at `281025dc207`, with `Analysis` and
 `VarkaBodyEmitter`, the two main files that branch changes, recompiled from this one: the NTZ
 bucket and month suites, `VarkaCoverageSuite` and `VarkaEmittedBytesSuite` passed. No sbt build,
-no `sql/core` suite, no option matrix. `width_audit.json` is owed on its host.
+no `sql/core` suite, no option matrix. `width_audit.json` is owed on its host: it has no entry for
+the new coverage row at 128, 256 or 512 bits, so the docs check fails until it is regenerated.

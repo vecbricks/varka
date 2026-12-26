@@ -64,6 +64,7 @@ import org.apache.spark.sql.catalyst.expressions.YearOfWeek;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandPosition;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
@@ -511,6 +512,12 @@ final class VarkaChronoCompiler {
     long originDay = Math.floorDiv(o, DateTimeConstants.MICROS_PER_DAY);
     if (originDay < VarkaChrono.NARROW_MIN_DAYS || originDay > VarkaChrono.NARROW_MAX_DAYS) {
       return sink.decline("time_bucket from an origin outside the calendar lowering's range", tb);
+    }
+    // An origin with a time of day divides by a day twice, the date of t and of t less that time,
+    // the form that ran slower than the row path at two long lanes (VARKA-790).
+    if (Math.floorMod(o, DateTimeConstants.MICROS_PER_DAY) != 0
+        && sink.declinesTwoLaneChecks() && VarkaTimeCompiler.conversionsFallBack(sink)) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_TIME_BUCKET_REASON, tb);
     }
     Optional<VarkaVectorIR> t =
         VarkaNodeCompiler.longOperand(tb.ts(), inputs, literals, sink);

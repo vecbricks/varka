@@ -312,13 +312,6 @@ public final class VarkaAnsiForm {
         "time_bucket(INTERVAL '7' HOUR, ntz)", "time_bucket(INTERVAL '1' MONTH, ntz)")) {
       out.put(sql + "\t" + FALSE_AND, unqualified);
     }
-    // The year-month bucket reads its first month shift in a condition of its own, and an arm
-    // around the bucket does not qualify that shift's month guard.
-    String bucketGuard = "the month bucket's count guard declines the extremes batch, whose "
-        + "year 9999 is past the month range, from a row the arm never takes (VARKA-664)";
-    for (String position : List.of(CASE_ARM, COALESCE_TAIL)) {
-      out.put("time_bucket(INTERVAL '1' MONTH, ntz)\t" + position, bucketGuard);
-    }
     // A byte computed on the long lane (the hour and the minute of a day-time interval) beside a
     // byte column: the choice's lanes differ, which has no lowering, as `coalesce(y2, CAST(l AS
     // TINYINT))` declines the same way; a CASE arm of the minute's depth also passes the budget.

@@ -62,7 +62,8 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  * {@code VarkaRangeRulesSuite} sweeps {@code add_months} with; the second runs the emitted kernel
  * over the same days and counts. At pull-request time both walk a sample of the days, a day in
  * seven for the scalar form and in 2003 for the kernel, beside every day within 400 of the guard's
- * ends; {@code -Dvarka.sweep=true} walks every day at three times of day.
+ * ends; {@code -Dvarka.sweep=true} walks every day at three times of day. The bucket tests below
+ * only take a finer sample under the sweep.
  *
  * <p>{@code time_bucket} by a year-month width (VARKA-664) is built from the same
  * {@code AddMonths}: it is held, in scalar form and emitted, to Spark's
@@ -99,13 +100,25 @@ public final class VarkaTimestampNtzMonthSuite {
    * admitted day at its first and last microsecond and its drawn time.
    */
   private static long[] walk(int stride) {
-    LongStream days = WHOLE ? LongStream.rangeClosed(FIRST, LAST) : LongStream.concat(
+    if (!WHOLE) {
+      return sample(stride);
+    }
+    return LongStream.rangeClosed(FIRST, LAST)
+        .flatMap(d -> LongStream.of(d * DAY, d * DAY + drawnTime(d), d * DAY + DAY - 1))
+        .toArray();
+  }
+
+  /**
+   * Every {@code stride}-th admitted day and every day within 400 of the guard's ends, each at its
+   * drawn time of day. The bucket tests walk this under the sweep too, at a finer stride: they
+   * run 63 width and origin pairs, too many for every day.
+   */
+  private static long[] sample(int stride) {
+    LongStream days = LongStream.concat(
         LongStream.iterate(FIRST, d -> d <= LAST, d -> d + stride),
         LongStream.concat(LongStream.rangeClosed(FIRST, FIRST + 400),
             LongStream.rangeClosed(LAST - 400, LAST)));
-    return days.flatMap(d -> WHOLE
-        ? LongStream.of(d * DAY, d * DAY + drawnTime(d), d * DAY + DAY - 1)
-        : LongStream.of(d * DAY + drawnTime(d))).toArray();
+    return days.map(d -> d * DAY + drawnTime(d)).toArray();
   }
 
   private static LocalDateTime dateTime(long micros) {
@@ -267,7 +280,8 @@ public final class VarkaTimestampNtzMonthSuite {
 
   /**
    * The kernel's start in scalar form, or empty where it declines: the date of {@code t} outside
-   * the date guard, or either of the two {@code AddMonths} counts outside the month range.
+   * the date guard, or an {@code AddMonths} count outside the month range. The count one bucket
+   * back is under an arm, so it is checked only where taken, unless {@code guardUnderArm} is off.
    */
   private static OptionalLong bucketStart(int n, long t, long o) {
     long day = Math.floorDiv(t, DAY);
@@ -280,6 +294,9 @@ public final class VarkaTimestampNtzMonthSuite {
         - (origin.getYear() * 12 + origin.getMonthValue());
     int whole = Math.floorDiv(months, n) * n;
     if (!inMonthRange(whole)) {
+      return OptionalLong.empty();
+    }
+    if (!VarkaMatrixRuns.BASE.guardUnderArm() && !inMonthRange(whole - n)) {
       return OptionalLong.empty();
     }
     int count = originMovedBy(o, whole) > t ? whole - n : whole;
@@ -328,7 +345,7 @@ public final class VarkaTimestampNtzMonthSuite {
     for (int n : WIDTHS) {
       for (long o : BUCKET_ORIGINS) {
         long[] values = LongStream.concat(LongStream.of(bucketValues(n, o, 2000)),
-            LongStream.of(walk(2003))).toArray();
+            LongStream.of(sample(WHOLE ? 101 : 2003))).toArray();
         for (long t : values) {
           OptionalLong ours = bucketStart(n, t, o);
           if (ours.isPresent()) {
@@ -388,7 +405,7 @@ public final class VarkaTimestampNtzMonthSuite {
           }
         };
         long[] values = LongStream.concat(LongStream.of(bucketValues(n, o, 100)),
-            LongStream.of(walk(20011))).toArray();
+            LongStream.of(sample(WHOLE ? 1009 : 20011))).toArray();
         long[] served = LongStream.of(values)
             .filter(t -> bucketStart(n, t, o).isPresent()).toArray();
         assertTrue(served.length >= 2, sql + " serves no pair");
@@ -445,5 +462,32 @@ public final class VarkaTimestampNtzMonthSuite {
     assertTrue(declineOf(bucket(1, Long.MIN_VALUE)).contains("origin outside"));
     assertEquals("nothing declined", declineOf(bucket(1, low)));
     assertEquals("nothing declined", declineOf(bucket(1, high)));
+  }
+
+  @Test
+  @DisplayName("the month bucket from an origin with a time of day, which divides by a day twice, "
+      + "declines on a two-lane host whose conversions fall back")
+  void monthBucketTwoLanes() {
+    var twoLane = new VarkaAdmission(java.util.Set.of(), true);
+    VarkaEmitOptions unknown = VarkaEmitOptions.DEFAULTS;
+    VarkaEmitOptions avx2 = unknown.withUseAVX(2);
+    VarkaEmitOptions avx512 = unknown.withUseAVX(VarkaEmitOptions.AVX512_LEVEL);
+    Expression timed = bucket(1, at(1969, 11, 30, 6 * MICROS_PER_HOUR));
+    Expression midnight = bucket(1, at(2024, 7, 1, 0));
+    String reason = VarkaKernelPlan.TWO_LANE_TIME_BUCKET_REASON;
+    assertEquals(reason, declineOf(timed, unknown, twoLane));
+    assertEquals(reason, declineOf(timed, avx2, twoLane));
+    assertEquals("nothing declined", declineOf(timed, avx512, twoLane));
+    assertEquals("nothing declined",
+        declineOf(timed, avx2, VarkaAdmission.NO_HOST_REFUSAL));
+    assertEquals("nothing declined", declineOf(midnight, unknown, twoLane));
+    assertEquals("nothing declined", declineOf(midnight, avx2, twoLane));
+  }
+
+  private String declineOf(Expression e, VarkaEmitOptions options, VarkaAdmission admission) {
+    var entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "c"))).toList();
+    var cols = CollectionConverters.asScala(List.of(ntz)).toSeq();
+    return VarkaExpressionCompiler.declines(entry, cols, options, admission).values()
+        .stream().findFirst().map(VarkaDecline::reason).orElse("nothing declined");
   }
 }

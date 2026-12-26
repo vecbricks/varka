@@ -634,7 +634,7 @@ final class VarkaTimeCompiler {
    * counts, since the session resolves a fallback host at a 128-bit species to it, and that is
    * the EPYC 7763 of the measurement.
    */
-  private static boolean conversionsFallBack(DeclineSink sink) {
+  static boolean conversionsFallBack(DeclineSink sink) {
     return sink.options().convertsFallBack() || sink.options().levelUnknown();
   }
 

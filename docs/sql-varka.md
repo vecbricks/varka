@@ -311,7 +311,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `DateType` (`date`) | INT | 67 | 51 | 2 | semantics 14 | 0 | 111 |
 | `TimestampNTZType` (`ntz`) | LONG | 64 | 47 | 5 | plumbing 3, semantics 9 | 0 | 82 |
 | `TimeType` (`time`) | LONG | 53 | 38 | 3 | semantics 12 | 0 | 49 |
-| `YearMonthIntervalType` (`ym`) | INT | 54 | 45 | 2 | semantics 7 | 1 | 52 |
+| `YearMonthIntervalType` (`ym`) | INT | 55 | 45 | 3 | semantics 7 | 0 | 52 |
 | `DayTimeIntervalType` (`dt`) | LONG | 57 | 49 | 2 | semantics 6 | 0 | 50 |
 | `TimestampType` (`ltz`) | plain | 76 | 0 | 0 | plumbing 24, semantics 52 | 0 | 0 |
 
@@ -2045,7 +2045,7 @@ operands (a row counts once for each type it reads):
 | `ntz` | 82 | 0 | 0 | 11 | 0 | 0 | 71 |
 | `short` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
-| `ym` | 55 | 7 | 0 | 2 | 0 | 2 | 44 |
+| `ym` | 56 | 7 | 0 | 2 | 0 | 2 | 45 |
 
 <!-- END generated verification counts -->
 
