@@ -29,9 +29,9 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -80,7 +80,7 @@ public final class VarkaDecimalLoadSuite extends VarkaDecimalLoadTables {
     assertThrows(IllegalArgumentException.class,
         () -> new DecimalColumn(0, LaneType.SHORT, 4));
     var widened = List.<VarkaVectorIR>of(new IntArith(IntOp.ADD, Overflow.WRAP,
-        new VarkaVectorIR.WidenLane(new DecimalColumn(0, LaneType.INT, 9)),
+        new VarkaConversionNodes.WidenLane(new DecimalColumn(0, LaneType.INT, 9)),
         new ColumnRef(1, LaneType.LONG)));
     IllegalArgumentException offDrive = assertThrows(IllegalArgumentException.class,
         () -> VarkaEmitterFixtures.emit(widened, 2, 0, VarkaMatrixRuns.BASE));

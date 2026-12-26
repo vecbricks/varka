@@ -26,9 +26,9 @@ import java.util.Objects;
 import java.util.Set;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.WideConversionForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToIntegral;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundMode;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
 
 /**
  * The lowering of {@link RoundToIntegral}. No host offers a lane rounding instruction through the
@@ -135,7 +135,7 @@ final class VarkaRoundingLowering {
    */
   static boolean mayHoldOtherNaN(RoundToIntegral n) {
     VarkaVectorIR child = n.child();
-    if (child instanceof VarkaVectorIR.ConvertLane c) {
+    if (child instanceof VarkaConversionNodes.ConvertLane c) {
       return c.child().laneType().isFloating();
     }
     return !(child instanceof RoundToIntegral r && r.mode() == VarkaVectorIR.RoundMode.RINT);
