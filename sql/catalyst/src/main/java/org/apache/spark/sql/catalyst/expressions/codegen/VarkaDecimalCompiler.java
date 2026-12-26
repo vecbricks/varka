@@ -49,6 +49,9 @@ import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.DecimalWords;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
@@ -60,10 +63,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Com
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondConst;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
@@ -296,10 +297,10 @@ final class VarkaDecimalCompiler {
           () -> coalesce(c, type, inputs, literals, sink), c, sink);
       case Greatest g -> VarkaNodeCompiler.inFamily(VarkaFamily.INT_ARITHMETIC,
           () -> pick(g, CollectionConverters.asJava(g.children()), type, inputs, literals, sink,
-              VarkaVectorIR.Greatest::new), g, sink);
+              VarkaChoiceNodes.Greatest::new), g, sink);
       case Least l -> VarkaNodeCompiler.inFamily(VarkaFamily.INT_ARITHMETIC,
           () -> pick(l, CollectionConverters.asJava(l.children()), type, inputs, literals, sink,
-              VarkaVectorIR.Least::new), l, sink);
+              VarkaChoiceNodes.Least::new), l, sink);
       // try_add, try_subtract and try_multiply over two numerics are Add, Subtract and Multiply
       // in TRY mode, which an analysed tree carries as their replacement.
       case RuntimeReplaceable r -> value(r.replacement(), inputs, literals, sink);

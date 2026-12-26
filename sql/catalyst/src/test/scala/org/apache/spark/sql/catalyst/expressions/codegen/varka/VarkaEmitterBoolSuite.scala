@@ -25,6 +25,8 @@ import org.apache.spark.sql.catalyst.expressions
 import org.apache.spark.sql.catalyst.expressions.{Expression, Literal}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CompiledVarkaProjection,
   PartialVarkaProjection, VarkaOutputSpec}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
+  BoolOutput, CondValue, Greatest, IfElse}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaReference.{Truth => Tri}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, IntegerType, LongType}

@@ -20,6 +20,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka
 import java.lang.foreign.{Arena, MemorySegment, ValueLayout}
 import java.time.LocalDate
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.isLoop
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._

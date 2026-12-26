@@ -578,7 +578,7 @@ abstract class VarkaDecimalLoadTables {
       return List.of(new IntArith(IntOp.ADD, Overflow.WRAP, d, d));
     }, new int[0], x -> x + x);
     // d < 5 as IfElse(d < 5, 1, 0), every literal an int, so the tree stays on the int lane.
-    intArmTable("d < 5", precision -> List.of(new VarkaVectorIR.IfElse(
+    intArmTable("d < 5", precision -> List.of(new VarkaChoiceNodes.IfElse(
             new Compare(CompareOp.LT, new DecimalColumn(0, LaneType.INT, precision),
                 new LiteralSlot(0, LaneType.INT)),
             new LiteralSlot(1, LaneType.INT), new LiteralSlot(2, LaneType.INT))),
@@ -604,7 +604,8 @@ abstract class VarkaDecimalLoadTables {
         new VarkaVectorIR.Not(new VarkaVectorIR.IsNotNull(d9b)));
     assertEquals(LaneType.INT, VarkaKernelPlan.of(List.of(both), INT_LANE).drive());
     assertEquals(LaneType.INT, VarkaKernelPlan.of(
-        List.of(new VarkaVectorIR.BoolOutput(new VarkaVectorIR.NullSafeEqual(d9, d9b))), INT_LANE)
+        List.of(new VarkaChoiceNodes.BoolOutput(new VarkaVectorIR.NullSafeEqual(d9, d9b))),
+            INT_LANE)
         .drive());
     assertEquals(LaneType.LONG, VarkaKernelPlan.of(List.of(both), NO_INT_LANE).drive());
     // A literal, a wider precision, or a value root keeps the long lane.
@@ -785,7 +786,7 @@ abstract class VarkaDecimalLoadTables {
     int declined = 0;
     for (int lanes : widths()) {
       for (int precision : precisions) {
-        VarkaVectorIR root = new VarkaVectorIR.IfElse(cond.apply(precision),
+        VarkaVectorIR root = new VarkaChoiceNodes.IfElse(cond.apply(precision),
             new LiteralSlot(literals.length, LaneType.LONG),
             new LiteralSlot(literals.length + 1, LaneType.LONG));
         VarkaFusedKernel k = kernel(List.of(root), 1, lits.length,
@@ -906,8 +907,8 @@ abstract class VarkaDecimalLoadTables {
           new LiteralSlot(0, LaneType.LONG));
       VarkaVectorIR.Cond taken = new Compare(CompareOp.GT,
           new WidenLane(new ColumnRef(1, LaneType.INT)), new LiteralSlot(1, LaneType.LONG));
-      VarkaVectorIR root = new VarkaVectorIR.IfElse(taken,
-          new VarkaVectorIR.IfElse(inArm, new LiteralSlot(2, LaneType.LONG),
+      VarkaVectorIR root = new VarkaChoiceNodes.IfElse(taken,
+          new VarkaChoiceNodes.IfElse(inArm, new LiteralSlot(2, LaneType.LONG),
               new LiteralSlot(1, LaneType.LONG)),
           new LiteralSlot(1, LaneType.LONG));
       VarkaFusedKernel k = kernel(List.of(root), 2, 4,
@@ -935,7 +936,7 @@ abstract class VarkaDecimalLoadTables {
           new IntArith(IntOp.MUL, Overflow.WRAP, new DecimalColumn(0, LaneType.LONG, precision),
               new LiteralSlot(1, LaneType.LONG)),
           new LiteralSlot(0, LaneType.LONG));
-      VarkaVectorIR root = new VarkaVectorIR.IfElse(cond, new LiteralSlot(2, LaneType.LONG),
+      VarkaVectorIR root = new VarkaChoiceNodes.IfElse(cond, new LiteralSlot(2, LaneType.LONG),
           new LiteralSlot(3, LaneType.LONG));
       long[] lits = {0L, 100L, 1L, 0L};
       VarkaEmitOptions on = VarkaMatrixRuns.BASE.withLanesOverride(lanes).toBuilder()
@@ -974,8 +975,8 @@ abstract class VarkaDecimalLoadTables {
           new LiteralSlot(0, LaneType.LONG));
       VarkaVectorIR.Cond taken = new VarkaVectorIR.Compare(VarkaVectorIR.CompareOp.GT,
           new WidenLane(new ColumnRef(1, LaneType.INT)), new LiteralSlot(1, LaneType.LONG));
-      VarkaVectorIR root = new VarkaVectorIR.IfElse(taken,
-          new VarkaVectorIR.IfElse(inArm, new LiteralSlot(2, LaneType.LONG),
+      VarkaVectorIR root = new VarkaChoiceNodes.IfElse(taken,
+          new VarkaChoiceNodes.IfElse(inArm, new LiteralSlot(2, LaneType.LONG),
               new LiteralSlot(1, LaneType.LONG)),
           new LiteralSlot(1, LaneType.LONG));
       VarkaFusedKernel k = kernel(List.of(root), 2, 3,

@@ -403,7 +403,7 @@ public final class VarkaSinCosPortSuite {
           assertFalse(c.child().laneType() == LaneType.DOUBLE && c.target() == LaneType.LONG,
               "D2L");
         }
-        if (n instanceof VarkaVectorIR.IfElse) {
+        if (n instanceof VarkaChoiceNodes.IfElse) {
           blends[0]++;
         }
       });

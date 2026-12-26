@@ -2832,7 +2832,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         case expr =>
           VarkaExpressionCompiler.compile(Seq(out(expr)), columns, VarkaMatrixRuns.CREDIT)
             .toScala match {
-            case Some(p) if p.outputs.asScala.forall(_.isInstanceOf[VarkaVectorIR.BoolOutput])
+            case Some(p) if p.outputs.asScala.forall(_.isInstanceOf[VarkaChoiceNodes.BoolOutput])
                 && p.outputTypes.asScala.forall(_ == BooleanType) => None
             case Some(p) => Some(s"${row.sql}: compiled to ${p.outputs.asScala.mkString(", ")}")
             case None => Some(s"${row.sql}: declines as an output: " +

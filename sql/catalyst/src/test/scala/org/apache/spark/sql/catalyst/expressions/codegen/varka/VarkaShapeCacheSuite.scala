@@ -94,7 +94,7 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
     // The mask root and the same condition inside a value root are different shapes: the
     // canonical rendering of the root differs, so a filter kernel can never be served a
     // projection's class or vice versa.
-    val asValue = keyOf(new VarkaVectorIR.IfElse(cond, columnRef, columnRef))
+    val asValue = keyOf(new VarkaChoiceNodes.IfElse(cond, columnRef, columnRef))
     assert(VarkaShapeCache.shapeHash(asValue) !== VarkaShapeCache.shapeHash(keyOf(cond)))
   }
 
@@ -494,6 +494,7 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
     // side of a merge, since a hash that is right for one node set is wrong for the union of
     // two.
     import VarkaVectorIR._
+    import VarkaChoiceNodes.{Greatest, IfElse, Least}
     val cond = new And(
       new Or(
         new Compare(CompareOp.LT, columnRef, literal),

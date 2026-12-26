@@ -24,6 +24,8 @@ import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
 
 import org.apache.spark.SparkFunSuite
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
+  BoolOutput, CondValue, Greatest, IfElse, Least}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar.Drawn
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 import org.apache.spark.sql.catalyst.util.DateTimeUtils
@@ -2316,9 +2318,9 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
             case VarkaVectorIR.IntOp.DIV => "division"
           })
           case m: VarkaVectorIR.IntNeg => seen += (if (m.abs()) "abs" else "neg")
-          case _: VarkaVectorIR.IfElse => seen += "choice"
-          case _: VarkaVectorIR.Greatest => seen += "greatest"
-          case _: VarkaVectorIR.Least => seen += "least"
+          case _: VarkaChoiceNodes.IfElse => seen += "choice"
+          case _: VarkaChoiceNodes.Greatest => seen += "greatest"
+          case _: VarkaChoiceNodes.Least => seen += "least"
           case _: VarkaVectorIR.IsNotNull => seen += "null test"
           case _ =>
         }

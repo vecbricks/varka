@@ -543,7 +543,7 @@ public final class VarkaMathExactSuite {
           return OptionalLong.of(Double.doubleToRawLongBits(b + 0.0));
         }
         // The branch atan2's port answers x + y on: its value on the two-NaN row is the answer.
-        if (root instanceof VarkaVectorIR.IfElse i && node.equals(i.thenNode())) {
+        if (root instanceof VarkaChoiceNodes.IfElse i && node.equals(i.thenNode())) {
           return OptionalLong.of(Double.doubleToRawLongBits(want));
         }
         return node.equals(root) ? OptionalLong.of(Double.doubleToRawLongBits(want))
@@ -556,7 +556,7 @@ public final class VarkaMathExactSuite {
         // The pow port's finish: its rare set is L19's guard, which rejects a lane whose x is a
         // NaN, so the row the two-NaN rule reads is exactly a finished lane. atan2's port: its
         // root blend holds the C's x + y behind the NaN test, both operands' NaN-ness read.
-        if (root instanceof VarkaVectorIR.IfElse i && i.cond().equals(cond)) {
+        if (root instanceof VarkaChoiceNodes.IfElse i && i.cond().equals(cond)) {
           return Double.isNaN(x) && Double.isNaN(b);  // nan-compare: ok, inputs
         }
         return root instanceof MathFinish finish && finish.rare().equals(cond)

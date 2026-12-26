@@ -1834,7 +1834,7 @@ final class VarkaProofFiles {
     pinEnds(eqs, "ra.dayshift", c + " " + lit(-lits[0]),
         day(new VarkaVectorIR.SubDays(c0, slot0), table));
     pinEnds(eqs, "ra.hull", c + " " + ends(day(added, table)),
-        day(new VarkaVectorIR.Greatest(c0, added), table));
+        day(new VarkaChoiceNodes.Greatest(c0, added), table));
     eqs.add("(= (ra.lit.m " + lit(lits[1]) + ") " + magnitude(slot1, table) + ")");
     eqs.add("(= (ra.datediff.m " + c + " " + c + ") "
         + magnitude(new VarkaVectorIR.DateDiff(c0, c1), table) + ")");

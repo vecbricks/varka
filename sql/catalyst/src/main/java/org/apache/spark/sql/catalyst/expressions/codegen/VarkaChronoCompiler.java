@@ -35,6 +35,7 @@ import org.apache.spark.sql.catalyst.expressions.DateAddYMInterval;
 import org.apache.spark.sql.catalyst.expressions.DateDiff;
 import org.apache.spark.sql.catalyst.expressions.DateFromUnixDate;
 import org.apache.spark.sql.catalyst.expressions.DateSub;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
 import org.apache.spark.sql.catalyst.expressions.DateVarkaSupport$;
 import org.apache.spark.sql.catalyst.expressions.DayOfMonth;
 import org.apache.spark.sql.catalyst.expressions.DayOfWeek;
@@ -59,6 +60,7 @@ import org.apache.spark.sql.catalyst.expressions.WeekDay;
 import org.apache.spark.sql.catalyst.expressions.WeekOfYear;
 import org.apache.spark.sql.catalyst.expressions.Year;
 import org.apache.spark.sql.catalyst.expressions.YearOfWeek;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
@@ -70,7 +72,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfWeekIso;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedDay;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
@@ -994,16 +995,16 @@ final class VarkaChronoCompiler {
       }
       // The hull nodes: both operands are day-typed, so both are re-armed and either's runtime
       // contribution counts for the pair.
-      case VarkaVectorIR.Greatest n -> {
+      case VarkaChoiceNodes.Greatest n -> {
         Rearmed a = rearm(n.left(), literals);
         Rearmed b = rearm(n.right(), literals);
-        yield new Rebuilt(new VarkaVectorIR.Greatest(a.node(), b.node()), false,
+        yield new Rebuilt(new VarkaChoiceNodes.Greatest(a.node(), b.node()), false,
             a.runtime() || b.runtime());
       }
-      case VarkaVectorIR.Least n -> {
+      case VarkaChoiceNodes.Least n -> {
         Rearmed a = rearm(n.left(), literals);
         Rearmed b = rearm(n.right(), literals);
-        yield new Rebuilt(new VarkaVectorIR.Least(a.node(), b.node()), false,
+        yield new Rebuilt(new VarkaChoiceNodes.Least(a.node(), b.node()), false,
             a.runtime() || b.runtime());
       }
       case IfElse n -> {
@@ -1039,7 +1040,8 @@ final class VarkaChronoCompiler {
           VarkaVectorIR.MathBinary _,
           VarkaVectorIR.MathFinish _,
           VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
-          VarkaVectorIR.CondValue _, VarkaVectorIR.BoolOutput _, VarkaVectorIR.CanonicalFloat _,
+          VarkaChoiceNodes.CondValue _, VarkaChoiceNodes.BoolOutput _,
+              VarkaVectorIR.CanonicalFloat _,
           VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _, VarkaVectorIR.WideMul _,
           VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _, VarkaVectorIR.WordConst _ ->
           new Rebuilt(node, false, false);

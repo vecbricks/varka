@@ -30,10 +30,21 @@ import org.apache.spark.sql.catalyst.expressions.{Abs, AbsOrNull, Add, AddMonths
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{ForwardedOutput, FusedOutput, KernelOutput}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaChrono, VarkaDerivedKind, VarkaEmitOptions, VarkaEmitterHashSuite, VarkaEmitterTestSupport, VarkaLoopEmitter, VarkaMatrix, VarkaMatrixRuns, VarkaShapeCache, VarkaVectorIR}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaFamily, VarkaHostIsa, VarkaKernelPlan, VarkaKernelWarmup, VarkaShapeKey}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
+  BoolOutput, Greatest => IRGreatest, IfElse, Least => IRLeast}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.isStage
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{AddDays, AddMonths => IRAddMonths, And => IRAnd, BoolCompare, BoolOutput, CanonicalFloat, ColumnRef, Compare, CompareOp, ConstDivide, ConvertLane, DateDiff => IRDateDiff, DayOfMonth => IRDayOfMonth, DayOfWeek => IRDayOfWeek, DayOfWeekIso, DayOfYear => IRDayOfYear, Greatest => IRGreatest, GuardedRange, IfElse, IntArith, IntNeg, IntOp, IsNotNull => IRIsNotNull, LaneType, LastDay => IRLastDay, Least => IRLeast, LiteralSlot, MakeDate => IRMakeDate, Month => IRMonth, NarrowLane, NextDay => IRNextDay, Not => IRNot, NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow, Quarter => IRQuarter, RoundMode, RoundToIntegral, RoundToScale, ScaleMode, ScaleOut, SubDays, ThursdayOf, TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, TruncLevel, WeekDay => IRWeekDay, WeekOfYear => IRWeekOfYear, WidenLane, Year => IRYear}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{
+  AddDays, AddMonths => IRAddMonths, And => IRAnd, BoolCompare, CanonicalFloat, ColumnRef,
+  Compare, CompareOp, ConstDivide, ConvertLane, DateDiff => IRDateDiff,
+  DayOfMonth => IRDayOfMonth, DayOfWeek => IRDayOfWeek, DayOfWeekIso, DayOfYear => IRDayOfYear,
+  GuardedRange, IntArith, IntNeg, IntOp, IsNotNull => IRIsNotNull, LaneType,
+  LastDay => IRLastDay, LiteralSlot, MakeDate => IRMakeDate, Month => IRMonth, NarrowLane,
+  NextDay => IRNextDay, Not => IRNot, NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow,
+  Quarter => IRQuarter, RoundMode, RoundToIntegral, RoundToScale, ScaleMode, ScaleOut, SubDays,
+  ThursdayOf, TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, TruncLevel,
+  WeekDay => IRWeekDay, WeekOfYear => IRWeekOfYear, WidenLane, Year => IRYear}
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke
 import org.apache.spark.sql.catalyst.optimizer.{ConstantFolding, NormalizeNaNAndZero, ReplaceExpressions, UnwrapCastInBinaryComparison}
 import org.apache.spark.sql.catalyst.plans.logical.{LocalRelation, OneRowRelation, Project}
@@ -4705,8 +4716,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("bit_count of a boolean is the condition's value at the int lane") {
     import org.apache.spark.sql.catalyst.expressions.BitwiseCount
-    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BoolColumn,
-      CondValue}
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue
+    import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolColumn
     val b = AttributeReference("b", BooleanType)()
     val columns = childOutput ++ Seq(l, l2, b)
     val counted = VarkaExpressionCompiler.compile(Seq(out(BitwiseCount(b)),

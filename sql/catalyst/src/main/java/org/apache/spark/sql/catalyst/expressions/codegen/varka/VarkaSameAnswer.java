@@ -286,10 +286,10 @@ public final class VarkaSameAnswer {
           case VarkaVectorIR.FloatRemainder _ -> new Step.Unfixed<>();
           // A lookup answers the table's entry, its NaN's bits included: nothing is open.
           case VarkaVectorIR.TableLookup _ -> new Step.Canonical<>();
-          case VarkaVectorIR.IfElse i ->
+          case VarkaChoiceNodes.IfElse i ->
               new Step.Pick<>(row.holds(i.cond()) ? i.thenNode() : i.elseNode());
-          case VarkaVectorIR.Greatest g -> new Step.FirstNaN<>(List.of(g.left(), g.right()));
-          case VarkaVectorIR.Least l -> new Step.FirstNaN<>(List.of(l.left(), l.right()));
+          case VarkaChoiceNodes.Greatest g -> new Step.FirstNaN<>(List.of(g.left(), g.right()));
+          case VarkaChoiceNodes.Least l -> new Step.FirstNaN<>(List.of(l.left(), l.right()));
           // fdlibm's pow answers the sum of two NaN operands, whose payload the same method gave
           // as either operand's on one JVM (VARKA-358).
           case VarkaVectorIR.MathBinary m -> new Step.Arith<>(m.left(), m.right(), true);
@@ -305,8 +305,8 @@ public final class VarkaSameAnswer {
               VarkaVectorIR.LiteralSlot _, VarkaVectorIR.WordConst _, VarkaVectorIR.WideMul _,
               VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _,
               VarkaVectorIR.NullValue _, VarkaVectorIR.AddDays _,
-              VarkaVectorIR.SubDays _, VarkaVectorIR.DateDiff _, VarkaVectorIR.CondValue _,
-              VarkaVectorIR.BoolOutput _, VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _,
+              VarkaVectorIR.SubDays _, VarkaVectorIR.DateDiff _, VarkaChoiceNodes.CondValue _,
+              VarkaChoiceNodes.BoolOutput _, VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _,
               VarkaVectorIR.DayOfWeekIso _, VarkaVectorIR.NextDay _, VarkaVectorIR.ThursdayOf _,
               VarkaVectorIR.Chrono _, VarkaVectorIR.AddMonths _, VarkaVectorIR.MakeDate _,
               VarkaVectorIR.IntNeg _, VarkaVectorIR.ConstDivide _, VarkaVectorIR.BoundedDivide _,

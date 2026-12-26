@@ -36,16 +36,16 @@ import java.util.stream.LongStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.And;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CrossLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
@@ -585,12 +585,12 @@ public final class VarkaEmitterFloatingCastSuite {
     Data data = cells(shorts, INTS, LONGS);
     check("IF(y IS NOT NULL, i, l)", List.of(new IfElse(known, new WidenLane(i, LaneType.LONG),
         l)), 3, new int[0], new long[0], data);
-    check("y IS NOT NULL OR i > l", List.of(new VarkaVectorIR.BoolOutput(new VarkaVectorIR.Or(
+    check("y IS NOT NULL OR i > l", List.of(new VarkaChoiceNodes.BoolOutput(new VarkaVectorIR.Or(
         known, new Compare(CompareOp.GT, new WidenLane(i, LaneType.LONG), l)))), 3, new int[0],
         new long[0], data);
     var converted = convert(new NarrowLane(l, LaneType.INT), LaneType.DOUBLE);
     check("cast(cast(l AS int) AS double) beside y IS NOT NULL", List.of(converted,
-        new VarkaVectorIR.BoolOutput(known)), 3, new int[0], new long[0], data);
+        new VarkaChoiceNodes.BoolOutput(known)), 3, new int[0], new long[0], data);
     // A narrow value in the same kernel is loaded at the long width (VARKA-332), which needs a
     // baked long lane count: without one (validityByWidth off) the plan declines it.
     List<VarkaVectorIR> value = List.of(converted,

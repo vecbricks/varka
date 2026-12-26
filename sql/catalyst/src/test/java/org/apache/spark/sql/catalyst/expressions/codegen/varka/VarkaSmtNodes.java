@@ -34,6 +34,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSmtTerm.App;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSmtTerm.Flag;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSmtTerm.Num;

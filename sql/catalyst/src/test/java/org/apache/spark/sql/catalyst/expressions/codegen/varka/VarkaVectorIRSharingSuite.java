@@ -48,13 +48,13 @@ import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaConjunctSpec;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondIf;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InRanges;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
@@ -370,7 +370,8 @@ public final class VarkaVectorIRSharingSuite {
     List<List<VarkaVectorIR>> shapes = List.of(
         List.of(months.get()),
         List.of(new VarkaVectorIR.Year(months.get()), new VarkaVectorIR.Year(months.get())),
-        List.of(new VarkaVectorIR.Greatest(months.get(), new VarkaVectorIR.AddMonths(date, date)),
+        List.of(new VarkaChoiceNodes.Greatest(months.get(), new VarkaVectorIR.AddMonths(date,
+            date)),
             new VarkaVectorIR.DayOfWeek(months.get())));
     for (var options : List.of(VarkaMatrixRuns.BASE, VarkaEmitOptions.DEFAULTS)) {
       for (List<VarkaVectorIR> roots : shapes) {

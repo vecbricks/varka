@@ -1589,8 +1589,8 @@ class VarkaCoverageCompositionFuzzSuite
       val plan = VarkaExpressionCompiler.compile(Seq(Alias(expr, "c")()), columns, opts).toScala
         .getOrElse(fail(s"$sql did not fuse alone"))
       val wrong = plan.outputs.get(0) match {
-        case g: VarkaVectorIR.Greatest =>
-          new VarkaVectorIR.IfElse(
+        case g: VarkaChoiceNodes.Greatest =>
+          new VarkaChoiceNodes.IfElse(
             new VarkaVectorIR.Compare(VarkaVectorIR.CompareOp.GT, g.left, g.right),
             g.left, g.right)
         case other => fail(s"$sql compiled to $other, not a Greatest")

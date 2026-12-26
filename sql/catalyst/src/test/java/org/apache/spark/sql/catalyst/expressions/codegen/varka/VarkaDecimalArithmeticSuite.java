@@ -792,7 +792,7 @@ public final class VarkaDecimalArithmeticSuite {
     }
     lits[lits.length - 2] = 1L;
     lits[lits.length - 1] = 0L;
-    VarkaVectorIR root = new VarkaVectorIR.IfElse((VarkaVectorIR.Cond) fused.outputs().get(0),
+    VarkaVectorIR root = new VarkaChoiceNodes.IfElse((VarkaVectorIR.Cond) fused.outputs().get(0),
         new LiteralSlot(lits.length - 2, LaneType.LONG),
         new LiteralSlot(lits.length - 1, LaneType.LONG));
     var emitted = VarkaEmitterFixtures.emit(List.of(root), fused.inputOrdinals().size(),

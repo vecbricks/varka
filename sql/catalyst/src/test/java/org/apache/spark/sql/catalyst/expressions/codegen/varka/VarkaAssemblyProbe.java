@@ -181,7 +181,7 @@ public final class VarkaAssemblyProbe {
           VarkaEmitOptions.DEFAULTS.withValidityByWidth(false), true);
       case "emittedCompare" -> emittedProjection(
           "emittedCompare",
-          List.of(new VarkaVectorIR.IfElse(
+          List.of(new VarkaChoiceNodes.IfElse(
               new VarkaVectorIR.Compare(
                   VarkaVectorIR.CompareOp.GT, COLUMN_0, new VarkaVectorIR.LiteralSlot(0)),
               COLUMN_0,

@@ -109,8 +109,8 @@ public final class VarkaKernelWarmupProbe {
     var roots = new java.util.ArrayList<VarkaVectorIR>();
     for (int i = 0; i < WIDE_OUTPUTS; i++) {
       var k = new VarkaVectorIR.LiteralSlot(i);
-      roots.add(new VarkaVectorIR.Greatest(
-          new VarkaVectorIR.Greatest(new VarkaVectorIR.AddMonths(d, k),
+      roots.add(new VarkaChoiceNodes.Greatest(
+          new VarkaChoiceNodes.Greatest(new VarkaVectorIR.AddMonths(d, k),
               new VarkaVectorIR.AddDays(d, k)),
           new VarkaVectorIR.LastDay(d)));
     }

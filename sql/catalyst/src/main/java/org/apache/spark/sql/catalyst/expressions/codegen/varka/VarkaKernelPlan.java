@@ -25,8 +25,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.LongNarrowReader;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
@@ -704,7 +704,7 @@ public final class VarkaKernelPlan {
       // A narrow-typed root stores through the narrow species whatever it reads: a boolean
       // column's value as a TINYINT reads no narrow column, and still stores a byte a row.
       boolean narrowStore = root.laneType().isNarrow() && !(root instanceof VarkaVectorIR.Cond)
-          && !(root instanceof VarkaVectorIR.BoolOutput);
+          && !(root instanceof VarkaChoiceNodes.BoolOutput);
       if (!VarkaVectorIR.needsNarrowSpecies(root) && !narrowStore) {
         // A narrow column whose only use is a validity word - `y1 IS NOT NULL`, or the same
         // test lifted to a bigint kernel's lane - reads no value and needs no narrow species,
@@ -975,7 +975,7 @@ public final class VarkaKernelPlan {
       case VarkaVectorIR.Or o -> LongNarrowRole.COND;
       case VarkaVectorIR.Not n -> LongNarrowRole.COND;
       case VarkaVectorIR.CrossLane c -> LongNarrowRole.COND;
-      case VarkaVectorIR.BoolOutput b -> LongNarrowRole.OUTPUT;
+      case VarkaChoiceNodes.BoolOutput b -> LongNarrowRole.OUTPUT;
       // Every other node, each named so that a new one is a compile error until it is placed.
       case VarkaVectorIR.IsNotNull _, VarkaVectorIR.IsNull _, VarkaVectorIR.InRanges _,
           VarkaVectorIR.BoolColumn _,
@@ -993,8 +993,8 @@ public final class VarkaKernelPlan {
           VarkaVectorIR.CanonicalFloat _, VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _,
           VarkaVectorIR.WideMul _, VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _,
           VarkaVectorIR.WordConst _,
-          VarkaVectorIR.IfElse _,
-          VarkaVectorIR.CondValue _, VarkaVectorIR.Greatest _, VarkaVectorIR.Least _,
+          VarkaChoiceNodes.IfElse _,
+          VarkaChoiceNodes.CondValue _, VarkaChoiceNodes.Greatest _, VarkaChoiceNodes.Least _,
           VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _, VarkaVectorIR.DayOfWeekIso _,
           VarkaVectorIR.NextDay _, VarkaVectorIR.ThursdayOf _, VarkaVectorIR.AddMonths _,
           VarkaVectorIR.MakeDate _, VarkaVectorIR.WidenDecimal _, VarkaVectorIR.NullValue _,

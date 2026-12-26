@@ -56,12 +56,12 @@ import org.apache.spark.sql.catalyst.expressions.Sqrt;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.UnsafeRow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSameAnswer.Level;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
@@ -244,7 +244,7 @@ public final class VarkaSameAnswerContractSuite {
     t.add(otherNaN("coalesce(x, x2)", new Coalesce(seq(x, x2)),
         new IfElse(new VarkaVectorIR.IsNotNull(X_IR), X_IR, X2_IR), false));
     t.add(otherNaN("greatest(x, x2)", new Greatest(seq(x, x2)),
-        new VarkaVectorIR.Greatest(X_IR, X2_IR), false));
+        new VarkaChoiceNodes.Greatest(X_IR, X2_IR), false));
     t.add(otherNaN("nanvl(x, x2)", new NaNvl(x, x2), null, false));
     t.add(otherNaN("IF(x IS NOT NULL, x, x2)", new If(new IsNotNull(x), x, x2),
         new IfElse(new VarkaVectorIR.IsNotNull(X_IR), X_IR, X2_IR), false));
@@ -259,7 +259,7 @@ public final class VarkaSameAnswerContractSuite {
         new IfElse(new VarkaVectorIR.IsNotNull(X_IR), X3_IR, arith(IntOp.ADD, X_IR, X2_IR)),
         false));
     t.add(otherNaN("greatest(f, f2)", new Greatest(seq(f, f2)),
-        new VarkaVectorIR.Greatest(F_IR, F2_IR), false));
+        new VarkaChoiceNodes.Greatest(F_IR, F2_IR), false));
     // Picks over an open sum whose condition takes the other child.
     t.add(otherNaN("IF(x IS NULL, x + x2, x3)", new If(new IsNull(x), add(x, x2), x3),
         new IfElse(isNullX, sum, X3_IR), false));
@@ -271,14 +271,14 @@ public final class VarkaSameAnswerContractSuite {
     t.add(otherNaN("IF(f IS NULL, f + f2, f)", new If(new IsNull(f), add(f, f2), f),
         new IfElse(new Not(new VarkaVectorIR.IsNotNull(F_IR)), fsum, F_IR), false));
     t.add(otherNaN("greatest(x3, x + x2)", new Greatest(seq(x3, add(x, x2))),
-        new VarkaVectorIR.Greatest(X3_IR, sum), false));
+        new VarkaChoiceNodes.Greatest(X3_IR, sum), false));
     t.add(otherNaN("least(x3, x + x2)", new Least(seq(x3, add(x, x2))),
-        new VarkaVectorIR.Least(X3_IR, sum), false));
+        new VarkaChoiceNodes.Least(X3_IR, sum), false));
     // least skips a NaN for a number, so the square root's NaN is its own, not the sum's.
     Expression minusOne = Literal.create(-1.0d, DataTypes.DoubleType);
     t.add(otherNaN("sqrt(least(x + x2, -1.0))", new Sqrt(new Least(seq(add(x, x2), minusOne))),
         new MathUnary(MathFn.SQRT,
-            new VarkaVectorIR.Least(sum, new LiteralSlot(1, LaneType.DOUBLE))), false));
+            new VarkaChoiceNodes.Least(sum, new LiteralSlot(1, LaneType.DOUBLE))), false));
     // Pairs no level excuses, over an open expression to show that even it does not.
     Expression open = add(x, x2);
     VarkaVectorIR openIr = arith(IntOp.ADD, X_IR, X2_IR);

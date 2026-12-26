@@ -472,7 +472,7 @@ public final class VarkaDecimalValueSuite {
     }
     lits[lits.length - 2] = 1L;
     lits[lits.length - 1] = 0L;
-    VarkaVectorIR root = new VarkaVectorIR.IfElse((VarkaVectorIR.Cond) fused.outputs().get(0),
+    VarkaVectorIR root = new VarkaChoiceNodes.IfElse((VarkaVectorIR.Cond) fused.outputs().get(0),
         new LiteralSlot(lits.length - 2, LaneType.LONG),
         new LiteralSlot(lits.length - 1, LaneType.LONG));
     int inputs = fused.inputOrdinals().size();
