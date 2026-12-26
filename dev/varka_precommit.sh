@@ -727,7 +727,8 @@ if printf '%s\n' "${files[@]}" | grep -qE "$rows_re" && [ -x dev/varka_plan_lint
     findings=$((findings + rc + rc2))
   fi
 fi
-if printf '%s\n' "${files[@]}" | grep -qE "$rows_re|$dated_re" && [ -x dev/varka_plan_lint.py ]; then
+if [ -x dev/varka_plan_lint.py ] &&
+    printf '%s\n' "${files[@]}" | grep -qE "$rows_re|$dated_re"; then
   out="$(dev/varka_plan_lint.py --dated 2>&1)"; rc=$?
   if [ "$rc" -ne 0 ]; then
     echo "$out" | sed 's/^/plan lint: /'
