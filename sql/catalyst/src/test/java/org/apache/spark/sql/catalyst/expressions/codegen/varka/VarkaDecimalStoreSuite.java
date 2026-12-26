@@ -27,12 +27,12 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
  * The decimal store's tables ({@link VarkaDecimalStoreTables}) at two, four and eight long lanes,
@@ -65,7 +65,7 @@ public final class VarkaDecimalStoreSuite extends VarkaDecimalStoreTables {
     assertNotEquals(VarkaVectorIR.canonical(column), decimal);
     assertThrows(IllegalArgumentException.class, () -> new WidenDecimal(new ColumnRef(0)));
     assertThrows(IllegalArgumentException.class, () -> new WidenDecimal(
-        new VarkaVectorIR.Compare(VarkaVectorIR.CompareOp.LT, column, column)));
+        new VarkaCondNodes.Compare(VarkaVectorIR.CompareOp.LT, column, column)));
     var below = List.<VarkaVectorIR>of(new IntArith(IntOp.ADD, Overflow.WRAP,
         new WidenDecimal(column), column));
     var e = assertThrows(IllegalArgumentException.class,

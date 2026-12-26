@@ -58,7 +58,7 @@ import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtures.Col;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtures.Output;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
@@ -468,7 +468,7 @@ public final class VarkaMathPortSuite {
     list.add(helper("lo", p -> p.lo(X), (x, y) -> x & low));
     list.add(helper("withHi", p -> p.withHi(X, Y), (x, y) -> (x & low) | (y << 32)));
     list.add(helper("withLo", p -> p.withLo(X, Y), (x, y) -> (x & ~low) | (y & low)));
-    list.add(helper("fromHiLo", p -> p.fromHiLo(new VarkaVectorIR.BitOp(
+    list.add(helper("fromHiLo", p -> p.fromHiLo(new VarkaIntNodes.BitOp(
         VarkaVectorIR.BitOpKind.USHR, Y, p.lit(7L)), Y), (x, y) -> ((y >>> 7) << 32) | (y & low)));
     list.add(helper("absBits", p -> p.absBits(VarkaMathPort.bits(X)),
         (x, y) -> x & Long.MAX_VALUE));
@@ -1163,7 +1163,7 @@ public final class VarkaMathPortSuite {
   }
 
   private static long casts(Set<VarkaVectorIR> nodes) {
-    return nodes.stream().filter(n -> n instanceof VarkaVectorIR.ConvertLane).count();
+    return nodes.stream().filter(n -> n instanceof VarkaConversionNodes.ConvertLane).count();
   }
 
   /** The nodes of {@code root} that divide, a lane's {@code IntArith} of {@code DIV}. */
@@ -1171,7 +1171,7 @@ public final class VarkaMathPortSuite {
     var seen = new HashSet<VarkaVectorIR>();
     collect(root, seen);
     return seen.stream()
-        .filter(n -> n instanceof VarkaVectorIR.IntArith a && a.op() == VarkaVectorIR.IntOp.DIV)
+        .filter(n -> n instanceof VarkaIntNodes.IntArith a && a.op() == VarkaVectorIR.IntOp.DIV)
         .count();
   }
 
@@ -1356,8 +1356,8 @@ public final class VarkaMathPortSuite {
     vectors.add(0x7ff8000000000000L);
     vectors.add(0xfff800000000beefL);
     // As a long value, so the int is read by a consumer, the way a port reads its k.
-    VarkaVectorIR root = new VarkaVectorIR.WidenLane(
-        new VarkaVectorIR.ConvertLane(X, LaneType.INT), LaneType.LONG);
+    VarkaVectorIR root = new VarkaConversionNodes.WidenLane(
+        new VarkaConversionNodes.ConvertLane(X, LaneType.INT), LaneType.LONG);
     var failures = new ArrayList<String>();
     for (int lanes : new int[] {2, 4, 8}) {
       try (Kernel k = new Kernel(new Built(root, new long[0]), lanes);
