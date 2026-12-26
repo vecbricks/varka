@@ -1992,17 +1992,23 @@ them, and `--check` holds milestone 8's to the digests of its close.
   `--milestone 8 --summary` is what those scripts then need.
 
 **Part b (26 December 2026), built on `varka-654b-ltz`.** `TIMESTAMP` is the census type `ltz`:
-196 entries in scope, `ltz` admitted by 75 pairs and fused in none, 23 cast pairs of which 21 are
+197 entries in scope, `ltz` admitted by 76 pairs and fused in none, 23 cast pairs of which 21 are
 legal under ANSI and TRY, and 129 legal pairs in all.
 
 - The pairs fused fall by 9, from 696 to 687, all in `cast` (`byte`, `int`, `ntz`, `short`) and
   `try_cast` (those and `date`): each gains a legal pair to `ltz` that no kernel fuses.
 - P3 holds by its rule (the script's first number, 67, plus 8). P4 holds: the close's 106 pairs
   plus 23. P7 and P8 hold by their rules: 46 entries no longer done, 16 added. P6 holds by its
-  rule, with 9 lines of `$T/lost.txt`. P10's four files are unchanged here, but nothing
-  regenerated them: the regeneration of step 7 scores it.
+  rule, with 9 lines of `$T/lost.txt`. P10 holds: the regeneration left its
+  four files as they are.
+- `timestampdiff` was in no census, since Spark registers it below the part of the registry that the
+  script reads, and nothing listed it while its only input type was out of scope. The review found
+  it; it is an `[implicit]` line now, and row 671 owes it.
+- The regeneration (step 7) ran: 34 lines more in `casts_fused.tsv`, none fused, and 23 forms of
+  `casts_suites.tsv` renamed, as expected. The width audit at its end did not finish: its four
+  probes met their limit of 1,200 s on a laptop with a load of 45. No kernel changes here, so its
+  record stands, and CI runs the suite.
 - P5 does not hold as a number: the probe gains 34 lines (the sheet refresh in 5.2).
 - P9, P11, P12 and P14 need a JVM and are CI's to score. P13 holds: under 500 counted lines.
-- Of the sheet's commands, those that start a JVM (step 7, command 14, the Java linters) did not
-  run here. Command 10 needs the regenerated record.
+- Command 14 and the Java linters start a JVM and are CI's. Command 10 prints `True 23`.
 

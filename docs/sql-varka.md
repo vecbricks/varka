@@ -313,7 +313,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `TimeType` (`time`) | LONG | 53 | 38 | 3 | semantics 12 | 0 | 49 |
 | `YearMonthIntervalType` (`ym`) | INT | 54 | 45 | 2 | semantics 7 | 1 | 51 |
 | `DayTimeIntervalType` (`dt`) | LONG | 57 | 49 | 2 | semantics 6 | 0 | 50 |
-| `TimestampType` (`ltz`) | plain | 75 | 0 | 0 | plumbing 24, semantics 51 | 0 | 0 |
+| `TimestampType` (`ltz`) | plain | 76 | 0 | 0 | plumbing 24, semantics 52 | 0 | 0 |
 
 #### By family
 
@@ -331,7 +331,7 @@ One row per section of Spark's function registry, and per family of the operator
 | misc | 2 | 2 | 2 | 0 |  |  |
 | conversion, no registry entry | 1 | 0 | 0 | 1 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz | 332, 343, 350, 364, 365, 366, 368, 669 |
 | predicate, no registry entry | 1 | 0 | 1 | 0 | bool, dec, ltz | 329, 341, 348, 359, 497, 667 |
-| datetime, no registry entry | 9 | 4 | 9 | 0 | ltz | 339, 671 |
+| datetime, no registry entry | 10 | 4 | 9 | 0 | ltz | 339, 671 |
 | interval, no registry entry | 10 | 6 | 10 | 0 | byte, short, int, bigint, dec, ym | 89, 103, 329, 342, 361, 363 |
 | internals, no registry entry | 1 | 0 | 0 | 0 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz | 330, 342, 667 |
 

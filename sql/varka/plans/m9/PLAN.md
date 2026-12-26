@@ -131,7 +131,7 @@ counts beside them are 25 November 2026's and move with the census, as the upstr
 entries and rows 654 and 661 add the new types.
 
 1. **G1:** at least three quarters of `TIMESTAMP_LTZ`'s (entry, type) pairs fused (about 66
-   entries are expected to admit it; 75 admit it since row 654, 26 December 2026).
+   entries are expected to admit it; 76 admit it since row 654, 26 December 2026).
 2. **G2:** the every-zone sweep passes in CI under each rule by which Spark resolves a local
    time in a gap or an overlap (2.1); every kernel that reads a time zone has a test whose rows
    straddle both of a year's changes of offset; and over ten years of instants in no order in a
