@@ -862,6 +862,19 @@ def rule_global_fault(ch):
                 last = m.end()
 
 
+def declared_classes(names):
+    """Which of `names` a Scala or Java source under sql/ declares, found in one search."""
+    if not names:
+        return set()
+    # git finds the lines that mention a name, which takes a fraction of a regular expression's
+    # search of the tree; Python then keeps the declarations.
+    words = [arg for name in sorted(names) for arg in ("-e", name)]
+    found = git("grep", "-h", "-w", "-F", *words, "--", "sql/*.java", "sql/*.scala", check=False)
+    # No `*`, `/` or quote before the keyword, so that a comment or a string declares nothing.
+    declares = r"""^[^*/"\n]*\b(?:class|object|interface|record|trait|enum) +(\w+)"""
+    return names & set(re.findall(declares, found, re.M))
+
+
 def rule_upstream_register(ch):
     """Every backticked path, class and test case of the upstream register exists."""
     register = read(REGISTER)
@@ -884,15 +897,15 @@ def rule_upstream_register(ch):
             form in text for form in (f'test("{test}"', f'@DisplayName("{test}"')
         ):
             yield finding(f"`{suite}`", f"{suite} has no test case '{test}'")
-    for token in sorted(set(re.findall(r"`([^`]+)`", flat))):
-        name = re.match(r"[A-Z]\w*[a-z]\w*(?=$|\.\w)", token)
+    tokens = sorted(set(re.findall(r"`([^`]+)`", flat)))
+    classes = {t: m[0] for t in tokens if (m := re.match(r"[A-Z]\w*[a-z]\w*(?=$|\.\w)", t))}
+    declared = declared_classes(set(classes.values()))
+    for token in tokens:
         if re.fullmatch(r"[\w.-]+(/[\w.-]+)+", token) and re.search(r"\.[a-z0-9]+$", token):
             if not os.path.isfile(os.path.join(ROOT, token)):
                 yield finding(f"`{token}`", f"no file {token}")
-        elif name:
-            declares = rf"(class|object|interface|record|trait|enum) +{name[0]}([^A-Za-z0-9_]|$)"
-            if not git("grep", "-l", "-E", declares, "--", "*.java", "*.scala", check=False):
-                yield finding(f"`{token}`", f"no class {name[0]} is declared")
+        elif token in classes and classes[token] not in declared:
+            yield finding(f"`{token}`", f"no class {classes[token]} is declared")
 
 
 RULES = {

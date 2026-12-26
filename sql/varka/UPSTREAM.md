@@ -37,7 +37,7 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 
 ## 2. A hot exact-arithmetic overflow loses its message (HotSpot)
 
-* **Upstream.** Once a `java.lang.Math.addExact` site, or another of the `Exact` methods, has
+* **Upstream.** Once a `java.lang.Math.addExact` site, or another of the exact-arithmetic methods, has
   trapped often enough, C2 throws a preallocated `java.lang.ArithmeticException` with no message
   and no stack trace, under `-XX:+OmitStackTraceInFastThrow`, the default.
 * **Version.** Seen on JDK 25, the JDK this repository builds with. Where it began is not
@@ -73,9 +73,10 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 
 ## 4. Spark casts the operands of division and the math functions to double
 
-* **Upstream.** The analyzer's `Division` rule casts an integral operand of `/` to double, and
-  the math functions (`UnaryMathExpression` and its binary kin) declare double inputs, so an
-  operand of another type reaches them under a cast.
+* **Upstream.** Where `/` would be neither a double nor a decimal, the analyzer's
+  `DivisionTypeCoercion` casts both numeric or null operands to double, so two integral operands
+  are divided as doubles. The math functions (`UnaryMathExpression` and its
+  binary kin) declare double inputs, so an operand of another type reaches them under a cast.
 * **Version.** The behaviour of the Spark this repository holds (5.0.0-SNAPSHOT). Where it
   began is not traced.
 * **Issue.** None: it is Spark's type coercion by design.
