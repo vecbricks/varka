@@ -6969,6 +6969,11 @@ relative. **Done when** the search finds again `floorMod7`'s fold and the leap h
 compare from their reference formulas, and has been run on five more named lowerings, with each
 result recorded.
 
+*27 December 2026, a spike (`SPIKE_SOLVER_USES.md`):* a solver that fills the constants of a short
+shape found the unsigned compare again, but not the fold without its shape; the five further
+lowerings were not run. Open from it: a 7-operation `floorMod(x, 7)`, against the 12 of the shipped
+form, wants an emit option, a proof of the whole composed from its lemmas, and a benchmark.
+
 ### Item 162. Proofs of the optimizer rules Varka's inputs pass through (26 December 2026)
 
 Catalyst rewrites an expression before Varka sees it, and a wrong rule gives a wrong answer with or
@@ -7108,6 +7113,10 @@ too; `BIGINT` values have none from their type. **Done when** the proofs stand i
 `sql/varka/proofs/`, the kernel reads its chunk length from the bound they prove, and a planted
 chunk one row too long is caught by a proof and by a test. The row that builds the sums may take
 this item over.
+
+*27 December 2026, a spike (`SPIKE_SOLVER_USES.md`):* the bound is proved for `DECIMAL` precisions
+1 to 18, `INT` and `BIGINT` in `proofs/decimal_sum_chunk.smt2`. No kernel reads it yet, and no test
+catches a chunk one row too long.
 
 ### Item 169. Unnoticed code changes, sorted by a solver (26 December 2026)
 

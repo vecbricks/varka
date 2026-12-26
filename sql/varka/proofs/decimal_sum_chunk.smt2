@@ -14,7 +14,8 @@
 ; limitations under the License.
 
 ; How many rows a sum can add in a 64-bit lane with no overflow check (milestone 10, item 168).
-; A spike: written by a script, not rendered by VarkaProofFiles, and no kernel reads it yet.
+; A spike: written by dev/varka_sum_chunk_proof.py, not rendered by VarkaProofFiles, and no
+; kernel reads it yet.
 ;
 ; A chunk is a run of rows whose values are added with Java's wrapping long + and then moved to a
 ; wider total. A NULL row is a row of the chunk that adds nothing, whatever its slot holds:
