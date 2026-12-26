@@ -404,7 +404,8 @@ def first_row(reason):
 
 def flaky_suites(script):
     """The suites of the `flaky=(...)` array, or None when the script has none to read."""
-    m = re.search(r"^flaky=\((.*?)^\)", script, re.MULTILINE | re.DOTALL)
+    # Quoted entries, which may hold a `)`, comments and blanks, on one line or several.
+    m = re.search(r'^flaky=\(((?:\s|#[^\n]*|"[^"]*")*)\)', script, re.MULTILINE)
     if not m:
         return None
     return [entry.split(":")[0] for entry in shlex.split(m.group(1), comments=True)]
@@ -443,7 +444,13 @@ def accepted_findings(tree):
     entries, bad = accepted_entries(tree)
     lines, bad_lines = parse_accepted(tree.read(ACCEPTED))
     bad += [(f"{ACCEPTED}:{number}", message) for number, message in bad_lines]
-    found = {("bad", where.split(":")[0], message): (1, where, message) for where, message in bad}
+    # Lines that are wrong in one way weigh by their number, so that one more is the change's.
+    found = {}
+    for where, message in bad:
+        key = ("bad", where.split(":")[0], message)
+        weight = found[key][0] + 1 if key in found else 1
+        said = f"{message} ({weight} lines)" if weight > 1 else message
+        found[key] = (weight, where, said)
     for key, where in entries.items():
         kind, name = key
         line = lines.get(key)
@@ -775,6 +782,12 @@ def dated_cases(case, top, git, write, commit):
         ACCEPTED: table() + f"fuzz\tfuzz:-\tlead\t1\t{expires}\twhy\n",
     }
     case("a known failure naming no row fails", counts(run(nameless)) == (2, 0))
+    write(KNOWN, "int\t1\t2\ta\tb\tno row\n")
+    one = commit("a nameless known failure")
+    write(KNOWN, "int\t1\t2\ta\tb\tno row\n" * 2)
+    case(
+        "a second one beside the base's fails", counts(dated(top, DEFAULT_PLAN, one, today))[0] == 1
+    )
     over = {SKIPS: skips + skip % ("three", "r")}
     run(over)
     old = commit("a group over its count")
@@ -801,6 +814,8 @@ def dated_cases(case, top, git, write, commit):
     master = commit("master renews")
     run({ACCEPTED: table(drop=["S"]), SCOPED: "flaky=(\n)\n", EXCEPTIONS: ""})
     removed = commit("master removes")
+    emptied = {ACCEPTED: table(drop=["S"]), SCOPED: "flaky=()\n"}
+    case("a flaky list emptied on one line passes", counts(run(emptied)) == (0, 0))
     late = last + day
     case("a date past fails untouched lines", counts(run({}, late)) == (4, 0))
     case("a date past fails a touched list", counts(run({SKIPS: skips + "\n"}, late)) == (4, 0))
