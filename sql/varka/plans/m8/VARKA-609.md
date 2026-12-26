@@ -204,9 +204,9 @@ whole by a kernel under ANSI on the extremes fixture in the untaken `CASE` arm a
 Built on `varka-609-if-guard`, 26 December 2026. No sbt run: `javac` and `scalac` against
 another worktree's classes, then `VarkaGuardEdgeSuite` (also under `-XX:UseAVX=2`),
 `VarkaEmitterChronoSuite`, `VarkaEmitterArithmeticSuite`, `VarkaIrFuzzSuite` and
-`VarkaCoverageSuite`, whose only failures are the stale generated files below. With the
-condition's chain put back to empty, five of the new guard cases fail. Section 6.1's predictions
-are scored below.
+`VarkaCoverageSuite`, whose only failures were generated files not yet regenerated. With the
+condition's chain put back to empty, five of the new guard cases fail. The CI fix round after
+it ran sbt on the laptop, and section 6.1's predictions are scored at the end of this section.
 
 The design held. `assignArmChain` enters the condition with `pushed`; both later passes are as
 section 3.1 says. The emitter needed no change: a one-chain guard inside a condition that
