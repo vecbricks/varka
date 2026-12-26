@@ -46,7 +46,9 @@ committed. Spark's own files keep their plain names.
 A committed file is written over only by a run of the same JVM options, as its provenance
 records them, -XX:MaxVectorSize and --add-modules apart; a run with others goes to a name tagged
 `-opts<hash>`. A run that lacks sections or tables of the committed file, as one that crashed
-part way does, leaves it and goes to a name tagged `-partial`; an empty file is dropped.
+part way does, leaves it and goes to a name tagged `-partial`; an empty file is dropped. Where the
+committed file of the class's name holds another class's tables, a run without `--sections` goes to
+a name tagged `-unmatched`.
 
 With `--sections`, the named sections are spliced into the committed file of this class. When
 there is none, the whole run is written under the class's name, and `--whole` lists the files
@@ -240,16 +242,22 @@ def tagged(names, tag):
 
 def shortfall(old, new, titles):
     """The sections of OLD, among `titles` when there are any, that NEW lacks or has fewer tables
-    of, as a run of a class that crashed part way writes them."""
+    of, as a run of a class that crashed part way writes them. Titles are compared without the
+    version of a library they name, which moves with each release. An OLD with no section is
+    compared by its count of tables."""
+
+    def key(title):
+        return re.sub(r"\b\d+\.\d+\.\d+\b", "*", title)
 
     def count(text):
-        found = collections.Counter(section for section, _, _ in tables(text, ""))
-        return {t: found[t] for t, _ in split_sections(text) if t} or {"": found[""]}
+        found = collections.Counter(key(section) for section, _, _ in tables(text, ""))
+        return {key(t): found[key(t)] for t, _ in split_sections(text) if t}, found.total()
 
-    was, have = count(old), count(new)
-    return [
-        t for t, n in was.items() if (not titles or t in titles or not t) and have.get(t, -1) < n
-    ]
+    (was, before), (have, now) = count(old), count(new)
+    if not was:
+        return [""] if now < before or not new.strip() else []
+    wanted = {key(t) for t in titles} or set(was)
+    return [t for t, n in was.items() if t in wanted and have.get(t, -1) < n]
 
 
 def cpuinfo_model():
@@ -317,7 +325,7 @@ def place(titles, files, cpu, width=None, java_options=""):
         target, old = baseline(names, cls)
         # A baseline is written over only by a run with the options it was measured with.
         options = other_options(java_options)
-        if options != recorded_options(committed(sibling(target)) if target else None):
+        if target and options != recorded_options(committed(sibling(target))):
             digest = hashlib.sha1(" ".join(options).encode()).hexdigest()[:8]
             names = tagged(names, "opts" + digest)
             notes.append(
@@ -338,8 +346,12 @@ def place(titles, files, cpu, width=None, java_options=""):
             check_classes(old, target, committed(sibling(target)), new, path, machine, titles)
             notes.append(f"{target}: sections {titles} taken from {path}, the rest as committed")
         else:
-            if titles and not short and committed(names[0]) is not None:
-                raise SystemExit(f"{names[0]}: its committed tables are not of the class {cls}")
+            if not target and not short and committed(names[0]) is not None:
+                why = f"{names[0]}: its committed tables are not of the class {cls}"
+                if titles:
+                    raise SystemExit(why)
+                names = tagged(names, "unmatched")
+                notes.append(f"::warning::{why}; the run is written to {names[0]} instead")
             target = target or names[0]
             if titles:
                 whole.append(target)
@@ -446,6 +458,11 @@ def class_cases(sec):
     assert shortfall(two, sec("a", table(z3) + table(z3)), []) == ["b"]
     assert shortfall(two, sec("a", table(z3)) + sec("b", table(z3)), []) == ["a"]
     assert shortfall(two, sec("a", table(z3)), ["b"]) == ["b"] and shortfall(two, "", []) != []
+    # A library's new version in a title is no missing section, and a file with no section is
+    # compared by its tables.
+    was, now = (sec(f"exp, vfdlibm {v} and the port", table(z3)) for v in ("0.2.0", "0.3.3"))
+    assert shortfall(was, now, []) == [] and shortfall(was, sec("log", table(z3)), []) != []
+    assert shortfall(table(z3), two, []) == [] and shortfall(table(z3) * 4, two, []) == [""]
     # The laptop's regeneration splices two temporary copies, with no name or sibling to read.
     run = sec("a", table("AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M"))
     assert not refused(run, run, ["a"])
@@ -673,7 +690,18 @@ def place_cases(sec):
                 raise AssertionError("expected a refusal for a misnamed file")
             except SystemExit as e:
                 assert "UBenchmark-jdk25-runner-epyc7763-results.txt" in str(e), e
-            os.remove(misnamed_plain)
+            # Without sections the run is kept beside it.
+            before = read(misnamed)
+            run([], epyc, "", 32)
+            beside = misnamed.replace("-results", "-unmatched-results")
+            assert read(misnamed) == before and "7763" in read(beside)
+            os.remove(beside)
+            # The first run of a class takes the class's name, whatever its options.
+            made = d + "XBenchmark-jdk25-runner-epyc9v74avx512-results.txt"
+            write(plain, run_text)
+            run([], v74, "-XX:CompileCommand=inline,x.*::*", 64)
+            assert read(made) == run_text
+            os.remove(made)
             # A run with other JVM options leaves the baseline, with and without sections; one
             # with the options its provenance records writes over it.
             flag = "-XX:CompileCommand=inline,x.*::*"

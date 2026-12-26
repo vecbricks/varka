@@ -43,7 +43,7 @@ classes of `dev/varka_cpu_class.py`) and leaves the plain file as committed. Wit
 it splices the run into the committed file of that class, or writes the whole run when there is
 none, and the provenance says so. Spark's own files keep the plain name. A run with other JVM
 options than the committed file's, or one that lacks some of its tables, goes to a name tagged
-`-opts<hash>` or `-partial` and leaves that file as it is.
+`-opts<hash>`, `-partial` or `-unmatched` and leaves that file as it is.
 
 **2. The expected CPU.** A committed runner baseline is measured on an AMD EPYC 7763, a 256-bit
 (AVX2) machine. A run states the CPU it needs in the workflow's `expected-cpu` input:
