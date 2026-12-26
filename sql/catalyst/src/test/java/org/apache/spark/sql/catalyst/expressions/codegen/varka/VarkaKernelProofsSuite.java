@@ -27,6 +27,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelProofs.Kernel;
@@ -46,6 +47,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
 public final class VarkaKernelProofsSuite {
 
   @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
   @DisplayName("every kernel is walked at three widths and its proof file written")
   void theProofFiles() throws IOException {
     Path out = Path.of(System.getProperty("spark.test.home", System.getenv("SPARK_HOME")),
@@ -63,6 +65,7 @@ public final class VarkaKernelProofsSuite {
   }
 
   @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
   @DisplayName("a call with no rule stops the walk with its name")
   void anUnknownCall() {
     Kernel add = VarkaKernelProofs.KERNELS.get(0);

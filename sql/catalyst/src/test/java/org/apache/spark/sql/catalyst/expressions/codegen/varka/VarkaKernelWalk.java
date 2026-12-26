@@ -660,17 +660,15 @@ final class VarkaKernelWalk {
       case ArrayLoadInstruction load -> {
         int k = ((VarkaTerm.Const) s.popBits()).value().intValueExact();
         Array array = ((Entry) s.pop()).array();
-        s.push(switch (array) {
-          case NULLS -> batch.nulls.get(k);
-          case INTS, LONGS -> batch.literals.get(k);
-          default -> {
-            List<Buffer> buffers = batch.buffers(array);
-            if (k >= buffers.size()) {
-              throw unknown("entry " + k + " of " + array);
-            }
-            yield buffers.get(k).address();
-          }
-        });
+        List<VarkaTerm> entries = switch (array) {
+          case NULLS -> batch.nulls;
+          case INTS, LONGS -> batch.literals;
+          default -> batch.buffers(array).stream().map(Buffer::address).toList();
+        };
+        if (k < 0 || k >= entries.size()) {
+          throw unknown("entry " + k + " of " + array);
+        }
+        s.push(entries.get(k));
       }
       case FieldInstruction field when field.opcode().name().equals("GETSTATIC") ->
           s.stack.add(field(field.owner().asSymbol().displayName(), field.name().stringValue()));
