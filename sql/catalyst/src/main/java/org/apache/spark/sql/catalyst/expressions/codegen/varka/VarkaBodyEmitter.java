@@ -1787,7 +1787,9 @@ final class VarkaBodyEmitter {
    * {@code emitCond} memoises through {@code computed}, so the output that owns the condition
    * reads it back rather than computing it again. A guard with one chain sits under that chain's
    * own conditions, which its {@code IfElse} emits first, and no shape without a guard of several
-   * chains emits anything here.
+   * chains emits anything here. That holds for a one-chain guard inside a condition emitted here
+   * too: every chain through that condition's {@code IfElse} holds the guard's arms ahead of it,
+   * outermost first, so their conditions are emitted before the condition that holds the guard.
    *
    * <p>A condition emitted here can compute, inside it, another guard of several chains whose
    * own chain conditions are not emitted yet: a guard under two {@code IfElse}s nested in the
