@@ -372,6 +372,9 @@ their logs.
 - `dev/varka_census.py`: the census of Spark's scalar expressions over the milestone's types:
   rewrites the census, the cast matrix and the docs' support table; `--check` compares them.
   `[no JVM]` `dev/varka_census.py --check`
+- `dev/varka_fanout.py`: a fan-out task's card; `scope` holds a change to the files the card names,
+  and `check` is what the docs job runs over every card. `[no JVM]` `dev/varka_fanout.py check`
+  (`--self-test` runs its cases)
 - `dev/varka_rows.py`: each coverage row's generated records in files of its own, and the three
   JSON files put together from them; `--check` fails on a record a regeneration would write
   otherwise. No record is committed yet (row 653's part B). `[no JVM]` `dev/varka_rows.py --check`

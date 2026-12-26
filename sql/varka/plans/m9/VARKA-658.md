@@ -1166,6 +1166,11 @@ few lines first. Part E is last. Each part leaves master green and useful alone.
 
 ### 5.1 Part A: cards and the scope check
 
+*Sheet refresh, 26 December 2026.* Row 653's parts B to F are not built, and part A does not
+need them: nothing in it reads a row file, a record or a skip file, so premises 6 and 7 print
+nothing and do not stop the part. The tool names the files a task writes today; section 14
+lists the differences from the text below and from appendix A.1.
+
 **B0, the premises.**
 
     test -f $M9/VARKA-658.md && echo merged                               # 1: merged
@@ -2266,6 +2271,27 @@ sections named beside them were rewritten.
 ## 14. Outcome
 
 To be written when the row closes. Each part adds a dated paragraph here (5.0).
+
+**Part A, 26 December 2026**, built on `varka-658a-cards`. `dev/varka_fanout.py`, the two
+pilot cards, the docs job's three calls, and `results/VARKA-658-pilots.txt`: 13 of 13 and 23
+of 23 files named (prediction 3 holds). `check` and the self-test each take under 1 s on the
+laptop; prediction 4 is about the docs job and is scored from a Build.
+
+What differs from section 4.4, 5.1 and appendix A.1, because row 653's parts B to F are not
+built and rows 646 and 702 merged:
+
+- A task's coverage rows are in `VarkaCoverageSuite.scala` (class `row`), its records are
+  `coverage.json`, `emitted_bytes.json`, `width_audit.json`, `docs/sql-varka.md` and the
+  two-lane census `m8/results/VARKA-612-refused.txt` (class `record`), and its skips are lines
+  of `matrix/skips.tsv` (class `skip`). There is no class `host`: the host is part of
+  `width_audit.json`. The tool does not import `dev/varka_rows.py`.
+- `MOVED` holds the census files, `PLAN.md`, a task's own plan and the compiler suite alone,
+  so the pilots' blocks read `record` where 5.1 reads `lead` for `docs/sql-varka.md`.
+- The tool answers `--help` anywhere on its command line, and has its bullet in
+  `sql/varka/.agents/tools.md`, as `dev/varka_tools_lint.py` requires.
+- Parts B, C and the sections 4.3 and 4.5 still describe the layout of row 653. Each needs its
+  own reading against the tree before it is built, and the rows of row 653 that move these
+  files edit `SHARED` and `MOVED` with them.
 
 ## Appendix A. The tool
 
