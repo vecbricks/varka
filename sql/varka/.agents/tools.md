@@ -368,6 +368,10 @@ their logs.
 - `dev/varka_census.py`: the census of Spark's scalar expressions over the milestone's types:
   rewrites the census, the cast matrix and the docs' support table; `--check` compares them.
   `[no JVM]` `dev/varka_census.py --check`
+- `dev/varka_rows.py`: each coverage row's generated records in files of its own, and the three
+  JSON files put together from them; `--check` fails on a record a regeneration would write
+  otherwise. No record is committed yet (row 653's part B). `[no JVM]` `dev/varka_rows.py --check`
+  (`--self-test` runs its cases)
 - `dev/varka_rows_demo.py`: which files conflict when branches that each add a coverage row merge
   as GitHub merges them, with no merge driver; exits 1 while any does. `[no JVM]`
   `dev/varka_rows_demo.py`

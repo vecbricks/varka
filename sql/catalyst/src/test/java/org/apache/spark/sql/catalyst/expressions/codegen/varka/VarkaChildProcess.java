@@ -183,6 +183,16 @@ public final class VarkaChildProcess {
       Consumer<String> onLine) throws IOException {
     // The child's code runs where the class-use record does not see it (VarkaTestUse).
     VarkaTestUse.childJvm();
+    return runTool(what, builder, budgetSeconds, onLine);
+  }
+
+  /**
+   * As {@link #run}, for a program that runs none of Varka's classes, such as a Python script:
+   * the class-use record misses nothing, so the test keeps its own set of classes and is not
+   * rerun on every change.
+   */
+  static Run runTool(String what, ProcessBuilder builder, long budgetSeconds,
+      Consumer<String> onLine) throws IOException {
     builder.redirectErrorStream(true);
     long begun = System.nanoTime();
     Process process = builder.start();

@@ -261,6 +261,8 @@ jobs:
             zstd -dc compile-m2-spark.tar.zst | tar -C "$HOME/.m2/repository/org/apache" -xf -
             rm compile-m2-spark.tar.zst
           fi
+      - name: python3 is on the path, for the test JVM's door (VARKA-653)
+        run: python3 --version
       # Run the tests using script command.
       # BSD's script command doesn't support -c option, and the usage is different from Linux's one.
       # The kind of script command is tested by `script -qec true`.
