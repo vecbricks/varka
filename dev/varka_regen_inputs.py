@@ -120,7 +120,7 @@ def decide(base, generated, jdk=running_jdk, committed=committed_jdk, changed=ch
 
 
 def selftest():
-    gen = {"sql/varka/width_audit.json", "docs/sql-varka.md", "sql/varka/plans/m8/census.tsv"}
+    gen = {"sql/varka/width_audit.json", "docs/sql-varka.md", "sql/varka/plans/m9/census.tsv"}
     unknown = "is not known to leave the regeneration alone"
     cases = [
         (["sql/core/benchmarks/X-results.txt"], None),
@@ -155,8 +155,8 @@ def selftest():
         (["sql/varka/matrix/skips.tsv"], "sql/varka/matrix/skips.tsv " + unknown),
         (["sql/varka/width_audit.json"], "the generated file sql/varka/width_audit.json changed"),
         (
-            ["sql/varka/plans/m8/census.tsv"],
-            "the generated file sql/varka/plans/m8/census.tsv changed",
+            ["sql/varka/plans/m9/census.tsv"],
+            "the generated file sql/varka/plans/m9/census.tsv changed",
         ),
         (["pom.xml"], "pom.xml " + unknown),
         (["dev/varka_regen_generated.sh"], "dev/varka_regen_generated.sh " + unknown),

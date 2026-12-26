@@ -14,7 +14,8 @@ Where the code is:
 
 - `C` = `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/`: the
   compiler families, `VarkaNodeCompiler.java` and the `Varka*Compiler.java` it chains.
-- `C/varka/`: the IR (`VarkaVectorIR.java`), the emitter and the type registry.
+- `C/varka/`: the IR (`VarkaVectorIR.java`, and `Varka<Family>Nodes.java` for its node records),
+  the emitter and the type registry.
 - `sql/catalyst/src/test/{java,scala}/.../codegen/` and `.../codegen/varka/`: the catalyst suites.
 - `sql/core/src/test/{java,scala}/org/apache/spark/sql/execution/`: the suites that need a session.
 
@@ -26,12 +27,12 @@ Do this before any edit. The function's name is `<f>` below; the commands start 
    its SQL text, its `operands` (`Class:type`, so `Hour:ntz` is `hour` over `TIMESTAMP_NTZ`) and
    the `columns` map at the top names each column's type. A row with your function over your type
    means the work is done: stop and report.
-2. **What does the census say?** `awk -F'\t' '$1=="<f>"' sql/varka/plans/m8/census.tsv`. The
+2. **What does the census say?** `awk -F'\t' '$1=="<f>"' sql/varka/plans/m9/census.tsv`. The
    columns are name, class, section, scope, reason, types, result, fused_today, new_lanes, need,
    rows, note, fused_in_part. Scope `in` with your type under `types` and not under `fused_today`
    is open work, and `rows` holds its plan rows. Scope `out` means a decision excluded the
    function, and `reason` says which. `census.tsv` is generated: never edit it. Its inputs are
-   the hand-edited `sql/varka/plans/m8/census_curated.txt` (the `in` entries) and the exclusion
+   the hand-edited `sql/varka/plans/m9/census_curated.txt` (the `in` entries) and the exclusion
    tables `SECTION_EXCLUSIONS` and `NAME_EXCLUSIONS` in `dev/varka_census.py` (the `out` ones);
    `python3 dev/varka_census.py` rewrites it and `python3 dev/varka_census.py --check` (prints
    nothing, exit 0) says it is current.
@@ -117,7 +118,7 @@ Two rules of the long lane that the int lane does not have:
 | `VarkaCoverageSuite.scala`, then the generated files (step 7 and "Regenerating") | always |
 | `census_curated.txt`: the function's line, the types fused today | always |
 | the row's plan file and the row's state in its row file (`m<k>/rows/<n>.md`) | always |
-| `VarkaVectorIR.java`, `VarkaVectorWalk.java` and the two emitters | a new node (steps 2, 4) |
+| `VarkaVectorIR.java`, `Varka<Family>Nodes.java`, `VarkaVectorWalk.java` and the two emitters | a new node (steps 2, 4) |
 | `VarkaReference.java` (semantics), `VarkaIrGrammar.java` (the fuzzer) | a new node |
 | a file under `sql/varka/proofs/` (`proofs/README.md`) | a new lowering exact over a bound |
 | the type's suites (below) | a test of the new kernel's answers |
@@ -142,8 +143,11 @@ by a constant has a multiply form (`VarkaChronoLowering.emitFloorMod7` on the in
 lane's rule is above). A branch becomes a mask and a blend. If neither works, declining the
 expression is a normal outcome. Check: none. Write the lowering into the row's plan file.
 
-**2. Add the IR node** to `VarkaVectorIR`, a sealed interface of records: a record plus a
-`permits` entry. A node holds no literal value, only a literal slot index, so two queries that
+**2. Add the IR node**: a record in its family's `Varka<Family>Nodes.java` (or, for a family
+that has no file yet, nested in `VarkaVectorIR` as its records are, with its name added to
+`STILL_IN_THE_IR` in `VarkaNodePropsSuite`), plus an entry in the `permits` of the sealed
+`VarkaVectorIR`; `dev/varka_move_nodes.py` lists the families, and a new record needs its name
+in that list. A node holds no literal value, only a literal slot index, so two queries that
 differ in constants share one class.
 Check (**JVM**): `build/sbt catalyst/Test/compile`. It must fail, and its `[error]` lines list
 every `switch` that lacks the node: the work of steps 3 and 4.
@@ -206,9 +210,9 @@ Check: `dev/varka_toc.py --check SKILLS.md --from sql/varka/skills` exits 0 (no 
 ## Regenerating the generated files
 
 `dev/varka_regen_generated.sh --all` (**JVM**) rewrites, in the order they read each other:
-`types.tsv`, `fuzz/types.tsv`, the cast tables (`plans/m8/casts_fused.tsv`, `casts_suites.tsv`,
+`types.tsv`, `fuzz/types.tsv`, the cast tables (`plans/m9/casts_fused.tsv`, `casts_suites.tsv`,
 `casts.tsv`), `coverage.json` and the generated blocks of `docs/sql-varka.md`,
-`width_audit.json`, `emitted_bytes.json`, and last `plans/m8/census.tsv`.
+`width_audit.json`, `emitted_bytes.json`, and last `plans/m9/census.tsv`.
 `python3 dev/varka_generated_merge.py --list` prints the list. Done when the script prints
 `varka regen: done`; then read `git diff`, see that only your rows moved, and commit the files.
 

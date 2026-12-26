@@ -442,9 +442,6 @@ rank	Rank	windowExpressions	out	window function: Varka fuses scalar projections 
 dense_rank	DenseRank	windowExpressions	out	window function: Varka fuses scalar projections and filters								
 percent_rank	PercentRank	windowExpressions	out	window function: Varka fuses scalar projections and filters								
 counter_diff	CounterDiffExpressionBuilder	windowExpressions	out	window function: Varka fuses scalar projections and filters								
-interpolate_ffill	InterpolateFFillExpressionBuilder	windowExpressions	out	window function: Varka fuses scalar projections and filters								
-interpolate_bfill	InterpolateBFillExpressionBuilder	windowExpressions	out	window function: Varka fuses scalar projections and filters								
-interpolate_linear	InterpolateLinearExpressionBuilder	windowExpressions	out	window function: Varka fuses scalar projections and filters								
 explode	ExplodeExpressionBuilder	generatorExpressions	out	generator: Varka fuses scalar projections and filters								
 explode_outer	ExplodeExpressionBuilder	generatorExpressions	out	generator: Varka fuses scalar projections and filters								
 inline	InlineExpressionBuilder	generatorExpressions	out	generator: Varka fuses scalar projections and filters								
