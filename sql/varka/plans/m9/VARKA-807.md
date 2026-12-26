@@ -390,7 +390,7 @@ files by their imports, so it shares files with most rows that touch Varka code.
 
 ## 9. Outcome
 
-### 9.1 Part 807b: all the families moved (27 December 2026)
+### 9.1 Part 807b: all the families moved (26 December 2026)
 
 Built on `varka-807b` from master at `f274d3fccf6`: twelve commits, one per family of 3.1, each
 the output of `python3 dev/varka_move_nodes.py <Family>` alone, then one commit of hand edits.
