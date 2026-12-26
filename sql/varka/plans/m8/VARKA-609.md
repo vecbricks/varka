@@ -201,5 +201,25 @@ whole by a kernel under ANSI on the extremes fixture in the untaken `CASE` arm a
 
 ## 11. Outcome
 
-*Filled in when the work lands: the runs with their commands, section 6.1's predictions scored
-one by one, and what moved that this plan did not list.*
+Built on `varka-609-if-guard`, 26 December 2026. No local JVM ran, so CI is the first compile
+and run of it, and section 6.1's predictions are not scored yet.
+
+The design held. `assignArmChain` enters the condition with `pushed`; both later passes are as
+section 3.1 says. The emitter needed no change: a one-chain guard inside a condition that
+`emitArmConditionsFirst` emits ahead finds its arms' conditions emitted, since every chain
+through that condition's `IfElse` holds them ahead of it, outermost first
+(`VarkaGuardEdgeSuite`, "a one-chain guard inside a condition emitted ahead of the outputs reads
+conditions already emitted").
+
+What this plan did not list:
+
+* `VarkaAnsiForm` declined the eight interval-times-or-over-floating rows in the untaken `CASE`
+  arm and the later `COALESCE` argument. `scaledHalfUp`'s guard is read by the value and by the
+  conditions of its rounding step, so those conditions demoted it under an arm. It is qualified
+  now, so the sixteen entries go; the false-`AND` ones stay.
+* A column bound (section 3.2's stored-value guard) in a condition under an arm has one chain, so
+  it is now the per-group compares under the arm's mask and not the loop's min and max, as in an
+  arm's value. A later `WHEN` of a `CASE` over a calendar field is such a condition.
+* A long-lane kernel with per-lane math calls declines the scalar strip where a guard in a
+  condition is under an arm whose own condition holds a call of the guard's stage or above
+  (`stripConditionsAvailable`); the lane form answers it.

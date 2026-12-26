@@ -1041,6 +1041,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("ym - ymm", "exact in every mode: a difference outside the month count's int declines",
         domain = Some("CAST(ym AS BIGINT) - CAST(ymm AS BIGINT) BETWEEN "
           + s"${Int.MinValue} AND ${Int.MaxValue}")),
+      // The subtraction sits in abs's condition as well as under its choice, so this row holds a
+      // guard in a condition to the arms around it.
+      Row("abs(ym - ymm)", "the difference's check is taken by `abs`'s choice, so a row an "
+        + "enclosing CASE skips declines nothing",
+        domain = Some("CAST(ym AS BIGINT) - CAST(ymm AS BIGINT) BETWEEN "
+          + s"-${Int.MaxValue} AND ${Int.MaxValue}")),
       Row("ym + ym", "the sum, exact in every mode as the difference is",
         domain = Some("CAST(ym AS BIGINT) + CAST(ym AS BIGINT) BETWEEN "
           + s"${Int.MinValue} AND ${Int.MaxValue}")),

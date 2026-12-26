@@ -287,7 +287,7 @@ public final class VarkaAnsiForm {
     String unqualified = "a check on the right side of an AND condemns the batch from a lane "
         + "the left side rejected (m10/SCOPE.md item 96)";
     for (String sql : List.of("make_date(2021, i, 1)", "date_add(d, i)", "add_months(d, i)",
-        "d + ym", "d - ym", "ym - ymm", "ym + ym", "i + 1", "year(d) + i",
+        "d + ym", "d - ym", "ym - ymm", "abs(ym - ymm)", "ym + ym", "i + 1", "year(d) + i",
         "if(i < 0, i, i + 1)", "y1 + y2",
         "y1 - y2", "y1 * y2", "-y1", "abs(y1)", "s1 + s2", "s1 - s2", "s1 * s2", "-s1",
         "abs(s1)", "x / x2", "x % x2", "mod(x, x2)", "pmod(x, x2)", "f / f2", "ntz + dt",
@@ -376,21 +376,19 @@ public final class VarkaAnsiForm {
       out.put(sql + "\t" + FALSE_AND, narrowUnderDouble);
     }
     // An interval times a floating factor is a month or microsecond count under a DOUBLE
-    // kernel's drive, and its guard (the double product's HALF_UP range, NaN outside) declines the
-    // extremes batch with VALUE_RANGE from a lane the untaken position's own test rejected
-    // (VARKA-342.md A.5, scaledHalfUp).
+    // kernel's drive, and its guard (the double product's HALF_UP range, NaN outside) is qualified
+    // by a CASE arm but not by the left side of an AND: on the right of a false AND it declines the
+    // extremes batch with VALUE_RANGE from a lane the left side rejected (VARKA-342.md A.5,
+    // scaledHalfUp).
     String ymProductGuard = "the product's HALF_UP guard declines the extremes batch with "
         + "VALUE_RANGE from the fixture's NaN and infinite lanes (and, for a day-time count, its "
-        + "extreme ones), which the position's own condition rejected (VARKA-342.md A.5)";
+        + "extreme ones), which the left side of the AND rejected (VARKA-342.md A.5)";
     String ymQuotientGuard = "the quotient's zero-divisor test and HALF_UP guard decline the "
-        + "extremes batch from the fixture's zero, NaN and infinite lanes, which the position's "
-        + "own condition rejected (VARKA-342.md A.5)";
+        + "extremes batch from the fixture's zero, NaN and infinite lanes, which the left side of "
+        + "the AND rejected (VARKA-342.md A.5)";
     for (String sql : List.of("ym * x", "ym * f", "dt * x", "dt * f", "ym / x", "ym / f", "dt / x",
         "dt / f")) {
-      String why = sql.contains("/") ? ymQuotientGuard : ymProductGuard;
-      out.put(sql + "\t" + CASE_ARM, why);
-      out.put(sql + "\t" + COALESCE_TAIL, why);
-      out.put(sql + "\t" + FALSE_AND, why);
+      out.put(sql + "\t" + FALSE_AND, sql.contains("/") ? ymQuotientGuard : ymProductGuard);
     }
     // A bigint, a decimal, or a day-time interval's whole units, narrowed to a narrow type, or
     // the TINYINT bit of a bigint, as a COALESCE argument beside a narrow column: a narrow
