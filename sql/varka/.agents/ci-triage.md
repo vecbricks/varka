@@ -83,9 +83,10 @@ count, so the compiler declines them by design (VARKA-329, VARKA-332): a skip, n
    `VarkaMatrixRuns.Kind`). A `fails` line whose test passes is stale and fails the run.
 3. Put each line beside its neighbours, tab separated:
    `validityByWidth=false<TAB>VarkaCoverageHarnessSuite<TAB><name><TAB>fails<TAB><reason>`.
-4. `python3 dev/varka_lint.py sql/varka/matrix/skips.tsv` and `python3 dev/varka_plan_lint.py
-   --dated` (each skip needs its group's line or count in `accepted.tsv`), then rerun the unit's test under the
-   configuration: `dev/varka_matrix.sh --module sql --config validityByWidth=false --suites
+4. `python3 dev/varka_lint.py sql/varka/matrix/skips.tsv` and
+   `python3 dev/varka_plan_lint.py --dated` (each skip needs its group's line, or count, in
+   `accepted.tsv`), then rerun the unit's test under the configuration:
+   `dev/varka_matrix.sh --module sql --config validityByWidth=false --suites
    VarkaCoverageHarnessSuite --test "<name>"`, which now cancels it, "expected to fail under
    validityByWidth=false: ...". Under another configuration that fails the same tests
    (`lanesOverride=16` in #1858), each gets its own lines with that configuration's reason.
