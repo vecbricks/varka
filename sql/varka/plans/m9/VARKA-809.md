@@ -99,8 +99,8 @@ under `results/`.
 | 51872559270 | `VarkaThroughputBenchmark`, 7763, default | production | `VARKA-809-pair-51872559270/` |
 | 51872562557 | the same, 7763, 128 bits | production | `VARKA-809-pair-51872562557/` |
 
-"Tests" is what `spark.testing` sets, which `BenchmarkBase.main` turns on. The last run set
-`singlePassResolver.enabledTentatively` and `dualRunWithLegacy` to false on both sides.
+"Tests" is what `spark.testing` sets, which `BenchmarkBase.main` turns on. Run 51791165263
+set `singlePassResolver.enabledTentatively` and `dualRunWithLegacy` to false on both sides.
 `VarkaSyncStepsBenchmark`, its class, is on scratch commits of MaxGekk/spark alone (base
 `d7103f1f038`, head `b3d3a69ea2d`), and times one `date_add` query, three ways. Each probe's
 `-provenance.txt` files name its run and commits. Run 51791165263 is read at its fourth attempt.
@@ -111,8 +111,8 @@ The last two runs are the pair of section 4, on scratch commits of MaxGekk/spark
 Each base is a commit before the sync and each head one after #2360, so a change between them is
 of everything merged in between, the sync included, not of this row alone. Run 51872559270 is read
 at its third attempt and 51872562557 at its fourth. The attempts before those stopped at the CPU
-probe, and the one after each was cancelled. Both runs show red because a row reads 10% or more
-slower.
+probe, and the one after each was cancelled. The two attempts that were read ended red because a
+row reads 10% or more slower.
 
 Neither width was recorded. The scratch commits print `MaxVectorSize` from the benchmark's
 `main`, but `dev/varka_bench_regen.sh` sends the wide run's output to `/dev/null`, so no log holds
@@ -135,16 +135,16 @@ section 4, the Varka rows, by each side's median over three JVMs and by its best
 
 | prediction | score |
 | :--- | :--- |
-| 1. literal shifts 3 to 7% slower | **missed** for `date_add`: past 7% in three of the four readings. `date_sub` is not slower by median |
+| 1. literal shifts 3 to 7% slower | **missed** for `date_add`: past 7% in three of the four readings. `date_sub` is not slower by median, and reads -8.8% by best at the default width |
 | 2. `date_add(d, i)` up to 25% slower | **within it** in all four |
 | 3. `year(date_add(d, i))` under 3% | **missed**: over 3% in all four |
 
 At the default width the whole run reads lower: rows that call no `date_add` moved as far, such as
-`dayofweek` (-9.0% by median). There, the readings of `date_add` and of `year` are not apart from
-the rest of the run. At 128 bits the median of the Varka rows is near zero, and every head JVM's
-`date_add` is slower than every base JVM's. `year(date_add(d, i))` overlaps there, 92.5 to 103.5
-million rows a second on the base and 90.1 to 93.8 on the head
-(`VARKA-809-pair-51872562557/`).
+`dayofweek` (-9.0% by median, -3.7% by best). So the median of `date_add` is not far from the rest
+of that run, and its best is. At 128 bits the median of the Varka rows is near zero. At both widths
+every head JVM's `date_add` is slower than every base JVM's. `year(date_add(d, i))` overlaps at
+both: at 128 bits it reads 92.5 to 103.5 million rows a second on the base and 90.1 to 93.8 on the
+head (`VARKA-809-pair-51872562557/`).
 
 The Janino arm of `date_add` reads -13.8% / -7.7% at the default width and -5.1% / -5.7% at 128
 bits. All these ratios are under 1.3, which `.agents/measurements.md` asks to run again before a
@@ -195,10 +195,11 @@ At the default width, nine of the ten Varka rows with a row consumer read 21.4% 
 by median and 12.9% to 15.2% by best; `mixed projection, row consumer` reads -2.2% / -3.1%. The
 Janino arm of those nine is slower by median too, by 10.6% to 19.2%, and `chain depth 1` and
 `chain depth 4` without a row consumer read 21.1% and 19.0% slower by median alone. At 128 bits
-the same Varka rows with a row consumer read between -2.9% and +2.3% by median.
+the same Varka rows with a row consumer read between -2.9% and +2.3% by median, and 9.6% to 13.9%
+faster by best.
 
-Single JVMs of one commit differ by as much as these changes. In millions of rows a second, base
-JVMs first, then head, from `VARKA-809-pair-51872559270/` and `VARKA-809-pair-51872562557/`:
+The two widths disagree, and at 128 bits single JVMs of one commit differ by more than the change
+at the default width. In millions of rows a second, base JVMs first, then head, from `VARKA-809-pair-51872559270/` and `VARKA-809-pair-51872562557/`:
 
 | `date_add, row consumer` | base | head |
 | :--- | :--- | :--- |
@@ -219,7 +220,8 @@ reads -17.6% by median and -20.0% by best: the base JVMs read 142.8, 182.6 and 1
 ### 6.5 What is left
 
 The rows that read past section 4: `date_add` by a literal and `year` over `date_add`. No run
-here shows where their time goes.
+here shows where their time goes. `VARKA-812.md` section 9 asks for a larger table before a change
+of this benchmark at 2 million rows is read as a change of a kernel.
 
 The query of prediction 3 is on the scratch commits alone. `VarkaThroughputBenchmark` on master has
 no case for `year(date_add(d, i))`.
