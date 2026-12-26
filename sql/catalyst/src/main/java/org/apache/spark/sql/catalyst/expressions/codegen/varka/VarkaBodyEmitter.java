@@ -34,11 +34,11 @@ import java.util.Map;
 import java.util.Set;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.Analysis.BitmapPass;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.InterleaveDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
  * The methods of the emitted class, and the lane-group step they all run.
@@ -1039,13 +1039,13 @@ final class VarkaBodyEmitter {
   private static void emitStripOperands(CodeBuilder cb, boolean dense,
       List<Analysis.StripCall> stage, Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
     for (Analysis.StripCall call : stage) {
-      if (call.node() instanceof VarkaVectorIR.MathBinary b) {
+      if (call.node() instanceof VarkaMathNodes.MathBinary b) {
         emitValue(cb, b.left(), dense, analysis, s, computed);
         VarkaStripEmitter.emitOperandStore(cb, call.plane(), analysis, s);
         emitValue(cb, b.right(), dense, analysis, s, computed);
         VarkaStripEmitter.emitOperandStore(cb, call.plane() + 1, analysis, s);
       } else {
-        emitValue(cb, ((VarkaVectorIR.MathUnary) call.node()).child(), dense, analysis, s,
+        emitValue(cb, ((VarkaMathNodes.MathUnary) call.node()).child(), dense, analysis, s,
             computed);
         VarkaStripEmitter.emitOperandStore(cb, call.plane(), analysis, s);
       }

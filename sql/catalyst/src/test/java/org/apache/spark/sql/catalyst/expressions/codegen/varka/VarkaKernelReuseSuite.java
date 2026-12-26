@@ -116,7 +116,7 @@ public final class VarkaKernelReuseSuite {
   void sameFailuresAtLoad() {
     VarkaEmitOptions planted = VarkaMatrixRuns.BASE.withMisdescribeAdd(true);
     // The trees of size 3 that add days, the smallest the misdescribed call reaches.
-    Predicate<VarkaVectorIR> adds = root -> root instanceof VarkaVectorIR.AddDays;
+    Predicate<VarkaVectorIR> adds = root -> root instanceof VarkaDateNodes.AddDays;
     List<String> fresh = outcomes(3, planted, false, adds);
     long failed = fresh.stream().filter(o -> o.contains("NoSuchMethodError")).count();
     assertTrue(failed > 0, "the misdescribed call failed no tree, so the comparison shows nothing");
@@ -126,7 +126,7 @@ public final class VarkaKernelReuseSuite {
   @Test
   @DisplayName("a kernel is defined once over its batches and bodies, and again for new bytes")
   void definedOncePerBytes() {
-    var root = new VarkaVectorIR.ColumnRef(0);
+    var root = new VarkaLeafNodes.ColumnRef(0);
     String name = "org.apache.spark.sql.varka.execution.VarkaKernelReuseCount" + counter++;
     byte[] bytes = VarkaLoopEmitter.emit(name, List.of(root), VarkaIrSeries.NUM_INPUTS,
         VarkaIrSeries.LITERALS, null, null, VarkaMatrixRuns.BASE);
@@ -144,7 +144,7 @@ public final class VarkaKernelReuseSuite {
     assertEquals(1, VarkaKernelChecks.KERNELS_DEFINED.get() - before,
         "equal bytes in another array were defined again");
     // Other bytes under the same name, as a planted fault's rewrite of a kernel has them.
-    var otherRoot = new VarkaVectorIR.ColumnRef(1);
+    var otherRoot = new VarkaLeafNodes.ColumnRef(1);
     byte[] otherBytes = VarkaLoopEmitter.emit(name, List.of(otherRoot), VarkaIrSeries.NUM_INPUTS,
         VarkaIrSeries.LITERALS, null, null, VarkaMatrixRuns.BASE);
     VarkaKernelChecks.runAndCompare("count", name, otherBytes, List.of(otherRoot),

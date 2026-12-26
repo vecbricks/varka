@@ -36,15 +36,15 @@ import jdk.incubator.vector.DoubleVector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TableLookupForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtures.Col;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtures.Output;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathFinish;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.TableLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
 
 /**
  * The vector ports of Intel's {@code sin} and {@code cos} (VARKA-774, part 774a2), emitted over
@@ -390,8 +390,8 @@ public final class VarkaSinCosPortSuite {
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
       VarkaVectorIR root = buildDispatched(fn).root();
       assertTrue(root instanceof MathFinish f && f.fn() == fn && f.left().equals(X)
-          && f.right().equals(X) && f.rare() instanceof VarkaVectorIR.CrossLane c
-          && c.child() instanceof VarkaVectorIR.Or,
+          && f.right().equals(X) && f.rare() instanceof VarkaCondNodes.CrossLane c
+          && c.child() instanceof VarkaCondNodes.Or,
           "not a one-operand finish of " + fn + " over the window's two ends: " + root);
       var lookups = new java.util.HashSet<TableLookup>();
       var blends = new int[1];
@@ -403,7 +403,7 @@ public final class VarkaSinCosPortSuite {
           assertFalse(c.child().laneType() == LaneType.DOUBLE && c.target() == LaneType.LONG,
               "D2L");
         }
-        if (n instanceof VarkaVectorIR.IfElse) {
+        if (n instanceof VarkaChoiceNodes.IfElse) {
           blends[0]++;
         }
       });

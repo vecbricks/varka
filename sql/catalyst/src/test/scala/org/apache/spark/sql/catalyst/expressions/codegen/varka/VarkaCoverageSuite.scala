@@ -344,7 +344,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * The microseconds `CAST(dt AS BIGINT)` divides without a wider dividend: the cast's range
    * guard admits `|micros| <= 2^52 - 1`, the bound of the exact-division lowering.
    */
-  private val intervalCastMicros = VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND - 1
+  private val intervalCastMicros = VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND - 1
   /** The largest day count `CAST(i AS INTERVAL DAY)` multiplies without overflow. */
   private val intervalDays = Long.MaxValue / MICROS_PER_DAY
   /** The largest second count `CAST(l AS INTERVAL SECOND)` multiplies without overflow. */
@@ -2832,7 +2832,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         case expr =>
           VarkaExpressionCompiler.compile(Seq(out(expr)), columns, VarkaMatrixRuns.CREDIT)
             .toScala match {
-            case Some(p) if p.outputs.asScala.forall(_.isInstanceOf[VarkaVectorIR.BoolOutput])
+            case Some(p) if p.outputs.asScala.forall(_.isInstanceOf[VarkaChoiceNodes.BoolOutput])
                 && p.outputTypes.asScala.forall(_ == BooleanType) => None
             case Some(p) => Some(s"${row.sql}: compiled to ${p.outputs.asScala.mkString(", ")}")
             case None => Some(s"${row.sql}: declines as an output: " +
@@ -3021,11 +3021,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // Intel's sin and cos read no lane's bits: their mark is the finish of their own function
     // (row 774), which no call form and no other port holds.
     def intelFinish(ir: VarkaVectorIR): Boolean = ir match {
-      case f: VarkaVectorIR.MathFinish =>
+      case f: VarkaMathNodes.MathFinish =>
         f.fn == VarkaVectorIR.MathFn.SIN || f.fn == VarkaVectorIR.MathFn.COS
       case _ => false
     }
-    def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
+    def holdsPort(
+        ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaConversionNodes.ReinterpretLane] ||
       intelFinish(ir) || VarkaVectorIR.childrenOf(ir).exists(holdsPort)
     // Every family, the one condition row included, which compiles as a filter's condition.
     val findings = families.flatMap(f => f.rows.map(f -> _)).filter(_._2.math.isDefined)

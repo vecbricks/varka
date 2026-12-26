@@ -23,8 +23,73 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.DayOfMonth;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.DayOfYear;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.LastDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.MakeDate;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Month;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Quarter;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDateDynamic;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.WeekOfYear;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.And;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolCompare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolNullSafeEq;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CondConst;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CondIf;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CrossLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.InRanges;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Not;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.NullSafeEqual;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Or;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.AddDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DateDiff;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DayOfWeek;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DayOfWeekIso;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.GuardedDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.NextDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.SubDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.ThursdayOf;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.WeekDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.ScaleDown;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.HashStep;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathFinish;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.TableLookup;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.CanonicalFloat;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToIntegral;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
  * Reads {@code VarkaVectorIR.canonical} back into a tree, or the one-root DAG form
@@ -208,7 +273,7 @@ public final class VarkaCanonicalIr {
       case "bits" -> new ReinterpretLane(node(), lane(parts));
       case "narrow" -> new NarrowLane(node(), lane(parts));
       case "wdec" -> new WidenDecimal(node());
-      case "idec" -> new VarkaVectorIR.InterleaveDecimal(node(), node());
+      case "idec" -> new VarkaDecimalNodes.InterleaveDecimal(node(), node());
       case "dateDiff" -> new DateDiff(node(), node());
       case "cmp" -> new Compare(CompareOp.valueOf(parts[1]), node(), node());
       case "nullSafeEq" -> new NullSafeEqual(node(), node());
@@ -224,7 +289,7 @@ public final class VarkaCanonicalIr {
         Cond c = cond();
         yield new CondValue(c, c.laneType());
       }
-      case "null" -> new VarkaVectorIR.NullValue(lane(parts));
+      case "null" -> new VarkaLeafNodes.NullValue(lane(parts));
       case "bool-out" -> new BoolOutput(cond());
       case "condConst" -> condConst(parts);
       case "boolCmp" -> new BoolCompare(CompareOp.valueOf(parts[1]), cond(), cond());
@@ -271,7 +336,7 @@ public final class VarkaCanonicalIr {
           throw new IllegalArgumentException("a wide product is wmul:lo or wmul:hi, then :1 "
               + "for one limb, not '" + head + "'");
         }
-        yield new VarkaVectorIR.WideMul(node(), node(),
+        yield new VarkaDecimalNodes.WideMul(node(), node(),
             parts[1].equals("lo") ? VarkaVectorIR.Word.LOW : VarkaVectorIR.Word.HIGH, oneLimb);
       }
       case "sdown2", "sdown4" -> {
@@ -304,9 +369,9 @@ public final class VarkaCanonicalIr {
               + head + "'");
         }
         int words = parts[0].equals("pmul2") ? 2 : 4;
-        yield new VarkaVectorIR.PairMul(node(), node(), node(), node(), words,
+        yield new VarkaDecimalNodes.PairMul(node(), node(), node(), node(), words,
             Integer.parseInt(parts[1]), rightLong, unsigned
-                ? VarkaVectorIR.PairMul.Sign.UNSIGNED : VarkaVectorIR.PairMul.Sign.TWOS);
+                ? VarkaDecimalNodes.PairMul.Sign.UNSIGNED : VarkaDecimalNodes.PairMul.Sign.TWOS);
       }
       case "bitCount" -> new BitCount(node());
       case "math" -> new MathUnary(MathFn.valueOf(parts[1]), node());
@@ -377,7 +442,7 @@ public final class VarkaCanonicalIr {
         throw new IllegalArgumentException("not a decimal pair: '" + token + "'");
       }
       // The record refuses a precision outside 19 to 38.
-      return new VarkaVectorIR.DecimalPair(Integer.parseInt(parts[1]),
+      return new VarkaLeafNodes.DecimalPair(Integer.parseInt(parts[1]),
           Integer.parseInt(parts[2].substring(1)));
     }
     if (parts[0].equals("decw")) {
@@ -386,7 +451,7 @@ public final class VarkaCanonicalIr {
         throw new IllegalArgumentException("not a decimal word leaf: '" + token + "'");
       }
       // The record refuses a precision outside 19 to 38.
-      return new VarkaVectorIR.DecimalWord(Integer.parseInt(parts[1]),
+      return new VarkaLeafNodes.DecimalWord(Integer.parseInt(parts[1]),
           parts[2].equals("lo") ? VarkaVectorIR.Word.LOW : VarkaVectorIR.Word.HIGH,
           Integer.parseInt(parts[3].substring(1)));
     }
@@ -395,7 +460,7 @@ public final class VarkaCanonicalIr {
         throw new IllegalArgumentException("not a word constant: '" + token + "'");
       }
       // The record refuses a lane other than the long one.
-      return new VarkaVectorIR.WordConst(Long.parseLong(parts[1]),
+      return new VarkaLeafNodes.WordConst(Long.parseLong(parts[1]),
           LaneType.valueOf(parts[2].toUpperCase(Locale.ROOT)));
     }
     if (parts[0].equals("dec")) {

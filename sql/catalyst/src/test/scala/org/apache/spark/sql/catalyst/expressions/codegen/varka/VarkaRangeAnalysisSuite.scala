@@ -25,8 +25,34 @@ import scala.collection.mutable
 import scala.jdk.CollectionConverters._
 
 import org.apache.spark.SparkFunSuite
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
+  BoolOutput, CondValue, Greatest, IfElse, Least}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
+  AddMonths, DayOfMonth, DayOfYear, LastDay, MakeDate, Month, Quarter, TruncDate,
+  TruncDateDynamic, WeekOfYear, Year}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
+  And, BoolColumn, BoolCompare, BoolNullSafeEq, Compare, CondConst, CondIf, CrossLane, InRanges,
+  IsNotNull, IsNull, Not, NullSafeEqual, Or}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
+  ConvertLane, GuardedRange, NarrowLane, ReinterpretLane, WidenLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
+  AddDays, DateDiff, DayOfWeek, DayOfWeekIso, GuardedDay, NextDay, SubDays, ThursdayOf, WeekDay}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
+  InterleaveDecimal, PairMul, ScaleDown, WideMul, WidenDecimal}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
+  BoundedDivide, ConstDivide, FloatRemainder}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
+  CanonicalBits, HashStep}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
+  BitCount, BitOp, IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar._
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
+  ColumnRef, DecimalColumn, DecimalPair, DecimalWord, LiteralSlot, NullValue, WordConst}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{
+  Fma, MathBinary, MathFinish, MathUnary, TableLookup}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis.{GuardPolicy, Kind}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.{
+  CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange.{Bounded, Range, UNKNOWN}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 import org.apache.spark.sql.catalyst.util.DateTimeUtils

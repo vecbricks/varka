@@ -312,7 +312,7 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        measured. A small value is how a test sees a regroup or a decline on a shape of a few
  *        outputs. Fuzzed at 0 and at the default.
  * @param rangeSets whether the compiler lowers a disjunction of ranges over one int or date
- *        column to one {@link VarkaVectorIR.InRanges} node ({@code VARKA-172.md} 9.2), on by
+ *        column to one {@link VarkaCondNodes.InRanges} node ({@code VARKA-172.md} 9.2), on by
  *        default. Off, such a disjunction compiles as the comparisons it is written as, which
  *        is the arm the split below is measured on. Read by the compiler, not by the emitter.
  * @param splitConditions whether a filter predicate that no single method can hold is split
@@ -647,7 +647,7 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  * @param mathPortPow whether the compiler builds {@code pow} as its fdlibm port,
  *        {@code VarkaMathPort.pow}: {@code e_pow.c}'s common path as ordinary IR nodes inline in
  *        the kernel, with the lanes L19's guard names finished by a per-lane
- *        {@code StrictMath.pow} call ({@code VarkaVectorIR.MathFinish}), rather than a per-lane
+ *        {@code StrictMath.pow} call ({@code VarkaMathNodes.MathFinish}), rather than a per-lane
  *        {@code StrictMath.pow} call over every lane. Both are {@code StrictMath.pow}'s bits
  *        wherever the compiler builds the port, JDK 25, where the method is fdlibm on every
  *        architecture. Read by the compiler when it builds the node, never by the emitter, so the
@@ -713,7 +713,7 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        ({@code VarkaMathPort.sinhDispatched}, {@code expDispatched}, {@code sinCosDispatched}),
  *        whether or not the function's own port flag is on: the port's ordinary body, with no
  *        overflow, window or non-finite path, in every lane, and the library's call over only the
- *        lanes the body does not cover ({@code VarkaVectorIR.MathFinish}), where the blended port
+ *        lanes the body does not cover ({@code VarkaMathNodes.MathFinish}), where the blended port
  *        computes every path in every lane. Both answer the call's bits ({@code Math.sinh}'s,
  *        {@code StrictMath.exp}'s, {@code Math.sin}'s and {@code Math.cos}'s) wherever the
  *        compiler builds them, JDK 25. Read by the compiler when it builds the node, never by the

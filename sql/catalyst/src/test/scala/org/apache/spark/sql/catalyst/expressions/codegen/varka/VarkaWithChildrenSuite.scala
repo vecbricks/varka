@@ -20,7 +20,23 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka
 import scala.jdk.CollectionConverters._
 
 import org.apache.spark.SparkFunSuite
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
+  BoolOutput, CondValue}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
+  And, BoolColumn, BoolCompare, BoolNullSafeEq, Compare, CondConst, CondIf, IsNotNull, IsNull,
+  NullSafeEqual}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
+  ConvertLane, GuardedRange, NarrowLane, ReinterpretLane, WidenLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
+  CanonicalBits, HashStep}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar._
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
+  ColumnRef, DecimalColumn, LiteralSlot}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{
+  Fma, MathBinary, MathFinish, MathUnary}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.CanonicalFloat
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 
 /**

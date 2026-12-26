@@ -37,12 +37,12 @@ import org.apache.arrow.vector.DecimalVector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalWord;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalWord;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.util.ArrowUtils;
@@ -489,7 +489,7 @@ public final class VarkaDecimalWordSuite {
   @Test
   @DisplayName("a pair is the one key of a column's two words, renders apart, and no tree holds it")
   void pairProjectsItsWords() {
-    var pair = new VarkaVectorIR.DecimalPair(3, 30);
+    var pair = new VarkaLeafNodes.DecimalPair(3, 30);
     assertEquals(pair, lo(3, 30).pair());
     assertEquals(pair, hi(3, 30).pair());
     assertEquals(lo(3, 30), pair.low());
@@ -501,8 +501,8 @@ public final class VarkaDecimalWordSuite {
     assertEquals(pair.props().weight(), lo(3, 30).props().weight());
     assertEquals(pair.bound(), lo(3, 30).bound());
     assertEquals(Analysis.Refusal.DECIMAL_SLOT, pair.refusal());
-    assertThrows(IllegalArgumentException.class, () -> new VarkaVectorIR.DecimalPair(0, 18));
-    assertThrows(IllegalArgumentException.class, () -> new VarkaVectorIR.DecimalPair(-1, 38));
+    assertThrows(IllegalArgumentException.class, () -> new VarkaLeafNodes.DecimalPair(0, 18));
+    assertThrows(IllegalArgumentException.class, () -> new VarkaLeafNodes.DecimalPair(-1, 38));
     // The words refuse as the pair says, in every body they are emitted in.
     var refusals = VarkaLoopEmitter.refusalsForTest(List.of(lo(0, 38), hi(0, 38)), 1, 0,
         VarkaMatrixRuns.BASE);
@@ -518,7 +518,7 @@ public final class VarkaDecimalWordSuite {
   @DisplayName("a column's words carry one precision, and a column is read as words or as the "
       + "64-bit leaf, never both")
   void oneReadingAColumn() {
-    var asLong = new VarkaVectorIR.DecimalColumn(0, LaneType.LONG, 18);
+    var asLong = new VarkaLeafNodes.DecimalColumn(0, LaneType.LONG, 18);
     for (var roots : List.<List<VarkaVectorIR>>of(List.of(lo(0, 19), hi(0, 38)),
         List.of(lo(0, 38), asLong), List.of(asLong, hi(0, 38)))) {
       var e = assertThrows(IllegalArgumentException.class,

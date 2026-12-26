@@ -389,3 +389,47 @@ files by their imports, so it shares files with most rows that touch Varka code.
    lines and stays one file.
 
 ## 9. Outcome
+
+### 9.1 Part 807b: all the families moved (26 December 2026)
+
+Built on `varka-807b` from master at `f274d3fccf6`: twelve commits, one per family of 3.1, each
+the output of `python3 dev/varka_move_nodes.py <Family>` alone, then one commit of hand edits.
+`VarkaVectorIR.java` declares no record (73 before). Running the script again with `all` moves
+nothing and changes no file.
+
+**Sheet refresh.** The IR was 4,946 lines at the base, not the 4,983 of 2.1, and held the same
+73 records. The order of section 8 was taken by family, one commit each, not in its 14 halves.
+
+**Checked here**, with the plain JDK and the jars already on the machine, not by sbt:
+
+* javac over the Java of the varka packages, after each family and after the hand edits, gives
+  the same errors as over the base. All of them come from jars and classes older than the base.
+* The Scala of catalyst's codegen suites and core's range filter suite compiles; scalastyle
+  passes on every changed Scala file.
+* With a record added to `VarkaHashNodes` and to `permits` but to no `switch`, javac names the
+  switches that lack it, in main and test sources. The record was then removed.
+* The pure move: with imports, holder names, comment markers and white space set aside, each
+  changed file has the same tokens before and after each of the twelve commits, and the IR and
+  the holders together hold the same tokens, but for the holders' own heading. Two commits add
+  one `VarkaVectorIR` each, a javadoc link to a member of the IR from a moved record.
+* The command of section 5 prints more than that. Its output was sorted into kinds for all
+  twelve commits, and nothing is left over: the holders' license, package, comment and braces;
+  the continuation lines of braced Scala imports, at the top of a file or inside a body, which
+  its `^import` filter does not see; the entries dropped from `STILL_IN_THE_IR`; and lines
+  rewrapped under 101 columns.
+
+**Hand edits**, which the script does not make: seven comments that name a record in code font
+(it rewrites javadoc links only); the line in `long_divide.smt2`, `decimal_divide.smt2` and
+their two generators that names `ConstDivide`, the four together; `MAP.md`, `ADDING_A_TYPE.md`
+and `ADDING_AN_EXPRESSION.md`; and the list of records still in the IR, with the script's code
+that rewrote it. The layout check now requires every record to be in a `Varka...Nodes` file.
+
+**Left as they are:** the names in `sql/varka/mutation/verdicts.md` (the next mutation run writes
+it) and one string of `varka_push_check.py`'s self-test, which tests the old name on purpose;
+`sql/varka/coverage/emitter.md`, a measured snapshot that has no rows for the family files until
+`dev/varka_gen_coverage.sh` next runs.
+
+**Predictions of 6.1.** 1, `emitted_bytes.json` and the shape hashes unchanged: **open**, it
+needs `VarkaEmittedBytesSuite` and `VarkaShapeCacheSuite` in CI; no commit edits the file or a
+committed hash. 2, sizes: **held**, 807a merged at 924 counted lines, and 807b counts about
+11,900, within a fifth of 11,000. 3, the IR ends between 1,700 and 1,900 lines: **held**, 1,797.

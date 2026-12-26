@@ -13,7 +13,7 @@
 ; See the License for the specific language governing permissions and
 ; limitations under the License.
 
-; The long lane's constant division (VarkaVectorIR.ConstDivide) is exact under its
+; The long lane's constant division (VarkaDivisionNodes.ConstDivide) is exact under its
 ; dividend bound, ConstDivide.EXACT_DIVIDEND_BOUND = 2^52, in both of the forms
 ; VarkaDivisionLowering.emitConstDivide emits (VARKA-241). Per lane:
 ;

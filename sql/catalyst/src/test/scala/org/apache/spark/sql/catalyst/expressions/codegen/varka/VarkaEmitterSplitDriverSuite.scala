@@ -19,9 +19,13 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka
 
 import scala.jdk.CollectionConverters._
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{AddMonths, LastDay}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.AddDays
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
+  ColumnRef, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.{isDriverOrDispatch, isLoop, isStage}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 
 /**
  * The split driver (`VarkaEmitOptions.splitDriver`): past about 180 groups the driver from a

@@ -80,7 +80,7 @@ public final class VarkaTimestampNtzBucketSuite {
 
   /** The window the arm for any other width guards the difference to, per side. */
   private static long window(long b) {
-    return VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND - b;
+    return VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND - b;
   }
 
   /** The divisors of a day's microseconds, {@code 2^13 * 3^3 * 5^8}, in increasing order. */

@@ -23,6 +23,17 @@ import java.lang.ref.{ReferenceQueue, WeakReference}
 import scala.jdk.CollectionConverters._
 
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
+  Greatest, IfElse, Least}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
+  AddMonths, DayOfMonth, DayOfYear, LastDay, MakeDate, Month, Quarter, TruncDate,
+  TruncDateDynamic, WeekOfYear, Year}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
+  And, Compare, IsNotNull, IsNull, Not, Or}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
+  AddDays, DateDiff, DayOfWeek, DayOfWeekIso, NextDay, SubDays, ThursdayOf, WeekDay}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
+  ColumnRef, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 
 /**

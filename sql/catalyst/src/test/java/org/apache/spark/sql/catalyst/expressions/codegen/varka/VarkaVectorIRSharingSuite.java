@@ -48,20 +48,20 @@ import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaConjunctSpec;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoundedDivide;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CondIf;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.InRanges;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondIf;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InRanges;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.YearMonthIntervalType;
@@ -330,7 +330,7 @@ public final class VarkaVectorIRSharingSuite {
     var third = new ColumnRef(2, LaneType.LONG);
     java.util.function.Supplier<VarkaVectorIR> chain = () -> new WidenLane(
         new WidenLane(new WidenLane(column, LaneType.SHORT), LaneType.INT), LaneType.LONG);
-    VarkaVectorIR entryA = new VarkaVectorIR.Or(new IsNotNull(chain.get()),
+    VarkaVectorIR entryA = new VarkaCondNodes.Or(new IsNotNull(chain.get()),
         new Compare(CompareOp.LT, other, third));
     VarkaVectorIR entryB = new Compare(CompareOp.LT, chain.get(), other);
     var options = VarkaEmitOptions.DEFAULTS;
@@ -366,12 +366,13 @@ public final class VarkaVectorIRSharingSuite {
     // walks' comments name.
     var date = new ColumnRef(0);
     java.util.function.Supplier<VarkaVectorIR> months = () ->
-        new VarkaVectorIR.AddMonths(new ColumnRef(0), new ColumnRef(0));
+        new VarkaChronoNodes.AddMonths(new ColumnRef(0), new ColumnRef(0));
     List<List<VarkaVectorIR>> shapes = List.of(
         List.of(months.get()),
-        List.of(new VarkaVectorIR.Year(months.get()), new VarkaVectorIR.Year(months.get())),
-        List.of(new VarkaVectorIR.Greatest(months.get(), new VarkaVectorIR.AddMonths(date, date)),
-            new VarkaVectorIR.DayOfWeek(months.get())));
+        List.of(new VarkaChronoNodes.Year(months.get()), new VarkaChronoNodes.Year(months.get())),
+        List.of(new VarkaChoiceNodes.Greatest(months.get(), new VarkaChronoNodes.AddMonths(date,
+            date)),
+            new VarkaDateNodes.DayOfWeek(months.get())));
     for (var options : List.of(VarkaMatrixRuns.BASE, VarkaEmitOptions.DEFAULTS)) {
       for (List<VarkaVectorIR> roots : shapes) {
         var interner = new VarkaVectorIR.Interner();
@@ -386,7 +387,7 @@ public final class VarkaVectorIRSharingSuite {
   /** The narrow widening, byte to short, under {@code root}'s first null test or compare. */
   private static VarkaVectorIR narrowWidening(VarkaVectorIR root) {
     VarkaVectorIR v = switch (root) {
-      case VarkaVectorIR.Or o -> ((IsNotNull) o.left()).child();
+      case VarkaCondNodes.Or o -> ((IsNotNull) o.left()).child();
       case Compare c -> c.left();
       default -> throw new IllegalArgumentException(root.toString());
     };
@@ -466,25 +467,26 @@ public final class VarkaVectorIRSharingSuite {
       return BoundedDivide.of(new ColumnRef(0, LaneType.INT), 3, 10);
     }
     // A pair product takes the two-word form: the reflective build below gives each int 1.
-    if (type == VarkaVectorIR.PairMul.class) {
+    if (type == VarkaDecimalNodes.PairMul.class) {
       VarkaVectorIR column = new ColumnRef(0, LaneType.LONG);
-      return new VarkaVectorIR.PairMul(column, column, column, column, 2, 0, false);
+      return new VarkaDecimalNodes.PairMul(column, column, column, column, 2, 0, false);
     }
     // A table lookup takes an index it can prove in range, never a leaf.
-    if (type == VarkaVectorIR.TableLookup.class) {
-      return VarkaVectorIR.TableLookup.of(new VarkaVectorIR.NarrowLane(new VarkaVectorIR.BitOp(
+    if (type == VarkaMathNodes.TableLookup.class) {
+      return VarkaMathNodes.TableLookup.of(new VarkaConversionNodes.NarrowLane(
+          new VarkaIntNodes.BitOp(
           VarkaVectorIR.BitOpKind.AND, new ColumnRef(0, LaneType.LONG),
-          new VarkaVectorIR.WordConst(1))), 1.0, 2.0);
+          new VarkaLeafNodes.WordConst(1))), 1.0, 2.0);
     }
     // The bits of a floating value take its canonicalisation, never a leaf.
-    if (type == VarkaVectorIR.CanonicalBits.class) {
-      return new VarkaVectorIR.CanonicalBits(
-          VarkaVectorIR.CanonicalFloat.of(new ColumnRef(0, LaneType.FLOAT)));
+    if (type == VarkaHashNodes.CanonicalBits.class) {
+      return new VarkaHashNodes.CanonicalBits(
+          VarkaRoundingNodes.CanonicalFloat.of(new ColumnRef(0, LaneType.FLOAT)));
     }
     // A rounding's mode and result must agree with its double child, a pair the reflective
     // build below cannot reach: its lane and enum indices run in step.
-    if (type == VarkaVectorIR.RoundToIntegral.class) {
-      return new VarkaVectorIR.RoundToIntegral(VarkaVectorIR.RoundMode.FLOOR,
+    if (type == VarkaRoundingNodes.RoundToIntegral.class) {
+      return new VarkaRoundingNodes.RoundToIntegral(VarkaVectorIR.RoundMode.FLOOR,
           new ColumnRef(0, LaneType.DOUBLE), LaneType.LONG);
     }
     RecordComponent[] components = type.getRecordComponents();

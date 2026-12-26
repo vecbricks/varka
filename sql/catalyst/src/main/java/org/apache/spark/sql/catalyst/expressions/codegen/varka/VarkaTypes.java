@@ -692,7 +692,7 @@ public final class VarkaTypes {
       // for 359b, the casts for 364, the arithmetic for 360 to 363.
       case DECIMAL -> new Info(id, "dec", "DECIMAL(10, 2)",
           new Admission.ByPrecision(LaneType.LONG, List.of(
-              new Admission.Band(VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION, 1, "347", true),
+              new Admission.Band(VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION, 1, "347", true),
               new Admission.Band(DecimalWords.MAX_PRECISION, 2, "359", true))),
           new Storage.DecimalSlot(),
           List.of(DataTypes.createDecimalType(10, 2), DataTypes.createDecimalType(30, 4)),

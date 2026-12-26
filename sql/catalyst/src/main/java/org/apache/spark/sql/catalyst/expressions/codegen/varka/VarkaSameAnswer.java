@@ -164,7 +164,7 @@ public final class VarkaSameAnswer {
     /**
      * A node whose NaN no tier fixes, over any operands: an FMA, which {@code Math.fma} run in
      * Java answers with the canonical NaN, and the instruction by its own rule, an operand's NaN
-     * or the host's default one ({@code VarkaVectorIR.Fma}). Every NaN of the node is open.
+     * or the host's default one ({@code VarkaMathNodes.Fma}). Every NaN of the node is open.
      */
     record Unfixed<N>() implements Step<N> {}
   }
@@ -277,47 +277,49 @@ public final class VarkaSameAnswer {
 
       @Override public Step<VarkaVectorIR> step(VarkaVectorIR n) {
         return switch (n) {
-          case VarkaVectorIR.IntArith a -> new Step.Arith<>(a.left(), a.right(),
+          case VarkaIntNodes.IntArith a -> new Step.Arith<>(a.left(), a.right(),
               a.op() == VarkaVectorIR.IntOp.ADD || a.op() == VarkaVectorIR.IntOp.MUL);
-          case VarkaVectorIR.RoundToIntegral _ -> new Step.Canonical<>();
-          case VarkaVectorIR.CanonicalFloat _ -> new Step.Canonical<>();
-          case VarkaVectorIR.Fma _ -> new Step.Unfixed<>();
+          case VarkaRoundingNodes.RoundToIntegral _ -> new Step.Canonical<>();
+          case VarkaRoundingNodes.CanonicalFloat _ -> new Step.Canonical<>();
+          case VarkaMathNodes.Fma _ -> new Step.Unfixed<>();
           // Java's % answers a computed NaN, whose bits the instruction fixes, as an FMA's.
-          case VarkaVectorIR.FloatRemainder _ -> new Step.Unfixed<>();
+          case VarkaDivisionNodes.FloatRemainder _ -> new Step.Unfixed<>();
           // A lookup answers the table's entry, its NaN's bits included: nothing is open.
-          case VarkaVectorIR.TableLookup _ -> new Step.Canonical<>();
-          case VarkaVectorIR.IfElse i ->
+          case VarkaMathNodes.TableLookup _ -> new Step.Canonical<>();
+          case VarkaChoiceNodes.IfElse i ->
               new Step.Pick<>(row.holds(i.cond()) ? i.thenNode() : i.elseNode());
-          case VarkaVectorIR.Greatest g -> new Step.FirstNaN<>(List.of(g.left(), g.right()));
-          case VarkaVectorIR.Least l -> new Step.FirstNaN<>(List.of(l.left(), l.right()));
+          case VarkaChoiceNodes.Greatest g -> new Step.FirstNaN<>(List.of(g.left(), g.right()));
+          case VarkaChoiceNodes.Least l -> new Step.FirstNaN<>(List.of(l.left(), l.right()));
           // fdlibm's pow answers the sum of two NaN operands, whose payload the same method gave
           // as either operand's on one JVM (VARKA-358).
-          case VarkaVectorIR.MathBinary m -> new Step.Arith<>(m.left(), m.right(), true);
+          case VarkaMathNodes.MathBinary m -> new Step.Arith<>(m.left(), m.right(), true);
           // A finished lane is the call's, two NaN operands open as MathBinary's; any other lane
           // is the vector's.
-          case VarkaVectorIR.MathFinish m -> row.holds(m.rare())
+          case VarkaMathNodes.MathFinish m -> row.holds(m.rare())
               ? new Step.Arith<>(m.left(), m.right(), true) : new Step.Pick<>(m.vector());
           // Listed, not defaulted, so that a new value node is a compile error here until it says
           // how its value is made from its children's (a condition or a calendar node, never
           // floating, is matched by its family).
-          case VarkaVectorIR.ColumnRef _, VarkaVectorIR.DecimalColumn _,
-              VarkaVectorIR.DecimalWord _, VarkaVectorIR.DecimalPair _,
-              VarkaVectorIR.LiteralSlot _, VarkaVectorIR.WordConst _, VarkaVectorIR.WideMul _,
-              VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _,
-              VarkaVectorIR.NullValue _, VarkaVectorIR.AddDays _,
-              VarkaVectorIR.SubDays _, VarkaVectorIR.DateDiff _, VarkaVectorIR.CondValue _,
-              VarkaVectorIR.BoolOutput _, VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _,
-              VarkaVectorIR.DayOfWeekIso _, VarkaVectorIR.NextDay _, VarkaVectorIR.ThursdayOf _,
-              VarkaVectorIR.Chrono _, VarkaVectorIR.AddMonths _, VarkaVectorIR.MakeDate _,
-              VarkaVectorIR.IntNeg _, VarkaVectorIR.ConstDivide _, VarkaVectorIR.BoundedDivide _,
-              VarkaVectorIR.BitOp _, VarkaVectorIR.BitCount _, VarkaVectorIR.MathUnary _,
-              VarkaVectorIR.RoundToScale _, VarkaVectorIR.Cond _, VarkaVectorIR.GuardedDay _,
-              VarkaVectorIR.GuardedRange _,
-              VarkaVectorIR.WidenLane _, VarkaVectorIR.ConvertLane _, VarkaVectorIR.NarrowLane _,
-              VarkaVectorIR.ReinterpretLane _,
-              VarkaVectorIR.WidenDecimal _, VarkaVectorIR.InterleaveDecimal _,
-              VarkaVectorIR.CanonicalBits _,
-              VarkaVectorIR.HashStep _ -> byValueChildren(n);
+          case VarkaLeafNodes.ColumnRef _, VarkaLeafNodes.DecimalColumn _,
+              VarkaLeafNodes.DecimalWord _, VarkaLeafNodes.DecimalPair _,
+              VarkaLeafNodes.LiteralSlot _, VarkaLeafNodes.WordConst _, VarkaDecimalNodes.WideMul _,
+              VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _,
+              VarkaLeafNodes.NullValue _, VarkaDateNodes.AddDays _,
+              VarkaDateNodes.SubDays _, VarkaDateNodes.DateDiff _, VarkaChoiceNodes.CondValue _,
+              VarkaChoiceNodes.BoolOutput _, VarkaDateNodes.DayOfWeek _, VarkaDateNodes.WeekDay _,
+              VarkaDateNodes.DayOfWeekIso _, VarkaDateNodes.NextDay _, VarkaDateNodes.ThursdayOf _,
+              VarkaVectorIR.Chrono _, VarkaChronoNodes.AddMonths _, VarkaChronoNodes.MakeDate _,
+              VarkaIntNodes.IntNeg _, VarkaDivisionNodes.ConstDivide _,
+                  VarkaDivisionNodes.BoundedDivide _,
+              VarkaIntNodes.BitOp _, VarkaIntNodes.BitCount _, VarkaMathNodes.MathUnary _,
+              VarkaRoundingNodes.RoundToScale _, VarkaVectorIR.Cond _, VarkaDateNodes.GuardedDay _,
+              VarkaConversionNodes.GuardedRange _,
+              VarkaConversionNodes.WidenLane _, VarkaConversionNodes.ConvertLane _,
+                  VarkaConversionNodes.NarrowLane _,
+              VarkaConversionNodes.ReinterpretLane _,
+              VarkaDecimalNodes.WidenDecimal _, VarkaDecimalNodes.InterleaveDecimal _,
+              VarkaHashNodes.CanonicalBits _,
+              VarkaHashNodes.HashStep _ -> byValueChildren(n);
         };
       }
 

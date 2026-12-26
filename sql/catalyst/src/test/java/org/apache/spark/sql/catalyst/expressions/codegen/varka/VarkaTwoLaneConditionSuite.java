@@ -32,20 +32,20 @@ import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan.Kind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan.Refusal;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalWord;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Greatest;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
 import org.apache.spark.sql.types.DecimalType;
 
@@ -214,7 +214,7 @@ public final class VarkaTwoLaneConditionSuite {
   void decimalPairOutput() {
     var lo = new DecimalWord(0, Word.LOW, 38);
     var hi = new DecimalWord(0, Word.HIGH, 38);
-    var negated = new VarkaVectorIR.InterleaveDecimal(DecimalWords.negatedLow(lo), hi);
+    var negated = new VarkaDecimalNodes.InterleaveDecimal(DecimalWords.negatedLow(lo), hi);
     Optional<Refusal> refused = admit(negated, true);
     assertTrue(refused.isPresent(), negated.toString());
     assertEquals(Kind.TWO_LANE_CONDITION, refused.get().kind());
@@ -222,9 +222,9 @@ public final class VarkaTwoLaneConditionSuite {
     assertTrue(admit(negated, false).isEmpty(), negated.toString());
     // A sum of two BIGINTs under coercion's cast (VARKA-360) reads no decimal slot, and its
     // store is the pair's all the same, so it is refused by its root.
-    var sum = new VarkaVectorIR.InterleaveDecimal(
-        new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP, L, L2),
-        new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP, L2, L));
+    var sum = new VarkaDecimalNodes.InterleaveDecimal(
+        new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP, L, L2),
+        new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP, L2, L));
     assertEquals(VarkaKernelPlan.TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON,
         admit(sum, true).orElseThrow().reason());
     assertTrue(admit(sum, false).isEmpty(), sum.toString());

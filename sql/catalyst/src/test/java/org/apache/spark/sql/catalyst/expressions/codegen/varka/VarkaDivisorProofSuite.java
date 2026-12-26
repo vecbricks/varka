@@ -41,8 +41,8 @@ import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
@@ -204,7 +204,7 @@ public final class VarkaDivisorProofSuite {
     }
     // The decimal casts' divisions by 10^s, truncating and rounding, at every (p, s): the
     // divisor is 10^s or, past 2^52, 5^s, which no single coverage row reaches all of.
-    for (int p = 1; p <= VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION; p++) {
+    for (int p = 1; p <= VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION; p++) {
       for (int s = 1; s <= p; s++) {
         var cols = VarkaCastMatrixSuite.castColumns(new DecimalType(p, s));
         for (String sql : List.of("CAST(x AS BIGINT)",

@@ -42,8 +42,8 @@ import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalStore;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
 import org.apache.spark.sql.util.ArrowUtils;
@@ -217,7 +217,7 @@ public final class VarkaDecimalOutputSuite {
       // The rescale up past a long is a WideMul (VARKA-360b2), so the options are DEEP.
       CompiledVarkaProjection rescaled = VarkaExpressionCompiler.compile(out(e), seq(columns),
           VarkaDecimalPairSuite.DEEP).orElseThrow(() -> new AssertionError(s + " does not fuse"));
-      assertInstanceOf(VarkaVectorIR.InterleaveDecimal.class, rescaled.outputs().get(0),
+      assertInstanceOf(VarkaDecimalNodes.InterleaveDecimal.class, rescaled.outputs().get(0),
           () -> rescaled.toString());
     }
     // DECIMAL(18, 2) + DECIMAL(18, 2) is DECIMAL(19, 2), the pair's sum (VARKA-360), whose
@@ -229,7 +229,7 @@ public final class VarkaDecimalOutputSuite {
     CompiledVarkaProjection compiled = VarkaExpressionCompiler.compile(out(e), seq(columns),
         VarkaMatrixRuns.BASE).orElseThrow(() -> new AssertionError(sum + " does not fuse: "
             + decline(e, columns)));
-    assertInstanceOf(VarkaVectorIR.InterleaveDecimal.class, compiled.outputs().get(0),
+    assertInstanceOf(VarkaDecimalNodes.InterleaveDecimal.class, compiled.outputs().get(0),
         () -> compiled.toString());
   }
 

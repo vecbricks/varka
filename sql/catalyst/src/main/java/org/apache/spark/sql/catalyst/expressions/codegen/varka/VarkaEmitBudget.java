@@ -28,7 +28,12 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.function.ToIntFunction;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDateDynamic;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowConversionForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
 
 /**
@@ -310,7 +315,7 @@ final class VarkaEmitBudget {
    * rebalancing shortens: {@code exp}'s is 36 levels, its polynomial alone ten, over the double,
    * long and int lanes, so it hit {@link #MAX_CHAIN_DEPTH}. The cap keeps a runaway
    * expansion from being emitted at all; the method byte budget bounds a port's size, as
-   * it does every method's. The ports alone build {@link VarkaVectorIR.ReinterpretLane}, a
+   * it does every method's. The ports alone build {@link VarkaConversionNodes.ReinterpretLane}, a
    * value's raw bits at the other lane, so a tree holds a port exactly when it holds that node.
    * No single SQL function reaches this cap, but ports composed in one tree do: the
    * blended {@code atan2} port is 49 levels over operands that hold the {@code sin} and
@@ -328,7 +333,7 @@ final class VarkaEmitBudget {
    * {@link #PORT_MAX_CHAIN_DEPTH}. Like that cap this one only keeps a runaway expansion from
    * being emitted; the method byte budget bounds the size. Only {@code VarkaMathPort.pow} and
    * {@code VarkaMathPort.atan2Dispatched} (VARKA-784e, built under {@code mathPortDispatch}, a
-   * body far below this cap) build a two-operand {@link VarkaVectorIR.MathFinish}, so a tree
+   * body far below this cap) build a two-operand {@link VarkaMathNodes.MathFinish}, so a tree
    * holds this port when it holds one, and no other tree's cap moves: {@code sinh}'s,
    * {@code exp}'s, {@code sin}'s and {@code cos}'s one-operand finishes keep the port cap.
    */
@@ -349,7 +354,7 @@ final class VarkaEmitBudget {
    * 64-bit reading is of BIGINT arithmetic, not of floating operations. A tree that holds a port
    * takes {@link #PORT_MAX_CHAIN_DEPTH} by auto, whatever its lanes, and a tree that holds
    * {@code pow}'s port or {@code atan2}'s dispatched form, a two-operand
-   * {@link VarkaVectorIR.MathFinish}, takes {@link #POW_PORT_MAX_CHAIN_DEPTH}.
+   * {@link VarkaMathNodes.MathFinish}, takes {@link #POW_PORT_MAX_CHAIN_DEPTH}.
    *
    * <p>This is the cap of a value root, a projection's entry. A condition root, a filter's fold
    * of conjuncts, is held to it conjunct by conjunct ({@link #chainDepthExcess}).
@@ -423,7 +428,8 @@ final class VarkaEmitBudget {
    * nodes, is held to the cap of its own values at its own height, so a conjunct fits or not the
    * same alone, first or last in the WHERE. A conjunct of a narrower lane is lifted to the lane
    * the conjuncts meet on by widening the values it compares ({@code VarkaConditionCompiler}'s
-   * lifts). Such a conjunct, one whose every compared value is a {@link VarkaVectorIR.WidenLane},
+   * lifts). Such a conjunct, one whose every compared value is a {@link
+   * VarkaConversionNodes.WidenLane},
    * is read below the widenings, by the lanes and the height it has alone: an int conjunct beside
    * a BIGINT one keeps the int lane's cap, and the BIGINT one the long lane's. Any other
    * conjunct is read as it stands, so one that compares a BIGINT value with a widened int one is
@@ -452,7 +458,7 @@ final class VarkaEmitBudget {
       deepest.put(cond, met);
       return 0;
     }
-    if (cond instanceof VarkaVectorIR.And and) {
+    if (cond instanceof VarkaCondNodes.And and) {
       int left = foldExcess(options, and.left(), levels + 1, height, deepest);
       return left != 0 ? left : foldExcess(options, and.right(), levels + 1, height, deepest);
     }
@@ -464,7 +470,7 @@ final class VarkaEmitBudget {
     var values = new ArrayList<VarkaVectorIR>();
     comparedValues(cond, values, new HashSet<>());
     boolean lifted = !values.isEmpty()
-        && values.stream().allMatch(v -> v instanceof VarkaVectorIR.WidenLane);
+        && values.stream().allMatch(v -> v instanceof VarkaConversionNodes.WidenLane);
     if (!lifted) {
       int cap = chainDepthCap(options, cond);
       return height.applyAsInt(cond) > cap ? cap : 0;
@@ -759,7 +765,7 @@ final class VarkaEmitBudget {
   static final int TRUNC_DYNAMIC_TMP_COUNT = TRUNC_DYNAMIC_LEVEL_SLOT + 1;
 
   /**
-   * What {@link VarkaVectorIR.MakeDate} weighs against {@link #GROUP_BUDGET}, counted
+   * What {@link VarkaChronoNodes.MakeDate} weighs against {@link #GROUP_BUDGET}, counted
    * the way {@link #DAY_OF_YEAR_WEIGHT} is: the validity arithmetic (the clamp, the month length
    * with its leap flag, four compares) and {@code emitDaysFromCivil}'s recompose, 53 lane calls in
    * the dense body under {@code failOnError}. Read off the emitted bytes by the register in
@@ -775,7 +781,7 @@ final class VarkaEmitBudget {
   static final int MAKE_DATE_TMP_COUNT = 18;
 
   /**
-   * What {@link VarkaVectorIR.ThursdayOf} weighs against {@link #GROUP_BUDGET}, counted the way
+   * What {@link VarkaDateNodes.ThursdayOf} weighs against {@link #GROUP_BUDGET}, counted the way
    * {@link #NEXT_DAY_WEIGHT} is and read off the emitted bytes: the shift's dense loop carries 17
    * {@code IntVector} calls past its load and store ({@code weekday}'s 15 plus its add and
    * subtract). It is a plain node, not a calendar one: {@code WeekOfYear} decomposes the shifted
@@ -793,26 +799,27 @@ final class VarkaEmitBudget {
   static final int WEEK_OF_YEAR_WEIGHT = CHRONO_PREFIX_WEIGHT + WEEK_OF_YEAR_TAIL_WEIGHT;
 
   /**
-   * What {@link VarkaVectorIR.DayOfWeekIso} weighs against {@link #GROUP_BUDGET},
+   * What {@link VarkaDateNodes.DayOfWeekIso} weighs against {@link #GROUP_BUDGET},
    * counted the way {@link #NEXT_DAY_WEIGHT} is: {@link #WEEK_DAY_WEIGHT} plus one add.
    */
   static final int DAY_OF_WEEK_ISO_WEIGHT = 16;
 
   /**
-   * What {@link VarkaVectorIR.WeekDay} weighs: {@code emitFloorMod7}'s twelve vector ops under the
+   * What {@link VarkaDateNodes.WeekDay} weighs: {@code emitFloorMod7}'s twelve vector ops under the
    * shipped {@link VarkaEmitOptions.FloorMod7#MAGIC} lowering and the shift around it, counted
    * (VARKA-254): a flat weight of 1, a sixteenth of what it emits, would let a group of weekday
    * outputs pass the group budget unseen.
    */
   static final int WEEK_DAY_WEIGHT = 15;
 
-  /** What {@link VarkaVectorIR.DayOfWeek} weighs: {@link #WEEK_DAY_WEIGHT}'s floor modulus with a
+  /** What {@link VarkaDateNodes.DayOfWeek} weighs: {@link #WEEK_DAY_WEIGHT}'s floor modulus with a
    * Sunday-based shift, one op more, counted as {@code WeekDay}'s is. */
   static final int DAY_OF_WEEK_WEIGHT = 16;
 
   /**
-   * What a guard weighs: {@link VarkaVectorIR.GuardedDay}'s and
-   * {@link VarkaVectorIR.GuardedRange}'s two range compares, whose masks fold into the status.
+   * What a guard weighs: {@link VarkaDateNodes.GuardedDay}'s and
+   * {@link VarkaConversionNodes.GuardedRange}'s two range compares, whose masks fold into the
+   * status.
    * Their mask calls are not lane calls, so the two are what a weight counts.
    */
   static final int GUARD_WEIGHT = 2;
@@ -825,7 +832,7 @@ final class VarkaEmitBudget {
   static final int FLOATING_ORDER_WEIGHT = 5;
 
   /**
-   * What {@link VarkaVectorIR.NextDay} weighs against {@link #GROUP_BUDGET}, counted the same
+   * What {@link VarkaDateNodes.NextDay} weighs against {@link #GROUP_BUDGET}, counted the same
    * way as a calendar node: its own {@code w = k - d} subtract and the final
    * {@code d + r + 1} (two ops) plus {@code emitFloorMod7}'s twelve vector ops under the
    * shipped {@link VarkaEmitOptions.FloorMod7#MAGIC} lowering - fifteen real vector ops.
@@ -834,14 +841,14 @@ final class VarkaEmitBudget {
   static final int NEXT_DAY_WEIGHT = 15;
 
   /**
-   * {@link VarkaVectorIR.ConstDivide}'s weight at the long lane: the fourteen lane operations
+   * {@link VarkaDivisionNodes.ConstDivide}'s weight at the long lane: the fourteen lane operations
    * {@code emitMagicDivide} spends, the larger of the lane's two lowerings - the conversion form
    * spends three. See the note in {@code ConstDivide.props()}.
    */
   static final int LONG_CONST_DIVIDE_WEIGHT = 14;
 
   /**
-   * {@link VarkaVectorIR.ConstDivide}'s weight at the int lane: the eleven lane operations
+   * {@link VarkaDivisionNodes.ConstDivide}'s weight at the int lane: the eleven lane operations
    * {@code emitMulHiDivide} spends for a positive divisor, the larger of the lane's two
    * lowerings - the conversion through double lanes spends seven. Each int half widens,
    * multiplies, shifts and narrows, eight operations on {@code LongVector} and {@code Vector},
@@ -852,7 +859,7 @@ final class VarkaEmitBudget {
 
   /**
    * The lane calls a 128-bit decimal column's shared load spends a body past the leaf's own
-   * load, on the first visit of either of its {@link VarkaVectorIR.DecimalWord}s. The visit emits
+   * load, on the first visit of either of its {@link VarkaLeafNodes.DecimalWord}s. The visit emits
    * ten ({@code VarkaVectorWalk.emitDecimalWord}): the two slot loads, the two rearranges that
    * take the low and the high words, and the six compares of the digit check. The first load is
    * the one a group pays once per column, as for every leaf, so the weight is the other nine; the
@@ -944,13 +951,13 @@ final class VarkaEmitBudget {
     // correction's compare and blend and two reinterpretations (which emit nothing). The
     // default arm is the node's own weight: the rint construction, the correction and the
     // conversion to the long (VARKA-344 2.3).
-    if (node instanceof VarkaVectorIR.RoundToIntegral n
+    if (node instanceof VarkaRoundingNodes.RoundToIntegral n
         && VarkaRoundingLowering.takesMagic(options, n)) {
       return 10;
     }
     // Under wideConversionForm resolving to SCALAR the default arm's one conversion call is the
     // scalar lanes' calls, weighed at SCALAR_WEIGHT_LANES as a D2L's are (VARKA-796).
-    if (node instanceof VarkaVectorIR.RoundToIntegral n
+    if (node instanceof VarkaRoundingNodes.RoundToIntegral n
         && VarkaRoundingLowering.takesScalarLanes(options, n)) {
       return node.props().weight() - 1 + VarkaConversionLowering.scalarCalls(SCALAR_WEIGHT_LANES);
     }

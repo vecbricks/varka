@@ -47,9 +47,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFuzzTypes.Pr
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFuzzTypes.Site;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFuzzTypes.SparkColumns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFuzzTypes.ValueSource;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes.Admission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes.Info;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 
 /**
  * The fuzz descriptor ({@link VarkaFuzzTypes}) held to the registry and to the grammar it names,

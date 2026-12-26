@@ -57,8 +57,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.CallHook;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.LongBatch;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.SparkAnswers;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes.IntegralRange;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.internal.SQLConf$;
@@ -865,7 +865,7 @@ public abstract class VarkaTypeConformance {
    * ({@code InterleaveDecimal}, VARKA-359), an output the slot lane's harness does not read.
    */
   private static boolean storesPair(Compiled c) {
-    return c.roots().stream().anyMatch(r -> r instanceof VarkaVectorIR.InterleaveDecimal);
+    return c.roots().stream().anyMatch(r -> r instanceof VarkaDecimalNodes.InterleaveDecimal);
   }
 
   /** Why the compiler declines a value form, as it reports it, for a message; empty otherwise. */

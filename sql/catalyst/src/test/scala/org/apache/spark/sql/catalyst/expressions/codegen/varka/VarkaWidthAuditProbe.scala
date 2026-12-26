@@ -242,9 +242,9 @@ object VarkaWidthAuditProbe {
     def walk(n: VarkaVectorIR): Set[Int] = if (seen.containsKey(n)) Set.empty else {
       seen.put(n, ())
       val own = n match {
-        case c: VarkaVectorIR.DecimalColumn => Set(c.ordinal)
-        case c: VarkaVectorIR.DecimalWord => Set(c.ordinal)
-        case c: VarkaVectorIR.DecimalPair => Set(c.ordinal)
+        case c: VarkaLeafNodes.DecimalColumn => Set(c.ordinal)
+        case c: VarkaLeafNodes.DecimalWord => Set(c.ordinal)
+        case c: VarkaLeafNodes.DecimalPair => Set(c.ordinal)
         case _ => Set.empty[Int]
       }
       own ++ VarkaVectorIR.childrenOf(n).flatMap(walk)
@@ -325,7 +325,7 @@ object VarkaWidthAuditProbe {
       }
       // A decimal output's store writes Arrow's sixteen-byte slot a row (VARKA-157).
       val outs = shape.roots.map {
-        case _: VarkaVectorIR.WidenDecimal | _: VarkaVectorIR.InterleaveDecimal =>
+        case _: VarkaDecimalNodes.WidenDecimal | _: VarkaDecimalNodes.InterleaveDecimal =>
           arena.allocate(rows * 16L, 64)
         case _ => arena.allocate(rows * stride, 64)
       }

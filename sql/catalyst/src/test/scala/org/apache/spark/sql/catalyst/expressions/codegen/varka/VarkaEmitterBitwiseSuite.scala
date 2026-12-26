@@ -24,6 +24,14 @@ import java.util.stream.LongStream
 
 import org.apache.spark.sql.catalyst.expressions.{BitmapExpressionUtils, BitwiseAnd, BitwiseCount, BitwiseGet, BitwiseNot, BitwiseOr, BitwiseXor, BoundReference, Expression, ShiftLeft, ShiftRight, ShiftRightUnsigned, SpecificInternalRow}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
+  GuardedRange, NarrowLane, WidenLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
+  BitCount, BitOp, IntArith, IntNeg}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
+  ColumnRef, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 import org.apache.spark.sql.types.IntegerType
 

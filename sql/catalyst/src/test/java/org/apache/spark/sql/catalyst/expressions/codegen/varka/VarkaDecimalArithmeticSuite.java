@@ -56,8 +56,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaPredicate;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaConjunctSpec;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.internal.SQLConf$;
 import org.apache.spark.sql.types.Decimal;
@@ -77,7 +77,7 @@ import org.apache.spark.sql.util.ArrowUtils;
 @VarkaSuite
 public final class VarkaDecimalArithmeticSuite {
 
-  private static final int MAX = VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION;
+  private static final int MAX = VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION;
 
   /** One operator: its SQL, Spark's node over two operands, and its exact result. */
   private enum Op {
@@ -192,13 +192,13 @@ public final class VarkaDecimalArithmeticSuite {
    * pair of column types, a product by a literal not among them.
    */
   private static String reduction(CompiledVarkaProjection fused, int precision) {
-    var nodes = new ArrayList<VarkaVectorIR.IntArith>();
+    var nodes = new ArrayList<VarkaIntNodes.IntArith>();
     for (VarkaVectorIR out : fused.outputs()) {
       arithmetic(out, nodes);
     }
     var found = new ArrayList<String>();
     int sites = 0;
-    for (VarkaVectorIR.IntArith n : nodes) {
+    for (VarkaIntNodes.IntArith n : nodes) {
       boolean rescale = n.op() == VarkaVectorIR.IntOp.MUL && n.right() instanceof LiteralSlot;
       if (rescale) {
         continue;
@@ -221,8 +221,8 @@ public final class VarkaDecimalArithmeticSuite {
   }
 
   /** Every {@code IntArith} under {@code node}, found through the records' components. */
-  private static void arithmetic(VarkaVectorIR node, List<VarkaVectorIR.IntArith> into) {
-    if (node instanceof VarkaVectorIR.IntArith a) {
+  private static void arithmetic(VarkaVectorIR node, List<VarkaIntNodes.IntArith> into) {
+    if (node instanceof VarkaIntNodes.IntArith a) {
       into.add(a);
     }
     for (var component : node.getClass().getRecordComponents()) {
@@ -246,10 +246,10 @@ public final class VarkaDecimalArithmeticSuite {
 
   /** The digits of an unscaled operand as the IR builds it, or -1 for a form it does not. */
   private static int digits(VarkaVectorIR node, List<Long> literals) {
-    if (node instanceof VarkaVectorIR.DecimalColumn c) {
+    if (node instanceof VarkaLeafNodes.DecimalColumn c) {
       return c.precision();
     }
-    if (node instanceof VarkaVectorIR.IntArith a && a.op() == VarkaVectorIR.IntOp.MUL
+    if (node instanceof VarkaIntNodes.IntArith a && a.op() == VarkaVectorIR.IntOp.MUL
         && a.right() instanceof LiteralSlot slot) {
       long factor = literals.get(slot.index());
       int k = 0;
@@ -792,7 +792,7 @@ public final class VarkaDecimalArithmeticSuite {
     }
     lits[lits.length - 2] = 1L;
     lits[lits.length - 1] = 0L;
-    VarkaVectorIR root = new VarkaVectorIR.IfElse((VarkaVectorIR.Cond) fused.outputs().get(0),
+    VarkaVectorIR root = new VarkaChoiceNodes.IfElse((VarkaVectorIR.Cond) fused.outputs().get(0),
         new LiteralSlot(lits.length - 2, LaneType.LONG),
         new LiteralSlot(lits.length - 1, LaneType.LONG));
     var emitted = VarkaEmitterFixtures.emit(List.of(root), fused.inputOrdinals().size(),

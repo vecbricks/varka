@@ -24,7 +24,7 @@ import java.lang.classfile.CodeBuilder;
 import java.util.Set;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoLowering.ChronoDivide;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 
 /**
  * The lowerings of division by a constant, and {@link Divider}, the record that says which of
@@ -82,7 +82,8 @@ final class VarkaDivisionLowering {
 
     /**
      * Whether a division that has no magic form at all can be emitted here. The calendar's
-     * divisions always have one to fall back on; {@link VarkaVectorIR.ConstDivide} does not, so
+     * divisions always have one to fall back on; {@link VarkaDivisionNodes.ConstDivide} does not,
+     * so
      * it asks this and the analysis refuses the shape rather than the emitter producing
      * nothing.
      */
@@ -125,7 +126,7 @@ final class VarkaDivisionLowering {
   /**
    * {@code child / divisor}, the division over a dividend the calendar's ranges do not bound.
    *
-   * <p>{@link VarkaVectorIR.ConstDivide} exists for dividends the emitter cannot bound, so the
+   * <p>{@link VarkaDivisionNodes.ConstDivide} exists for dividends the emitter cannot bound, so the
    * calendar's range-narrowed magic is not an option however {@link VarkaEmitOptions#division()}
    * is set. At the int lane it takes the multiply-high through 64-bit lanes
    * ({@link #emitMulHiDivide}, VARKA-149), which is exact over the whole lane, or - with

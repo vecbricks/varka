@@ -166,26 +166,26 @@ public final class VarkaAssemblyProbe {
       case "chronoFourFields" -> chronoFourFields();
       case "dateAddDays" -> dateAddDays();
       case "emittedYear" -> emittedProjection(
-          "emittedYear", List.of(new VarkaVectorIR.Year(COLUMN_0)), 1, 0);
+          "emittedYear", List.of(new VarkaChronoNodes.Year(COLUMN_0)), 1, 0);
       case "emittedDayOfWeek" -> emittedProjection(
-          "emittedDayOfWeek", List.of(new VarkaVectorIR.DayOfWeek(COLUMN_0)), 1, 0);
+          "emittedDayOfWeek", List.of(new VarkaDateNodes.DayOfWeek(COLUMN_0)), 1, 0);
       // VARKA-46's two arms, on the body the change touches: the masked year loop, emitted
       // with the width-named validity helpers and with the general pair. Same IR, same data,
       // one option apart - so a difference in the printed instructions is the change and
       // nothing else.
       case "emittedYearMaskedByWidth" -> emittedProjection(
-          "emittedYearMaskedByWidth", List.of(new VarkaVectorIR.Year(COLUMN_0)), 1, 0,
+          "emittedYearMaskedByWidth", List.of(new VarkaChronoNodes.Year(COLUMN_0)), 1, 0,
           VarkaEmitOptions.DEFAULTS, true);
       case "emittedYearMaskedGeneral" -> emittedProjection(
-          "emittedYearMaskedGeneral", List.of(new VarkaVectorIR.Year(COLUMN_0)), 1, 0,
+          "emittedYearMaskedGeneral", List.of(new VarkaChronoNodes.Year(COLUMN_0)), 1, 0,
           VarkaEmitOptions.DEFAULTS.withValidityByWidth(false), true);
       case "emittedCompare" -> emittedProjection(
           "emittedCompare",
-          List.of(new VarkaVectorIR.IfElse(
-              new VarkaVectorIR.Compare(
-                  VarkaVectorIR.CompareOp.GT, COLUMN_0, new VarkaVectorIR.LiteralSlot(0)),
+          List.of(new VarkaChoiceNodes.IfElse(
+              new VarkaCondNodes.Compare(
+                  VarkaVectorIR.CompareOp.GT, COLUMN_0, new VarkaLeafNodes.LiteralSlot(0)),
               COLUMN_0,
-              new VarkaVectorIR.LiteralSlot(0))),
+              new VarkaLeafNodes.LiteralSlot(0))),
           1, 1);
       default -> {
         System.err.println("unknown case: " + name);
@@ -306,7 +306,7 @@ public final class VarkaAssemblyProbe {
 
   // --- The kernels and the emitted loops --------------------------------------------------------
 
-  private static final VarkaVectorIR COLUMN_0 = new VarkaVectorIR.ColumnRef(0);
+  private static final VarkaVectorIR COLUMN_0 = new VarkaLeafNodes.ColumnRef(0);
 
   /**
    * The prefix every emitted case's class name carries. Production names a generated class
