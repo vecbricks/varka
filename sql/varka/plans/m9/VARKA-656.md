@@ -2217,15 +2217,17 @@ the table, `VarkaNodeCompiler.arithmeticArm` holds the identity cast,
 No sbt build ran. The catalyst Java compiled with `javac` against a sibling worktree's Scala
 classes, and in one JVM over them these passed: `VarkaZonedDeclinesSuite`, `VarkaTypesSuite`,
 `VarkaFuzzTypesSuite`, `VarkaFamilySwitchSuite`, `VarkaFamilyChainSuite` and
-`VarkaCoverageSuite`. Five of the sheet's planted faults were planted (`fallback`, `touches`,
-`toInstant`, `wideReason`, `floatingDecline`) and each failed its test. The two `types.tsv`
+`VarkaCoverageSuite`. Each of the sheet's nine planted faults failed its test (the identity
+arm's through a Java copy of the Scala test's tree). The two `types.tsv`
 files were written by their suites' own regeneration in that JVM. CI compiles the Scala test
 edits and the sql/core sources.
 
 Owed: `plans/m9/casts_suites.tsv` (the reasons of the lines whose target is `TIMESTAMP`), which
 only the sql/core cast suites write, so the first Build is expected to report it stale.
-Prediction 1 of section 7 is not scored until that regeneration and
-`python3 dev/varka_bytes_moved.py` have run.
+Prediction 1 of section 7 is not scored: `emitted_bytes.json` was not regenerated.
+
+**Open.** `try_add` and `try_subtract` over a `TIMESTAMP` decline as arithmetic that is NULL on
+an error, which names no row; 4.3 does not cover that check, and this part leaves it.
 
 ## 12. Seams with the plans written beside this one
 

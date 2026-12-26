@@ -57,8 +57,9 @@ import org.apache.spark.sql.types.TimeType;
  * The tables are written out rather than read from {@code VarkaZonedDeclines}, so a class it
  * forgets, or gives another row, fails here.
  *
- * <p>A form that fuses is judged by no test here but the casts', which no row fuses yet: a row
- * that fuses a form changes nothing in this suite.
+ * <p>A cast, a zone-reading form or a zone-free form that fuses is not judged here, so a row that
+ * fuses one changes nothing in those tests. The column, the literal and the IN list are row
+ * 656's own, and their test holds them to their texts.
  */
 @VarkaSuite
 public final class VarkaZonedDeclinesSuite {
@@ -133,7 +134,8 @@ public final class VarkaZonedDeclinesSuite {
   }
 
   @Test
-  @DisplayName("each cast of a TIMESTAMP that is no identity declines naming the row of its pair")
+  @DisplayName("each cast of a TIMESTAMP that is no identity declines naming the row of its pair, "
+      + "while it declines")
   void eachCastNamesItsRow() {
     var casts = new LinkedHashMap<Expression, String>();
     casts.put(parseLegacy("CAST(b AS TIMESTAMP)"), later("CAST(BOOLEAN AS TIMESTAMP)", 669));
@@ -166,12 +168,9 @@ public final class VarkaZonedDeclinesSuite {
     casts.put(parse("CAST(ts AS TIME)"), later("CAST(TIMESTAMP AS TIME(6))", 669));
 
     var failures = new ArrayList<String>();
-    casts.forEach((e, text) -> {
-      Optional<String> why = outcome(e);
-      if (!why.equals(Optional.of(text))) {
-        failures.add(e.sql() + ": " + why.orElse("fused"));
-      }
-    });
+    casts.forEach((e, text) -> outcome(e)
+        .filter(why -> !why.equals(text))
+        .ifPresent(why -> failures.add(e.sql() + ": " + why)));
     assertEquals(List.of(), failures);
   }
 

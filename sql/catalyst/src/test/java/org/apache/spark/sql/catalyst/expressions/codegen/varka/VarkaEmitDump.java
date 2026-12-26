@@ -57,6 +57,7 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  *   dev/varka_emit.sh "year(d)"
  *   dev/varka_emit.sh "year(d)" "month(d)" --options shareChronoPrefix=false
  *   dev/varka_emit.sh "date_add(d, 7)" --columns d:date --asm
+ *   dev/varka_emit.sh "ts < ts2" --columns ts:timestamp,ts2:timestamp
  * </pre>
  *
  * <p>Expressions are SQL, parsed by Catalyst's parser and resolved against the columns given with
