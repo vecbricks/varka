@@ -325,7 +325,7 @@ object VarkaWidthAuditProbe {
       }
       // A decimal output's store writes Arrow's sixteen-byte slot a row (VARKA-157).
       val outs = shape.roots.map {
-        case _: VarkaVectorIR.WidenDecimal | _: VarkaVectorIR.InterleaveDecimal =>
+        case _: VarkaDecimalNodes.WidenDecimal | _: VarkaDecimalNodes.InterleaveDecimal =>
           arena.allocate(rows * 16L, 64)
         case _ => arena.allocate(rows * stride, 64)
       }

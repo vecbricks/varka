@@ -29,6 +29,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
   BoolOutput, CondValue, Greatest, IfElse, Least}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
   ConvertLane, GuardedRange, NarrowLane, ReinterpretLane, WidenLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
+  PairMul, ScaleDown, WideMul, WidenDecimal}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, DecimalColumn, DecimalWord, LiteralSlot, WordConst}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
@@ -142,7 +144,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       classOf[CanonicalFloat] +
       classOf[DecimalColumn] + classOf[DecimalWord] + classOf[VarkaLeafNodes.DecimalPair] +
       classOf[WidenDecimal] +
-      classOf[VarkaVectorIR.InterleaveDecimal] + classOf[ConvertLane] + classOf[ReinterpretLane] +
+      classOf[VarkaDecimalNodes.InterleaveDecimal] + classOf[ConvertLane] +
+          classOf[ReinterpretLane] +
       classOf[WideMul] + classOf[WordConst] + classOf[ScaleDown] +
       classOf[PairMul] === // long-lane only (362a)
       concreteNodeTypes(classOf[VarkaVectorIR]) - classOf[CrossLane]) // its child: another lane
@@ -513,7 +516,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         // A decimal output is a long value's store whatever the row, emitted at the long lane.
         case "WidenDecimal" => new WidenDecimal(new ColumnRef(0, LaneType.LONG))
         // The pair's store: two long words, emitted at the long lane (VARKA-359).
-        case "InterleaveDecimal" => new VarkaVectorIR.InterleaveDecimal(
+        case "InterleaveDecimal" => new VarkaDecimalNodes.InterleaveDecimal(
           new ColumnRef(0, LaneType.LONG), new ColumnRef(1, LaneType.LONG))
         case "AddDays" => new AddDays(c, l)
         case "SubDays" => new SubDays(c, l)

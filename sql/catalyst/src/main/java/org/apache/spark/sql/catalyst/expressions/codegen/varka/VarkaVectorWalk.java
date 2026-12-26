@@ -39,6 +39,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.InterleaveDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalWord;
@@ -97,8 +99,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Tru
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Truth;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekOfYear;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Year;
 
 /**
@@ -283,11 +283,11 @@ final class VarkaVectorWalk {
       }
       case IntArith n -> emitIntArith(cb, n, dense, analysis, s, computed);
       case IntNeg n -> emitIntNeg(cb, n, dense, analysis, s, computed);
-      case VarkaVectorIR.WideMul n -> throw VarkaErrors.illegalState(
+      case VarkaDecimalNodes.WideMul n -> throw VarkaErrors.illegalState(
           "a wide product reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
-      case VarkaVectorIR.ScaleDown n -> throw VarkaErrors.illegalState(
+      case VarkaDecimalNodes.ScaleDown n -> throw VarkaErrors.illegalState(
           "a scale-down reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
-      case VarkaVectorIR.PairMul n -> throw VarkaErrors.illegalState(
+      case VarkaDecimalNodes.PairMul n -> throw VarkaErrors.illegalState(
           "a pair product reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
       case ConstDivide n ->
           VarkaDivisionLowering.emitConstDivide(cb, n, dense, analysis, s, computed);

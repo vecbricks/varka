@@ -31,11 +31,11 @@ import java.util.function.UnaryOperator;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
  * Variants of a projection whose answers follow from its own (VARKA-278): the same trees emitted
@@ -446,7 +446,7 @@ final class VarkaVariants {
    */
   private static boolean excludedFromPool(VarkaVectorIR node) {
     return node instanceof Cond || node instanceof WidenDecimal
-        || node instanceof VarkaVectorIR.InterleaveDecimal || node instanceof BoolOutput
+        || node instanceof VarkaDecimalNodes.InterleaveDecimal || node instanceof BoolOutput
         || node instanceof NarrowLane;
   }
 

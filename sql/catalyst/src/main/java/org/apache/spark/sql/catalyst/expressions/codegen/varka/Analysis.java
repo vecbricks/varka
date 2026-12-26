@@ -43,6 +43,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.InterleaveDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionLowering.Divider;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
@@ -104,8 +106,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Tru
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncDateDynamic;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekOfYear;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Year;
 
 /**
@@ -1094,9 +1094,9 @@ final class Analysis {
         case HashStep n -> { }
         // A product never reaches here, lowered first (analyzeRoot throws); a constant checks
         // nothing.
-        case VarkaVectorIR.WideMul n -> { }
-        case VarkaVectorIR.ScaleDown n -> { }
-        case VarkaVectorIR.PairMul n -> { }
+        case VarkaDecimalNodes.WideMul n -> { }
+        case VarkaDecimalNodes.ScaleDown n -> { }
+        case VarkaDecimalNodes.PairMul n -> { }
         case VarkaLeafNodes.WordConst n -> { }
         case Compare n -> { }
         case NullSafeEqual n -> { }
@@ -2061,11 +2061,14 @@ final class Analysis {
       case CanonicalBits n -> analyzeOp(node, false, n.child());
       // Known over a null word, the seed passing through: a null-skipping node.
       case HashStep n -> analyzeOp(node, true, n.seed(), n.word());
-      case VarkaVectorIR.WideMul n -> throw VarkaErrors.illegalArgument("a wide product reaches "
+      case VarkaDecimalNodes.WideMul n -> throw VarkaErrors.illegalArgument(
+          "a wide product reaches "
           + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
-      case VarkaVectorIR.ScaleDown n -> throw VarkaErrors.illegalArgument("a scale-down reaches "
+      case VarkaDecimalNodes.ScaleDown n -> throw VarkaErrors.illegalArgument(
+          "a scale-down reaches "
           + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
-      case VarkaVectorIR.PairMul n -> throw VarkaErrors.illegalArgument("a pair product reaches "
+      case VarkaDecimalNodes.PairMul n -> throw VarkaErrors.illegalArgument(
+          "a pair product reaches "
           + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
       case ConstDivide n -> {
         // A division by a non-zero constant cannot overflow or null a lane, so it carries no

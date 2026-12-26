@@ -38,11 +38,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
  * Which batches a kernel must decline, may decline, or must answer, decided from the inputs and
@@ -807,9 +807,9 @@ public final class VarkaGuardSpecs {
           MathFinish _, RoundToScale _, Cond _, CondValue _,
           VarkaLeafNodes.NullValue _, BoolOutput _, WidenLane _, NarrowLane _,
           ReinterpretLane _,
-          WidenDecimal _, VarkaVectorIR.InterleaveDecimal _, CanonicalFloat _, CanonicalBits _,
-          HashStep _, VarkaLeafNodes.WordConst _, VarkaVectorIR.WideMul _,
-          VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _ ->
+          WidenDecimal _, VarkaDecimalNodes.InterleaveDecimal _, CanonicalFloat _, CanonicalBits _,
+          HashStep _, VarkaLeafNodes.WordConst _, VarkaDecimalNodes.WideMul _,
+          VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _ ->
           throw new IllegalArgumentException("no guard spec for " + reason + " on " + node);
     };
   }

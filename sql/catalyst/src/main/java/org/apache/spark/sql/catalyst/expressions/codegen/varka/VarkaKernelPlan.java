@@ -470,8 +470,8 @@ public final class VarkaKernelPlan {
    * the decimal compiler's readers decline it first
    * ({@code VarkaDecimalCompiler.declinesAtTwoLanes}, VARKA-597), a {@code BOOLEAN} output over a
    * decimal column among them, which row 596 refused here. A decimal output of the lane pair
-   * ({@link VarkaVectorIR.InterleaveDecimal}) is still refused here, for the pair that reads no
-   * column: its store is two two-vector rearranges. A {@link VarkaVectorIR.WidenDecimal}
+   * ({@link VarkaDecimalNodes.InterleaveDecimal}) is still refused here, for the pair that reads no
+   * column: its store is two two-vector rearranges. A {@link VarkaDecimalNodes.WidenDecimal}
    * store, which interleaves in the same way, is not refused by itself: no measurement shows
    * that store losing, and this refusal follows the measured losses.
    *
@@ -491,7 +491,7 @@ public final class VarkaKernelPlan {
       if (root instanceof VarkaVectorIR.Cond) {
         return Optional.of(new Refusal(Kind.TWO_LANE_CONDITION, TWO_LANE_CONDITION_REASON));
       }
-      if (root instanceof VarkaVectorIR.InterleaveDecimal) {
+      if (root instanceof VarkaDecimalNodes.InterleaveDecimal) {
         return Optional.of(new Refusal(Kind.TWO_LANE_CONDITION,
             TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON));
       }
@@ -992,14 +992,14 @@ public final class VarkaKernelPlan {
           VarkaVectorIR.TableLookup _,
           VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
           VarkaVectorIR.CanonicalFloat _, VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _,
-          VarkaVectorIR.WideMul _, VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _,
+          VarkaDecimalNodes.WideMul _, VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _,
           VarkaLeafNodes.WordConst _,
           VarkaChoiceNodes.IfElse _,
           VarkaChoiceNodes.CondValue _, VarkaChoiceNodes.Greatest _, VarkaChoiceNodes.Least _,
           VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _, VarkaVectorIR.DayOfWeekIso _,
           VarkaVectorIR.NextDay _, VarkaVectorIR.ThursdayOf _, VarkaVectorIR.AddMonths _,
-          VarkaVectorIR.MakeDate _, VarkaVectorIR.WidenDecimal _, VarkaLeafNodes.NullValue _,
-          VarkaVectorIR.InterleaveDecimal _, ConvertLane _,
+          VarkaVectorIR.MakeDate _, VarkaDecimalNodes.WidenDecimal _, VarkaLeafNodes.NullValue _,
+          VarkaDecimalNodes.InterleaveDecimal _, ConvertLane _,
           ReinterpretLane _ ->
           LongNarrowRole.NONE;
     };

@@ -39,11 +39,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoad
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
  * The fuzzers' row-by-row check of one emitted kernel against {@link VarkaReference}, at the int
@@ -702,7 +702,8 @@ public final class VarkaKernelChecks {
     // pair store, and a kernel that holds an int value anywhere but at a narrowing root, need
     // the long lane's handling of them, which it does not carry yet.
     if (holdsBothLanes(roots.stream().map(r -> r instanceof NarrowLane n ? n.child() : r)
-        .toList()) || roots.stream().anyMatch(r -> r instanceof VarkaVectorIR.InterleaveDecimal)) {
+        .toList()) || roots.stream().anyMatch(
+            r -> r instanceof VarkaDecimalNodes.InterleaveDecimal)) {
       throw new IllegalArgumentException(context + ": the decimal slot lane checks long, "
           + "narrowed, one-word decimal-store and condition outputs only, not " + roots);
     }
@@ -1100,7 +1101,7 @@ public final class VarkaKernelChecks {
     }
 
     @Override public long outputStride(VarkaVectorIR root, VarkaVectorIR.LaneType rootLane) {
-      return root instanceof WidenDecimal || root instanceof VarkaVectorIR.InterleaveDecimal
+      return root instanceof WidenDecimal || root instanceof VarkaDecimalNodes.InterleaveDecimal
           ? DECIMAL_SLOT : stride();
     }
 
@@ -1396,7 +1397,7 @@ public final class VarkaKernelChecks {
 
     @Override public long outputStride(VarkaVectorIR root, VarkaVectorIR.LaneType rootLane) {
       // A pair's store writes the same sixteen-byte slot, which a warm-up's buffers must hold.
-      if (root instanceof WidenDecimal || root instanceof VarkaVectorIR.InterleaveDecimal) {
+      if (root instanceof WidenDecimal || root instanceof VarkaDecimalNodes.InterleaveDecimal) {
         return DECIMAL_SLOT;
       }
       return width(laidOut(rootLane));

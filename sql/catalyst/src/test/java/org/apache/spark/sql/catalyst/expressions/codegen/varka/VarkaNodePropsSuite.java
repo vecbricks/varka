@@ -108,7 +108,6 @@ public final class VarkaNodePropsSuite {
       "InRanges",
       "IntArith",
       "IntNeg",
-      "InterleaveDecimal",
       "IsNotNull",
       "IsNull",
       "LastDay",
@@ -121,11 +120,9 @@ public final class VarkaNodePropsSuite {
       "Not",
       "NullSafeEqual",
       "Or",
-      "PairMul",
       "Quarter",
       "RoundToIntegral",
       "RoundToScale",
-      "ScaleDown",
       "SubDays",
       "TableLookup",
       "ThursdayOf",
@@ -133,8 +130,6 @@ public final class VarkaNodePropsSuite {
       "TruncDateDynamic",
       "WeekDay",
       "WeekOfYear",
-      "WideMul",
-      "WidenDecimal",
       "Year");
 
   /**

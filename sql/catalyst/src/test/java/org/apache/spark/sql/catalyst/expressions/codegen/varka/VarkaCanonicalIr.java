@@ -33,11 +33,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.ScaleDown;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
  * Reads {@code VarkaVectorIR.canonical} back into a tree, or the one-root DAG form
@@ -221,7 +222,7 @@ public final class VarkaCanonicalIr {
       case "bits" -> new ReinterpretLane(node(), lane(parts));
       case "narrow" -> new NarrowLane(node(), lane(parts));
       case "wdec" -> new WidenDecimal(node());
-      case "idec" -> new VarkaVectorIR.InterleaveDecimal(node(), node());
+      case "idec" -> new VarkaDecimalNodes.InterleaveDecimal(node(), node());
       case "dateDiff" -> new DateDiff(node(), node());
       case "cmp" -> new Compare(CompareOp.valueOf(parts[1]), node(), node());
       case "nullSafeEq" -> new NullSafeEqual(node(), node());
@@ -284,7 +285,7 @@ public final class VarkaCanonicalIr {
           throw new IllegalArgumentException("a wide product is wmul:lo or wmul:hi, then :1 "
               + "for one limb, not '" + head + "'");
         }
-        yield new VarkaVectorIR.WideMul(node(), node(),
+        yield new VarkaDecimalNodes.WideMul(node(), node(),
             parts[1].equals("lo") ? VarkaVectorIR.Word.LOW : VarkaVectorIR.Word.HIGH, oneLimb);
       }
       case "sdown2", "sdown4" -> {
@@ -317,9 +318,9 @@ public final class VarkaCanonicalIr {
               + head + "'");
         }
         int words = parts[0].equals("pmul2") ? 2 : 4;
-        yield new VarkaVectorIR.PairMul(node(), node(), node(), node(), words,
+        yield new VarkaDecimalNodes.PairMul(node(), node(), node(), node(), words,
             Integer.parseInt(parts[1]), rightLong, unsigned
-                ? VarkaVectorIR.PairMul.Sign.UNSIGNED : VarkaVectorIR.PairMul.Sign.TWOS);
+                ? VarkaDecimalNodes.PairMul.Sign.UNSIGNED : VarkaDecimalNodes.PairMul.Sign.TWOS);
       }
       case "bitCount" -> new BitCount(node());
       case "math" -> new MathUnary(MathFn.valueOf(parts[1]), node());

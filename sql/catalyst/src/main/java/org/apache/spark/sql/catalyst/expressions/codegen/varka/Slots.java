@@ -49,6 +49,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.InterleaveDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowGroupStore;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
@@ -107,8 +109,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Tru
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncDateDynamic;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekOfYear;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Year;
 
 /**
@@ -1923,11 +1923,11 @@ final class Slots {
         case CanonicalBits x -> { }
         // The null skip blends by the word's validity, so that word has to survive.
         case HashStep x -> demand(analysis.wordOwner.get(x.word()));
-        case VarkaVectorIR.WideMul x ->
+        case VarkaDecimalNodes.WideMul x ->
             throw VarkaErrors.illegalState("WideMul is lowered before the analysis");
-        case VarkaVectorIR.ScaleDown x ->
+        case VarkaDecimalNodes.ScaleDown x ->
             throw VarkaErrors.illegalState("ScaleDown is lowered before the analysis");
-        case VarkaVectorIR.PairMul x ->
+        case VarkaDecimalNodes.PairMul x ->
             throw VarkaErrors.illegalState("PairMul is lowered before the analysis");
         case IfElse x -> { }
         // Its word is the condition's two known words ORed, and the condition demands its

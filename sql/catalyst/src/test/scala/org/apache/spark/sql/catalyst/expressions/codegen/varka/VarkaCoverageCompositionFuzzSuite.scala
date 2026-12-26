@@ -130,7 +130,7 @@ class VarkaCoverageCompositionFuzzSuite
     table.projections.map(_.executable).filterNot(readsOtherColumns).filter { sql =>
       VarkaExpressionCompiler.compile(Seq(Alias(resolve(sql), "c")()), columns,
         VarkaMatrix.base).toScala.exists(_.outputs.asScala.exists(
-          _.isInstanceOf[VarkaVectorIR.InterleaveDecimal]))
+          _.isInstanceOf[VarkaDecimalNodes.InterleaveDecimal]))
     }.toSet
 
   // The random projections and conjunctions only compile and need no batch, so they
@@ -1340,10 +1340,11 @@ class VarkaCoverageCompositionFuzzSuite
       java.util.Set.of(VarkaCompiledCheck.History.WARM_SAME))
     val decimal = compiledRows._2.filter { case (_, p) =>
       VarkaKernelChecks.decimalColumns(p.outputs) != 0L ||
-        p.outputs.asScala.exists(_.isInstanceOf[VarkaVectorIR.WidenDecimal])
+        p.outputs.asScala.exists(_.isInstanceOf[VarkaDecimalNodes.WidenDecimal])
     }
     // A decimal output is the slot the warm-up once wrote past (time_to_seconds(t)'s).
-    assert(decimal.exists(_._2.outputs.asScala.exists(_.isInstanceOf[VarkaVectorIR.WidenDecimal])),
+    assert(decimal.exists(_._2.outputs.asScala.exists(
+        _.isInstanceOf[VarkaDecimalNodes.WidenDecimal])),
       s"no coverage row writes a decimal output among ${decimal.map(_._1)}")
     try {
       for ((sql, plan) <- decimal) {

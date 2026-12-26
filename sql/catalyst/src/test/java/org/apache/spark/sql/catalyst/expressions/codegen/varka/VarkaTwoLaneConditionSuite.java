@@ -214,7 +214,7 @@ public final class VarkaTwoLaneConditionSuite {
   void decimalPairOutput() {
     var lo = new DecimalWord(0, Word.LOW, 38);
     var hi = new DecimalWord(0, Word.HIGH, 38);
-    var negated = new VarkaVectorIR.InterleaveDecimal(DecimalWords.negatedLow(lo), hi);
+    var negated = new VarkaDecimalNodes.InterleaveDecimal(DecimalWords.negatedLow(lo), hi);
     Optional<Refusal> refused = admit(negated, true);
     assertTrue(refused.isPresent(), negated.toString());
     assertEquals(Kind.TWO_LANE_CONDITION, refused.get().kind());
@@ -222,7 +222,7 @@ public final class VarkaTwoLaneConditionSuite {
     assertTrue(admit(negated, false).isEmpty(), negated.toString());
     // A sum of two BIGINTs under coercion's cast (VARKA-360) reads no decimal slot, and its
     // store is the pair's all the same, so it is refused by its root.
-    var sum = new VarkaVectorIR.InterleaveDecimal(
+    var sum = new VarkaDecimalNodes.InterleaveDecimal(
         new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP, L, L2),
         new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP, L2, L));
     assertEquals(VarkaKernelPlan.TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON,

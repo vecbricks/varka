@@ -37,6 +37,7 @@ import org.apache.spark.sql.catalyst.expressions.DateFromUnixDate;
 import org.apache.spark.sql.catalyst.expressions.DateSub;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
 import org.apache.spark.sql.catalyst.expressions.DateVarkaSupport$;
 import org.apache.spark.sql.catalyst.expressions.DayOfMonth;
@@ -1028,7 +1029,7 @@ final class VarkaChronoCompiler {
           VarkaConversionNodes.WidenLane _, VarkaConversionNodes.NarrowLane _,
               VarkaConversionNodes.ConvertLane _,
           VarkaConversionNodes.ReinterpretLane _,
-          VarkaVectorIR.WidenDecimal _, VarkaVectorIR.InterleaveDecimal _,
+          VarkaDecimalNodes.WidenDecimal _, VarkaDecimalNodes.InterleaveDecimal _,
           VarkaVectorIR.DateDiff _,
           VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _, DayOfWeekIso _, VarkaVectorIR.Year _,
           VarkaVectorIR.Month _, VarkaVectorIR.DayOfMonth _, VarkaVectorIR.Quarter _,
@@ -1048,8 +1049,8 @@ final class VarkaChronoCompiler {
           VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
           VarkaChoiceNodes.CondValue _, VarkaChoiceNodes.BoolOutput _,
               VarkaVectorIR.CanonicalFloat _,
-          VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _, VarkaVectorIR.WideMul _,
-          VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _, VarkaLeafNodes.WordConst _ ->
+          VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _, VarkaDecimalNodes.WideMul _,
+          VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _, VarkaLeafNodes.WordConst _ ->
           new Rebuilt(node, false, false);
     };
     VarkaValueRange.Range range =

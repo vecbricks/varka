@@ -35,6 +35,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
@@ -75,7 +76,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Tru
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncDateDynamic;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekOfYear;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Year;
 
 /**
@@ -297,7 +297,7 @@ public final class VarkaRangeAnalysis {
       case VarkaLeafNodes.DecimalWord c -> VarkaValueRange.UNKNOWN;
       case VarkaLeafNodes.DecimalPair c -> VarkaValueRange.UNKNOWN;
       case WidenDecimal n -> VarkaValueRange.UNKNOWN;
-      case VarkaVectorIR.InterleaveDecimal n -> VarkaValueRange.UNKNOWN;
+      case VarkaDecimalNodes.InterleaveDecimal n -> VarkaValueRange.UNKNOWN;
       // A day column is the column bound, which the answer rests on: the caller that relies on
       // the answer has the kernel check it per batch (`columns` names the column to it).
       case ColumnRef c -> {
@@ -421,9 +421,9 @@ public final class VarkaRangeAnalysis {
       case VarkaVectorIR.HashStep n -> VarkaValueRange.UNKNOWN;
       // Not tracked: a product word spans its whole long lane, and a word constant is a
       // lowering's mask or count, which no compiled range reads.
-      case VarkaVectorIR.WideMul n -> VarkaValueRange.UNKNOWN;
-      case VarkaVectorIR.ScaleDown n -> VarkaValueRange.UNKNOWN;
-      case VarkaVectorIR.PairMul n -> VarkaValueRange.UNKNOWN;
+      case VarkaDecimalNodes.WideMul n -> VarkaValueRange.UNKNOWN;
+      case VarkaDecimalNodes.ScaleDown n -> VarkaValueRange.UNKNOWN;
+      case VarkaDecimalNodes.PairMul n -> VarkaValueRange.UNKNOWN;
       case VarkaLeafNodes.WordConst n -> VarkaValueRange.UNKNOWN;
       // A condition as a value is 0 or 1 where it is known; an unknown row is null, whose value
       // no consumer reads.

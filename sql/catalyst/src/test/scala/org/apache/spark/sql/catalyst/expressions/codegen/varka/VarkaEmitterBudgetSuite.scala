@@ -23,6 +23,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
   BoolOutput, CondValue, Greatest, IfElse, Least}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
   ConvertLane, GuardedRange, NarrowLane, ReinterpretLane, WidenLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
+  PairMul, ScaleDown, WideMul, WidenDecimal}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalStore
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, DecimalColumn, DecimalWord, LiteralSlot, WordConst}
@@ -515,7 +517,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new PairMul(lc, lc1, lc, new LiteralSlot(0, LaneType.LONG), 2, 0, false), 2, 1,
         VarkaMatrix.base),
       // A 128-bit output stored from its two words (VARKA-359).
-      (new VarkaVectorIR.InterleaveDecimal(new DecimalWord(0, Word.LOW, 38),
+      (new VarkaDecimalNodes.InterleaveDecimal(new DecimalWord(0, Word.LOW, 38),
         new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base))
     // The calendar nodes whose own tail reads no month, so their prefix elides the month step.
     def elidesMonthStep(n: VarkaVectorIR): Boolean =
@@ -567,7 +569,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       // offset, its half, its parity times the lane count and their sum, and under
       // REARRANGE the conversion to a shuffle (VarkaBodyEmitter.emitDecimalZip).
       val zipsDecimal = all.exists(n => n.isInstanceOf[WidenDecimal] ||
-        n.isInstanceOf[VarkaVectorIR.InterleaveDecimal])
+        n.isInstanceOf[VarkaDecimalNodes.InterleaveDecimal])
       val zip = if (!zipsDecimal) 0
         else 2 * 6 + 1 + (if (options.decimalStore() == DecimalStore.REARRANGE) 2 else 0)
       val overhead = loads + lits + store + zip

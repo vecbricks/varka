@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen;
 import java.util.List;
 import java.util.Optional;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
@@ -90,7 +91,7 @@ public record CompiledVarkaProjection(
         }
         // A wide decimal's two words are its type's sixteen bytes (VARKA-359); a decimal of
         // 18 digits or fewer is its long, its type's eight.
-        int stored = root instanceof VarkaVectorIR.InterleaveDecimal ? 16
+        int stored = root instanceof VarkaDecimalNodes.InterleaveDecimal ? 16
             : switch (root.laneType()) {
               case BYTE -> 1;
               case SHORT -> 2;

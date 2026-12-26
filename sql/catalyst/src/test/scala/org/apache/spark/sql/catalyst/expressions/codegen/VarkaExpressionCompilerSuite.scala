@@ -34,6 +34,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
   BoolOutput, Greatest => IRGreatest, IfElse, Least => IRLeast}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
   ConvertLane, GuardedRange, NarrowLane, WidenLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, LiteralSlot}
@@ -1032,7 +1033,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   private def longDivisors(root: VarkaVectorIR): Set[Long] = root match {
     case c: ConstDivide => longDivisors(c.child) + c.divisor
     case a: IntArith => longDivisors(a.left) ++ longDivisors(a.right)
-    case w: VarkaVectorIR.WidenDecimal => longDivisors(w.child)
+    case w: VarkaDecimalNodes.WidenDecimal => longDivisors(w.child)
     case _ => Set.empty
   }
 
@@ -1040,7 +1041,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     // VARKA-157 2.3: time_to_seconds(t) is (n + 500) / 1000, and the second with its fraction
     // is s * 10^p + (n % 10^9) / 10^(9 - p), with no fraction division at p = 0 or p = 9.
     val compiled = VarkaExpressionCompiler.compile(Seq(out(TimeToSeconds(t6))), withLong).get
-    assert(compiled.outputs.asScala.toSeq === Seq(new VarkaVectorIR.WidenDecimal(
+    assert(compiled.outputs.asScala.toSeq === Seq(new VarkaDecimalNodes.WidenDecimal(
       new ConstDivide(new IntArith(IntOp.ADD, Overflow.WRAP, longCol, longSlot(0)), 1000L,
         86400L * 1000000000L + 500L))))
     assert(compiled.longLiterals.asScala.toSeq === Seq(500L))
@@ -1051,7 +1052,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
         Seq(tp)).toScala
       assert(fraction.isDefined, s"extract(SECOND) over TIME($p) declined")
       val root = fraction.get.outputs.asScala.head
-      assert(root.isInstanceOf[VarkaVectorIR.WidenDecimal], root)
+      assert(root.isInstanceOf[VarkaDecimalNodes.WidenDecimal], root)
       val fractionDivisor =
         if (p == 0 || p == 9) Set.empty[Long] else Set(Decimal.POW_10(9 - p))
       assert(longDivisors(root) === Set(1000000000L, 60L) ++ fractionDivisor, p)
@@ -1066,8 +1067,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       val sum = VarkaExpressionCompiler.compile(Seq(out(Add(e, e))), withLong).toScala
       assert(sum.isDefined, s"$e + $e declined")
       val root = sum.get.outputs.asScala.head
-      assert(root.isInstanceOf[VarkaVectorIR.WidenDecimal], root)
-      assert(root.asInstanceOf[VarkaVectorIR.WidenDecimal].child.isInstanceOf[IntArith], root)
+      assert(root.isInstanceOf[VarkaDecimalNodes.WidenDecimal], root)
+      assert(root.asInstanceOf[VarkaDecimalNodes.WidenDecimal].child.isInstanceOf[IntArith], root)
       assert(sum.get.outputTypes.asScala.toSeq === Seq(Add(e, e).dataType))
       val t = e.dataType.asInstanceOf[DecimalType]
       val below = LessThan(e, Literal(Decimal(BigDecimal("10.5"), t.precision, t.scale), t))
@@ -1090,7 +1091,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     for ((sum, column) <- Seq((Add(wide, wide), wide), (Add(capped, capped), capped))) {
       val stored = VarkaExpressionCompiler.compile(Seq(out(sum)), childOutput :+ column).toScala
       assert(stored.exists(_.outputs.asScala.forall(
-        _.isInstanceOf[VarkaVectorIR.InterleaveDecimal])), stored)
+        _.isInstanceOf[VarkaDecimalNodes.InterleaveDecimal])), stored)
     }
     // Part 363a3: a one-scale sum cut by one digit is the lane pair's too, a value now. Two
     // scales are the split form's and the digit form's where the coarser operand's rescale
@@ -1103,7 +1104,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       val stored = VarkaExpressionCompiler.compile(Seq(out(sum)),
         childOutput ++ Seq(cut, zeroScale), deep).toScala
       assert(stored.exists(_.outputs.asScala.forall(
-        _.isInstanceOf[VarkaVectorIR.InterleaveDecimal])), s"$sum: $stored")
+        _.isInstanceOf[VarkaDecimalNodes.InterleaveDecimal])), s"$sum: $stored")
     }
     }
     // The one sum form the pair still lacks: under allowPrecisionLoss=false Spark keeps the
@@ -1144,7 +1145,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     for (t <- Seq(DecimalType(1, 0), DecimalType(10, 2), DecimalType(18, 6))) {
       val sink = new DeclineSink(childOutput, VarkaEmitOptions.DEFAULTS.withRangeSets(false))
       val root = VarkaDecimalCompiler.outputRoot(Literal.create(null, t), value, sink)
-      assert(root.toScala === Some(new VarkaVectorIR.WidenDecimal(value)), t)
+      assert(root.toScala === Some(new VarkaDecimalNodes.WidenDecimal(value)), t)
       assert(sink.take().isEmpty, t)
     }
     for (t <- Seq(DecimalType(19, 0), DecimalType(30, 4), DecimalType(38, 18))) {

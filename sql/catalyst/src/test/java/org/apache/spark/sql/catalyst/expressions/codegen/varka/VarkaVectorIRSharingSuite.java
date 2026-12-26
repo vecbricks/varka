@@ -467,9 +467,9 @@ public final class VarkaVectorIRSharingSuite {
       return BoundedDivide.of(new ColumnRef(0, LaneType.INT), 3, 10);
     }
     // A pair product takes the two-word form: the reflective build below gives each int 1.
-    if (type == VarkaVectorIR.PairMul.class) {
+    if (type == VarkaDecimalNodes.PairMul.class) {
       VarkaVectorIR column = new ColumnRef(0, LaneType.LONG);
-      return new VarkaVectorIR.PairMul(column, column, column, column, 2, 0, false);
+      return new VarkaDecimalNodes.PairMul(column, column, column, column, 2, 0, false);
     }
     // A table lookup takes an index it can prove in range, never a leaf.
     if (type == VarkaVectorIR.TableLookup.class) {

@@ -58,11 +58,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.ScaleDown;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -133,7 +134,7 @@ public final class VarkaReproductionSuite {
         // (VARKA-359).
         new VarkaLeafNodes.DecimalPair(2, 38),
         // A 128-bit decimal output stored from its two words (VARKA-359).
-        new VarkaVectorIR.InterleaveDecimal(
+        new VarkaDecimalNodes.InterleaveDecimal(
             new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
             new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38)),
         // A decimal output over a long column's arithmetic.
@@ -145,14 +146,14 @@ public final class VarkaReproductionSuite {
             new VarkaLeafNodes.NullValue(LaneType.LONG)),
         new BitCount(new BitOp(BitOpKind.XOR, new ColumnRef(0), new LiteralSlot(0))),
         // A wide product's high word by a right operand masked to one limb (VARKA-360).
-        new VarkaVectorIR.WideMul(x, new BitOp(BitOpKind.AND, new LiteralSlot(0, LaneType.LONG),
+        new VarkaDecimalNodes.WideMul(x, new BitOp(BitOpKind.AND, new LiteralSlot(0, LaneType.LONG),
             new VarkaLeafNodes.WordConst(0xFFFFFFFFL)), VarkaVectorIR.Word.HIGH, true),
         // A scale-down's word over two long columns, its k and rung carried in the rendering
         // (VARKA-363).
         new ScaleDown(List.of(x, new ColumnRef(2, LaneType.LONG)), 6,
             BigInteger.TEN.pow(19), ScaleRound.HALF_UP, 0),
         // A pair product's high word over a pair and a long (VARKA-362a).
-        new VarkaVectorIR.PairMul(new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
+        new VarkaDecimalNodes.PairMul(new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
             new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38), x,
             new BitOp(BitOpKind.SHR, x, new VarkaLeafNodes.WordConst(63)), 2, 1, true),
         // An int column converted to the float lane, at the int lane's count.

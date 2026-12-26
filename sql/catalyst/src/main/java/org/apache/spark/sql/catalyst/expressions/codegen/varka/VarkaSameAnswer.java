@@ -302,8 +302,8 @@ public final class VarkaSameAnswer {
           // floating, is matched by its family).
           case VarkaLeafNodes.ColumnRef _, VarkaLeafNodes.DecimalColumn _,
               VarkaLeafNodes.DecimalWord _, VarkaLeafNodes.DecimalPair _,
-              VarkaLeafNodes.LiteralSlot _, VarkaLeafNodes.WordConst _, VarkaVectorIR.WideMul _,
-              VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _,
+              VarkaLeafNodes.LiteralSlot _, VarkaLeafNodes.WordConst _, VarkaDecimalNodes.WideMul _,
+              VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _,
               VarkaLeafNodes.NullValue _, VarkaVectorIR.AddDays _,
               VarkaVectorIR.SubDays _, VarkaVectorIR.DateDiff _, VarkaChoiceNodes.CondValue _,
               VarkaChoiceNodes.BoolOutput _, VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _,
@@ -316,7 +316,7 @@ public final class VarkaSameAnswer {
               VarkaConversionNodes.WidenLane _, VarkaConversionNodes.ConvertLane _,
                   VarkaConversionNodes.NarrowLane _,
               VarkaConversionNodes.ReinterpretLane _,
-              VarkaVectorIR.WidenDecimal _, VarkaVectorIR.InterleaveDecimal _,
+              VarkaDecimalNodes.WidenDecimal _, VarkaDecimalNodes.InterleaveDecimal _,
               VarkaVectorIR.CanonicalBits _,
               VarkaVectorIR.HashStep _ -> byValueChildren(n);
         };

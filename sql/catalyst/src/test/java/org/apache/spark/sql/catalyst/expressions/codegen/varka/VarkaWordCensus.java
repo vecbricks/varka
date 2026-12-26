@@ -45,11 +45,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.YearMonthIntervalType$;
@@ -176,16 +176,16 @@ public final class VarkaWordCensus {
       case BitOp x -> andW(pure(x.left(), coalesce, absorb), pure(x.right(), coalesce, absorb),
           absorb);
       case BitCount x -> pure(x.child(), coalesce, absorb);
-      case VarkaVectorIR.WideMul x -> andW(pure(x.left(), coalesce, absorb),
+      case VarkaDecimalNodes.WideMul x -> andW(pure(x.left(), coalesce, absorb),
           pure(x.right(), coalesce, absorb), absorb);
-      case VarkaVectorIR.ScaleDown x -> {
+      case VarkaDecimalNodes.ScaleDown x -> {
         var w = pure(x.magnitude().get(0), coalesce, absorb);
         for (int i = 1; i < x.magnitude().size(); i++) {
           w = andW(w, pure(x.magnitude().get(i), coalesce, absorb), absorb);
         }
         yield w;
       }
-      case VarkaVectorIR.PairMul x -> andW(
+      case VarkaDecimalNodes.PairMul x -> andW(
           andW(pure(x.xLo(), coalesce, absorb), pure(x.xHi(), coalesce, absorb), absorb),
           andW(pure(x.yLo(), coalesce, absorb), pure(x.yHi(), coalesce, absorb), absorb), absorb);
       case MathUnary x -> pure(x.child(), coalesce, absorb);
@@ -227,7 +227,7 @@ public final class VarkaWordCensus {
       case MakeDate _, IntArith _, IntNeg _, ConstDivide _, BoundedDivide _, Cond _,
           CondValue _, VarkaLeafNodes.NullValue _, BoolOutput _, GuardedDay _, GuardedRange _,
           WidenLane _, NarrowLane _, ConvertLane _, ReinterpretLane _, WidenDecimal _,
-          VarkaVectorIR.InterleaveDecimal _ -> null;
+          VarkaDecimalNodes.InterleaveDecimal _ -> null;
     };
   }
 

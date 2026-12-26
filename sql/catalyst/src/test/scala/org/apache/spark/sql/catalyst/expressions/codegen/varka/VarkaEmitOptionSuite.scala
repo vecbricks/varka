@@ -173,7 +173,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       .map(o => o.name -> VarkaEmitOption.readOnlyBy(o).get) ===
       Seq(
         "decimalAbsLanewise" -> classOf[VarkaLeafNodes.DecimalColumn],
-        "decimalStore" -> classOf[VarkaVectorIR.WidenDecimal],
+        "decimalStore" -> classOf[VarkaDecimalNodes.WidenDecimal],
         "wideConversionForm" -> classOf[VarkaConversionNodes.ConvertLane],
         "roundToOddByShifts" -> classOf[VarkaConversionNodes.ConvertLane],
         "narrowConversionForm" -> classOf[VarkaConversionNodes.ConvertLane],
@@ -195,8 +195,8 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "mathPortAtan2" -> classOf[VarkaVectorIR.MathBinary],
         "mathPortHypot" -> classOf[VarkaVectorIR.MathBinary],
         "mathPortDispatch" -> classOf[VarkaVectorIR.MathUnary],
-        "decimalWideMulLow" -> classOf[VarkaVectorIR.WideMul],
-        "decimalSignWord" -> classOf[VarkaVectorIR.WideMul],
+        "decimalWideMulLow" -> classOf[VarkaDecimalNodes.WideMul],
+        "decimalSignWord" -> classOf[VarkaDecimalNodes.WideMul],
         "tableLookup" -> classOf[VarkaVectorIR.TableLookup],
         "mathPortSin" -> classOf[VarkaVectorIR.MathUnary],
         "mathPortCos" -> classOf[VarkaVectorIR.MathUnary]))
