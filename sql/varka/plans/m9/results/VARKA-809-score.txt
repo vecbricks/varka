@@ -27,7 +27,7 @@ Throughput pair 51872559270 (EPYC 7763, default width, production analyzer setti
   year of date_add, column offset               baseline (Janino)  median   -2.5%  best   -2.5%
   median change of the 46 rows of varka (SIMD): by median -7.0%, by best -5.7%
   median change of the 46 rows of baseline (Janino): by median -2.4%, by best -2.0%
-  row consumer rows, and the two columnar rows 6.3 names
+  row consumer rows, and the two columnar rows 6.4 names
   case when unpredictable, row consumer         baseline (Janino)  median  -18.7%  best   +1.4%
   case when unpredictable, row consumer         varka (SIMD)       median  -22.3%  best  -13.9%
   chain depth 1                                 baseline (Janino)  median  -14.2%  best   -3.6%
@@ -71,7 +71,7 @@ Throughput pair 51872562557 (EPYC 7763, 128 bits, production analyzer settings)
   year of date_add, column offset               baseline (Janino)  median   -1.4%  best   -0.9%
   median change of the 46 rows of varka (SIMD): by median -0.6%, by best +2.8%
   median change of the 46 rows of baseline (Janino): by median +0.4%, by best -0.2%
-  row consumer rows, and the two columnar rows 6.3 names
+  row consumer rows, and the two columnar rows 6.4 names
   case when unpredictable, row consumer         baseline (Janino)  median   -3.5%  best   -3.6%
   case when unpredictable, row consumer         varka (SIMD)       median   -0.8%  best  +10.8%
   chain depth 1                                 baseline (Janino)  median   +3.6%  best   +0.0%

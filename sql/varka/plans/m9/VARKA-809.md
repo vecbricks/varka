@@ -146,8 +146,9 @@ the rest of the run. At 128 bits the median of the Varka rows is near zero, and 
 million rows a second on the base and 90.1 to 93.8 on the head
 (`VARKA-809-pair-51872562557/`).
 
-The sync changed Spark's `DateAdd` too, and the Janino arm of `date_add` reads -13.8% / -7.7% at
-the default width and -5.1% / -5.7% at 128 bits.
+The Janino arm of `date_add` reads -13.8% / -7.7% at the default width and -5.1% / -5.7% at 128
+bits. All these ratios are under 1.3, which `.agents/measurements.md` asks to run again before a
+claim, and neither width was run twice.
 
 The runs made before these do not score any prediction, and are kept:
 
@@ -217,9 +218,8 @@ reads -17.6% by median and -20.0% by best: the base JVMs read 142.8, 182.6 and 1
 
 ### 6.5 What is left
 
-The row's own slowdowns past section 4: `date_add` by a literal and `year` over `date_add`. No run
-here shows where their time goes. `VARKA-812.md` found that a table of 2 million rows mostly times
-a query's fixed cost in the fast Varka rows, so a longer table is the first thing to read them on.
+The rows that read past section 4: `date_add` by a literal and `year` over `date_add`. No run
+here shows where their time goes.
 
 The query of prediction 3 is on the scratch commits alone. `VarkaThroughputBenchmark` on master has
 no case for `year(date_add(d, i))`.

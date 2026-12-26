@@ -35,7 +35,7 @@ PREDICTED = ["date_add", "date_sub", "date_add, column offset (VARKA-56 control)
 # The last two pairs have the query of prediction 3 too, which the scratch commits added.
 PREDICTED_LAST = PREDICTED + ["year of date_add, column offset"]
 LAST_PAIRS = [("51872559270", "default width"), ("51872562557", "128 bits")]
-# The rows whose rates of single JVMs section 6.3 quotes.
+# The rows whose rates of single JVMs section 6.4 quotes.
 PER_JVM = ["date_add, row consumer", "datediff, row consumer", "shared subchain (DAG-CSE)"]
 ARMS = ["varka (SIMD)", "baseline (Janino)"]
 
@@ -70,7 +70,7 @@ def last_pair(run, width):
             "  median change of the %d rows of %s: by median %+.1f%%, by best %+.1f%%"
             % (len(values), arm, statistics.median(values), statistics.median(bests))
         )
-    print("  row consumer rows, and the two columnar rows 6.3 names")
+    print("  row consumer rows, and the two columnar rows 6.4 names")
     for key in sorted(median):
         table = key[0].split(" over ")[0]
         if "row consumer" in table or table in ("chain depth 1", "chain depth 4"):
