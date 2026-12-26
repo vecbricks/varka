@@ -91,6 +91,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncLevel;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes;
 import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils$;
@@ -1063,7 +1064,8 @@ final class VarkaChronoCompiler {
           VarkaChoiceNodes.CondValue _, VarkaChoiceNodes.BoolOutput _,
               VarkaRoundingNodes.CanonicalFloat _,
           VarkaHashNodes.CanonicalBits _, VarkaHashNodes.HashStep _, VarkaDecimalNodes.WideMul _,
-          VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _, VarkaLeafNodes.WordConst _ ->
+          VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _, VarkaLeafNodes.WordConst _,
+          VarkaZoneNodes.ToLocal _ ->
           new Rebuilt(node, false, false);
     };
     VarkaValueRange.Range range =

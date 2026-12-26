@@ -107,6 +107,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
  * What the emitter knows about a shape before it emits a byte: the validation of every node
@@ -559,6 +560,9 @@ final class Analysis {
    * {@link VarkaEmitOptions#validityByBitmap} is off. Filled by {@link #planBitmapPass}.
    */
   BitmapPass[] served;
+  /** The runs of the kernel's batch arguments, in layout order, and each by its node. */
+  List<VarkaBatchArgs.Program> batchArgs = List.of();
+  Map<VarkaVectorIR, VarkaBatchArgs.Program> programOf = Map.of();
   /** How many value roots the pass declined for a mixed AND/OR tree - the safety net in
    *  VARKA-70.md 3.1, which the suite holds at zero over its fixtures. */
   int declinedBitmapRoots;
@@ -640,6 +644,15 @@ final class Analysis {
     this.lane = plan.lane();
     this.lanes = plan.lanes();
     this.divider = Divider.of(this);
+  }
+
+  /** Takes the layout {@code VarkaLoopEmitter.emit} made over the outputs its caller passed. */
+  void setBatchArgs(List<VarkaBatchArgs.Program> programs) {
+    batchArgs = programs;
+    programOf = new HashMap<>();
+    for (VarkaBatchArgs.Program program : programs) {
+      programOf.put(program.node(), program);
+    }
   }
 
   void analyzeRoot(VarkaVectorIR root) {
@@ -1092,6 +1105,7 @@ final class Analysis {
         case CanonicalFloat n -> { }
         case CanonicalBits n -> { }
         case HashStep n -> { }
+        case ToLocal n -> { }
         // A product never reaches here, lowered first (analyzeRoot throws); a constant checks
         // nothing.
         case VarkaDecimalNodes.WideMul n -> { }
@@ -2061,6 +2075,7 @@ final class Analysis {
       case CanonicalBits n -> analyzeOp(node, false, n.child());
       // Known over a null word, the seed passing through: a null-skipping node.
       case HashStep n -> analyzeOp(node, true, n.seed(), n.word());
+      case ToLocal n -> analyzeOp(node, false, n.instant());
       case VarkaDecimalNodes.WideMul n -> throw VarkaErrors.illegalArgument(
           "a wide product reaches "
           + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);

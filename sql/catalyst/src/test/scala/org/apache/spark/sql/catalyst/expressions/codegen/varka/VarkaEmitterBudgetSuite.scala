@@ -49,6 +49,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.{
   CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal
 
 /**
  * Output grouping and the method budgets: `fitsBudgets` against the analysis caps, which shapes a
@@ -505,6 +506,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new ReinterpretLane(new IntNeg(Overflow.WRAP, lc), LaneType.DOUBLE), 1, 0,
         VarkaMatrix.base),
       (new CrossLane(new Compare(CompareOp.LT, c, c1), LaneType.LONG), 2, 0, VarkaMatrix.base),
+      (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base),
       (new DecimalColumn(0, LaneType.LONG, 9), 1, 0, VarkaMatrix.base),
       // The int arm, in a kernel driven at the int lane (VARKA-347 2.3).
       (new DecimalColumn(0, LaneType.INT, 9), 1, 0, VarkaMatrix.base),

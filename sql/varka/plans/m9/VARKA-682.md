@@ -278,7 +278,7 @@ a kernel of two lanes the long table is shorter than `numLiterals`, and the padd
 int-lane value with an int literal).
 
 In part a there is no option yet: `layout` and `count` take no form and every program has
-count 1. Part b adds the parameters shown above.
+count 1. Part b adds the parameters shown above, and `NEVER`, the padding's instant.
 
 ### 4.3 What the emitter reads
 
@@ -557,6 +557,7 @@ Branch: `varka-682a-node`. Estimate: 750 counted lines. Built on `varka-682a-nod
 | kernel: `(bit:AND (toLocal:0 col:0:long) lit:0:long)` reads the literal at 0 and `base` at 1 | batch arguments placed at the long table's start |
 | kernel: an int output `(narrow:INT (toLocal:0 col:0:long))` reads the same slot | a narrowing root that loads from `scalarArgs` |
 | kernel: a narrowing `ToLocal` root beside an int-lane output with an int literal reads `base` at `numLiterals` of a padded `longArgs` | arguments placed or sized by the long table, which is shorter in a kernel of two lanes |
+| kernel: two zones over one column, each in its own output, read their own offsets | two programs swapped |
 | plan: `(toLocal:0 (add col col))` is refused with `ZONE_OPERAND_REASON` | a computed operand compiled with no range to fill from |
 | bytes: `loopDense0` of `(toLocal:0 col:0:long)` and its `LongVector` call count are pinned, tagged `PinsDefaults` | a lowering that grows unseen |
 
@@ -569,8 +570,8 @@ Branch: `varka-682a-node`. Estimate: 750 counted lines. Built on `varka-682a-nod
     git diff --exit-code -- sql/varka/emitted_bytes.json sql/varka/coverage.json sql/varka/width_audit.json
     python3 dev/varka_push_check.py
 
-Expected: the compile succeeds; the second, a JUnit class, prints sbt's `Passed: Total 11, Failed
-0, Errors 0, Passed 11` (ScalaTest's `Tests: succeeded` line does not appear for JUnit); the third
+Expected: the compile succeeds; the second, a JUnit class, prints sbt's `Passed: Total 12, Failed
+0, Errors 0, Passed 12` (ScalaTest's `Tests: succeeded` line does not appear for JUnit); the third
 prints `failed 0` and no `*** FAILED ***`; the `git diff` exits 0; the push check exits 0 and its
 R1 lines name no missing registry.
 
@@ -638,7 +639,7 @@ stop and report.
     git diff --exit-code -- sql/varka/emitted_bytes.json sql/varka/coverage.json sql/varka/width_audit.json
     python3 dev/varka_push_check.py
 
-Expected: `failed 0`, no `*** FAILED ***`; `VarkaBatchArgsSuite` reports 15 tests; the diff
+Expected: `failed 0`, no `*** FAILED ***`; `VarkaBatchArgsSuite` reports 16 tests; the diff
 exits 0; the push check exits 0. `VarkaMatrixSuite` passing shows the matrix gained no
 configuration.
 
@@ -659,7 +660,7 @@ Branch: `varka-682c-zone-data`. Estimate: 580 counted lines. Needs part b.
 
     ls $V/VarkaZoneData.java $TJ/VarkaJavaTimeZoneData.java 2>/dev/null | wc -l             # 0
     grep -c 'public static void neutral(Program program, long\[\] args)' $V/VarkaBatchArgs.java   # 1
-    grep -c 'static OptionalLong mixedValue(.*List<String> zones' $TJ/VarkaReference.java   # 1 (one line of part a's overload; if part a split it, grep its last line)
+    grep -c 'long\[\] longLits, long\[\] highs, List<String> zones) {' $TJ/VarkaReference.java   # 2 (mixedValue and mixedCond)
     grep -c 'withZoneForm' $V/VarkaEmitOptions.java                                         # 1
 
 **Steps.**
@@ -998,4 +999,6 @@ shared laptop; push, open a pull request or dispatch a workflow.
 
 ## 11. Outcome
 
-To be written when the row closes.
+Part a was built on `varka-682a-node` on 26 December 2026: the `ToLocal` node in every registry,
+the layout of the batch arguments, and the kernel of one offset. The suites, the byte count of P1
+and the planted faults had no run on the laptop; CI runs them.

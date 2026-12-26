@@ -71,8 +71,15 @@ public final class VarkaKernelPlan {
      */
     TWO_LANE_CONDITION,
     /** A per-lane math call at a width with no baked lane count. */
-    MATH_CALL
+    MATH_CALL,
+    /** A time zone node over anything but a column ({@link #ZONE_OPERAND_REASON}). */
+    ZONE_OPERAND
   }
+
+  /** Why a time zone node over a computed value is refused: its batch arguments have no range. */
+  public static final String ZONE_OPERAND_REASON = "a time zone conversion over a computed value:"
+      + " a batch's offsets follow the least and greatest value of a column, and a computed"
+      + " value's range in a batch is not worked out (VARKA-688)";
 
   private final Optional<Refusal> refusal;
   private final LaneType drive;
@@ -154,6 +161,9 @@ public final class VarkaKernelPlan {
       if (node instanceof VarkaMathNodes.TableLookup && lanes == 0
           && !VarkaTableLookup.gather(options, lanes)) {
         return refused(new Refusal(Kind.MATH_CALL, NO_BAKED_LANES_FOR_A_LOOKUP));
+      }
+      if (node instanceof VarkaVectorIR.Zoned z && VarkaBatchArgs.operandColumn(z) < 0) {
+        return refused(new Refusal(Kind.ZONE_OPERAND, ZONE_OPERAND_REASON));
       }
     }
     Set<VarkaVectorIR> storeNarrowings = new HashSet<>();
@@ -1003,7 +1013,7 @@ public final class VarkaKernelPlan {
           VarkaDateNodes.NextDay _, VarkaDateNodes.ThursdayOf _, VarkaChronoNodes.AddMonths _,
           VarkaChronoNodes.MakeDate _, VarkaDecimalNodes.WidenDecimal _, VarkaLeafNodes.NullValue _,
           VarkaDecimalNodes.InterleaveDecimal _, ConvertLane _,
-          ReinterpretLane _ ->
+          ReinterpretLane _, VarkaZoneNodes.ToLocal _ ->
           LongNarrowRole.NONE;
     };
   }

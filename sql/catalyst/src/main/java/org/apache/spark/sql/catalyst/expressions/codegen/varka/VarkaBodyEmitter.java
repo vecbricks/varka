@@ -226,6 +226,7 @@ final class VarkaBodyEmitter {
     emitSpecies(cb, analysis, s);
     emitLookupSpill(cb, s);
     emitLiterals(cb, analysis, s);
+    emitBatchArgs(cb, analysis, s);
     emitDecimalZip(cb, analysis, s);
     if (s.guardAcc != null) {
       // An empty mask: no lane has been found out of range yet. One per reason under
@@ -735,6 +736,22 @@ final class VarkaBodyEmitter {
       // Each other lane's table, in a kernel of several lanes; read from the array of its width,
       // the int one, which every `run` takes, or the long one a 64-bit drive's `run` takes.
       emitLiterals(cb, other.getKey(), other.getValue().length, s);
+    }
+  }
+
+  /** The batch arguments of the body's nodes, hoisted out of the loop as the literals are. */
+  private static void emitBatchArgs(CodeBuilder cb, Analysis analysis, Slots s) {
+    for (VarkaBatchArgs.Program program : analysis.batchArgs) {
+      int[] locals = s.batchArgLocal.get(program.node());
+      if (locals == null) {
+        continue; // a node no output of this body reads
+      }
+      for (int k = 0; k < locals.length; k++) {
+        cb.aload(analysis.lane.pLongArgs);
+        cb.loadConstant(program.first() + k);
+        cb.laload();
+        cb.lstore(locals[k]);
+      }
     }
   }
 
