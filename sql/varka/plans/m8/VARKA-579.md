@@ -200,5 +200,33 @@ next refit.
 
 ## 11. Outcome
 
-*Filled in when the work lands: the runs with their commands, section 6.1's predictions scored
-one by one, and what moved that this plan did not list.*
+Built on `varka-579-narrowed-calendar` as section 3 has it, on question 1's recommended answer:
+a side sequence at seed `NTZ_DAY_FUZZ_SEED`, and `fuzz_mixed` waits for the next refit.
+
+**The run of section 6**, on the laptop on 26 December 2026. It was not run under sbt: the changed
+grammar and suite were compiled with `javac` and `scalac` against the catalyst classes another
+worktree had built, and the suite run by ScalaTest's Runner with `-Dvarka.ownJvm=true`,
+`-z "random NTZ-day trees"` and `-Dvarka.fuzz.ntzDayIterations`. CI's Build is the check of the
+tree as committed.
+
+| iterations | disagreements | time of the test |
+| ---: | ---: | ---: |
+| 300 | 0 | 1.7 s |
+| 10,000 | 0 | 15.0 s |
+
+**Section 6.1's predictions.**
+
+1. Held: the 10,000 iterations pass with no disagreement.
+2. Wrong: 15 s, not 3 to 8 minutes. An iteration costs about 1.5 ms, not 20 to 50.
+3. Held: the default 300 iterations take 1.7 s, under 15 s.
+
+**What the plan did not list.** The rebuilt division and the guard are two package-private
+helpers of the grammar, `floorDivByDay` and `ntzGuard`, so test 3 reads the ones the draw reads.
+Pinned slots are interned by value, as the compiler's table is. The new case is charged four
+nodes of the grammar's budget on top of its own, since its lowering is several. The side
+sequence attaches no reach report, so `coverage/reach/VarkaIrFuzzSuite.md` is unchanged.
+
+**Read while building.** `WeekOfYear(ThursdayOf(day))` over a day within three of
+`NARROW_MAX_DAYS` decomposes a day past it. That is inside the range the narrowed lowering is
+exact over (`VarkaChrono`, the constant after `NARROW_MAX_DAYS`), so it is no defect. The pinned
+offsets leave the last days of each end rare in the data, not absent.

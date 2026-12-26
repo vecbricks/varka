@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.function.LongFunction;
 import java.util.function.Supplier;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddDays;
@@ -101,6 +102,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wid
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WordConst;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Year;
+import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.types.Decimal;
 
 /**
@@ -2205,13 +2207,25 @@ public final class VarkaIrGrammar {
   public static final long MIXED_FUZZ_SEED = 20261019L;
 
   /**
+   * The seed of {@link #drawMixedNtzDayShape}, the mixed draw's side sequence with a calendar
+   * node over a {@code TIMESTAMP_NTZ}'s guarded day (VARKA-579), a sequence of its own for the
+   * reason {@link #NARROW_FUZZ_SEED} gives: the case drawn into {@code fuzz_mixed} would move its
+   * committed blocks. {@code VarkaIrFuzzSuite} runs it against the reference evaluator; nothing
+   * pins its bytes.
+   */
+  public static final long NTZ_DAY_FUZZ_SEED = 20261226L;
+
+  /**
    * One drawn shape of both lanes: the roots, the int columns {@code [0, intInputs)} and the long
-   * ones {@code [intInputs, numInputs)}, and the two literal tables' counts.
+   * ones {@code [intInputs, numInputs)}, and the two literal tables' counts. The last
+   * {@code pinnedLongs.size()} slots of the long table hold {@code pinnedLongs}, the constants a
+   * shape depends on, and the caller fills the slots before them.
    */
   public record DrawnMixed(List<VarkaVectorIR> roots, int intInputs, int numInputs,
-      int intLiterals, int longLiterals) {
+      int intLiterals, int longLiterals, List<Long> pinnedLongs) {
     public DrawnMixed {
       roots = List.copyOf(roots);
+      pinnedLongs = List.copyOf(pinnedLongs);
     }
 
     /**
@@ -2247,11 +2261,24 @@ public final class VarkaIrGrammar {
    * (`VARKA-28.md` 9).
    */
   public static DrawnMixed drawMixedShape(Random rnd) {
+    return drawMixed(rnd, false);
+  }
+
+  /**
+   * {@link #drawMixedShape} with one case more among the int values: a year, a week or a last day
+   * of a {@code TIMESTAMP_NTZ}'s date, the calendar node over a guarded narrowed long that the
+   * compiler builds (VARKA-579). Seeded by {@link #NTZ_DAY_FUZZ_SEED}.
+   */
+  public static DrawnMixed drawMixedNtzDayShape(Random rnd) {
+    return drawMixed(rnd, true);
+  }
+
+  private static DrawnMixed drawMixed(Random rnd, boolean ntzDays) {
     int intInputs = 1 + rnd.nextInt(2);
     int longInputs = 1 + rnd.nextInt(2);
     int intLiterals = rnd.nextInt(3);
     int longLiterals = rnd.nextInt(3);
-    var shapes = new MixedShapes(rnd, intInputs, longInputs, intLiterals, longLiterals);
+    var shapes = new MixedShapes(rnd, intInputs, longInputs, intLiterals, longLiterals, ntzDays);
     int depth = 1 + rnd.nextInt(4);
     List<VarkaVectorIR> roots;
     if (rnd.nextInt(5) == 0) {
@@ -2264,7 +2291,30 @@ public final class VarkaIrGrammar {
       }
       roots = distinct(drawn);
     }
-    return new DrawnMixed(roots, intInputs, intInputs + longInputs, intLiterals, longLiterals);
+    List<Long> pinned = shapes.pinnedLongs;
+    return new DrawnMixed(roots, intInputs, intInputs + longInputs, intLiterals,
+        longLiterals + pinned.size(), pinned);
+  }
+
+  /**
+   * {@code Math.floorDiv(x, MICROS_PER_DAY)} on the long lane, the five nodes
+   * {@code VarkaNodeCompiler.floorDivLong} builds for that divisor, which is package-private
+   * there; {@code VarkaIrFuzzSuite} holds the two to the same IR. {@code slot} interns a long
+   * constant in the literal table. Exact for every long {@code x}.
+   */
+  static VarkaVectorIR floorDivByDay(VarkaVectorIR x, LongFunction<LiteralSlot> slot) {
+    int k = Long.numberOfTrailingZeros(DateTimeConstants.MICROS_PER_DAY);
+    long odd = DateTimeConstants.MICROS_PER_DAY >> k;
+    VarkaVectorIR y = new BitOp(BitOpKind.SHR, x, slot.apply(k));
+    VarkaVectorIR down = new BitOp(BitOpKind.AND,
+        new BitOp(BitOpKind.SHR, y, slot.apply(63L)), slot.apply(1 - odd));
+    return new ConstDivide(new IntArith(IntOp.ADD, Overflow.WRAP, y, down), odd,
+        (1L << (63 - k)) + odd);
+  }
+
+  /** {@code day} held to the range {@code VarkaNodeCompiler.ntzDay} guards an NTZ day to. */
+  static VarkaVectorIR ntzGuard(VarkaVectorIR day) {
+    return new GuardedRange(day, VarkaRangeAnalysis.NTZ_MIN_DAYS, VarkaChrono.NARROW_MAX_DAYS);
   }
 
   /** {@code node} with every column's ordinal moved up by {@code by}, the rest kept. */
@@ -2292,7 +2342,8 @@ public final class VarkaIrGrammar {
    * that fits an int, and is drawn in its ANSI form - over a range guard of the int range - only
    * there, since a guard that fires declines the batch and the reference has no spelling for
    * that. A checked mode is drawn only where the bounds rule its overflow out, as in the two
-   * single-lane grammars.
+   * single-lane grammars. With {@code ntzDays} on, the int values also draw a calendar node over
+   * a {@code TIMESTAMP_NTZ}'s guarded day ({@link #drawMixedNtzDayShape}).
    */
   public static final class MixedShapes {
     private static final long INT_MAX = Integer.MAX_VALUE;
@@ -2302,10 +2353,19 @@ public final class VarkaIrGrammar {
     private final int longInputs;
     private final int intLiterals;
     private final int longLiterals;
+    private final boolean ntzDays;
+    /** The values of the long slots from {@code longLiterals} up, in slot order. */
+    private final List<Long> pinnedLongs = new ArrayList<>();
     private int budget = 20;
 
     public MixedShapes(Random rnd, int intInputs, int longInputs, int intLiterals,
         int longLiterals) {
+      this(rnd, intInputs, longInputs, intLiterals, longLiterals, false);
+    }
+
+    private MixedShapes(Random rnd, int intInputs, int longInputs, int intLiterals,
+        int longLiterals, boolean ntzDays) {
+      this.ntzDays = ntzDays;
       this.rnd = rnd;
       this.intInputs = intInputs;
       this.longInputs = longInputs;
@@ -2350,7 +2410,8 @@ public final class VarkaIrGrammar {
         return intLeaf();
       }
       budget -= 1;
-      switch (rnd.nextInt(7)) {
+      // With the flag off the bound is 7, so the committed draws take the same values.
+      switch (rnd.nextInt(ntzDays ? 8 : 7)) {
         case 0: {
           // The LEGACY narrowing: the low 32 bits, of any value.
           Gen a = longValue(depth - 1);
@@ -2392,9 +2453,80 @@ public final class VarkaIrGrammar {
           Gen b = intValue(depth - 1);
           return new Gen(new IfElse(c, a.node(), b.node()), Math.max(a.bound(), b.bound()));
         }
+        case 7:
+          return ntzCalendar(depth);
         default:
           return intLeaf();
       }
+    }
+
+    private LiteralSlot pin(long value) {
+      int at = pinnedLongs.indexOf(value);
+      if (at < 0) {
+        at = pinnedLongs.size();
+        pinnedLongs.add(value);
+      }
+      return new LiteralSlot(longLiterals + at, LaneType.LONG);
+    }
+
+    /**
+     * A year, a week or a last day of the day of a long count of microseconds, built as the
+     * compiler builds it for a {@code TIMESTAMP_NTZ}: the calendar node over the range guard over
+     * the narrowed floor division by a day. A count whose magnitude is itself inside the guard's
+     * range is narrowed undivided. One draw in four adds a pinned whole number of days that puts
+     * the day near one end of the range, where the narrowed calendar lowering is at most risk.
+     * The guard is drawn only where the day's interval lies inside its range, so it never fires,
+     * since a guard that fires declines the batch and the reference has no spelling for that.
+     * Elsewhere the draw is the LEGACY narrowing of the count.
+     */
+    private Gen ntzCalendar(int depth) {
+      // The lowering is several nodes, so it is charged more than the one already taken.
+      budget -= 4;
+      Gen a = longValue(depth - 1);
+      boolean toEnd = rnd.nextInt(4) == 0;
+      boolean high = toEnd && rnd.nextBoolean();
+      int extra = toEnd ? rnd.nextInt(1001) : 0;
+      Gen fallback = new Gen(new NarrowLane(a.node(), LaneType.INT), intBound(a.bound()));
+      long b = a.bound();
+      long perDay = DateTimeConstants.MICROS_PER_DAY;
+      long min = VarkaRangeAnalysis.NTZ_MIN_DAYS;
+      long max = VarkaChrono.NARROW_MAX_DAYS;
+      // Producers inside the count would be guarded under a calendar node, and could fire.
+      if (boundsOf(a.node()).guarded() > CHRONO_BOUND) {
+        return fallback;
+      }
+      VarkaVectorIR count = a.node();
+      long lo;
+      long hi;
+      // A magnitude past this many days is past the range, and k plus it could overflow.
+      boolean small = b / perDay < max - min;
+      long margin = b / perDay + 1 + extra;
+      if (toEnd && small && margin <= (max - min) / 2) {
+        long k = (high ? max - margin : min + margin) * perDay;
+        count = new IntArith(IntOp.ADD, Overflow.WRAP, count, pin(k));
+        lo = Math.floorDiv(k - b, perDay);
+        hi = Math.floorDiv(k + b, perDay);
+      } else if (b <= -min) {
+        lo = -b;
+        hi = b;
+      } else if (small) {
+        lo = Math.floorDiv(-b, perDay);
+        hi = Math.floorDiv(b, perDay);
+      } else {
+        return fallback;
+      }
+      if (lo < min || hi > max) {
+        return fallback;
+      }
+      boolean undivided = count == a.node() && b <= -min;
+      VarkaVectorIR day = ntzGuard(new NarrowLane(
+          undivided ? count : floorDivByDay(count, this::pin), LaneType.INT));
+      long magnitude = Math.max(Math.abs(lo), Math.abs(hi));
+      return switch (rnd.nextInt(3)) {
+        case 0 -> new Gen(new Year(day), 40000L);
+        case 1 -> new Gen(new WeekOfYear(new ThursdayOf(day)), 53L);
+        default -> new Gen(new LastDay(day), magnitude + 31);
+      };
     }
 
     public Gen longValue(int depth) {
