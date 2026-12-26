@@ -314,6 +314,14 @@ holds.*
   reads pull requests, so only it may start workflows.
 - A checkout that is shallow is an error: it would answer the walk of 3.4 wrongly.
 - `--post --dry-run` prints the check runs and writes nothing.
+- The workflow's checkout takes every blob. In a clone without them the scope rule's `git grep`
+  over a head's tree fetched one blob at a time and had not ended one pull request after three
+  minutes; with them a pass over four open pull requests took 68 s (26 December 2026).
+- A check run is unchanged if its state and title are; the summary is not compared.
+- A changed file name that starts with a dash is an error: the scope rule hands it to `git grep`,
+  which would read `-O` as a command to run.
+- A check that is not green makes GitHub call the pull request's state unstable, which scripts
+  that wait for `clean` take as not ready.
 
 ## 4. Files
 

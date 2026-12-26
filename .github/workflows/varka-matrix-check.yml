@@ -62,16 +62,15 @@ jobs:
     outputs:
       again: ${{ steps.judge.outputs.again }}
     steps:
-      # The whole history, for the merge bases; blobs are fetched when a diff needs them.
+      # The whole history, for the merge bases, and its blobs with it: no `filter`, and no
+      # `sparse-checkout`, which implies one. The scope rule runs `git grep` over a head's tree,
+      # and a clone without blobs fetches them one at a time, for many minutes.
       - name: Checkout master
         uses: actions/checkout@v6
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
-          sparse-checkout: dev/varka_merge_check.py
-          sparse-checkout-cone-mode: false
       - name: Write the verdicts
         id: judge
         env:

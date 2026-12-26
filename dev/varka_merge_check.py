@@ -107,6 +107,8 @@ class GitHub:
 
     def __init__(self, timeout=120, tries=1, pause=5):
         self.timeout, self.tries, self.pause, self.calls = timeout, tries, pause, 0
+        # The finished runs already read: a later attempt has another key.
+        self.finished = {}
 
     def _gh(self, args, stdin=None):
         tries = self.tries if stdin is None else 1
@@ -190,6 +192,15 @@ def scope_module(repo, master):
     return module
 
 
+def bench_users(rule, repo, base, head, paths):
+    """The rule's `bench_users`, which hands a changed file's name to `git grep` as its pattern:
+    one that starts with a dash would be read as an option, and `-O` runs a command."""
+    odd = [p for p in paths if p.rpartition("/")[2].startswith("-")]
+    if odd:
+        raise CheckError(f"the diff holds a file name that starts with a dash: {odd[0]!r}")
+    return rule.bench_users(base, head, paths, cwd=repo)
+
+
 def required_scope(repo, master, head, rule=None):
     """`full`, `changed` or `none`, as the script's `--kind` answers it for the pull request."""
     rule = rule or scope_module(repo, master)
@@ -198,7 +209,7 @@ def required_scope(repo, master, head, rule=None):
     kept = rule.changed_paths(base, head, cwd=repo) if paths is not None else None
     if kept is None:
         return "full"
-    used = rule.bench_users(base, head, paths, cwd=repo)
+    used = bench_users(rule, repo, base, head, paths)
     return rule.kind(paths, set(paths) - set(kept), used)
 
 
@@ -222,7 +233,7 @@ def tests_nothing(rule, repo, master, paths, base, head):
     deleted = {
         p for p in paths if git(repo, "cat-file", "-e", f"{head}:{p}", codes=(0, 128)).returncode
     }
-    return rule.kind(paths, deleted, rule.bench_users(base, head, paths, cwd=repo)) == "none"
+    return rule.kind(paths, deleted, bench_users(rule, repo, base, head, paths)) == "none"
 
 
 def names(text):
@@ -383,7 +394,15 @@ def tied_runs(api, pr, head, runs=None):
         for r in runs.here()
         if r["display_title"] == title and r["head_branch"] == "master"
     ]
-    return [read_run(api, repo, raw) for repo, raw in tied]
+    finished = getattr(api, "finished", {})
+    read = []
+    for repo, raw in tied:
+        key = (repo, raw["id"], raw.get("run_attempt"), raw.get("updated_at"))
+        run = finished.get(key) or read_run(api, repo, raw)
+        if run.state != "running":
+            finished[key] = run
+        read.append(run)
+    return read
 
 
 # The judgment.
@@ -535,17 +554,28 @@ def read_registry(repo, master, path=None):
     return parse_registry(git(repo, "show", f"{master}:{EXCEPTIONS}").stdout)
 
 
-def check(api, number, repo, exceptions=None, allow_unstable=False, today=None, matrix_only=False):
+def check(
+    api,
+    number,
+    repo,
+    exceptions=None,
+    allow_unstable=False,
+    today=None,
+    matrix_only=False,
+    raw=None,
+    master=None,
+):
     """Judge a pull request. It raises CheckError when it cannot. `matrix_only` leaves the Build
-    out: it is neither read nor judged."""
+    out: it is neither read nor judged. `raw`, the pull request as GitHub lists it, and master's
+    commit spare reading them again."""
     # A shallow clone answers merge-base and the walk of first parents wrongly, not with an error.
     if git(repo, "rev-parse", "--is-shallow-repository").stdout.strip() != "false":
         raise CheckError(f"{repo} is a shallow clone")
-    raw = api.get(f"repos/{REPO}/pulls/{number}")
+    raw = raw or api.get(f"repos/{REPO}/pulls/{number}")
     at, body = raw["head"], raw["body"] or ""
     fork = (at["repo"] or {}).get("full_name", "")
     pr = Pull(number, at["sha"], fork, at["ref"], body, raw["created_at"])
-    master = api.get(f"repos/{REPO}/commits/master")["sha"]
+    master = master or api.get(f"repos/{REPO}/commits/master")["sha"]
     fetch(repo, number, master, pr.head)
     rule = scope_module(repo, master)
     need = required_scope(repo, master, pr.head, rule)
@@ -603,9 +633,10 @@ def post_check(api, head, said):
     ours = [c for c in listed if c["external_id"] == EXTERNAL_ID]
     last = max(ours, key=lambda c: c["id"], default=None)
     if last:
-        if (last["status"], last["conclusion"]) == (said["status"], said.get("conclusion")) and all(
-            last["output"][k] == v for k, v in said["output"].items()
-        ):
+        # Not the summary: a text that GitHub returns otherwise than written would add a check
+        # run on every pass.
+        was = (last["status"], last["conclusion"], last["output"]["title"])
+        if was == (said["status"], said.get("conclusion"), said["output"]["title"]):
             return "unchanged"
         if last["status"] != "completed":
             api.send("PATCH", f"repos/{REPO}/check-runs/{last['id']}", said)
@@ -622,16 +653,18 @@ def post_pass(api, number, repo, exceptions=None, dry_run=False):
             listed = api.items(f"repos/{REPO}/pulls?state=open&per_page=100")
         else:
             listed = [api.get(f"repos/{REPO}/pulls/{number}")]
-        targets = [(number or p["number"], p["head"]["sha"]) for p in listed]
+        targets = [(number or p["number"], p) for p in listed]
     except Exception as e:
         print(f"the pull requests cannot be read: {type(e).__name__}: {e}", flush=True)
         return 0, 1
     waiting = unknown = 0
-    for n, head in targets:
+    master = None
+    for n, raw in targets:
         try:
-            verdict = check(api, n, repo, exceptions, matrix_only=True)
+            master = master or api.get(f"repos/{REPO}/commits/master")["sha"]
+            verdict = check(api, n, repo, exceptions, matrix_only=True, raw=raw, master=master)
         except Exception as e:  # An answer that cannot be judged is said so, on the listed head.
-            verdict = Verdict(ERROR, f"{type(e).__name__}: {e}", head)
+            verdict = Verdict(ERROR, f"{type(e).__name__}: {e}", raw["head"]["sha"])
         said = check_run(verdict)
         try:
             done = "dry run" if dry_run else post_check(api, verdict.head, said)
@@ -881,6 +914,9 @@ class FakeGitHub:
             raise CheckError(f"gh api {path}: HTTP 502")
         if path.endswith("/commits/master"):
             return {"sha": self.scratch.master}
+        return self.pull()
+
+    def pull(self):
         head = {"sha": self.head, "ref": "work", "repo": {"full_name": self.fork}}
         return {"head": head, "body": self.body, "created_at": "2026-12-19T00:00:00Z"}
 
@@ -889,7 +925,7 @@ class FakeGitHub:
         if any(part in path for part in self.broken):
             raise CheckError(f"gh api {path}: HTTP 502")
         if path.endswith("/pulls?state=open&per_page=100"):
-            return [{"number": 7, "head": {"sha": self.head}}]
+            return [{"number": 7, **self.pull()}]
         if "/check-runs?check_name=Matrix%20verdict&filter=all" in path:
             return [c for c in self.checks if c["head_sha"] == path.split("/")[-2]]
         repo = path.split("/actions/")[0].split("/check-runs/")[0].partition("repos/")[2]
@@ -1188,7 +1224,7 @@ class Tests(unittest.TestCase):
 
     def test_a_failed_read_is_unknown_not_green_or_missing(self):
         # Each read the verdict needs, failing alone. The head listed is judged all the same.
-        for part in ("/pulls/7", "/commits/master", MATRIX, "/jobs", "/annotations"):
+        for part in ("/commits/master", MATRIX, "/jobs", "/annotations"):
             hub = self.hub().run()
             hub.broken = (part,)
             counts, _ = self.posted(hub)
@@ -1229,6 +1265,23 @@ class Tests(unittest.TestCase):
         self.assertEqual(
             sent, [[("POST", "")], [], [("POST", "")], [("PATCH", "/9002")], [("POST", "")]]
         )
+
+    def test_a_pass_reads_each_thing_once(self):
+        hub = self.hub().run()
+        hub.finished = {}
+        self.posted(hub)
+
+        def asked(part):
+            return sum(part in p for p in hub.asked)
+
+        self.assertEqual((asked("/pulls/7"), asked("/commits/master")), (0, 1))
+        self.posted(hub)  # a finished run is not read again
+        self.assertEqual((asked("/jobs"), asked("/annotations")), (1, 1))
+
+    def test_a_file_name_like_an_option_is_not_handed_to_git_grep(self):
+        rule = scope_module(self.dir, self.scratch.master)
+        with self.assertRaisesRegex(CheckError, "starts with a dash"):
+            bench_users(rule, self.dir, "a", "b", ["sql/x/src/test/-OtouchBenchmark.scala"])
 
     def test_the_line_of_a_check_run(self):
         line = f"Varka-Matrix: exception owner -- @ann said so; saw red {DAY2} " + "x" * 300
