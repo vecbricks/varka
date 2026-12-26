@@ -56,20 +56,20 @@ import org.apache.spark.sql.catalyst.expressions.ExpressionImplUtils;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.FloatingFault;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtures.Col;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtures.Output;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathFinish;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.types.DataTypes;
 
@@ -410,7 +410,7 @@ public final class VarkaMathExactSuite {
   }
 
   private static boolean holdsPort(VarkaVectorIR node) {
-    if (node instanceof VarkaVectorIR.ReinterpretLane) {
+    if (node instanceof VarkaConversionNodes.ReinterpretLane) {
       return true;
     }
     for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
@@ -543,7 +543,7 @@ public final class VarkaMathExactSuite {
           return OptionalLong.of(Double.doubleToRawLongBits(b + 0.0));
         }
         // The branch atan2's port answers x + y on: its value on the two-NaN row is the answer.
-        if (root instanceof VarkaVectorIR.IfElse i && node.equals(i.thenNode())) {
+        if (root instanceof VarkaChoiceNodes.IfElse i && node.equals(i.thenNode())) {
           return OptionalLong.of(Double.doubleToRawLongBits(want));
         }
         return node.equals(root) ? OptionalLong.of(Double.doubleToRawLongBits(want))
@@ -556,7 +556,7 @@ public final class VarkaMathExactSuite {
         // The pow port's finish: its rare set is L19's guard, which rejects a lane whose x is a
         // NaN, so the row the two-NaN rule reads is exactly a finished lane. atan2's port: its
         // root blend holds the C's x + y behind the NaN test, both operands' NaN-ness read.
-        if (root instanceof VarkaVectorIR.IfElse i && i.cond().equals(cond)) {
+        if (root instanceof VarkaChoiceNodes.IfElse i && i.cond().equals(cond)) {
           return Double.isNaN(x) && Double.isNaN(b);  // nan-compare: ok, inputs
         }
         return root instanceof MathFinish finish && finish.rare().equals(cond)

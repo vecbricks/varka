@@ -19,9 +19,13 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka
 
 import scala.jdk.CollectionConverters._
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{AddMonths, LastDay}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.AddDays
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
+  ColumnRef, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.isDriver
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 
 /**
  * The plan of a kernel's size before its first build (`VarkaEmitOptions.planSize`,
