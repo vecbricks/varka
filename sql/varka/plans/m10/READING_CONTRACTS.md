@@ -101,7 +101,8 @@ emitter.
 * It compares each lane with a reference written from the expression's meaning, for the value, the
   validity bit and the decline, and checks that each load and store is at the group's own rows and
   in bounds, that the leftover rows are handled, and that `run` calls the right bodies.
-* It asks Z3 5.1.0 and cvc5 1.4.1, over bits, or over integers where the reference divides.
+* It asks Z3 5.1.0 and cvc5 1.4.1, over bits or integers, trying integers first where the reference
+  divides.
 
 **What it proved** [M], on the laptop:
 
@@ -111,9 +112,9 @@ emitter.
 | `if(i > j, i, j)` | 700 | both solvers, all goals |
 | `date_add(d, 7)`, for any constant in place of 7 | 158 | both solvers, all goals |
 | `greatest(i, j)` and `i - j` in one kernel | 1215 | both solvers, all goals |
-| `dayofweek(d)` | 120 | all goals by Z3 or cvc5, 85 by both |
+| `dayofweek(d)` | 120 | 86 goals by both, 34 by only one of the two |
 
-The first four took between 2 and 31 seconds each and `dayofweek` nearly four minutes.
+The first four took under a minute each and `dayofweek` just under three.
 
 **The risk, met and passed once.** `dayofweek` divides by 7 with a fold, a multiply and a shift.
 Over bits both solvers ran out of 50 seconds on its arithmetic alone; over integers cvc5 proves it
@@ -131,14 +132,21 @@ with no quantifier.
 **How far to trust the checker.** One instruction of two kernels was changed at a time, 264 changes
 in all, such as `and` to `or` or `>` to `>=` [M]. The first sweep found two holes in the checker: it
 did not look at the value returned for an empty batch, nor at the length given to a bitmap's
-segment. With both closed it refuses 220. The 44 it accepts were read by hand and leave the answer
-as it is: an empty batch taking the longer way, a value never read, `>=` where equal values give the
-same answer [I].
+segment. With both closed it refuses 220: a solver finds the broken goal for 195, and the
+checker's own rules stop the other 25, such as an output never written or an array read past its
+end. The 44 it accepts were read by hand, and each leaves the answer as it is [I]: an empty batch or
+an empty tail taking the longer way, a value never read, a flag that only matters when every row is
+null, `>=` where equal values give the same answer, and an `or` for an `xor` whose extra bits the
+kernel's next steps already hold.
 
-**What it assumes** [I]: the Vector API's and `VarkaVectorSupport`'s methods do what their
-documentation says, the output overlaps no input, `VarkaMaskGuard.ones` is all ones, and a batch has
-at most 2^31 - 17 rows. Those rules are written by hand in the checker and were not tested against
-the real methods.
+**What it assumes** [I]. The reference is written by hand over the IR the emitter's log prints:
+Spark's rules for each operation and, for `date_add`, the IR's own range guard, which both decline
+clauses take their bounds from. Section 3 asks for Varka's reference evaluator, and the two were not
+compared. Each column's null count agrees with its bitmap. The Vector API's and
+`VarkaVectorSupport`'s methods do what their documentation says, the outputs overlap neither an
+input nor each other, every buffer holds n rows, `VarkaMaskGuard.ones` is all ones, and a batch has
+at most 2^31 - 17 rows. The rules for the methods, and the translation of a query into integers, are
+written by hand and were not tested.
 
 **What it does not show**: 256 bits, and 128, where a group is half a validity byte; long,
 double and narrow lanes; `convertShape` and the other calls that move values between lanes; kernels
@@ -181,11 +189,13 @@ A single lane of the hand-written step that came before the prototype, `a` divid
 
 ## 5. What it changes in the record
 
-Item 90 gains the boundary, the contract's shape and these results; the rules of section 3 are
-recorded here only. The spike asked for two kernels at one width and two old bugs replanted. The
-prototype did the first and, in place of the second, the sweep of section 4. What a real tool needs
-next is the test of its rules against the real API, the narrower widths and `convertShape`. Nothing
-is started by this note: the owner left the spike out of the aggregation milestone on 26 December
-2026, and asked for this trial the same day.
+Item 90 gains the boundary, the contract's shape and these results; of section 3's rules it records
+only the first. The spike asked for two kernels at one width and two old bugs replanted. The
+prototype did one of the two kernels, the nullable add. The division by a constant, whose lanes move
+through `convertShape`, and both old bugs are still open; the sweep of section 4 is other evidence,
+not a replacement. A real tool also needs its rules tested against the real API, the reference
+evaluator in place of the hand-written reference, and the narrower widths. Nothing is started by
+this note: the owner left the spike out of the aggregation milestone on 26 December 2026, and asked
+for this trial the same day.
 
 Tools: Z3 and cvc5, which Varka has. ByteBack and VerCors are read for their method only.

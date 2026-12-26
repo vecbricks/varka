@@ -5216,9 +5216,9 @@ item's semantics of that bytecode and its Vector API calls, with HotSpot and C2 
 calls; the API's documented behaviour is assumed and the JVM below it trusted. `READING_CONTRACTS.md`
 reads two verifiers against this item and gives the shape of a kernel's contract: what it must
 compute and when it must or may decline, from the reference and never from the emitter. A prototype
-checker proved five emitted `int` kernels at 16 lanes under Z3 and cvc5, `dayofweek` among them, and
-derived each loop's fact from the code after the loop. It is evidence on the risk above, for one
-width and lane type, without `convertShape`.
+checker proved four emitted `int` kernels at 16 lanes under both Z3 and cvc5, and `dayofweek` with
+some goals under only one of them. It derived each loop's fact about declining from the code after
+the loop. It is evidence on the risk above, for one width and lane type, without `convertShape`.
 
 ### Item 91. Bit-sliced columns in the Arrow cache, for filters, measured against Varka's own scan
 
