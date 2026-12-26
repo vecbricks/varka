@@ -428,8 +428,8 @@ parts it is made of.
   second; `--install-hook` installs the pre-commit, commit-msg and pre-push hooks. `[no JVM]`
   `dev/varka_precommit.sh` (the staged files) or `dev/varka_precommit.sh --working-tree`
 - `dev/varka_lint.py`: the rules of the pre-commit hook that need more than a line's regex, for
-  example a license header on a new file, or a name in `UPSTREAM.md` that no longer exists.
-  `[no JVM]` `dev/varka_lint.py --working-tree`
+  example a license header on a new file, or a name in `UPSTREAM.md` that no longer exists, which
+  the Build's lint job checks too. `[no JVM]` `dev/varka_lint.py --working-tree`
 - `dev/varka_merge_pr.py`: merges a pull request with its title and description as the commit
   message, and Spark's trailers. It refuses one whose Build is not green, and shows the state of
   the option matrix. `[no JVM]` (needs gh) `dev/varka_merge_pr.py 2352 --dry-run`

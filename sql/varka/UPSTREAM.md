@@ -7,8 +7,7 @@ change of JDK.** A *pin* is a test that fails when the upstream behaviour change
 only holds Varka's workaround in place is not one.
 
 The entries still to come arrive with the rows that build their tests: rows 657 (the JDK's
-time-zone data), 661 and 662 (SPARK-56822 and SPARK-60335), item 50 (SPARK-57853, if taken),
-and SPARK-61352 and SPARK-61538, which were to come with row 663.
+time-zone data), 661 and 662 (SPARK-56822 and SPARK-60335) and item 50 (SPARK-57853, if taken).
 
 `dev/varka_lint.py` (rule `upstream-register`) checks that every file, class and test case named
 here exists. It reads these forms, so keep to them: a path in backticks starts at the repository
@@ -91,3 +90,36 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **When upstream changes it.** Read the new analyzed form and either lower the operand's own
   type in the family named above, with Spark's rounding, or let the row decline and say so in
   `sql/varka/coverage.json`'s source table, `VarkaCoverageSuite`.
+
+## 5. An interval error keeps its query context (SPARK-61352)
+
+* **Upstream.** An interval division raises with its `== SQL ==` block also where an executor
+  builds the projection from a deserialized copy of the expression. Before, the copy lost it.
+* **Version.** JIRA lists the fix in 4.2.2, 4.3.1 and 4.4.0; this repository holds it (commit
+  `8621489fe80`).
+* **Issue.** https://issues.apache.org/jira/browse/SPARK-61352
+* **Varka depends on it** by still working around its absence: `VarkaIntervalCompiler` declines
+  `DivideYMInterval` by `-1`, and `DivideDTInterval` by `-1` or by a decimal under one, because
+  a declined batch's fallback raised without the block. The reason of the three declines is
+  gone, and no Varka run has shown it gone.
+* **Pin.** None in Varka: no Varka test runs such a raise. `VarkaExpressionCompilerSuite` holds
+  the declines, and passes whatever upstream does. Upstream's `QueryExecutionAnsiErrorsSuite`
+  case "SPARK-61352: an interval division error keeps its query context" checks the behaviour,
+  but a change upstream would bring its new form of that test along.
+* **When upstream changes it.** A sync brings no red Varka test. Row 672 lifts the three
+  declines and owes the pin: a mixed query whose residual division raises, compared with Spark's
+  error, the block included.
+
+## 6. Special datetime strings cast to nanosecond timestamps (SPARK-61538)
+
+* **Upstream.** A foldable cast of `epoch`, `now`, `today`, `tomorrow` or `yesterday` to a
+  nanosecond timestamp type is replaced by its value, as for the microsecond types.
+* **Version.** JIRA lists the fix in 4.4.0 and 4.5.0; this repository holds it (commit
+  `9cfdfbd4603`).
+* **Issue.** https://issues.apache.org/jira/browse/SPARK-61538
+* **Varka depends on it** nowhere yet: it holds no kernel over the nanosecond types. Rows 661
+  and 662 bring them.
+* **Pin.** None in Varka. Upstream's `TimestampNanosSpecialValuesSuiteBase` case
+  "SPARK-61538: foldable casts of special strings equal the micro value" checks the behaviour.
+* **When upstream changes it.** Nothing in Varka changes today. The rows that add the
+  nanosecond types decide whether a fused shape meets such a cast, and then pin it here.
