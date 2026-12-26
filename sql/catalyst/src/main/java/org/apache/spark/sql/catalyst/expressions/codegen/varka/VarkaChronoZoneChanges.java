@@ -87,6 +87,7 @@ public final class VarkaChronoZoneChanges {
 
   private final Check check;
 
+  /** An entry over arrays that no one else holds. */
   private VarkaChronoZoneChanges(
       boolean fixed, long[] at, int[] offsetSeconds, int block, long blockEnd, Check check) {
     this.fixed = fixed;
@@ -116,6 +117,7 @@ public final class VarkaChronoZoneChanges {
     }
   }
 
+  /** An entry of one offset: a fixed zone's, or that of rules refused for {@code failure}. */
   private static VarkaChronoZoneChanges changeless(
       boolean fixed, int offset, @Nullable String failure) {
     return new VarkaChronoZoneChanges(
@@ -153,6 +155,7 @@ public final class VarkaChronoZoneChanges {
   // ---------------------------------------------------------------------------------------------
   // The changes as one endless ascending sequence, numbered from 0
 
+  /** How many of the changes held, the last ones, repeat every 400 years; 0 for none. */
   int block() {
     return block;
   }
@@ -167,6 +170,7 @@ public final class VarkaChronoZoneChanges {
     return cycles * block + held(instant - cycles * CYCLE_MICROS);
   }
 
+  /** The number of the changes held that are at or before {@code instant}. */
   private int held(long instant) {
     int i = Arrays.binarySearch(at, instant);
     return i >= 0 ? i + 1 : -i - 1;
@@ -207,6 +211,7 @@ public final class VarkaChronoZoneChanges {
     return (int) Math.min(changesBetween(least, greatest), MANY);
   }
 
+  /** {@link #changes} without the cap. */
   private long changesBetween(long least, long greatest) {
     return greatest <= least ? 0 : rank(greatest) - rank(least);
   }
@@ -269,6 +274,7 @@ public final class VarkaChronoZoneChanges {
     private final int block;
     private int size;
 
+    /** Writes the changes out: the stored ones, the rest of their last year, and one cycle. */
     Builder(ZoneRules rules) {
       this.rules = rules;
       this.stored = rules.getTransitions();
@@ -309,23 +315,27 @@ public final class VarkaChronoZoneChanges {
       }
     }
 
+    /** Writes one change after those written. */
     private void add(ZoneOffsetTransition change) {
       at[size] = Math.multiplyExact(change.toEpochSecond(), MICROS);
       offsetsBefore[size] = change.getOffsetBefore().getTotalSeconds();
       offsets[++size] = change.getOffsetAfter().getTotalSeconds();
     }
 
+    /** The instant from which {@code java.time} reads the rules for {@code year}. */
     private long startOf(int year) {
       return Math.multiplyExact(
           LocalDateTime.of(year, 1, 1, 0, 0).toEpochSecond(yearOffset), MICROS);
     }
 
+    /** The entry over the changes written, with what the check found. */
     private VarkaChronoZoneChanges data(Check check) {
       long end = block == 0 ? 0 : Math.addExact(startOf(firstYear + 1), CYCLE_MICROS);
       return new VarkaChronoZoneChanges(false, Arrays.copyOf(at, size),
           Arrays.copyOf(offsets, size + 1), block, end, check);
     }
 
+    /** Checks the changes written, up to the first failure, and gives the entry. */
     VarkaChronoZoneChanges build() {
       int gaps = 0;
       int overlaps = 0;
@@ -381,6 +391,7 @@ public final class VarkaChronoZoneChanges {
       return points;
     }
 
+    /** The first of {@code points}, or the second before it, where {@code java.time} differs. */
     private @Nullable String instantFailure(VarkaChronoZoneChanges data, long[] points) {
       for (long point : points) {
         for (long second = point / MICROS - 1; second <= point / MICROS; second++) {

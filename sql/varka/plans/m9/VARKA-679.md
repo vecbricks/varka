@@ -1502,6 +1502,47 @@ sentence of this file says otherwise, above or below, this section wins.
 `vechrono`'s `PLAN.md` holds the plan of these checks. The parts that build them take the shape
 that file gives them, not the sheet X3, which was written before the other forms existed.
 
+### 4.0f The owner's decisions of 26 December 2026: release 0.2.0
+
+On 26 December 2026 the owner chose what follows 0.1.0: the release that reads and groups
+timestamps. It is the milestone 0.2.0 of `vecbricks/vechrono`, and nothing of it merges before
+0.1.0 is released. This section wins over 5.3's table and template and over 5.5's version numbers
+where they differ.
+
+| issue | what it adds | Varka rows it is the reference for |
+| :--- | :--- | :--- |
+| vechrono #80 | `getHour`, `getMinute`, `getSecond` | 657, 668, 673 |
+| vechrono #81 | `getYear`, `getMonthValue`, `getDayOfMonth`, `getDayOfYear`, `get(TemporalField)`; `VChrono.epochDay` | 668, 673 |
+| vechrono #82 | the same getters on `ZonedDateTimeVector` | 657, 668 |
+| vechrono #84 | `truncatedTo`, for the units up to a day | 670 |
+| vechrono #75 | `ofInstant` stays fast when one date is outside 1900 to 2100 | none yet; 686 declines such a batch |
+| vechrono #85 | `plusNanos` at 128 bits, which is slower than a plain loop there | 671 |
+| vechrono #83 | the release | the pin of 5.4, rule 4 |
+
+"Reference for" is not "waits for". By 4.0b's item 6 only a row whose algorithm is new to Varka
+waits. So row 657 does not wait, nor do 668 and 673 where they reuse the `TIMESTAMP_NTZ` kernels.
+
+1. **The API has two levels,** as `PLAN.md` section 4 of the library says since 25 December 2026:
+   the base level works on one vector, the upper level on whole arrays. 4.0's item 3, whose
+   carriers hold vectors, is the record of the earlier plan. So a form of 5.3 is a form of
+   `VChrono` with its two arms, and a method of the upper types with both kinds of result, the
+   bitmap of the valid rows, a name in plain words for each test, and the ported tests.
+2. **A field with no `long` getter goes through `get(TemporalField)`,** `java.time`'s own method:
+   the day of the week, the quarter, the ISO week and its year. `getDayOfWeek()` and `getMonth()`
+   return enums, which a lane cannot hold, and are left out. A field with no vector form is asked
+   of `java.time` a row at a time, so `get` answers all that `java.time` does.
+3. **No date type before 0.3.0.** `epochDay` is in the base level alone, which is what a cast to a
+   date needs. `LocalDateVector` comes with `plusDays` and `plusMonths`.
+4. **The calendar runs from Varka to the library.** Varka has the algorithm, proved, in
+   `VarkaChrono`, and the library ports it. What is new there is the range: `VarkaChrono` is exact
+   for the years -12800 to 42400, and `LocalDateTime` goes to 999,999,999 years either way.
+5. **The clock fields are measured there first.** At 128 bits on an EPYC 7763 Varka's kernels for
+   `minute` and `second` of a `TIMESTAMP_NTZ` lose to Spark's row path: 167 ms against 119, and
+   174 against 119, over two million rows with no nulls
+   (`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`). Issue #80
+   picks the best form at each width. If one beats Varka's kernels at two lanes, a Varka row is
+   filed to port it.
+
 ## 5. The parts
 
 One list, one founding commit, nineteen pull requests of the library (L2 to L19; the release
@@ -3137,6 +3178,9 @@ dependency, no snapshot version.
 
 ### 5.3 The forms after 0.1.0: the list, and the template of one form
 
+*Amended on 26 December 2026: 4.0f says which of these forms release 0.2.0 holds, under which
+names, and what the two levels of the API add to the template.*
+
 Row 679 closes with V1 (question 7 of 10.4). Each later form is one library pull request, built
 with the Varka row that lowers it, from this template. A form's task is small on purpose
 (G5): one function file, one test file, one benchmark file, in both shapes.
@@ -3221,6 +3265,9 @@ measurement with the results file it is from.
    Varka has it.
 
 ### 5.5 Releases and versions
+
+*Amended on 26 December 2026: 0.2.0 is planned, and it adds forms (4.0f). A release that adds forms
+raises the second number from then on; a patch only fixes.*
 
 - **Coordinates:** `io.github.vecbricks:vechrono`. **The contract** of 4.6 is the one thing
   no version changes; a lane that differs from `java.time`'s is a bug and a fix.
