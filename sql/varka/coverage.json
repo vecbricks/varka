@@ -508,6 +508,18 @@
     "note" : "exact in every mode: a difference outside the month count's int declines",
     "verified" : "refinement: a - b"
   }, {
+    "sql" : "abs(ym - ymm)",
+    "executable" : "abs(ym - ymm)",
+    "family" : "Months and year-month intervals",
+    "form" : "projection",
+    "catalyst" : [ "Abs", "Cast", "Subtract" ],
+    "casts" : [ "ym>ym:ansi" ],
+    "operands" : [ "Abs:ym", "Cast:ym", "Subtract:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "CAST(ym AS BIGINT) - CAST(ymm AS BIGINT) BETWEEN -2147483647 AND 2147483647",
+    "note" : "the difference's check is taken by `abs`'s choice, so a row an enclosing CASE skips declines nothing",
+    "verified" : "differential"
+  }, {
     "sql" : "ym + ym",
     "executable" : "ym + ym",
     "family" : "Months and year-month intervals",
