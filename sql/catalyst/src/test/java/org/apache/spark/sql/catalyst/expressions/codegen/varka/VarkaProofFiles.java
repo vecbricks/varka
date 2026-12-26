@@ -1286,12 +1286,6 @@ final class VarkaProofFiles {
           + "(assert (and (<= lo m) (<= m hi)))\n"
           + "(define-fun jc () Int (jint.wrap m))";
 
-  /** An {@code INT} child's witness {@code mx} in {@code [-m1, m1]}, and its lane value. */
-  private static final String INT_CHILD =
-      "(declare-const m1 Int) (declare-const mx Int)\n"
-          + "(assert (and (<= (- m1) mx) (<= mx m1)))\n"
-          + "(define-fun jx () Int (jint.wrap mx))";
-
   /** An {@code INT} child's witness {@code mx} in a general {@code [a, b]}, and its lane value. */
   private static final String INT_ONE =
       "(declare-const a Int) (declare-const b Int) (declare-const mx Int)\n"
@@ -1532,20 +1526,23 @@ final class VarkaProofFiles {
         ; interval past it while the lanes wrap - and two checks below keep that edge visible. The
         ; compiler reads an interval only when it lies within int32 (decomposesExactly, fitsInt, a
         ; magnitude at most Integer.MAX_VALUE), where the member is the lane value itself.
+        ; A division keeps no residue, so ConstDivide is the exception to the form above: its
+        ; interval contains the lane quotient, and over an int child past int32 it divides the
+        ; int range rather than the child's ends.
         ;
-        ; A child with witness m in [lo, hi] has the lane value (jint.wrap m); the node's lane
-        ; value is written with the prelude's operators as the lanes compute it, and its witness
-        ; is written out, so every check is quantifier-free. Under DAY a shift moves both ends;
-        ; under INT the compiler's trees produce symmetric answers, [-m, m], but a BoundedDivide
-        ; or an int-lane GuardedRange answers an asymmetric interval, so the arithmetic arms are
-        ; stated over two general intervals [a, b] and [c, d] - which is what found SUB answering
-        ; the sum's interval (VARKA-281.md 9.4). Each rule's functions ra.<node>.* are shared by
-        ; its claim, its two neighbours narrowed by one (sat), and a pin to
-        ; VarkaRangeAnalysis.range's own answer on a sample tree. MUL's congruence goes in Fiat's
-        ; two layers - the ring identity as a polynomial both solvers normalise, then the wrap's
-        ; periodicity, which is linear - and its corners over the reals, since over the integers
-        ; each solver leaves one of the two unknown (VARKA-281.md 2.3). The constants of the day
-        ; rules are VarkaRangeAnalysis's own; the divisors are the int lane's
+        ; A child with witness m in [lo, hi] has the lane value (jint.wrap m); the node's lane value
+        ; is written with the prelude's operators as the lanes compute it, and its witness is
+        ; written out, so every check is quantifier-free. Under DAY a shift moves both ends; under
+        ; INT a literal and a calendar field answer symmetric intervals, [-m, m], but a
+        ; BoundedDivide, an int-lane GuardedRange, a BitCount or a CondValue answers an asymmetric
+        ; one, so the arithmetic arms are stated over two general intervals [a, b] and [c, d] -
+        ; which is what found SUB answering the sum's interval (VARKA-281.md 9.4). Each rule's
+        ; functions ra.<node>.* are shared by its claim, its two neighbours narrowed by one (sat),
+        ; and a pin to VarkaRangeAnalysis.range's own answer on a sample tree. MUL's congruence goes
+        ; in Fiat's two layers - the ring identity as a polynomial both solvers normalise, then the
+        ; wrap's periodicity, which is linear - and its corners over the reals, since over the
+        ; integers each solver leaves one of the two unknown (VARKA-281.md 2.3). The constants of
+        ; the day rules are VarkaRangeAnalysis's own; the divisors are the int lane's
         ; (VarkaProofFiles.INT_DIVISORS); a divisor of -1 is refused by Analysis before any
         ; emission. The file declares ALL for the reals.
         """);
@@ -1728,10 +1725,24 @@ final class VarkaProofFiles {
         + "included", List.of(INT_ONE), "(- mx)", "(jint.neg jx)", "(ra.neg.lo a b)",
         "(ra.neg.hi a b)");
     for (int d : INT_DIVISORS) {
-      rule(out, "ConstDivide by " + d + ", over a symmetric interval, no hypothesis: the lane's "
-          + "x / d lies in [-(m1 / |d|), m1 / |d|]",
-          List.of(INT_CHILD, "(assert (>= m1 0))"), "(jint.div jx " + lit(d) + ")",
-          "(ra.constdiv.lo (- m1) m1 " + lit(d) + ")", "(ra.constdiv.hi (- m1) m1 " + lit(d) + ")");
+      String ints = "jint.MIN jint.MAX " + lit(d);
+      rule(out, "ConstDivide by " + d + ", over a child interval past int32: whatever the lane "
+          + "wrapped to, x / d lies in the int range divided",
+          List.of("(declare-const mx Int)", "(define-fun jx () Int (jint.wrap mx))"),
+          "(jint.div jx " + lit(d) + ")", "(ra.constdiv.lo " + ints + ")",
+          "(ra.constdiv.hi " + ints + ")");
+      check(out, "ConstDivide by " + d + ": the child's own ends, one-sided and one past int32, "
+          + "need not hold x / d, since division does not keep the residue", "sat",
+          List.of(INT_ONE, "(assert (and (= a 0) (= b (+ jint.MAX 1))))",
+              "(assert (not (and (<= (ra.constdiv.lo a b " + lit(d) + ") (jint.div jx " + lit(d)
+                  + ")) (<= (jint.div jx " + lit(d) + ") (ra.constdiv.hi a b " + lit(d)
+                  + ")))))"));
+      check(out, "ConstDivide by " + d + ": a symmetric interval past int32 holds the int range, "
+          + "so the int range divided lies inside its own quotient", "unsat",
+          List.of("(declare-const m1 Int)", "(assert (> m1 jint.MAX))",
+              "(assert (not (and (<= (ra.constdiv.lo (- m1) m1 " + lit(d) + ") (ra.constdiv.lo "
+                  + ints + ")) (<= (ra.constdiv.hi " + ints + ") (ra.constdiv.hi (- m1) m1 "
+                  + lit(d) + ")))))"));
       rule(out, "ConstDivide by " + d + ", over an interval within int32, where the lane value is "
           + "the witness: x / d lies in divideBy's interval",
           List.of(INT_ONE, "(assert (and (jint.in a) (jint.in b)))"),
@@ -1861,7 +1872,18 @@ final class VarkaProofFiles {
     }
     var product = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.MUL, VarkaVectorIR.Overflow.WRAP,
         new VarkaVectorIR.Year(c0), slot2);
+    VarkaVectorIR count = new VarkaVectorIR.BitCount(c0);
+    VarkaVectorIR power = count;
+    for (int i = 0; i < 4; i++) {
+      power = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.MUL, VarkaVectorIR.Overflow.WRAP,
+          power, count);
+    }
+    // [0, 2^31], one past int32.
+    var past = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP,
+        power, power);
     for (int d : INT_DIVISORS) {
+      pinEnds(eqs, "ra.constdiv", ends(VarkaRangeAnalysis.INT_RANGE) + " " + lit(d),
+          intRange(new VarkaVectorIR.ConstDivide(past, d), table));
       pinEnds(eqs, "ra.constdiv", ends(intRange(product, table)) + " " + lit(d),
           intRange(new VarkaVectorIR.ConstDivide(product, d), table));
       pinEnds(eqs, "ra.constdiv", ends(intRange(weeks, table)) + " " + lit(d),

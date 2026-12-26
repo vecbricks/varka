@@ -18,7 +18,7 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka
 
 import java.time.LocalDate
-import java.util.Random
+import java.util.{OptionalLong, Random}
 import java.util.function.{IntConsumer, IntUnaryOperator}
 
 import scala.collection.mutable
@@ -334,6 +334,40 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
     }
   }
 
+  test("a constant division over an int interval past int32 is bounded by the int range, " +
+      "since the lane it divides has wrapped") {
+    // p is the popcount to the fifth power, [0, 2^30], so p + p is [0, 2^31]: one past int32.
+    // With every bit of c set the sum wraps to Int.MinValue, whose quotient is negative.
+    val count = new BitCount(c0)
+    var p: VarkaVectorIR = count
+    for (_ <- 0 until 4) p = new IntArith(IntOp.MUL, Overflow.WRAP, p, count)
+    val sum = new IntArith(IntOp.ADD, Overflow.WRAP, p, p)
+    assert(int(sum) === r(0, 1L << 31))
+    for (d <- Seq(12, -12, 2)) {
+      val quotient = new ConstDivide(sum, d)
+      val bound = VarkaRangeAnalysis.INT_RANGE.divideBy(d)
+      assert(int(quotient) === bound, s"divisor $d")
+      val value = VarkaReferenceEvaluator.evalValue(quotient, Seq(Some(-1)), Array.empty[Int]).get
+      assert(value === Int.MinValue / d)
+      assert(bound.asInstanceOf[Bounded].lo <= value && value <= bound.asInstanceOf[Bounded].hi)
+    }
+    // A symmetric interval past int32 takes the same bound, which lies inside its own quotient.
+    val twice = new IntArith(IntOp.ADD, Overflow.WRAP, slot0, slot0)
+    assert(int(new ConstDivide(twice, 12), lits(Int.MaxValue)) ===
+      r(Int.MinValue / 12, Int.MaxValue / 12))
+    // Over an interval within int32 the lane is the value, so the child's own ends stand.
+    assert(int(new ConstDivide(count, 2)) === r(0, 32))
+    // An unbounded child is not bounded by dividing it.
+    assert(int(new ConstDivide(c0, 12)) === UNKNOWN)
+  }
+
+  test("a constant division on the long lane keeps a dividend past int32 as it is") {
+    val literals = new VarkaRangeAnalysis.Literals(noLits, _ => OptionalLong.of(1000000000000L))
+    val quotient = new ConstDivide(new LiteralSlot(0, LaneType.LONG), 10L, 1L << 52)
+    assert(VarkaRangeAnalysis.range(quotient, Kind.INT, GuardPolicy.NONE, literals,
+      VarkaRangeAnalysis.NO_COLUMNS) === r(100000000000L, 100000000000L))
+  }
+
   test("table 3.4: a condition has no value") {
     val cond = new Compare(CompareOp.LT, c0, c1)
     for (node <- Seq[VarkaVectorIR](cond, new And(cond, cond), new Or(cond, cond), new Not(cond),
@@ -628,7 +662,42 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
     go(node, armed)
   }
 
-  test(s"the interval a node reports contains what the reference computes " +
+  private val edgeValues = Array(-1, 0, 1, Int.MinValue, Int.MinValue + 1, Int.MaxValue - 1,
+    Int.MaxValue)
+
+  private def edge(rnd: Random): Int = edgeValues(rnd.nextInt(edgeValues.length))
+
+  /** A tree of wrapping int arithmetic and constant division over popcounts and literals. */
+  private def wrapping(rnd: Random, depth: Int, numInputs: Int, numLiterals: Int)
+      : VarkaVectorIR = {
+    def child() = wrapping(rnd, depth - 1, numInputs, numLiterals)
+    def binary(op: IntOp) = new IntArith(op, Overflow.WRAP, child(), child())
+    if (depth == 0) {
+      if (rnd.nextBoolean()) new LiteralSlot(rnd.nextInt(numLiterals))
+      else new BitCount(new ColumnRef(rnd.nextInt(numInputs)))
+    } else {
+      rnd.nextInt(6) match {
+        case 0 => binary(IntOp.ADD)
+        case 1 => binary(IntOp.SUB)
+        case 2 => binary(IntOp.MUL)
+        case 3 => new IntNeg(Overflow.WRAP, child())
+        case _ =>
+          val divisors = Shapes.CONST_DIVIDE_DIVISORS
+          new ConstDivide(child(), divisors(rnd.nextInt(divisors.length)))
+      }
+    }
+  }
+
+  /**
+   * Whether a node's interval accounts for its lane value. Within int32 the interval contains the
+   * value. Past it a lane may have wrapped, and what the analysis promises is a member of the
+   * interval congruent to the value modulo 2^32.
+   */
+  private def holds(b: Bounded, value: Int): Boolean =
+    if (b.fitsInt()) b.lo <= value && value <= b.hi
+    else (BigInt(value) - b.lo).mod(BigInt(1L << 32)) <= BigInt(b.hi) - b.lo
+
+  test(s"the interval a node reports accounts for what the reference computes " +
       s"(seed $seed, $trees trees)") {
     val rnd = new Random(seed)
     var checked = 0L
@@ -660,6 +729,28 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
       }
       val rows = Seq.fill(8)((0 until numInputs).map(c =>
         if (rnd.nextInt(8) == 0) None else Some(draw(c))))
+      check(t.toString, root, asked, rows, literals)
+    }
+    // Int arithmetic and constant division whose intervals leave int32, so that lanes wrap. The
+    // grammar above takes its literals to be small, which its own bounds rest on, so these trees
+    // are drawn here: literals beside the ends of int, popcounts, and edge values in columns.
+    for (t <- 0 until trees) {
+      val numInputs = 1 + rnd.nextInt(3)
+      val literals = Array.fill(2)(rnd.nextInt(4) match {
+        case 0 => Int.MaxValue - rnd.nextInt(65)
+        case 1 => Int.MinValue + rnd.nextInt(65)
+        case 2 => edge(rnd)
+        case _ => rnd.nextInt(2 * LITERAL_BOUND + 1) - LITERAL_BOUND
+      })
+      val root = wrapping(rnd, 1 + rnd.nextInt(4), numInputs, literals.length)
+      val (asked, _) = walk(root)
+      val rows = Seq.fill(8)((0 until numInputs).map(_ =>
+        if (rnd.nextInt(8) == 0) None
+        else Some(if (rnd.nextBoolean()) edge(rnd) else rnd.nextInt())))
+      check(s"wrap $t", root, asked, rows, literals)
+    }
+    def check(t: String, root: VarkaVectorIR, asked: Seq[(VarkaVectorIR, Kind)],
+        rows: Seq[Seq[Option[Int]]], literals: Array[Int]): Unit = {
       for ((node, kind) <- asked; policy <- Seq(GuardPolicy.NONE, GuardPolicy.ARMED)) {
         val range = analysis(node, kind, policy, i => literals(i))
         if (range == UNKNOWN) {
@@ -668,8 +759,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
           for (row <- rows if admissible(node, policy == GuardPolicy.ARMED, row, literals)) {
             VarkaReferenceEvaluator.evalValue(node, row, literals).foreach { value =>
               checked += 1
-              val b = range.asInstanceOf[Bounded]
-              assert(b.lo <= value && value <= b.hi,
+              assert(holds(range.asInstanceOf[Bounded], value),
                 s"seed=$seed tree=$t root=${VarkaVectorIR.canonical(root)} " +
                   s"node=${VarkaVectorIR.canonical(node)} kind=$kind policy=$policy " +
                   s"row=$row literals=${literals.mkString(",")}: range $range excludes $value")

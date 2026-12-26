@@ -120,15 +120,21 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Yea
  * policy for its own subtree whatever the caller's policy was, so a producer under a
  * {@code last_day} inside a {@code datediff} is still bounded.
  *
- * <p><b>Under {@code INT} the answers the compiler's trees produce are intervals symmetric about
- * zero</b>, {@code [-m, m]}. That reproduces the magnitude arithmetic the compiler used before
- * this class exactly: a sum bounds as the sum of magnitudes, a product as their product, and the
- * hull nodes stay unknown. Both are looser than interval arithmetic could be and are registered
- * as debt rather than changed here, because the refactor's contract is that every shape is
- * admitted or declined as before. Two arms answer asymmetric intervals - a {@link GuardedRange}'s
- * own bounds and a {@link BoundedDivide}'s {@code [0, q]} - so the arithmetic arms are the
- * lattice's general operations, which {@code range_analysis.smt2} proves over two general
+ * <p><b>Under {@code INT} a literal and a calendar field answer intervals symmetric about
+ * zero</b>, {@code [-m, m]}. Over such operands interval arithmetic is magnitude arithmetic: a
+ * sum bounds as the sum of magnitudes, a product as their product. The hull nodes stay unknown.
+ * Both are looser than interval arithmetic could be and are registered as debt. Other producers
+ * answer asymmetric intervals - a {@link GuardedRange}'s own bounds, a {@link BoundedDivide}'s
+ * {@code [0, q]}, a {@link BitCount}'s {@code [0, 64]}, a {@link CondValue}'s {@code [0, 1]}, a
+ * narrow column's type range - so a tree over one is asymmetric too, and the arithmetic arms are
+ * the lattice's general operations, which {@code range_analysis.smt2} proves over two general
  * intervals (VARKA-281).
+ *
+ * <p><b>An int-lane interval may leave int32</b>, where a wrapping sum or product is under it.
+ * The lane then holds not the value but its residue modulo {@code 2^32}. Addition, subtraction,
+ * multiplication and negation keep that residue, so their intervals still account for the lane.
+ * Division does not: the quotient of a wrapped lane can lie anywhere the int lane's quotients do,
+ * so an arm that divides must not take such an interval's ends.
  *
  * <p>The switch over the sealed IR is exhaustive, so a node type without a transfer function
  * does not compile - which is the protection the two traversals this replaces did not have. The
@@ -176,7 +182,10 @@ public final class VarkaRangeAnalysis {
   /** What a caller that does not act on the columns an answer rests on passes for them. */
   public static final IntConsumer NO_COLUMNS = slot -> { };
 
-  /** Every value an int lane holds: what a widened int is on the long lane. */
+  /**
+   * Every value an int lane holds: what a widened int is on the long lane, and what a division
+   * reads a dividend as when its interval leaves the lane.
+   */
   static final Range INT_RANGE = VarkaValueRange.of(Integer.MIN_VALUE, Integer.MAX_VALUE);
 
   /** The range a guarded day producer's own result is held to, and {@link GuardedDay}'s. */
@@ -388,13 +397,19 @@ public final class VarkaRangeAnalysis {
           : arith(n, policy, literals, columns);
       case IntNeg n -> kind != Kind.INT || n.abs() ? VarkaValueRange.UNKNOWN
           : range(n.child(), Kind.INT, policy, literals, columns).neg();
-      // A constant division only ever shrinks a range, so a bounded child stays bounded and an
-      // unbounded one is no worse off - which is the point of the node: it needs no bound to be
-      // correct, and it hands one on where it had one. The node truncates, as divideBy's `/`
-      // does; on the long lane it is exact under the dividend bound its caller proved, so its
-      // lane values are the truncated quotients of values in the child's interval.
-      case ConstDivide n -> kind != Kind.INT ? VarkaValueRange.UNKNOWN
-          : range(n.child(), Kind.INT, policy, literals, columns).divideBy(n.divisor());
+      // The node truncates, as divideBy's `/` does, so a bounded dividend gives a bounded
+      // quotient and an unknown one stays unknown. An int interval past int32 is not the
+      // dividend's: the lane under it has wrapped, and division does not keep the residue, so the
+      // quotient is that of any int. The long lane needs no such step: the lattice saturates to
+      // unknown rather than leave the long, and it is exact under the dividend bound its caller
+      // proved.
+      case ConstDivide n when kind == Kind.INT -> {
+        Range child = range(n.child(), Kind.INT, policy, literals, columns);
+        boolean wrapped = n.laneType() == VarkaVectorIR.LaneType.INT
+            && child instanceof VarkaValueRange.Bounded b && !b.fitsInt();
+        yield (wrapped ? INT_RANGE : child).divideBy(n.divisor());
+      }
+      case ConstDivide n -> VarkaValueRange.UNKNOWN;
       // The bound is the node's contract, so the quotient's range follows from it alone.
       case BoundedDivide n -> kind != Kind.INT ? VarkaValueRange.UNKNOWN
           : VarkaValueRange.of(0, (n.bound() - 1) / n.divisor());
