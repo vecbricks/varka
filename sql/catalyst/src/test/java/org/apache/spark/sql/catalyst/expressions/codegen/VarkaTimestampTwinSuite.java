@@ -272,16 +272,19 @@ public final class VarkaTimestampTwinSuite {
       + "TIMESTAMP_NTZ row")
   void zoneFreeTwinsFuseAsTheirRows() {
     var broken = new ArrayList<String>();
+    int judged = 0;
     for (Pair p : pairs) {
       if (p.twin().isEmpty() || !executables.contains(p.text())
           || readsZone(p.twin().get().expr())) {
         continue;
       }
+      judged++;
       Outcome twin = compile(p.twin().get());
       if (twin.kernel().isEmpty() || !twin.kernel().equals(compile(p.row()).kernel())) {
         broken.add("`" + p.text() + "` is " + twin + ", not the kernel of `" + p.row().sql() + "`");
       }
     }
     assertEquals(List.of(), broken);
+    assertTrue(judged >= 15, judged + " zone-free twins are coverage rows");
   }
 }

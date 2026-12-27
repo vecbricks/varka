@@ -758,6 +758,8 @@ private object VarkaCoverageDifferentialSuite {
    * equal to `d9`'s rescaled where `l` is short, and times 50 on an odd one, between `d9`
    * times 10 and times 100, so a wrong rescale factor flips the answer. It is null where `i`
    * or both bigints are, which leaves rows where only `d9`, only `d9s4` or only `d16s9` is.
+   * `ts` and `ts2` are the instants of the same counts as `ntz` and `ntz2`, built by
+   * `timestamp_micros`, which reads no time zone (VARKA-656).
    * The 128-bit pair's columns (VARKA-359) are derived from both bigints, so their two words
    * both carry bits: `d38` and `d3810` from `l` and `l2`, `d38b` the other way round, null where
    * their first bigint is; `d19` is `l` plus a thirteenth of it, so that near the bigint's
@@ -780,6 +782,9 @@ private object VarkaCoverageDifferentialSuite {
     def ntz(day: String, time: String): String =
       s"CASE WHEN abs(unix_date($day)) < $lastNtzDay " +
         s"THEN CAST($day AS TIMESTAMP_NTZ) + ($time - TIME'00:00:00') END"
+    def ltz(day: String, time: String): String =
+      s"CASE WHEN abs(unix_date($day)) < $lastNtzDay " +
+        s"THEN timestamp_micros(unix_date($day) * 86400000000L + time_to_micros($time)) END"
     val floating = floatingColumns(Seq("d", "d2", "i", "l2").map(c =>
       s"CASE WHEN $c IS NOT NULL THEN rid % $floatingPicks END"))
     // Within nine digits: seven digits times 100 at most.
@@ -796,6 +801,8 @@ private object VarkaCoverageDifferentialSuite {
        |       CASE WHEN rid % 5 = 4 THEN NULL ELSE rid % 3 = 0 END AS b2,
        |       ${ntz("d", "t")} AS ntz,
        |       ${ntz("d2", "t2")} AS ntz2,
+       |       ${ltz("d", "t")} AS ts,
+       |       ${ltz("d2", "t2")} AS ts2,
        |       $floating,
        |       ${decimalColumns(d9s4Unscaled, wideDecimals).mkString(",\n       ")}
        |FROM VALUES ${withIds.mkString(",\n  ")}

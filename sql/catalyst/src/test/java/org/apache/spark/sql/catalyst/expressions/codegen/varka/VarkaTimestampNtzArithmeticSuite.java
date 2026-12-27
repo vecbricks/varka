@@ -295,7 +295,7 @@ public final class VarkaTimestampNtzArithmeticSuite {
     assertTrue(reason.contains("legacy CalendarInterval"), reason);
     for (String zoned : List.of("ltz - ltz", "ltz + dt", "ltz - dt")) {
       if (compile(VarkaSqlResolve.parse(zoned, columns())).isPresent()) {
-        fail(zoned + " fused over a zoned TIMESTAMP, which no lane carries");
+        fail(zoned + " fused over a zoned TIMESTAMP, which reads the session time zone here");
       }
     }
   }

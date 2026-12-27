@@ -46,10 +46,10 @@ serves filters: an eligible predicate becomes a mask kernel whose single
 output is the selection bitmap, and the batch is compacted - or its rows
 skipped at the row boundary - by that mask.
 
-Varka reads thirteen Spark types: `BooleanType` as a bitmap; `ByteType` and
+Varka reads fourteen Spark types: `BooleanType` as a bitmap; `ByteType` and
 `ShortType` on lanes of their own width; `IntegerType`, `DateType` and
-`YearMonthIntervalType` on 32-bit lanes; `LongType`, `TimestampNTZType`, `TimeType`
-and `DayTimeIntervalType` on 64-bit lanes; `FloatType` and `DoubleType` on floating
+`YearMonthIntervalType` on 32-bit lanes; `LongType`, `TimestampType`, `TimestampNTZType`,
+`TimeType` and `DayTimeIntervalType` on 64-bit lanes; `FloatType` and `DoubleType` on floating
 lanes; and `DecimalType` to precision 38, as an unscaled long to precision 18 and a
 pair of longs above it. *What fuses, by type* below says how much of each fuses.
 The rest of this section describes the date family, which began over the three
@@ -255,7 +255,7 @@ untouched input columns are forwarded zero-copy, and the remaining entries run
 the standard row path per row, merged with the kernel outputs (VARKA-12).
 
 Out of scope, by the owner's decision of 14 October 2026, are `STRING` and every
-cast to or from it, `TIMESTAMP` with the local time zone, and decimal division;
+cast to or from it, and decimal division;
 `CalendarInterval` (a struct of months, days and microseconds) and nested types
 have no representation. Day offsets are int32, whether a literal, a column or
 arithmetic over them.
@@ -485,7 +485,7 @@ projection is unaffected.
 
 Two things are worth stating before the list, because they decide several
 rows and are invisible in the spelling. Every comparison and null test fuses
-over each of the thirteen types, a bare `IntegerType` column included (`i > 0`,
+over each of the fourteen types, a bare `IntegerType` column included (`i > 0`,
 as `year(d) = 2021` does), over `DECIMAL` for the forms *What fuses, by type*
 counts in part, and `IN` over every type but `BOOLEAN`. A null
 test fuses over a predicate as well as over a column, as a filter and as the
@@ -2450,8 +2450,8 @@ attributes alone did not answer:
   expression", "CASE WHEN without an ELSE branch", "non-date column of
   type ..." - in the query's own column names. A column of a type Varka plans
   but does not read yet names the type and the task that builds it ("a decimal
-  column: precision above 18 is row ..."), and a `TIMESTAMP` column the
-  row that puts it on the long lane (VARKA-656). Since VARKA-38, a `date_add`/
+  column: precision above 18 is row ..."), and an expression that reads the
+  session time zone over a `TIMESTAMP` the row that fuses it. Since VARKA-38, a `date_add`/
   `date_sub` day offset that is neither a foldable literal nor a supported
   column gets its own reasons: "non-integer day offset column of type ..."
   for a column that is not an integer one (`ByteType` and `ShortType` ones
@@ -3186,11 +3186,11 @@ files, which are the source of truth as the code moves):
 
 The real current edges, stated with their numbers where they have one:
 
-* **Thirteen types, and not the rest.** Varka reads `BOOLEAN`, `TINYINT`,
+* **Fourteen types, and not the rest.** Varka reads `BOOLEAN`, `TINYINT`,
   `SMALLINT`, `INT`, `BIGINT`, `FLOAT`, `DOUBLE`, `DECIMAL` to precision 38,
-  `DATE`, `TIMESTAMP_NTZ`, `TIME` and both interval types, and *What fuses, by
-  type* says how much of each fuses. `STRING` and its casts, `TIMESTAMP` with
-  the local time zone and decimal division are out of scope by the owner's
+  `DATE`, `TIMESTAMP`, `TIMESTAMP_NTZ`, `TIME` and both interval types, and *What fuses, by
+  type* says how much of each fuses. `STRING` and its casts and decimal division
+  are out of scope by the owner's
   decision of 14 October 2026, and `CalendarInterval` and nested types have no
   representation. A day offset is a foldable integer literal, an `INT`,
   `SMALLINT` or `TINYINT` column, or int arithmetic over those.
