@@ -39,11 +39,16 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs.Program;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
@@ -274,6 +279,34 @@ public final class VarkaLocalLineSuite {
         }
         assertArrayEquals(want,
             VarkaLocalLineKernels.run(KEPT, ONE, new long[] {-8 * HOUR}, local, kept), "" + n);
+      }
+    }
+  }
+
+  /** Trees whose top node reads the validity of the kept conversion: all, any, and a condition. */
+  private static final List<VarkaVectorIR> OVER_KEPT = List.of(
+      new IntArith(IntOp.ADD, Overflow.WRAP, KEPT, COL),
+      new Greatest(KEPT, COL),
+      new IfElse(new Compare(CompareOp.LT, COL, KEPT), COL, KEPT));
+
+  @Test
+  @DisplayName("what reads the kept conversion sees a null where either operand has one")
+  void overTheKeptKernel() {
+    int n = 1001;
+    Long[] local = new Long[n];
+    Long[] kept = new Long[n];
+    for (int i = 0; i < n; i++) {
+      local[i] = i % 7 == 3 ? null : (Long) (i * 1_000_003L - 5_000_000_000L);
+      kept[i] = i % 5 == 2 ? null : (Long) (-8 * HOUR);
+    }
+    for (VarkaVectorIR root : OVER_KEPT) {
+      for (boolean byBitmap : new boolean[] {true, false}) {
+        Long[] got = VarkaLocalLineKernels.run(root, ONE.withValidityByBitmap(byBitmap),
+            new long[] {-8 * HOUR}, local, kept);
+        for (int i = 0; i < n; i++) {
+          assertEquals(VarkaLocalLineKernels.expected(root, "-08:00", local[i], kept[i]), got[i],
+              root + ", " + byBitmap + ", row " + i);
+        }
       }
     }
   }

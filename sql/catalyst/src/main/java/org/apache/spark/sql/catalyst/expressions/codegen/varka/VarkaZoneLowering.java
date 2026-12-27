@@ -125,6 +125,9 @@ final class VarkaZoneLowering {
     Lane lane = analysis.laneOf(n);
     cb.lload(args[0]);
     cb.invokevirtual(lane.vector, "sub", lane.lanewiseVI);
+    if (!dense && s.ownWord.contains(n)) {
+      emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.local()), s.wordRef.get(n.kept()));
+    }
   }
 
   /** The long locals of {@code node}'s batch arguments. */
