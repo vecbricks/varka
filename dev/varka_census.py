@@ -373,17 +373,21 @@ def admission_skeleton(asked, admission):
 
 
 def admission_errors(asked, admission):
-    """The admission table's lines that no entry asks, and a table whose lines are not in the
-    order of `asked`. A missing line is admit_nanos's to report, with the entry.
+    """The admission table's lines that no entry asks, the asked (entry, type) pairs it has no
+    line for, and a table whose lines are not in the order of `asked`.
 
-    >>> adm = {("year", NS[0]): 1, ("abs", NS[0]): 1}
+    >>> full = {(e, x): 1 for e in ("hour", "year") for x in NS}
+    >>> admission_errors(["hour", "year"], full)
+    []
+    >>> del full[("year", NS[0])]
+    >>> admission_errors(["hour", "year"], full)[0].split(": ", 1)[1].split(";")[0]
+    'no line for year over ntz_ns'
+    >>> adm = {**{("year", x): 1 for x in NS}, ("abs", NS[0]): 1}
     >>> [e.split(": ", 1)[1] for e in admission_errors(["year"], adm)]
     ['a line for abs over ntz_ns, which no entry asks']
-    >>> adm = {("year", NS[0]): 1, ("hour", NS[0]): 1}
+    >>> adm = {(e, x): 1 for e in ("year", "hour") for x in NS}
     >>> admission_errors(["hour", "year"], adm)[0].split(": ", 1)[1].split(";")[0]
     'its lines are not in the row order of census.tsv'
-    >>> admission_errors(["hour", "year"], {("year", NS[0]): 1})
-    []
     """
     want = [(entry, x) for entry in asked for x in NS]
     errors = [
@@ -391,7 +395,12 @@ def admission_errors(asked, admission):
         for entry, x in admission
         if (entry, x) not in want
     ]
-    if not errors and list(admission) != [k for k in want if k in admission]:
+    errors += [
+        f"{NANOS_ADMISSION}: no line for {entry} over {x}; {ADMISSION_REMEDY}"
+        for entry, x in want
+        if (entry, x) not in admission
+    ]
+    if list(admission) != [k for k in want if k in admission] and set(admission) <= set(want):
         errors.append(
             f"{NANOS_ADMISSION}: its lines are not in the row order of census.tsv; "
             + ADMISSION_REMEDY

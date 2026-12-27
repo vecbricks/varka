@@ -3340,3 +3340,5 @@ suite. The planted faults that need a JVM were not run. Where the base differed 
   counts are one pair smaller for each type than 4.5 and section 7 say.
 - Facts 20, 21, 26, 27 and 32 of section 3 were run again and print as before.
 - The title is the plan's; the branch is `varka-661b-admission`, not `varka-661b-nanos-admission`.
+- The review found that a line missing from the table passed every check. `admission_errors` now
+  reports it, and the suite compares its lines with the asked entries it reads from `census.tsv`.

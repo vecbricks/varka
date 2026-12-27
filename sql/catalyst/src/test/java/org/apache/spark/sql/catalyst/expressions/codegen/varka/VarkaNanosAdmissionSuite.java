@@ -27,7 +27,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -55,7 +57,8 @@ import org.apache.spark.sql.types.DataTypes;
  * writes the file again.
  *
  * <p>The file's lines are the census's: {@code python3 dev/varka_census.py --asked} writes one
- * for each entry it asks and each type. This suite answers the lines it finds and adds none.
+ * for each entry it asks and each type. This suite fails where an asked entry has no line, answers
+ * the lines it finds and adds none.
  */
 @VarkaSuite
 public final class VarkaNanosAdmissionSuite {
@@ -152,6 +155,12 @@ public final class VarkaNanosAdmissionSuite {
 
   /** The entries no microsecond timestamp is a control for: they take a nanosecond one alone. */
   private static final Set<String> NANOS_ONLY = Set.of("unix_nanos");
+
+  /** The census types that hold a timestamp: an entry that admits one is asked. */
+  private static final Set<String> STAMPS = Set.of("ntz", "ltz", "ntz_ns", "ltz_ns");
+
+  /** The entry no SQL builds, which {@code NOT_ASKED} of {@code dev/varka_census.py} leaves out. */
+  private static final Set<String> NOT_ASKED = Set.of("try_eval");
 
   /** The two microsecond timestamps: the control that tells a rejection of a type from a fault. */
   private static final List<DataType> MICROS =
@@ -286,6 +295,27 @@ public final class VarkaNanosAdmissionSuite {
   }
 
   /**
+   * The lines the census asks for, each as {@code entry<tab>type}: every entry of
+   * {@code census.tsv} that is in scope, is not a cast entry (the class {@code Cast}), is not in
+   * {@link #NOT_ASKED} and admits a timestamp, over each nanosecond type.
+   */
+  private static Set<String> askedLines() throws IOException {
+    var out = new LinkedHashSet<String>();
+    List<String> census = Files.readAllLines(
+        VarkaCensusFiles.of(home(), "census.tsv"), StandardCharsets.UTF_8);
+    for (String line : census.subList(1, census.size())) {
+      String[] f = line.split("\t", -1);
+      if (f[3].equals("in") && !f[1].equals("Cast") && !NOT_ASKED.contains(f[0])
+          && Arrays.stream(f[5].split(",")).anyMatch(STAMPS::contains)) {
+        for (String type : NANOS.keySet()) {
+          out.add(f[0] + "\t" + type);
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
    * The file's lines with Spark's answers of today: the header, then each line of
    * {@code committed} in its order, its three answers and its result asked again. The result is
    * asked at precision 9 and only where each of the three cells admits the type.
@@ -318,6 +348,13 @@ public final class VarkaNanosAdmissionSuite {
         ? Files.readAllLines(file, StandardCharsets.UTF_8) : List.of();
     assertTrue(committed.size() > 1 && committed.get(0).equals(HEADER), FILE + " holds no "
         + "line: python3 dev/varka_census.py --asked writes its lines");
+    var lines = new LinkedHashSet<String>();
+    for (String line : committed.subList(1, committed.size())) {
+      String[] f = line.split("\t", -1);
+      lines.add(f[0] + "\t" + (f.length > 1 ? f[1] : ""));
+    }
+    assertEquals(askedLines(), lines, FILE + " does not hold a line for each asked entry and "
+        + "type: run python3 dev/varka_census.py --asked");
     List<String> fresh = answered(committed);
     if ("true".equals(System.getenv("VARKA_NANOS_ADMISSION_REGEN"))) {
       Files.write(file, fresh, StandardCharsets.UTF_8);
