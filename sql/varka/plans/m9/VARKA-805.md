@@ -489,6 +489,34 @@ must be one that 1.2 has. `--today` is left to 805d, which is its first reader, 
 commit hook's call, with its wider trigger. A merge being committed counts `MERGE_HEAD`'s rows as
 the base's too.
 
+### 805d, dates for the accepted failures and the post (26 December 2026)
+
+Built on `varka-805d-dated`, after 805c. `dev/varka_plan_lint.py --dated` also reads
+`dev/varka_ops/accepted.tsv`, `merge-exceptions.tsv`, the skip list, the `flaky=` array and
+`known_failures.tsv`, and warns when the post has no draft past the midpoint. The `lint` job
+passes it Varka's master (`--master`), and the commit hook calls it when a plan, a row or one of
+the lists changes. `--self-test` plants every case of section 5 for (d) and (f) on a temporary
+repository, each on a named day.
+
+`accepted.tsv` starts with 50 lines: 49 groups over 1207 skip entries and one flaky suite. One
+group is debt, `chainCapLongBits=128:597` (row 698, 10 February 2027); the rest say `lead` and
+31 March 2027.
+
+Changes to the design, each from the tree:
+
+* The table is in `dev/varka_ops/`, beside the other registry, not in `sql/varka/ci/`.
+  `dev/varka_matrix_scope.py` already answers `none` for a path under `dev/`, so it is unchanged
+  and this part needs no full matrix; a case of the self-test holds that a new date needs none.
+* No `rule` line: the sync of row 808 brought `bf0248fd763`, so the `torch.jit.script` rule has
+  ended. The kind stays, with a planted case.
+* A grant of `merge-exceptions.tsv` is held to its date and to a row that exists, not to an open
+  one: a standing rule outlives its row.
+* A finding of a group over its count is the base's only up to the base's excess, so one more
+  entry in a group already over still fails.
+
+`merge-exceptions.tsv`'s `pre-record` line expires on 2 January 2027: it warns now and fails
+every pull request from 3 January until it is removed.
+
 ### 805e, the runs a flipped default names (26 December 2026)
 
 Built on `varka-805e-default-runs`. `dev/varka_msg_check.py flips` reads `TABLE` at the merge
