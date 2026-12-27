@@ -154,6 +154,23 @@ Two rules come from Spark. A filter that can raise an error is not moved before 
 run on a dictionary entry without a check that a row uses it. And a bad type raises only when a row
 is decoded, so a file whose rows are all pruned reads without an error.
 
+**Skipping by whole expressions** (the owner's word, 27 December 2026; `m10/SCOPE.md` item 166 has
+the design and a prototype). Spark tests a bare column against literals. Varka can take the least
+and greatest value of each column in a file, a row group or a page, carry them up the expression,
+and find that `price * qty > 100` is false for all of its rows. This is reasoning about ranges and
+not a fast loop, so it is no kernel.
+
+- **What it stands on.** `VarkaRangeAnalysis` and its proofs. Today it takes no statistics, a date's
+  `year` has one range whatever the date, and decimals, floating point and `TIMESTAMP` to `DATE`
+  have no rule. Item 166 makes the first version, over the Arrow cache, for integers and dates. If
+  it is not built by then, row E builds it.
+- **What Parquet adds.** Its statistics as the source of ranges, under the distrust of level 1; the
+  page index, whose pages differ from column to column, so their row ranges are intersected; and a
+  rule each for the types of the six queries, decimals first.
+- **What it must keep.** The answer is "no row" or "maybe". A block is not skipped if the filter
+  could raise an error on a row in it. A missing, truncated or distrusted statistic is no range.
+  Every rule is proved before it is used.
+
 The effect depends on the data: with rows selected at random, a page of 20,000 rows is skipped only
 if nearly nothing passes. Sorted and clustered columns are where this pays.
 
@@ -304,7 +321,7 @@ counted lines.
 | B | **The place in Spark.** The configuration, `parrow`, the bridge, the reasons in `EXPLAIN`, the metrics, the same branch in v2, and a CI job that runs Spark's Parquet suites with the reader on, since only 11 of their files switch readers themselves. Every read goes over the bridge | large | |
 | C | **Fixed-width types.** Pages to Arrow: nulls, plain and dictionary values, the delta and split encodings, memory from Spark's manager | large | A, B |
 | D | **Strings**, `CHAR`, `VARCHAR` and `BINARY`; bytes that are not UTF-8 are kept | medium | C |
-| E | **Skipping.** The filter as a kernel in the scan, the bitmap, pages not decompressed, the one place for distrust | large | C |
+| E | **Skipping.** The filter as a kernel in the scan, the bitmap, pages not decompressed, the one place for distrust. Then blocks skipped by the range of a whole expression (item 166) | large | C |
 | F | **Columns in their own form** (2.5): the vector classes, the forms a node accepts and their costs, decoding for everyone else; then predicates per distinct value, runs, group keys | large | D, E |
 | G | **Old files off the bridge**: `INT96`, the old calendar, widened types, timestamps in milliseconds | medium | C |
 | H | **Stored pages in place, and cache-sized blocks** | small | C |
@@ -342,9 +359,10 @@ that works without it. If N has to go too, G5 loses the partitioned entry of the
 benchmark, which the owner decides. A to H, L, M, O and P are the milestone.
 
 **From other milestones:** the `TIMESTAMP` lane (row 656 of milestone 9) for time-zone timestamps,
-and grouping and strings as keys (milestone 10) for F's group keys and the six queries. Nothing
-here waits for milestone 11. If its part 6 is built, the forms of 2.5 become members of its classes
-and its costs replace the fixed rule; if its gate stops it earlier, the fixed rule stays.
+and grouping and strings as keys (milestone 10) for F's group keys and the six queries. Nothing here
+waits for milestone 11. Item 166 of `m10/SCOPE.md` is row E's second half, if no earlier milestone
+takes it. If milestone 11's part 6 is built, the forms of 2.5 become members of its classes and its
+costs replace the fixed rule; if its gate stops it earlier, the fixed rule stays.
 
 ## 5. Risks
 
