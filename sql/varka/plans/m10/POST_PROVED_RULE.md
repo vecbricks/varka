@@ -68,8 +68,8 @@ SELECT try_subtract(
 FROM t
 ```
 
-A year is twelve months, so `extract(YEAR ...)` is the division. `bit_count(a)` is 48, so the sum
-is 2,147,483,648, one too many, and it wraps. The true result is -2,147,483,651, three below what
+A year is twelve months, so `extract(YEAR ...)` is the division. Spark's `bit_count` counts over 64
+bits, so `bit_count(a)` is 48. The sum is then 2,147,483,648, one too many, and it wraps. The true result is -2,147,483,651, three below what
 an `int` can hold, so the answer is `NULL`. Varka worked out that the result could not go below
 -2,147,483,647, dropped the check, and returned 2,147,483,645.
 
