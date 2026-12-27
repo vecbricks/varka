@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -40,9 +41,11 @@ import scala.jdk.javaapi.CollectionConverters;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
 import org.apache.spark.sql.catalyst.expressions.TimeZoneAwareExpression;
+import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
@@ -50,6 +53,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
+import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser$;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.internal.SQLConf$;
@@ -61,11 +65,19 @@ import org.apache.spark.sql.types.DataTypes;
  * kernel built for a {@code TIMESTAMP_NTZ} form answers its {@code TIMESTAMP} twin right at UTC
  * and wrong in every zone with an offset, and no fallback catches a wrong answer.
  *
- * <p>Every coverage row over {@code ntz} or {@code ntz2} is given its twin, the same text over
- * {@code ts} and {@code ts2}, and both are resolved under {@code America/Los_Angeles}: under UTC
- * a kernel that read the zone would answer as the {@code TIMESTAMP_NTZ} kernel does. Whether a
- * twin reads the zone is asked of Spark, not listed by hand, so a later row that fuses a form
- * needs no edit here: a zone-reading twin that fuses rightly has a kernel that is not its row's.
+ * <p>Every coverage row that reads or makes a {@code TIMESTAMP_NTZ} is given its twin: the same
+ * text over {@code ts} and {@code ts2}, with {@code TIMESTAMP} for {@code TIMESTAMP_NTZ} and
+ * {@code make_timestamp_ltz} for {@code make_timestamp_ntz}. Both are resolved under
+ * {@code America/Los_Angeles}: under UTC a kernel that read the zone would answer as the
+ * {@code TIMESTAMP_NTZ} kernel does. Whether a twin reads the zone is asked of Spark, not listed
+ * by hand, but for two forms ({@link #readsZone}), so a later row that fuses a form needs no edit
+ * here: a zone-reading twin that fuses rightly computes something that no {@code TIMESTAMP_NTZ}
+ * form does.
+ *
+ * <p>A twin is held apart from two kernels: its row's, and that of the twin's own resolved tree
+ * retyped to {@code TIMESTAMP_NTZ}. The second has the twin's constants, which a kernel may hold
+ * in its IR: {@code time_bucket} bakes its origin in, and the origin resolved under this zone is
+ * not the row's.
  */
 @VarkaSuite
 public final class VarkaTimestampTwinSuite {
@@ -91,11 +103,18 @@ public final class VarkaTimestampTwinSuite {
 
   private static final VarkaEmitOptions OPTIONS = VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE);
 
-  private static final Pattern NTZ = Pattern.compile("\\bntz2?\\b");
+  private static final Pattern NTZ_COLUMN = Pattern.compile("\\bntz2?\\b");
+
+  /** The text of a row that reads an NTZ column or makes a {@code TIMESTAMP_NTZ}. */
+  private static final Pattern NTZ = Pattern.compile("\\bntz2?\\b|(?i:timestamp_ntz)");
 
   private static final Pattern TS = Pattern.compile("\\bts2?\\b");
 
   private static final SQLConf LA = new SQLConf();
+
+  /** Whether this JVM runs the default options, under which every coverage row fuses. */
+  private static final boolean AT_DEFAULTS =
+      VarkaMatrixRuns.BASE.equals(VarkaEmitOptions.DEFAULTS);
 
   static {
     LA.setConfString("spark.sql.session.timeZone", "America/Los_Angeles");
@@ -146,6 +165,7 @@ public final class VarkaTimestampTwinSuite {
   private static Pair pair(String sql, String censusName, boolean predicate) {
     var original = new Row(sql, censusName, predicate, resolve(sql));
     String text = sql.replaceAll("\\bntz2\\b", "ts2").replaceAll("\\bntz\\b", "ts")
+        .replace("make_timestamp_ntz", "make_timestamp_ltz")
         .replace("TIMESTAMP_NTZ", "TIMESTAMP");
     try {
       var twin = new Row(text, text, predicate, resolve(text));
@@ -162,10 +182,18 @@ public final class VarkaTimestampTwinSuite {
   /**
    * Whether {@code e} reads the session time zone over a {@code TIMESTAMP}: it, or a node under
    * it, has a {@code TIMESTAMP} operand or result and is one Spark gives a time zone to. A cast
-   * is given one whether it needs it or not, so it is asked whether it does.
+   * is given one whether it needs it or not, so it is asked whether it does. Spark's marker is
+   * wrong for two forms. {@code timestampadd} by a unit below a day adds the count to the instant
+   * in every zone ({@code DateTimeUtils.timestampAddInterval} with no months and no days), so it
+   * reads none. {@code makeTimestamp}, the call that {@code make_timestamp_ltz} of a date and a
+   * time and a cast of a {@code TIME} to {@code TIMESTAMP} arrive as, takes the zone as an
+   * argument and carries no marker, so it reads one.
    */
   private static boolean readsZone(Expression e) {
     if (e instanceof RuntimeReplaceable r && readsZone(r.replacement())) {
+      return true;
+    }
+    if (e instanceof StaticInvoke call && "makeTimestamp".equals(call.functionName())) {
       return true;
     }
     boolean zoned = VarkaTypes.isLtz(e.dataType());
@@ -174,12 +202,55 @@ public final class VarkaTimestampTwinSuite {
       zoned |= VarkaTypes.isLtz(child.dataType());
     }
     boolean aware = e instanceof TimeZoneAwareExpression
-        && !(e instanceof Cast c && !c.needsTimeZone());
+        && !(e instanceof Cast c && !c.needsTimeZone())
+        && !(e instanceof TimestampAdd add && addsBelowADay(add));
     if (zoned && aware) {
       return true;
     }
     for (Expression child : children) {
       if (readsZone(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean addsBelowADay(TimestampAdd add) {
+    return List.of("MICROSECOND", "MILLISECOND", "SECOND", "MINUTE", "HOUR")
+        .contains(add.unit().toUpperCase(Locale.ROOT));
+  }
+
+  /**
+   * {@code e} with every {@code TIMESTAMP} column, literal and cast target made a
+   * {@code TIMESTAMP_NTZ} one, the literals' counts unchanged. A node whose own type is fixed,
+   * as {@code makeTimestamp}'s is, stays a {@code TIMESTAMP}, which {@link #holdsLtz} shows.
+   */
+  private static Expression retyped(Expression e) {
+    if (e instanceof Attribute a && VarkaTypes.isLtz(a.dataType())) {
+      String name = a.name().replace("ts", "ntz");
+      return CollectionConverters.asJava(columns).stream()
+          .filter(c -> c.name().equals(name)).findFirst().orElseThrow();
+    }
+    if (e instanceof Literal l && VarkaTypes.isLtz(l.dataType())) {
+      return new Literal(l.value(), DataTypes.TimestampNTZType);
+    }
+    var children = new ArrayList<Expression>();
+    for (Expression child : CollectionConverters.asJava(e.children())) {
+      children.add(retyped(child));
+    }
+    if (e instanceof Cast c && VarkaTypes.isLtz(c.dataType())) {
+      return new Cast(children.get(0), DataTypes.TimestampNTZType, c.timeZoneId(), c.evalMode());
+    }
+    return children.isEmpty()
+        ? e : e.withNewChildren(CollectionConverters.asScala(children).toSeq());
+  }
+
+  private static boolean holdsLtz(Expression e) {
+    if (VarkaTypes.isLtz(e.dataType())) {
+      return true;
+    }
+    for (Expression child : CollectionConverters.asJava(e.children())) {
+      if (holdsLtz(child)) {
         return true;
       }
     }
@@ -227,7 +298,8 @@ public final class VarkaTimestampTwinSuite {
     assertTrue(pairs.size() >= 70, pairs.size() + " TIMESTAMP_NTZ coverage rows read");
     var broken = new ArrayList<String>();
     for (Pair p : pairs) {
-      if (NTZ.matcher(p.text()).find() || !TS.matcher(p.text()).find()) {
+      if (NTZ.matcher(p.text()).find() || p.text().equals(p.row().sql())
+          || (NTZ_COLUMN.matcher(p.row().sql()).find() && !TS.matcher(p.text()).find())) {
         broken.add("`" + p.row().sql() + "` has the twin `" + p.text() + "`");
       }
       p.error().ifPresent(error -> broken.add("`" + p.text() + "` does not resolve: " + error));
@@ -240,15 +312,39 @@ public final class VarkaTimestampTwinSuite {
       + "TIMESTAMP_NTZ row")
   void zoneReadingTwinsAreNotTheirRows() {
     var broken = new ArrayList<String>();
+    var unfused = new ArrayList<String>();
+    int zoneReading = 0;
     for (Pair p : pairs) {
-      if (p.twin().isPresent() && readsZone(p.twin().get().expr())) {
-        Optional<String> twin = compile(p.twin().get()).kernel();
-        if (twin.isPresent() && twin.equals(compile(p.row()).kernel())) {
-          broken.add("`" + p.text() + "` is computed as `" + p.row().sql() + "`: " + twin.get());
-        }
+      if (p.twin().isEmpty() || !readsZone(p.twin().get().expr())) {
+        continue;
+      }
+      zoneReading++;
+      // A row the configuration declines has no kernel for its twin to be held apart from.
+      Optional<String> row = compile(p.row()).kernel();
+      if (row.isEmpty()) {
+        unfused.add(p.row().sql());
+        continue;
+      }
+      Row twinRow = p.twin().get();
+      Optional<String> twin = compile(twinRow).kernel();
+      if (twin.isEmpty()) {
+        continue;
+      }
+      if (twin.equals(row)) {
+        broken.add("`" + p.text() + "` is computed as `" + p.row().sql() + "`: " + twin.get());
+      }
+      Expression ntz = retyped(twinRow.expr());
+      if (!holdsLtz(ntz) && twin.equals(compile(
+          new Row(p.text(), p.text(), twinRow.predicate(), ntz)).kernel())) {
+        broken.add("`" + p.text() + "` is computed as its own tree over TIMESTAMP_NTZ: "
+            + twin.get());
       }
     }
     assertEquals(List.of(), broken);
+    assertTrue(zoneReading >= 56, zoneReading + " twins read the zone");
+    if (AT_DEFAULTS) {
+      assertEquals(List.of(), unfused);
+    }
   }
 
   @Test
@@ -272,16 +368,28 @@ public final class VarkaTimestampTwinSuite {
       + "TIMESTAMP_NTZ row")
   void zoneFreeTwinsFuseAsTheirRows() {
     var broken = new ArrayList<String>();
+    int judged = 0;
     for (Pair p : pairs) {
       if (p.twin().isEmpty() || !executables.contains(p.text())
           || readsZone(p.twin().get().expr())) {
         continue;
       }
+      Optional<String> row = compile(p.row()).kernel();
+      if (row.isEmpty()) {
+        continue;
+      }
+      judged++;
       Outcome twin = compile(p.twin().get());
-      if (twin.kernel().isEmpty() || !twin.kernel().equals(compile(p.row()).kernel())) {
+      if (!twin.kernel().equals(row)) {
         broken.add("`" + p.text() + "` is " + twin + ", not the kernel of `" + p.row().sql() + "`");
       }
     }
     assertEquals(List.of(), broken);
+    // While no lane reads TIMESTAMP, no twin is a coverage row and none is judged.
+    if (VarkaTypes.lane(DataTypes.TimestampType).isEmpty()) {
+      assertEquals(0, judged);
+    } else if (AT_DEFAULTS) {
+      assertTrue(judged >= 19, judged + " zone-free twins are coverage rows");
+    }
   }
 }
