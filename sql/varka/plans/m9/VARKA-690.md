@@ -52,6 +52,14 @@ The base is row 657's part D. Where this section and a later one differ, this on
    `timestampAddDayTime`.
 9. **`Kind.ZONE_LOCAL_FORM` is gone after part c,** as 5.3 has it with no table form. Row 686 adds
    its own refusal of these nodes.
+10. **`toLocal` and `toInstant` are one method underneath,** `VarkaZoneCompiler.converted`, and not
+    two bodies kept alike (4.10). Row 688's part c changes the test of a computed operand there
+    once, for both directions. The way back declines with the way there's texts, so an operand off
+    its lane is "a timestamp operand that is not on the long lane" and not the text of 4.10.
+11. **The declines of this cast leave `VarkaZonedDeclines`** and its suite, as row 657's part D did
+    for the cast to `DATE`; 4.11 had them stay, unreached.
+12. **Under UTC the cast of a bare column is a copy of the column,** a fused output that no family's
+    switch declines, as other casts that change only a type are.
 
 ## 1. What this row is
 
@@ -2193,6 +2201,14 @@ eleven zones and two fixed offsets, over days added before and after each change
 hand and at two, four and eight lanes; one more pins the lane calls. The suites had no run on the
 laptop. Owed: the code lengths of the loops, which a first run prints, and the eight steps at two
 lanes, whose nodes `VARKA-679.md` 4.0d, finding 11, asks to count before a two-lane form is built.
+
+Part d built on `varka-690d-ntz-cast` on 27 December 2026: `CAST(TIMESTAMP_NTZ AS TIMESTAMP)` fuses
+in the three modes, with two coverage rows over the new column `ntzy`, the decline by name of the
+gap's end on a host of two long lanes, which no expression reaches yet, five tests of the compiler,
+five of `VarkaTimestampZoneSuite` and one of the queries suite. The suites had no run on the laptop.
+Owed: the regeneration with `casts_fused.tsv` and the census among its files; Spark's three cast
+suites under Varka; `VarkaWarmupReachSuite`; the option matrix under `zoneForm=ONE`, which says
+which tests need a skip line; and the measurement, part i's.
 
 ## 12. Seams with the plans written beside this one
 

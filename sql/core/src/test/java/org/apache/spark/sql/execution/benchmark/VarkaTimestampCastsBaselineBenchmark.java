@@ -65,7 +65,7 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
   static List<Form> forms() {
     return List.of(
         Form.lead("CAST(ts@ AS DATE)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
-        Form.lead("CAST(ntz@ AS TIMESTAMP)", Fusion.NONE, BatchCheck.KERNEL),
+        Form.lead("CAST(ntz@ AS TIMESTAMP)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
         Form.lead("CAST(d@ AS TIMESTAMP)", Fusion.NONE, BatchCheck.KERNEL),
         Form.one("CAST(ts@ AS TIMESTAMP_NTZ)", Fusion.NONE),
         Form.one("CAST(ts@ AS TIME)", Fusion.NONE),

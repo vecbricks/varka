@@ -484,13 +484,18 @@ and goes on as it does for a `TIMESTAMP_NTZ`:
   offset at the first of them and the changes up to the second are handed to the kernel. The kernel's
   class does not hold the zone, so sessions in different zones share it.
 
+The cast of a `TIMESTAMP_NTZ` column to `TIMESTAMP` fuses too (VARKA-690). It goes the other way: a
+kernel takes the offset away from the local time, and the range of a batch is of local times. A
+time that the clocks repeated is the earlier of its two instants, and one that they skipped moves
+later by the length of the gap, as Spark has it.
+
 Each executor reads the time zone rules of its own JVM, as the row engine does there.
 
 What goes to the row engine:
 
 * A batch that spans more changes of offset than the kernel follows, two by default, which is any
   year of a zone with daylight saving time. So does a batch with an instant within 18 hours of the
-  ends of the range of a long. Both are counted under `batch-args`, and the second under
+  ends of the range of a long, or a local time within 36. Both are counted under `batch-args`, and the second under
   `value-range` where the offset is fixed.
 * The calendar fields, `year(ts)` to `weekofyear(ts)`, for now: they read the date, whose range the
   compiler does not know yet. `dayofweek` and `weekday` need no range and fuse.

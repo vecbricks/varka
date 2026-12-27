@@ -17,7 +17,7 @@
 
 package org.apache.spark.sql.execution
 
-import java.time.Instant
+import java.time.{Instant, LocalDateTime, ZoneOffset}
 
 import scala.jdk.CollectionConverters._
 
@@ -25,10 +25,10 @@ import org.apache.spark.sql.{QueryTest, Row}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaMatrix, VarkaTestWatchdog}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
 import org.apache.spark.sql.internal.SQLConf
-import org.apache.spark.sql.types.{IntegerType, StructField, StructType, TimestampType}
+import org.apache.spark.sql.types.{IntegerType, StructField, StructType, TimestampNTZType, TimestampType}
 
 /**
- * The fields of a `TIMESTAMP` in the session time zone (VARKA-657) through a query, for what only
+ * The conversions by the session time zone (VARKA-657, VARKA-690) through a query, for what only
  * a session has: the cache, the plan and its metrics, `EXPLAIN`, and the session's own zone
  * reaching the task. That each field is right is `VarkaTimestampZoneSuite`'s, which has no session.
  */
@@ -61,14 +61,15 @@ class VarkaTimestampZoneQuerySuite
   override protected def beforeAll(): Unit = {
     super.beforeAll()
     val schema = StructType(Seq(StructField("i", IntegerType), StructField("ts", TimestampType),
-      StructField("ts2", TimestampType)))
+      StructField("ts2", TimestampType), StructField("ntz", TimestampNTZType)))
     batchesBefore = Seq(spark, varkaSpark).map(_.conf.getOption(batchKey))
     for (session <- Seq(spark, varkaSpark)) {
       session.conf.set(batchKey, batchRows.toString)
       for ((name, instants) <- Seq("varka_zone_batches" -> batches, "varka_zone_week" -> week)) {
         val rows = instants.zipWithIndex.map { case (text, i) =>
           val instant = Option(text).map(Instant.parse).orNull
-          Row(i, instant, instant)
+          val local = Option(instant).map(LocalDateTime.ofInstant(_, ZoneOffset.UTC)).orNull
+          Row(i, instant, instant, local)
         }
         session.createDataFrame(session.sparkContext.parallelize(rows, 1), schema)
           .createOrReplaceTempView(name)
@@ -131,6 +132,20 @@ class VarkaTimestampZoneQuerySuite
         val declined = VarkaFallbackReasons.counts(node).asScala.filter(_._2.longValue > 0)
         assert(declined.map { case (reason, n) => reason -> n.longValue } ===
           Map("batch-args" -> 1L))
+      }
+    }
+  }
+
+  test("a cached TIMESTAMP_NTZ is cast to TIMESTAMP on the kernel, and the batch that touches " +
+      "three gaps and overlaps goes to the row engine alone") {
+    withTwoSteps {
+      withBothConf(zoneKey, losAngeles) {
+        val query = "SELECT i, CAST(ntz AS TIMESTAMP) AS c FROM varka_zone_batches"
+        val actual = varkaSpark.sql(query)
+        checkAnswer(actual, expectedSql(query, actual))
+        val node = find(actual.queryExecution.executedPlan)(isVarkaNode).get
+        assert(node.metrics("numVarkaBatches").value === 2)
+        assert(node.metrics("numFallbackBatchesDeclined").value === 1)
       }
     }
   }
