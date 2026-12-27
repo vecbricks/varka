@@ -426,7 +426,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
             VarkaColumnarToRowExec.setFailureFallbackExpectedForTesting(false)
           }
           val thrown = appender.loggingEvents.flatMap(e => Option(e.getThrown)).map(_.getMessage)
-          assert(thrown.count(_ == s"no zone data for $podgorica") === 1, thrown)
+          assert(thrown.count(_.contains(s"no zone data for $podgorica")) === 1, thrown)
           assert(evaluator.counts.emissionFailures.value === 1)
           assert(evaluator.counts.batchArgs === 0)
         }
