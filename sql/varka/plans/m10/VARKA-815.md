@@ -10,6 +10,13 @@ compiled or run for this plan. Short names: `ES` is
 **Section 3.2 to 3.6 is the contract of the milestone.** Rows 816 to 822 plug into it, and their
 plans cite it. A builder who finds that it must change says so to the lead before changing it.
 
+*28 December 2026, changes agreed for rows 818 to 821; where they differ from the text below, they
+hold:* `VarkaKeyField` gets `nullable` (`VARKA-818.md` 3.1); `append` copies a template of the start
+values (818 3.2); `VarkaAggregateUpdate` gets `buffersWritten()` and `buffersCleared()` (818 3.8);
+the buffers get `release()`, which gives their memory back (`VARKA-819.md` 3.4); after refused
+memory the fallback resumes at the refused row (819 3.4); a test hook refuses memory (819 3.5); the oracle pins Spark's adaptive partial aggregation off (818 5); and the
+evaluator's column check admits string vectors for keys (`VARKA-820.md` 3.4).
+
 ## 1. Where this came from
 
 A fused filter hands its rows to Spark's aggregate, and most of the gain is lost there. Over 20

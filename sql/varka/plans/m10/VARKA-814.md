@@ -34,7 +34,7 @@ functions of their own.
 
 **What decides that a cell fuses.** For a scalar the compiler alone answers. For an aggregate the
 physical plan does, since the optimizer rewrites the function (`Optimizer.scala`,
-`DecimalAggregates`) and Spark wraps a floating key (`SparkStrategies.scala:493-500`). So the probe
+`DecimalAggregates`) and Spark wraps a floating key (`SparkStrategies.scala:646-652`). So the probe
 plans a real query and looks for a Varka node, in `sql/core`, as no catalyst test could.
 
 **The model to follow.** `VarkaCastMatrixSuite` asks the compiler for every pair of types and writes
