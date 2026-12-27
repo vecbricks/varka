@@ -492,6 +492,20 @@ the sections it fuses, and the timed run is a results pull request of its own.
 
 ### 5.1 Part A: the family, the compiler class, the fold
 
+**Refreshed on 27 December 2026**, over rows 682, 678 and 656, stacked and not merged yet. Branch
+`varka-657a-zone-family`. What changed in the steps:
+
+- Steps 2 and 3, and the sixth test, are done: row 682's part d built the zone table, its marks and
+  its rollback, and `VarkaZoneListSuite` holds them.
+- Row 656 has `VarkaZonedDeclines`, which names the row of each expression over a `TIMESTAMP` that
+  does not fuse. The arms of step 4 take their texts from it, so there is one copy.
+- The emit tool has the two timestamp types already. `--zone` sets the tool's own conf, since the
+  JVM ends with the report.
+- A column under a range guard is no computed operand: `VarkaBatchArgs.operandColumn` decides, as
+  it does for the emitter and the runner.
+- The coverage table's column is `ts`, so the probe and the seam are `hour(ts)`. They read
+  `coverage.json`, which row 656's part b has yet to regenerate.
+
 **B0, the premises.**
 
 | command | must print |
@@ -595,6 +609,13 @@ answers every case of 4.2, and the three suites of the family pass. **Not here:*
 builds a node; no coverage row; no edit of `SQLConf.scala`, of the runner or of the emitter.
 
 ### 5.2 Part B: `hour`, `minute` and `second`, with the suite
+
+**Refreshed on 27 December 2026.** This is the first part with an arm that builds a zone node, so
+it holds two things that rows 682 and 678 could not test. One test runs a batch's whole fill, the
+pass over the rows included, through the production zone data and asserts that it allocates nothing
+once warm, after a mix of short and long batches with and without nulls. Two tests hold the
+rollback of the zone list, in `classify` and in `Marks.restore`. The seam of step 4 is
+`VarkaEvaluatorBase.zoneData()`. The arms leave `VarkaZonedDeclines` as they start to build.
 
 **B0, the premises.**
 
@@ -1047,3 +1068,15 @@ fixture; add a coverage row for an entry this row does not name; print the envir
 ## 11. Outcome
 
 *To be written when the row closes.*
+
+Part A built on `varka-657a-zone-family` on 27 December 2026: the family `ZONE` and its switch,
+`VarkaZoneCompiler` with `toLocal`, the emit tool's `--zone`, and the time zone of the test
+resolver. The four claims decline as before. The suites had no run on the laptop. Owed: the
+generated table of switches in `docs/sql-varka.md`, and `coverage.json` with row 656's column.
+
+Part B built on `varka-657b-zoned-fields` on 27 December 2026: `hour`, `minute` and `second` fuse,
+the evaluator reads its zones from `VarkaChronoZone.PROVIDER`, and `VarkaTimestampZoneSuite` holds
+each kernel to Spark's expression over twelve windows of eight zones. `VarkaZoneFillAllocationSuite`
+holds the allocation of a batch's whole fill, and two tests of `VarkaZoneCompilerSuite` the rollback
+of the zone list. The suites had no run on the laptop. Owed: `zone_fold.smt2`, rendered from
+`VarkaProofFiles.zoneFold`, and the switch table.
