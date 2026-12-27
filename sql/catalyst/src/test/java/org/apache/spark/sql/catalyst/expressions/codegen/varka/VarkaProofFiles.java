@@ -21,6 +21,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -93,6 +94,7 @@ final class VarkaProofFiles {
     files.put("range_analysis.smt2", rangeAnalysis());
     files.put("range_calendar.smt2", rangeCalendar());
     files.put("time_bounds.smt2", timeBounds());
+    files.put("zone_fold.smt2", zoneFold());
     files.put("bitmap.smt2", bitmap());
     files.put("narrow_wrap.smt2", narrowWrap());
     files.put("narrow_overflow.smt2", narrowOverflow());
@@ -2211,6 +2213,35 @@ final class VarkaProofFiles {
   private static long quotientBound(long day, long d) {
     var dividend = new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.LONG);
     return new VarkaDivisionNodes.ConstDivide(dividend, d, day).quotientBound();
+  }
+
+  /**
+   * {@code zone_fold.smt2}: the sum {@code VarkaZoneCompiler.plusOffset} emits for a time zone of
+   * one offset cannot leave a long under its guard, whose bounds are the greatest offset's.
+   */
+  static String zoneFold() {
+    long most = ZoneOffset.MAX.getTotalSeconds() * DateTimeConstants.MICROS_PER_SECOND;
+    long lo = Long.MIN_VALUE + VarkaBatchArgs.MAX_OFFSET_MICROS;
+    long hi = Long.MAX_VALUE - VarkaBatchArgs.MAX_OFFSET_MICROS;
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; The local time of an instant x in a zone of one offset o (VARKA-657), both in
+        ; microseconds: VarkaZoneCompiler.plusOffset emits x + o in wrapping long arithmetic under
+        ; a guard on x alone, the same for every offset. An offset is at most 18 hours either way
+        ; (ZoneOffset.MAX). Beside each claim its neighbour, one microsecond outside the guard.
+        """);
+    out.append(RENDERED);
+    String offset = "(declare-const o Int)\n(assert (and (<= " + lit(-most) + " o) (<= o " + most
+        + ")))";
+    String instant = "(declare-const x Int)";
+    String wraps = "(assert (not (= (jlong.add x o) (+ x o))))";
+    check(out, "x + o does not wrap for a guarded x and any offset", "unsat", List.of(offset,
+        instant, "(assert (and (<= " + lit(lo) + " x) (<= x " + lit(hi) + ")))", wraps));
+    check(out, "x + o wraps for some offset one microsecond over the guard", "sat",
+        List.of(offset, instant, "(assert (= x " + lit(hi + 1) + "))", wraps));
+    check(out, "x + o wraps for some offset one microsecond under the guard", "sat",
+        List.of(offset, instant, "(assert (= x " + lit(lo - 1) + "))", wraps));
+    return out.toString();
   }
 
   /**

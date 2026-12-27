@@ -50,6 +50,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaInputBound;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAllocationSampler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitDeclined;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
@@ -294,12 +295,12 @@ public abstract class VarkaEvaluatorBase {
   }
 
   /**
-   * Where a kernel's time zones are looked up. The default serves none, and a kernel that names a
-   * zone then fails as one that cannot be emitted does: its batches take the row path. Asked while
-   * the runner is built, never per batch.
+   * Where a kernel's time zones are looked up: the rules of this JVM, as the compile that named
+   * them read. A kernel whose zone is not served fails as one that cannot be emitted does: its
+   * batches take the row path. Asked while the runner is built, never per batch.
    */
   protected VarkaZoneData.Provider zoneData() {
-    return VarkaZoneData.Provider.NONE;
+    return VarkaChronoZone.PROVIDER;
   }
 
   /** The options this evaluator emits with, which its compiler call must use too. */

@@ -375,14 +375,11 @@ final class VarkaTimeCompiler {
       // the TIME lowerings over the microsecond of the day. The analyzer fills in the session
       // zone these expressions carry, and an NTZ value does not read it.
       case Hour h when VarkaTypes.isNtz(h.child().dataType()) ->
-          () -> ntzMicros(h.child(), inputs, literals, sink)
-              .map(v -> hourOf(v, MICROS_PER_SECOND, ONE_DAY_MICROS));
+          () -> longOperand(h.child(), inputs, literals, sink).map(t -> hourOfLocal(t, sink));
       case Minute m when VarkaTypes.isNtz(m.child().dataType()) ->
-          () -> ntzMicros(m.child(), inputs, literals, sink)
-              .map(v -> minuteOf(v, MICROS_PER_SECOND, ONE_DAY_MICROS, sink));
+          () -> longOperand(m.child(), inputs, literals, sink).map(t -> minuteOfLocal(t, sink));
       case Second s when VarkaTypes.isNtz(s.child().dataType()) ->
-          () -> ntzMicros(s.child(), inputs, literals, sink)
-              .map(v -> secondOf(v, MICROS_PER_SECOND, ONE_DAY_MICROS, sink));
+          () -> longOperand(s.child(), inputs, literals, sink).map(t -> secondOfLocal(t, sink));
       case Cast c when c.dataType() instanceof TimeType to
           && VarkaTypes.isNtz(c.child().dataType()) ->
           () -> ntzToTime(c, to, inputs, literals, sink);
@@ -419,6 +416,26 @@ final class VarkaTimeCompiler {
   private static VarkaVectorIR secondOf(
       VarkaVectorIR ofDay, long perSecond, long day, DeclineSink sink) {
     return new NarrowLane(remainderOfSixty(new ConstDivide(ofDay, perSecond, day), sink));
+  }
+
+  /**
+   * The hour of {@code local}, a local time in microseconds: a {@code TIMESTAMP_NTZ}'s count, or a
+   * {@code TIMESTAMP} in the session time zone ({@link VarkaZoneCompiler#toLocal}).
+   */
+  static VarkaVectorIR hourOfLocal(VarkaVectorIR local, DeclineSink sink) {
+    return hourOf(VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS);
+  }
+
+  /** The minute of the hour of {@code local}, as {@link #hourOfLocal}. */
+  static VarkaVectorIR minuteOfLocal(VarkaVectorIR local, DeclineSink sink) {
+    return minuteOf(
+        VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS, sink);
+  }
+
+  /** The second of the minute of {@code local}, as {@link #hourOfLocal}. */
+  static VarkaVectorIR secondOfLocal(VarkaVectorIR local, DeclineSink sink) {
+    return secondOf(
+        VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS, sink);
   }
 
   /**

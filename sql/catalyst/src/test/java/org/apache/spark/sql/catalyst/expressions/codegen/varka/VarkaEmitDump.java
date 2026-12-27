@@ -574,7 +574,13 @@ public final class VarkaEmitDump {
     int numInputs = fused.inputOrdinals().size();
     int outputs = fused.outputs().size();
     int[] literals = fused.literals().stream().mapToInt(Integer::intValue).toArray();
-    long[] longArgs = fused.longLiterals().stream().mapToLong(Long::longValue).toArray();
+    // A time zone node reads batch arguments too: here no offset and no change of one, which run
+    // the instructions that any offsets do.
+    var programs = VarkaBatchArgs.layout(fused.outputs(), fused.numLiterals(), options);
+    long[] longArgs = VarkaBatchArgs.argsLength(
+        fused.longLiterals().stream().mapToLong(Long::longValue).toArray(), fused.numLiterals(),
+        programs);
+    programs.forEach(program -> VarkaBatchArgs.neutral(program, longArgs));
     // The long entry and table at every 64-bit lane, DOUBLE's bits included.
     boolean isLong = fused.lane(options).bits() == Long.SIZE;
     VarkaFusedKernel kernel;
