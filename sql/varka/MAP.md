@@ -89,7 +89,8 @@ Outside that script (each file's first lines name its own command):
 Files directly in `sql/varka/`: `AGENTS.md` (the rules; `CLAUDE.md` is a symlink to it),
 `ADDING_AN_EXPRESSION.md`, `ADDING_A_TYPE.md` (the two recipes), `WALKTHROUGH.md` (one
 expression end to end), `VISION.md` (the principles; its scope sections are historical),
-`HARDWARE.md` (the machines the numbers come from), `ISSUES.md` and `Varka_MVP.md` (closed,
+`HARDWARE.md` (the machines the numbers come from), `UPSTREAM.md` (the
+behaviours of Spark and the JDK Varka depends on), `ISSUES.md` and `Varka_MVP.md` (closed,
 historical), and the generated records listed above.
 
 ### Plans
@@ -137,8 +138,9 @@ At planning, on the driver:
    `FAMILIES` list in order and runs the one that claims the node.
 4. `CG/Varka*Compiler` (the families, section 3): each one's `arm` is a `switch` over Catalyst
    expression classes that returns IR nodes or declines through the `DeclineSink` (section 4).
-5. `CG/varka/VarkaVectorIR`: the result, a tree of records (declared in it or in a family's
-   `Varka<Family>Nodes`); `VarkaKernelPlan` decides its lanes or refuses it, `VarkaSizeAdmission` asks the emitter whether it fits in bytes.
+5. `CG/varka/VarkaVectorIR`: the result, a tree of records (each declared in its family's
+   `Varka<Family>Nodes`); `VarkaKernelPlan` decides its lanes or refuses it,
+   `VarkaSizeAdmission` asks the emitter whether it fits in bytes.
 6. `CG/PartialVarkaProjection`, `CompiledVarkaProjection`, `CompiledVarkaPredicate`: the compiled
    plan the node keeps: IR roots, input ordinals, literal values, and the declines.
 7. `EX/VarkaProjectExec.scala`, `VarkaFilterExec.scala`, `VarkaFilterCountExec.scala`,
@@ -197,9 +199,11 @@ change how outputs are grouped into methods, the `run` dispatch or the class fil
 
 ### The rest of the emitter side (`CG/varka/`)
 
-- `VarkaVectorIR` 4,946: the IR, a sealed interface of records, one per node; `LaneType`.
-- `Varka<Family>Nodes`: a family's node records, which `dev/varka_move_nodes.py` moves out of the
-  IR (VARKA-807; none has moved yet). `VarkaNodeChecks` holds the lane checks they share.
+- `VarkaVectorIR` 1,797: the IR, a sealed interface whose records, one per node, are permitted
+  from the families' files; what every node shares, `LaneType` among it.
+- `Varka<Family>Nodes`: a family's node records, twelve files (Leaf, Choice, Conversion, Decimal,
+  Division, Int, Hash, Math, Rounding, Date, Chrono, Cond). `VarkaNodeChecks` holds the lane
+  checks they share.
 - `Analysis` 2,008: known before emitting: validation, node order, validity words, guards.
 - `VarkaChronoLowering` 1,918: the bytecode of every calendar node.
 - `Slots` 1,874: the local-variable layout of one emitted method and the planner that assigns it.

@@ -57,8 +57,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.CallHook;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.LongBatch;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.SparkAnswers;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes.IntegralRange;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.internal.SQLConf$;
@@ -440,6 +440,12 @@ public abstract class VarkaTypeConformance {
   }
 
   @Test
+  @DisplayName("the cast to TIMESTAMP, in LEGACY, ANSI and TRY")
+  void castToTimestamp() {
+    castTo("ltz");
+  }
+
+  @Test
   @DisplayName("the cast to TIMESTAMP_NTZ, in LEGACY, ANSI and TRY")
   void castToTimestampNtz() {
     castTo("ntz");
@@ -465,8 +471,8 @@ public abstract class VarkaTypeConformance {
 
   /** The census types the cast tests above are named for, one test each. */
   private static final List<String> CAST_TESTS = List.of(
-      "bigint", "bool", "byte", "date", "dec", "double", "dt", "float", "int", "ntz", "short",
-      "time", "ym");
+      "bigint", "bool", "byte", "date", "dec", "double", "dt", "float", "int", "ltz", "ntz",
+      "short", "time", "ym");
 
   /**
    * The forms of the type's casts to the census type {@code to}, in every mode Spark's analyzer
@@ -865,7 +871,7 @@ public abstract class VarkaTypeConformance {
    * ({@code InterleaveDecimal}, VARKA-359), an output the slot lane's harness does not read.
    */
   private static boolean storesPair(Compiled c) {
-    return c.roots().stream().anyMatch(r -> r instanceof VarkaVectorIR.InterleaveDecimal);
+    return c.roots().stream().anyMatch(r -> r instanceof VarkaDecimalNodes.InterleaveDecimal);
   }
 
   /** Why the compiler declines a value form, as it reports it, for a message; empty otherwise. */

@@ -7,6 +7,7 @@ bool	bigint	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaus
 bool	float	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaustion	LEGACY,ANSI,TRY	343	all
 bool	double	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaustion	LEGACY,ANSI,TRY	343	all
 bool	dec	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaustion	LEGACY,ANSI,TRY	350,364	2 of 5
+bool	ltz	yes	no	no	select	1 microsecond or 0	exhaustion		669	
 byte	bool	yes	yes	yes	test	x != 0 (a NaN is true)	exhaustion	LEGACY,ANSI,TRY	332	all
 byte	byte	yes	yes	yes	identity		exhaustion		332	
 byte	short	yes	yes	yes	widening	sign extension, exact	exhaustion	LEGACY,ANSI,TRY	332	all
@@ -17,6 +18,7 @@ byte	double	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
 byte	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	exhaustion	LEGACY,ANSI,TRY	350,364	all
 byte	ym	yes	yes	yes	scale up	times the unit, exact: no value of the source overflows	exhaustion	LEGACY,ANSI,TRY	103,332	all
 byte	dt	yes	yes	yes	scale up	times the unit, exact: no value of the source overflows	exhaustion	LEGACY,ANSI,TRY	103,332	all
+byte	ltz	yes	yes	yes	scale up	seconds times a million by TimeUnit.SECONDS.toMicros, which saturates at a long's ends: no error in any mode	exhaustion		669	
 short	bool	yes	yes	yes	test	x != 0 (a NaN is true)	exhaustion	LEGACY,ANSI,TRY	332	all
 short	byte	yes	yes	yes	narrowing	LEGACY wraps; ANSI raises CAST_OVERFLOW; TRY nulls	exhaustion	LEGACY,ANSI,TRY	332	all
 short	short	yes	yes	yes	identity		exhaustion		332	
@@ -27,6 +29,7 @@ short	double	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
 short	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	exhaustion	LEGACY,ANSI,TRY	350,364	all
 short	ym	yes	yes	yes	scale up	times the unit, exact: no value of the source overflows	exhaustion	LEGACY,ANSI,TRY	103,332	all
 short	dt	yes	yes	yes	scale up	times the unit, exact: no value of the source overflows	exhaustion	LEGACY,ANSI,TRY	103,332	all
+short	ltz	yes	yes	yes	scale up	seconds times a million by TimeUnit.SECONDS.toMicros, which saturates at a long's ends: no error in any mode	exhaustion		669	
 int	bool	yes	yes	yes	test	x != 0 (a NaN is true)	exhaustion	LEGACY,ANSI,TRY	332	all
 int	byte	yes	yes	yes	narrowing	LEGACY wraps; ANSI raises CAST_OVERFLOW; TRY nulls	exhaustion	LEGACY,ANSI,TRY	332	all
 int	short	yes	yes	yes	narrowing	LEGACY wraps; ANSI raises CAST_OVERFLOW; TRY nulls	exhaustion	LEGACY,ANSI,TRY	332	all
@@ -37,6 +40,7 @@ int	double	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
 int	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	exhaustion	LEGACY,ANSI,TRY	350,364	all
 int	ym	yes	yes	yes	scale up	times the unit; a YEAR end overflows past 178,956,970 (multiplyExact in int): raises under LEGACY and ANSI, TRY nulls; a MONTH end never	exhaustion	LEGACY,ANSI,TRY	103,332	all
 int	dt	yes	yes	yes	scale up	times the unit; a DAY end overflows past 106,751,991: raises under LEGACY and ANSI, TRY nulls; the other ends never	exhaustion	LEGACY,ANSI,TRY	103,332	all
+int	ltz	yes	yes	yes	scale up	seconds times a million by TimeUnit.SECONDS.toMicros, which saturates at a long's ends: no error in any mode	exhaustion		669	
 bigint	bool	yes	yes	yes	test	x != 0 (a NaN is true)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	332	all
 bigint	byte	yes	yes	yes	narrowing	LEGACY wraps; ANSI raises CAST_OVERFLOW; TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	332,28	all
 bigint	short	yes	yes	yes	narrowing	LEGACY wraps; ANSI raises CAST_OVERFLOW; TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	332,28	all
@@ -47,6 +51,7 @@ bigint	double	yes	yes	yes	rounding	round to nearest even, as the JVM converts; n
 bigint	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	4 of 5
 bigint	ym	yes	yes	yes	scale up	times the unit and narrowed to int (toIntExact); overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	103,332	all
 bigint	dt	yes	yes	yes	scale up	times the unit in a long; overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	103,332	all
+bigint	ltz	yes	yes	yes	scale up	seconds times a million by TimeUnit.SECONDS.toMicros, which saturates at a long's ends: no error in any mode	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		669	
 float	bool	yes	yes	yes	test	x != 0 (a NaN is true)	exhaustion	LEGACY,ANSI,TRY	343	all
 float	byte	yes	yes	yes	truncation	LEGACY saturates to int then wraps; ANSI and TRY range-check, NaN raises or nulls	exhaustion	LEGACY,ANSI,TRY	343	all
 float	short	yes	yes	yes	truncation	LEGACY saturates to int then wraps; ANSI and TRY range-check, NaN raises or nulls	exhaustion	LEGACY,ANSI,TRY	343	all
@@ -55,6 +60,7 @@ float	bigint	yes	yes	yes	truncation	LEGACY saturates, NaN to 0; ANSI and TRY ran
 float	float	yes	yes	yes	identity		exhaustion		343	
 float	double	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
 float	dec	yes	yes	yes	shortest digits	Decimal(double) is the double's shortest decimal: a lanewise guard from the rounding interval and an integer arm in lanes, the exact shortest-digits path for the rest (346)	exhaustion	LEGACY,ANSI,TRY	346,350,364	2 of 5
+float	ltz	yes	yes	yes	truncation	seconds times a million in double, truncated toward zero; LEGACY saturates and nulls a NaN or an infinity; ANSI and TRY range-check the product and reject a NaN or an infinity	exhaustion		669	
 double	bool	yes	yes	yes	test	x != 0 (a NaN is true)	sampled regions and the fuzzer	LEGACY,ANSI,TRY	343	all
 double	byte	yes	yes	yes	truncation	LEGACY saturates to int then wraps; ANSI and TRY range-check, NaN raises or nulls	sampled regions and the fuzzer	LEGACY,ANSI,TRY	343	all
 double	short	yes	yes	yes	truncation	LEGACY saturates to int then wraps; ANSI and TRY range-check, NaN raises or nulls	sampled regions and the fuzzer	LEGACY,ANSI,TRY	343	all
@@ -63,6 +69,7 @@ double	bigint	yes	yes	yes	truncation	LEGACY saturates, NaN to 0; ANSI and TRY ra
 double	float	yes	yes	yes	rounding	round to nearest even; overflow to infinity, no error	sampled regions and the fuzzer	LEGACY,ANSI,TRY	343	all
 double	double	yes	yes	yes	identity		sampled regions and the fuzzer		343	
 double	dec	yes	yes	yes	shortest digits	Decimal(double) is the double's shortest decimal: a lanewise guard from the rounding interval and an integer arm in lanes, the exact shortest-digits path for the rest (346)	sampled regions and the fuzzer	LEGACY,ANSI,TRY	346,350,364	2 of 5
+double	ltz	yes	yes	yes	truncation	seconds times a million in double, truncated toward zero; LEGACY saturates and nulls a NaN or an infinity; ANSI and TRY range-check the product and reject a NaN or an infinity	sampled regions and the fuzzer		669	
 dec	bool	yes	yes	yes	test	x != 0 (a NaN is true)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	2 of 5
 dec	byte	yes	yes	yes	truncation	toward zero; LEGACY exact, keeping the low bits; ANSI and TRY range-check the truncated value exactly at every precision (Decimal.roundToNumeric, over a long-backed and a BigDecimal-backed value alike)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	2 of 5
 dec	short	yes	yes	yes	truncation	toward zero; LEGACY exact, keeping the low bits; ANSI and TRY range-check the truncated value exactly at every precision (Decimal.roundToNumeric, over a long-backed and a BigDecimal-backed value alike)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	2 of 5
@@ -73,6 +80,7 @@ dec	double	yes	yes	yes	rounding	BigDecimal.doubleValue: at scale 0 one conversio
 dec	dec	yes	yes	yes	rescale	scale up multiplies by 10^k; scale down rounds HALF_UP; overflow	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	11 of 20
 dec	ym	yes	yes	yes	rescale	to the unit, HALF_UP; overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		103	
 dec	dt	yes	yes	yes	rescale	to the unit, HALF_UP; overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		103	
+dec	ltz	yes	yes	yes	scale up	seconds times a million, then BigDecimal.longValue: what is below a microsecond is dropped and a product past a long keeps its low 64 bits, in every mode	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		669	
 date	bool	yes	no	no	always null	LEGACY returns null for every date	exhaustion		unclaimed	
 date	byte	yes	no	no	always null	LEGACY returns null for every date	exhaustion		unclaimed	
 date	short	yes	no	no	always null	LEGACY returns null for every date	exhaustion		unclaimed	
@@ -83,9 +91,11 @@ date	double	yes	no	no	always null	LEGACY returns null for every date	exhaustion	
 date	dec	yes	no	no	always null	LEGACY returns null for every date	exhaustion		350,364	
 date	date	yes	yes	yes	identity		exhaustion		332	
 date	ntz	yes	yes	yes	scale up	days times micros per day; past 106,751,991 days multiplyExact raises under LEGACY and ANSI, TRY nulls	exhaustion	LEGACY,ANSI,TRY	338	all
+date	ltz	yes	yes	yes	local to instant	midnight of the day in the session zone; a midnight inside a gap takes the gap's end (daysToMicros)	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer		690,669	
 ntz	date	yes	yes	yes	floor division	floorDiv by micros per day, exact	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	338	all
 ntz	ntz	yes	yes	yes	identity		SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		338	
 ntz	time	yes	yes	yes	floor modulo	floorMod by micros per day, to nanos, truncated to the precision	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	340	all
+ntz	ltz	yes	yes	yes	local to instant	the local time in the session zone: the earlier offset in an overlap, a time in a gap moved later by the gap's length (convertTz)	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer		690,669	
 time	byte	yes	yes	yes	floor division	floorDiv by nanos per second; narrower targets range-check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		unclaimed	
 time	short	yes	yes	yes	floor division	floorDiv by nanos per second; narrower targets range-check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		unclaimed	
 time	int	yes	yes	yes	floor division	floorDiv by nanos per second; narrower targets range-check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		unclaimed	
@@ -93,6 +103,7 @@ time	bigint	yes	yes	yes	floor division	floorDiv by nanos per second; narrower ta
 time	dec	yes	yes	yes	rescale	nanos as DECIMAL(14, 9), HALF_UP to the target scale	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		350,364	
 time	ntz	yes	yes	yes	session date	the date comes from CURRENT_DATE, a literal after ComputeCurrentTime	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	340	all
 time	time	yes	yes	yes	relabel or truncation	wider precision keeps the nanos; narrower floors	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	unclaimed	3 of 6
+time	ltz	yes	yes	yes	session date	the date comes from CURRENT_DATE in the session zone, a literal after ComputeCurrentTime; then local to instant	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer		669	
 ym	byte	yes	yes	yes	unit division	truncating division by the end field's unit; narrower targets check	exhaustion	LEGACY,ANSI,TRY	103,332	all
 ym	short	yes	yes	yes	unit division	truncating division by the end field's unit; narrower targets check	exhaustion	LEGACY,ANSI,TRY	103,332	all
 ym	int	yes	yes	yes	unit division	truncating division by the end field's unit; narrower targets check	exhaustion	LEGACY,ANSI,TRY	103,332	all
@@ -105,3 +116,15 @@ dt	int	yes	yes	yes	unit division	truncating division by the end field's unit; na
 dt	bigint	yes	yes	yes	unit division	truncating division by the end field's unit; narrower targets check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	103,332	all
 dt	dec	yes	yes	yes	unit division	to the end field's unit; a SECOND end keeps six decimals	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		103	
 dt	dt	yes	yes	yes	relabel or unit narrowing	SECOND end field keeps the micros; coarser divides	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	103	36 of 90
+ltz	bool	yes	no	no	test	t != 0	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		669	
+ltz	byte	yes	yes	yes	floor division	floorDiv of the microseconds by a million, then a range check: LEGACY and TRY null, ANSI raises CAST_OVERFLOW	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		669	
+ltz	short	yes	yes	yes	floor division	floorDiv of the microseconds by a million, then a range check: LEGACY and TRY null, ANSI raises CAST_OVERFLOW	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		669	
+ltz	int	yes	yes	yes	floor division	floorDiv of the microseconds by a million, then a range check: LEGACY and TRY null, ANSI raises CAST_OVERFLOW	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		669	
+ltz	bigint	yes	yes	yes	floor division	floorDiv of the microseconds by a million, exact	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		669	
+ltz	float	yes	yes	yes	rounding	the microseconds divided by a million in double; FLOAT narrows that quotient	sampled regions and the fuzzer		669	
+ltz	double	yes	yes	yes	rounding	the microseconds divided by a million in double; FLOAT narrows that quotient	sampled regions and the fuzzer		669	
+ltz	dec	yes	yes	yes	rescale	the microseconds as DECIMAL(19, 6), HALF_UP to the target scale; overflow: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		669	
+ltz	date	yes	yes	yes	instant to local	the local date in the session zone: the instant plus the zone's offset, floor-divided by a day (microsToDays)	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer		657,669	
+ltz	ntz	yes	yes	yes	instant to local	the instant plus the session zone's offset (convertTz)	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer		669	
+ltz	time	yes	yes	yes	instant to local	the local time of day in the session zone, truncated to the precision	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer		669	
+ltz	ltz	yes	yes	yes	identity		SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		669	

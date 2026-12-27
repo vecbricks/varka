@@ -6,9 +6,9 @@ section 1 are fixed; this plan works inside them. No row of this milestone start
 milestone 9 closes.*
 
 This is a task plan, not a scope catalogue. The catalogue, `m10/SCOPE.md`, still sits in this
-folder. It moves on to the next milestone, by `dev/varka_catalogue_move.sh`, in this plan's own pull
-request, once milestone 9's part 807b has merged. Every citation of it here is by its path and an
-item number, so the script rewrites them all; this paragraph is then corrected by hand.
+folder. It moves on to the next milestone, by `dev/varka_catalogue_move.sh`, in a pull request of
+its own when milestone 9 closes: about 400 files cite it, and moving it earlier would conflict with
+every open branch. Milestone 9's plan and its catalogue were two pull requests too (#1712, #1747).
 
 Spark and Varka were read for this plan at master `e2cd593b3da`. Line numbers are of that commit.
 
@@ -42,6 +42,7 @@ took 606 ms in Spark, 736 ms with the filter alone fused, and 60 ms once the cou
    measurement of what an e-graph would find in the corpus (item 85, step 1).
 9. **Nothing starts before milestone 9 closes**, rows 813 and 814 included. Row 815 is built by a
    cheaper model, from a plan that a strong model writes.
+   *27 December 2026:* reading and small experiments beside milestone 9 were allowed; no row starts.
 
 ### 1.1 Goals
 

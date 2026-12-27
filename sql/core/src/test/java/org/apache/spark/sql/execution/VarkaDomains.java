@@ -267,9 +267,9 @@ public final class VarkaDomains {
           quantity[1]));
     }
     // Each guard on one operand alone beside a null in the other: the guard declines the batch
-    // though the row's value is null, wherever the batch holds a valid value in that column. A
-    // batch null on every row there, as each is at one row a batch, takes the all-null shortcut,
-    // which answers before any guard runs.
+    // though the row's value is null. A batch null on every row in the other column, as each is
+    // at one row a batch, takes the all-null shortcut only for a guard the kernel declines on
+    // and Spark would not raise on; a check Spark raises on holds the shortcut back.
     rows.add(row("d", "NULL", "dt", "INTERVAL '-106751991 04:00:54.775808' DAY TO SECOND"));
     rows.add(row("d2", "NULL", "d", day(lastNtzDay + 1)));
     var months = new ArrayList<>(around(minMonths, maxMonths));

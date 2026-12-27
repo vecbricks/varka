@@ -11,7 +11,8 @@ the `ruff` on PATH is missing or not at the pin), and the rules of `dev/varka_li
 header on a new source file, a third-party import its module never had (Maven may
 lack what sbt resolves transitively), a new file no CI module claims, the skip
 list's integrity, `task N` for `VARKA-N`, repeated benchmark case ids, a Varka conf
-without a binding policy, two shell traps and Guava in Varka code. The hook also
+without a binding policy, two shell traps, Guava in Varka code and a name in `UPSTREAM.md` that
+nothing carries any more. The hook also
 installs a commit-msg check of the attribution line and a pre-push check that
 refuses a branch pushed to vecbricks/varka and re-checks what is pushed; check a
 pull request's title and body with `dev/varka_msg_check.py pr --title ... --body-file

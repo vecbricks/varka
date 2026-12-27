@@ -18,8 +18,8 @@
 cast's cell is drawn in the colour of how it is held to Spark (every input tried, proved by an SMT
 solver, sampled and fuzzed); a circle marks a cast that fuses today, a small one a cast that fuses
 in some of its forms only; an illegal pair is a dot. The cells are read from
-sql/varka/plans/m8/casts.tsv, and the totals are asserted against `dev/varka_census.py --summary`,
-so a misread fails."""
+sql/varka/plans/m8/casts.tsv, and the totals are asserted against
+`dev/varka_census.py --milestone 8 --summary`, so a misread fails."""
 
 import csv
 import os
@@ -33,7 +33,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 
 summary = subprocess.run(
-    ["python3", "dev/varka_census.py", "--summary"],
+    ["python3", "dev/varka_census.py", "--milestone", "8", "--summary"],
     cwd=ROOT,
     capture_output=True,
     text=True,

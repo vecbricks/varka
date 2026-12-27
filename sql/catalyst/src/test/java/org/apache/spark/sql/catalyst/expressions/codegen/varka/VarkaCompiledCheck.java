@@ -823,9 +823,7 @@ public final class VarkaCompiledCheck {
             answer = inside;
             decline = inside + dir;
           }
-          row[col] = decline;
-          return Optional.of(new Edges(guards, template, col, answer, decline,
-              verdict(guards, row)));
+          return Optional.of(new Edges(guards, template, col, answer, decline));
         }
       }
       return Optional.empty();
@@ -840,8 +838,8 @@ public final class VarkaCompiledCheck {
     private Optional<Edges> zeroDivisorEdge(VarkaGuardSpecs.Guards guards, long[] template) {
       for (var g : guards.guards()) {
         if (g.reason() == Analysis.Refusal.DIVIDE_BY_ZERO
-            && g.node() instanceof VarkaVectorIR.IntArith n
-            && n.right() instanceof VarkaVectorIR.ColumnRef divisor) {
+            && g.node() instanceof VarkaIntNodes.IntArith n
+            && n.right() instanceof VarkaLeafNodes.ColumnRef divisor) {
           int col = divisor.ordinal();
           long negativeZero = divisor.lane() == LaneType.DOUBLE ? Long.MIN_VALUE
               : Integer.MIN_VALUE;
@@ -849,8 +847,7 @@ public final class VarkaCompiledCheck {
           row[col] = negativeZero;
           var declined = verdict(guards, row);
           if (!declined.answers()) {
-            return Optional.of(new Edges(guards, template, col, template[col], negativeZero,
-                declined));
+            return Optional.of(new Edges(guards, template, col, template[col], negativeZero));
           }
         }
       }
@@ -876,21 +873,68 @@ public final class VarkaCompiledCheck {
 
     /** What quiet-guard compares after its warm-up: the answer side, then the decline side. */
     private record Edges(VarkaGuardSpecs.Guards guards, long[] template, int column, long answer,
-        long decline, VarkaGuardSpecs.Verdict declineVerdict) {
+        long decline) {
 
       void run(Check k) {
         String at = "column " + column + " at ";
         k.compareBoth(at + answer + ", inside its guard", k.edgeBatch(template, column, answer));
         String what = at + decline + ", past its guard";
-        for (int status : k.compareBoth(what, k.edgeBatch(template, column, decline), true)) {
-          boolean exact = k.c.options().exactRefusalStatus();
-          if (declineVerdict.must() != 0 && status == 0
-              || exact && !declineVerdict.admits(status)) {
-            throw new IllegalStateException(k.c.label() + " history=" + k.h.label + " batch="
-                + what + ": status " + status + " where the guards' verdict is "
-                + declineVerdict);
+        Cols past = k.edgeBatch(template, column, decline);
+        hold(k, what, past);
+        // The same edge beside each other column in turn null on every row, where the masked
+        // driver's all-null shortcut may answer: a NULL output does not excuse a check Spark
+        // raises on.
+        for (int other = 0; other < k.numInputs; other++) {
+          if (other != column) {
+            boolean[][] z = noNulls(k.numInputs, past.length());
+            Arrays.fill(z[other], true);
+            hold(k, what + " beside column " + other + " all null", past.withNulls(z, false));
           }
         }
+      }
+
+      /**
+       * Runs {@code batch} through both bodies and holds each status to the verdict on the
+       * batch that body is given: the other body's null flags differ, so a guard that the one
+       * does not reach for a null the other does.
+       */
+      private void hold(Check k, String what, Cols batch) {
+        var bodies = new ArrayList<Cols>(List.of(batch));
+        VarkaKernelChecks.otherBody(k.numInputs, batch.length(), batch.nulls(),
+            batch.forceMasked()).ifPresent(o ->
+                bodies.add(batch.withNulls(o.nulls(), o.forceMasked())));
+        for (int b = 0; b < bodies.size(); b++) {
+          Cols body = bodies.get(b);
+          String of = b == 0 ? what : what + " (the other body)";
+          int status = k.compare(of, body, true);
+          var verdict = VarkaGuardSpecs.verdict(guards, k.c.lits(), rows(body), flags(body),
+              List.of());
+          boolean exact = k.c.options().exactRefusalStatus();
+          if (verdict.must() != 0 && status == 0 || exact && !verdict.admits(status)) {
+            throw new IllegalStateException(k.c.label() + " history=" + k.h.label + " batch="
+                + of + ": status " + status + " where the guards' verdict is " + verdict);
+          }
+        }
+      }
+
+      private static long[][] rows(Cols b) {
+        var rows = new long[b.length()][b.data().length];
+        for (int r = 0; r < b.length(); r++) {
+          for (int col = 0; col < b.data().length; col++) {
+            rows[r][col] = b.data()[col][r];
+          }
+        }
+        return rows;
+      }
+
+      private static boolean[][] flags(Cols b) {
+        var rows = new boolean[b.length()][b.nulls().length];
+        for (int r = 0; r < b.length(); r++) {
+          for (int col = 0; col < b.nulls().length; col++) {
+            rows[r][col] = b.nulls()[col][r];
+          }
+        }
+        return rows;
       }
     }
   }

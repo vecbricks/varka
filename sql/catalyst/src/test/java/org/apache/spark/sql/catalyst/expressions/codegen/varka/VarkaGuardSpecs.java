@@ -28,8 +28,49 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.MakeDate;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.AddDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DateDiff;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DayOfWeek;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DayOfWeekIso;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.GuardedDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.NextDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.SubDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.ThursdayOf;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.WeekDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.HashStep;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathFinish;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.TableLookup;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.CanonicalFloat;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToIntegral;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
  * Which batches a kernel must decline, may decline, or must answer, decided from the inputs and
@@ -57,6 +98,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wid
  * read, and a lane it nulls is a null to {@link VarkaReference} as to the kernel, which a guard
  * above it reads as any other null.
  *
+ * <p>The masked driver's all-null shortcut answers a batch before any guard runs, and the verdict
+ * does not take the emitter's word that it may: it also joins the rows, and a row that fails a
+ * check Spark raises on ({@link #SPARK_ERRORS}) is a decline whatever the shortcut's column sets
+ * say. A NULL output does not excuse such a row, since Spark evaluates {@code a + b} in
+ * {@code (a + b) + c} even where {@code c} is null.
+ *
  * <p>A null is never a reason a batch must decline. One guard reads a null row all the same: an
  * int-lane {@code GuardedRange} over a bare column checks the column's stored values, null rows
  * included ({@code Analysis.guardsStoredValues}, VARKA-379 11), and the reference has no value for
@@ -82,6 +129,17 @@ public final class VarkaGuardSpecs {
 
   private VarkaGuardSpecs() {
   }
+
+  /**
+   * The status bits of the guards that decline for something Spark raises an error on: all but
+   * the decimal slot check, whose slots no well-formed data holds, and the two floating bands,
+   * which only the kernel cannot compute. Stated here rather than read from the emitter, so that
+   * a guard the shortcut wrongly skips is still a decline in the verdict.
+   */
+  static final int SPARK_ERRORS = VarkaFusedKernel.STATUS_DAY_PRODUCER
+      | VarkaFusedKernel.STATUS_MONTH_COUNT | VarkaFusedKernel.STATUS_MAKE_DATE
+      | VarkaFusedKernel.STATUS_INT_OVERFLOW | VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO
+      | VarkaFusedKernel.STATUS_DAY_RANGE | VarkaFusedKernel.STATUS_VALUE_RANGE;
 
   /**
    * The bits a batch must decline with and the further bits it may; both zero for a batch the
@@ -143,8 +201,8 @@ public final class VarkaGuardSpecs {
   /**
    * A kernel's guards, read once: {@code roots} emitted under {@code options}, at the long lane
    * where {@code isLong}, each guarded node's reason and arm chain, and the column sets of the
-   * masked driver's all-null shortcut, one per root (bit {@code c} for input {@code c}), empty
-   * where the driver emits none.
+   * masked driver's all-null shortcut (bit {@code c} for input {@code c}), one per root and then
+   * the emitter's further ones, empty where the driver emits none.
    */
   public record Guards(List<VarkaVectorIR> roots, boolean isLong, List<Guarded> guards,
       List<Long> shortcut) {
@@ -152,7 +210,7 @@ public final class VarkaGuardSpecs {
       roots = List.copyOf(roots);
       guards = List.copyOf(guards);
       shortcut = List.copyOf(shortcut);
-      if (!shortcut.isEmpty() && shortcut.size() != roots.size()) {
+      if (!shortcut.isEmpty() && shortcut.size() < roots.size()) {
         throw new IllegalArgumentException(shortcut.size() + " shortcut column sets for "
             + roots.size() + " roots");
       }
@@ -222,10 +280,11 @@ public final class VarkaGuardSpecs {
    * {@code intLits} is that table, and the values are the reference's over both lanes.
    *
    * <p>The rows are one batch, and the verdict is the batch's: an empty batch is answered by
-   * the driver's empty return, and a batch the masked driver's all-null shortcut answers - every
-   * output reads a column null on every row - is {@link Verdict#SHORTCUT}, its guards never run.
-   * Only then are the rows' verdicts joined. A per-row verdict cannot see the shortcut: a guard
-   * on one operand beside a null in the other condemns a batch where that column also holds a
+   * the driver's empty return. Otherwise the rows' verdicts are joined, and a batch the masked
+   * driver's all-null shortcut answers - every one of its column sets holds a column null on every
+   * row - is {@link Verdict#SHORTCUT}, its guards never run, unless a row fails a check Spark
+   * raises on. A per-row verdict cannot see the shortcut: a guard the kernel cannot compute past,
+   * on one operand beside a null in the other, condemns a batch where that column also holds a
    * valid row, and is never reached where every row of the batch is null there, as at one row a
    * batch. A caller that joins one-row verdicts itself must pass rows with no nulls.
    */
@@ -258,14 +317,14 @@ public final class VarkaGuardSpecs {
         }
       }
     }
-    if (allNullShortcut(g, isNull)) {
-      return Verdict.SHORTCUT;
-    }
     var v = Verdict.ANSWER;
     for (int r = 0; r < values.length; r++) {
       v = v.or(rowVerdict(g,
           Values.of(values[r], highs == null ? null : highs[r], isNull[r], lits, intLits,
               g.isLong()), shifts));
+    }
+    if ((v.must() & SPARK_ERRORS) == 0 && allNullShortcut(g, isNull)) {
+      return Verdict.SHORTCUT;
     }
     return v;
   }
@@ -287,8 +346,8 @@ public final class VarkaGuardSpecs {
 
   /**
    * Whether the masked driver's all-null shortcut answers a batch whose nulls are
-   * {@code isNull[r][c]}: the kernel emits it ({@code g.shortcut()} is not empty), and each
-   * output reads at least one column null on every row of the batch.
+   * {@code isNull[r][c]}: the kernel emits it ({@code g.shortcut()} is not empty), and each of
+   * its column sets holds a column null on every row of the batch.
    */
   private static boolean allNullShortcut(Guards g, boolean[][] isNull) {
     if (g.shortcut().isEmpty()) {
@@ -785,18 +844,18 @@ public final class VarkaGuardSpecs {
       }
       // No guard is placed on any other node; reaching one means the emitter placed a guard this
       // class does not know, which is the case to add.
-      case ColumnRef _, DecimalColumn _, VarkaVectorIR.DecimalWord _,
-          VarkaVectorIR.DecimalPair _, LiteralSlot _, DateDiff _,
+      case ColumnRef _, DecimalColumn _, VarkaLeafNodes.DecimalWord _,
+          VarkaLeafNodes.DecimalPair _, LiteralSlot _, DateDiff _,
           IfElse _, Greatest _, Least _,
           DayOfWeek _, WeekDay _, DayOfWeekIso _, NextDay _, ThursdayOf _, Chrono _, ConstDivide _,
           BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _, TableLookup _,
           MathBinary _,
           MathFinish _, RoundToScale _, Cond _, CondValue _,
-          VarkaVectorIR.NullValue _, BoolOutput _, WidenLane _, NarrowLane _,
+          VarkaLeafNodes.NullValue _, BoolOutput _, WidenLane _, NarrowLane _,
           ReinterpretLane _,
-          WidenDecimal _, VarkaVectorIR.InterleaveDecimal _, CanonicalFloat _, CanonicalBits _,
-          HashStep _, VarkaVectorIR.WordConst _, VarkaVectorIR.WideMul _,
-          VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _ ->
+          WidenDecimal _, VarkaDecimalNodes.InterleaveDecimal _, CanonicalFloat _, CanonicalBits _,
+          HashStep _, VarkaLeafNodes.WordConst _, VarkaDecimalNodes.WideMul _,
+          VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _ ->
           throw new IllegalArgumentException("no guard spec for " + reason + " on " + node);
     };
   }

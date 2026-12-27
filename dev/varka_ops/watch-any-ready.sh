@@ -17,7 +17,8 @@
 #
 # watch-any-ready.sh: every 3 minutes, look at each open VARKA_REPO PR (except those listed in
 # SKIP, space-separated numbers); exit printing "READY #<pr> head <sha>" when one is CLEAN to merge
-# and has a successful Build and option matrix on its head.
+# and has a successful Build and option matrix on its head. UNSTABLE is as CLEAN when the check
+# run `Matrix verdict`, which is not required, is all that is not green.
 set -u
 . "$(dirname "$0")/common.sh"
 ops_fork
@@ -28,6 +29,12 @@ while :; do
     read -r sha b m <<<"$(gh pr view "$pr" --repo "$REPO" \
       --json headRefOid,headRefName,mergeStateStatus \
       -q '.headRefOid+" "+.headRefName+" "+.mergeStateStatus')"
+    if [ "$m" = UNSTABLE ]; then
+      only=$(gh pr view "$pr" --repo "$REPO" --json statusCheckRollup -q '[.statusCheckRollup[]
+        | select((.conclusion // .state) | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not)
+        | .name // .context] | unique == ["Matrix verdict"]')
+      [ "$only" = true ] && m=CLEAN
+    fi
     [ "$m" = CLEAN ] || continue
     ok=$(gh run list --repo "$FORK" --branch "$b" --limit 12 --json name,headSha,conclusion \
       -q "[.[]|select(.headSha==\"$sha\" and .conclusion==\"success\")|.name]|(index(\"Build\")!=null) and (index(\"Varka option matrix\")!=null)")

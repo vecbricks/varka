@@ -16,8 +16,8 @@
 #
 
 """Figure 70: fused (function, type) pairs over admitted pairs, per type. Every number is read
-from `python3 dev/varka_census.py --summary`, the "pairs by type" lines, which come from
-sql/varka/plans/m8/census.tsv; the sum of the per-type counts is asserted against the summary's
+from `python3 dev/varka_census.py --milestone 8 --summary`, the "pairs by type" lines, which come
+from sql/varka/plans/m8/census.tsv; the sum of the per-type counts is asserted against the summary's
 own "(entry, type) pairs: N, fused today M" line, so a misread fails."""
 
 import os
@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 
 summary = subprocess.run(
-    ["python3", "dev/varka_census.py", "--summary"],
+    ["python3", "dev/varka_census.py", "--milestone", "8", "--summary"],
     cwd=ROOT,
     capture_output=True,
     text=True,

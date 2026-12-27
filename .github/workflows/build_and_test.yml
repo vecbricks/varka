@@ -1274,11 +1274,38 @@ jobs:
         SKIP_SCALA_BUILD: true
         SKIP_MIMA: true
       run: ./dev/run-tests --modules lint-js
+    # A change of an emit option's default names the committed runs that justify it (VARKA-805),
+    # in the pull request's description. Unlike the house rules' read of the description, a read
+    # that fails fails the step when a default flips.
+    - name: A flipped emit option default names its benchmark runs
+      if: ${{ !cancelled() && github.repository != 'apache/spark' }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 dev/varka_msg_check.py flips --base "$VARKA_DIFF_BASE" --this-branch
     - name: The change was over the pull request size cap
       if: ${{ !cancelled() && steps.size-cap.outcome == 'failure' }}
       run: |
         echo "::error::the size cap step failed; its log says why"
         exit 1
+    # The register of upstream behaviours names files, classes and test cases (VARKA-681), which
+    # a rename elsewhere in the tree can break. Here because this job runs on every change, and
+    # after the linters so that a stale name does not stop them.
+    - name: The upstream register names only what exists
+      if: ${{ !cancelled() && github.repository != 'apache/spark' }}
+      run: |
+        test -f sql/varka/UPSTREAM.md
+        python3 dev/varka_lint.py sql/varka/UPSTREAM.md
+    # A row filed after its plan says why it is in the milestone (VARKA-805), against the base the
+    # checkout found: what the base already holds only warns, so a run of master fails nothing.
+    # Here because this job runs on every change and reads the whole history.
+    # The same command dates the accepted failures. A past date fails a branch unless Varka's
+    # master has a later one for that line, so master's tip is fetched.
+    - name: A new row of the milestone says why it is there
+      if: ${{ !cancelled() && github.repository != 'apache/spark' }}
+      run: |
+        git fetch -q "${VARKA_UPSTREAM_URL:-https://github.com/vecbricks/varka.git}" \
+          +master:refs/varka/master
+        python3 dev/varka_plan_lint.py --dated --master refs/varka/master
     - name: Workflow linter
       if: fromJson(needs.precondition.outputs.required).lint-workflows != 'false'
       env:
@@ -1978,6 +2005,8 @@ jobs:
       run: ./dev/varka_generated_merge.py --check
     - name: The generated files' merge driver
       run: python3 dev/varka_generated_merge.py --self-test
+    - name: The merge of master into a branch
+      run: ./dev/varka_ci_merge_test.sh
     - name: The row records' tool
       run: python3 dev/varka_rows.py --self-test
     # The table of Intel's sin and cos is read off the committed .S files by script (VARKA-774),
@@ -2025,15 +2054,23 @@ jobs:
         python3 dev/varka_matrix_shards.py --selftest
         python3 dev/varka_bench_cpu_retry.py --selftest
         python3 dev/varka_matrix_stragglers.py --selftest
+        python3 dev/varka_cpu_class.py --selftest
         python3 dev/varka_bench_sections.py --selftest
         dev/varka_precommit.sh --selftest
         dev/varka_surface_build.sh --selftest
         dev/varka_ops/review-covers.sh --self-test
+        python3 dev/varka_ops/stale_prs.py --self-test
+        python3 dev/varka_plan_lint.py --self-test
         python3 dev/varka_bin_units_test.py --selftest
         python3 dev/varka_matrix_bins.py --selftest
         python3 dev/varka_matrix_scope.py --selftest
         python3 dev/varka_matrix_yield.py --selftest
         dev/varka_prepush.sh --selftest
+        python3 dev/varka_fanout.py --self-test
+    # The fan-out tasks' files (VARKA-658): what `dev/varka_fanout.py check` holds to the
+    # tree, as the tool's own first lines list it.
+    - name: The fan-out cards match the tree
+      run: python3 dev/varka_fanout.py check
     - name: The branch's commit messages and its pull request follow the house rules
       env:
         GH_TOKEN: ${{ github.token }}
@@ -2048,6 +2085,12 @@ jobs:
           python3 dev/varka_msg_check.py range "$base..HEAD" --not refs/varka/master refs/apache/master
         fi
         python3 dev/varka_msg_check.py pr --this-branch
+        # On the branch that a fan-out card names, every changed file is one the card's plan
+        # names (VARKA-658).
+        if [ -n "$base" ]; then
+          branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          python3 dev/varka_fanout.py check --branch "$branch" --base "$base"
+        fi
 
   # Documentation build
   docs:

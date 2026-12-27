@@ -99,7 +99,8 @@ The cases it refuses are in `plans/README.md`, "A task's plan file".
 5. Before changing the test or the code: read `.agents/option-matrix.md`, which says when a test
    starts from `VarkaMatrix.base`, takes `PinsDefaults` or `C2Code`, or gets a reasoned line in
    `sql/varka/matrix/skips.tsv`. A skip is only for an answer a configuration breaks by design;
-   a wrong answer is a bug to fix.
+   a wrong answer is a bug to fix. A new skip also needs its group's line in
+   `dev/varka_ops/accepted.tsv`, or one more in that line's count.
 6. Done is the unit green locally under that configuration and the matrix rerun green on the
    branch.
 
@@ -121,6 +122,8 @@ Each line names when to read a file; the file holds the rules for that case.
 - Before writing or touching Java, writing a suite or a benchmark, or passing a Guava,
   incubator-module or Class-File API type across a module or into Scala: read `.agents/java.md`.
 - Before citing or adding a paper under `papers/`: read `.agents/papers.md`.
+- Before a sync of apache/spark or a change of JDK: read `UPSTREAM.md`, the upstream behaviours
+  Varka depends on, and recheck each entry, the ones with no pin by hand.
 - Before merging, or when master's run is red: read `.agents/master-green.md`.
 - Before reading a red CI run of a Varka branch: read `.agents/ci-triage.md`.
 - To show that a change made no kernel slower, or to run a before/after benchmark:
