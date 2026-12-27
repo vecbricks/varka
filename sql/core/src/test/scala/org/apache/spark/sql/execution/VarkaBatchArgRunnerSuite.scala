@@ -94,12 +94,14 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     val declined = new SQLMetric("sum", 0L)
     val emissionFailures = new SQLMetric("sum", 0L)
     val warmupBatches = new SQLMetric("sum", 0L)
+    val rowPathFailures = new SQLMetric("sum", 0L)
     private val reasons = VarkaFallbackAccounting.REASONS.asScala.toSeq
     private val byReason = reasons.map(_ => new SQLMetric("sum", 0L))
     /** The batches served by each rung of the ladder, in its order. */
     val byForm = VarkaZoneLadder.RUNGS.asScala.toSeq.map(_ => new SQLMetric("sum", 0L))
     val metrics: VarkaExecMetrics = VarkaExecMetrics.builder().fallbackBatchesDeclined(declined)
       .emissionFailures(emissionFailures).warmupBatches(warmupBatches)
+      .fallbackBatchesRowPath(rowPathFailures)
       .declinedByReason(byReason.asJava).servedByZoneForm(byForm.asJava).build()
 
     /** The batches declined for `batch-args`, once it is checked that no other reason has any. */
@@ -648,6 +650,35 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
         assert(fresh.counts.warmupBatches.value === 1)
       } finally {
         cold.release()
+      }
+    }
+  }
+
+  test("a failure of the range pass takes the row path, with the warm-up on or off") {
+    val failures: Seq[() => Throwable] = Seq(
+      () => new IllegalStateException("zone data"),
+      () => new NoClassDefFoundError("zone data"))
+    withSQLConf(SQLConf.VARKA_REPRODUCTION_ENABLED.key -> "false") {
+      SQLConf.withExistingConf(spark.sessionState.conf) {
+        for (failure <- failures; warmup <- Seq(false, true)) {
+          withTask(ZoneForm.STEPS_2) { batch =>
+            val broken: VarkaZoneData.Provider = id =>
+              new CountingZone(VarkaJavaTimeZoneData.PROVIDER.of(id), new AtomicInteger()) {
+                override def changes(least: Long, greatest: Long): Int = throw failure()
+              }
+            val evaluator =
+              new ZoneEvaluator(toLocal(podgorica), provider = broken, warmup = warmup)
+            val input = batch(Seq(spread(summer)))
+            VarkaColumnarToRowExec.setFailureFallbackExpectedForTesting(true)
+            try {
+              assert(evaluator.serve(input) === ((false, expected(evaluator.kernel, input))))
+            } finally {
+              VarkaColumnarToRowExec.setFailureFallbackExpectedForTesting(false)
+            }
+            assert(evaluator.counts.rowPathFailures.value === 1)
+            assert(evaluator.counts.batchArgs === 0)
+          }
+        }
       }
     }
   }

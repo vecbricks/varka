@@ -1020,7 +1020,13 @@ The premises of 5.2 hold. Differences from the plan:
   `batch-args` decline.
 - `serveBatch` does its work in a new private `servePrepared`, inside the `try` that discards.
 
-No test has run: part b owes the four new tests, both runs of 5.2's commands (the second under
+- A failure of the pass is met ahead of the kernel path now, so `serveBatch` answers it as that
+  path's machinery, by the row path; and a decline raised there is kept in
+  `declinedBeforeKernel()`, which the harness reads where its kernel path saw none. Both came of
+  the review of 27 December.
+
+No test has run: part b owes the failure test and the four new tests, both runs of 5.2's
+commands (the second under
 the memory sanitizer), `VarkaZoneFillAllocationSuite` and the four planted faults.
 
 ### Part c, built on `varka-685c-ladder`, 27 December 2026
