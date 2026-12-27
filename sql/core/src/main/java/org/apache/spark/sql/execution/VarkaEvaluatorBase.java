@@ -238,6 +238,8 @@ public abstract class VarkaEvaluatorBase {
   private @Nullable VarkaBatchRanges ranges;
   /** Whether {@link #prepare} has run for the batch in hand and its kernel has not yet. */
   private boolean prepared;
+  /** The status {@link #serveBatch} declined the last batch with before its kernel path, or 0. */
+  private int declinedBeforeKernel;
   private Boolean warmed;
 
   /**
@@ -856,6 +858,7 @@ public abstract class VarkaEvaluatorBase {
    */
   public <T> T serveBatch(
       ColumnarBatch input, VarkaBatchPath<T> kernelPath, VarkaBatchPath<T> fallbackPath) {
+    declinedBeforeKernel = 0;
     if (!canRun(input)) {
       if (recordRefusedBatch(input)) {
         return markWarmupBatch(fallback(input, fallbackPath));
@@ -876,7 +879,16 @@ public abstract class VarkaEvaluatorBase {
     try {
       ready = kernelReady(input);
     } catch (VarkaBatchDeclined declined) {
+      declinedBeforeKernel = declined.status;
       accounting().declinedBatch(declined.status, declined.kernel);
+      return fallback(input, fallbackPath);
+    } catch (Throwable e) {
+      // The range pass and the zone's data run here, ahead of the kernel path, and fail as
+      // that path's own machinery does.
+      if (!isCatchable(e)) {
+        throw e;
+      }
+      rowPathFailed(e, input);
       return fallback(input, fallbackPath);
     }
     if (!ready) {
@@ -902,13 +914,29 @@ public abstract class VarkaEvaluatorBase {
       if (!isCatchable(e)) {
         throw e;
       }
-      // The per-row machinery is no family's: its record names none.
-      VarkaErrorContext ctx = errorContext(VarkaFallbackEvent.ROW_PATH_FAILURE, e, null,
-          current.runner != null ? current.runner.shapeHash : null, List.of(), input, true);
-      accounting().rowPathFailure(e, ctx);
-      refuseUndeclaredFallback("the per-row machinery beside " + kernelIdentity(), ctx);
+      rowPathFailed(e, input);
     }
     return fallback(input, fallbackPath);
+  }
+
+  /**
+   * The status {@link #serveBatch} declined the last batch with before it reached the kernel path,
+   * or 0: a caller that reads a decline's status in its kernel path sees no other sign of it.
+   */
+  int declinedBeforeKernel() {
+    return declinedBeforeKernel;
+  }
+
+  /**
+   * A catchable failure of the machinery beside the kernel while {@code input} was served:
+   * counted and logged, and left for the caller to answer by the row path.
+   */
+  private void rowPathFailed(Throwable e, ColumnarBatch input) {
+    // The per-row machinery is no family's: its record names none.
+    VarkaErrorContext ctx = errorContext(VarkaFallbackEvent.ROW_PATH_FAILURE, e, null,
+        current.runner != null ? current.runner.shapeHash : null, List.of(), input, true);
+    accounting().rowPathFailure(e, ctx);
+    refuseUndeclaredFallback("the per-row machinery beside " + kernelIdentity(), ctx);
   }
 
   /** Runs the caller's fallback for {@code input}, counting its rows and, where eager, its time. */
