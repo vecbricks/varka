@@ -46,7 +46,7 @@ public class VarkaRangeHolesSuite {
 
   @Test
   @DisplayName("a planted fault is reported by its name, with a query")
-  void aPlantedFaultIsFound() {
+  void plantedFaultIsFound() {
     VarkaRangeHoles.Report report = VarkaRangeHoles.searchPlanted(3);
     String rule = "LiteralSlot/LONG";
     assertTrue(report.violations.containsKey(rule), report.toString());
