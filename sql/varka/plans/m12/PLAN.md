@@ -37,8 +37,9 @@ a projection falls back on every batch with a copy (`VarkaColumnarRule.scala:446
 - **G1. Spark's answer, on every file.** *Done when* Spark's Parquet suites pass with the new reader
   switched on for the whole run, over both of Spark's scan paths, v1 and v2, and every test that
   Comet or Gluten excludes from them passes or has a reason here.
-- **G2. No copy between file and kernel** for every type Varka has, strings included. *Done when*
-  strict mode reads the six queries of milestone 10 and a table of every such type.
+- **G2. No copy between file and kernel** for every type Varka has, strings included, in whichever
+  form of 2.5 the column comes. *Done when* strict mode reads the six queries of milestone 10 and a
+  table of every such type.
 - **G3. Beat Spark everywhere.** *Done when* every entry of `DataSourceReadBenchmark` and
   `FilterPushdownBenchmark` that reads flat columns, and every query of row A, is faster than with
   Spark's reader on the EPYC 7763, by more than the noise of two runs. Flat columns that still go
@@ -171,9 +172,43 @@ distinct values than 1% of their rows.
   array instead of hashing.
 - **Strings are built only for rows that pass.**
 
-For this a kernel gets a new kind of input, **packed codes with their dictionary**, beside plain
-Arrow vectors. A column that leaves its dictionary inside a chunk, which the writer of parquet-java
-does when it grows too large, goes on as plain values from that page.
+A column that leaves its dictionary inside a chunk, which the writer of parquet-java does when it
+grows too large, goes on as plain values from that page.
+
+**One column, several forms.** The owner's point of 27 December 2026: the scan returns Arrow
+batches, but a column in them may keep the form it has in the file, a dictionary for one.
+
+| form | in Arrow | what a kernel gains |
+| :--- | :--- | :--- |
+| plain values | yes | the form every kernel takes |
+| codes and a dictionary | yes, codes of 8, 16 or 32 bits | one evaluation a distinct value |
+| codes still packed in `w` bits | no, Varka's own | no unpacking in memory (2.6) |
+| runs: a value and where it ends | yes, run-end encoded | one evaluation a run |
+| one value for the batch | as one run | one evaluation a batch |
+
+- **A form is agreed, never a surprise.** `ArrowColumnVector` knows no dictionary: over an `INT`
+  column of codes it would return the codes as the values, a wrong answer without an error. A Varka
+  node above the scan says for each column which forms it takes, and the scan returns no other. For
+  such a column the scan declares one vector class of Varka's that can hold any of the forms, since
+  the class is fixed before a file is opened (2.2) and the form changes with the row group. Any
+  other reader of the batch, Spark's operators included, gets plain values in `ArrowColumnVector`.
+- **Two decisions, at two times.** When the query is planned, the compiler knows what each form
+  would cost its kernels and not what the files hold. When a row group is opened, the scan knows
+  what it holds. So the plan carries, for each column, the forms accepted and their costs, and the
+  scan takes the cheapest one it can give for that row group. Decoding to plain values is always
+  possible, so nothing fails for want of a form. A kernel is compiled for a form when a row group
+  first brings it, and the number of kernels for one query has a cap.
+- **With the e-graph** (part 6 of milestone 11) the forms are members of one class: a column equals
+  `decode(codes, dictionary)`. A rule moves an expression under the decoding, so that
+  `f(decode(c, d))` becomes `decode(c, f(d))`, and a filter becomes a set of codes. Extraction then
+  chooses by cost where to decode, if at all, and may keep codes through a filter and a projection
+  up to a group key. Without part 6 a fixed rule chooses: codes for predicates and group keys, plain
+  values for the rest. So row F does not wait for it.
+- **What such a rule must keep.** A dictionary may hold values that no live row has, above all after
+  a filter. An expression that can raise an error, a division under ANSI for one, must raise it only
+  if a live row has that value: the error is kept by its code and raised when a row reads it. `NULL`
+  is not in the dictionary, so the rule needs `f(NULL)` beside it. A sum of `DOUBLE` over a run
+  still adds row by row (milestone 10, 2.3).
 
 ### 2.6 One generated loop, behind a gate
 
@@ -199,7 +234,7 @@ CPU: the 9V45 gains everywhere, and the 7763, where our numbers are published, l
 of six. Braams found "little impact" for filters on still-packed codes. This row is therefore a
 trial with a rule: at 512 bits it goes on **only if it takes at least 10% off a whole query on real
 compressed files, against the finished design of 2.5**, in each of five starts. Elsewhere the design
-of 2.5 stays, unless the same rule is met there. The new input kind of 2.5 is what it needs, so a
+of 2.5 stays, unless the same rule is met there. The packed form of 2.5 is what it needs, so a
 "no" wastes nothing.
 
 ### 2.7 Decompression
@@ -270,7 +305,7 @@ counted lines.
 | C | **Fixed-width types.** Pages to Arrow: nulls, plain and dictionary values, the delta and split encodings, memory from Spark's manager | large | A, B |
 | D | **Strings**, `CHAR`, `VARCHAR` and `BINARY`; bytes that are not UTF-8 are kept | medium | C |
 | E | **Skipping.** The filter as a kernel in the scan, the bitmap, pages not decompressed, the one place for distrust | large | C |
-| F | **Codes as an input of kernels**: predicates per distinct value, runs, group keys | large | D, E |
+| F | **Columns in their own form** (2.5): the vector classes, the forms a node accepts and their costs, decoding for everyone else; then predicates per distinct value, runs, group keys | large | D, E |
 | G | **Old files off the bridge**: `INT96`, the old calendar, widened types, timestamps in milliseconds | medium | C |
 | H | **Stored pages in place, and cache-sized blocks** | small | C |
 | I | **Trial: our own Snappy.** First the count of pieces that cover whole values, then the reuse of answers if it pays, then the decoder. Pass mark of 2.7 | medium | A |
@@ -308,7 +343,8 @@ benchmark, which the owner decides. A to H, L, M, O and P are the milestone.
 
 **From other milestones:** the `TIMESTAMP` lane (row 656 of milestone 9) for time-zone timestamps,
 and grouping and strings as keys (milestone 10) for F's group keys and the six queries. Nothing
-here waits for milestone 11: the new input kind is one more leaf in whichever form the IR then has.
+here waits for milestone 11. If its part 6 is built, the forms of 2.5 become members of its classes
+and its costs replace the fixed rule; if its gate stops it earlier, the fixed rule stays.
 
 ## 5. Risks
 
