@@ -1520,13 +1520,7 @@ final class VarkaNodeCompiler {
       if (lane == LaneType.LONG && sink.declinesTwoLaneChecks()) {
         return sink.decline(VarkaKernelPlan.TWO_LANE_CHECK_REASON, whole);
       }
-      long minimum = switch (lane) {
-        case BYTE -> Byte.MIN_VALUE;
-        case SHORT -> Short.MIN_VALUE;
-        case INT -> Integer.MIN_VALUE;
-        case LONG -> Long.MIN_VALUE;
-        default -> throw VarkaErrors.illegalArgument("a floating lane has no minimum to null");
-      };
+      long minimum = lane.minValue();
       x = new GuardedRange(x, minimum + 1, -(minimum + 1), Overflow.NULL);
     }
     return Optional.of(new IntNeg(Overflow.WRAP, x, abs));
@@ -1734,12 +1728,7 @@ final class VarkaNodeCompiler {
 
   /** The quiet NaN as a literal of a floating lane: its bits in the table of the lane's width. */
   static LiteralSlot nanSlot(LaneType lane, VarkaSlotTable literals, DeclineSink sink) {
-    return switch (lane) {
-      case FLOAT -> bitsSlot(Float.floatToRawIntBits(Float.NaN), lane, literals, sink);
-      case DOUBLE -> bitsSlot(Double.doubleToRawLongBits(Double.NaN), lane, literals, sink);
-      case BYTE, SHORT, INT, LONG -> throw VarkaErrors.illegalArgument(
-          "no NaN on the integral lane " + lane);
-    };
+    return bitsSlot(lane.floatingBits(Double.NaN), lane, literals, sink);
   }
 
   /** The literal slot of the double {@code v}, its raw bits on the {@code DOUBLE} lane. */

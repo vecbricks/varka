@@ -533,14 +533,7 @@ public final class VarkaTypes {
    * {@code MAX_VALUE}. A floating lane has none.
    */
   public static IntegralRange integralRange(LaneType lane) {
-    return switch (lane) {
-      case BYTE -> new IntegralRange(Byte.MIN_VALUE, Byte.MAX_VALUE);
-      case SHORT -> new IntegralRange(Short.MIN_VALUE, Short.MAX_VALUE);
-      case INT -> new IntegralRange(Integer.MIN_VALUE, Integer.MAX_VALUE);
-      case LONG -> new IntegralRange(Long.MIN_VALUE, Long.MAX_VALUE);
-      case FLOAT, DOUBLE -> throw VarkaErrors.illegalArgument("the " + lane
-          + " lane holds no integral range");
-    };
+    return new IntegralRange(lane.minValue(), lane.maxValue());
   }
 
   /**

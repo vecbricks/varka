@@ -30,6 +30,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -1981,14 +1982,7 @@ final class Analysis {
         if (n.laneType() != VarkaVectorIR.LaneType.LONG && !n.laneType().isFloating()) {
           Lane of = Lane.of(n.laneType());
           if (n.lo() < of.mostNegative() || n.hi() > of.mostPositive()) {
-            String name = switch (n.laneType()) {
-              case BYTE -> "byte";
-              case SHORT -> "short";
-              case INT -> "int";
-              case LONG -> "long";
-              case FLOAT -> "float";
-              case DOUBLE -> "double";
-            };
+            String name = n.laneType().name().toLowerCase(Locale.ROOT);
             throw VarkaErrors.illegalArgument("a range guard at the " + name + " lane needs "
                 + name + " bounds: " + node);
           }

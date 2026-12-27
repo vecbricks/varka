@@ -368,7 +368,7 @@ final class VarkaVectorWalk {
         // kernel of either width. The word is the child's.
         emitValue(cb, n.child(), dense, analysis, s, computed);
         line(cb, analysis, node);
-        emitReinterpret(cb, n.target());
+        Lane.of(n.target()).emitReinterpret(cb);
       }
       case ConvertLane n -> {
         // Java's primitive cast as one conversion, part 0, into the target's species of the
@@ -1187,20 +1187,6 @@ final class VarkaVectorWalk {
   }
 
   /**
-   * The vector on the stack viewed at {@code target}, the other kind of its width: its bits
-   * unchanged, in the species of {@code target}'s lane with the same lane count.
-   */
-  private static void emitReinterpret(CodeBuilder cb, VarkaVectorIR.LaneType target) {
-    switch (target) {
-      case LONG -> cb.invokevirtual(VECTOR, "reinterpretAsLongs", REINTERPRET_L);
-      case DOUBLE -> cb.invokevirtual(VECTOR, "reinterpretAsDoubles", REINTERPRET_D);
-      case INT -> cb.invokevirtual(VECTOR, "reinterpretAsInts", REINTERPRET_I);
-      case FLOAT -> cb.invokevirtual(VECTOR, "reinterpretAsFloats", REINTERPRET_F);
-      case BYTE, SHORT -> throw VarkaErrors.illegalArgument("no reinterpretation to " + target);
-    }
-  }
-
-  /**
    * The value on the stack, of lane {@code from}, as lane {@code to}: {@code I2L} and
    * {@code L2I}, and the ten conversions with a floating side, part 0, each into the target
    * species of the width the emission bakes. A narrow value is widened once at its load and
@@ -1219,24 +1205,7 @@ final class VarkaVectorWalk {
     if (from == to) {
       return;
     }
-    String op = from == Lane.INT && to == Lane.LONG ? "I2L"
-        : from == Lane.LONG && to == Lane.INT ? "L2I"
-        : from == Lane.INT && to == Lane.FLOAT ? "I2F"
-        : from == Lane.INT && to == Lane.DOUBLE ? "I2D"
-        : from == Lane.LONG && to == Lane.FLOAT ? "L2F"
-        : from == Lane.LONG && to == Lane.DOUBLE ? "L2D"
-        : from == Lane.DOUBLE && to == Lane.LONG ? "D2L"
-        : from == Lane.FLOAT && to == Lane.DOUBLE ? "F2D"
-        : from == Lane.DOUBLE && to == Lane.FLOAT ? "D2F"
-        : from == Lane.FLOAT && to == Lane.INT ? "F2I"
-        : from == Lane.DOUBLE && to == Lane.INT ? "D2I"
-        : from == Lane.FLOAT && to == Lane.LONG ? "F2L"
-        : null;
-    if (op == null) {
-      throw VarkaErrors.illegalArgument(
-          "no conversion from the " + from + " lane to the " + to + " lane");
-    }
-    cb.getstatic(VECTOR_OPERATORS, op, VO_CONVERSION);
+    cb.getstatic(VECTOR_OPERATORS, Lane.conversionName(from, to), VO_CONVERSION);
     emitConstantSpecies(cb, to, analysis);
     cb.loadConstant(0);
     cb.invokevirtual(VECTOR, "convertShape", CONVERT_SHAPE);
@@ -1865,12 +1834,7 @@ final class VarkaVectorWalk {
       lane.pushZero(cb);
       cb.invokevirtual(lane.vector, "add", lane.lanewiseVI);   // [x + 0.0]
     }
-    switch (lane.laneType) {
-      case FLOAT -> cb.loadConstant(Float.NaN);
-      case DOUBLE -> cb.loadConstant(Double.NaN);
-      case BYTE, SHORT, INT, LONG -> throw VarkaErrors.illegalArgument(
-          "a canonicalisation at the integral lane " + lane.laneType + ": " + n);
-    }
+    lane.pushNaN(cb, n);
     emitIsNaN(cb, lane, x);                                     // [x + 0.0, NaN, isNaN(x)]
     cb.invokevirtual(lane.vector, "blend", lane.lanewiseVIMasked);
   }
@@ -2608,11 +2572,7 @@ final class VarkaVectorWalk {
       cb.invokestatic(VECTOR_MASK, "fromLong", FROM_LONG);
       return;
     }
-    Lane integral = switch (lane) {
-      case BYTE, SHORT, INT, LONG -> lane;
-      case FLOAT -> Lane.INT;
-      case DOUBLE -> Lane.LONG;
-    };
+    Lane integral = Lane.of(lane.laneType.integralTwin());
     var species = integral.speciesField(analysis.lanesOf(lane));
     int lanes = analysis.lanesOf(lane) == 0 ? lane.preferredLanes : analysis.lanesOf(lane);
     boolean narrow = integral == Lane.BYTE || integral == Lane.SHORT;
@@ -2656,11 +2616,7 @@ final class VarkaVectorWalk {
     }
     if (integral != Lane.LONG) {
       cb.l2i();
-      if (integral == Lane.SHORT) {
-        cb.i2s();
-      } else if (integral == Lane.BYTE) {
-        cb.i2b();
-      }
+      integral.narrowScalar(cb);
     }
     cb.invokestatic(integral.vector, "broadcast", integral.broadcast);
     emitLaneBitsTest(cb, integral, species);
@@ -2678,7 +2634,7 @@ final class VarkaVectorWalk {
   private static void emitLaneBitsTest(CodeBuilder cb, Lane integral, String species) {
     cb.getstatic(integral.vector, species, VECTOR_SPECIES);
     var table = integral.scalar.arrayType();
-    cb.getstatic(MASK_FROM_WORD, laneBitsTable(integral), table);
+    cb.getstatic(MASK_FROM_WORD, integral.bitsTable(), table);
     cb.iconst_0();
     cb.invokestatic(integral.vector, "fromArray",
         MethodTypeDesc.of(integral.vector, VECTOR_SPECIES, table, ConstantDescs.CD_int));
@@ -2690,17 +2646,6 @@ final class VarkaVectorWalk {
       cb.iconst_0();
     }
     cb.invokevirtual(integral.vector, "compare", integral.compareVI);
-  }
-
-  /** The {@link VarkaMaskFromWord} table of each lane's bit at an integral lane. */
-  private static String laneBitsTable(Lane integral) {
-    return switch (integral) {
-      case BYTE -> "BYTE_BITS";
-      case SHORT -> "SHORT_BITS";
-      case INT -> "INT_BITS";
-      case LONG -> "LONG_BITS";
-      case FLOAT, DOUBLE -> throw VarkaErrors.illegalArgument("no bit table at " + integral);
-    };
   }
 
   /**
