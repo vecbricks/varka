@@ -1104,7 +1104,7 @@ final class VarkaChronoCompiler {
    * {@code d - 7}. Since SPARK-60929 they raise {@code DATETIME_OVERFLOW} where the result
    * leaves the DATE range, which is the int32 day count, and the kernel adds the shift in int32.
    * So the operand is admitted only where the range analysis, with no guard armed under it,
-   * keeps it seven days clear of both ends of int32 ({@link
+   * keeps it clear of both ends of int32 ({@link
    * VarkaRangeAnalysis#clearOfDateEnds}), and the date columns that
    * range rests on get the column bound as a guard: a batch holding a day outside it goes to the
    * row engine, which raises as Spark does. An operand the analysis does not bound, or whose
@@ -1134,7 +1134,7 @@ final class VarkaChronoCompiler {
    * The compiled operand of {@code next_day} or of {@code trunc} to a week, admitted by
    * {@link #admitNextDayOperand}. The date of a {@code TIMESTAMP_NTZ} is admitted as it is: its
    * day count is the floor division of a long count of microseconds by a day, which is at most
-   * 107 million days either way, twenty times inside int32, so no shift of seven days leaves it.
+   * 107 million days either way, twenty times inside int32, so neither end is near.
    */
   private static Optional<VarkaVectorIR> nextDayOperand(
       Expression child,

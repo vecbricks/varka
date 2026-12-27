@@ -181,6 +181,8 @@ varka_docs_regexes = (
     # The generated files' merge driver and its check (VARKA-546).
     r"dev/varka_generated_merge\.py$",
     r"dev/varka_regen_generated\.sh$",
+    # The fan-out task's tool (VARKA-658), whose cases and whose check the docs job runs.
+    r"dev/varka_fanout\.py$",
     r"sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/analysis/FunctionRegistry\.scala$",
 )
 
@@ -200,6 +202,8 @@ varka_docs_check_regexes = (
     r"sql/varka/third_party/intel-libm/",
     r"sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/"
     r"IntelSinCosTables\.java$",
+    # The Build's merge of master into a branch: the docs job runs its test (VARKA-590).
+    r"dev/varka_ci_(checkout|merge_test)\.sh$",
 )
 
 

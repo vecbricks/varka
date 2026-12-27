@@ -220,6 +220,19 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(compiled.derivedInputs.asScala.isEmpty)
   }
 
+  test("next_day and trunc to a week take an operand from Int.MinValue + 11 up") {
+    // trunc to a week computes 3 - (d - 7) in int32, which is an int only from there.
+    // A literal shift puts the column bound's lowest day at Int.MinValue + 11 or one below.
+    val atLimit = Int.MinValue + 11 - VarkaChrono.CONTRACT_MIN_DAYS
+    for (e <- Seq[Expression => Expression](
+        TruncDate(_, Literal("WEEK")), NextDay(_, Literal("MO"), false))) {
+      val fits = e(DateAdd(d, Literal(atLimit)))
+      assert(VarkaExpressionCompiler.compile(Seq(out(fits)), childOutput).isPresent, fits)
+      assert(declineReason(e(DateAdd(d, Literal(atLimit - 1)))).contains(
+        "can leave the DATE range"))
+    }
+  }
+
   private val dow = AttributeReference("dow", StringType)()
   private val withDow: Seq[Attribute] = childOutput :+ dow
 

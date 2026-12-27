@@ -197,7 +197,7 @@ compiler enforces, and only pins the analysis's ends to it; the enforcement is t
 | `dayRange` | `DAY`, int | `range` under `ARMED` below a calendar consumer, else `NONE` | | the rows above |
 | `shiftNeedsNoCheck`, literal offset | `DAY`, int | the moved day is an int32: the exact sum | the operand's lane is its exact day | `ra` |
 | `shiftNeedsNoCheck`, column offset | `DAY`, int | a sum that wrapped fails the consumer's guard | *premise*: a calendar consumer guards the sum; the operand within 2^30 | `ra`, guard edges |
-| `clearOfDateEnds` | `DAY`, int | `next_day` stays in int32; `trunc` to a week **does not**, see below | the operand's lane is its exact day | `ra` |
+| `clearOfDateEnds` | `DAY`, int | `next_day`, and `trunc` to a week over `d - 7`, stay in int32 from `Int.MinValue + 11` to `Int.MaxValue - 7` | the operand's lane is its exact day | `ra` |
 
 Every day node's lane is its exact day: a guarded column, an admitted shift or calendar result.
 A `TIMESTAMP_NTZ`'s date is admitted untested, within 106,751,992 days of the epoch.
@@ -210,14 +210,6 @@ A `ConstDivide` by -1 is refused by the plan, so the one quotient that leaves a 
 emitted. The divisions of the lattice are proven for every divisor; what a lowering computes is
 the division proofs' subject, divisor by divisor, and one long division stays open there:
 `time_bucket`'s over a `TIMESTAMP_NTZ` divides by the query's width.
-
-### An unsound test: `trunc` to a week
-
-`trunc(d, 'WEEK')` is `next_day` over `d - 7`, admitted from `Int.MinValue + 7`, but the lane's
-`3 - (d - 7)` wraps up to `Int.MinValue + 10`: those four days get a wrong date and no guard
-declines the batch, where Spark computes in `long`. By reading the compiler (not run as SQL),
-`trunc(date_add(d, -2146764479), 'WEEK')` over `DATE '0001-01-01'` reaches it. Not fixed here.
-`VarkaRangeHoles` misses it, as `VarkaReference` also computes `next_day` in wrapping int32.
 
 ## Adding a proof
 

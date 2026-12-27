@@ -6980,10 +6980,11 @@ search ask the same ones, and adds trees at the calendar rules' ends: `make_date
 last days it takes, `trunc` by a `YEAR` slot and day literals at the narrow range's limits. A date
 shift is read only in the contexts the compiler builds it in; without that the search blamed a
 parent for a day no kernel holds. Planted one at a time, a looser literal shift test, `SHIFT_REACH`
-at 2^31, `NEXT_DAY_REACH` at 0, a year bound of 20000 and a truncation shift of -92 each turn the
+at 2^31, next_day's reach at either end cut to 0, a year bound of 20000 and a truncation shift of -92 each turn the
 suite red. So do a year bound, a `make_date` range and a narrow range each one short, which the
 first part passes. With the second part, every tree of size 5 is 29.2 million, and nothing is found
-there or in the arithmetic core.
+there or in the arithmetic core. next_day's lower reach is 11, `trunc` to a week computing
+`3 - (d - 7)` in int32, and the search reports it put back at 7.
 
 `VarkaIrSeries` also lists trees by size, to run them through the emitter. Its gates keep the
 compiler's own bounds true, which leaves out the trees this search is for, so it is not reused.
@@ -6994,8 +6995,8 @@ claim is proven (`proofs/README.md`, "The range analysis, arm by arm"), and fail
 claim that is not listed. Some claims are premises, a guard's or the compiler's admission of a
 day: `range_analysis.smt2` states each as an assertion and a test enforces it. The suite lists the
 analysis's public helpers too, the day shifts' tests among them; a column-offset shift may wrap,
-and what is proven is that the consumer's guard refuses it. One test is unsound: `trunc` to a week over a day from
-`Int.MinValue + 7` to `+ 10` gives a wrong date (`proofs/README.md`, "An unsound test"), not fixed.
+and what is proven is that the consumer's guard refuses it. The proofs found one test unsound:
+`trunc` to a week was admitted four days too low; the lower reach is now 11 and proven.
 
 **What remains.** Rows made from row 684's kernel terms, which is the item's **Done when**; a
 derived step through a calendar field for a day rule's fault; a count of the predicate sides each

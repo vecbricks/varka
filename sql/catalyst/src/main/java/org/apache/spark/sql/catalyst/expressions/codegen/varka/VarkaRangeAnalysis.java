@@ -539,8 +539,17 @@ public final class VarkaRangeAnalysis {
    */
   private static final int SHIFT_REACH = 1 << 30;
 
-  /** The most days next_day moves a day: 1 to 7 forward, and trunc to a week starts at d - 7. */
-  private static final int NEXT_DAY_REACH = 7;
+  /** The most days next_day moves a day forward, which the upper end of int32 has to hold. */
+  private static final int NEXT_DAY_UPPER_REACH = 7;
+
+  /**
+   * How far above the lower end of int32 next_day's operand stays. The kernel computes
+   * {@code k - d} in int32, {@code k} being the weekday less one. {@code trunc} to a week is
+   * next_day over {@code d - 7} with {@code k} = 3 (Monday), so it computes
+   * {@code 3 - (d - 7)}, an int only from {@code d = Integer.MIN_VALUE + 11} up. next_day
+   * itself, whose {@code k} is at most 5, needs less and takes the same.
+   */
+  private static final int NEXT_DAY_LOWER_REACH = 11;
 
   /**
    * The days {@code day} can produce where the compiler asks about an overflow: under a calendar
@@ -571,11 +580,12 @@ public final class VarkaRangeAnalysis {
 
   /**
    * The test {@code next_day} admits its operand by: {@code days}, the operand's
-   * {@link #dayRange}, stays {@link #NEXT_DAY_REACH} days clear of both ends of int32.
+   * {@link #dayRange}, stays {@link #NEXT_DAY_LOWER_REACH} days clear of the lower end of int32
+   * and {@link #NEXT_DAY_UPPER_REACH} of the upper.
    */
   public static boolean clearOfDateEnds(VarkaValueRange.Bounded days) {
-    return days.lo() >= Integer.MIN_VALUE + NEXT_DAY_REACH
-        && days.hi() <= Integer.MAX_VALUE - NEXT_DAY_REACH;
+    return days.lo() >= Integer.MIN_VALUE + NEXT_DAY_LOWER_REACH
+        && days.hi() <= Integer.MAX_VALUE - NEXT_DAY_UPPER_REACH;
   }
 
   private static boolean atMostIntMax(OptionalLong magnitude) {

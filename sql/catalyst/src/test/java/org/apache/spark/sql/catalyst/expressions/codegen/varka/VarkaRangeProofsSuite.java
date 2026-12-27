@@ -445,9 +445,8 @@ public final class VarkaRangeProofsSuite {
       "shiftNeedsNoCheck", List.of(analysis("shiftNeedsNoCheck, literal add"),
           analysis("shiftNeedsNoCheck, literal sub"), analysis("shiftNeedsNoCheck, runtime add"),
           analysis("shiftNeedsNoCheck, runtime sub"), GUARD_EDGES),
-      // For trunc to a week the test is not enough: proofs/README.md, "An unsound test".
       "clearOfDateEnds", List.of(analysis("clearOfDateEnds: next_day's shift is exact"),
-          analysis("clearOfDateEnds: trunc to a week is exact 11 days clear"), COLUMN_GUARD));
+          analysis("clearOfDateEnds: trunc to a week is exact"), COLUMN_GUARD));
 
   @Test
   @DisplayName("every public helper of the range analysis names its proofs")
@@ -480,7 +479,7 @@ public final class VarkaRangeProofsSuite {
       assertEquals(offset == 5,
           VarkaRangeAnalysis.shiftNeedsNoCheck(shift, false, false, literals, none));
     }
-    long lo = Integer.MIN_VALUE + 7L;
+    long lo = Integer.MIN_VALUE + 11L;
     long hi = Integer.MAX_VALUE - 7L;
     assertTrue(VarkaRangeAnalysis.clearOfDateEnds(new VarkaValueRange.Bounded(lo, hi)));
     assertFalse(VarkaRangeAnalysis.clearOfDateEnds(new VarkaValueRange.Bounded(lo - 1, hi)));
