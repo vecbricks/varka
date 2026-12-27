@@ -2204,7 +2204,7 @@ lanes, whose nodes `VARKA-679.md` 4.0d, finding 11, asks to count before a two-l
 
 Part d built on `varka-690d-ntz-cast` on 27 December 2026: `CAST(TIMESTAMP_NTZ AS TIMESTAMP)` fuses
 in the three modes, with two coverage rows over the new column `ntzy`, the decline by name of the
-gap's end on a host of two long lanes, which no expression reaches yet, five tests of the compiler,
+gap's end on a host of two long lanes, which no expression reaches yet, four tests of the compiler,
 five of `VarkaTimestampZoneSuite` and one of the queries suite. The suites had no run on the laptop.
 Owed: the regeneration with `casts_fused.tsv` and the census among its files; Spark's three cast
 suites under Varka; `VarkaWarmupReachSuite`; the option matrix under `zoneForm=ONE`, which says
