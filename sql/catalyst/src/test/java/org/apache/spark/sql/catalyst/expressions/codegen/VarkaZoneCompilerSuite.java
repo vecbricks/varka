@@ -296,10 +296,11 @@ public final class VarkaZoneCompilerSuite {
   @DisplayName("a conjunct refused after it compiled takes its zone back")
   void refusedConjunctLeavesNoZone() {
     // On a host of two long lanes a condition over a 64-bit column is refused, once its tree is
-    // built, and one over an int is not.
+    // built, and one over an int is not. The int one stands first: behind a refused conjunct that
+    // may raise it would be left to the row path too, to keep Spark's order.
     Attribute i = VarkaSqlResolve.column("i", DataTypes.IntegerType);
     Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, i)).toSeq();
-    Expression both = VarkaSqlResolve.parse("hour(ts) < 6 AND i > 3", columns);
+    Expression both = VarkaSqlResolve.parse("i > 3 AND hour(ts) < 6", columns);
     var wide = VarkaExpressionCompiler.compilePredicate(both, columns, VarkaMatrixRuns.BASE,
         new VarkaAdmission(Set.of(), false)).orElseThrow();
     assertEquals(List.of("America/Los_Angeles"), wide.fused().zones());
