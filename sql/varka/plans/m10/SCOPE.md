@@ -6965,7 +6965,7 @@ trees exist today, and no solver is needed. `VarkaRangeHoles` (test code) enumer
 size, keeps one of those that behave alike, evaluates them on 64 edge rows with `VarkaReference`,
 and reports each removed overflow check that a live row overflows, asked through the tests the
 compiler calls, and each lane value outside its node's interval, with a derived query where the
-nodes have SQL. `VarkaRangeHolesSuite` runs it at size 4 (about 10 seconds); `KNOWN_UNSOUND`
+nodes have SQL. `VarkaRangeHolesSuite` runs it at size 4 (about 12 seconds); `KNOWN_UNSOUND`
 holds any rule left unfixed, and is empty.
 
 **Outcome.** It found two faults, both fixed before it merged (#2404): `ConstDivide` divided an
@@ -6981,7 +6981,8 @@ last days it takes, `trunc` by a `YEAR` slot and day literals at the narrow rang
 shift is read only in the contexts the compiler builds it in; without that the search blamed a
 parent for a day no kernel holds. Planted one at a time, a looser literal shift test, `SHIFT_REACH`
 at 2^31, `NEXT_DAY_REACH` at 0, a year bound of 20000 and a truncation shift of -92 each turn the
-suite red.
+suite red. With it, every tree of size 5 is 27.5 million, and nothing is found there or in the
+arithmetic core.
 
 `VarkaIrSeries` also lists trees by size, to run them through the emitter. Its gates keep the
 compiler's own bounds true, which leaves out the trees this search is for, so it is not reused.
