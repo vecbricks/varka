@@ -89,7 +89,7 @@ public final class VarkaLocalLineSuite {
   private static final int SKIPPED_MIDNIGHT = -18_539;
 
   @Test
-  @DisplayName("a local time to an instant refuses an int operand, a condition, a negative zone "
+  @DisplayName("the instant of a local time refuses an int operand, a condition, a negative zone "
       + "and no rule")
   void theRecordRefuses() {
     for (VarkaVectorIR bad : List.of(

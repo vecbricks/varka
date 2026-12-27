@@ -2189,7 +2189,7 @@ on the laptop.
 
 Part c built on `varka-690c-steps` on 27 December 2026: the steps of the three rules in both forms of
 a step, by section 0's lowering. Five tests of `VarkaLocalLineSuite` run them over fifteen years of
-twelve zones and two fixed offsets, over days added before and after each change, over steps set by
+eleven zones and two fixed offsets, over days added before and after each change, over steps set by
 hand and at two, four and eight lanes; one more pins the lane calls. The suites had no run on the
 laptop. Owed: the code lengths of the loops, which a first run prints, and the eight steps at two
 lanes, whose nodes `VARKA-679.md` 4.0d, finding 11, asks to count before a two-lane form is built.
