@@ -6965,7 +6965,7 @@ trees exist today, and no solver is needed. `VarkaRangeHoles` (test code) enumer
 size, keeps one of those that behave alike, evaluates them on 64 edge rows with `VarkaReference`,
 and reports each removed overflow check that a live row overflows, asked through the tests the
 compiler calls, and each lane value outside its node's interval, with a derived query where the
-nodes have SQL. `VarkaRangeHolesSuite` runs it at size 4 (about 10 seconds); `KNOWN_UNSOUND`
+nodes have SQL. `VarkaRangeHolesSuite` runs it at size 4 (about 12 seconds); `KNOWN_UNSOUND`
 holds any rule left unfixed, and is empty.
 
 **Outcome.** It found two faults, both fixed before it merged (#2404): `ConstDivide` divided an
@@ -6973,8 +6973,17 @@ int interval past int32 although the lane had wrapped, which a query over a `sma
 reached with a wrong answer; and the test for a removed check read only the result's interval,
 which no query reached. With both fixed: every tree of size 5 (20.3 million), and sizes 6 and 7
 over the arithmetic core (`-Dvarka.rangeHoles.core=true`; 4.6 and 50 million), show nothing.
-Not covered yet, and coming in the second part: the checks removed for `date_add`, `date_sub` and
-`next_day` (`shiftedDay`, `admitNextDayOperand`), and the ends of the calendar rules.
+
+The second part covers the checks removed for `date_add`, `date_sub` and `next_day`, whose tests
+moved to `VarkaRangeAnalysis` (`shiftNeedsNoCheck`, `clearOfDateEnds`) so that the compiler and the
+search ask the same ones, and adds trees at the calendar rules' ends: `make_date` on the first and
+last days it takes, `trunc` by a `YEAR` slot and day literals at the narrow range's limits. A date
+shift is read only in the contexts the compiler builds it in; without that the search blamed a
+parent for a day no kernel holds. Planted one at a time, a looser literal shift test, `SHIFT_REACH`
+at 2^31, `NEXT_DAY_REACH` at 0, a year bound of 20000 and a truncation shift of -92 each turn the
+suite red. So do a year bound, a `make_date` range and a narrow range each one short, which the
+first part passes. With the second part, every tree of size 5 is 29.2 million, and nothing is found
+there or in the arithmetic core.
 
 `VarkaIrSeries` also lists trees by size, to run them through the emitter. Its gates keep the
 compiler's own bounds true, which leaves out the trees this search is for, so it is not reused.

@@ -41,7 +41,7 @@ public class VarkaRangeHolesSuite {
     System.out.println("range holes at size " + SIZE + ": " + report);
     assertEquals(KNOWN_UNSOUND, report.rules(), report.toString());
     // A search that enumerates or judges much less than it did would pass for the wrong reason.
-    assertTrue(SIZE < 4 || report.kept >= 15_000 && report.removed >= 55_000, report.toString());
+    assertTrue(SIZE < 4 || report.kept >= 18_000 && report.removed >= 160_000, report.toString());
   }
 
   @Test

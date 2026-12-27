@@ -545,8 +545,8 @@ final class VarkaChronoCompiler {
    * <ul>
    * <li>a literal offset, where the range analysis keeps the moved day inside {@code INT};</li>
    * <li>a runtime offset under a calendar consumer, whose guard holds the moved day to the narrow
-   *     range. A day within {@link #SHIFT_REACH} moved by any int wraps to within
-   *     {@code SHIFT_REACH} of the far end of {@code INT}, which the guard refuses.</li>
+   *     range. A day within 2^30 moved by any int wraps to within 2^30 of the far end of
+   *     {@code INT}, which the guard refuses.</li>
    * </ul>
    *
    * <p>The date columns either answer rests on get the column bound as a guard. Anywhere else the
@@ -560,30 +560,14 @@ final class VarkaChronoCompiler {
       VarkaSlotTable literals,
       DeclineSink sink) {
     VarkaVectorIR plain = op == IntOp.ADD ? new AddDays(days, offset) : new SubDays(days, offset);
-    boolean literal = !shiftIsRuntime(offset);
-    if (literal || sink.underCalendar()) {
-      var columns = new ArrayList<Integer>();
-      var policy = sink.underCalendar()
-          ? VarkaRangeAnalysis.GuardPolicy.ARMED : VarkaRangeAnalysis.GuardPolicy.NONE;
-      VarkaValueRange.Range range = VarkaRangeAnalysis.range(literal ? plain : days,
-          VarkaRangeAnalysis.Kind.DAY, policy, VarkaNodeCompiler.literalAt(literals),
-          columns::add);
-      boolean exact = range instanceof VarkaValueRange.Bounded b && (literal
-          ? b.within(Integer.MIN_VALUE, Integer.MAX_VALUE) : b.within(-SHIFT_REACH, SHIFT_REACH));
-      if (exact) {
-        columns.forEach(sink::dayColumnBound);
-        return plain;
-      }
+    var columns = new ArrayList<Integer>();
+    if (VarkaRangeAnalysis.shiftNeedsNoCheck(plain, shiftIsRuntime(offset), sink.underCalendar(),
+        VarkaNodeCompiler.literalAt(literals), columns::add)) {
+      columns.forEach(sink::dayColumnBound);
+      return plain;
     }
     return new VarkaIntNodes.IntArith(op, Overflow.FAIL, days, offset);
   }
-
-  /**
-   * How far from the epoch a day may be for {@link #shiftedDay} to leave a runtime shift of it to
-   * the calendar consumer's guard: 2^30 days, so that a wrapped sum is at least 2^30 days away
-   * from the epoch, far outside the narrow range the guard holds.
-   */
-  private static final int SHIFT_REACH = 1 << 30;
 
   /**
    * The {@code extract(DAYOFWEEK_ISO)} shape, which keeps its own node rather than becoming int
@@ -1115,15 +1099,13 @@ final class VarkaChronoCompiler {
     };
   }
 
-  /** The most days next_day moves a day: 1 to 7 forward, and trunc to a week starts at d - 7. */
-  private static final int NEXT_DAY_REACH = 7;
-
   /**
    * The operand of {@code next_day}, and of {@code trunc} to a week, which is next_day over
    * {@code d - 7}. Since SPARK-60929 they raise {@code DATETIME_OVERFLOW} where the result
    * leaves the DATE range, which is the int32 day count, and the kernel adds the shift in int32.
    * So the operand is admitted only where the range analysis, with no guard armed under it,
-   * keeps it {@link #NEXT_DAY_REACH} days clear of both ends of int32, and the date columns that
+   * keeps it seven days clear of both ends of int32 ({@link
+   * VarkaRangeAnalysis#clearOfDateEnds}), and the date columns that
    * range rests on get the column bound as a guard: a batch holding a day outside it goes to the
    * row engine, which raises as Spark does. An operand the analysis does not bound, or whose
    * range reaches an end, declines, so that the row engine answers.
@@ -1134,15 +1116,10 @@ final class VarkaChronoCompiler {
       VarkaSlotTable literals,
       DeclineSink sink) {
     var columns = new ArrayList<Integer>();
-    // Under a calendar consumer the guards below are armed, as they were before SPARK-60929;
-    // alone, or under a datediff, nothing arms them and a column offset is not bounded.
-    var policy = sink.underCalendar()
-        ? VarkaRangeAnalysis.GuardPolicy.ARMED : VarkaRangeAnalysis.GuardPolicy.NONE;
-    VarkaValueRange.Range range = VarkaRangeAnalysis.range(day, VarkaRangeAnalysis.Kind.DAY,
-        policy, VarkaNodeCompiler.literalAt(literals), columns::add);
+    VarkaValueRange.Range range = VarkaRangeAnalysis.dayRange(day, sink.underCalendar(),
+        VarkaNodeCompiler.literalAt(literals), columns::add);
     return switch (range) {
-      case VarkaValueRange.Bounded b when b.lo() >= Integer.MIN_VALUE + NEXT_DAY_REACH
-          && b.hi() <= Integer.MAX_VALUE - NEXT_DAY_REACH -> {
+      case VarkaValueRange.Bounded b when VarkaRangeAnalysis.clearOfDateEnds(b) -> {
         columns.forEach(sink::dayColumnBound);
         yield Optional.of(day);
       }
