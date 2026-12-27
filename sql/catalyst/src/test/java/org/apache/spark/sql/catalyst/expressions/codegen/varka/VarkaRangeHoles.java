@@ -319,6 +319,8 @@ public final class VarkaRangeHoles {
       trees.add(new AddMonths(c, k));
     }
     trees.add(new SubDays(c, new LiteralSlot(7)));
+    // d - 7, as trunc to a week builds it under its next_day.
+    trees.add(new SubDays(c, new LiteralSlot(5)));
     trees.add(new SubDays(c, A));
     trees.add(new TruncDateDynamic(c, new LiteralSlot(16)));
     for (TruncLevel level : TruncLevel.values()) {

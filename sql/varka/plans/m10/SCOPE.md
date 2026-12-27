@@ -6981,8 +6981,9 @@ last days it takes, `trunc` by a `YEAR` slot and day literals at the narrow rang
 shift is read only in the contexts the compiler builds it in; without that the search blamed a
 parent for a day no kernel holds. Planted one at a time, a looser literal shift test, `SHIFT_REACH`
 at 2^31, `NEXT_DAY_REACH` at 0, a year bound of 20000 and a truncation shift of -92 each turn the
-suite red. With it, every tree of size 5 is 27.5 million, and nothing is found there or in the
-arithmetic core.
+suite red. So do a year bound, a `make_date` range and a narrow range each one short, which the
+first part passes. With the second part, every tree of size 5 is 29.2 million, and nothing is found
+there or in the arithmetic core.
 
 `VarkaIrSeries` also lists trees by size, to run them through the emitter. Its gates keep the
 compiler's own bounds true, which leaves out the trees this search is for, so it is not reused.
