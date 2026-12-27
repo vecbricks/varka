@@ -510,7 +510,8 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     val counted = evaluator.counts.byForm.map(_.value).zip(before).map { case (a, b) => a - b }
     assert(counted.sum === 1, counted)
     val rung = counted.indexOf(1L)
-    assert(evaluator.runner.longArgs.length === 1 + 2 * VarkaZoneLadder.RUNGS.get(rung).steps)
+    assert(evaluator.runner.longArgs.length ===
+      evaluator.kernel.numLiterals + 1 + 2 * VarkaZoneLadder.RUNGS.get(rung).steps)
     rung
   }
 
@@ -622,6 +623,34 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
           assert(fresh.serve(wide) === ((false, expected(fresh.kernel, wide))))
           assert(fresh.counts.emissionFailures.value === 1)
           assert(fresh.counts.batchArgs === 0)
+        }
+      }
+    }
+  }
+
+  test("a zone that is not served fails every form, counted and logged once a task") {
+    withSQLConf(SQLConf.VARKA_REPRODUCTION_ENABLED.key -> "false") {
+      SQLConf.withExistingConf(spark.sessionState.conf) {
+        withTask(ZoneForm.LADDER) { batch =>
+          val evaluator =
+            new ZoneEvaluator(toLocal(podgorica), provider = VarkaZoneData.Provider.NONE)
+          val input = batch(Seq(spread(summer)))
+          val before = lookups()
+          val appender = new LogAppender("no zone data")
+          VarkaColumnarToRowExec.setFailureFallbackExpectedForTesting(true)
+          try {
+            withLogAppender(appender, level = Some(Level.WARN)) {
+              for (_ <- 1 to 2) {
+                assert(evaluator.serve(input) === ((false, expected(evaluator.kernel, input))))
+              }
+            }
+          } finally {
+            VarkaColumnarToRowExec.setFailureFallbackExpectedForTesting(false)
+          }
+          val thrown = appender.loggingEvents.flatMap(e => Option(e.getThrown)).map(_.getMessage)
+          assert(thrown.count(_.contains(s"no zone data for $podgorica")) === 1, thrown)
+          assert(evaluator.counts.emissionFailures.value === 1)
+          assert(lookups() === before, "a class was looked up for a zone that is not served")
         }
       }
     }

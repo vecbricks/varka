@@ -254,6 +254,12 @@ public abstract class VarkaEvaluatorBase {
   private int widest;
   /** The status {@link #serveBatch} declined the last batch with before its kernel path, or 0. */
   private int declinedBeforeKernel;
+  /** The data of each program's zone, one look-up a task whatever the number of forms. */
+  private @Nullable VarkaZoneData[] zones;
+  /** A failure that no other form would be free of: nothing more is built. */
+  private boolean unservable;
+  /** Whether this task has counted an emission failure. */
+  private boolean failureCounted;
   private Boolean warmed;
 
   /**
@@ -464,6 +470,9 @@ public abstract class VarkaEvaluatorBase {
       return true;
     }
     for (Kernel kernel : kernels) {
+      if (unservable) {
+        return false;
+      }
       current = kernel;
       if (runnerOf(kernel) != null) {
         return true;
@@ -487,7 +496,7 @@ public abstract class VarkaEvaluatorBase {
           // adds (VARKA-169.md 2.2).
           if (LOGGED_DECLINES.add(d.getMessage())) {
             LOG.warn("The Varka emitter declined " + identityOf(kernel) + ": " + d.getMessage()
-                + "; falling back to the per-row path.");
+                + "; " + remedy());
           }
           emissionFailed(kernel, d);
         } catch (Throwable e) {
@@ -500,7 +509,7 @@ public abstract class VarkaEvaluatorBase {
               VarkaErrorContext.safely(() -> shapeHashOf(kernel)),
               ownFamilies(), null, false);
           LOG.warn("Failed to emit the Varka fused kernel " + ctx.identity()
-              + "; falling back to the per-row path." + VarkaFallbackAccounting.block(ctx), e);
+              + "; " + remedy() + VarkaFallbackAccounting.block(ctx), e);
           // A class that fails to verify or define fails here, and no class dump has it.
           try {
             VarkaReproduction.write(() -> ctx, null, e, shapeKey(compiled, kernel.options),
@@ -521,7 +530,19 @@ public abstract class VarkaEvaluatorBase {
     return kernel.runner;
   }
 
+  /** What happens to the batches of a kernel that could not be built, for its warning. */
+  private String remedy() {
+    return ladder && !unservable
+        ? "its batches take a wider zone form where one can be built, else the per-row path."
+        : "falling back to the per-row path.";
+  }
+
+  /** Counts and records the task's first emission failure; a ladder can meet one a form. */
   private void emissionFailed(Kernel kernel, Throwable e) {
+    if (failureCounted) {
+      return;
+    }
+    failureCounted = true;
     VarkaExecMetrics.inc(metrics.emissionFailures());
     VarkaFallbackAccounting.fallbackEvent(VarkaFallbackEvent.EMISSION_FAILURE,
         () -> identityOf(kernel), () -> renderedOf(kernel), e.getClass().getName());
@@ -536,6 +557,19 @@ public abstract class VarkaEvaluatorBase {
    * without boxing.
    */
   private VarkaKernelRunner newRunner(CompiledVarkaProjection compiled, Kernel kernel) {
+    // The options and the outputs the class is emitted from, so that both sides lay the arguments
+    // out alike.
+    List<VarkaBatchArgs.Program> layout =
+        VarkaBatchArgs.layout(compiled.outputs(), compiled.numLiterals(), kernel.options);
+    // The zones first: one that is not served fails every form, before any class is looked up.
+    if (zones == null) {
+      try {
+        zones = zonesOf(compiled, layout);
+      } catch (Throwable e) {
+        unservable = true;
+        throw e;
+      }
+    }
     if (VarkaColumnarToRowExec$.MODULE$.isFailEmissionForTesting()) {
       throw new IllegalStateException("injected Varka emission failure");
     }
@@ -555,13 +589,8 @@ public abstract class VarkaEvaluatorBase {
       VarkaInputBound b = declared.get(i);
       bounds[i] = new VarkaKernelRunner.Bound(b.inputIndex(), b.lo(), b.hi());
     }
-    // The options and the outputs the class was emitted from, so that both sides lay the arguments
-    // out alike.
-    List<VarkaBatchArgs.Program> layout =
-        VarkaBatchArgs.layout(compiled.outputs(), compiled.numLiterals(), kernel.options);
     long[] longArgs = VarkaBatchArgs.argsLength(
         longs(compiled.longLiterals()), compiled.numLiterals(), layout);
-    VarkaZoneData[] zones = zonesOf(compiled, layout);
     if (ranges == null && !layout.isEmpty()) {
       // The programs' order does not follow the form, so the ranges serve every kernel.
       var operands = new int[zones.length];

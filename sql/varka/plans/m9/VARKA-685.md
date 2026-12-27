@@ -1042,11 +1042,16 @@ Differences from the plan:
 - **A form that fails to emit leaves the others serving** (4.5 sends every later batch to the row
   path). A batch takes the least rung that covers it and emits, a wider one where a narrower
   fails; where none that covers it emits, that batch takes the row path. `canRun` holds while
-  any form can be built, and `emissionFailed()` means that none can. Each failed form is counted
-  once, so a failure that is not the form's own, such as a zone that is not served, counts three.
+  any form can be built, and `emissionFailed()` means that none can. A task counts one emission
+  failure however many forms fail. The zones are looked up once, ahead of any class, and one that
+  is not served ends the ladder at once.
+- The size admission asks a kernel with a zone node under `emitted(options)`, so that the plan
+  builds the widest rung's bytes and no class under `LADDER`. Where the ladder stops at two steps
+  the widest rung is not the one run, and its admitted bytes expire unused.
 - The serve path asks `batchHasKernel()`, not `emissionFailed()`, after `kernelReady`.
-- The loops over `ZoneForm.values()` in the suites of rows 682 and 678 walk `RUNGS`, which has no
-  `LADDER`. In `VarkaTimestampZoneSuite` the test of the default form sets `STEPS_2` and is
+- The loops over `ZoneForm.values()` in the catalyst suites of rows 682 and 678 walk `RUNGS`,
+  which has no `LADDER`. Those of `VarkaTimestampZoneSuite` keep `values()`, the ladder with them,
+  whose limit its `check` takes as the last rung's. In `VarkaTimestampZoneSuite` the test of the default form sets `STEPS_2` and is
   renamed, since the default no longer declines a year and a half.
 - `VarkaTimestampZoneSuite` does not set `declineTwoLaneConditions`: its harness builds its
   evaluators with `VarkaSessionEmit.DEFAULTS`, where it is false.

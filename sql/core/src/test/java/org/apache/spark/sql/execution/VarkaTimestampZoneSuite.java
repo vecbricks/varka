@@ -204,13 +204,15 @@ public final class VarkaTimestampZoneSuite {
         Options.COLUMN_PATH));
     assertTrue(outcome.ok(), String.join("\n", outcome.findings));
     assertEquals(0, outcome.residual, context + ": left to the row path");
+    // The ladder covers what its last rung does.
+    int limit = form == ZoneForm.LADDER ? VarkaZoneLadder.RUNGS.getLast().steps() : form.steps();
     var statuses = new ArrayList<Integer>();
     for (Batch batch : outcome.batches) {
       var live = instants.subList(batch.start(), batch.start() + batch.rows()).stream()
           .filter(v -> v != null).mapToLong(Long::longValue).summaryStatistics();
       int spanned = live.getCount() == 0 ? 0
           : changes(zone, live.getMin(), live.getMax()).size();
-      assertEquals(spanned <= form.steps() ? Batch.ANSWERED : VarkaKernelRunner.STATUS_BATCH_ARGS,
+      assertEquals(spanned <= limit ? Batch.ANSWERED : VarkaKernelRunner.STATUS_BATCH_ARGS,
           batch.status(), context + ", from row " + batch.start() + ": " + spanned + " changes");
       statuses.add(batch.status());
     }
