@@ -469,6 +469,36 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 </details>
 <!-- END generated support table -->
 
+### Timestamps in the session time zone
+
+A `TIMESTAMP` is an instant, and Spark reads a field of it in the session time zone
+(`spark.sql.session.timeZone`). `hour`, `minute` and `second` of a `TIMESTAMP` column fuse in every
+zone (VARKA-657). The kernel turns the instant into the zone's local time and reads the field as
+it does for a `TIMESTAMP_NTZ`:
+
+* Under UTC, in any spelling, the local time is the instant, and the kernel is the
+  `TIMESTAMP_NTZ` one.
+* Under a fixed offset, such as `+01:00` or `Etc/GMT+5`, it is one sum.
+* In a zone whose offset changes, such as `America/Los_Angeles`, the offsets come with each batch.
+  Before the kernel runs, one pass over the column finds the least and the greatest instant, and the
+  offset at the first of them and the changes up to the second are handed to the kernel. The kernel's
+  class does not hold the zone, so sessions in different zones share it.
+
+Each executor reads the time zone rules of its own JVM, as the row engine does there.
+
+What goes to the row engine:
+
+* A batch that spans more changes of offset than the kernel follows, two by default, which is any
+  year of a zone with daylight saving time. So does a batch with an instant within 18 hours of the
+  ends of the range of a long. Both are counted under `batch-args`, and the second under
+  `value-range` where the offset is fixed.
+* A field of a computed timestamp, such as `hour(greatest(ts, ts2))`, in a zone whose offset
+  changes. `EXPLAIN` names the reason. Under UTC or a fixed offset it fuses.
+* A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
+  data is one.
+
+`spark.sql.codegen.varka.family.zone.enabled` switches these kernels off.
+
 ## Expression coverage
 
 One row per expression the compiler fuses, in the spelling you would write it,

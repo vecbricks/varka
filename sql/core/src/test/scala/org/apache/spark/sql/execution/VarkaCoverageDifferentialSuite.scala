@@ -620,6 +620,15 @@ private object VarkaCoverageDifferentialSuite {
   /** The last day whose midnight is a long count of microseconds: the NTZ cast's bound. */
   val lastNtzDay: Long = Long.MaxValue / DateTimeConstants.MICROS_PER_DAY
 
+  /**
+   * An instant of 2021 in UTC from the columns `i` and `t`: the start of the year plus as many
+   * twelfths of it as `i` says, modulo twelve, plus the time `t`; null where one of them is. No
+   * value of `i` overflows it. The rows lie on both sides of both changes of 2021 in a zone with
+   * daylight saving time, and no batch of them spans more, which is what a kernel follows.
+   */
+  val instantOf2021: String =
+    "timestamp_micros(1609459200000000L + pmod(i, 12) * 2629800000000L + time_to_micros(t))"
+
   /** How many values each floating column picks from: `floatingColumns`' lists. */
   val floatingPicks: Int = 10
 
@@ -760,6 +769,7 @@ private object VarkaCoverageDifferentialSuite {
    * or both bigints are, which leaves rows where only `d9`, only `d9s4` or only `d16s9` is.
    * `ts` and `ts2` are the instants of the same counts as `ntz` and `ntz2`, built by
    * `timestamp_micros`, which reads no time zone (VARKA-656).
+   * `ltzy` is [[instantOf2021]] (VARKA-657), read in the session time zone by the zoned rows.
    * The 128-bit pair's columns (VARKA-359) are derived from both bigints, so their two words
    * both carry bits: `d38` and `d3810` from `l` and `l2`, `d38b` the other way round, null where
    * their first bigint is; `d19` is `l` plus a thirteenth of it, so that near the bigint's
@@ -803,6 +813,7 @@ private object VarkaCoverageDifferentialSuite {
        |       ${ntz("d2", "t2")} AS ntz2,
        |       ${ltz("d", "t")} AS ts,
        |       ${ltz("d2", "t2")} AS ts2,
+       |       $instantOf2021 AS ltzy,
        |       $floating,
        |       ${decimalColumns(d9s4Unscaled, wideDecimals).mkString(",\n       ")}
        |FROM VALUES ${withIds.mkString(",\n  ")}

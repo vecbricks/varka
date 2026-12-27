@@ -749,6 +749,12 @@ did not move. **Not here:** the cast; coverage rows; the emitter, the lowering, 
 
 ### 5.3 Part C: the coverage rows, the census cells, the documentation
 
+**Refreshed on 27 December 2026.** Branch `varka-657c-coverage`. `VarkaSparkFuzzSuite` asks that its
+view hold every column of the coverage table, so `ltzy` is in the view, and the zoned rows are drawn
+there: whole queries fill the batch arguments, and the filter that names row 684 is the composition
+fuzzer's alone. The cells of `hour`, `minute` and `second` can be claimed only once `coverage.json`
+holds their rows, so they go in with the regeneration.
+
 **B0, the premises.**
 
 | command | must print |
@@ -1080,3 +1086,9 @@ each kernel to Spark's expression over twelve windows of eight zones. `VarkaZone
 holds the allocation of a batch's whole fill, and two tests of `VarkaZoneCompilerSuite` the rollback
 of the zone list. The suites had no run on the laptop. Owed: `zone_fold.smt2`, rendered from
 `VarkaProofFiles.zoneFold`, and the switch table.
+
+Part C built on `varka-657c-coverage` on 27 December 2026: four coverage rows over the column
+`ltzy`, the filter of the composition fuzzer, the arguments of the width audit's probe,
+`VarkaTimestampZoneQuerySuite` with three tests, and the section of the documentation. Owed: the
+regeneration, with the census cells, and step 9's two runs of the option matrix under
+`zoneForm=ONE`, which say which tests need a skip line. The suites had no run on the laptop.

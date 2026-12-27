@@ -187,6 +187,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val dtd = AttributeReference("dtd", DayTimeIntervalType(DayTimeIntervalType.DAY))()
   }
 
+  // A TIMESTAMP inside one year (VARKA-657), for the rows that read the session time zone: a
+  // kernel follows two changes of a zone's offset in a batch, and `ts` spans many. It lives in an
+  // object for CutColumns' reason.
+  private object ZonedColumns {
+    val ltzy = AttributeReference("ltzy", TimestampType)()
+  }
+
   // The InSet row's eleven elements at d18's scale: three the differential fixtures hold, a
   // negative one among them, and eight more.
   private val decimalSet = Seq("0.42", "50000000.00", "-50000000.00") ++
@@ -198,7 +205,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     d9s4, d16s9, d8, d19, d20, d38, d38b, d3810, CutColumns.d19s8, CutColumns.d19s8b,
     CutColumns.d3810b, CutColumns.d38s10, CutColumns.d38s10b, CutColumns.d20s10,
     CutColumns.d20s10b, CutColumns.d38s38, CutColumns.d38s38b, CutColumns.d30s2,
-    CutColumns.d38s9, CutColumns.d38s0, DayColumns.dtd)
+    CutColumns.d38s9, CutColumns.d38s0, DayColumns.dtd, ZonedColumns.ltzy)
 
   // Where a floating remainder fuses: a non-zero divisor, and a quotient below 2^53 where the
   // dividend is finite; `try_mod` answers a zero divisor too, null in every mode.
@@ -1874,6 +1881,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "optimizer rewrites the cast to make_timestamp_ntz of the date literal",
         domain = Some(tryDomain("try_make_timestamp_ntz(current_date(), t)", "t"))))),
 
+    // The fields of a TIMESTAMP, each the NTZ field of the local time (VARKA-657).
+    Family("TIMESTAMP in the session time zone", predicates = false, Seq(
+      Row("hour(ltzy)", "the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the " +
+        "instant itself under UTC, one sum under a fixed offset, and up to two steps a batch " +
+        "in a zone whose offset changes; a batch that spans more goes to the row engine"),
+      Row("minute(ltzy)", "as hour(ltzy)"),
+      Row("second(ltzy)", "as hour(ltzy)"))),
+    Family("TIMESTAMP in the session time zone, in a condition", predicates = true, Seq(
+      Row("hour(ltzy) > 12"))),
     // The same fields as a filter's condition, where a batch the guard declines is the filter's
     // kernel declining it (VARKA-340).
     Family("TIMESTAMP_NTZ fields in a condition", predicates = true, Seq(
