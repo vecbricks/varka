@@ -7242,18 +7242,24 @@ on a share of the shapes that the plan fixes beforehand.
 
 **Who owns the rows.** Varka, by the owner's decision of the same day, which answers question 1 of
 `VARKA-291.md` 9.8: the range analysis, the shape key, the emitter and the e-graph read one table,
-whose schema is Varka's. The owner named two ways to bring jegg's algorithms to it, and the
-milestone's plan takes one:
+whose schema is Varka's.
 
-- *Port them into Varka* (proposed): union-find, the hash of nodes, congruence repair, the matcher,
-  the schedule and extraction, written over Varka's table. jegg is small, 31 files and about 3,300
-  lines of code on 27 December 2026, and under the same license. It stays as it is, the reference
-  that a port is compared with, id by id and count by count, as `vfdlibm` is for the math ports and
-  `vechrono` for the zone kernels. The cost is two copies of an algorithm to keep in step.
-- *Redesign jegg over a table that its client supplies* (its issue #92): one copy, used by both.
-  The cost is an interface between the matcher and the rows on the hottest path, which 9.7 of the
-  same record argues against for the store itself, and each change of Varka's rows waits for a
-  release of a library.
+**How jegg's algorithms come to it:** by a port into Varka, and later out again as a library, perhaps
+as version 2 of jegg (the owner's decision of the same day, over a redesign of jegg first, its issue
+#92). Union-find, the hash of nodes, congruence repair, the matcher, the schedule and extraction are
+written over Varka's table. jegg is small, 31 files and about 3,300 lines of code on 27 December
+2026, and under the same license. Until then jegg stays as it is, the reference that the port is
+compared with, id by id and count by count, as `vfdlibm` is for the math ports.
+
+What the later extraction asks of the port from its first day:
+
+- a package of its own that imports nothing of Varka's IR, compilers or emitter, and a check that
+  fails when it does;
+- the algorithms read a row through one final class, the owner of the columns, and know a node only
+  as a kind, child ids and payload words. A library then replaces that class and nothing else, and
+  the hot path has no interface in it, as `VARKA-291.md` 9.7 asks;
+- Varka's rules, costs and facts stay outside the package;
+- its tests come with it: jegg's own, ported, and the comparison with jegg.
 
 **After it**, in the order proposed the same day and not decided: joins, a Parquet scan, strings,
 and the code generator of item 105, which would read the same table.
