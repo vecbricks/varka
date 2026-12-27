@@ -1073,6 +1073,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("ym - ymm", "exact in every mode: a difference outside the month count's int declines",
         domain = Some("CAST(ym AS BIGINT) - CAST(ymm AS BIGINT) BETWEEN "
           + s"${Int.MinValue} AND ${Int.MaxValue}")),
+      // The subtraction sits in abs's condition as well as under its choice, so this row holds a
+      // guard in a condition to the arms around it.
+      Row("abs(ym - ymm)", "the difference's check is taken by `abs`'s choice, so a row an "
+        + "enclosing CASE skips declines nothing",
+        domain = Some("CAST(ym AS BIGINT) - CAST(ymm AS BIGINT) BETWEEN "
+          + s"-${Int.MaxValue} AND ${Int.MaxValue}")),
       Row("ym + ym", "the sum, exact in every mode as the difference is",
         domain = Some("CAST(ym AS BIGINT) + CAST(ym AS BIGINT) BETWEEN "
           + s"${Int.MinValue} AND ${Int.MaxValue}")),
@@ -1885,16 +1891,17 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // The fields of a TIMESTAMP, each the NTZ field of the local time (VARKA-657).
     Family("TIMESTAMP in the session time zone", predicates = false, Seq(
       Row("hour(ltzy)", "the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the " +
-        "instant itself under UTC, one sum under a fixed offset, and up to two steps a batch " +
-        "in a zone whose offset changes; a batch that spans more goes to the row engine"),
+        "instant itself under UTC, one sum under a fixed offset, and up to eight steps a batch, " +
+        "in the least form that covers the batch, in a zone whose offset changes; a batch that " +
+        "spans more goes to the row engine"),
       Row("minute(ltzy)", "as hour(ltzy)"),
       Row("second(ltzy)", "as hour(ltzy)"),
       Row("CAST(ltzy AS DATE)", "the local date: the instant plus the zone's offset, " +
         "floor-divided by a day; it cannot fail in any mode"),
       Row("CAST(ntzy AS TIMESTAMP)", "the local time less the zone's offset: the earlier one for " +
         "a time the clocks repeated, and the one before the change for a time they skipped; the " +
-        "column itself under UTC, one sum under a fixed offset, and up to two steps a batch in a " +
-        "zone whose offset changes"))),
+        "column itself under UTC, one sum under a fixed offset, and up to eight steps a batch in " +
+        "a zone whose offset changes"))),
     Family("TIMESTAMP in the session time zone, in a condition", predicates = true, Seq(
       Row("hour(ltzy) > 12"),
       Row("CAST(ltzy AS DATE) = d"),

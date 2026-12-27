@@ -52,7 +52,7 @@ final class VarkaZoneLowering {
     emitValue(cb, n.instant(), dense, analysis, s, computed);
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
-    if (analysis.options.zoneForm().steps() == 0) {
+    if (VarkaZoneLadder.emitted(analysis.options).steps() == 0) {
       cb.lload(args[0]);
       cb.invokevirtual(lane.vector, "add", lane.lanewiseVI);
       return;
@@ -93,7 +93,7 @@ final class VarkaZoneLowering {
     emitValue(cb, n.local(), dense, analysis, s, computed);
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
-    if (analysis.options.zoneForm().steps() == 0) {
+    if (VarkaZoneLadder.emitted(analysis.options).steps() == 0) {
       cb.lload(args[0]);
       cb.invokevirtual(lane.vector, "sub", lane.lanewiseVI);
       return;
@@ -128,7 +128,7 @@ final class VarkaZoneLowering {
     int[] args = argLocals(s, n);
     Lane lane = analysis.laneOf(n);
     emitValue(cb, n.local(), dense, analysis, s, computed);
-    if (analysis.options.zoneForm().steps() == 0) {
+    if (VarkaZoneLadder.emitted(analysis.options).steps() == 0) {
       // Without a change no row looks at the kept offset. It is computed all the same, since the
       // body's plan counts this use of it, and a guard below it may decline the batch.
       emitValue(cb, n.kept(), dense, analysis, s, computed);
@@ -225,7 +225,7 @@ final class VarkaZoneLowering {
    * broadcast and two operations a step ({@link #emitOffset}).
    */
   static int laneCalls(Zoned node, VarkaEmitOptions options) {
-    int steps = options.zoneForm().steps();
+    int steps = VarkaZoneLadder.emitted(options).steps();
     if (steps == 0) {
       return 1;
     }

@@ -548,7 +548,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       // A local time to an instant by each rule, under each count of steps and form of a step
       // (VARKA-690).
       (for {
-        options <- ZoneForm.values.toSeq.map(VarkaMatrix.base.withZoneForm) :+
+        options <- VarkaZoneLadder.RUNGS.asScala.toSeq.map(VarkaMatrix.base.withZoneForm) :+
           VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_2).withZoneStep(ZoneStep.MASKED_ADD)
         (node, inputs) <- Resolve.values.toSeq.map(r => (new ToInstant(lc, 0, r), 1)) :+
           ((new ToInstantKept(lc, lc1, 0), 2))

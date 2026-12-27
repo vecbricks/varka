@@ -148,13 +148,13 @@ date_sub|date,INTEGRAL,ntz,ltz|date|date,int,byte,short,bigint~|semantics|329,67
 day|date,ntz,ltz|int|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `day(ntz)`; ltz is row 668's
 dayofyear|date,ntz,ltz|int|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `dayofyear(ntz)`; ltz is row 668's
 dayofmonth|date,ntz,ltz|int|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `day(ntz)`; ltz is row 668's
-hour|time,ntz,ltz|int|time,ntz|semantics|340,657|ntz in UTC: the TIME lowering over the nanosecond of the day (VARKA-340); ltz is row 657's
+hour|time,ntz,ltz|int|time,ntz,ltz|done|340,657|ntz in UTC: the TIME lowering over the nanosecond of the day (VARKA-340); ltz in the session time zone: the NTZ lowering over the local time (VARKA-657)
 last_day|date,ntz,ltz|date|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `last_day(ntz)`; ltz is row 668's
-minute|time,ntz,ltz|int|time,ntz|semantics|340,657|ntz in UTC: the TIME lowering over the nanosecond of the day (VARKA-340); ltz is row 657's
+minute|time,ntz,ltz|int|time,ntz,ltz|done|340,657|ntz in UTC: the TIME lowering over the nanosecond of the day (VARKA-340); ltz in the session time zone: the NTZ lowering over the local time (VARKA-657)
 month|date,ntz,ltz|int|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `month(ntz)`; ltz is row 668's
 next_day|date,ntz,ltz|date|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `next_day(ntz, 'MONDAY')`; ltz is row 668's
 quarter|date,ntz,ltz|int|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `quarter(ntz)`; ltz is row 668's
-second|time,ntz,ltz|int,dec|time,ntz|semantics|340,351,657|whole seconds of ntz fuse (VARKA-340); the fractional form is a decimal (row 157), ntz's is row 351's; ltz is row 657's
+second|time,ntz,ltz|int,dec|time,ntz,ltz|done|340,351,657|whole seconds of ntz fuse (VARKA-340); the fractional form is a decimal (row 157), ntz's is row 351's; ltz in the session time zone: the NTZ lowering over the local time (VARKA-657)
 time_diff|time|bigint|time|done||
 trunc|date,ntz,ltz|date|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `trunc(ntz, 'YEAR')`; ltz is row 668's
 dayofweek|date,ntz,ltz|int|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `dayofweek(ntz)`; ltz is row 668's
@@ -191,7 +191,7 @@ bigint|legal|bigint|matrix|semantics|332,343,350,28,364,669|cast alias; ltz is r
 float|legal|float|matrix|semantics|343,364,366,669|cast alias; ltz is row 669's
 double|legal|double|matrix|semantics|343,364,366,669|cast alias; ltz is row 669's
 decimal|legal|dec|matrix|semantics|350,364,366,669|cast alias; DECIMAL(10,0) by default; ltz is row 669's
-date|legal|date|matrix|semantics|340,669|cast alias; ltz is row 669's
+date|legal|date|matrix|done|340,657|cast alias; ltz in the session time zone (VARKA-657)
 time|legal|time|matrix|plumbing|340,669|cast alias; TIME widening fuses, a narrowing does not yet (VARKA-340); ltz is row 669's
 bitmap_bucket_number|bigint|bigint|bigint|done||a shift and an offset over a blend, proven by SMT (bitmap.smt2)
 bitmap_bit_position|bigint|bigint|bigint|done||a mask over a blend, proven by SMT (bitmap.smt2)

@@ -305,6 +305,14 @@ public class VarkaKernelEvaluator extends VarkaEvaluatorBase {
   }
 
   @Override
+  void discardPrepared() {
+    super.discardPrepared();
+    for (VarkaKernelPart part : parts()) {
+      part.discardPrepared();
+    }
+  }
+
+  @Override
   boolean emissionFailed() {
     if (super.emissionFailed()) {
       return true;
@@ -315,6 +323,27 @@ public class VarkaKernelEvaluator extends VarkaEvaluatorBase {
       }
     }
     return false;
+  }
+
+  @Override
+  boolean batchHasKernel() {
+    if (!super.batchHasKernel()) {
+      return false;
+    }
+    for (VarkaKernelPart part : parts()) {
+      if (!part.batchHasKernel()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @Override
+  void countServed() {
+    super.countServed();
+    for (VarkaKernelPart part : parts()) {
+      part.countServed();
+    }
   }
 
   // ---- the batch -----------------------------------------------------------------------------

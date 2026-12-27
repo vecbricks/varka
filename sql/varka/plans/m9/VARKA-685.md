@@ -989,3 +989,81 @@ a status or a decline text; touch `VarkaWarmupGate` or `VarkaKernelWarmup`; add 
 ## 11. Outcome
 
 To be written when the row closes.
+
+### Part a, built on `varka-685a-kernel-list`, 27 December 2026
+
+Built on the branch of row 657's parts A to D, not on `master`. The premises of 5.1 hold there.
+Differences from the plan of 26 November, none of which changes the design:
+
+- The branch is `varka-685a-kernel-list`, not `varka-685a-kernels`.
+- `emissionFailed(Throwable)`, `batchPrograms` and the catches of `runnerOf` take the kernel too,
+  so that an emission failure names the kernel that failed and not the one in hand.
+- `VarkaBatchArgs.dataOf` (`VARKA-690.md` 4.4) does not exist yet.
+- The row's line lives in `rows/685.md`, not in `PLAN.md`.
+
+No test has run: part a owes the two new tests, the suites of 5.1's first command and its two
+planted faults.
+
+### Part b, built on `varka-685b-ranges`, 27 December 2026
+
+The premises of 5.2 hold. Differences from the plan:
+
+- `VarkaZoneData` has two more methods than the plan counted (`localChanges`, `toInstantArgs`),
+  so the suite's counting provider delegates them too.
+- "Every existing suite passes with no edit" did not hold. The two tests of
+  `VarkaBatchArgRunnerSuite` that call `runner.fill` themselves, and
+  `VarkaZoneFillAllocationSuite`, take the runner from `batchRunner(batch)` first, since a fill
+  no longer measures. The allocation test so covers the pass as well as the fill.
+- A batch that no kernel covers is now declined in `prepare`, before the derived inputs and the
+  input bounds are looked at, and before the warm-up claims the shape. So a batch that fails two
+  of these counts under `batch-args`, and the warm-up gate's `unclaim` is no longer reached by a
+  `batch-args` decline.
+- `serveBatch` does its work in a new private `servePrepared`, inside the `try` that discards.
+
+- A failure of the pass is met ahead of the kernel path now, so `serveBatch` answers it as that
+  path's machinery, by the row path; and a decline raised there is kept in
+  `declinedBeforeKernel()`, which the harness reads where its kernel path saw none. Both came of
+  the review of 27 December.
+
+No test has run: part b owes the failure test and the four new tests, both runs of 5.2's
+commands (the second under
+the memory sanitizer), `VarkaZoneFillAllocationSuite` and the four planted faults.
+
+### Part c, built on `varka-685c-ladder`, 27 December 2026
+
+The greps of 5.3 B0 hold but for three: `zoneStepMask` does not exist, so `widest` takes
+`declineTwoLaneConditions()` alone (the option `zoneStep`, which the plan did not know, is how a
+step is written and masks under both its values); `dev/varka_matrix.sh --list` builds with sbt and
+was not run; and the emitter's budget reads no `zoneForm` of its own, so the weight of 1, 5 or 17
+comes from `VarkaZoneLowering.laneCalls`, which takes `emitted(options)`.
+
+Differences from the plan:
+
+- **A form that fails to emit leaves the others serving** (4.5 sends every later batch to the row
+  path). A batch takes the least rung that covers it and emits, a wider one where a narrower
+  fails; where none that covers it emits, that batch takes the row path. `canRun` holds while
+  any form can be built, and `emissionFailed()` means that none can. A task counts one emission
+  failure however many forms fail. The zones are looked up once, ahead of any class, and one that
+  is not served ends the ladder at once.
+- The size admission asks a kernel with a zone node under `emitted(options)`, so that the plan
+  builds the widest rung's bytes and no class under `LADDER`. Where the ladder stops at two steps
+  the widest rung is not the one run, and its admitted bytes expire unused.
+- The serve path asks `batchHasKernel()`, not `emissionFailed()`, after `kernelReady`.
+- The loops over `ZoneForm.values()` in the catalyst suites of rows 682 and 678 walk `RUNGS`,
+  which has no `LADDER`. Those of `VarkaTimestampZoneSuite` keep `values()`, the ladder with them,
+  whose limit its `check` takes as the last rung's. In `VarkaTimestampZoneSuite` the test of the default form sets `STEPS_2` and is
+  renamed, since the default no longer declines a year and a half.
+- `VarkaTimestampZoneSuite` does not set `declineTwoLaneConditions`: its harness builds its
+  evaluators with `VarkaSessionEmit.DEFAULTS`, where it is false.
+- The test of no second run is one test with the test of the least form. A test of a kernel with no
+  zone node and one of a form that fails to emit were added.
+
+**Owed.** No test has run. The suites of 5.3's commands; `dev/varka_regen_generated.sh --all`
+(`coverage.json`, the docs table from the note of `hour(ltzy)`, `emitted_bytes.json` and
+`width_audit.json` for the zoned rows) and the same under `-XX:UseAVX=2`; step 12's matrix runs;
+the five planted faults; the surviving mutants of `dev/varka_pit.sh`.
+
+After its review the part counts 965 lines against `varka-685b-ranges`: under the cap of 1000,
+over the 900 of 5.3, past which the plan moves the metric to a pull request of its own. It is not
+split, since the runner's tests of which form ran read the metric.
+

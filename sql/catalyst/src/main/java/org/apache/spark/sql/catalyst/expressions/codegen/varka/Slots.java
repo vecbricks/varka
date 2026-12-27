@@ -1169,7 +1169,7 @@ final class Slots {
               slot += 2;
             }
             s.batchArgLocal.put(node, locals);
-            if (analysis.options.zoneForm().steps() > 0) {
+            if (VarkaZoneLadder.emitted(analysis.options).steps() > 0) {
               s.zoneTmp.put(node, node instanceof ToInstantKept
                   ? new int[] {slot++, slot++} : new int[] {slot++});
             }

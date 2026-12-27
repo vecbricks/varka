@@ -241,6 +241,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("zone")) ===
       Seq(
         "zoneForm=ONE",
+        "zoneForm=STEPS_2",
         "zoneForm=STEPS_8",
         "zoneStep=MASKED_ADD"))
     // The matrix runs an option of a node the compiler builds end to end (VARKA-157 157b): the

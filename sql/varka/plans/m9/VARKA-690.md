@@ -36,13 +36,13 @@ The base is row 657's part D. Where this section and a later one differ, this on
    therefore be planted in `lo[i]` (set to `hi[i]`), and not in `after[i]`.
 5. **`VarkaBatchArgs.stepWidth`** says how many arguments a step has: 2, 3 or 4. The count, the
    arguments of a batch with no live row and the running sum all read it.
-6. **Rows 684, 685, 686 and 688 are not in this base.** So parts e to i cannot start. There is no
-   ladder and no table form: step 8 of 5.1 and the ladder's stop of 5.2 fall away, and
-   `readsLocalLine`, which only the ladder calls, is row 685's to add.
-   Row 685's parts a and b, built beside this one, move the lookup of a program's zone into
-   `VarkaEvaluatorBase.zonesOf`. Whichever merges second wraps the data there: `zones[i] =
-   VarkaBatchArgs.dataOf(layout.get(i).node(), zone)`. The ranges and the fill then both read the
-   view. The new test of `VarkaBatchArgRunnerSuite` fails if the wrap is lost.
+6. **Row 685's ladder came in after part d,** by a merge into `varka-690d-ntz-cast`; rows 684, 686
+   and 688 did not. `VarkaEvaluatorBase.zonesOf` wraps each zone's data by
+   `VarkaBatchArgs.dataOf`, so the ranges that choose a form and the runner that fills its arguments
+   both read the local line, where the view's 36 hours are the limit at the ends of a long. The
+   ladder reaches eight steps for these nodes too, so no stop of 5.2 is needed: `readsLocalLine`
+   is for row 686, whose table reads instants alone. One test of `VarkaBatchArgRunnerSuite` holds
+   the form of a batch across a gap and across an overlap, for each rule.
 7. **`VarkaLaneTypeSuite` emits each node under the default form, `STEPS_2`.** Parts a and b give
    the new records the form `ONE` there, and part c takes that away.
 8. **Part c's tests are in `VarkaLocalLineSuite`,** the suite of these nodes, and not in
