@@ -168,14 +168,14 @@ source and off by default (`spark.sql.parquet.storageFilterPushdown.enabled`,
 
 1. *Any filter first*, levels 2 and 3 above.
 2. *A join's Bloom filter in the scan* (items 25 and 27). It is a plain condition over the scan, so
-   no join of ours is needed. Spark makes one only for a join that shuffles, with a small and
-   filtered side and at least 10 GB to scan on the other (`InjectRuntimeFilter.scala`; both sizes
-   are options). So it matters for large tables, and row A's files need the option lowered to show
-   it. The kernel must give Spark's bits. The default is version 3 (`BloomFilterImplV3`): `xxhash64`
-   of the key, two Murmur3 hashes, then a mix and a high multiply for each probe.
-   `VarkaHashLowering` has the first two steps for keys of fixed width; the probes are new. In
-   Spark's own benchmark the scan of eight `BIGINT` columns was up to 2.2 times as fast where the
-   matches sit together, and between 0.8 and 1.2 times where they are scattered
+   no join of ours is needed. Spark makes one only for a join that shuffles or has a shuffle below
+   it, with a small and filtered side and at least 10 GB to scan on the other
+   (`InjectRuntimeFilter.scala`; both sizes are options). So it matters for large tables, and row
+   A's files need the option lowered to show it. The kernel must give Spark's bits. The default is
+   version 3 (`BloomFilterImplV3`): `xxhash64` of the key, two Murmur3 hashes, then a mix and a high
+   multiply for each probe. `VarkaHashLowering` has the first two steps for keys of fixed width; the
+   probes are new. In Spark's own benchmark the scan of eight `BIGINT` columns was up to 2.2 times
+   as fast where the matches sit together, and between 0.8 and 1.2 times where they are scattered
    (`StorageFilterPushdownBenchmark-jdk25-results.txt`). So ours must switch itself off where it
    drops too little, which Spark's does not do.
 3. *The range solver*, below. It gains most where a whole block goes, but in a rough search only 11
@@ -388,19 +388,27 @@ skipped.
   time zone comes from the footer, or from the JVM if it is not there. One query can meet both kinds
   of file, so the choice is made per file and never at planning.
 - **Which types.** `DATE` and `TIMESTAMP`, in every stored unit and in `INT96`, whose mode is a
-  separate one. `TIMESTAMP_NTZ` is not rebased, unless it is read from a `DATE` column.
+  separate one; `TIMESTAMP_LTZ(7..9)` too, where it is read from microseconds or `INT96`. `INT96`
+  may also need a shift by the session's zone, whatever its age
+  (`spark.sql.parquet.int96TimestampConversion`, for files not written by parquet-mr), so no such
+  file is read as an ordinary one. `TIMESTAMP_NTZ` is not rebased, unless it is read from a `DATE`
+  column.
 - **Most old files need no work.** From 15 October 1582 for dates, and from 1900 for timestamps in
   all time zones, the two calendars agree. So a page or row group whose least stored value is at or
   after that point is read as an ordinary one. Without a statistic that can be trusted, the loop
   tests each batch: one compare and no change. Only batches with older values are rebased, from the
   tables of `RebaseDateTime`, by a kernel or by Spark's functions.
-- **What may be skipped.** The filter's constant stays in today's calendar, and the block's bounds
-  are moved instead. *Dates* never go backwards when they are rebased, though two stored days can
-  become one: 29 February of the year 1000, a day that only the old calendar has, becomes 1 March.
-  So the rebased least and greatest values bound the block, and it is skipped by them. *Timestamps*
-  do go backwards: the hours of that 29 February land among those of 1 March. So a block of
-  timestamps is skipped by its statistics only if its least stored value is at or after the switch,
-  and is "maybe" otherwise. `INT96` has no usable statistics.
+- **What may be skipped.** The filter's constant stays in today's calendar, so the constant that
+  Spark pushes cannot be used, and the block's bounds are moved instead. *Dates* from year 1 never
+  go backwards when they are rebased, though two stored days can become one: 29 February of the year
+  1000, a day that only the old calendar has, becomes 1 March. So the rebased least and greatest
+  values bound the block, and it is skipped by them; a block with an earlier date is "maybe".
+  *Timestamps* do go backwards: the hours of that 29 February land among those of 1 March. So a
+  block of timestamps is skipped by its statistics only if its least stored value is at or after the
+  switch, and is "maybe" otherwise. `INT96` has no usable statistics. The rule covers everything
+  that compares stored values: row-group statistics, the page index, Parquet's dictionary and its
+  Bloom filters, where a value to be rebased is "maybe" unless the dictionary was rebased first. `IS
+  NULL`, blocks of nulls and columns of other types are skipped as in any file.
 - **Spark loses rows here**, since it moves the constant (`ParquetFilters`, `dateToDays` and
   `timestampToMicros`). Two cases failed in a test on Spark 4.3.0, for dates and for timestamps: a
   stored 29 February 1000 with `=`, `>=` or `IN` on 1 March, and a stored 15 October 1582 with `>`
