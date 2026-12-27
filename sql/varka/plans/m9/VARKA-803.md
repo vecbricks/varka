@@ -228,9 +228,14 @@ fuzz leaf, benchmark, coverage column, census) are not per-lane facts and do not
   `VarkaKernelPlan.java` and `VarkaTypes.java`. `Lane.java` is not limited.
 - It scans the main Java of `codegen` and of `sql/core`'s `execution`. It fails on a count that
   differs from the table, and on a lane switch with a `default` arm, `Lane.java` included.
-- Its own planted cases run first on every `--check` (a string with a new switch, one with a
-  `default`, one over `VarkaTypeId` that must pass), as `dev/varka_push_check.py --self-test`
-  plants. No workflow edit: two CI jobs and the pre-commit hook already run `--check`.
+- Its own planted cases run first on every `--check`, as `dev/varka_push_check.py --self-test`
+  plants. The docs job and catalyst's first share run `--check`, and so does `sql`'s first share:
+  a change to `sql/core` alone runs no catalyst job. The pre-commit hook runs it too.
+- A lane switch is one whose labels are lane names, or `LaneType` or `Lane` type patterns, beside
+  `null` and `default`; an unguarded pattern is a `default` arm. A switch over another enum with
+  the same names is left out when its file names no lane (so an Apache Spark sync cannot fail the
+  check over a Parquet file), when the selector shows the other type, or by a `NOT_LANE` entry,
+  keyed by file and member.
 
 `VarkaIntervalCompiler.java:779`'s `default` becomes `case BYTE, SHORT, INT, LONG`.
 
