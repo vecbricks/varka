@@ -103,8 +103,8 @@ I was reading about how others prove compilers, for a different purpose. One of 
 BPF verifier, and another, [VeRA](https://doi.org/10.1145/3385412.3385968), those of Firefox's
 JavaScript compiler. So checking range rules with a solver is not new. Both found real bugs in
 rules of exactly this kind. The obvious next question was whether mine had one. An AI model,
-reading my rules with those papers beside it, pointed at the division. A solver produced the
-numbers above in under a second, and the query took a little longer.
+reading my rules with those papers beside it, pointed at the division. A solver then
+produced numbers that break it, and from those came the query.
 
 ## What I changed
 
