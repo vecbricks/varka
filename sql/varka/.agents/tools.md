@@ -143,7 +143,7 @@ One suite or one test goes through sbt as the root `AGENTS.md` says. These are t
   through a session where the expression harness would do. `[no JVM]`
   `dev/varka_session_lint.py --working-tree`
 - `dev/varka_new_lane.py`: check that every lane and type is wired at the sites no compiler
-  checks. `[no JVM]` `dev/varka_new_lane.py --check`
+  checks, and that every switch over a lane outside `Lane.java` is listed, with no `default`. `[no JVM]` `dev/varka_new_lane.py --check`
 - `dev/varka_errorprone.sh`: Error Prone and NullAway over Varka's Java, in a javac pass of its
   own. `[sbt]` (sbt exports the classpath; `--classpath-file FILE` takes one already exported)
   `dev/varka_errorprone.sh`

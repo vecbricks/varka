@@ -15,7 +15,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Has every lane been wired at the sites no compiler checks? (VARKA-474 2.3.)
+"""Has every lane been wired at the sites no compiler checks, and is every switch over a lane
+listed? (VARKA-474 2.3, VARKA-803 3.2.)
 
   dev/varka_new_lane.py --check            # every lane
   dev/varka_new_lane.py --check BYTE SHORT # these lanes
@@ -40,6 +41,13 @@ compiler's admission).
 The fuzz grammar site is read from the fuzzer's descriptor, `sql/varka/fuzz/types.tsv` (written by
 `VarkaFuzzTypesSuite`, VARKA-352): a lane is wired once a type of it is `present` there, and is owed
 to the row the descriptor names while its types are `owed`.
+
+It also reads the main Java of `codegen` and of `sql/core`'s `execution` for every `switch` whose
+labels are lanes. A fact about a lane belongs to `LaneType` or `Lane` (VARKA-803), so a switch
+outside `Lane.java` is a decision of one family and is counted by file in LANE_SWITCHES: a count
+that differs fails, and so does a lane switch with a `default` arm, in `Lane.java` too, since it
+would give a new lane an answer without a word from the compiler. It reads no `if` chain and no
+copied constant; review does. The scan's planted cases run first on every `--check`.
 
 Sites keyed by IR node kind rather than by lane - the cost model's feature names, the census
 catalog of operators, the reference evaluator and the fuzz grammar's per-kind switches - need no
@@ -68,6 +76,32 @@ BENCHMARKS = [
     "sql/catalyst/src/test/java/org/apache/spark/sql",
     "sql/core/src/test/java/org/apache/spark/sql",
 ]
+
+LANE_HOME = f"{CODEGEN}/varka/Lane.java"
+SCANNED = [CODEGEN, "sql/core/src/main/java/org/apache/spark/sql/execution"]
+
+# The switches over a lane outside `Lane.java`, by file: each a fact's home in `LaneType`, or a
+# decision one family makes for itself, which asks a new lane for an arm.
+LANE_SWITCHES = {
+    # LaneType's own facts: floatingBits, floatingValue, integralTwin.
+    "VarkaVectorIR.java": 3,
+    # GuardedRange.bitsOf and valueOf: a guard's bound to bits and back, `float` checked.
+    "VarkaConversionNodes.java": 2,
+    # integralDigits (a type's forType precision) and valueDigits (a lane value's digits).
+    "VarkaDecimalCastCompiler.java": 2,
+    # bitGet's operand compiler, and bitsSlot's literal table for a lane's bits.
+    "VarkaNodeCompiler.java": 2,
+    # digits: the largest k of 10^k.
+    "VarkaRoundingCompiler.java": 1,
+    # scaledHalfUp: how an interval's floating factor is read.
+    "VarkaIntervalCompiler.java": 1,
+    # analyze: which nodes a kernel driven at a lane admits.
+    "Analysis.java": 1,
+    # longNarrowRole: the long lane's role for a narrowing.
+    "VarkaKernelPlan.java": 1,
+    # sparkValue: the Java box of Spark's value, the registry's own fact.
+    "VarkaTypes.java": 1,
+}
 
 # (site, lane) -> the row that owns the gap.
 OWED = {}
@@ -164,6 +198,129 @@ def benchmark_sources():
                     path = os.path.relpath(os.path.join(dirpath, f), ROOT)
                     out.append((path, read(path)))
     return out
+
+
+# Comments, text blocks, strings and character literals, which may hold a brace or a `switch`.
+NOT_CODE = re.compile(
+    r"//[^\n]*|/\*.*?\*/"  # a line comment, a block comment
+    r'|"""(?:\\.|[^\\])*?"""'  # a text block
+    r'|"(?:\\.|[^"\\\n])*"'  # a string
+    r"|'(?:\\.|[^'\\\n])+'",  # a character
+    re.S,
+)
+
+
+def closing(text, start, open_char, close_char):
+    """The index after the bracket that closes the one before `start`."""
+    depth = 1
+    i = start
+    while depth and i < len(text):
+        depth += {open_char: 1, close_char: -1}.get(text[i], 0)
+        i += 1
+    return i
+
+
+def lane_switches(source, lanes):
+    """(line, has a default arm) of each switch in `source` whose labels are all lanes. A label is
+    a bare lane name or one qualified by `LaneType` or `Lane`, so a switch over type ids that
+    names a type no lane has is not one."""
+    code = NOT_CODE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), source)
+    label = re.compile(rf"(?:(?:\w+\.)*(?:LaneType|Lane)\.)?(?:{'|'.join(lanes)})")
+    out = []
+    for m in re.finditer(r"\bswitch\s*\(", code):
+        i = closing(code, m.end(), "(", ")")
+        brace = re.compile(r"\s*\{").match(code, i)
+        if not brace:
+            continue
+        body = code[brace.end() : closing(code, brace.end(), "{", "}") - 1]
+        # The switch's own arms: what is nested in braces is blanked.
+        top, depth = [], 0
+        for c in body:
+            depth -= c == "}"
+            top.append(c if depth == 0 or c == "\n" else " ")
+            depth += c == "{"
+        top = "".join(top)
+        labels, default = [], bool(re.search(r"\bdefault\b\s*(?:->|:)", top))
+        for case in re.finditer(r"\bcase\b(.*?)(?:->|:(?!:))", top, re.S):
+            for one in case.group(1).split(","):
+                one = one.strip()
+                if one == "default":
+                    default = True
+                elif one != "null":
+                    labels.append(one)
+        if labels and all(label.fullmatch(one) for one in labels):
+            out.append((code.count("\n", 0, m.start()) + 1, default))
+    return out
+
+
+def switch_findings(sources, lanes, expected):
+    """The findings over `sources`, a {path: text} of the scanned files, against `expected`."""
+    findings, counts, where = [], {}, {}
+    for path, source in sources.items():
+        for line, default in lane_switches(source, lanes):
+            if default:
+                findings.append(
+                    f"{path}:{line}: a switch over a lane has a `default` arm: name every lane"
+                )
+            if path != LANE_HOME:
+                name = os.path.basename(path)
+                counts[name] = counts.get(name, 0) + 1
+                where.setdefault(name, []).append(f"{path}:{line}")
+    for name in sorted(set(counts) | set(expected)):
+        have, want = counts.get(name, 0), expected.get(name, 0)
+        if have != want:
+            at = ", ".join(where.get(name, [])) or "none found"
+            findings.append(
+                f"{name}: {have} switches over a lane, LANE_SWITCHES lists {want} ({at}): a fact "
+                "of a lane belongs to LaneType or Lane; a family's own decision is listed there"
+            )
+    return findings
+
+
+# A planted source for each way the scan has to fail or pass: (what, the text, the findings).
+PLANTS = [
+    ("a new switch", "int f(LaneType l) { return switch (l) { case INT -> 1; }; }", 1),
+    (
+        "a default arm",
+        "void f(Lane l) { switch (l) { case Lane.LONG: g(); break; default: h(); } }",
+        2,
+    ),
+    ("a switch over VarkaTypeId", "switch (id) { case DATE, INT -> 1; default -> 2; }", 0),
+    (
+        "a switch in a comment, a string and a nest",
+        '// switch (l) { case INT -> 1; }\nString s = "switch (l) {";\n'
+        "switch (node) { case Ref r -> { switch (r.lane()) { case BYTE -> {} } } }",
+        1,
+    ),
+]
+
+
+def plant_failures(lanes):
+    """The planted cases the scan gets wrong: each is one file that lists no switch."""
+    out = []
+    for what, source, want in PLANTS:
+        got = switch_findings({"Planted.java": source}, lanes, {})
+        if len(got) != want:
+            out.append(f"self-test: {what}: {len(got)} findings, not {want}: {got}")
+    return out
+
+
+def check_switches():
+    """Prints the switch scan's findings and returns how many."""
+    lanes = lane_types()
+    sources = {}
+    for top in SCANNED:
+        for dirpath, _, files in os.walk(os.path.join(ROOT, top)):
+            for f in sorted(files):
+                if f.endswith(".java"):
+                    path = os.path.relpath(os.path.join(dirpath, f), ROOT)
+                    sources[path] = read(path)
+    findings = plant_failures(lanes) + switch_findings(sources, lanes, LANE_SWITCHES)
+    for finding in findings:
+        print(finding)
+    if not findings:
+        print(f"lane switches: no site is missing ({sum(LANE_SWITCHES.values())} listed)")
+    return len(findings)
 
 
 def report(label, gaps, checked, owed_keys):
@@ -287,7 +444,8 @@ def main():
     )
     args = ap.parse_args()
     lanes = args.check or lane_types()
-    sys.exit(1 if check(lanes) else 0)
+    missing = check_switches() + check(lanes)
+    sys.exit(1 if missing else 0)
 
 
 if __name__ == "__main__":

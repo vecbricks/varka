@@ -387,4 +387,9 @@ wait for rows 654 and 656 (`VARKA-653.md` 12) and merge in either order with thi
 
 803a built on `varka-803-lane-table` (27 December 2026): the facts and emit forms of 2.1, 2.2 and
 2.4 are members of `LaneType` and `Lane`. javac and scalac pass on the laptop; the bytes file, the
-shape hashes and the suites are CI's to verify. 803b is next.
+shape hashes and the suites are CI's to verify.
+
+803b built on `varka-803b-lane-check`, on top of 803a: `dev/varka_new_lane.py --check` lists 14
+switches over a lane outside `Lane.java` (3 of `LaneType`'s and the 11 of 2.3), and
+`VarkaIntervalCompiler`'s `default` arm is gone. Run on `674eae7c474`, the scan finds 25 and both
+`default` arms (prediction 2); a switch planted in a copy of the tree makes it exit 1.
