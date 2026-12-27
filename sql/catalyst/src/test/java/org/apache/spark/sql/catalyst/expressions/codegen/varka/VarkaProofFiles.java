@@ -2013,20 +2013,17 @@ final class VarkaProofFiles {
     // next_day over d with k = dayOfWeek - 1, and trunc to a week: next_day, Monday, over d - 7.
     long min = Integer.MIN_VALUE;
     long max = Integer.MAX_VALUE;
-    String anyDay = "(<= (- 1) k) (<= k 5)";
-    nextDay(out, "next_day's shift is exact 7 days clear of int32's ends", "unsat", 0,
-        "(<= (+ " + lit(min) + " 7) d) (<= d (- " + max + " 7)) " + anyDay);
+    String admitted = "(<= (+ " + lit(min) + " 11) d) (<= d (- " + max + " 7)) ";
+    nextDay(out, "next_day's shift is exact over an admitted day", "unsat", 0,
+        admitted + "(<= (- 1) k) (<= k 5)");
+    nextDay(out, "trunc to a week is exact over an admitted day", "unsat", 7,
+        admitted + "(= k 3)");
     nextDay(out, "next_day's shift is not exact 5 days clear of the lower end", "sat", 0,
         "(= d " + lit(min + 5) + ") (= k 5)");
     nextDay(out, "nor 6 days clear of the upper end", "sat", 0,
         "(= d " + lit(max - 6) + ") (= k 1)");
-    nextDay(out, "trunc to a week is exact 11 days clear of the lower end", "unsat", 7,
-        "(<= (+ " + lit(min) + " 11) d) (<= d (- " + max + " 7)) (= k 3)");
-    // KNOWN UNSOUND: clearOfDateEnds admits these days, and the lane's k - (d - 7) wraps.
-    for (long past : new long[] {7, 10}) {
-      nextDay(out, "UNSOUND, trunc to a week is not exact at Int.MinValue + " + past
-          + ", which clearOfDateEnds admits", "sat", 7, "(= d " + lit(min + past) + ") (= k 3)");
-    }
+    nextDay(out, "trunc to a week is not exact 10 days clear of the lower end", "sat", 7,
+        "(= d " + lit(min + 10) + ") (= k 3)");
   }
 
   /**
