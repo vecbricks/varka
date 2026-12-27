@@ -48,7 +48,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
   SubDays, ThursdayOf, WeekDay => IRWeekDay}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{IntArith, IntNeg}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{BitCount, IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
   ColumnRef, LiteralSlot}
@@ -1166,6 +1166,31 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       new DeclineSink(childOutput, VarkaEmitOptions.DEFAULTS.withRangeSets(false))))
   }
 
+  test("an int operation keeps its check over an operand whose lane may have wrapped, even " +
+      "where its result's interval fits int32") {
+    // p is the popcount to the fifth power, [0, 2^30], so p + p is [0, 2^31] and its lane is
+    // Int.MinValue with every bit of i set; subtracting [100, 200] from that overflows, though
+    // the difference of the intervals is within int32.
+    val count = new BitCount(new ColumnRef(0))
+    var p: VarkaVectorIR = count
+    for (_ <- 0 until 4) p = new IntArith(IntOp.MUL, Overflow.WRAP, p, count)
+    val sum = new IntArith(IntOp.ADD, Overflow.WRAP, p, p)
+    val literals = new VarkaSlotTable
+    val zero = VarkaNodeCompiler.intSlot(0, literals)
+    val sink = new DeclineSink(Seq(i, i), VarkaEmitOptions.DEFAULTS)
+    def removed(op: IntOp, l: VarkaVectorIR, r: VarkaVectorIR): Boolean =
+      VarkaNodeCompiler.cannotOverflow(op, l, r, literals, sink)
+    val positive = new GuardedRange(new ColumnRef(1), 100, 200)
+    val negative = new GuardedRange(new ColumnRef(1), -200, -100)
+    assert(!removed(IntOp.SUB, sum, positive))
+    assert(!removed(IntOp.ADD, sum, negative))
+    assert(!removed(IntOp.ADD, negative, sum))
+    // Over an operand within int32 the result's interval still decides.
+    assert(removed(IntOp.SUB, p, positive))
+    // A product by zero cannot overflow, whatever the other lane holds.
+    assert(removed(IntOp.MUL, sum, zero))
+  }
+
   test("a TIME unit or level that is not a literal, or not a unit, declines with the reason") {
     // The divisor is part of the kernel's shape, so a unit that is not known at compile time
     // would need a kernel per distinct value - the same rule trunc(d, fmt) applies. An unknown
@@ -1744,6 +1769,55 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
         "day-time interval divisor is a NULL literal",
       MultiplyDTInterval(dt, Literal(null, DecimalType(2, 1))) ->
         "day-time interval factor is a NULL literal"
+    ).foreach { case (e, reason) => assert(declineReason(e, cols) === reason, e.sql) }
+  }
+
+  test("the try_ forms of interval arithmetic null their own error's lane and decline where " +
+      "the check is wider than Spark's error (VARKA-665)") {
+    val dt = AttributeReference("dt", DayTimeIntervalType())()
+    val dt2 = AttributeReference("dt2", DayTimeIntervalType())()
+    val cols = withIntervals ++ Seq(dt, dt2)
+    def dec(v: String): Literal = Literal(BigDecimal(v))
+    def roots(e: Expression): Seq[VarkaVectorIR] =
+      VarkaExpressionCompiler.compile(Seq(out(e)), cols).get.outputs.asScala.toSeq
+
+    for ((e, op) <- Seq(Add(ymm, ym, EvalMode.TRY) -> IntOp.ADD,
+        Subtract(ymm, ym, EvalMode.TRY) -> IntOp.SUB,
+        Add(dt, dt2, EvalMode.TRY) -> IntOp.ADD,
+        Subtract(dt, dt2, EvalMode.TRY) -> IntOp.SUB)) {
+      roots(e) match {
+        case Seq(a: IntArith) =>
+          assert(a.op() === op && a.mode() === Overflow.NULL, e.sql)
+        case other => fail(s"unexpected shape for ${e.sql}: $other")
+      }
+    }
+    // The guard of an integral factor, and of a decimal one with no division, is exact, so it
+    // nulls its lane.
+    for (num <- Seq[Literal](Literal(3), dec("3.0"))) {
+      roots(MultiplyDTInterval(dt, num, nullOnError = true)) match {
+        case Seq(m: IntArith) =>
+          m.left() match {
+            case g: GuardedRange => assert(g.mode() === Overflow.NULL, num)
+            case other => fail(s"unexpected operand for * $num: $other")
+          }
+        case other => fail(s"unexpected shape for * $num: $other")
+      }
+    }
+    // A form that cannot raise keeps the plain form's kernel.
+    for (e <- Seq(DivideDTInterval(dt, Literal(24), nullOnError = true),
+        DivideYMInterval(ymm, Literal(12), nullOnError = true),
+        MultiplyDTInterval(dt, dec("-0.5"), nullOnError = true))) {
+      assert(fuses(e, cols), e.sql)
+    }
+    def wider(n: Long, d: Long): String = s"day-time interval scaled by $n/$d in try_ form: " +
+      "its range guard is wider than Spark's error, and would null rows Spark answers"
+    Seq(
+      MultiplyDTInterval(dt, dec("1.5"), nullOnError = true) -> wider(3, 2),
+      DivideDTInterval(dt, dec("1.5"), nullOnError = true) -> wider(2, 3),
+      DivideDTInterval(dt, Literal(0L), nullOnError = true) ->
+        "day-time interval divided by a literal zero is NULL on every row",
+      DivideYMInterval(ymm, Literal(0), nullOnError = true) ->
+        "interval divided by a literal zero is NULL on every row"
     ).foreach { case (e, reason) => assert(declineReason(e, cols) === reason, e.sql) }
   }
 
