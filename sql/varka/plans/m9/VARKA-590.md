@@ -287,7 +287,8 @@ merged build, so a test added to a suite that master renamed or moved since the 
 the five-times rerun. The Build's own suite jobs still run it once.
 
 **What each run does.** A push of a branch, on the fork or on `vecbricks/varka`, merges
-`vecbricks/varka`'s master, as does any other run of the Build on a branch but `master`. A push to `master`, a scheduled run of `master`, the
+`vecbricks/varka`'s master, as does any other run of the Build on a branch but `master`. A push to
+`master`, a scheduled run of `master`, the
 fork's `varka-master.yml` and a dispatch of `master` merge nothing and pin nothing; their mark
 says `head`. apache/spark, `maven_test.yml` and `python_hosted_runner_test.yml` pass no `master`
 and behave as before. A rerun of failed jobs keeps the precondition job's pin, so it tests the
