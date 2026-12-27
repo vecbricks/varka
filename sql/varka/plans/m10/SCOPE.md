@@ -7190,3 +7190,59 @@ It takes over item 104: the material that item lists, on the proofs of milestone
 evidence here, and a post on it alone remains one of the forms that the owner can choose. **Done
 when** the chosen text is submitted or published by the owner, or the survey shows that the work is
 not new enough for a paper and the owner has decided whether a post is still wanted.
+
+### Item 174. Milestone 11's theme: e-graphs as the compiler's foundation (27 December 2026)
+
+*The owner's decision of 27 December 2026, over joins, a Parquet scan, strings and a code generator
+of our own (item 105): the compiler goes deeper before Varka goes wider.* In the owner's words, "we
+should integrate e-graph deeply to Varka, so, we should have foundation for future optimizations
+over isomorphic intermediate representations". Nothing of it starts before milestones 9 and 10
+close, the jegg change below included.
+
+**The question.** Can one structure hold every equal form of a value, and one cost decide for the
+whole kernel which forms are used, with the answers Spark gives? Today each such choice is made by
+hand and alone: the zone forms and their ladder (rows 682, 685 and 686), the division forms, the int
+or the long lane of a computation, and most of the emit options.
+
+**The parts**, from items 11, 85, 135 and 137, in order:
+
+1. *The IR as rows of flat arrays.* The owner asked for it again the same day. `VARKA-291.md` 9.8
+   measured it and decided the layout: plain `int[]` columns behind one final class that owns them
+   (layout C). On one laptop, warm, an analysis was 2.8 to 7 times as fast as over records and a
+   rebuild about twice; a node takes 32 bytes against about 24, and the first compile in a fresh
+   JVM is no faster on small graphs. The larger gain is the shape: a node becomes a row id, which
+   is what an e-graph works on, so the IR and the graph can be one table and nothing is copied in
+   or out. The cost is the sealed `switch` over records. An enum of node kinds keeps the
+   compiler's check that every kind is handled, in a `switch` expression with no `default`; what
+   is lost is reading a node's fields by a record pattern.
+2. *The compiler's rewrites as rules* (item 85 step 1): the same answers and the same or better
+   kernels, run beside today's compiler and compared, before anything is replaced.
+3. *Extraction by the measured cost of a whole selection* (item 85 step 2), so that sharing and
+   grouping follow the priced cost and not a budget.
+4. *Facts on classes* (item 85 step 3): ranges, nullability and encoding, which tighten with each
+   equality found and take off guards.
+5. *Lowerings and physical forms as members of one class* (item 85 steps 4 and 5): the hand-made
+   options become alternatives, then a date as its fields, dictionaries and Varka's own encodings.
+
+**The gate** is after part 3. On the shapes of `VarkaEmitCostCorpus`, the coverage table and the
+TPC queries, the graph's kernels are compared with today's for speed, emitted bytes and compile
+time, cold and warm. The later parts are built only if they are no worse on any of these and better
+on a share of the shapes that the plan fixes beforehand.
+
+**What bounds it.**
+
+- The answer stays bit-identical to Spark's (item 137's rules): no commuted or associated floating
+  sum, no error raised in another order.
+- Each rule is proved for every input before it is admitted, by the solvers under
+  `sql/varka/proofs`, or carries the reason why it cannot be.
+- Saturation has a budget of nodes and time, and past it the compiler emits what it emits today.
+- A cost that reads the facts of a node's children is missing in jegg (its issue #122), and parts 4
+  and 5 need it. It is the milestone's first change to jegg, not an earlier one, by the owner's word.
+
+**Open, for the milestone's plan:** whose schema the rows have, jegg's or Varka's (`VARKA-291.md`
+9.8, question 1). Proposed: Varka owns the table and jegg works on it through accessors, since the
+range analysis, the shape key and the emitter read the same rows; jegg's issue #92 describes the
+storage mode that this needs.
+
+**After it**, in the order proposed the same day and not decided: joins, a Parquet scan, strings,
+and the code generator of item 105, which would read the same table.
