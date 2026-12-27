@@ -5553,6 +5553,8 @@ opens next.
 
 ### Item 104. A post on the proofs alone
 
+*Taken over by item 173 on 26 December 2026; its done-when is item 173's now.*
+
 *Added 17 October 2026 from `m7/VARKA-270.md` 9, at the coordinator's request.* Milestone 7's
 post (`m7/POST_CORRECTNESS.md`) gives the proofs one section among six. The record holds enough
 for a post of their own: Java's operators stated over integers and held to the JVM, why
@@ -6925,3 +6927,256 @@ half (`-XX:MaxVectorSize=16`, run 51051886326 on master `7502a7228da`) drew no E
 attempts. **Done when** a 128-bit run on an EPYC 7763 is committed and the default reads within 5
 per cent of `scalar lanes` (796a: 1584.7, 1538.8 and 1249.2 M rows/s) on every rung and past 2^51,
 or the gap is diagnosed and fixed.
+
+### Item 159. A playground: an expression in, its kernel and its proof out (26 December 2026)
+
+*Items 159 to 165 were added by the owner's word of 26 December 2026; the owner liked 159, 160 and
+161 most.* A web page where a reader picks or types a SQL expression and sees what Varka makes of
+it: the IR, the emitted class as readable bytecode, the reason where it declines, and, for the
+shapes that have a proof, what was proved (`READING_CONTRACTS.md` section 3) and the solvers'
+answer. Three steps, each useful alone:
+
+1. **A recorded gallery**: a static page over a fixed list of expressions at the three widths, made
+   by a script from `VarkaEmitDump`, `javap` and the proofs, with no server. An expression without
+   a proof says so.
+2. **A local tool**: one command on a developer's machine that serves the same page for any
+   expression typed into it.
+3. **A hosted service.** It compiles text from strangers, so it needs limits on time and memory, a
+   process with no access to anything else, and an owner for its cost.
+
+**Done when** step 1 is published at a place the owner names and one script regenerates it from a
+checkout. Steps 2 and 3 each need the owner's word.
+
+### Item 160. Test data that a solver makes (26 December 2026)
+
+Random rows seldom reach a case that needs one exact value. The terms that row 684's part 4 builds
+from a kernel's bytecode (item 90) describe each case in it, so a solver can be asked for a row that
+takes it: the last day before a guard, the instant of a zone change, a null in one lane of a group.
+The rows join the parity harness beside its random streams, and also run through Spark's row path.
+**Done when**, for every kernel in row 684's part 4, each compare, select and decline test has a row
+for each outcome or a proof that none exists, and a named planted fault that the random streams miss
+is caught.
+
+### Item 161. A search for shorter instruction sequences, proved before use (26 December 2026)
+
+A superoptimizer: for one small lane formula (a division by a constant, a saturating step, a
+three-way choice), a program lists sequences of the Vector API calls Varka emits, drops those that
+fail on test lanes, and asks Z3 and cvc5 (`dev/varka_prove.sh`, with item 90's model of the calls) to
+prove the rest; a division is stated over integers, since bit-vectors did not decide one (item 58).
+A proved sequence that is faster becomes an emit option, measured per CPU class and width as every
+option is. The search runs offline, never in a query. Item 85's rewrites by e-graph are the nearest
+relative. **Done when** the search finds again `floorMod7`'s fold and the leap hash's unsigned
+compare from their reference formulas, and has been run on five more named lowerings, with each
+result recorded.
+
+### Item 162. Proofs of the optimizer rules Varka's inputs pass through (26 December 2026)
+
+Catalyst rewrites an expression before Varka sees it, and a wrong rule gives a wrong answer with or
+without Varka. The question for a solver is whether the rule's two sides agree for every input:
+value, null and error, in both ANSI modes. **Done when** ten rules over dates and integers, listed
+by name before the work starts, are each proved or refuted, and a refuted one has a query that shows
+it on stock Spark. A finding is shown to the owner before anything is posted to Apache Spark.
+
+### Item 163. Shadow checking on a user's own data (26 December 2026)
+
+An option, off by default, that runs a small share of batches through the row path as well and
+compares the answers bit for bit. A difference is counted as a SQL metric and logged with the
+expression and the option values; whether the data may be logged is the user's setting. It reuses
+item 65's metrics and VARKA-315's reproduction file, and shares the second run with item 119.
+**Done when**, with every thousandth batch checked from the first, a query of 2,000 batches over a
+planted wrong kernel reports it twice, and the cost at that rate is measured.
+
+### Item 164. Simple Scala and Java functions, compiled (26 December 2026)
+
+Catalyst cannot see inside a user-defined function such as `x => x * 2 + 1`. The JVM has its
+bytecode (a Scala lambda's body is a method of the class that defines it), and a small reader can
+turn arithmetic, comparisons and choices over primitives into a Varka expression, declining
+everything else: a call it does not know, a loop, a field. Null and overflow behave as the same
+function does on Spark's row path (a Scala function gives null for a null input of a primitive
+parameter; arithmetic wraps as the JVM's does), not as SQL's operators do. Earlier attempts in
+Apache Spark are to be found and read first. This is a theme for a milestone and not one row.
+**Done when** a study names a fixed set of public repositories, counts the share of their functions
+such a reader takes, and measures one of them against Spark's row path.
+
+### Item 165. The vector search functions (26 December 2026)
+
+Spark has `vector_cosine_similarity`, `vector_inner_product`, `vector_l2_distance`, `vector_norm`
+and `vector_normalize` over arrays of floats, and the aggregates `vector_sum` (floats or doubles)
+and `vector_avg` (floats). Varka has no array columns, and lanes here would run inside one row's
+array, not across rows. The sums add in double into one total, eight terms at a time summed left to
+right and then added, so the terms may be computed in lanes but the additions keep that order. The
+aggregates add element by element, so lanes across the elements keep the bits. **Done when** a study
+times Spark's loops, in elements per second on each CPU class, against a form with the same bits for
+one scalar function and one aggregate.
+
+### Item 166. Skip data by proved ranges (26 December 2026)
+
+*Added by the owner's word of 26 December 2026.* A cached batch, a Parquet row group or a table
+format's file carries the least and the greatest value of each column. From these, a filter can
+often be shown false for the whole batch, also where no range on one column says it: `month(d) =
+7`, `year(ts) = 2024`, `price * qty > 50000`. Spark skips by tests of a bare column against
+literals (comparisons, `IN`, null tests, prefixes), and none of these is one.
+
+**How.** The ranges go up the expression: each operator maps its inputs' ranges to a range that
+holds its result. An answer is "no row" or "maybe", and "maybe" only means that the batch is read.
+On "maybe" the widest column's range is halved, a few levels deep, and both halves are asked. No
+solver runs in a query: each rule is proved once, before release. Rows 687 and 688 are planned to
+hand over a cached timestamp column's range and to evaluate ranges once a batch. The ranges of
+integers and dates, and the skip itself, which must be decided before a batch is read, are this
+item's work. The same ranges can show that a checked operation does not overflow in a batch, so
+that it runs unchecked. For one `DATE` column with a narrow range, trying each day is the simpler
+form.
+
+**The rules, read on 26 December 2026** in `VarkaRangeAnalysis` and in `value_range.smt2`,
+`range_analysis.smt2`, `range_calendar.smt2` and `time_bounds.smt2`:
+
+| State | Operators |
+| :--- | :--- |
+| proved, follows its input: dates | `date_add`, `date_sub` (a literal), `next_day`, `add_months` |
+| the same | `last_day`, `trunc`; `greatest`, `least` and `if` over dates |
+| the same: numbers | `+`, `-`, `*`, negation, division by a constant, `INT` to `BIGINT` |
+| proved, follows its input in size only | `datediff` |
+| proved, and one range whatever the input | the fields of a date, `make_date` |
+| proved and not connected | `abs`; `greatest`, `least`, `if` over numbers; a time's fields |
+| no rule: always "maybe" | `TIMESTAMP` to `DATE`, decimals, floating point, the math functions |
+| the same | bit operations, other than `bit_count`, which is always 0 to 64 |
+
+No rule takes statistics today. A date column always has the range of the years 1 to 9999, an `INT`
+or `BIGINT` column has none, and an `INT` literal `v` counts as `-|v|` to `|v|`. All three must
+change here.
+
+So the main work is a rule for each date field that follows its input, with its proof: `year` never
+falls as the day grows; `quarter`, `month` and `dayofyear` do so within one calendar year, `day`
+within one calendar month, `weekofyear` within one ISO week-year, and a weekday within one week as
+that function counts it. Past that the field's whole range is the answer. A comparison needs its
+own rule, whether it can be true over two ranges. The prototype below had such rules for `year` and
+`month`, written by hand and not proved.
+
+**A prototype** (the laptop, made-up files and rules without a batch's nulls or errors; not a
+benchmark): the mini-solver ran over 2,000 files each and skipped none wrongly, which was checked
+by trying all values. Z3's times are medians over 150 of the files.
+
+| Condition | Skipped, of those that can be | Halvings | Mini-solver, a file | Z3, a file |
+| :--- | ---: | ---: | ---: | ---: |
+| `year(d) = 2024` | 1810 of 1810 | none | 57 ns | 0.4 ms |
+| `month(d) = 7` | 1488 of 1518 | 6 | 233 ns | 12.6 ms |
+| `p * q > 50000` | 1616 of 1616 | none | 15 ns | 0.1 ms |
+| `p * q - p * 90 > 9000` | 1247 of 1267 | 6 | 170 ns | 0.1 ms |
+
+Finding the exact range of one column from the condition alone, with Z3, took 263 ms for `year(d) =
+2024` and 1.2 s for the same year of a timestamp in UTC.
+
+**What to watch.** A row that raises an error must still raise it, so a condition that can fail in
+the batch's range is not skipped. A range may be too wide and never too narrow, so a missing or
+truncated statistic is no range. Unchecked arithmetic trusts only ranges that Varka computed
+itself. Nothing is gained where every batch holds every value.
+
+**Done when** each date field has a proved rule that follows its input, a query over the Arrow
+cache skips the batches that a calendar condition and a condition on two columns rule out, a
+planted range one too narrow is caught by a test, and its time against reading every batch is
+committed for sorted and for unsorted data. The first version covers integers, dates and
+comparisons, and neither timestamps nor Parquet. A comparison of `year(d)` with a literal may by
+then come from Spark, whose SPARK-62680 rewrites it to a date range.
+
+### Item 167. Options proved to give one answer (26 December 2026)
+
+*Items 167 to 172 were added by the owner's word of 26 December 2026.* Where Varka has two forms of
+a lowering behind an option, the matrix runs the suites under each. Row 684's part 4 is being built
+to prove some kernels' bytecode against the meaning of their trees. Two forms that are each proved
+against one tree give the same values and the same validity, though they may still decline
+different batches. A configuration whose forms are all proved could then leave the core matrix of a
+pull request, if the proofs run on that pull request. Master's full matrix keeps every
+configuration, since the proofs say nothing of the JVM's own compiler, of speed, or of the trees
+the fuzzers draw. **Done when** a study names the core configurations that proofs can reach, one of
+them has both forms proved for a listed set of kernels, a planted fault in one form is refused, and
+the jobs saved are counted. Item 122 and the core list of row 780 narrow the matrix today.
+
+### Item 168. How many rows a sum can add unchecked (26 December 2026)
+
+A sum of `DECIMAL(p, s)` whose values fit a long can add rows in a long lane with no overflow
+check, and fold the lane into a 128-bit sum before it can wrap. Milestone 10's plan, not merged
+yet, has this step for its sums. This item adds the exact edge: one long accumulator takes
+`floor((2^63 - 1) / (10^p - 1))` rows, and one row more can overflow it.
+
+| Precision | 12 | 15 | 16 | 17 | 18 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Rows | 9,223,372 | 9,223 | 922 | 92 | 9 |
+
+The bound holds for each accumulator. Lanes that are folded one by one take that many rows each,
+and lanes that are first added together in a long share one bound. `INT` values have such a bound
+too; `BIGINT` values have none from their type. **Done when** the proofs stand in
+`sql/varka/proofs/`, the kernel reads its chunk length from the bound they prove, and a planted
+chunk one row too long is caught by a proof and by a test. The row that builds the sums may take
+this item over.
+
+### Item 169. Unnoticed code changes, sorted by a solver (26 December 2026)
+
+A mutation run changes the code in small ways and lists the changes that no test notices. Each
+needs a test or a reason, and today a person writes the reason: vechrono's two lists hold 88 such
+lines. For straight-line integer code a solver can compare the changed method with the original. It
+proves them equal, or it returns an input on which they differ. That input is a missing test, or
+one that no caller can pass, and then that is the reason. **Done when** it has run over vechrono's
+lists, each line is marked proved, given a test, unreachable, or out of the solver's reach with the
+cause named, and no reason that a person wrote is contradicted, or the contradiction is fixed.
+vechrono comes first, after its release 0.1.0, and Varka's own code when item 82 runs mutations on
+it.
+
+### Item 170. The widest range each guard can admit (26 December 2026)
+
+A guard sends a batch to the row engine when a value leaves the range its lowering is proved for.
+Some guards are already proved exact (`dt_arith.smt2`, `casts.smt2`, `fp_half_up.smt2`), and for
+the others the proofs show that the range is safe and not that it is the widest. For each of those,
+ask a solver for the first value on each side at which the lowering is wrong. If the guard stops
+short of it, the choice is to widen the guard or to write down why not, since a round bound can be
+cheaper to test. **Done when** each guard has its exact edge recorded beside its constant, and each
+one that was widened has a proof of the new edge and a test on both sides of it. Item 102 does this
+for the date column's bound, and item 96 narrows where a guard applies.
+
+### Item 171. Spark's old and new code, compared at each sync (26 December 2026)
+
+A sync can change the answers of functions that Varka reproduces, and today the suites and a reader
+find it. State the scalar core of a function before and after the sync as terms, and ask a solver
+for an input on which they disagree: the answer is a row to look at, or a proof that nothing moved.
+The translation is the hard part, so the first step covers static methods over integers with no
+loop and no call outside a named list, and reports what it cannot read. A change in how an
+expression is built, such as SPARK-62950's for the `try_` functions, is outside this method. The
+coverage table says which functions matter. **Done when** it has run over one past sync that
+changed at least one method in its reach, found that change, and named the changes it could not
+read.
+
+### Item 172. Casts proved to keep order (26 December 2026)
+
+Moving a cast from a column to a literal is right only while the cast keeps the order of the values
+around the literal. Where a clock change breaks that order, Apache Spark's
+`UnwrapCastInBinaryComparison` loses rows or returns extra ones (SPARK-63330; its fix was open on
+26 December 2026). Varka computes its casts row by row and does not depend on this today. It would
+wherever it moved a range or a comparison through a cast, as item 166 might, and the rule is a
+candidate for item 162's list. State the property once for each cast and prove it, with the zone's
+changes as data for the casts that read a time zone, and give the exact condition where it fails.
+**Done when** each cast between `DATE`, `TIMESTAMP`, `TIMESTAMP_NTZ` and the integral types has a
+proved condition.
+
+### Item 173. A publication on proving the kernels: a post, a talk or a paper (26 December 2026)
+
+*Added by the owner's word of 26 December 2026.* Row 684's part 4 is being built to prove an
+emitted kernel's bytecode against the meaning of its expression tree, taking the Vector API's calls
+as rules that are tested and not proved. On 26 December 2026 a run by hand proved five kernels at
+three widths; none of it was on master yet. A first search found no paper that does this for the
+generated code of a vectorized query engine, and none that verifies code written against that API.
+Two searches are not a survey, so the related work comes first. `READING_CONTRACTS.md` holds the
+start of it, on ByteBack and HaliVer.
+
+1. **The claim and its evidence.** One sentence that says what is new, set against the nearest
+   papers, and the numbers behind it: kernels, widths and claims proved, solver times, planted
+   faults caught and missed, and each real bug that a proof found, or that none did. What is
+   trusted and what is not covered is part of the claim.
+2. **The form, which the owner chooses** when the evidence is in: a blog post, a talk proposal, a
+   paper, or a post first and a paper from it. Each option comes with its venues, their dates and
+   page limits read from their own pages, and the work it needs.
+3. **The text.** The owner is the author. A venue's rules on text written with an AI are read
+   before the draft, and followed. Anyone can rerun the evidence from the repository.
+
+It takes over item 104: the material that item lists, on the proofs of milestone 7, is part of the
+evidence here, and a post on it alone remains one of the forms that the owner can choose. **Done
+when** the chosen text is submitted or published by the owner, or the survey shows that the work is
+not new enough for a paper and the owner has decided whether a post is still wanted.

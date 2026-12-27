@@ -1,0 +1,39 @@
+# python3 dev/varka_fanout.py scope <card> --against <commit>, on 729ca4c1626, 2026-12-26
+docs/sql-varka.md	record
+sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaNodeCompiler.java	edit
+sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaVectorIR.java	edit
+sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaVectorWalk.java	edit
+sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala	row
+sql/varka/coverage.json	record
+sql/varka/emitted_bytes.json	record
+sql/varka/matrix/skips.tsv	skip
+sql/varka/plans/m8/PLAN.md	lead
+sql/varka/plans/m8/VARKA-621.md	plan
+sql/varka/plans/m8/census.tsv	census
+sql/varka/plans/m8/census_curated.txt	curated
+sql/varka/width_audit.json	record
+fanout: scope: 13 file(s), 0 not named by the plan
+dev/varka_census.py	edit
+docs/sql-varka.md	record
+sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaNodeCompiler.java	edit
+sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaTimeCompiler.java	edit
+sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFamily.java	edit
+sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCatalystGrammar.java	edit
+sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampNtzCastSuite.java	edit
+sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala	suite
+sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala	row
+sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaSqlResolve.scala	edit
+sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java	edit
+sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampNtzFieldsBaselineBenchmark.java	edit
+sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala	edit
+sql/varka/coverage.json	record
+sql/varka/emitted_bytes.json	record
+sql/varka/matrix/skips.tsv	skip
+sql/varka/plans/m8/PLAN.md	lead
+sql/varka/plans/m8/VARKA-340.md	plan
+sql/varka/plans/m8/casts.tsv	casts
+sql/varka/plans/m8/casts_fused.tsv	casts
+sql/varka/plans/m8/census.tsv	census
+sql/varka/plans/m8/census_curated.txt	curated
+sql/varka/width_audit.json	record
+fanout: scope: 23 file(s), 0 not named by the plan

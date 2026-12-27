@@ -48,8 +48,63 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.DayOfMonth;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.DayOfYear;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.LastDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.MakeDate;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Month;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Quarter;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDateDynamic;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.WeekOfYear;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.And;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolCompare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolNullSafeEq;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CondConst;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CondIf;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CrossLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.InRanges;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Not;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.NullSafeEqual;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Or;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.AddDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DateDiff;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DayOfWeek;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DayOfWeekIso;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.GuardedDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.NextDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.SubDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.ThursdayOf;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.WeekDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.ScaleDown;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -114,34 +169,34 @@ public final class VarkaReproductionSuite {
             new WidenLane(new ColumnRef(0), LaneType.LONG)),
         // The two words of a 128-bit decimal column (VARKA-359).
         new IntArith(IntOp.ADD, Overflow.WRAP,
-            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
-            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38)),
+            new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
+            new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38)),
         // The pair its two words project, which no tree holds but the renderer still writes
         // (VARKA-359).
-        new VarkaVectorIR.DecimalPair(2, 38),
+        new VarkaLeafNodes.DecimalPair(2, 38),
         // A 128-bit decimal output stored from its two words (VARKA-359).
-        new VarkaVectorIR.InterleaveDecimal(
-            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
-            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38)),
+        new VarkaDecimalNodes.InterleaveDecimal(
+            new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
+            new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38)),
         // A decimal output over a long column's arithmetic.
         new WidenDecimal(new IntArith(IntOp.ADD, Overflow.WRAP, x,
             new LiteralSlot(0, LaneType.LONG))),
         new CondValue(new NullSafeEqual(new ColumnRef(0), new LiteralSlot(0)), LaneType.INT),
         // The missing ELSE of a CASE WHEN, at the long lane, whose lane the leaf names.
         new IfElse(new Compare(CompareOp.LT, x, new LiteralSlot(0, LaneType.LONG)), x,
-            new VarkaVectorIR.NullValue(LaneType.LONG)),
+            new VarkaLeafNodes.NullValue(LaneType.LONG)),
         new BitCount(new BitOp(BitOpKind.XOR, new ColumnRef(0), new LiteralSlot(0))),
         // A wide product's high word by a right operand masked to one limb (VARKA-360).
-        new VarkaVectorIR.WideMul(x, new BitOp(BitOpKind.AND, new LiteralSlot(0, LaneType.LONG),
-            new VarkaVectorIR.WordConst(0xFFFFFFFFL)), VarkaVectorIR.Word.HIGH, true),
+        new VarkaDecimalNodes.WideMul(x, new BitOp(BitOpKind.AND, new LiteralSlot(0, LaneType.LONG),
+            new VarkaLeafNodes.WordConst(0xFFFFFFFFL)), VarkaVectorIR.Word.HIGH, true),
         // A scale-down's word over two long columns, its k and rung carried in the rendering
         // (VARKA-363).
         new ScaleDown(List.of(x, new ColumnRef(2, LaneType.LONG)), 6,
             BigInteger.TEN.pow(19), ScaleRound.HALF_UP, 0),
         // A pair product's high word over a pair and a long (VARKA-362a).
-        new VarkaVectorIR.PairMul(new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
-            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38), x,
-            new BitOp(BitOpKind.SHR, x, new VarkaVectorIR.WordConst(63)), 2, 1, true),
+        new VarkaDecimalNodes.PairMul(new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
+            new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38), x,
+            new BitOp(BitOpKind.SHR, x, new VarkaLeafNodes.WordConst(63)), 2, 1, true),
         // An int column converted to the float lane, at the int lane's count.
         new ConvertLane(new ColumnRef(0), LaneType.FLOAT),
         // A double column's bits at the long lane, an fdlibm port's word access (VARKA-345).
@@ -150,43 +205,43 @@ public final class VarkaReproductionSuite {
         new MathUnary(MathFn.SQRT, new IntArith(IntOp.DIV, Overflow.NULL,
             new ColumnRef(0, LaneType.DOUBLE), new LiteralSlot(0, LaneType.DOUBLE))),
         // The single-rounding multiply-add over double columns and a literal (VARKA-342).
-        new VarkaVectorIR.Fma(new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(1, LaneType.DOUBLE),
+        new VarkaMathNodes.Fma(new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(1, LaneType.DOUBLE),
             new LiteralSlot(0, LaneType.DOUBLE)),
         // Java's floating remainder over two double columns (VARKA-346).
-        new VarkaVectorIR.FloatRemainder(new ColumnRef(0, LaneType.DOUBLE),
+        new VarkaDivisionNodes.FloatRemainder(new ColumnRef(0, LaneType.DOUBLE),
             new ColumnRef(1, LaneType.DOUBLE)),
         // A table lookup at a narrowed, masked long (VARKA-772).
-        VarkaVectorIR.TableLookup.of(new VarkaVectorIR.NarrowLane(new BitOp(BitOpKind.AND,
-            new ColumnRef(0, LaneType.LONG), new VarkaVectorIR.WordConst(3))),
+        VarkaMathNodes.TableLookup.of(new VarkaConversionNodes.NarrowLane(new BitOp(BitOpKind.AND,
+            new ColumnRef(0, LaneType.LONG), new VarkaLeafNodes.WordConst(3))),
             1.5, -0.0, Double.longBitsToDouble(0x7ff8000000000123L), 4.0),
         // A two-operand per-lane math call over two double columns (VARKA-358).
-        new VarkaVectorIR.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE),
+        new VarkaMathNodes.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE),
             new ColumnRef(2, LaneType.DOUBLE)),
         // A vector finished per lane by the two-operand call (VARKA-358).
-        new VarkaVectorIR.MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT,
+        new VarkaMathNodes.MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT,
             new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(2, LaneType.DOUBLE)),
-            new VarkaVectorIR.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE),
+            new VarkaMathNodes.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE),
                 new ColumnRef(2, LaneType.DOUBLE)),
             new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(2, LaneType.DOUBLE)),
         // The rint construction's node over a double column (VARKA-344).
-        new VarkaVectorIR.RoundToIntegral(VarkaVectorIR.RoundMode.RINT,
+        new VarkaRoundingNodes.RoundToIntegral(VarkaVectorIR.RoundMode.RINT,
             new ColumnRef(0, LaneType.DOUBLE)),
         // A double's rounding to a scale, the shortest decimal's (VARKA-346).
-        new VarkaVectorIR.RoundToScale(VarkaVectorIR.ScaleMode.HALF_EVEN, 2,
+        new VarkaRoundingNodes.RoundToScale(VarkaVectorIR.ScaleMode.HALF_EVEN, 2,
             new ColumnRef(0, LaneType.DOUBLE), VarkaVectorIR.ScaleOut.DOUBLE),
         // The cast's unscaled value, whose rendering carries the target's precision (VARKA-346).
-        new VarkaVectorIR.RoundToScale(VarkaVectorIR.ScaleMode.HALF_UP, 2,
+        new VarkaRoundingNodes.RoundToScale(VarkaVectorIR.ScaleMode.HALF_UP, 2,
             new ColumnRef(0, LaneType.DOUBLE), VarkaVectorIR.ScaleOut.UNSCALED, 10),
         // The canonicalisation over a float sum (VARKA-337).
-        VarkaVectorIR.CanonicalFloat.of(new IntArith(IntOp.ADD, Overflow.WRAP,
+        VarkaRoundingNodes.CanonicalFloat.of(new IntArith(IntOp.ADD, Overflow.WRAP,
             new ColumnRef(0, LaneType.FLOAT), new LiteralSlot(0, LaneType.FLOAT))),
         // Murmur3 over a double's canonical bits, its two halves (VARKA-337).
         VarkaEmitterHashSuite.step(false, new LiteralSlot(0), new ColumnRef(0, LaneType.DOUBLE),
             new LiteralSlot(0, LaneType.LONG)),
         // XXH64 over a double's canonical bits, the step and the reinterpretation built by name.
-        new VarkaVectorIR.HashStep(VarkaVectorIR.HashMix.XXH64_LONG,
-            new LiteralSlot(0, LaneType.LONG), new VarkaVectorIR.CanonicalBits(
-                VarkaVectorIR.CanonicalFloat.of(new ColumnRef(0, LaneType.DOUBLE)))),
+        new VarkaHashNodes.HashStep(VarkaVectorIR.HashMix.XXH64_LONG,
+            new LiteralSlot(0, LaneType.LONG), new VarkaHashNodes.CanonicalBits(
+                VarkaRoundingNodes.CanonicalFloat.of(new ColumnRef(0, LaneType.DOUBLE)))),
         // A double comparison crossed to the long lane of the choice's values (VARKA-343).
         new IfElse(new CrossLane(new Compare(CompareOp.GT, new ColumnRef(2, LaneType.DOUBLE),
             new LiteralSlot(1, LaneType.DOUBLE)), LaneType.LONG), x,
@@ -281,7 +336,7 @@ public final class VarkaReproductionSuite {
         }
         Object[] changed = values.clone();
         changed[i] = choice;
-        if (changed.length == 4 && node instanceof VarkaVectorIR.ConvertLane) {
+        if (changed.length == 4 && node instanceof VarkaConversionNodes.ConvertLane) {
           // The record's `hash` is derived from its other components; a variant that changes
           // one of them must carry the hash those components imply, as the constructor does.
           changed[3] = VarkaVectorIR.hashOf(changed[0], changed[1], changed[2]);
@@ -525,7 +580,7 @@ public final class VarkaReproductionSuite {
     assertThrows(IllegalArgumentException.class,
         () -> VarkaCanonicalIr.parse("(addDays  col:0 lit:0)"));
     // The int arm's leaf renders its lane, which the default lane's tag would elide.
-    var intArm = new VarkaVectorIR.DecimalColumn(0, VarkaVectorIR.LaneType.INT, 9);
+    var intArm = new VarkaLeafNodes.DecimalColumn(0, VarkaVectorIR.LaneType.INT, 9);
     assertEquals("dec:0:int:p9", VarkaVectorIR.canonicalOneLine(intArm));
     assertEquals(intArm, VarkaCanonicalIr.parse("dec:0:int:p9"));
     // A decimal leaf names its lane and precision: from 1 to 18 on the long lane, to 9 on the

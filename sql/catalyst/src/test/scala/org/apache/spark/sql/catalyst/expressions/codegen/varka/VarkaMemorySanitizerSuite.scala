@@ -124,9 +124,9 @@ class VarkaMemorySanitizerSuite extends SparkFunSuite {
     // against nothing, which a suite that passes under the sanitizer cannot tell from one that is
     // checked: the count of mappings checked has to rise.
     assume(VarkaMemorySanitizer.ENABLED, "run with -Dvarka.sanitizeMemory=true")
-    val roots = Seq[VarkaVectorIR](new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD,
-      VarkaVectorIR.Overflow.WRAP, new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.INT),
-      new VarkaVectorIR.LiteralSlot(0, VarkaVectorIR.LaneType.INT)))
+    val roots = Seq[VarkaVectorIR](new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.ADD,
+      VarkaVectorIR.Overflow.WRAP, new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.INT),
+      new VarkaLeafNodes.LiteralSlot(0, VarkaVectorIR.LaneType.INT)))
     val className = "org.apache.spark.sql.varka.execution.VarkaSanitizerHarnessProbe"
     // Under the option matrix's options, as every other kernel of the JVM is: a configuration
     // that pins the lane count would otherwise mix the preferred width into the JVM (VARKA-246).
