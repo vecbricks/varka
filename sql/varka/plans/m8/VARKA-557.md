@@ -372,6 +372,24 @@ failed only `VarkaEvaluatorComponentsSuite`'s test of #1313's acceptance, which 
 which contains #1332): all eight configuration jobs green. It is a scheduled run, not a dispatch;
 it runs the same workflow on master, so it stands in for the dispatch 3.4 asked for.
 
+### 8.6 The shares for the slowest CPU seen (27 December 2026)
+
+8.4's times no longer held. `dense-c1` share 0 was cancelled at 90 minutes on 24 and 26 December
+(runs 51561144919 and 51929367213). `VarkaCoverageHarnessSuite`, weighted at 12 minutes, had taken
+27 to 37 under `dense-c1` on the Xeons of runs 50606001583 and 51767892913 and 56 on the EPYC 7763
+of runs 51028261336 and 51301313331, and shared its JVM with about 23 minutes of other suites.
+Both cancelled jobs drew a 7763, and by extrapolation from the tests their logs finished, the
+harness needed 75 to 80 minutes there. Its tests went from 3540 to 3547 over these runs.
+
+- **The coverage harness runs in every share**, each on every n-th row of its factories
+  (`-Dvarka.coverage.slice`, `dev/varka_tier_split.py suites`), so no job waits for the whole of it.
+  Split by row, the two halves of each of the four measured runs differ by 2% at most.
+- **The weights are the medians under `dense-c1`** of the runs above and the two cancelled ones,
+  the harness's halved.
+- **Replay.** The new split over each of seven nights' measured suite times prices the longest
+  share at 64 minutes (`dense-c1`, 26 December, the harness at an estimated 80), and at 54 where
+  the harness's time was measured. The jobs stay at eight.
+
 ## 9. Open points for the lead
 
 1. *Settled by the review (8.4): the committed weights.* **The split inside a job.** `--split 2` has
