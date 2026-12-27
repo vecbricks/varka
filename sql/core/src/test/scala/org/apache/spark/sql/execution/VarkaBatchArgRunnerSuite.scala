@@ -22,6 +22,7 @@ import java.nio.file.Files
 import java.time.Instant
 import java.util.{ArrayList => JArrayList, List => JList, Optional}
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
 
 import scala.jdk.CollectionConverters._
 
@@ -125,6 +126,12 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     override protected def zoneData(): VarkaZoneData.Provider = provider
 
     def runner: VarkaKernelRunner = fusedRunner()
+
+    /** The runner that has measured {@code input}, as a kernel path takes it. */
+    def measured(input: ColumnarBatch): VarkaKernelRunner = batchRunner(input)
+
+    /** The rows of the kernel over {@code input}, with no {@code serveBatch} around it. */
+    def direct(input: ColumnarBatch): Seq[Rows] = kernelRows(this, input, taskAllocator())
 
     def furtherKernel(plan: CompiledVarkaProjection): VarkaKernelPart = kernelPart(plan, Nil)
 
@@ -384,7 +391,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       for ((mine, theirs) <- Seq((one, other), (other, one), (one, other))) {
         // The other runner fills its arguments between this one's fill and its kernel's run.
         val (byKernel, rows) = mine.serve(inputs(mine),
-          () => theirs.runner.fill(inputs(theirs), inputs(theirs).numRows()))
+          () => theirs.measured(inputs(theirs)).fill(inputs(theirs), inputs(theirs).numRows()))
         assert(byKernel)
         assert(rows === expected(mine.kernel, inputs(mine)))
       }
@@ -404,6 +411,71 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       }
       assert(declined.status === VarkaKernelRunner.STATUS_BATCH_ARGS)
       assert(declined.kernel === part.kernelIdentity())
+    }
+  }
+
+  /** The zone data of {@code inner}, counting how often the changes of a range are asked. */
+  private class CountingZone(inner: VarkaZoneData, asked: AtomicInteger) extends VarkaZoneData {
+    override def id(): String = inner.id()
+    override def fixed(): Boolean = inner.fixed()
+    override def changes(least: Long, greatest: Long): Int = {
+      asked.incrementAndGet()
+      inner.changes(least, greatest)
+    }
+    override def localChanges(least: Long, greatest: Long): Int =
+      inner.localChanges(least, greatest)
+    override def toLocalArgs(
+        least: Long, greatest: Long, steps: Int, args: Array[Long], first: Int): Unit =
+      inner.toLocalArgs(least, greatest, steps, args, first)
+    override def toInstantArgs(node: VarkaVectorIR.Zoned, least: Long, greatest: Long,
+        steps: Int, args: Array[Long], first: Int): Unit =
+      inner.toInstantArgs(node, least, greatest, steps, args, first)
+  }
+
+  private def counting(asked: AtomicInteger): VarkaZoneData.Provider =
+    id => new CountingZone(VarkaJavaTimeZoneData.PROVIDER.of(id), asked)
+
+  test("a batch's range is measured once, before the fill") {
+    withTask(ZoneForm.STEPS_2) { batch =>
+      val asked = new AtomicInteger()
+      val evaluator = new ZoneEvaluator(toLocal(podgorica), provider = counting(asked))
+      for (range <- Seq(summer, october, winter)) {
+        assertServed(evaluator, batch(Seq(spread(range))))
+      }
+      assert(asked.get() === 3)
+    }
+  }
+
+  test("a caller with no serveBatch measures the batch itself") {
+    withTask(ZoneForm.STEPS_2) { batch =>
+      val asked = new AtomicInteger()
+      val evaluator = new ZoneEvaluator(toLocal(podgorica), provider = counting(asked))
+      for (range <- Seq(summer, winter)) {
+        val input = batch(Seq(spread(range)))
+        assert(evaluator.direct(input) === expected(evaluator.kernel, input))
+      }
+      assert(asked.get() === 2)
+    }
+  }
+
+  test("a batch whose readiness is asked before any canRun is still measured") {
+    withTask(ZoneForm.STEPS_2) { batch =>
+      val evaluator = new ZoneEvaluator(toLocal(podgorica))
+      val input = batch(Seq(spread(summer)))
+      assert(evaluator.kernelReady(input))
+      assert(evaluator.direct(input) === expected(evaluator.kernel, input))
+    }
+  }
+
+  test("a batch that was prepared and not run leaves nothing behind") {
+    withTask(ZoneForm.STEPS_2) { batch =>
+      val evaluator = new ZoneEvaluator(toLocal(podgorica))
+      val inSummer = batch(Seq(spread(summer)))
+      val fellBack = evaluator.serveBatch[Boolean](inSummer,
+        () => throw new VarkaBatchDeclined(VarkaKernelRunner.STATUS_FORCED), () => true)
+      assert(fellBack)
+      val inWinter = batch(Seq(spread(winter)))
+      assert(evaluator.direct(inWinter) === expected(evaluator.kernel, inWinter))
     }
   }
 
@@ -440,7 +512,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       val evaluator = new ZoneEvaluator(toLocal(podgorica))
       val runner = evaluator.runner
       val input = batch(Seq(spread(october)))
-      runner.fill(input, input.numRows())
+      evaluator.measured(input).fill(input, input.numRows())
       val filled = runner.longArgs.toSeq
       assert(filled === Seq(2 * hour, octoberChange, -hour, never, 0L))
       val seen = new ConcurrentLinkedQueue[Seq[Long]]()
@@ -462,7 +534,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
         runner.scalarArgs, runner.longArgs))
       // The task goes on with a batch of other offsets while the warm-up runs.
       val next = batch(Seq(spread(winter)))
-      runner.fill(next, next.numRows())
+      evaluator.measured(next).fill(next, next.numRows())
       assert(VarkaKernelWarmup.awaitIdle(120000))
       assert(!seen.isEmpty)
       assert(seen.asScala.forall(_ == filled), seen.asScala.toSet)

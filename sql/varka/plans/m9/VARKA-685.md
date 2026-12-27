@@ -1003,3 +1003,23 @@ Differences from the plan of 26 November, none of which changes the design:
 
 No test has run: part a owes the two new tests, the suites of 5.1's first command and its two
 planted faults.
+
+### Part b, built on `varka-685b-ranges`, 27 December 2026
+
+The premises of 5.2 hold. Differences from the plan:
+
+- `VarkaZoneData` has two more methods than the plan counted (`localChanges`, `toInstantArgs`),
+  so the suite's counting provider delegates them too.
+- "Every existing suite passes with no edit" did not hold. The two tests of
+  `VarkaBatchArgRunnerSuite` that call `runner.fill` themselves, and
+  `VarkaZoneFillAllocationSuite`, take the runner from `batchRunner(batch)` first, since a fill
+  no longer measures. The allocation test so covers the pass as well as the fill.
+- A batch that no kernel covers is now declined in `prepare`, before the derived inputs and the
+  input bounds are looked at, and before the warm-up claims the shape. So a batch that fails two
+  of these counts under `batch-args`, and the warm-up gate's `unclaim` is no longer reached by a
+  `batch-args` decline.
+- `serveBatch` does its work in a new private `servePrepared`, inside the `try` that discards.
+
+No test has run: part b owes the four new tests, both runs of 5.2's commands (the second under
+the memory sanitizer), `VarkaZoneFillAllocationSuite` and the four planted faults.
+

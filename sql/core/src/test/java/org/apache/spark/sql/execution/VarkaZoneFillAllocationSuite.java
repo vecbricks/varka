@@ -41,7 +41,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMemorySaniti
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 import org.apache.spark.sql.execution.columnar.VarkaCacheBatches;
-import org.apache.spark.sql.execution.varka.VarkaKernelRunner;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.util.ArrowUtils;
 import org.apache.spark.sql.vectorized.ArrowColumnVector;
@@ -95,12 +94,12 @@ public final class VarkaZoneFillAllocationSuite {
             batch(allocator, 3, false), batch(allocator, 5, true), batch(allocator, 700, true))
             .toArray(ColumnarBatch[]::new);
         try {
-          var runner = new VarkaKernelEvaluator(list, columns, false, "test").fusedRunner();
+          var evaluator = new VarkaKernelEvaluator(list, columns, false, "test");
           long least = Long.MAX_VALUE;
           for (int round = 0; round < ROUNDS
               && least > VarkaAllocationSampler.FIXED_ALLOWANCE_BYTES; round++) {
             long before = VarkaAllocationSampler.allocatedBytes();
-            fill(runner, batches);
+            fill(evaluator, batches);
             least = Math.min(least, VarkaAllocationSampler.allocatedBytes() - before);
           }
           // Under five bytes a fill: a reading itself may allocate, and no object is so small.
@@ -116,10 +115,11 @@ public final class VarkaZoneFillAllocationSuite {
     });
   }
 
-  private static void fill(VarkaKernelRunner runner, ColumnarBatch[] batches) {
+  /** The pass over each batch's ranges and the fill from them. */
+  private static void fill(VarkaKernelEvaluator evaluator, ColumnarBatch[] batches) {
     for (int i = 0; i < FILLS; i++) {
       ColumnarBatch batch = batches[i % batches.length];
-      runner.fill(batch, batch.numRows());
+      evaluator.batchRunner(batch).fill(batch, batch.numRows());
     }
   }
 }
