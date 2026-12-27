@@ -76,9 +76,17 @@ One batch, on the kernel path:
 
 **Why prepare and commit are apart.** If function 1 wrote its buffer and function 2's bound then
 failed, the fallback would add the batch to function 1 twice. So a refusal is possible until the
-last prepare and not after. A commit does not refuse and does not throw; if it throws, the error is
-a `VarkaAggregateCommitError`, which `isCatchable` refuses, so the task fails and no answer is
-given.
+last prepare and not after. A commit does not refuse and does not throw. If one does throw, the task
+must fail and give no answer, and today's code would not do that: `serveBatch` falls back on
+whatever `isCatchable` admits, and `VarkaKernelRunner.isCatchable` (:627) admits every `NonFatal`
+error, an `AssertionError` or an `Error` of our own included. The batch would be added twice. So:
+
+- From the first commit to the end of the kernel path, the release of the arguments' batch included,
+  `VarkaAggregateEvaluator` wraps any throwable in `VarkaAggregateCommitError extends Error`, with
+  the cause. A decline or an assertion thrown there is wrapped like the rest. A fatal error
+  (`!NonFatal`) passes as it is, since `isCatchable` refuses it already.
+- `VarkaAggregateEvaluator` overrides `isCatchable` (`EJ/VarkaEvaluatorBase.java:1022`):
+  `!(e instanceof VarkaAggregateCommitError) && super.isCatchable(e)`.
 
 ### 3.2 The functions: what rows 816, 817 and 822 implement
 
@@ -201,8 +209,11 @@ flag, a fallback in the middle of a partition would change an answer.
 expressions and its input and output types; `WRITTEN` otherwise. **A gap that stays:** Spark can
 drop a compiled stage at run time, when a method passes `spark.sql.codegen.hugeMethodLimit` or the
 code does not compile (`:1052-1073`). The planner cannot see that. Then Spark's own answer is
-`WRITTEN`'s and Varka's is `HELD`'s, on a sum that leaves 38 digits and returns. In this row no
-function has a decimal buffer; row 817 uses the flag.
+`WRITTEN`'s and Varka's is `HELD`'s, on a sum that leaves 38 digits and returns. Both answers were
+seen on the released Spark 4.3.0 (`VARKA-817.md` 2.1). The gap is accepted and documented: Varka
+gives the answer of the compiled stage, Spark's default (the lead's default, after advice, not the
+owner's own words). `spark.sql.codegen.factoryMode=NO_CODEGEN` is no part of the gap: `compiles`
+reads it. In this row no function has a decimal buffer; row 817 uses the flag.
 
 ### 3.4 The groups: what rows 818 to 821 implement
 
@@ -401,7 +412,8 @@ fallback in the metrics.
   `servesKernels()`, protected, `plan() != null` by default and `true` here.
 - A decline or failure in a child is thrown again with the child's identity, as
   `VarkaKernelPart.blamed` (:116) does; that method becomes a static of the base class.
-- The kernel path releases the arguments' batch in a `finally`, after the commits.
+- The kernel path releases the arguments' batch in a `finally`, after the commits; a release that
+  fails after a commit is a commit error (3.1).
 - **The fallback** (`VarkaAggregateFallback`): `inputRows(input)`; the whole condition by
   `VarkaFallbackPredicate`, with `fallbackEliminates` as in `VarkaFilterCountExec.scala:157`; the
   absorbed projection, if any; then `groups.group(keys)`, the view set to that group, and Spark's
@@ -491,7 +503,11 @@ without a filter; the planted refusal and the throwing commit below; each batch 
   `VarkaFilterCountExecSuite.scala:91-116` uses.
 - **`what does not match stays Spark's, with its reason`**: the queries of `UNMATCHED` in
   `ST/VarkaFusedCountSuite.scala` that no part admits yet; a residual filter; `DISTINCT`; streaming.
-- **`a commit that throws fails the task`**, by the same wrapper.
+- **`a commit that throws fails the task`**, by the same wrapper: the first count commits and the
+  second's `commit` throws, once each a `RuntimeException`, an `AssertionError` and a
+  `VarkaBatchDeclined`. The task fails with `VarkaAggregateCommitError`, the fallback has not run,
+  and the fallback counters are 0. Fails without the override of `isCatchable`. A throw from
+  `prepare` still falls back and counts the batch once.
 
 *Part B:*
 
@@ -586,7 +602,8 @@ Write the types of 3.2 to 3.4 with `VarkaCountFunction` and the two suites. Noth
 **Size:** about 650 lines.
 
 1. The planner with `count(*)` alone, and `VarkaAggregatePlan`.
-2. The hooks of `VarkaEvaluatorBase` (3.9), then the evaluator with the filter child alone.
+2. The hooks of `VarkaEvaluatorBase` (3.9), then the evaluator with the filter child alone, its
+   `isCatchable` and the wrapping of 3.1.
 3. The fallback and the iterator, then the three test hooks and the suite.
 
 ### 8.3 Part A3: the node
@@ -629,8 +646,12 @@ This is the run that 6's rule reads.
    :385-433), and `spark.sql.codegen.varka.fusedCount.enabled`, which is internal and in no release.
 4. Move the tests; update the benchmarks' node lists and arms, `MAP.md`, `docs/sql-varka.md` (:2815
    and the options table) and `skills/emitter-and-ir.md` (:1146).
-5. Regenerate row 814's probe: ungrouped `count(*)` and `count(x)` turn `fused`. Run the config
-   audit suite, since a config goes.
+5. In row 814's `VarkaAggregateCensusSuite`: `declineOf(plan)` reads the tag
+   `VarkaAggregateRewrite.DECLINED` in place of its constant; `isVarkaAggregate` accepts
+   `VarkaAggregateExec` in place of the deleted node; the test of a cell that always falls back uses
+   the new node.
+6. Regenerate row 814's probe: ungrouped `count(*)` and `count(x)` turn `fused`, and each declined
+   cell shows its reason. Run the config audit suite, since a config goes.
 
 ## 9. Outcome
 
