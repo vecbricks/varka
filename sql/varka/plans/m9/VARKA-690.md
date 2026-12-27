@@ -39,6 +39,10 @@ The base is row 657's part D. Where this section and a later one differ, this on
 6. **Rows 684, 685, 686 and 688 are not in this base.** So parts e to i cannot start. There is no
    ladder and no table form: step 8 of 5.1 and the ladder's stop of 5.2 fall away, and
    `readsLocalLine`, which only the ladder calls, is row 685's to add.
+   Row 685's parts a and b, built beside this one, move the lookup of a program's zone into
+   `VarkaEvaluatorBase.zonesOf`. Whichever merges second wraps the data there: `zones[i] =
+   VarkaBatchArgs.dataOf(layout.get(i).node(), zone)`. The ranges and the fill then both read the
+   view. The new test of `VarkaBatchArgRunnerSuite` fails if the wrap is lost.
 7. **`VarkaLaneTypeSuite` emits each node under the default form, `STEPS_2`.** Parts a and b give
    the new records the form `ONE` there, and part c takes that away.
 
