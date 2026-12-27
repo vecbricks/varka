@@ -50,7 +50,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.{
   CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.{
+  Resolve, ToInstant, ToLocal}
 
 /**
  * Output grouping and the method budgets: `fitsBudgets` against the analysis caps, which shapes a
@@ -512,6 +513,9 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.ONE)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_8)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneStep(ZoneStep.MASKED_ADD)),
+      // An instant under each rule for a gap (VARKA-690).
+      (new ToInstant(lc, 0, Resolve.EARLIER), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.ONE)),
+      (new ToInstant(lc, 0, Resolve.GAP_END), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.ONE)),
       (new DecimalColumn(0, LaneType.LONG, 9), 1, 0, VarkaMatrix.base),
       // The int arm, in a kernel driven at the int lane (VARKA-347 2.3).
       (new DecimalColumn(0, LaneType.INT, 9), 1, 0, VarkaMatrix.base),
@@ -559,7 +563,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       // Its writes are a mask's toLong and two bitmap stores, none of them a lane call.
       case _: BoolOutput => 0
       case _ if elidesMonthStep(n) => VarkaEmitBudget.weightOf(n) - monthStep
-      case _: ToLocal => VarkaEmitBudget.weightOf(n, options, options.narrowConversionForm())
+      case _: Zoned => VarkaEmitBudget.weightOf(n, options, options.narrowConversionForm())
       case _ => VarkaEmitBudget.weightOf(n)
     }
     def nodes(n: VarkaVectorIR): Set[VarkaVectorIR] =

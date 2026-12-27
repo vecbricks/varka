@@ -21,6 +21,7 @@ import java.time.DateTimeException;
 import java.time.ZoneId;
 import javax.annotation.Nullable;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 
@@ -81,6 +82,10 @@ public record VarkaChronoZone(String id, VarkaChronoZoneChanges data) implements
     switch (node) {
       case ToLocal n ->
           throw VarkaErrors.illegalArgument("a ToLocal reads toLocalArgs: " + n);
+      case ToInstant n -> data.toInstantArgs(switch (n.rule()) {
+        case EARLIER -> VarkaChronoZoneChanges.Rule.EARLIER;
+        case GAP_END -> VarkaChronoZoneChanges.Rule.GAP_END;
+      }, least, greatest, steps, args, first);
     }
   }
 }

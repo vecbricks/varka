@@ -110,6 +110,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
@@ -1939,6 +1940,7 @@ final class Slots {
         case CanonicalFloat x -> { }
         case CanonicalBits x -> { }
         case ToLocal x -> { }
+        case ToInstant x -> { }
         // The null skip blends by the word's validity, so that word has to survive.
         case HashStep x -> demand(analysis.wordOwner.get(x.word()));
         case VarkaDecimalNodes.WideMul x ->

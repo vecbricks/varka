@@ -1317,6 +1317,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       "ScaleDown" - // the scale-down's own draw (VARKA-363)
       "PairMul" - // in the wide products' draw (VARKA-362a)
       "ToLocal" - // its offsets are batch arguments, which no draw fills yet (VARKA-684)
+      "ToInstant" - // the same (VARKA-690)
       "IsNull" // the null test's own suite, a production with the next refit (VARKA-726)
     assert(missing.isEmpty,
       s"the generator never built: ${missing.toSeq.sorted.mkString(", ")} - add an arm, or " +
@@ -1339,6 +1340,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     "ScaleDown", // the scale-down's own draw (VARKA-363)
     "PairMul", // in the wide products' draw (VARKA-362a)
     "ToLocal", // no draw fills batch arguments yet (VARKA-684)
+    "ToInstant", // the same (VARKA-690)
     "IsNull") // VARKA-726: the null test's own suite, a production with the next refit
 
   test("the long-lane generator reaches every node type that admits 64-bit lanes") {

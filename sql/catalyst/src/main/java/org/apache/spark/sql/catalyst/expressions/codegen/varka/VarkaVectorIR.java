@@ -107,6 +107,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Va
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.CanonicalFloat;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToIntegral;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToScale;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
@@ -287,6 +288,7 @@ public sealed interface VarkaVectorIR
       case CanonicalBits n -> n.lane();
       case HashStep n -> n.mix().lane();
       case ToLocal n -> LaneType.LONG;
+      case ToInstant n -> LaneType.LONG;
       case Greatest n -> n.left().laneType();
       case Least n -> n.left().laneType();
       case IfElse n -> n.thenNode().laneType();
@@ -498,7 +500,7 @@ public sealed interface VarkaVectorIR
           MathFinish _, RoundToIntegral _, RoundToScale _, Compare _, NullSafeEqual _,
           BoolCompare _, CondIf _, BoolNullSafeEq _,
           And _, Or _, Not _, CrossLane _, InRanges _, CanonicalFloat _, CanonicalBits _,
-          HashStep _, ToLocal _ -> {
+          HashStep _, ToLocal _, ToInstant _ -> {
         for (VarkaVectorIR child : childrenOf(node)) {
           narrowValuesIn(child, lanes, seen);
         }
@@ -551,7 +553,7 @@ public sealed interface VarkaVectorIR
           TableLookup _, MathBinary _, MathFinish _, RoundToIntegral _, RoundToScale _,
           Compare _, NullSafeEqual _, BoolCompare _, CondIf _, BoolNullSafeEq _, And _, Or _, Not _,
           CrossLane _, InRanges _, CanonicalFloat _, CanonicalBits _, HashStep _,
-          ToLocal _ -> {
+          ToLocal _, ToInstant _ -> {
         boolean any = false;
         for (VarkaVectorIR child : childrenOf(node)) {
           any |= needsNarrowSpecies(child, seen);
@@ -906,7 +908,7 @@ public sealed interface VarkaVectorIR
    * the kernel's it reads. A sealed family, so that a new member is a compile error in the layout
    * of those arguments until it says how many it takes.
    */
-  sealed interface Zoned extends VarkaVectorIR permits ToLocal {
+  sealed interface Zoned extends VarkaVectorIR permits ToLocal, ToInstant {
     /** The zone's index in the kernel's zone list, never its id: one class serves every zone. */
     int zone();
 
@@ -1076,6 +1078,8 @@ public sealed interface VarkaVectorIR
       case HashStep n -> "(hash:" + n.mix().name() + " " + kid.apply(n.seed()) + " "
           + kid.apply(n.word()) + ")";
       case ToLocal n -> "(toLocal:" + n.zone() + " " + kid.apply(n.instant()) + ")";
+      case ToInstant n -> "(toInstant:" + n.zone() + ":" + n.rule().name() + " "
+          + kid.apply(n.local()) + ")";
     };
   }
 
@@ -1223,6 +1227,8 @@ public sealed interface VarkaVectorIR
       case HashStep n -> "(hash:" + n.mix().name() + " " + lineOf.applyAsInt(n.seed()) + " "
           + lineOf.applyAsInt(n.word()) + ")";
       case ToLocal n -> "(toLocal:" + n.zone() + " " + lineOf.applyAsInt(n.instant()) + ")";
+      case ToInstant n -> "(toInstant:" + n.zone() + ":" + n.rule().name() + " "
+          + lineOf.applyAsInt(n.local()) + ")";
     };
   }
 
@@ -1704,6 +1710,7 @@ public sealed interface VarkaVectorIR
       case CanonicalBits n -> new VarkaVectorIR[] {n.child()};
       case HashStep n -> new VarkaVectorIR[] {n.seed(), n.word()};
       case ToLocal n -> new VarkaVectorIR[] {n.instant()};
+      case ToInstant n -> new VarkaVectorIR[] {n.local()};
     };
   }
 
@@ -1805,6 +1812,7 @@ public sealed interface VarkaVectorIR
       case CanonicalBits n -> new CanonicalBits(children[0]);
       case HashStep n -> new HashStep(n.mix(), children[0], children[1]);
       case ToLocal n -> new ToLocal(children[0], n.zone());
+      case ToInstant n -> new ToInstant(children[0], n.zone(), n.rule());
     };
   }
 

@@ -38,7 +38,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{
   Fma, MathBinary, MathFinish, MathUnary}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.CanonicalFloat
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.{
+  Resolve, ToInstant, ToLocal}
 
 /**
  * `VarkaVectorIR.withChildren` is the inverse of `childrenOf` (VARKA-277): rebuilding a node over
@@ -105,6 +106,7 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
       "HashStep" - "CanonicalBits" - "ReinterpretLane" - "InterleaveDecimal" -
       "CrossLane" - // the crossing is drawn from 343a5
       "ToLocal" - // no draw fills batch arguments yet (VARKA-684); rebuilt directly below
+      "ToInstant" - // the same (VARKA-690)
       "IsNull"
     assert(undrawn.isEmpty, s"the grammars never drew: ${undrawn.toSeq.sorted.mkString(", ")}")
   }
@@ -141,6 +143,16 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
     assert(VarkaVectorIR.withChildren(node, VarkaVectorIR.childrenOf(node): _*) == node)
     assert(VarkaVectorIR.withChildren(node, other) == new ToLocal(other, 3))
     intercept[IllegalArgumentException](VarkaVectorIR.withChildren(node, new ColumnRef(0)))
+  }
+
+  test("a local time to an instant keeps its zone and its rule when rebuilt") {
+    val col = new ColumnRef(0, LaneType.LONG)
+    val other = new ColumnRef(1, LaneType.LONG)
+    for (rule <- Resolve.values) {
+      val node = new ToInstant(col, 3, rule)
+      assert(VarkaVectorIR.withChildren(node, VarkaVectorIR.childrenOf(node): _*) == node)
+      assert(VarkaVectorIR.withChildren(node, other) == new ToInstant(other, 3, rule))
+    }
   }
 
   test("a null-safe equality is rebuilt over its own children, and refuses a mixed pair") {

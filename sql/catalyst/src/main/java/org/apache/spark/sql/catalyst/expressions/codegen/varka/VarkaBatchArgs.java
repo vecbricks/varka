@@ -28,6 +28,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
@@ -47,7 +48,7 @@ public final class VarkaBatchArgs {
   public static final long MAX_OFFSET_MICROS = 18L * 3600 * 1_000_000;
 
   /**
-   * The instant of a step that stands for no change, whose difference is 0. No live row reaches
+   * The threshold of a step that stands for no change, whose difference is 0. No live row reaches
    * it: the caller declines a batch within {@link #MAX_OFFSET_MICROS} of either end of a long.
    */
   public static final long NEVER = Long.MAX_VALUE;
@@ -77,14 +78,29 @@ public final class VarkaBatchArgs {
   }
 
   /**
-   * How many arguments {@code node} reads under {@code form}. For a {@link ToLocal}: the offset at
-   * the batch's least instant, then for each step the instant of a change, which the offset after
-   * it holds from, and that offset less the one before it. The changes rise, and steps to spare
+   * How many arguments {@code node} reads under {@code form}: the offset that holds first in the
+   * batch, then {@link #stepWidth} numbers for each step. The changes rise, and steps to spare
    * come last ({@link #NEVER}).
    */
   public static int count(Zoned node, ZoneForm form) {
+    return 1 + stepWidth(node) * form.steps();
+  }
+
+  /**
+   * How many arguments a step of {@code node} takes. The first is where the offset after a change
+   * holds from, and the last is that offset less the one before it. For a {@link ToLocal} that is
+   * all, and the first is the change's instant. For a {@link ToInstant} the first is the end of
+   * the change's window, the local times it skips or repeats, and under {@code GAP_END} the start
+   * of the window lies between the two: its end again for an overlap, which that rule does not
+   * look into.
+   */
+  static int stepWidth(Zoned node) {
     return switch (node) {
-      case ToLocal _ -> 1 + 2 * form.steps();
+      case ToLocal _ -> 2;
+      case ToInstant n -> switch (n.rule()) {
+        case EARLIER -> 2;
+        case GAP_END -> 3;
+      };
     };
   }
 
@@ -111,13 +127,13 @@ public final class VarkaBatchArgs {
    */
   public static void neutral(Program program, long[] args) {
     int end = program.first() + program.count();
-    switch (program.node()) {
-      case ToLocal _ -> {
-        args[program.first()] = 0L;
-        for (int at = program.first() + 1; at < end; at += 2) {
-          args[at] = NEVER;
-          args[at + 1] = 0L;
-        }
+    int width = stepWidth(program.node());
+    args[program.first()] = 0L;
+    for (int at = program.first() + 1; at < end; at += width) {
+      Arrays.fill(args, at, at + width, 0L);
+      args[at] = NEVER;
+      if (width > 2) {
+        args[at + 1] = NEVER;
       }
     }
   }
