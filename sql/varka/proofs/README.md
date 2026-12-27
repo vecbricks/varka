@@ -16,7 +16,7 @@ VARKA-241 added the long lane's division forms, and VARKA-242 the calendar's div
 | `floor_mod7.smt2` | `emitFloorMod7`'s three forms, `Math.floorMod(v, 7)` for every int, by lemmas over each fold's digits (VARKA-242) | `VarkaProofFiles` |
 | `leap_hash.smt2` | the leap flag's perfect hash and its unsigned compare exact over every biased year to `LEAP_HASH_MAX_BIASED_YEAR`, over bit-vectors (VARKA-242) | `VarkaProofFiles` |
 | `value_range.smt2` | the value-range lattice (`VarkaValueRange.Bounded`): each of its eleven operations sound over symbolic ends, `mul` over the reals, every stated rule pinned to the code at sample intervals (VARKA-281) | `VarkaProofFiles` |
-| `range_analysis.smt2` | the range analysis's arithmetic arms (`VarkaRangeAnalysis`) sound over Java's wrapping, in the witness form below, each pinned to the analysis's own answer on a sample tree (VARKA-281) | `VarkaProofFiles` |
+| `range_analysis.smt2` | the range analysis's arithmetic arms (`VarkaRangeAnalysis`) sound over Java's wrapping, in the witness form below, each pinned to the analysis's own answer on a sample tree (VARKA-281); and that a checked int `+`, `-`, `*` or negation whose check the compiler removes does not overflow on the lane values, an operand past int32 read as any int | `VarkaProofFiles` |
 | `range_calendar.smt2` | the analysis's calendar rules - `add_months` with the month count symbolic, `last_day`, `trunc`, `make_date`, the fields - over `java.time`'s closed forms, pinned to the JVM; swept independently by `VarkaRangeRulesSuite` (VARKA-281) | `VarkaProofFiles` |
 | `time_bounds.smt2` | the six bounds `VarkaTimeCompiler` states on the long lane, under the `TIME` type's range (VARKA-281) | `VarkaProofFiles` |
 | `bitmap.smt2` | `bitmap_bucket_number` and `bitmap_bit_position` as the compiler lowers them, two blends, a mask and a logical shift, equal to Spark's `BitmapExpressionUtils` for every long, `Long.MIN_VALUE` included (VARKA-335) | `VarkaProofFiles` |
@@ -132,7 +132,9 @@ literal shift of 2^31 - 1 carries the contract's interval past it while the lane
 obligations are stated in the *witness* form: for every value of each child's interval there is a
 member of the node's interval congruent, modulo 2^32, to the lane value the node computes from the
 children's lane values. The compiler reads an interval only when it lies within int32, where the
-member is the lane value itself. Each check writes the witness out, so it is quantifier-free, and
+member is the lane value itself. Division keeps no residue, so a constant division over an int
+child past int32 divides the int range instead; and a checked int operation's check is removed
+only on the magnitude over operands read as their lanes hold them. Each check writes the witness out, so it is quantifier-free, and
 each rule has two `sat` neighbours, the rule narrowed by one at either end. The two product claims
 are over the reals (`Real` sorts under `ALL`): both solvers decide them in a fraction of a second,
 where over the integers Z3 proves the four-corner theorem and leaves the wrapped congruence
