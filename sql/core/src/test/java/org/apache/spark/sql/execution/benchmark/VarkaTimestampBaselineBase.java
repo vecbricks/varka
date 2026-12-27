@@ -213,6 +213,25 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
   }
 
   /**
+   * The forms, as {@code forms()} writes them, that a session refusing two-lane conditions leaves
+   * to the row path under {@link #DST}: their kernels resolve a local time by the gap's end or by
+   * a kept offset, which gains nothing at two long lanes (VARKA-690).
+   */
+  static final List<String> TWO_LANE_REFUSED_DST = List.of("CAST(d@ AS TIMESTAMP)");
+
+  /** {@code all} as a session plans it that refuses two-lane conditions where {@code declines}. */
+  static List<Timed> refusing(List<Timed> all, boolean declines) {
+    var out = new ArrayList<Timed>();
+    for (Timed t : all) {
+      boolean refused = declines && t.zone().equals(DST) && TWO_LANE_REFUSED_DST.stream()
+          .anyMatch(f -> t.title().startsWith("TIMESTAMP " + f.replace("@", "") + ", "));
+      out.add(refused
+          ? new Timed(t.zone(), t.title(), t.query(), Fusion.NONE, BatchCheck.KERNEL) : t);
+    }
+    return out;
+  }
+
+  /**
    * The table: {@code id}; then each of {@code columns} once a data set; then {@code free};
    * then each of those columns again under its name plus {@code n}, with one row in ten
    * null. Column {@code i} of the list is null where {@code id % 10} is {@code 2 * i + 1}

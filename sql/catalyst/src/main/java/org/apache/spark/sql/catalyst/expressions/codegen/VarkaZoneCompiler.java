@@ -60,8 +60,8 @@ import org.apache.spark.sql.types.TimestampType;
  * minute}, {@code second} and the cast to {@code DATE}; and the one sum of a {@code TIMESTAMP} and
  * an interval that reads no zone. A {@code TIMESTAMP} is an instant, so each
  * is the same expression over a {@code TIMESTAMP_NTZ} that holds the zone's local time, which
- * {@link #toLocal} makes. And the cast of a {@code TIMESTAMP_NTZ} to {@code TIMESTAMP}, which goes
- * the other way ({@link #toInstant}).
+ * {@link #toLocal} makes. And the casts of a {@code TIMESTAMP_NTZ} and of a {@code DATE} to {@code
+ * TIMESTAMP}, which go the other way ({@link #toInstant}).
  */
 final class VarkaZoneCompiler {
 
@@ -133,6 +133,9 @@ final class VarkaZoneCompiler {
           // the batch of such a row declines.
           () -> VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink)
               .flatMap(t -> toInstant(c, c.timeZoneId(), t, Resolve.EARLIER, sink));
+      case Cast c when VarkaTypes.isLtz(c.dataType())
+          && DataTypes.DateType.equals(c.child().dataType()) ->
+          () -> instantOfDate(c, inputs, literals, sink);
       case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
           && a.interval().dataType() instanceof DayTimeIntervalType ->
           () -> zonedPlusInterval(a, inputs, literals, sink);
@@ -162,6 +165,23 @@ final class VarkaZoneCompiler {
         instant.laneType() != LaneType.LONG
             ? sink.decline(LANE_REASON, a)
             : Optional.of(new IntArith(IntOp.ADD, Overflow.FAIL, instant, sink.longSlot(micros))));
+  }
+
+  /**
+   * {@code CAST(d AS TIMESTAMP)}: the instant at which the day begins in the session time zone,
+   * Spark's {@code daysToMicros(d, zone)} in every mode. That is the instant of the day's midnight,
+   * and for a midnight that the clocks skipped the instant at which the gap ends. The midnight is
+   * {@code CAST(d AS TIMESTAMP_NTZ)}, with its guard: a day whose midnight is no long declines its
+   * batch, and the row engine raises, or nulls under {@code try_cast}.
+   */
+  private static Optional<VarkaVectorIR> instantOfDate(
+      Cast c, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink).flatMap(d ->
+        d.laneType() != LaneType.INT
+            ? sink.decline("a date operand that is not on the int lane", c)
+            : toInstant(c, c.timeZoneId(),
+                VarkaNodeCompiler.midnightOf(VarkaNodeCompiler.ntzMidnightDay(d), sink),
+                Resolve.GAP_END, sink));
   }
 
   /** The local time of {@code operand}, a {@code TIMESTAMP}, in {@code whole}'s time zone. */

@@ -494,6 +494,10 @@ kernel takes the offset away from the local time, and the range of a batch is of
 time that the clocks repeated is the earlier of its two instants, and one that they skipped moves
 later by the length of the gap, as Spark has it.
 
+The cast of a `DATE` column to `TIMESTAMP` is the instant at which the day begins in the zone. It is
+the same kernel over the day's midnight, but for a midnight that the clocks skipped, which becomes
+the end of the gap.
+
 Each executor reads the time zone rules of its own JVM, as the row engine does there.
 
 What goes to the row engine:
@@ -509,6 +513,8 @@ What goes to the row engine:
   whose offset changes. `EXPLAIN` names the node. A field or a cast over `greatest`, `least`,
   `IF`, `CASE` or a sum fuses, and so does a `TIMESTAMP` plus a literal interval of under a day; a
   longer or a column interval is not fused yet.
+* The cast of a `DATE` to `TIMESTAMP` in a zone whose offset changes, on an x86 host whose 64-bit
+  vectors have two lanes: its kernel would be no faster there.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
   data is one.
 

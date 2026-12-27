@@ -72,11 +72,11 @@ object VarkaCoverageRows {
    */
   def readsDecimal(executable: String): Boolean = decimalColumn.findFirstIn(executable).isDefined
 
-  private val zonedColumn = "\\b(ltzy|ntzy)\\b".r
+  private val zonedColumn = "\\b(ltzy|ntzy|dy)\\b".r
 
   /**
    * Whether an executable row converts by the session time zone (VARKA-657, VARKA-690): the columns
-   * `ltzy` and `ntzy` are there for those rows alone. The composition fuzzer leaves them out: the
+   * `ltzy`, `ntzy` and `dy` are there for those alone. The composition fuzzer leaves them out: the
    * offsets of a zone are arguments that a caller works out for each batch, and its harness passes
    * a kernel its literals alone. The Spark-level fuzzer, which runs whole queries, draws them.
    */

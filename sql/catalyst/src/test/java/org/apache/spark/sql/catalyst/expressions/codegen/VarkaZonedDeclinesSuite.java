@@ -157,7 +157,6 @@ public final class VarkaZonedDeclinesSuite {
         later("CAST(TIMESTAMP AS DECIMAL(18,6))", 669));
     casts.put(parse("CAST(ts AS DECIMAL(20, 6))"),
         later("CAST(TIMESTAMP AS DECIMAL(20,6))", 669));
-    casts.put(parse("CAST(d AS TIMESTAMP)"), later("CAST(DATE AS TIMESTAMP)", 690));
     casts.put(parse("CAST(ts AS TIMESTAMP_NTZ)"), later("CAST(TIMESTAMP AS TIMESTAMP_NTZ)", 669));
     casts.put(VarkaSqlResolve.parseAsWritten("CAST(t AS TIMESTAMP)", COLUMNS),
         later("CAST(TIME(6) AS TIMESTAMP)", 669));
@@ -180,7 +179,6 @@ public final class VarkaZonedDeclinesSuite {
     // The cast to DATE fuses, and says nothing of the range of the day it gives.
     put(forms, "day producer the calendar range analysis does not bound",
         "year(ts)", "last_day(ts)", "date_part('YEAR', ts)");
-    put(forms, later("CAST(DATE AS TIMESTAMP)", 690), "d < ts");
     put(forms, later("the fractional second of a TIMESTAMP", 668), "extract(SECOND FROM ts)");
     put(forms, later("time_bucket of a TIMESTAMP", 668), "time_bucket(INTERVAL '1' HOUR, ts)");
     put(forms, later("date_trunc", 670), "date_trunc('HOUR', ts)");

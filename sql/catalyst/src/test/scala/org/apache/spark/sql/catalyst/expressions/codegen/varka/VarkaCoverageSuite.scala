@@ -187,11 +187,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val dtd = AttributeReference("dtd", DayTimeIntervalType(DayTimeIntervalType.DAY))()
   }
 
-  // A TIMESTAMP and a TIMESTAMP_NTZ inside one year (VARKA-657, VARKA-690), for the rows that
-  // convert by the session time zone: a kernel follows two changes of a zone's offset in a batch,
-  // and `ts` and `ntz` span many. They live in an object for CutColumns' reason.
+  // A TIMESTAMP, a TIMESTAMP_NTZ and a DATE inside one year (VARKA-657, VARKA-690), for the rows
+  // that convert by the session time zone: a kernel follows a few changes of a zone's offset in a
+  // batch, and `ts`, `ntz` and `d` span many. They live in an object for CutColumns' reason.
   private object ZonedColumns {
     val ntzy = AttributeReference("ntzy", TimestampNTZType)()
+    val dy = AttributeReference("dy", DateType)()
     val ltzy = AttributeReference("ltzy", TimestampType)()
   }
 
@@ -206,7 +207,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     d9s4, d16s9, d8, d19, d20, d38, d38b, d3810, CutColumns.d19s8, CutColumns.d19s8b,
     CutColumns.d3810b, CutColumns.d38s10, CutColumns.d38s10b, CutColumns.d20s10,
     CutColumns.d20s10b, CutColumns.d38s38, CutColumns.d38s38b, CutColumns.d30s2,
-    CutColumns.d38s9, CutColumns.d38s0, DayColumns.dtd, ZonedColumns.ltzy, ZonedColumns.ntzy)
+    CutColumns.d38s9, CutColumns.d38s0, DayColumns.dtd, ZonedColumns.ltzy, ZonedColumns.ntzy,
+    ZonedColumns.dy)
 
   // Where a floating remainder fuses: a non-zero divisor, and a quotient below 2^53 where the
   // dividend is finite; `try_mod` answers a zero divisor too, null in every mode.
@@ -1902,6 +1904,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "a time the clocks repeated, and the one before the change for a time they skipped; the " +
         "column itself under UTC, one sum under a fixed offset, and up to eight steps a batch in " +
         "a zone whose offset changes"),
+      Row("CAST(dy AS TIMESTAMP)", "the instant the day begins: its midnight less the zone's " +
+        "offset, and for a midnight that the clocks skipped the end of the gap; as " +
+        "CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 " +
+        "host of two 64-bit lanes in a zone whose offset changes"),
       Row("hour(ltzy + INTERVAL '1' HOUR)", "a zoned field over a computed timestamp: the " +
         "batch's offsets follow the operand's range, worked out from the column's range " +
         "(VARKA-688)"),
@@ -1910,7 +1916,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("TIMESTAMP in the session time zone, in a condition", predicates = true, Seq(
       Row("hour(ltzy) > 12"),
       Row("CAST(ltzy AS DATE) = d"),
-      Row("CAST(ntzy AS TIMESTAMP) < ltzy"))),
+      Row("CAST(ntzy AS TIMESTAMP) < ltzy"),
+      Row("CAST(dy AS TIMESTAMP) <= ltzy"))),
     // The same fields as a filter's condition, where a batch the guard declines is the filter's
     // kernel declining it (VARKA-340).
     Family("TIMESTAMP_NTZ fields in a condition", predicates = true, Seq(
