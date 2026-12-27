@@ -45,6 +45,13 @@ The base is row 657's part D. Where this section and a later one differ, this on
    view. The new test of `VarkaBatchArgRunnerSuite` fails if the wrap is lost.
 7. **`VarkaLaneTypeSuite` emits each node under the default form, `STEPS_2`.** Parts a and b give
    the new records the form `ONE` there, and part c takes that away.
+8. **Part c's tests are in `VarkaLocalLineSuite`,** the suite of these nodes, and not in
+   `VarkaEmitterZoneSuite`, which holds `ToLocal`. The count of windows that decides whether a batch
+   must be served is worked out from `java.time` alone, so a wrong decline fails too. The oracles
+   are also the functions Spark's expressions call: `convertTz`, `daysToMicros` and
+   `timestampAddDayTime`.
+9. **`Kind.ZONE_LOCAL_FORM` is gone after part c,** as 5.3 has it with no table form. Row 686 adds
+   its own refusal of these nodes.
 
 ## 1. What this row is
 
@@ -2179,6 +2186,13 @@ times, taken where the evaluator builds a program. `VarkaLocalLineSuite` holds t
 greatest span and the production arguments of each rule, and one test of `VarkaBatchArgRunnerSuite`
 the fill at run time, with null rows that hold values near the ends of a long. The suites had no run
 on the laptop.
+
+Part c built on `varka-690c-steps` on 27 December 2026: the steps of the three rules in both forms of
+a step, by section 0's lowering. Five tests of `VarkaLocalLineSuite` run them over fifteen years of
+twelve zones and two fixed offsets, over days added before and after each change, over steps set by
+hand and at two, four and eight lanes; one more pins the lane calls. The suites had no run on the
+laptop. Owed: the code lengths of the loops, which a first run prints, and the eight steps at two
+lanes, whose nodes `VARKA-679.md` 4.0d, finding 11, asks to count before a two-lane form is built.
 
 ## 12. Seams with the plans written beside this one
 

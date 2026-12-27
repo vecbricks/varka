@@ -615,12 +615,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       // A `WeekOfYear` needs its `ThursdayOf`; both are int-only, and the guarded day's range
       // check means a bare column root would decline rather than emit, so it is wrapped.
       val roots = Seq[VarkaVectorIR](node)
-      // The one form a local time to an instant has (VARKA-690).
-      val local = cls == classOf[ToInstant] || cls == classOf[ToInstantKept]
-      val options = if (!local) VarkaMatrix.base
-        else VarkaMatrix.base.withZoneForm(VarkaEmitOptions.ZoneForm.ONE)
       val bytes = VarkaLoopEmitter.emit(s"VarkaReach${cls.getSimpleName}$lane",
-        roots.asJava, 2, 1, null, null, options)
+        roots.asJava, 2, 1, null, null, VarkaMatrix.base)
       val problems = VarkaEmitterTestSupport.verify(bytes).asScala
       assert(problems.isEmpty, s"${cls.getSimpleName} at $lane: ${problems.mkString("; ")}")
       (lane, cls.getSimpleName)
