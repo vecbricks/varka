@@ -1,0 +1,71 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.spark.sql.catalyst.expressions.codegen.varka;
+
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.FILLS_NOTHING;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.RESTRICTS_NOTHING;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Ring.NEVER;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Validity.STRICT;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.hashOf;
+
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.LongNarrowReader;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
+
+/**
+ * The IR's time zone nodes. A namespace for them in the package, not a type of the IR: each is a
+ * {@link VarkaVectorIR.Zoned}, listed in its {@code permits}.
+ */
+public interface VarkaZoneNodes {
+
+  /**
+   * An instant as local time in the kernel's zone number {@code zone}: microseconds since the
+   * epoch in UTC in, microseconds of the local date and time out. The answer is the instant plus
+   * the zone's offset at it, and the offsets a batch needs are the kernel's batch arguments
+   * ({@link VarkaBatchArgs}), written before each call. A null instant gives a null.
+   */
+  record ToLocal(VarkaVectorIR instant, int zone, int hash) implements Zoned {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
+    public ToLocal {
+      if (instant.laneType() != LaneType.LONG) {
+        throw VarkaErrors.illegalArgument("toLocal takes an instant on the long lane, not a "
+            + instant.laneType() + " " + instant.getClass().getSimpleName());
+      }
+      if (instant instanceof Cond) {
+        throw VarkaErrors.illegalArgument("toLocal takes an instant, not the condition " + instant);
+      }
+      if (zone < 0) {
+        throw VarkaErrors.illegalArgument("a zone index is not negative: " + zone);
+      }
+      hash = hashOf(instant, zone);
+    }
+
+    public ToLocal(VarkaVectorIR instant, int zone) { this(instant, zone, 0); }
+    @Override public int hashCode() { return hash; }
+
+    @Override public VarkaVectorIR operand() { return instant; }
+
+    @Override
+    public VarkaNodeProps props() {
+      // One add of the offset at the batch's least instant; the word is the instant's.
+      return new VarkaNodeProps(NEVER, false, STRICT, 1, getClass().getSimpleName(), FILLS_NOTHING,
+          RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+  }
+}
