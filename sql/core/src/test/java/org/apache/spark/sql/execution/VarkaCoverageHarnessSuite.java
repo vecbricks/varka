@@ -869,7 +869,7 @@ public final class VarkaCoverageHarnessSuite {
             new WordConst(bottom.hi())));
     var guard = new GuardedRange(new CondValue(over, LaneType.LONG), 0L, 0L, Overflow.FAIL);
     var kernel = new CompiledVarkaProjection(List.of(guard), List.of(DataTypes.LongType),
-        List.of(o, p), List.of(), List.of(), List.of(), List.of(), List.of());
+        List.of(o, p), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     // Spark's own domain: try_add is not null exactly where the exact sum fits.
     List<InternalRow> truth = VarkaDomains.sparkValues(
         "if(d38 IS NULL OR d38b IS NULL, NULL, try_add(d38, d38b) IS NOT NULL)", EDGES);

@@ -740,7 +740,7 @@ public final class VarkaReproductionSuite {
 
   private Optional<Path> write(Throwable failure) {
     return VarkaReproduction.write(() -> context(VarkaFallbackEvent.EMISSION_FAILURE), null,
-        failure, addDays(), List.of(3), List.of(), null, null);
+        failure, addDays(), List.of(3), List.of(), List.of(), null, null);
   }
 
   @Test
@@ -793,7 +793,8 @@ public final class VarkaReproductionSuite {
       var key = new VarkaShapeKey(List.of(new AddDays(new ColumnRef(0), new LiteralSlot(0))), 1,
           1, VarkaEmitOptions.DEFAULTS.withGroupBudget(1 + k));
       if (VarkaReproduction.write(() -> context(VarkaFallbackEvent.EMISSION_FAILURE), null,
-          new IllegalStateException("x"), key, List.of(3), List.of(), null, null).isPresent()) {
+          new IllegalStateException("x"), key, List.of(3), List.of(), List.of(), null,
+          null).isPresent()) {
         written++;
       }
     }

@@ -408,7 +408,7 @@ public abstract class VarkaEvaluatorBase {
           // A class that fails to verify or define fails here, and no class dump has it.
           try {
             VarkaReproduction.write(() -> ctx, null, e, shapeKey(compiled), compiled.literals(),
-                compiled.longLiterals(), null, null);
+                compiled.longLiterals(), compiled.zones(), null, null);
           } catch (Throwable t) {
             VarkaReproduction.unwritten(t);
           }
@@ -655,7 +655,7 @@ public abstract class VarkaEvaluatorBase {
       VarkaReproduction.write(
           () -> errorContext(kind, failure, null, kernel.shapeHash, ownFamilies(), input, true),
           kernel.shapeHash, failure, shapeKey(compiled), compiled.literals(),
-          compiled.longLiterals(),
+          compiled.longLiterals(), compiled.zones(),
           maxBatchBytes -> kernel.capture(input, len, maxBatchBytes, selectionBitmaps),
           kernel.classBytes);
     } catch (Throwable t) {

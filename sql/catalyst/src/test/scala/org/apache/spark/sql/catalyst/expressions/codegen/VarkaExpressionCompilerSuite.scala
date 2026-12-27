@@ -3585,7 +3585,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
         new LiteralSlot(0))),
       java.util.List.of[DataType](IntegerType), java.util.List.of(Int.box(0)),
       java.util.List.of(Int.box(1)), java.util.List.of(), java.util.List.of(),
-      java.util.List.of(Long.box(1L)), java.util.List.of())
+      java.util.List.of(Long.box(1L)), java.util.List.of(), java.util.List.of())
     val e = intercept[Exception](intKernel.requireLiteralTables(baked))
     assert(e.getMessage.contains("reads no long literal table"), e.getMessage)
   }

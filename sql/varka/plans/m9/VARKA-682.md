@@ -798,13 +798,15 @@ parts b and c.
 2. `C/DeclineSink.java`: the four methods, beside `longSlot`, `longMark`, `truncateLong`.
 3. `C/VarkaExpressionCompiler.java`: `Marks.zones` in `of`, `restore` and `classify`'s
    rollback; `Tables` passes `sink.zoneIds()`.
-4. `TS/VarkaEmitterBoolSuite.scala` and `TS/VarkaExpressionCompilerSuite.scala`: the two
-   hand-built results pass an empty list.
+4. `TS/VarkaEmitterBoolSuite.scala`, `VarkaExpressionCompilerSuite.scala` (in the package above
+   it) and `sql/core`'s `VarkaCoverageHarnessSuite.java`: the three hand-built results pass an
+   empty list.
 5. `V/VarkaReproduction.java`: the component, a second constructor without it, the optional
    line in `render` and `parse`, the parameter of `write`. Callers:
    `E/VarkaEvaluatorBase.java` twice and `C/VarkaSizeAdmission.java` once pass
    `compiled.zones()`; the test callers pass `List.of()`.
-6. `TJ/VarkaZoneListSuite.java`: new (below).
+6. `VarkaZoneListSuite.java`, new (below), in the test package `codegen`, where `DeclineSink` is
+   visible; `Marks` becomes visible in the package for it.
 
 **Tests.** `VarkaZoneListSuite`, JUnit 5, `@VarkaSuite`:
 
@@ -1079,3 +1081,8 @@ made in a kernel yet.
 Part c built on `varka-682c-zones` on 27 December 2026: the interface `VarkaZoneData`, its
 `java.time` reference in the tests, and `VarkaEmitterZoneSuite`, whose kernels take their arguments
 from the range of a batch's live rows. The suite had no run on the laptop; CI runs it.
+
+Part d built on `varka-682d-zone-list` on 27 December 2026: the zone list in the sink, in the marks
+of a rollback, in the compile result and in the reproduction file, which has the line `zones` only
+where a kernel names a zone. No compiler arm names one yet, so the rollback in `classify` is held by
+row 657's first arm; the suite holds `Marks.restore`. The suites had no run on the laptop.
