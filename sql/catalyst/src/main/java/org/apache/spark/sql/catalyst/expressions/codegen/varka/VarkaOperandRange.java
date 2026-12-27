@@ -41,7 +41,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.Nu
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Chrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
@@ -354,10 +353,11 @@ public final class VarkaOperandRange {
     }
 
     long value(LiteralSlot slot) {
+      var values = Objects.requireNonNull(literals);
       if (slot.laneType() == LaneType.INT) {
-        return literals.ints().applyAsInt(slot.index());
+        return values.ints().applyAsInt(slot.index());
       }
-      OptionalLong v = literals.longs().apply(slot.index());
+      OptionalLong v = values.longs().apply(slot.index());
       if (v.isEmpty()) {
         throw VarkaErrors.illegalArgument("no long literal in slot " + slot.index());
       }
