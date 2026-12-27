@@ -1274,6 +1274,14 @@ jobs:
         SKIP_SCALA_BUILD: true
         SKIP_MIMA: true
       run: ./dev/run-tests --modules lint-js
+    # A change of an emit option's default names the committed runs that justify it (VARKA-805),
+    # in the pull request's description. Unlike the house rules' read of the description, a read
+    # that fails fails the step when a default flips.
+    - name: A flipped emit option default names its benchmark runs
+      if: ${{ !cancelled() && github.repository != 'apache/spark' }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 dev/varka_msg_check.py flips --base "$VARKA_DIFF_BASE" --this-branch
     - name: The change was over the pull request size cap
       if: ${{ !cancelled() && steps.size-cap.outcome == 'failure' }}
       run: |
