@@ -483,8 +483,9 @@ ranges are the runner's (part e). `LocalSteps` is for the way back, row 690.
 
 Row 678 has merged as `V/VarkaChronoZoneChanges.java`. It has `changes(least, greatest)`, capped at
 4096, and `toLocalArgs(least, greatest, steps, args, first)`, both in microseconds and by the rule of
-section 4.7. Part c's sheet is refreshed over it before part c starts: the interface may be that
-class's own face, and `java.time` stays the reference of the tests.
+section 4.7. The interface keeps the text of section 4.7, which other plans name: that class has no
+id and takes a `Rule` where the interface takes a node, so the class that puts one behind the other
+is row 678's part d. `java.time` stays the reference of the tests.
 
 ## 5. The parts
 
@@ -711,7 +712,11 @@ change to `COMPILED_NODE_KINDS`.
 ### Part c: the zone data and its reference
 
 Title: `[VARKA-682] Add VarkaZoneData and its java.time reference for tests`.
-Branch: `varka-682c-zone-data`. Estimate: 580 counted lines. Needs part b.
+Branch: `varka-682c-zones`. Estimate: 580 counted lines. Needs part b.
+
+Refreshed on 27 December 2026 over `V/VarkaChronoZoneChanges.java` (row 678): the reference caps its
+counts at that class's `MANY`, and answers `MANY` for local times within 36 hours of an end of a
+long, as the class does. The suite compares the two over every set of rules of the JVM.
 
 **B0.**
 
@@ -748,7 +753,10 @@ kernel's arguments from `VarkaJavaTimeZoneData` and compares each row with
 | kernel, each zone and each form: random instants inside one year, with nulls, equal the reference | a wrong offset sign; a `delta` taken as new offset instead of difference |
 | kernel: rows exactly at a change, one microsecond before and after | a boundary row in the old offset |
 | kernel: a batch spanning two changes under `STEPS_2`; eight under `STEPS_8` | steps that do not accumulate |
-| kernel at four lanes and at two (`lanesOverride`, emit and run only where `VarkaSpeciesGuard` allows; else emit and verify) | a width-specific slip in the masked add |
+| kernel at two, four and eight lanes (`lanesOverride`; the suite has a JVM of its own, where any species may run) | a width-specific slip in the masked add |
+| data: the reference and `VarkaChronoZoneChanges` give the same counts and arguments, for every set of rules | a rule that only one of the two follows |
+| kernel: instants of year 1, before 1900 and 1970 off a whole second, 2101, 2437 and 9999 | a second rounded toward zero; a table that ends |
+| kernel of no step: a change at the least live instant, a null row before it | a null row that widens the range |
 
 **Commands.**
 
@@ -756,7 +764,7 @@ kernel's arguments from `VarkaJavaTimeZoneData` and compares each row with
     python3 dev/varka_push_check.py
 
 Expected: both suites are JUnit, so sbt prints `Passed: Total N, Failed 0, Errors 0` for the
-run; `VarkaEmitterZoneSuite` reports 8 tests; the push check exits 0.
+run; `VarkaEmitterZoneSuite` reports 11 tests; the push check exits 0.
 
 **Planted faults:** count a change at `least` (the first data test fails); write `delta` as
 the new offset (the kernel tests fail for every zone with a change); skip the padding (the
@@ -1067,3 +1075,7 @@ P1 holds: 133 bytes. P2 and P3 hold for the masked add they were made for: 190 a
 19 `LongVector` calls, no `VectorMask` call. The blend is one lane call longer: 202 and 393 bytes,
 8 and 20 calls. The default step, `BLEND`, is `vechrono`'s and provisional: no timed run has been
 made in a kernel yet.
+
+Part c built on `varka-682c-zones` on 27 December 2026: the interface `VarkaZoneData`, its
+`java.time` reference in the tests, and `VarkaEmitterZoneSuite`, whose kernels take their arguments
+from the range of a batch's live rows. The suite had no run on the laptop; CI runs it.
