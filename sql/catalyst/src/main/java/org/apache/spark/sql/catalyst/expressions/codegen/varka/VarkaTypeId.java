@@ -18,10 +18,10 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 /**
- * The Spark types Varka reads or plans to read, and the zoned {@code TIMESTAMP}, which it does
- * not read by decision: one id per type, whatever its forms (every precision of a decimal or a
- * {@code TIME}, every field range of an interval). {@link VarkaTypes#of} maps a Spark type to
- * its id, and {@link VarkaTypes#info} holds the facts about it.
+ * The Spark types Varka reads or plans to read: one id per type, whatever its forms (every
+ * precision of a decimal or a {@code TIME}, every field range of an interval).
+ * {@link VarkaTypes#of} maps a Spark type to its id, and {@link VarkaTypes#info} holds the facts
+ * about it.
  *
  * <p>The order is the census's ({@code dev/varka_census.py}), which {@code sql/varka/types.tsv}
  * keeps.

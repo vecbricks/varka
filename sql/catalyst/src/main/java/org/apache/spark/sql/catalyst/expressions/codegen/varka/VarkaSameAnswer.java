@@ -319,7 +319,7 @@ public final class VarkaSameAnswer {
               VarkaConversionNodes.ReinterpretLane _,
               VarkaDecimalNodes.WidenDecimal _, VarkaDecimalNodes.InterleaveDecimal _,
               VarkaHashNodes.CanonicalBits _,
-              VarkaHashNodes.HashStep _ -> byValueChildren(n);
+              VarkaHashNodes.HashStep _, VarkaZoneNodes.ToLocal _ -> byValueChildren(n);
         };
       }
 

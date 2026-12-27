@@ -21,7 +21,8 @@
   dev/varka_plan_lint.py --check FILE...     # check these plan files
   dev/varka_plan_lint.py --offline           # skip the run-head check that needs `gh`
   dev/varka_plan_lint.py --require-gh        # a run head that cannot be read is a finding
-  dev/varka_plan_lint.py --dated [--base REV]  # the checks that compare with the base
+  dev/varka_plan_lint.py --dated [--base REV] [--master REV] [--today D]
+                                             # the checks that compare with the base
   dev/varka_plan_lint.py --self-test         # the cases of --dated, on a temporary repository
 
 A row of a milestone plan is the only record of why a change exists, and it is
@@ -68,22 +69,40 @@ findings, and `--offline` leaves the run-head check to CI, which has `gh`.
 else the merge base of HEAD and origin/master (with MERGE_HEAD beside it, while a merge is being
 committed). A finding the base already has is a warning; only one the change adds counts. So a
 run of master, whose base is its head, only warns, and a branch that merges master is not failed
-for what master holds. Its one check:
+for what master holds. A past date is the exception, below. Its checks:
 
   * why now: a row numbered above the plan's floor in `MILESTONES` names, in any of its cells,
     `1.2 item <n>`, an item of the plan's "Done when", or `the owner's word of <day month year>`.
     Row numbers are handed out in order, so the floor means "filed after this check". A default
     plan with no entry is a finding.
+  * accepted failures (VARKA-805.md 3.1 (d)): `dev/varka_ops/accepted.tsv` gives each group of
+    `skips.tsv` lines (and of `skips.d/`), each suite of the scoped suites' `flaky=` array and
+    each entry of `known_failures.tsv` a row, or `lead`, and a date. A group is
+    `<configuration>:<first VARKA id its reason names, or ->`. A group with no line, more entries
+    than the line's `count`, a line with no entry, and an `answers` row that is closed (Done,
+    Withdrawn or Moved) or in no table are findings.
+  * expiry: a line of `accepted.tsv` or `merge-exceptions.tsv` past its `expires` fails every
+    change, whether or not the base holds the line, and only warns where the base is the head (a
+    run of master). The date is the later of the line's and of the same line at `--master` (else
+    origin/master), and a line master has removed is not expired, so one merge of a new date
+    renews it for every branch. The warning starts `WARN_DAYS` days before.
+  * the post (3.1 (f)): past the midpoint of the plan's `start` and `close` with no file that
+    matches its `posts` pattern, a warning.
 """
 
 import argparse
 import collections
+import datetime
+import fnmatch
+import importlib.util
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
 
+import varka_merge_check
 import varka_plan_rows
 
 TOP = subprocess.run(
@@ -107,9 +126,25 @@ NOT_WORK = re.compile(
 )
 STATE = re.compile(r"\*\*(?:Done|Done in part|Started|Withdrawn|Moved to milestone \d+)\*\*")
 
-# What `--dated` knows of each plan: rows numbered above `floor` say why they are in it.
-Milestone = collections.namedtuple("Milestone", "floor")
-MILESTONES = {DEFAULT_PLAN: Milestone(floor=806)}
+# What `--dated` knows of each plan: rows numbered above `floor` say why they are in it, and past
+# the midpoint of `start` and `close` a file under `plans/` should match `posts`.
+Milestone = collections.namedtuple("Milestone", "floor start close posts")
+MILESTONES = {
+    DEFAULT_PLAN: Milestone(
+        806, datetime.date(2026, 12, 23), datetime.date(2027, 2, 10), "m9/POST*.md"
+    )
+}
+ACCEPTED = "dev/varka_ops/accepted.tsv"
+EXCEPTIONS = "dev/varka_ops/merge-exceptions.tsv"
+SKIPS = "sql/varka/matrix/skips.tsv"
+SKIPS_D = "sql/varka/matrix/skips.d"
+KNOWN = "sql/varka/fuzz/known_failures.tsv"
+SCOPED = "dev/varka_scoped_suites.sh"
+KINDS = ("skips", "flaky", "fuzz", "rule")
+WARN_DAYS = 14
+CLOSED = re.compile(r"\*\*(?:Done|Withdrawn|Moved to milestone \d+)\*\*")
+# A line of accepted.tsv. `number` is its line in the file.
+Accepted = collections.namedtuple("Accepted", "number kind key answers count expires why")
 # Not `4.1.2 item 3`, and not an item of another file: a `.md` name before it is caught as one.
 ITEM_CITE = re.compile(r"(\.md`?,? (?:section )?)?(?<![\d.])1\.2 item (\d+)\b")
 MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
@@ -284,27 +319,262 @@ def base_revs(top, base):
     return [base] + (["MERGE_HEAD"] if commit("MERGE_HEAD") else [])
 
 
-def dated(top, plan, base, milestones=MILESTONES):
+class Tree:
+    """The files of one side of the comparison: the working tree, or a commit."""
+
+    def __init__(self, top, rev=None):
+        self.top, self.rev = top, rev
+
+    def read(self, path):
+        if self.rev:
+            out = varka_plan_rows.git(self.top, "show", f"{self.rev}:{path}", check=False)
+            return out.stdout if out.returncode == 0 else None
+        try:
+            with open(os.path.join(self.top, path), encoding="utf-8") as f:
+                return f.read()
+        except FileNotFoundError:
+            return None
+
+    def files(self, directory):
+        """The paths under `directory`, at any depth."""
+        if self.rev:
+            args = ("ls-tree", "-r", "--name-only", self.rev, "--", directory + "/")
+            return varka_plan_rows.git(self.top, *args).stdout.splitlines()
+        found = os.walk(os.path.join(self.top, directory))
+        return sorted(
+            os.path.relpath(os.path.join(d, f), self.top) for d, _, names in found for f in names
+        )
+
+    def closed_rows(self, numbers):
+        """Number -> whether every table that has the row says it is closed, for `numbers`."""
+        paths = self.files(PLANS_DIR)
+        split = {p.split("/rows/")[0] for p in paths if "/rows/" in p}
+        closed = {}
+        for path in paths:
+            row = re.fullmatch(rf"{PLANS_DIR}/m\d+/rows/(\d+)\.md", path)
+            plan = re.fullmatch(rf"({PLANS_DIR}/m\d+)/PLAN\.md", path)
+            if row and int(row.group(1)) in numbers:
+                lines = self.read(path).split("\n")
+            elif plan and plan.group(1) not in split:
+                lines = self.read(path).split("\n")
+                span = varka_plan_rows.table_span(lines)
+                lines = lines[slice(*span)] if span else []
+            else:
+                continue
+            for number, entries in table_rows([(path, x) for x in lines]).items():
+                if number in numbers:
+                    done = all(CLOSED.match(text) for _, text, _, _ in entries)
+                    closed[number] = done and closed.get(number, True)
+        return closed
+
+
+def data_lines(text):
+    """(line number, tab-separated fields) of a list's lines, comments and blanks left out."""
+    for number, line in enumerate((text or "").split("\n"), 1):
+        if line.strip() and not line.startswith("#"):
+            yield number, line.split("\t")
+
+
+def parse_accepted(text):
+    """(lines by (kind, key), findings as (line number, message))."""
+    lines, bad = {}, []
+    for number, fields in data_lines(text):
+        try:
+            kind, key, answers, count, expires, why = fields
+            if kind not in KINDS:
+                raise ValueError(f"kind {kind!r} is not one of {', '.join(KINDS)}")
+            if not (answers == "lead" or answers.isdigit()):
+                raise ValueError("answers is a row number or lead")
+            if int(count) < 1 or not why.strip():
+                raise ValueError("count is at least 1, and why is not empty")
+            date = datetime.date.fromisoformat(expires)
+        except ValueError as e:
+            bad.append((number, f"not an accepted line: {e}"))
+            continue
+        if (kind, key) in lines:
+            bad.append((number, f"{kind} {key} is listed twice"))
+        lines[(kind, key)] = Accepted(number, kind, key, answers, int(count), date, why)
+    return lines, bad
+
+
+def first_row(reason):
+    m = re.search(r"VARKA-(\d+)", reason)
+    return m.group(1) if m else "-"
+
+
+def flaky_suites(script):
+    """The suites of the `flaky=(...)` array, or None when the script has none to read."""
+    # Quoted entries, which may hold a `)`, comments and blanks, on one line or several.
+    m = re.search(r'^flaky=\(((?:\s|#[^\n]*|"[^"]*")*)\)', script, re.MULTILINE)
+    if not m:
+        return None
+    return [entry.split(":")[0] for entry in shlex.split(m.group(1), comments=True)]
+
+
+def accepted_entries(tree):
+    """((kind, key) -> [where of each entry], findings) of the lists accepted.tsv dates."""
+    entries, bad = collections.defaultdict(list), []
+    skips = [SKIPS] + [p for p in tree.files(SKIPS_D) if p.endswith(".tsv")]
+    for path in skips:
+        for number, fields in data_lines(tree.read(path)):
+            if len(fields) == 5:
+                key = f"{fields[0]}:{first_row(fields[4])}"
+                entries[("skips", key)].append(f"{path}:{number}")
+            else:
+                bad.append((f"{path}:{number}", f"{len(fields)} tab-separated fields, not 5"))
+    script = tree.read(SCOPED)
+    if script is not None:
+        suites = flaky_suites(script)
+        if suites is None:
+            bad.append((SCOPED, "no flaky=( ... ) array to read"))
+        for suite in suites or []:
+            entries[("flaky", suite)].append(SCOPED)
+    for number, fields in data_lines(tree.read(KNOWN)):
+        row = first_row(fields[5]) if len(fields) == 6 else "-"
+        if row == "-":
+            bad.append((f"{KNOWN}:{number}", "not six fields with a reason that names a row"))
+        else:
+            entries[("fuzz", f"fuzz:{row}")].append(f"{KNOWN}:{number}")
+    return entries, bad
+
+
+def accepted_findings(tree):
+    """identity -> (weight, where, message). A finding the base has with at least this weight
+    is not the change's."""
+    entries, bad = accepted_entries(tree)
+    lines, bad_lines = parse_accepted(tree.read(ACCEPTED))
+    bad += [(f"{ACCEPTED}:{number}", message) for number, message in bad_lines]
+    # Lines that are wrong in one way weigh by their number, so that one more is the change's.
+    found = {}
+    for where, message in bad:
+        key = ("bad", where.split(":")[0], message)
+        weight = found[key][0] + 1 if key in found else 1
+        said = f"{message} ({weight} lines)" if weight > 1 else message
+        found[key] = (weight, where, said)
+    for key, where in entries.items():
+        kind, name = key
+        line = lines.get(key)
+        if line is None:
+            message = f"{kind} {name} has no line in {ACCEPTED}"
+            found[("missing",) + key] = (1, where[0], message)
+        elif len(where) > line.count:
+            message = f"{name} holds {len(where)} entries, accepted.tsv counts {line.count}"
+            found[("over",) + key] = (len(where) - line.count, where[line.count], message)
+    try:
+        grants = varka_merge_check.parse_registry(tree.read(EXCEPTIONS) or "")
+    except ValueError as e:
+        grants = []
+        found[("bad", EXCEPTIONS, str(e))] = (1, EXCEPTIONS, str(e))
+    cited = {int(x.answers) for x in lines.values() if x.answers != "lead"}
+    closed = tree.closed_rows(cited | {g.row for g in grants})
+    for key, line in lines.items():
+        where = f"{ACCEPTED}:{line.number}"
+        # A rule accepts a red job, which no list of the tree holds.
+        if line.kind != "rule" and key not in entries:
+            found[("empty",) + key] = (1, where, f"{line.kind} {line.key} has no entry: remove it")
+        if line.answers != "lead" and closed.get(int(line.answers), True):
+            message = f"{line.kind} {line.key} answers row {line.answers}, which is not open"
+            found[("row",) + key] = (1, where, message)
+    # A standing rule outlives its row, so a grant's row has only to exist.
+    for grant in grants:
+        if grant.row not in closed:
+            message = f"{grant.id} names row {grant.row}, which no table has"
+            found[("row", "exception", grant.id)] = (1, EXCEPTIONS, message)
+    return found
+
+
+def dates(tree):
+    """(list, name) -> (where, expiry) of every dated line of the two registries."""
+    lines, _ = parse_accepted(tree.read(ACCEPTED))
+    out = {
+        (ACCEPTED, key): (f"{ACCEPTED}:{x.number}", f"{x.kind} {x.key}", x.expires)
+        for key, x in lines.items()
+    }
+    text = tree.read(EXCEPTIONS) or ""
+    try:
+        grants = varka_merge_check.parse_registry(text)
+    except ValueError:
+        return out  # `accepted_findings` reports the file
+    numbers = {fields[0]: number for number, fields in data_lines(text)}
+    for g in grants:
+        out[(EXCEPTIONS, g.id)] = (f"{EXCEPTIONS}:{numbers[g.id]}", g.id, g.expires)
+    return out
+
+
+def expiry(head, bases, master, today, on_master):
+    """(failures, warnings) for the dates of `head`, renewed or removed by `master`."""
+    old = set()
+    for tree in bases:
+        old |= set(dates(tree))
+    renewed = dates(master) if master else None
+    failures, warnings = [], []
+    for key, (where, name, expires) in dates(head).items():
+        if renewed is not None:
+            if key in renewed:
+                expires = max(expires, renewed[key][2])
+            elif key in old:
+                continue
+        if today > expires:
+            found = warnings if on_master else failures
+            found.append((where, f"{name} expired on {expires}: re-date or remove"))
+        elif (expires - today).days <= WARN_DAYS:
+            warnings.append((where, f"{name} expires on {expires}"))
+    return failures, warnings
+
+
+def post_warning(top, plan, milestone, today):
+    midpoint = milestone.start + (milestone.close - milestone.start) / 2
+    names = Tree(top).files(PLANS_DIR)
+    if today <= midpoint or fnmatch.filter(names, f"{PLANS_DIR}/{milestone.posts}"):
+        return []
+    message = f"the milestone's midpoint {midpoint} has passed and {milestone.posts} has no draft"
+    return [(plan, message)]
+
+
+def dated(top, plan, base, today, master=None, milestones=MILESTONES):
     """(failures, warnings), each a list of (where, message): what the change adds, and what the
-    base already had."""
+    base already had. An expired date fails either way (`expiry`)."""
     if plan not in milestones:
         return [(plan, "the default plan has no entry in MILESTONES")], []
-    floor = milestones[plan].floor
+    milestone = milestones[plan]
     revs = base_revs(top, base)
     if revs is None:
         return [(plan, f"cannot read the base {base or 'of HEAD and origin/master'}")], []
+
+    def commit(rev):
+        args = ("rev-parse", "-q", "--verify", f"{rev}^{{commit}}")
+        return varka_plan_rows.git(top, *args, check=False).stdout.strip()
+
+    if master and not commit(master):
+        return [(plan, f"cannot read master's tip {master}")], []
+    # Without origin/master the head's own dates count, which is the stricter reading.
+    master = master or ("origin/master" if commit("origin/master") else None)
+    head, bases = Tree(top), [Tree(top, rev) for rev in revs]
+    on_master = bool(base) and commit(base) == commit("HEAD")
+    failures, warnings = expiry(head, bases, master and Tree(top, master), today, on_master)
     path = os.path.join(top, plan)
-    head = why_now(
+    why = why_now(
         varka_plan_rows.table_region(path, top),
-        floor,
+        milestone.floor,
         done_when_items(varka_plan_rows.expanded_text(path)),
     )
-    old = set()
+    old_why = set()
     for rev in revs:
         text = varka_plan_rows.git(top, "show", f"{rev}:{plan}", check=False).stdout
-        old |= set(why_now(rows_at(top, rev, plan, floor), floor, done_when_items(text)))
-    failures = [head[n] for n in sorted(head) if n not in old]
-    warnings = [head[n] for n in sorted(head) if n in old]
+        rows = rows_at(top, rev, plan, milestone.floor)
+        old_why |= set(why_now(rows, milestone.floor, done_when_items(text)))
+    for number in sorted(why):
+        (warnings if number in old_why else failures).append(why[number])
+    old = {}
+    for tree in bases:
+        # A base without the table had no rule to break, so all it breaks is the change's.
+        if tree.read(ACCEPTED) is None:
+            continue
+        for identity, (weight, _, _) in accepted_findings(tree).items():
+            old[identity] = max(weight, old.get(identity, 0))
+    for identity, (weight, where, message) in accepted_findings(head).items():
+        (failures if weight > old.get(identity, 0) else warnings).append((where, message))
+    warnings += post_warning(top, plan, milestone, today)
     return failures, warnings
 
 
@@ -317,7 +587,7 @@ def print_dated(failures, warnings):
             print(f"warning: {where}: {message}")
     for where, message in failures:
         print(f"{where}: {message}")
-    print(f"{len(failures)} finding(s), {len(warnings)} warning(s) the base already has")
+    print(f"{len(failures)} finding(s), {len(warnings)} warning(s)")
     return len(failures)
 
 
@@ -331,6 +601,8 @@ def main():
     p.add_argument("--require-gh", action="store_true", help="a run head that cannot be read fails")
     p.add_argument("--dated", action="store_true", help="the checks that compare with the base")
     p.add_argument("--base", help="with --dated: the commit the change is compared with")
+    p.add_argument("--master", help="with --dated: Varka's master, whose dates renew the lines")
+    p.add_argument("--today", type=datetime.date.fromisoformat, help="with --dated: yyyy-mm-dd")
     p.add_argument("--self-test", action="store_true", help="run the cases of --dated")
     args = p.parse_args()
     if args.self_test:
@@ -339,9 +611,10 @@ def main():
         if args.files:
             p.error("--dated checks the default plan and takes no files")
         base = args.base or os.environ.get("VARKA_DIFF_BASE")
-        return print_dated(*dated(TOP, DEFAULT_PLAN, base))
-    if args.base:
-        p.error("--base goes with --dated")
+        today = args.today or datetime.date.today()
+        return print_dated(*dated(TOP, DEFAULT_PLAN, base, today, args.master))
+    if args.base or args.master or args.today:
+        p.error("--base, --master and --today go with --dated")
     files = tree_files()
     plans = args.files or [DEFAULT_PLAN]
     all_rows = set()
@@ -434,6 +707,147 @@ def invoked(workflow, option):
     return re.search(pattern, workflow, re.MULTILINE) is not None
 
 
+def dated_cases(case, top, git, write, commit):
+    """The accepted failures, their expiry and the post, on the temporary repository."""
+    today, expires = datetime.date(2026, 12, 26), "2027-02-10"
+    day = datetime.timedelta(days=1)
+    last = datetime.date.fromisoformat(expires)
+    skip = "a=1\tS\t%s\tfails\t%s\n"
+    skips = skip % ("one", "by design") + skip % ("two", "by design")
+
+    def table(*changes, **kwargs):
+        """accepted.tsv with the lines of `changes`, each (key, column=value...)."""
+        lines = {
+            "a=1:-": ["skips", "a=1:-", "lead", "2", expires, "by design"],
+            "S": ["flaky", "S", "lead", "1", expires, "why"],
+            "red-job": ["rule", "red-job", "lead", "1", expires, "why"],
+        }
+        for key, column, value in changes:
+            lines[key][column] = value
+        for key in kwargs.get("drop", ()):
+            del lines[key]
+        return "".join("\t".join(x) + "\n" for x in lines.values())
+
+    grant = "g\t806\t2026-12-01\t%s\tany\twords\n"
+    rows = os.path.dirname(DEFAULT_PLAN) + "/rows"
+    git("checkout", "-qf", "master")
+    git("reset", "-q", "--hard")
+    git("rm", "-rq", "--ignore-unmatch", "sql/varka/plans")
+    git("clean", "-fdq")
+    write(DEFAULT_PLAN, "# Plan\n")
+    write(SKIPS, skips)
+    write(SCOPED, 'flaky=(\n  "S: a reason\n   on two lines"\n)\n')
+    write(ACCEPTED, table())
+    write(EXCEPTIONS, grant % expires)
+    write(f"{rows}/700.md", "| 700 | A row. **Filed** | origin | small |\n")
+    write(f"{rows}/701.md", "| 701 | **Done** (built) | origin | small |\n")
+    write(f"{rows}/806.md", "| 806 | **Done** | origin | small |\n")
+    base = commit("the lists")
+
+    def run(changes, when=today, against=None, master=None):
+        git("checkout", "-qf", base)
+        git("clean", "-fdq")
+        for path, text in changes.items():
+            write(path, text)
+        commit("a change")  # HEAD is the base only on master, where a past date warns
+        return dated(top, DEFAULT_PLAN, against or base, when, master)
+
+    def counts(result):
+        """(failures, warnings), the post's warning left out."""
+        return (len(result[0]), len([x for x in result[1] if "midpoint" not in x[1]]))
+
+    case("the lists as they are have no finding", counts(run({})) == (0, 0))
+    for name, changes in (
+        ("a skip group with no line", {SKIPS: skips + "b=2\tS\tt\tfails\tr\n"}),
+        ("a skip in skips.d with no line", {SKIPS_D + "/x.tsv": "c=3\tS\tt\tfails\tr\n"}),
+        ("a group one entry over its count", {SKIPS: skips + skip % ("three", "r")}),
+        ("an answers row that is Done", {ACCEPTED: table(("a=1:-", 2, "701"))}),
+        ("an answers row no table has", {ACCEPTED: table(("a=1:-", 2, "999"))}),
+        ("a skips line with no entry", {SKIPS: ""}),
+        ("a flaky line with no suite", {SCOPED: "flaky=(\n)\n"}),
+        ("a flaky suite with no line", {ACCEPTED: table(drop=["S"])}),
+        ("a flaky array that is gone", {SCOPED: "x=1\n", ACCEPTED: table(drop=["S"])}),
+        ("a known failure with no line", {KNOWN: "int\t1\t2\ta\tb\tVARKA-700\n"}),
+        ("a line that is not six fields", {ACCEPTED: table() + "skips\tx\n"}),
+        ("a grant naming no row", {EXCEPTIONS: (grant % expires).replace("806", "999")}),
+    ):
+        case(f"{name} fails", counts(run(changes))[0] == 1)
+    case(
+        "an answers row that is open passes",
+        counts(run({ACCEPTED: table(("S", 2, "700"))})) == (0, 0),
+    )
+    # The table's line for no row does not excuse the entry, and is then a line with no entry.
+    nameless = {
+        KNOWN: "int\t1\t2\ta\tb\tno row\n",
+        ACCEPTED: table() + f"fuzz\tfuzz:-\tlead\t1\t{expires}\twhy\n",
+    }
+    case("a known failure naming no row fails", counts(run(nameless)) == (2, 0))
+    write(KNOWN, "int\t1\t2\ta\tb\tno row\n")
+    one = commit("a nameless known failure")
+    write(KNOWN, "int\t1\t2\ta\tb\tno row\n" * 2)
+    case(
+        "a second one beside the base's fails", counts(dated(top, DEFAULT_PLAN, one, today))[0] == 1
+    )
+    over = {SKIPS: skips + skip % ("three", "r")}
+    run(over)
+    old = commit("a group over its count")
+    write(SKIPS, skips + skip % ("three", "r") + skip % ("four", "r"))
+    more = dated(top, DEFAULT_PLAN, old, today)
+    case("a further entry in a group already over fails", counts(more) == (1, 0))
+    git("checkout", "-qf", old)
+    case(
+        "a group over at base and head only warns",
+        counts(dated(top, DEFAULT_PLAN, old + "~0", today)) == (0, 1),
+    )
+
+    git("checkout", "-qf", base)
+    git("rm", "-q", ACCEPTED)
+    write(SKIPS, skips + "b=2\tS\tt\tfails\tr\n")
+    before = commit("no table yet")
+    write(ACCEPTED, table())
+    introduced = dated(top, DEFAULT_PLAN, before, today)
+    case("a base without the table excuses nothing", counts(introduced) == (1, 0))
+
+    renewed = "2027-06-30"
+    both = {ACCEPTED: table(("S", 4, renewed)), EXCEPTIONS: grant % renewed}
+    run(both)
+    master = commit("master renews")
+    run({ACCEPTED: table(drop=["S"]), SCOPED: "flaky=(\n)\n", EXCEPTIONS: ""})
+    removed = commit("master removes")
+    emptied = {ACCEPTED: table(drop=["S"]), SCOPED: "flaky=()\n"}
+    case("a flaky list emptied on one line passes", counts(run(emptied)) == (0, 0))
+    late = last + day
+    case("a date past fails untouched lines", counts(run({}, late)) == (4, 0))
+    case("a date past fails a touched list", counts(run({SKIPS: skips + "\n"}, late)) == (4, 0))
+    case("the last day still passes", counts(run({}, last)) == (0, 4))
+    case("the warning starts 14 days before", counts(run({}, last - WARN_DAYS * day)) == (0, 4))
+    case("and not earlier", counts(run({}, last - (WARN_DAYS + 1) * day)) == (0, 0))
+    git("checkout", "-qf", base)
+    on_master = dated(top, DEFAULT_PLAN, "HEAD", late)
+    case("a date past only warns on master", counts(on_master) == (0, 4))
+    case("a date master renewed passes", counts(run({}, late, master=master)) == (2, 0))
+    case("lines master removed pass", counts(run({}, late, master=removed)) == (2, 0))
+    new = table() + "rule\tnew\tlead\t1\t2026-01-01\twhy\n"
+    added = run({ACCEPTED: new}, master=master)
+    case("a new line past its date fails, though master lacks it", counts(added)[0] == 1)
+    case("a master that cannot be read is a finding", counts(run({}, master="no-such-rev"))[0] == 1)
+    midpoint = datetime.date(2027, 1, 16)
+    case("no post warning at the midpoint", run({}, midpoint) == ([], []))
+    failures, warnings = run({}, midpoint + day)
+    case(
+        "past it with no draft, one warning and no finding",
+        (len(failures), len(warnings)) == (0, 1) and "midpoint" in warnings[0][1],
+    )
+    post = os.path.dirname(DEFAULT_PLAN) + "/POST.md"
+    case("and none with a draft", run({post: "x\n"}, midpoint + day) == ([], []))
+    scope = importlib.util.spec_from_file_location(
+        "scope", os.path.join(os.path.dirname(os.path.abspath(__file__)), "varka_matrix_scope.py")
+    )
+    matrix = importlib.util.module_from_spec(scope)
+    scope.loader.exec_module(matrix)
+    case("a new date needs no matrix", matrix.kind([ACCEPTED, EXCEPTIONS]) == "none")
+
+
 def selftest():
     """The cases of --dated on a temporary repository that holds the default plan's path."""
     failed = []
@@ -444,6 +858,8 @@ def selftest():
             failed.append(name)
 
     floor = MILESTONES[DEFAULT_PLAN].floor
+    # Every case names its day, so none changes with the calendar.
+    today = datetime.date(2026, 12, 26)
     rows = os.path.dirname(DEFAULT_PLAN) + "/rows"
     items = "".join(f"{i}. item\n" for i in range(1, 12))
     # The decisions of section 1 are numbered too, and are not items of "Done when".
@@ -482,7 +898,7 @@ def selftest():
             git("reset", "-q", "--hard", base)
             git("clean", "-fdq")
             write(f"{rows}/{number}.md", row(number, text, origin))
-            return dated(top, DEFAULT_PLAN, base)
+            return dated(top, DEFAULT_PLAN, base, today)
 
         word = "the owner's word of 23 December 2026"
         for name, text, origin, want in (
@@ -498,22 +914,22 @@ def selftest():
             failures, warnings = check(text, origin)
             case(f"{name}: {want} finding(s)", (len(failures), len(warnings)) == (want, 0))
         case("a row at the floor is not asked", check("text", number=floor) == ([], []))
-        failures, warnings = dated(top, DEFAULT_PLAN, base, milestones={})
+        failures, warnings = dated(top, DEFAULT_PLAN, base, today, milestones={})
         case("a default plan with no MILESTONES entry is a finding", len(failures) == 1)
         case("the default plan has its entry", DEFAULT_PLAN in MILESTONES)
-        failures, _ = dated(top, DEFAULT_PLAN, "no-such-rev")
+        failures, _ = dated(top, DEFAULT_PLAN, "no-such-rev", today)
         case("a base that cannot be read is a finding", len(failures) == 1)
 
         git("reset", "-q", "--hard", base)
         write(f"{rows}/{floor + 1}.md", row(floor + 1))
         old = commit("a violation lands")
         write(f"{rows}/{floor + 1}.md", row(floor + 1, "edited"))
-        edited = dated(top, DEFAULT_PLAN, old)
+        edited = dated(top, DEFAULT_PLAN, old, today)
         case("the same violation at base and head only warns", [len(x) for x in edited] == [0, 1])
         write(f"{rows}/{floor + 1}.md", row(floor + 1, word))
         named = commit("the row says why")
         write(f"{rows}/{floor + 1}.md", row(floor + 1))
-        failures, _ = dated(top, DEFAULT_PLAN, named)
+        failures, _ = dated(top, DEFAULT_PLAN, named, today)
         case("a change that takes the reason away fails", len(failures) == 1)
 
         # The command itself, as the workflow runs it.
@@ -521,7 +937,7 @@ def selftest():
             env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
             env.update(VARKA_DIFF_BASE=rev, GITHUB_ACTIONS="true")
             return subprocess.run(
-                [sys.executable, os.path.abspath(__file__), "--dated"],
+                [sys.executable, os.path.abspath(__file__), "--dated", "--today", str(today)],
                 cwd=top,
                 env=env,
                 capture_output=True,
@@ -545,7 +961,7 @@ def selftest():
         write("side.txt", "x\n")
         commit("side")
         git("merge", "-q", "--no-ff", "--no-commit", old)
-        merging = dated(top, DEFAULT_PLAN, base)
+        merging = dated(top, DEFAULT_PLAN, base, today)
         case("a merged row warns while the merge is open", [len(x) for x in merging] == [0, 1])
         git("merge", "--abort")
 
@@ -558,14 +974,16 @@ def selftest():
         git("rm", "-q", DEFAULT_PLAN)
         write(DEFAULT_PLAN, plan_text)
         write(f"{rows}/{floor + 1}.md", row(floor + 1))
-        moved = dated(top, DEFAULT_PLAN, unsplit)
+        moved = dated(top, DEFAULT_PLAN, unsplit, today)
         case("a base with the table in the plan is read", [len(x) for x in moved] == [0, 1])
+        dated_cases(case, top, git, write, commit)
 
     workflow = os.path.join(os.path.dirname(__file__), "../.github/workflows/build_and_test.yml")
     with open(workflow, encoding="utf-8") as f:
         yml = f.read()
     for option in ("--dated", "--self-test"):
         case(f"the workflow runs {option}", invoked(yml, option))
+    case("the workflow reads master's dates", invoked(yml, "--dated --master"))
     print(f"self-test: {len(failed)} failed" if failed else "self-test: all cases passed")
     return len(failed)
 

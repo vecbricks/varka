@@ -224,11 +224,10 @@ public final class VarkaLoopEmitter {
   }
 
   /**
-   * The all-null shortcut's column sets for {@code outputs}, one per output, or null where the
-   * masked driver emits none: {@link VarkaBodyEmitter#shortcutColumnSets}, the sets both driver
-   * forms emit their test from. A batch in which every output reads a column that is null on
-   * every row returns before any guard runs, which the verdict beside {@link #guardsForTest} has
-   * to know.
+   * The all-null shortcut's column sets for {@code outputs}, or null where the masked driver
+   * emits none: {@link VarkaBodyEmitter#shortcutColumnSets}, the sets both driver forms emit
+   * their test from. A batch in which every set holds a column that is null on every row returns
+   * before any guard runs, which the verdict beside {@link #guardsForTest} has to know.
    */
   static long[] shortcutColumnSetsForTest(List<VarkaVectorIR> outputs, int numInputs,
       int numLiterals, VarkaEmitOptions options) {
@@ -420,6 +419,9 @@ public final class VarkaLoopEmitter {
       // VarkaShapeKey rejects a null the same way, so this closes the other door in.
       throw VarkaErrors.illegalArgument("emit options must not be null");
     }
+    // The batch arguments are laid out over the outputs the caller passed, since it lays them out
+    // the same way to fill them, and the rewrites below may change the order a walk meets nodes.
+    List<VarkaBatchArgs.Program> batchArgs = VarkaBatchArgs.layout(outputs, numLiterals);
     // The composites become the primitive nodes they are emitted as, before any pass plans the
     // kernel, so the analysis, the grouping and the walk read one graph (VarkaDecimalLowering).
     // After the options check, since a lowering may read them.
@@ -431,6 +433,7 @@ public final class VarkaLoopEmitter {
     outputs = VarkaDecimalIntArm.apply(outputs, options);
     Analysis analysis = analyze(outputs, numInputs, numLiterals, options,
         lowered.sharedWords());
+    analysis.setBatchArgs(batchArgs);
 
     // Method layout, all sharing the seven-parameter shape so slots line up everywhere: `run`
     // dispatches per batch to a dense or masked *driver*; the driver zeroes the output validity,

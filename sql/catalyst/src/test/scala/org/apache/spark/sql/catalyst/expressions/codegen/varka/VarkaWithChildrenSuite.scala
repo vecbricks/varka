@@ -38,6 +38,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{
   Fma, MathBinary, MathFinish, MathUnary}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.CanonicalFloat
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal
 
 /**
  * `VarkaVectorIR.withChildren` is the inverse of `childrenOf` (VARKA-277): rebuilding a node over
@@ -103,6 +104,7 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
       "CanonicalFloat" - "ConvertLane" -
       "HashStep" - "CanonicalBits" - "ReinterpretLane" - "InterleaveDecimal" -
       "CrossLane" - // the crossing is drawn from 343a5
+      "ToLocal" - // no draw fills batch arguments yet (VARKA-684); rebuilt directly below
       "IsNull"
     assert(undrawn.isEmpty, s"the grammars never drew: ${undrawn.toSeq.sorted.mkString(", ")}")
   }
@@ -130,6 +132,15 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
     // A view of a long's bits is not its conversion, L2D.
     assert(VarkaVectorIR.canonical(new ReinterpretLane(longCol, LaneType.DOUBLE)) !=
       VarkaVectorIR.canonical(new ConvertLane(longCol, LaneType.DOUBLE)))
+  }
+
+  test("a local time keeps its zone when rebuilt, and refuses an int child") {
+    val col = new ColumnRef(0, LaneType.LONG)
+    val other = new ColumnRef(1, LaneType.LONG)
+    val node = new ToLocal(col, 3)
+    assert(VarkaVectorIR.withChildren(node, VarkaVectorIR.childrenOf(node): _*) == node)
+    assert(VarkaVectorIR.withChildren(node, other) == new ToLocal(other, 3))
+    intercept[IllegalArgumentException](VarkaVectorIR.withChildren(node, new ColumnRef(0)))
   }
 
   test("a null-safe equality is rebuilt over its own children, and refuses a mixed pair") {

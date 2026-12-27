@@ -323,6 +323,25 @@ no run is `failure`. **Planted:** `error` mapped to
   dispatches the next loop: the schedule does, so no job may start workflows.
 - The checkout takes every blob: without them the scope rule's `git grep` fetched one at a time.
 
+*Corrected on 27 December 2026. This holds over the text above on where the check runs.* The
+loop of `varka-matrix-check.yml` and the loop of `update_build_status.yml` held two of the 20
+runner slots between them (in the 16.8 hours measured, 32.7 slot-hours, with one of the two
+running at every moment). The updater's job now runs both.
+
+- It runs `varka_merge_check.py --post --watch` as a child beside its passes, started again within
+  ten minutes of its end and for a new head. A verdict waits from a child that ends with 3 until a
+  later one ends with 0.
+- The child clones master with its history for itself, so the Build sync waits for and fails with
+  nothing but its own small checkout.
+- It takes the matrix's `workflow_run` events and the cron, and runs on vecbricks/varka alone.
+- The loop ends 330 minutes into the job at the latest. A second job, `again`, dispatches the
+  next run when work was left or the first job was cut off, and only after one that ran 300
+  minutes or more, so runs that fail at once cannot chain. It alone holds `actions: write`: the
+  checker, which reads what pull request authors wrote, runs without it.
+- `varka-matrix-check.yml` is left with `workflow_dispatch` alone: one pass, whose completion
+  starts the updater. So two writers may meet. `post_check` ends every older run of its own that
+  is still in progress, and leaves a run added since its verdict's reads began.
+
 ## 4. Files
 
 | file | what | part |
