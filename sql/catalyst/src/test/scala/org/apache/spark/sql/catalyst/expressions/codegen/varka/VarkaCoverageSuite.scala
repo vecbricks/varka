@@ -1901,7 +1901,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(ntzy AS TIMESTAMP)", "the local time less the zone's offset: the earlier one for " +
         "a time the clocks repeated, and the one before the change for a time they skipped; the " +
         "column itself under UTC, one sum under a fixed offset, and up to eight steps a batch in " +
-        "a zone whose offset changes"))),
+        "a zone whose offset changes"),
+      Row("hour(ltzy + INTERVAL '1' HOUR)", "a zoned field over a computed timestamp: the " +
+        "batch's offsets follow the operand's range, worked out from the column's range " +
+        "(VARKA-688)"),
+      Row("minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))",
+        "as hour(ltzy + INTERVAL '1' HOUR)"))),
     Family("TIMESTAMP in the session time zone, in a condition", predicates = true, Seq(
       Row("hour(ltzy) > 12"),
       Row("CAST(ltzy AS DATE) = d"),

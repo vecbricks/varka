@@ -24,6 +24,16 @@ to d). Where this section and a later one differ, this one is right.
    `VARKA-690.md` 0, item 10), for both directions, so part c admits a computed local time too.
 6. **The row's state is in `rows/688.md`** and not in `PLAN.md`.
 7. **Part a counts 999 lines and not the 640 estimated,** so this section came with part b.
+8. **Part c's benchmark, `VarkaZoneOperandBenchmark`, is owed by part f,** as 5.3 allows: its
+   model, row 685's part d, is not built, and no JVM run could check it.
+9. **Part c's coverage row writes the negative interval as a literal,**
+   `INTERVAL '-90' MINUTE`: the coverage table resolves SQL with no optimizer, under which
+   `ltzy - INTERVAL '90' MINUTE` holds an `UnaryMinus` and declines.
+10. **Part c changes two tests the sheet does not name:** `ts + dt` in `VarkaZonedDeclinesSuite`
+    declines with the new text, and the computed operand of the way back's test in
+    `VarkaZoneCompilerSuite` is one with no rule.
+11. **The census mark `ltz^` of `ntz_plus_dt` waits for the regeneration,** whose
+    `coverage.json` holds the rows it quotes.
 
 ## 1. What this row is
 

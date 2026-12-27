@@ -18,6 +18,7 @@
 package org.apache.spark.sql.execution;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
@@ -59,6 +60,7 @@ import org.apache.spark.sql.execution.VarkaExpressionHarness.Consumer;
 import org.apache.spark.sql.execution.VarkaExpressionHarness.Options;
 import org.apache.spark.sql.execution.VarkaExpressionHarness.Outcome;
 import org.apache.spark.sql.execution.columnar.VarkaCacheBatches;
+import org.apache.spark.sql.execution.varka.VarkaBatchDeclined;
 import org.apache.spark.sql.execution.varka.VarkaKernelRunner;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.util.ArrowUtils;
@@ -291,6 +293,87 @@ public final class VarkaTimestampZoneSuite {
       assertTrue(outcome.ok(), String.join("\n", outcome.findings));
       assertTrue(outcome.answered > 0 && outcome.declined == 0, w + ": " + outcome.batches);
     }
+  }
+
+  private static final String SHIFTED = "ts + INTERVAL '1' HOUR";
+
+  private static final String SHIFTED_FIELDS = "SELECT hour(" + SHIFTED + ") AS h, minute("
+      + SHIFTED + ") AS m, second(" + SHIFTED + ") AS s, CAST(" + SHIFTED + " AS DATE) AS d FROM t";
+
+  @Test
+  @DisplayName("the fields of ts plus an hour equal Spark's across every change of a year")
+  void computedFieldsAcrossTheChanges() {
+    // The rows of a window hold the hour before each change, whose sum is past it.
+    for (Window w : WINDOWS) {
+      List<Long> ordered = instants(w);
+      for (List<Long> instants : List.of(ordered, shuffled(ordered))) {
+        for (int batchRows : new int[] {64, 10_000}) {
+          check(SHIFTED_FIELDS, w.zone(), ZoneForm.LADDER, batchRows, instants, Consumer.COLUMNS);
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("hour over a long negative interval, greatest, least, coalesce and CASE of two "
+      + "timestamps equals Spark's across the changes")
+  void otherOperandsAcrossTheChanges() {
+    String earlier = "ts - INTERVAL '90' MINUTE";
+    List<String> operands = List.of("ts - INTERVAL '23' HOUR",
+        "greatest(ts, " + earlier + ")", "least(ts, " + earlier + ")",
+        "coalesce(ts, ts - INTERVAL '1' HOUR)",
+        "CASE WHEN ts < TIMESTAMP '2021-06-01 00:00:00' THEN ts - INTERVAL '1' HOUR ELSE ts END");
+    for (Window w : WINDOWS) {
+      List<Long> instants = shuffled(instants(w));
+      for (String operand : operands) {
+        check("SELECT hour(" + operand + ") AS h FROM t", w.zone(), ZoneForm.LADDER, 10_000,
+            instants, Consumer.COLUMNS);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a year of instants in no order declines no batch for hour of ts plus an hour")
+  void computedFieldServesAYear() {
+    var year = new Window(LOS_ANGELES, "2021-01-01", "2022-01-01");
+    for (int batchRows : new int[] {64, 10_000}) {
+      for (int status : check(SHIFTED_FIELDS, LOS_ANGELES, ZoneForm.LADDER, batchRows,
+          shuffled(instants(year)), Consumer.COLUMNS)) {
+        assertEquals(Batch.ANSWERED, status, "by " + batchRows);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("ten years of instants in no order, as one batch, decline for hour of ts plus an "
+      + "hour")
+  void computedFieldDeclinesTenYears() {
+    var years = new Window(LOS_ANGELES, "2015-01-01", "2025-01-01");
+    assertEquals(List.of(VarkaKernelRunner.STATUS_BATCH_ARGS), check(SHIFTED_FIELDS,
+        LOS_ANGELES, ZoneForm.LADDER, 100_000, shuffled(instants(years)), Consumer.COLUMNS));
+  }
+
+  @Test
+  @DisplayName("a sum that would leave a long declines its batch by name")
+  void computedSumAtTheEndOfLong() {
+    Seq<Attribute> columns = VarkaHarnessPlans.fixture(
+        "SELECT * FROM VALUES (CAST(NULL AS TIMESTAMP)) AS v(ts)").columns();
+    under(LOS_ANGELES, ZoneForm.LADDER, 1, conf -> VarkaCacheBatches.inTask(() -> {
+      var list = planned("SELECT hour(" + SHIFTED + ") AS h FROM t", columns);
+      var evaluator = new VarkaKernelEvaluator(list, columns, false, "VarkaTimestampZoneSuite");
+      try (var allocator = ArrowUtils.rootAllocator().newChildAllocator("test", 0, 1L << 24);
+          var ts = new TimeStampMicroTZVector("ts", allocator, LOS_ANGELES)) {
+        ts.allocateNew(1);
+        ts.set(0, Long.MAX_VALUE - 5);
+        ts.setValueCount(1);
+        var batch = new ColumnarBatch(new ColumnVector[] {new ArrowColumnVector(ts)}, 1);
+        assertTrue(evaluator.canRun(batch));
+        // Read from the decline, before Spark's row engine, which raises on this row.
+        var declined = assertThrows(VarkaBatchDeclined.class, () -> evaluator.project(batch));
+        assertEquals(VarkaKernelRunner.STATUS_BATCH_ARGS, declined.status);
+      }
+      return null;
+    }));
   }
 
   @Test

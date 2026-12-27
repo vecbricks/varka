@@ -505,8 +505,10 @@ What goes to the row engine:
   under `value-range` where the offset is fixed.
 * The calendar fields, `year(ts)` to `weekofyear(ts)`, for now: they read the date, whose range the
   compiler does not know yet. `dayofweek` and `weekday` need no range and fuse.
-* A field of a computed timestamp, such as `hour(greatest(ts, ts2))`, in a zone whose offset
-  changes. `EXPLAIN` names the reason. Under UTC or a fixed offset it fuses.
+* A field of a computed timestamp whose computation holds a node with no range rule, in a zone
+  whose offset changes. `EXPLAIN` names the node. A field or a cast over `greatest`, `least`,
+  `IF`, `CASE` or a sum fuses, and so does a `TIMESTAMP` plus a literal interval of under a day; a
+  longer or a column interval is not fused yet.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
   data is one.
 

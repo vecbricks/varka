@@ -193,21 +193,26 @@ class VarkaTimestampZoneQuerySuite
     }
   }
 
-  test("the verbose EXPLAIN says why a field of a computed TIMESTAMP is left to the row engine " +
-      "in a zone whose offset changes, and that it fuses in UTC") {
+  test("a field of a computed TIMESTAMP runs on the kernel in a zone whose offset changes") {
     val query = "SELECT hour(greatest(ts, ts2)) AS a, hour(ts) AS b FROM varka_zone_week"
-    def explained: String = varkaSpark.sql(query).queryExecution
-      .explainString(ExplainMode.fromString("formatted"))
-    withBothConf(zoneKey, losAngeles) {
-      val text = explained
-      assert(text.contains("a: residual (the session time zone over a computed timestamp"), text)
-      assert(text.contains("b: fused"), text)
-      served(query)
+    for (zone <- Seq(losAngeles, "UTC")) {
+      withBothConf(zoneKey, zone) {
+        val text = varkaSpark.sql(query).queryExecution
+          .explainString(ExplainMode.fromString("formatted"))
+        assert(text.contains("a: fused") && text.contains("b: fused"), text)
+        served(query)
+      }
     }
-    withBothConf(zoneKey, "UTC") {
-      val text = explained
-      assert(text.contains("a: fused") && text.contains("b: fused"), text)
+  }
+
+  test("a field of ts plus an hour runs on the kernel over a cached table") {
+    withBothConf(zoneKey, losAngeles) {
+      val query = "SELECT i, hour(ts + INTERVAL '1' HOUR) AS h FROM varka_zone_week"
       served(query)
+      val actual = varkaSpark.sql(query)
+      actual.collect()
+      val node = find(actual.queryExecution.executedPlan)(isVarkaNode).get
+      assert(node.metrics("numVarkaBatches").value > 0)
     }
   }
 }

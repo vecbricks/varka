@@ -29,13 +29,16 @@ import scala.Option;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Hour;
+import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Minute;
 import org.apache.spark.sql.catalyst.expressions.Second;
+import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZoneChanges;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
@@ -46,12 +49,16 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneData;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
+import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.DayTimeIntervalType;
+import org.apache.spark.sql.types.TimestampType;
 
 /**
  * The expressions that read a {@code TIMESTAMP} in the session time zone: {@code hour}, {@code
- * minute}, {@code second} and the cast to {@code DATE}. A {@code TIMESTAMP} is an instant, so each
+ * minute}, {@code second} and the cast to {@code DATE}; and the one sum of a {@code TIMESTAMP} and
+ * an interval that reads no zone. A {@code TIMESTAMP} is an instant, so each
  * is the same expression over a {@code TIMESTAMP_NTZ} that holds the zone's local time, which
  * {@link #toLocal} makes. And the cast of a {@code TIMESTAMP_NTZ} to {@code TIMESTAMP}, which goes
  * the other way ({@link #toInstant}).
@@ -60,9 +67,9 @@ final class VarkaZoneCompiler {
 
   static final String NO_ZONE_REASON =
       "a zone-aware expression with no time zone, which the analyzer sets";
-  static final String COMPUTED_OPERAND_REASON =
-      "the session time zone over a computed timestamp: a kernel finds a batch's offsets from the"
-      + " range of a column, and the range of a computed value is row 688";
+  static final String ZONED_INTERVAL_REASON =
+      "a TIMESTAMP plus a day-time interval that is no literal of under a day: its whole days are"
+      + " calendar days in the session time zone, which is row 671's";
   static final String LANE_REASON = "a timestamp operand that is not on the long lane";
   static final String TWO_LANE_LOCAL_RULE_REASON =
       "a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit"
@@ -79,6 +86,12 @@ final class VarkaZoneCompiler {
   /** Test-only: looks zones up in {@code other}, or in the JVM's own rules again for null. */
   static void setProviderForTesting(@Nullable VarkaZoneData.Provider other) {
     provider = other == null ? VarkaChronoZone.PROVIDER : other;
+  }
+
+  /** The reason for an operand that holds the node {@code node}, which has no range rule. */
+  static String unrangedReason(String node) {
+    return "the session time zone over a computed timestamp: a kernel finds a batch's offsets from"
+        + " the least and greatest value of the operand, and no range rule covers its node " + node;
   }
 
   static String unresolvedReason(String id) {
@@ -120,8 +133,35 @@ final class VarkaZoneCompiler {
           // the batch of such a row declines.
           () -> VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink)
               .flatMap(t -> toInstant(c, c.timeZoneId(), t, Resolve.EARLIER, sink));
+      case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
+          && a.interval().dataType() instanceof DayTimeIntervalType ->
+          () -> zonedPlusInterval(a, inputs, literals, sink);
       default -> null;
     };
+  }
+
+  /**
+   * {@code ts + dt} over a {@code TIMESTAMP} for a literal interval under a day, either way.
+   * Spark's {@code timestampAddDayTime} adds the interval's whole days as calendar days in the
+   * session zone, and the rest as a sum on the instant. With no whole day the zone moves nothing:
+   * the sum is the checked one on the instant in every zone, as {@code
+   * VarkaTimeCompiler.ntzPlusInterval}'s is at UTC. A lane that leaves a long declines its batch,
+   * and the row engine raises Spark's error. No other form is fused. {@code ts - dt} arrives as a
+   * sum with a negated literal, which the optimizer folds.
+   */
+  private static Optional<VarkaVectorIR> zonedPlusInterval(
+      TimestampAddInterval a,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    if (!(a.interval() instanceof Literal l && l.value() instanceof Long micros
+        && micros / DateTimeConstants.MICROS_PER_DAY == 0)) {
+      return sink.decline(ZONED_INTERVAL_REASON, a);
+    }
+    return VarkaNodeCompiler.compileNode(a.start(), inputs, literals, sink).flatMap(instant ->
+        instant.laneType() != LaneType.LONG
+            ? sink.decline(LANE_REASON, a)
+            : Optional.of(new IntArith(IntOp.ADD, Overflow.FAIL, instant, sink.longSlot(micros))));
   }
 
   /** The local time of {@code operand}, a {@code TIMESTAMP}, in {@code whole}'s time zone. */
@@ -148,7 +188,7 @@ final class VarkaZoneCompiler {
    *   offset has one kernel class.</li>
    *   <li>Where the offset changes, the local time is a {@link ToLocal} node, which names the zone
    *   by its index in the kernel's list. The offsets of a batch come from the range of the
-   *   node's operand, which is known for a column alone.</li>
+   *   node's operand, so a node with no range rule in it declines.</li>
    * </ul>
    *
    * <p>The rules are those of the JVM that compiles. A task compiles its own kernels, so a kernel
@@ -202,8 +242,9 @@ final class VarkaZoneCompiler {
     if (slowAtTwoLanes && sink.declinesTwoLaneChecks()) {
       return sink.decline(TWO_LANE_LOCAL_RULE_REASON, whole);
     }
-    if (VarkaBatchArgs.operandColumn(node.apply(0)) < 0) {
-      return sink.decline(COMPUTED_OPERAND_REASON, whole);
+    String unranged = VarkaOperandRange.unsupported(operand);
+    if (unranged != null) {
+      return sink.decline(unrangedReason(unranged), whole);
     }
     if (provider.of(zone.getId()) == null) {
       return sink.decline(unservedReason(zone.getId()), whole);

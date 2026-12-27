@@ -193,7 +193,7 @@ public final class VarkaZonedDeclinesSuite {
         "try_make_timestamp(i, i, i, i, i, i)", "make_timestamp_ltz(i, i, i, i, i, i)",
         "make_timestamp(d, t)", "make_timestamp_ltz(d, t)", "try_make_timestamp(d, t)");
     put(forms, later("TIMESTAMP minus TIMESTAMP", 671), "ts - ts2", "ts - d");
-    put(forms, later("a TIMESTAMP plus a day-time interval", 671), "ts + dt", "ts - dt");
+    put(forms, VarkaZoneCompiler.ZONED_INTERVAL_REASON, "ts + dt", "ts - dt");
     put(forms, later("a TIMESTAMP plus a year-month interval", 671), "ts + ym");
     put(forms, later("timestampadd of a TIMESTAMP", 671), "timestampadd(HOUR, i, ts)");
     put(forms, later("timestampdiff of a TIMESTAMP", 671), "timestampdiff(HOUR, ts, ts2)");
