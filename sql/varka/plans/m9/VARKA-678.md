@@ -1628,3 +1628,8 @@ Part c built on `varka-678c-zone-cache` on 27 December 2026: `VarkaChronoZones`,
 `VarkaChronoZoneBenchmark`. The suite's sixth and seventh tests are the sizes and the allocation of
 section 5.3. Owed: the benchmark's run on GitHub, its results file, and the scores of 7.1. The suite
 had no run on the laptop.
+
+Part d built on `varka-678d-zone-data` on 27 December 2026: `VarkaChronoZone` and its `PROVIDER`,
+with a suite of eight tests. Tests 4 and 5 walk each set of rules once, under its first id, and not
+every id: ids of one set share an entry, which part c's suite holds. Row 681's register had merged,
+so the JDK's time-zone data is its seventh entry. The suite had no run on the laptop.

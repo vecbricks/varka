@@ -251,3 +251,25 @@ SMT-LIB's `div` is Euclidean and floors for a positive divisor, and Java's `/` t
 definitions, each with its clause and a negative example, are `sql/varka/proofs/spec/STANDARD.md`
 (VARKA-243). The repository holds none of the standard's text; that file cites the SQL-92 text
 it names, and the current edition's clauses are owed.
+
+## A zone as sorted arrays: the cycle, and the year java.time reads
+
+`java.time.zone.ZoneRules` answers one lookup at a time. `VarkaChronoZoneChanges` (VARKA-678) holds
+the same answers as one ascending array of instants and the offset after each. Four facts of the
+public API shaped it, each held by a test through that API:
+
+- **Rules repeat every 400 years.** A yearly rule reads a month, a day and a day of the week, and
+  400 years are 146097 days, a whole number of weeks. So one cycle written out answers every later
+  instant, moved by whole cycles.
+- **`getOffset` picks the year with the last stored offset,** not with the offset in force. Rules
+  that change the clock around New Year can so answer differently from a sorted list. No zone of
+  the JDK does; the build compares and refuses, and made-up rules in `VarkaChronoZoneFixtures` hold
+  the refusal.
+- **A local time is looked up by its own local year,** so the local line needs a check of its own:
+  rules that fit for instants may not fit for local times.
+- **Equal rules are equal by value.** They make a map key, and `Asia/Kolkata` and `Asia/Calcutta`
+  meet in one entry. Do not key by the zone's id.
+
+Two traps for whoever reads the arrays. An instant before 1970 with a fraction of a second is in the
+second below it, so divide by `floorDiv`. And a count of changes that stops at a cap must stop above
+the steps of any kernel, or a capped count passes for one that fits (`VarkaZoneData.changes`).

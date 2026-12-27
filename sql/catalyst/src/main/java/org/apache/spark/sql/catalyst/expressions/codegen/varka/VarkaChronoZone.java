@@ -1,0 +1,86 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.spark.sql.catalyst.expressions.codegen.varka;
+
+import java.time.DateTimeException;
+import java.time.ZoneId;
+import javax.annotation.Nullable;
+
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
+import org.apache.spark.sql.catalyst.util.DateTimeUtils;
+
+/**
+ * The offsets of a time zone from the rules of the running JVM, which are the ones that Spark's
+ * row path reads there.
+ *
+ * <p>Not serializable, on purpose: an executor may have other time-zone data than the driver, so a
+ * plan carries zone ids and each JVM looks them up. Looking a zone up hashes its rules, so it is
+ * done when a query is compiled or a task starts, and not for a batch.
+ *
+ * @param id the id of the zone as {@link ZoneId#getId} gives it, so that two spellings of one zone,
+ *     such as {@code +1:00} and {@code +01:00}, have one id
+ * @param data the changes of its offset, shared by every zone with the same rules
+ */
+public record VarkaChronoZone(String id, VarkaChronoZoneChanges data) implements VarkaZoneData {
+
+  /** Serves every zone id that Spark accepts, if {@link VarkaChronoZoneChanges} holds its rules. */
+  public static final VarkaZoneData.Provider PROVIDER = VarkaChronoZone::of;
+
+  /**
+   * The zone that Spark reads {@code zoneId} as, or null if Spark refuses the id or if the zone's
+   * rules do not fit the layout.
+   */
+  public static @Nullable VarkaChronoZone of(String zoneId) {
+    try {
+      ZoneId zone = DateTimeUtils.getZoneId(zoneId);
+      var data = VarkaChronoZones.of(zone.getRules());
+      return data.served() ? new VarkaChronoZone(zone.getId(), data) : null;
+    } catch (DateTimeException e) {
+      return null;
+    }
+  }
+
+  @Override
+  public boolean fixed() {
+    return data.fixed();
+  }
+
+  @Override
+  public int changes(long least, long greatest) {
+    return data.changes(least, greatest);
+  }
+
+  @Override
+  public int localChanges(long least, long greatest) {
+    return data.localChanges(least, greatest);
+  }
+
+  @Override
+  public void toLocalArgs(long least, long greatest, int steps, long[] args, int first) {
+    data.toLocalArgs(least, greatest, steps, args, first);
+  }
+
+  @Override
+  public void toInstantArgs(VarkaVectorIR.Zoned node, long least, long greatest, int steps,
+      long[] args, int first) {
+    switch (node) {
+      case ToLocal n ->
+          throw VarkaErrors.illegalArgument("a ToLocal reads toLocalArgs: " + n);
+    }
+  }
+}
