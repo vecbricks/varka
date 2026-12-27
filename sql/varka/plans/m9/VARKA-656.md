@@ -2245,7 +2245,7 @@ Where the sheet and master differ:
   49 fuzz columns, now 51.
 
 Predictions 2 to 4 and 6 are not scored: they need the regeneration and the test runs.
-Prediction 5: part B counts 716 lines against part A2, within 720; part A2 counts 419 after its
+Prediction 5: part B counts 744 lines against part A2, past 720 by less than half; part A2 counts 419 after its
 review, past 270 by more than half.
 
 ## 12. Seams with the plans written beside this one
