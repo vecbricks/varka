@@ -3308,3 +3308,20 @@ differed from this plan:
 - `sql/varka/types.tsv`, `sql/varka/fuzz/types.tsv`, the 102 lines of `casts_fused.tsv` and the
   renamed lines of `casts_suites.tsv` were written by a script that mirrors their suites'
   writers. `dev/varka_regen_generated.sh --all` is owed to show that the suites print the same.
+
+**Part B, 27 December 2026,** built on `varka-661b-admission`, on top of part A. It holds
+`VarkaSqlResolve.check`, `VarkaNanosAdmissionSuite`, `--asked` and the table's lines: 63 entries,
+126 lines, every answer still `?`. No JVM ran a suite, so predictions 5, 7, 11 and 12 are not
+scored, and the suite's first test fails until
+`VARKA_NANOS_ADMISSION_REGEN=true build/sbt 'catalyst/testOnly *VarkaNanosAdmissionSuite'` has
+written the answers and they are committed. scalac passes on the resolver and javac on the
+suite. The planted faults that need a JVM were not run. Where the base differed from this plan:
+
+- `CALLS` has 64 calls, not 65. `timestampdiff` is a curated entry now, so it is added by line 12
+  of 5.2's "The first run": `timestampdiff(HOUR, c, c2)`, its unit read from the grammar.
+  `known_not_null` is out of the census since 13 December 2026 and has no call.
+- `try_eval` has no call and is not asked: since SPARK-62950 no SQL builds `TryEval`.
+  `dev/varka_census.py` names it in `NOT_ASKED`, and `admit_nanos` gives it no nanosecond type.
+  Part C's `alone` and its curated edits have to leave the entry out the same way, and its
+  counts are one pair smaller for each type than 4.5 and section 7 say.
+
