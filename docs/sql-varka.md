@@ -472,9 +472,9 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 ### Timestamps in the session time zone
 
 A `TIMESTAMP` is an instant, and Spark reads a field of it in the session time zone
-(`spark.sql.session.timeZone`). `hour`, `minute` and `second` of a `TIMESTAMP` column fuse in every
-zone (VARKA-657). The kernel turns the instant into the zone's local time and reads the field as
-it does for a `TIMESTAMP_NTZ`:
+(`spark.sql.session.timeZone`). `hour`, `minute` and `second` of a `TIMESTAMP` column, and its cast
+to `DATE`, fuse in every zone (VARKA-657). The kernel turns the instant into the zone's local time
+and goes on as it does for a `TIMESTAMP_NTZ`:
 
 * Under UTC, in any spelling, the local time is the instant, and the kernel is the
   `TIMESTAMP_NTZ` one.
@@ -492,6 +492,8 @@ What goes to the row engine:
   year of a zone with daylight saving time. So does a batch with an instant within 18 hours of the
   ends of the range of a long. Both are counted under `batch-args`, and the second under
   `value-range` where the offset is fixed.
+* The calendar fields, `year(ts)` to `weekofyear(ts)`, for now: they read the date, whose range the
+  compiler does not know yet. `dayofweek` and `weekday` need no range and fuse.
 * A field of a computed timestamp, such as `hour(greatest(ts, ts2))`, in a zone whose offset
   changes. `EXPLAIN` names the reason. Under UTC or a fixed offset it fuses.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's

@@ -49,7 +49,7 @@ import org.apache.spark.sql.types.DataTypes;
  * The expressions that read a {@code TIMESTAMP} in the session time zone: {@code hour}, {@code
  * minute}, {@code second} and the cast to {@code DATE}. A {@code TIMESTAMP} is an instant, so each
  * is the same expression over a {@code TIMESTAMP_NTZ} that holds the zone's local time, which
- * {@link #toLocal} makes. The cast declines still, naming the row that will fuse it.
+ * {@link #toLocal} makes.
  */
 final class VarkaZoneCompiler {
 
@@ -101,7 +101,9 @@ final class VarkaZoneCompiler {
               .map(t -> VarkaTimeCompiler.secondOfLocal(t, sink));
       case Cast c when DataTypes.DateType.equals(c.dataType())
           && VarkaTypes.isLtz(c.child().dataType()) ->
-          () -> sink.decline(VarkaZonedDeclines.reason(c).orElseThrow(), c);
+          // The same in every evaluation mode: no instant is without a local date.
+          () -> local(c, c.timeZoneId(), c.child(), inputs, literals, sink)
+              .map(t -> VarkaNodeCompiler.dateOfLocal(t, sink));
       default -> null;
     };
   }

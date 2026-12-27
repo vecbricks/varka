@@ -1887,9 +1887,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "instant itself under UTC, one sum under a fixed offset, and up to two steps a batch " +
         "in a zone whose offset changes; a batch that spans more goes to the row engine"),
       Row("minute(ltzy)", "as hour(ltzy)"),
-      Row("second(ltzy)", "as hour(ltzy)"))),
+      Row("second(ltzy)", "as hour(ltzy)"),
+      Row("CAST(ltzy AS DATE)", "the local date: the instant plus the zone's offset, " +
+        "floor-divided by a day; it cannot fail in any mode"))),
     Family("TIMESTAMP in the session time zone, in a condition", predicates = true, Seq(
-      Row("hour(ltzy) > 12"))),
+      Row("hour(ltzy) > 12"),
+      Row("CAST(ltzy AS DATE) = d"))),
     // The same fields as a filter's condition, where a batch the guard declines is the filter's
     // kernel declining it (VARKA-340).
     Family("TIMESTAMP_NTZ fields in a condition", predicates = true, Seq(

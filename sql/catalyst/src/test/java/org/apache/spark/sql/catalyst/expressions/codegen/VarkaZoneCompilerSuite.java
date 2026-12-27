@@ -38,6 +38,8 @@ import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Add;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.Cast;
+import org.apache.spark.sql.catalyst.expressions.EvalMode;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
@@ -75,7 +77,8 @@ public final class VarkaZoneCompilerSuite {
   private static final Seq<Attribute> COLUMNS =
       CollectionConverters.asScala(List.of(TS)).toSeq();
 
-  private static final List<String> FIELDS = List.of("hour(ts)", "minute(ts)", "second(ts)");
+  private static final List<String> FIELDS = List.of(
+      "hour(ts)", "minute(ts)", "second(ts)", "CAST(ts AS DATE)");
 
   private static final ColumnRef INSTANT = new ColumnRef(0, LaneType.LONG);
 
@@ -216,9 +219,7 @@ public final class VarkaZoneCompilerSuite {
   @DisplayName("the family's switch covers the three fields and the cast, and the TIME family's "
       + "does not")
   void oneSwitch() {
-    String cast = "CAST(coalesce(ts, ts) AS DATE)";
-    assertEquals("CAST(TIMESTAMP AS DATE) is row 657's: not fused yet", reason(cast, Set.of()));
-    for (String sql : List.of("hour(ts)", "minute(ts)", "second(ts)", cast)) {
+    for (String sql : FIELDS) {
       assertEquals(VarkaFamily.ZONE.offReason(), reason(sql, Set.of(VarkaFamily.ZONE)), sql);
     }
     for (String sql : FIELDS) {
@@ -272,6 +273,25 @@ public final class VarkaZoneCompilerSuite {
         VarkaMatrixRuns.BASE).orElseThrow();
     assertEquals(hour.outputs(), utc.outputs());
     assertEquals(List.of(), utc.zones());
+  }
+
+  @Test
+  @DisplayName("the cast to DATE is one kernel in every mode, and a calendar field over it "
+      + "declines")
+  void castToDate() {
+    var zone = Option.apply("America/Los_Angeles");
+    var ansi = compiled(List.of(new Cast(TS, DataTypes.DateType, zone, EvalMode.ANSI())),
+        VarkaMatrixRuns.BASE, Set.of());
+    for (var mode : List.of(EvalMode.LEGACY(), EvalMode.TRY())) {
+      var other = compiled(List.of(new Cast(TS, DataTypes.DateType, zone, mode)),
+          VarkaMatrixRuns.BASE, Set.of());
+      assertEquals(ansi.outputs(), other.outputs(), mode.toString());
+      assertEquals(ansi.longLiterals(), other.longLiterals(), mode.toString());
+    }
+    // The local date of an instant may be any day, and the calendar's arithmetic is not exact
+    // over all of them.
+    assertEquals("day producer the calendar range analysis does not bound",
+        reason("year(ts)", Set.of()));
   }
 
   @Test

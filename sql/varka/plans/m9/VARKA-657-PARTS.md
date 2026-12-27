@@ -849,6 +849,10 @@ cast; a fuzzer that draws a zone (row 684); a change of the existing fixtures' v
 
 ### 5.4 Part D: `CAST(ts AS DATE)`
 
+**Refreshed on 27 December 2026.** Branch `varka-657d-cast-date`. `dayofweek(ts)` and `weekday(ts)`
+read any day, so they fuse with the cast, and their sections of row 655's fields class are listed.
+`VarkaZonedDeclines` loses the pair, and `year(ts)` declines by the calendar's reason there too.
+
 **B0, the premises.**
 
 | command | must print |
@@ -1092,3 +1096,8 @@ Part C built on `varka-657c-coverage` on 27 December 2026: four coverage rows ov
 `VarkaTimestampZoneQuerySuite` with three tests, and the section of the documentation. Owed: the
 regeneration, with the census cells, and step 9's two runs of the option matrix under
 `zoneForm=ONE`, which say which tests need a skip line. The suites had no run on the laptop.
+
+Part D built on `varka-657d-cast-date` on 27 December 2026: `CAST(ts AS DATE)` fuses in the three
+modes, with two coverage rows and three tests more. The four entries of the row now fuse. Owed: the
+regeneration, `casts_fused.tsv` among its files; Spark's three cast suites under Varka; and part E's
+measurement. The suites had no run on the laptop.
