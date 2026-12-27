@@ -96,9 +96,10 @@ jobs:
         ./dev/varka_matrix.sh --build-only --sbt-arg -Phive --module sql \
           --out target/varka-matrix
     # One job per configuration and share: SHARES jobs split the suites by their times under the
-    # dearest configuration (sql/varka/ci/tier-split/suite-times.tsv, dev/varka_suite_shards.py
-    # --job), each running two JVMs on the runner's four cores, balanced by the same times. They
-    # price a share at about 28 and 25 minutes, of the 90 allowed (VARKA-557.md 8.4).
+    # dearest configuration (sql/varka/ci/tier-split/suite-times.tsv, dev/varka_tier_split.py
+    # suites), each running two JVMs on the runner's four cores, balanced by the same times. The
+    # coverage harness, which alone would take most of a job's 90 minutes, runs in every share,
+    # on a slice of its rows each (VARKA-557.md 8.4).
     - name: Plan the jobs
       id: plan
       env:
@@ -182,14 +183,14 @@ jobs:
         listed=$(./dev/varka_matrix.sh --defaults --list-suites --module sql) \
           || { echo "could not list the sql suites" >&2; exit 1; }
         mapfile -t all <<< "${listed//@own /}"
-        mine=$(python3 dev/varka_suite_shards.py --job "$SHARE" "$weights" "${all[@]}" \
-          | sed 's/.*\.//' | paste -sd, -) \
+        mine=$(python3 dev/varka_tier_split.py suites "$SHARE" "${all[@]}" | paste -sd, -) \
           || { echo "could not split the suites for share $SHARE" >&2; exit 1; }
         [ -n "$mine" ] || { echo "share $SHARE of ${#all[@]} suites is empty" >&2; exit 1; }
         echo "== share $SHARE: $mine"
         status=0
         python3 dev/varka_tier_split.py run "$CONFIG" --skip-build --build-dir target/varka-matrix \
-          --out target/tier-split --split 2 -j 2 --suites "$mine" | tee target/tier-split.txt \
+          --out target/tier-split --split 2 -j 2 --suites "$mine" \
+          --jvm-arg "-Dvarka.coverage.slice=$SHARE" | tee target/tier-split.txt \
           || status=$?
         # A suite far off its weight is a warning, so the shares do not drift out of balance unseen.
         python3 dev/varka_suite_shards.py --check-weights "$weights" target/tier-split/runs

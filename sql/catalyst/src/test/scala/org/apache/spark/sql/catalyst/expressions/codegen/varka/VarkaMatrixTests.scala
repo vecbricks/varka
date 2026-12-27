@@ -34,7 +34,9 @@ import org.apache.spark.sql.util.ArrowUtils
  * Under the memory sanitizer (`-Dvarka.sanitizeMemory=true`, VARKA-263) it also holds each suite to
  * leave Arrow's root allocator where it found it: the level when the suite starts is the baseline,
  * and whatever is above it once the suite has cleaned up fails the suite by name, as Trino asserts
- * every memory pool is back to zero after each test class. Off, it changes nothing.
+ * every memory pool is back to zero after each test class. A task the suite's last query left
+ * running has a bounded time to give its buffers back ([[VarkaArrowLeakCheck]]). Off, it changes
+ * nothing.
  */
 trait VarkaMatrixTests extends SparkFunSuite {
 
@@ -56,6 +58,9 @@ trait VarkaMatrixTests extends SparkFunSuite {
     } finally VarkaTestReach.suiteEnd(suiteName)
   }
 
+  /** What a suite that still holds memory when it ends waits out of. */
+  protected def arrowBudget: VarkaArrowLeakCheck.Budget = VarkaArrowLeakCheck.JVM_BUDGET
+
   private def runSanitized(testName: Option[String], args: Args): Status = {
     if (!VarkaMemorySanitizer.ENABLED) {
       return super.run(testName, args)
@@ -63,18 +68,16 @@ trait VarkaMatrixTests extends SparkFunSuite {
     val before = ArrowUtils.rootAllocator.getAllocatedMemory
     val status = super.run(testName, args)
     status.waitUntilCompleted()
-    val leaked = ArrowUtils.rootAllocator.getAllocatedMemory - before
-    if (leaked != 0L) {
-      if (sys.props.get("arrow.memory.debug.allocator").contains("true")) {
-        // The allocator's own account of what is outstanding, with the stack that allocated each
-        // buffer: how the first leak the sanitizer found, a test's, was traced.
-        // scalastyle:off println
-        System.err.println(ArrowUtils.rootAllocator.toVerboseString)
-        // scalastyle:on println
-      }
-      throw new IllegalStateException(s"$suiteName left $leaked bytes of Arrow memory allocated" +
-        " (the memory sanitizer's every-byte-back check): a buffer was not closed")
-    }
+    VarkaArrowLeakCheck.check(suiteName, () => ArrowUtils.rootAllocator.getAllocatedMemory,
+      before, () => {
+        if (sys.props.get("arrow.memory.debug.allocator").contains("true")) {
+          // The allocator's own account of what is outstanding, with the stack that allocated each
+          // buffer: how the first leak the sanitizer found, a test's, was traced.
+          // scalastyle:off println
+          System.err.println(ArrowUtils.rootAllocator.toVerboseString)
+          // scalastyle:on println
+        }
+      }, arrowBudget)
     status
   }
 
