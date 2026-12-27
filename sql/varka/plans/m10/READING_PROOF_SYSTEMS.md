@@ -1,12 +1,17 @@
 # Reading for milestone 10: the proof systems nearest to Varka's
 
 Read on 26 December 2026, for two questions. What can Varka borrow from other systems that prove
-compilers, rewrites and queries? Is what Varka does new enough for a paper? It is read for items
-90, 116, 160, 161, 162, 170 and 173. Nothing was installed, built or run. The only code read was the
-wasmtime verifier. Of SQLSolver's repository, `SJTU-IPADS/SQLSolver` at `dcc2a91d`, the file of
-Spark query pairs was read and no code. `READING_CONTRACTS.md` (contracts, HaliVer),
+compilers, rewrites and queries? Is what Varka does new enough for a paper? It is read for items 90,
+116, 160, 161, 162, 170 and 173. Nothing was installed, built or run. The only code read on 26
+December was the wasmtime verifier. Of SQLSolver's repository, `SJTU-IPADS/SQLSolver` at `dcc2a91d`,
+the file of Spark query pairs was read and no code. `READING_CONTRACTS.md` (contracts, HaliVer),
 `READING_LAYOUTS.md` section 3 (Necula's translation validation), `READING_RATTLE.md` and
 `../m7/READING.md` section 11 (Alive2) are not repeated here.
+
+On 27 December 2026 three more papers were read in full (Hydra, dataflow pruning, CoreJIT), the note
+was corrected against the reading of JetStream and of the merged record, and three tools that also
+use a solver or a proof were added: PyTorch's guard validator, Arm's division proof and QED. Of
+code, parts of PyTorch's and Arm's files were read. Nothing was built or run that day either.
 
 Every claim carries how it was checked:
 
@@ -35,7 +40,13 @@ Every claim carries how it was checked:
 | [VeriEQL][veq], OOPSLA 2024, arXiv v2 | part | leave the tool | 162 |
 | [Width-independent bit vectors][wid], OOPSLA 2025 | full | leave | 116 |
 | [GenDB-V][gdb], arXiv v2 | full | cite; nearest property | 173 |
-| [JetStream][jet], arXiv v3 | part: section 5 | cite | 173 |
+| [JetStream][jet], arXiv v3 | full | cite | 170, 173 |
+| [Hydra][hyd2], OOPSLA 2024 | full | take for later | 161, 170 |
+| [Dataflow pruning][prn], OOPSLA 2020 | full | take for later | 161, 160 |
+| [CoreJIT][cj], POPL 2021 | full | cite; take the shape | 170, 173 |
+| [QED][qed], PVLDB 2024 | part: abstract, sections 1, 3.4, 6 | cite | 162, 173 |
+| [PyTorch validator][tor] `1b13c14` | part: the validator and its config | cite | 173 |
+| [Arm `ddiv` proof][arm] `97362b2` | part: the two file headers | cite | 173 |
 
 The address first given for Arrival, on `contrib.andrew.cmu.edu`, failed its certificate check, so
 the authors' [preprint][arr] was read instead.
@@ -43,12 +54,13 @@ the authors' [preprint][arr] was read instead.
 ## 1. Where Varka stands
 
 Varka checks each kernel, not the emitter: translation validation. On the unmerged branch
-`varka-684e` at `a4bbef1a2b8`, row 684 part 4b proves fifteen kernels, which are `a + b` and
-`if(a > b, a, b)` over `int` and `bigint` and `date_add(d, 7)`, each at 128, 256 and 512 bits.
-Z3 and cvc5 both prove all of them, 22411 checks in all. Per file, Z3 takes 4 to 111 seconds and
-cvc5 3 to 253, run eight at a time. The walk uses 34 rules, tested
-against the real calls, 13 of them for Varka's own methods [V]. The branch is still being edited,
-so these numbers may move.
+`varka-684e` at `a4bbef1a2b8`, row 684 part 4b proves fifteen kernels, which are `a + b` and `if(a >
+b, a, b)` over `int` and `bigint` and `date_add(d, 7)`, each at 128, 256 and 512 bits. Z3 and cvc5
+both prove all of them, 22411 checks in all. Per file, Z3 takes 4 to 111 seconds and cvc5 3 to 253,
+run eight at a time. The walk uses 34 rules, tested against the real calls, 13 of them for Varka's
+own methods [V]. The branch was still being edited, so these numbers may move. Since then the terms
+that the proofs are built from (`VarkaTerm`, `VarkaSmtTerm`) are on master. The tested rules and the
+proofs of the kernels are not (row 684 of `../m9/PLAN.md`) [V].
 
 ## 2. Crocus: each lowering rule proved once
 
@@ -80,7 +92,8 @@ specification for a helper, which was trusted where it did not verify inside. Ar
 expands a term into every chain of rules that can produce it, and verifies the chain. Chaining is
 opt-in, single-rule wrappers apart; a term with a specification of its own is where the chain
 stops, and a cyclic term is never chained. It models effects such as loads, stores and traps as a
-few state variables, not as memory. It derives the machine instructions' specifications from Arm's
+few state variables, not as memory, on the ground that a lowering typically has at most one load
+or store (section 4.1). It derives the machine instructions' specifications from Arm's
 own, in ASL; those of the IR, of outside helpers and of three instruction terms are still written
 by hand and trusted.
 
@@ -107,20 +120,22 @@ the rule that a node without a specification is an error in the run.
 
 ## 4. Could Varka's rules be proved once, and not each kernel?
 
-**In part, yes, and the unit is the emitter's node, not a rule** [I]. ISLE's rules are data: a
-left side, a right side, and a tool can read them. Varka's are Java. `VarkaVectorWalk.emitValue` is
-a `switch` over the node that writes bytecode as it goes, and leaves the node's vector on the
-operand stack [V]. So there is nothing to read; there is code to run. But for one node kind, lane,
-mode, width and set of options, what it writes is fixed. The emitter can be run on a node whose
-children are unknown leaves, and row 684's walker can walk the fragment. That is one proof per
-case, for every tree the case appears in.
+**In part, yes, and the unit is the emitter's node, not a rule** [I]. ISLE's rules are data: a left
+side, a right side, and a tool can read them. Varka's are Java. `VarkaVectorWalk.emitValue` is a
+`switch` over the node that writes bytecode as it goes, and leaves the node's vector on the operand
+stack [V]. So there is nothing to read; there is code to run. But for one node kind, lane, mode,
+width, set of options and context (listed below), what it writes is fixed. The emitter can be run on
+a node whose children are unknown leaves, and row 684's walker can walk the fragment. That is one
+proof per case, for every tree the case appears in.
 
 **The nearest design is Jitterbug** [R]. It proves, for JITs that translate one BPF instruction at a
 time with a `switch`, that each case keeps the program's trace and result, for all registers and
 constants. A theorem in Lean says that a right prologue, right instructions and a right epilogue
 give a right JIT, and its premises are listed. It found 16 unknown bugs in five deployed JITs. Its
 input is a flat list; Varka's is a tree with shared nodes, whose parents can change a child's code
-[I]. GenDB-V's induction over the query tree is the model for that part [I].
+[I]. Its theorem has a limit the paper names: a JIT that fails on every source program passes
+(section 4.4) [R], so a proof per node must also say which inputs get code. GenDB-V's induction over
+the query tree is the model for that part [I].
 
 **What it needs of the emitter** [I], with what the code does today where it was read [V].
 
@@ -147,6 +162,12 @@ can name, stop. Otherwise prove one fragment from unknown inputs, plant a fault 
 and prove `(a + b) + c` both whole and with the contract in place of the fragment.
 
 The loop, the epilogue and the drivers are one template, proved once over an abstract body.
+
+**A test of the proof itself** [R]. [TurboTV][ttv] is tested by giving it pairs of functions that
+return different values and requiring that it does not call them equal (section 7). For Varka
+[I]: walk the kernel of one tree against the meaning of another and require a failure, and walk
+the trees of the IR fuzzer and report the share the walk refuses, by reason, beside any claim of
+coverage.
 
 **What it buys and does not** [I]. Today's proofs cover the trees someone picked. Node proofs would
 cover every tree of those nodes, on the argument that the pieces join. That argument would be
@@ -181,7 +202,10 @@ win on a second estimate, `llvm-mca`'s micro-operations. Answers are cached.
 than 256-bit ones. The semantics of 165 intrinsics had to be added, and random testing against
 real execution found 14 bugs in them.
 
-**Verdict: take** the method for item 161, not the tool [I]. A small version needs:
+**Verdict: take** the method for item 161, not the tool [I]. A spike of 26 and 27 December
+(`SPIKE_SOLVER_USES.md`) has since tried a part of it: a solver that fills the constants of a
+short shape worked, and one that also wires the operations mostly ran out of time [V]. A small
+version needs:
 
 * the alphabet: the lane operations Varka emits, each with its model (item 90) tested against the
   real call, as `VarkaVectorRules` is [V];
@@ -203,6 +227,48 @@ Hydride searches over instructions learned from the vendors' manuals. Take from 
 first and then the whole vector, small widths first, growing depth, and dropping operations whose
 bit operations cannot give the target. It does not say it solves for constants, which item 161's
 two targets need.
+
+### 5.1 Hydra: from one rewrite to a general one
+
+**What it does** [R]. A peephole rewrite replaces a few instructions by cheaper ones. [Hydra][hyd2]
+takes one such rewrite of LLVM IR, with fixed constants, and makes it general. Its checker is Alive2
+(section 2), which calls Z3 (section 8.2). It replaces instructions by fresh variables where the
+rewrite stays valid (3.1). It redoes the work at a narrow width such as 4 bits, solving for new
+constants, and falls back to the full width if that fails (3.2). It names the constants and writes
+some as expressions of others (4.1, 4.2). It finds preconditions (4.3, 5). To weaken a range
+precondition it uses binary search. That gives a widest range only locally, since LLVM's ranges may
+wrap around and so are not a lattice: two ranges need not have one smallest range that holds both
+(5.4). It checks every width up to 64 by enumeration, which is not a proof for every width (6.2). It
+generalized 30 of 40 missed optimizations from LLVM's issue tracker (8.6).
+
+**Verdict: take for later** [I]. For item 161: after a search proves a sequence for one divisor,
+ask for the sequence's constants as expressions of the divisor, and for the range it needs. That
+turns one find into a rule. For item 170: a widest guard is the weakest range precondition, and
+binary search on each end of the range finds it, one end at a time; the two ends may interact.
+The narrowing step could answer the spike's open point on narrower widths, though calendar
+constants are tied to 32 bits. It does not fit as a tool: LLVM IR only, no floating point, no
+memory (section 2), and no operations that use vectors explicitly (section 10).
+
+### 5.2 Pruning a search with dataflow facts
+
+**What it does** [R]. The Souper superoptimizer lists candidate programs, then asks Z3 about each. A
+candidate may hold unknown constants and holes, which stand for instructions not yet chosen. [This
+paper][prn] rejects candidates first, by cheap analyses that conflict. One is known bits: which bits
+of a value are always 0 or always 1. On test inputs, the candidate's known bits or range may not
+allow the specification's value (sections 3.3, 3.4). A bit that is fixed in the specification may
+take both values in the candidate (3.5). An input the specification needs may not matter to the
+candidate (3.6). Two test inputs may force different values on one constant (3.7). On 269,113
+problems from SPEC CPU 2017 it drops about 65 percent of solver calls (abstract). The run goes from
+about 34 hours to about 15 (section 5, Table 2). About ten test inputs are enough, and hand-picked
+ones beat random ones. The analyses of known and bivalent bits (bits that can be both) are checked
+against every abstract value at 4 bits (section 4).
+
+**Verdict: take for later** [I]. For item 161: once a search has unknown constants, evaluate the
+partial program on test lanes by range and known bits before any solver call. For item 160: the
+exhaustive check at a small width is a cheap second test of `VarkaRangeAnalysis`, if the width
+were a parameter of its code. It does not help the spike's slow part, the solver that chooses the
+wiring, since the pruning is for listed candidates. Varka's ranges are signed intervals that do
+not wrap, and it has no known-bits analysis.
 
 ## 6. SQLSolver and VeriEQL, for the optimizer rules of item 162
 
@@ -243,17 +309,28 @@ multiply two limbs, or widen.
 
 Both prove that a compiler's range rule is sound: inputs inside their ranges give an output inside
 the output's range [R]. agni checks the Linux kernel's rules for BPF, taken from the C code by
-compiling it, and found 27 unknown bugs. For most of the violations it also builds a program of at
-most three instructions that shows the fault. VeRA checks Firefox's, ported by hand, and the proved
-port went back into the browser. Neither tests how tight a range is.
+compiling it, and found 27 unknown bugs, which unrelated patches had since fixed. It leaves
+multiplication out, since its 64-bit queries time out (section 7). For most of the violations it
+also builds a program of at most three instructions that shows the fault. VeRA checks Firefox's,
+ported by hand, and the proved port went back into the browser. Neither tests how tight a range is.
 
 **Verdict: take** two things [I].
 
 1. For item 160: list small trees, run `VarkaRangeAnalysis` and `VarkaReferenceEvaluator` on them
    over edge values, and look for a value outside its range. One more operation, with a literal
-   picked from the range, turns a hit into a query with a wrong answer.
+   picked from the range so that the outer bound is exactly `Int.MaxValue`, turns a hit into a
+   query with a wrong answer. Count which rule arms and which side of each compile-time test the
+   trees reach [I].
 2. `range_analysis.smt2` proves a copy of the rules, which samples tie to the Java [V]. A case the
-   Java takes and the copy leaves out is not seen. The proof's cases should cover every arm.
+   Java takes and the copy leaves out is not seen. The proof's cases should cover every arm, and
+   should state the claim the compiler acts on: a removed check never overflows.
+
+**Point 2 has happened in Varka** [V]. Reading the code on 26 December, not running a proof, found
+that a constant division over an operand whose interval left `int` answered an interval the lane
+value was not in, and that a check could be removed although the lanes overflowed. Commits
+`c5e0233979f` and `b596f0fe2d4` fix both. The first gave wrong answers to SQL queries; the second
+was not reachable from SQL, as far as the reading went. `range_analysis.smt2` now states, for add,
+subtract, negate and multiply, that a removed check does not overflow over the lane values [V].
 
 ## 9. Is it new?
 
@@ -274,7 +351,7 @@ Arrival, Minotaur, HaliVer and TurboTV (titles read), Necula (filtered by title 
 | [SafeJIT][sj] | abstract | JIT binaries never crash | not equivalence |
 | [DBCert][dbc] | abstract | a proved SQL compiler, in Coq | no vectors; once |
 | [GenDB-V][gdb] | full | proved query engines in Rust, by Verus | see below |
-| [JetStream][jet] | part | proved query code beside an engine, by Verus | see below |
+| [JetStream][jet] | full | proved query code beside an engine, by Verus | see below |
 | [SALTyRN][salt] | abstract | bounded SMT check of Neon to RVV | C kernels, bounded |
 | [SIMD loop synthesis][bar], 2013 | abstract | synthesizes SIMD loops with proofs | a compiler |
 | [Java Ranger semantics][jr] | abstract | proves a Java tool's path merging | no vectors |
@@ -283,6 +360,11 @@ Arrival, Minotaur, HaliVer and TurboTV (titles read), Necula (filtered by title 
 | [Jasmin, "Last Mile"][jas] | abstract | proved vectorized crypto, to assembly | by hand |
 | Minotaur, Alive2 | above | LLVM rewrites checked | rewrites, not kernels |
 | SQLSolver, VeriEQL | above | query against query | no generated code |
+| [QED][qed] | part | proves two SQL queries equal, by cvc5 and Z3 | no generated code |
+| [CoreJIT][cj] | full | a JIT's speculation passes, in Coq | own IR; not bytecode |
+| Hydra | full | Z3 (Alive2) checks general LLVM rewrites | rewrites |
+| [PyTorch validator][tor] | part | Z3 checks simplified guards; off by default | no kernels |
+| [Arm `ddiv` proof][arm] | part | Gappa and Rocq bound a division's error | one routine |
 
 **The nearest object is Zu67/rattle-research** at `9bd890f`, an unreviewed repository with a paper
 draft, first committed on 21 December 2026 [R]. Its compiler takes a live session's optimized plan,
@@ -291,23 +373,57 @@ the driver. The draft claims proofs of Spark projections (values, NULLs, ANSI ov
 SIMD, for any batch, with a proof per node. 66 of 120 queries are proved as SIMD; agreement with
 Spark is tested, not proved. It is not JVM bytecode and does not run in executors.
 
+**Varka is not the first to use a solver or a proof for such ends** [R]. These are examples, not
+a full list.
+
+* PyTorch's `TranslationValidator` turns both the unsimplified and the simplified guards of its
+  compiler into Z3 terms and asks for a case where the simplified ones pass and the others fail
+  (`torch/fx/experimental/validator.py`). It runs only if
+  `TORCHDYNAMO_TRANSLATION_VALIDATION` is 1, and a solver's "unknown" only logs a warning.
+* Arm's optimized-routines proves the error bound of the approximate quotient in its 32-bit Arm
+  double division, with Gappa, and has Rocq check the proof (`fp/auxiliary/ddiv-prove.py`). The
+  proof is over a Python copy of the assembly, and the two are matched by printed
+  values (the header of `fp/at32/ddiv.S`).
+* QED tries to prove that two SQL queries are equal, with NULLs, by asking cvc5 and Z3 (abstract,
+  sections 3.4 and 6). No overflow or runtime error is described in the parts read.
+
+**CoreJIT proves that leaving the fast path is safe** [R]. [CoreJIT][cj] models a JIT that
+speculates and falls back to unoptimized code, and proves in Coq that whatever a profiler asks for,
+the JIT shows only behaviours of the safe source program (section 3). Its `Anchor` marks a point
+where going back is always correct, and an `Assume` placed later must have no side effect in between
+(4.4.5); the guard itself must evaluate without an error (4.4.2). The back end to native code is not
+proved (sections 1, 5.2). **Take** the shape for items 170 and 173 [I]: a Varka batch that declines
+is such a fall-back. Declining more is always safe and only costs speed; declining less needs a
+proof. The claim to state is that a declined batch leaves nothing behind and that the guard itself
+raises no error. One difference: CoreJIT derives the fast code from the guard, while Varka must fit
+the guard to code it already has. It does not fit as a tool: a proof assistant, its own small IR and
+no vectors. No item of the catalogue asks for it directly.
+
 **The nearest property is in GenDB-V and JetStream** [R]. GenDB-V, a preprint, proves query code in
 Rust that agents write ahead of time, for every database the schema allows, with NULLs, errors and
 overflow, against its own specification of SQL. JetStream does so for code that runs beside an
-existing engine, against a specification a trusted translator derives from the SQL. It also proves
-when that code may decline and leave the query to the engine. It takes NULLs only where two-valued
-logic agrees. Both trust the Rust compiler, and no
-proved vector code was found in either.
+existing engine, against a specification a trusted translator derives from the SQL. It takes NULLs
+only where two-valued logic agrees (section 5.1). Its arithmetic is exact, rounding to the result
+type is trusted output code, and the only runtime error it models is division by zero (5.1), so it
+gives no precedent for proving overflow errors; where no right answer fits the result types, its
+`execute` may decline (5.2). It also proves limits on declining (Theorem 5.5, section 5.4). They
+hold for the accelerator and not its store. For every database the engine can store, the build never
+declines. A query declines only when it has no answer or none fits the result types. An update
+declines only past a fixed history bound. Its scans and glue, written by an agent, are assumed and
+tested, not proved (Table 2), as Varka's matching of tree to SQL is by hand. Both trust the Rust
+compiler. The SIMD that JetStream reports is in its unproved accelerators (sections 6.2, 6.5), and
+no proved vector code was found in either system.
 
-No work was found that verifies code written against Java's Vector API.
+This search found no work that verifies code written against Java's Vector API.
 
 **What would be new:** as far as this search shows, nobody has checked the JVM bytecode a query
 engine generates over Java's Vector API against the meaning of its expression tree (values, NULLs
 and when it hands a batch back), for every row count up to 2^31 - 1 less one lane group. The rules
 for the Vector API are tested, not proved, and the tree is matched to the SQL by hand [V].
 
-**What may not be claimed as new:** proved query code, its NULLs and overflow, a proved decline, or
-a proof per query or per node. What is new is the object checked [I].
+**What may not be claimed as new:** using a solver or a proof assistant on an engine's or a
+compiler's code, proved query code, its NULLs and overflow, a proved decline or fall-back, or a
+proof per query or per node. What is new is the object checked [I].
 
 That sentence holds today only for the fifteen kernels of section 1, on a branch not yet merged,
 with the step from one loop turn to the whole kernel argued in words [V]. A paper would need more:
@@ -360,8 +476,13 @@ time. A talk needs none of the missing work.
 Nothing is filed by this note. For the items it was read for:
 
 * item 173: cite the near misses of section 9, rattle-research, GenDB-V and JetStream first;
+  say that PyTorch, Arm and QED use solvers or proofs too, and that the range bugs of section 8
+  were found by reading, not by a proof;
+* item 170: say for each guard when a decline is allowed, as JetStream does, and find the widest
+  range by binary search (section 5.1);
 * item 160: the recipe of section 8;
 * item 161: the order enumerate, filter, prove, then measure; unknown constants; no static cost;
+  then generalize over the constant (section 5.1) and prune before the solver (5.2);
 * item 162: write the encoding in Varka, with value, NULL and "raises"; neither tool fits;
 * item 116: width-independent procedures lack right shift, division and mixed widths;
 * a proof per emitter node (section 4) fits no item read here. It could be a part of item 90, or a
@@ -382,6 +503,12 @@ Nothing is filed by this note. For the items it was read for:
 [syn]: https://doi.org/10.1145/1993498.1993506
 [hyd]: https://doi.org/10.1145/3620665.3640385
 [jet]: https://arxiv.org/abs/2610.20527
+[hyd2]: https://doi.org/10.1145/3649837
+[prn]: https://doi.org/10.1145/3428245
+[cj]: https://doi.org/10.1145/3434327
+[qed]: https://vldb.org/pvldb/vol17/p3602-wang.pdf
+[tor]: https://github.com/pytorch/pytorch/blob/1b13c14625d/torch/fx/experimental/validator.py
+[arm]: https://github.com/ARM-software/optimized-routines/blob/97362b2/fp/auxiliary/ddiv-prove.py
 [rr]: https://github.com/Zu67/rattle-research
 [ttv]: https://prosys.kaist.ac.kr/publications/icse24.pdf
 [sj]: https://arxiv.org/abs/2611.28436

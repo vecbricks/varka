@@ -466,7 +466,6 @@ what it reports:
   fork's run shown as a check, and the waiter's check; a matrix comment ends in a state, in job
   counts or in nothing.
 
-
 ### 805c, a new row says why it is in the milestone (26 December 2026)
 
 Built on `varka-805c-why-now`. `dev/varka_plan_lint.py --dated` reads the default plan in the tree
@@ -489,3 +488,57 @@ is now a file, and the base is read from those files. The owner's word needs its
 must be one that 1.2 has. `--today` is left to 805d, which is its first reader, and so is the
 commit hook's call, with its wider trigger. A merge being committed counts `MERGE_HEAD`'s rows as
 the base's too.
+
+### 805e, the runs a flipped default names (26 December 2026)
+
+Built on `varka-805e-default-runs`. `dev/varka_msg_check.py flips` reads `TABLE` at the merge
+base and at the head and asks the four `Default run:` lines of 3.1 for each flip; `pr --title`
+and `pr --number` include it, and the `lint` job runs it. `--selftest` holds its cases, parses
+the committed table and fails if either CI invocation is gone or commented out.
+
+Sheet refresh:
+
+* A 9V74 takes its class from the provenance's `vector:` line, as `VARKA-801.md` 3.1 now says:
+  the `datapath:` ratio of 3.1 above cannot tell its two classes apart. A 9V74 file with no such
+  line is refused unless it is a 128-bit run, which is `w128` whatever the CPU; no committed
+  provenance has the line, and the workflow writes it once part 801a merges. The class is read
+  with `dev/varka_cpu_class.py`.
+* The parser splits each entry of `TABLE` into its arguments rather than matching the sheet's
+  regex; an entry it cannot read, a `new Flag`, `Count` or `Choice` outside the table, and a
+  budget constant it cannot resolve are findings. Row 642's layout needed nothing more: it
+  also wrote `VarkaEmitOptions.DEFAULTS` out by value, which `flips` does not read, since
+  `VarkaEmitOptionSuite`'s "the defaults hold every option at its table default" fails a flip
+  made there alone. A default naming a constant outside `VarkaEmitBudget` (`useAVX`'s) is
+  compared by its text only.
+* The `Default run:` lines are exempt from the hard-wrapped paragraph rule.
+
+The replay over the 102 first-parent commits of master that touch `VarkaEmitOption.java` or
+`VarkaEmitBudget.java` read every one (the commit that created the option file has no base to
+compare with and reports no flip) and found nine commits that flip a default, six of them since 1 December as
+section 2 counted. None of their descriptions has a `Default run:` line, so each would have been
+refused. With the lines, #2241, #2279, #1605 (row 629) and #995 (row 329) would still have been
+refused, since none added or changed a results file. The other five held runner results of one or two classes, so lines naming them and saying
+`unchanged` for the rest would have passed.
+
+Of the 180 committed `Varka*-runner-*-results.txt` files, the check refuses 24 for every set:
+12 with no provenance beside them, 5 on a 9V74 and 7 run at 256 bits on an AVX-512 machine.
+
+Planted on a scratch copy, each of these fails the self-test: `pr` or the `flips` command no
+longer reaching the check; comments or code blocks read; budget constants not resolved, or a
+changed value ignored; a new flag that is on ignored; an option built outside the table or by a
+helper; `where:` or the class not asked; no own results file asked; a duplicate or a missing
+instruction set allowed; the wrapped-paragraph exemption or the master guard removed; a failed
+read that passes; a narrowed run, `UseAVX`, a `-256bit` name or the file's tables ignored; or the self-test line commented out.
+
+`flips` finds no flip and reads the table of `fork/varka-807b`, and part 801a's
+`varka_cpu_class.py` gives the same classes for the committed files as master's.
+
+The review's findings, fixed in one round:
+
+* An AVX-512 machine counts only at 512 bits and `UseAVX=3`, and an AVX2 one at `UseAVX=2` or
+  more. A run at 256 bits on an AVX-512 machine, by option, by a `-256bit` name or by its
+  `vector:` line, is refused: it measures neither set.
+* `VarkaEmitOption.java` and `VarkaEmitBudget.java` start the docs job
+  (`varka_docs_check_regexes`), whose self-test parses them.
+* Every table of a named file is of the claimed set, read with `varka_cpu_class.tables`, so a
+  section spliced from the laptop under a runner's provenance is refused. Any Neoverse is Arm.
