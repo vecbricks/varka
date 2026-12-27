@@ -342,6 +342,10 @@ of 2.5 stays, unless the same rule is met there. The packed form of 2.5 is what 
   are copied. It needs pieces that start and end on whole values. **So trial I first counts, on row
   A's files, the share of values that such pieces cover.** On generated pages it was 0% for prices
   and 20% for sorted numbers. If it is small there too, this idea stops.
+- **Giving the decompressors away** is decided at the end of the milestone (the owner, 28 December
+  2026). The first choice is to offer them to `aircompressor`, since our Zstd decoder is partly
+  derived from its code; a library of our own is the other. Before that they are timed on GitHub's
+  runners against its newest version, without `Unsafe` too, and all three are run on damaged pages.
 - **The codec may matter more than who decodes it.** LZ4 took 1.6 to 2.8 ns a row on prices,
   where Snappy took 6 to 13, at nearly the same size. Row A times all three, and row
   P's post says what it finds.
@@ -470,7 +474,7 @@ counted lines.
 3. **F** and **H**. This is the reader that the goals need.
 4. **M**, then **N**. Beside them **I**, **J**, **K** and the range solver of **E**. F and K need
    only E's first part.
-5. **P.**
+5. **P.** Then the decision about the decompressors (2.7).
 
 **This is a lot for one milestone. Cut in this order: J, I, K, then the range solver of E.** Each is
 an addition to something that works without it. If N has to go too, G5 loses the partitioned entry
