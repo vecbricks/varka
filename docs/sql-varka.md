@@ -266,7 +266,7 @@ back to the standard row engine on any failure, so results are always correct.
 ## What fuses, by type
 
 The tables below answer, per Spark type and per family of functions, how much of Spark's scalar
-surface fuses today. They are read from the census of Spark's function registry over its fourteen
+surface fuses today. They are read from the census of Spark's function registry over its sixteen
 types (`sql/varka/plans/m9/census.tsv`), which lists every function and operator whose inputs and
 result can all be one of those types, and from the coverage table of the next section, one row
 per fused spelling. An entry absent from the census is out of scope with a recorded reason: a
@@ -319,6 +319,8 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `YearMonthIntervalType` (`ym`) | INT | 54 | 47 | 2 | semantics 5 | 1 | 55 |
 | `DayTimeIntervalType` (`dt`) | LONG | 57 | 51 | 2 | semantics 4 | 0 | 55 |
 | `TimestampType` (`ltz`) | plain | 76 | 0 | 0 | plumbing 24, semantics 52 | 0 | 0 |
+| `TimestampNTZNanosType` (`ntz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
+| `TimestampLTZNanosType` (`ltz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
 
 #### By family
 
@@ -332,9 +334,9 @@ One row per section of Spark's function registry, and per family of the operator
 | bitwise | 13 | 13 | 13 | 0 |  |  |
 | datetime | 56 | 11 | 38 | 3 | byte, short, int, bigint, float, double, dec, date, ntz, time, ltz | 103, 329, 339, 340, 343, 351, 657, 667, 668, 670, 672 |
 | hash | 2 | 0 | 2 | 2 | dec, ltz | 337, 359, 368, 667 |
-| conversion | 12 | 0 | 10 | 10 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz | 28, 332, 338, 340, 343, 350, 364, 365, 366, 368, 669 |
+| conversion | 12 | 0 | 10 | 10 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz, ntz_ns, ltz_ns | 28, 332, 338, 340, 343, 350, 364, 365, 366, 368, 669, 674 |
 | misc | 2 | 2 | 2 | 0 |  |  |
-| conversion, no registry entry | 1 | 0 | 0 | 1 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz | 332, 343, 350, 364, 365, 366, 368, 669 |
+| conversion, no registry entry | 1 | 0 | 0 | 1 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz, ntz_ns, ltz_ns | 332, 343, 350, 364, 365, 366, 368, 669, 674 |
 | predicate, no registry entry | 1 | 0 | 1 | 0 | bool, dec, ltz | 329, 341, 348, 359, 497, 667 |
 | datetime, no registry entry | 10 | 4 | 9 | 0 | ltz | 339, 671 |
 | interval, no registry entry | 10 | 6 | 10 | 0 | byte, short, int, bigint, dec, ym | 89, 103, 329, 342, 361, 363 |
@@ -354,22 +356,24 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 <details markdown="1">
 <summary>LEGACY</summary>
 
-| from \ to | `bool` | `byte` | `short` | `int` | `bigint` | `float` | `double` | `dec` | `date` | `ntz` | `time` | `ym` | `dt` | `ltz` |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `bool` | = | fused | fused | fused | fused | fused | fused | 2 of 5 |  |  |  |  |  | declined |
-| `byte` | fused | = | fused | fused | fused | fused | fused | fused |  |  |  | fused | fused | declined |
-| `short` | fused | fused | = | fused | fused | fused | fused | fused |  |  |  | fused | fused | declined |
-| `int` | fused | fused | fused | = | fused | fused | fused | fused |  |  |  | fused | fused | declined |
-| `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused | declined |
-| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  | declined |
-| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  | declined |
-| `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | declined |
-| `date` | declined | declined | declined | declined | declined | declined | declined | declined | = | fused |  |  |  | declined |
-| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | declined |
-| `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  | declined |
-| `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |  |
-| `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |
-| `ltz` | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined |  |  | = |
+| from \ to | `bool` | `byte` | `short` | `int` | `bigint` | `float` | `double` | `dec` | `date` | `ntz` | `time` | `ym` | `dt` | `ltz` | `ntz_ns` | `ltz_ns` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `bool` | = | fused | fused | fused | fused | fused | fused | 2 of 5 |  |  |  |  |  | declined |  |  |
+| `byte` | fused | = | fused | fused | fused | fused | fused | fused |  |  |  | fused | fused | declined |  |  |
+| `short` | fused | fused | = | fused | fused | fused | fused | fused |  |  |  | fused | fused | declined |  |  |
+| `int` | fused | fused | fused | = | fused | fused | fused | fused |  |  |  | fused | fused | declined |  |  |
+| `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused | declined |  |  |
+| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  | declined |  |  |
+| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  | declined |  |  |
+| `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | declined |  |  |
+| `date` | declined | declined | declined | declined | declined | declined | declined | declined | = | fused |  |  |  | declined | declined | declined |
+| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | declined | declined | declined |
+| `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  | declined | declined | declined |
+| `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |  |  |  |
+| `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |  |  |
+| `ltz` | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined |  |  | = | declined | declined |
+| `ntz_ns` |  |  |  |  |  |  |  |  | declined | declined | declined |  |  | declined | declined | declined |
+| `ltz_ns` |  |  |  |  |  |  |  |  | declined | declined | declined |  |  | declined | declined | declined |
 
 
 * `bool` to `dec` (select), 2 of 5 forms; declined: BOOLEAN to DECIMAL precision 19 to 38
@@ -393,22 +397,24 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 <details markdown="1">
 <summary>ANSI</summary>
 
-| from \ to | `bool` | `byte` | `short` | `int` | `bigint` | `float` | `double` | `dec` | `date` | `ntz` | `time` | `ym` | `dt` | `ltz` |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `bool` | = | fused | fused | fused | fused | fused | fused | 2 of 5 |  |  |  |  |  |  |
-| `byte` | fused | = | fused | fused | fused | fused | fused | fused |  |  |  | fused | fused | declined |
-| `short` | fused | fused | = | fused | fused | fused | fused | fused |  |  |  | fused | fused | declined |
-| `int` | fused | fused | fused | = | fused | fused | fused | fused |  |  |  | fused | fused | declined |
-| `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused | declined |
-| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  | declined |
-| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  | declined |
-| `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | declined |
-| `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  | declined |
-| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | declined |
-| `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  | declined |
-| `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |  |
-| `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |
-| `ltz` |  | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined |  |  | = |
+| from \ to | `bool` | `byte` | `short` | `int` | `bigint` | `float` | `double` | `dec` | `date` | `ntz` | `time` | `ym` | `dt` | `ltz` | `ntz_ns` | `ltz_ns` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `bool` | = | fused | fused | fused | fused | fused | fused | 2 of 5 |  |  |  |  |  |  |  |  |
+| `byte` | fused | = | fused | fused | fused | fused | fused | fused |  |  |  | fused | fused | declined |  |  |
+| `short` | fused | fused | = | fused | fused | fused | fused | fused |  |  |  | fused | fused | declined |  |  |
+| `int` | fused | fused | fused | = | fused | fused | fused | fused |  |  |  | fused | fused | declined |  |  |
+| `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused | declined |  |  |
+| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  | declined |  |  |
+| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  | declined |  |  |
+| `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | declined |  |  |
+| `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  | declined | declined | declined |
+| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | declined | declined | declined |
+| `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  | declined | declined | declined |
+| `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |  |  |  |
+| `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |  |  |
+| `ltz` |  | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined |  |  | = | declined | declined |
+| `ntz_ns` |  |  |  |  |  |  |  |  | declined | declined | declined |  |  | declined | declined | declined |
+| `ltz_ns` |  |  |  |  |  |  |  |  | declined | declined | declined |  |  | declined | declined | declined |
 
 
 * `bool` to `dec` (select), 2 of 5 forms; declined: BOOLEAN to DECIMAL precision 19 to 38
@@ -432,22 +438,24 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 <details markdown="1">
 <summary>TRY</summary>
 
-| from \ to | `bool` | `byte` | `short` | `int` | `bigint` | `float` | `double` | `dec` | `date` | `ntz` | `time` | `ym` | `dt` | `ltz` |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `bool` | = | fused | fused | fused | fused | fused | fused | 2 of 5 |  |  |  |  |  |  |
-| `byte` | fused | = | fused | fused | fused | fused | fused | fused |  |  |  | fused | fused | declined |
-| `short` | fused | fused | = | fused | fused | fused | fused | fused |  |  |  | fused | fused | declined |
-| `int` | fused | fused | fused | = | fused | fused | fused | fused |  |  |  | fused | fused | declined |
-| `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused | declined |
-| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  | declined |
-| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  | declined |
-| `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | declined |
-| `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  | declined |
-| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | declined |
-| `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  | declined |
-| `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |  |
-| `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |
-| `ltz` |  | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined |  |  | = |
+| from \ to | `bool` | `byte` | `short` | `int` | `bigint` | `float` | `double` | `dec` | `date` | `ntz` | `time` | `ym` | `dt` | `ltz` | `ntz_ns` | `ltz_ns` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `bool` | = | fused | fused | fused | fused | fused | fused | 2 of 5 |  |  |  |  |  |  |  |  |
+| `byte` | fused | = | fused | fused | fused | fused | fused | fused |  |  |  | fused | fused | declined |  |  |
+| `short` | fused | fused | = | fused | fused | fused | fused | fused |  |  |  | fused | fused | declined |  |  |
+| `int` | fused | fused | fused | = | fused | fused | fused | fused |  |  |  | fused | fused | declined |  |  |
+| `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused | declined |  |  |
+| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  | declined |  |  |
+| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  | declined |  |  |
+| `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | declined |  |  |
+| `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  | declined | declined | declined |
+| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | declined | declined | declined |
+| `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  | declined | declined | declined |
+| `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |  |  |  |
+| `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |  |  |
+| `ltz` |  | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined |  |  | = | declined | declined |
+| `ntz_ns` |  |  |  |  |  |  |  |  | declined | declined | declined |  |  | declined | declined | declined |
+| `ltz_ns` |  |  |  |  |  |  |  |  | declined | declined | declined |  |  | declined | declined | declined |
 
 
 * `bool` to `dec` (select), 2 of 5 forms; declined: BOOLEAN to DECIMAL precision 19 to 38

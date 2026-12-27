@@ -47,6 +47,8 @@ import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DecimalType;
+import org.apache.spark.sql.types.TimestampLTZNanosType;
+import org.apache.spark.sql.types.TimestampNTZNanosType;
 import org.apache.spark.sql.util.ArrowUtils;
 
 /**
@@ -207,6 +209,17 @@ public final class VarkaTypesSuite {
     assertTrue(VarkaTypes.declineReason(DataTypes.FloatType).isEmpty());
     assertTrue(VarkaTypes.declineReason(DataTypes.TimestampNTZType).isEmpty());
     assertTrue(VarkaTypes.declineReason(DataTypes.StringType).isEmpty());
+    // A nanosecond timestamp declines by name at every precision, and each precision of a
+    // kind has the kind's one id; precision 6 is the microsecond type, with its own id.
+    for (int p = 7; p <= 9; p++) {
+      assertEquals("a timestamp_ntz(" + p + ") column: its value is two words, the "
+          + "microseconds and the nanoseconds within one, which no kernel reads before row "
+          + "699", VarkaTypes.declineReason(new TimestampNTZNanosType(p)).orElseThrow());
+      assertEquals(VarkaTypeId.TIMESTAMP_LTZ_NANOS,
+          VarkaTypes.of(new TimestampLTZNanosType(p)).orElseThrow());
+    }
+    assertEquals(VarkaTypeId.TIMESTAMP_NTZ,
+        VarkaTypes.of(DataTypes.TimestampNTZType).orElseThrow());
   }
 
   @Test

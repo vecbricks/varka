@@ -3288,3 +3288,23 @@ rests on Spark's implicit cast to `DATE`, and `unix_date` has none.
 ## 14. Outcome
 
 To be written when the row closes. Each part adds a dated paragraph here (5.0).
+
+**Part A, 27 December 2026,** built on `varka-661a-types`, on top of row 803's two parts. The two
+types are in the registry, declined, and in the cast matrix: 20 pairs and 102 probe lines, all
+`declined`. The summary reads `0 / 5` for each new type (prediction 1); `k` is 0; the pairs go
+from 1005 to 1015 with 691 fused both times, over 197 entries; the cast pairs go from 196 and
+129 legal over 14 types to 256 and 149 over 16 (prediction 2). No JVM ran a suite. javac passes
+over the codegen sources, the catalyst Varka tests and `VarkaLaneArrow.java`. Where the base
+differed from this plan:
+
+- Row 803 is on the base: the two compiler switches the plan names are unchanged, and
+  `dev/varka_new_lane.py --check` passes.
+- The fuzz descriptor's helper `declined(id)` was gone (premise 13) and is back.
+- `cast_rows` names row 699 where `VARKA-660.md` 6.1, edit 16, still prints 662 (section 11).
+- The comment above `TYPES` in `VarkaCastMatrixSuite` had been rewrapped; its sentence is
+  extended in place.
+- 40 lines of `casts_suites.tsv` were renamed, not 36.
+- The census script has no `--docs`; a plain run writes the docs table.
+- `sql/varka/types.tsv`, `sql/varka/fuzz/types.tsv`, the 102 lines of `casts_fused.tsv` and the
+  renamed lines of `casts_suites.tsv` were written by a script that mirrors their suites'
+  writers. `dev/varka_regen_generated.sh --all` is owed to show that the suites print the same.

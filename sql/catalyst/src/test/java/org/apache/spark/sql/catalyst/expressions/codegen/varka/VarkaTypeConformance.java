@@ -452,6 +452,18 @@ public abstract class VarkaTypeConformance {
   }
 
   @Test
+  @DisplayName("the cast to TIMESTAMP_NTZ(9), in LEGACY, ANSI and TRY")
+  void castToTimestampNtzNanos() {
+    castTo("ntz_ns");
+  }
+
+  @Test
+  @DisplayName("the cast to TIMESTAMP_LTZ(9), in LEGACY, ANSI and TRY")
+  void castToTimestampLtzNanos() {
+    castTo("ltz_ns");
+  }
+
+  @Test
   @DisplayName("the cast to SMALLINT, in LEGACY, ANSI and TRY")
   void castToSmallint() {
     castTo("short");
@@ -471,8 +483,8 @@ public abstract class VarkaTypeConformance {
 
   /** The census types the cast tests above are named for, one test each. */
   private static final List<String> CAST_TESTS = List.of(
-      "bigint", "bool", "byte", "date", "dec", "double", "dt", "float", "int", "ltz", "ntz",
-      "short", "time", "ym");
+      "bigint", "bool", "byte", "date", "dec", "double", "dt", "float", "int", "ltz", "ltz_ns",
+      "ntz", "ntz_ns", "short", "time", "ym");
 
   /**
    * The forms of the type's casts to the census type {@code to}, in every mode Spark's analyzer

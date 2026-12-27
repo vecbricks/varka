@@ -133,6 +133,8 @@ final class VarkaLaneArrow {
           (name, type, allocator) -> new BitVector(name, allocator));
       // Owed to row 656 (VarkaTypes): no lane reads it yet.
       case TIMESTAMP -> null;
+      // Two Arrow vectors a value in the cache, which no lane reads before row 699.
+      case TIMESTAMP_NTZ_NANOS, TIMESTAMP_LTZ_NANOS -> null;
     };
   }
 
