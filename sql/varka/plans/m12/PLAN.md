@@ -43,7 +43,8 @@ a projection falls back on every batch with a copy (`VarkaColumnarRule.scala:446
 - **G3. Beat Spark everywhere.** *Done when* every entry of `DataSourceReadBenchmark` and
   `FilterPushdownBenchmark` that reads flat columns, and every query of row A, is faster than with
   Spark's reader on the EPYC 7763, by more than the noise of two runs. Flat columns that still go
-  over the bridge (2.2) count as losses. Nested columns stay Spark's and may not get slower.
+  over the bridge (2.2) count as losses. Nested columns stay Spark's and may not get slower. Spark's
+  own late reading (2.4), off by default, is switched on where a query can use it.
 - **G4. Compared in public.** *Done when* the same files and queries are timed on one machine
   against Trino, DuckDB, DataFusion and Polars, losses included. No result against them is promised.
 - **G5. A writer whose files every reader takes.** *Done when* Spark, parquet-java, Arrow, DuckDB
@@ -135,6 +136,12 @@ Two conditions on the Varka side: `arrowFriendly` must accept constant and reuse
   per width: one JVM ran the widths 1 to 20 through it in turn, and 13 bits took 0.189 ns a row,
   against 0.188 in a JVM that saw that width alone (`levels-mix.txt`, a laptop; row C repeats it).
 
+- **The cost around the kernels** is measured before the first decoder is wired in (`m10/SCOPE.md`
+  item 14). Over the Arrow cache about 95% of a columnar query's time went to work around the
+  kernel: a decode and a copy per batch, new output vectors per batch, and batches of 10,000 rows.
+  So row C first times an empty kernel over the reader at 4,096, 16,384 and 65,536 rows a batch,
+  keeps and reuses its vectors, and takes the batch size from that.
+
 ### 2.4 Doing less: selection
 
 Four levels, each cheaper than the next one down: files, row groups, pages, values.
@@ -149,6 +156,27 @@ Four levels, each cheaper than the next one down: files, row groups, pages, valu
    published ones (a mean run of 32 rows in arrow-rs, 5% in Trino, 20% in StarRocks) are of other
    engines.
 4. **Spark's filter stays above the scan** until the scan's filter is shown to be exact.
+
+**What Spark does today** (the owner asked, 27 December 2026). It pushes comparisons, `IN`, null
+tests and three text tests of a bare column against constants (`DataSourceStrategy.scala`,
+`translateLeafNodeFilter`), and Parquet skips row groups and pages by them. It also has level 3,
+late reading, but for one kind of filter only, the Bloom filter that it makes for a join, in the v1
+source and off by default (`spark.sql.parquet.storageFilterPushdown.enabled`,
+`ParquetStorageFilter.scala:221-226`). Row E takes any filter that Varka compiles.
+
+**The order inside row E**, by what each part can gain and how many queries it reaches:
+
+1. *Any filter first*, levels 2 and 3 above.
+2. *A join's Bloom filter in the scan* (items 25 and 27). Most TPC-DS queries join, and the filter
+   is a plain condition over the scan, so no join of ours is needed. The kernel must give Spark's
+   bits: `xxhash64` of the key, then the probes of `BloomFilterImpl`; `VarkaHashLowering` has the
+   hashes. In Spark's own benchmark the scan of eight `BIGINT` columns was up to 2.2 times as fast
+   where the matches sit together, and no faster or a little slower where they are scattered
+   (`StorageFilterPushdownBenchmark-jdk25-results.txt`). So it stops by itself in a file where it
+   drops too little.
+3. *The range solver*, below. It gains most where a whole block goes, but in a rough search only 11
+   of the 125 TPC-DS and TPC-H query files filter on an expression, and few of those could skip a
+   block. Calendar filters over a timestamp are its case.
 
 Two rules come from Spark. A filter that can raise an error is not moved before another one and not
 run on a dictionary entry without a check that a row uses it. And a bad type raises only when a row
@@ -174,6 +202,9 @@ not a fast loop, so it is no kernel.
 - **Both** is the pass that `m10/SCOPE.md` item 21 found in DataFusion (`cp_solver.rs`): what is
   known of the whole narrows its parts, and an empty range proves that no row passes. A range for
   `price` in one block then picks pages of `price` alone.
+- **Without an inverse.** For a function proved to rise with its input, as `year` does, the ends of
+  the range are found by halving the column's domain (item 20). A cast is passed only where it is
+  proved to keep order (item 172); Spark lost rows where it did not (SPARK-63330).
 - **On "maybe"** the widest range is halved a few times, as in item 166's prototype, where a
   decision took 15 to 233 ns a file on a laptop.
 - **Which solver runs where.** Ours, small and in Java, runs in the query. Z3 and cvc5 run before a
@@ -204,6 +235,8 @@ distinct values than 1% of their rows.
 - **A predicate runs once per distinct value** and becomes a set of codes: a compare for one code or
   a range, a lookup otherwise. Velox, DuckDB and StarRocks do it. Braams measured 4 to 8 times for
   point queries on strings and 1 to 2 times on integers.
+- **The answers are kept while the dictionary stays the same** (items 18 and 19), so the next batch
+  of a chunk costs no evaluation.
 - **A repeated value is one test for the whole run.** In the spike this takes a run of about 20 rows
   from 0.70 to 0.27 ns a row on the EPYC 7763, before any fusing.
 - **A group key stays a code** until the end of a row group; milestone 10's grouping then indexes an
@@ -314,6 +347,8 @@ of 2.5 stays, unless the same rule is met there. The packed form of 2.5 is what 
 - **What it must write is what Spark writes**: the keys for version, schema, calendar and time zone,
   field ids, the timestamp type, the codec and every option under `parquet.*`. An option that it
   does not know sends the write to Spark's writer.
+- **Its name in the file** (`created_by`) has a form that parquet-java can parse, or other readers
+  ignore the statistics of text columns (item 89, point 4, whose list the row goes through).
 - **Encoding is chosen after looking at the row group**, as DuckDB does, and not given up in the
   middle of a chunk as parquet-java does. Our own reader then never meets a mixed chunk.
 - **Indexes always**: the column and offset index, so that any reader can skip pages.
@@ -331,6 +366,12 @@ mends that first. The larger question is the base. Our tree is Spark's developme
 25; the next release branch, 4.4, targets Java 17 and lacks 871 of master's commits. The owner
 decides this later (section 7).
 
+Row L starts with an inventory of a third way, a plugin for a stock Spark (item 53): which of the
+places Varka touches in the fork a jar could reach, and what the rest would cost. It comes first
+because it may change that decision. The archive carries a table for users, generated from the
+coverage data: what runs in Varka, for which types and encodings, and why the rest falls back (item
+54).
+
 ## 3. Tasks
 
 Sizes are the house's small, medium and large; a large row is several pull requests under 1000
@@ -338,21 +379,21 @@ counted lines.
 
 | row | what | size | after |
 | :--- | :--- | :--- | :--- |
-| A | **The baseline.** Files of the six queries and of a wide table, Snappy, LZ4 and Zstd, sorted and not. Spark's time split into I/O, decompression, levels, values, copies and the query. The other engines on the same files | medium | |
+| A | **The baseline.** Files of the six queries and of a wide table, Snappy, LZ4 and Zstd, sorted and not. Spark's time split into I/O, decompression, levels, values, copies and the query. Spark with its late reading off and on. The other engines on the same files | medium | |
 | B | **The place in Spark.** The configuration, `parrow`, the bridge, the reasons in `EXPLAIN`, the metrics, the same branch in v2, and a CI job that runs Spark's Parquet suites with the reader on, since only 11 of their files switch readers themselves. Every read goes over the bridge | large | |
-| C | **Fixed-width types.** Pages to Arrow: nulls, plain and dictionary values, the delta and split encodings, memory from Spark's manager | large | A, B |
+| C | **Fixed-width types.** First the cost around an empty kernel (2.3). Pages to Arrow: nulls, plain and dictionary values, the delta and split encodings, memory from Spark's manager | large | A, B |
 | D | **Strings**, `CHAR`, `VARCHAR` and `BINARY`; bytes that are not UTF-8 are kept | medium | C |
-| E | **Skipping.** The filter as a kernel in the scan, the bitmap, pages not decompressed, the one place for distrust. Then the range solver, both ways: columns' ranges from the filter at planning, blocks skipped by a whole expression (items 21 and 166) | large | C |
-| F | **Columns in their own form** (2.5): the vector classes, the forms a node accepts and their costs, decoding for everyone else; then predicates per distinct value, runs, group keys | large | D, E |
+| E | **Skipping**, in the order of 2.4: any filter first, with the bitmap, pages not decompressed and the one place for distrust; a join's Bloom filter; the range solver, both ways (items 21 and 166) | large, three parts | C |
+| F | **Columns in their own form** (2.5): the vector classes, the forms a node accepts and their costs, decoding for everyone else; then predicates per distinct value, their answers kept while the dictionary stays, runs, group keys | large | D, E |
 | G | **Old files off the bridge**: `INT96`, the old calendar, widened types, timestamps in milliseconds | medium | C |
 | H | **Stored pages in place, and cache-sized blocks** | small | C |
 | I | **Trial: our own Snappy.** First the count of pieces that cover whole values, then the reuse of answers if it pays, then the decoder. Pass mark of 2.7 | medium | A |
-| J | **Trial: one generated loop.** Gate of 2.6 | medium | F |
+| J | **Trial: one generated loop.** Gate of 2.6; the executor chooses by its own CPU (item 127) | medium | F |
 | K | **The reader learns**: filters ordered by time saved for each row dropped, value ranges found on the way given to the compiler | medium | E |
-| L | **The distribution**: the engine as a runtime dependency, archive, image, a check that Varka runs, licences | medium | |
+| L | **The distribution**: the inventory of a plugin; the engine as a runtime dependency, archive, image, a check that Varka runs, the support table, licences | medium | |
 | M | **The writer**, without partitions: encodings, statistics, indexes, footer, reading back | large | C, D |
 | N | **Partitioned writes** and `maxRecordsPerFile` | medium | M |
-| O | **Fuzzing and other readers**: random files, layouts and filters against Spark's reader each night; our files read by four engines; the tests that Comet and Gluten exclude, as named cases | medium | B, grows with each row |
+| O | **Fuzzing and other readers**: random files, layouts and filters against Spark's reader each night; our files read by four engines; the tests that Comet and Gluten exclude, as named cases. Shadow checking: on a user's own data a small share of batches is read by Spark's reader too and compared (item 163). A nightly gate that no shape is slower than with Spark's reader (item 120, as milestone 9's row 680) | large | B, grows with each row |
 | P | **The comparison and the post** | medium | all that is built |
 
 | goal | rows |
@@ -369,22 +410,22 @@ counted lines.
 
 1. **A and B**, side by side. A's numbers show where Spark is hardest to beat. **L** needs neither
    and may come first.
-2. **C**, then **D**, **E** and **G**. The owner decides
-   whether the reader is on by default once E and G are measured.
+2. **C**, then **D**, **G** and the first part of **E**. The owner decides whether the reader is on
+   by default once these are measured. Then E's Bloom filter, and its range solver last.
 3. **F** and **H**. This is the reader that the goals need.
 4. **M**, then **N**. **I**, **J** and **K** beside them.
 5. **P.**
 
-**This is a lot for one milestone. Cut in this order: J, I, K.** Each is an addition to something
-that works without it. If N has to go too, G5 loses the partitioned entry of the write
-benchmark, which the owner decides. A to H, L, M, O and P are the milestone.
+**This is a lot for one milestone. Cut in this order: J, I, K, then the range solver of E.** Each is
+an addition to something that works without it. If N has to go too, G5 loses the partitioned entry
+of the write benchmark, which the owner decides. A to H, L, M, O and P are the milestone.
 
 **From other milestones:** the `TIMESTAMP` lane (row 656 of milestone 9) for time-zone timestamps,
 and grouping and strings as keys (milestone 10) for F's group keys and the six queries. Nothing here
-waits for milestone 11. The range solver (items 21 and 166 of `m10/SCOPE.md`) is row E's second
-half, if no earlier milestone takes it. If milestone 11's part 6 is built, the forms of 2.5 become
-members of its classes and its costs replace the fixed rule; if its gate stops it earlier, the fixed
-rule stays.
+waits for milestone 11. The range solver (items 21 and 166 of `m10/SCOPE.md`) is row E's third part,
+if no earlier milestone takes it. If milestone 11's part 6 is built, the forms of 2.5 become members
+of its classes and its costs replace the fixed rule; if its gate stops it earlier, the fixed rule
+stays.
 
 ## 5. Risks
 
