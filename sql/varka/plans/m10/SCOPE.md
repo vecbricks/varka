@@ -7262,7 +7262,7 @@ on a share of the shapes that the plan fixes beforehand.
 `VARKA-291.md` 9.8: the range analysis, the shape key, the emitter and the e-graph read one table,
 whose schema is Varka's.
 
-**How jegg's algorithms come to it:** by a port into Varka, and later out again as a library, perhaps
+**How jegg's algorithms come to it:** by a port into Varka, later out again as a library, perhaps
 as version 2 of jegg (the owner's decision of the same day, over a redesign of jegg first, its issue
 #92). Union-find, the hash of nodes, congruence repair, the matcher, the schedule and extraction are
 written over Varka's table. jegg is small, 31 files and about 3,300 lines of code on 27 December
