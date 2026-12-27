@@ -394,16 +394,19 @@ skipped.
   after that point is read as an ordinary one. Without a statistic that can be trusted, the loop
   tests each batch: one compare and no change. Only batches with older values are rebased, from the
   tables of `RebaseDateTime`, by a kernel or by Spark's functions.
-- **Order is lost.** The day that only the old calendar has, 29 February of 1000 for one, becomes 1
-  March, and so do its hours. Two stored days then give one date, and a later stored timestamp can
-  give an earlier value. Computed from Spark's tables, 12 stored days do not come back from the
-  round trip. So neither moving a filter's constant into the old calendar nor rebasing a block's
-  least and greatest value is safe. **The rule: in a file that needs rebasing, a block is skipped by
-  its statistics only if its least value is at or after the switch.** Any other block is "maybe".
-  `ParquetFilters` moves the constant (`dateToDays`, `timestampToMicros`), and so Spark loses such
-  rows: in a test on Spark 4.3.0 a file marked as Spark 2.4's, holding 29 February 1000, gave its
-  row to `= DATE'1000-03-01'`, `>=` and `IN` only with pushdown off. Row E's tests keep that case,
-  and the right answer is the one without pushdown.
+- **What may be skipped.** The filter's constant stays in today's calendar, and the block's bounds
+  are moved instead. *Dates* never go backwards when they are rebased, though two stored days can
+  become one: 29 February of the year 1000, a day that only the old calendar has, becomes 1 March.
+  So the rebased least and greatest values bound the block, and it is skipped by them. *Timestamps*
+  do go backwards: the hours of that 29 February land among those of 1 March. So a block of
+  timestamps is skipped by its statistics only if its least stored value is at or after the switch,
+  and is "maybe" otherwise. `INT96` has no usable statistics.
+- **Spark loses rows here**, since it moves the constant (`ParquetFilters`, `dateToDays` and
+  `timestampToMicros`). Two cases failed in a test on Spark 4.3.0, for dates and for timestamps: a
+  stored 29 February 1000 with `=`, `>=` or `IN` on 1 March, and a stored 15 October 1582 with `>`
+  or `<>` on one of the ten days before it that the old calendar lacks
+  (`sql/varka/spikes/parquet-scan/results/rebase-pushdown.txt`). Row E's tests keep both, and the
+  right answer is the one without pushdown.
 - **Every other step sees rebased values.** A dictionary is rebased once, before a predicate runs on
   it. Two of its codes can then stand for one value, so a filter takes a set of codes and a group
   key merges them. A join's Bloom filter hashes the rebased value. The packed form of 2.5 stays
@@ -501,9 +504,9 @@ stays.
 - **Files from other writers**: parquet-java of several versions, Arrow, DuckDB, Trino, Polars, and
   the damaged and odd files in Spark's tree.
 - **The old calendar** (2.10): `LEGACY`, `CORRECTED` and `EXCEPTION`, for dates, for timestamps and
-  for `INT96`, in several time zones; values on both sides of each switch, with and without a
-  dictionary; each filter with skipping on and off, which must agree; Spark's files from 2.4 and its
-  `ParquetRebaseDatetimeSuite`.
+  for `INT96`, in several time zones; values on both sides of each switch, constants in the ten
+  missing days of October 1582, with and without a dictionary; each filter with skipping on and off,
+  which must agree; Spark's files from 2.4 and its `ParquetRebaseDatetimeSuite`.
 - **Selections**: none, one row, all, runs across page borders, columns whose pages do not align.
 - **Every width of vector**, and the scalar path, on every decoder.
 - **Proofs** for the unpacking kernel: each code it returns equals the bits of the format, for every
