@@ -35,7 +35,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
   PairMul, ScaleDown, WideMul, WidenDecimal}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
   BoundedDivide, ConstDivide, FloatRemainder}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalStore
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.{
+  DecimalStore, ZoneForm, ZoneStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
   CanonicalBits, HashStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
@@ -49,6 +50,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.{
   CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal
 
 /**
  * Output grouping and the method budgets: `fitsBudgets` against the analysis caps, which shapes a
@@ -505,6 +507,11 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new ReinterpretLane(new IntNeg(Overflow.WRAP, lc), LaneType.DOUBLE), 1, 0,
         VarkaMatrix.base),
       (new CrossLane(new Compare(CompareOp.LT, c, c1), LaneType.LONG), 2, 0, VarkaMatrix.base),
+      // A local time under each count of steps, and under the other form of a step (VARKA-682).
+      (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base),
+      (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.ONE)),
+      (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_8)),
+      (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneStep(ZoneStep.MASKED_ADD)),
       (new DecimalColumn(0, LaneType.LONG, 9), 1, 0, VarkaMatrix.base),
       // The int arm, in a kernel driven at the int lane (VARKA-347 2.3).
       (new DecimalColumn(0, LaneType.INT, 9), 1, 0, VarkaMatrix.base),
@@ -546,12 +553,13 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       case _ => false
     }
     // What a node is expected to emit of a shape's lane calls.
-    def emits(n: VarkaVectorIR): Int = n match {
+    def emits(n: VarkaVectorIR, options: VarkaEmitOptions): Int = n match {
       case _: ColumnRef | _: LiteralSlot | _: BoolColumn | _: CondConst => 0
       case _ if isConnective(n) => 0
       // Its writes are a mask's toLong and two bitmap stores, none of them a lane call.
       case _: BoolOutput => 0
       case _ if elidesMonthStep(n) => VarkaEmitBudget.weightOf(n) - monthStep
+      case _: ToLocal => VarkaEmitBudget.weightOf(n, options, options.narrowConversionForm())
       case _ => VarkaEmitBudget.weightOf(n)
     }
     def nodes(n: VarkaVectorIR): Set[VarkaVectorIR] =
@@ -594,7 +602,8 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       val pairedColumns = all.toSeq.collect { case w: DecimalWord => w }
         .groupBy(_.pair()).count(_._2.size == 2)
       val expected =
-        all.toSeq.map(emits).sum - pairedColumns * VarkaEmitBudget.DECIMAL_PAIR_LOAD_WEIGHT
+        all.toSeq.map(emits(_, options)).sum -
+          pairedColumns * VarkaEmitBudget.DECIMAL_PAIR_LOAD_WEIGHT
       val emitted = laneCalls(emitMulti(Seq(root), inputs, lits, options)._2) - overhead
       assert(emitted === expected,
         s"${VarkaVectorIR.canonical(root)} emits $emitted lane calls past its loads and store, " +

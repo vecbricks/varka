@@ -1785,6 +1785,55 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     ).foreach { case (e, reason) => assert(declineReason(e, cols) === reason, e.sql) }
   }
 
+  test("the try_ forms of interval arithmetic null their own error's lane and decline where " +
+      "the check is wider than Spark's error (VARKA-665)") {
+    val dt = AttributeReference("dt", DayTimeIntervalType())()
+    val dt2 = AttributeReference("dt2", DayTimeIntervalType())()
+    val cols = withIntervals ++ Seq(dt, dt2)
+    def dec(v: String): Literal = Literal(BigDecimal(v))
+    def roots(e: Expression): Seq[VarkaVectorIR] =
+      VarkaExpressionCompiler.compile(Seq(out(e)), cols).get.outputs.asScala.toSeq
+
+    for ((e, op) <- Seq(Add(ymm, ym, EvalMode.TRY) -> IntOp.ADD,
+        Subtract(ymm, ym, EvalMode.TRY) -> IntOp.SUB,
+        Add(dt, dt2, EvalMode.TRY) -> IntOp.ADD,
+        Subtract(dt, dt2, EvalMode.TRY) -> IntOp.SUB)) {
+      roots(e) match {
+        case Seq(a: IntArith) =>
+          assert(a.op() === op && a.mode() === Overflow.NULL, e.sql)
+        case other => fail(s"unexpected shape for ${e.sql}: $other")
+      }
+    }
+    // The guard of an integral factor, and of a decimal one with no division, is exact, so it
+    // nulls its lane.
+    for (num <- Seq[Literal](Literal(3), dec("3.0"))) {
+      roots(MultiplyDTInterval(dt, num, nullOnError = true)) match {
+        case Seq(m: IntArith) =>
+          m.left() match {
+            case g: GuardedRange => assert(g.mode() === Overflow.NULL, num)
+            case other => fail(s"unexpected operand for * $num: $other")
+          }
+        case other => fail(s"unexpected shape for * $num: $other")
+      }
+    }
+    // A form that cannot raise keeps the plain form's kernel.
+    for (e <- Seq(DivideDTInterval(dt, Literal(24), nullOnError = true),
+        DivideYMInterval(ymm, Literal(12), nullOnError = true),
+        MultiplyDTInterval(dt, dec("-0.5"), nullOnError = true))) {
+      assert(fuses(e, cols), e.sql)
+    }
+    def wider(n: Long, d: Long): String = s"day-time interval scaled by $n/$d in try_ form: " +
+      "its range guard is wider than Spark's error, and would null rows Spark answers"
+    Seq(
+      MultiplyDTInterval(dt, dec("1.5"), nullOnError = true) -> wider(3, 2),
+      DivideDTInterval(dt, dec("1.5"), nullOnError = true) -> wider(2, 3),
+      DivideDTInterval(dt, Literal(0L), nullOnError = true) ->
+        "day-time interval divided by a literal zero is NULL on every row",
+      DivideYMInterval(ymm, Literal(0), nullOnError = true) ->
+        "interval divided by a literal zero is NULL on every row"
+    ).foreach { case (e, reason) => assert(declineReason(e, cols) === reason, e.sql) }
+  }
+
   test("`extract(YEAR FROM ym)` fuses over a stored column, which no magic could serve") {
     // The point of the row: the operand is a stored month count with no bound at all, so the
     // calendar's range-narrowed magic is exact over about one forty-thousandth of it and cannot
@@ -3452,7 +3501,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(scaled.dataType !== dayInterval, scaled)
       val plus = resolved(Add(d, scaled))
       assert(plus.isInstanceOf[TimestampAddInterval], plus)
-      assert(intervalDeclineReason(plus) === "unsupported expression")
+      assert(intervalDeclineReason(plus) ===
+        "a TIMESTAMP plus a day-time interval is row 671's: not fused yet")
     }
   }
 
@@ -3620,11 +3670,10 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   }
 
   test("a zoned timestamp column declines with its type's reason, and an NTZ one fuses") {
-    // The zoned type is out by decision (VarkaTypes, VARKA-494), and its reason names the type,
-    // so EXPLAIN tells a decision from a gap. NTZ is read on the long lane (VARKA-338): its
+    // The zoned type is owed to row 656 (VarkaTypes), and its reason names the type and the row,
+    // so EXPLAIN tells a plan from a gap. NTZ is read on the long lane (VARKA-338): its
     // comparison and its greatest each fuse into a kernel driven at the long lane.
-    val reason =
-      "a timestamp column: its arithmetic is in the session time zone, which is not lane arithmetic"
+    val reason = "a timestamp column: the TIMESTAMP lane is row 656's"
     val predicate = VarkaExpressionCompiler.compilePredicate(
       And(GreaterThan(d, d2), GreaterThan(ts, ts)), withLong, VarkaEmitOptions.DEFAULTS,
         VarkaAdmission.NO_HOST_REFUSAL).get
@@ -3644,6 +3693,13 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       Seq(out(Greatest(Seq(ntz, ntz)))), withLong).get
     assert(ntzProjection.specs.asScala.toSeq === Seq(new FusedOutput(0)))
     assert(ntzProjection.fused.lane(VarkaEmitOptions.DEFAULTS) === LaneType.LONG)
+  }
+
+  test("the identity cast of a TIMESTAMP is its child") {
+    // Built by hand, since the resolver and the optimizer strip it. The reason is the column's,
+    // so the arm compiled the cast as its child; with no arm it would name the cast.
+    assert(declineReason(Greatest(Seq(Cast(ts, TimestampType), ts)), withLong) ===
+      "a timestamp column: the TIMESTAMP lane is row 656's")
   }
 
   test("a month shift of a TIMESTAMP_NTZ's date fuses beside its fields, over the guarded date") {

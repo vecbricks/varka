@@ -367,6 +367,8 @@ their logs.
   `[no JVM]` (uses `gh` unless `--offline`) `dev/varka_plan_lint.py --offline`
   `--dated` checks a row filed after the plan says why it is in the milestone (`1.2 item <n>` or
   `the owner's word of <date>`), failing only what the change adds. `dev/varka_plan_lint.py --dated`
+  It also dates the accepted failures of `dev/varka_ops/accepted.tsv` and `merge-exceptions.tsv`,
+  where a passed date fails every branch, and warns of a post with no draft at the midpoint.
 - `dev/varka_plan_rows.py`: a milestone's task table kept one file a row (`m<n>/rows/<n>.md`), so
   pull requests that edit neighbouring rows do not conflict; prints the table, one row, checks the
   files, makes the move (`split`) and carries an open branch's row edits across it (`cross`).
@@ -453,8 +455,9 @@ parts it is made of.
 - `dev/varka_merge_check.py`: whether a pull request has the green option matrix its diff needs
   on its head, or an exception its description names. It exits 0 to pass, 1 to refuse, 3 to wait
   and 2 on an error, and changes nothing but with `--post`, which writes the check run `Matrix
-  verdict` (the workflow `varka-matrix-check.yml` does; dispatch that after a matrix on the fork
-  or an edited description). `--post --dry-run` prints it instead. `[no JVM]` (needs gh)
+  verdict` (the watcher, `update_build_status.yml`, runs it with `--watch`; dispatch
+  `varka-matrix-check.yml` after a matrix on the fork or an edited description). `--post
+  --dry-run` prints it instead. `[no JVM]` (needs gh)
   `dev/varka_merge_check.py 2352`
 - `dev/varka_msg_check.py`: the rules for commit messages and for a pull request's title, body
   and size. `[no JVM]` (`pr --number` and `pr --this-branch` need gh)

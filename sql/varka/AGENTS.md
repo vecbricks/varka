@@ -99,7 +99,8 @@ The cases it refuses are in `plans/README.md`, "A task's plan file".
 5. Before changing the test or the code: read `.agents/option-matrix.md`, which says when a test
    starts from `VarkaMatrix.base`, takes `PinsDefaults` or `C2Code`, or gets a reasoned line in
    `sql/varka/matrix/skips.tsv`. A skip is only for an answer a configuration breaks by design;
-   a wrong answer is a bug to fix.
+   a wrong answer is a bug to fix. A new skip also needs its group's line in
+   `dev/varka_ops/accepted.tsv`, or one more in that line's count.
 6. Done is the unit green locally under that configuration and the matrix rerun green on the
    branch.
 

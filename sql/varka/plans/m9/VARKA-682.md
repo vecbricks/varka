@@ -1,8 +1,9 @@
 # VARKA-682: `ToLocal` and its batch arguments
 
 *Planned on 26 November 2026. This plan stands alone: a builder needs this file and the
-repository's `AGENTS.md` files, nothing else. Not started: milestone 9 waits for the owner's
-word (`m9/PLAN.md` decision 18). The code facts below were checked on master `176db41f369`.*
+repository's `AGENTS.md` files, nothing else. The code facts below were checked on master
+`176db41f369`; those of part a were read again on 26 December 2026 over row 807's part b, which
+moved the IR's records into one file a family.*
 
 ## 1. What this row is
 
@@ -81,12 +82,13 @@ section 3.
 |---|---|---|
 | `VarkaVectorIR` | reads | the sealed IR interface; each node is a record with a cached `hash` |
 | `VarkaVectorIR.Zoned` | adds | `sealed interface Zoned extends VarkaVectorIR`, with `int zone()` and `VarkaVectorIR operand()` |
-| `VarkaVectorIR.ToLocal` | adds | `record ToLocal(VarkaVectorIR instant, int zone, int hash)`: instant to local time |
+| `VarkaZoneNodes.ToLocal` | adds | `record ToLocal(VarkaVectorIR instant, int zone, int hash)`: instant to local time |
 | `VarkaBatchArgs` | adds | the layout of the batch arguments: `Program`, `layout`, `count` |
 | `VarkaBatchArgs.Program` | adds | `record Program(Zoned node, int first, int count)` |
 | `VarkaZoneLowering` | adds | the emitter's lowering of zone nodes |
 | `VarkaEmitOptions.ZoneForm` | adds | `ONE`, `STEPS_2`, `STEPS_8`; rows 685 and 686 add `LADDER` and `TABLE` |
 | `zoneForm` | adds | the emit option; default `STEPS_2` |
+| `VarkaEmitOptions.ZoneStep`, `zoneStep` | adds | how a step is written: `BLEND` or `MASKED_ADD`; default `BLEND` until part b's measurement |
 | `CompiledVarkaProjection.zones()` | adds | `List<String>`: the zone ids, by zone index |
 | `VarkaZoneData` | adds | one zone's changes: `id`, `fixed`, `changes`, `localChanges`, `toLocalArgs`, `toInstantArgs` |
 | `VarkaZoneData.Provider` | adds | `VarkaZoneData of(String zoneId)` |
@@ -195,7 +197,8 @@ run cannot use the row's JUnit suites (section 6).
 
 ### 4.1 The node
 
-In `VarkaVectorIR`:
+`Zoned` is nested in `VarkaVectorIR`, beside `Cond` and `Chrono`; `ToLocal` is the first record of
+a new family file, `V/VarkaZoneNodes.java` (`VARKA-807.md` 3, the rule for a new node):
 
     sealed interface Zoned extends VarkaVectorIR permits ToLocal {
       int zone();
@@ -208,8 +211,8 @@ In `VarkaVectorIR`:
   `ReinterpretLane` and `HashStep` do: the reflective test helpers call the canonical
   constructor with a made-up hash. A public constructor `ToLocal(instant, zone)` passes 0.
   `hashCode()` returns `hash`. `operand()` returns `instant`.
-- `props()`: ring `NEVER`, no int overflow check, validity `STRICT`, weight 1 in part a and 5
-  from part b on (the default form), cost kind `"ToLocal"`, `FILLS_NOTHING`,
+- `props()`: ring `NEVER`, no int overflow check, validity `STRICT`, weight 1 in part a and 6
+  from part b on (the default form and step), cost kind `"ToLocal"`, `FILLS_NOTHING`,
   `RESTRICTS_NOTHING`, `LongNarrowReader.NONE`.
 - Canonical text: `(toLocal:<zone> <child>)`. `VarkaCanonicalIr.node` parses it:
   `case "toLocal" -> new ToLocal(node(), Integer.parseInt(parts[1]))`.
@@ -276,12 +279,15 @@ a kernel of two lanes the long table is shorter than `numLiterals`, and the padd
 int-lane value with an int literal).
 
 In part a there is no option yet: `layout` and `count` take no form and every program has
-count 1. Part b adds the parameters shown above.
+count 1. Part b adds the parameters shown above, and `NEVER`, the padding's instant.
 
 ### 4.3 What the emitter reads
 
 - `Analysis` gains `List<VarkaBatchArgs.Program> batchArgs` and `Map<VarkaVectorIR, Program>
-  programOf`, set in `VarkaLoopEmitter.analyze`, the one place that builds an `Analysis`.
+  programOf`, empty until `VarkaLoopEmitter.emit` sets them from the outputs its caller passed.
+  `analyze` is not the place: `emit` gives it outputs that `VarkaDecimalLowering` has rewritten,
+  and the runner lays out the compile result's own outputs. A rewrite that visited two zone nodes
+  in another order would swap their programs, and nothing would fail.
 - `Slots` gains `Map<VarkaVectorIR, int[]> batchArgLocal` (one long local per argument) and
   `Map<VarkaVectorIR, int[]> zoneTmp` (one vector local, only when the form has steps). Both
   are planned in `Slots.plan`'s per-node loop, beside `canonTmp`.
@@ -296,9 +302,25 @@ New final class `V/VarkaZoneLowering.java`, modelled on `VarkaHashLowering`:
 
     static void emitToLocal(CodeBuilder cb, ToLocal n, boolean dense, Analysis analysis,
         Slots s, Set<VarkaVectorIR> computed)
-    static int laneCalls(VarkaEmitOptions.ZoneForm form)    // 1 + 2 * form.steps()
+    static void emitPrepared(CodeBuilder cb, Zoned node, int k, int[] locals,
+        VarkaEmitOptions options)
+    static int laneCalls(VarkaEmitOptions options)
 
-The bytecode, with `v` the operand's vector:
+With `v` the operand's vector, form `ONE` is `v.add(base)`. The steps have two forms, the values of
+`zoneStep` (section 4.5), and both compare `v`, never the local time.
+
+`BLEND`, `2 + 2 * steps` lane calls, follows the offset:
+
+1. `emitValue(n.instant()); astore tmp`.
+2. `aload species; lload base; broadcast`. The stack holds the offset.
+3. For each step `i`: `lload after_i; aload tmp; getstatic GE; lload at_i; compare(GE, long)`; then
+   `blend(long, mask)`.
+4. `aload tmp; add(Vector)`.
+
+`after_i` is `base + delta_1 + .. + delta_i`. `emitPrepared` makes it in the scalar set-up of the
+body, in the local that would hold `delta_i`, so the program's order holds and no local is added.
+
+`MASKED_ADD`, `1 + 2 * steps` lane calls, follows the local time:
 
 1. `emitValue(n.instant())` leaves `v` on the stack.
 2. With steps: `dup; astore tmp`.
@@ -322,7 +344,8 @@ Edge cases:
   neutral arguments and runs the kernel.
 - **The step's form is open again.** In `vechrono` a blend of the offset after the change beats the
   masked add (`VARKA-679.md` 4.0d, finding 1). This row emits both on the kernel's shape, times
-  them at 512 and 256 bits, and keeps the faster one.
+  them at 512 and 256 bits, and makes the faster one the default. Section 4.9 says what `vechrono`
+  does, and part b's sheet has the runs and the rule.
 - **Two lanes of 64 bits.** The same bytecode. The masked add falls to the Vector API's Java
   path there and is slow (section 2). Row 689's `zoneStepMask` answers it. Form `ONE` has no
   mask and is fast at every width.
@@ -349,8 +372,13 @@ a component `zoneForm` (last), default `ZoneForm.STEPS_2`. In `VarkaEmitOption.T
 The reason is `MACHINE`: the best form depends on the width (section 2). The option is read
 only by `Zoned` nodes, so the matrix gains no configuration until row 657 adds `Zoned` to
 `COMPILED_NODE_KINDS` (fact 15). `VarkaEmitBudget.weightOf(node, options, narrow)` returns
-`VarkaZoneLowering.laneCalls(options.zoneForm())` for a `ToLocal`. `emitted_bytes.json` does
+`VarkaZoneLowering.laneCalls(options)` for a `ToLocal`. `emitted_bytes.json` does
 not change: the pins of the forms live in the row's own suites.
+
+After it, `enum ZoneStep { BLEND, MASKED_ADD }` and the option `zoneStep`, also `MACHINE` and read
+only by `Zoned` nodes. It is an option of its own and not more values of `zoneForm`, since rows 685
+and 686 add forms that have no step. Row 689 may add its form with no mask as a third value here in
+place of a boolean `zoneStepMask`; that is its own to decide.
 
 ### 4.6 The zone list
 
@@ -429,12 +457,41 @@ jar): it reads `ZoneId.of(id).getRules()`. It compares in whole seconds
   file's long list to the kernel.
 - **Harness store:** no change (fact 17).
 
+### 4.9 What `vechrono` has, and what this row takes from it
+
+Read on 26 December 2026 at `vechrono`'s `e5be126`: `ToLocal`, `ZoneSteps`, `LocalSteps`,
+`ZoneData` and `ZoneOffsets`.
+
+| | `vechrono` | This row |
+|---|---|---|
+| Order of the arguments | `base`, then `at`, `delta` a step; padding is `at = Long.MAX_VALUE`, `delta = 0` | taken as it is |
+| A change's instant | belongs to the new offset (`GE`); a change at `least` is in the base | taken as it is |
+| No step | the local time is `x + base` | taken: part a's kernel is this one add |
+| Where the arguments live | fields of `ZoneSteps`, read once before the loop | entries of `longArgs`, read once a group body, as a literal is: one class serves every zone |
+| The steps | follow one value, the offset: blend in the offset after each change, add it to `x` once at the end | taken, as `zoneStep=BLEND`; the masked add of each difference to the local time stays beside it as `MASKED_ADD`, since the two were timed in a loop of `vechrono`'s and not in a kernel |
+| The offset after each change | summed when the arguments are set, and kept in `ZoneSteps` | summed in the kernel's scalar set-up, once a call of the body: the arguments keep one order for both forms, and the runner need not know which one a kernel has |
+| The instant compared | `x`, held through the steps | the same, in one vector local (`zoneTmp`) |
+| How many steps | 0, 2 or 8, each written out by hand | the same three counts; the emitter writes them from one loop |
+| Which count runs | chosen for each call by the changes the call spans | fixed when the kernel is compiled; a batch of more changes is declined (part e) |
+| The mask class | touched in a static initializer, so that C2 knows it | not needed: `VarkaVectorTemplateWarmup` already runs a compare, a blend and a masked add of longs |
+| Two lanes of 64 bits | a form with no mask, `((at - (x + 1)) >> 63) & delta`, since a mask form allocates there | row 689 |
+| Room at the ends of a long | 36 hours | 18 hours, the greatest offset (part e) |
+
+Part b read `ToLocal`, `ZoneSteps`, `LocalSteps` and `InstantVector` again at `a683ded`. The last
+one checks its rows' range and hands the arrays on: nothing of a step is in it, and a kernel's
+ranges are the runner's (part e). `LocalSteps` is for the way back, row 690.
+
+Row 678 has merged as `V/VarkaChronoZoneChanges.java`. It has `changes(least, greatest)`, capped at
+4096, and `toLocalArgs(least, greatest, steps, args, first)`, both in microseconds and by the rule of
+section 4.7. Part c's sheet is refreshed over it before part c starts: the interface may be that
+class's own face, and `java.time` stays the reference of the tests.
+
 ## 5. The parts
 
 Six pull requests. Rule R1 (fact 3) makes part a carry the record, the layout, the emitter's
 read and the one-offset lowering together. Each sheet follows
 `sql/varka/plans/m8/BUILD_SHEETS.md`: the exports, the lock, the linters, one local commit, no
-push. Each part's last step edits row 682's line in `sql/varka/plans/m9/PLAN.md`: part a makes
+push. Each part's last step edits row 682's line, `sql/varka/plans/m9/rows/682.md`: part a makes
 it open with `**Started**`, part f with `**Done**`. Every shell starts with:
 
     export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64
@@ -447,16 +504,18 @@ it open with `**Started**`, part f with `**Done**`. Every shell starts with:
 ### Part a: the node, the layout and the one-offset kernel
 
 Title: `[VARKA-682] Add the ToLocal node, its batch arguments and the one-offset kernel`.
-Branch: `varka-682a-node`. Estimate: 650 counted lines.
+Branch: `varka-682a-node`. Estimate: 750 counted lines. Built on `varka-682a-node`, over row
+807's part b.
 
 **B0, the premises.** Each prints the number shown, or stop.
 
     grep -c 'ToLocal\|Zoned\|VarkaBatchArgs' $V/VarkaVectorIR.java                          # 0
     ls $V/VarkaBatchArgs.java $V/VarkaZoneLowering.java 2>/dev/null | wc -l                   # 0
-    grep -c 'record ReinterpretLane(VarkaVectorIR child, LaneType target, int hash)' $V/VarkaVectorIR.java   # 1
+    ls $V/VarkaZoneNodes.java 2>/dev/null | wc -l                                           # 0
+    grep -c 'record ReinterpretLane(VarkaVectorIR child, LaneType target, int hash)' $V/VarkaConversionNodes.java   # 1
     grep -c 'emitLiterals(cb, analysis, s);' $V/VarkaBodyEmitter.java                       # 2
     grep -c 'static void emitGroupBody(CodeBuilder cb, boolean dense, BodyMode mode, int group,' $V/VarkaBodyEmitter.java   # 1
-    grep -c 'private static Analysis analyze(List<VarkaVectorIR> outputs, int numInputs, int numLiterals,' $V/VarkaLoopEmitter.java   # 1
+    grep -c 'private static Analysis analyze(List<VarkaVectorIR> outputs, int numInputs, int numLiterals,' $V/VarkaLoopEmitter.java   # 2
     grep -c 'final Map<VarkaVectorIR, int\[\]> canonTmp = new HashMap<>();' $V/Slots.java   # 1
     grep -c 'static LongNarrowRole longNarrowRole(VarkaVectorIR node)' $V/VarkaKernelPlan.java   # 1
     grep -c 'private static Rearmed rearm(VarkaVectorIR node, VarkaSlotTable literals)' $C/VarkaChronoCompiler.java   # 1
@@ -465,42 +524,52 @@ Branch: `varka-682a-node`. Estimate: 650 counted lines.
 
 **Steps.**
 
-1. `V/VarkaVectorIR.java`: add `Zoned` and `ToLocal` (section 4.1) after `ReinterpretLane`, add
-`Zoned` to the interface's `permits` list, and add the arms of `laneType`, `narrowValuesIn`,
-`needsNarrowSpecies`, `canonicalWith`, `canonicalShallow`, `childrenOf` and `withChildren`.
-`props()` has weight 1. 2. `V/VarkaBatchArgs.java`: new, as section 4.2, without the form
-parameters: `count(node)` returns 1 through a switch over `Zoned`. 3. `V/Analysis.java`: the two
-fields of section 4.3 after `served`; the arms of `collectRefusals` and `analyze`.
-`V/VarkaLoopEmitter.java`, `analyze`: set both fields from `VarkaBatchArgs.layout(outputs,
-numLiterals)`. 4. `V/Slots.java`: `batchArgLocal` and `zoneTmp` after `canonTmp`; in `plan`'s
-per-node loop, for a `Zoned` node with a program, `batchArgLocal.put(node, <count long locals>)`;
-the empty arm of `WordWalk.visit`. 5. `V/VarkaBodyEmitter.java`: `emitBatchArgs` (section 4.3),
-called after `emitLiterals` in `emitGroupBody` only. 6. `V/VarkaZoneLowering.java`: new;
-`emitToLocal` emits steps 1 and 3 of section 4.4; `laneCalls()` returns 1.
-`V/VarkaVectorWalk.java`: the arm of `emitValue`. 7. `V/VarkaKernelPlan.java`:
-`Kind.ZONE_OPERAND`, `ZONE_OPERAND_REASON`, the refusal in `of`, and `ToLocal` in
-`longNarrowRole`'s `NONE` list. `C/VarkaExpressionCompiler.java`, `admission`: no new mapping; a
-refusal's reason already flows through unchanged. Check it with the suite. 8.
-`V/VarkaRangeAnalysis.java`, `V/VarkaSameAnswer.java`, `C/VarkaChronoCompiler.java`: the arms of
-the table in section 4.1. 9. Tests' registries, each as the table in section 4.1 or as named here:
-`TJ/VarkaReference.java` (the two refusing arms; new overloads `mixedValue` and `mixedCond` with a
-last parameter `List<String> zones`; `MixedRow` gains the field and the arm: `micros +
-rules.getOffset(Instant.ofEpochSecond(floorDiv(micros, 1_000_000), floorMod(micros, 1_000_000) *
-1000)).getTotalSeconds() * 1_000_000L`; the old overloads pass `List.of()`),
-`TJ/VarkaIrGrammar.java`, `TJ/VarkaGuardSpecs.java`, `TJ/VarkaWordCensus.java`,
-`TJ/VarkaCanonicalIr.java`, `TJ/VarkaSmtNodes.java` (`entry(ToLocal.class, ...)` in `REFUSED`),
-`TJ/VarkaReproductionSuite.java` (`theRest` builds one), `TJ/VarkaNodePropsSuite.java` (family
-list gains `VarkaVectorIR.Zoned.class`; the floor `61` becomes `62`). 10. Scala registries:
-`TS/VarkaLaneTypeSuite.scala` (`case "ToLocal"` in `instance`; in the
-    long set of `atLong`; and the suite's equation of `atInt` and the other sets with the types
-    must still hold, so `ToLocal` joins the set of types that have no int form, beside
-    `DecimalColumn` and `DecimalWord`, if the equation fails without it), `TS/VarkaIrFuzzSuite.scala` (`"ToLocal"` in `missing` and in
-    `outOfTheLongCorpora`), `TS/VarkaWithChildrenSuite.scala` (`"ToLocal"` in `undrawn`, and
-    one direct rebuild test), `TS/VarkaEmitCostSuite.scala` (`"ToLocal"` in `awaitingRefit`),
-    `TS/VarkaEmitterBudgetSuite.scala` (row `(new ToLocal(col, 0), 1, 0, defaults)`),
-    `TS/VarkaRangeAnalysisSuite.scala` (`case x: ToLocal` in `walk.value` and in
-    `admissible.go`).
-11. `TJ/VarkaBatchArgsSuite.java`: new (below).
+1. `V/VarkaVectorIR.java`: add `Zoned` (section 4.1) before `Chrono`, add it to the interface's
+   `permits` list, and add the arms of `laneType`, `narrowValuesIn`, `needsNarrowSpecies`,
+   `canonicalWith`, `canonicalShallow`, `childrenOf` and `withChildren`. `V/VarkaZoneNodes.java`:
+   new, with `ToLocal`, whose `props()` has weight 1. `sql/varka/MAP.md` names the family.
+   `dev/varka_move_nodes.py` needs no entry: its table is the records row 807 moves.
+2. `V/VarkaBatchArgs.java`: new, as section 4.2, without the form parameters: `count(node)`
+   returns 1 through a switch over `Zoned`.
+3. `V/Analysis.java`: the two fields of section 4.3 after `served`; the arms of `collectRefusals`
+   and `analyze`. `V/VarkaLoopEmitter.java`, `emit`: lay out the caller's outputs before the
+   decimal lowering, and set both fields after `analyze`.
+4. `V/Slots.java`: `batchArgLocal` after `canonTmp`; in `plan`'s per-node loop, for a node with a
+   program, one long local per argument; the empty arm of `WordWalk.visit`. `zoneTmp` waits for
+   part b, which is the first to need it.
+5. `V/VarkaBodyEmitter.java`: `emitBatchArgs` (section 4.3), called after `emitLiterals` in
+   `emitGroupBody` only.
+6. `V/VarkaZoneLowering.java`: new; `emitToLocal` emits steps 1 and 3 of section 4.4;
+   `laneCalls()` returns 1. `V/VarkaVectorWalk.java`: the arm of `emitValue`.
+7. `V/VarkaKernelPlan.java`: `Kind.ZONE_OPERAND`, `ZONE_OPERAND_REASON`, the refusal in `of`, and
+   `ToLocal` in `longNarrowRole`'s `NONE` list. `C/VarkaExpressionCompiler.java`, `admission`: no
+   new mapping, as a refusal's reason already flows through unchanged.
+8. `V/VarkaRangeAnalysis.java`, `V/VarkaSameAnswer.java`, `C/VarkaChronoCompiler.java`: the arms
+   of the table in section 4.1.
+9. Tests' registries, each as the table in section 4.1 or as named here:
+   - `TJ/VarkaReference.java`: the two refusing arms; new overloads of `mixedValue` and
+     `mixedCond` with the arguments of the longest one and a last parameter `List<String> zones`;
+     `MixedRow` gains the field and the arm: `micros +
+     rules.getOffset(Instant.ofEpochSecond(floorDiv(micros, 1_000_000), floorMod(micros,
+     1_000_000) * 1000)).getTotalSeconds() * 1_000_000L`; the old overloads pass `List.of()`.
+   - `TJ/VarkaIrGrammar.java`, `TJ/VarkaGuardSpecs.java`, `TJ/VarkaWordCensus.java`,
+     `TJ/VarkaCanonicalIr.java`.
+   - `TJ/VarkaSmtNodes.java`: `entry(ToLocal.class, ...)` in `REFUSED`, and the arm of `template`.
+   - `TJ/VarkaReproductionSuite.java`: `theRest` builds one.
+   - `TJ/VarkaNodePropsSuite.java`: the family list gains `VarkaVectorIR.Zoned.class`; the floor
+     `61` becomes `62`.
+10. Scala registries:
+   - `TS/VarkaLaneTypeSuite.scala`: `case "ToLocal"` in `instance`; the long set of `atLong`; out
+     of the types `atInt` is compared with, beside `DecimalWord`; and `classOf[ToLocal]` beside
+     the types the first test's int tree covers.
+   - `TS/VarkaIrFuzzSuite.scala`: `"ToLocal"` in `missing` and in `outOfTheLongCorpora`.
+   - `TS/VarkaWithChildrenSuite.scala`: `"ToLocal"` in `undrawn`, and one direct rebuild test.
+   - `TS/VarkaEmitCostSuite.scala`: `"ToLocal"` in `awaitingRefit`.
+   - `TS/VarkaEmitterBudgetSuite.scala`: row `(new ToLocal(lc, 0), 1, 0, VarkaMatrix.base)`.
+   - `TS/VarkaRangeAnalysisSuite.scala`: `case x: ToLocal` in `walk.value` and in `admissible.go`.
+11. `dev/varka_push_check.py`: `IMPLEMENTS_IR` gains `Zoned`. Without it R1 does not see a record
+   that implements `Zoned`, and passes with no registry asked.
+12. `TJ/VarkaBatchArgsSuite.java`: new (below).
 
 **Tests.** `VarkaBatchArgsSuite`, JUnit 5, `@VarkaSuite(ownJvm = true)`, each test with a
 `@DisplayName`, options from `VarkaMatrixRuns.BASE`:
@@ -516,6 +585,7 @@ list gains `VarkaVectorIR.Zoned.class`; the floor `61` becomes `62`). 10. Scala 
 | kernel: `(bit:AND (toLocal:0 col:0:long) lit:0:long)` reads the literal at 0 and `base` at 1 | batch arguments placed at the long table's start |
 | kernel: an int output `(narrow:INT (toLocal:0 col:0:long))` reads the same slot | a narrowing root that loads from `scalarArgs` |
 | kernel: a narrowing `ToLocal` root beside an int-lane output with an int literal reads `base` at `numLiterals` of a padded `longArgs` | arguments placed or sized by the long table, which is shorter in a kernel of two lanes |
+| kernel: two zones over one column, each in its own output, read their own offsets | two programs swapped |
 | plan: `(toLocal:0 (add col col))` is refused with `ZONE_OPERAND_REASON` | a computed operand compiled with no range to fill from |
 | bytes: `loopDense0` of `(toLocal:0 col:0:long)` and its `LongVector` call count are pinned, tagged `PinsDefaults` | a lowering that grows unseen |
 
@@ -528,8 +598,8 @@ list gains `VarkaVectorIR.Zoned.class`; the floor `61` becomes `62`). 10. Scala 
     git diff --exit-code -- sql/varka/emitted_bytes.json sql/varka/coverage.json sql/varka/width_audit.json
     python3 dev/varka_push_check.py
 
-Expected: the compile succeeds; the second, a JUnit class, prints sbt's `Passed: Total 11, Failed
-0, Errors 0, Passed 11` (ScalaTest's `Tests: succeeded` line does not appear for JUnit); the third
+Expected: the compile succeeds; the second, a JUnit class, prints sbt's `Passed: Total 12, Failed
+0, Errors 0, Passed 12` (ScalaTest's `Tests: succeeded` line does not appear for JUnit); the third
 prints `failed 0` and no `*** FAILED ***`; the `git diff` exits 0; the push check exits 0 and its
 R1 lines name no missing registry.
 
@@ -546,9 +616,16 @@ builds a `ToLocal`, no grammar draw, no change to a generated file.
 ### Part b: the option and the step forms
 
 Title: `[VARKA-682] Add option zoneForm and the kernels of two and eight steps`.
-Branch: `varka-682b-steps`. Estimate: 230 counted lines. Needs part a.
+Branch: `varka-682b-step-forms`. Estimate: 230 counted lines for one form of a step, before the
+second form and its benchmark. Needs part a.
 
-**B0.**
+**What moved under this sheet, found on 26 December 2026.** The third, fourth and eighth premises
+no longer match: other options were added after `uncountedMainLoop`, and row 807 moved
+`DecimalColumn` to `VarkaLeafNodes`. Row 642 has not merged, and an option is still declared at the
+sites step 1 names, so the part went on: the new options come after `mathPortCos`, the last one
+now. `sql/varka/matrix/option-classes.tsv`, which came after this sheet, has a row for each.
+
+**B0, as written on 26 November 2026.**
 
     grep -c 'zoneForm\|ZoneForm' $V/VarkaEmitOptions.java                                   # 0
     grep -c 'static void emitToLocal(' $V/VarkaZoneLowering.java                            # 1
@@ -570,13 +647,15 @@ stop and report.
 2. `V/VarkaEmitOption.java`: the `TABLE` entry of section 4.5, last.
 3. `V/VarkaBatchArgs.java`: `layout` and `count` take the options and the form (section 4.2);
    `neutral` writes the padding. `V/VarkaLoopEmitter.java`: pass the options.
-4. `V/VarkaZoneLowering.java`: steps 2 and 4 of section 4.4; `laneCalls(form)`.
+4. `V/VarkaZoneLowering.java`: both step forms of section 4.4, `emitPrepared` and
+   `laneCalls(options)`. `V/VarkaBodyEmitter.java`: `emitBatchArgs` calls `emitPrepared`.
    `V/Slots.java`: plan `zoneTmp` when `form.steps() > 0`.
-5. `V/VarkaVectorIR.java`: `ToLocal.props()` weight 5. `V/VarkaEmitBudget.java`: the arm in
+5. `V/VarkaZoneNodes.java`: `ToLocal.props()` weight 6, taken from `laneCalls`. `V/VarkaEmitBudget.java`: the arm in
    `weightOf(node, options, narrow)`.
 6. `TS/VarkaEmitOptionSuite.scala`: `"zoneForm" -> classOf[VarkaVectorIR.Zoned]` in the
    `readOnlyBy` list, and `zoneForm` in the `MACHINE` reasons.
-   `TS/VarkaEmitterBudgetSuite.scala`: two more rows, forms `ONE` and `STEPS_8`.
+   The same two for `zoneStep`. `TS/VarkaEmitterBudgetSuite.scala`: three more rows, forms `ONE`
+   and `STEPS_8` and step `MASKED_ADD`.
 7. `TJ/VarkaBatchArgsSuite.java`: the tests below; the part a kernel tests now set form `ONE`
    by `VarkaMatrixRuns.BASE.withZoneForm(ZoneForm.ONE)`.
 
@@ -586,9 +665,10 @@ stop and report.
 |---|---|
 | each form: `count` is 1, 5, 17; the second program starts that much later | a form whose kernel reads past its program |
 | `STEPS_2` and `STEPS_8`, hand-set steps: the answer equals a plain Java loop (`v + base + sum of delta_i where v >= at_i`), with values at `at - 1`, `at`, `at + 1` | `GT` in place of `GE`; a step applied to the shifted value instead of the instant |
+| two zones with steps after a literal, one under an int output | a program's running offset taken from its neighbour's |
 | all steps padded: the answer is `in + base`, also for `in = Long.MAX_VALUE - MAX_OFFSET_MICROS` | padding that fires |
 | bytes and `LongVector` calls of each form pinned; no `VectorMask` call | a form that changes size unseen; a mask materialised |
-| the shape keys of the three forms differ | two forms sharing one cached kernel |
+| the shape keys of the forms differ | two forms sharing one cached kernel |
 
 **Commands.**
 
@@ -597,14 +677,33 @@ stop and report.
     git diff --exit-code -- sql/varka/emitted_bytes.json sql/varka/coverage.json sql/varka/width_audit.json
     python3 dev/varka_push_check.py
 
-Expected: `failed 0`, no `*** FAILED ***`; `VarkaBatchArgsSuite` reports 15 tests; the diff
+Expected: `failed 0`, no `*** FAILED ***`; `VarkaBatchArgsSuite` reports 18 tests; the diff
 exits 0; the push check exits 0. `VarkaMatrixSuite` passing shows the matrix gained no
 configuration.
 
 **Planted faults:** `GT` for `GE` (the step test fails at `v == at`); compare the shifted
-value (the step test fails); weight left at 1 (`VarkaEmitterBudgetSuite` fails).
+value (the step test fails); weight left at 1 (`VarkaEmitterBudgetSuite` fails); the blend given the
+differences and not their running sum (the step test, the two-zone test and the pins fail);
+`neutral` writing 0 for `NEVER` (the layout test fails).
 
-**Done when** the commands print the above and the faults fail as named.
+**The measurement that picks the default step.** `VarkaZoneStepBenchmark` times both forms at two
+and eight steps, and the kernel of one offset beside them, each as the median over the stack depths
+of `VarkaStackSweepBenchmark`: a single depth of an AVX2 host can read twice too slow
+(`VARKA-715.md`). 256 bits, then 512 bits, then 256 bits on the host of the 512:
+
+    EXCLUDE="-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*"
+    gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaZoneStepBenchmark -f expected-cpu="AMD EPYC 7763" -f extra-java-options="$EXCLUDE"
+    gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaZoneStepBenchmark -f expected-cpu="AMD EPYC 9V45" -f extra-java-options="$EXCLUDE"
+    gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaZoneStepBenchmark -f expected-cpu="AMD EPYC 9V45" -f extra-java-options="$EXCLUDE -XX:MaxVectorSize=32"
+
+The rule, set before any run: with two steps, the form whose median is lower at both widths is the
+default. If the widths disagree, or the medians are within 5% at both, `BLEND` stays and the
+question of a default by width goes to the owner with the numbers. The other form keeps its option
+value, for the machines of row 691. Prediction P10: the blend is the lower one at both widths, as
+in `vechrono`.
+
+**Done when** the commands print the above, the faults fail as named, and the default step rests on
+the runs.
 
 **Not here:** no `TABLE` or `LADDER` form, no `zoneStepMask`, no entry in `pinnedArms`, no
 change to `COMPILED_NODE_KINDS`.
@@ -618,7 +717,7 @@ Branch: `varka-682c-zone-data`. Estimate: 580 counted lines. Needs part b.
 
     ls $V/VarkaZoneData.java $TJ/VarkaJavaTimeZoneData.java 2>/dev/null | wc -l             # 0
     grep -c 'public static void neutral(Program program, long\[\] args)' $V/VarkaBatchArgs.java   # 1
-    grep -c 'static OptionalLong mixedValue(.*List<String> zones' $TJ/VarkaReference.java   # 1 (one line of part a's overload; if part a split it, grep its last line)
+    grep -c 'long\[\] longLits, long\[\] highs, List<String> zones) {' $TJ/VarkaReference.java   # 2 (mixedValue and mixedCond)
     grep -c 'withZoneForm' $V/VarkaEmitOptions.java                                         # 1
 
 **Steps.**
@@ -875,8 +974,8 @@ stand in for it. Row 684's fuzz draw brings the node under the mutation run.
 ## 7. Measurement
 
 `VarkaBatchArgsBenchmark` (part f) runs on the AMD EPYC 7763 runners at 256 and at 128
-bits; the laptop adds 512 bits when idle. There is no A/B arm beyond the three forms. The
-arm "hoisted broadcast vectors against scalar arguments" belongs to row 691.
+bits; the laptop adds 512 bits when idle. The A/B arm of a step's
+form is part b's. The arm "hoisted broadcast vectors against scalar arguments" belongs to row 691.
 
 **Predictions, registered on 26 November 2026, before any run.**
 
@@ -891,6 +990,7 @@ arm "hoisted broadcast vectors against scalar arguments" belongs to row 691.
 | P7 | at 128 bits, kernel `STEPS_2` is slower than `java.time` per row: yes | sections "kernel STEPS_2", "java.time per row" |
 | P8 | six parts, none over 700 counted lines | `dev/varka_msg_check.py size` |
 | P9 | `VarkaBatchArgsSuite` runs under 5 s, `VarkaEmitterZoneSuite` under 20 s, `VarkaBatchArgRunnerSuite` under 30 s | the suites' reported times |
+| P10 | the blend's median is lower than the masked add's at 256 and at 512 bits, with two steps (registered on 26 December 2026, before any timed run) | `VarkaZoneStepBenchmark` |
 
 P5 to P7 rest on the probes quoted in section 2. P9 was set after reading `python3
 dev/varka_calibration.py`: its nearest rows are an emitter suite predicted at 20 s that took
@@ -957,4 +1057,13 @@ shared laptop; push, open a pull request or dispatch a workflow.
 
 ## 11. Outcome
 
-To be written when the row closes.
+Part a was built on `varka-682a-node` on 26 December 2026: the `ToLocal` node in every registry,
+the layout of the batch arguments, and the kernel of one offset. The suites, the byte count of P1
+and the planted faults had no run on the laptop; CI runs them.
+
+Part b built on `varka-682b-step-forms` on 26 December 2026: the options `zoneForm` and `zoneStep`,
+the kernels of two and eight steps in both forms of a step, and the benchmark that compares them.
+P1 holds: 133 bytes. P2 and P3 hold for the masked add they were made for: 190 and 363 bytes, 7 and
+19 `LongVector` calls, no `VectorMask` call. The blend is one lane call longer: 202 and 393 bytes,
+8 and 20 calls. The default step, `BLEND`, is `vechrono`'s and provisional: no timed run has been
+made in a kernel yet.

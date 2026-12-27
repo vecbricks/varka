@@ -30,6 +30,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -107,6 +108,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
  * What the emitter knows about a shape before it emits a byte: the validation of every node
@@ -371,18 +373,18 @@ final class Analysis {
      * {@code compileMonths} bound every other producer at compile time and decline a node they do
      * not know, so a future column-driven producer fails safe until it is taught to both sides.
      */
-    DAY_PRODUCER(Family.PRODUCER, true, VarkaFusedKernel.STATUS_DAY_PRODUCER),
+    DAY_PRODUCER(Family.PRODUCER, true, true, VarkaFusedKernel.STATUS_DAY_PRODUCER),
     /**
      * A column-count {@link AddMonths}: its month count, against the range its magic multiply is
      * exact over, wherever it sits - a bare {@code add_months(d, m)} needs it too. The node's own
      * correctness, so never behind an option (see {@link Analysis#collectRefusals}).
      */
-    MONTH_COUNT(Family.SELF, true, VarkaFusedKernel.STATUS_MONTH_COUNT),
+    MONTH_COUNT(Family.SELF, true, true, VarkaFusedKernel.STATUS_MONTH_COUNT),
     /**
      * {@link MakeDate}: a year outside its limits, and in ANSI mode an invalid date. The node's own
      * correctness. It guards out of {@link Slots#makeDateTmp}, so it parks nothing.
      */
-    MAKE_DATE(Family.SELF, false, VarkaFusedKernel.STATUS_MAKE_DATE),
+    MAKE_DATE(Family.SELF, false, true, VarkaFusedKernel.STATUS_MAKE_DATE),
     /**
      * A FAIL-mode {@link IntArith} (not {@code MUL}) or {@link IntNeg}: a lane that overflows,
      * behind {@link VarkaEmitOptions#checkIntOverflow}. The arithmetic parks its operands and
@@ -390,19 +392,19 @@ final class Analysis {
      * {@code dup}, so it parks nothing here. A NULL-mode node checks too, but narrows its own word
      * instead of refusing the batch, so it has no reason.
      */
-    INT_OVERFLOW(Family.CHECKED, false, VarkaFusedKernel.STATUS_INT_OVERFLOW),
+    INT_OVERFLOW(Family.CHECKED, false, true, VarkaFusedKernel.STATUS_INT_OVERFLOW),
     /**
      * A FAIL-mode floating {@link IntArith} {@code DIV}: a live lane whose divisor is
      * {@code 0.0} or {@code -0.0}, which Spark's ANSI division raises on. The node's own
      * correctness, so never behind an option. The divisor is tested off the operand stack, so it
      * parks nothing.
      */
-    DIVIDE_BY_ZERO(Family.SELF, false, VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO),
+    DIVIDE_BY_ZERO(Family.SELF, false, true, VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO),
     /**
      * {@link GuardedDay}: the day range, re-armed by the compiler. Unconditional, because the
      * compiler admits the expression on the strength of this check ({@code VARKA-93.md} 3.4).
      */
-    DAY_RANGE(Family.REARMED, true, VarkaFusedKernel.STATUS_DAY_RANGE),
+    DAY_RANGE(Family.REARMED, true, true, VarkaFusedKernel.STATUS_DAY_RANGE),
     /**
      * {@link GuardedRange}: the day guard's twin at either lane, with the bounds it carries - a
      * value the row engine throws on, or a date column outside the column bound (VARKA-379). A
@@ -410,7 +412,7 @@ final class Analysis {
      * bounded {@code L2D}'s window and the truncated magic's for {@code D2L} and {@code F2L}, a
      * {@code ConvertLane}'s, checked on its child.
      */
-    VALUE_RANGE(Family.REARMED, true, VarkaFusedKernel.STATUS_VALUE_RANGE),
+    VALUE_RANGE(Family.REARMED, true, true, VarkaFusedKernel.STATUS_VALUE_RANGE),
     /**
      * {@link DecimalColumn}: a valid slot whose high word is not its low word's sign, or whose
      * value has more digits than the precision (VARKA-347). Spark's answer on such a slot depends
@@ -421,33 +423,44 @@ final class Analysis {
      * Spark may raise on. Unconditional, as the range guards are. It parks its low words while
      * it compares them.
      */
-    DECIMAL_SLOT(Family.REARMED, true, VarkaFusedKernel.STATUS_DECIMAL_SLOT),
+    DECIMAL_SLOT(Family.REARMED, true, false, VarkaFusedKernel.STATUS_DECIMAL_SLOT),
     /**
      * {@link RoundToScale}: a live lane in its scale's band, a non-integral magnitude between the
      * bound below which the lowering computes the answer and the one from which the answer is
      * the operand (VARKA-346). The node's own correctness, so never behind an option. It reads
      * the magnitude out of its own scratch locals, so it parks nothing.
      */
-    ROUNDING_BAND(Family.SELF, false, VarkaFusedKernel.STATUS_ROUNDING_BAND),
+    ROUNDING_BAND(Family.SELF, false, false, VarkaFusedKernel.STATUS_ROUNDING_BAND),
     /**
      * {@link FloatRemainder}: a live lane whose quotient's magnitude reaches {@code 2^53}, with a
      * finite dividend and a non-zero divisor, past which the lowering's one FMA is not exact
      * (VARKA-346). The node's own correctness, so never behind an option. It reads its operands
      * out of its own scratch locals, so it parks nothing.
      */
-    REMAINDER_BAND(Family.SELF, false, VarkaFusedKernel.STATUS_REMAINDER_BAND);
+    REMAINDER_BAND(Family.SELF, false, false, VarkaFusedKernel.STATUS_REMAINDER_BAND);
 
     final Family family;
     final boolean parksValue;
+    /**
+     * Whether Spark itself can raise an error on a row this guard declines. Then the masked
+     * driver's all-null shortcut may not skip the batch unless the guarded node reads a column
+     * that is null on every row (VarkaBodyEmitter.shortcutColumnSets): Spark evaluates the node
+     * on a row whose output another operand makes NULL, and raises. False where the guard only
+     * marks what the kernel cannot compute or a slot no well-formed data holds, so that Spark
+     * answers the row and a NULL output is already known. A guard that marks a kernel bound and
+     * also protects an operation Spark raises on is true.
+     */
+    final boolean mayBeSparkError;
     /**
      * The status bit a method returns when this reason's guard fires. Stated per reason rather
      * than derived from the ordinal, so reordering the enum moves no emitted constant.
      */
     final int status;
 
-    Refusal(Family family, boolean parksValue, int status) {
+    Refusal(Family family, boolean parksValue, boolean mayBeSparkError, int status) {
       this.family = family;
       this.parksValue = parksValue;
+      this.mayBeSparkError = mayBeSparkError;
       this.status = status;
     }
 
@@ -516,11 +529,11 @@ final class Analysis {
 
   /**
    * for each node, the chains of {@code IfElse} arms its uses sit under, each innermost last - or
-   * the empty list where some use sits under no arm, which includes a use outside any arm and a
-   * use in a condition. A guard on a node with chains condemns the batch only on the lanes some
-   * chain selects, the OR of each chain's AND; a guard on a node with no chain condemns as it
-   * always has. A chain whose steps include another's selects a subset of its lanes and is not
-   * kept, and past {@link #MAX_ARM_CHAINS} chains the node is unqualified.
+   * the empty list where some use sits under no arm. A use in an {@code IfElse}'s condition sits
+   * under the arms the {@code IfElse} is under. A guard on a node with chains condemns the batch
+   * only on the lanes some chain selects, the OR of each chain's AND; a guard on a node with no
+   * chain condemns as it always has. A chain whose steps include another's selects a subset of its
+   * lanes and is not kept, and past {@link #MAX_ARM_CHAINS} chains the node is unqualified.
    *
    * <p>Empty rather than absent is the unqualified answer, and the two are different: absent
    * means the walk has not reached the node. {@link #collectArmContexts} fills it once every
@@ -559,6 +572,9 @@ final class Analysis {
    * {@link VarkaEmitOptions#validityByBitmap} is off. Filled by {@link #planBitmapPass}.
    */
   BitmapPass[] served;
+  /** The runs of the kernel's batch arguments, in layout order, and each by its node. */
+  List<VarkaBatchArgs.Program> batchArgs = List.of();
+  Map<VarkaVectorIR, VarkaBatchArgs.Program> programOf = Map.of();
   /** How many value roots the pass declined for a mixed AND/OR tree - the safety net in
    *  VARKA-70.md 3.1, which the suite holds at zero over its fixtures. */
   int declinedBitmapRoots;
@@ -642,6 +658,15 @@ final class Analysis {
     this.divider = Divider.of(this);
   }
 
+  /** Takes the layout {@code VarkaLoopEmitter.emit} made over the outputs its caller passed. */
+  void setBatchArgs(List<VarkaBatchArgs.Program> programs) {
+    batchArgs = programs;
+    programOf = new HashMap<>();
+    for (VarkaBatchArgs.Program program : programs) {
+      programOf.put(program.node(), program);
+    }
+  }
+
   void analyzeRoot(VarkaVectorIR root) {
     // A Cond root is legal: it emits this output's selection bitmap into dstValidity, with the
     // dstData slot unused (see the class doc). Value positions below a root still reject
@@ -674,11 +699,12 @@ final class Analysis {
    * both arms: with the one chain the walk once kept, the node fell to the empty list and its
    * guard condemned every live zero divisor, every batch of such data declining.
    *
-   * <p>A condition's subtree is entered with the empty chain, never the enclosing one: an
-   * {@code IfElse} computes its condition on every lane it is itself computed on, so a guard
-   * inside a condition must stay unqualified. That is 3.2's rule and it falls out here rather
-   * than being checked at the guard. A pass after the walk then unqualifies a node that sits
-   * inside the condition of an arm one of its chains runs through.
+   * <p>A condition's subtree is entered with the chain its {@code IfElse} is reached by: an
+   * {@code IfElse} computes its condition on every lane it is itself computed on, and its value
+   * reaches a consumer only on the lanes that chain selects, which are the lanes Spark evaluates
+   * the condition on. So a guard inside a condition condemns under the enclosing arms only, and is
+   * unqualified where the {@code IfElse} sits under none. A pass after the walk then unqualifies a
+   * node that sits inside the condition of an arm one of its chains runs through.
    */
   void collectArmContexts(List<VarkaVectorIR> outputs) {
     roots = List.copyOf(outputs);
@@ -687,8 +713,8 @@ final class Analysis {
     }
     // A node inside the condition of an arm it is qualified by is computed while that condition
     // is, before the condition's word exists, so its guard cannot read it: such a node is
-    // unqualified. Only a node of two chains or more is one: a chain through arms nested in the
-    // condition, and one under the IfElse's own arm, since a use in a condition starts its own.
+    // unqualified. A node inside the IfElse's condition that is also used under its arm keeps the
+    // one chain the condition has, which the arm's longer chain contains, and is not one of these.
     for (Map.Entry<VarkaVectorIR, List<List<ArmStep>>> e : armChains.entrySet()) {
       VarkaVectorIR node = e.getKey();
       boolean inOwnCondition = false;
@@ -822,7 +848,7 @@ final class Analysis {
     armChains.put(node, next);
     List<ArmStep> pushed = next.isEmpty() ? List.of() : chain;
     if (node instanceof IfElse n) {
-      assignArmChain(n.cond(), List.of());
+      assignArmChain(n.cond(), pushed);
       assignArmChain(n.thenNode(), extend(pushed, n, true));
       assignArmChain(n.elseNode(), extend(pushed, n, false));
     } else {
@@ -1092,6 +1118,7 @@ final class Analysis {
         case CanonicalFloat n -> { }
         case CanonicalBits n -> { }
         case HashStep n -> { }
+        case ToLocal n -> { }
         // A product never reaches here, lowered first (analyzeRoot throws); a constant checks
         // nothing.
         case VarkaDecimalNodes.WideMul n -> { }
@@ -1970,14 +1997,7 @@ final class Analysis {
         if (n.laneType() != VarkaVectorIR.LaneType.LONG && !n.laneType().isFloating()) {
           Lane of = Lane.of(n.laneType());
           if (n.lo() < of.mostNegative() || n.hi() > of.mostPositive()) {
-            String name = switch (n.laneType()) {
-              case BYTE -> "byte";
-              case SHORT -> "short";
-              case INT -> "int";
-              case LONG -> "long";
-              case FLOAT -> "float";
-              case DOUBLE -> "double";
-            };
+            String name = n.laneType().name().toLowerCase(Locale.ROOT);
             throw VarkaErrors.illegalArgument("a range guard at the " + name + " lane needs "
                 + name + " bounds: " + node);
           }
@@ -2061,6 +2081,7 @@ final class Analysis {
       case CanonicalBits n -> analyzeOp(node, false, n.child());
       // Known over a null word, the seed passing through: a null-skipping node.
       case HashStep n -> analyzeOp(node, true, n.seed(), n.word());
+      case ToLocal n -> analyzeOp(node, false, n.instant());
       case VarkaDecimalNodes.WideMul n -> throw VarkaErrors.illegalArgument(
           "a wide product reaches "
           + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);

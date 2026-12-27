@@ -472,6 +472,8 @@ public final class VarkaIrGrammar {
       // No production draws a hash step yet (VARKA-337 10); its value spans its whole lane.
       case VarkaHashNodes.HashStep n -> throw new IllegalArgumentException(
           "a hash step, which no production draws: " + n);
+      case VarkaZoneNodes.ToLocal n -> throw new IllegalArgumentException(
+          "ToLocal has no production draw (VARKA-684): " + n);
       // A condition as a value is 0 or 1; its condition's operands may hold producers.
       case CondValue n -> new Bounds(1L, guard(n.cond()));
       // Null everywhere, its vector zero, and no producer below it.

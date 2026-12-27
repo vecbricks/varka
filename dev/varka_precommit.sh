@@ -77,6 +77,9 @@
 #     file changed: a filled provenance cell, no row number twice, and every results file,
 #     plan section and row number a row cites exists; the run-head check needs `gh`, so the
 #     hook runs it offline and the docs job, which has a token, runs it whole;
+#   * the accepted failures have a row and a date that has not passed, and a new plan row says why
+#     it is in the milestone (dev/varka_plan_lint.py --dated), when a plan file, a list of skips,
+#     flaky suites or known failures, or one of the two registries of exceptions changed;
 #   * a Varka suite the commit adds or changes does not check expressions' answers row by row
 #     through a session (dev/varka_session_lint.py): beyond a few dozen answer checks, or a test
 #     generated a case from a collection, it is pointed at the expression harness, unless the
@@ -725,6 +728,9 @@ fi
 # (VARKA-473): a run whose head is another commit, a results file never committed, a section
 # that moved, a repeated row number. The run-head check needs `gh`; the docs job runs it whole.
 rows_re='^sql/varka/plans/(.*/PLAN\.md|m[0-9]+/rows/[0-9]+\.md)$'
+# The lists whose accepted failures carry a row and a date (VARKA-805), and their two registries.
+dated_re='^(dev/varka_ops/(accepted|merge-exceptions)\.tsv|dev/varka_scoped_suites\.sh'
+dated_re+='|sql/varka/matrix/skips(\.tsv|\.d/.*)|sql/varka/fuzz/known_failures\.tsv)$'
 if printf '%s\n' "${files[@]}" | grep -qE "$rows_re" && [ -x dev/varka_plan_lint.py ]; then
   out="$(dev/varka_plan_lint.py --check --offline 2>&1)"; rc=$?
   # The row files and the marker agree (VARKA-646); a no-op before a milestone moves its table.
@@ -732,6 +738,14 @@ if printf '%s\n' "${files[@]}" | grep -qE "$rows_re" && [ -x dev/varka_plan_lint
   if [ "$rc" -ne 0 ] || [ "$rc2" -ne 0 ]; then
     { echo "$out"; echo "$out2"; } | sed 's/^/plan lint: /'
     findings=$((findings + rc + rc2))
+  fi
+fi
+if [ -x dev/varka_plan_lint.py ] &&
+    printf '%s\n' "${files[@]}" | grep -qE "$rows_re|$dated_re"; then
+  out="$(dev/varka_plan_lint.py --dated 2>&1)"; rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "$out" | sed 's/^/plan lint: /'
+    findings=$((findings + rc))
   fi
 fi
 

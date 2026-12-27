@@ -13,7 +13,7 @@
             "99th percentile %" : 78.5,
             "worst %" : 488.0,
             "under-predicted %" : 50.2,
-            "under-predicted past the margin" : 1093,
+            "under-predicted past the margin" : 1099,
             "within 10% share" : 52.2
           },
           "500 to 1999 bytes" : {
@@ -31,7 +31,7 @@
             "median error %" : 2.5,
             "90th percentile %" : 13.3,
             "99th percentile %" : 15.2,
-            "worst %" : 27.2,
+            "worst %" : 27.3,
             "under-predicted %" : 32.1,
             "under-predicted past the margin" : 4,
             "within 10% share" : 86.5
@@ -40,7 +40,7 @@
             "methods" : 208,
             "median error %" : 1.6,
             "90th percentile %" : 3.1,
-            "99th percentile %" : 5.0,
+            "99th percentile %" : 4.9,
             "worst %" : 5.1,
             "under-predicted %" : 78.4,
             "under-predicted past the margin" : 0,
@@ -51,7 +51,7 @@
             "median error %" : 2.5,
             "90th percentile %" : 13.3,
             "99th percentile %" : 15.2,
-            "worst %" : 27.2,
+            "worst %" : 27.3,
             "under-predicted %" : 33.6,
             "under-predicted past the margin" : 4,
             "within 10% share" : 87.0
@@ -245,9 +245,9 @@
         "wide long" : {
           "methods" : 647,
           "median error %" : 2.1,
-          "90th percentile %" : 6.6,
+          "90th percentile %" : 6.5,
           "99th percentile %" : 9.8,
-          "worst %" : 12.1,
+          "worst %" : 12.2,
           "under-predicted %" : 37.1,
           "under-predicted past the margin" : 0,
           "within 10% share" : 99.2
@@ -274,10 +274,10 @@
         },
         "cheap tails" : {
           "methods" : 8,
-          "median error %" : 26.9,
-          "90th percentile %" : 27.2,
-          "99th percentile %" : 27.2,
-          "worst %" : 27.2,
+          "median error %" : 27.0,
+          "90th percentile %" : 27.3,
+          "99th percentile %" : 27.3,
+          "worst %" : 27.3,
           "under-predicted %" : 100.0,
           "under-predicted past the margin" : 4,
           "within 10% share" : 50.0
@@ -309,7 +309,7 @@
         },
         "wide long" : {
           "methods" : 647,
-          "median error %" : 84.9,
+          "median error %" : 84.8,
           "90th percentile %" : 96.9,
           "99th percentile %" : 113.0,
           "worst %" : 123.6,

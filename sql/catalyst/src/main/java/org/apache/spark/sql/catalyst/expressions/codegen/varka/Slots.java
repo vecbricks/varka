@@ -110,6 +110,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
  * The local-variable slots one emitted body uses, and the planner that assigns them.
@@ -228,6 +229,10 @@ final class Slots {
 
   /** The scratch local of a {@link CanonicalFloat}: its operand, read by the add and the test. */
   final Map<VarkaVectorIR, int[]> canonTmp = new HashMap<>();
+  /** The long locals of a node's batch arguments ({@link VarkaBatchArgs}), one an argument. */
+  final Map<VarkaVectorIR, int[]> batchArgLocal = new HashMap<>();
+  /** The vector local of a zone node with steps: its operand, which every step compares. */
+  final Map<VarkaVectorIR, int[]> zoneTmp = new HashMap<>();
   /** The scratch locals of a {@link MathFinish}: its calling lanes, then its two operands. */
   final Map<VarkaVectorIR, int[]> finishTmp = new HashMap<>();
   /** The two operand locals of a {@link MathBinary}, so both are read untouched at every lane. */
@@ -1151,6 +1156,18 @@ final class Slots {
           if (node instanceof CanonicalFloat) {
             s.canonTmp.put(node, new int[] {slot++});
           }
+          VarkaBatchArgs.Program program = analysis.programOf.get(node);
+          if (program != null) {
+            int[] locals = new int[program.count()];
+            for (int k = 0; k < locals.length; k++) {
+              locals[k] = slot;
+              slot += 2;
+            }
+            s.batchArgLocal.put(node, locals);
+            if (analysis.options.zoneForm().steps() > 0) {
+              s.zoneTmp.put(node, new int[] {slot++});
+            }
+          }
           // A finish keeps its calling lanes (a long, two slots) and its two operands (two
           // references); its vector rides on the stack.
           if (node instanceof MathFinish) {
@@ -1921,6 +1938,7 @@ final class Slots {
         case RoundToScale x -> { }
         case CanonicalFloat x -> { }
         case CanonicalBits x -> { }
+        case ToLocal x -> { }
         // The null skip blends by the word's validity, so that word has to survive.
         case HashStep x -> demand(analysis.wordOwner.get(x.word()));
         case VarkaDecimalNodes.WideMul x ->

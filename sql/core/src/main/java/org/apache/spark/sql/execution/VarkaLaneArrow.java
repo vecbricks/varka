@@ -131,7 +131,7 @@ final class VarkaLaneArrow {
       // the known ones (VARKA-27), the only vector Spark's ArrowColumnVector reads a BOOLEAN from.
       case BOOLEAN -> new Vector(id, BitVector.class,
           (name, type, allocator) -> new BitVector(name, allocator));
-      // Declined by decision (VarkaTypes).
+      // Owed to row 656 (VarkaTypes): no lane reads it yet.
       case TIMESTAMP -> null;
     };
   }
