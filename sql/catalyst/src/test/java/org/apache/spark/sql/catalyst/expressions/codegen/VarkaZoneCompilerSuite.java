@@ -1,0 +1,230 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.spark.sql.catalyst.expressions.codegen;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import scala.Option;
+import scala.collection.immutable.Seq;
+import scala.jdk.javaapi.CollectionConverters;
+
+import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.Hour;
+import org.apache.spark.sql.catalyst.expressions.NamedExpression;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
+import org.apache.spark.sql.catalyst.util.DateTimeUtils;
+import org.apache.spark.sql.types.DataTypes;
+
+/**
+ * What {@link VarkaZoneCompiler} makes of an instant in each kind of time zone - itself, a sum, or
+ * a node that names the zone - and the reason it gives where it makes nothing; and the claims of
+ * its family, each under the family's switch.
+ */
+@VarkaSuite
+public final class VarkaZoneCompilerSuite {
+
+  private static final Attribute TS = VarkaSqlResolve.column("ts", DataTypes.TimestampType);
+  private static final Seq<Attribute> COLUMNS =
+      CollectionConverters.asScala(List.of(TS)).toSeq();
+
+  private static final ColumnRef INSTANT = new ColumnRef(0, LaneType.LONG);
+
+  /** 18 hours in microseconds, written out: the compiler takes it from another constant. */
+  private static final long EIGHTEEN_HOURS = 64_800_000_000L;
+
+  private static DeclineSink sink() {
+    return new DeclineSink(COLUMNS, VarkaMatrixRuns.BASE);
+  }
+
+  private static Optional<VarkaVectorIR> toLocal(
+      String zone, VarkaVectorIR instant, DeclineSink sink) {
+    Option<String> id = Option.apply(zone);
+    return VarkaZoneCompiler.toLocal(new Hour(TS, id), id, instant, sink);
+  }
+
+  /** Asserts that {@code zone} gives nothing over {@code instant}, for {@code reason}. */
+  private static void assertDeclines(String reason, String zone, VarkaVectorIR instant) {
+    var sink = sink();
+    assertEquals(Optional.empty(), toLocal(zone, instant, sink), zone);
+    assertEquals(reason, sink.take().orElseThrow().reason());
+    assertEquals(List.of(), sink.zoneIds(), zone);
+    assertEquals(List.of(), sink.longLiteralValues(), zone);
+  }
+
+  @Test
+  @DisplayName("under UTC the local time is the instant itself, in every spelling of UTC")
+  void utcIsTheOperand() {
+    for (String zone : List.of("UTC", "Z", "Etc/UTC", "GMT", "UT", "+00:00")) {
+      var sink = sink();
+      assertSame(INSTANT, toLocal(zone, INSTANT, sink).orElseThrow(), zone);
+      assertEquals(List.of(), sink.longLiteralValues(), zone);
+      assertEquals(List.of(), sink.zoneIds(), zone);
+    }
+  }
+
+  @Test
+  @DisplayName("a fixed offset is a sum with a literal, inside 18 hours of the ends of a long, "
+      + "and every offset has the same tree")
+  void fixedOffsetIsSum() {
+    var want = new IntArith(IntOp.ADD, Overflow.WRAP,
+        new GuardedRange(INSTANT, Long.MIN_VALUE + EIGHTEEN_HOURS,
+            Long.MAX_VALUE - EIGHTEEN_HOURS),
+        new LiteralSlot(0, LaneType.LONG));
+    // The last two are regions whose offset never changes; the sign in Etc/GMT+5 is POSIX's.
+    var offsets = Map.of("+01:00", 3_600L, "+1:00", 3_600L, "-08:00", -28_800L, "+05:45", 20_700L,
+        "+18:00", 64_800L, "-18:00", -64_800L, "+00:00:01", 1L, "Etc/GMT+5", -18_000L,
+        "GMT+1", 3_600L);
+    offsets.forEach((zone, seconds) -> {
+      var sink = sink();
+      assertEquals(want, toLocal(zone, INSTANT, sink).orElseThrow(), zone);
+      assertEquals(List.of(seconds * 1_000_000L), sink.longLiteralValues(), zone);
+      assertEquals(List.of(), sink.zoneIds(), zone);
+    });
+  }
+
+  @Test
+  @DisplayName("a zone whose offset changes is a node over the column, and is listed once")
+  void changingZoneIsNode() {
+    // Kathmandu's changes are all past ones, and it is no fixed zone for them.
+    for (String zone : List.of("America/Los_Angeles", "Australia/Lord_Howe", "Asia/Kathmandu",
+        "Pacific/Apia", "Africa/Casablanca")) {
+      var sink = sink();
+      assertEquals(new ToLocal(INSTANT, 0), toLocal(zone, INSTANT, sink).orElseThrow(), zone);
+      assertEquals(List.of(zone), sink.zoneIds());
+      assertEquals(List.of(), sink.longLiteralValues(), zone);
+    }
+    var sink = sink();
+    assertEquals(new ToLocal(INSTANT, 0), toLocal("PST", INSTANT, sink).orElseThrow());
+    assertEquals(new ToLocal(INSTANT, 1), toLocal("Europe/Paris", INSTANT, sink).orElseThrow());
+    assertEquals(new ToLocal(INSTANT, 0),
+        toLocal("America/Los_Angeles", INSTANT, sink).orElseThrow());
+    assertEquals(List.of("America/Los_Angeles", "Europe/Paris"), sink.zoneIds());
+  }
+
+  @Test
+  @DisplayName("a computed instant declines where the offset changes, and not where it is fixed")
+  void computedOperand() {
+    var computed = new Greatest(INSTANT, new ColumnRef(1, LaneType.LONG));
+    assertDeclines(VarkaZoneCompiler.COMPUTED_OPERAND_REASON, "America/Los_Angeles", computed);
+    assertSame(computed, toLocal("UTC", computed, sink()).orElseThrow());
+    assertTrue(toLocal("+01:00", computed, sink()).isPresent());
+    // A column under a range guard still has the column's range.
+    var guarded = new GuardedRange(INSTANT, 0, Long.MAX_VALUE);
+    assertEquals(new ToLocal(guarded, 0),
+        toLocal("America/Los_Angeles", guarded, sink()).orElseThrow());
+  }
+
+  @Test
+  @DisplayName("no zone, an unknown zone, a zone with no data and another lane decline by name")
+  void declinesByName() {
+    assertDeclines("a zone-aware expression with no time zone, which the analyzer sets", null,
+        INSTANT);
+    assertDeclines("the time zone Mars/Olympus does not resolve on this JVM", "Mars/Olympus",
+        INSTANT);
+    assertDeclines("a timestamp operand that is not on the long lane", "UTC", new ColumnRef(0));
+    VarkaZoneCompiler.setProviderForTesting(id -> null);
+    try {
+      assertDeclines("the time zone America/Los_Angeles: its rules fail the zone data's check on"
+          + " this JVM, so no kernel reads it", "PST", INSTANT);
+      // A fixed zone asks for no data.
+      assertTrue(toLocal("Etc/GMT+5", INSTANT, sink()).isPresent());
+    } finally {
+      VarkaZoneCompiler.setProviderForTesting(null);
+    }
+    assertTrue(toLocal("PST", INSTANT, sink()).isPresent());
+  }
+
+  @Test
+  @DisplayName("the zone data calls a zone fixed exactly where the compiler folds it")
+  void fixedAsTheData() {
+    var ids = new ArrayList<>(ZoneId.getAvailableZoneIds());
+    ids.addAll(ZoneId.SHORT_IDS.keySet());
+    var different = new ArrayList<String>();
+    for (String id : ids) {
+      var sink = sink();
+      boolean folded = !(toLocal(id, INSTANT, sink).orElseThrow() instanceof ToLocal);
+      if (folded != VarkaChronoZone.of(id).fixed()
+          || folded != DateTimeUtils.getZoneId(id).getRules().isFixedOffset()) {
+        different.add(id);
+      }
+    }
+    assertEquals(List.of(), different);
+  }
+
+  /** The reason {@code sql} declines with under the switches {@code off}. */
+  private static String reason(String sql, Set<VarkaFamily> off) {
+    Expression e = VarkaSqlResolve.parse(sql, COLUMNS);
+    Seq<NamedExpression> entries =
+        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
+    var declines = VarkaExpressionCompiler.declines(
+        entries, COLUMNS, VarkaMatrixRuns.BASE, new VarkaAdmission(off, false));
+    assertTrue(declines.containsKey(0), sql + " fused");
+    return declines.get(0).reason();
+  }
+
+  @Test
+  @DisplayName("each claim declines naming row 657, or the family's switch where it is off")
+  void claimsDecline() {
+    var claims = Map.of(
+        "hour(ts)", "hour of a TIMESTAMP",
+        "minute(ts)", "minute of a TIMESTAMP",
+        "second(ts)", "second of a TIMESTAMP",
+        "CAST(coalesce(ts, ts) AS DATE)", "CAST(TIMESTAMP AS DATE)");
+    claims.forEach((sql, what) -> {
+      assertEquals(what + " is row 657's: not fused yet", reason(sql, Set.of()), sql);
+      assertEquals(VarkaFamily.ZONE.offReason(), reason(sql, Set.of(VarkaFamily.ZONE)), sql);
+      assertFalse(reason(sql, Set.of(VarkaFamily.TIME)).contains("switched off"), sql);
+    });
+  }
+
+  @Test
+  @DisplayName("an expression resolved for a test reads America/Los_Angeles on any machine")
+  void resolverPinsTheZone() {
+    var hour = (Hour) VarkaSqlResolve.parse("hour(ts)", COLUMNS);
+    assertEquals(Option.apply("America/Los_Angeles"), hour.timeZoneId());
+  }
+}

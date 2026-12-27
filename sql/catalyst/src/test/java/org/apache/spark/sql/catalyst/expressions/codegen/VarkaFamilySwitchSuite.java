@@ -106,7 +106,7 @@ public final class VarkaFamilySwitchSuite {
    * the plan will fuse, on which its switch is checked until a coverage row holds the family and
    * the switch test makes it leave this map. None is in it now.
    */
-  private static final Map<VarkaFamily, String> UNBUILT = Map.of();
+  private static final Map<VarkaFamily, String> UNBUILT = Map.of(VarkaFamily.ZONE, "hour(ts)");
 
   /** The prefix the width census gives a shape the compiler declines at that width. */
   private static final String DECLINED = "declined: ";

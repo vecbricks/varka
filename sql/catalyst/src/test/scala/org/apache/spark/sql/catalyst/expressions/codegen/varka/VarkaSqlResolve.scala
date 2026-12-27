@@ -24,6 +24,7 @@ import org.apache.spark.sql.catalyst.optimizer.{ComputeCurrentTime, ConstantFold
   RewriteWithExpression, UnwrapCastInBinaryComparison}
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
 import org.apache.spark.sql.catalyst.plans.logical.{Filter, LocalRelation, LogicalPlan, Project}
+import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{DataType, DoubleType, FloatType, StringType}
 
 /**
@@ -39,6 +40,27 @@ import org.apache.spark.sql.types.{DataType, DoubleType, FloatType, StringType}
  */
 object VarkaSqlResolve {
 
+  /** The session time zone an expression is resolved in where the caller's conf names none. */
+  private val defaultZone = "America/Los_Angeles"
+
+  /**
+   * Runs `body` under `defaultZone` unless the current conf names a session time zone. A
+   * zone-aware expression keeps the zone it is resolved in, and that zone decides the tree it
+   * compiles to. Without a setting it is the JVM's: a ScalaTest suite makes that
+   * America/Los_Angeles, and a JUnit suite or a tool leaves the machine's, so one row of SQL would
+   * be one tree here and another there.
+   */
+  private def inZone[T](body: => T): T = {
+    val key = SQLConf.SESSION_LOCAL_TIMEZONE.key
+    if (SQLConf.get.contains(key)) {
+      body
+    } else {
+      val conf = SQLConf.get.clone()
+      conf.setConfString(key, defaultZone)
+      SQLConf.withExistingConf(conf)(body)
+    }
+  }
+
   /**
    * A column the tools declare, for the Java tools: `AttributeReference`'s expression id and
    * qualifier sit in a second parameter list whose defaults Java cannot reach.
@@ -48,11 +70,11 @@ object VarkaSqlResolve {
 
   /** `text` parsed by Catalyst's parser and resolved against `columns`, as [[resolve]] does. */
   def parse(text: String, columns: Seq[Attribute]): Expression =
-    resolve(CatalystSqlParser.parseExpression(text), columns)
+    inZone(resolve(CatalystSqlParser.parseExpression(text), columns))
 
   /** [[parse]] as [[resolveAsWritten]] resolves: before the current-time rewrite. */
   def parseAsWritten(text: String, columns: Seq[Attribute]): Expression =
-    resolveAsWritten(CatalystSqlParser.parseExpression(text), columns)
+    inZone(resolveAsWritten(CatalystSqlParser.parseExpression(text), columns))
 
   /** `e` as a projection entry named `name`, for the Java tools, as [[column]] is. */
   def named(e: Expression, name: String): NamedExpression = Alias(e, name)()
@@ -139,10 +161,10 @@ object VarkaSqlResolve {
    * literal and `t` (VARKA-340). [[resolveAsWritten]] leaves them as written.
    */
   def resolve(e: Expression, columns: Seq[Attribute]): Expression =
-    ComputeCurrentTime.applyForExpression(resolveAsWritten(e, columns))
+    inZone(ComputeCurrentTime.applyForExpression(resolveAsWritten(e, columns)))
 
   /** [[resolve]] without the current-time rewrite: the casts a query writes, before it. */
-  def resolveAsWritten(e: Expression, columns: Seq[Attribute]): Expression = {
+  def resolveAsWritten(e: Expression, columns: Seq[Attribute]): Expression = inZone {
     val byName = columns.map(a => a.name -> a).toMap
     val bound = e.transformUp {
       case UnresolvedAttribute(Seq(name)) =>

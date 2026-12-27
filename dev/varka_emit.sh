@@ -29,6 +29,7 @@
 #   dev/varka_emit.sh "date_add(d, 7)" --columns d:date --bytecode     # javap's listing too
 #   dev/varka_emit.sh "hour(ntz)" --columns ntz:timestamp_ntz
 #   dev/varka_emit.sh "ts < ts2" --columns ts:timestamp,ts2:timestamp
+#   dev/varka_emit.sh "hour(ts)" --columns ts:timestamp --zone Europe/Podgorica
 #   dev/varka_emit.sh --replay /tmp/varka-reproductions/varka-repro-<hash>-<kind>-pid<pid>-<token>.txt
 #
 # --columns NAME:TYPE,... names the columns the expressions read; the default is
@@ -39,6 +40,9 @@
 #   date, timestamp_ntz, timestamp, time or time(P) for TIME(P), ymm (interval month),
 #   ymy (interval year), ym (interval year to month), dt (interval day to second).
 # An alias with a space needs the list quoted.
+#
+# --zone ID is the session time zone, America/Los_Angeles by default: the zone that an expression
+# over a TIMESTAMP reads it in.
 #
 # --bytecode also writes the emitted class to target/varka-emit/VarkaFusedDump-XXXXXX.class, a
 # name mktemp makes unique, and prints its listing, `javap -c -p` of it (javap from
