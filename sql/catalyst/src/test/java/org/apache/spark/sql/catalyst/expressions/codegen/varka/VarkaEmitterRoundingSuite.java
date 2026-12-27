@@ -81,11 +81,11 @@ import org.apache.spark.sql.types.DataTypes;
 @VarkaSuite(ownJvm = true)
 public final class VarkaEmitterRoundingSuite {
 
-  private static final VarkaVectorIR.ColumnRef X =
-      new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE);
+  private static final VarkaLeafNodes.ColumnRef X =
+      new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE);
 
   private static final VarkaVectorIR RINT =
-      new VarkaVectorIR.RoundToIntegral(VarkaVectorIR.RoundMode.RINT, X);
+      new VarkaRoundingNodes.RoundToIntegral(VarkaVectorIR.RoundMode.RINT, X);
 
   /** How many of {@link #data}'s rows are the cells, which no null covers. */
   private static final int CELLS = cells().length;
@@ -260,12 +260,12 @@ public final class VarkaEmitterRoundingSuite {
   }
 
   /** The first {@code RoundToIntegral} at or under {@code node}, or null. */
-  private static VarkaVectorIR.RoundToIntegral findRint(VarkaVectorIR node) {
-    if (node instanceof VarkaVectorIR.RoundToIntegral r) {
+  private static VarkaRoundingNodes.RoundToIntegral findRint(VarkaVectorIR node) {
+    if (node instanceof VarkaRoundingNodes.RoundToIntegral r) {
       return r;
     }
     for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
-      VarkaVectorIR.RoundToIntegral r = findRint(child);
+      VarkaRoundingNodes.RoundToIntegral r = findRint(child);
       if (r != null) {
         return r;
       }
@@ -300,8 +300,8 @@ public final class VarkaEmitterRoundingSuite {
       var entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "c"))).toSeq();
       CompiledVarkaProjection plan =
           VarkaExpressionCompiler.compile(entry, cols, VarkaMatrixRuns.BASE).orElseThrow();
-      VarkaVectorIR.RoundToIntegral node = findRint(plan.outputs().get(0));
-      assertTrue(node != null && node.child() instanceof VarkaVectorIR.ConvertLane,
+      VarkaRoundingNodes.RoundToIntegral node = findRint(plan.outputs().get(0));
+      assertTrue(node != null && node.child() instanceof VarkaConversionNodes.ConvertLane,
           sql + ": the rint's operand is not a conversion: " + plan.outputs());
       assertEquals(isFloat, VarkaRoundingLowering.mayHoldOtherNaN(node), sql + ": the blend");
       Expression spark = VarkaSqlResolve.bind(e, cols);
@@ -335,8 +335,8 @@ public final class VarkaEmitterRoundingSuite {
   @Test
   @DisplayName("a rounding takes a double child only")
   void rejectsAnIntegralChild() {
-    assertThrows(IllegalArgumentException.class, () -> new VarkaVectorIR.RoundToIntegral(
-        VarkaVectorIR.RoundMode.RINT, new VarkaVectorIR.ColumnRef(0)));
+    assertThrows(IllegalArgumentException.class, () -> new VarkaRoundingNodes.RoundToIntegral(
+        VarkaVectorIR.RoundMode.RINT, new VarkaLeafNodes.ColumnRef(0)));
   }
 
   /** The construction of {@code VarkaRoundingLowering} at {@code float}'s precision. */

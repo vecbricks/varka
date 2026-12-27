@@ -311,7 +311,7 @@ final class VarkaProofFiles {
   static long dividendBound(long d) {
     int k = ROUNDING_DIVISORS.indexOf(d) + 1;
     if (k == 0) {
-      return VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND;
+      return VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND;
     }
     long[] g = VarkaRoundingCompiler.preShiftGuard(k);
     return VarkaRoundingCompiler.preShiftBound(k, g[0], g[1]);
@@ -346,7 +346,7 @@ final class VarkaProofFiles {
    * quotient out.
    */
   static String longDivide() {
-    if (VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND != P52
+    if (VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND != P52
         || VarkaDivisionLowering.MANTISSA_52 != P52 - 1
         || VarkaDivisionLowering.TWO_52_BITS != 0x433L << 52) {
       throw new IllegalStateException("long_divide.smt2 is stated for a dividend bound of 2^52 "
@@ -354,7 +354,7 @@ final class VarkaProofFiles {
     }
     var out = new StringBuilder(LICENSE);
     out.append("""
-        ; The long lane's constant division (VarkaVectorIR.ConstDivide) is exact under its
+        ; The long lane's constant division (VarkaDivisionNodes.ConstDivide) is exact under its
         ; dividend bound, ConstDivide.EXACT_DIVIDEND_BOUND = 2^52, in both of the forms
         ; VarkaDivisionLowering.emitConstDivide emits (VARKA-241). Per lane:
         ;
@@ -622,7 +622,7 @@ final class VarkaProofFiles {
           + n * day + ")", "unsat", remainder);
     }
     long b = 7 * DateTimeConstants.MICROS_PER_HOUR;
-    long window = VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND - b;
+    long window = VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND - b;
     var steps = List.of("(declare-const x Int)", "(assert (jlong.in x))",
         "(define-fun y () Int (jlong.add x (* (- (jlong.shr x 63)) " + lit(1 - b) + ")))",
         "(define-fun k () Int (jlong.div y " + b + "))",
@@ -1286,12 +1286,6 @@ final class VarkaProofFiles {
           + "(assert (and (<= lo m) (<= m hi)))\n"
           + "(define-fun jc () Int (jint.wrap m))";
 
-  /** An {@code INT} child's witness {@code mx} in {@code [-m1, m1]}, and its lane value. */
-  private static final String INT_CHILD =
-      "(declare-const m1 Int) (declare-const mx Int)\n"
-          + "(assert (and (<= (- m1) mx) (<= mx m1)))\n"
-          + "(define-fun jx () Int (jint.wrap mx))";
-
   /** An {@code INT} child's witness {@code mx} in a general {@code [a, b]}, and its lane value. */
   private static final String INT_ONE =
       "(declare-const a Int) (declare-const b Int) (declare-const mx Int)\n"
@@ -1532,20 +1526,26 @@ final class VarkaProofFiles {
         ; interval past it while the lanes wrap - and two checks below keep that edge visible. The
         ; compiler reads an interval only when it lies within int32 (decomposesExactly, fitsInt, a
         ; magnitude at most Integer.MAX_VALUE), where the member is the lane value itself.
+        ; A division keeps no residue, so ConstDivide is the exception to the form above: its
+        ; interval contains the lane quotient, and over an int child past int32 it divides the
+        ; int range rather than the child's ends.
+        ; Overflow depends on the operands' lanes, not on the node's: to remove a checked int
+        ; operation's check the compiler reads an operand past int32 as the int range too
+        ; (ra.lane), and asks the magnitude of the operation over those.
         ;
-        ; A child with witness m in [lo, hi] has the lane value (jint.wrap m); the node's lane
-        ; value is written with the prelude's operators as the lanes compute it, and its witness
-        ; is written out, so every check is quantifier-free. Under DAY a shift moves both ends;
-        ; under INT the compiler's trees produce symmetric answers, [-m, m], but a BoundedDivide
-        ; or an int-lane GuardedRange answers an asymmetric interval, so the arithmetic arms are
-        ; stated over two general intervals [a, b] and [c, d] - which is what found SUB answering
-        ; the sum's interval (VARKA-281.md 9.4). Each rule's functions ra.<node>.* are shared by
-        ; its claim, its two neighbours narrowed by one (sat), and a pin to
-        ; VarkaRangeAnalysis.range's own answer on a sample tree. MUL's congruence goes in Fiat's
-        ; two layers - the ring identity as a polynomial both solvers normalise, then the wrap's
-        ; periodicity, which is linear - and its corners over the reals, since over the integers
-        ; each solver leaves one of the two unknown (VARKA-281.md 2.3). The constants of the day
-        ; rules are VarkaRangeAnalysis's own; the divisors are the int lane's
+        ; A child with witness m in [lo, hi] has the lane value (jint.wrap m); the node's lane value
+        ; is written with the prelude's operators as the lanes compute it, and its witness is
+        ; written out, so every check is quantifier-free. Under DAY a shift moves both ends; under
+        ; INT a literal and a calendar field answer symmetric intervals, [-m, m], but a
+        ; BoundedDivide, an int-lane GuardedRange, a BitCount or a CondValue answers an asymmetric
+        ; one, so the arithmetic arms are stated over two general intervals [a, b] and [c, d] -
+        ; which is what found SUB answering the sum's interval (VARKA-281.md 9.4). Each rule's
+        ; functions ra.<node>.* are shared by its claim, its two neighbours narrowed by one (sat),
+        ; and a pin to VarkaRangeAnalysis.range's own answer on a sample tree. MUL's congruence goes
+        ; in Fiat's two layers - the ring identity as a polynomial both solvers normalise, then the
+        ; wrap's periodicity, which is linear - and its corners over the reals, since over the
+        ; integers each solver leaves one of the two unknown (VARKA-281.md 2.3). The constants of
+        ; the day rules are VarkaRangeAnalysis's own; the divisors are the int lane's
         ; (VarkaProofFiles.INT_DIVISORS); a divisor of -1 is refused by Analysis before any
         ; emission. The file declares ALL for the reals.
         """);
@@ -1594,6 +1594,11 @@ final class VarkaProofFiles {
         (define-fun ra.constdiv.hi ((a Int) (b Int) (d Int)) Int
           (ra.max (trunc.div a d) (trunc.div b d)))
         (define-fun ra.boundeddiv.hi ((bound Int) (d Int)) Int (div (- bound 1) d))
+        ; What an int lane can hold of an operand whose interval is [a, b].
+        (define-fun ra.lane.lo ((a Int) (b Int)) Int
+          (ite (and (jint.in a) (jint.in b)) a jint.MIN))
+        (define-fun ra.lane.hi ((a Int) (b Int)) Int
+          (ite (and (jint.in a) (jint.in b)) b jint.MAX))
         """);
     // The literal.
     witnessRule(out, "LiteralSlot under INT: a literal v lies in [-|v|, |v|]",
@@ -1727,11 +1732,26 @@ final class VarkaProofFiles {
     witnessRule(out, "IntNeg: the lane's -x is congruent to -mx in [-b, -a], Integer.MIN_VALUE "
         + "included", List.of(INT_ONE), "(- mx)", "(jint.neg jx)", "(ra.neg.lo a b)",
         "(ra.neg.hi a b)");
+    removedChecks(out);
     for (int d : INT_DIVISORS) {
-      rule(out, "ConstDivide by " + d + ", over a symmetric interval, no hypothesis: the lane's "
-          + "x / d lies in [-(m1 / |d|), m1 / |d|]",
-          List.of(INT_CHILD, "(assert (>= m1 0))"), "(jint.div jx " + lit(d) + ")",
-          "(ra.constdiv.lo (- m1) m1 " + lit(d) + ")", "(ra.constdiv.hi (- m1) m1 " + lit(d) + ")");
+      String ints = "jint.MIN jint.MAX " + lit(d);
+      rule(out, "ConstDivide by " + d + ", over a child interval past int32: whatever the lane "
+          + "wrapped to, x / d lies in the int range divided",
+          List.of("(declare-const mx Int)", "(define-fun jx () Int (jint.wrap mx))"),
+          "(jint.div jx " + lit(d) + ")", "(ra.constdiv.lo " + ints + ")",
+          "(ra.constdiv.hi " + ints + ")");
+      check(out, "ConstDivide by " + d + ": the child's own ends, one-sided and one past int32, "
+          + "need not hold x / d, since division does not keep the residue", "sat",
+          List.of(INT_ONE, "(assert (and (= a 0) (= b (+ jint.MAX 1))))",
+              "(assert (not (and (<= (ra.constdiv.lo a b " + lit(d) + ") (jint.div jx " + lit(d)
+                  + ")) (<= (jint.div jx " + lit(d) + ") (ra.constdiv.hi a b " + lit(d)
+                  + ")))))"));
+      check(out, "ConstDivide by " + d + ": a symmetric interval past int32 holds the int range, "
+          + "so the int range divided lies inside its own quotient", "unsat",
+          List.of("(declare-const m1 Int)", "(assert (> m1 jint.MAX))",
+              "(assert (not (and (<= (ra.constdiv.lo (- m1) m1 " + lit(d) + ") (ra.constdiv.lo "
+                  + ints + ")) (<= (ra.constdiv.hi " + ints + ") (ra.constdiv.hi (- m1) m1 "
+                  + lit(d) + ")))))"));
       rule(out, "ConstDivide by " + d + ", over an interval within int32, where the lane value is "
           + "the witness: x / d lies in divideBy's interval",
           List.of(INT_ONE, "(assert (and (jint.in a) (jint.in b)))"),
@@ -1751,6 +1771,55 @@ final class VarkaProofFiles {
     out.append("\n; The stated rules against VarkaRangeAnalysis.range, on sample trees.\n");
     equations(out, "each rule as stated is the analysis's own answer", analysisPins());
     return out.toString();
+  }
+
+  /**
+   * What the compiler acts on when it removes a checked int operation's check: with the magnitude
+   * of the operation over the operands' lane ranges within int32, the operation on the lane values
+   * does not overflow. The sum and the difference need the lane ranges, shown by the refutation
+   * over the operands' own intervals; the product and the negation are safe either way, since a
+   * magnitude within int32 already puts a negated operand, and each factor beside a non-zero one,
+   * within int32.
+   */
+  private static void removedChecks(StringBuilder out) {
+    check(out, "Lane range: an operand's lane value lies in the lane range of its interval",
+        "unsat", List.of(INT_ONE,
+            "(assert (not (and (<= (ra.lane.lo a b) jx) (<= jx (ra.lane.hi a b)))))"));
+    check(out, "Lane range: its interval's own ends, one past int32, need not hold it", "sat",
+        List.of(INT_ONE, "(assert (= b (+ jint.MAX 1)))",
+            "(assert (not (and (<= a jx) (<= jx b))))"));
+    String lanes = "(ra.lane.lo a b) (ra.lane.hi a b) (ra.lane.lo c d) (ra.lane.hi c d)";
+    String own = "a b c d";
+    for (String[] op : new String[][] {{"ADD", "add", "+"}, {"SUB", "sub", "-"}}) {
+      String exact = "(" + op[2] + " jx jy)";
+      check(out, "Removed check, IntArith " + op[0] + ": within int32 over the lane ranges, the "
+          + "lanes' operation does not overflow", "unsat",
+          List.of(INT_GENERAL, withinInt("ra." + op[1], lanes),
+              "(assert (not (jint.in " + exact + ")))"));
+      check(out, "Removed check, IntArith " + op[0] + ": within int32 over the operands' own "
+          + "intervals, it can overflow", "sat",
+          List.of(INT_GENERAL, withinInt("ra." + op[1], own),
+              "(assert (not (jint.in " + exact + ")))"));
+    }
+    check(out, "Removed check, IntNeg: within int32, over the operand's own interval too, the "
+        + "lane's negation does not overflow", "unsat",
+        List.of(INT_ONE, withinInt("ra.neg", "a b"), "(assert (not (jint.in (- jx))))"));
+    // The product over the reals, as its corners are: the lanes' values lie in the lane ranges,
+    // by the first check above.
+    check(out, "Removed check, IntArith MUL: factors in ranges whose corner products are within "
+        + "m multiply to within m", "unsat",
+        List.of("(declare-const a Real) (declare-const b Real) (declare-const c Real)",
+            "(declare-const d Real) (declare-const x Real) (declare-const y Real)",
+            "(declare-const m Real)",
+            "(assert (and (<= a x) (<= x b) (<= c y) (<= y d)))",
+            "(assert (and (<= (- m) (ra.rmul.lo a b c d)) (<= (ra.rmul.hi a b c d) m)))",
+            "(assert (not (and (<= (- m) (* x y)) (<= (* x y) m))))"));
+  }
+
+  /** The premise that {@code fn}'s interval over {@code args} is within int32 in magnitude. */
+  private static String withinInt(String fn, String args) {
+    return "(assert (and (<= (- jint.MAX) (" + fn + ".lo " + args + ")) (<= (" + fn + ".hi "
+        + args + ") jint.MAX)))";
   }
 
   /**
@@ -1819,29 +1888,29 @@ final class VarkaProofFiles {
   private static List<String> analysisPins() {
     int[] lits = {10, -3, 7};
     IntUnaryOperator table = i -> lits[i];
-    var c0 = new VarkaVectorIR.ColumnRef(0);
-    var c1 = new VarkaVectorIR.ColumnRef(1);
-    var slot0 = new VarkaVectorIR.LiteralSlot(0);
-    var slot1 = new VarkaVectorIR.LiteralSlot(1);
-    var slot2 = new VarkaVectorIR.LiteralSlot(2);
+    var c0 = new VarkaLeafNodes.ColumnRef(0);
+    var c1 = new VarkaLeafNodes.ColumnRef(1);
+    var slot0 = new VarkaLeafNodes.LiteralSlot(0);
+    var slot1 = new VarkaLeafNodes.LiteralSlot(1);
+    var slot2 = new VarkaLeafNodes.LiteralSlot(2);
     var eqs = new ArrayList<String>();
     Range contract = day(c0, table);
     String c = ends(contract);
-    pinEnds(eqs, "ra.nextday", c, day(new VarkaVectorIR.NextDay(c0, c1), table));
-    pinEnds(eqs, "ra.thursday", c, day(new VarkaVectorIR.ThursdayOf(c0), table));
-    var added = new VarkaVectorIR.AddDays(c0, slot0);
+    pinEnds(eqs, "ra.nextday", c, day(new VarkaDateNodes.NextDay(c0, c1), table));
+    pinEnds(eqs, "ra.thursday", c, day(new VarkaDateNodes.ThursdayOf(c0), table));
+    var added = new VarkaDateNodes.AddDays(c0, slot0);
     pinEnds(eqs, "ra.dayshift", c + " " + lits[0], day(added, table));
     pinEnds(eqs, "ra.dayshift", c + " " + lit(-lits[0]),
-        day(new VarkaVectorIR.SubDays(c0, slot0), table));
+        day(new VarkaDateNodes.SubDays(c0, slot0), table));
     pinEnds(eqs, "ra.hull", c + " " + ends(day(added, table)),
-        day(new VarkaVectorIR.Greatest(c0, added), table));
+        day(new VarkaChoiceNodes.Greatest(c0, added), table));
     eqs.add("(= (ra.lit.m " + lit(lits[1]) + ") " + magnitude(slot1, table) + ")");
     eqs.add("(= (ra.datediff.m " + c + " " + c + ") "
-        + magnitude(new VarkaVectorIR.DateDiff(c0, c1), table) + ")");
+        + magnitude(new VarkaDateNodes.DateDiff(c0, c1), table) + ")");
     // The arithmetic, on symmetric operands (two literals) and on asymmetric ones (two bounded
     // divisions, [0, 52] and [0, 3]), which is where SUB's old answer was the sum's.
-    var weeks = VarkaVectorIR.BoundedDivide.of(new VarkaVectorIR.DayOfYear(c0), 7, 367);
-    var quarters = VarkaVectorIR.BoundedDivide.of(new VarkaVectorIR.Month(c0), 4, 13);
+    var weeks = VarkaDivisionNodes.BoundedDivide.of(new VarkaChronoNodes.DayOfYear(c0), 7, 367);
+    var quarters = VarkaDivisionNodes.BoundedDivide.of(new VarkaChronoNodes.Month(c0), 4, 13);
     for (VarkaVectorIR[] operands : new VarkaVectorIR[][] {{slot0, slot2}, {weeks, quarters}}) {
       String ab = ends(intRange(operands[0], table));
       String cd = ends(intRange(operands[1], table));
@@ -1851,21 +1920,36 @@ final class VarkaProofFiles {
         if (op == VarkaVectorIR.IntOp.DIV) {
           continue;
         }
-        var node = new VarkaVectorIR.IntArith(op, VarkaVectorIR.Overflow.WRAP, operands[0],
+        var node = new VarkaIntNodes.IntArith(op, VarkaVectorIR.Overflow.WRAP, operands[0],
             operands[1]);
         pinEnds(eqs, "ra." + op.name().toLowerCase(Locale.ROOT), ab + " " + cd,
             intRange(node, table));
       }
       pinEnds(eqs, "ra.neg", ab,
-          intRange(new VarkaVectorIR.IntNeg(VarkaVectorIR.Overflow.FAIL, operands[0]), table));
+          intRange(new VarkaIntNodes.IntNeg(VarkaVectorIR.Overflow.FAIL, operands[0]), table));
     }
-    var product = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.MUL, VarkaVectorIR.Overflow.WRAP,
-        new VarkaVectorIR.Year(c0), slot2);
+    var product = new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.MUL, VarkaVectorIR.Overflow.WRAP,
+        new VarkaChronoNodes.Year(c0), slot2);
+    VarkaVectorIR count = new VarkaIntNodes.BitCount(c0);
+    VarkaVectorIR power = count;
+    for (int i = 0; i < 4; i++) {
+      power = new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.MUL, VarkaVectorIR.Overflow.WRAP,
+          power, count);
+    }
+    // [0, 2^31], one past int32.
+    var past = new VarkaIntNodes.IntArith(VarkaVectorIR.IntOp.ADD, VarkaVectorIR.Overflow.WRAP,
+        power, power);
+    for (long[] ends : new long[][] {{-3, 7}, {0, 1L << 31}}) {
+      pinEnds(eqs, "ra.lane", ends(ends),
+          VarkaRangeAnalysis.onIntLane(VarkaValueRange.of(ends[0], ends[1])));
+    }
     for (int d : INT_DIVISORS) {
+      pinEnds(eqs, "ra.constdiv", ends(VarkaRangeAnalysis.INT_RANGE) + " " + lit(d),
+          intRange(new VarkaDivisionNodes.ConstDivide(past, d), table));
       pinEnds(eqs, "ra.constdiv", ends(intRange(product, table)) + " " + lit(d),
-          intRange(new VarkaVectorIR.ConstDivide(product, d), table));
+          intRange(new VarkaDivisionNodes.ConstDivide(product, d), table));
       pinEnds(eqs, "ra.constdiv", ends(intRange(weeks, table)) + " " + lit(d),
-          intRange(new VarkaVectorIR.ConstDivide(weeks, d), table));
+          intRange(new VarkaDivisionNodes.ConstDivide(weeks, d), table));
     }
     eqs.add("(= (ra.boundeddiv.hi 367 7) " + lit(((VarkaValueRange.Bounded) intRange(weeks,
         table)).hi()) + ")");
@@ -2125,8 +2209,8 @@ final class VarkaProofFiles {
    * reads it: the bound of a day's quotient by {@code d}.
    */
   private static long quotientBound(long day, long d) {
-    var dividend = new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.LONG);
-    return new VarkaVectorIR.ConstDivide(dividend, d, day).quotientBound();
+    var dividend = new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.LONG);
+    return new VarkaDivisionNodes.ConstDivide(dividend, d, day).quotientBound();
   }
 
   /**
@@ -2161,7 +2245,8 @@ final class VarkaProofFiles {
         + ") (<= 0 s) (< s " + day + ")))";
     check(out, "the dividend bound is one the long lane's forms honour: DAY_OF_NANOS is at most "
         + "ConstDivide.EXACT_DIVIDEND_BOUND", "unsat",
-        List.of("(assert (not (<= " + day + " " + VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND
+        List.of("(assert (not (<= " + day + " "
+            + VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND
             + ")))"));
     check(out, "subtractTimes, timeDiff: a difference of two times does not wrap and is under "
         + "DAY_OF_NANOS in magnitude", "unsat",
@@ -4788,7 +4873,7 @@ final class VarkaProofFiles {
       check(out, "k = " + k + ": over " + window + " the dividend a >>> k lies in [0, " + bound
           + "), the bound the division is told, at most 2^52", "unsat",
           List.of(x, in, shift, "(assert (not (and (<= 0 t) (< t " + bound + ") (<= " + bound
-              + " " + VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND + "))))"));
+              + " " + VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND + "))))"));
       check(out, "k = " + k + ": over " + window + " Q = (a >>> k) / " + five
           + " is |x| / 10^" + k, "unsat",
           List.of(x, in, shift, "(declare-const Q Int)", "(assert (= Q (div t " + five + ")))",
@@ -4797,7 +4882,7 @@ final class VarkaProofFiles {
         long past = k == 11 ? Long.MIN_VALUE : g[1] + 1;
         check(out, "k = " + k + ": and at x = " + past + ", one past the guard, the dividend "
             + "reaches 2^52", "sat", List.of(x, "(assert (= x " + lit(past) + "))", shift,
-                "(assert (>= t " + VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND + "))"));
+                "(assert (>= t " + VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND + "))"));
       }
       for (Rounding m : ROUNDINGS) {
         // Under ANSI the guard is the pre-shift's narrowed by the mode's window, and the bound
@@ -4933,7 +5018,7 @@ final class VarkaProofFiles {
   /**
    * {@code decimal_slot.smt2}: the digit check of a {@code DecimalColumn}'s load, one unsigned
    * compare, condemns exactly the low words outside {@code [-B, B]} with {@code B = 10^p - 1},
-   * the leaf's {@link VarkaVectorIR.DecimalColumn#bound}, at every precision the leaf admits; a
+   * the leaf's {@link VarkaLeafNodes.DecimalColumn#bound}, at every precision the leaf admits; a
    * comparand one off either way is refuted. The identity needs no more of the bound than that
    * it is a non-negative long, which the last check shows over a symbolic bound.
    */
@@ -4964,8 +5049,8 @@ final class VarkaProofFiles {
           (bvugt (bvadd lo b) c))
         """);
     String lo = "(declare-const lo (_ BitVec 64))";
-    for (int p = 1; p <= VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION; p++) {
-      long b = new VarkaVectorIR.DecimalColumn(0, VarkaVectorIR.LaneType.LONG, p).bound();
+    for (int p = 1; p <= VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION; p++) {
+      long b = new VarkaLeafNodes.DecimalColumn(0, VarkaVectorIR.LaneType.LONG, p).bound();
       for (long off : new long[] {0, -1, 1}) {
         String what = off == 0
             ? "precision " + p + ": (lo + " + b + ") UGT " + 2 * b + " is lo outside [-" + b
@@ -4991,7 +5076,7 @@ final class VarkaProofFiles {
   /**
    * {@code decimal64.smt2}: the lemmas the long lane's decimal forms rest on, over integers, every
    * multiplier a constant rendered from Spark's {@code Decimal.POW_10} up to
-   * {@link VarkaVectorIR.DecimalColumn#MAX_LONG_PRECISION}. The rescale by {@code 10^k} of a value
+   * {@link VarkaLeafNodes.DecimalColumn#MAX_LONG_PRECISION}. The rescale by {@code 10^k} of a value
    * within {@code p} digits does not wrap and stays within {@code p + k} digits wherever
    * {@code p + k <= 18}, and at {@code p + k = 19} the file says per pair whether it can wrap; a
    * comparison of the rescaled long is the comparison of the two rationals; and within 18 digits
@@ -4999,7 +5084,7 @@ final class VarkaProofFiles {
    * linear; {@link #decimal64Arithmetic}'s product bound multiplies two unknowns.
    */
   static String decimal64() {
-    int max = VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION;
+    int max = VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION;
     long[] pow = org.apache.spark.sql.types.Decimal.POW_10();
     var out = new StringBuilder(LICENSE);
     out.append("""
@@ -5274,7 +5359,7 @@ final class VarkaProofFiles {
         + "values", "unsat", nullSafe);
     List<String> u = List.of("(declare-const uh Int)", "(declare-const ul Int)",
         "(assert (and (w.hi uh) (w.lo ul)))");
-    for (int p = VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION + 1;
+    for (int p = VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION + 1;
         p <= org.apache.spark.sql.types.DecimalType.MAX_PRECISION(); p++) {
       DecimalWords b = DecimalWords.bound(p);
       BigInteger bound = b.value();
@@ -6306,7 +6391,7 @@ final class VarkaProofFiles {
       check(out, f[0] + " over the words, the carry an unsigned compare, is the value's modulo "
           + "2^128", "unsat", ring);
     }
-    for (int p = VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION + 1;
+    for (int p = VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION + 1;
         p <= org.apache.spark.sql.types.DecimalType.MAX_PRECISION(); p++) {
       String operand = lit(BigInteger.TEN.pow(p - 1).subtract(BigInteger.ONE));
       String wider = lit(BigInteger.TEN.pow(p).subtract(BigInteger.ONE));

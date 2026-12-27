@@ -152,6 +152,9 @@ One suite or one test goes through sbt as the root `AGENTS.md` says. These are t
 - `dev/varka_prove.sh`: the SMT proofs under `sql/varka/proofs/`, run by Z3 or cvc5 with every
   verdict checked. `--install` downloads the pinned solvers. `[no JVM]`
   `dev/varka_prove.sh` (every proof under Z3)
+- `dev/varka_sum_chunk_proof.py`: write `sql/varka/proofs/decimal_sum_chunk.smt2`, the
+  spike's proof of how many rows a sum adds unchecked in a lane. `[no JVM]`
+  `dev/varka_sum_chunk_proof.py --check`
 - `dev/varka_gen_coverage.sh`: the coverage of the classes Varka emits and of the emitter, by
   the Varka suites under the JaCoCo agent; writes `sql/varka/coverage/`. `[sbt]`
   `dev/varka_gen_coverage.sh` (`--report-only` writes the report again from the last run)
@@ -375,6 +378,9 @@ their logs.
 - `dev/varka_census.py`: the census of Spark's scalar expressions over the milestone's types:
   rewrites the census, the cast matrix and the docs' support table; `--check` compares them.
   `[no JVM]` `dev/varka_census.py --check`
+- `dev/varka_fanout.py`: a fan-out task's card; `scope` holds a change to the files the card names,
+  and `check` is what the docs job runs over every card. `[no JVM]` `dev/varka_fanout.py check`
+  (`--self-test` runs its cases)
 - `dev/varka_rows.py`: each coverage row's generated records in files of its own, and the three
   JSON files put together from them; `--check` fails on a record a regeneration would write
   otherwise. No record is committed yet (row 653's part B). `[no JVM]` `dev/varka_rows.py --check`
@@ -402,6 +408,11 @@ Workflow steps call these; a person runs them to read a run or to test the step.
   commit with no shared history, an unreachable apache/spark, a `git merge-base` that errors,
   and a run of master that must need no fetch. `[no JVM]`
   `dev/varka_action_check.py`
+- `dev/varka_ci_checkout.sh`: merge a commit of Varka's master into the checked-out head for a
+  Build, or keep the head and say why (a conflict, an owed regeneration, a stale census)
+  (VARKA-590). `[no JVM]` `dev/varka_ci_checkout.sh MASTER`
+- `dev/varka_ci_merge_test.sh`: run that script over a scratch repository, a branch for each of
+  its outcomes. `[no JVM]` `dev/varka_ci_merge_test.sh`
 - `dev/varka_scope.py`: classify a change by its files as `spark`, `scoped`, `docs` or `none`,
   for the Build's precondition. `[no JVM]` `git diff --name-only BASE HEAD | dev/varka_scope.py`
 - `dev/varka_ci_admit.py`: the Build's `admit` job: let a full-matrix Build start only while

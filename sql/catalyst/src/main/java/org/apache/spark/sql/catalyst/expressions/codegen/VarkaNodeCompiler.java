@@ -47,6 +47,8 @@ import org.apache.spark.sql.catalyst.expressions.DivideDTInterval;
 import org.apache.spark.sql.catalyst.expressions.DivideYMInterval;
 import org.apache.spark.sql.catalyst.expressions.EqualNullSafe;
 import org.apache.spark.sql.catalyst.expressions.EqualTo;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes;
 import org.apache.spark.sql.catalyst.expressions.EvalMode$;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Floor;
@@ -87,6 +89,19 @@ import org.apache.spark.sql.catalyst.expressions.ToRadians;
 import org.apache.spark.sql.catalyst.expressions.Truncate;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.XxHash64;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
@@ -99,25 +114,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandPosition;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitCount;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConstDivide;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero;
 import org.apache.spark.sql.types.AnsiIntervalType;
 import org.apache.spark.sql.types.DataTypes;
@@ -808,7 +810,7 @@ final class VarkaNodeCompiler {
       // The long lane's count is an int computed in the long lane, at most 64: a NarrowLane over
       // the popcount, at an output root and under another node alike.
       case BitwiseCount c when isLong(c.child()) -> () -> longOperand(c.child(), inputs, literals,
-          sink).map(x -> new VarkaVectorIR.NarrowLane(new BitCount(x)));
+          sink).map(x -> new VarkaConversionNodes.NarrowLane(new BitCount(x)));
       // `bit_count` of a boolean is 1 or 0, null where the boolean is: the value of the
       // condition, which is what `CAST(b AS INT)` is.
       case BitwiseCount c when DataTypes.BooleanType.equals(c.child().dataType()) ->
@@ -1251,11 +1253,11 @@ final class VarkaNodeCompiler {
   }
 
   private static VarkaVectorIR greatest(VarkaVectorIR left, VarkaVectorIR right) {
-    return new VarkaVectorIR.Greatest(left, right);
+    return new VarkaChoiceNodes.Greatest(left, right);
   }
 
   private static VarkaVectorIR least(VarkaVectorIR left, VarkaVectorIR right) {
-    return new VarkaVectorIR.Least(left, right);
+    return new VarkaChoiceNodes.Least(left, right);
   }
 
   private static boolean isInt(Expression e) {
@@ -1414,15 +1416,17 @@ final class VarkaNodeCompiler {
 
   /**
    * Whether {@code node}'s magnitude - how large an int-valued result can be in absolute value,
-   * {@link VarkaRangeAnalysis}'s {@code INT} query - is known and at most {@code Int.MaxValue}.
-   * This exists so a checked operation that provably cannot overflow needs no check - which is
-   * what makes {@code year(d) * 100 + month(d)} fuse under ANSI, the shape {@code VARKA-63.md} 6
-   * measures. The compiler can do this and the emitter cannot: a {@code LiteralSlot} carries a
-   * slot index, and the value behind it only arrives in {@code scalarArgs} at run time.
-   * Conservative by construction: a no costs a check or a decline and never a wrong answer. A yes
-   * removes a check, so a date column the magnitude rests on - under a {@code datediff} - gets the
-   * column bound noted in {@code sink}, which the entry's compile turns into a guard in the
-   * kernel (VARKA-379).
+   * {@link VarkaRangeAnalysis}'s {@code INT} query - is known and at most {@code Int.MaxValue},
+   * so that its interval, and with it the value its lane holds, lies within int32. It is asked
+   * about a value: the operand of a negation or an {@code abs}, which overflows on
+   * {@code Int.MinValue} alone, or a {@code datediff}, whose arm of the analysis refuses operands
+   * past int32. Whether an int operation built over operands can overflow is
+   * {@link #cannotOverflow}'s question, which reads each operand's interval as well. The compiler
+   * can do this and the emitter cannot: a {@code LiteralSlot} carries a slot index, and the value
+   * behind it only arrives in {@code scalarArgs} at run time. Conservative by construction: a no
+   * costs a check or a decline and never a wrong answer. A yes removes a check, so a date column
+   * the magnitude rests on - under a {@code datediff} - gets the column bound noted in
+   * {@code sink}, which the entry's compile turns into a guard in the kernel (VARKA-379).
    */
   static boolean boundedByIntMax(VarkaVectorIR node, VarkaSlotTable literals, DeclineSink sink) {
     var columns = new ArrayList<Integer>();
@@ -1446,18 +1450,26 @@ final class VarkaNodeCompiler {
 
   /**
    * Whether {@code candidate}, a checked operation's node built only to ask, cannot overflow its
-   * lane. On the int lane that is {@link #boundedByIntMax}. On the long lane it is whether the
-   * candidate's range is bounded at all: the lattice saturates an interval that would leave the
-   * {@code long} to unknown, so a bounded long range is one no lane wraps to reach
-   * ({@code VARKA-104.md} 3.2, risk 1). On a narrow lane the range is unknown, so a narrow node
-   * keeps its check.
+   * lane. That is what makes {@code year(d) * 100 + month(d)} fuse under ANSI, the shape {@code
+   * VARKA-63.md} 6 measures. On the int lane it is whether {@link
+   * VarkaRangeAnalysis#operationMagnitude}, which reads an operand that may have wrapped as any
+   * int, is at most {@code Int.MaxValue}. On the long lane it is whether the candidate's range is
+   * bounded at all: the lattice saturates an interval that would leave the {@code long} to unknown,
+   * so a bounded long range is one no lane wraps to reach ({@code VARKA-104.md} 3.2, risk 1). On a
+   * narrow lane the range is unknown, so a narrow node keeps its check.
    */
   static boolean cannotOverflow(VarkaVectorIR candidate, VarkaSlotTable literals,
       DeclineSink sink) {
-    if (candidate.laneType() != LaneType.LONG) {
-      return boundedByIntMax(candidate, literals, sink);
-    }
     var columns = new ArrayList<Integer>();
+    if (candidate.laneType() != LaneType.LONG) {
+      OptionalLong m = VarkaRangeAnalysis.operationMagnitude(
+          candidate, rangeLiterals(literals, sink), columns::add);
+      boolean bounded = m.isPresent() && m.getAsLong() <= Integer.MAX_VALUE;
+      if (bounded) {
+        columns.forEach(sink::dayColumnBound);
+      }
+      return bounded;
+    }
     boolean bounded = VarkaRangeAnalysis.range(candidate, VarkaRangeAnalysis.Kind.INT,
         VarkaRangeAnalysis.GuardPolicy.NONE, rangeLiterals(literals, sink), columns::add)
         instanceof VarkaValueRange.Bounded;
