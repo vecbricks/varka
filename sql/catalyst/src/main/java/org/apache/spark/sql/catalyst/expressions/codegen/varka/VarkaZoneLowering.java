@@ -53,7 +53,7 @@ final class VarkaZoneLowering {
     emitValue(cb, n.instant(), dense, analysis, s, computed);
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
-    if (analysis.options.zoneForm().steps() == 0) {
+    if (VarkaZoneLadder.emitted(analysis.options).steps() == 0) {
       cb.lload(args[0]);
       cb.invokevirtual(lane.vector, "add", lane.lanewiseVI);
       return;
@@ -122,7 +122,7 @@ final class VarkaZoneLowering {
    * counted: an add, two a step, and the broadcast of the first offset where the steps blend.
    */
   static int laneCalls(VarkaEmitOptions options) {
-    int steps = options.zoneForm().steps();
+    int steps = VarkaZoneLadder.emitted(options).steps();
     boolean broadcast = steps > 0 && options.zoneStep() == ZoneStep.BLEND;
     return 1 + 2 * steps + (broadcast ? 1 : 0);
   }

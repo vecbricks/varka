@@ -56,6 +56,16 @@ class VarkaTimestampZoneQuerySuite
   private val week: Seq[String] =
     Seq("2021-07-05T00:00:00Z", "2021-07-06T06:15:01Z", null, "2021-07-11T23:59:59Z")
 
+  /**
+   * Three batches that in Los Angeles span no change of offset, the two of a year, and the six of
+   * three years, the last two in no order of time.
+   */
+  private val forms: Seq[String] = week ++ Seq(
+    "2021-12-01T00:00:00Z", "2021-01-01T00:00:00Z", "2021-12-31T12:00:00Z",
+    "2021-04-01T00:00:00Z",
+    "2023-12-01T00:00:00Z", "2021-01-01T00:00:00Z", "2022-06-01T00:00:00Z",
+    "2021-07-01T00:00:00Z")
+
   private var batchesBefore: Seq[Option[String]] = Nil
 
   override protected def beforeAll(): Unit = {
@@ -65,7 +75,8 @@ class VarkaTimestampZoneQuerySuite
     batchesBefore = Seq(spark, varkaSpark).map(_.conf.getOption(batchKey))
     for (session <- Seq(spark, varkaSpark)) {
       session.conf.set(batchKey, batchRows.toString)
-      for ((name, instants) <- Seq("varka_zone_batches" -> batches, "varka_zone_week" -> week)) {
+      for ((name, instants) <- Seq("varka_zone_batches" -> batches, "varka_zone_week" -> week,
+          "varka_zone_forms" -> forms)) {
         val rows = instants.zipWithIndex.map { case (text, i) =>
           val instant = Option(text).map(Instant.parse).orNull
           Row(i, instant, instant)
@@ -89,10 +100,11 @@ class VarkaTimestampZoneQuerySuite
   }
 
   /** Runs `body` with kernels that follow two changes of offset in a batch. */
-  private def withTwoSteps(body: => Unit): Unit = {
+  private def withTwoSteps(body: => Unit): Unit = withZoneForm(ZoneForm.STEPS_2)(body)
+
+  private def withZoneForm(form: ZoneForm)(body: => Unit): Unit = {
     val previous = VarkaColumnarToRowExec.currentEmitOptions
-    VarkaColumnarToRowExec.setEmitOptionsForTesting(
-      VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_2))
+    VarkaColumnarToRowExec.setEmitOptionsForTesting(VarkaMatrix.base.withZoneForm(form))
     try body finally VarkaColumnarToRowExec.setEmitOptionsForTesting(previous)
   }
 
@@ -131,6 +143,25 @@ class VarkaTimestampZoneQuerySuite
         val declined = VarkaFallbackReasons.counts(node).asScala.filter(_._2.longValue > 0)
         assert(declined.map { case (reason, n) => reason -> n.longValue } ===
           Map("batch-args" -> 1L))
+      }
+    }
+  }
+
+  test("the plan's metrics name the zone form that served each batch") {
+    withZoneForm(ZoneForm.LADDER) {
+      // The two-lane cap is the host's reading; off, the eight-step form is taken at any width.
+      withBothConf(zoneKey, losAngeles) {
+        withBothConf("spark.sql.codegen.varka.declineTwoLaneConditions", "false") {
+          val query = "SELECT i, hour(ts) AS h FROM varka_zone_forms"
+          val actual = varkaSpark.sql(query)
+          checkAnswer(actual, expectedSql(query, actual))
+          val node = find(actual.queryExecution.executedPlan)(isVarkaNode).get
+          for (form <- Seq("ONE", "STEPS_2", "STEPS_8")) {
+            assert(node.metrics(s"numZoneFormBatches[$form]").value === 1, form)
+          }
+          assert(node.metrics("numVarkaBatches").value === 3)
+          assert(node.metrics("numFallbackBatchesDeclined").value === 0)
+        }
       }
     }
   }
