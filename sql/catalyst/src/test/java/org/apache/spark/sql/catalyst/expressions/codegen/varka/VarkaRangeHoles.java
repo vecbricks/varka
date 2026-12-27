@@ -94,7 +94,9 @@ public final class VarkaRangeHoles {
         // the code of YEAR and the two limit years of make_date.
         VarkaChrono.NARROW_MIN_DAYS, VarkaChrono.NARROW_MAX_DAYS,
         VarkaChrono.NARROW_DECOMPOSE_MAX_DAYS,
-        9, VarkaChrono.MAKE_DATE_MIN_YEAR, VarkaChrono.MAKE_DATE_MAX_YEAR};
+        9, VarkaChrono.MAKE_DATE_MIN_YEAR, VarkaChrono.MAKE_DATE_MAX_YEAR,
+        // A leaf too: the highest day under which trunc to a week computes past int32.
+        MIN + 10};
   private static final int LEAF_LITS = 16;
   private static final long[] LONG_LITS =
       {0, 1, -1, 2, 12, 7, Long.MIN_VALUE, Long.MIN_VALUE + 1, Long.MAX_VALUE,
@@ -235,6 +237,7 @@ public final class VarkaRangeHoles {
     for (int i = 0; i < LEAF_LITS; i++) {
       leaves.add(new LiteralSlot(i));
     }
+    leaves.add(new LiteralSlot(INT_LITS.length - 1));
     // January 1 of the first year make_date takes, and December 31 of both limit years.
     for (int[] md : new int[][] {{17, 1, 1}, {17, 4, 11}, {18, 4, 11}}) {
       leaves.add(new MakeDate(new LiteralSlot(md[0]), new LiteralSlot(md[1]),
@@ -582,9 +585,10 @@ public final class VarkaRangeHoles {
   private static boolean overflows(VarkaVectorIR ir, long a, long b) {
     boolean wide = ir.laneType() == LONG;
     if (ir instanceof NextDay) {
-      // Past the last date, or, as trunc to a week over the same operand, before the first.
+      // Past the last date, or, as trunc to a week over the same operand, where its lane's
+      // 3 - (a - 7) leaves int32, which includes the results before the first date.
       long next = a + 1 + Math.floorMod((int) b - (int) a, 7);
-      return next > MAX || a - 7 < MIN;
+      return next > MAX || 3 - (a - 7) > MAX;
     }
     try {
       long exact = ir instanceof IntArith n ? switch (n.op()) {

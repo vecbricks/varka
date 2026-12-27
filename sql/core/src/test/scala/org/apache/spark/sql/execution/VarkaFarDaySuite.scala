@@ -259,6 +259,29 @@ class VarkaFarDaySuite extends QueryTest with VarkaMaybeThrows {
     }
   }
 
+  test("trunc to a week over a day shifted to the lowest dates answers Spark's") {
+    // trunc to a week is next_day over d - 7, and its kernel computes 3 - (d - 7) in int32,
+    // which wraps below Int.MinValue + 11. The column bound's lowest day shifted by `atLimit`
+    // is that day, so one less must decline to the row engine.
+    val atLimit = Int.MinValue + 11 - VarkaChrono.CONTRACT_MIN_DAYS
+    val days = (0 until 8).map(VarkaChrono.CONTRACT_MIN_DAYS + _) :+ 19000
+    for (nulls <- Seq(true, false)) {
+      withDays(days, nulls) {
+        for (shift <- Seq(atLimit - 4, atLimit - 1, atLimit)) {
+          val q = s"SELECT v, trunc(date_add(d, $shift), 'WEEK') AS r FROM varka_far_days"
+          withClue(s"$q, nulls=$nulls: ") {
+            val onSpark = outcome(spark, q)
+            val (onVarka, plan) = runOutcome(varkaSpark, q)
+            VarkaMaybeThrows.difference(onSpark, onVarka).foreach(d => fail(s"$q\n$d"))
+            assert(collect(plan.get) { case v if isVarkaNode(v) => v }.nonEmpty ===
+              (shift == atLimit))
+          }
+        }
+        assert(check("SELECT v, trunc(d, 'WEEK') AS r FROM varka_far_days").contains(0L))
+      }
+    }
+  }
+
   /**
    * Runs `body` with the day producers' guard on over whatever else the option matrix sets.
    * Under `guardDayProducers=false` a shift by a column has no guard: the kernel computes a
