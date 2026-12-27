@@ -384,6 +384,11 @@ jobs:
           if echo "${changed_files:-}" | grep -E '^dev/varka' > /dev/null; then
             varka_docs=true
           fi
+          # A merge with master that fails a check of the generated files is kept (VARKA-590),
+          # and the docs job runs those checks, whatever the branch's own files select.
+          if [ -n "${VARKA_MERGE_CHECK_FAILED:-}" ]; then
+            varka_docs=true
+          fi
           # The assembly gate reads the instructions of both the emitted loops and the
           # hand-written kernels, so it runs when either side moves (VARKA-124).
           varka_asm=`./dev/is-changed.py -m "catalyst,varka-engine"`

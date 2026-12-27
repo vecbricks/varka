@@ -33,8 +33,11 @@
 #   * the run is of master, or the head already contains MASTER;
 #   * the two share no history;
 #   * the merge conflicts;
-#   * the merge leaves a generated file to regenerate, or a tree whose generated files are stale:
-#     the Build's staleness checks would fail a tree the branch never committed.
+#   * the merge leaves a generated file to regenerate, or a tree whose generated files are stale
+#     (a check's exit status 3): the Build's staleness checks would fail a tree the branch never
+#     committed.
+# A check of the merged tree that fails with any other status is no staleness: the merge is kept,
+# so that the Build fails on it, and VARKA_MERGE_CHECK_FAILED in GITHUB_ENV names the check.
 # The last three print a `::warning title=Not merged with master::` line that says why. Any other
 # failure ends the step with exit 1: among them a worktree with uncommitted changes to tracked
 # files, which a fall back would discard, a merge that cannot be aborted, and a merge driver that
@@ -153,9 +156,23 @@ owed=$(python3 dev/varka_generated_merge.py --owed) || fail "could not list the 
 
 # The owed list leaves out the census, which is rendered from its inputs, so the merged tree is
 # also read by the Build's two checks of the generated files that need no JVM.
+stale="" broken=""
 for check in dev/varka_census.py dev/varka_generated_merge.py; do
   [ -x "$check" ] || continue
-  "$check" --check || fall_back "the merged tree fails $check --check"
+  status=0
+  "$check" --check || status=$?
+  case $status in
+    0) ;;
+    3) stale=$check ;;
+    *) broken=$check ;;
+  esac
 done
+if [ -n "$broken" ]; then
+  echo "::warning title=The merge with master fails a check::$broken --check fails on the merged" \
+    "tree with no staleness to fall back from; this Build tests the merge"
+  echo "VARKA_MERGE_CHECK_FAILED=$broken" >> "${GITHUB_ENV:-/dev/null}"
+elif [ -n "$stale" ]; then
+  fall_back "the merged tree is stale by $stale --check"
+fi
 
 finish true "head $head merged with master $master"

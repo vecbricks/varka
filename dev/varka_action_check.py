@@ -44,8 +44,9 @@ after master has moved; a commit that cannot be fetched fails the step. The merg
 steps run over a stub of dev/varka_ci_checkout.sh (dev/varka_ci_merge_test.sh checks that
 script): what each passes it, what a run with no pin does, and the outputs and VARKA_TREE_BASE
 a job is left with. In build_and_test.yml, every call of the action but the precondition job's
-passes the pin and the precondition job's tree, and no job but those named here checks out the
-tree without it.
+needs that job, has one bare checkout before its one call, and passes the pin and the tree it got
+from it; no job but those named here checks out the tree without the action; the precondition job
+hands both on and marks a merged run as merged. Each of these is also planted as a fault.
 
 The exit status is the number of failed cases.
 """
@@ -311,22 +312,78 @@ def job_blocks(text):
     return {k: "\n".join(v) for k, v in jobs.items()}
 
 
+def steps_of(block):
+    """A job's steps, each the text from its `- ` line to the next one's."""
+    found = re.search(r"^    steps:\n( +)- ", block, re.M)
+    if not found:
+        return []
+    return re.split(rf"(?m)^{found.group(1)}- ", block[found.start() :])[1:]
+
+
+def needs_precondition(block):
+    needs = re.search(r"^    needs:(.*(?:\n      .*)*)", block, re.M)
+    return bool(needs) and "precondition" in re.findall(r"[A-Za-z0-9_-]+", needs.group(1))
+
+
+# What the precondition job must hand on, each a whole line of it.
+PRECONDITION_LINES = (
+    "      varka_master: ${{ steps.checkout.outputs.varka_master }}",
+    "      tree_sha: ${{ steps.checkout.outputs.tree_sha }}",
+    "      id: checkout",
+    "        master: latest",
+    "        name: varka-build-tree-"
+    "${{ steps.checkout.outputs.merged == 'false' && 'head' || 'merged' }}",
+)
+
+
 def call_site_problems(text):
-    """What a job of the Build does that would have it test another tree than the rest."""
+    """What would have a job of the Build test another tree than the rest, or a merged run be
+    taken for the head's."""
     pin = "master: ${{ needs.precondition.outputs.varka_master }}"
     tree = "tree: ${{ needs.precondition.outputs.tree_sha }}"
     problems = []
     for job, block in job_blocks(text).items():
-        calls = block.count("uses: ./.github/actions/checkout-and-sync")
+        steps = steps_of(block)
+        calls = [i for i, s in enumerate(steps) if "uses: ./.github/actions/checkout-and-sync" in s]
+        # Checkouts of this repository: one with `repository:` fetches another.
+        own = [
+            i for i, s in enumerate(steps) if "uses: actions/checkout@" in s
+            and "repository:" not in s
+        ]  # fmt: skip
+        if calls and (len(own) != 1 or len(calls) != 1 or own[0] > calls[0]):
+            problems.append(f"job {job} needs one bare checkout, before its one call of the action")
         if job == "precondition":
-            if "master: latest" not in block:
-                problems.append("the precondition job does not pin master")
+            lines = block.splitlines()
+            for line in PRECONDITION_LINES:
+                if line not in lines:
+                    problems.append(f"the precondition job lacks the line {line.strip()!r}")
         elif calls:
-            if block.count(pin) != calls or block.count(tree) != calls:
+            if block.count(pin) != 1 or block.count(tree) != 1:
                 problems.append(f"job {job} calls the action without the pin and the tree")
-        elif "uses: actions/checkout@" in block and job not in BARE_CHECKOUT:
+            if not needs_precondition(block):
+                problems.append(f"job {job} does not need the precondition job")
+        elif own and job not in BARE_CHECKOUT:
             problems.append(f"job {job} checks the repository out without the action")
     return problems
+
+
+def mutation_cases(text, failures):
+    """Each fault planted in the workflow must be reported."""
+    mark = "merged == 'false' && 'head' || 'merged'"
+    inverted = "merged == 'false' && 'merged' || 'head'"
+    bare = "uses: actions/checkout@v7\n    - name: Install Buf"
+    for name, old, new in (
+        ("a calling job without its needs",
+         "  buf:\n    needs: [precondition]\n", "  buf:\n"),
+        ("a second bare checkout after the action",
+         "    - name: Install Buf", "    - " + bare),
+        ("an empty tree_sha output",
+         "tree_sha: ${{ steps.checkout.outputs.tree_sha }}", "tree_sha: ''"),
+        ("a mark that calls a merged run the head's", mark, inverted),
+    ):  # fmt: skip
+        mutated = text.replace(old, new, 1)
+        ok = mutated != text and bool(call_site_problems(mutated))
+        report(f"reports {name}", ok, "not reported, or nothing to mutate", failures)
 
 
 def report(name, ok, detail, failures):
@@ -442,6 +499,7 @@ def main():
         merge_cases(tmp, failures)
         problems = call_site_problems(WORKFLOW.read_text())
         report("the Build's calls of the action", not problems, "; ".join(problems), failures)
+        mutation_cases(WORKFLOW.read_text(), failures)
 
         if failures:
             print(f"{len(failures)} cases failed")

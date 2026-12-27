@@ -252,6 +252,10 @@ master gains a later fix.
   merge nothing; where it merged, they merge without repeating the checks of the generated files.
   So a job can neither test another tree than the rest, nor turn a fetch, a merge or a driver
   that failed into a green run.
+* **Only a stale merged tree falls back.** `--check` of the census and of the merge driver exit
+  3 for files a regeneration would fix. Any other failure, such as a census row that names a class
+  the branch renamed, or a file that cannot be read, keeps the merge and makes the Build run the
+  docs job, which fails on it: falling back would end green and turn master red.
 * **The counts.** `build_and_test.yml` called the action in 18 jobs, as 2 says. Three more jobs
   check the repository out with no action, so they would have tested the head: `java25`, `ui` and
   `varka-docs`. All three now call it, 21 calls in all. `admit` stays on its sparse checkout of
