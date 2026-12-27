@@ -462,7 +462,7 @@ float	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec
 double	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,ltz	double	bool,byte,short,int,bigint,float,double	ltz	semantics	343,364,366,669	cast alias; ltz is row 669's	dec
 decimal	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt,ltz	dec	byte,short,int	ltz	semantics	350,364,366,669	cast alias; DECIMAL(10,0) by default; ltz is row 669's	bool,bigint,float,double,dec
 date	Cast	conversionExpressions	in		date,ntz,ltz	date	date,ntz,ltz	ltz	done	340,657	cast alias; ltz in the session time zone (VARKA-657)	
-timestamp	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,ntz,time,ltz	ltz	ntz,ltz	ltz	semantics	669	the cast alias; its pairs are the cast matrix's	
+timestamp	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,ntz,time,ltz	ltz	date,ntz,ltz	ltz	semantics	669	the cast alias; its pairs are the cast matrix's	
 time	Cast	conversionExpressions	in		ntz,time,ltz	time	ntz	ltz	plumbing	340,669	cast alias; TIME widening fuses, a narrowing does not yet (VARKA-340); ltz is row 669's	time
 binary	Cast	conversionExpressions	out	BINARY: outside the type set								
 string	Cast	conversionExpressions	out	STRING input or output: owner's decision, 14 October 2026								
@@ -607,7 +607,7 @@ vector_norm	VectorNorm	vectorExpressions	out	arrays of floats: nested types, no 
 vector_normalize	VectorNormalize	vectorExpressions	out	arrays of floats: nested types, no representation								
 vector_avg	VectorAvg	vectorExpressions	out	arrays of floats: nested types, no representation								
 vector_sum	VectorSum	vectorExpressions	out	arrays of floats: nested types, no representation								
-try_cast	Cast	implicit: conversion	in		bool,byte,short,int,bigint,float,double,dec,date,ntz,time,ym,dt,ltz	bool,byte,short,int,bigint,float,double,dec,date,ntz,time,ym,dt,ltz	ntz	ltz	semantics	332,343,350,364,365,366,368,669	the parser's TRY mode: null instead of an error; a floating source declines a non-integral value from `L_s` and every value from `2^52` below `10^(p - s)` (346); ltz is row 669's	bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt,ltz
+try_cast	Cast	implicit: conversion	in		bool,byte,short,int,bigint,float,double,dec,date,ntz,time,ym,dt,ltz	bool,byte,short,int,bigint,float,double,dec,date,ntz,time,ym,dt,ltz	date,ntz	ltz	semantics	332,343,350,364,365,366,368,669	the parser's TRY mode: null instead of an error; a floating source declines a non-integral value from `L_s` and every value from `2^52` below `10^(p - s)` (346); ltz is row 669's	bool,byte,short,int,bigint,float,double,dec,time,ym,dt,ltz
 in_set	InSet	implicit: predicate	in		bool,byte,short,int,bigint,float,double,dec,date,ntz,time,ym,dt,ltz	bool	byte,short,int,bigint,float,double,date,ntz,time,ym,dt,ltz	ltz	plumbing	341,348,359,329,497,667,656	IN over many literals; dec to precision 18 fuses at every scale through row 497's single IN arm (348a4) and counts fused with 359, 360 and 363 (2.8); ltz on the long lane (VARKA-656)	
 date_minus_date	SubtractDates	implicit: datetime	in		date	dt	date		done	39	row 39: days times micros per day, exact	
 ntz_minus_ntz	SubtractTimestamps	implicit: datetime	in		ntz,ltz	dt	ntz	ltz	semantics	339,671	plain long arithmetic in UTC, exact or raise; ltz is row 671's	
@@ -615,7 +615,7 @@ time_minus_time	SubtractTimes	implicit: datetime	in		time	dt	time		done
 time_plus_dt	TimeAddInterval	implicit: datetime	in		time,dt	time	time,dt		done		fused in `t + INTERVAL '0 00:00:00' DAY TO SECOND`	
 date_plus_ym	DateAddYMInterval	implicit: datetime	in		date,ym	date	date,ym		done			
 datetime_sub	DatetimeSub	implicit: datetime	in		date,ntz,ym,dt,ltz	date,ntz,ltz	date,ntz,ym,dt	ltz	semantics	339,671	the wrapper over the subtraction forms; coverage fuses `ntz - dt` and `ntz - ym`; ltz is row 671's	
-ntz_plus_dt	TimestampAddInterval	implicit: datetime	in		ntz,dt,ltz	ntz,ltz	ntz,dt	ltz	semantics	339,671	UTC, so plain arithmetic; exact or raise; ltz is row 671's	
+ntz_plus_dt	TimestampAddInterval	implicit: datetime	in		ntz,dt,ltz	ntz,ltz	ntz,dt	ltz	semantics	339,671,690	UTC, so plain arithmetic; exact or raise; ltz fuses a literal interval alone, `ltzy + INTERVAL '1' DAY` (VARKA-690), a column is row 671's	ltz
 ntz_plus_ym	TimestampAddYMInterval	implicit: datetime	in		ntz,ym,ltz	ntz,ltz	ntz,ym	ltz	semantics	339,671	calendar months on the date part; ltz is row 671's	
 timestampadd	TimestampAdd	implicit: datetime	in		bigint,ntz,ltz	ntz,ltz	bigint,ntz	ltz	semantics	339,671	units up to a week are arithmetic, months and years calendar; ltz is row 671's	
 timestampdiff	TimestampDiff	implicit: datetime	in		ltz	bigint		ltz	semantics	671	whole units between two local times in the session zone; built by the parser, registered as internal	

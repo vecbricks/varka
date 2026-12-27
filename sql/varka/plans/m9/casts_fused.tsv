@@ -273,7 +273,7 @@ date	dec	DATE	DECIMAL(20,0)	declined	illegal	illegal
 date	dec	DATE	DECIMAL(20,5)	declined	illegal	illegal
 date	dec	DATE	DECIMAL(7,4)	declined	illegal	illegal
 date	ntz	DATE	TIMESTAMP_NTZ	fused	fused	fused
-date	ltz	DATE	TIMESTAMP	declined	declined	declined
+date	ltz	DATE	TIMESTAMP	fused	fused	fused
 ntz	date	TIMESTAMP_NTZ	DATE	fused	fused	fused
 ntz	time	TIMESTAMP_NTZ	TIME(0)	fused	fused	fused
 ntz	time	TIMESTAMP_NTZ	TIME(3)	fused	fused	fused
