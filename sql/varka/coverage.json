@@ -49,7 +49,8 @@
     "d38s38b" : "decimal(38,38)",
     "d30s2" : "decimal(30,2)",
     "d38s9" : "decimal(38,9)",
-    "d38s0" : "decimal(38,0)"
+    "d38s0" : "decimal(38,0)",
+    "dtd" : "interval day"
   },
   "expressions" : [ {
     "sql" : "date_add(d, 3)",
@@ -99,6 +100,18 @@
     "domain" : "i BETWEEN -106751991 AND 106751991 AND CAST(unix_date(d) AS BIGINT) + i BETWEEN -2147483648 AND 2147483647",
     "note" : "the day-interval spelling of a column offset; past the bound the cast itself throws in every mode, so the batch declines and the row engine raises",
     "verified" : "refinement: d + CAST(i AS INTERVAL DAY)"
+  }, {
+    "sql" : "d + dtd",
+    "executable" : "d + dtd",
+    "family" : "Day arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "DateAdd", "ExtractANSIIntervalDays" ],
+    "casts" : [ ],
+    "operands" : [ "DateAdd:date", "DateAdd:int", "ExtractANSIIntervalDays:dt" ],
+    "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled", "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "CAST(unix_date(d) AS BIGINT) + extract(DAY FROM dtd) BETWEEN -2147483648 AND 2147483647",
+    "note" : "a stored INTERVAL DAY column as the day offset, its microseconds divided by a day toward zero; where the moved day leaves INT Spark raises DATETIME_OVERFLOW in every mode, so the batch declines",
+    "verified" : "differential"
   }, {
     "sql" : "date_add(d, CAST(l AS INT))",
     "executable" : "date_add(d, CAST(l AS INT))",
@@ -805,7 +818,7 @@
     "operands" : [ "Extract:dt", "ExtractANSIIntervalDays:dt" ],
     "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
     "domain" : "",
-    "note" : "Java's truncating division by a day, exact over every long and never raising; inside `d + dt` over a stored `INTERVAL DAY` column it declines (`m10/SCOPE.md` item 126), inside `d - dt` it fuses as an int offset",
+    "note" : "Java's truncating division by a day, exact over every long and never raising; `d + dt` and `d - dt` over a stored `INTERVAL DAY` column read it as the date's day offset",
     "verified" : "proof: long_divide.smt2"
   }, {
     "sql" : "extract(HOUR FROM dt)",
