@@ -321,7 +321,7 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
     val c0 = new ColumnRef(0)
     val c1 = new ColumnRef(1)
     val c2 = new ColumnRef(2)
-    def add(mode: Overflow, l: VarkaVectorIR, r: VarkaVectorIR) =
+    def add(mode: Overflow, l: VarkaVectorIR, r: VarkaVectorIR): VarkaVectorIR =
       new IntArith(IntOp.ADD, mode, l, r)
     def sets(roots: VarkaVectorIR*): Option[Seq[Long]] = Option(
       VarkaLoopEmitter.shortcutColumnSetsForTest(roots.asJava, 3, 1, options)).map(_.toSeq)
