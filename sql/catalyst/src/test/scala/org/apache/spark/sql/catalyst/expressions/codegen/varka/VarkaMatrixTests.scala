@@ -58,8 +58,8 @@ trait VarkaMatrixTests extends SparkFunSuite {
     } finally VarkaTestReach.suiteEnd(suiteName)
   }
 
-  /** How long memory still held when the suite ends may take to come back. */
-  protected def arrowSettleMillis: Long = VarkaArrowLeakCheck.SETTLE_MILLIS
+  /** What a suite that still holds memory when it ends waits out of. */
+  protected def arrowBudget: VarkaArrowLeakCheck.Budget = VarkaArrowLeakCheck.JVM_BUDGET
 
   private def runSanitized(testName: Option[String], args: Args): Status = {
     if (!VarkaMemorySanitizer.ENABLED) {
@@ -77,7 +77,7 @@ trait VarkaMatrixTests extends SparkFunSuite {
           System.err.println(ArrowUtils.rootAllocator.toVerboseString)
           // scalastyle:on println
         }
-      }, arrowSettleMillis)
+      }, arrowBudget)
     status
   }
 

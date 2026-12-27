@@ -144,7 +144,7 @@ public final class VarkaSuiteExtension
             // The allocator's own account of what is outstanding, with each buffer's stack.
             System.err.println(ArrowUtils.rootAllocator().toVerboseString());
           }
-        }, VarkaArrowLeakCheck.SETTLE_MILLIS);
+        }, VarkaArrowLeakCheck.JVM_BUDGET);
   }
 
   /**

@@ -28,49 +28,89 @@ import java.util.function.LongSupplier;
  * <p>A suite's last query can leave a task running. When one task of a stage fails, the query
  * returns to the suite at once, and the stage's other tasks are only asked to stop; each frees its
  * buffers when it ends, which under a held-back JIT tier (the nightly tier split) can be after the
- * suite's own teardown. So memory still held at the first reading gets {@link #SETTLE_MILLIS} to
- * come back before the suite is failed. Memory that nothing frees is still there afterwards and
- * fails the suite as before. A suite that gives everything back reads the allocator once.
+ * suite's own teardown. So a suite that still holds memory waits for the level to be back
+ * <em>and</em> for no executor task to be running. The level alone is not enough: a task reading
+ * cached batches frees one before it reads the next, so it passes through the starting level
+ * while it still runs.
+ *
+ * <p>All suites of a JVM wait out of one {@link Budget}, and the first wait that runs out empties
+ * it, so that a leak in every suite costs a run one wait and not one per suite. Memory that
+ * nothing frees fails its suite as before. A suite that gives everything back reads the allocator
+ * once and waits for nothing.
  */
 public final class VarkaArrowLeakCheck {
 
-  /** How long memory still held when a suite ends may take to come back. */
-  public static final long SETTLE_MILLIS = TimeUnit.SECONDS.toMillis(60);
+  /** The time that suites may spend waiting for late releases, between them. */
+  public static final class Budget {
+    private long left;
+
+    public Budget(long millis) {
+      left = TimeUnit.MILLISECONDS.toNanos(millis);
+    }
+
+    synchronized long left() {
+      return left;
+    }
+
+    synchronized void spend(long nanos) {
+      left = Math.max(0, left - nanos);
+    }
+  }
+
+  /** The one budget of this JVM's suites, ScalaTest and JUnit alike. */
+  public static final Budget JVM_BUDGET = new Budget(TimeUnit.SECONDS.toMillis(90));
 
   private static final long POLL_MILLIS = 10;
+
+  // An executor's thread carries this name while it runs a task, completion listeners included,
+  // and another once it is done (Executor.TaskRunner).
+  private static final String RUNNING_TASK = "Executor task launch worker for ";
 
   private VarkaArrowLeakCheck() {
   }
 
+  private static boolean taskRunning() {
+    return Thread.getAllStackTraces().keySet().stream()
+        .anyMatch(t -> t.getName().startsWith(RUNNING_TASK));
+  }
+
   /**
-   * Fails {@code suite} unless {@code allocated} is back at {@code before} within
-   * {@code settleMillis}. {@code onHeld} runs once, at the first reading that differs, while the
-   * buffers are still there to be looked at. A level below {@code before} fails at once: it means
-   * the suite freed what it did not allocate, which waiting cannot undo.
+   * Fails {@code suite} unless {@code allocated} is back at {@code before}, waiting for that out
+   * of {@code budget}. {@code onHeld} runs once, at the first reading that differs, while the
+   * buffers are still there to be looked at. A level below {@code before} fails: it means the
+   * suite freed what it did not allocate, which waiting cannot undo.
    */
   public static void check(String suite, LongSupplier allocated, long before, Runnable onHeld,
-      long settleMillis) {
+      Budget budget) {
     long leaked = allocated.getAsLong() - before;
     if (leaked == 0L) {
       return;
     }
     onHeld.run();
     long held = leaked;
+    long allowed = budget.left();
     long start = System.nanoTime();
-    long waited = 0;
-    while (leaked > 0L && waited < settleMillis && !Thread.currentThread().isInterrupted()) {
+    boolean settled = false;
+    while (leaked >= 0L && !settled && System.nanoTime() - start < allowed
+        && !Thread.currentThread().isInterrupted()) {
       try {
         Thread.sleep(POLL_MILLIS);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
       }
+      // The tasks first: once none runs, the reading after it cannot move.
+      boolean idle = !taskRunning();
       leaked = allocated.getAsLong() - before;
-      waited = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+      settled = idle && leaked == 0L;
     }
+    long waited = System.nanoTime() - start;
+    // A wait that ran out empties the budget; one that ended otherwise takes what it used.
+    budget.spend(!settled && waited >= allowed ? allowed : waited);
     if (leaked == 0L) {
       // In the run's log, so a release that comes late is seen even though it passes.
       System.err.println(suite + ": " + held + " bytes of Arrow memory were still allocated when"
-          + " the suite ended and came back within " + waited + " ms");
+          + " the suite ended and came back within " + TimeUnit.NANOSECONDS.toMillis(waited)
+          + " ms" + (settled ? "" : ", with a task still running"));
       return;
     }
     throw new IllegalStateException(suite + " left " + leaked + " bytes of Arrow memory allocated"
