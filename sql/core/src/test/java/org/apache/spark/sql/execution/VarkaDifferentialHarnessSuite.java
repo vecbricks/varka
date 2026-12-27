@@ -416,7 +416,7 @@ public final class VarkaDifferentialHarnessSuite {
     // Group A, the interval-to-interval arithmetic: Spark computes every one with addExact and
     // its kin whatever the ANSI mode, so both modes fuse alike and nothing declines. Group C,
     // the same expressions as a month count, declines the far rows' batch in both. A checked
-    // multiply over an unbounded column, and try_add, stay on the row engine.
+    // multiply over an unbounded column stays on the row engine.
     var algebra = new ArrayList<Part>();
     for (boolean mode : new boolean[] {false, true}) {
       algebra.add(ansi(mode, INTERVALS,
@@ -426,10 +426,16 @@ public final class VarkaDifferentialHarnessSuite {
           shape("make_ym_interval(year(d), month(d)) AS a", SERVED),
           shape("d - CAST(m AS INTERVAL MONTH) AS a", FUSED),
           shape("d + CAST(month(d) AS INTERVAL YEAR) AS a", FUSED),
-          shape("ymm * 3 AS a", NOT_FUSED), shape("try_add(ymm, ymm2) AS a", NOT_FUSED)));
+          shape("ymm * 3 AS a", NOT_FUSED)));
     }
     out.add(new Case("the year-month interval algebra fuses and agrees in both ANSI modes",
         algebra));
+    // A case of their own, since the overflowing row's NULL needs the overflow check: with it
+    // off the lane wraps, and the matrix skips this case alone.
+    out.add(new Case("try_add and try_subtract of year-month intervals null the overflowing row "
+        + "in both ANSI modes", bothModes(INTERVALS,
+            shape("try_add(ymm, ymm2) AS a", SERVED),
+            shape("try_subtract(ymm, ymm2) AS a", SERVED))));
     // The kernel's sign test condemns the batch holding Int.MaxValue months, so no answered
     // batch holds the row Spark raises on, in both modes.
     out.add(new Case("an overflowing interval add raises the row engine's own error in both "
@@ -536,12 +542,12 @@ public final class VarkaDifferentialHarnessSuite {
         + "side independently when read as a month count, and the guard stays silent",
         NULLABLE_OFFSET, List.of(shape("add_months(d, off) AS a", SERVED))));
     out.add(new Case("date +- CAST(i AS INTERVAL DAY) matches the row engine on the projection "
-        + "and filter paths, and a stored interval column stays residual", List.of(
+        + "and filter paths, and so does a date plus or minus a stored interval column", List.of(
             part(NULLABLE_OFFSET,
                 shape("d + CAST(off AS INTERVAL DAY) AS a, d - CAST(off AS INTERVAL DAY) AS b",
                     RUNS),
                 where("d + CAST(off AS INTERVAL DAY) > DATE'2024-01-01'", WHOLE)),
-            part(INTERVAL_COLUMN, shape("d + iv AS a", NOT_FUSED)))));
+            part(INTERVAL_COLUMN, shape("d + iv AS a, d - iv AS b", RUNS)))));
     // Spark's CAST(i AS INTERVAL DAY) throws past INTERVAL_DAY_LIMIT_DAYS in every mode; the
     // batch holding that row is not the kernel's to answer.
     out.add(new Case("an offset past the cast's limit raises the row engine's error through "

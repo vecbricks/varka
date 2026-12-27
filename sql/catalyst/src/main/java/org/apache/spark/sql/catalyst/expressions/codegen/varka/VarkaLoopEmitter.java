@@ -224,11 +224,10 @@ public final class VarkaLoopEmitter {
   }
 
   /**
-   * The all-null shortcut's column sets for {@code outputs}, one per output, or null where the
-   * masked driver emits none: {@link VarkaBodyEmitter#shortcutColumnSets}, the sets both driver
-   * forms emit their test from. A batch in which every output reads a column that is null on
-   * every row returns before any guard runs, which the verdict beside {@link #guardsForTest} has
-   * to know.
+   * The all-null shortcut's column sets for {@code outputs}, or null where the masked driver
+   * emits none: {@link VarkaBodyEmitter#shortcutColumnSets}, the sets both driver forms emit
+   * their test from. A batch in which every set holds a column that is null on every row returns
+   * before any guard runs, which the verdict beside {@link #guardsForTest} has to know.
    */
   static long[] shortcutColumnSetsForTest(List<VarkaVectorIR> outputs, int numInputs,
       int numLiterals, VarkaEmitOptions options) {

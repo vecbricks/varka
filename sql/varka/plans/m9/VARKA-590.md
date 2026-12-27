@@ -189,6 +189,8 @@ One pull request, about 250 counted lines.
 2. **A conflict: fall back or fail?** Recommended: fall back with the warning, as the row's
    done-when says. Failing would block a branch for a reason its own change may not cause. This
    is listed because failing is the stricter reading of "test the merge".
+3. **What may the option matrix reuse from a merged Build?** Added on 26 December 2026; the
+   four choices are in 11. Recommended: nothing.
 
 ## 10. Done when
 
@@ -196,3 +198,51 @@ A pull request's Build checks out the merge of its head into Varka's current mas
 apache/spark's. It falls back to the head with a visible notice when the merge conflicts. Its
 change detection and size check still measure the pull request's own change. A branch that
 predates a master fix passes on the merged tree.
+
+## 11. Step 1 as built, and the question before step 2
+
+*26 December 2026.* Step 1 is built on `varka-590-merged-build`:
+`dev/varka_ci_checkout.sh`, `dev/varka_precommit.sh --install-merge-driver` and
+`dev/varka_ci_merge_test.sh`. No workflow calls them, so no Build changes yet.
+
+One thing differs from 3.1. Rows added since this plan leave a debt that `--owed` does not list:
+the census is rendered from its inputs (`dev/varka_census.py`), and the driver notes it on no
+list. So the script also runs `dev/varka_census.py --check` and
+`dev/varka_generated_merge.py --check` on the merged tree, and keeps the head when either fails.
+
+**The question.** Row 802, built after this plan, makes the option matrix's record
+(`head=<commit>`) the evidence a merge is judged on (`dev/varka_merge_check.py`). The record and
+the check still name the pushed commit under 3.1. But on a fork, `dev/varka_matrix_reuse.py`
+takes the Build's test classes, and the reach record of its scoped jobs, by the commit's id.
+Under 3.1 both come from the merged tree, while the matrix lists its suites and reads
+`skips.tsv` from the head and records `head=`. The same record would then name one tree when
+the matrix compiles for itself (every dispatch with `pr` on vecbricks/varka) and another when it
+reuses. Risk 7.2 saw the mismatch of scripts and classes, but not that the record is now
+evidence. The choice is the owner's, and no workflow calls the script until it is made. The choices:
+
+1. **The matrix reuses nothing from a merged Build** (recommended). The Build marks a merged
+   run's artifacts, `dev/varka_matrix_reuse.py` answers `missing`, and the matrix compiles the
+   head. The record stays exact. A fork matrix of a branch behind master loses the reuse.
+2. **The record names both commits** (`master=`). Reuse stays; the record's pattern and
+   `shortfall` in `dev/varka_merge_check.py` change, and the matrix must run the merged tree's
+   scripts to match its classes.
+3. **The classes job and the scoped jobs build the head alone.** Reuse and the record stay as
+   they are, but the Build's own Varka suites then do not test the merge, which is the row's
+   point.
+4. **Accept 7.2 as written** and say in the record's rules that a reused run tested the merge.
+   Row 802 already counts a green run of an older head across clean merges of master that change
+   nothing a matrix tests (`VARKA-802.md` 3.4), and a pull request lands merged with master, so
+   this costs nothing. Its weak point: the run can be green where the head alone is red, and a
+   suite master added or removed makes the head's suite list disagree with the classes.
+
+Option 1's price, on a fork only: a matrix of a branch behind master compiles for itself, about
+12 minutes, and runs without the reach record, about 136 bin-minutes (both figures from
+`dev/varka_matrix_reuse.py`'s header). 47 of the 60 heads of 2 were behind master.
+
+**Prediction 1 cannot run as 6.1 writes it.** A push Build runs the workflow and the action of
+the pushed commit, so a branch cut at `d1e1a2c48f0^1` has no merge step, and copying this row's
+files onto it makes them differ from master's on both sides of the merge. The same holds for any
+branch forked before the workflow step merges: it is tested merged only after it takes master
+once. Step 3's replay must instead be a branch cut from a commit that has the step, taken after
+master gains a later fix.
+

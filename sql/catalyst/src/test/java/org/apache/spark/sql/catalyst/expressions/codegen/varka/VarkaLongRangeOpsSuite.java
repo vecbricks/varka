@@ -25,30 +25,42 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
+import java.util.stream.IntStream;
 
 import jdk.incubator.vector.LongVector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@link LongRangeOps#leastAndGreatest} and both of its null-skipping loops against a scalar
- * loop, over columns laid out as Arrow lays them: every lane group and tail shape, the two ends
- * of a long live and as the storage of null rows, and a column with no live row. Under
+ * {@link LongRangeOps#leastAndGreatest} and each of its forms against a scalar loop, over
+ * columns laid out as Arrow lays them: every length up to three vectors of the widest host, the
+ * 64-row words of the bitmap all live, all null and mixed, the two ends of a long live and as the
+ * storage of null rows, and a column with no live row. It runs at the host's width, and
+ * {@link VarkaLongRangeNarrowOpsSuite} again at 128 bits. Under
  * {@code -Dvarka.sanitizeMemory=true} every mapping is checked against the buffers' real sizes.
  */
 @VarkaSuite
-public final class VarkaLongRangeOpsSuite {
+public class VarkaLongRangeOpsSuite {
 
-  /** The entries: the public method, then each null-skipping loop by name. */
-  private static final String[] ENTRIES = {"public", "no mask", "mask"};
+  /** An entry of the pass: the public method, or both forms named. */
+  private record Entry(String name, LongRangeOps.Dense dense, LongRangeOps.Nulls nulls) { }
 
-  private static final int[] LENGTHS = {0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63,
-      64, 65, 127, 129, 1000, 4096, 4097};
+  private static final Entry PUBLIC = new Entry("public", null, null);
+
+  /** The public method, then every form of each kind of column. */
+  private static final List<Entry> ENTRIES = entries();
+
+  /** Three vectors of eight lanes are 24 rows; past them, the edges of the bitmap's words. */
+  private static final int[] LENGTHS = IntStream.concat(IntStream.rangeClosed(0, 25),
+      IntStream.of(31, 32, 33, 63, 64, 65, 127, 128, 129, 191, 192, 193, 257, 1000, 4096, 4097))
+      .toArray();
 
   private static final String[] PATTERNS = {"no nulls", "every other row", "one row in ten",
       "only the first", "only the last", "all but the first", "all but the last",
-      "a random half", "every row"};
+      "a random half", "whole words", "every row"};
 
   @Test
   @DisplayName("random columns agree with a scalar loop at every length and null pattern")
@@ -93,11 +105,11 @@ public final class VarkaLongRangeOpsSuite {
             values[i] = isNull[i] ? other : end;
           }
           check(values, isNull, "length " + length + ", every live value " + end);
-          for (int entry = 0; entry < ENTRIES.length; entry++) {
+          for (Entry entry : ENTRIES) {
             long[] out = {7L, 7L};
-            assertTrue(range(values, isNull, entry, out), ENTRIES[entry]);
+            assertTrue(range(values, isNull, entry, out), entry.name());
             assertArrayEquals(new long[] {end, end}, out,
-                "length " + length + ", every live value " + end + ", " + ENTRIES[entry]);
+                "length " + length + ", every live value " + end + ", " + entry.name());
           }
         }
       }
@@ -107,12 +119,12 @@ public final class VarkaLongRangeOpsSuite {
   @Test
   @DisplayName("no row, and every row null, give false and the empty range, and read no address")
   void noRowAndEveryRowNull() {
-    for (int entry = 0; entry < ENTRIES.length; entry++) {
+    for (Entry entry : ENTRIES) {
       for (int length : new int[] {0, 5}) {
         long[] out = {7L, 7L};
-        assertFalse(call(entry, 0L, 0L, length, length, out), ENTRIES[entry]);
+        assertFalse(call(entry, 0L, 0L, length, length, out), entry.name());
         assertArrayEquals(new long[] {Long.MAX_VALUE, Long.MIN_VALUE}, out,
-            "length " + length + ", " + ENTRIES[entry]);
+            "length " + length + ", " + entry.name());
       }
     }
   }
@@ -126,12 +138,12 @@ public final class VarkaLongRangeOpsSuite {
       for (int i = 0; i < length; i++) {
         isNull[i] = true;
       }
-      for (int entry = 0; entry < ENTRIES.length; entry++) {
+      for (Entry entry : ENTRIES) {
         long[] out = {7L, 7L};
         assertFalse(rangeClaimed(values, isNull, 1, entry, out),
-            "length " + length + ", " + ENTRIES[entry]);
+            "length " + length + ", " + entry.name());
         assertArrayEquals(new long[] {Long.MAX_VALUE, Long.MIN_VALUE}, out,
-            "length " + length + ", " + ENTRIES[entry]);
+            "length " + length + ", " + entry.name());
       }
     }
   }
@@ -151,6 +163,18 @@ public final class VarkaLongRangeOpsSuite {
         LongRangeOps.NO_MASK);
   }
 
+  private static List<Entry> entries() {
+    var entries = new ArrayList<Entry>();
+    entries.add(PUBLIC);
+    for (LongRangeOps.Dense dense : LongRangeOps.Dense.values()) {
+      entries.add(new Entry("dense " + dense, dense, LongRangeOps.DEFAULT_NULLS));
+    }
+    for (LongRangeOps.Nulls nulls : LongRangeOps.Nulls.values()) {
+      entries.add(new Entry("nulls " + nulls, LongRangeOps.DEFAULT_DENSE, nulls));
+    }
+    return List.copyOf(entries);
+  }
+
   private static boolean isNull(String pattern, int i, int length, Random random) {
     return switch (pattern) {
       case "no nulls" -> false;
@@ -161,6 +185,12 @@ public final class VarkaLongRangeOpsSuite {
       case "all but the first" -> i != 0;
       case "all but the last" -> i != length - 1;
       case "a random half" -> random.nextBoolean();
+      // By 64-row word: two of all live rows, one of all null, one mixed, then again.
+      case "whole words" -> switch (i / 64 % 4) {
+        case 0, 1 -> false;
+        case 2 -> true;
+        default -> random.nextInt(3) == 0;
+      };
       case "every row" -> true;
       default -> throw new IllegalArgumentException(pattern);
     };
@@ -178,9 +208,9 @@ public final class VarkaLongRangeOpsSuite {
   private static void check(long[] values, boolean[] isNull, String what) {
     long[] expected = new long[2];
     boolean any = scalar(values, isNull, expected);
-    for (int entry = 0; entry < ENTRIES.length; entry++) {
+    for (Entry entry : ENTRIES) {
       long[] out = {7L, 7L};
-      String message = what + ", " + ENTRIES[entry];
+      String message = what + ", " + entry.name();
       assertEquals(any, range(values, isNull, entry, out), message);
       assertArrayEquals(expected, out, message);
     }
@@ -202,7 +232,7 @@ public final class VarkaLongRangeOpsSuite {
   }
 
   /** The pass over the column, with the null count counted and the address as the contract. */
-  private static boolean range(long[] values, boolean[] isNull, int entry, long[] out) {
+  private static boolean range(long[] values, boolean[] isNull, Entry entry, long[] out) {
     int nulls = 0;
     for (boolean n : isNull) {
       nulls += n ? 1 : 0;
@@ -212,7 +242,7 @@ public final class VarkaLongRangeOpsSuite {
 
   /** The pass over the column with a claimed null count and always the real bitmap. */
   private static boolean rangeClaimed(long[] values, boolean[] isNull, int claimedNulls,
-      int entry, long[] out) {
+      Entry entry, long[] out) {
     return column(values, isNull, claimedNulls, false, entry, out);
   }
 
@@ -222,7 +252,7 @@ public final class VarkaLongRangeOpsSuite {
    * rows.
    */
   private static boolean column(long[] values, boolean[] isNull, int nullCount,
-      boolean noAddressWhereAllowed, int entry, long[] out) {
+      boolean noAddressWhereAllowed, Entry entry, long[] out) {
     int n = values.length;
     try (Arena arena = Arena.ofConfined()) {
       MemorySegment data = arena.allocate(Math.max(n * 8L, 1L), 8);
@@ -261,13 +291,11 @@ public final class VarkaLongRangeOpsSuite {
     bitmap.set(ValueLayout.JAVA_BYTE, at, (byte) (old | (1 << (row % 8))));
   }
 
-  private static boolean call(int entry, long data, long validity, int nullCount, int length,
+  private static boolean call(Entry entry, long data, long validity, int nullCount, int length,
       long[] out) {
-    return switch (entry) {
-      case 0 -> LongRangeOps.leastAndGreatest(data, validity, nullCount, length, out);
-      case 1 -> LongRangeOps.leastAndGreatest(data, validity, nullCount, length, out, true);
-      case 2 -> LongRangeOps.leastAndGreatest(data, validity, nullCount, length, out, false);
-      default -> throw new IllegalArgumentException("no entry " + entry);
-    };
+    return entry == PUBLIC
+        ? LongRangeOps.leastAndGreatest(data, validity, nullCount, length, out)
+        : LongRangeOps.leastAndGreatest(
+            data, validity, nullCount, length, out, entry.dense(), entry.nulls());
   }
 }

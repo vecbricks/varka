@@ -62,22 +62,22 @@ on:
         default: true
       runner:
         type: string
-        description: 'The runner of the benchmark jobs: ubuntu-latest (default) or ubuntu-24.04-arm, a Neoverse N2 with 128-bit vectors only. For Arm, pin expected-cpu to its model ("Neoverse-N2") and, for a Spark class, set generate-tpcds to false (a Varka class skips the data by default), whose data job stays on ubuntu-latest.'
+        description: 'The runner of the benchmark jobs: ubuntu-latest (default) or ubuntu-24.04-arm, a Neoverse N2 with 128-bit vectors only. For a Spark class on Arm, set generate-tpcds to false (a Varka class skips the data by default), whose data job stays on ubuntu-latest.'
         required: false
         default: 'ubuntu-latest'
       expected-cpu:
         type: string
-        description: 'Expected CPU model (e.g. "AMD EPYC 7763"). If set, the job fails early when the runner CPU does not match.'
+        description: 'Pins one CPU model (e.g. "AMD EPYC 7763"): the job fails early on another. Blank runs on any CPU and names the results by its class (dev/varka_cpu_class.py); pin only to compare with a stored number of that CPU.'
         required: false
         default: ''
       sections:
         type: string
-        description: 'Only these sections of the results files (titles separated by `|`, since titles hold commas; blank for all) replace the committed ones; the others stay as committed, each on the machine that measured it. The whole class still runs.'
+        description: 'Only these sections of the results files (titles separated by `|`, since titles hold commas; blank for all) replace those of the committed file of the run''s CPU class; the others stay as committed. With no committed file of that class the whole run is written. The whole class still runs.'
         required: false
         default: ''
       extra-java-options:
         type: string
-        description: 'Extra JVM options for the benchmark driver (e.g. "-XX:MaxVectorSize=32"). Runs with and without a flag are directly comparable only on the same runner CPU, so pin expected-cpu when using this.'
+        description: 'Extra JVM options for the benchmark driver (e.g. "-XX:MaxVectorSize=32"). Runs with and without a flag are comparable only within one CPU class; for a before/after comparison pin expected-cpu.'
         required: false
         default: ''
       pr:
@@ -357,9 +357,8 @@ jobs:
         PROBE_LANES: ${{ steps.probe.outputs.lanes }}
         PROBE_CONTROL: ${{ steps.probe.outputs.control }}
         PROBE_RATIO: ${{ steps.probe.outputs.ratio }}
-        # The expected-cpu the probe's CPU check passed against, empty when none passed: with
-        # expected-cpu blank the probe may fail and the job go on (continue-on-error above).
-        CPU_CHECKED: ${{ steps.probe.outcome == 'success' && inputs.expected-cpu || '' }}
+        # The CPU the probe read; empty when the probe failed (continue-on-error above).
+        PROBE_CPU: ${{ steps.probe.outputs.cpu }}
       run: |
         ./build/sbt -Pscala-${{ inputs.scala }} -Pyarn -Pkubernetes -Phive -Phive-thriftserver -Phadoop-cloud -Pkinesis-asl -Pcredential-aws -Pspark-ganglia-lgpl Test/package
         # Make less noisy
@@ -398,16 +397,30 @@ jobs:
           --jars "`find . -name '*-SNAPSHOT-tests.jar' -o -name '*avro*-SNAPSHOT.jar' -o -name 'spark-*kafka-0-10*-SNAPSHOT.jar' -o -name 'varka-engine_*-SNAPSHOT.jar' | paste -sd ',' -`,`find ~/.cache/coursier -name 'curator-test-*.jar'`,`find ~/.cache/coursier \( -name 'kafka*.jar' -o -name 'metrics-core-2.2.0.jar' -o -name 'jopt-simple-*.jar' -o -name 'scala-java8-compat_*.jar' -o -name 'scala-logging_*.jar' -o -name 'jackson-dataformat-csv-*.jar' -o -name 'commons-pool2-*.jar' -o -name "vfdlibm-$VFDLIBM_VERSION.jar" \) ! -name '*-sources.jar' ! -name '*-javadoc.jar' | paste -sd ',' -`" \
           "`find . -name 'spark-core*-SNAPSHOT-tests.jar'`" \
           "$BENCHMARK_CLASS"
-        # Keep the committed sections the run was not asked to replace (VARKA-256): a run on
-        # whichever CPU the pool assigns would otherwise rewrite every section of the file.
-        if [ -n "$BENCHMARK_SECTIONS" ]; then
-          python3 "$TOOLS/dev/varka_bench_sections.py" restore --sections "$BENCHMARK_SECTIONS" \
-            --cpu-checked "$CPU_CHECKED" --java-options="$EXTRA_JAVA_OPTIONS"
-        fi
+        # The machine the numbers are from: its CPU name and the vector width its JVM picks with
+        # no option, which is what tells the two kinds of EPYC 9V74 apart (dev/varka_cpu_class.py).
+        CPU="${PROBE_CPU:-$(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //')}"
+        DEFAULTS="$(java -XX:+PrintFlagsFinal -version 2>/dev/null | awk \
+          '$2 ~ /^(MaxVectorSize|UseAVX|UseSVE)$/ { printf "%s%s=%s", sep, $2, $4; sep = " " }')"
+        DEFAULT_WIDTH="$(echo "$DEFAULTS" | sed -n 's/.*MaxVectorSize=\([0-9]*\).*/\1/p')"
+        # Each results file of a Varka class, and of a class with a committed runner file, goes to
+        # the file named for this machine's class, and the plain (laptop) file is put back. With
+        # `sections`, only those are spliced into that file, so the other sections stay each on
+        # the machine that measured it (VARKA-256); with no file of this class the whole run is
+        # written, and $WHOLE lists it.
+        WHOLE="$RUNNER_TEMP/varka-whole-runs.txt"
+        # A refusal writes nothing: the files keep the names and numbers the run gave them, the
+        # artifact holds them, and the step fails after packing it.
+        : > "$WHOLE"
+        PLACED=0
+        python3 "$TOOLS/dev/varka_bench_sections.py" place --cpu "$CPU" --width "$DEFAULT_WIDTH" \
+          --java-options="$EXTRA_JAVA_OPTIONS" --sections "$BENCHMARK_SECTIONS" \
+          --whole "$WHOLE" || PLACED=$?
         # Provenance beside each results file the run wrote, as dev/varka_bench_regen.sh writes it
-        # on the laptop: which runner, which CPU and datapath, which commit. Not for the class `*`,
-        # which regenerates Spark's own files, whose provenance is their header line.
-        if [ "$BENCHMARK_CLASS" != '*' ]; then
+        # on the laptop: which runner, which CPU and datapath, which commit. The class `*`
+        # regenerates Spark's own files too, whose provenance is their header line, so there
+        # only the runner-named files get one.
+        if [ "$BENCHMARK_CLASS" != '*' ] || git status --porcelain | grep -q -- -runner-; then
           commit="$(git rev-parse --short=11 HEAD)"
           if [ -n "$PR" ]; then
             commit="$commit (refs/pull/$PR/head of $VARKA_BASE_REPO)"
@@ -416,10 +429,17 @@ jobs:
           fi
           { git diff --name-only; git ls-files --others --exclude-standard --exclude=.varka-tooling; } \
             | { grep -E '/benchmarks/[^/]*-results\.txt$' || true; } | while read -r results; do
+            if [ "$BENCHMARK_CLASS" = '*' ] && [[ "$results" != *-runner-* ]]; then
+              continue
+            fi
             prov="${results%-results.txt}-provenance.txt"
             # The hand-written `spliced:` notes of earlier runs run from the first one to the end
-            # of the committed file; this run's header replaces only the lines above them.
-            spliced="$(sed -n '/^spliced:/,$p' "$prov" 2>/dev/null || true)"
+            # of the committed file; this run's header replaces only the lines above them. A file
+            # written whole holds none of what they describe.
+            spliced=''
+            if [ -n "$BENCHMARK_SECTIONS" ] && [ "$PLACED" = 0 ] && ! grep -qxF "$results" "$WHOLE"; then
+              spliced="$(sed -n '/^spliced:/,$p' "$prov" 2>/dev/null || true)"
+            fi
             {
               echo "benchmark:   $BENCHMARK_CLASS"
               echo "where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml"
@@ -430,7 +450,8 @@ jobs:
                 "extra-java-options=${EXTRA_JAVA_OPTIONS:-<none>}"
               echo "jdk:         $(java -version 2>&1 | sed -n 2p)"
               echo "kernel:      $(uname -r)"
-              echo "cpu:         $(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //')"
+              echo "cpu:         $CPU"
+              echo "vector:      $DEFAULTS (the JVM's defaults)"
               if [ -n "$PROBE_RATIO" ]; then
                 echo "datapath:    $PROBE_LANES lane-ops/ns at 128 / 256 / 512 bits;" \
                   "256:128 = $PROBE_CONTROL (control), 512:256 = $PROBE_RATIO" \
@@ -440,7 +461,12 @@ jobs:
               fi
               echo "pinned to:   none (the runner is not pinned)"
               if [ -n "$BENCHMARK_SECTIONS" ]; then
-                echo "sections:    $BENCHMARK_SECTIONS (the rest of the file is as committed)"
+                if [ "$PLACED" != 0 ] || grep -qxF "$results" "$WHOLE"; then
+                  echo "sections:    $BENCHMARK_SECTIONS (not spliced; this file is the whole run," \
+                    "see the job's log)"
+                else
+                  echo "sections:    $BENCHMARK_SECTIONS (the rest of the file is as committed)"
+                fi
               fi
             } > "$prov"
             if [ -n "$spliced" ]; then
@@ -453,6 +479,7 @@ jobs:
         # See also https://github.com/actions/upload-artifact#maintaining-file-permissions-and-case-sensitive-files
         echo "Preparing the benchmark results:"
         tar -cvf target/benchmark-results-${{ inputs.jdk }}-${{ inputs.scala }}.tar `git diff --name-only` `git ls-files --others --exclude=tpcds-sf-1 --exclude=tpcds-sf-1-text --exclude=.varka-tooling --exclude-standard`
+        exit "$PLACED"
     - name: Create a pull request with the results
       # A pull request's head lives on the base repository, which cannot push to the fork the
       # branch came from without a stored credential, so with `pr` the artifact is the result.
@@ -477,6 +504,8 @@ jobs:
         echo "Error: Failed to push after 5 attempts."
         exit 1
     - name: Upload benchmark results
+      # Also after a failed step, so that a refused placing does not lose the run's numbers.
+      if: ${{ !cancelled() }}
       uses: actions/upload-artifact@v7
       with:
         name: benchmark-results-${{ matrix.class.slug }}-${{ inputs.jdk }}-${{ inputs.scala }}-${{ matrix.split }}

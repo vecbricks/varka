@@ -773,6 +773,29 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
     }
   }
 
+  // varka-session-lint: allow the day-time try_ forms' one path test, through the cached scan
+  test("try_multiply and try_divide of a day-time interval by a floating factor are NULL where "
+      + "Spark raises, at emit level 2 (VARKA-665)") {
+    // The fixture holds the long's ends, a zero divisor, a NaN and a quotient past the long, each
+    // of which the plain form raises on. Under MAGIC the bounded conversions decline the batch,
+    // as in the product's test above, so that arm claims the plan and the answer alone.
+    val magic = VarkaMatrixRuns.boundedForms(VarkaMatrixRuns.BASE.withUseAVX(2))
+    withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, "2") {
+      for (table <- Seq(intervals, quotients)) {
+        val q = "SELECT try_multiply(dt, x) AS a, try_multiply(x, dt) AS b, " +
+          s"try_divide(dt, x) AS c FROM $table"
+        withClue(q) {
+          val actual = varkaSpark.sql(q)
+          assertFused(actual.queryExecution.executedPlan)
+          checkAnswer(actual, spark.sql(q))
+          if (!magic) {
+            assertKernelsRan(actual.queryExecution.executedPlan)
+          }
+        }
+      }
+    }
+  }
+
   private val floatSeconds = "varka_float_seconds"
 
   // varka-session-lint: allow time_from_seconds' path test over its own cached fixture, and the

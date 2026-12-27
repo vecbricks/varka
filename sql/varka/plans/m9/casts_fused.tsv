@@ -10,6 +10,7 @@ bool	dec	BOOLEAN	DECIMAL(30,4)	declined	declined	declined
 bool	dec	BOOLEAN	DECIMAL(20,0)	declined	declined	declined
 bool	dec	BOOLEAN	DECIMAL(20,5)	declined	declined	declined
 bool	dec	BOOLEAN	DECIMAL(7,4)	fused	fused	fused
+bool	ltz	BOOLEAN	TIMESTAMP	declined	illegal	illegal
 byte	bool	TINYINT	BOOLEAN	fused	fused	fused
 byte	short	TINYINT	SMALLINT	fused	fused	fused
 byte	int	TINYINT	INT	fused	fused	fused
@@ -34,6 +35,7 @@ byte	dt	TINYINT	INTERVAL HOUR TO SECOND	fused	fused	fused
 byte	dt	TINYINT	INTERVAL MINUTE	fused	fused	fused
 byte	dt	TINYINT	INTERVAL MINUTE TO SECOND	fused	fused	fused
 byte	dt	TINYINT	INTERVAL SECOND	fused	fused	fused
+byte	ltz	TINYINT	TIMESTAMP	declined	declined	declined
 short	bool	SMALLINT	BOOLEAN	fused	fused	fused
 short	byte	SMALLINT	TINYINT	fused	fused	fused
 short	int	SMALLINT	INT	fused	fused	fused
@@ -58,6 +60,7 @@ short	dt	SMALLINT	INTERVAL HOUR TO SECOND	fused	fused	fused
 short	dt	SMALLINT	INTERVAL MINUTE	fused	fused	fused
 short	dt	SMALLINT	INTERVAL MINUTE TO SECOND	fused	fused	fused
 short	dt	SMALLINT	INTERVAL SECOND	fused	fused	fused
+short	ltz	SMALLINT	TIMESTAMP	declined	declined	declined
 int	bool	INT	BOOLEAN	fused	fused	fused
 int	byte	INT	TINYINT	fused	fused	fused
 int	short	INT	SMALLINT	fused	fused	fused
@@ -82,6 +85,7 @@ int	dt	INT	INTERVAL HOUR TO SECOND	fused	fused	fused
 int	dt	INT	INTERVAL MINUTE	fused	fused	fused
 int	dt	INT	INTERVAL MINUTE TO SECOND	fused	fused	fused
 int	dt	INT	INTERVAL SECOND	fused	fused	fused
+int	ltz	INT	TIMESTAMP	declined	declined	declined
 bigint	bool	BIGINT	BOOLEAN	fused	fused	fused
 bigint	byte	BIGINT	TINYINT	fused	fused	fused
 bigint	short	BIGINT	SMALLINT	fused	fused	fused
@@ -106,6 +110,7 @@ bigint	dt	BIGINT	INTERVAL HOUR TO SECOND	fused	fused	fused
 bigint	dt	BIGINT	INTERVAL MINUTE	fused	fused	fused
 bigint	dt	BIGINT	INTERVAL MINUTE TO SECOND	fused	fused	fused
 bigint	dt	BIGINT	INTERVAL SECOND	fused	fused	fused
+bigint	ltz	BIGINT	TIMESTAMP	declined	declined	declined
 float	bool	FLOAT	BOOLEAN	fused	fused	fused
 float	byte	FLOAT	TINYINT	fused	fused	fused
 float	short	FLOAT	SMALLINT	fused	fused	fused
@@ -117,6 +122,7 @@ float	dec	FLOAT	DECIMAL(30,4)	declined	declined	declined
 float	dec	FLOAT	DECIMAL(20,0)	declined	declined	declined
 float	dec	FLOAT	DECIMAL(20,5)	declined	declined	declined
 float	dec	FLOAT	DECIMAL(7,4)	fused	fused	fused
+float	ltz	FLOAT	TIMESTAMP	declined	declined	declined
 double	bool	DOUBLE	BOOLEAN	fused	fused	fused
 double	byte	DOUBLE	TINYINT	fused	fused	fused
 double	short	DOUBLE	SMALLINT	fused	fused	fused
@@ -128,6 +134,7 @@ double	dec	DOUBLE	DECIMAL(30,4)	declined	declined	declined
 double	dec	DOUBLE	DECIMAL(20,0)	declined	declined	declined
 double	dec	DOUBLE	DECIMAL(20,5)	declined	declined	declined
 double	dec	DOUBLE	DECIMAL(7,4)	fused	fused	fused
+double	ltz	DOUBLE	TIMESTAMP	declined	declined	declined
 dec	bool	DECIMAL(10,2)	BOOLEAN	fused	fused	fused
 dec	bool	DECIMAL(30,4)	BOOLEAN	declined	declined	declined
 dec	bool	DECIMAL(20,0)	BOOLEAN	declined	declined	declined
@@ -248,6 +255,11 @@ dec	dt	DECIMAL(7,4)	INTERVAL HOUR TO SECOND	declined	declined	declined
 dec	dt	DECIMAL(7,4)	INTERVAL MINUTE	declined	declined	declined
 dec	dt	DECIMAL(7,4)	INTERVAL MINUTE TO SECOND	declined	declined	declined
 dec	dt	DECIMAL(7,4)	INTERVAL SECOND	declined	declined	declined
+dec	ltz	DECIMAL(10,2)	TIMESTAMP	declined	declined	declined
+dec	ltz	DECIMAL(30,4)	TIMESTAMP	declined	declined	declined
+dec	ltz	DECIMAL(20,0)	TIMESTAMP	declined	declined	declined
+dec	ltz	DECIMAL(20,5)	TIMESTAMP	declined	declined	declined
+dec	ltz	DECIMAL(7,4)	TIMESTAMP	declined	declined	declined
 date	bool	DATE	BOOLEAN	declined	illegal	illegal
 date	byte	DATE	TINYINT	declined	illegal	illegal
 date	short	DATE	SMALLINT	declined	illegal	illegal
@@ -261,10 +273,12 @@ date	dec	DATE	DECIMAL(20,0)	declined	illegal	illegal
 date	dec	DATE	DECIMAL(20,5)	declined	illegal	illegal
 date	dec	DATE	DECIMAL(7,4)	declined	illegal	illegal
 date	ntz	DATE	TIMESTAMP_NTZ	fused	fused	fused
+date	ltz	DATE	TIMESTAMP	declined	declined	declined
 ntz	date	TIMESTAMP_NTZ	DATE	fused	fused	fused
 ntz	time	TIMESTAMP_NTZ	TIME(0)	fused	fused	fused
 ntz	time	TIMESTAMP_NTZ	TIME(3)	fused	fused	fused
 ntz	time	TIMESTAMP_NTZ	TIME(6)	fused	fused	fused
+ntz	ltz	TIMESTAMP_NTZ	TIMESTAMP	declined	declined	declined
 time	byte	TIME(0)	TINYINT	declined	declined	declined
 time	byte	TIME(3)	TINYINT	declined	declined	declined
 time	byte	TIME(6)	TINYINT	declined	declined	declined
@@ -301,6 +315,9 @@ time	time	TIME(3)	TIME(0)	declined	declined	declined
 time	time	TIME(3)	TIME(6)	fused	fused	fused
 time	time	TIME(6)	TIME(0)	declined	declined	declined
 time	time	TIME(6)	TIME(3)	declined	declined	declined
+time	ltz	TIME(0)	TIMESTAMP	declined	declined	declined
+time	ltz	TIME(3)	TIMESTAMP	declined	declined	declined
+time	ltz	TIME(6)	TIMESTAMP	declined	declined	declined
 ym	byte	INTERVAL YEAR	TINYINT	fused	fused	fused
 ym	byte	INTERVAL YEAR TO MONTH	TINYINT	fused	fused	fused
 ym	byte	INTERVAL MONTH	TINYINT	fused	fused	fused
@@ -514,3 +531,20 @@ dt	dt	INTERVAL SECOND	INTERVAL HOUR TO MINUTE	declined	declined	declined
 dt	dt	INTERVAL SECOND	INTERVAL HOUR TO SECOND	fused	fused	fused
 dt	dt	INTERVAL SECOND	INTERVAL MINUTE	declined	declined	declined
 dt	dt	INTERVAL SECOND	INTERVAL MINUTE TO SECOND	fused	fused	fused
+ltz	bool	TIMESTAMP	BOOLEAN	declined	illegal	illegal
+ltz	byte	TIMESTAMP	TINYINT	declined	declined	declined
+ltz	short	TIMESTAMP	SMALLINT	declined	declined	declined
+ltz	int	TIMESTAMP	INT	declined	declined	declined
+ltz	bigint	TIMESTAMP	BIGINT	declined	declined	declined
+ltz	float	TIMESTAMP	FLOAT	declined	declined	declined
+ltz	double	TIMESTAMP	DOUBLE	declined	declined	declined
+ltz	dec	TIMESTAMP	DECIMAL(10,2)	declined	declined	declined
+ltz	dec	TIMESTAMP	DECIMAL(30,4)	declined	declined	declined
+ltz	dec	TIMESTAMP	DECIMAL(20,0)	declined	declined	declined
+ltz	dec	TIMESTAMP	DECIMAL(20,5)	declined	declined	declined
+ltz	dec	TIMESTAMP	DECIMAL(7,4)	declined	declined	declined
+ltz	date	TIMESTAMP	DATE	declined	declined	declined
+ltz	ntz	TIMESTAMP	TIMESTAMP_NTZ	declined	declined	declined
+ltz	time	TIMESTAMP	TIME(0)	declined	declined	declined
+ltz	time	TIMESTAMP	TIME(3)	declined	declined	declined
+ltz	time	TIMESTAMP	TIME(6)	declined	declined	declined
