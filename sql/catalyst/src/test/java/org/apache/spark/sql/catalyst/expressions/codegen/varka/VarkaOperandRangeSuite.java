@@ -468,9 +468,9 @@ public final class VarkaOperandRangeSuite {
       if (!VarkaOperandRange.supports(tree)) {
         continue;
       }
-      var hasNull = new boolean[3];
+      var hasNull = new boolean[nulls[0].length];
       for (int r = 0; r < rows; r++) {
-        for (int c = 0; c < 3; c++) {
+        for (int c = 0; c < hasNull.length; c++) {
           hasNull[c] |= nulls[r][c];
         }
       }
