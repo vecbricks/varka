@@ -485,8 +485,7 @@ public final class VarkaEmitDump {
       case "double" -> DataTypes.DoubleType;
       case "float", "real" -> DataTypes.FloatType;
       case "time" -> new TimeType(TimeType.MICROS_PRECISION());
-      // The long lane's two timestamps: the zone-free one, and the session-zone TIMESTAMP,
-      // which no kernel reads yet.
+      // The long lane's two timestamps: the zone-free one, and the session-zone TIMESTAMP.
       case "timestamp_ntz" -> DataTypes.TimestampNTZType;
       case "timestamp" -> DataTypes.TimestampType;
       case "dt", "interval day to second" -> DataTypes.createDayTimeIntervalType();
