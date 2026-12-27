@@ -11,7 +11,7 @@ VARKA-241 added the long lane's division forms, and VARKA-242 the calendar's div
 | `java.smt2` | the prelude: Java's `int` and `long` operators over SMT-LIB's integers, each defined as the JLS defines it, and doubles by their rounding | hand |
 | `java_check.smt2` | the prelude against the JVM: each operator over boundary operands, the expected values computed by Java | `VarkaProofFiles` |
 | `int_mulhi_divide.smt2` | the int lane's multiply-high division (VARKA-149) exact for every divisor in use, with `signedMagic`'s constants | `VarkaProofFiles` |
-| `long_divide.smt2` | the long lane's division forms (floor and, for a day, truncating) exact under `ConstDivide.EXACT_DIVIDEND_BOUND` for every divisor in use (the day split's division of a remainder under `2D` only for the coverage rows' divisors, 24 and 3, VARKA-103), and the conversion form's exact bound past it (VARKA-241); `VarkaDivisorProofSuite` fails on a divisor the compiler builds that it leaves out (VARKA-496), `time_bucket`'s width apart, the query's literal, of which the coverage rows' are proven (VARKA-339) | `VarkaProofFiles` |
+| `long_divide.smt2` | the long lane's division forms (floor and, for a day, truncating) exact under `ConstDivide.EXACT_DIVIDEND_BOUND` for every divisor in use (the day split's division of a remainder under `2D` only for the coverage rows' divisors, 24 and 3, VARKA-103), and the conversion form's exact bound past it (VARKA-241); `VarkaDivisorProofSuite` fails on a divisor the compiler builds that it leaves out (VARKA-496), `time_bucket`'s width apart, the query's literal, proven for any divisor (VARKA-339) | `VarkaProofFiles` |
 | `chrono_divide.smt2` | every calendar division site (`ChronoDivide`): the magic form with its carry exact over the site's dividends and first failing where the table says, and both double forms exact over the range (VARKA-242) | `VarkaProofFiles` |
 | `floor_mod7.smt2` | `emitFloorMod7`'s three forms, `Math.floorMod(v, 7)` for every int, by lemmas over each fold's digits (VARKA-242) | `VarkaProofFiles` |
 | `leap_hash.smt2` | the leap flag's perfect hash and its unsigned compare exact over every biased year to `LEAP_HASH_MAX_BIASED_YEAR`, over bit-vectors (VARKA-242) | `VarkaProofFiles` |
@@ -208,8 +208,25 @@ gives each its reason.
 
 A `ConstDivide` by -1 is refused by the plan, so the one quotient that leaves a lane is never
 emitted. The divisions of the lattice are proven for every divisor; what a lowering computes is
-the division proofs' subject, divisor by divisor, and one long division stays open there:
-`time_bucket`'s over a `TIMESTAMP_NTZ` divides by the query's width.
+the division proofs' subject.
+
+### Any long divisor
+
+`time_bucket` over a `TIMESTAMP_NTZ` divides by the query's width. For integers
+`0 <= v < 2^52` and `d >= 1` with `q = floor(v / d)`: where `d` divides `v` the quotient `q` is a
+double and the division gives it; otherwise `v / d` is at least `1 / d` from both `q` and `q + 1`,
+and rounding moves it by at most `(v / d) / (2^53 - 1)`, which is less than `1 / d`, so the
+truncated double quotient is `q`. `long_divide.smt2` ("any width") proves this with `d` free, for
+the conversion form and the magic form's floor; a negative dividend mirrors. The three sites of
+`VarkaTimeCompiler.bucketStart` keep their dividends there:
+
+| site | dividend | bound the node states |
+| :--- | :--- | :--- |
+| a width dividing a day | the time of day, `[0, D)` | `D` |
+| `n` whole days | the day count moved down by `n - 1` | `DAY_QUOTIENT_MAGNITUDE + n - 1` |
+| any other width `b <= 2^51` | the difference the guard holds to `2^52 - b`, moved down by `b - 1` | `EXACT_DIVIDEND_BOUND` (`2^52`) |
+
+That the compiler passes these bounds is read from the code; no test pins them.
 
 ### An unsound test: `trunc` to a week
 
