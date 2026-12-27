@@ -1063,3 +1063,7 @@ Differences from the plan:
 `width_audit.json` for the zoned rows) and the same under `-XX:UseAVX=2`; step 12's matrix runs;
 the five planted faults; the surviving mutants of `dev/varka_pit.sh`.
 
+After its review the part counts 965 lines against `varka-685b-ranges`: under the cap of 1000,
+over the 900 of 5.3, past which the plan moves the metric to a pull request of its own. It is not
+split, since the runner's tests of which form ran read the metric.
+
