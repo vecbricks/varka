@@ -304,7 +304,7 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
     // Every output reads the all-null column, so each row's result is NULL. Spark still
     // evaluates the check below it and raises, so the masked driver's all-null shortcut may not
     // answer such a batch; the verdict says which batches must decline.
-    for (o <- Seq(options, options.withDriverOutputTable(true))) {
+    for (o <- Seq(false, true).map(options.withDriverOutputTable(_))) {
       val ran = guarded.map(beside).flatMap(g => run(g, o, Some(g.numInputs - 1)))
       val wrong = ran.filterNot(r => agrees(r.statuses, verdicts(r)))
       assert(wrong.isEmpty, s"${wrong.size} of ${ran.size} batches disagree with the verdict " +
