@@ -22,6 +22,7 @@ import java.util.BitSet;
 
 import org.apache.arrow.vector.BaseFixedWidthVector;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.IntRangeOps;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.LongRangeOps;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
@@ -55,8 +56,9 @@ public final class VarkaBatchRanges {
 
   private final VarkaOperandRange[] operand;
   private final VarkaZoneData[] zone;
-  /** The kernel input slots that some operand reads, ascending. */
+  /** The kernel input slots that some operand reads, ascending, and which of them hold longs. */
   private final int[] slots;
+  private final boolean[] wide;
   /** The range of each such column for the batch, at its slot. */
   private final boolean[] inLive;
   private final long[] inLeast;
@@ -77,12 +79,14 @@ public final class VarkaBatchRanges {
     this.operand = operand;
     this.zone = zone;
     var read = new BitSet(inputs);
+    this.wide = new boolean[inputs];
     for (VarkaOperandRange o : operand) {
       for (int k = 0; k < o.columns(); k++) {
-        if (o.lane(k) != LaneType.LONG) {
+        if (o.lane(k) != LaneType.LONG && o.lane(k) != LaneType.INT) {
           throw VarkaErrors.illegalArgument("no pass over a column of lane " + o.lane(k));
         }
         read.set(o.column(k));
+        wide[o.column(k)] = o.lane(k) == LaneType.LONG;
       }
     }
     this.slots = read.stream().toArray();
@@ -149,8 +153,11 @@ public final class VarkaBatchRanges {
         VarkaMemorySanitizer.register("input validity", slot, v.getValidityBuffer());
       }
     }
-    inLive[slot] = LongRangeOps.leastAndGreatest(v.getDataBuffer().memoryAddress(),
-        nullCount == len ? 0L : v.getValidityBuffer().memoryAddress(), nullCount, len, pair);
+    long data = v.getDataBuffer().memoryAddress();
+    long validity = nullCount == len ? 0L : v.getValidityBuffer().memoryAddress();
+    inLive[slot] = wide[slot]
+        ? LongRangeOps.leastAndGreatest(data, validity, nullCount, len, pair)
+        : IntRangeOps.leastAndGreatest(data, validity, nullCount, len, pair);
     inLeast[slot] = pair[0];
     inGreatest[slot] = pair[1];
   }

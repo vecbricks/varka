@@ -78,6 +78,9 @@ public final class VarkaOperandRangeSuite {
 
   private static final ColumnRef A = new ColumnRef(0, LaneType.LONG);
   private static final ColumnRef B = new ColumnRef(1, LaneType.LONG);
+  private static final ColumnRef C = new ColumnRef(2, LaneType.INT);
+  /** The last day whose midnight in microseconds is a long. */
+  private static final long LAST_DAY = Long.MAX_VALUE / DAY;
 
   private static LiteralSlot lit(int slot) {
     return new LiteralSlot(slot, LaneType.LONG);
@@ -314,7 +317,17 @@ public final class VarkaOperandRangeSuite {
     };
   }
 
-  /** One random tree over two long columns and long literals, which it appends to. */
+  /** A value of the int column: small, a day of a recent year, or near an end of an int. */
+  private static long drawDay(Random random, int regime) {
+    return switch (regime) {
+      case 0 -> random.nextLong(-2000, 2001);
+      case 1 -> CHANGE / DAY + random.nextLong(-30, 31);
+      default -> random.nextBoolean()
+          ? Integer.MIN_VALUE + random.nextLong(3) : Integer.MAX_VALUE - random.nextLong(3);
+    };
+  }
+
+  /** One random tree over two long columns, an int one and long literals, which it appends to. */
   private static final class Trees {
     private final Random random;
     private final List<Long> literals = new ArrayList<>();
@@ -329,9 +342,14 @@ public final class VarkaOperandRangeSuite {
     }
 
     private VarkaVectorIR leaf() {
-      return switch (random.nextInt(8)) {
+      return switch (random.nextInt(10)) {
         case 0, 1, 2 -> A;
         case 3, 4, 5 -> B;
+        // A date column, widened, and its midnight.
+        case 8 -> new WidenLane(C, LaneType.LONG);
+        case 9 -> new IntArith(IntOp.MUL, Overflow.WRAP,
+            new GuardedRange(new WidenLane(C, LaneType.LONG), -LAST_DAY, LAST_DAY),
+            literal(DAY));
         case 6 -> literal(draw(random, random.nextInt(3)));
         default -> literal(random.nextLong(-5, 6));
       };
@@ -397,16 +415,16 @@ public final class VarkaOperandRangeSuite {
     for (int draw = 0; draw < draws; draw++) {
       var trees = new Trees(random);
       VarkaVectorIR tree = trees.tree(4);
-      var values = new long[rows][2];
-      var nulls = new boolean[rows][2];
-      var columns = new long[2][];
-      for (int c = 0; c < 2; c++) {
+      var values = new long[rows][3];
+      var nulls = new boolean[rows][3];
+      var columns = new long[3][];
+      for (int c = 0; c < 3; c++) {
         int regime = random.nextInt(3);
         int nullness = random.nextInt(3);
         long least = Long.MAX_VALUE;
         long greatest = Long.MIN_VALUE;
         for (int r = 0; r < rows; r++) {
-          values[r][c] = draw(random, regime);
+          values[r][c] = c < 2 ? draw(random, regime) : drawDay(random, regime);
           nulls[r][c] = nullness == 2 || (nullness == 1 && random.nextInt(3) == 0);
           if (!nulls[r][c]) {
             least = Math.min(least, values[r][c]);
@@ -442,6 +460,24 @@ public final class VarkaOperandRangeSuite {
   }
 
   @Test
+  @DisplayName("the midnight of a date column is exact at both ends, and unknown past a long")
+  void midnightOfADate() {
+    var midnight = compile(new IntArith(IntOp.MUL, Overflow.WRAP,
+        new GuardedRange(new WidenLane(C, LaneType.LONG), -LAST_DAY, LAST_DAY), lit(0)), DAY);
+    assertLive(-719_162 * DAY, 20_000 * DAY, ask(midnight, null, null, iv(-719_162, 20_000)));
+    assertEquals(State.UNKNOWN, ask(midnight, null, null, iv(0, LAST_DAY + 1)).state());
+  }
+
+  @Test
+  @DisplayName("an int column's ends are widened, not wrapped")
+  void intColumnEndsAreWidened() {
+    var widened = compile(new IntArith(IntOp.ADD, Overflow.WRAP,
+        new WidenLane(C, LaneType.LONG), lit(0)), 1);
+    assertLive(Integer.MIN_VALUE + 1L, Integer.MAX_VALUE + 1L,
+        ask(widened, null, null, iv(Integer.MIN_VALUE, Integer.MAX_VALUE)));
+  }
+
+  @Test
   @DisplayName("a node with no rule is named, and a tree past the operation cap is refused")
   void nodesWithNoRuleAreNamed() {
     var xor = new BitOp(BitOpKind.XOR, A, B);
@@ -450,7 +486,6 @@ public final class VarkaOperandRangeSuite {
         new IntArith(IntOp.ADD, Overflow.WRAP, A, xor), "BitOp/LONG",
         new Year(new ColumnRef(0, LaneType.INT)), "Year/INT",
         new IntNeg(Overflow.WRAP, A, true), "IntNeg/LONG",
-        new ColumnRef(0, LaneType.INT), "ColumnRef/INT",
         new BitOp(BitOpKind.SHR, A, B), "BitOp/LONG",
         new BitOp(BitOpKind.AND, A, B), "BitOp/LONG");
     cases.forEach((tree, name) -> {

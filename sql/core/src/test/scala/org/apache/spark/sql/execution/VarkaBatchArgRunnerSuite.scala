@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import scala.jdk.CollectionConverters._
 
 import org.apache.arrow.memory.BufferAllocator
-import org.apache.arrow.vector.BigIntVector
+import org.apache.arrow.vector.{BigIntVector, DateDayVector}
 import org.apache.logging.log4j.Level
 
 import org.apache.spark.TaskContext
@@ -35,6 +35,7 @@ import org.apache.spark.sql.catalyst.expressions.{Attribute, AttributeReference}
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaBatchArgs, VarkaChronoZone, VarkaFusedKernel, VarkaJavaTimeZoneData, VarkaKernelWarmth, VarkaKernelWarmup, VarkaMatrix, VarkaReference, VarkaReplay, VarkaReproduction, VarkaShapeCache, VarkaShapeKey, VarkaTestWatchdog, VarkaVectorIR, VarkaZoneData, VarkaZoneLadder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{BitOp, IntArith}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{ColumnRef, LiteralSlot}
@@ -47,7 +48,7 @@ import org.apache.spark.sql.execution.metric.SQLMetric
 import org.apache.spark.sql.execution.varka.{VarkaBatchDeclined, VarkaFallbackAccounting, VarkaKernelRunner, VarkaReasonMetric}
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.test.SharedSparkSession
-import org.apache.spark.sql.types.{DataType, LongType}
+import org.apache.spark.sql.types.{DataType, DateType, LongType}
 import org.apache.spark.sql.util.ArrowUtils
 import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch, ColumnVector}
 
@@ -183,7 +184,11 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     kernel.outputs.asScala.toSeq.map { output =>
       (0 until input.numRows()).map { r =>
         val nulls = columns.map(_.isNullAt(r)).toArray
-        val row = columns.map(c => if (c.isNullAt(r)) 0L else c.getLong(r)).toArray
+        val row = columns.map { c =>
+          if (c.isNullAt(r)) 0L
+          else if (c.dataType == DateType) c.getInt(r).toLong
+          else c.getLong(r)
+        }.toArray
         val value = VarkaReference.mixedValue(output, row, nulls, Array.empty[Int], longs, null,
           kernel.zones)
         if (value.isPresent) Some(value.getAsLong) else None
@@ -204,7 +209,8 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
    * Runs `body` in a task of its own, with a function that makes a batch of long columns. A null
    * row holds a value near an end of a long, which no batch range may take in.
    */
-  private def withTask(form: ZoneForm)(body: (Seq[Rows] => ColumnarBatch) => Unit): Unit = {
+  private def withTask(form: ZoneForm, dates: Set[Int] = Set.empty)(
+      body: (Seq[Rows] => ColumnarBatch) => Unit): Unit = {
     val previous = VarkaColumnarToRowExec.currentEmitOptions
     val initial = ArrowUtils.rootAllocator.getAllocatedMemory
     val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-test", 0, Long.MaxValue)
@@ -213,7 +219,8 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     TaskContext.setTaskContext(context)
     VarkaColumnarToRowExec.setEmitOptionsForTesting(VarkaMatrix.base.withZoneForm(form))
     def batch(columns: Seq[Rows]): ColumnarBatch = {
-      val vectors = columns.map { rows =>
+      val vectors = columns.zipWithIndex.map { case (rows, ordinal) =>
+        if (dates(ordinal)) dateColumn(rows, allocator) else {
         val vector = new BigIntVector("t", allocator)
         vector.allocateNew(math.max(rows.size, 1))
         rows.zipWithIndex.foreach {
@@ -225,6 +232,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
         }
         vector.setValueCount(rows.size)
         new ArrowColumnVector(vector): ColumnVector
+        }
       }
       val made = new ColumnarBatch(vectors.toArray, columns.head.size)
       batches.add(made)
@@ -242,6 +250,20 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       TaskContext.unset()
       allocator.close()
     }
+  }
+
+  /** A date column of `rows`; a null row holds a day near an end of an int. */
+  private def dateColumn(rows: Rows, allocator: BufferAllocator): ColumnVector = {
+    val vector = new DateDayVector("d", allocator)
+    vector.allocateNew(math.max(rows.size, 1))
+    rows.zipWithIndex.foreach {
+      case (Some(day), i) => vector.set(i, day.toInt)
+      case (None, i) =>
+        vector.setNull(i)
+        vector.getDataBuffer.setInt(i * 4L, if (i % 2 == 0) Int.MinValue + i else Int.MaxValue - i)
+    }
+    vector.setValueCount(rows.size)
+    new ArrowColumnVector(vector)
   }
 
   private def assertServed(evaluator: ZoneEvaluator, input: ColumnarBatch): Unit = {
@@ -459,6 +481,31 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       val evaluator = new ZoneEvaluator(compiled(
         Seq(new ToLocal(plus(column(0), literal(0)), 0)), Seq(0), Seq(podgorica), Seq(hour)))
       assertServed(evaluator, batch(Seq(withNulls(spread(october)))))
+      assert(evaluator.counts.batchArgs === 0)
+    }
+  }
+
+  /** The midnight of the date column at kernel input 0, in microseconds. */
+  private def midnight: CompiledVarkaProjection =
+    compiled(Seq(new ToLocal(new IntArith(IntOp.MUL, Overflow.WRAP,
+      new WidenLane(new ColumnRef(0, LaneType.INT), LaneType.LONG), literal(0)), 0)), Seq(0),
+      Seq(podgorica), Seq(24 * hour))
+
+  test("a date's midnight is filled from the int column's range") {
+    withTask(ZoneForm.STEPS_2, dates = Set(0)) { batch =>
+      val evaluator = new ZoneEvaluator(midnight)
+      val day = Math.floorDiv(octoberChange, 24 * hour)
+      val days: Rows = (0 until 1001).map(i => Some(day - 3 + i % 7))
+      assertServed(evaluator, batch(Seq(days)))
+      assertServed(evaluator, batch(Seq(withNulls(days))))
+      assert(evaluator.counts.batchArgs === 0)
+    }
+  }
+
+  test("an all-null date column runs and answers all null") {
+    withTask(ZoneForm.STEPS_2, dates = Set(0)) { batch =>
+      val evaluator = new ZoneEvaluator(midnight)
+      assertServed(evaluator, batch(Seq(Seq.fill(1001)(None))))
       assert(evaluator.counts.batchArgs === 0)
     }
   }

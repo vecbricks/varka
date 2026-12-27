@@ -27,8 +27,10 @@ import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorSpecies;
 
 /**
- * A range check over an int32 Arrow column: whether every <i>live</i> value lies in a closed
- * interval. The evaluator runs it over an input column the compiler has bounded -
+ * Passes over an int32 Arrow column: {@link #allWithin}, whether every <i>live</i> value lies in a
+ * closed interval, and {@link #leastAndGreatest}, the range of the live values, which the
+ * evaluator reads for a time zone node over a date. The evaluator runs the first over an input
+ * column the compiler has bounded -
  * first use: a day offset that came from {@code CAST(i AS INTERVAL DAY)}, which Spark's cast
  * throws on past {@link VarkaChrono#INTERVAL_DAY_LIMIT_DAYS} - and declines the batch to the
  * row engine when the answer is no, so the row engine can raise the error the kernel cannot.
@@ -53,6 +55,7 @@ public final class IntRangeOps {
     VarkaVectorTemplateWarmup.beforeVectorCode();
   }
   private static final ByteOrder ORDER = ByteOrder.LITTLE_ENDIAN;
+  private static final ValueLayout.OfInt INT = ValueLayout.JAVA_INT_UNALIGNED.withOrder(ORDER);
   private IntRangeOps() {}
 
   /**
@@ -110,6 +113,90 @@ public final class IntRangeOps {
     VectorMask<Integer> outside = v.compare(VectorOperators.LT, loVec, mask)
         .or(v.compare(VectorOperators.GT, hiVec, mask));
     return !outside.anyTrue();
+  }
+
+  /**
+   * Writes the least live value of {@code src[0 .. length)} to {@code out[0]} and the greatest to
+   * {@code out[1]}, widened to long, with {@link LongRangeOps#leastAndGreatest}'s contract: a
+   * null lane's storage is undefined and counts for nothing, the validity is read only where
+   * {@code 0 < srcNullCount < length}, and a call with no live row returns false and leaves
+   * {@code Long.MAX_VALUE} and {@code Long.MIN_VALUE}.
+   */
+  public static boolean leastAndGreatest(long srcData, long srcValidity, int srcNullCount,
+      int length, long[] out) {
+    out[0] = Long.MAX_VALUE;
+    out[1] = Long.MIN_VALUE;
+    if (length == 0 || srcNullCount == length) {
+      return false;
+    }
+    MemorySegment src = VarkaSegments.map(srcData, length * 4L);
+    if (srcNullCount > 0) {
+      nulls(src, VarkaSegments.map(srcValidity, (length + 7) / 8L), length, out);
+    } else {
+      dense(src, length, out);
+    }
+    // A range with its least above its greatest holds the two int identities: no live row.
+    if (out[0] > out[1]) {
+      out[0] = Long.MAX_VALUE;
+      out[1] = Long.MIN_VALUE;
+      return false;
+    }
+    return true;
+  }
+
+  /** The loop over a column with no null row. */
+  private static void dense(MemorySegment src, int length, long[] out) {
+    IntVector least = IntVector.broadcast(SPECIES, Integer.MAX_VALUE);
+    IntVector greatest = IntVector.broadcast(SPECIES, Integer.MIN_VALUE);
+    long loopBound = SPECIES.loopBound(length);
+    long i = 0;
+    for (; i < loopBound; i += SPECIES.length()) {
+      IntVector v = IntVector.fromMemorySegment(SPECIES, src, i * 4L, ORDER);
+      least = least.min(v);
+      greatest = greatest.max(v);
+    }
+    fold(least, greatest, out);
+    for (; i < length; i++) {
+      take(src.get(INT, i * 4L), out);
+    }
+  }
+
+  /** The loop that skips null rows: a null lane takes the identity of each accumulator. */
+  private static void nulls(MemorySegment src, MemorySegment validity, int length, long[] out) {
+    IntVector noLeast = IntVector.broadcast(SPECIES, Integer.MAX_VALUE);
+    IntVector noGreatest = IntVector.broadcast(SPECIES, Integer.MIN_VALUE);
+    IntVector least = noLeast;
+    IntVector greatest = noGreatest;
+    int lanes = SPECIES.length();
+    long loopBound = SPECIES.loopBound(length);
+    long i = 0;
+    for (; i < loopBound; i += lanes) {
+      IntVector v = IntVector.fromMemorySegment(SPECIES, src, i * 4L, ORDER);
+      VectorMask<Integer> live = VectorMask.fromLong(SPECIES, bitsAt(validity, i, lanes));
+      least = least.min(noLeast.blend(v, live));
+      greatest = greatest.max(noGreatest.blend(v, live));
+    }
+    fold(least, greatest, out);
+    for (; i < length; i++) {
+      if (bitsAt(validity, i, 1) != 0) {
+        take(src.get(INT, i * 4L), out);
+      }
+    }
+  }
+
+  /** The accumulators' lanes, one at a time, widened into {@code out}. */
+  private static void fold(IntVector least, IntVector greatest, long[] out) {
+    out[0] = least.lane(0);
+    out[1] = greatest.lane(0);
+    for (int j = 1; j < SPECIES.length(); j++) {
+      out[0] = Math.min(out[0], least.lane(j));
+      out[1] = Math.max(out[1], greatest.lane(j));
+    }
+  }
+
+  private static void take(int value, long[] out) {
+    out[0] = Math.min(out[0], value);
+    out[1] = Math.max(out[1], value);
   }
 
   /**
