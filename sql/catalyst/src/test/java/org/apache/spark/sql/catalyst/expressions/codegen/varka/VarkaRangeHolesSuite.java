@@ -23,11 +23,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * {@link VarkaRangeHoles} at a fixed size. {@code -Dvarka.rangeHoles.size=N} searches further;
- * {@link VarkaRangeHoles#main} is the chunked offline form.
- */
+/** {@link VarkaRangeHoles} at a fixed size; {@code -Dvarka.rangeHoles.size=N} searches further. */
 @VarkaSuite
 public class VarkaRangeHolesSuite {
 
@@ -39,8 +37,21 @@ public class VarkaRangeHolesSuite {
   @Test
   @DisplayName("no rule of the range analysis is unsound, bar the known ones")
   void onlyKnownRulesAreUnsound() {
-    VarkaRangeHoles.Report report = VarkaRangeHoles.search(SIZE, false);
+    VarkaRangeHoles.Report report = VarkaRangeHoles.search(SIZE);
     System.out.println("range holes at size " + SIZE + ": " + report);
     assertEquals(KNOWN_UNSOUND, report.rules(), report.toString());
+    // A search that enumerates or judges much less than it did would pass for the wrong reason.
+    assertTrue(SIZE < 4 || report.kept >= 15_000 && report.removed >= 55_000, report.toString());
+  }
+
+  @Test
+  @DisplayName("a planted fault is reported by its name, with a query")
+  void aPlantedFaultIsFound() {
+    VarkaRangeHoles.Report report = VarkaRangeHoles.searchPlanted(3);
+    String rule = "LiteralSlot/LONG";
+    assertTrue(report.violations.containsKey(rule), report.toString());
+    assertTrue(report.overflowing.containsKey(rule), report.toString());
+    assertTrue(String.valueOf(report.wrong.get(rule)).contains("; SQL: try_add("),
+        report.toString());
   }
 }

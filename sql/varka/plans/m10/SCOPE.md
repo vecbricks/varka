@@ -6973,6 +6973,8 @@ int interval past int32 although the lane had wrapped, which a query over a `sma
 reached with a wrong answer; and the test for a removed check read only the result's interval,
 which no query reached. With both fixed: every tree of size 5 (20.3 million), and sizes 6 and 7
 over the arithmetic core (`-Dvarka.rangeHoles.core=true`; 4.6 and 50 million), show nothing.
+Not covered yet, and coming in the second part: the checks removed for `date_add`, `date_sub` and
+`next_day` (`shiftedDay`, `admitNextDayOperand`), and the ends of the calendar rules.
 
 `VarkaIrSeries` also lists trees by size, to run them through the emitter. Its gates keep the
 compiler's own bounds true, which leaves out the trees this search is for, so it is not reused.

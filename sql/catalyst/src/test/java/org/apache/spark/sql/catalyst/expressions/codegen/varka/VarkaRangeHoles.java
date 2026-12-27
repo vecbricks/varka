@@ -55,9 +55,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
  * int interval past int32 is a statement modulo 2^32 (see the {@code WidenLane} arm), so there a
  * congruent value in it is enough. {@link #derive} builds a level 2 tree from a level 1 one.
  *
- * <p>A level 2 hit over operands that hold at level 1 is a fault of the test itself,
- * {@code DroppedCheck}. A tree with a range guard that excludes zero, which the compiler never
- * builds, is marked IR only.
+ * <p>A level 2 hit over operands that hold at level 1 is {@code DroppedCheck}, a fault of the test
+ * itself. A tree with a range guard excluding zero, which the compiler never builds, is IR only.
+ *
+ * <p><b>Not covered yet</b>: the checks the compiler takes off for date_add, date_sub and
+ * next_day, and the ends of the calendar nodes' ranges.
  *
  * <p><b>Live rows</b> are those the kernel would answer: the conditions the property test of
  * {@code VarkaRangeAnalysisSuite} calls admissible, restated here, plus the FAIL checks and the
@@ -106,31 +108,25 @@ public final class VarkaRangeHoles {
     @Override public String toString() {
       var added = Arrays.toString(Arrays.copyOfRange(ints, INT_LITS.length, ints.length))
           + " longs " + Arrays.toString(Arrays.copyOfRange(longs, LONG_LITS.length, longs.length));
+      // The query has the root in the checked form, whose check the compiler drops.
+      var checked = tree instanceof IntArith a
+          ? new IntArith(a.op(), Overflow.NULL, a.left(), a.right()) : tree;
       return VarkaVectorIR.canonical(tree) + " on " + describeRow(row) + ": kernel " + kernel
           + ", Spark null (overflow)" + (irOnly(tree) ? " [IR only]" : "") + "; ints "
           + added + (sql(tree, ints, longs) == null ? " [no SQL form]"
-              : "; SQL: " + asChecked(tree, ints, longs));
+              : "; SQL: " + sql(checked, ints, longs));
     }
-  }
-
-  /** The query of a wrong tree: its root in the checked form whose check the compiler drops. */
-  static String asChecked(VarkaVectorIR tree, int[] ints, long[] longs) {
-    var checked = tree instanceof IntArith a
-        ? new IntArith(a.op(), Overflow.NULL, a.left(), a.right()) : tree;
-    return sql(checked, ints, longs);
   }
 
   /** What a search saw. Keys of the maps are rule names, the values the smallest instance. */
   public static final class Report {
     public final Map<String, Violation> violations = new LinkedHashMap<>();
     public final Map<String, Wrong> wrong = new LinkedHashMap<>();
-    public final Map<String, Long> counts = new LinkedHashMap<>();
     public long candidates;
     public long removed;
     /** Of those, the ones that overflow on a live row, by rule. */
     public final Map<String, Long> overflowing = new java.util.TreeMap<>();
     public int kept;
-    public long millisToFirst = -1;
 
     /** The names of the rules found broken, at either level. */
     public java.util.Set<String> rules() {
@@ -141,10 +137,9 @@ public final class VarkaRangeHoles {
 
     @Override public String toString() {
       var out = new StringBuilder(candidates + " trees, " + kept + " kept, " + removed
-          + " removed checks, overflowing " + overflowing + ", first finding after "
-          + millisToFirst + " ms");
-      violations.forEach((rule, v) -> out.append("\nlevel 1 ").append(rule).append(" (")
-          .append(counts.get(rule)).append(" trees): ").append(describe(v)));
+          + " removed checks, overflowing " + overflowing);
+      violations.forEach((rule, v) -> out.append("\nlevel 1 ").append(rule).append(": ")
+          .append(describe(v)));
       wrong.forEach((rule, w) -> out.append("\nlevel 2 ").append(rule).append(": ").append(w));
       return out.toString();
     }
@@ -174,32 +169,39 @@ public final class VarkaRangeHoles {
   /** {@code -Dvarka.rangeHoles.core=true}: wrapping arithmetic, divisions, widening, popcount
    * and few leaves, so that a search can go one step deeper in the same memory. */
   private final boolean core = Boolean.getBoolean("varka.rangeHoles.core");
-  private final boolean stopAtFirst;
-  private final long start = System.nanoTime();
+  /** The long literals as the analysis reads them; the rows and the SQL use LONG_LITS. */
+  private final long[] believed;
   private int weight;
   private boolean keeping;
 
-  private VarkaRangeHoles(boolean stopAtFirst) {
-    this.stopAtFirst = stopAtFirst;
+  private VarkaRangeHoles(long[] believed) {
+    this.believed = believed;
   }
 
-  private static final class Stop extends RuntimeException { }
+  /** Searches the trees of up to {@code maxWeight} steps; a leaf is one step. */
+  public static Report search(int maxWeight) {
+    return search(maxWeight, 0, 1);
+  }
+
+  /** As {@link #search(int)}, the trees of the last weight split into {@code chunks}. */
+  public static Report search(int maxWeight, int chunk, int chunks) {
+    return new VarkaRangeHoles(LONG_LITS).report(maxWeight, chunk, chunks);
+  }
+
   /**
-   * Searches trees of up to {@code maxWeight} steps (a leaf is one step), stopping if asked at the
-   * first finding.
+   * A search whose analysis reads {@code Long.MaxValue} as zero: a fault the suite plants, so that
+   * a search which can no longer find anything fails.
    */
-  public static Report search(int maxWeight, boolean stopAtFirst) {
-    return search(maxWeight, stopAtFirst, 0, 1);
+  static Report searchPlanted(int maxWeight) {
+    long[] lie = LONG_LITS.clone();
+    lie[8] = 0;
+    return new VarkaRangeHoles(lie).report(maxWeight, 0, 1);
   }
 
-  /** As {@link #search(int, boolean)}, the trees of the last weight split into {@code chunks}. */
-  public static Report search(int maxWeight, boolean stopAtFirst, int chunk, int chunks) {
-    var search = new VarkaRangeHoles(stopAtFirst);
-    try {
-      search.run(maxWeight, chunk, chunks);
-    } catch (Stop expected) { }
-    search.report.kept = search.seen.size();
-    return search.report;
+  private Report report(int maxWeight, int chunk, int chunks) {
+    run(maxWeight, chunk, chunks);
+    report.kept = seen.size();
+    return report;
   }
 
   private void run(int maxWeight, int chunk, int chunks) {
@@ -382,8 +384,8 @@ public final class VarkaRangeHoles {
     for (int q = 0; q < 4; q++) {
       int at = q;
       contract[q] = -1L;
-      ranges[q] = VarkaRangeAnalysis.range(ir, KINDS[q], POLICIES[q], literals(INT_LITS,
-          LONG_LITS), column -> contract[at] &= inContract(column));
+      ranges[q] = VarkaRangeAnalysis.range(ir, KINDS[q], POLICIES[q], literals(INT_LITS, believed),
+          column -> contract[at] &= inContract(column));
     }
     Entry e = evaluate(ir, children);
     String broken = null;
@@ -454,7 +456,7 @@ public final class VarkaRangeHoles {
   /** The main oracle on one tree: the compiler takes the check off, and no live row overflows. */
   private void droppedCheck(VarkaVectorIR ir, List<Entry> children, String broken) {
     long[] contract = {-1L};
-    if (!drops(ir, INT_LITS, LONG_LITS, column -> contract[0] &= inContract(column))) {
+    if (!drops(ir, INT_LITS, believed, column -> contract[0] &= inContract(column))) {
       return;
     }
     report.removed++;
@@ -468,12 +470,8 @@ public final class VarkaRangeHoles {
         String rule = broken != null ? broken : "DroppedCheck " + name(ir);
         report.overflowing.merge(rule, 1L, Long::sum);
         if (!report.wrong.containsKey(rule)) {
-          first();
           long kernel = referenceValue(ir, INT_LITS, LONG_LITS, row).getAsLong();
           report.wrong.put(rule, new Wrong(ir, INT_LITS, LONG_LITS, row, kernel));
-          if (stopAtFirst) {
-            throw new Stop();
-          }
         }
         return;
       }
@@ -677,18 +675,12 @@ public final class VarkaRangeHoles {
     return VarkaReference.mixedValue(ir, row, new boolean[COLUMNS], ints, longs);
   }
 
-  private void first() {
-    if (report.millisToFirst < 0) {
-      report.millisToFirst = (System.nanoTime() - start) / 1_000_000;
-    }
-  }
-
   /** A rule's name: the node, its lane, and whether an operand's interval left int32. */
-  private static String name(VarkaVectorIR ir) {
+  private String name(VarkaVectorIR ir) {
     String name = ir.getClass().getSimpleName() + "/" + ir.laneType();
     for (VarkaVectorIR child : VarkaVectorIR.childrenOf(ir)) {
       if (!(child instanceof Cond) && VarkaRangeAnalysis.range(child, Kind.INT, GuardPolicy.NONE,
-          literals(INT_LITS, LONG_LITS), VarkaRangeAnalysis.NO_COLUMNS)
+          literals(INT_LITS, believed), VarkaRangeAnalysis.NO_COLUMNS)
           instanceof Bounded b && !b.fitsInt()) {
         return name + " over a wrapped operand";
       }
@@ -697,16 +689,11 @@ public final class VarkaRangeHoles {
   }
 
   private void found(Violation v) {
-    first();
-    report.counts.merge(v.rule, 1L, Long::sum);
     Wrong had = report.wrong.get(v.rule);
     // A later tree with a SQL form replaces a find that has none, so that a fault gets a query.
     if (report.violations.putIfAbsent(v.rule, v) == null || sql(v.tree, INT_LITS, LONG_LITS) != null
         && (had == null || sql(had.tree, had.ints, had.longs) == null)) {
-      derive(v.tree).ifPresent(w -> report.wrong.put(v.rule, w));
-    }
-    if (stopAtFirst) {
-      throw new Stop();
+      derive(v.tree, believed).ifPresent(w -> report.wrong.put(v.rule, w));
     }
   }
 
@@ -717,7 +704,7 @@ public final class VarkaRangeHoles {
    * step is taken after a widening to long, and on the int lane itself, where a literal's range
    * is symmetric, after adding a one-sided producer to use the ends unequally.
    */
-  static java.util.Optional<Wrong> derive(VarkaVectorIR q) {
+  static java.util.Optional<Wrong> derive(VarkaVectorIR q, long[] believed) {
     var operands = new ArrayList<VarkaVectorIR>();
     if (q.laneType() == LONG) {
       operands.add(q);
@@ -737,7 +724,7 @@ public final class VarkaRangeHoles {
     }
     for (VarkaVectorIR x : operands) {
       Range range = VarkaRangeAnalysis.range(x, Kind.INT, GuardPolicy.NONE,
-          literals(INT_LITS, LONG_LITS), VarkaRangeAnalysis.NO_COLUMNS);
+          literals(INT_LITS, believed), VarkaRangeAnalysis.NO_COLUMNS);
       if (!(range instanceof Bounded b)) {
         continue;
       }
@@ -753,15 +740,18 @@ public final class VarkaRangeHoles {
         if (!wide && pick < 0) {
           continue;
         }
-        int[] ints = append(INT_LITS, (int) pick);
-        long[] longs = append(LONG_LITS, pick);
+        int[] ints = Arrays.copyOf(INT_LITS, INT_LITS.length + 1);
+        ints[INT_LITS.length] = (int) pick;
+        long[] longs = Arrays.copyOf(LONG_LITS, LONG_LITS.length + 1);
+        long[] read = Arrays.copyOf(believed, believed.length + 1);
+        longs[LONG_LITS.length] = read[believed.length] = pick;
         VarkaVectorIR k = wide ? new LiteralSlot(LONG_LITS.length, LONG)
             : new LiteralSlot(INT_LITS.length);
         for (VarkaVectorIR[] p : new VarkaVectorIR[][] {{x, k}, {k, x}}) {
           for (IntOp op : new IntOp[] {IntOp.ADD, IntOp.SUB}) {
             var root = new IntArith(op, Overflow.WRAP, p[0], p[1]);
             long[] contract = {-1L};
-            if (!drops(root, ints, longs, column -> contract[0] &= inContract(column))) {
+            if (!drops(root, ints, read, column -> contract[0] &= inContract(column))) {
               continue;
             }
             var checked = new IntArith(op, Overflow.NULL, p[0], p[1]);
@@ -782,47 +772,47 @@ public final class VarkaRangeHoles {
     return java.util.Optional.empty();
   }
 
-  private static int[] append(int[] a, int v) {
-    var out = Arrays.copyOf(a, a.length + 1);
-    out[a.length] = v;
-    return out;
-  }
-
-  private static long[] append(long[] a, long v) {
-    var out = Arrays.copyOf(a, a.length + 1);
-    out[a.length] = v;
-    return out;
-  }
-
   /**
-   * One array per column. Rows 0 to 4 hold every column's low end, high end, -1, 0 and 1, rows 5
-   * and 6 the ends of a month count beside the far date; the rest pair edges by strides.
+   * One array per column. Rows 0 to 15 are an orthogonal array over the columns' ends: a, b and l
+   * take low, high, -1 or 0 by i, j and i^j, the others low or high by a parity of their own, so
+   * every two columns meet in every pair of these. Rows 16 and 17 put the ends of a month count
+   * beside those of the date; the rest pair further edges by strides.
    */
   private static long[][] rows() {
+    long first = VarkaChrono.CONTRACT_MIN_DAYS;
+    long last = VarkaChrono.CONTRACT_MAX_DAYS;
     long months = VarkaChrono.MONTH_ARITH_MAX_MONTHS;
     long fewest = VarkaChrono.MONTH_ARITH_MIN_MONTHS;
     long[] a = {0, 1, -1, 2, -2, 12, 7, MIN, MIN + 1, MAX, MAX - 1, 64, -65536, 3, months,
       fewest};
-    long[] day = {VarkaChrono.CONTRACT_MIN_DAYS, VarkaChrono.CONTRACT_MAX_DAYS, -1, 0, 1, 59,
-      11016, -25567};
+    long[] day = {first, last, -1, 0, 1, 59, 11016, -25567};
     long[] big = {Long.MIN_VALUE, Long.MAX_VALUE, -1, 0, 1, 12, MIN, MAX, 1L << 32,
       Long.MIN_VALUE + 1, Long.MAX_VALUE - 1};
     long[][] columns = {a, a, day, big, {-128, 127, -1, 0, 1},
       {Short.MIN_VALUE, Short.MAX_VALUE, -1, 0, 1}};
-    long first = VarkaChrono.CONTRACT_MIN_DAYS;
-    long last = VarkaChrono.CONTRACT_MAX_DAYS;
-    long[][] ends = {{MIN, MAX, -1, 0, 1, months, fewest}, {MIN, MAX, -1, 0, 1, 0, 0},
-      {first, last, -1, 0, 1, last, first},
-      {Long.MIN_VALUE, Long.MAX_VALUE, -1, 0, 1, 0, 0}, {-128, 127, -1, 0, 1, 0, 0},
-      {Short.MIN_VALUE, Short.MAX_VALUE, -1, 0, 1, 0, 0}};
+    long[] ends = {MIN, MAX, -1, 0};
+    long[] longEnds = {Long.MIN_VALUE, Long.MAX_VALUE, -1, 0};
+    int[] parity = {0, 0, 6, 0, 9, 7};
     int[] stride = {1, 5, 3, 7, 2, 3};
     var out = new long[COLUMNS][ROWS];
     for (int c = 0; c < COLUMNS; c++) {
       for (int r = 0; r < ROWS; r++) {
         int shift = r / columns[c].length * c;
-        out[c][r] = r < 7 ? ends[c][r] : columns[c][(r * stride[c] + shift) % columns[c].length];
+        out[c][r] = columns[c][(r * stride[c] + shift) % columns[c].length];
+      }
+      for (int k = 0; k < 16; k++) {
+        out[c][k] = switch (c) {
+          case 0 -> ends[k >> 2];
+          case 1 -> ends[k & 3];
+          case 3 -> longEnds[k >> 2 ^ k & 3];
+          default -> columns[c][Integer.bitCount(k & parity[c]) & 1];
+        };
       }
     }
+    out[0][16] = months;
+    out[2][16] = last;
+    out[0][17] = fewest;
+    out[2][17] = first;
     return out;
   }
 
@@ -872,6 +862,6 @@ public final class VarkaRangeHoles {
     int chunk = args.length > 1 ? Integer.parseInt(args[1]) : 0;
     int chunks = args.length > 2 ? Integer.parseInt(args[2]) : 1;
     System.out.println("chunk " + chunk + "/" + chunks + ": "
-        + search(Integer.parseInt(args[0]), false, chunk, chunks));
+        + search(Integer.parseInt(args[0]), chunk, chunks));
   }
 }
