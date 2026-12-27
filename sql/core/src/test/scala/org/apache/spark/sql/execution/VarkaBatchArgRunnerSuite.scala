@@ -470,9 +470,13 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       val week = (at("2024-06-01T00:00:00Z"), at("2024-06-08T00:00:00Z"))
       assert(servedBy(evaluator, batch(Seq(spread(week)))) === 0)
       assert(servedBy(evaluator, batch(Seq(spread(spanning(2))))) === 1)
-      // The column's range spans no change, and its sum's does.
+      // The rung follows the sum's changes, not the column's: a column before the change whose
+      // sum spans it, and one that spans it whose sum lies past it.
+      val minute = hour / 60
       assert(servedBy(evaluator,
-        batch(Seq(spread((octoberChange - hour / 2, octoberChange - 1))))) === 0)
+        batch(Seq(spread((octoberChange - 90 * minute, octoberChange - 30 * minute))))) === 1)
+      assert(servedBy(evaluator,
+        batch(Seq(spread((octoberChange - 30 * minute, octoberChange + 30 * minute))))) === 0)
     }
   }
 
