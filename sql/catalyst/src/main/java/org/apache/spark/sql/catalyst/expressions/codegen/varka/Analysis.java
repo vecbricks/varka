@@ -371,18 +371,18 @@ final class Analysis {
      * {@code compileMonths} bound every other producer at compile time and decline a node they do
      * not know, so a future column-driven producer fails safe until it is taught to both sides.
      */
-    DAY_PRODUCER(Family.PRODUCER, true, VarkaFusedKernel.STATUS_DAY_PRODUCER),
+    DAY_PRODUCER(Family.PRODUCER, true, true, VarkaFusedKernel.STATUS_DAY_PRODUCER),
     /**
      * A column-count {@link AddMonths}: its month count, against the range its magic multiply is
      * exact over, wherever it sits - a bare {@code add_months(d, m)} needs it too. The node's own
      * correctness, so never behind an option (see {@link Analysis#collectRefusals}).
      */
-    MONTH_COUNT(Family.SELF, true, VarkaFusedKernel.STATUS_MONTH_COUNT),
+    MONTH_COUNT(Family.SELF, true, true, VarkaFusedKernel.STATUS_MONTH_COUNT),
     /**
      * {@link MakeDate}: a year outside its limits, and in ANSI mode an invalid date. The node's own
      * correctness. It guards out of {@link Slots#makeDateTmp}, so it parks nothing.
      */
-    MAKE_DATE(Family.SELF, false, VarkaFusedKernel.STATUS_MAKE_DATE),
+    MAKE_DATE(Family.SELF, false, true, VarkaFusedKernel.STATUS_MAKE_DATE),
     /**
      * A FAIL-mode {@link IntArith} (not {@code MUL}) or {@link IntNeg}: a lane that overflows,
      * behind {@link VarkaEmitOptions#checkIntOverflow}. The arithmetic parks its operands and
@@ -390,19 +390,19 @@ final class Analysis {
      * {@code dup}, so it parks nothing here. A NULL-mode node checks too, but narrows its own word
      * instead of refusing the batch, so it has no reason.
      */
-    INT_OVERFLOW(Family.CHECKED, false, VarkaFusedKernel.STATUS_INT_OVERFLOW),
+    INT_OVERFLOW(Family.CHECKED, false, true, VarkaFusedKernel.STATUS_INT_OVERFLOW),
     /**
      * A FAIL-mode floating {@link IntArith} {@code DIV}: a live lane whose divisor is
      * {@code 0.0} or {@code -0.0}, which Spark's ANSI division raises on. The node's own
      * correctness, so never behind an option. The divisor is tested off the operand stack, so it
      * parks nothing.
      */
-    DIVIDE_BY_ZERO(Family.SELF, false, VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO),
+    DIVIDE_BY_ZERO(Family.SELF, false, true, VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO),
     /**
      * {@link GuardedDay}: the day range, re-armed by the compiler. Unconditional, because the
      * compiler admits the expression on the strength of this check ({@code VARKA-93.md} 3.4).
      */
-    DAY_RANGE(Family.REARMED, true, VarkaFusedKernel.STATUS_DAY_RANGE),
+    DAY_RANGE(Family.REARMED, true, true, VarkaFusedKernel.STATUS_DAY_RANGE),
     /**
      * {@link GuardedRange}: the day guard's twin at either lane, with the bounds it carries - a
      * value the row engine throws on, or a date column outside the column bound (VARKA-379). A
@@ -410,7 +410,7 @@ final class Analysis {
      * bounded {@code L2D}'s window and the truncated magic's for {@code D2L} and {@code F2L}, a
      * {@code ConvertLane}'s, checked on its child.
      */
-    VALUE_RANGE(Family.REARMED, true, VarkaFusedKernel.STATUS_VALUE_RANGE),
+    VALUE_RANGE(Family.REARMED, true, true, VarkaFusedKernel.STATUS_VALUE_RANGE),
     /**
      * {@link DecimalColumn}: a valid slot whose high word is not its low word's sign, or whose
      * value has more digits than the precision (VARKA-347). Spark's answer on such a slot depends
@@ -421,33 +421,44 @@ final class Analysis {
      * Spark may raise on. Unconditional, as the range guards are. It parks its low words while
      * it compares them.
      */
-    DECIMAL_SLOT(Family.REARMED, true, VarkaFusedKernel.STATUS_DECIMAL_SLOT),
+    DECIMAL_SLOT(Family.REARMED, true, false, VarkaFusedKernel.STATUS_DECIMAL_SLOT),
     /**
      * {@link RoundToScale}: a live lane in its scale's band, a non-integral magnitude between the
      * bound below which the lowering computes the answer and the one from which the answer is
      * the operand (VARKA-346). The node's own correctness, so never behind an option. It reads
      * the magnitude out of its own scratch locals, so it parks nothing.
      */
-    ROUNDING_BAND(Family.SELF, false, VarkaFusedKernel.STATUS_ROUNDING_BAND),
+    ROUNDING_BAND(Family.SELF, false, false, VarkaFusedKernel.STATUS_ROUNDING_BAND),
     /**
      * {@link FloatRemainder}: a live lane whose quotient's magnitude reaches {@code 2^53}, with a
      * finite dividend and a non-zero divisor, past which the lowering's one FMA is not exact
      * (VARKA-346). The node's own correctness, so never behind an option. It reads its operands
      * out of its own scratch locals, so it parks nothing.
      */
-    REMAINDER_BAND(Family.SELF, false, VarkaFusedKernel.STATUS_REMAINDER_BAND);
+    REMAINDER_BAND(Family.SELF, false, false, VarkaFusedKernel.STATUS_REMAINDER_BAND);
 
     final Family family;
     final boolean parksValue;
+    /**
+     * Whether Spark itself can raise an error on a row this guard declines. Then the masked
+     * driver's all-null shortcut may not skip the batch unless the guarded node reads a column
+     * that is null on every row (VarkaBodyEmitter.shortcutColumnSets): Spark evaluates the node
+     * on a row whose output another operand makes NULL, and raises. False where the guard only
+     * marks what the kernel cannot compute or a slot no well-formed data holds, so that Spark
+     * answers the row and a NULL output is already known. A guard that marks a kernel bound and
+     * also protects an operation Spark raises on is true.
+     */
+    final boolean mayBeSparkError;
     /**
      * The status bit a method returns when this reason's guard fires. Stated per reason rather
      * than derived from the ordinal, so reordering the enum moves no emitted constant.
      */
     final int status;
 
-    Refusal(Family family, boolean parksValue, int status) {
+    Refusal(Family family, boolean parksValue, boolean mayBeSparkError, int status) {
       this.family = family;
       this.parksValue = parksValue;
+      this.mayBeSparkError = mayBeSparkError;
       this.status = status;
     }
 

@@ -121,7 +121,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero;
-import org.apache.spark.sql.types.AnsiIntervalType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DecimalType;
 
@@ -336,17 +335,18 @@ final class VarkaNodeCompiler {
   }
 
   /**
-   * Whether {@code expr} is datetime or interval arithmetic in its {@code try_} form, which is
-   * NULL on a row where the plain form raises. No kernel node holds that NULL: a kernel takes the
-   * validity of such a node from its operands, and could only decline a batch that has the row.
-   * These forms are not fused, so the row engine answers them. Two intervals of one kind add as
-   * {@code Add} in the TRY mode, with no flag. Over numbers that mode is not refused:
-   * {@code IntArith} in {@code NULL} mode holds its nulls.
+   * Whether {@code expr} is datetime arithmetic in its {@code try_} form, which is NULL on a row
+   * where the plain form raises, and which is not fused, so the row engine answers it. The
+   * interval forms are not named here: a product or a quotient of an interval carries its own
+   * {@code NULL} mode into {@code VarkaIntervalCompiler}, and two intervals of one kind add as
+   * {@code Add} or {@code Subtract} in the TRY mode, whose {@code IntArith} holds the NULL, as
+   * it does over numbers. Only the node's own error is NULL: an operand's still raises, so an
+   * operand keeps its own mode and a batch with its error declines to the row engine (VARKA-665).
    */
   private static boolean nullsOnError(Expression expr) {
-    return (expr instanceof NullOnErrorBinaryExpression n && n.nullOnError())
-        || (expr instanceof BinaryArithmetic a && a.dataType() instanceof AnsiIntervalType
-            && EvalMode$.MODULE$.TRY().equals(a.evalMode()));
+    return expr instanceof NullOnErrorBinaryExpression n && n.nullOnError()
+        && !(expr instanceof MultiplyYMInterval || expr instanceof MultiplyDTInterval
+            || expr instanceof DivideYMInterval || expr instanceof DivideDTInterval);
   }
 
   /** Whether {@code ir} is a narrow read widened to the int lane, which its load does. */
@@ -1416,15 +1416,17 @@ final class VarkaNodeCompiler {
 
   /**
    * Whether {@code node}'s magnitude - how large an int-valued result can be in absolute value,
-   * {@link VarkaRangeAnalysis}'s {@code INT} query - is known and at most {@code Int.MaxValue}.
-   * This exists so a checked operation that provably cannot overflow needs no check - which is
-   * what makes {@code year(d) * 100 + month(d)} fuse under ANSI, the shape {@code VARKA-63.md} 6
-   * measures. The compiler can do this and the emitter cannot: a {@code LiteralSlot} carries a
-   * slot index, and the value behind it only arrives in {@code scalarArgs} at run time.
-   * Conservative by construction: a no costs a check or a decline and never a wrong answer. A yes
-   * removes a check, so a date column the magnitude rests on - under a {@code datediff} - gets the
-   * column bound noted in {@code sink}, which the entry's compile turns into a guard in the
-   * kernel (VARKA-379).
+   * {@link VarkaRangeAnalysis}'s {@code INT} query - is known and at most {@code Int.MaxValue},
+   * so that its interval, and with it the value its lane holds, lies within int32. It is asked
+   * about a value: the operand of a negation or an {@code abs}, which overflows on
+   * {@code Int.MinValue} alone, or a {@code datediff}, whose arm of the analysis refuses operands
+   * past int32. Whether an int operation built over operands can overflow is
+   * {@link #cannotOverflow}'s question, which reads each operand's interval as well. The compiler
+   * can do this and the emitter cannot: a {@code LiteralSlot} carries a slot index, and the value
+   * behind it only arrives in {@code scalarArgs} at run time. Conservative by construction: a no
+   * costs a check or a decline and never a wrong answer. A yes removes a check, so a date column
+   * the magnitude rests on - under a {@code datediff} - gets the column bound noted in
+   * {@code sink}, which the entry's compile turns into a guard in the kernel (VARKA-379).
    */
   static boolean boundedByIntMax(VarkaVectorIR node, VarkaSlotTable literals, DeclineSink sink) {
     var columns = new ArrayList<Integer>();
@@ -1448,18 +1450,26 @@ final class VarkaNodeCompiler {
 
   /**
    * Whether {@code candidate}, a checked operation's node built only to ask, cannot overflow its
-   * lane. On the int lane that is {@link #boundedByIntMax}. On the long lane it is whether the
-   * candidate's range is bounded at all: the lattice saturates an interval that would leave the
-   * {@code long} to unknown, so a bounded long range is one no lane wraps to reach
-   * ({@code VARKA-104.md} 3.2, risk 1). On a narrow lane the range is unknown, so a narrow node
-   * keeps its check.
+   * lane. That is what makes {@code year(d) * 100 + month(d)} fuse under ANSI, the shape {@code
+   * VARKA-63.md} 6 measures. On the int lane it is whether {@link
+   * VarkaRangeAnalysis#operationMagnitude}, which reads an operand that may have wrapped as any
+   * int, is at most {@code Int.MaxValue}. On the long lane it is whether the candidate's range is
+   * bounded at all: the lattice saturates an interval that would leave the {@code long} to unknown,
+   * so a bounded long range is one no lane wraps to reach ({@code VARKA-104.md} 3.2, risk 1). On a
+   * narrow lane the range is unknown, so a narrow node keeps its check.
    */
   static boolean cannotOverflow(VarkaVectorIR candidate, VarkaSlotTable literals,
       DeclineSink sink) {
-    if (candidate.laneType() != LaneType.LONG) {
-      return boundedByIntMax(candidate, literals, sink);
-    }
     var columns = new ArrayList<Integer>();
+    if (candidate.laneType() != LaneType.LONG) {
+      OptionalLong m = VarkaRangeAnalysis.operationMagnitude(
+          candidate, rangeLiterals(literals, sink), columns::add);
+      boolean bounded = m.isPresent() && m.getAsLong() <= Integer.MAX_VALUE;
+      if (bounded) {
+        columns.forEach(sink::dayColumnBound);
+      }
+      return bounded;
+    }
     boolean bounded = VarkaRangeAnalysis.range(candidate, VarkaRangeAnalysis.Kind.INT,
         VarkaRangeAnalysis.GuardPolicy.NONE, rangeLiterals(literals, sink), columns::add)
         instanceof VarkaValueRange.Bounded;
