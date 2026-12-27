@@ -42,6 +42,10 @@ more, in place of "returns 0": when it must decline, and when it may.
 The claim holds for each output of a kernel, and on each path the drivers take: the dense body, the
 masked body, and the shortcut for a batch whose columns are all null.
 
+*Correction, 26 December 2026, from step 4a.* The bound on `n` is too weak at 2 and 4 lanes. A
+kernel computes a bitmap's size as `(n + 7) / 8` in `int`, which wraps for `n` above 2^31 - 8, so
+`requires` also says that `n` is at most 2^31 - 8.
+
 ## 3. The design
 
 ### 3.1 In Java, over the class file
@@ -140,6 +144,76 @@ at three widths. It waits for nothing.
 **Done when** every rule is tested at 128, 256 and 512 bits, and three rules broken on purpose fail
 their tests: the lane order of `fromLong`, `GE` for `GT` in a compare, and a group's validity store
 that overwrites its neighbours' bits.
+
+**Build sheet, 26 December 2026.** All of it is test code in catalyst's Varka package. It passes the
+cap of 1000 lines, so it is three pull requests. Each is on the one before, so the next opens when
+the last has merged:
+
+| step | branch and title | files | lines |
+| :--- | :--- | :--- | ---: |
+| 4a1 | `varka-684d1`, `[VARKA-684] Add bit-vector terms that print as SMT-LIB and compute their value` | `VarkaTerm`, `VarkaTermSuite`, this sheet | 730 |
+| 4a2 | `varka-684d2`, `[VARKA-684] State the Vector API's rules and test them against the API` | `VarkaVectorRules`, `VarkaVectorRulesSuite` | 770 |
+| 4a3 | `varka-684d`, `[VARKA-684] State the validity helpers' rules and test them on real bitmaps` | the same two files | 420 |
+
+*The premise, the list of rules.* The five kernels of 4b were emitted at the three widths by
+`VarkaEmitDump --class-file` in a JVM with `-XX:MaxVectorSize=16`, `32` and `64`. The laptop has
+AVX-512, so 512 bits is its own width. For the two `if` kernels `--options lanesOverride=<lanes>` was
+also tried at 128 and 256 bits, and writes the same bytes, so 4b can emit every width in one JVM. The
+emitter was the one built in the worktree of `varka-654b-ltz` (`8a6e7812e29`), whose engine
+module and `codegen/varka` package differ from this branch's base in `LongRangeOps` and
+`VarkaChronoZoneChanges` alone. The fifteen classes make these calls, and each is one rule:
+
+| owner | calls | made by |
+| :--- | :--- | :--- |
+| `IntVector`, `LongVector` | both `fromMemorySegment` and both `intoMemorySegment`, with a mask and without | every kernel |
+| | `add` | `a + b`, `date_add` |
+| | `lanewise` with `AND` and `XOR`, `compare(LT, scalar)` | `a + b` |
+| | `compare(GT, Vector)`, `blend` | `if` |
+| | `broadcast`, `min`, `max`, `compare(LT, scalar)`, `compare(GT, scalar)` | `date_add` |
+| `VectorMask` | `fromLong` | every kernel |
+| | `and`, `or`, `anyTrue` | `a + b`, `date_add` |
+| | `toLong` | `if` |
+| `VectorSpecies` | `loopBound(int)`, `indexInRange(int, int)` | every kernel |
+| `VarkaVectorSupport` | `ofAddress`, `prepareOutputValidity` | every kernel |
+| | `everyOutputReadsAnAllNullColumn` | `a + b`, `date_add` |
+| | `validityBitsAt2`, `4`, `8`, `16` by the lanes, `partialValidityBitsAt` | `a + b`, `if` |
+| | `orValidityBitsAt2`, `4`, `8`, `16` by the lanes, `orPartialValidityBitsAt` | `if` |
+
+That is 34 rules: 21 of the Vector API, one for the int and the long vector together, and 13 of
+Varka's own.
+
+*What else the walk of 4b meets in these classes*, none of it a rule:
+
+- the operators `iadd`, `isub`, `ior`, `lmul`, `ldiv`, `land`, `lor`, `lxor` and `i2l`. `VarkaTerm`
+  has them all. The `ldiv` is by the constant 8, in `(n + 7) / 8`;
+- the fields `VarkaMaskGuard.ones`, which `VarkaMaskOfWordSuite` holds to be -1, and
+  `VarkaMaskGuard.OPEN`, which is 0 or -1 by the host and so an unknown;
+- the plans `f` for the dense body, and `&` of two columns, `c` and `z` for the masked one. The rule
+  has the two other steps, `Z` and `|`, as well.
+
+4c's faults bring three operators more, each one line: `lanewise` with `OR`, and `compare` with `LE`
+and `GE`.
+
+*Two choices.* `VarkaTerm` is not `VarkaSmtTerm`, whose longs are integers: that one has no `&` or
+`|` of two unknowns, and prints a shared operand once for each use. A rule also states what it
+`requires`, such as a load being inside its segment, and the suite holds that to whether the real
+call throws. 4b proves the requirements where it uses the rule. One requirement is not the API's own:
+`indexInRange` takes an offset of 0 or more, because the source of JDK 25's first release computes
+`limit - offset` as an `int`, which wraps for a negative offset and a large limit. 25.0.5 does not.
+
+*Commands.* Both suites, in CI or by hand:
+
+    build/sbt 'catalyst/testOnly *VarkaTermSuite *VarkaVectorRulesSuite'
+
+They write `terms.smt2` and `rules.smt2`, which hold what each term prints to the value it computed:
+
+    VARKA_PROVE_LIMIT_MS=30000 dev/varka_prove.sh --solver both \
+      target/varka-kernel-proofs/terms.smt2 \
+      target/varka-kernel-proofs/rules.smt2
+
+The limit is for the check of `*` at 64 bits, which takes Z3 about 4 seconds on an idle laptop. A
+rule named for a width, such as `validityBitsAt4`, is tested at the species of that many lanes; every
+other rule is tested at all three widths, for int and long lanes.
 
 ### 4.2 Part 4b: the walk, on kernels that exist
 
