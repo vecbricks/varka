@@ -2169,6 +2169,13 @@ one kernel over rows with nulls, and `VarkaLocalLineSuite` holds the record, the
 and the reference, the last against Spark's `convertTz` and `daysToMicros`. The code compiles with
 `javac` and `scalac`. The suites had no run on the laptop.
 
+Part b built on `varka-690b-kept` on 27 December 2026: `ToInstantKept` in every registry with its
+one-offset kernel, and `VarkaBatchArgs.dataOf`, the view that counts and fills a program of local
+times, taken where the evaluator builds a program. `VarkaLocalLineSuite` holds the view, the
+greatest span and the production arguments of each rule, and one test of `VarkaBatchArgRunnerSuite`
+the fill at run time, with null rows that hold values near the ends of a long. The suites had no run
+on the laptop.
+
 ## 12. Seams with the plans written beside this one
 
 Plans for rows 653, 655 and 660 are written beside this one and could not be read.

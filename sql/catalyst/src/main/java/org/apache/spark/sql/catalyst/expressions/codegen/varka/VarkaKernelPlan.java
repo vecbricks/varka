@@ -171,7 +171,9 @@ public final class VarkaKernelPlan {
       if (node instanceof VarkaVectorIR.Zoned z && VarkaBatchArgs.operandColumn(z) < 0) {
         return refused(new Refusal(Kind.ZONE_OPERAND, ZONE_OPERAND_REASON));
       }
-      if (node instanceof VarkaZoneNodes.ToInstant && options.zoneForm().steps() > 0) {
+      boolean local = node instanceof VarkaZoneNodes.ToInstant
+          || node instanceof VarkaZoneNodes.ToInstantKept;
+      if (local && options.zoneForm().steps() > 0) {
         return refused(new Refusal(Kind.ZONE_LOCAL_FORM, ZONE_LOCAL_STEPS_REASON));
       }
     }
@@ -1022,7 +1024,8 @@ public final class VarkaKernelPlan {
           VarkaDateNodes.NextDay _, VarkaDateNodes.ThursdayOf _, VarkaChronoNodes.AddMonths _,
           VarkaChronoNodes.MakeDate _, VarkaDecimalNodes.WidenDecimal _, VarkaLeafNodes.NullValue _,
           VarkaDecimalNodes.InterleaveDecimal _, ConvertLane _,
-          ReinterpretLane _, VarkaZoneNodes.ToLocal _, VarkaZoneNodes.ToInstant _ ->
+          ReinterpretLane _, VarkaZoneNodes.ToLocal _, VarkaZoneNodes.ToInstant _,
+          VarkaZoneNodes.ToInstantKept _ ->
           LongNarrowRole.NONE;
     };
   }

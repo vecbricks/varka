@@ -495,7 +495,8 @@ public abstract class VarkaEvaluatorBase {
       }
       // The emitter refuses a node over anything but a column, so the ordinal is an input's.
       programs[i] = new VarkaKernelRunner.BatchProgram(program,
-          VarkaBatchArgs.operandColumn(program.node()), zone, emitOptions().zoneForm().steps());
+          VarkaBatchArgs.operandColumn(program.node()),
+          VarkaBatchArgs.dataOf(program.node(), zone), emitOptions().zoneForm().steps());
     }
     return programs;
   }

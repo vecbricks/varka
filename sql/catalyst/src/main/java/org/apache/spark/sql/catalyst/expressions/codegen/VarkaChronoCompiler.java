@@ -1083,7 +1083,7 @@ final class VarkaChronoCompiler {
               VarkaRoundingNodes.CanonicalFloat _,
           VarkaHashNodes.CanonicalBits _, VarkaHashNodes.HashStep _, VarkaDecimalNodes.WideMul _,
           VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _, VarkaLeafNodes.WordConst _,
-          VarkaZoneNodes.ToLocal _, VarkaZoneNodes.ToInstant _ ->
+          VarkaZoneNodes.ToLocal _, VarkaZoneNodes.ToInstant _, VarkaZoneNodes.ToInstantKept _ ->
           new Rebuilt(node, false, false);
     };
     VarkaValueRange.Range range =

@@ -132,7 +132,7 @@ public final class VarkaKernelRunner {
    *
    * @param program the node and where its arguments lie in {@link #longArgs}
    * @param input the position among the kernel's inputs of the column the node reads
-   * @param zone the offsets of the node's zone
+   * @param zone the offsets of the node's zone, as {@link VarkaBatchArgs#dataOf} gives them
    * @param steps how many changes of offset the kernel follows in one batch
    */
   public record BatchProgram(VarkaBatchArgs.Program program, int input, VarkaZoneData zone,
@@ -350,7 +350,7 @@ public final class VarkaKernelRunner {
 
   /**
    * Writes every program's arguments for the batch whose addresses {@link #fill} has set, from the
-   * least and the greatest live instant of the program's column: what a null row holds counts for
+   * least and the greatest live value of the program's column: what a null row holds counts for
    * nothing. All of a program's entries are written for each batch, so none stays from the batch
    * before. Nothing is allocated.
    */

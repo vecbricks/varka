@@ -21,7 +21,13 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.OptionalLong;
+import javax.annotation.Nullable;
+
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs.Program;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
 
 /**
  * Runs the kernels that turn a local time into an instant, one row a {@code Long}, null for a null
@@ -82,6 +88,33 @@ public final class VarkaLocalLineKernels {
       }
       return rows;
     }
+  }
+
+  /**
+   * The arguments of {@code root}'s kernel in {@code form} for a batch of the local times {@code
+   * local}, as the runner fills them from {@code zone}, or null for a batch it declines.
+   */
+  public static @Nullable long[] filled(Zoned root, ZoneForm form, VarkaZoneData zone,
+      Long[] local) {
+    long[] args = new long[VarkaBatchArgs.count(root, form)];
+    // What an earlier batch left: an argument that is not written gives wrong rows.
+    Arrays.fill(args, 0x5555_5555_5555L);
+    long[] live =
+        Arrays.stream(local).filter(Objects::nonNull).mapToLong(Long::longValue).toArray();
+    if (live.length == 0) {
+      VarkaBatchArgs.neutral(new Program(root, 0, args.length), args);
+      return args;
+    }
+    long least = Arrays.stream(live).min().getAsLong();
+    long greatest = Arrays.stream(live).max().getAsLong();
+    VarkaZoneData line = VarkaBatchArgs.dataOf(root, zone);
+    if (least < Long.MIN_VALUE + VarkaBatchArgs.MAX_OFFSET_MICROS
+        || greatest > Long.MAX_VALUE - VarkaBatchArgs.MAX_OFFSET_MICROS
+        || line.changes(least, greatest) > form.steps()) {
+      return null;
+    }
+    line.toLocalArgs(least, greatest, form.steps(), args, 0);
+    return args;
   }
 
   /** {@code java.time}'s answer of {@code root} over one row in {@code zone}, or null for null. */

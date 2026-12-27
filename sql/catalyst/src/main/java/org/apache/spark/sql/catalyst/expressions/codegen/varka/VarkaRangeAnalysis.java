@@ -353,6 +353,8 @@ public final class VarkaRangeAnalysis {
           : ZONE_SHIFT.over(range(n.instant(), Kind.INT, policy, literals, columns));
       case VarkaZoneNodes.ToInstant n -> kind != Kind.INT ? VarkaValueRange.UNKNOWN
           : ZONE_SHIFT.over(range(n.local(), Kind.INT, policy, literals, columns));
+      case VarkaZoneNodes.ToInstantKept n -> kind != Kind.INT ? VarkaValueRange.UNKNOWN
+          : ZONE_SHIFT.over(range(n.local(), Kind.INT, policy, literals, columns));
       // make_date publishes only whole years of the narrow range; a year outside declines the
       // batch before any consumer sees it, so its operands are not asked.
       case MakeDate n -> kind != Kind.DAY ? VarkaValueRange.UNKNOWN : MAKE_DATE;
