@@ -1622,3 +1622,9 @@ repeats them. (Row 681's line is edited by part d, step 4, since it names a test
 
 *To be written when the row closes: the four pull requests, test 1's line on CI's JDK, the
 sizes, the benchmark's numbers, and each prediction of 7.1 scored.*
+
+Part c built on `varka-678c-zone-cache` on 27 December 2026: `VarkaChronoZones`, ported from
+`vechrono`'s `Zones`, its suite of seven tests and
+`VarkaChronoZoneBenchmark`. The suite's sixth and seventh tests are the sizes and the allocation of
+section 5.3. Owed: the benchmark's run on GitHub, its results file, and the scores of 7.1. The suite
+had no run on the laptop.
