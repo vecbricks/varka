@@ -36,6 +36,24 @@ Pull requests also:
     a sync of Apache Spark's master counts its own commits, and of its merge only the lines
     that differ from both parents (VARKA-588).
 
+A pull request that changes an emit option's default names the runs that justify it (VARKA-805):
+an existing option of VarkaEmitOption.TABLE whose default's text or VarkaEmitBudget value
+changes, or a new Flag that is on. For each flipped option the description holds one line for
+each of avx2, avx512, w128 and arm, outside code blocks and comments:
+
+  Default run: <option> <isa> sql/<module>/benchmarks/<name>-results.txt
+  Default run: <option> <isa> unchanged: <reason>
+
+At least one of an option's lines names a results file the pull request adds or changes. A named
+file is at the head, has a -provenance.txt sibling whose `where:` line names a GitHub-hosted
+runner, and was measured on <isa>: `-arm` in its name is arm; else `-128bit` in its name or
+MaxVectorSize=16 in the provenance's `inputs:` is w128; else the class (dev/varka_cpu_class.py)
+of the `cpu:` line, with the `vector:` line's width, which a 9V74 needs. An AVX-512 machine
+counts only at 512 bits and UseAVX=3, an AVX2 one at UseAVX=2 or more: a 256-bit run on an
+AVX-512 machine is neither. Every table of the file is of the claimed set. It does not see a
+default resolved in code (an AUTO form, a per-width cap), nor whether the run is of the affected
+workload: the review does.
+
   dev/varka_msg_check.py commit FILE         # a commit message (the commit-msg hook)
   dev/varka_msg_check.py range A..B [--not REF...]
                                              # the branch's own commit messages in a range:
@@ -51,6 +69,10 @@ Pull requests also:
   dev/varka_msg_check.py pr --this-branch    # the open pull request of a CI run's branch, if
                                              # any; its size is the `size` step's, in the lint job
   dev/varka_msg_check.py size [--base REF] [--head REF]  # the size alone
+  dev/varka_msg_check.py flips [--base REF] [--this-branch | --body-file F]
+                                             # the default flips of HEAD against REF alone, over
+                                             # the description of F or of this CI run's pull
+                                             # request; `pr --title` and `--number` include it
   dev/varka_msg_check.py --selftest
 
 Exit status is the number of findings.
@@ -71,6 +93,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The merge driver's list of generated files and its docs-block reader (VARKA-554).
 sys.path.insert(0, os.path.join(ROOT, "dev"))
 generated = importlib.import_module("varka_generated_merge")
+cpu_classes = importlib.import_module("varka_cpu_class")
 TEMPLATE = os.path.join(ROOT, ".github", "PULL_REQUEST_TEMPLATE")
 TITLE_LIMIT = 80
 
@@ -125,7 +148,7 @@ def prose_blocks(body):
                 yield block
             block = []
             continue
-        structural = re.match(r"\s*([-*+>|#]|\d+\.\s|<!--)", line)
+        structural = re.match(r"\s*([-*+>|#]|\d+\.\s|<!--|Default run:)", line)
         if fenced or not line.strip() or structural:
             if block:
                 yield block
@@ -866,6 +889,542 @@ def size_selftest():
     ]
 
 
+# --- a flipped emit option names its runs (VARKA-805) --------------------------------------
+
+VARKA_JAVA = "sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/"
+OPTION_JAVA = VARKA_JAVA + "VarkaEmitOption.java"
+BUDGET_JAVA = VARKA_JAVA + "VarkaEmitBudget.java"
+ISAS = ("avx2", "avx512", "w128", "arm")
+JAVA_SKIP = re.compile(r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(//[^\n]*|/\*.*?\*/)""", re.S)
+OPTION_NEW = re.compile(r"\s*new\s+(?:Flag|Count|Choice)\s*(?:<[^<>()]*>)?\s*\(")
+RUN_PATH = re.compile(r"sql/.+/benchmarks/[^/]+-results\.txt")
+
+
+def uncommented(java):
+    return JAVA_SKIP.sub(lambda m: " " if m.group(1) else m.group(0), java)
+
+
+def arguments(java, start):
+    """The parts, split at its own commas, of the bracketed list that opens before `start`."""
+    parts, depth, last, i = [], 0, start, start
+    while i < len(java):
+        c = java[i]
+        if c in "\"'":
+            i = JAVA_SKIP.match(java, i).end()
+            continue
+        if c in "([{":
+            depth += 1
+        elif c in ")]}" and depth:
+            depth -= 1
+        elif c == ")":
+            return [p for p in parts + [java[last:i]] if p.strip()]
+        elif c == "," and not depth:
+            parts.append(java[last:i])
+            last = i + 1
+        i += 1
+    raise ValueError("an unclosed bracket")
+
+
+def budget_value(name, constants, seen=()):
+    """The initializer of VarkaEmitBudget's `name`, with the constants it names put in."""
+    if name not in constants or name in seen:
+        raise ValueError(f"cannot resolve VarkaEmitBudget.{name}")
+    return re.sub(
+        r"\b[A-Z][A-Z0-9_]*\b",
+        lambda m: budget_value(m.group(0), constants, seen + (name,))
+        if m.group(0) in constants
+        else m.group(0),
+        constants[name],
+    )
+
+
+def emit_options(option_java, budget_java):
+    """{name: (kind, default's text, default's value)} of VarkaEmitOption.TABLE. It fails
+    closed: an entry it cannot read, or an option built outside the table, raises."""
+    java = uncommented(option_java)
+    table = re.search(r"\bTABLE\s*=\s*List\.of\(", java)
+    if not table:
+        raise ValueError("no `TABLE = List.of(`")
+    declared = re.findall(r"\bstatic final int (\w+)\s*=\s*([^;]+);", uncommented(budget_java))
+    constants = {name: " ".join(init.split()) for name, init in declared}
+    out = {}
+    entries = arguments(java, table.end())
+    for entry in entries:
+        new = OPTION_NEW.match(entry)
+        args = [" ".join(a.split()) for a in arguments(entry, new.end())] if new else []
+        at = 3 if len(args) > 3 and args[2].endswith(".class") else 2
+        if len(args) <= at or not re.fullmatch(r'"\w+"', args[0]) or args[0][1:-1] in out:
+            raise ValueError(f"cannot read the entry '{' '.join(entry.split())[:60]}'")
+        value = re.sub(
+            r"\bVarkaEmitBudget\.(\w+)", lambda m: budget_value(m.group(1), constants), args[at]
+        )
+        out[args[0][1:-1]] = (
+            entry.split("new", 1)[1].split("(")[0].split("<")[0].strip(),
+            args[at],
+            value,
+        )
+    built = len(re.findall(r"\bnew\s+(?:Flag|Count|Choice)\s*(?:<[^<>()]*>)?\s*\(", java))
+    if built != len(out):
+        raise ValueError(f"{built} options are built and the table holds {len(out)}")
+    return out
+
+
+def default_flips(base, head):
+    """[(option, what changed)] between two readings of `emit_options`."""
+    out = []
+    for name, (kind, text, value) in head.items():
+        if name not in base:
+            if kind == "Flag" and text != "false":
+                out.append((name, f"a new flag, {text}"))
+        elif base[name][1] != text:
+            out.append((name, f"{base[name][1]} -> {text}"))
+        elif base[name][2] != value:
+            out.append((name, f"{text}: {base[name][2]} -> {value}"))
+    return out
+
+
+def class_isa(cls):
+    """The instruction set of a `varka_cpu_class` slug at that class's own vector width; None
+    for the laptop, an unknown CPU or a listed one at another width."""
+    if cls in ("epyc7763", "epyc9v74"):
+        return "avx2"
+    if cls in ("epyc9v45", "epyc9v74avx512") or "xeon" in (cls or ""):
+        return "avx512"
+    # An unlisted Neoverse has a class of its own, and is Arm all the same.
+    return "arm" if cls == "arm" or (cls or "").startswith("neoverse") else None
+
+
+def run_isa(path, provenance):
+    """(the instruction set a results file was measured on, None), or (None, why not)."""
+
+    def line(key):
+        m = re.search(rf"^{key}:[ \t]*(.*)$", provenance, re.M)
+        return m.group(1).strip() if m else ""
+
+    name = os.path.basename(path)
+    if re.search(r"-arm(?=[-.])", name):
+        return "arm", None
+    sizes = re.findall(r"MaxVectorSize=(\d+)", line("inputs"))
+    if "-128bit" in name or sizes[-1:] == ["16"]:
+        return "w128", None
+    vector = re.search(r"MaxVectorSize=(\d+)", line("vector"))
+    default = int(vector.group(1)) if vector else None
+    cls = cpu_classes.cpu_class(line("cpu"), default) or ""
+    # The class of the machine at the width its JVM picks; the run may have narrowed it.
+    host = class_isa(re.sub(r"vec\d+$", "", cls))
+    if host is None:
+        return None, "names no CPU of a known class (a 9V74 needs a `vector:` line)"
+    if host == "arm":
+        return host, None
+    avx = re.findall(r"UseAVX=(\d+)", line("inputs"))
+    if avx and int(avx[-1]) < (3 if host == "avx512" else 2):
+        return None, f"ran an {host} machine with UseAVX={avx[-1]}, which measures neither"
+    width = 32 if "-256bit" in name else int(sizes[-1]) if sizes else default
+    if host == "avx512" and width not in (None, 64):
+        return None, f"ran an AVX-512 machine at {width * 8} bits, which measures neither"
+    return host, None
+
+
+def table_problem(path, isa, text, provenance):
+    """Why a table of the results file is not of the claimed set, or None: a file spliced from
+    several runs has a CPU for each table, and its provenance names only one of them."""
+    wanted = ("avx2", "avx512") if isa == "w128" else (isa,)
+    for section, table, cls in cpu_classes.tables(text, path, provenance):
+        # A 128-bit run is one on either x86 set, and a 9V74 table has no class without the
+        # width: the run's own class was judged above.
+        if isa == "w128":
+            cls = re.sub(r"vec\d+$", "", cls) if cls else "epyc7763"
+        if class_isa(cls) not in wanted:
+            found = cls or "of no known class"
+            return f"holds a table of another class ({found}: '{table}' of '{section}')"
+    return None
+
+
+def run_problem(path, isa, read):
+    """Why `path` is no committed runner run of `isa`, or None. `read` gives a head's file."""
+    if not RUN_PATH.fullmatch(path):
+        return "is not sql/<module>/benchmarks/<name>-results.txt"
+    text = read(path)
+    if text is None:
+        return "is not at the head"
+    provenance = read(path[: -len("-results.txt")] + "-provenance.txt")
+    if provenance is None:
+        return "has no -provenance.txt beside it"
+    if not re.search(r"^where:.*GitHub-hosted runner", provenance, re.M):
+        return "has no `where:` line naming a GitHub-hosted runner"
+    found, why = run_isa(path, provenance)
+    if found is None:
+        return why
+    if found != isa:
+        return f"was measured on {found}, not {isa}"
+    return table_problem(path, isa, text, provenance)
+
+
+def run_lines(body):
+    """The words of each `Default run:` line outside code blocks and comments."""
+    fenced = False
+    for line in re.sub(r"<!--.*?-->", "", body, flags=re.S).splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced and line.startswith("Default run:"):
+            yield line[len("Default run:") :].split(None, 2)
+
+
+def default_run_findings(flipped, body, changed, read):
+    """The findings on `body` for the flipped options; `changed` is the pull request's files."""
+    out, lines = [], list(run_lines(body))
+    for words in lines:
+        if len(words) < 3 or words[1] not in ISAS or words[2].strip() == "unchanged:":
+            out.append(
+                f"pull request body: 'Default run: {' '.join(words)}' is not '<option> "
+                "<avx2|avx512|w128|arm> <results file>' or '... unchanged: <reason>'"
+            )
+    for name, what in flipped:
+        mine = [w for w in lines if len(w) == 3 and w[0] == name and w[1] in ISAS]
+        said = f"pull request body: {name}'s default changes ({what})"
+        missing = [isa for isa in ISAS if isa not in [w[1] for w in mine]]
+        if missing:
+            out.append(f'{said} and no "Default run:" line covers {", ".join(missing)}')
+        for isa in ISAS:
+            if [w[1] for w in mine].count(isa) > 1:
+                out.append(f'{said}: two "Default run:" lines cover {isa}')
+        paths = []
+        for _, isa, value in mine:
+            if not value.startswith("unchanged:"):
+                paths.append(value.strip().strip("`"))
+                problem = run_problem(paths[-1], isa, read)
+                if problem:
+                    out.append(f"{said}: {paths[-1]} {problem}")
+        if mine and not set(paths) & changed:
+            out.append(f"{said}: no line names a results file this pull request adds or changes")
+    return out
+
+
+def changed_defaults(base, head="HEAD", cwd=ROOT):
+    """(the default flips of head against base, the findings of a table it could not read)."""
+    if not base:
+        return [], ["default flips: no merge base to compare with; name one with --base"]
+    tables = []
+    for rev in (base, head):
+        if git(cwd, "rev-parse", "-q", "--verify", f"{rev}^{{commit}}").returncode:
+            return [], [f"default flips: {rev} is not a commit here"]
+        option = show(cwd, rev, OPTION_JAVA)
+        if option is None and not tables:
+            return [], []  # no emit options at the base: nothing can flip
+        try:
+            tables.append(emit_options(option or "", show(cwd, rev, BUDGET_JAVA) or ""))
+        except (ValueError, AttributeError) as e:
+            return [], [f"default flips: cannot read the emit options of {rev}: {e}"]
+    return default_flips(*tables), []
+
+
+def flip_findings(base, body, head="HEAD", cwd=ROOT):
+    flipped, findings = changed_defaults(base, head, cwd)
+    if not flipped:
+        return findings
+    diff = git(cwd, "diff", "--name-only", "--no-renames", "-z", base, head)
+    if diff.returncode:
+        return [f"default flips: git diff failed: {diff.stderr.strip()}"]
+    changed = set(diff.stdout.split("\0"))
+    return default_run_findings(flipped, body, changed, lambda path: show(cwd, head, path))
+
+
+def flips_command(argv):
+    """`flips`: CI's own step. Unlike `pr --this-branch`, a failed read of the pull request is
+    a finding when a default flips."""
+    this_branch = "--this-branch" in argv
+    rest = [a for a in argv if a != "--this-branch"]
+    opts = dict(zip(rest[::2], rest[1::2]))
+    base = opts["--base"] if "--base" in opts else default_base()
+    # A run of master has no change to read, and checkout-and-sync may find it no base; the
+    # size cap step skips it too.
+    master = os.environ.get("GITHUB_REF_NAME") == "master"
+    if not base and master and os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+        print("default flips: a run of master has no change to read")
+        return []
+    flipped, findings = changed_defaults(base)
+    if flipped:
+        body = None
+        if "--body-file" in opts:
+            with open(opts["--body-file"], encoding="utf-8") as f:
+                body = f.read()
+        elif this_branch:
+            try:
+                pr = open_pr_of_this_branch()
+                if pr is None:
+                    print("default flips: no open pull request for this branch yet")
+                    return []
+                body = pr[1]
+            except (OSError, ValueError) as e:
+                findings = [f"default flips: could not read the pull request ({e})"]
+        for name, what in flipped:
+            print(f"default flips: {name} ({what})")
+        if body is not None:
+            findings = flip_findings(base, body)
+        elif not findings:
+            findings = ["default flips: no description to check; --this-branch or --body-file"]
+    elif not findings:
+        print(f"default flips: none against {base}")
+    return findings
+
+
+def flips_selftest():
+    """(name, findings, how many) cases over in-memory tables, files and descriptions."""
+
+    def table(*entries, budget="16"):
+        options = emit_options(
+            f"List<X> TABLE = List.of({', '.join(entries)});",
+            f"static final int GROUP = {budget};",
+        )
+        return options
+
+    def flag(name, on):
+        return f'new Flag("{name}", Reason.MACHINE, {on}, O::{name}, B::{name}) // , "(\n'
+
+    count = 'new Count("budget", Reason.KNOB, VarkaEmitBudget.GROUP, g, s, List.of(1, 2))'
+    choice = 'new Choice<>("form", Reason.MACHINE, F.class, F.{}, g, s, new Tag("a)="))'
+    before = table(flag("a", "false"), count, choice.format("OLD"))
+
+    def flipped(*entries, budget="16"):
+        return [n for n, _ in default_flips(before, table(*entries, budget=budget))]
+
+    def unread(java):
+        try:
+            emit_options(java, "")
+        except (ValueError, AttributeError):
+            return []
+        return [java]
+
+    same = (flag("a", "false"), count, choice.format("OLD"))
+
+    def wrong(got, want):
+        return [] if got == want else [(got, want)]
+
+    d = "sql/catalyst/benchmarks/V-jdk25-runner-"
+    runner = "where:       a GitHub-hosted runner, through benchmark.yml\n"
+    z3 = runner + "cpu:         AMD EPYC 7763 64-Core Processor\n"
+    z5 = runner + "cpu:         AMD EPYC 9V45 96-Core Processor, the pool's\n"
+    v74 = runner + "cpu:         AMD EPYC 9V74 80-Core Processor\n"
+    files = {}
+    for name, provenance in (
+        ("epyc7763", z3),
+        ("epyc9v45", z5),
+        ("epyc7763-128bit", z3),
+        ("arm", runner + "cpu:         \n"),
+        ("xeon", runner + "cpu:         Intel(R) Xeon(R) Platinum 8573C\n"),
+        ("9v74", v74),
+        ("9v74v", v74 + "vector:      MaxVectorSize=64 UseAVX=3\n"),
+        ("narrow", z5 + "inputs:      extra-java-options=-XX:MaxVectorSize=16\n"),
+        ("laptop", "where:       the owner's laptop\n" + z3.split("\n", 1)[1]),
+        ("bare", None),
+    ):
+        files[f"{d}{name}-results.txt"] = "numbers"
+        if provenance:
+            files[f"{d}{name}-provenance.txt"] = provenance
+
+    def table_text(cpu):
+        return f"OpenJDK on Linux 6\n{cpu}\nt:    Best Time(ms)   Avg Time(ms)\n"
+
+    xeon_cpu = "Intel(R) Xeon(R) Platinum 8573C"
+    laptop_cpu = "AMD Ryzen AI 9 HX PRO 370"
+    for name, provenance, text in (
+        ("wide", z5 + "inputs:      extra-java-options=-XX:MaxVectorSize=32\n", ""),
+        ("epyc9v45-256bit", z5, ""),
+        ("vec32", z5 + "vector:      MaxVectorSize=32 UseAVX=3\n", ""),
+        ("avx2on9v45", z5 + "inputs:      extra-java-options=-XX:UseAVX=2\n", ""),
+        ("sse", z3 + "inputs:      extra-java-options=-XX:UseAVX=1\n", ""),
+        ("spliced", z3, table_text("AMD EPYC 7763") + table_text(laptop_cpu)),
+        ("mixed512", z5, table_text("AMD EPYC 9V45") + table_text(xeon_cpu)),
+        ("spliced-128bit", z3, table_text("AMD EPYC 9V45") + table_text("Neoverse-N2")),
+        ("arm-mixed", "where:       a GitHub-hosted runner\n", table_text("Neoverse-V3")),
+    ):
+        files[f"{d}{name}-results.txt"] = text
+        files[f"{d}{name}-provenance.txt"] = provenance
+    good = {
+        isa: f"{d}{n}-results.txt"
+        for isa, n in zip(ISAS, ("epyc7763", "epyc9v45", "epyc7763-128bit", "arm"))
+    }
+    changed = {good["avx2"]}
+
+    def check(lines, head_changed=changed):
+        body = "".join(f"Default run: a {isa} {what}\n" for isa, what in lines.items() if what)
+        return default_run_findings([("a", "false -> true")], body, head_changed, files.get)
+
+    def one(isa, name):
+        return check(dict(good, **{isa: f"{d}{name}-results.txt"}), set(files))
+
+    unchanged = {isa: "unchanged: not lowered there" for isa in ISAS}
+    lines = "".join(f"Default run: a {isa} {path}\n" for isa, path in good.items())
+    with open(os.path.join(ROOT, ".github/workflows/build_and_test.yml"), encoding="utf-8") as f:
+        workflow = f.read()
+
+    def steps(text):
+        calls = (r"varka_msg_check\.py flips --base", r"varka_msg_check\.py --selftest")
+        return [c for c in calls if not re.search(rf"^[^#\n]*{c}", text, re.M)]
+
+    with open(os.path.join(ROOT, OPTION_JAVA), encoding="utf-8") as f:
+        option_java = f.read()
+    with open(os.path.join(ROOT, BUDGET_JAVA), encoding="utf-8") as f:
+        budget_java = f.read()
+    committed = emit_options(option_java, budget_java)
+    raised = re.sub(r"(\bGROUP_BUDGET\s*=)[^;]+;", r"\1 999;", budget_java)
+    raised = default_flips(committed, emit_options(option_java, raised))
+    names = len(re.findall(r'\(\s*"\w+",\s*Reason\.', uncommented(option_java)))
+    cases = [
+        ("the committed table is read whole", wrong(len(committed), names), 0),
+        ("a committed budget changed", wrong([n for n, _ in raised], ["groupBudget"]), 0),
+        ("the lint and docs jobs run the check", steps(workflow), 0),
+        ("... and a commented-out line does not", steps(workflow.replace("python3", "# ")), 2),
+        ("no flip", wrong(flipped(*same), []), 0),
+        ("a flipped flag", wrong(flipped(flag("a", "true"), *same[1:]), ["a"]), 0),
+        ("a changed constant", wrong(flipped(*same, budget="32"), ["budget"]), 0),
+        ("a changed choice", wrong(flipped(*same[:2], choice.format("NEW")), ["form"]), 0),
+        ("a new flag that is on", wrong(flipped(*same, flag("b", "true")), ["b"]), 0),
+        ("a new flag that is off", wrong(flipped(*same, flag("b", "false")), []), 0),
+        ("an entry not built in place", unread("TABLE = List.of(SHARED);"), 0),
+        (
+            "an option built outside the table",
+            unread(f"TABLE = List.of({flag('a', 'true')}); X = {flag('b', 'true')};"),
+            0,
+        ),
+        ("no table", unread("TABLE = Stream.of().toList();"), 0),
+        ("an unknown constant", unread(f"TABLE = List.of({count});"), 0),
+        ("four good lines", check(good), 0),
+        ("a missing isa", check(dict(good, arm=None)), 1),
+        ("no line at all", check({}), 1),
+        ("a path absent", one("arm", "gone-arm"), 1),
+        ("an avx512 file named avx2", one("avx2", "epyc9v45"), 1),
+        ("a Xeon is avx512", one("avx512", "xeon"), 0),
+        ("a 9V74 with no vector line", one("avx512", "9v74"), 1),
+        ("... and with one", one("avx512", "9v74v"), 0),
+        ("a 128-bit input is w128", one("w128", "narrow"), 0),
+        ("a 256-bit option on an AVX-512 host", one("avx512", "wide"), 1),
+        ("... is not avx2 either", one("avx2", "wide"), 1),
+        ("a -256bit file of an AVX-512 host", one("avx512", "epyc9v45-256bit"), 1),
+        ("a 32-byte vector line on a 9V45", one("avx512", "vec32"), 1),
+        ("UseAVX=2 on an AVX-512 host", one("avx512", "avx2on9v45"), 1),
+        ("UseAVX=1 on an AVX2 host", one("avx2", "sse"), 1),
+        ("a laptop table under a runner's provenance", one("avx2", "spliced"), 1),
+        ("two AVX-512 machines in one file", one("avx512", "mixed512"), 0),
+        ("an Arm table in a 128-bit file", one("w128", "spliced-128bit"), 1),
+        ("a Neoverse-V3 table is Arm", one("arm", "arm-mixed"), 0),
+        ("a laptop file", one("avx2", "laptop"), 1),
+        ("a file with no provenance", one("avx2", "bare"), 1),
+        ("four unchanged", check(unchanged), 1),
+        ("a file the pull request leaves alone", check(good, set()), 1),
+        ("no reason", check(dict(good, arm="unchanged:")), 1),
+        (
+            "the same isa twice",
+            default_run_findings([("a", "x")], lines + lines.splitlines()[0], changed, files.get),
+            1,
+        ),
+        (
+            "lines in a code block do not count",
+            default_run_findings([("a", "x")], f"```\n{lines}```\n", changed, files.get),
+            1,
+        ),
+        (
+            "lines in a comment do not count",
+            default_run_findings([("a", "x")], f"<!--\n{lines}-->\n", changed, files.get),
+            1,
+        ),
+        (
+            "the lines are no wrapped paragraph",
+            [
+                f
+                for f in pull_request("t", "".join(f"{h}\n\nText.\n\n" for h in headings()) + lines)
+                if "wrapped" in f
+            ],
+            0,
+        ),
+    ]
+    return cases + flips_git_selftest(flag) + flips_main_selftest()
+
+
+def flips_main_selftest():
+    """Both commands that reach the check, and a run of master with no base, through `main`."""
+    saved = dict(globals()), dict(os.environ)
+    with tempfile.NamedTemporaryFile("w", suffix=".md", encoding="utf-8") as f:
+        f.write("".join(f"{h}\n\nText.\n\n" for h in headings()))
+        f.flush()
+        try:
+            globals().update(
+                size_findings=lambda *a: [], flip_findings=lambda *a, **k: ["planted"] * 2
+            )
+            through_pr = main(["pr", "--title", "t", "--body-file", f.name, "--base", "HEAD"])
+            globals().update(flips_command=lambda argv: ["planted"])
+            through_flips = main(["flips", "--base", "HEAD"])
+            globals().update(flips_command=saved[0]["flips_command"])
+            os.environ.update(GITHUB_REF_NAME="master", GITHUB_EVENT_NAME="push")
+            on_master = flips_command(["--base", "", "--this-branch"])
+            os.environ.update(GITHUB_EVENT_NAME="pull_request")
+            on_pull_request = flips_command(["--base", "", "--this-branch"])
+        finally:
+            globals().update(saved[0])
+            os.environ.clear()
+            os.environ.update(saved[1])
+    return [
+        ("`pr` runs the check", [] if through_pr == 2 else [through_pr], 0),
+        ("`flips` runs the check", [] if through_flips == 1 else [through_flips], 0),
+        ("a run of master with no base", on_master, 0),
+        ("a pull request with no base", on_pull_request, 1),
+    ]
+
+
+def flips_git_selftest(flag):
+    """The git side over a temporary repository, and a flip whose pull request cannot be read."""
+    with tempfile.TemporaryDirectory() as tmp:
+        env = generated.fixture_env()
+
+        def commit(on):
+            for path, text in (
+                (OPTION_JAVA, f"TABLE = List.of({flag('a', on)});"),
+                (BUDGET_JAVA, ""),
+            ):
+                os.makedirs(os.path.dirname(os.path.join(tmp, path)), exist_ok=True)
+                with open(os.path.join(tmp, path), "w") as f:
+                    f.write(text)
+            for args in (
+                ("add", "-A"),
+                (
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "commit",
+                    "--allow-empty",
+                    "-qm",
+                    "c",
+                ),
+            ):
+                subprocess.run(["git", *args], cwd=tmp, env=env, check=True)
+            return git(tmp, "rev-parse", "HEAD").stdout.strip()
+
+        subprocess.run(["git", "init", "-q"], cwd=tmp, env=env, check=True)
+        off, on = commit("false"), commit("true")
+        found = flip_findings(off, "", on, tmp)
+        none = flip_findings(on, "", on, tmp)
+        unreadable = flip_findings("no-such-rev", "", on, tmp)
+
+    def unread():
+        raise OSError("no network")
+
+    saved = changed_defaults, open_pr_of_this_branch
+    globals().update(
+        changed_defaults=lambda base: ([("a", "x")], []), open_pr_of_this_branch=unread
+    )
+    try:
+        failed = flips_command(["--base", "b", "--this-branch"])
+    finally:
+        globals().update(changed_defaults=saved[0], open_pr_of_this_branch=saved[1])
+    return [
+        ("a flip read through git", found, 1),
+        ("a run of master", none, 0),
+        ("a base that is not here", unreadable, 1),
+        ("a flip whose pull request cannot be read", failed, 1),
+    ]
+
+
 def selftest():
     good = "[VARKA-1] Do a thing\n\nBody.\n\nGenerated-by: Claude Code (Opus 5.5)\n"
     cases = [
@@ -897,6 +1456,7 @@ def selftest():
         ("a footer", pull_request("t", body + "\U0001f916 Generated with [Claude Code](u)\n"), 2),
     ]
     cases += size_selftest()
+    cases += flips_selftest()
     fails = 0
     for name, got, want in cases:
         if len(got) != want:
@@ -950,9 +1510,12 @@ def main(argv):
             git(ROOT, "fetch", "-q", "https://github.com/vecbricks/varka.git", pull)
         if git(ROOT, "cat-file", "-e", f"{head}^{{commit}}").returncode == 0:
             findings = size_findings(opts.get("--base"), head, branch)
+            findings += flip_findings(opts.get("--base") or default_base(head), body, head)
         else:
             findings = [f"pull request size: could not count; its head {head} is not here"]
         findings += pull_request(title, body)
+    elif argv[0] == "flips":
+        findings = flips_command(argv[1:])
     elif argv[0] == "size":
         opts = dict(zip(argv[1::2], argv[2::2]))
         findings = size_findings(opts.get("--base"), opts.get("--head", "HEAD"))

@@ -202,6 +202,10 @@ varka_docs_check_regexes = (
     r"sql/varka/third_party/intel-libm/",
     r"sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/"
     r"IntelSinCosTables\.java$",
+    # The docs job's self-test of the message check parses the committed emit options table and
+    # the budget constants its defaults name (VARKA-805).
+    r"sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/"
+    r"VarkaEmit(Option|Budget)\.java$",
     # The Build's merge of master into a branch: the docs job runs its test (VARKA-590).
     r"dev/varka_ci_(checkout|merge_test)\.sh$",
 )
