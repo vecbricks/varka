@@ -90,6 +90,13 @@ in `VarkaNodeCompiler` and the family that claims the type's expressions (`Varka
 `VarkaConditionCompiler`, or a `Varka*Compiler` they chain). A type that must decline says why, with
 the reason enumerating what it needs - the decline reasons are what a reader sees when a query does
 not fuse.
+A type new to the census gets its census name in its registry entry first, while its admission
+still declines it, and the census's side in the same pull request: the type in the current
+milestone's `types` and `new` in `dev/varka_census.py`, its pairs in `legal`, `cast_kind`,
+`cast_proof` and `cast_rows`, a cast test in `VarkaTypeConformance`, and its cells in the
+milestone's `census_curated.txt`, each naming the row that owes it. `plans/m9/VARKA-654.md` is
+the worked case. The lane then comes in a pull request that turns the admission.
+
 Check: `build/sbt 'catalyst/testOnly *VarkaTypesSuite *VarkaExpressionCompilerSuite'`.
 
 **5. Teach the analysis.** Which nodes are admitted on the new lane, the lane the inputs are read

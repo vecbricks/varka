@@ -1,0 +1,190 @@
+# VARKA-811: The form of the long range pass by width
+
+## 1. Where this came from
+
+Row 811 (`rows/811.md`), filed by `VARKA-683.md` 11 as its section 7.1 orders when prediction 7
+holds. On the EPYC 7763, two pairs of accumulators cost 0.57 times the pass at 256 bits and 0.56
+times at 128, and with one row in ten null the pass loses to a scalar loop, by 1.4 times at 256
+bits and 2.5 times at 128. This step builds the candidate forms; the default does not change. The
+next step runs the benchmark on the 7763 and chooses.
+
+## 2. The admission check, done
+
+The record is `VarkaLongRangeBenchmark-jdk25-runner-epyc7763-results.txt` (256 bits) and
+`...-128bit-results.txt`, read as one over the rate, in nanoseconds a row:
+
+| column | arm | 256 bits | 128 bits |
+| :--- | :--- | ---: | ---: |
+| no nulls | the scalar loop | 0.62 | 0.62 |
+| | the pass (one pair) | 0.35 | 0.70 |
+| | two pairs | 0.20 | 0.39 |
+| one row in ten null | the scalar loop | 1.20 | 1.20 |
+| | a mask | 1.65 | 31.4 |
+| | no mask | 1.49 | 2.97 |
+
+The figures with nulls time one bitmap of 4096 rows again and again, which a branch predictor can
+learn: `m8/VARKA-359.md` 11.1 point 4 found such a loop at 1.4 ns a row there and 5.9 past L2. So
+the scalar loop's 1.20 may flatter it, and section 6 times it on columns that do not repeat.
+
+So a form that beats the default exists for a column with no nulls, and none yet for one with
+nulls. A lane group with nulls costs about the same time at both widths (1.49 ns a row over four
+lanes, 2.97 over two), and so does a group without them (0.35 over four, 0.70 over two): the
+extra cost of nulls is paid per group and not per row.
+
+**Sheet refresh.** `LongRangeOps` is as #2334 merged it, and it has no caller on master yet, so
+the anchors hold.
+
+## 3. The design
+
+### 3.1 The forms
+
+`LongRangeOps` has two enums and one entry that takes both, `dense` for a null count of 0 and
+`nulls` otherwise. The short entry runs `DEFAULT_DENSE` and `DEFAULT_NULLS`, which are the forms
+it ran before: one pair, and the mask or no mask by `noMask`.
+
+| form | what it does |
+| :--- | :--- |
+| `Dense.SCALAR` | one row at a time |
+| `Dense.ONE_PAIR` | the loop as it was |
+| `Dense.TWO_PAIRS` | two vectors a step, each with its own accumulators; the rest scalar |
+| `Nulls.SCALAR` | one row at a time |
+| `Nulls.MASK`, `Nulls.NO_MASK` | the two loops as they were |
+| `Nulls.TWO_PAIRS` | `NO_MASK` with two vectors a step |
+| `Nulls.WORDS` | the bitmap 64 rows at a time |
+
+`Nulls.WORDS` takes a stretch of words of one kind to the loop for that kind: all rows live go
+through the dense loop, all null are passed over, mixed ones are blended with no mask from the
+word in hand, one load for 64 rows where `NO_MASK` reads bytes for each lane group. Each loop is
+a method of its own, so a kind that seldom runs leaves no call that holds a vector in a loop that
+runs often. `VARKA-683.md` 10 forbids reading the bitmap as 64-bit words, since Arrow promises no
+padding; this form reads a word only where all its 64 rows are rows of the column, so its 8 bytes
+lie inside the bitmap.
+
+### 3.2 What was taken from `vechrono`, and what differs
+
+Read from `vechrono`'s `Rows.range`, and its newer `rangeOfAll` and `rangeOfValid`.
+
+* **Taken.** A method for each loop, which ends in scalars; a whole bitmap word in hand; no mask
+  at any width, which here is a candidate and not the rule.
+* **The bit spread differs.** `vechrono` shifts each lane's bit to the sign (`LSHL`, then
+  `ASHR 63`) and blends with AND, ANDNOT and OR. AVX2 has no 64-bit arithmetic right shift, so
+  the pass keeps its shift right, AND 1, add -1 and its XOR blend.
+* **The bitmap differs.** There it is a `long[]`; here it is Arrow's bytes with no padding.
+* **The fold differs.** There the accumulators go to arrays; here to `lane(j)`, which
+  `VARKA-683.md` found lowered.
+
+### 3.3 What is deliberately unchanged
+
+The default forms; the three loops already there; `IntRangeOps`; callers (row 682).
+
+### 3.4 Why the pass loses with nulls: a hypothesis, not a finding
+
+The cost of nulls is paid per group (section 2) and the loop's vector operations are few and off
+the carried chain, so the suspect is the scalar work per group in `groupBits`: a loop over the
+spanned bytes, each with a bounds check, inside the vector loop, which C2 may neither unroll away
+nor hoist. What the assembly of `nullsNoMask`'s main loop would show, if so: a backward jump
+inside the loop body around a byte load (`movzbl` or `movsbq`), with compare and branch pairs,
+between the data load and the broadcast of the bits. What would refute it: one straight body with
+one byte load and no inner jump. Then look for vectors spilled or reloaded each iteration
+(`vmovdqu` to or from `(%rsp)`, the constants rebroadcast from memory), and, in `nullsMasked`,
+for the `pdep` sequence that makes a mask of a word. `Nulls.WORDS` against `NO_MASK` on the
+one-in-ten column is the same question asked by timing.
+
+To print it, on the laptop, which has `~/hsdis` (`dev/varka_hsdis_build.sh`), with the runner's
+instruction set; `MaxVectorSize=16` for 128 bits. Not run by the builder.
+
+    CP=$(build/sbt 'export catalyst/Test/fullClasspath' | grep '\.jar' | tail -1)
+    P=org.apache.spark.sql.catalyst.expressions.codegen.varka
+    LD_LIBRARY_PATH=$HOME/hsdis java --add-modules jdk.incubator.vector \
+      -XX:UseAVX=2 -XX:MaxVectorSize=32 -XX:+UnlockDiagnosticVMOptions \
+      "-XX:CompileCommand=dontinline,$P.LongRangeOps::nulls*" \
+      "-XX:CompileCommand=print,$P.LongRangeOps::nulls*" \
+      -cp "$CP" $P.VarkaLongRangeBenchmark > range-asm.txt 2>&1
+
+`dontinline` keeps each loop its own compile unit. Read the last `C2-compiled` body of each
+method. No workflow step prints assembly of a benchmark, so this is not a CI command.
+
+## 4. Files
+
+| file | what |
+|---|---|
+| `LongRangeOps.java` | the forms and the entry that names them |
+| `VarkaLongRangeBenchmark.java` | an arm for each form; tables that walk 64 columns |
+| `VarkaLongRangeOpsSuite.java` | every form against the scalar loop |
+| `VarkaLongRangeNarrowOpsSuite.java` | the same at 128 bits |
+| `VarkaLongRangeAllocationSuite.java` | every form, and a column of whole words |
+
+## 5. Tests, and what each is for
+
+* The ops suite: every entry at lengths 0 to 25 and around 32, 64, 128, 192, 256 and 4096, on
+  random values; both ends of a long, live and under nulls; no live row. A column of whole words
+  (two live, one null, one mixed) reaches the word form's three branches.
+* Widths: the suite runs at the host's (256 on the 7763, 512 on an AVX-512 host or the laptop),
+  the narrow subclass at 128; the option matrix's `isa` platforms force 256 and 128. No CI
+  runner is sure to run 512.
+* The allocation suites, two and four lanes: every form, each settling within the warm-up's
+  allowance. `MASK` is left out at two lanes, by `noMask`, where it is the Java fallback.
+
+## 6. The measurement
+
+`VarkaLongRangeBenchmark`, dispatched as its class comment says, on the 7763 at both widths. The
+arms of `two pairs of accumulators` now run the engine's loop, and the label lost "(this
+benchmark's loop)". Four tables:
+
+* no nulls, one column;
+* `one row in ten null, 4096 rows a call`: the committed column, value for value, the same one
+  every call. It keeps its name so that the old files compare, a note above it says that it
+  repeats, and it decides nothing;
+* one in ten and one in a thousand, `64 columns in turn`: each call takes the next of 64 columns
+  with their bitmaps, 2 MB of data, past L2 and inside L3.
+
+The no-null table stays on one 32 KB column in cache, so the larger data moves only the walked
+tables out of L2: their figures hold a memory cost and compare only within their own table.
+
+### 6.1 Predictions, registered before the run
+
+Registered again on 26 December 2026 for the walked tables, which the review of the first commit
+asked for. Nothing had run. In nanoseconds a row at 256 and then 128 bits.
+
+1. No nulls reproduces the record within 15%: one pair 0.35 and 0.70, two pairs 0.20 and 0.39.
+   `Dense.SCALAR` is 0.55 to 0.75 at both. Two pairs is the fastest at both.
+2. The repeated table reproduces the record within 15%: `NO_MASK` 1.49 and 2.97, `MASK` 1.65 and
+   31.4; `Nulls.SCALAR` 1.0 to 1.4 at both.
+3. Walked, one in ten: `Nulls.SCALAR` is 1.6 to 2.8, at least 1.3 times its repeated figure, the
+   branch now missing on about one row in ten. `NO_MASK` and `MASK` are 1.0 to 1.2 times their
+   repeated figures, having no branch on a row's validity.
+4. Walked, one in ten: `TWO_PAIRS` is 0.85 to 1.1 times `NO_MASK`, since the carried chain is not
+   what costs.
+5. Walked, one in ten: `WORDS` is 0.5 to 0.85 times `NO_MASK`. It is faster than the scalar form
+   at 256 bits, and within 0.7 to 1.4 times of it at 128. Nearly every word there is mixed (0.9
+   to the 64th is 0.1%), so its all-live loop barely runs and its all-null one does not.
+6. Walked, one in a thousand: `WORDS` is 0.3 to 0.7 at 256 bits and 0.6 to 1.1 at 128, about 94%
+   of the words being all live. `Nulls.SCALAR` is 1.0 to 1.5, and `NO_MASK` and `MASK` (256) are
+   within 10% of their walked one-in-ten figures.
+7. No arm allocates more than 4096 bytes a call, `MASK` at 128 bits aside.
+8. The ops suites take under 2 s of test time each, the allocation suites under 3 s.
+
+### 6.2 How the default is chosen
+
+For each width, 128 and 256, and each kind of column, the fastest arm that the suites hold, from
+the 7763. With nulls only the walked tables decide: the one-in-ten one chooses, and an arm that
+is more than 1.1 times slower than the present default on the one-in-a-thousand one is refused.
+The default moves only for a gain of more than 5%, and a gain under 15% needs a second run that
+agrees. If the scalar form is fastest, it is the default at that width. 512 bits takes the
+256-bit choice unless a run on the laptop says otherwise. A host that is not x86 keeps its default
+until measured.
+
+## 7. Risks
+
+1. A form that is not lowered gives right answers and is slow: the allocation suites.
+2. `WORDS` reads past the bitmap: the sanitizer run over the ops suite, and the tail by bytes.
+3. Six forms are kept for one winner a width: the next step decides which stay.
+
+## 8. Sequencing
+
+One commit here: the forms, the arms, the tests and this plan. Then the runs, the choice of
+default and section 9.
+
+## 9. Outcome
+
+Open: not yet measured.

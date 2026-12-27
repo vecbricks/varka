@@ -39,11 +39,15 @@ import jdk.incubator.vector.VectorSpecies;
  * storage is undefined and can hold any long, so the lane takes the identity of {@code min} or
  * of {@code max} before it meets the accumulators.
  *
- * <p>There are two loops that skip nulls, and {@link #noMask} says which one runs. Where C2 is
- * known to lower a long mask from a word and a blend, x86 above two long lanes, the loop blends
- * the identity in under a mask. Everywhere else, x86 at two lanes or fewer and every other
- * architecture, the loop makes the same blend as bit arithmetic on the validity bits and makes
- * no mask.
+ * <p>The pass has several forms, one set for a column with no null row ({@link Dense}) and one
+ * for a column with nulls ({@link Nulls}). They give one answer and differ in cost, which depends
+ * on the vector width. The short entry runs one form of each, and the long one takes both by name,
+ * for the suites and the benchmark.
+ *
+ * <p>Which loop skips nulls by default is {@link #noMask}'s answer. Where C2 is known to lower a
+ * long mask from a word and a blend, x86 above two long lanes, the loop blends the identity in
+ * under a mask. Everywhere else, x86 at two lanes or fewer and every other architecture, the loop
+ * makes the same blend as bit arithmetic on the validity bits and makes no mask.
  *
  * <p>The vector accumulators are folded one lane at a time with {@code lane(j)}, not with
  * {@code reduceLanes}: a long {@code MIN} or {@code MAX} reduction has no vector instruction
@@ -79,9 +83,42 @@ public final class LongRangeOps {
     }
   }
 
-  /** Which null-skipping loop this JVM runs: {@link #noMask} of its host and lane count. */
+  /** Whether this JVM skips nulls with no mask: {@link #noMask} of its host and lane count. */
   public static final boolean NO_MASK =
       noMask(VarkaHostIsa.isX86(System.getProperty("os.arch", "")), LANES);
+
+  /** The forms of the pass over a column with no null row. */
+  public enum Dense {
+    /** One row at a time. */
+    SCALAR,
+    /** A vector a step into one pair of accumulators, one for the least and one for the most. */
+    ONE_PAIR,
+    /** Two vectors a step, each into its own pair, so that neither waits for the other. */
+    TWO_PAIRS
+  }
+
+  /** The forms of the pass over a column with nulls. */
+  public enum Nulls {
+    /** One row at a time. */
+    SCALAR,
+    /** A null lane takes the identity in a blend under a mask made from the validity bits. */
+    MASK,
+    /** The same blend as bit arithmetic on the validity bits, with no mask. */
+    NO_MASK,
+    /** {@link #NO_MASK} with two vectors a step, each into its own pair of accumulators. */
+    TWO_PAIRS,
+    /**
+     * The bitmap read 64 rows at a time: rows all live go through the loop with no validity, rows
+     * all null are passed over, and mixed ones are blended with no mask from the word in hand.
+     */
+    WORDS
+  }
+
+  /** The form the short entry runs over a column with no null row. */
+  public static final Dense DEFAULT_DENSE = Dense.ONE_PAIR;
+
+  /** The form the short entry runs over a column with nulls. */
+  public static final Nulls DEFAULT_NULLS = NO_MASK ? Nulls.NO_MASK : Nulls.MASK;
 
   private LongRangeOps() {}
 
@@ -111,16 +148,18 @@ public final class LongRangeOps {
    */
   public static boolean leastAndGreatest(long srcData, long srcValidity, int srcNullCount,
       int length, long[] out) {
-    return leastAndGreatest(srcData, srcValidity, srcNullCount, length, out, NO_MASK);
+    return leastAndGreatest(
+        srcData, srcValidity, srcNullCount, length, out, DEFAULT_DENSE, DEFAULT_NULLS);
   }
 
   /**
-   * {@link #leastAndGreatest(long, long, int, int, long[])} with its null-skipping loop named,
-   * so that a test or a benchmark runs either loop in any JVM. Public for the benchmark, whose
-   * jar {@code spark-submit} loads with another class loader.
+   * {@link #leastAndGreatest(long, long, int, int, long[])} with both forms named, so that a
+   * test or a benchmark runs any form in any JVM. {@code dense} runs where {@code srcNullCount}
+   * is 0 and {@code nulls} where it is not. Public for the benchmark, whose jar
+   * {@code spark-submit} loads with another class loader.
    */
   public static boolean leastAndGreatest(long srcData, long srcValidity, int srcNullCount,
-      int length, long[] out, boolean noMask) {
+      int length, long[] out, Dense dense, Nulls nulls) {
     out[0] = Long.MAX_VALUE;
     out[1] = Long.MIN_VALUE;
     if (length == 0 || srcNullCount == length) {
@@ -129,13 +168,19 @@ public final class LongRangeOps {
     MemorySegment src = VarkaSegments.map(srcData, length * 8L);
     if (srcNullCount > 0) {
       MemorySegment validity = VarkaSegments.map(srcValidity, (length + 7) / 8L);
-      if (noMask) {
-        nullsNoMask(src, validity, length, out);
-      } else {
-        nullsMasked(src, validity, length, out);
+      switch (nulls) {
+        case SCALAR -> scalarNulls(src, validity, length, out);
+        case MASK -> nullsMasked(src, validity, length, out);
+        case NO_MASK -> nullsNoMask(src, validity, length, out);
+        case TWO_PAIRS -> nullsTwoPairs(src, validity, length, out);
+        case WORDS -> nullsByWords(src, validity, length, out);
       }
     } else {
-      dense(src, length, out);
+      switch (dense) {
+        case SCALAR -> scalar(src, length, out);
+        case ONE_PAIR -> dense(src, length, out);
+        case TWO_PAIRS -> denseTwoPairs(src, length, out);
+      }
     }
     return out[0] <= out[1];
   }
@@ -200,6 +245,174 @@ public final class LongRangeOps {
     }
     fold(least, greatest, out);
     nullsTail(src, validity, i, length, out);
+  }
+
+  /** The rows of a column with no null, one at a time. */
+  private static void scalar(MemorySegment src, int length, long[] out) {
+    long least = out[0];
+    long greatest = out[1];
+    for (long i = 0; i < length; i++) {
+      long value = src.get(WORD, i * 8L);
+      least = Math.min(least, value);
+      greatest = Math.max(greatest, value);
+    }
+    out[0] = least;
+    out[1] = greatest;
+  }
+
+  /** The rows of a column with nulls, one at a time, the null ones skipped. */
+  private static void scalarNulls(MemorySegment src, MemorySegment validity, int length,
+      long[] out) {
+    long least = out[0];
+    long greatest = out[1];
+    for (long i = 0; i < length; i++) {
+      int bits = validity.get(ValueLayout.JAVA_BYTE, i >>> 3);
+      if (((bits >>> (int) (i & 7)) & 1) != 0) {
+        long value = src.get(WORD, i * 8L);
+        least = Math.min(least, value);
+        greatest = Math.max(greatest, value);
+      }
+    }
+    out[0] = least;
+    out[1] = greatest;
+  }
+
+  /**
+   * {@link #dense} with two vectors a step. The rows after the last whole pair of vectors, fewer
+   * than two vectors of them, go through the scalar tail.
+   */
+  private static void denseTwoPairs(MemorySegment src, int length, long[] out) {
+    LongVector least = LongVector.broadcast(SPECIES, Long.MAX_VALUE);
+    LongVector greatest = LongVector.broadcast(SPECIES, Long.MIN_VALUE);
+    LongVector least2 = least;
+    LongVector greatest2 = greatest;
+    long loopBound = length - length % (2L * LANES);
+    long i = 0;
+    for (; i < loopBound; i += 2L * LANES) {
+      LongVector v = LongVector.fromMemorySegment(SPECIES, src, i * 8L, ORDER);
+      LongVector w = LongVector.fromMemorySegment(SPECIES, src, (i + LANES) * 8L, ORDER);
+      least = least.min(v);
+      greatest = greatest.max(v);
+      least2 = least2.min(w);
+      greatest2 = greatest2.max(w);
+    }
+    fold(least.min(least2), greatest.max(greatest2), out);
+    for (; i < length; i++) {
+      take(src.get(WORD, i * 8L), out);
+    }
+  }
+
+  /** {@link #nullsNoMask} with two vectors a step, the rest of the rows as its scalar tail. */
+  private static void nullsTwoPairs(MemorySegment src, MemorySegment validity, int length,
+      long[] out) {
+    LongVector noLeast = LongVector.broadcast(SPECIES, Long.MAX_VALUE);
+    LongVector least = noLeast;
+    LongVector greatest = LongVector.broadcast(SPECIES, Long.MIN_VALUE);
+    LongVector least2 = least;
+    LongVector greatest2 = greatest;
+    LongVector laneIndex = LongVector.fromArray(SPECIES, LANE_INDEX, 0);
+    long loopBound = length - length % (2L * LANES);
+    long i = 0;
+    for (; i < loopBound; i += 2L * LANES) {
+      LongVector v = LongVector.fromMemorySegment(SPECIES, src, i * 8L, ORDER);
+      LongVector w = LongVector.fromMemorySegment(SPECIES, src, (i + LANES) * 8L, ORDER);
+      LongVector dead = dead(groupBits(validity, i), laneIndex);
+      LongVector dead2 = dead(groupBits(validity, i + LANES), laneIndex);
+      LongVector forLeast =
+          v.lanewise(VectorOperators.XOR, v.lanewise(VectorOperators.XOR, noLeast).and(dead));
+      LongVector forLeast2 =
+          w.lanewise(VectorOperators.XOR, w.lanewise(VectorOperators.XOR, noLeast).and(dead2));
+      least = least.min(forLeast);
+      greatest = greatest.max(forLeast.lanewise(VectorOperators.XOR, dead));
+      least2 = least2.min(forLeast2);
+      greatest2 = greatest2.max(forLeast2.lanewise(VectorOperators.XOR, dead2));
+    }
+    fold(least.min(least2), greatest.max(greatest2), out);
+    nullsTail(src, validity, i, length, out);
+  }
+
+  /**
+   * Takes the bitmap a 64-bit word at a time, and each stretch of words of one kind (all rows
+   * live, all null, or mixed) to the loop for that kind, so that a loop has its own method and
+   * only scalars cross the calls. A word is read only where all 64 of its rows are rows of the
+   * column, so its 8 bytes are inside the bitmap; the rows after the last whole word go through
+   * the scalar tail.
+   */
+  private static void nullsByWords(MemorySegment src, MemorySegment validity, int length,
+      long[] out) {
+    long whole = length & ~63L;
+    long from = 0;
+    while (from < whole) {
+      long word = validity.get(WORD, from >>> 3);
+      long to = from + 64;
+      if (word == 0L || word == -1L) {
+        while (to < whole && validity.get(WORD, to >>> 3) == word) {
+          to += 64;
+        }
+        if (word != 0L) {
+          liveRows(src, from, to, out);
+        }
+      } else {
+        while (to < whole && isMixed(validity.get(WORD, to >>> 3))) {
+          to += 64;
+        }
+        mixedWords(src, validity, from, to, out);
+      }
+      from = to;
+    }
+    nullsTail(src, validity, whole, length, out);
+  }
+
+  /** Whether a word of the bitmap has a live row and a null one. */
+  private static boolean isMixed(long word) {
+    return word != 0L && word != -1L;
+  }
+
+  /** {@link #dense}'s loop over the rows {@code [from, to)}, a whole count of vectors. */
+  private static void liveRows(MemorySegment src, long from, long to, long[] out) {
+    LongVector least = LongVector.broadcast(SPECIES, Long.MAX_VALUE);
+    LongVector greatest = LongVector.broadcast(SPECIES, Long.MIN_VALUE);
+    for (long i = from; i < to; i += LANES) {
+      LongVector v = LongVector.fromMemorySegment(SPECIES, src, i * 8L, ORDER);
+      least = least.min(v);
+      greatest = greatest.max(v);
+    }
+    fold(least, greatest, out);
+  }
+
+  /**
+   * {@link #nullsNoMask}'s loop over the rows {@code [from, to)}, both multiples of 64, with the
+   * validity bits taken from the word of the bitmap that holds them.
+   */
+  private static void mixedWords(MemorySegment src, MemorySegment validity, long from, long to,
+      long[] out) {
+    LongVector noLeast = LongVector.broadcast(SPECIES, Long.MAX_VALUE);
+    LongVector least = noLeast;
+    LongVector greatest = LongVector.broadcast(SPECIES, Long.MIN_VALUE);
+    LongVector laneIndex = LongVector.fromArray(SPECIES, LANE_INDEX, 0);
+    long word = 0L;
+    for (long i = from; i < to; i += LANES) {
+      if ((i & 63) == 0) {
+        word = validity.get(WORD, i >>> 3);
+      }
+      LongVector v = LongVector.fromMemorySegment(SPECIES, src, i * 8L, ORDER);
+      // A shift of a long takes its count modulo 64: the word's bits from row i on.
+      LongVector dead = dead(word >>> i, laneIndex);
+      LongVector forLeast =
+          v.lanewise(VectorOperators.XOR, v.lanewise(VectorOperators.XOR, noLeast).and(dead));
+      least = least.min(forLeast);
+      greatest = greatest.max(forLeast.lanewise(VectorOperators.XOR, dead));
+    }
+    fold(least, greatest, out);
+  }
+
+  /**
+   * 0 in a live lane, -1 in a null one, from the lane group's validity bits, lane 0 at bit 0.
+   * Higher bits of {@code bits} are not read.
+   */
+  private static LongVector dead(long bits, LongVector laneIndex) {
+    return LongVector.broadcast(SPECIES, bits)
+        .lanewise(VectorOperators.LSHR, laneIndex).and(1L).add(-1L);
   }
 
   /** Folds the accumulators' lanes into {@code out}. */

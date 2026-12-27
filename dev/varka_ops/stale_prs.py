@@ -87,7 +87,10 @@ def holds(pr):
     red = sorted(
         n
         for n, c in last.items()
-        if c["status"] == "completed" and c["conclusion"] not in merge_pr.GREEN
+        # The matrix's check run says what the verdict below says.
+        if n != merge_check.CHECK_NAME
+        and c["status"] == "completed"
+        and c["conclusion"] not in merge_pr.GREEN
     )
     if red:
         why.append("failing: " + ", ".join(red))
@@ -274,6 +277,10 @@ class Tests(unittest.TestCase):
             (["failing: Build"], {"mergeable_state": "unstable", "checks": [WAITER, failed]}),
             (["waiting for a merge"], {"checks": [rerun, failed]}),  # the rerun passed
             ([refused["line"]], {"verdict": refused}),
+            (
+                [refused["line"]],  # the check run is not named beside its own verdict
+                {"verdict": refused, "checks": [{**failed, "name": merge_check.CHECK_NAME}]},
+            ),
             (["waiting: saw running run/1"], {"verdict": waiting, "mergeable_state": "unstable"}),
             (["GitHub has not worked out whether it merges"], {"mergeable_state": "unknown"}),
             ([NOTHING], {"mergeable_state": "blocked"}),

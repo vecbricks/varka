@@ -16,8 +16,8 @@
 #
 
 """Figure 71: the legal casts among the thirteen types, by how each is known to match Spark.
-The three counts are read from `python3 dev/varka_census.py --summary`, its "by proof" and
-"legal" lines, which come from sql/varka/plans/m8/casts.tsv; their sum is asserted against the
+The three counts are read from `python3 dev/varka_census.py --milestone 8 --summary`, its "by proof"
+and "legal" lines, which come from sql/varka/plans/m8/casts.tsv; their sum is asserted against the
 legal count, and against the file's own rows, so a misread fails."""
 
 import os
@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 
 summary = subprocess.run(
-    ["python3", "dev/varka_census.py", "--summary"],
+    ["python3", "dev/varka_census.py", "--milestone", "8", "--summary"],
     cwd=ROOT,
     capture_output=True,
     text=True,

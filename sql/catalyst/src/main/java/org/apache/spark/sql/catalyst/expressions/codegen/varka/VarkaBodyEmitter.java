@@ -27,6 +27,7 @@ import java.lang.classfile.Label;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -616,18 +617,19 @@ final class VarkaBodyEmitter {
   }
 
   /**
-   * Whether the driver emits the all-null shortcut - return iff every output reads at least one
-   * all-null column. Only in the masked driver (the dense body has nothing null; the loop and
-   * epilogue methods never run when it fires), only when every output reads a column, and only
-   * for null-intolerant outputs: a subtree with a known output from a null input
-   * ({@code greatest}, {@code IfElse}, a {@code CondValue} over {@code AND} or {@code OR}) can be
-   * valid over an all-null column ({@link Analysis#skipping}). A {@code Cond} root is excluded
-   * outright: an OR over one all-null column and one live one still selects rows, which the
-   * zeroed bitmap the shortcut leaves behind would deny. The loop needs no shortcut to be
-   * correct there. A {@link BoolOutput} root is excluded outright for the same reason, and not
-   * through the flag it inherits: a total condition over an all-null column has an answer
-   * ({@code b IS NULL} is true on every row) whatever the flag says (`VARKA-27.md` 2.2). Both are
-   * the roots that write bitmaps ({@link VarkaVectorIR#writesBitmaps}).
+   * Whether the driver emits the all-null shortcut - return iff every output, and every node in
+   * {@link #errorNodes}, reads at least one column that is null on every row. Only in the masked
+   * driver (the dense body has nothing null; the loop and epilogue methods never run when it
+   * fires), only when each output and each such node reads a column (a check over literals alone
+   * can fail on any batch), and only for null-intolerant outputs: a subtree with a known output
+   * from a null input ({@code greatest}, {@code IfElse}, a {@code CondValue} over {@code AND} or
+   * {@code OR}) can be valid over an all-null column ({@link Analysis#skipping}). A {@code Cond}
+   * root is excluded outright: an OR over one all-null column and one live one still selects
+   * rows, which the zeroed bitmap the shortcut leaves behind would deny. The loop needs no
+   * shortcut to be correct there. A {@link BoolOutput} root is excluded outright for the same
+   * reason, and not through the flag it inherits: a total condition over an all-null column has
+   * an answer ({@code b IS NULL} is true on every row) whatever the flag says (`VARKA-27.md`
+   * 2.2). Both are the roots that write bitmaps ({@link VarkaVectorIR#writesBitmaps}).
    */
   private static boolean shortcutApplies(boolean dense, List<VarkaVectorIR> outputs,
       Analysis analysis) {
@@ -636,15 +638,39 @@ final class VarkaBodyEmitter {
       applies &= analysis.columns.get(root) != 0L && !analysis.skipping.get(root)
           && !VarkaVectorIR.writesBitmaps(root);
     }
+    for (VarkaVectorIR node : errorNodes(analysis)) {
+      applies &= analysis.columns.get(node) != 0L;
+    }
     return applies;
   }
 
   /**
-   * The column sets the driver's all-null shortcut reads, one per output in order (bit {@code i}
-   * for input {@code i}), or null where it emits no shortcut ({@link #shortcutApplies}). The one
-   * place they are computed: both driver forms emit their test from them (the table driver as
-   * {@link #shortcutColumns}, the unrolled one as an OR of the {@code dead} flags per set), and
-   * the verdict that models the batches the shortcut answers reads them through
+   * The nodes whose guard declines a batch for something Spark raises on
+   * ({@link Analysis.Refusal#mayBeSparkError}), children before parents. Null outputs do not
+   * excuse them: Spark evaluates {@code a + b} in {@code (a + b) + c} on a row whose {@code c} is
+   * NULL, and raises where it overflows, so only the node's own columns can show that no row
+   * fails it. A guard that condemns a batch because the kernel cannot compute it is not here.
+   */
+  private static List<VarkaVectorIR> errorNodes(Analysis analysis) {
+    var nodes = new ArrayList<VarkaVectorIR>();
+    for (VarkaVectorIR node : analysis.topoOrder) {
+      Analysis.Refusal refusal = analysis.refusals.get(node);
+      if (refusal != null && refusal.mayBeSparkError) {
+        nodes.add(node);
+      }
+    }
+    return nodes;
+  }
+
+  /**
+   * The column sets the driver's all-null shortcut reads (bit {@code i} for input {@code i}), each
+   * of which must hold a column null on every row, or null where it emits no shortcut
+   * ({@link #shortcutApplies}). One set per output in order, then one per node of
+   * {@link #errorNodes} that the sets before it do not already imply: a set that contains an
+   * earlier one holds an all-null column whenever that one does. The one place they are computed:
+   * both driver forms emit their test from them (the table driver as {@link #shortcutColumns}, the
+   * unrolled one as an OR of the {@code dead} flags per set), and the verdict that models the
+   * batches the shortcut answers reads them through
    * {@code VarkaLoopEmitter.shortcutColumnSetsForTest}, so the model cannot drift from the bytes.
    */
   static long[] shortcutColumnSets(boolean dense, List<VarkaVectorIR> outputs,
@@ -652,11 +678,17 @@ final class VarkaBodyEmitter {
     if (!shortcutApplies(dense, outputs, analysis)) {
       return null;
     }
-    long[] sets = new long[outputs.size()];
-    for (int o = 0; o < sets.length; o++) {
-      sets[o] = analysis.columns.get(outputs.get(o));
+    var sets = new ArrayList<Long>();
+    for (VarkaVectorIR root : outputs) {
+      sets.add(analysis.columns.get(root));
     }
-    return sets;
+    for (VarkaVectorIR node : errorNodes(analysis)) {
+      long columns = analysis.columns.get(node);
+      if (sets.stream().noneMatch(set -> (set & ~columns) == 0L)) {
+        sets.add(columns);
+      }
+    }
+    return sets.stream().mapToLong(Long::longValue).toArray();
   }
 
   /**
@@ -2258,7 +2290,7 @@ final class VarkaBodyEmitter {
 
   /**
    * The table {@code VarkaVectorSupport.everyOutputReadsAnAllNullColumn} reads under
-   * {@code driverOutputTable}: per output, the count of the columns it reads, then their
+   * {@code driverOutputTable}: per set, the count of its columns, then their
    * ordinals - the sets the unrolled shortcut ORs the {@code dead} flags of, both from
    * {@link #shortcutColumnSets}.
    */

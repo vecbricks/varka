@@ -253,7 +253,7 @@ class VarkaLongLaneSuite extends QueryTest with VarkaSharedSessions with VarkaTe
 
   test("a zoned timestamp comparison stays on the row engine, and an NTZ one fuses") {
     // Both timestamp types are the same eight-byte count physically. The zoned one is read by no
-    // lane, by decision (VarkaTypes): a predicate on it alone fuses nothing, and beside a date
+    // lane until row 656's (VarkaTypes): a predicate on it alone fuses nothing, and beside a date
     // conjunct it stays as the residual row filter above the Varka node. TIMESTAMP_NTZ is read
     // on the long lane (VARKA-338), so its predicate fuses alone and beside the date conjunct.
     // The rows straddle a DST transition in the session zone, which is the case a wrongly
