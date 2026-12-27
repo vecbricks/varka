@@ -18,9 +18,11 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.TreeMap;
 import javax.annotation.Nullable;
@@ -28,6 +30,9 @@ import javax.annotation.Nullable;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
@@ -42,6 +47,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Bit
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Chrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
@@ -54,7 +60,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
  * its lane or a rule cannot answer. So a {@code LIVE} answer was reached by lanes that never
  * wrapped. A wider interval than the values costs speed, never an answer. A rule is the
  * operation of the same name of {@link VarkaValueRange}; the shift right and the sign mask have
- * their own. An instance owns its stacks, so it belongs to one task.
+ * their own. Where no column that can make an operand null has a null in the batch, {@code
+ * greatest} and {@code least} are of their operands' greater and lesser ends, and a choice on a
+ * null test is its taken arm: a literal fallback then adds nothing. An instance owns its stacks, so
+ * it belongs to one task.
  */
 public final class VarkaOperandRange {
 
@@ -69,17 +78,30 @@ public final class VarkaOperandRange {
   private static final long MAX_OFFSET = VarkaBatchArgs.MAX_OFFSET_MICROS;
 
   private enum Op {
-    COLUMN, CONST, NONE, ADD, SUB, MUL, NEG, DIV, SHR, SIGN_AND, HULL, SHIFT, FIT_INT
+    COLUMN, CONST, NONE, ADD, SUB, MUL, NEG, DIV, SHR, SIGN_AND, HULL, SHIFT, FIT_INT,
+    /** The hull of two operands, or their greater ends where neither is null. */
+    GREATEST,
+    /** As {@link #GREATEST}, the lesser ends. */
+    LEAST,
+    /** The hull of a null test's arms, or the first where the tested value is never null. */
+    PICK_FIRST,
+    /** As {@link #PICK_FIRST}, the second. */
+    PICK_SECOND
   }
 
   /** The operand's tree in postfix order. */
   private final Op[] ops;
-  /** For each operation its column's slot, its count, or its first index in {@link #consts}. */
+  /**
+   * For each operation its column's slot, its count, its first index in {@link #consts}, or its
+   * index in {@link #tests}.
+   */
   private final int[] arg;
   private final long[] consts;
   /** The kernel input slots the program reads, ascending, and each one's lane. */
   private final int[] slots;
   private final LaneType[] lanes;
+  /** For each operation that reads the batch's nulls, the slots that must have none. */
+  private final int[][] tests;
   /** The two stacks of the evaluation; an entry with {@code lo > hi} is empty. */
   private final long[] lo;
   private final long[] hi;
@@ -91,6 +113,7 @@ public final class VarkaOperandRange {
     this.consts = walk.consts.stream().mapToLong(Long::longValue).toArray();
     this.slots = walk.slots.keySet().stream().mapToInt(Integer::intValue).toArray();
     this.lanes = walk.slots.values().toArray(LaneType[]::new);
+    this.tests = walk.tests.toArray(int[][]::new);
     this.lo = new long[walk.deepest];
     this.hi = new long[walk.deepest];
   }
@@ -106,6 +129,65 @@ public final class VarkaOperandRange {
 
   public static boolean supports(VarkaVectorIR operand) {
     return unsupported(operand) == null;
+  }
+
+  /**
+   * Whether some choice of {@code operand} has a branch that reads no column and is no null, and
+   * its condition is no null test of the other branch. No batch can leave such a literal out, so
+   * the range spans from it to the column's values for good.
+   */
+  public static boolean holdsFixedDefault(VarkaVectorIR operand) {
+    if (operand instanceof IfElse c && testedBranch(c) == null
+        && (isConstant(c.thenNode()) || isConstant(c.elseNode()))) {
+      return true;
+    }
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(operand)) {
+      if (holdsFixedDefault(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean isConstant(VarkaVectorIR node) {
+    if (node instanceof NullValue || node instanceof ColumnRef) {
+      return false;
+    }
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      if (!isConstant(child)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * The branch of {@code c} taken where the value its condition tests for null is present, where
+   * that branch is the value itself; otherwise null.
+   */
+  private static @Nullable VarkaVectorIR testedBranch(IfElse c) {
+    var cond = c.cond();
+    boolean negated = cond instanceof Not;
+    if (cond instanceof Not n) {
+      cond = n.child();
+    }
+    VarkaVectorIR tested;
+    boolean presentTakesThen;
+    if (cond instanceof IsNotNull n) {
+      tested = n.child();
+      presentTakesThen = !negated;
+    } else if (cond instanceof IsNull n) {
+      tested = n.child();
+      presentTakesThen = negated;
+    } else {
+      return null;
+    }
+    VarkaVectorIR branch = presentTakesThen ? c.thenNode() : c.elseNode();
+    VarkaVectorIR value = branch;
+    while (value instanceof GuardedRange g) {
+      value = g.child();
+    }
+    return value.equals(tested) ? branch : null;
   }
 
   /** The program of {@code operand}, with the values of its literals. */
@@ -134,10 +216,12 @@ public final class VarkaOperandRange {
 
   /**
    * The interval of the operand in a batch: for each slot {@link #column} names, {@code live[s]}
-   * says whether the column has a value, and {@code least[s]} and {@code greatest[s]} hold its
-   * range. On {@code LIVE} the two ends go to {@code out}; otherwise it is left as it was.
+   * says whether the column has a value, {@code nulls[s]} whether it has a null, and {@code
+   * least[s]} and {@code greatest[s]} hold its range. On {@code LIVE} the two ends go to {@code
+   * out}; otherwise it is left as it was.
    */
-  public State range(boolean[] live, long[] least, long[] greatest, long[] out) {
+  public State range(
+      boolean[] live, boolean[] nulls, long[] least, long[] greatest, long[] out) {
     unknown = false;
     int top = 0;
     for (int i = 0; i < ops.length; i++) {
@@ -156,11 +240,39 @@ public final class VarkaOperandRange {
         case SUB -> subtract(--top);
         case MUL -> multiply(--top);
         case SIGN_AND -> signAnd(--top);
-        // The empty entry is the identity of both.
-        case HULL -> {
+        case HULL -> hull(--top);
+        case GREATEST -> {
           top--;
-          lo[top - 1] = Math.min(lo[top - 1], lo[top]);
-          hi[top - 1] = Math.max(hi[top - 1], hi[top]);
+          if (noNulls(nulls, a) && !isEmpty(top - 1) && !isEmpty(top)) {
+            lo[top - 1] = Math.max(lo[top - 1], lo[top]);
+            hi[top - 1] = Math.max(hi[top - 1], hi[top]);
+          } else {
+            hull(top);
+          }
+        }
+        case LEAST -> {
+          top--;
+          if (noNulls(nulls, a) && !isEmpty(top - 1) && !isEmpty(top)) {
+            lo[top - 1] = Math.min(lo[top - 1], lo[top]);
+            hi[top - 1] = Math.min(hi[top - 1], hi[top]);
+          } else {
+            hull(top);
+          }
+        }
+        case PICK_FIRST -> {
+          top--;
+          if (!noNulls(nulls, a)) {
+            hull(top);
+          }
+        }
+        case PICK_SECOND -> {
+          top--;
+          if (noNulls(nulls, a)) {
+            lo[top - 1] = lo[top];
+            hi[top - 1] = hi[top];
+          } else {
+            hull(top);
+          }
         }
         case NEG -> negate(top - 1);
         case DIV -> divide(top - 1, consts[a], consts[a + 1]);
@@ -178,6 +290,21 @@ public final class VarkaOperandRange {
     out[0] = lo[0];
     out[1] = hi[0];
     return State.LIVE;
+  }
+
+  /** The entries {@code r - 1} and {@code r} as one; an empty one is the identity of both. */
+  private void hull(int r) {
+    lo[r - 1] = Math.min(lo[r - 1], lo[r]);
+    hi[r - 1] = Math.max(hi[r - 1], hi[r]);
+  }
+
+  private boolean noNulls(boolean[] nulls, int test) {
+    for (int slot : tests[test]) {
+      if (nulls[slot]) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private boolean isEmpty(int at) {
@@ -334,6 +461,12 @@ public final class VarkaOperandRange {
     private final List<Integer> args = new ArrayList<>();
     private final List<Long> consts = new ArrayList<>();
     private final Map<Integer, LaneType> slots = new TreeMap<>();
+    private final List<int[]> tests = new ArrayList<>();
+    /**
+     * For each entry of the stacks the columns whose nulls alone can make it null, or empty where
+     * something else can.
+     */
+    private final List<Optional<BitSet>> sources = new ArrayList<>();
     private int count;
     private int depth;
     private int deepest;
@@ -347,9 +480,31 @@ public final class VarkaOperandRange {
       }
       ops.add(op);
       args.add(argument);
+      if (pushed > 0) {
+        var from = new BitSet();
+        if (op == Op.COLUMN) {
+          from.set(argument);
+        }
+        sources.add(op == Op.NONE ? Optional.empty() : Optional.of(from));
+      } else if (pushed < 0) {
+        Optional<BitSet> right = sources.removeLast();
+        Optional<BitSet> left = sources.removeLast();
+        sources.add(left.flatMap(l -> right.map(r -> union(l, r))));
+      }
       depth += pushed;
       deepest = Math.max(deepest, depth);
       return null;
+    }
+
+    /** The entry on top can be null whatever its columns hold. */
+    void maybeNull() {
+      sources.set(sources.size() - 1, Optional.empty());
+    }
+
+    /** The number of a test over the slots of {@code from}. */
+    int test(BitSet from) {
+      tests.add(from.stream().toArray());
+      return tests.size() - 1;
     }
 
     long value(LiteralSlot slot) {
@@ -397,7 +552,13 @@ public final class VarkaOperandRange {
       case NarrowLane n -> lane == LaneType.INT && n.child().laneType() == LaneType.LONG
           ? then(walk(n.child(), out), out, Op.FIT_INT) : nameOf(node);
       // The child's interval holds the value whatever the guard does with a value outside.
-      case GuardedRange g -> walk(g.child(), out);
+      case GuardedRange g -> {
+        String name = walk(g.child(), out);
+        if (name == null && g.mode() == Overflow.NULL) {
+          out.maybeNull();
+        }
+        yield name;
+      }
       case IntArith n -> {
         Op op = switch (n.op()) {
           case ADD -> Op.ADD;
@@ -408,13 +569,21 @@ public final class VarkaOperandRange {
         if (op == null) {
           yield nameOf(node);
         }
-        yield fitted(binary(n.left(), n.right(), op, out), lane, out);
+        String name = binary(n.left(), n.right(), op, out);
+        if (name == null && n.mode() == Overflow.NULL) {
+          out.maybeNull();
+        }
+        yield fitted(name, lane, out);
       }
       case IntNeg n -> {
         if (n.abs()) {
           yield nameOf(node);
         }
-        yield fitted(then(walk(n.child(), out), out, Op.NEG), lane, out);
+        String name = then(walk(n.child(), out), out, Op.NEG);
+        if (name == null && n.mode() == Overflow.NULL) {
+          out.maybeNull();
+        }
+        yield fitted(name, lane, out);
       }
       case ConstDivide n -> lane == LaneType.LONG ? divided(n, out) : nameOf(node);
       case BitOp n -> {
@@ -434,13 +603,19 @@ public final class VarkaOperandRange {
         yield nameOf(node);
       }
       // A hull: each of these answers a value of one of its operands, or a null.
-      case Greatest n -> binary(n.left(), n.right(), Op.HULL, out);
-      case Least n -> binary(n.left(), n.right(), Op.HULL, out);
-      case IfElse n -> binary(n.thenNode(), n.elseNode(), Op.HULL, out);
+      case Greatest n -> extreme(n.left(), n.right(), Op.GREATEST, out);
+      case Least n -> extreme(n.left(), n.right(), Op.LEAST, out);
+      case IfElse n -> choice(n, out);
       case ToLocal n -> then(walk(n.instant(), out), out, Op.SHIFT);
       case ToInstant n -> then(walk(n.local(), out), out, Op.SHIFT);
       // The kept offset only chooses between two instants, both within 18 hours of the local time.
-      case ToInstantKept n -> then(walk(n.local(), out), out, Op.SHIFT);
+      case ToInstantKept n -> {
+        String name = then(walk(n.local(), out), out, Op.SHIFT);
+        if (name == null) {
+          out.maybeNull();
+        }
+        yield name;
+      }
       // No rule, by the file that holds the record.
       case VarkaLeafNodes.DecimalColumn _, VarkaLeafNodes.DecimalWord _,
           VarkaLeafNodes.DecimalPair _, VarkaLeafNodes.WordConst _ -> nameOf(node);
@@ -463,6 +638,47 @@ public final class VarkaOperandRange {
           VarkaRoundingNodes.CanonicalFloat _ -> nameOf(node);
       case VarkaChoiceNodes.CondValue _, VarkaChoiceNodes.BoolOutput _, Cond _ -> nameOf(node);
     };
+  }
+
+  private static BitSet union(BitSet a, BitSet b) {
+    var both = (BitSet) a.clone();
+    both.or(b);
+    return both;
+  }
+
+  /** {@code greatest} or {@code least}: the ends of {@code op} where neither operand is null. */
+  private static @Nullable String extreme(VarkaVectorIR left, VarkaVectorIR right, Op op,
+      Walk out) {
+    String name = walk(left, out);
+    if (name == null) {
+      name = walk(right, out);
+    }
+    if (name != null) {
+      return name;
+    }
+    Optional<BitSet> r = out.sources.getLast();
+    Optional<BitSet> l = out.sources.get(out.sources.size() - 2);
+    if (l.isEmpty() || r.isEmpty()) {
+      return out.emit(Op.HULL, 0, -1);
+    }
+    return out.emit(op, out.test(union(l.get(), r.get())), -1);
+  }
+
+  /** A choice: its arms' hull, or the taken arm of a null test whose value is never null. */
+  private static @Nullable String choice(IfElse c, Walk out) {
+    String name = walk(c.thenNode(), out);
+    if (name == null) {
+      name = walk(c.elseNode(), out);
+    }
+    if (name != null) {
+      return name;
+    }
+    VarkaVectorIR taken = testedBranch(c);
+    boolean first = taken == c.thenNode();
+    Optional<BitSet> from = taken == null ? Optional.empty()
+        : out.sources.get(out.sources.size() - (first ? 2 : 1));
+    return from.isEmpty() ? out.emit(Op.HULL, 0, -1)
+        : out.emit(first ? Op.PICK_FIRST : Op.PICK_SECOND, out.test(from.get()), -1);
   }
 
   /** {@code op}, which changes the entry on top, after a walk that answered {@code name}. */
