@@ -143,12 +143,10 @@ by a constant has a multiply form (`VarkaChronoLowering.emitFloorMod7` on the in
 lane's rule is above). A branch becomes a mask and a blend. If neither works, declining the
 expression is a normal outcome. Check: none. Write the lowering into the row's plan file.
 
-**2. Add the IR node**: a record in its family's `Varka<Family>Nodes.java` (or, for a family
-that has no file yet, nested in `VarkaVectorIR` as its records are, with its name added to
-`STILL_IN_THE_IR` in `VarkaNodePropsSuite`), plus an entry in the `permits` of the sealed
-`VarkaVectorIR`; `dev/varka_move_nodes.py` lists the families, and a new record needs its name
-in that list. A node holds no literal value, only a literal slot index, so two queries that
-differ in constants share one class.
+**2. Add the IR node**: a record in its family's `Varka<Family>Nodes.java`, plus an entry in the
+`permits` of the sealed `VarkaVectorIR`; `dev/varka_move_nodes.py` lists the families, and a new
+record needs its name in that list. A node holds no literal value, only a literal slot index, so two
+queries that differ in constants share one class.
 Check (**JVM**): `build/sbt catalyst/Test/compile`. It must fail, and its `[error]` lines list
 every `switch` that lacks the node: the work of steps 3 and 4.
 
