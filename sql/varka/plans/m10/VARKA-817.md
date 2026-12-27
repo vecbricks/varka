@@ -14,7 +14,7 @@ over 2 million rows takes 24 ms against Spark's 398
 
 ## 2. The admission check, done
 
-### 2.1 Two answers in Spark, read from the code
+### 2.1 Two answers in Spark, read from the code and run on a release
 
 A decimal sum adds with no check (`DecimalAddNoOverflowCheck`, `Sum.scala`, `add`; `Average.scala`,
 `add`). What happens past 38 digits depends on where the buffer is:
@@ -25,10 +25,21 @@ A decimal sum adds with no check (`DecimalAddNoOverflowCheck`, `Sum.scala`, `add
   `createAggBufVars`), whose `+` goes to an unbounded `BigDecimal` past a long. `UnsafeRowWriter
   .write` (:189-215) checks it once, when the partial row is made.
 
-So for `[9e37, 2e37, -3e37]` in `DECIMAL(38, 0)`, reading predicts 8e37 for a held sum, and null, or
-an error under ANSI, for a written one. **This is read and not run: part A runs it.** It decides
-which form each query has, and the rest of the row is planned for the likely result. Section 3.7
-says what changes if it is another.
+**Run on the released Spark 4.3.0, not on master** (27 December 2026,
+`sql/varka/plans/m10/results/VARKA-817-spark-4.3.0-decimal-sums.txt`, with the program). The rows
+9e37, 9e37, -9e37, -9e37 of `DECIMAL(38, 0)`, in one partition with no keys:
+
+| whole-stage code, `factoryMode` | `sum` | `avg` |
+| :--- | :--- | :--- |
+| on, `FALLBACK` (the defaults) | 0, ANSI or not | 0.0000, ANSI or not |
+| on, `NO_CODEGEN` | null; ANSI: `ARITHMETIC_OVERFLOW` | the same |
+| off, either | null; ANSI: `ARITHMETIC_OVERFLOW` | the same |
+
+That is what the code says. `NO_CODEGEN` needs nothing special: `WholeStageCodegenExec.compiles`
+(:622) reads it, so the planner picks `WRITTEN` there. **Varka gives the answer of the compiled
+stage, Spark's default.** The grouped paths were not run, and nothing was run on master: part A does
+both. The row is planned for the result above; section 3.7 says what changes if master gives
+another.
 
 ### 2.2 What each form asks of a kernel
 
@@ -122,8 +133,9 @@ argumentPrecision, int bufferPrecision, boolean average, VarkaBufferForm form)`.
 `prepare`: no live row, true; a `WRITTEN` buffer that is null after an overflow, true, and `commit`
 only clears `isEmpty` or adds to the count; `HELD`, or within the guard, fold and true; else
 `highRange` and the bound, false if it fails (`STATUS_SUM_BOUND`); fold. `commit` adds the batch to
-the state. In `WRITTEN` the result fits by the bound, so it is stored with no check; a debug
-assertion says so in tests.
+the state. In `WRITTEN` the result fits by the bound, so it is stored with no check; a Java `assert`
+says so in tests. If it fails, the evaluator wraps it as a commit error and the task fails
+(`VARKA-815.md` 3.1); it is never answered by the fallback.
 
 ### 3.4 The output, and the error of a complete aggregate
 
@@ -210,12 +222,13 @@ final aggregate. No kernel changes, so no op count is registered.
 
 ## 5. Tests, and what each is for
 
-- **`DecimalSumRunningOverflowSuite`** (A; no Varka class in it, `SharedSparkSession`). Over `[9e37,
-  2e37, -3e37]` in one partition, in that order: `sum`, `try_sum`, `avg`, `try_avg`; ungrouped, and
-  by a constant key and by a column key; whole-stage code on and off; `spark.sql.codegen
-  .aggregate.map.twolevel.enabled` on and off; the merge of adjacent aggregates on and off; a sorted
-  child, which makes a sort aggregate; ANSI on and off. It prints a table of value, null or error
-  class, held to the committed file, so an upstream change of Spark shows itself.
+- **`DecimalSumRunningOverflowSuite`** (A; no Varka class in it, `SharedSparkSession`). Over 9e37,
+  9e37, -9e37, -9e37 and over 9e37, 2e37, -3e37, each in one partition and in that order: `sum`,
+  `try_sum`, `avg`, `try_avg`; ungrouped, and by a constant key and by a column key; whole-stage
+  code on and off; `spark.sql.codegen .aggregate.map.twolevel.enabled` on and off; the merge of
+  adjacent aggregates on and off; a sorted child, which makes a sort aggregate; ANSI on and off. It
+  prints a table of value, null or error class, held to the committed file, so an upstream change of
+  Spark shows itself.
 - **`VarkaDecimalStateSuite`** (B2): `add`, `holds`, `fits` against `BigInteger`: corners of each
   word, 1,000,000 random cases.
 - **`DecimalSumOpsSuite`** (B1): each form against `BigInteger` over 0 to 130 rows and over 9,223
@@ -265,8 +278,9 @@ built here: `m10/PLAN.md` 2.5 decides that nothing is compacted.
 
 1. *Part A contradicts 2.1.* 3.7.
 2. *Spark drops the compiled stage at run time.* Then its form is written and Varka's is held
-   (`VARKA-815.md` 3.3). It shows only for a sum that leaves 38 digits and returns. Accepted, and
-   said in `docs/sql-varka.md`.
+   (`VARKA-815.md` 3.3). It shows only for a sum that leaves 38 digits and returns. Accepted and
+   documented: the lead's default after advice, not the owner's own words. B2 says it in
+   `docs/sql-varka.md`.
 3. *Two planned proofs are slow.* Every check here is linear; a check over 10 s is split by
    precision.
 4. *Row 818 needs a fold a group.* `sumWords` is ungrouped. Its halves work a group too, with an
@@ -313,8 +327,8 @@ Nothing calls the folds yet, so this part does not wait for A.
 
 1. `VarkaDecimalState` and its suite.
 2. `VarkaDecimalSumFunction` for sums, the planner's `Sum` arm with the declines of 3.6.
-3. 3.4 in the iterator, then `VarkaDecimalSumSuite`: `build/sbt 'sql/testOnly *VarkaDecimalSum*
-   *VarkaAggregate*'`.
+3. 3.4 in the iterator, the note of risk 2 in `docs/sql-varka.md`, then `VarkaDecimalSumSuite`:
+   `build/sbt 'sql/testOnly *VarkaDecimalSum* *VarkaAggregate*'`.
 4. Regenerate the aggregate census and remove the rules no cell needs.
 
 ### 8.4 Parts C and D: averages, and `min` and `max`
