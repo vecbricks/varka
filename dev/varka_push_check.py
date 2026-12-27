@@ -103,7 +103,7 @@ OUT = "target/varka-push-check"
 RULES = ("R1", "R2", "R3", "R4")
 SUITE_CLASS = re.compile(r"^(?:public )?(?:final )?class (\w+Suite)\b", re.M)
 RECORD = re.compile(r"\brecord\s+(\w+)\s*(\([^)]*\))\s*(implements\b[^{]*)?\{")
-IMPLEMENTS_IR = re.compile(r"\bimplements\b[^{;]*\b(VarkaVectorIR|Cond|Chrono)\b")
+IMPLEMENTS_IR = re.compile(r"\bimplements\b[^{;]*\b(VarkaVectorIR|Cond|Chrono|Zoned)\b")
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 JOIN = re.compile(r'"\s*\+\s*"')
 COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
@@ -790,6 +790,11 @@ class SelfTest(unittest.TestCase):
         added = holder[:-2] + "  record Z(Year y) implements Chrono {\n  }\n}\n"
         repo = FakeRepo({nodes: holder}, {nodes: added})
         self.assertEqual(ir_records_changed(repo, [nodes]), ["Z"])
+        zones = os.path.dirname(IR_FILE) + "/VarkaZoneNodes.java"
+        zoned = "public interface VarkaZoneNodes {\n"
+        zoned += "  record L(int zone) implements Zoned {\n  }\n}\n"
+        repo = FakeRepo({}, {zones: zoned})
+        self.assertEqual(ir_records_changed(repo, [zones]), ["L"])
         for built in ("new VarkaCondNodes.Not(c)", "new VarkaVectorIR.Not(c)", "new Not(c)"):
             self.assertRegex(built, BUILT.format(n="Not"))
 

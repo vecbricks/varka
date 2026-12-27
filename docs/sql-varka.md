@@ -316,7 +316,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `DateType` (`date`) | INT | 67 | 51 | 2 | semantics 14 | 0 | 112 |
 | `TimestampNTZType` (`ntz`) | LONG | 64 | 47 | 5 | plumbing 3, semantics 9 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 53 | 38 | 3 | semantics 12 | 0 | 49 |
-| `YearMonthIntervalType` (`ym`) | INT | 54 | 47 | 2 | semantics 5 | 1 | 55 |
+| `YearMonthIntervalType` (`ym`) | INT | 54 | 47 | 2 | semantics 5 | 1 | 56 |
 | `DayTimeIntervalType` (`dt`) | LONG | 57 | 51 | 2 | semantics 4 | 0 | 55 |
 | `TimestampType` (`ltz`) | LONG | 76 | 23 | 0 | plumbing 4, semantics 49 | 0 | 23 |
 
@@ -581,6 +581,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `try_negative(ym)` | `interval` |  | NULL on the least count in every mode | vector |
 | `abs(ym)` | `interval` | `ym > INTERVAL '-178956970-8' YEAR TO MONTH` | interval arithmetic is exact in every mode: the one count whose negation overflows declines | vector |
 | `ym - ymm` | `interval` | `CAST(ym AS BIGINT) - CAST(ymm AS BIGINT) BETWEEN -2147483648 AND 2147483647` | exact in every mode: a difference outside the month count's int declines | vector |
+| `abs(ym - ymm)` | `interval` | `CAST(ym AS BIGINT) - CAST(ymm AS BIGINT) BETWEEN -2147483647 AND 2147483647` | the difference's check is taken by `abs`'s choice, so a row an enclosing CASE skips declines nothing | vector |
 | `ym + ym` | `interval` | `CAST(ym AS BIGINT) + CAST(ym AS BIGINT) BETWEEN -2147483648 AND 2147483647` | the sum, exact in every mode as the difference is | vector |
 | `try_add(ym, ym)` | `interval` |  | NULL where the sum leaves the month count's int, where `ym + ym` declines the batch | vector |
 | `try_subtract(ym, ymm)` | `interval` |  | NULL where the difference leaves the month count's int | vector |
@@ -2101,7 +2102,7 @@ operands (a row counts once for each type it reads):
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
-| `ym` | 58 | 7 | 0 | 2 | 0 | 2 | 47 |
+| `ym` | 59 | 7 | 0 | 2 | 0 | 2 | 48 |
 
 <!-- END generated verification counts -->
 

@@ -236,6 +236,10 @@ public final class VarkaRangeAnalysis {
    */
   static final Shift TRUNC_SHIFT = new Shift(-365, 0);
 
+  /** A local time is its instant moved by an offset, at most 18 hours either way. */
+  static final Shift ZONE_SHIFT =
+      new Shift(-VarkaBatchArgs.MAX_OFFSET_MICROS, VarkaBatchArgs.MAX_OFFSET_MICROS);
+
   /**
    * The least day an NTZ value's date is held to under a calendar node: {@link
    * VarkaChrono#NARROW_MIN_DAYS} moved up by the widest downward shift a calendar node makes
@@ -288,9 +292,7 @@ public final class VarkaRangeAnalysis {
     // narrow types (32768^2 < 2^31). Only the column: narrow arithmetic is not ranged here, which
     // is what keeps a checked narrow operation's check ({@code VarkaNodeCompiler.arithOver}).
     if (node instanceof ColumnRef c && kind == Kind.INT && c.lane().isNarrow()) {
-      return c.lane() == VarkaVectorIR.LaneType.BYTE
-          ? VarkaValueRange.of(Byte.MIN_VALUE, Byte.MAX_VALUE)
-          : VarkaValueRange.of(Short.MIN_VALUE, Short.MAX_VALUE);
+      return VarkaValueRange.of(c.lane().minValue(), c.lane().maxValue());
     }
     // Another lane has neither of the two things this analysis reads: the epoch-day contract is
     // an int32 statement, and its values have no table here. Answering UNKNOWN is the safe
@@ -345,6 +347,8 @@ public final class VarkaRangeAnalysis {
           : TRUNC_SHIFT.over(range(n.days(), Kind.DAY, GuardPolicy.ARMED, literals, columns));
       case TruncDateDynamic n -> kind != Kind.DAY ? VarkaValueRange.UNKNOWN
           : TRUNC_SHIFT.over(range(n.days(), Kind.DAY, GuardPolicy.ARMED, literals, columns));
+      case VarkaZoneNodes.ToLocal n -> kind != Kind.INT ? VarkaValueRange.UNKNOWN
+          : ZONE_SHIFT.over(range(n.instant(), Kind.INT, policy, literals, columns));
       // make_date publishes only whole years of the narrow range; a year outside declines the
       // batch before any consumer sees it, so its operands are not asked.
       case MakeDate n -> kind != Kind.DAY ? VarkaValueRange.UNKNOWN : MAKE_DATE;

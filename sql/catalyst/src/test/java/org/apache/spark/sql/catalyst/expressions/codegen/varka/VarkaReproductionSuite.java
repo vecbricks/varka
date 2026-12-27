@@ -242,6 +242,8 @@ public final class VarkaReproductionSuite {
         new VarkaHashNodes.HashStep(VarkaVectorIR.HashMix.XXH64_LONG,
             new LiteralSlot(0, LaneType.LONG), new VarkaHashNodes.CanonicalBits(
                 VarkaRoundingNodes.CanonicalFloat.of(new ColumnRef(0, LaneType.DOUBLE)))),
+        // An instant in the kernel's second zone.
+        new VarkaZoneNodes.ToLocal(x, 1),
         // A double comparison crossed to the long lane of the choice's values (VARKA-343).
         new IfElse(new CrossLane(new Compare(CompareOp.GT, new ColumnRef(2, LaneType.DOUBLE),
             new LiteralSlot(1, LaneType.DOUBLE)), LaneType.LONG), x,
