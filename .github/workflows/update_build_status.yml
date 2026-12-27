@@ -580,6 +580,9 @@ jobs:
             // requests, so a copy of this workflow elsewhere leaves it out.
             const judges = context.repo.owner + '/' + context.repo.repo == 'vecbricks/varka'
             const verdictPauseMs = 480 * 1000
+            const lastWaitMs = 350 * 60 * 1000  // the job's own limit is 355 minutes
+            let verdictChild = null
+            let killed = false
             let verdictRunning = null  // the promise of a running child
             let verdictExit = 0
             let verdictEnded = -Infinity
@@ -589,13 +592,16 @@ jobs:
               judgedHeads = new Set(heads)
               verdictRunning = new Promise(resolve => {
                 const end = code => {
+                  if (killed) {
+                    return
+                  }
                   verdictExit = code
                   verdictEnded = Date.now()
                   verdictRunning = null
                   console.log('The verdicts ended with ' + code)
                   resolve()
                 }
-                const child = spawn('python3',
+                const child = verdictChild = spawn('python3',
                   ['dev/varka_merge_check.py', '--post', '--watch', String(minutes)],
                   {stdio: 'inherit'})
                 child.on('error', error => { console.error(error); end(2) })
@@ -629,8 +635,22 @@ jobs:
               }
               await new Promise(resolve => setTimeout(resolve, pollMs))
             }
-            // A child still in its last pass at the cap is waited for, not cut off.
-            await verdictRunning
+            // A child still in its last pass at the cap is waited for, but not past the job's time
+            // limit, which would lose the dispatch below: it is stopped and counted as waiting.
+            if (verdictRunning) {
+              let timer
+              const late = new Promise(resolve => {
+                timer = setTimeout(() => resolve(true),
+                  Math.max(0, started + lastWaitMs - Date.now()))
+              })
+              if (await Promise.race([verdictRunning, late])) {
+                console.log('The verdicts are still running; stopping them')
+                killed = true
+                verdictExit = 3
+                verdictChild.kill()
+              }
+              clearTimeout(timer)
+            }
             const syncWaits = inFlight > 0
             const verdictWaits = verdictExit == 3
             if (syncWaits || verdictWaits) {
