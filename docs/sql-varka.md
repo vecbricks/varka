@@ -313,12 +313,12 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `FloatType` (`float`) | FLOAT | 66 | 49 | 3 | plumbing 1, semantics 13 | 0 | 80 |
 | `DoubleType` (`double`) | DOUBLE | 102 | 85 | 3 | semantics 14 | 0 | 134 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 29 | 18 | plumbing 1, semantics 24 | 3 | 220: 106 to precision 18, 114 at precision 19 to 38 |
-| `DateType` (`date`) | INT | 67 | 51 | 2 | semantics 14 | 0 | 112 |
+| `DateType` (`date`) | INT | 67 | 51 | 2 | semantics 14 | 0 | 113 |
 | `TimestampNTZType` (`ntz`) | LONG | 64 | 47 | 5 | plumbing 3, semantics 9 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 53 | 38 | 3 | semantics 12 | 0 | 49 |
-| `YearMonthIntervalType` (`ym`) | INT | 54 | 47 | 2 | semantics 5 | 1 | 55 |
+| `YearMonthIntervalType` (`ym`) | INT | 54 | 47 | 2 | semantics 5 | 1 | 56 |
 | `DayTimeIntervalType` (`dt`) | LONG | 57 | 51 | 2 | semantics 4 | 0 | 55 |
-| `TimestampType` (`ltz`) | LONG | 76 | 23 | 0 | plumbing 4, semantics 49 | 0 | 23 |
+| `TimestampType` (`ltz`) | LONG | 76 | 27 | 2 | plumbing 4, semantics 43 | 0 | 29 |
 
 #### By family
 
@@ -330,9 +330,9 @@ One row per section of Spark's function registry, and per family of the operator
 | predicate | 16 | 15 | 16 | 1 | bool, dec | 329, 341, 348, 359, 497, 656 |
 | math | 62 | 44 | 54 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 361, 362, 363, 577, 656 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
-| datetime | 56 | 11 | 38 | 3 | byte, short, int, bigint, float, double, dec, date, ntz, time, ltz | 103, 329, 339, 340, 343, 351, 657, 667, 668, 670, 672 |
+| datetime | 56 | 14 | 38 | 3 | byte, short, int, bigint, float, double, dec, date, ntz, time, ltz | 103, 329, 339, 340, 343, 351, 667, 668, 670, 672 |
 | hash | 2 | 0 | 2 | 2 | dec, ltz | 337, 359, 368, 667 |
-| conversion | 12 | 0 | 11 | 10 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz | 28, 332, 338, 340, 343, 350, 364, 365, 366, 368, 669 |
+| conversion | 12 | 1 | 11 | 10 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz | 28, 332, 338, 340, 343, 350, 364, 365, 366, 368, 669 |
 | misc | 2 | 2 | 2 | 0 |  |  |
 | conversion, no registry entry | 1 | 0 | 0 | 1 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz | 332, 343, 350, 364, 365, 366, 368, 669 |
 | predicate, no registry entry | 1 | 0 | 1 | 0 | bool, dec | 329, 341, 348, 359, 497, 656, 667 |
@@ -369,7 +369,7 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  | declined |
 | `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |  |
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |
-| `ltz` | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined |  |  | = |
+| `ltz` | declined | declined | declined | declined | declined | declined | declined | declined | fused | declined | declined |  |  | = |
 
 
 * `bool` to `dec` (select), 2 of 5 forms; declined: BOOLEAN to DECIMAL precision 19 to 38
@@ -408,7 +408,7 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  | declined |
 | `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |  |
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |
-| `ltz` |  | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined |  |  | = |
+| `ltz` |  | declined | declined | declined | declined | declined | declined | declined | fused | declined | declined |  |  | = |
 
 
 * `bool` to `dec` (select), 2 of 5 forms; declined: BOOLEAN to DECIMAL precision 19 to 38
@@ -447,7 +447,7 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  | declined |
 | `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |  |
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |
-| `ltz` |  | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined |  |  | = |
+| `ltz` |  | declined | declined | declined | declined | declined | declined | declined | fused | declined | declined |  |  | = |
 
 
 * `bool` to `dec` (select), 2 of 5 forms; declined: BOOLEAN to DECIMAL precision 19 to 38
@@ -619,6 +619,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `try_negative(ym)` | `interval` |  | NULL on the least count in every mode | vector |
 | `abs(ym)` | `interval` | `ym > INTERVAL '-178956970-8' YEAR TO MONTH` | interval arithmetic is exact in every mode: the one count whose negation overflows declines | vector |
 | `ym - ymm` | `interval` | `CAST(ym AS BIGINT) - CAST(ymm AS BIGINT) BETWEEN -2147483648 AND 2147483647` | exact in every mode: a difference outside the month count's int declines | vector |
+| `abs(ym - ymm)` | `interval` | `CAST(ym AS BIGINT) - CAST(ymm AS BIGINT) BETWEEN -2147483647 AND 2147483647` | the difference's check is taken by `abs`'s choice, so a row an enclosing CASE skips declines nothing | vector |
 | `ym + ym` | `interval` | `CAST(ym AS BIGINT) + CAST(ym AS BIGINT) BETWEEN -2147483648 AND 2147483647` | the sum, exact in every mode as the difference is | vector |
 | `try_add(ym, ym)` | `interval` |  | NULL where the sum leaves the month count's int, where `ym + ym` declines the batch | vector |
 | `try_subtract(ym, ymm)` | `interval` |  | NULL where the difference leaves the month count's int | vector |
@@ -1257,6 +1258,22 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `make_timestamp_ntz(d, t)` | `time` | `unix_date(d) BETWEEN -106751991 AND 106751991 AND if(d IS NULL OR t IS NULL, NULL, try_make_timestamp_ntz(d, t) IS NOT NULL)` | the date guarded to the days whose midnight is a long, as the cast of a date is | not emitted: make_timestamp_ntz over a date that is not a literal, on an x86 host whose 64-bit species have two lanes or fewer: the fused form guards the date's range on the long lane, and that form ran slower than the row path there (VARKA-710) |
 | `make_timestamp_ntz(DATE'2021-06-01', t)` | `time` | `if(t IS NULL, NULL, try_make_timestamp_ntz(DATE'2021-06-01', t) IS NOT NULL)` | a literal date is checked when the kernel is compiled and takes a slot, so every date shares one kernel | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(t AS TIMESTAMP_NTZ)` | `time` | `if(t IS NULL, NULL, try_make_timestamp_ntz(current_date(), t) IS NOT NULL)` | the query's current date at the time of day: the optimizer rewrites the cast to make_timestamp_ntz of the date literal | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+
+#### TIMESTAMP in the session time zone
+
+| Expression | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `hour(ltzy)` | `zone` |  | the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, one sum under a fixed offset, and up to two steps a batch in a zone whose offset changes; a batch that spans more goes to the row engine | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `minute(ltzy)` | `zone` |  | as hour(ltzy) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `second(ltzy)` | `zone` |  | as hour(ltzy) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(ltzy AS DATE)` | `zone` |  | the local date: the instant plus the zone's offset, floor-divided by a day; it cannot fail in any mode | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+
+#### TIMESTAMP in the session time zone, in a condition
+
+| Predicate | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `hour(ltzy) > 12` | `predicate`, `zone` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `CAST(ltzy AS DATE) = d` | `predicate`, `zone` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 
 #### TIMESTAMP_NTZ fields in a condition
 
@@ -2129,17 +2146,17 @@ operands (a row counts once for each type it reads):
 | `bigint` | 139 | 0 | 0 | 11 | 0 | 2 | 126 |
 | `bool` | 44 | 0 | 0 | 1 | 14 | 0 | 29 |
 | `byte` | 69 | 0 | 0 | 1 | 0 | 10 | 58 |
-| `date` | 133 | 17 | 0 | 0 | 1 | 0 | 115 |
+| `date` | 134 | 17 | 0 | 0 | 1 | 0 | 116 |
 | `dec` | 231 | 1 | 52 | 76 | 1 | 0 | 101 |
 | `double` | 150 | 0 | 0 | 1 | 12 | 0 | 137 |
 | `dt` | 62 | 2 | 0 | 11 | 0 | 0 | 49 |
 | `float` | 81 | 0 | 0 | 0 | 0 | 0 | 81 |
-| `int` | 229 | 14 | 0 | 8 | 6 | 1 | 200 |
-| `ltz` | 23 | 0 | 0 | 0 | 0 | 0 | 23 |
+| `int` | 230 | 14 | 0 | 8 | 6 | 1 | 201 |
+| `ltz` | 29 | 0 | 0 | 0 | 0 | 0 | 29 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
-| `ym` | 58 | 7 | 0 | 2 | 0 | 2 | 47 |
+| `ym` | 59 | 7 | 0 | 2 | 0 | 2 | 48 |
 
 <!-- END generated verification counts -->
 
@@ -3042,6 +3059,7 @@ coverage table, and regenerated by the same command:
 | `spark.sql.codegen.varka.family.decimalCast.enabled` | `true` | The decimal cast family: the casts of a decimal of precision 18 or less to tinyint, smallint, int, bigint, boolean, double (to precision 15, or at scale 0) and float (to precision 7, or at scale 0), and into such a decimal from another, from an integral type and from boolean, rounding half up where the scale drops (checked under ANSI, null on overflow under LEGACY and TRY); the widening rescale between two decimals that type coercion puts under a comparison is not the family's, its cast of an integral operand into a decimal is. |
 | `spark.sql.codegen.varka.family.rounding.enabled` | `true` | The rounding family: rint over a double; floor, ceil and ceiling over double, bigint and int operands; factorial over an int; and round, bround and truncate over tinyint, smallint and int at a constant scale, and over bigint at every constant scale. |
 | `spark.sql.codegen.varka.family.math.enabled` | `true` | The math family: the math functions over double operands (sin, cos, tan, asin, acos, atan, atan2, sec, csc, cot, sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, ln, log, log10, log1p, log2, pow, hypot and cbrt), each bit for bit Spark's unless spark.sql.codegen.varka.math.ulpContract.enabled is true; hypot fuses only as its fdlibm port, behind its emit flag, on by default, and otherwise declines naming why. |
+| `spark.sql.codegen.varka.family.zone.enabled` | `true` | The zone family: hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to DATE, each read in the session time zone, under every zone. |
 | `spark.sql.codegen.varka.family.hash.enabled` | `true` | The hash family: hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float, double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or less, Spark's seed folded through the children and a null child skipped; a float or double child is canonicalised by the floating arithmetic family and a boolean child cast to int by the integral cast family, whose switches it asks too. |
 
 <!-- END generated family switches -->

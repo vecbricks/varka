@@ -124,7 +124,7 @@ ltz	bigint	yes	yes	yes	floor division	floorDiv of the microseconds by a million,
 ltz	float	yes	yes	yes	rounding	the microseconds divided by a million in double; FLOAT narrows that quotient	sampled regions and the fuzzer		669	
 ltz	double	yes	yes	yes	rounding	the microseconds divided by a million in double; FLOAT narrows that quotient	sampled regions and the fuzzer		669	
 ltz	dec	yes	yes	yes	rescale	the microseconds as DECIMAL(19, 6), HALF_UP to the target scale; overflow: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		669	
-ltz	date	yes	yes	yes	instant to local	the local date in the session zone: the instant plus the zone's offset, floor-divided by a day (microsToDays)	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer		657,669	
+ltz	date	yes	yes	yes	instant to local	the local date in the session zone: the instant plus the zone's offset, floor-divided by a day (microsToDays)	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer	LEGACY,ANSI,TRY	657,669	all
 ltz	ntz	yes	yes	yes	instant to local	the instant plus the session zone's offset (convertTz)	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer		669	
 ltz	time	yes	yes	yes	instant to local	the local time of day in the session zone, truncated to the precision	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer		669	
 ltz	ltz	yes	yes	yes	identity		SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		669	

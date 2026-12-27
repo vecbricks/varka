@@ -543,7 +543,7 @@ ltz	dec	TIMESTAMP	DECIMAL(30,4)	declined	declined	declined
 ltz	dec	TIMESTAMP	DECIMAL(20,0)	declined	declined	declined
 ltz	dec	TIMESTAMP	DECIMAL(20,5)	declined	declined	declined
 ltz	dec	TIMESTAMP	DECIMAL(7,4)	declined	declined	declined
-ltz	date	TIMESTAMP	DATE	declined	declined	declined
+ltz	date	TIMESTAMP	DATE	fused	fused	fused
 ltz	ntz	TIMESTAMP	TIMESTAMP_NTZ	declined	declined	declined
 ltz	time	TIMESTAMP	TIME(0)	declined	declined	declined
 ltz	time	TIMESTAMP	TIME(3)	declined	declined	declined
