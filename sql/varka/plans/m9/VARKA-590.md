@@ -280,6 +280,10 @@ master gains a later fix.
 | `update_build_status`, `varka-pr-update`, `dev/varka_merge_check.py` | the run's `head_sha`, the pushed commit |
 | `report-scheduled-failure`, the benchmark, mutation, tier-split, demo and surface workflows | their own checkouts, not this Build's |
 
+One gap is left. `dev/varka_new_tests.py` lists the new tests from the head and runs them on the
+merged build, so a test added to a suite that master renamed or moved since the fork is left out of
+the five-times rerun. The Build's own suite jobs still run it once.
+
 **What each run does.** A push of a branch, on the fork or on `vecbricks/varka`, and a dispatch of
 a branch merge `vecbricks/varka`'s master. A push to `master`, a scheduled run of `master`, the
 fork's `varka-master.yml` and a dispatch of `master` merge nothing and pin nothing; their mark

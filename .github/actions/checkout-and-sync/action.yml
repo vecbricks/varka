@@ -22,8 +22,9 @@ description: >-
   Check out the code to build. In apache/spark this is apache/spark at a pinned
   ref. Elsewhere (Varka's fork and vecbricks/varka) it is the triggering commit
   of this repository itself, with its whole history, merged with Varka's master
-  when the caller asks (VARKA-590) and never with apache/spark. Callers must add a bare 'actions/checkout' step before invoking
-  this action so that the latest action definition is present in the workspace.
+  when the caller asks (VARKA-590) and never with apache/spark. Callers must add
+  a bare 'actions/checkout' step before invoking this action so that the latest
+  action definition is present in the workspace.
 inputs:
   ref:
     description: >-
@@ -162,7 +163,7 @@ runs:
           echo "VARKA_DIFF_BASE=$base" >> "$GITHUB_ENV"
           echo "VARKA_DIFF_HEAD=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "VARKA_DIFF_STATUS=merge-base" >> "$GITHUB_ENV"
-          echo "change detection base: $base (merge base with $varka_upstream master)"
+          echo "change detection base: $base (merge base with $varka_upstream ${pin:-master})"
         elif [ "$fetched" = false ]; then
           echo "::error::could not fetch ${pin:-master} from $varka_upstream after a retry:"
           printf '%s\n' "$fetch_error" | sed 's/^/    /'
@@ -170,7 +171,7 @@ runs:
           echo "VARKA_DIFF_STATUS=fetch-failed" >> "$GITHUB_ENV"
           exit 1
         elif [ "$merge_status" != 1 ]; then
-          echo "::error::git merge-base with $varka_upstream master failed (exit $merge_status)"
+          echo "::error::git merge-base with $varka_upstream ${pin:-master} failed ($merge_status)"
           echo "VARKA_DIFF_STATUS=merge-base-failed" >> "$GITHUB_ENV"
           exit 1
         else

@@ -170,21 +170,13 @@ def run_case(
     case = work.parent / f"case{index}"
     git("clone", "-q", "-b", "pr", str(work), str(case))
     env_file = case / "github-env"
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_CONFIG_")}
-    for key in (
-        "VARKA_UPSTREAM_URL",
-        "VARKA_DIFF_BASE",
-        "VARKA_DIFF_HEAD",
-        "VARKA_DIFF_STATUS",
-        "APACHE_SPARK_REF",
-        "VARKA_TREE_BASE",
-        "MASTER_INPUT",
-        "PINNED",
-        "TREE",
-        "GITHUB_ENV",
-        "GITHUB_OUTPUT",
-    ):
-        env.pop(key, None)
+    # A CI job's own variables (GITHUB_REF_NAME is master on a run of master) reach no case.
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("GIT_CONFIG_", "GITHUB_", "VARKA_"))
+        and k not in ("APACHE_SPARK_REF", "MASTER_INPUT", "PINNED", "TREE")
+    }
     if path_prefix is not None:
         env["PATH"] = str(path_prefix) + os.pathsep + env["PATH"]
     env.update(
