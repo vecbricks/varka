@@ -421,7 +421,7 @@ public final class VarkaLoopEmitter {
     }
     // The batch arguments are laid out over the outputs the caller passed, since it lays them out
     // the same way to fill them, and the rewrites below may change the order a walk meets nodes.
-    List<VarkaBatchArgs.Program> batchArgs = VarkaBatchArgs.layout(outputs, numLiterals);
+    List<VarkaBatchArgs.Program> batchArgs = VarkaBatchArgs.layout(outputs, numLiterals, options);
     // The composites become the primitive nodes they are emitted as, before any pass plans the
     // kernel, so the analysis, the grouping and the walk read one graph (VarkaDecimalLowering).
     // After the options check, since a lowering may read them.

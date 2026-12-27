@@ -17,11 +17,14 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDescriptors.*;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorWalk.*;
 
 import java.lang.classfile.CodeBuilder;
 import java.util.Set;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
@@ -35,8 +38,11 @@ final class VarkaZoneLowering {
   }
 
   /**
-   * {@code ToLocal}: the instant plus the batch's offset. The add cannot wrap on a live row, as
-   * the caller declines a batch within an offset of either end of a long.
+   * {@code ToLocal}: the instant plus the offset that holds at it, which is the batch's first
+   * offset changed by each step whose instant the lane has reached. The steps compare the
+   * instant, never the local time. No add wraps on a live row, as the caller declines a batch
+   * within an offset of either end of a long, so no live row reaches a step to spare either
+   * ({@link VarkaBatchArgs#NEVER}).
    */
   static void emitToLocal(CodeBuilder cb, ToLocal n, boolean dense, Analysis analysis, Slots s,
       Set<VarkaVectorIR> computed) {
@@ -47,12 +53,77 @@ final class VarkaZoneLowering {
     emitValue(cb, n.instant(), dense, analysis, s, computed);
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
-    cb.lload(args[0]);
-    cb.invokevirtual(lane.vector, "add", lane.lanewiseVI);
+    if (analysis.options.zoneForm().steps() == 0) {
+      cb.lload(args[0]);
+      cb.invokevirtual(lane.vector, "add", lane.lanewiseVI);
+      return;
+    }
+    int[] tmp = s.zoneTmp.get(n);
+    if (tmp == null) {
+      throw VarkaErrors.illegalState("a zone node with steps and no vector local planned: " + n);
+    }
+    switch (analysis.options.zoneStep()) {
+      case BLEND -> {
+        cb.astore(tmp[0]);
+        cb.aload(s.species(lane));
+        cb.lload(args[0]);
+        cb.invokestatic(lane.vector, "broadcast", lane.broadcast);       // [offset]
+        for (int at = 1; at < args.length; at += 2) {
+          cb.lload(args[at + 1]);
+          emitReached(cb, lane, tmp[0], args[at]);                       // [offset, after, mask]
+          cb.invokevirtual(lane.vector, "blend", lane.lanewiseVIMasked);
+        }
+        cb.aload(tmp[0]);
+        cb.invokevirtual(lane.vector, "add", lane.lanewiseVV);
+      }
+      case MASKED_ADD -> {
+        cb.dup();
+        cb.astore(tmp[0]);
+        cb.lload(args[0]);
+        cb.invokevirtual(lane.vector, "add", lane.lanewiseVI);           // [local]
+        for (int at = 1; at < args.length; at += 2) {
+          cb.lload(args[at + 1]);
+          emitReached(cb, lane, tmp[0], args[at]);                       // [local, delta, mask]
+          cb.invokevirtual(lane.vector, "add", lane.lanewiseVIMasked);
+        }
+      }
+    }
   }
 
-  /** The vector operations of one {@link ToLocal}, its operand's not counted. */
-  static int laneCalls() {
-    return 1;
+  /** Pushes the mask of the lanes whose instant, in local {@code x}, has reached {@code at}. */
+  private static void emitReached(CodeBuilder cb, Lane lane, int x, int at) {
+    cb.aload(x);
+    cb.getstatic(VECTOR_OPERATORS, "GE", VO_COMPARISON);
+    cb.lload(at);
+    cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+  }
+
+  /**
+   * Turns argument {@code k} of {@code node}'s program, on the stack, into what the lowering
+   * reads from {@code locals[k]}, the arguments before it being in their locals already. A blend
+   * needs the offset after a change, and the program holds the difference the change makes, so a
+   * running sum is taken here, once a call of the body. Everything else is read as it is.
+   */
+  static void emitPrepared(CodeBuilder cb, Zoned node, int k, int[] locals,
+      VarkaEmitOptions options) {
+    switch (node) {
+      case ToLocal _ -> {
+        boolean difference = k > 0 && k % 2 == 0;
+        if (difference && options.zoneStep() == ZoneStep.BLEND) {
+          cb.lload(locals[k - 2]);
+          cb.ladd();
+        }
+      }
+    }
+  }
+
+  /**
+   * The vector operations of one {@link ToLocal} under {@code options}, its operand's not
+   * counted: an add, two a step, and the broadcast of the first offset where the steps blend.
+   */
+  static int laneCalls(VarkaEmitOptions options) {
+    int steps = options.zoneForm().steps();
+    boolean broadcast = steps > 0 && options.zoneStep() == ZoneStep.BLEND;
+    return 1 + 2 * steps + (broadcast ? 1 : 0);
   }
 }

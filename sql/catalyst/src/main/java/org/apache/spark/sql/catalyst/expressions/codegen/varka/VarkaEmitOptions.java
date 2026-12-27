@@ -766,6 +766,16 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        it the call wins), so any other host or shape keeps the call under the default too.
  * @param mathPortCos the same for {@code cos} from {@code s_cos.S}; {@code sec} and {@code csc}
  *        ride the two ports as {@code 1 / cos} and {@code 1 / sin}.
+ * @param zoneForm how many changes of a zone's offset inside one batch the kernel's zone nodes
+ *        follow ({@link ZoneForm}), and so how many batch arguments each reads
+ *        ({@link VarkaBatchArgs}). {@link ZoneForm#STEPS_2}, the default, serves a batch of up
+ *        to two changes; more steps serve a longer range of instants and cost every row more. A
+ *        batch with more changes than the form has steps is the caller's to decline. No other
+ *        node reads it.
+ * @param zoneStep how a step of {@link #zoneForm} is written ({@link ZoneStep}). The two forms
+ *        give the same local time for the same batch arguments. {@link ZoneStep#BLEND}, the
+ *        default, is the form {@code vechrono} takes; which is faster in a kernel is
+ *        {@code VarkaZoneStepBenchmark}'s to say. {@link ZoneForm#ONE} has no step to write.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -853,7 +863,9 @@ public record VarkaEmitOptions(
     boolean stripCalls,
     TableLookupForm tableLookup,
     boolean mathPortSin,
-    boolean mathPortCos) {
+    boolean mathPortCos,
+    ZoneForm zoneForm,
+    ZoneStep zoneStep) {
 
   /**
    * The three mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
@@ -954,6 +966,36 @@ public record VarkaEmitOptions(
    * under each.
    */
   public enum TableLookupForm { AUTO, GATHER, LANES }
+
+  /**
+   * How many changes of a zone's offset a kernel's zone nodes follow inside one batch
+   * ({@link VarkaEmitOptions#zoneForm}): {@link #ONE} adds one offset to every row, and
+   * {@link #STEPS_2} and {@link #STEPS_8} have a step for each of up to two or eight changes. A
+   * step that stands for no change does nothing ({@link VarkaBatchArgs#NEVER}).
+   */
+  public enum ZoneForm {
+    ONE(0), STEPS_2(2), STEPS_8(8);
+
+    private final int steps;
+
+    ZoneForm(int steps) {
+      this.steps = steps;
+    }
+
+    /** The most changes a batch may span. */
+    public int steps() {
+      return steps;
+    }
+  }
+
+  /**
+   * How a zone node takes a step ({@link VarkaEmitOptions#zoneStep}). {@link #BLEND} follows the
+   * offset alone: each step puts the offset after its change into the lanes that have reached
+   * it, and one add at the end gives the local time. {@link #MASKED_ADD} follows the local time:
+   * each step adds the difference its change makes to the lanes that have reached it. The two
+   * agree because a program's changes rise.
+   */
+  public enum ZoneStep { BLEND, MASKED_ADD }
 
   /**
    * The AVX2 forms of {@code L2D} ({@code VarkaConversionLowering}). {@link #XOR_SPLIT}
@@ -1247,6 +1289,8 @@ public record VarkaEmitOptions(
       .tableLookup(TableLookupForm.AUTO)
       .mathPortSin(true)
       .mathPortCos(true)
+      .zoneForm(ZoneForm.STEPS_2)
+      .zoneStep(ZoneStep.BLEND)
       .build();
 
   public VarkaEmitOptions {
@@ -1304,6 +1348,12 @@ public record VarkaEmitOptions(
     }
     if (tableLookup == null) {
       throw VarkaErrors.illegalArgument("tableLookup must not be null");
+    }
+    if (zoneForm == null) {
+      throw VarkaErrors.illegalArgument("zoneForm must not be null");
+    }
+    if (zoneStep == null) {
+      throw VarkaErrors.illegalArgument("zoneStep must not be null");
     }
     if (floatingFault == null) {
       throw VarkaErrors.illegalArgument("floatingFault must not be null");
@@ -1425,6 +1475,8 @@ public record VarkaEmitOptions(
       b.tableLookup = tableLookup;
       b.mathPortSin = mathPortSin;
       b.mathPortCos = mathPortCos;
+      b.zoneForm = zoneForm;
+      b.zoneStep = zoneStep;
     return b;
   }
 
@@ -1516,6 +1568,8 @@ public record VarkaEmitOptions(
     private TableLookupForm tableLookup;
     private boolean mathPortSin;
     private boolean mathPortCos;
+    private ZoneForm zoneForm;
+    private ZoneStep zoneStep;
 
     private Builder() {
     }
@@ -1950,6 +2004,16 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder zoneForm(ZoneForm form) {
+      this.zoneForm = form;
+      return this;
+    }
+
+    public Builder zoneStep(ZoneStep step) {
+      this.zoneStep = step;
+      return this;
+    }
+
     public VarkaEmitOptions build() {
       return new VarkaEmitOptions(
           groupBudget,
@@ -2037,7 +2101,9 @@ public record VarkaEmitOptions(
           stripCalls,
           tableLookup,
           mathPortSin,
-          mathPortCos);
+          mathPortCos,
+          zoneForm,
+          zoneStep);
     }
   }
 
@@ -2413,6 +2479,16 @@ public record VarkaEmitOptions(
   /** Whether the compiler builds {@code cos} as its port ({@link #mathPortCos}). */
   public VarkaEmitOptions withMathPortCos(boolean port) {
     return toBuilder().mathPortCos(port).build();
+  }
+
+  /** How many changes of offset a batch's zone nodes follow ({@link #zoneForm}). */
+  public VarkaEmitOptions withZoneForm(ZoneForm form) {
+    return toBuilder().zoneForm(form).build();
+  }
+
+  /** How every step of a zone node is written ({@link #zoneStep}). */
+  public VarkaEmitOptions withZoneStep(ZoneStep step) {
+    return toBuilder().zoneStep(step).build();
   }
 
   public boolean isDefault() {
