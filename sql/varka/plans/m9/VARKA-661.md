@@ -3308,3 +3308,15 @@ differed from this plan:
 - `sql/varka/types.tsv`, `sql/varka/fuzz/types.tsv`, the 102 lines of `casts_fused.tsv` and the
   renamed lines of `casts_suites.tsv` were written by a script that mirrors their suites'
   writers. `dev/varka_regen_generated.sh --all` is owed to show that the suites print the same.
+- The branch is `varka-661a-types`, not `varka-661a-nanos-types`, and the title is shorter than
+  section 5's. The row's state is in `rows/661.md`, not in `PLAN.md`.
+- The review found that the two new cast tests threw in the `DATE`, `TIMESTAMP_NTZ` and `TIME`
+  conformance suites: `castTo` evaluated Spark's cast for its in-range values before the register
+  said the pair was owed, and `VarkaSparkOracle` reads no nanosecond timestamp. `castTo` now asks
+  the oracle only where the register does not owe the form. Prediction 3 stays to be scored by
+  the suites' run.
+
+Where row 656's part B meets this row, as `varka-656b-lane` stood: the last arm of the four
+switches over `VarkaTypeId`; the list of types in `README.md` and the count in
+`docs/sql-varka.md`; `declineNamesTheType` in `VarkaTypesSuite`; the lines of
+`census_curated.txt`, the five cast entries among them; and every generated file.
