@@ -1723,7 +1723,7 @@ class VarkaCoverageCompositionFuzzSuite
       "TINYINT or SMALLINT" -> typed(ts =>
         ts.exists(t => t == ByteType || t == ShortType) && !ts.exists(isDecimal)),
       "DECIMAL" -> typed(_.exists(isDecimal)),
-      "a TIMESTAMP in the session time zone" -> 
+      "a TIMESTAMP in the session time zone" ->
         (_.exists(c => c.name == "ltzy" || c.name == "ntzy")))
     assert(filters.map(_.name).toSet == types.keySet)
     var untyped = 0
