@@ -45,10 +45,10 @@ The one page with shares is the 2014 Taxicab Fact Book of New York's Taxi and Li
   cents.
 - **year: found, flat.** The book's page 3 draws the trips a day from December 2008 to November
   2013. They swing by season and show no trend over the years.
-- **`passenger_count`: not found, so the owner is asked.** The ClickHouse page of the queries, its
-  tutorial, Todd Schneider's study of the data and the book give no share a count.
-- **`cab_type`: not found, so the owner is asked.** The same pages give no share of yellow and green
-  cabs.
+- **`passenger_count`: not found, so it is read from a trip file (below).** The ClickHouse page of
+  the queries, its tutorial, Todd Schneider's study of the data and the book give no share a count.
+- **`cab_type`: not found, so it is read from the trip files too.** The same pages give no share of
+  yellow and green cabs.
 
 The histogram prints no numbers on its bars. The shares in 3.3 were read from the drawing itself:
 the file holds each bar as a rectangle, and the bars' heights were measured in it. Their sum, on the
@@ -57,10 +57,12 @@ nearly them: 20% of trips under one mile (the bars, 21%), 99% under 12 miles (99
 of 2.6 miles (2.7, taking the middle of each bin). So the shares are the published ones up to the
 reading of a chart, and are for yellow cabs alone.
 
-**The rule for a column with no published share** (the row's own): the owner is asked whether its
-shares may be read once from a published monthly trip file and written into this plan as a table.
-Section 8 gives what the builder does for each answer. No share of these two columns can change
-which code runs: they set how many rows fall in each of a handful of groups.
+**The two columns with no published share.** The lead's default, set after advice on 27 December
+2026 and not the owner's own words: the shares are read once from one published month of 2013, and
+the files and the method are recorded. 3.3 has the steps. The same default lets the bars of the
+book's chart stand as the distance shares, noted everywhere as "read from a chart". No share of
+these two columns can change which code runs: they set how many rows fall in each of a handful of
+groups.
 
 **What still needs a run**, and is part A's first step: that both tables fit whole in the memory of
 a runner. By type the seven columns of `lineitem` take about 80 bytes a row (four decimals of 16
@@ -132,9 +134,29 @@ of a table of shares, each table a Java `int[]` that must sum to 10,000 (the cla
   published average fare.
 - `pickup_datetime TIMESTAMP`: uniform by the second from 2009-01-01 up to 2014-01-01, New York
   time. That gives T3 five years, the whole years of the page's chart.
-- `passenger_count INT` and `cab_type STRING`: by the tables the owner's answer decides (section 8).
+- `passenger_count INT` and `cab_type STRING`: by the two tables that the next steps make.
 
-`DISTANCE_SHARES`, of 10,000, one a half mile from 0:
+**`PASSENGER_SHARES` and `CAB_SHARES`: read once, before the trips are generated.**
+
+1. The source is the Commission's trip record page,
+   `https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page`, October 2013: the yellow file and
+   the green file of that one month. A file holds one kind of cab, so `cab_type` needs both. (The
+   page did not answer when this plan was written, so its links are not quoted here.)
+2. Download the two into a new folder outside the repository. Record each link, the date, the size
+   and the `sha256sum`.
+3. Count with the built tree's `bin/spark-sql`, over both files together:
+   `SELECT passenger_count, count(*) FROM .. GROUP BY 1`, and the rows of each file.
+4. `PASSENGER_SHARES`: the counts for 0 to 6 passengers, as published, 0 included. Null and any
+   other value are left out, and how many is recorded. `CAB_SHARES`: the rows of the yellow file and
+   of the green one. Each is scaled to 10,000 by largest remainder.
+5. Write the links, sizes, sums, the queries, the raw counts and the two tables into
+   `sql/varka/plans/m10/results/VARKA-813-trip-shares.txt`, and the tables into this section and
+   `VarkaTargetData`. Delete the files. No trip record is committed, and no benchmark downloads one.
+
+**If either file cannot be had, stop and ask the lead.** No share is invented in its place. The two
+tables are one month's, used for all five years, and the class's comment says so.
+
+`DISTANCE_SHARES`, of 10,000, one a half mile from 0, read from the book's chart:
 
 ```
 368, 1780, 1950, 1465, 1059, 729, 536, 384, 292, 220, 179, 139, 114, 89,
@@ -212,6 +234,7 @@ count changes, so none is registered.
 | `S/VarkaTargetDataSuite.scala`, `S/VarkaTargetQueriesSuite.scala` | new: section 5 |
 | `J/benchmark/VarkaTargetQueriesBenchmark.java` | new |
 | `sql/varka/plans/m10/results/VARKA-813-queries.txt` | new: what compiles and what fuses |
+| `sql/varka/plans/m10/results/VARKA-813-trip-shares.txt` | new: 3.3's counts and their source |
 | `sql/core/benchmarks/VarkaTargetQueriesBenchmark-jdk25-runner-*` | results |
 | `sql/varka/plans/m10/PLAN.md` | a dated note under 2.1's table, if it is wrong |
 | `sql/varka/ci/suite-times.tsv` and the lists the pre-commit names | the two suites' times |
@@ -280,21 +303,15 @@ Two pull requests and a results one, in order.
 **Title:** `[VARKA-813] Generate the data of the six target queries`
 **Branch:** `varka-813a-target-data` from `master`
 **Size:** about 650 counted lines: 220 of generators, 130 of queries, 300 of tests.
-**Waits for:** milestone 10 to open; for the trips, the owner's answer below. Without an answer,
-build `lineitem` and the trips with table (b) and say so in the pull request.
+**Waits for:** milestone 10 to open.
 
 1. Premises: `git grep -n "createSession" S/benchmark/VarkaArrowSessions.scala` finds one method;
    `ls sql/core/src/test/resources/tpch/q6.sql`. If either is gone, find what replaced it first.
-2. Write `VarkaTargetData` with 3.2 and 3.3, then its suite.
-3. Write `VarkaTargetQueries` and its suite; generate `VARKA-813-queries.txt` and compare it with
+2. The two tables of shares, by the steps of 3.3. If a file cannot be had, stop and ask the lead.
+3. Write `VarkaTargetData` with 3.2 and 3.3, then its suite.
+4. Write `VarkaTargetQueries` and its suite; generate `VARKA-813-queries.txt` and compare it with
    2.1's table line by line. Add the dated note if they differ.
-4. `build/sbt 'sql/testOnly *VarkaTargetDataSuite *VarkaTargetQueriesSuite'`.
-
-**The two tables the owner decides.** (a) Read once from one published monthly file of 2013: the
-builder counts `passenger_count` and the yellow and green files' rows, writes the shares here with
-the file's address and date, and deletes the file. (b) Our own shares, labelled "ours, no source":
-passengers 1 to 6 as 7000, 1400, 400, 200, 600, 400; yellow 9000, green 1000. The tests, the
-benchmark and the ladders are the same for both.
+5. `build/sbt 'sql/testOnly *VarkaTargetDataSuite *VarkaTargetQueriesSuite'`.
 
 ### 8.2 Part B: the benchmark
 
