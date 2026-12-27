@@ -34,6 +34,9 @@
 #     and keeps the head, naming the file;
 #   * a merged tree whose census is stale keeps the head;
 #   * a clone without master's commit fetches it;
+#   * a job given the precondition job's tree builds that commit, merged or not, and fails when
+#     it cannot: another tree, a conflict, or a head that the precondition job left unmerged
+#     while the job's own tree differs;
 #   * a clone with an uncommitted change fails, and keeps the change;
 #   * a merge --abort that fails, or that reports success and leaves the merge, fails the step;
 #   * a git config or an attributes write that fails makes the driver's installer and the step
@@ -129,11 +132,13 @@ clone() { # branch: a fresh clone at its head, detached as actions/checkout leav
   g -C "$job" checkout -q --detach "origin/$1"
   head=$(g -C "$job" rev-parse HEAD)
 }
+want=()
 run() { # [NAME=value...]; the script's output in $out, its GITHUB_OUTPUT in $job.out
   : > "$job.out"
   out=$(cd "$job" && env GITHUB_OUTPUT="$job.out" GITHUB_STEP_SUMMARY="$job.summary" "$@" \
-    dev/varka_ci_checkout.sh "$master" 2>&1)
+    dev/varka_ci_checkout.sh "$master" "${want[@]}" 2>&1)
   status=$?
+  want=()
 }
 report() { # case name, then the conditions that failed
   if [ -z "$2" ]; then
@@ -223,6 +228,40 @@ failed() { # the step ended red with this error, and wrote no tree
     printf ' no error %s;' "$1"
   [ ! -s "$job.out" ] || printf ' it wrote an output;'
 }
+
+# The precondition job's tree, as the other jobs of the run are given it.
+clone behind
+run
+merge_tree=$(result tree_sha)
+clone behind
+want=("$merge_tree")
+run
+problems=$(merged)
+[ "$(result tree_sha)" = "$merge_tree" ] || problems+=" not the precondition job's tree;"
+report "a job given the merge's tree builds it" "$problems"
+
+clone behind
+want=("$(g -C "$job" rev-parse HEAD)")
+run
+report "a job given the head's tree does not merge" "$(kept)"
+
+clone stale
+want=("$(g -C "$origin" rev-parse current)")
+run
+report "a merged tree other than the precondition job's fails the step" \
+  "$(failed "this job built $(g -C "$job" rev-parse HEAD) and the precondition job ")"
+
+clone conflict
+want=("$merge_tree")
+run
+report "a job that cannot make the precondition job's tree fails" \
+  "$(failed "this job built $head and the precondition job $merge_tree: ")"
+
+clone current
+want=("$merge_tree")
+run
+report "a head that contains master is not the precondition job's merge" \
+  "$(failed "this job built $head and the precondition job $merge_tree: ")"
 
 # A git on PATH that answers one command as told and passes every other to the real git.
 real_git=$(command -v git)
