@@ -167,13 +167,17 @@ source and off by default (`spark.sql.parquet.storageFilterPushdown.enabled`,
 **The order inside row E**, by what each part can gain and how many queries it reaches:
 
 1. *Any filter first*, levels 2 and 3 above.
-2. *A join's Bloom filter in the scan* (items 25 and 27). Most TPC-DS queries join, and the filter
-   is a plain condition over the scan, so no join of ours is needed. The kernel must give Spark's
-   bits: `xxhash64` of the key, then the probes of `BloomFilterImpl`; `VarkaHashLowering` has the
-   hashes. In Spark's own benchmark the scan of eight `BIGINT` columns was up to 2.2 times as fast
-   where the matches sit together, and no faster or a little slower where they are scattered
-   (`StorageFilterPushdownBenchmark-jdk25-results.txt`). So it stops by itself in a file where it
-   drops too little.
+2. *A join's Bloom filter in the scan* (items 25 and 27). It is a plain condition over the scan, so
+   no join of ours is needed. Spark makes one only for a join that shuffles, with a small and
+   filtered side and at least 10 GB to scan on the other (`InjectRuntimeFilter.scala`; both sizes
+   are options). So it matters for large tables, and row A's files need the option lowered to show
+   it. The kernel must give Spark's bits. The default is version 3 (`BloomFilterImplV3`): `xxhash64`
+   of the key, two Murmur3 hashes, then a mix and a high multiply for each probe.
+   `VarkaHashLowering` has the first two steps for keys of fixed width; the probes are new. In
+   Spark's own benchmark the scan of eight `BIGINT` columns was up to 2.2 times as fast where the
+   matches sit together, and between 0.8 and 1.2 times where they are scattered
+   (`StorageFilterPushdownBenchmark-jdk25-results.txt`). So ours must switch itself off where it
+   drops too little, which Spark's does not do.
 3. *The range solver*, below. It gains most where a whole block goes, but in a rough search only 11
    of the 125 TPC-DS and TPC-H query files filter on an expression, and few of those could skip a
    block. Calendar filters over a timestamp are its case.
@@ -366,11 +370,10 @@ mends that first. The larger question is the base. Our tree is Spark's developme
 25; the next release branch, 4.4, targets Java 17 and lacks 871 of master's commits. The owner
 decides this later (section 7).
 
-Row L starts with an inventory of a third way, a plugin for a stock Spark (item 53): which of the
-places Varka touches in the fork a jar could reach, and what the rest would cost. It comes first
-because it may change that decision. The archive carries a table for users, generated from the
-coverage data: what runs in Varka, for which types and encodings, and why the rest falls back (item
-54).
+Before that decision, row L makes an inventory of a third way, a plugin for a stock Spark (item 53):
+which of the places Varka touches in the fork a jar could reach, and what the rest would cost. It
+may change the decision. The archive carries a table for users, generated from the coverage data:
+what runs in Varka, for which types and encodings, and why the rest falls back (item 54).
 
 ### 2.10 Dates and timestamps of the old calendar
 
@@ -450,14 +453,16 @@ counted lines.
 1. **A and B**, side by side. A's numbers show where Spark is hardest to beat. **L** needs neither
    and may come first.
 2. **C**, then **D**, **G** and the first part of **E**. The owner decides whether the reader is on
-   by default once these are measured. Then E's Bloom filter, and its range solver last.
+   by default once these are measured. Then E's Bloom filter.
 3. **F** and **H**. This is the reader that the goals need.
-4. **M**, then **N**. **I**, **J** and **K** beside them.
+4. **M**, then **N**. Beside them **I**, **J**, **K** and the range solver of **E**. F and K need
+   only E's first part.
 5. **P.**
 
 **This is a lot for one milestone. Cut in this order: J, I, K, then the range solver of E.** Each is
 an addition to something that works without it. If N has to go too, G5 loses the partitioned entry
-of the write benchmark, which the owner decides. A to H, L, M, O and P are the milestone.
+of the write benchmark, which the owner decides. A to H, L, M, O and P are the milestone, E without
+its solver if need be.
 
 **From other milestones:** the `TIMESTAMP` lane (row 656 of milestone 9) for time-zone timestamps,
 and grouping and strings as keys (milestone 10) for F's group keys and the six queries. Nothing here
