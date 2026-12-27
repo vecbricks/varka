@@ -32,8 +32,9 @@ import java.util.List;
  * instants read in UTC: the twin fuses today, and its difference from the form is the zone's
  * price.
  *
- * <p>A baseline is only one while nothing fuses. Every {@code TIMESTAMP} form is listed
- * {@code Fusion.NONE} in {@link #forms()}; the run and the class's queries suite fail
+ * <p>A baseline is only one while nothing fuses. A {@code TIMESTAMP} form is listed
+ * {@code Fusion.NONE} in {@link #forms()} until a row fuses it, as the sum with a literal under a
+ * day is; the run and the class's queries suite fail
  * when a section's plan has another class. A row that fuses a form sets the form's class
  * in its line of {@link #forms()} and, for a lead form, what its kernel does with the
  * batches of the ten years, which span more changes of offset than a kernel's form may

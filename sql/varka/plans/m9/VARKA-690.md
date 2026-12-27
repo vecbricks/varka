@@ -66,6 +66,9 @@ The base is row 657's part D. Where this section and a later one differ, this on
     for the cast to `DATE`; 4.11 had them stay, unreached.
 12. **Under UTC the cast of a bare column is a copy of the column,** a fused output that no family's
     switch declines, as other casts that change only a type are.
+13. **`ts` plus days is one sum in every zone of one offset,** and not under UTC alone (4.10, 5.6):
+    a calendar day is 24 hours there. With the two folds of the plan, `minute(ts + INTERVAL '1'
+    DAY)` under `+05:30` was deeper than the emitter's limit and stayed on the row path.
 
 ## 1. What this row is
 

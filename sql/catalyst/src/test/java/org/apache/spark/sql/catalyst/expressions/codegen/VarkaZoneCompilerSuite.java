@@ -359,6 +359,29 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
+  @DisplayName("a literal branch of a CASE declines its field, a default of coalesce or greatest "
+      + "does not")
+  void literalDefaults() {
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2, DT)).toSeq();
+    String old = "TIMESTAMP '1970-01-01 00:00:00'";
+    for (String operand : List.of("CASE WHEN ts < ts2 THEN ts ELSE " + old + " END",
+        "IF(ts < ts2, " + old + ", ts)")) {
+      Seq<NamedExpression> entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(
+          VarkaSqlResolve.parse("hour(" + operand + ")", columns), "o"))).toSeq();
+      var declines = VarkaExpressionCompiler.declines(
+          entry, columns, VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), false));
+      assertEquals(
+          VarkaZoneCompiler.FIXED_DEFAULT_REASON, declines.get(0).reason(), operand);
+    }
+    for (String operand : List.of("coalesce(ts, " + old + ")", "greatest(ts, " + old + ")",
+        "CASE WHEN ts IS NOT NULL THEN ts ELSE " + old + " END")) {
+      assertTrue(
+          ofTimestamps(VarkaSqlResolve.parse("hour(" + operand + ")", columns)).isPresent(),
+          operand);
+    }
+  }
+
+  @Test
   @DisplayName("ts plus a literal under a day is a checked sum on the instant, with no zone node")
   void literalUnderDay() {
     var want = new IntArith(IntOp.ADD, Overflow.FAIL, INSTANT, new LiteralSlot(0, LaneType.LONG));
@@ -415,20 +438,17 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
-  @DisplayName("ts plus a literal of days is one sum under UTC, and three under a fixed offset")
+  @DisplayName("ts plus a literal of days is one sum in every zone of one offset, where a day is "
+      + "24 hours")
   void literalOfDaysInFixedZones() {
-    long micros = 49 * HOUR;
-    var utc = ofTimestamps(plus(dayTime(micros), "UTC")).orElseThrow();
-    assertEquals(List.of(sum(INSTANT, 0)), utc.outputs());
-    assertEquals(List.of(micros), utc.longLiterals());
-    var there = new IntArith(IntOp.ADD, Overflow.WRAP, new GuardedRange(INSTANT,
-        Long.MIN_VALUE + EIGHTEEN_HOURS, Long.MAX_VALUE - EIGHTEEN_HOURS), slot(0));
-    var back = new IntArith(IntOp.ADD, Overflow.WRAP, new GuardedRange(sum(there, 1),
-        Long.MIN_VALUE + EIGHTEEN_HOURS, Long.MAX_VALUE - EIGHTEEN_HOURS), slot(2));
-    var fixed = ofTimestamps(plus(dayTime(48 * HOUR), "+02:00")).orElseThrow();
-    assertEquals(List.of(back), fixed.outputs());
-    assertEquals(List.of(2 * HOUR, 48 * HOUR, -2 * HOUR), fixed.longLiterals());
-    assertEquals(List.of(), fixed.zones());
+    for (long micros : new long[] {48 * HOUR, 49 * HOUR, -53 * HOUR / 2}) {
+      for (String zone : List.of("UTC", "+02:00", "+05:30", "-18:00", "Etc/GMT+5")) {
+        var kernel = ofTimestamps(plus(dayTime(micros), zone)).orElseThrow();
+        assertEquals(List.of(sum(INSTANT, 0)), kernel.outputs(), zone);
+        assertEquals(List.of(micros), kernel.longLiterals(), zone);
+        assertEquals(List.of(), kernel.zones(), zone);
+      }
+    }
   }
 
   @Test
@@ -642,10 +662,11 @@ public final class VarkaZoneCompilerSuite {
   @DisplayName("a conjunct refused after it compiled takes its zone back")
   void refusedConjunctLeavesNoZone() {
     // On a host of two long lanes a condition over a 64-bit column is refused, once its tree is
-    // built, and one over an int is not.
+    // built, and one over an int is not. The int one stands first and is never null: otherwise it
+    // would be left to the row path too, to keep Spark's order around a conjunct that may raise.
     Attribute i = VarkaSqlResolve.column("i", DataTypes.IntegerType);
     Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, i)).toSeq();
-    Expression both = VarkaSqlResolve.parse("hour(ts) < 6 AND i > 3", columns);
+    Expression both = VarkaSqlResolve.parse("i IS NULL AND hour(ts) < 6", columns);
     var wide = VarkaExpressionCompiler.compilePredicate(both, columns, VarkaMatrixRuns.BASE,
         new VarkaAdmission(Set.of(), false)).orElseThrow();
     assertEquals(List.of("America/Los_Angeles"), wide.fused().zones());

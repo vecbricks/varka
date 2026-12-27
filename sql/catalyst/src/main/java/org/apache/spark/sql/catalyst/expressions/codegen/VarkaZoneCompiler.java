@@ -71,6 +71,9 @@ final class VarkaZoneCompiler {
   static final String ZONED_INTERVAL_REASON =
       "a TIMESTAMP plus a day-time interval that is no literal: its whole days are calendar days in"
       + " the session time zone and differ by row, which is row 671's";
+  static final String FIXED_DEFAULT_REASON =
+      "the session time zone over a CASE or IF with a literal branch: a batch's offsets would span"
+      + " from the literal to the column's values, more changes than any kernel follows";
   static final String LANE_REASON = "a timestamp operand that is not on the long lane";
   static final String TWO_LANE_LOCAL_RULE_REASON =
       "a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit"
@@ -150,7 +153,8 @@ final class VarkaZoneCompiler {
    * they move the local time, which becomes an instant again by the offset it had, where the clocks
    * repeated it. The rest of the interval, of the same sign, is added to that instant.
    *
-   * <p>With no whole day, or under UTC, that is one sum on the instant. The sums are checked, and
+   * <p>With no whole day, or in a zone of one offset for ever, where every day is 24 hours, that is
+   * one sum on the instant. The sums are checked, and
    * are parts of Spark's own: a lane that leaves a long declines its batch, and the row engine
    * raises Spark's error. {@code ts - dt} arrives as a sum with a negated literal, which the
    * optimizer folds. An interval that is no literal is not fused.
@@ -172,19 +176,25 @@ final class VarkaZoneCompiler {
       TimestampAddInterval a, VarkaVectorIR instant, long micros, DeclineSink sink) {
     long rest = micros % DateTimeConstants.MICROS_PER_DAY;
     long days = micros - rest;
-    if (days == 0) {
+    if (days == 0 || hasOneOffset(a.timeZoneId())) {
       return Optional.of(plusChecked(instant, micros, sink));
     }
     return toLocal(a, a.timeZoneId(), instant, sink).flatMap(local -> {
-      if (local == instant) {
-        // UTC, where a calendar day is 24 hours.
-        return Optional.of(plusChecked(instant, micros, sink));
-      }
       VarkaVectorIR moved = plusChecked(local, days, sink);
       VarkaVectorIR kept = new IntArith(IntOp.SUB, Overflow.WRAP, local, instant);
       return toInstantKept(a, a.timeZoneId(), moved, kept, sink)
           .map(back -> rest == 0 ? back : plusChecked(back, rest, sink));
     });
+  }
+
+  /** Whether {@code timeZoneId} is a zone whose offset never changes. */
+  private static boolean hasOneOffset(Option<String> timeZoneId) {
+    try {
+      return timeZoneId.isDefined()
+          && DateTimeUtils.getZoneId(timeZoneId.get()).normalized() instanceof ZoneOffset;
+    } catch (DateTimeException e) {
+      return false;
+    }
   }
 
   private static VarkaVectorIR plusChecked(VarkaVectorIR value, long micros, DeclineSink sink) {
@@ -300,6 +310,9 @@ final class VarkaZoneCompiler {
     String unranged = VarkaOperandRange.unsupported(operand);
     if (unranged != null) {
       return sink.decline(unrangedReason(unranged), whole);
+    }
+    if (VarkaOperandRange.holdsFixedDefault(operand)) {
+      return sink.decline(FIXED_DEFAULT_REASON, whole);
     }
     if (provider.of(zone.getId()) == null) {
       return sink.decline(unservedReason(zone.getId()), whole);

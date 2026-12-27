@@ -357,6 +357,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   private val maxDateDiffDays = Long.MaxValue / MICROS_PER_DAY
   /** The days `CAST(d AS TIMESTAMP_NTZ)` converts without overflow: the cast's range guard. */
   private val ntzDayBound = s"unix_date(d) BETWEEN -$maxDateDiffDays AND $maxDateDiffDays"
+  private val dyDayBound = s"unix_date(dy) BETWEEN -$maxDateDiffDays AND $maxDateDiffDays"
   /**
    * The days of an NTZ value a calendar field answers for: the guard `ntzDay` puts on the date of
    * the count (VARKA-340), from 1 March -12799 to 15 August 33134. A day outside goes to the row
@@ -1907,22 +1908,26 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(dy AS TIMESTAMP)", "the instant the day begins: its midnight less the zone's " +
         "offset, and for a midnight that the clocks skipped the end of the gap; as " +
         "CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 " +
-        "host of two 64-bit lanes in a zone whose offset changes"),
+        "host of two 64-bit lanes in a zone whose offset changes", domain = Some(dyDayBound)),
       Row("hour(ltzy + INTERVAL '1' HOUR)", "a zoned field over a computed timestamp: the " +
         "batch's offsets follow the operand's range, worked out from the column's range " +
-        "(VARKA-688)"),
+        "(VARKA-688)", domain = Some(tryDomain("try_add(ltzy, INTERVAL '1' HOUR)", "ltzy"))),
       Row("minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))",
-        "as hour(ltzy + INTERVAL '1' HOUR)"),
+        "as hour(ltzy + INTERVAL '1' HOUR)",
+        domain = Some(tryDomain("try_add(ltzy, INTERVAL '-90' MINUTE)", "ltzy"))),
       Row("ltzy + INTERVAL '1' DAY", "a calendar day in the zone: the local time moved by it, " +
         "and back to an instant by the offset the value had where the clocks repeated it; " +
-        "left to the row engine as CAST(dy AS TIMESTAMP) is"),
+        "left to the row engine as CAST(dy AS TIMESTAMP) is",
+        domain = Some(tryDomain("try_add(ltzy, INTERVAL '1' DAY)", "ltzy"))),
       Row("ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND",
-        "the whole days as above, then the rest of the interval on the instant"))),
+        "the whole days as above, then the rest of the interval on the instant",
+        domain = Some(tryDomain("try_add(ltzy, INTERVAL '-1 02:30:00' DAY TO SECOND)",
+          "ltzy"))))),
     Family("TIMESTAMP in the session time zone, in a condition", predicates = true, Seq(
       Row("hour(ltzy) > 12"),
       Row("CAST(ltzy AS DATE) = d"),
       Row("CAST(ntzy AS TIMESTAMP) < ltzy"),
-      Row("CAST(dy AS TIMESTAMP) <= ltzy"))),
+      Row("CAST(dy AS TIMESTAMP) <= ltzy", domain = Some(dyDayBound)))),
     // The same fields as a filter's condition, where a batch the guard declines is the filter's
     // kernel declining it (VARKA-340).
     Family("TIMESTAMP_NTZ fields in a condition", predicates = true, Seq(

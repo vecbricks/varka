@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
@@ -38,6 +39,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
@@ -107,7 +111,14 @@ public final class VarkaOperandRangeSuite {
   /** The columns' ranges are given, null for a column with no live row. */
   private record Answer(State state, long[] ends) {}
 
+  /** As {@link #ask(VarkaOperandRange, boolean[], long[][])}, every column with a null. */
   private static Answer ask(VarkaOperandRange program, long[]... columns) {
+    var nulls = new boolean[columns.length];
+    Arrays.fill(nulls, true);
+    return ask(program, nulls, columns);
+  }
+
+  private static Answer ask(VarkaOperandRange program, boolean[] nulls, long[][] columns) {
     var live = new boolean[columns.length];
     var least = new long[columns.length];
     var greatest = new long[columns.length];
@@ -119,7 +130,7 @@ public final class VarkaOperandRangeSuite {
       }
     }
     var out = new long[2];
-    State state = program.range(live, least, greatest, out);
+    State state = program.range(live, nulls, least, greatest, out);
     return new Answer(state, out);
   }
 
@@ -224,6 +235,34 @@ public final class VarkaOperandRangeSuite {
       assertLive(300, 400, ask(program, null, iv(300, 400)));
       assertEquals(State.EMPTY, ask(program, null, null).state());
     }
+  }
+
+  @Test
+  @DisplayName("with no null in the batch greatest and least take their ends, and a null test its "
+      + "taken arm, whatever the fallback's literal")
+  void noNullsNarrowsTheHulls() {
+    var present = new boolean[] {false, false};
+    var one = new boolean[] {false, true};
+    long[][] columns = {iv(10, 20), iv(15, 400)};
+    var greatest = compile(new Greatest(A, B));
+    assertLive(15, 400, ask(greatest, present, columns));
+    assertLive(10, 400, ask(greatest, one, columns));
+    var least = compile(new Least(A, B));
+    assertLive(10, 20, ask(least, present, columns));
+    assertLive(10, 400, ask(least, one, columns));
+    var first = compile(new IfElse(new IsNotNull(A), A, lit(0)), -1000);
+    var second = compile(new IfElse(new IsNull(A), lit(0), A), -1000);
+    var negated = compile(new IfElse(new Not(new IsNull(A)), A, lit(0)), -1000);
+    for (var program : List.of(first, second, negated)) {
+      assertLive(10, 20, ask(program, present, columns));
+      assertLive(-1000, 20, ask(program, new boolean[] {true, false}, columns));
+    }
+    // A test of another value, or of a value that can be null otherwise, stays a hull.
+    var other = compile(new IfElse(new IsNotNull(B), A, lit(0)), -1000);
+    assertLive(-1000, 20, ask(other, present, columns));
+    var nulled = new IntArith(IntOp.ADD, Overflow.NULL, A, B);
+    var overNull = compile(new IfElse(new IsNotNull(nulled), nulled, lit(0)), -1000);
+    assertLive(-1000, 420, ask(overNull, present, columns));
   }
 
   @Test
@@ -393,7 +432,7 @@ public final class VarkaOperandRangeSuite {
         return leaf();
       }
       int d = depth - 1;
-      return switch (random.nextInt(16)) {
+      return switch (random.nextInt(18)) {
         case 0 -> new IntArith(IntOp.ADD, mode(), tree(d), tree(d));
         case 1 -> new IntArith(IntOp.SUB, mode(), tree(d), tree(d));
         // The reference has no checked long multiply.
@@ -418,6 +457,14 @@ public final class VarkaOperandRangeSuite {
         case 13 -> new ToInstant(tree(d), 0,
             random.nextBoolean() ? Resolve.EARLIER : Resolve.GAP_END);
         case 14 -> new ToInstantKept(tree(d), leaf(), 0);
+        case 15 -> {
+          VarkaVectorIR x = random.nextBoolean() ? A : B;
+          yield new IfElse(new IsNotNull(x), x, tree(d));
+        }
+        case 16 -> {
+          VarkaVectorIR x = random.nextBoolean() ? A : B;
+          yield new IfElse(new IsNull(x), tree(d), x);
+        }
         default -> {
           var y = new BitOp(BitOpKind.SHR, tree(d), literal(13));
           var down = new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, y, literal(63)),
@@ -464,7 +511,13 @@ public final class VarkaOperandRangeSuite {
       if (!VarkaOperandRange.supports(tree)) {
         continue;
       }
-      Answer got = ask(VarkaOperandRange.compile(tree, literals), columns);
+      var hasNull = new boolean[nulls[0].length];
+      for (int r = 0; r < rows; r++) {
+        for (int c = 0; c < hasNull.length; c++) {
+          hasNull[c] |= nulls[r][c];
+        }
+      }
+      Answer got = ask(VarkaOperandRange.compile(tree, literals), hasNull, columns);
       if (got.state() == State.UNKNOWN) {
         continue;
       }
@@ -538,18 +591,19 @@ public final class VarkaOperandRangeSuite {
   void evaluationAllocatesNothing() {
     var program = floorByDay();
     var live = new boolean[] {true};
+    var nulls = new boolean[] {false};
     var least = new long[] {-3 * DAY};
     var greatest = new long[] {5 * DAY};
     var out = new long[2];
     for (int i = 0; i < 20_000; i++) {
-      program.range(live, least, greatest, out);
+      program.range(live, nulls, least, greatest, out);
     }
     var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
     long id = Thread.currentThread().threadId();
     int calls = 100_000;
     long before = threads.getThreadAllocatedBytes(id);
     for (int i = 0; i < calls; i++) {
-      program.range(live, least, greatest, out);
+      program.range(live, nulls, least, greatest, out);
     }
     long allocated = threads.getThreadAllocatedBytes(id) - before;
     assertTrue(allocated < calls, allocated + " bytes over " + calls + " calls");
