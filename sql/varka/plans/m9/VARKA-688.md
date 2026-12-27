@@ -29,11 +29,21 @@ to d). Where this section and a later one differ, this one is right.
 9. **Part c's coverage row writes the negative interval as a literal,**
    `INTERVAL '-90' MINUTE`: the coverage table resolves SQL with no optimizer, under which
    `ltzy - INTERVAL '90' MINUTE` holds an `UnaryMinus` and declines.
-10. **Part c changes two tests the sheet does not name:** `ts + dt` in `VarkaZonedDeclinesSuite`
-    declines with the new text, and the computed operand of the way back's test in
-    `VarkaZoneCompilerSuite` is one with no rule.
+10. **Part c changes three tests the sheet does not name:** `ts + dt` in `VarkaZonedDeclinesSuite`
+    and `i * INTERVAL '1' DAY` in `VarkaExpressionCompilerSuite` decline with the new text, and the
+    computed operand of the way back's test in `VarkaZoneCompilerSuite` is one with no rule. The
+    section of `ts + INTERVAL '1' HOUR` in `VarkaTimestampArithmeticBaselineBenchmark` is listed
+    as fusing.
 11. **The census mark `ltz^` of `ntz_plus_dt` waits for the regeneration,** whose
     `coverage.json` holds the rows it quotes.
+12. **A hull is narrowed by the batch's nulls, and a literal branch can decline.** Where no column
+    that can make an operand null has a null in the batch, `greatest` and `least` take their
+    operands' greater and lesser ends, and a choice on a null test of its own branch (`coalesce`,
+    `CASE WHEN ts IS NOT NULL THEN ts ELSE ...`) is that branch alone. Otherwise a fallback such
+    as `TIMESTAMP '1970-01-01'` would span more changes than any kernel follows and take every
+    batch of the projection to the row engine; with a null in the column the batch does. A choice
+    on any other condition with a literal branch can leave nothing out, so the compiler declines
+    that entry (`FIXED_DEFAULT_REASON`).
 
 ## 1. What this row is
 

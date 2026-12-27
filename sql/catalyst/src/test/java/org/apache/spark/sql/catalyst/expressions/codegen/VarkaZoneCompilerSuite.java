@@ -358,6 +358,29 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
+  @DisplayName("a literal branch of a CASE declines its field, a default of coalesce or greatest "
+      + "does not")
+  void literalDefaults() {
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2, DT)).toSeq();
+    String old = "TIMESTAMP '1970-01-01 00:00:00'";
+    for (String operand : List.of("CASE WHEN ts < ts2 THEN ts ELSE " + old + " END",
+        "IF(ts < ts2, " + old + ", ts)")) {
+      Seq<NamedExpression> entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(
+          VarkaSqlResolve.parse("hour(" + operand + ")", columns), "o"))).toSeq();
+      var declines = VarkaExpressionCompiler.declines(
+          entry, columns, VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), false));
+      assertEquals(
+          VarkaZoneCompiler.FIXED_DEFAULT_REASON, declines.get(0).reason(), operand);
+    }
+    for (String operand : List.of("coalesce(ts, " + old + ")", "greatest(ts, " + old + ")",
+        "CASE WHEN ts IS NOT NULL THEN ts ELSE " + old + " END")) {
+      assertTrue(
+          ofTimestamps(VarkaSqlResolve.parse("hour(" + operand + ")", columns)).isPresent(),
+          operand);
+    }
+  }
+
+  @Test
   @DisplayName("ts plus a literal under a day is a checked sum on the instant, with no zone node")
   void literalUnderDay() {
     var want = new IntArith(IntOp.ADD, Overflow.FAIL, INSTANT, new LiteralSlot(0, LaneType.LONG));
