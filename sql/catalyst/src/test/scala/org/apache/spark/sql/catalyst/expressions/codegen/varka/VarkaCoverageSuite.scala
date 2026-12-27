@@ -35,7 +35,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{Forwar
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
 import org.apache.spark.sql.catalyst.util.DateTimeConstants.{MICROS_PER_DAY, MICROS_PER_HOUR, MICROS_PER_MINUTE, MICROS_PER_SECOND, NANOS_PER_DAY, NANOS_PER_MICROS, NANOS_PER_MILLIS}
 import org.apache.spark.sql.internal.SQLConf
-import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DateType, DayTimeIntervalType, Decimal, DecimalType, DoubleType, FloatType, IntegerType, LongType, ShortType, StringType, TimestampNTZType, TimeType, YearMonthIntervalType}
+import org.apache.spark.sql.types.{
+  BooleanType, ByteType, DataType, DateType, DayTimeIntervalType, Decimal, DecimalType, DoubleType,
+  FloatType, IntegerType, LongType, ShortType, StringType, TimestampNTZType, TimestampType,
+  TimeType, YearMonthIntervalType}
 import org.apache.spark.util.Utils
 
 /**
@@ -113,6 +116,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   // column against column.
   private val ntz = AttributeReference("ntz", TimestampNTZType)()
   private val ntz2 = AttributeReference("ntz2", TimestampNTZType)()
+  // TIMESTAMP columns (VARKA-656), instants on the long lane; the fixtures give them the counts
+  // of ntz and ntz2.
+  private val ts = AttributeReference("ts", TimestampType)()
+  private val ts2 = AttributeReference("ts2", TimestampType)()
   // The floating lanes' columns (VARKA-341): DOUBLE `x`, `x2` and FLOAT `f`, `f2`, two of each
   // so a comparison or a pick can be column against column.
   private val x = AttributeReference("x", DoubleType)()
@@ -187,7 +194,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   private val columns: Seq[Attribute] = Seq(d, d2, i, ymm, ymy, ym, l, l2, t, t2, dt, dt2,
     b, b2,
-    y1, y2, s1, s2, ntz, ntz2, x, x2, f, f2, d9, d9b, d18, d18b,
+    y1, y2, s1, s2, ntz, ntz2, ts, ts2, x, x2, f, f2, d9, d9b, d18, d18b,
     d9s4, d16s9, d8, d19, d20, d38, d38b, d3810, CutColumns.d19s8, CutColumns.d19s8b,
     CutColumns.d3810b, CutColumns.d38s10, CutColumns.d38s10b, CutColumns.d20s10,
     CutColumns.d20s10b, CutColumns.d38s38, CutColumns.d38s38b, CutColumns.d30s2,
@@ -448,6 +455,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private val ntzHeld = "TIMESTAMP_NTZ '2021-06-01 12:00:00'"
   private val ntzHeld2 = "TIMESTAMP_NTZ '1969-12-31 18:00:00'"
+  private val ltzHeld = "TIMESTAMP '2021-06-01 12:00:00Z'"
+  private val ltzHeld2 = "TIMESTAMP '1969-12-31 18:00:00Z'"
 
   /**
    * The predicate rows of a floating column pair, `a` and `b`, whose literals carry `suffix`
@@ -1896,6 +1905,42 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("Null family predicates on TIMESTAMP_NTZ columns", predicates = true, Seq(
       Row("ntz BETWEEN ntz2 AND TIMESTAMP_NTZ '2100-01-01 00:00:00'"),
       Row("equal_null(ntz, ntz2)"))),
+
+    // TIMESTAMP on the long lane (VARKA-656): what reads no time zone, by the long lane's nodes.
+    // Every literal ends in Z, so a row is one tree under every session zone.
+    Family("TIMESTAMP columns", predicates = true, Seq(
+      Row("ts < ts2", "an instant is its microseconds since the epoch on the long lane; a " +
+        "comparison reads no time zone, so this is the kernel of ntz < ntz2"),
+      Row("ts <= ts2"),
+      Row("ts > ts2"),
+      Row("ts >= ts2"),
+      Row("ts = ts2"),
+      Row(s"ts = $ltzHeld", "a TIMESTAMP literal takes a slot in the long lane's table; the " +
+        "analyzer fixed its instant"),
+      Row("ts <=> ts2"),
+      Row(s"ts IN ($ltzHeld, $ltzHeld2)"),
+      Row("ts IN (11 to 16 TIMESTAMP literals)",
+        "an IN list this long arrives from the optimizer as an InSet and fuses the same way",
+        Some(InSet(ts, (1 to 11).map(h => (h * 3600000000L).asInstanceOf[Any]).toSet)),
+        executable = Some((1 to 11).map(h =>
+          f"TIMESTAMP '1970-01-01 $h%02d:00:00Z'").mkString("ts IN (", ", ", ")"))),
+      Row("ts IS NULL"),
+      Row("ts IS NOT NULL"))),
+    Family("TIMESTAMP columns choosing values", predicates = false, Seq(
+      Row("greatest(ts, ts2)"),
+      Row("least(ts, ts2)"),
+      Row("CASE WHEN ts < ts2 THEN ts ELSE ts2 END"),
+      Row("if(ts IS NULL, ts2, ts)"),
+      Row("coalesce(ts, ts2)"))),
+    Family("Null family on TIMESTAMP columns", predicates = false, Seq(
+      Row("nvl(ts, ts2)"),
+      Row("ifnull(ts, ts2)"),
+      Row("nvl2(ts, ts2, ts)"),
+      Row("nullif(ts, ts2)"),
+      Row("CASE WHEN ts < ts2 THEN ts END"))),
+    Family("Null family predicates on TIMESTAMP columns", predicates = true, Seq(
+      Row("ts BETWEEN ts2 AND TIMESTAMP '2100-01-01 00:00:00Z'"),
+      Row("equal_null(ts, ts2)"))),
     // The function form of null-safe equality over the types whose operator form is covered
     // above, so that every non-decimal type has a row under its census entry.
     Family("equal_null on every other type", predicates = true, Seq(

@@ -48,6 +48,7 @@ import org.apache.spark.sql.types.LongType;
 import org.apache.spark.sql.types.ShortType;
 import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.sql.types.TimestampNTZType;
+import org.apache.spark.sql.types.TimestampType;
 import org.apache.spark.sql.types.YearMonthIntervalType;
 
 /**
@@ -131,6 +132,8 @@ public final class VarkaAnsiForm {
       return Optional.of("l2");
     } else if (t instanceof TimestampNTZType) {
       return Optional.of("ntz2");
+    } else if (t instanceof TimestampType) {
+      return Optional.of("ts2");
     } else if (t instanceof DoubleType) {
       return Optional.of("x2");
     } else if (t instanceof FloatType) {
