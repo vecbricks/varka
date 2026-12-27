@@ -42,14 +42,19 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs.Program;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLocalLineKernels.Window;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLocalLineKernels.ZoneYear;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
@@ -267,6 +272,34 @@ public final class VarkaLocalLineSuite {
         }
         assertArrayEquals(want,
             VarkaLocalLineKernels.run(KEPT, ONE, new long[] {-8 * HOUR}, local, kept), "" + n);
+      }
+    }
+  }
+
+  /** Trees whose top node reads the validity of the kept conversion: all, any, and a condition. */
+  private static final List<VarkaVectorIR> OVER_KEPT = List.of(
+      new IntArith(IntOp.ADD, Overflow.WRAP, KEPT, COL),
+      new Greatest(KEPT, COL),
+      new IfElse(new Compare(CompareOp.LT, COL, KEPT), COL, KEPT));
+
+  @Test
+  @DisplayName("what reads the kept conversion sees a null where either operand has one")
+  void overTheKeptKernel() {
+    int n = 1001;
+    Long[] local = new Long[n];
+    Long[] kept = new Long[n];
+    for (int i = 0; i < n; i++) {
+      local[i] = i % 7 == 3 ? null : (Long) (i * 1_000_003L - 5_000_000_000L);
+      kept[i] = i % 5 == 2 ? null : (Long) (-8 * HOUR);
+    }
+    for (VarkaVectorIR root : OVER_KEPT) {
+      for (boolean byBitmap : new boolean[] {true, false}) {
+        Long[] got = VarkaLocalLineKernels.run(root, ONE.withValidityByBitmap(byBitmap),
+            new long[] {-8 * HOUR}, local, kept);
+        for (int i = 0; i < n; i++) {
+          assertEquals(VarkaLocalLineKernels.expected(root, "-08:00", local[i], kept[i]), got[i],
+              root + ", " + byBitmap + ", row " + i);
+        }
       }
     }
   }
@@ -532,6 +565,34 @@ public final class VarkaLocalLineSuite {
         // every year here.
         assertTrue(served > 50, root + ", " + options.zoneForm() + ": " + served);
         assertEquals(options.zoneForm() != ZoneForm.STEPS_8, declined > 0, root + ", " + declined);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("in each form with steps, what reads the kept conversion sees its nulls and its "
+      + "answers across a year")
+  void overTheKeptSteps() {
+    var year = new ZoneYear(LOS_ANGELES, 2021);
+    Long[] local = mixed(year.localTimes());
+    Long[] kept = offsets(local, year.windows());
+    for (VarkaVectorIR root : OVER_KEPT) {
+      for (VarkaEmitOptions form : forms()) {
+        if (form.zoneForm() == ZoneForm.ONE) {
+          continue;
+        }
+        long[] args = VarkaLocalLineKernels.filled(
+            KEPT, form.zoneForm(), VarkaChronoZone.of(LOS_ANGELES), local);
+        assertNotNull(args);
+        for (boolean byBitmap : new boolean[] {true, false}) {
+          Long[] got = VarkaLocalLineKernels.run(
+              root, form.withValidityByBitmap(byBitmap), args, local, kept);
+          for (int i = 0; i < local.length; i++) {
+            assertEquals(VarkaLocalLineKernels.expected(root, LOS_ANGELES, local[i], kept[i]),
+                got[i], root + ", " + form.zoneForm() + ", " + form.zoneStep() + ", " + byBitmap
+                    + ", local " + local[i] + ", kept " + kept[i]);
+          }
+        }
       }
     }
   }

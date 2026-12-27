@@ -126,8 +126,8 @@ final class VarkaZoneLowering {
   static void emitToInstantKept(CodeBuilder cb, ToInstantKept n, boolean dense, Analysis analysis,
       Slots s, Set<VarkaVectorIR> computed) {
     int[] args = argLocals(s, n);
-    emitValue(cb, n.local(), dense, analysis, s, computed);
     Lane lane = analysis.laneOf(n);
+    emitValue(cb, n.local(), dense, analysis, s, computed);
     if (analysis.options.zoneForm().steps() == 0) {
       // Without a change no row looks at the kept offset. It is computed all the same, since the
       // body's plan counts this use of it, and a guard below it may decline the batch.
@@ -136,22 +136,26 @@ final class VarkaZoneLowering {
       line(cb, analysis, n);
       cb.lload(args[0]);
       cb.invokevirtual(lane.vector, "sub", lane.lanewiseVI);
-      return;
+    } else {
+      int[] tmp = vectorLocals(s, n);
+      cb.astore(tmp[0]);
+      emitValue(cb, n.kept(), dense, analysis, s, computed);
+      line(cb, analysis, n);
+      cb.astore(tmp[1]);
+      cb.aload(tmp[0]);
+      emitOffset(cb, n, lane, tmp[0], 0, args, analysis, s);
+      emitOffset(cb, n, lane, tmp[0], 1, args, analysis, s);             // [local, past, reached]
+      cb.dup();
+      cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
+      cb.aload(tmp[1]);
+      cb.invokevirtual(lane.vector, "compare", lane.compareVV);
+      cb.invokevirtual(lane.vector, "blend", lane.blend);
+      cb.invokevirtual(lane.vector, "sub", lane.lanewiseVV);
     }
-    int[] tmp = vectorLocals(s, n);
-    cb.astore(tmp[0]);
-    emitValue(cb, n.kept(), dense, analysis, s, computed);
-    line(cb, analysis, n);
-    cb.astore(tmp[1]);
-    cb.aload(tmp[0]);
-    emitOffset(cb, n, lane, tmp[0], 0, args, analysis, s);
-    emitOffset(cb, n, lane, tmp[0], 1, args, analysis, s);               // [local, past, reached]
-    cb.dup();
-    cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
-    cb.aload(tmp[1]);
-    cb.invokevirtual(lane.vector, "compare", lane.compareVV);
-    cb.invokevirtual(lane.vector, "blend", lane.blend);
-    cb.invokevirtual(lane.vector, "sub", lane.lanewiseVV);
+    // In every form, since a reader of this node loads the word whichever it is.
+    if (!dense && s.ownWord.contains(n)) {
+      emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.local()), s.wordRef.get(n.kept()));
+    }
   }
 
   /**
