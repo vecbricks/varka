@@ -7215,16 +7215,34 @@ or the long lane of a computation, and most of the emit options.
    or out. The cost is the sealed `switch` over records. An enum of node kinds keeps the
    compiler's check that every kind is handled, in a `switch` expression with no `default`; what
    is lost is reading a node's fields by a record pattern.
-2. *The compiler's rewrites as rules* (item 85 step 1): the same answers and the same or better
+2. *A node for each meaningful step that several expressions share* (the owner's decision of the
+   same day). `year`, `month` and `day` of one date share the civil-from-days decomposition, about
+   45 of the 65 or so vector operations of the three together (`m4/VARKA-32.md`), and the IR does
+   not show it: the emitter finds it by keys of its own (`Slots.chronoPrefixTmp`), with 8 locals
+   and the options `shareChronoPrefix`, `materializeChronoPrefix` and `elideChronoMonth`. It
+   becomes a node over the date, `Civil(d)` say, with several results and one small reader for
+   each field, and so does its inverse, as item 11 noted on 27 September 2026. The local time under
+   the clock fields and the Thursday of an ISO week, nodes already, get readers of the same kind.
+   Not a node for each multiply and shift: the graph would explode, and the bounds that make the
+   calendar's divisions exact would have to be carried through every one of them.
+   - First as a restructuring: the emitted bytes of every shape stay the same, the month step left
+     out where nothing reads it included.
+   - A node with several results is new. `WideMul` has the nearest form, two nodes for the two
+     words of one product that share its network.
+   - The price of a shared node includes the locals it keeps alive, or a sharing that looks cheap
+     runs out of registers.
+   - The rules it is for come with part 3: `year(add_months(d, k))` recomposes a day and takes it
+     apart again today, and over the civil form it does neither.
+3. *The compiler's rewrites as rules* (item 85 step 1): the same answers and the same or better
    kernels, run beside today's compiler and compared, before anything is replaced.
-3. *Extraction by the measured cost of a whole selection* (item 85 step 2), so that sharing and
+4. *Extraction by the measured cost of a whole selection* (item 85 step 2), so that sharing and
    grouping follow the priced cost and not a budget.
-4. *Facts on classes* (item 85 step 3): ranges, nullability and encoding, which tighten with each
+5. *Facts on classes* (item 85 step 3): ranges, nullability and encoding, which tighten with each
    equality found and take off guards.
-5. *Lowerings and physical forms as members of one class* (item 85 steps 4 and 5): the hand-made
+6. *Lowerings and physical forms as members of one class* (item 85 steps 4 and 5): the hand-made
    options become alternatives, then a date as its fields, dictionaries and Varka's own encodings.
 
-**The gate** is after part 3. On the shapes of `VarkaEmitCostCorpus`, the coverage table and the
+**The gate** is after part 4. On the shapes of `VarkaEmitCostCorpus`, the coverage table and the
 TPC queries, the graph's kernels are compared with today's for speed, emitted bytes and compile
 time, cold and warm. The later parts are built only if they are no worse on any of these and better
 on a share of the shapes that the plan fixes beforehand.
@@ -7236,8 +7254,8 @@ on a share of the shapes that the plan fixes beforehand.
 - Each rule is proved for every input before it is admitted, by the solvers under
   `sql/varka/proofs`, or carries the reason why it cannot be.
 - Saturation has a budget of nodes and time, and past it the compiler emits what it emits today.
-- A cost that reads the facts of a node's children is missing in jegg (its issue #122), and parts 4
-  and 5 need it, in a port as in the library. It is made in the milestone and not before it, by the
+- A cost that reads the facts of a node's children is missing in jegg (its issue #122), and parts 5
+  and 6 need it, in a port as in the library. It is made in the milestone and not before it, by the
   owner's word.
 
 **Who owns the rows.** Varka, by the owner's decision of the same day, which answers question 1 of
