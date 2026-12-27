@@ -161,8 +161,8 @@ class VarkaCompilationWatchSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private def runKernelHot(watch: VarkaCompilationWatch, shapeHash: String): Unit = {
     val className = VarkaShapeCacheImpl.classNameFor(shapeHash)
-    val col = new VarkaVectorIR.ColumnRef(0)
-    val outputs = java.util.List.of[VarkaVectorIR](new VarkaVectorIR.Year(col))
+    val col = new VarkaLeafNodes.ColumnRef(0)
+    val outputs = java.util.List.of[VarkaVectorIR](new VarkaChronoNodes.Year(col))
     val bytes = VarkaLoopEmitter.emit(
       className, outputs, 1, 0, null, null, VarkaMatrix.base)
     val loader = new VarkaGeneratedClassLoader(getClass.getClassLoader)

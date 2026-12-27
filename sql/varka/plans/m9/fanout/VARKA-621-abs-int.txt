@@ -1,0 +1,28 @@
+# The first pilot of VARKA-658: the entry that pull request #1584 merged on 21 November 2026.
+# Its plan is checked against that commit (dev/varka_fanout.py scope --against).
+id: VARKA-621-abs-int
+row: 621
+title: Fuse abs over an int
+branch: varka-621a-abs-int
+merged: 43cf0d94acc
+unit: entry abs int
+spark: Abs.nullSafeEval: the answer in LEGACY mode, Math.abs, where abs of the least int is the least int
+spark: Abs.doGenCode: the answer in ANSI mode, x < 0 ? MathUtils.negateExact(x) : x, which raises on the least int
+sibling: 230773d872d | sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaEmitterLongLaneSuite.scala | The long arm of abs and of the negation: the arm of Abs over a long in VarkaNodeCompiler, and the node IntNeg with its abs flag.
+lowering: The int negation's node IntNeg with its abs flag: one lanewise ABS on the int lane after the negation's compare against the least int, which is checked under ANSI unless the operand's bounds exclude that value.
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaNodeCompiler.java | where: the switch that holds the arm `case UnaryMinus n when isInt(n)`, a new arm right after that arm; when: `case Abs a when isInt(a)`; copy: the arm `case Abs a when isLong(a)` of the same switch, with intOperand and boundedByIntMax in the place of longOperand and its bound, as the int negation's arm has them; result: an IntNeg with its abs flag true, Overflow.FAIL when a.failOnError() and the operand is not bounded, Overflow.WRAP otherwise
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaVectorIR.java | where: the javadoc of the record IntNeg; when: always; copy: nothing, it is a comment alone; result: the sentence on the lanewise ABS names the int lane beside the narrow and the floating lanes
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaVectorWalk.java | where: the method emitIntNeg, the test that stands before the lanewise ABS, and the method's javadoc; when: n.abs() at LaneType.INT; copy: the long lane's test in the same method, which throws on Overflow.NULL; result: an int abs in the mode Overflow.NULL throws VarkaErrors.illegalArgument, any other int abs falls through to the lanewise ABS after the negation's compare, and the long lane keeps its blend
+coverage: abs(i)
+coverage-family: Integer arithmetic
+coverage-form: projection
+coverage-note: `abs(Int.MinValue)` is out of range, and wraps back to itself in the legacy mode
+coverage-domain: i > -2147483648
+skip: checkIntOverflow=false
+skip-suite: VarkaCoverageHarnessSuite
+skip-test: Integer arithmetic: abs(i) is answered inside its domain and where it is unknown, and declined outside with the verdict's status, in a projection and a filter
+skip-verdict: fails
+skip-reason: the overflow check is off by design, so an overflowing lane computes the wrapped value instead of raising or nulling
+test: coverage | domains():Integer arithmetic: abs(i) is answered inside its domain and where it is unknown, and declined outside with the verdict's status, in a projection and a filter
+no-own-test: #1584 merged with no test file of its own; its review kept "no emitter-level matrix test for IntNeg(..., abs=true) at the int lane (the harness covers the answers)"
+bench: none | no baseline class holds an int abs, and the pull request merged with none

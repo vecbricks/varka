@@ -27,26 +27,27 @@ import javax.annotation.Nullable;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Literal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolCompare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolNullSafeEq;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CondConst;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CondIf;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Not;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolCompare;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolNullSafeEq;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondConst;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondIf;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 
@@ -282,11 +283,11 @@ final class VarkaIntegralCastCompiler {
       case CondConst k -> Optional.of(new CondConst(k.value(), lane));
       case Not n -> up.apply(n.child()).map(Not::new);
       // A crossing of a lane-free condition is that condition, read at the lane asked for.
-      case VarkaVectorIR.CrossLane c -> up.apply(c.child());
-      case VarkaVectorIR.And a -> up.apply(a.left()).flatMap(l -> up.apply(a.right())
-          .map(r -> new VarkaVectorIR.And(l, r)));
-      case VarkaVectorIR.Or o -> up.apply(o.left()).flatMap(l -> up.apply(o.right())
-          .map(r -> new VarkaVectorIR.Or(l, r)));
+      case VarkaCondNodes.CrossLane c -> up.apply(c.child());
+      case VarkaCondNodes.And a -> up.apply(a.left()).flatMap(l -> up.apply(a.right())
+          .map(r -> new VarkaCondNodes.And(l, r)));
+      case VarkaCondNodes.Or o -> up.apply(o.left()).flatMap(l -> up.apply(o.right())
+          .map(r -> new VarkaCondNodes.Or(l, r)));
       case BoolCompare b -> up.apply(b.left()).flatMap(l -> up.apply(b.right())
           .map(r -> new BoolCompare(b.op(), l, r)));
       case BoolNullSafeEq b -> up.apply(b.left()).flatMap(l -> up.apply(b.right())
@@ -300,8 +301,8 @@ final class VarkaIntegralCastCompiler {
           up.apply(inner).map(IsNull::new);
       case IsNull n -> Optional.empty();
       case Compare x -> Optional.empty();
-      case VarkaVectorIR.NullSafeEqual x -> Optional.empty();
-      case VarkaVectorIR.InRanges x -> Optional.empty();
+      case VarkaCondNodes.NullSafeEqual x -> Optional.empty();
+      case VarkaCondNodes.InRanges x -> Optional.empty();
     };
     memo.put(cond, lifted);
     return lifted;

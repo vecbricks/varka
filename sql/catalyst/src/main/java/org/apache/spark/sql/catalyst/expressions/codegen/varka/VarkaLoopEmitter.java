@@ -54,11 +54,11 @@ import java.util.SortedMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CondConst;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondConst;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 
 /**
  * Emits a fused vector loop for a {@link VarkaVectorIR} DAG using the Class-File API: a class
@@ -1168,8 +1168,8 @@ public final class VarkaLoopEmitter {
   }
 
   /**
-   * Declares a {@code private static final int[]} per {@link VarkaVectorIR.InRanges} range set and
-   * a {@code double[]} per {@link VarkaVectorIR.TableLookup} table, and fills them in the class
+   * Declares a {@code private static final int[]} per {@link VarkaCondNodes.InRanges} range set and
+   * a {@code double[]} per {@link VarkaMathNodes.TableLookup} table, and fills them in the class
    * initialiser, once per class: the bounds {@code InRanges} loops over, in the node's order,
    * lower and upper bound of each range in turn, and each table's entries (a zero is the array's
    * own). Nothing when the kernel has neither, so every other kernel's class is unchanged.
@@ -1968,7 +1968,7 @@ public final class VarkaLoopEmitter {
         tally.node(node);
       }
       int weight = weightOf(node, weighing, narrow);
-      if (node instanceof VarkaVectorIR.DecimalWord w && nodes.contains(w.sibling())) {
+      if (node instanceof VarkaLeafNodes.DecimalWord w && nodes.contains(w.sibling())) {
         // The column's shared load is the first word's, which weighs it whole.
         weight -= DECIMAL_PAIR_LOAD_WEIGHT;
       }
@@ -2083,10 +2083,10 @@ public final class VarkaLoopEmitter {
       return memo;
     }
     int height;
-    if (node instanceof ColumnRef || node instanceof VarkaVectorIR.DecimalColumn
-        || node instanceof VarkaVectorIR.DecimalWord || node instanceof LiteralSlot
+    if (node instanceof ColumnRef || node instanceof VarkaLeafNodes.DecimalColumn
+        || node instanceof VarkaLeafNodes.DecimalWord || node instanceof LiteralSlot
         || node instanceof BoolColumn || node instanceof CondConst
-        || node instanceof VarkaVectorIR.NullValue || node instanceof VarkaVectorIR.WordConst) {
+        || node instanceof VarkaLeafNodes.NullValue || node instanceof VarkaLeafNodes.WordConst) {
       height = 0;
     } else {
       opNodes[0]++;
