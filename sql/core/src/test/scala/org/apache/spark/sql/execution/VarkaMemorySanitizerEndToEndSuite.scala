@@ -177,6 +177,8 @@ class VarkaMemorySanitizerEndToEndSuite
     withSanitizer {
       val leaked = new java.util.concurrent.atomic.AtomicReference[ArrowBuf]()
       class Leaker extends VarkaMatrixTests {
+        // Nothing frees this buffer while the suite is judged, so a short wait does.
+        override protected def arrowSettleMillis: Long = 200L
         test("allocates and forgets") {
           leaked.set(ArrowUtils.rootAllocator.buffer(128L))
         }

@@ -153,4 +153,54 @@ class VarkaMemorySanitizerSuite extends SparkFunSuite {
     VarkaMemorySanitizer.end()
     VarkaMemorySanitizer.check(Base + 4096L, 4L)
   }
+
+  /** The every-byte-back check over an allocator of its own, waiting at most `settleMillis`. */
+  private def everyByteBack(root: RootAllocator, before: Long, settleMillis: Long): Unit =
+    VarkaArrowLeakCheck.check(
+      "PlantedSuite", () => root.getAllocatedMemory, before, () => (), settleMillis)
+
+  test("memory that nothing frees fails the suite once the wait is over") {
+    // Catches: a wait that ends in a pass.
+    val root = new RootAllocator()
+    val buffer = root.buffer(528)
+    try {
+      val e = intercept[IllegalStateException] { everyByteBack(root, 0L, 200L) }
+      assert(e.getMessage.contains(
+        s"PlantedSuite left ${root.getAllocatedMemory} bytes"), e.getMessage)
+    } finally {
+      buffer.close()
+      root.close()
+    }
+  }
+
+  test("memory freed by a task that ends after the suite passes the check") {
+    // Catches: judging the first reading, which fails the suite and, the buffer then going during
+    // the next suite, that one too.
+    val root = new RootAllocator()
+    val buffer = root.buffer(528)
+    val late = new Thread(() => {
+      Thread.sleep(200)
+      buffer.close()
+    })
+    late.start()
+    try {
+      everyByteBack(root, 0L, VarkaArrowLeakCheck.SETTLE_MILLIS)
+      assert(root.getAllocatedMemory == 0L)
+    } finally {
+      late.join()
+      root.close()
+    }
+  }
+
+  test("a level below the suite's start fails without a wait") {
+    // Catches: waiting for a level that cannot come back, on every suite that frees too much.
+    val root = new RootAllocator()
+    try {
+      val start = System.nanoTime()
+      intercept[IllegalStateException] { everyByteBack(root, 64L, 60000L) }
+      assert(System.nanoTime() - start < 30000000000L)
+    } finally {
+      root.close()
+    }
+  }
 }
