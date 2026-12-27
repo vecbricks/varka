@@ -40,16 +40,19 @@ public interface VarkaZoneData {
   boolean fixed();
 
   /**
-   * How many changes {@code c} have {@code least < c <= greatest}, both instants. The count stops
-   * at a cap of its own, at least the steps of any kernel, so that a wide range is not walked to
-   * its end. Any two longs may be asked; a range whose end is not after its start has none.
+   * How many changes {@code c} have {@code least < c <= greatest}, both instants. The count may
+   * stop at a cap, so that a wide range is not walked to its end. The cap is greater than the steps
+   * of any kernel: a count that stopped there fits no kernel, and so the caller that compares the
+   * count with its steps never fills arguments for a range of more changes than it was told. Any
+   * two longs may be asked; a range whose end is not after its start has none.
    */
   int changes(long least, long greatest);
 
   /**
    * How many steps a kernel needs for the local times from {@code least} to {@code greatest}: at
-   * least the changes whose gap or overlap has a local time of the range, with the cap of
-   * {@link #changes}. It is the cap for a range within 36 hours of an end of a long.
+   * least the changes whose gap or overlap has a local time of the range. It may stop at a cap as
+   * {@link #changes} does, greater than the steps of any kernel, and it is the cap for a range
+   * within 36 hours of an end of a long.
    */
   int localChanges(long least, long greatest);
 

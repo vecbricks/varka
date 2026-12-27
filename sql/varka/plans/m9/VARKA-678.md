@@ -1133,7 +1133,7 @@ Branch `varka-678d-zone-data`. It starts when row 682's part c has merged.
     grep -c 'void toLocalArgs(long least, long greatest, int steps, long\[\] args, int first);' $V/VarkaZoneData.java   # 1
     grep -n 'interface Provider' -A3 $V/VarkaZoneData.java        # NONE = id -> null, and "@Nullable VarkaZoneData of(String zoneId);": note the import of Nullable
     grep -c 'boolean toLocalTable' $V/VarkaZoneData.java          # 0: row 686's part a needs this part, so it cannot have merged
-    grep -c 'PROVIDER = VarkaJavaTimeZoneData::new' $T/VarkaJavaTimeZoneData.java                # 1
+    grep -c 'Provider PROVIDER = VarkaJavaTimeZoneData::' $T/VarkaJavaTimeZoneData.java          # 1
     git grep -l 'implements VarkaZoneData' -- sql/catalyst/src/main sql/core/src/main | wc -l    # 0
     grep -c 'public static VarkaChronoZoneChanges of(ZoneRules rules)' $V/VarkaChronoZones.java  # 1 (part c merged)
     grep -c 'sealed interface Zoned' $V/VarkaVectorIR.java        # 1; note the records it permits

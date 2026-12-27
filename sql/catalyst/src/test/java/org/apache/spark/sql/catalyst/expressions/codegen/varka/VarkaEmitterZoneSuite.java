@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -259,6 +260,32 @@ public final class VarkaEmitterZoneSuite {
     long[] args = new long[1];
     new VarkaJavaTimeZoneData("+05:30").toLocalArgs(Long.MIN_VALUE, Long.MAX_VALUE, 0, args, 0);
     assertEquals(19_800 * SECOND, args[0]);
+  }
+
+  @Test
+  @DisplayName("the provider reads a zone id as Spark does, and has null for one Spark refuses")
+  void providerReadsIdsAsSpark() {
+    long[] want = new long[5];
+    long[] got = new long[5];
+    for (String[] same : new String[][] {{"PST", "America/Los_Angeles"}, {"+1:00", "+01:00"}}) {
+      var data = VarkaJavaTimeZoneData.PROVIDER.of(same[0]);
+      assertEquals(same[0], data.id());
+      new VarkaJavaTimeZoneData(same[1]).toLocalArgs(year(2024), year(2025), 2, want, 0);
+      data.toLocalArgs(year(2024), year(2025), 2, got, 0);
+      assertArrayEquals(want, got, same[0]);
+    }
+    for (String unknown : List.of("Mars/Olympus_Mons", "", "+25:00")) {
+      assertNull(VarkaJavaTimeZoneData.PROVIDER.of(unknown), unknown);
+    }
+    assertNull(VarkaZoneData.Provider.NONE.of("UTC"));
+  }
+
+  @Test
+  @DisplayName("a count that stopped at its cap fits the steps of no kernel")
+  void cappedCountFitsNoKernel() {
+    for (ZoneForm form : ZoneForm.values()) {
+      assertTrue(VarkaChronoZoneChanges.MANY > form.steps(), form.toString());
+    }
   }
 
   @Test

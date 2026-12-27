@@ -17,17 +17,19 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import java.time.DateTimeException;
 import java.time.Instant;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.zone.ZoneOffsetTransition;
 import java.time.zone.ZoneRules;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
+import javax.annotation.Nullable;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
+import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 
 /**
  * The offsets of a zone as {@code java.time} gives them, one change after another: the reference
@@ -37,8 +39,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
  */
 public final class VarkaJavaTimeZoneData implements VarkaZoneData {
 
-  /** Serves every zone id that {@link ZoneId#of(String)} accepts. */
-  public static final Provider PROVIDER = VarkaJavaTimeZoneData::new;
+  /** Serves every zone id that Spark accepts, {@code PST} and {@code +1:00} among them. */
+  public static final Provider PROVIDER = VarkaJavaTimeZoneData::orNull;
 
   private static final long MICROS = VarkaChronoZoneChanges.MICROS;
   private static final long MAX_OFFSET_SECONDS = ZoneOffset.MAX.getTotalSeconds();
@@ -46,9 +48,18 @@ public final class VarkaJavaTimeZoneData implements VarkaZoneData {
   private final String id;
   private final ZoneRules rules;
 
+  /** @throws DateTimeException for an id that Spark does not accept */
   public VarkaJavaTimeZoneData(String id) {
     this.id = id;
-    this.rules = ZoneId.of(id).getRules();
+    this.rules = DateTimeUtils.getZoneId(id).getRules();
+  }
+
+  private static @Nullable VarkaZoneData orNull(String id) {
+    try {
+      return new VarkaJavaTimeZoneData(id);
+    } catch (DateTimeException e) {
+      return null;
+    }
   }
 
   @Override
