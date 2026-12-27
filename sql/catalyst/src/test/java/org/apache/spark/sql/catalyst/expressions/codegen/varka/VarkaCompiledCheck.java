@@ -882,15 +882,51 @@ public final class VarkaCompiledCheck {
         String at = "column " + column + " at ";
         k.compareBoth(at + answer + ", inside its guard", k.edgeBatch(template, column, answer));
         String what = at + decline + ", past its guard";
-        for (int status : k.compareBoth(what, k.edgeBatch(template, column, decline), true)) {
-          boolean exact = k.c.options().exactRefusalStatus();
-          if (declineVerdict.must() != 0 && status == 0
-              || exact && !declineVerdict.admits(status)) {
-            throw new IllegalStateException(k.c.label() + " history=" + k.h.label + " batch="
-                + what + ": status " + status + " where the guards' verdict is "
-                + declineVerdict);
+        Cols past = k.edgeBatch(template, column, decline);
+        hold(k, what, past, declineVerdict);
+        // The same edge beside each other column in turn null on every row, where the masked
+        // driver's all-null shortcut may answer: a NULL output does not excuse a check Spark
+        // raises on.
+        for (int other = 0; other < k.numInputs; other++) {
+          if (other != column) {
+            boolean[][] z = noNulls(k.numInputs, past.length());
+            Arrays.fill(z[other], true);
+            Cols beside = past.withNulls(z, false);
+            hold(k, what + " beside column " + other + " all null", beside, VarkaGuardSpecs
+                .verdict(guards, k.c.lits(), rows(beside), flags(beside), List.of()));
           }
         }
+      }
+
+      /** Runs {@code batch} through both bodies and holds each status to {@code verdict}. */
+      private void hold(Check k, String what, Cols batch, VarkaGuardSpecs.Verdict verdict) {
+        for (int status : k.compareBoth(what, batch, true)) {
+          boolean exact = k.c.options().exactRefusalStatus();
+          if (verdict.must() != 0 && status == 0 || exact && !verdict.admits(status)) {
+            throw new IllegalStateException(k.c.label() + " history=" + k.h.label + " batch="
+                + what + ": status " + status + " where the guards' verdict is " + verdict);
+          }
+        }
+      }
+
+      private static long[][] rows(Cols b) {
+        var rows = new long[b.length()][b.data().length];
+        for (int r = 0; r < b.length(); r++) {
+          for (int col = 0; col < b.data().length; col++) {
+            rows[r][col] = b.data()[col][r];
+          }
+        }
+        return rows;
+      }
+
+      private static boolean[][] flags(Cols b) {
+        var rows = new boolean[b.length()][b.nulls().length];
+        for (int r = 0; r < b.length(); r++) {
+          for (int col = 0; col < b.nulls().length; col++) {
+            rows[r][col] = b.nulls()[col][r];
+          }
+        }
+        return rows;
       }
     }
   }
