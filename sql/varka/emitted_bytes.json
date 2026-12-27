@@ -11304,7 +11304,7 @@
         "seed" : 20260903,
         "shapes" : 10000,
         "block_size" : 100,
-        "blocks" : [ "320e36a294c3c413", "429ad3894f9675aa", "1dae949a38a5a3e1", "a0a4326f8252569e", "9514d34ddc7cdcd0", "8718a80580d78dcf", "ae800a54bca00920", "bdeff2234d6d9c94", "7699bfc6443587db", "6e267fd9883deb8a", "824e4467f61d3acc", "d898fc050fa8eb08", "2924dcae2e2beead", "344bdc843030a4b8", "6a2f56a33b4a1c5f", "ec0243f0af06cf9f", "cc78bcd17e718467", "4c1919a5793f586c", "c3f6002864648ffa", "57d38a52724d453c", "a60c311388fa7120", "af5a2f3cd87e6086", "148a6cebb566f28b", "e342a918432890bd", "58c58039b29105bf", "bcb1d9b595f3f44a", "117dfa451ca3246a", "83ee35dcc79ebec2", "f5c16069ed78a9ac", "742d9f17d3f9473f", "09985f2d26790b96", "f644d7aaca0435e8", "d589d8a16fa672f0", "ebce9b24c1086b3a", "cfa64d9d0929a188", "44674ad9a180099a", "7903ec7a42fdf660", "08d74cf44803e956", "2741439c893683b1", "42134c0294951769", "a689772dc4c188de", "3511e3553198be7b", "dbfed47cf85bf995", "cc9477b89498ddaf", "c0ff74469694bae7", "c90b171fc58ba362", "18a2ddfcdd547e9d", "195a6d74254b0755", "4e022f2eb2b4ee1d", "ea1ddc6e9aa26a8f", "ddd137d225965865", "60ac8a55dd4e755c", "38895f5e6f0b6f61", "2fac7238ed481cc3", "93e1770530558b2a", "bde60759ebfd342f", "af9c6f6bcb0946ae", "ce6deb7d2557d74a", "5101050228f09ead", "6e6de931f252e7db", "b4e32038418b5ded", "cee1bbf7eb1dd5e4", "800500a376bec281", "1f1afab248ac2c37", "91fab99a8281a3e6", "f0783a24c7a8e8eb", "942f6e90b0925b9a", "91f409e282cd03a7", "75f279f27d9a735e", "d3f65e295671715a", "415829d907800ff9", "4387ecf0e26f735d", "9f99651058b951e1", "d94ea28ac1d6cfc2", "8507d0e985594f98", "f923c10d2e8eb101", "5bf82bb2aa1261a1", "182345c88544f015", "33d821539ae1d672", "9cb8b0e17250ac9f", "c7d096e495d87d24", "5bc8fb99799d5538", "83a2fce5fd4682d0", "7fc6820369e339fd", "68e354e923c57da5", "ac0f5d407a8e0e31", "e3687caddb61abc6", "e676616f9ca8fd6b", "1b67a067f8bccd66", "91ad8c5d88198ecd", "373b34fde380ad22", "4d358f64978f281e", "8eea550437e14702", "7632ddec2199c564", "a9221720bed69086", "996fd974e5cc77eb", "8402a44ee6f50ecf", "02887426c36deb6b", "2847e502c33c18c8", "cc9c78a1355e53c7" ]
+        "blocks" : [ "320e36a294c3c413", "ae8b8cf9598f8f97", "1dae949a38a5a3e1", "a0a4326f8252569e", "9514d34ddc7cdcd0", "924a92cf991f2403", "ae800a54bca00920", "3558dd5a6f28cacd", "3a60c4c9a8e53d8c", "29a13a90e23588d6", "824e4467f61d3acc", "33b7bd66f39e7507", "2924dcae2e2beead", "344bdc843030a4b8", "6a2f56a33b4a1c5f", "218fb690594501fd", "7570a818b6dbe6b8", "7811aa67a80ffe88", "2792e53e90a88c77", "57d38a52724d453c", "ee220d04e1351a7b", "0cc1f4947bd19461", "2500b75b1a2cf89a", "dab15745ffbeb94b", "58c58039b29105bf", "bcb1d9b595f3f44a", "117dfa451ca3246a", "29f857cce67b7346", "cbeb2a8abf6380f1", "2e70fea1b91e3fd1", "09985f2d26790b96", "22015ceb21246663", "d589d8a16fa672f0", "ebce9b24c1086b3a", "cfa64d9d0929a188", "554f0ca0c40938fa", "7903ec7a42fdf660", "cdf6a1a173c7b352", "2741439c893683b1", "5596f8b097ed2747", "65e98b2faa8fe725", "37fd3c4c39689536", "dbfed47cf85bf995", "cc9477b89498ddaf", "70dd896855a6201e", "71d7e54649d2a8bc", "4e52bb2ab4ef4f36", "195a6d74254b0755", "93bf9c4739fe10f4", "d29c8aaf7889ea88", "f35f220db72f1007", "60ac8a55dd4e755c", "38895f5e6f0b6f61", "4a71304e7e67f8fd", "ebd373eb4549341d", "2d6c2714660e2d61", "af9c6f6bcb0946ae", "ce6deb7d2557d74a", "5101050228f09ead", "25c71473a5cf7fea", "75dd0f3f35eeeb15", "62557e88e58d3a6c", "3a47424a00841825", "1f1afab248ac2c37", "91fab99a8281a3e6", "f0783a24c7a8e8eb", "942f6e90b0925b9a", "91f409e282cd03a7", "3b83bd93245cb0c4", "d3f65e295671715a", "8effac71e060bd94", "645d709f3e972328", "9f99651058b951e1", "d94ea28ac1d6cfc2", "8507d0e985594f98", "642520bcecef3f97", "5bf82bb2aa1261a1", "79cb25b8b0441121", "b875b569d927dad4", "9cb8b0e17250ac9f", "d0b216a8cfb6f043", "dc7f34e55e76add8", "83a2fce5fd4682d0", "7fc6820369e339fd", "68e354e923c57da5", "bf38edd3c5e858eb", "921b02e9dc55f127", "6345b276b37dc0b7", "1b67a067f8bccd66", "d66af150abed136e", "373b34fde380ad22", "2e48253e9b573c45", "bd9daa0b3612ffa2", "7632ddec2199c564", "ee49a05b54e62e71", "b85f9cd166573578", "00e8d7b51fde768b", "9a665b70c9d588ae", "26ff098c8fd64eb4", "6d04a48df10a15d1" ]
       },
       "fuzz_long" : {
         "seed" : 20260919,
@@ -22939,7 +22939,7 @@
         "seed" : 20260903,
         "shapes" : 10000,
         "block_size" : 100,
-        "blocks" : [ "95ed46372cdbfae7", "72de7d0a3ea2e24a", "1ec719e17f71086a", "843a1eb1dca0db88", "91e343820207a2c9", "bdd6945bdb00da6f", "02ca2e4949f6024a", "15da0db3f59b1226", "8b28aafd3e4a736b", "77158e171b03805a", "f0be63c55892a4e9", "7e5ea06376e29084", "de69f4bd0f352cec", "880d5ddb9e0f1cba", "c8712612a8c825df", "9697e434342a52ee", "d0fb3b0d04684d9d", "c19d9d41867d2e83", "e2855591e64369ca", "9e5b14deeafbde71", "516e7b7c74ca7f2c", "b7662c91b35a5cf9", "d021c73626c3e24e", "321d06234af9e201", "e00385cd256358bd", "6d1e1f74dd278a8b", "2056fea6ba278608", "0f918d73afc7facc", "965650eab453c909", "c9b9f57fdd3fb941", "0ad735e7e1dc5fcc", "15690739b013dd9c", "a0e14c92e7c82442", "9cee60de81084f9c", "baec49ae1ffd880f", "4fcf60d53eb10579", "562a372fecef8053", "83755c499647578b", "f63b116925c91be3", "716d6791290219fa", "2ceb89c6dd16acf0", "f46f54dfd37ce0f8", "3da503722e697e0c", "2ba086274ec3bb93", "dbed44ec00fa9ef0", "16abff2df34a5b2b", "ceda502c090f7e2e", "c6da38859885b2fe", "c321a9bd7e489141", "487841b05a9ae2af", "8c7ee7fcf610d00e", "d4f63cc4f2863cce", "a988a361eba4da48", "d3e990593abdf592", "7f7f22fc7ce6f8a7", "700854400c31ea7b", "447459f02848bdad", "acf02b8e5534c5d5", "a1810a662fcba9d8", "ee3b5027cb949c1f", "4bbab0db80d5b048", "f7f963d054c140c4", "d9d7d047342a2258", "121f2b501f8e38ee", "d13964ded13cbbaf", "80ab2942d88e9a43", "8f1793e089163787", "efefb1b461c70dc2", "b9d8400a3cc411a8", "b21af2d610929f68", "dd47fab95eb42f3a", "87de15a8c7cf01c0", "e7fbbe17a16de4b5", "cae672642126c47b", "5fde927cd10c694e", "4246cdf945eb4995", "b71f26cb507a091f", "f2c122747de61773", "ab3fbec0f6eca4f8", "3f392ebb8d0782f3", "9bffd8697594aad4", "041d444951c4b75d", "1cbc174131639344", "40e9cfabdef8effd", "a0a543274696b4f8", "0c3f8a41b918689f", "63ef973e1c021830", "2a0dede607cfdf37", "15388f74f53e7a3d", "a0e6f224c79dd716", "4ce8a7ebbf0d7016", "128d0c5f16f8e5d7", "7ab1cc4df585ec04", "4768e4a8dcc89b90", "f7ca7b5ed474f8c6", "352fcec6fba83f7a", "c41b558c327e9de3", "bda09880e9593892", "c310f527c96459ee", "617628f88679b4ed" ]
+        "blocks" : [ "95ed46372cdbfae7", "80ab5edf27ab2732", "1ec719e17f71086a", "843a1eb1dca0db88", "91e343820207a2c9", "7200a0544b50b9e4", "02ca2e4949f6024a", "a2d273b4f9f3d467", "806ccefdb25c50e7", "e842f27a9c035548", "f0be63c55892a4e9", "0e8802c479c2843f", "de69f4bd0f352cec", "880d5ddb9e0f1cba", "c8712612a8c825df", "4a7d713c9814d7a7", "a643f68f7f2792b5", "1ba172e86b0664b6", "7643f2fd7b993140", "9e5b14deeafbde71", "71afcb05be49abba", "4ae8dc2cf441ab91", "d328ab03f9d62f3f", "07385c4bc1d3e0fb", "e00385cd256358bd", "6d1e1f74dd278a8b", "2056fea6ba278608", "12ec2a7729477635", "2616993cbce42ea6", "149dcab8e3935bbd", "0ad735e7e1dc5fcc", "dd6eb662d14f6418", "a0e14c92e7c82442", "9cee60de81084f9c", "baec49ae1ffd880f", "f004bc540dd7c2a0", "562a372fecef8053", "b617fbdc1aa76b95", "f63b116925c91be3", "6e86dab0c7cb5a22", "c34ad29515945c49", "7030d133b73dd0a0", "3da503722e697e0c", "2ba086274ec3bb93", "1cc105d3ce02a3db", "2c594b41bb852e39", "4d15a24bd6ef9904", "c6da38859885b2fe", "fc61b8e1879c0318", "058ad1a332c8a084", "e3c24043f92e95c8", "d4f63cc4f2863cce", "a988a361eba4da48", "50ac484e84938204", "c0e03cb4afa96518", "ec7bd7951d51d447", "447459f02848bdad", "acf02b8e5534c5d5", "a1810a662fcba9d8", "3d3ed34b45917117", "4906375115161da1", "94ad063e4229352c", "8f9f7fc9dd39bf43", "121f2b501f8e38ee", "d13964ded13cbbaf", "80ab2942d88e9a43", "8f1793e089163787", "efefb1b461c70dc2", "869a6cd11a198698", "b21af2d610929f68", "03e69814250f501c", "b4729d4fb5894c44", "e7fbbe17a16de4b5", "cae672642126c47b", "5fde927cd10c694e", "59bac4dcd22090e6", "b71f26cb507a091f", "5de7213245fbe6c7", "4753f7810234f6eb", "3f392ebb8d0782f3", "7611a156bad15ac8", "e8f1b9d7081410fa", "1cbc174131639344", "40e9cfabdef8effd", "a0a543274696b4f8", "060a7050d6995ff8", "47ad6c3ff773188c", "2e9c67e9822849e6", "15388f74f53e7a3d", "b9206f8ca7d6f16e", "4ce8a7ebbf0d7016", "8708843b8b018669", "f0643cd69b85deb6", "4768e4a8dcc89b90", "7980cf265b0da189", "fe8b0dcd0f09c7a9", "2e6f968bf90111c5", "081899ed098f454f", "6d802ef8439d7780", "c6f780387465cb29" ]
       },
       "fuzz_long" : {
         "seed" : 20260919,
@@ -22981,119 +22981,119 @@
   },
   "option_arms" : {
     "useAVX=-1" : {
-      "4" : "3d0f1aa8bcf95787",
-      "16" : "d57191582634fc70"
+      "4" : "d19d80fce0873baa",
+      "16" : "69b2bfdbcac01525"
     },
     "useAVX=0" : {
-      "4" : "13b83e655f61296e",
-      "16" : "944019d9989aebb2"
+      "4" : "b92d8bfb6e8227c7",
+      "16" : "7361165066ae6ece"
     },
     "useAVX=1" : {
-      "4" : "13b83e655f61296e",
-      "16" : "944019d9989aebb2"
+      "4" : "b92d8bfb6e8227c7",
+      "16" : "7361165066ae6ece"
     },
     "useAVX=2" : {
-      "4" : "13b83e655f61296e",
-      "16" : "bc088684bb1de5a2"
+      "4" : "b92d8bfb6e8227c7",
+      "16" : "bbe7fae212744753"
     },
     "useAVX=3" : {
-      "4" : "b7722c61e58dc708",
-      "16" : "920d168df070163e"
+      "4" : "af5e1bbed3876366",
+      "16" : "47b790239aec1142"
     },
     "validityOrFirst=true over denseValidityOnce=false,validityByBitmap=false" : {
-      "4" : "803927791da4c166",
-      "16" : "c2b724b8209231ac"
+      "4" : "8155baca0893e7b7",
+      "16" : "94d55144ca315f2f"
     },
     "validityOrFirst=false over denseValidityOnce=false,validityByBitmap=false" : {
-      "4" : "45bc49599ebf6cef",
-      "16" : "4722177ba5a0681b"
+      "4" : "f8e866634893181d",
+      "16" : "41c095af752ef551"
     },
     "wideConversionForm=SPLIT over useAVX=2" : {
-      "4" : "ee4f639e5bc14494",
-      "16" : "00d706c1c8eb0569"
+      "4" : "40b9f353e51281a2",
+      "16" : "a6a2c511083b0c44"
     },
     "wideConversionForm=MAGIC over useAVX=2" : {
-      "4" : "b7a0a632f15372fc",
-      "16" : "bc088684bb1de5a2"
+      "4" : "ffd54a4c5f7142cb",
+      "16" : "bbe7fae212744753"
     },
     "wideConversionForm=XOR_SPLIT over useAVX=2" : {
-      "4" : "016a93c72216508c",
-      "16" : "208a157ae075aba5"
+      "4" : "e7b7933358aa7cdd",
+      "16" : "be5af069e3ba7f39"
     },
     "wideConversionForm=SCALAR over useAVX=2" : {
-      "4" : "13b83e655f61296e",
-      "16" : "0ec73744bd928483"
+      "4" : "b92d8bfb6e8227c7",
+      "16" : "28e3569687da6bdc"
     },
     "wideConversionForm=AUTO over useAVX=2" : {
-      "4" : "13b83e655f61296e",
-      "16" : "bc088684bb1de5a2"
+      "4" : "b92d8bfb6e8227c7",
+      "16" : "bbe7fae212744753"
     },
     "roundToOddByShifts=true over useAVX=2" : {
-      "4" : "553ada0d63a39f1b",
-      "16" : "d6a02e5af51626af"
+      "4" : "86a29b686357eb24",
+      "16" : "48f53c4e465e1556"
     },
     "roundToOddByShifts=false over useAVX=2" : {
-      "4" : "13b83e655f61296e",
-      "16" : "bc088684bb1de5a2"
+      "4" : "b92d8bfb6e8227c7",
+      "16" : "bbe7fae212744753"
     },
     "narrowConversionForm=ROUND_TO_ODD over useAVX=2" : {
-      "4" : "13b83e655f61296e",
-      "16" : "bc088684bb1de5a2"
+      "4" : "b92d8bfb6e8227c7",
+      "16" : "bbe7fae212744753"
     },
     "narrowConversionForm=WINDOWED over useAVX=2" : {
-      "4" : "735ef65af6b10908",
-      "16" : "f6dfa038cf95fcd4"
+      "4" : "beb8b4c16fc01b7c",
+      "16" : "fb9781e5b1455bdc"
     },
     "narrowConversionForm=SCALAR over useAVX=2" : {
-      "4" : "5b11d2f386e55d75",
-      "16" : "ee4802a88c4c2dc8"
+      "4" : "9cec419cfb41c095",
+      "16" : "5b2096a92ccce4fa"
     },
     "narrowGroupStore=MASKED over lanesOverride=4" : {
-      "4" : "fd74c97b384e3137"
+      "4" : "2ca690df3fea257d"
     },
     "narrowGroupStore=COMBINED over lanesOverride=4" : {
-      "4" : "38a5d8f279ecfe45"
+      "4" : "032685eb5762d15f"
     },
     "narrowLanes=true" : {
-      "4" : "3d0f1aa8bcf95787",
-      "16" : "d57191582634fc70"
+      "4" : "d19d80fce0873baa",
+      "16" : "69b2bfdbcac01525"
     },
     "narrowLanes=false" : {
-      "4" : "2d2c0a09293f1097",
-      "16" : "cb558b031969f2c8"
+      "4" : "c257fe957f1c6875",
+      "16" : "85fc52a3a4439805"
     },
     "narrowGroupStore=COMBINED" : {
-      "2" : "c41bb4584f8e3b08",
-      "4" : "128982ca938cc8bb",
-      "16" : "d57191582634fc70"
+      "2" : "7020a14b834342f1",
+      "4" : "bdeeb7639c95476f",
+      "16" : "69b2bfdbcac01525"
     },
     "groupLocalSlots=false" : {
-      "4" : "68f7389801040a61",
-      "16" : "7ac55de4e29d3a22"
+      "4" : "d69b095bfb9d1c09",
+      "16" : "6766af1ae516754a"
     },
     "methodByteBudget=0" : {
-      "4" : "e06ea5072c990906",
-      "16" : "7fc0b107383ccfec"
+      "4" : "931a35a2cecc9ba0",
+      "16" : "ff33a2a5619a6db5"
     },
     "mathUlpContract=true" : {
-      "4" : "3d0f1aa8bcf95787",
-      "16" : "d57191582634fc70"
+      "4" : "d19d80fce0873baa",
+      "16" : "69b2bfdbcac01525"
     },
     "maskFromWord=true" : {
-      "4" : "d7287c98a1b2a7e1",
-      "16" : "68280c7a5a2bf6a2"
+      "4" : "965b9e527497fc78",
+      "16" : "0f12aace71414131"
     },
     "decimalWideMulLow=MULVL" : {
-      "4" : "152365cb8b23b5f4",
-      "16" : "be654ba7817c65ff"
+      "4" : "6f0203a57ea4e736",
+      "16" : "f927c6a43154de02"
     },
     "decimalSignWord=NEG_LSHR" : {
-      "4" : "dcc5acbe70885e3c",
-      "16" : "3898bcecf8a940db"
+      "4" : "329e9cb27cae1562",
+      "16" : "3d5f2d2a6051b5f0"
     },
     "decimalSignWord=BLEND" : {
-      "4" : "883f5dc7bae0c67d",
-      "16" : "59504dabf1df8401"
+      "4" : "b6921d398064d6f6",
+      "16" : "c73770d4c2f069a3"
     }
   }
 }

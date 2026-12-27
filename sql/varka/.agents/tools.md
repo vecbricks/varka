@@ -152,6 +152,9 @@ One suite or one test goes through sbt as the root `AGENTS.md` says. These are t
 - `dev/varka_prove.sh`: the SMT proofs under `sql/varka/proofs/`, run by Z3 or cvc5 with every
   verdict checked. `--install` downloads the pinned solvers. `[no JVM]`
   `dev/varka_prove.sh` (every proof under Z3)
+- `dev/varka_sum_chunk_proof.py`: write `sql/varka/proofs/decimal_sum_chunk.smt2`, the
+  spike's proof of how many rows a sum adds unchecked in a lane. `[no JVM]`
+  `dev/varka_sum_chunk_proof.py --check`
 - `dev/varka_gen_coverage.sh`: the coverage of the classes Varka emits and of the emitter, by
   the Varka suites under the JaCoCo agent; writes `sql/varka/coverage/`. `[sbt]`
   `dev/varka_gen_coverage.sh` (`--report-only` writes the report again from the last run)
