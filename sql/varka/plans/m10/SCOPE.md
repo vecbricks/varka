@@ -7237,12 +7237,23 @@ on a share of the shapes that the plan fixes beforehand.
   `sql/varka/proofs`, or carries the reason why it cannot be.
 - Saturation has a budget of nodes and time, and past it the compiler emits what it emits today.
 - A cost that reads the facts of a node's children is missing in jegg (its issue #122), and parts 4
-  and 5 need it. It is made in the milestone and not before it, by the owner's word.
+  and 5 need it, in a port as in the library. It is made in the milestone and not before it, by the
+  owner's word.
 
-**Open, for the milestone's plan:** whose schema the rows have, jegg's or Varka's (`VARKA-291.md`
-9.8, question 1). Proposed: Varka owns the table and jegg works on it through accessors, since the
-range analysis, the shape key and the emitter read the same rows; jegg's issue #92 describes the
-storage mode that this needs.
+**Who owns the rows.** Varka, by the owner's decision of the same day, which answers question 1 of
+`VARKA-291.md` 9.8: the range analysis, the shape key, the emitter and the e-graph read one table,
+whose schema is Varka's. The owner named two ways to bring jegg's algorithms to it, and the
+milestone's plan takes one:
+
+- *Port them into Varka* (proposed): union-find, the hash of nodes, congruence repair, the matcher,
+  the schedule and extraction, written over Varka's table. jegg is small, 31 files and about 3,300
+  lines of code on 27 December 2026, and under the same license. It stays as it is, the reference
+  that a port is compared with, id by id and count by count, as `vfdlibm` is for the math ports and
+  `vechrono` for the zone kernels. The cost is two copies of an algorithm to keep in step.
+- *Redesign jegg over a table that its client supplies* (its issue #92): one copy, used by both.
+  The cost is an interface between the matcher and the rows on the hottest path, which 9.7 of the
+  same record argues against for the store itself, and each change of Varka's rows waits for a
+  release of a library.
 
 **After it**, in the order proposed the same day and not decided: joins, a Parquet scan, strings,
 and the code generator of item 105, which would read the same table.
