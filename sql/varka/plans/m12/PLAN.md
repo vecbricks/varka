@@ -108,7 +108,7 @@ levels:
 | when | what decides | what happens |
 | :--- | :--- | :--- |
 | planning | the schema and the options: a nested column, a type Varka lacks | the whole scan is Spark's, and `EXPLAIN` says why |
-| opening a file, a row group or a column chunk | the footer: old calendar, `INT96`, encryption, an encoding or a codec we do not decode | **the bridge**: Spark's own reader decodes that file, and the batch is copied to Arrow |
+| opening a file, a row group or a column chunk | the footer: dates or timestamps of the old calendar (2.10), `INT96`, encryption, an encoding or a codec we do not decode | **the bridge**: Spark's own reader decodes that file, and the batch is copied to Arrow |
 
 The bridge makes the answer right from the first day, on every file Spark can read, and it needs no
 second copy of Spark's 2,088 lines of type conversion. It costs a copy, so it is counted in a metric
@@ -220,8 +220,8 @@ not a fast loop, so it is no kernel.
   page index, whose pages differ from column to column, so their row ranges are intersected; and a
   rule each for the types of the six queries, decimals first.
 - **What it must keep.** The answer is "no row" or "maybe". A block is not skipped if the filter
-  could raise an error on a row in it. A missing, truncated or distrusted statistic is no range.
-  Every rule is proved before it is used.
+  could raise an error on a row in it. A missing, truncated or distrusted statistic is no range, nor
+  is one of values to be rebased (2.10). Every rule is proved before it is used.
 
 The effect depends on the data: with rows selected at random, a page of 20,000 rows is skipped only
 if nearly nothing passes. Sorted and clustered columns are where this pays.
@@ -372,6 +372,45 @@ because it may change that decision. The archive carries a table for users, gene
 coverage data: what runs in Varka, for which types and encodings, and why the rest falls back (item
 54).
 
+### 2.10 Dates and timestamps of the old calendar
+
+Spark 2.4 and earlier stored dates and timestamps in the old hybrid calendar, Julian before 15
+October 1582. Later versions do so in `LEGACY` mode. Such a value is moved to today's calendar when
+it is read, which Spark calls rebasing. It is not only a step of decoding: it changes what may be
+skipped.
+
+- **Which files.** The footer decides, by Spark's own code (`DataSourceUtils.datetimeRebaseSpec` and
+  `int96RebaseSpec`): files of Spark before 3.0 (before 3.1 for `INT96`), and files that carry the
+  legacy key. A file without Spark's version follows the read options, `CORRECTED` by default. The
+  time zone comes from the footer, or from the JVM if it is not there. One query can meet both kinds
+  of file, so the choice is made per file and never at planning.
+- **Which types.** `DATE` and `TIMESTAMP`, in every stored unit and in `INT96`, whose mode is a
+  separate one. `TIMESTAMP_NTZ` is not rebased, unless it is read from a `DATE` column.
+- **Most old files need no work.** From 15 October 1582 for dates, and from 1900 for timestamps in
+  all time zones, the two calendars agree. So a page or row group whose least stored value is at or
+  after that point is read as an ordinary one. Without a statistic that can be trusted, the loop
+  tests each batch: one compare and no change. Only batches with older values are rebased, from the
+  tables of `RebaseDateTime`, by a kernel or by Spark's functions.
+- **Order is lost.** The day that only the old calendar has, 29 February of 1000 for one, becomes 1
+  March, and so do its hours. Two stored days then give one date, and a later stored timestamp can
+  give an earlier value. Computed from Spark's tables, 12 stored days do not come back from the
+  round trip. So neither moving a filter's constant into the old calendar nor rebasing a block's
+  least and greatest value is safe. **The rule: in a file that needs rebasing, a block is skipped by
+  its statistics only if its least value is at or after the switch.** Any other block is "maybe".
+  `ParquetFilters` moves the constant (`dateToDays`, `timestampToMicros`), so by reading the code
+  Spark can lose rows on those days. A test on both readers settles that before row E.
+- **Every other step sees rebased values.** A dictionary is rebased once, before a predicate runs on
+  it. Two of its codes can then stand for one value, so a filter takes a set of codes and a group
+  key merges them. A join's Bloom filter hashes the rebased value. The packed form of 2.5 stays
+  usable, since only the dictionary changes.
+- **`EXCEPTION` mode** raises Spark's error for a value before the switch, in a row that the query
+  reads. Blocks are skipped there as Spark skips them, so no query fails that passes today.
+- **The writer** writes `CORRECTED`, the default. In `EXCEPTION` mode it tests each batch's least
+  value. A write in `LEGACY` mode, for dates or for `INT96`, goes to Spark's writer.
+- **Until row G** a file that needs rebasing crosses the bridge if the query reads a date or
+  timestamp from it. Other queries on it do not, since numbers and text are the same in both
+  calendars.
+
 ## 3. Tasks
 
 Sizes are the house's small, medium and large; a large row is several pull requests under 1000
@@ -383,9 +422,9 @@ counted lines.
 | B | **The place in Spark.** The configuration, `parrow`, the bridge, the reasons in `EXPLAIN`, the metrics, the same branch in v2, and a CI job that runs Spark's Parquet suites with the reader on, since only 11 of their files switch readers themselves. Every read goes over the bridge | large | |
 | C | **Fixed-width types.** First the cost around an empty kernel (2.3). Pages to Arrow: nulls, plain and dictionary values, the delta and split encodings, memory from Spark's manager | large | A, B |
 | D | **Strings**, `CHAR`, `VARCHAR` and `BINARY`; bytes that are not UTF-8 are kept | medium | C |
-| E | **Skipping**, in the order of 2.4: any filter first, with the bitmap, pages not decompressed and the one place for distrust; a join's Bloom filter; the range solver, both ways (items 21 and 166) | large, three parts | C |
+| E | **Skipping**, in the order of 2.4: any filter first, with the bitmap, pages not decompressed and the one place for distrust, which knows the old calendar (2.10); a join's Bloom filter; the range solver, both ways (items 21 and 166) | large, three parts | C |
 | F | **Columns in their own form** (2.5): the vector classes, the forms a node accepts and their costs, decoding for everyone else; then predicates per distinct value, their answers kept while the dictionary stays, runs, group keys | large | D, E |
-| G | **Old files off the bridge**: `INT96`, the old calendar, widened types, timestamps in milliseconds | medium | C |
+| G | **Old files off the bridge**: `INT96`, dates and timestamps of the old calendar by the rules of 2.10, widened types, timestamps in milliseconds | medium | C |
 | H | **Stored pages in place, and cache-sized blocks** | small | C |
 | I | **Trial: our own Snappy.** First the count of pieces that cover whole values, then the reuse of answers if it pays, then the decoder. Pass mark of 2.7 | medium | A |
 | J | **Trial: one generated loop.** Gate of 2.6; the executor chooses by its own CPU (item 127) | medium | F |
@@ -454,6 +493,10 @@ stays.
   list, each a named case.
 - **Files from other writers**: parquet-java of several versions, Arrow, DuckDB, Trino, Polars, and
   the damaged and odd files in Spark's tree.
+- **The old calendar** (2.10): `LEGACY`, `CORRECTED` and `EXCEPTION`, for dates, for timestamps and
+  for `INT96`, in several time zones; values on both sides of each switch, with and without a
+  dictionary; each filter with skipping on and off, which must agree; Spark's files from 2.4 and its
+  `ParquetRebaseDatetimeSuite`.
 - **Selections**: none, one row, all, runs across page borders, columns whose pages do not align.
 - **Every width of vector**, and the scalar path, on every decoder.
 - **Proofs** for the unpacking kernel: each code it returns equals the bits of the format, for every
