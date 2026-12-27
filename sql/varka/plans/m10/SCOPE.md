@@ -6973,8 +6973,15 @@ int interval past int32 although the lane had wrapped, which a query over a `sma
 reached with a wrong answer; and the test for a removed check read only the result's interval,
 which no query reached. With both fixed: every tree of size 5 (20.3 million), and sizes 6 and 7
 over the arithmetic core (`-Dvarka.rangeHoles.core=true`; 4.6 and 50 million), show nothing.
-Not covered yet, and coming in the second part: the checks removed for `date_add`, `date_sub` and
-`next_day` (`shiftedDay`, `admitNextDayOperand`), and the ends of the calendar rules.
+
+The second part covers the checks removed for `date_add`, `date_sub` and `next_day`, whose tests
+moved to `VarkaRangeAnalysis` (`shiftNeedsNoCheck`, `clearOfDateEnds`) so that the compiler and the
+search ask the same ones, and adds trees at the calendar rules' ends: `make_date` on the first and
+last days it takes, `trunc` by a `YEAR` slot and day literals at the narrow range's limits. A date
+shift is read only in the contexts the compiler builds it in; without that the search blamed a
+parent for a day no kernel holds. Planted one at a time, a looser literal shift test, `SHIFT_REACH`
+at 2^31, `NEXT_DAY_REACH` at 0, a year bound of 20000 and a truncation shift of -92 each turn the
+suite red.
 
 `VarkaIrSeries` also lists trees by size, to run them through the emitter. Its gates keep the
 compiler's own bounds true, which leaves out the trees this search is for, so it is not reused.

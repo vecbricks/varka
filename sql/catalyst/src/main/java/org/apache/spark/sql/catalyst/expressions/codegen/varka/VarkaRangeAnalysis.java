@@ -532,6 +532,52 @@ public final class VarkaRangeAnalysis {
     return atMostIntMax(range(node, Kind.INT, GuardPolicy.NONE, literals, columns).magnitude());
   }
 
+  /**
+   * How far from the epoch a day may be for {@code date_add} and {@code date_sub} to leave a
+   * runtime shift of it to the calendar consumer's guard: 2^30 days, so that a wrapped sum is at
+   * least 2^30 days away from the epoch, far outside the narrow range the guard holds.
+   */
+  private static final int SHIFT_REACH = 1 << 30;
+
+  /** The most days next_day moves a day: 1 to 7 forward, and trunc to a week starts at d - 7. */
+  private static final int NEXT_DAY_REACH = 7;
+
+  /**
+   * The days {@code day} can produce where the compiler asks about an overflow: under a calendar
+   * consumer the guards below it are armed, and alone, or under a datediff, nothing arms them.
+   */
+  public static Range dayRange(VarkaVectorIR day, boolean underCalendar, IntUnaryOperator literals,
+      IntConsumer columns) {
+    return range(day, Kind.DAY, underCalendar ? GuardPolicy.ARMED : GuardPolicy.NONE, literals,
+        columns);
+  }
+
+  /**
+   * The test {@code date_add} and {@code date_sub} drop their overflow check by, for the
+   * {@link VarkaVectorIR} shift node built only to ask. A literal offset needs the moved day
+   * inside {@code INT}. A runtime one needs a calendar consumer above, whose guard refuses a
+   * wrapped day, and a day within {@link #SHIFT_REACH} to move.
+   */
+  public static boolean shiftNeedsNoCheck(VarkaVectorIR shift, boolean runtimeOffset,
+      boolean underCalendar, IntUnaryOperator literals, IntConsumer columns) {
+    if (runtimeOffset && !underCalendar) {
+      return false;
+    }
+    Range range = dayRange(runtimeOffset ? VarkaVectorIR.childrenOf(shift)[0] : shift,
+        underCalendar, literals, columns);
+    return range instanceof VarkaValueRange.Bounded b && (runtimeOffset
+        ? b.within(-SHIFT_REACH, SHIFT_REACH) : b.within(Integer.MIN_VALUE, Integer.MAX_VALUE));
+  }
+
+  /**
+   * The test {@code next_day} admits its operand by: {@code days}, the operand's
+   * {@link #dayRange}, stays {@link #NEXT_DAY_REACH} days clear of both ends of int32.
+   */
+  public static boolean clearOfDateEnds(VarkaValueRange.Bounded days) {
+    return days.lo() >= Integer.MIN_VALUE + NEXT_DAY_REACH
+        && days.hi() <= Integer.MAX_VALUE - NEXT_DAY_REACH;
+  }
+
   private static boolean atMostIntMax(OptionalLong magnitude) {
     return magnitude.isPresent() && magnitude.getAsLong() <= Integer.MAX_VALUE;
   }

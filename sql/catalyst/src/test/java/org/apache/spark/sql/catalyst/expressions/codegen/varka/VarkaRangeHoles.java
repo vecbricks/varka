@@ -48,9 +48,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
  * smallest up and evaluates each on edge rows with {@link VarkaReference}.
  *
  * <p><b>The main oracle</b> is what the compiler acts on: no removed overflow check ever
- * overflows. For each wrapping ADD, SUB, MUL or negation, and each datediff, whose check the
- * compiler's test takes off, the exact result on the children's lane values must fit the lane
- * (level 2 if not).
+ * overflows. For each wrapping ADD, SUB, MUL or negation, each datediff, date_add, date_sub and
+ * next_day whose check the compiler's test takes off, the exact result on the children's lane
+ * values must fit the lane (level 2 if not). Where the test drops a check, Spark would raise or,
+ * in a try_ form, answer NULL; datediff, date_add, date_sub and next_day raise in every mode.
  * <b>Level 1</b> finds the rule at fault sooner: a live lane value outside the node's interval. An
  * int interval past int32 is a statement modulo 2^32 (see the {@code WidenLane} arm), so there a
  * congruent value in it is enough. {@link #derive} builds a level 2 tree from a level 1 one.
@@ -58,12 +59,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
  * <p>A level 2 hit over operands that hold at level 1 is {@code DroppedCheck}, a fault of the test
  * itself. A tree with a range guard excluding zero, which the compiler never builds, is IR only.
  *
- * <p><b>Not covered yet</b>: the checks the compiler takes off for date_add, date_sub and
- * next_day, and the ends of the calendar nodes' ranges.
- *
  * <p><b>Live rows</b> are those the kernel would answer: the conditions the property test of
  * {@code VarkaRangeAnalysisSuite} calls admissible, restated here, plus the FAIL checks and the
- * date columns the analysis reports it rests on.
+ * date columns the analysis reports it rests on. A date shift and next_day are live only where the
+ * compiler builds them.
  *
  * <p><b>Pruning.</b> One tree is kept of those with the same ranges, lane values, nulls and live
  * rows. A tree that fails level 1 is marked, so that its parents are not blamed at level 1; their
@@ -90,7 +89,13 @@ public final class VarkaRangeHoles {
   private static final int MAX = Integer.MAX_VALUE;
   /** The int literals a tree may hold; a slot is an index here. */
   private static final int[] INT_LITS =
-      {0, 1, -1, 2, 12, 7, MIN, MIN + 1, MAX, MAX - 1, 8, 31, 2147483600};
+      {0, 1, -1, 2, 12, 7, MIN, MIN + 1, MAX, MAX - 1, 8, 31, 2147483600,
+        // The calendar ends: the narrow range's day literals; then, never leaves of their own,
+        // the code of YEAR and the two limit years of make_date.
+        VarkaChrono.NARROW_MIN_DAYS, VarkaChrono.NARROW_MAX_DAYS,
+        VarkaChrono.NARROW_DECOMPOSE_MAX_DAYS,
+        9, VarkaChrono.MAKE_DATE_MIN_YEAR, VarkaChrono.MAKE_DATE_MAX_YEAR};
+  private static final int LEAF_LITS = 16;
   private static final long[] LONG_LITS =
       {0, 1, -1, 2, 12, 7, Long.MIN_VALUE, Long.MIN_VALUE + 1, Long.MAX_VALUE,
         Long.MAX_VALUE - 1, 1L << 31};
@@ -112,7 +117,9 @@ public final class VarkaRangeHoles {
       var checked = tree instanceof IntArith a
           ? new IntArith(a.op(), Overflow.NULL, a.left(), a.right()) : tree;
       return VarkaVectorIR.canonical(tree) + " on " + describeRow(row) + ": kernel " + kernel
-          + ", Spark null (overflow)" + (irOnly(tree) ? " [IR only]" : "") + "; ints "
+          + ", Spark "
+          + (tree instanceof DateDiff || isDayShift(tree) ? "raises" : "answers NULL")
+          + (irOnly(tree) ? " [IR only]" : "") + "; ints "
           + added + (sql(tree, ints, longs) == null ? " [no SQL form]"
               : "; SQL: " + sql(checked, ints, longs));
     }
@@ -225,8 +232,13 @@ public final class VarkaRangeHoles {
     // Narrow and guarded leaves first, so that the first tree found tends to have a SQL form.
     Collections.addAll(leaves, new WidenLane(S, INT), new WidenLane(Y, INT), new BitCount(A),
         new BitCount(B), new CondValue(new Compare(CompareOp.LT, A, B), INT), A, B, D);
-    for (int i = 0; i < INT_LITS.length; i++) {
+    for (int i = 0; i < LEAF_LITS; i++) {
       leaves.add(new LiteralSlot(i));
+    }
+    // January 1 of the first year make_date takes, and December 31 of both limit years.
+    for (int[] md : new int[][] {{17, 1, 1}, {17, 4, 11}, {18, 4, 11}}) {
+      leaves.add(new MakeDate(new LiteralSlot(md[0]), new LiteralSlot(md[1]),
+          new LiteralSlot(md[2]), false));
     }
     Collections.addAll(leaves, new NullValue(INT), new NullValue(LONG));
     for (long[] r : new long[][] {{1, 65535}, {0, MAX}, {MIN, -1}, {-12, 7}}) {
@@ -239,7 +251,8 @@ public final class VarkaRangeHoles {
     Collections.addAll(leaves, new GuardedRange(L, 1, 65535),
         new GuardedRange(L, 0, Long.MAX_VALUE));
     if (core) {
-      leaves.removeIf(ir -> ir == D || ir == B || ir instanceof LiteralSlot s
+      leaves.removeIf(ir -> ir == D || ir == B || ir instanceof MakeDate
+          || ir instanceof LiteralSlot s
           && s.index() > 2 && s.index() != 4 && s.index() != 6 && s.index() != 8);
     }
     leaves.forEach(ir -> offer(ir, List.of()));
@@ -306,6 +319,8 @@ public final class VarkaRangeHoles {
       trees.add(new AddMonths(c, k));
     }
     trees.add(new SubDays(c, new LiteralSlot(7)));
+    trees.add(new SubDays(c, A));
+    trees.add(new TruncDateDynamic(c, new LiteralSlot(16)));
     for (TruncLevel level : TruncLevel.values()) {
       trees.add(new TruncDate(c, level));
     }
@@ -388,11 +403,17 @@ public final class VarkaRangeHoles {
           column -> contract[at] &= inContract(column));
     }
     Entry e = evaluate(ir, children);
+    if (isDayShift(ir)) {
+      e = built(e);
+      if ((e.plain | e.armed) == 0) {
+        return;
+      }
+    }
     String broken = null;
     for (Entry child : children) {
       broken = broken == null ? child.broken : broken;
     }
-    droppedCheck(ir, children, broken);
+    droppedCheck(ir, children, e, broken);
     boolean clean = broken == null;
     for (int q = 0; q < 4; q++) {
       long live = (POLICIES[q] == GuardPolicy.ARMED ? e.armed : e.plain) & contract[q] & ~e.nulls;
@@ -430,6 +451,18 @@ public final class VarkaRangeHoles {
     }
   }
 
+  /**
+   * A date shift or next_day, on the rows of the contexts the compiler builds it in: where it
+   * does not drop the check, a shift is a checked int operation instead and next_day declines,
+   * so no parent ever reads this node there. Building it anyway would blame the parent for a
+   * wrapped day that no kernel holds.
+   */
+  private Entry built(Entry e) {
+    long plain = drops(e.ir, false, INT_LITS, believed, column -> { }) ? e.plain : 0;
+    long armed = drops(e.ir, true, INT_LITS, believed, column -> { }) ? e.armed : 0;
+    return new Entry(e.ir, e.values, e.nulls, plain, armed, false, null);
+  }
+
   private static long inContract(int ordinal) {
     long mask = 0;
     for (int row = 0; row < ROWS; row++) {
@@ -453,17 +486,31 @@ public final class VarkaRangeHoles {
     return span < 0 || span >= 0xFFFFFFFFL || Math.floorMod(v - b.lo(), 1L << 32) <= span;
   }
 
-  /** The main oracle on one tree: the compiler takes the check off, and no live row overflows. */
-  private void droppedCheck(VarkaVectorIR ir, List<Entry> children, String broken) {
+  /**
+   * The main oracle on one tree: the compiler takes the check off, and no live row overflows. A
+   * date shift and next_day are asked alone and under a calendar consumer, whose guards arm.
+   */
+  private void droppedCheck(VarkaVectorIR ir, List<Entry> children, Entry e, String broken) {
+    for (boolean armed : new boolean[] {false, true}) {
+      if (!armed || isDayShift(ir)) {
+        judge(ir, armed, children, e, broken);
+      }
+    }
+  }
+
+  private void judge(VarkaVectorIR ir, boolean armed, List<Entry> children, Entry e,
+      String broken) {
     long[] contract = {-1L};
-    if (!drops(ir, INT_LITS, believed, column -> contract[0] &= inContract(column))) {
+    if (!drops(ir, armed, INT_LITS, believed, column -> contract[0] &= inContract(column))) {
       return;
     }
     report.removed++;
     VarkaVectorIR[] operands = VarkaVectorIR.childrenOf(ir);
     Entry x = entry(operands[0], children);
     Entry y = operands.length > 1 ? entry(operands[1], children) : x;
-    long live = x.plain & y.plain & ~x.nulls & ~y.nulls & contract[0];
+    // Under a consumer, the shift's own guard on its result is armed as well.
+    long live = (armed ? e.armed & x.armed & y.armed : x.plain & y.plain)
+        & ~x.nulls & ~y.nulls & contract[0];
     for (long m = live; m != 0; m &= m - 1) {
       int row = Long.numberOfTrailingZeros(m);
       if (overflows(ir, x.values[row], y.values[row])) {
@@ -476,6 +523,10 @@ public final class VarkaRangeHoles {
         return;
       }
     }
+  }
+
+  private static boolean isDayShift(VarkaVectorIR ir) {
+    return ir instanceof AddDays || ir instanceof SubDays || ir instanceof NextDay;
   }
 
   /** Whether the tree holds an int range guard excluding zero, which the compiler never builds. */
@@ -493,12 +544,25 @@ public final class VarkaRangeHoles {
 
   /**
    * Whether the compiler emits {@code ir} without a check, asked through the tests it calls: an
-   * ADD, SUB or MUL, a negation or {@code abs} (by the operation or by its operand), and a
-   * {@code datediff}, which is otherwise a checked SUB.
+   * ADD, SUB or MUL, a negation or {@code abs} (by the operation or by its operand), a
+   * {@code datediff}, which is otherwise a checked SUB, and, under a calendar consumer if
+   * {@code armed}, a date shift, otherwise checked, and next_day, otherwise declined.
    */
-  private static boolean drops(VarkaVectorIR ir, int[] ints, long[] longs,
+  private static boolean drops(VarkaVectorIR ir, boolean armed, int[] ints, long[] longs,
       IntConsumer columns) {
     var literals = literals(ints, longs);
+    if (ir instanceof AddDays a) {
+      return VarkaRangeAnalysis.shiftNeedsNoCheck(ir, !(a.offset() instanceof LiteralSlot),
+          armed, literals.ints(), columns);
+    }
+    if (ir instanceof SubDays d) {
+      return VarkaRangeAnalysis.shiftNeedsNoCheck(ir, !(d.offset() instanceof LiteralSlot),
+          armed, literals.ints(), columns);
+    }
+    if (ir instanceof NextDay n) {
+      return VarkaRangeAnalysis.dayRange(n.days(), armed, literals.ints(), columns)
+          instanceof Bounded b && VarkaRangeAnalysis.clearOfDateEnds(b);
+    }
     if (ir instanceof IntArith a) {
       return a.mode() == Overflow.WRAP
           && VarkaRangeAnalysis.cannotOverflow(ir, literals, columns);
@@ -515,13 +579,20 @@ public final class VarkaRangeHoles {
 
   private static boolean overflows(VarkaVectorIR ir, long a, long b) {
     boolean wide = ir.laneType() == LONG;
+    if (ir instanceof NextDay) {
+      // Past the last date, or, as trunc to a week over the same operand, before the first.
+      long next = a + 1 + Math.floorMod((int) b - (int) a, 7);
+      return next > MAX || a - 7 < MIN;
+    }
     try {
       long exact = ir instanceof IntArith n ? switch (n.op()) {
         case ADD -> Math.addExact(a, b);
         case SUB -> Math.subtractExact(a, b);
         case MUL -> Math.multiplyExact(a, b);
         case DIV -> throw new IllegalStateException("no integral division");
-      } : ir instanceof DateDiff ? Math.subtractExact(a, b) : Math.negateExact(a);
+      } : ir instanceof AddDays ? a + b
+          : ir instanceof DateDiff || ir instanceof SubDays ? Math.subtractExact(a, b)
+          : Math.negateExact(a);
       return !wide && (exact < MIN || exact > MAX);
     } catch (ArithmeticException e) {
       return true;
@@ -751,7 +822,7 @@ public final class VarkaRangeHoles {
           for (IntOp op : new IntOp[] {IntOp.ADD, IntOp.SUB}) {
             var root = new IntArith(op, Overflow.WRAP, p[0], p[1]);
             long[] contract = {-1L};
-            if (!drops(root, ints, read, column -> contract[0] &= inContract(column))) {
+            if (!drops(root, false, ints, read, column -> contract[0] &= inContract(column))) {
               continue;
             }
             var checked = new IntArith(op, Overflow.NULL, p[0], p[1]);
