@@ -7237,7 +7237,7 @@ on a share of the shapes that the plan fixes beforehand.
   `sql/varka/proofs`, or carries the reason why it cannot be.
 - Saturation has a budget of nodes and time, and past it the compiler emits what it emits today.
 - A cost that reads the facts of a node's children is missing in jegg (its issue #122), and parts 4
-  and 5 need it. It is the milestone's first change to jegg, not an earlier one, by the owner's word.
+  and 5 need it. It is made in the milestone and not before it, by the owner's word.
 
 **Open, for the milestone's plan:** whose schema the rows have, jegg's or Varka's (`VARKA-291.md`
 9.8, question 1). Proposed: Varka owns the table and jegg works on it through accessors, since the
