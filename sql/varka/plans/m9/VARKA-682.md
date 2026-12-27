@@ -430,8 +430,8 @@ jar): it reads `ZoneId.of(id).getRules()`. It compares in whole seconds
 
 - `VarkaKernelRunner.STATUS_BATCH_ARGS = 1 << 13`; `VarkaFallbackAccounting` gains the bit and
   the name `"batch-args"`.
-- The constructor gains `BatchProgram[] programs`. `BatchProgram(Zoned node, int input,
-  VarkaZoneData zone, int steps, int first)` is a public record, as `VarkaKernelRunner.Bound`
+- The constructor gains `BatchProgram[] programs`. `BatchProgram(VarkaBatchArgs.Program program,
+  int input, VarkaZoneData zone, int steps)` is a public record, as `VarkaKernelRunner.Bound`
   is, because `VarkaEvaluatorBase.newRunner` builds it from another package. The runner also
   gains a `long[2]` field for the range.
 - `fill`, after the bounds loop, for each program:
@@ -449,6 +449,8 @@ jar): it reads `ZoneId.of(id).getRules()`. It compares in whole seconds
   `VarkaBatchArgs.dataOf` exists (row 690's part b), the data a program keeps is
   `VarkaBatchArgs.dataOf(program.node(), data)`: a local-time node reads the local line
   through it, and the runner itself never calls `toInstantArgs` (`VARKA-690.md` 4.4).
+- A further kernel of a projection is an evaluator of its own (`VarkaKernelPart`). It is handed
+  the projection's `zoneData()`, or its zones would have no data.
 - **Warm-up:** no code change (fact 13). A test holds it.
 - **Reproduction:** `VarkaReproduction` gains `List<String> zones`, written as an optional
   line `zones: <ids joined by a comma>` after the long literals. `FORMAT` stays 1: a file
@@ -846,6 +848,14 @@ so instead: make `parse` require the line, and the fifth fails).
 Title: `[VARKA-682] Fill the batch arguments in the runner, or decline`.
 Branch: `varka-682e-runner`. Estimate: 520 counted lines. Needs parts b, c and d, and row 683.
 
+Refreshed on 27 December 2026. The second command of B0 prints 0, because the signature it looks
+for is wrapped; the method is there. A program holds the `Program` of `VarkaBatchArgs`, which
+`neutral` takes, and not its node and first index. `E/VarkaKernelPart.java` is one more file of
+the part. An injected kernel failure does not replay as a failure, so the reproduction test holds
+the file's arguments and zones and that the replay runs the batch to its end. The suite also holds
+a further kernel, a count that stopped at the least cap the interface allows, and a decline while
+a batch is copied for the warm-up.
+
 **B0.**
 
     grep -c 'STATUS_BATCH_ARGS\|zoneData' $E/varka/VarkaKernelRunner.java $E/VarkaEvaluatorBase.java   # each file prints path:0
@@ -905,7 +915,7 @@ whose `zoneData()` returns `VarkaJavaTimeZoneData.PROVIDER`:
     dev/varka_regen_generated.sh
     python3 dev/varka_push_check.py
 
-Expected: `failed 0`; `VarkaBatchArgRunnerSuite` reports 11 tests in both runs, none
+Expected: `failed 0`; `VarkaBatchArgRunnerSuite` reports 14 tests in both runs, none
 canceled; the push check exits 0.
 
 **Planted faults:** drop the `changes > steps` test (the third test fails on wrong rows);
@@ -1090,3 +1100,9 @@ Part d built on `varka-682d-zone-list` on 27 December 2026: the zone list in the
 of a rollback, in the compile result and in the reproduction file, which has the line `zones` only
 where a kernel names a zone. No compiler arm names one yet, so the rollback in `classify` is held by
 row 657's first arm; the suite holds `Marks.restore`. The suites had no run on the laptop.
+
+Part e built on `varka-682e-runner` on 27 December 2026: the runner fills each batch's arguments
+from the range of its live rows, or declines the batch under `batch-args`; the evaluator finds the
+zones' data through `zoneData()`, which serves none until row 657. The suites had no run on the
+laptop. Open for part f: `VarkaLongRangeAllocationSuite` over a mix of short and long batches,
+which the row's "Done when" asks for and no part's sheet has.

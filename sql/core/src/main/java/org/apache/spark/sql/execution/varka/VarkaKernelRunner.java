@@ -32,8 +32,10 @@ import org.apache.arrow.vector.Float4Vector;
 import org.apache.arrow.vector.Float8Vector;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.IntRangeOps;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.LongRangeOps;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.TruncLevelLeaf;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAllocationSampler;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFusedKernel;
@@ -46,6 +48,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSameAnswer;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSegments;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaShapeEntry;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneData;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.WeekdayLeaf;
 import org.apache.spark.sql.vectorized.ArrowColumnVector;
 import org.apache.spark.sql.vectorized.ColumnarBatch;
@@ -78,6 +81,13 @@ public final class VarkaKernelRunner {
 
   /** The decline status of a batch a test declined through the hooks, bit 12. */
   public static final int STATUS_FORCED = 1 << 12;
+
+  /**
+   * The decline status of a batch whose arguments cannot be prepared, bit 13: its instants span
+   * more changes of a zone's offset than the kernel has steps for, or one of them is within 18
+   * hours of an end of a long, where the local time may not be a long.
+   */
+  public static final int STATUS_BATCH_ARGS = 1 << 13;
 
   /**
    * Whether each batch a kernel serves is run again through its other body and the two compared
@@ -115,6 +125,18 @@ public final class VarkaKernelRunner {
    * interval every live value must lie in.
    */
   public record Bound(int input, int lo, int hi) {}
+
+  /**
+   * The arguments of one time zone node, which are written before each call ({@link
+   * VarkaBatchArgs}).
+   *
+   * @param program the node and where its arguments lie in {@link #longArgs}
+   * @param input the position among the kernel's inputs of the column the node reads
+   * @param zone the offsets of the node's zone
+   * @param steps how many changes of offset the kernel follows in one batch
+   */
+  public record BatchProgram(VarkaBatchArgs.Program program, int input, VarkaZoneData zone,
+      int steps) {}
 
   /** Test hooks, read per batch: a kernel failure injected, a decline forced. */
   public interface Hooks {
@@ -154,6 +176,10 @@ public final class VarkaKernelRunner {
    */
   public final boolean[] dstFloating;
   public final int[] scalarArgs;
+  /**
+   * The long literals, then the batch arguments of {@link #fill}'s last batch. The array is this
+   * task's own: another task that runs the shape has other batches, and so other arguments.
+   */
   public final long[] longArgs;
 
   private final VarkaShapeEntry entry;
@@ -163,6 +189,9 @@ public final class VarkaKernelRunner {
   private final int[] inputOrdinals;
   private final VarkaDerivedKind[] derived;
   private final Bound[] bounds;
+  private final BatchProgram[] programs;
+  /** The least and the greatest live value of a column, written for each program and batch. */
+  private final long[] range = new long[2];
   private final VarkaKernelScratch scratch;
   private final VarkaFallbackAccounting accounting;
   private final Hooks hooks;
@@ -170,11 +199,14 @@ public final class VarkaKernelRunner {
   /**
    * @param derived each kernel input's derivation, or null for a column read as it is
    * @param bounds the kernel inputs the compiler bounded
+   * @param programs the time zone nodes' batch arguments
+   * @param longArgs the long literals, with room after them for what {@code programs} write; no
+   *        other runner may hold the array where there are any
    */
   public VarkaKernelRunner(VarkaShapeEntry entry, LaneType lane, int[] inputOrdinals,
-      VarkaDerivedKind[] derived, Bound[] bounds, int numOutputs, int[] scalarArgs,
-      long[] longArgs, VarkaKernelScratch scratch, VarkaFallbackAccounting accounting,
-      Hooks hooks) {
+      VarkaDerivedKind[] derived, Bound[] bounds, BatchProgram[] programs, int numOutputs,
+      int[] scalarArgs, long[] longArgs, VarkaKernelScratch scratch,
+      VarkaFallbackAccounting accounting, Hooks hooks) {
     this.entry = entry;
     this.kernel = entry.newKernel();
     this.scratchBytesPerRow = kernel.scratchBytesPerRow();
@@ -185,6 +217,7 @@ public final class VarkaKernelRunner {
     this.inputOrdinals = inputOrdinals;
     this.derived = derived;
     this.bounds = bounds;
+    this.programs = programs;
     this.srcData = new long[inputOrdinals.length];
     this.srcValidity = new long[inputOrdinals.length];
     this.srcNullCount = new int[inputOrdinals.length];
@@ -249,6 +282,9 @@ public final class VarkaKernelRunner {
    * DAY)}, which Spark's cast throws on past the bound - is checked before the kernel runs, over
    * its live lanes only. A lane outside declines the batch the same way a kernel status does: the
    * row engine recomputes it and raises the error the kernel cannot.
+   *
+   * <p>Last come the arguments of the time zone nodes ({@link #fillBatchArgs}), which declines a
+   * batch in the same way.
    */
   public void fill(ColumnarBatch input, int len) {
     for (int i = 0; i < inputOrdinals.length; i++) {
@@ -308,6 +344,32 @@ public final class VarkaKernelRunner {
           b.hi())) {
         throw new VarkaBatchDeclined(STATUS_INPUT_BOUND);
       }
+    }
+    fillBatchArgs(len);
+  }
+
+  /**
+   * Writes every program's arguments for the batch whose addresses {@link #fill} has set, from the
+   * least and the greatest live instant of the program's column: what a null row holds counts for
+   * nothing. All of a program's entries are written for each batch, so none stays from the batch
+   * before. Nothing is allocated.
+   */
+  private void fillBatchArgs(int len) {
+    for (BatchProgram p : programs) {
+      int k = p.input();
+      if (!LongRangeOps.leastAndGreatest(srcData[k], srcValidity[k], srcNullCount[k], len,
+          range)) {
+        VarkaBatchArgs.neutral(p.program(), longArgs);
+        continue;
+      }
+      long least = range[0];
+      long greatest = range[1];
+      if (least < Long.MIN_VALUE + VarkaBatchArgs.MAX_OFFSET_MICROS
+          || greatest > Long.MAX_VALUE - VarkaBatchArgs.MAX_OFFSET_MICROS
+          || p.zone().changes(least, greatest) > p.steps()) {
+        throw new VarkaBatchDeclined(STATUS_BATCH_ARGS);
+      }
+      p.zone().toLocalArgs(least, greatest, p.steps(), longArgs, p.program().first());
     }
   }
 
