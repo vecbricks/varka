@@ -121,7 +121,7 @@ public enum VarkaFamily {
       + " declines naming why"),
   /** {@code VarkaZoneCompiler}. */
   ZONE("zone", "zone", "hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to"
-      + " DATE, each read in the session time zone, and the casts of a TIMESTAMP_NTZ and of a"
+      + " DATE, each read in the session time zone, and the cast of a TIMESTAMP_NTZ or of a"
       + " DATE to TIMESTAMP, under every zone"),
   /** {@code VarkaHashCompiler}. */
   HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
