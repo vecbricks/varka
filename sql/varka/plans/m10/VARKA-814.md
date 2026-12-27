@@ -85,9 +85,9 @@ key       -       DOUBLE         grouped    legacy  declined  <the reason>
   it, with one more test: the query runs over 100 rows, its answer equals Spark's, and no batch fell
   back. A cell that plans a node which always falls back is `declined`, detail "falls back".
 
-"A Varka aggregate" is `VarkaAggregateCensusSuite.isVarkaAggregate(plan)`: a
-`VarkaFilterCountExec` today, and row 815 adds its node there. Today's count node needs a filter
-below it and the probe's queries have none, so `count(*)` reads `declined` until row 815.
+"A Varka aggregate" is `VarkaAggregateCensusSuite.isVarkaAggregate(plan)`: a `VarkaFilterCountExec`
+today, and row 815 D puts its node there instead. Today's count node needs a filter below it and the
+probe's queries have none, so `count(*)` reads `declined` until row 815.
 
 About 1,500 plans: 18 entries by 20 types by 2 forms by 2 modes, and the keys. Queries of one mode
 and form are planned in one test. The view has one batch, so a fused cell costs one small run.
@@ -133,7 +133,7 @@ beside it with their reasons and never silently dropped.
 Until row 815 there is no aggregate compiler, so `detail` is "no Varka aggregate". Row 815's planner
 records a `VarkaDecline` for each aggregate it leaves (`VARKA-815.md` 3.7), and the suite then
 prints its text. The suite reads it through one method, `declineOf(plan)`, that returns the constant
-until then.
+until part D of row 815, which writes the tag, makes it read the tag (`VARKA-815.md` 8.6).
 
 ### 3.4 The scalar census
 
@@ -189,7 +189,10 @@ aggregate names stay excluded by the section's reason; `m10/PLAN.md` 1.2 lists t
 gets `aggregates_`), `dev/varka_push_check.py:562` and its two self-test stubs (:997, :1185),
 `dev/varka_ops/pre-pr.sh:410`, `dev/varka_regen_generated.sh` (the probe suite as a step, the script
 at :148), `dev/varka_regen_inputs.py`, `dev/varka_generated_merge.py`,
-`dev/varka_ci_checkout.sh:144`, `dev/sparktestsupport/modules.py:178`,
+`dev/varka_ci_checkout.sh:144`
+(and its test's stub, `dev/varka_ci_merge_test.sh:85`), `.github/workflows/varka-fuzz.yml:448`,
+`dev/varka_nightly.sh:166`, `dev/varka_ops/common.sh:82` (a pattern of script names) and
+`dev/varka_ops/README.md:85`, `dev/sparktestsupport/modules.py:178`,
 `sql/varka/.agents/tools.md:380`, and `sql/varka/.gitattributes` for the two generated files.
 `sql/varka/ADDING_A_TYPE.md` gets one step: regenerate the probe.
 
