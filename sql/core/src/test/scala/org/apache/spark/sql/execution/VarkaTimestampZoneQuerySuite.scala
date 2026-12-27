@@ -96,14 +96,25 @@ class VarkaTimestampZoneQuerySuite
     try body finally VarkaColumnarToRowExec.setEmitOptionsForTesting(previous)
   }
 
-  /** The answer of `query`, checked against the row engine's, and the Varka node that ran it. */
-  private def served(query: String): (Seq[Row], SparkPlan) = {
+  /** The rows of a query's first run, and how many tasks of it found or missed their class. */
+  private case class Served(rows: Seq[Row], hits: Long, misses: Long)
+
+  /**
+   * Runs `query` and checks that kernels computed every batch, then that the answer is the row
+   * engine's. The metrics are the first run's: each run of a plan starts them again, and by a
+   * second run the class is in the cache whatever its key holds.
+   */
+  private def served(query: String): Served = {
     val actual = varkaSpark.sql(query)
+    val rows = actual.collect().toSeq
     val plan = actual.queryExecution.executedPlan
-    assertFused(plan)
-    checkAnswer(actual, expectedSql(query, actual))
+    assertKernelsRan(plan)
     val node = find(plan)(isVarkaNode).get
-    (actual.collect().toSeq, node)
+    assert(node.metrics("numFallbackBatchesDeclined").value === 0, query)
+    val first = Served(rows, node.metrics("numVarkaCacheHits").value,
+      node.metrics("numVarkaCacheMisses").value)
+    checkAnswer(actual, expectedSql(query, actual))
+    first
   }
 
   test("a cached TIMESTAMP's fields run on the kernel in the session's zone, and the batch that " +
@@ -127,11 +138,12 @@ class VarkaTimestampZoneQuerySuite
   test("two session time zones share one kernel class, and each query answers in its own") {
     withTwoSteps {
       val query = "SELECT i, hour(ts) AS h FROM varka_zone_week"
-      val (first, _) = withBothConf(zoneKey, losAngeles)(served(query))
-      val (second, node) = withBothConf(zoneKey, "Europe/Paris")(served(query))
-      assert(first !== second)
-      assert(node.metrics("numVarkaCacheHits").value > 0)
-      assert(node.metrics("numVarkaCacheMisses").value === 0)
+      val first = withBothConf(zoneKey, losAngeles)(served(query))
+      // No other query of the suites reads a TIMESTAMP in this zone, so a class keyed on the zone
+      // would be missing here.
+      val second = withBothConf(zoneKey, "Europe/Paris")(served(query))
+      assert(first.rows !== second.rows)
+      assert(second.hits > 0 && second.misses === 0, second)
     }
   }
 
@@ -144,14 +156,12 @@ class VarkaTimestampZoneQuerySuite
       val text = explained
       assert(text.contains("a: residual (the session time zone over a computed timestamp"), text)
       assert(text.contains("b: fused"), text)
-      val actual = varkaSpark.sql(query)
-      checkAnswer(actual, expectedSql(query, actual))
+      served(query)
     }
     withBothConf(zoneKey, "UTC") {
       val text = explained
       assert(text.contains("a: fused") && text.contains("b: fused"), text)
-      val actual = varkaSpark.sql(query)
-      checkAnswer(actual, expectedSql(query, actual))
+      served(query)
     }
   }
 }
