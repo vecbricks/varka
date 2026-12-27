@@ -159,7 +159,8 @@ final class VarkaDescriptors {
       ConstantDescs.CD_void, LONG_ARRAY, ConstantDescs.CD_String, ConstantDescs.CD_int);
   /**
    * {@code boolean VarkaVectorSupport.everyOutputReadsAnAllNullColumn(int[], String, int)}: the
-   * masked driver's all-null shortcut read from a table, under {@code driverOutputTable}.
+   * masked driver's all-null shortcut read from a table of column sets, under
+   * {@code driverOutputTable}.
    */
   static final MethodTypeDesc EVERY_OUTPUT_ALL_NULL = MethodTypeDesc.of(
       ConstantDescs.CD_boolean, INT_ARRAY, ConstantDescs.CD_String, ConstantDescs.CD_int);
