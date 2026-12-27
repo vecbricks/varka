@@ -18,16 +18,20 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.function.IntUnaryOperator;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.*;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.*;
@@ -47,6 +51,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -427,6 +433,60 @@ public final class VarkaRangeProofsSuite {
     nothing(InRanges.class, cond, new InRanges(TEN, List.of(-10, 10)));
   }
 
+  /** The proofs of each public method; {@code range} and {@code dayRange} are the table above. */
+  private static final Map<String, List<Proof>> HELPERS = Map.of(
+      "range", List.of(), "dayRange", List.of(), "guardColumns", List.of(),
+      "magnitude", List.of(analysis("Lane range: an operand's lane value")),
+      "operationMagnitude",
+      List.of(analysis("Removed check, IntArith ADD"), analysis("Removed check, IntNeg")),
+      "cannotOverflow",
+      List.of(analysis("Removed check, IntArith SUB"), analysis("Removed check, IntArith MUL")),
+      "boundedByIntMax", List.of(analysis("boundedByIntMax: an interval")),
+      "shiftNeedsNoCheck", List.of(analysis("shiftNeedsNoCheck, literal add"),
+          analysis("shiftNeedsNoCheck, literal sub"), analysis("shiftNeedsNoCheck, runtime add"),
+          analysis("shiftNeedsNoCheck, runtime sub"), GUARD_EDGES),
+      // For trunc to a week the test is not enough: proofs/README.md, "An unsound test".
+      "clearOfDateEnds", List.of(analysis("clearOfDateEnds: next_day's shift is exact"),
+          analysis("clearOfDateEnds: trunc to a week is exact 11 days clear"), COLUMN_GUARD));
+
+  @Test
+  @DisplayName("every public helper of the range analysis names its proofs")
+  void everyHelperIsListed() {
+    var helpers = new HashSet<String>();
+    for (Method m : VarkaRangeAnalysis.class.getDeclaredMethods()) {
+      if (Modifier.isPublic(m.getModifiers()) && !m.isSynthetic()) {
+        helpers.add(m.getName());
+      }
+    }
+    assertEquals(helpers, HELPERS.keySet(), "VarkaRangeAnalysis's public methods, and those "
+        + "listed with their proofs in VarkaRangeProofsSuite.HELPERS");
+  }
+
+  @Test
+  @DisplayName("the day shifts' tests answer yes exactly up to the bounds the proofs state")
+  void theDayShiftTestsAnswerAsProved() {
+    int reach = 1 << 30;
+    int[] ints = {reach, -reach, reach + 1, -reach - 1, Integer.MAX_VALUE, 0, 1};
+    IntUnaryOperator literals = slot -> ints[slot];
+    var none = VarkaRangeAnalysis.NO_COLUMNS;
+    for (int day = 0; day < 4; day++) {
+      var shift = new AddDays(new LiteralSlot(day), B);
+      assertEquals(day < 2,
+          VarkaRangeAnalysis.shiftNeedsNoCheck(shift, true, true, literals, none));
+      assertFalse(VarkaRangeAnalysis.shiftNeedsNoCheck(shift, true, false, literals, none));
+    }
+    for (int offset = 5; offset < 7; offset++) {
+      var shift = new AddDays(new LiteralSlot(4), new LiteralSlot(offset));
+      assertEquals(offset == 5,
+          VarkaRangeAnalysis.shiftNeedsNoCheck(shift, false, false, literals, none));
+    }
+    long lo = Integer.MIN_VALUE + 7L;
+    long hi = Integer.MAX_VALUE - 7L;
+    assertTrue(VarkaRangeAnalysis.clearOfDateEnds(new VarkaValueRange.Bounded(lo, hi)));
+    assertFalse(VarkaRangeAnalysis.clearOfDateEnds(new VarkaValueRange.Bounded(lo - 1, hi)));
+    assertFalse(VarkaRangeAnalysis.clearOfDateEnds(new VarkaValueRange.Bounded(lo, hi + 1)));
+  }
+
   private static Set<Q> answered(VarkaVectorIR tree) {
     var literals = new VarkaRangeAnalysis.Literals(
         slot -> INT_LITS[slot], slot -> OptionalLong.of(LONG_LITS[slot]));
@@ -497,19 +557,27 @@ public final class VarkaRangeProofsSuite {
       assertTrue(answers == !proofs.isEmpty(), () -> e.getKey().getSimpleName()
           + (answers ? " is answered for a sample and names no proof"
               : " names proofs and no sample is answered"));
-      for (Proof proof : proofs) {
-        boolean there = switch (proof) {
-          case Proof.Check c -> Files.readString(
-                  Path.of(home, "sql", "varka", "proofs", c.file() + ".smt2"))
-              .lines().anyMatch(line -> line.startsWith("(echo \"" + c.label())
-                  && line.endsWith(": expect unsat\")"));
-          case Proof.InTest t -> Files.readString(Path.of(home, t.path())).contains(t.name());
-        };
-        if (!there) {
-          gone.add(e.getKey().getSimpleName() + ": " + proof);
-        }
-      }
+      missing(home, e.getKey().getSimpleName(), proofs, gone);
+    }
+    for (Map.Entry<String, List<Proof>> e : HELPERS.entrySet()) {
+      missing(home, e.getKey(), e.getValue(), gone);
     }
     assertTrue(gone.isEmpty(), () -> "a named proof is not there: " + gone);
+  }
+
+  private static void missing(String home, String of, List<Proof> proofs, List<String> gone)
+      throws IOException {
+    for (Proof proof : proofs) {
+      boolean there = switch (proof) {
+        case Proof.Check c -> Files.readString(
+                Path.of(home, "sql", "varka", "proofs", c.file() + ".smt2"))
+            .lines().anyMatch(line -> line.startsWith("(echo \"" + c.label())
+                && line.endsWith(": expect unsat\")"));
+        case Proof.InTest t -> Files.readString(Path.of(home, t.path())).contains(t.name());
+      };
+      if (!there) {
+        gone.add(of + ": " + proof);
+      }
+    }
   }
 }

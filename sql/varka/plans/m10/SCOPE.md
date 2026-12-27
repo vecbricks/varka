@@ -6992,8 +6992,10 @@ compiler's own bounds true, which leaves out the trees this search is for, so it
 `VarkaRangeProofsSuite` lists for every node of the IR what the analysis claims and where each
 claim is proven (`proofs/README.md`, "The range analysis, arm by arm"), and fails on a node or a
 claim that is not listed. Some claims are premises, a guard's or the compiler's admission of a
-day: `range_analysis.smt2` states each as an assertion and a test enforces it. No arm was found
-unsound.
+day: `range_analysis.smt2` states each as an assertion and a test enforces it. The suite lists the
+analysis's public helpers too, the day shifts' tests among them; a column-offset shift may wrap,
+and what is proven is that the consumer's guard refuses it. One test is unsound: `trunc` to a week over a day from
+`Int.MinValue + 7` to `+ 10` gives a wrong date (`proofs/README.md`, "An unsound test"), not fixed.
 
 **What remains.** Rows made from row 684's kernel terms, which is the item's **Done when**; a
 derived step through a calendar field for a day rule's fault; a count of the predicate sides each

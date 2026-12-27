@@ -1901,7 +1901,67 @@ final class VarkaProofFiles {
    * node alone, or from a runtime check or from the compiler's admission of a calendar node. The
    * premise is written into each check, so that the claim cannot be read without it.
    */
+  /**
+   * The tests that drop the check of {@code date_add}, {@code date_sub} and {@code next_day}. Each
+   * takes the operand's lane to be its exact day.
+   */
+  private static void dayShiftTests(StringBuilder out) {
+    out.append("\n; The day shifts' tests (shiftNeedsNoCheck, clearOfDateEnds).\n");
+    long reach = 1L << 30;
+    for (String[] op : new String[][] {{"add", "+"}, {"sub", "-"}}) {
+      String exact = "(" + op[1] + " d v)";
+      String lane = "(define-fun j () Int (jint." + op[0] + " d v))";
+      check(out, "shiftNeedsNoCheck, literal " + op[0] + ": where the moved interval lies in "
+          + "int32, the lane is the exact day", "unsat", List.of(
+          "(declare-const lo Int) (declare-const hi Int) (declare-const d Int)",
+          "(declare-const v Int)", "(assert (and (jint.in d) (jint.in v) (<= lo d) (<= d hi)))",
+          "(assert (and (jint.in (" + op[1] + " lo v)) (jint.in (" + op[1] + " hi v))))", lane,
+          "(assert (not (= j " + exact + ")))"));
+      for (long within : new long[] {reach, Integer.MAX_VALUE}) {
+        check(out, "shiftNeedsNoCheck, runtime " + op[0] + " of a day within " + within
+            + ": a lane the calendar's guard passes is the exact day",
+            within == reach ? "unsat" : "sat", List.of(
+            "(declare-const d Int) (declare-const v Int)",
+            "(assert (and (jint.in v) (<= (- " + within + ") d) (<= d " + within + ")))", lane,
+            "(assert (and (<= " + lit(VarkaChrono.NARROW_MIN_DAYS) + " j) (<= j "
+                + lit(VarkaChrono.NARROW_DECOMPOSE_MAX_DAYS) + ")))",
+            "(assert (not (= j " + exact + ")))"));
+      }
+    }
+    // next_day over d with k = dayOfWeek - 1, and trunc to a week: next_day, Monday, over d - 7.
+    long min = Integer.MIN_VALUE;
+    long max = Integer.MAX_VALUE;
+    String anyDay = "(<= (- 1) k) (<= k 5)";
+    nextDay(out, "next_day's shift is exact 7 days clear of int32's ends", "unsat", 0,
+        "(<= (+ " + lit(min) + " 7) d) (<= d (- " + max + " 7)) " + anyDay);
+    nextDay(out, "next_day's shift is not exact 5 days clear of the lower end", "sat", 0,
+        "(= d " + lit(min + 5) + ") (= k 5)");
+    nextDay(out, "nor 6 days clear of the upper end", "sat", 0,
+        "(= d " + lit(max - 6) + ") (= k 1)");
+    nextDay(out, "trunc to a week is exact 11 days clear of the lower end", "unsat", 7,
+        "(<= (+ " + lit(min) + " 11) d) (<= d (- " + max + " 7)) (= k 3)");
+    // KNOWN UNSOUND: clearOfDateEnds admits these days, and the lane's k - (d - 7) wraps.
+    for (long past : new long[] {7, 10}) {
+      nextDay(out, "UNSOUND, trunc to a week is not exact at Int.MinValue + " + past
+          + ", which clearOfDateEnds admits", "sat", 7, "(= d " + lit(min + past) + ") (= k 3)");
+    }
+  }
+
+  /**
+   * One check of next_day's lane over {@code d - back} under {@code given}: its value is the exact
+   * {@code d - back + 1 + floorMod(k - (d - back), 7)}.
+   */
+  private static void nextDay(
+      StringBuilder out, String what, String expect, int back, String given) {
+    check(out, "clearOfDateEnds: " + what, expect, List.of(
+        "(declare-const d Int) (declare-const k Int)", "(assert (and " + given + "))",
+        "(define-fun b () Int (jint.sub d " + back + "))",
+        "(define-fun j () Int (jint.add (jint.add b 1) (jint.floorMod (jint.sub k b) 7)))",
+        "(assert (not (and (= b (- d " + back + ")) (= j (+ b 1 (mod (- k b) 7))))))"));
+  }
+
   private static void leavesAndPremises(StringBuilder out) {
+    dayShiftTests(out);
     out.append("\n; The leaves, and the arms that rest on a premise: a runtime check the emitter\n"
         + "; writes, or the compiler's admission of a calendar node's day. A premise is stated as\n"
         + "; an assertion, and the test that enforces it is named in VarkaRangeProofsSuite.\n");
