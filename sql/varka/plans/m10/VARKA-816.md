@@ -134,7 +134,8 @@ functions.
 `prepare` for it, in order:
 
 1. No live row: true, and `commit` changes nothing.
-2. Mode `NULL` and the buffer has overflowed (`sum` null, `isEmpty` false): true; `commit` only
+2. Mode `NULL` and the buffer has overflowed (for a sum, `sum` null and `isEmpty` false; for an
+   average, which has no `isEmpty`, `sum` null): true; `commit` only
    counts, for an average. Null is for good.
 3. Mode `WRAP`: sum in lanes. True.
 4. Within the guard: sum in lanes. True.
@@ -144,6 +145,20 @@ functions.
 6. Sum in lanes. True.
 
 `commit` writes `S + lanes` and the null byte or `isEmpty`, and adds the live count for an average.
+
+`VarkaDoubleSumFunction(int input, int mask, int width, boolean average)`, `width` 4 for `FLOAT` and
+8 for `DOUBLE`:
+
+- *Fields.* A sum has one, `sum DOUBLE`, null until the first live value; `TRY` adds none, since
+  `shouldTrackIsEmpty` (`Sum.scala:59`) is for decimals, integers and intervals. An average has two,
+  `sum DOUBLE` from 0.0 and `count BIGINT` from 0, neither ever null.
+- *`prepare`*: no live row, true, and `commit` changes nothing. Else the start is the buffer's
+  `sum`, or `0.0` where it is null; `DoubleSumOps` adds the live values to it in row order; the
+  result is kept in the update. Always true: nothing here overflows into an error.
+- *`commit`* stores the result over `sum` and clears its null byte, and adds the live count for an
+  average. It replaces and does not add, since the fold began at the carried sum.
+- An average adds `0.0` for a null in Spark. Skipping the row gives the same bits: no running sum
+  that began at `0.0` is `-0.0`.
 
 **The declined batch has its own status**, `VarkaKernelRunner.STATUS_SUM_BOUND = 1 << 13`, after
 `STATUS_FORCED` (`EJ/varka/VarkaKernelRunner.java:80`), with a text in the place that names the
@@ -251,7 +266,7 @@ one store, and `VarkaEmittedBytesSuite` pins its row.
 | `EJ/VarkaExtremeFunction.java`, `CG/varka/FloatRangeOps.java` | 3.3 | C |
 | `CG/VarkaDecimalCompiler.java`, `coverage.json` | the `UnscaledValue` arm | D |
 | `EJ/VarkaAggregatePlanner.java` | 3.5 | all |
-| `J/benchmark/VarkaAggregateFunctionsBenchmark.java` | section 6 | B, C |
+| `J/benchmark/VarkaAggregateFunctionsBenchmark.java` | section 6 | B, C, D |
 
 `J` is as in `VARKA-813.md`. **Hand-kept lists**: the sealed list of 815's 3.2; the probe and
 curated files of row 814 (a cell that fuses must lose its rule); for the `UnscaledValue` arm every
@@ -331,12 +346,14 @@ The commands of every part: `build/sbt 'catalyst/testOnly *SumOpsSuite *RangeOps
 has a 128-bit twin, an `ownJvm` suite with `-XX:MaxVectorSize=16`, as `VarkaLongRangeNarrowOpsSuite`
 is for `VarkaLongRangeOpsSuite`.
 
-Four pull requests. A goes first. **B, C and D may run side by side after A**, each on its own
-branch: they share only the planner's `switch`, one arm each. **What a builder re-checks first**:
-that 815D is merged (`git grep -n VarkaFilterCountExec` finds nothing); for D, that milestone 9's
-row 656 has given `TIMESTAMP` its lane (`VarkaTypes.java`, no "declined" beside it) and what row 807
-named the decimal nodes' file; that row 680's gate still times no aggregate, else add this row's
-shapes to it.
+Four pull requests. A goes first. **B and C may run side by side after A. D waits for A and B**,
+since the average of an `UnscaledValue` uses B's kind `DOUBLE_AVERAGE` and its integer `Average`
+arm; D and C may run side by side. They share only the planner's `switch`, one arm each. **What a
+builder re-checks first**: that 815D is merged (`ls
+sql/core/src/main/scala/org/apache/spark/sql/execution/VarkaFilterCountExec.scala` finds no file);
+for D, that milestone 9's row 656 has given `TIMESTAMP` its lane (`VarkaTypes.java`, no "declined"
+beside it) and what row 807 named the decimal nodes' file; that row 680's gate still times no
+aggregate, else add this row's shapes to it.
 
 ### 8.1 Part A: sums of integers, and the bound
 
@@ -372,21 +389,28 @@ shapes to it.
 1. `FloatRangeOps` and its suite, the first zero and the first NaN in it.
 2. `VarkaExtremeFunction` and the planner's arms `Min` and `Max`, every type of 3.3; `TIMESTAMP` by
    the rule in 8.4.
-3. The benchmark's `max` sections, if B is merged; else D adds them.
+3. The benchmark's `max` sections, if B is merged; else D, which follows B, adds them.
 4. Regenerate the aggregate census and remove the rules no cell needs.
 
 ### 8.4 Part D: intervals, `TIMESTAMP` and the narrow decimals
 
 **Title:** `[VARKA-816] Sum intervals and narrow decimals in the aggregate node`
-**Branch:** `varka-816d-intervals-unscaled` from `master` after 816a merged
+**Branch:** `varka-816d-intervals-unscaled` from `master` after 816b merged
 **Size:** about 650 counted lines.
 
-`INT_SUM` and the interval averages; `TIMESTAMP` under `min` and `max`, which is one line of C's
-`switch`, so whichever of C and D merges second adds it; the `UnscaledValue` arm by
-`ADDING_AN_EXPRESSION.md`, whose SQL for the coverage row is `sum(x)`'s argument, so the row is made
-as an expression and not from SQL text: if the coverage table cannot hold one, the census reads it
-from the aggregate probe, as `VARKA-814.md` 3.4 does for the two float classes. After the last part,
-dispatch the benchmark and write section 9.
+1. `INT_SUM` and the interval sums and averages, with the overflow suite's interval cases.
+2. `TIMESTAMP` under `min` and `max`, one line of C's `switch`: whichever of C and D merges second
+   adds it.
+3. The `UnscaledValue` arm by `ADDING_AN_EXPRESSION.md`. No SQL text makes one outside an aggregate,
+   so its coverage row is made as an expression. *If the coverage table cannot hold such a row*, the
+   scalar census takes the evidence from `aggregates_probe.tsv`: `unscaled_value` counts as fused
+   over `DECIMAL` when the four function cells `Sum` and `Average`, `DECIMAL(7,2)`, `ungrouped`,
+   `legacy` and `ansi`, are all `fused`. `(7, 2)` is the probe's one decimal the optimizer unscales
+   for both. Extend with these cells the read that `VARKA-814.md` 3.4 puts in `coverage_index()`.
+4. The benchmark's section `sum(DECIMAL(7, 2))`, and the `max` ones if C left them.
+5. Regenerate the aggregate census and remove the rules no cell needs.
+
+The last of C and D to merge dispatches the benchmark and writes section 9.
 
 ## 9. Outcome
 
