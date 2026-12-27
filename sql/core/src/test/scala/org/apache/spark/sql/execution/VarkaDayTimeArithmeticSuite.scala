@@ -221,18 +221,18 @@ class VarkaDayTimeArithmeticSuite extends QueryTest with VarkaMaybeThrows with V
       raises = true)) === "ARITHMETIC_OVERFLOW")
   }
 
-  test("a stored INTERVAL DAY's day count fuses as an offset in d - dd and not in d + dd") {
+  test("a stored INTERVAL DAY's day count fuses as an offset in d - dd and in d + dd") {
     // `d - dd` is DateAdd(d, -extract(DAY FROM dd)): the negated count reaches the date arm's
-    // offset arithmetic as `-i` does and fuses under its day guard, while `d + dd` declines.
+    // offset arithmetic as `-i` does, and `d + dd` shifts back by the same negated count.
     // ANSI is pinned, as the cell the split moved to 103a3 is, so the composition runs under
     // one mode whatever the matrix configuration.
     withAnsi(true) {
-      for ((q, fuses) <- Seq("d - dd" -> true, "d + dd" -> false)) {
+      for (q <- Seq("d - dd", "d + dd", "dd + d")) {
         val sql = s"SELECT $q AS a FROM varka_dta_dates"
         val (onVarka, plan) = runOutcome(varkaSpark, sql)
         VarkaMaybeThrows.difference(expectedOutcome(sql, plan), onVarka).foreach(d =>
           fail(s"$sql\n$d"))
-        assert(find(plan.get)(isVarkaNode).isDefined === fuses, sql)
+        assert(find(plan.get)(isVarkaNode).isDefined, sql)
       }
     }
   }
