@@ -77,6 +77,9 @@
 #     file changed: a filled provenance cell, no row number twice, and every results file,
 #     plan section and row number a row cites exists; the run-head check needs `gh`, so the
 #     hook runs it offline and the docs job, which has a token, runs it whole;
+#   * the accepted failures have a row and a date that has not passed, and a new plan row says why
+#     it is in the milestone (dev/varka_plan_lint.py --dated), when a plan file, a list of skips,
+#     flaky suites or known failures, or one of the two registries of exceptions changed;
 #   * a Varka suite the commit adds or changes does not check expressions' answers row by row
 #     through a session (dev/varka_session_lint.py): beyond a few dozen answer checks, or a test
 #     generated a case from a collection, it is pointed at the expression harness, unless the
@@ -95,6 +98,7 @@
 #   dev/varka_precommit.sh FILE...         # these files
 #   dev/varka_precommit.sh --range A..B    # the files and lines a range of commits writes
 #   dev/varka_precommit.sh --install-hook  # install the pre-commit, commit-msg and pre-push hooks
+#   dev/varka_precommit.sh --install-merge-driver  # the generated files' merge driver alone
 #   dev/varka_precommit.sh --selftest      # check the column, history and merge rules' cases
 #
 # Exit status is the number of findings.
@@ -269,6 +273,45 @@ if [ "${1:-}" = "--selftest" ]; then
   exit "$fails"
 fi
 
+install_merge_driver() {
+  # The merge driver for the generated files (VARKA-546), which sql/varka/.gitattributes names.
+  # It finds the script through the worktree's top (the directory itself where git has none),
+  # so it runs the script of the branch being merged into; a branch that predates the script
+  # falls back to git's own text merge, with a warning. git shell-quotes the repository path %P
+  # itself (the temporary files %O %A %B have plain names), so %P stays outside the warning's
+  # quotes. The inner merges of a criss-cross merge (merge bases that are merged first) take
+  # the text merge, never the driver, since their result is only a base. The docs file sits
+  # outside sql/varka, and a docs/.gitattributes would not be Varka-scoped, so its rule goes to
+  # the repository's info/attributes, which every worktree reads.
+  git config merge.varka-generated.name "Varka generated files, merged per key" || return 1
+  driver='s="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/dev/varka_generated_merge.py";'
+  driver+=' if [ -x "$s" ]; then "$s" driver %O %A %B %P; else'
+  driver+=' echo "varka merge: no $s, so a plain text merge of" %P >&2;'
+  driver+=' git merge-file -L ours -L base -L theirs %A %O %B; fi'
+  git config merge.varka-generated.driver "$driver" || return 1
+  git config merge.varka-generated.recursive text || return 1
+  common="$(git rev-parse --git-common-dir)" || return 1
+  attributes="$common/info/attributes"
+  mkdir -p "$(dirname "$attributes")" || return 1
+  rule='docs/sql-varka.md merge=varka-generated'
+  # A file someone else wrote may lack its final newline, and the rule would join its last
+  # line; any rule already naming the docs file's merge, however spaced, is kept as it is.
+  if ! grep -qE '^docs/sql-varka\.md[[:space:]]+merge=' "$attributes" 2>/dev/null; then
+    if [ -s "$attributes" ] && [ -n "$(tail -c1 "$attributes")" ]; then
+      echo >> "$attributes" || return 1
+    fi
+    echo "$rule" >> "$attributes" || return 1
+  fi
+  echo "installed the varka-generated merge driver and $attributes"
+}
+
+if [ "${1:-}" = "--install-merge-driver" ]; then
+  # What a Build installs before it merges master into a branch (dev/varka_ci_checkout.sh):
+  # no hooks.
+  install_merge_driver || exit 1
+  exit 0
+fi
+
 if [ "${1:-}" = "--install-hook" ]; then
   # Hooks live in the main repository's .git/hooks and are shared by every worktree, so the
   # hook must find this script through the worktree it runs in, never through the path of the
@@ -295,34 +338,7 @@ if [ "${1:-}" = "--install-hook" ]; then
     '[ -x "$top/dev/varka_msg_check.py" ] || exit 0; exec "$top/dev/varka_msg_check.py" commit "$1"'
   install_hook pre-push \
     '[ -x "$top/dev/varka_prepush.sh" ] || exit 0; exec "$top/dev/varka_prepush.sh" "$@"'
-  # The merge driver for the generated files (VARKA-546), which sql/varka/.gitattributes names.
-  # It finds the script through the worktree's top (the directory itself where git has none),
-  # so it runs the script of the branch being merged into; a branch that predates the script
-  # falls back to git's own text merge, with a warning. git shell-quotes the repository path %P
-  # itself (the temporary files %O %A %B have plain names), so %P stays outside the warning's
-  # quotes. The inner merges of a criss-cross merge (merge bases that are merged first) take
-  # the text merge, never the driver, since their result is only a base. The docs file sits
-  # outside sql/varka, and a docs/.gitattributes would not be Varka-scoped, so its rule goes to
-  # the repository's info/attributes, which every worktree reads.
-  git config merge.varka-generated.name "Varka generated files, merged per key"
-  driver='s="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/dev/varka_generated_merge.py";'
-  driver+=' if [ -x "$s" ]; then "$s" driver %O %A %B %P; else'
-  driver+=' echo "varka merge: no $s, so a plain text merge of" %P >&2;'
-  driver+=' git merge-file -L ours -L base -L theirs %A %O %B; fi'
-  git config merge.varka-generated.driver "$driver"
-  git config merge.varka-generated.recursive text
-  attributes="$(git rev-parse --git-common-dir)/info/attributes"
-  mkdir -p "$(dirname "$attributes")"
-  rule='docs/sql-varka.md merge=varka-generated'
-  # A file someone else wrote may lack its final newline, and the rule would join its last
-  # line; any rule already naming the docs file's merge, however spaced, is kept as it is.
-  if ! grep -qE '^docs/sql-varka\.md[[:space:]]+merge=' "$attributes" 2>/dev/null; then
-    if [ -s "$attributes" ] && [ -n "$(tail -c1 "$attributes")" ]; then
-      echo >> "$attributes"
-    fi
-    echo "$rule" >> "$attributes"
-  fi
-  echo "installed the varka-generated merge driver and $attributes"
+  install_merge_driver || exit 1
   exit 0
 fi
 
@@ -544,7 +560,7 @@ fi
 # it get wrong: a row key that collides silently drops a row from the requote,
 # which is the closing step of every regeneration.
 for tool in varka_bench_diff varka_bench_gate varka_lint varka_msg_check varka_matrix_shards \
-    varka_session_lint varka_cpu_class; do
+    varka_session_lint varka_cpu_class varka_bench_sections; do
   if printf '%s\n' "${files[@]}" | grep -qx "dev/$tool.py"; then
     if ! out="$(python3 "dev/$tool.py" --selftest 2>&1)"; then
       echo "$out" | sed "s|^|$tool selftest: |"
@@ -712,6 +728,9 @@ fi
 # (VARKA-473): a run whose head is another commit, a results file never committed, a section
 # that moved, a repeated row number. The run-head check needs `gh`; the docs job runs it whole.
 rows_re='^sql/varka/plans/(.*/PLAN\.md|m[0-9]+/rows/[0-9]+\.md)$'
+# The lists whose accepted failures carry a row and a date (VARKA-805), and their two registries.
+dated_re='^(dev/varka_ops/(accepted|merge-exceptions)\.tsv|dev/varka_scoped_suites\.sh'
+dated_re+='|sql/varka/matrix/skips(\.tsv|\.d/.*)|sql/varka/fuzz/known_failures\.tsv)$'
 if printf '%s\n' "${files[@]}" | grep -qE "$rows_re" && [ -x dev/varka_plan_lint.py ]; then
   out="$(dev/varka_plan_lint.py --check --offline 2>&1)"; rc=$?
   # The row files and the marker agree (VARKA-646); a no-op before a milestone moves its table.
@@ -719,6 +738,14 @@ if printf '%s\n' "${files[@]}" | grep -qE "$rows_re" && [ -x dev/varka_plan_lint
   if [ "$rc" -ne 0 ] || [ "$rc2" -ne 0 ]; then
     { echo "$out"; echo "$out2"; } | sed 's/^/plan lint: /'
     findings=$((findings + rc + rc2))
+  fi
+fi
+if [ -x dev/varka_plan_lint.py ] &&
+    printf '%s\n' "${files[@]}" | grep -qE "$rows_re|$dated_re"; then
+  out="$(dev/varka_plan_lint.py --dated 2>&1)"; rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "$out" | sed 's/^/plan lint: /'
+    findings=$((findings + rc))
   fi
 fi
 

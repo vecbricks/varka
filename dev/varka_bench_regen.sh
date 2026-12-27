@@ -217,8 +217,9 @@ if [ "$wide_run" -eq 1 ]; then
       cp "$spliced" "$wide"
     else
       git checkout -- "$wide" "$prov" 2>/dev/null || true
-      rm -f "$old_file" "$new_file" "$spliced"
-      echo "the splice failed; $wide is as committed" >&2; exit 1
+      rm -f "$old_file" "$spliced"
+      echo "the splice failed; $wide is as committed, and the run is kept in $new_file" >&2
+      exit 1
     fi
     rm -f "$old_file" "$new_file" "$spliced"
     echo "sections: $sections (the rest of $wide is as committed)" >> "$prov"

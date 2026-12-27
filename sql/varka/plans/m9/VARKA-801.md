@@ -436,4 +436,23 @@ kinds of 9V74. `table_classes` of 3.1 is left to 801b, whose `row_classes` is it
 
 **801a2, on `varka-801a2`, stacked on 801a1.** `varka_bench_sections.py place` replaces
 `restore`, `splice` refuses two classes, `benchmark.yml` calls `place` after every run, and the
-coupling test of section 5 comes with that call.
+coupling test of section 5 comes with that call. Choices made where the design did not say, the
+last four after the review of 801a:
+
+- `place` splices Spark's own files, which keep their plain names, without the class check, as
+  `restore` did: a mixed file there is what `sections` is for.
+- With `sections`, a placed file that holds none of the titles is put back as committed.
+- A run whose width no file is named for (`-XX:UseAVX` with no `-XX:MaxVectorSize`) fails with
+  `sections`, as before; without, its file keeps the plain name and the job warns.
+- An unlisted CPU's width suffix is the option in bits (`-128bit`, `-256bit`, `-512bit`).
+- The provenance keeps the earlier `spliced:` notes only for a file that was spliced into.
+- Under the class `*`, runner-named files get a provenance; Spark's plain files still do not.
+- A committed file is written over only by a run with the JVM options its provenance records,
+  `-XX:MaxVectorSize` and `--add-modules` apart; a run with others goes to a name tagged
+  `-opts<hash of them>`. "No other options" would not do: many committed baselines, the math
+  ports among them, were measured with `-XX:CompileCommand`.
+- A run with fewer sections, or fewer tables in a section, than the committed file leaves that
+  file and goes to a name tagged `-partial`, with a warning; an empty file is dropped.
+- A file with no table takes a new section by the class its provenance or name says.
+- What `place` refuses keeps the run's plain files: they are packed and uploaded, and the step
+  then fails.

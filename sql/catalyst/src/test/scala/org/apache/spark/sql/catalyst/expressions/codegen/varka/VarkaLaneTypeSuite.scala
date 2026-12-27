@@ -25,7 +25,34 @@ import scala.jdk.CollectionConverters._
 
 import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
+  BoolOutput, CondValue, Greatest, IfElse, Least}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
+  AddMonths, DayOfMonth, DayOfYear, LastDay, MakeDate, Month, Quarter, TruncDate,
+  TruncDateDynamic, WeekOfYear, Year}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
+  And, BoolColumn, BoolCompare, BoolNullSafeEq, Compare, CondConst, CondIf, CrossLane, InRanges,
+  IsNotNull, IsNull, Not, NullSafeEqual, Or}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
+  ConvertLane, GuardedRange, NarrowLane, ReinterpretLane, WidenLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
+  AddDays, DateDiff, DayOfWeek, DayOfWeekIso, GuardedDay, NextDay, SubDays, ThursdayOf, WeekDay}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
+  PairMul, ScaleDown, WideMul, WidenDecimal}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
+  BoundedDivide, ConstDivide, FloatRemainder}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
+  CanonicalBits, HashStep}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
+  BitCount, BitOp, IntArith, IntNeg}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
+  ColumnRef, DecimalColumn, DecimalWord, LiteralSlot, WordConst}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{
+  Fma, MathBinary, MathFinish, MathUnary, TableLookup}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.{
+  CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal
 import org.apache.spark.sql.varka.vector.VarkaVectorSupport
 
 /**
@@ -73,7 +100,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     new CondIf(new BoolColumn(0), new BoolColumn(1), new BoolColumn(2)),
     new BoolNullSafeEq(new BoolColumn(0), new BoolColumn(1)),
     new CondValue(new BoolColumn(0), LaneType.INT),
-    new VarkaVectorIR.NullValue(LaneType.INT),
+    new VarkaLeafNodes.NullValue(LaneType.INT),
     new BoolOutput(new BoolColumn(0)),
     new And(new IsNotNull(intCol), new IsNotNull(intCol)),
     new Or(new IsNotNull(intCol), new IsNotNull(intCol)),
@@ -134,11 +161,13 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       classOf[TableLookup] +
       classOf[RoundToIntegral] + classOf[RoundToScale] +
       classOf[CanonicalFloat] +
-      classOf[DecimalColumn] + classOf[DecimalWord] + classOf[VarkaVectorIR.DecimalPair] +
+      classOf[DecimalColumn] + classOf[DecimalWord] + classOf[VarkaLeafNodes.DecimalPair] +
       classOf[WidenDecimal] +
-      classOf[VarkaVectorIR.InterleaveDecimal] + classOf[ConvertLane] + classOf[ReinterpretLane] +
+      classOf[VarkaDecimalNodes.InterleaveDecimal] + classOf[ConvertLane] +
+          classOf[ReinterpretLane] +
       classOf[WideMul] + classOf[WordConst] + classOf[ScaleDown] +
-      classOf[PairMul] === // long-lane only (362a)
+      classOf[PairMul] + // long-lane only (362a)
+      classOf[ToLocal] === // an instant is a long
       concreteNodeTypes(classOf[VarkaVectorIR]) - classOf[CrossLane]) // its child: another lane
     val doubleCol = new ColumnRef(0, LaneType.DOUBLE)
     assert(new MathUnary(MathFn.SQRT, doubleCol).laneType() === LaneType.DOUBLE)
@@ -239,7 +268,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     val calendarNodes = everyIntNode
       .filterNot(n => n.isInstanceOf[ColumnRef] || n.isInstanceOf[LiteralSlot] ||
         n.isInstanceOf[BoolColumn] || n.isInstanceOf[CondConst] ||
-        n.isInstanceOf[VarkaVectorIR.NullValue])
+        n.isInstanceOf[VarkaLeafNodes.NullValue])
       .filterNot(n => derivesItsLane.contains(n.getClass))
       // The narrowing is INT by construction too, but over a long child rather than over epoch
       // days; what it refuses is an int child, which the narrowing test below pins.
@@ -332,16 +361,54 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       assert(!a.isWiderThan(b), s"$a is wider than $b")
     }
     assert(LONG.isWiderThan(INT) && INT.isWiderThan(SHORT) && SHORT.isWiderThan(BYTE))
-    val col = new VarkaVectorIR.ColumnRef(0, INT)
-    intercept[Exception](new VarkaVectorIR.WidenLane(col, DOUBLE))
+    val col = new VarkaLeafNodes.ColumnRef(0, INT)
+    intercept[Exception](new VarkaConversionNodes.WidenLane(col, DOUBLE))
     intercept[Exception](
-      new VarkaVectorIR.NarrowLane(new VarkaVectorIR.ColumnRef(0, DOUBLE), INT))
+      new VarkaConversionNodes.NarrowLane(new VarkaLeafNodes.ColumnRef(0, DOUBLE), INT))
     for (lane <- Seq(Lane.FLOAT, Lane.DOUBLE)) {
       val e = intercept[Exception](lane.integral())
       assert(e.getMessage.contains("floating"), e.getMessage)
     }
     assert(Lane.FLOAT.vector === ClassDesc.of("jdk.incubator.vector.FloatVector"))
     assert(Lane.DOUBLE.vector === ClassDesc.of("jdk.incubator.vector.DoubleVector"))
+  }
+
+  test("a lane's range, integral twin and floating bits are the hand-written ones") {
+    import VarkaVectorIR.LaneType._
+    // VARKA-803: the facts the compiler and the emitter once wrote out at each use. The table
+    // names every lane, so a derived number that is wrong on a lane no kernel reaches fails here.
+    val ranges = Map(
+      BYTE -> ((Byte.MinValue.toLong, Byte.MaxValue.toLong)),
+      SHORT -> ((Short.MinValue.toLong, Short.MaxValue.toLong)),
+      INT -> ((Int.MinValue.toLong, Int.MaxValue.toLong)),
+      LONG -> ((Long.MinValue, Long.MaxValue)))
+    val twins = Map(BYTE -> BYTE, SHORT -> SHORT, INT -> INT, LONG -> LONG,
+      FLOAT -> INT, DOUBLE -> LONG)
+    assert(twins.keySet === VarkaVectorIR.LaneType.values().toSet)
+    for (lane <- VarkaVectorIR.LaneType.values()) {
+      assert(lane.integralTwin() === twins(lane), s"$lane")
+      ranges.get(lane) match {
+        case Some((min, max)) =>
+          assert(lane.minValue() === min && lane.maxValue() === max, s"$lane")
+          intercept[IllegalArgumentException](lane.floatingBits(1.0))
+          intercept[IllegalArgumentException](lane.floatingValue(0L))
+        case None =>
+          assert(lane.isFloating, s"$lane")
+          intercept[IllegalArgumentException](lane.minValue())
+          intercept[IllegalArgumentException](lane.maxValue())
+      }
+    }
+    // The NaN is the one the literal tables hold: a float's from the int bits, sign-extended.
+    assert(FLOAT.floatingBits(Double.NaN) === java.lang.Float.floatToRawIntBits(Float.NaN).toLong)
+    assert(DOUBLE.floatingBits(Double.NaN) ===
+      java.lang.Double.doubleToRawLongBits(Double.NaN))
+    assert(FLOAT.floatingBits(-0.0d) === java.lang.Float.floatToRawIntBits(-0.0f).toLong)
+    assert(DOUBLE.floatingBits(-0.0d) === Long.MinValue)
+    for (lane <- Seq(FLOAT, DOUBLE);
+         v <- Seq(0.0d, -0.0d, 1.5d, -2.0d, Double.PositiveInfinity, Double.NaN)) {
+      val back = lane.floatingValue(lane.floatingBits(v))
+      assert(java.lang.Double.compare(back, v) === 0, s"$lane $v gave $back")
+    }
   }
 
   test("a lane's literal table and local width follow its width, not its scalar") {
@@ -488,7 +555,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "BoolNullSafeEq" => new BoolNullSafeEq(new BoolColumn(0, lane),
           new BoolColumn(1, lane))
         case "CondValue" => new CondValue(new BoolColumn(0, lane), lane)
-        case "NullValue" => new VarkaVectorIR.NullValue(lane)
+        case "NullValue" => new VarkaLeafNodes.NullValue(lane)
         case "BoolOutput" => new BoolOutput(new BoolColumn(0, lane))
         case "And" => new And(new IsNotNull(c), new IsNotNull(c1))
         case "Or" => new Or(new IsNotNull(c), new IsNotNull(c1))
@@ -507,7 +574,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         // A decimal output is a long value's store whatever the row, emitted at the long lane.
         case "WidenDecimal" => new WidenDecimal(new ColumnRef(0, LaneType.LONG))
         // The pair's store: two long words, emitted at the long lane (VARKA-359).
-        case "InterleaveDecimal" => new VarkaVectorIR.InterleaveDecimal(
+        case "InterleaveDecimal" => new VarkaDecimalNodes.InterleaveDecimal(
           new ColumnRef(0, LaneType.LONG), new ColumnRef(1, LaneType.LONG))
         case "AddDays" => new AddDays(c, l)
         case "SubDays" => new SubDays(c, l)
@@ -542,6 +609,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "CanonicalFloat" => CanonicalFloat.of(c)
         // A hash step on the lane's own primitive, and a canonical floating value's bits at the
         // integral lane of its width (VARKA-337).
+        case "ToLocal" => new ToLocal(c, 0)
         case "HashStep" => new HashStep(if (lane == LaneType.INT) HashMix.MURMUR3_INT
           else HashMix.XXH64_LONG, c, c1)
         case "CanonicalBits" => new CanonicalBits(CanonicalFloat.of(new ColumnRef(0,
@@ -594,9 +662,9 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "RoundToIntegral" + "RoundToScale" +
       "CanonicalFloat" ===
       types.map(_.getSimpleName).toSet - "DecimalWord" - "DecimalPair" - "WideMul" -
-        "WordConst" - "ScaleDown" - "PairMul",
+        "WordConst" - "ScaleDown" - "PairMul" - "ToLocal",
       "every integral node type is emittable at INT but the decimal word and its pair, the " +
-        "wide product, the word constant, the scale-down and the pair product")
+        "wide product, the word constant, the scale-down, the pair product and the local time")
     val sqrt = new MathUnary(MathFn.SQRT, new ColumnRef(0, LaneType.DOUBLE))
     val sqrtBytes = VarkaLoopEmitter.emit("VarkaReachMathUnaryDOUBLE",
       java.util.List.of[VarkaVectorIR](sqrt), 1, 0, null, null, VarkaMatrix.base)
@@ -642,14 +710,14 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "DecimalColumn", "DecimalWord", "DecimalPair", "NullValue", "WidenDecimal",
       "InterleaveDecimal", "ConvertLane", "CrossLane",
       "HashStep", "CanonicalBits", "ReinterpretLane", "WideMul", "WordConst", "ScaleDown",
-      "PairMul", "TableLookup"),
+      "PairMul", "TableLookup", "ToLocal"),
       "the long lane serves the lane-generic subset, VARKA-88's division, VARKA-102's guard, " +
         "the two conversions, which build over the other lane's child whatever the row, " +
         "VARKA-335's bitwise operations, VARKA-336's null-safe equality, VARKA-460's " +
         "condition as a value, VARKA-27's boolean output, VARKA-347's decimal column, " +
         "VARKA-157's decimal output, VARKA-343's conversion to the double lane and VARKA-333's " +
         "null leaf, VARKA-337's hash step and floating bits, VARKA-345's reinterpretation, " +
-        "and VARKA-360's wide product and word constant")
+        "VARKA-360's wide product and word constant, and VARKA-682's local time")
   }
 
   test("a narrowing is an int over a long child, and a kernel that holds one is driven at the " +

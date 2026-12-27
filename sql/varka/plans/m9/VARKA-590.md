@@ -189,6 +189,8 @@ One pull request, about 250 counted lines.
 2. **A conflict: fall back or fail?** Recommended: fall back with the warning, as the row's
    done-when says. Failing would block a branch for a reason its own change may not cause. This
    is listed because failing is the stricter reading of "test the merge".
+3. **What may the option matrix reuse from a merged Build?** Added on 26 December 2026.
+   Answered on 27 December 2026: nothing (11).
 
 ## 10. Done when
 
@@ -196,3 +198,109 @@ A pull request's Build checks out the merge of its head into Varka's current mas
 apache/spark's. It falls back to the head with a visible notice when the merge conflicts. Its
 change detection and size check still measure the pull request's own change. A branch that
 predates a master fix passes on the merged tree.
+
+## 11. Step 1 as built, and the question before step 2
+
+*26 December 2026.* Step 1 is built on `varka-590-merged-build`:
+`dev/varka_ci_checkout.sh`, `dev/varka_precommit.sh --install-merge-driver` and
+`dev/varka_ci_merge_test.sh`. No workflow calls them, so no Build changes yet.
+
+One thing differs from 3.1. Rows added since this plan leave a debt that `--owed` does not list:
+the census is rendered from its inputs (`dev/varka_census.py`), and the driver notes it on no
+list. So the script also runs `dev/varka_census.py --check` and
+`dev/varka_generated_merge.py --check` on the merged tree, and keeps the head when either fails.
+
+**The question, answered on 27 December 2026: the matrix reuses nothing from a merged
+Build** (the owner). Row 802, built after this plan, makes the option matrix's record
+(`head=<commit>`) the evidence a merge is judged on (`dev/varka_merge_check.py`), and on a fork
+`dev/varka_matrix_reuse.py` takes the Build's test classes and reach record by the commit's id.
+A merged Build's are not that commit's, while the matrix lists its suites, reads `skips.tsv` and
+records `head=` from the head. So the Build marks which tree it ran, the script answers
+`missing=merged`, and the matrix compiles the head: the record stays exact. A Build whose head
+already contained the pinned master is not merged and stays reusable, which is what keeps the
+price small: a fork matrix of a branch behind master compiles for itself, about 12 minutes, and
+runs without the reach record, about 136 bin-minutes (both from the script's header). 47 of the
+60 heads of 2 were behind master.
+
+Rejected:
+
+* **The record names both commits** (`master=`): keeps reuse, but the matrix would have to run the
+  merged tree's scripts, and `dev/varka_merge_check.py`'s record would change.
+* **The classes and scoped jobs build the head alone**: the Build's Varka suites would not test
+  the merge, which is the row's point.
+* **Accept 7.2**: a reused run could be green where the head alone is red.
+
+**Prediction 1 cannot run as 6.1 writes it.** A push Build runs the workflow and the action of
+the pushed commit, so a branch cut at `d1e1a2c48f0^1` has no merge step, and copying this row's
+files onto it makes them differ from master's on both sides of the merge. The same holds for any
+branch forked before the workflow step merges: it is tested merged only after it takes master
+once. Step 3's replay must instead be a branch cut from a commit that has the step, taken after
+master gains a later fix.
+
+
+## 12. Step 2 as built
+
+*27 December 2026*, on `varka-590-step2`. Where it differs from 3 to 8:
+
+* **The precondition job merges too.** Its `head_sha` output is read before the merge, so the
+  reason in 3.1 for leaving it on the head does not hold, and it decides once for the run: it
+  outputs `varka_master` and `tree_sha`, and every other job gets both. A job given `tree_sha`
+  must end on that commit or fail. Where the precondition job fell back to the head, the others
+  merge nothing; where it merged, they merge without repeating the checks of the generated files.
+  So a job can neither test another tree than the rest, nor turn a fetch, a merge or a driver
+  that failed into a green run.
+* **Only a stale merged tree falls back.** `--check` of the census and of the merge driver exit
+  3 for files a regeneration would fix. Any other failure, such as a census row that names a class
+  the branch renamed, or a file that cannot be read, keeps the merge and makes the Build run the
+  docs job, which fails on it: falling back would end green and turn master red.
+* **The counts.** `build_and_test.yml` called the action in 18 jobs, as 2 says. Three more jobs
+  check the repository out with no action, so they would have tested the head: `java25`, `ui` and
+  `varka-docs`. All three now call it, 21 calls in all. `admit` stays on its sparse checkout of
+  one script, which builds nothing. `dev/varka_action_check.py`, a step of the lint job since
+  that job runs on every change, fails when a call lacks the pin and the tree, or a job other than
+  `admit` checks out without the action.
+* **The mark** is the name of an artifact the precondition job uploads before any job builds,
+  `varka-build-tree-head` or `varka-build-tree-merged`; `dev/varka_matrix_reuse.py` reuses only
+  from the first alone. No mark, an expired one or both reuse nothing.
+* **The readers of 3.2** have grown (row 805's flips) and are listed below. A reader that compares
+  two commits takes `VARKA_DIFF_BASE` and `VARKA_DIFF_HEAD`, which are what they were. A reader
+  that compares the working tree with a base takes `VARKA_TREE_BASE`: the pinned master when it
+  is merged in, `VARKA_DIFF_BASE` otherwise. With the branch's merge base it would take master's
+  files since the fork for the branch's own.
+* **`dev/varka_matrix_pick.py` is unchanged**: no workflow runs `dev/varka_matrix_ci.sh`. The
+  matrix's own choice of configurations is made in its workflow, on the head.
+
+| reader | what it sees |
+|---|---|
+| "Check changes", `dev/is-changed.py`, `dev/run-tests.py`, cache-save, the `docs` job | `VARKA_DIFF_BASE` and `_HEAD`: the branch's change. Their `HEAD` fallback runs only with no shared history, which is never merged |
+| size cap, `flips`, binding policy exceptions, emitted-bytes verdict, commit range | `VARKA_DIFF_HEAD` in place of `HEAD`; the size cap still knows a sync branch by its name |
+| `dev/varka_new_tests.py` list, rerun, fails-on-base | the head; the base overlay is built on the head, not on the merge |
+| plan lint `--dated`, Error Prone's pending list, `varka_fanout.py check` | `VARKA_TREE_BASE`; Error Prone's `--master` is the pinned one |
+| plan lint's `--master`, and Error Prone's on an unmerged run | master's tip when the step runs, as before: a rerun hours later judges against a later master |
+| `dev/varka_matrix.sh` (the harness store's stamp) | the merge commit, the same in each of a job's JVMs; no matrix reuses it |
+| `dev/varka_errorprone.sh`, `varka_fanout.py`, `varka_plan_lint.py` run with no base, `dev/varka_ops/`, `dev/varka_precommit.sh` | local use only |
+| option matrix (`github.sha`, `inputs.sha`), `varka_matrix_reuse.py` | the head, the commit the Build ran for |
+| `update_build_status`, `varka-pr-update`, `dev/varka_merge_check.py` | the run's `head_sha`, the pushed commit |
+| `report-scheduled-failure`, the benchmark, mutation, tier-split, demo, silent give-ups and surface workflows | their own checkouts, not this Build's |
+
+One gap is left. `dev/varka_new_tests.py` lists the new tests from the head and runs them on the
+merged build, so a test added to a suite that master renamed or moved since the fork is left out of
+the five-times rerun. The Build's own suite jobs still run it once.
+
+**What each run does.** A push of a branch, on the fork or on `vecbricks/varka`, merges
+`vecbricks/varka`'s master, as does any other run of the Build on a branch but `master`. A push to
+`master`, a scheduled run of `master`, the
+fork's `varka-master.yml` and a dispatch of `master` merge nothing and pin nothing; their mark
+says `head`. apache/spark, `maven_test.yml` and `python_hosted_runner_test.yml` pass no `master`
+and behave as before. A rerun of failed jobs keeps the precondition job's pin, so it tests the
+tree of the first attempt though master has moved; a rerun of all jobs pins anew, and may leave
+both marks, which reuses nothing.
+
+**A branch older than this step** runs its own workflow and action, so its Build tests the head,
+and its matrix runs its own scripts at the same commit: there is no skew between them. It is
+tested merged after it takes master once.
+
+**What only a Build can show:** that the containers and the arm runner make the same merge
+commit; that a matrix finds the mark; and that a head's workflow works with the local actions and
+`dev/` scripts of the merged tree (a change of their contract on master fails a branch until it
+takes master).

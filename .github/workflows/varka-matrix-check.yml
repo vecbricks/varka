@@ -18,21 +18,18 @@
 # The check run `Matrix verdict` on each open pull request: whether it has the green option matrix
 # its diff needs, before someone presses the merge button (VARKA-802.md 3.6). It is not required.
 #
+# This workflow judges once, for a matrix run on the fork or an edited description, which send no
+# event here: dispatch it after one. Every other verdict is the watcher's
+# (update_build_status.yml), which runs the same script beside the Build check sync, so that the
+# two hold one runner slot. A run of this one also starts the watcher when it completes, which
+# judges again while a verdict waits.
+#
 # This workflow holds a token that writes checks, so it runs master's code alone: it starts from
 # the default branch, checks out master, and reads a pull request's commits for their diff without
-# checking them out. It reads nothing from the event that started it, whose names are the pull
-# request author's, and judges every open pull request. A matrix run on the fork and an edited
-# description send no event here: dispatch this workflow after one.
+# checking them out.
 name: Varka matrix verdict
 
 on:
-  # A backstop: for a loop that ended while GitHub was failing, and an event that was lost.
-  # GitHub runs a schedule late, at times by hours.
-  schedule:
-    - cron: '17 * * * *'
-  workflow_run:
-    workflows: ["On pull request update", "Varka option matrix"]
-    types: [completed]
   workflow_dispatch:
     inputs:
       pr:
@@ -42,9 +39,7 @@ on:
 
 permissions: {}
 
-# One loop at a time over the open pull requests, and one beside it for a dispatch that names one.
-# A start during a loop leaves one pending run; each pass of the loop reads every open pull
-# request, so what the pending run would see is seen by the next pass.
+# One dispatch at a time over all the open pull requests, and one beside it that names one.
 concurrency:
   group: varka-matrix-check-${{ inputs.pr || 'all' }}
   cancel-in-progress: false
@@ -54,10 +49,8 @@ jobs:
     name: Judge the open pull requests
     if: >-
       github.repository == 'vecbricks/varka' && github.ref == 'refs/heads/master'
-    # ubuntu-latest, not ubuntu-slim: a slim job is cut off at 15 minutes, and this one stays
-    # while a matrix runs.
     runs-on: ubuntu-latest
-    timeout-minutes: 355
+    timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: read
@@ -80,6 +73,6 @@ jobs:
         run: |
           [[ "$PR" =~ ^[0-9]*$ ]] || { echo "::error::pr is not a number"; exit 1; }
           rc=0
-          python3 dev/varka_merge_check.py ${PR:+"$PR"} --post --watch 330 || rc=$?
-          # 3: a verdict still waits at the time cap; the next scheduled run takes it up.
+          python3 dev/varka_merge_check.py ${PR:+"$PR"} --post || rc=$?
+          # 3: a verdict waits; the watcher that this run's completion starts takes it up.
           [ "$rc" = 3 ] || exit "$rc"

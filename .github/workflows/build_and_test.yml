@@ -88,6 +88,10 @@ jobs:
       required: ${{ steps.set-outputs.outputs.required }}
       # Pinned so every downstream job checks out the same snapshot, even if `master` advances mid-run.
       head_sha: ${{ steps.checkout.outputs.head_sha }}
+      # The commit of Varka's master every job merges, and the tree this job got from it: each
+      # job below must end on that same tree (VARKA-590).
+      varka_master: ${{ steps.checkout.outputs.varka_master }}
+      tree_sha: ${{ steps.checkout.outputs.tree_sha }}
       image_docs_url: ${{ steps.infra-image-docs-outputs.outputs.image_docs_url }}
       image_docs_url_link: ${{ steps.infra-image-link.outputs.image_docs_url_link }}
       image_lint_url: ${{ steps.infra-image-lint-outputs.outputs.image_lint_url }}
@@ -102,6 +106,25 @@ jobs:
       uses: ./.github/actions/checkout-and-sync
       with:
         ref: ${{ inputs.branch }}
+        master: latest
+    # The mark of which tree this run builds, in the artifact's name, where
+    # dev/varka_matrix_reuse.py reads it: the option matrix takes nothing from a merged run.
+    # An upload that fails leaves no mark, which reuses nothing, so it fails the job only where
+    # the run is merged and an earlier attempt's mark of the head could still stand.
+    - name: Write the mark of the tree this run builds
+      if: github.repository != 'apache/spark'
+      env:
+        TREE_SHA: ${{ steps.checkout.outputs.tree_sha }}
+      run: mkdir -p target && echo "$TREE_SHA" > target/varka-build-tree.txt
+    - name: Upload the mark of the tree this run builds
+      if: github.repository != 'apache/spark'
+      continue-on-error: ${{ steps.checkout.outputs.merged == 'false' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: varka-build-tree-${{ steps.checkout.outputs.merged == 'false' && 'head' || 'merged' }}
+        path: target/varka-build-tree.txt
+        retention-days: 3
+        overwrite: true
     # Test sparktestsupport before relying on it below, even if only its tests changed.
     - name: Test sparktestsupport
       run: python3 -m unittest discover -s dev/sparktestsupport/tests -t dev
@@ -140,14 +163,15 @@ jobs:
             if [ -n "$VARKA_DIFF_BASE" ] && [ -n "$VARKA_DIFF_HEAD" ]; then
               changed_files=$(git diff --name-only "$VARKA_DIFF_BASE" "$VARKA_DIFF_HEAD" 2>/dev/null)
             else
-              changed_files=$(git diff --name-only "$APACHE_SPARK_REF" HEAD 2>/dev/null)
+              changed_files=$(git diff --name-only "$APACHE_SPARK_REF" \
+                "${VARKA_DIFF_HEAD:-HEAD}" 2>/dev/null)
             fi
             # Printed because its size is the tell. The first form is the pull request's own
-            # change - the checked-out commit against its merge base with Varka's master, both
-            # set by checkout-and-sync. The second is the fallback for a commit that shares no
-            # history with Varka's master: checkout-and-sync then sets APACHE_SPARK_REF to the
-            # merge base with apache/spark, which measures this fork's whole divergence, so
-            # almost every run selects `root` and tests everything.
+            # change - the branch's head, not its merge with master (VARKA-590), against its merge
+            # base with Varka's master, both set by checkout-and-sync. The second is the fallback
+            # for a commit that shares no history with Varka's master: checkout-and-sync then sets
+            # APACHE_SPARK_REF to the merge base with apache/spark, which measures this fork's
+            # whole divergence, so almost every run selects `root` and tests everything.
             echo "changed files vs base: $(echo "$changed_files" | grep -c . || true)"
             if [ -n "$changed_files" ]; then
               static_only=true
@@ -358,6 +382,11 @@ jobs:
           # in the index. Asked here and not in the module's sources, where the pattern would
           # take the scripts no module claims away from `root`.
           if echo "${changed_files:-}" | grep -E '^dev/varka' > /dev/null; then
+            varka_docs=true
+          fi
+          # A merge with master that fails a check of the generated files is kept (VARKA-590),
+          # and the docs job runs those checks, whatever the branch's own files select.
+          if [ -n "${VARKA_MERGE_CHECK_FAILED:-}" ]; then
             varka_docs=true
           fi
           # The assembly gate reads the instructions of both the emitted loops and the
@@ -582,6 +611,8 @@ jobs:
       uses: ./.github/actions/checkout-and-sync
       with:
         ref: ${{ needs.precondition.outputs.head_sha }}
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     - name: Setup build environment
       uses: ./.github/actions/setup-build-env
       with:
@@ -684,6 +715,8 @@ jobs:
         uses: ./.github/actions/checkout-and-sync
         with:
           ref: ${{ needs.precondition.outputs.head_sha }}
+          master: ${{ needs.precondition.outputs.varka_master }}
+          tree: ${{ needs.precondition.outputs.tree_sha }}
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
       - name: Set up Docker Buildx
@@ -797,6 +830,8 @@ jobs:
       uses: ./.github/actions/checkout-and-sync
       with:
         ref: ${{ needs.precondition.outputs.head_sha }}
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     - name: Setup build environment
       uses: ./.github/actions/setup-build-env
       with:
@@ -904,6 +939,8 @@ jobs:
       with:
         ref: ${{ needs.precondition.outputs.head_sha }}
         set-safe-directory: 'true'
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     - name: Setup build environment
       uses: ./.github/actions/setup-build-env
       with:
@@ -1029,6 +1066,8 @@ jobs:
       uses: ./.github/actions/checkout-and-sync
       with:
         ref: ${{ needs.precondition.outputs.head_sha }}
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     - name: Install Buf
       uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1
       with:
@@ -1075,6 +1114,8 @@ jobs:
       with:
         ref: ${{ needs.precondition.outputs.head_sha }}
         set-safe-directory: 'true'
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     # A Varka pull request stays under 1000 changed lines of hand-written source and docs
     # (VARKA-554), against the merge base the checkout found; a run of master counts nothing.
     # Here because this job runs on every change, and first because it reads git alone. It
@@ -1103,7 +1144,8 @@ jobs:
         case "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}" in varka-sync-apache-*)
           git fetch -q https://github.com/apache/spark.git master:refs/apache/master || true ;;
         esac
-        python3 dev/varka_msg_check.py size --base "$VARKA_DIFF_BASE"
+        python3 dev/varka_msg_check.py size --base "$VARKA_DIFF_BASE" \
+          --head "${VARKA_DIFF_HEAD:-HEAD}"
     - name: Setup build environment
       uses: ./.github/actions/setup-build-env
       with:
@@ -1143,7 +1185,8 @@ jobs:
           echo "$EXCEPTIONS_FILE does not exist on this branch, skipping."
           exit 0
         fi
-        ADDED_ENTRIES=$(git diff "$APACHE_SPARK_REF" HEAD -- "$EXCEPTIONS_FILE" | grep '^+' | grep -v '^+++' || true)
+        ADDED_ENTRIES=$(git diff "$APACHE_SPARK_REF" "${VARKA_DIFF_HEAD:-HEAD}" \
+          -- "$EXCEPTIONS_FILE" | grep '^+' | grep -v '^+++' || true)
         if [ -n "$ADDED_ENTRIES" ]; then
           echo "ERROR: This PR adds the following entries to $EXCEPTIONS_FILE:"
           echo "$ADDED_ENTRIES"
@@ -1246,12 +1289,15 @@ jobs:
       run: |
         if [ -n "${VARKA_DIFF_BASE:-}" ] && [ "$VARKA_DIFF_BASE" = "${VARKA_DIFF_HEAD:-}" ]; then
           master=$VARKA_DIFF_BASE
+        elif [ -n "${VARKA_TREE_BASE:-}" ] && [ "$VARKA_TREE_BASE" != "${VARKA_DIFF_BASE:-}" ]; then
+          # A merged tree: the master merged into it, not a later one (VARKA-590).
+          master=$VARKA_TREE_BASE
         else
           git fetch --quiet "${VARKA_UPSTREAM_URL:-https://github.com/vecbricks/varka.git}" master
           master=$(git rev-parse FETCH_HEAD)
         fi
         ./dev/varka_errorprone.sh --master "$master" \
-          ${VARKA_DIFF_BASE:+--base "$VARKA_DIFF_BASE"}
+          ${VARKA_TREE_BASE:+--base "$VARKA_TREE_BASE"}
     - name: Spark connect jvm client mima check
       if: fromJson(needs.precondition.outputs.required).lint-spark != 'false'
       run: ./dev/connect-jvm-client-mima-check
@@ -1274,6 +1320,16 @@ jobs:
         SKIP_SCALA_BUILD: true
         SKIP_MIMA: true
       run: ./dev/run-tests --modules lint-js
+    # A change of an emit option's default names the committed runs that justify it (VARKA-805),
+    # in the pull request's description. Unlike the house rules' read of the description, a read
+    # that fails fails the step when a default flips.
+    - name: A flipped emit option default names its benchmark runs
+      if: ${{ !cancelled() && github.repository != 'apache/spark' }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: >-
+        python3 dev/varka_msg_check.py flips --base "$VARKA_DIFF_BASE"
+        --head "${VARKA_DIFF_HEAD:-HEAD}" --this-branch
     - name: The change was over the pull request size cap
       if: ${{ !cancelled() && steps.size-cap.outcome == 'failure' }}
       run: |
@@ -1287,6 +1343,24 @@ jobs:
       run: |
         test -f sql/varka/UPSTREAM.md
         python3 dev/varka_lint.py sql/varka/UPSTREAM.md
+    # A row filed after its plan says why it is in the milestone (VARKA-805), against the base the
+    # checkout found: what the base already holds only warns, so a run of master fails nothing.
+    # Here because this job runs on every change and reads the whole history.
+    # The same command dates the accepted failures. A past date fails a branch unless Varka's
+    # master has a later one for that line, so master's tip is fetched.
+    - name: A new row of the milestone says why it is there
+      if: ${{ !cancelled() && github.repository != 'apache/spark' }}
+      run: |
+        git fetch -q "${VARKA_UPSTREAM_URL:-https://github.com/vecbricks/varka.git}" \
+          +master:refs/varka/master
+        python3 dev/varka_plan_lint.py --dated --master refs/varka/master \
+          ${VARKA_TREE_BASE:+--base "$VARKA_TREE_BASE"}
+    # A job that checked the tree out without the action would test the head while the others
+    # test its merge with master (VARKA-590). Here because this job runs on every change, an
+    # edit of this workflow alone included.
+    - name: Every job of the Build tests one tree
+      if: ${{ !cancelled() && github.repository != 'apache/spark' }}
+      run: python3 dev/varka_action_check.py
     - name: Workflow linter
       if: fromJson(needs.precondition.outputs.required).lint-workflows != 'false'
       env:
@@ -1301,7 +1375,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-    - uses: actions/checkout@v7
+    - name: Bootstrap composite actions
+      uses: actions/checkout@v7
+    - name: Checkout and sync Spark repository
+      uses: ./.github/actions/checkout-and-sync
+      with:
+        ref: ${{ needs.precondition.outputs.head_sha }}
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     - uses: actions/setup-java@v6
       with:
         distribution: zulu
@@ -1356,6 +1437,8 @@ jobs:
       uses: ./.github/actions/checkout-and-sync
       with:
         ref: ${{ needs.precondition.outputs.head_sha }}
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     - name: Install Java ${{ inputs.java }}
       uses: actions/setup-java@v5
       with:
@@ -1394,6 +1477,8 @@ jobs:
       uses: ./.github/actions/checkout-and-sync
       with:
         ref: ${{ needs.precondition.outputs.head_sha }}
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     - name: Install Java ${{ inputs.java }}
       uses: actions/setup-java@v5
       with:
@@ -1440,6 +1525,8 @@ jobs:
       uses: ./.github/actions/checkout-and-sync
       with:
         ref: ${{ needs.precondition.outputs.head_sha }}
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     # The dependency caches are restored only, as in the varka-matrix-classes job: the fork's
     # master Build and the Varka suites' jobs save them, so without them every run downloaded sbt
     # and catalyst's dependencies from Maven Central (VARKA-639).
@@ -1551,6 +1638,8 @@ jobs:
       uses: ./.github/actions/checkout-and-sync
       with:
         ref: ${{ needs.precondition.outputs.head_sha }}
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     # The dependency caches are restored only: the fork's master Build and the Varka suites' jobs
     # save them (see the varka-scoped job), so this job never adds a branch's copy of its own.
     - name: Restore SBT and Maven
@@ -1662,6 +1751,8 @@ jobs:
       uses: ./.github/actions/checkout-and-sync
       with:
         ref: ${{ needs.precondition.outputs.head_sha }}
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     # The dependency caches: restored here, saved after the suites by the save steps below. A
     # cache is scoped to the branch that saved it, and a branch reads its own entries and the
     # default branch's, so the fork's master Build (varka-master.yml, dispatched by
@@ -1915,18 +2006,19 @@ jobs:
       if: matrix.module == 'catalyst'
       run: |
         base="${VARKA_DIFF_BASE:-}"
+        head="${VARKA_DIFF_HEAD:-HEAD}"
         if ! grep -qx VarkaEmittedBytesSuite target/varka-scoped/job-suites; then
           echo "emitted bytes: the oracle ran in another share of the catalyst suites"
         elif [ -z "$base" ]; then
           echo "emitted bytes: the oracle passed; no diff base to compare the pinned file against"
-        elif [ "$(git rev-parse "$base^{commit}")" = "$(git rev-parse HEAD)" ]; then
+        elif [ "$(git rev-parse "$base^{commit}")" = "$(git rev-parse "$head")" ]; then
           # A run of master (VARKA-255.md 2.9): its merge base is itself, so nothing to compare.
           echo "emitted bytes: the oracle passed; a run of master has no change to compare with"
-        elif git diff --quiet "$base" HEAD -- sql/varka/emitted_bytes.json; then
+        elif git diff --quiet "$base" "$head" -- sql/varka/emitted_bytes.json; then
           echo "emitted bytes: unchanged since $base, so the oracle proves this change byte-identical"
         else
           echo "emitted bytes: changed since $base, on these lines of sql/varka/emitted_bytes.json:"
-          git diff --stat "$base" HEAD -- sql/varka/emitted_bytes.json
+          git diff --stat "$base" "$head" -- sql/varka/emitted_bytes.json
         fi | tee -a "$GITHUB_STEP_SUMMARY"
     # The tests this change adds, rerun five times on the suites step's build, a seeded fuzz under
     # four other seeds; and for a pull request labelled `fix`, its new tests run once on the merge
@@ -1960,10 +2052,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-    - name: Checkout the branch with its full history
+    - name: Bootstrap composite actions
       uses: actions/checkout@v6
+    - name: Checkout and sync Spark repository
+      uses: ./.github/actions/checkout-and-sync
       with:
-        fetch-depth: 0
+        ref: ${{ needs.precondition.outputs.head_sha }}
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     - name: Every quoted number traces to a committed results file
       run: ./dev/varka_quote_check.py
     - name: SKILLS.md's index matches the lesson files
@@ -1986,6 +2082,8 @@ jobs:
       run: ./dev/varka_generated_merge.py --check
     - name: The generated files' merge driver
       run: python3 dev/varka_generated_merge.py --self-test
+    - name: The merge of master into a branch
+      run: ./dev/varka_ci_merge_test.sh
     - name: The row records' tool
       run: python3 dev/varka_rows.py --self-test
     # The table of Intel's sin and cos is read off the committed .S files by script (VARKA-774),
@@ -2039,11 +2137,17 @@ jobs:
         dev/varka_surface_build.sh --selftest
         dev/varka_ops/review-covers.sh --self-test
         python3 dev/varka_ops/stale_prs.py --self-test
+        python3 dev/varka_plan_lint.py --self-test
         python3 dev/varka_bin_units_test.py --selftest
         python3 dev/varka_matrix_bins.py --selftest
         python3 dev/varka_matrix_scope.py --selftest
         python3 dev/varka_matrix_yield.py --selftest
         dev/varka_prepush.sh --selftest
+        python3 dev/varka_fanout.py --self-test
+    # The fan-out tasks' files (VARKA-658): what `dev/varka_fanout.py check` holds to the
+    # tree, as the tool's own first lines list it.
+    - name: The fan-out cards match the tree
+      run: python3 dev/varka_fanout.py check ${VARKA_TREE_BASE:+--base "$VARKA_TREE_BASE"}
     - name: The branch's commit messages and its pull request follow the house rules
       env:
         GH_TOKEN: ${{ github.token }}
@@ -2053,11 +2157,20 @@ jobs:
         # Apache Spark's, so both are fetched by URL.
         git fetch -q https://github.com/vecbricks/varka.git master:refs/varka/master
         git fetch -q https://github.com/apache/spark.git master:refs/apache/master || true
-        base="$(git merge-base HEAD refs/varka/master 2> /dev/null || true)"
-        if [ -n "$base" ] && [ "$base" != "$(git rev-parse HEAD)" ]; then
-          python3 dev/varka_msg_check.py range "$base..HEAD" --not refs/varka/master refs/apache/master
+        head="${VARKA_DIFF_HEAD:-HEAD}"
+        base="$(git merge-base "$head" refs/varka/master 2> /dev/null || true)"
+        if [ -n "$base" ] && [ "$base" != "$(git rev-parse "$head")" ]; then
+          python3 dev/varka_msg_check.py range "$base..$head" \
+            --not refs/varka/master refs/apache/master
         fi
         python3 dev/varka_msg_check.py pr --this-branch
+        # On the branch that a fan-out card names, every changed file is one the card's plan
+        # names (VARKA-658).
+        if [ -n "$base" ]; then
+          branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          python3 dev/varka_fanout.py check --branch "$branch" \
+            --base "${VARKA_TREE_BASE:-$base}"
+        fi
 
   # Documentation build
   docs:
@@ -2082,6 +2195,8 @@ jobs:
       with:
         ref: ${{ needs.precondition.outputs.head_sha }}
         set-safe-directory: 'true'
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     - name: Setup build environment
       uses: ./.github/actions/setup-build-env
       with:
@@ -2153,6 +2268,8 @@ jobs:
       uses: ./.github/actions/checkout-and-sync
       with:
         ref: ${{ needs.precondition.outputs.head_sha }}
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     - name: Setup build environment
       uses: ./.github/actions/setup-build-env
       with:
@@ -2263,6 +2380,8 @@ jobs:
       uses: ./.github/actions/checkout-and-sync
       with:
         ref: ${{ needs.precondition.outputs.head_sha }}
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     - name: Setup build environment
       uses: ./.github/actions/setup-build-env
       with:
@@ -2318,6 +2437,8 @@ jobs:
         uses: ./.github/actions/checkout-and-sync
         with:
           ref: ${{ needs.precondition.outputs.head_sha }}
+          master: ${{ needs.precondition.outputs.varka_master }}
+          tree: ${{ needs.precondition.outputs.tree_sha }}
       - name: Setup build environment
         uses: ./.github/actions/setup-build-env
         with:
@@ -2381,6 +2502,8 @@ jobs:
         uses: ./.github/actions/checkout-and-sync
         with:
           ref: ${{ needs.precondition.outputs.head_sha }}
+          master: ${{ needs.precondition.outputs.varka_master }}
+          tree: ${{ needs.precondition.outputs.tree_sha }}
       - name: Setup build environment
         uses: ./.github/actions/setup-build-env
         with:
@@ -2522,7 +2645,14 @@ jobs:
     runs-on: ubuntu-slim
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - name: Bootstrap composite actions
+        uses: actions/checkout@v7
+      - name: Checkout and sync Spark repository
+        uses: ./.github/actions/checkout-and-sync
+        with:
+          ref: ${{ needs.precondition.outputs.head_sha }}
+          master: ${{ needs.precondition.outputs.varka_master }}
+          tree: ${{ needs.precondition.outputs.tree_sha }}
       - name: Use Node.js
         uses: actions/setup-node@v7
         with:
@@ -2544,6 +2674,8 @@ jobs:
       uses: ./.github/actions/checkout-and-sync
       with:
         ref: ${{ needs.precondition.outputs.head_sha }}
+        master: ${{ needs.precondition.outputs.varka_master }}
+        tree: ${{ needs.precondition.outputs.tree_sha }}
     - name: Build, test, and lint the SDK and its examples
       env:
         SKIP_SCALA_BUILD: true

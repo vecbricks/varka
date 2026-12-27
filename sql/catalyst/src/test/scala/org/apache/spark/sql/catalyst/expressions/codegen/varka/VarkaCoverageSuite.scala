@@ -174,17 +174,24 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val d38s0 = AttributeReference("d38s0", DecimalType(38, 0))()
   }
 
+  // An INTERVAL DAY column (VARKA-666), the day-time type a date moves by without becoming a
+  // timestamp: `d + dtd` is a date. It lives in an object for CutColumns' reason.
+  private object DayColumns {
+    val dtd = AttributeReference("dtd", DayTimeIntervalType(DayTimeIntervalType.DAY))()
+  }
+
   // The InSet row's eleven elements at d18's scale: three the differential fixtures hold, a
   // negative one among them, and eight more.
   private val decimalSet = Seq("0.42", "50000000.00", "-50000000.00") ++
     (1 to 8).map(k => s"$k.0$k")
 
-  private val columns: Seq[Attribute] = Seq(d, d2, i, ymm, ymy, ym, l, l2, t, t2, dt, dt2, b, b2,
+  private val columns: Seq[Attribute] = Seq(d, d2, i, ymm, ymy, ym, l, l2, t, t2, dt, dt2,
+    b, b2,
     y1, y2, s1, s2, ntz, ntz2, x, x2, f, f2, d9, d9b, d18, d18b,
     d9s4, d16s9, d8, d19, d20, d38, d38b, d3810, CutColumns.d19s8, CutColumns.d19s8b,
     CutColumns.d3810b, CutColumns.d38s10, CutColumns.d38s10b, CutColumns.d20s10,
     CutColumns.d20s10b, CutColumns.d38s38, CutColumns.d38s38b, CutColumns.d30s2,
-    CutColumns.d38s9, CutColumns.d38s0)
+    CutColumns.d38s9, CutColumns.d38s0, DayColumns.dtd)
 
   // Where a floating remainder fuses: a non-zero divisor, and a quotient below 2^53 where the
   // dividend is finite; `try_mod` answers a zero divisor too, null in every mode.
@@ -344,7 +351,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * The microseconds `CAST(dt AS BIGINT)` divides without a wider dividend: the cast's range
    * guard admits `|micros| <= 2^52 - 1`, the bound of the exact-division lowering.
    */
-  private val intervalCastMicros = VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND - 1
+  private val intervalCastMicros = VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND - 1
   /** The largest day count `CAST(i AS INTERVAL DAY)` multiplies without overflow. */
   private val intervalDays = Long.MaxValue / MICROS_PER_DAY
   /** The largest second count `CAST(l AS INTERVAL SECOND)` multiplies without overflow. */
@@ -630,6 +637,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       + "truncated by D2I and stepped away from zero at a half; outside the guard, NaN and the "
       + "infinities among it, the batch declines, as Spark raises",
       domain = Some(ymProductDomain("x"))),
+    Row("try_multiply(ym, x)", "the guard of `ym * x` nulls its lane, exact as it is "
+      + "(`fp_half_up.smt2`)"),
+    Row("try_divide(ym, x)", "as `ym / x`, with a zero divisor's lane NULL rather than "
+      + "declined"),
     Row("ym * f", "the float factor widened exactly, then the same rounding",
       domain = Some(ymProductDomain("CAST(f AS DOUBLE)"))),
     Row("ym * 0.5D", "a literal factor, every odd month count a tie",
@@ -971,6 +982,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("d + CAST(i AS INTERVAL DAY)", "the day-interval spelling of a column offset; past the "
         + "bound the cast itself throws in every mode, so the batch declines and the row engine "
         + "raises", domain = Some(s"i BETWEEN -$dayLimit AND $dayLimit AND ${dayShift("+", "i")}")),
+      Row("d + dtd", "a stored INTERVAL DAY column as the day offset, its microseconds divided "
+        + "by a day toward zero; where the moved day leaves INT Spark raises DATETIME_OVERFLOW "
+        + "in every mode, so the batch declines",
+        domain = Some(dayShift("+", "extract(DAY FROM dtd)"))),
       Row("date_add(d, CAST(l AS INT))", "a bigint offset, cast to int as the legacy type "
         + "coercion does and as a query may write it: under ANSI a value outside the int "
         + "raises, so the batch declines; elsewhere the cast wraps",
@@ -1041,9 +1056,18 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("ym - ymm", "exact in every mode: a difference outside the month count's int declines",
         domain = Some("CAST(ym AS BIGINT) - CAST(ymm AS BIGINT) BETWEEN "
           + s"${Int.MinValue} AND ${Int.MaxValue}")),
+      // The subtraction sits in abs's condition as well as under its choice, so this row holds a
+      // guard in a condition to the arms around it.
+      Row("abs(ym - ymm)", "the difference's check is taken by `abs`'s choice, so a row an "
+        + "enclosing CASE skips declines nothing",
+        domain = Some("CAST(ym AS BIGINT) - CAST(ymm AS BIGINT) BETWEEN "
+          + s"-${Int.MaxValue} AND ${Int.MaxValue}")),
       Row("ym + ym", "the sum, exact in every mode as the difference is",
         domain = Some("CAST(ym AS BIGINT) + CAST(ym AS BIGINT) BETWEEN "
           + s"${Int.MinValue} AND ${Int.MaxValue}")),
+      Row("try_add(ym, ym)", "NULL where the sum leaves the month count's int, where `ym + ym` "
+        + "declines the batch"),
+      Row("try_subtract(ym, ymm)", "NULL where the difference leaves the month count's int"),
       Row("CAST(ymy AS INTERVAL MONTH)"),
       Row("CAST(i AS INTERVAL MONTH)",
         "a relabel of the count; `CAST(i AS INTERVAL YEAR)` multiplies by twelve, checked"),
@@ -1086,6 +1110,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "row engine raises", domain = Some(tryDomain("try_add(dt, dt2)", "dt", "dt2"))),
       Row("dt - dt2", "the difference, exact in every mode as the sum is",
         domain = Some(tryDomain("try_subtract(dt, dt2)", "dt", "dt2"))),
+      Row("try_add(dt, dt2)", "NULL where the sum leaves the long, where `dt + dt2` declines "
+        + "the batch"),
+      Row("try_subtract(dt, dt2)", "NULL where the difference leaves the long"),
+      Row("try_multiply(dt, 3)", "the guard of `dt * 3`, exactly multiplyExact's domain, nulls "
+        + "its lane; a fraction whose guard is wider than Spark's error stays on the row path"),
+      Row("try_divide(dt, 24)", "a literal divisor cannot raise, so the kernel is `dt / 24`'s; "
+        + "a literal zero stays on the row path"),
       Row("-dt", "negateExact raises on the least interval alone",
         domain = Some(s"dt <> $leastInterval")),
       Row("try_abs(dt)", "NULL on the least interval, where `abs(dt)` declines the batch"),
@@ -1115,8 +1146,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "which cannot raise; a divisor under one declines (VARKA-414)",
         domain = Some(tryDomain("try_multiply(dt, 2)", "dt"))),
       Row("extract(DAY FROM dt)", "Java's truncating division by a day, exact over every long "
-        + "and never raising; inside `d + dt` over a stored `INTERVAL DAY` column it declines "
-        + "(`m10/SCOPE.md` item 126), inside `d - dt` it fuses as an int offset"),
+        + "and never raising; `d + dt` and `d - dt` over a stored `INTERVAL DAY` column read "
+        + "it as the date's day offset"),
       Row("extract(HOUR FROM dt)", "`((micros % DAY) / HOUR).toByte`: Java's remainder, which "
         + "keeps a negative interval's sign, and a truncating quotient, narrowed to the byte "
         + "lane"),
@@ -2832,7 +2863,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         case expr =>
           VarkaExpressionCompiler.compile(Seq(out(expr)), columns, VarkaMatrixRuns.CREDIT)
             .toScala match {
-            case Some(p) if p.outputs.asScala.forall(_.isInstanceOf[VarkaVectorIR.BoolOutput])
+            case Some(p) if p.outputs.asScala.forall(_.isInstanceOf[VarkaChoiceNodes.BoolOutput])
                 && p.outputTypes.asScala.forall(_ == BooleanType) => None
             case Some(p) => Some(s"${row.sql}: compiled to ${p.outputs.asScala.mkString(", ")}")
             case None => Some(s"${row.sql}: declines as an output: " +
@@ -3021,11 +3052,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // Intel's sin and cos read no lane's bits: their mark is the finish of their own function
     // (row 774), which no call form and no other port holds.
     def intelFinish(ir: VarkaVectorIR): Boolean = ir match {
-      case f: VarkaVectorIR.MathFinish =>
+      case f: VarkaMathNodes.MathFinish =>
         f.fn == VarkaVectorIR.MathFn.SIN || f.fn == VarkaVectorIR.MathFn.COS
       case _ => false
     }
-    def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
+    def holdsPort(
+        ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaConversionNodes.ReinterpretLane] ||
       intelFinish(ir) || VarkaVectorIR.childrenOf(ir).exists(holdsPort)
     // Every family, the one condition row included, which compiles as a filter's condition.
     val findings = families.flatMap(f => f.rows.map(f -> _)).filter(_._2.math.isDefined)

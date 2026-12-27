@@ -198,8 +198,8 @@ public final class VarkaTypesSuite {
   @Test
   @DisplayName("a column of an owed, declined or condition-only type declines naming its type")
   void declineNamesTheType() {
-    assertEquals("a timestamp column: its arithmetic is in the session time zone, which is not "
-        + "lane arithmetic", VarkaTypes.declineReason(DataTypes.TimestampType).orElseThrow());
+    assertEquals("a timestamp column: the TIMESTAMP lane is row 656's",
+        VarkaTypes.declineReason(DataTypes.TimestampType).orElseThrow());
     assertEquals("a boolean column read as a value, which row 332 builds; it is read as a "
         + "condition", VarkaTypes.declineReason(DataTypes.BooleanType).orElseThrow());
     assertTrue(VarkaTypes.declineReason(DataTypes.IntegerType).isEmpty());

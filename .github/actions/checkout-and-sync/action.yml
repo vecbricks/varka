@@ -21,9 +21,10 @@ name: 'Checkout and Sync'
 description: >-
   Check out the code to build. In apache/spark this is apache/spark at a pinned
   ref. Elsewhere (Varka's fork and vecbricks/varka) it is the triggering commit
-  of this repository itself, with its whole history, and no merge onto
-  apache/spark. Callers must add a bare 'actions/checkout' step before invoking
-  this action so that the latest action definition is present in the workspace.
+  of this repository itself, with its whole history, merged with Varka's master
+  when the caller asks (VARKA-590) and never with apache/spark. Callers must add
+  a bare 'actions/checkout' step before invoking this action so that the latest
+  action definition is present in the workspace.
 inputs:
   ref:
     description: >-
@@ -34,15 +35,37 @@ inputs:
     description: 'Add GITHUB_WORKSPACE to git safe.directory (needed inside containers)'
     required: false
     default: 'false'
+  master:
+    description: >-
+      Varka's master to merge into the triggering commit: 'latest' to pin its tip now, or a
+      commit id that an earlier job pinned. Empty merges nothing. Not used in apache/spark.
+    required: false
+    default: ''
+  tree:
+    description: >-
+      The tree_sha of the job that pinned `master`: this job must end on the same commit, or it
+      fails. Empty for the job that pins.
+    required: false
+    default: ''
 outputs:
   head_sha:
-    description: 'The commit checked out'
+    description: 'The triggering commit, before any merge'
     value: ${{ steps.resolve-sha.outputs.head_sha }}
+  tree_sha:
+    description: 'The commit left checked out: head_sha, or its merge with varka_master'
+    value: ${{ steps.tree.outputs.tree_sha }}
+  merged:
+    description: 'Whether tree_sha is a merge with Varka''s master (true or false)'
+    value: ${{ steps.tree.outputs.merged }}
+  varka_master:
+    description: 'Varka''s master commit pinned for the run, empty when none was'
+    value: ${{ steps.base.outputs.varka_master }}
 runs:
   using: 'composite'
   steps:
     # apache/spark checks out its own pinned ref, as upstream does. Varka builds its own
-    # commit instead. Upstream's form squash-merged the branch onto apache/spark's newest
+    # commit instead, merged further down with Varka's master alone. Upstream's form
+    # squash-merged the branch onto apache/spark's newest
     # master, which suits a small pull request against apache/spark but not a fork that
     # diverges from it by thousands of commits: every run re-merged all of Varka onto
     # whatever apache/spark had merged that hour, so one upstream edit to a file Varka
@@ -71,8 +94,11 @@ runs:
       shell: bash
       run: echo "head_sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
     - name: Find the base the branch's change is measured against
+      id: base
       if: github.repository != 'apache/spark'
       shell: bash
+      env:
+        MASTER_INPUT: ${{ inputs.master }}
       run: |
         # Change detection (dev/is-changed.py, dev/run-tests.py, the "Check changes" job)
         # diffs the branch against the commit it was cut from on Varka's master, so a
@@ -107,7 +133,7 @@ runs:
         fetch_master() {
           local attempt
           for attempt in 1 2; do
-            if fetch_error="$(git fetch --quiet "$1" master 2>&1)"; then
+            if fetch_error="$(git fetch --quiet "$1" "${2:-master}" 2>&1)"; then
               return 0
             fi
             if [ "$attempt" = 1 ]; then
@@ -122,23 +148,31 @@ runs:
         base=""
         merge_status=0
         fetched=false
-        if fetch_master "$varka_upstream"; then
+        # With a commit id, the base is measured against the run's pinned master, so that a job
+        # rerun after master moved measures the same change (VARKA-590).
+        pin="${MASTER_INPUT:-}"
+        [ "$pin" != latest ] || pin=""
+        if fetch_master "$varka_upstream" "$pin"; then
           fetched=true
+          # Read now: the fallback below fetches apache/spark over FETCH_HEAD.
+          if [ -n "${MASTER_INPUT:-}" ]; then
+            echo "varka_master=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+          fi
           base="$(git merge-base FETCH_HEAD HEAD)" || merge_status=$?
         fi
         if [ -n "$base" ]; then
           echo "VARKA_DIFF_BASE=$base" >> "$GITHUB_ENV"
           echo "VARKA_DIFF_HEAD=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "VARKA_DIFF_STATUS=merge-base" >> "$GITHUB_ENV"
-          echo "change detection base: $base (merge base with $varka_upstream master)"
+          echo "change detection base: $base (merge base with $varka_upstream ${pin:-master})"
         elif [ "$fetched" = false ]; then
-          echo "::error::could not fetch master from $varka_upstream after a retry:"
+          echo "::error::could not fetch ${pin:-master} from $varka_upstream after a retry:"
           printf '%s\n' "$fetch_error" | sed 's/^/    /'
           echo "::error::change detection needs this merge base; rerun the job"
           echo "VARKA_DIFF_STATUS=fetch-failed" >> "$GITHUB_ENV"
           exit 1
         elif [ "$merge_status" != 1 ]; then
-          echo "::error::git merge-base with $varka_upstream master failed (exit $merge_status)"
+          echo "::error::git merge-base with $varka_upstream ${pin:-master} failed ($merge_status)"
           echo "VARKA_DIFF_STATUS=merge-base-failed" >> "$GITHUB_ENV"
           exit 1
         else
@@ -165,3 +199,44 @@ runs:
           echo "VARKA_DIFF_STATUS=no-merge-base" >> "$GITHUB_ENV"
         fi
         echo "APACHE_SPARK_REF=$base" >> "$GITHUB_ENV"
+    # After the base is found, so that VARKA_DIFF_HEAD and VARKA_DIFF_BASE stay the branch's own
+    # head and its merge base with the pinned master: what measures the pull request's change
+    # reads those two, and what tests it reads the tree left here (VARKA-590.md 3).
+    - name: Merge Varka's master
+      id: merge
+      if: github.repository != 'apache/spark' && (inputs.master != '' || inputs.tree != '')
+      shell: bash
+      env:
+        MASTER_INPUT: ${{ inputs.master }}
+        PINNED: ${{ steps.base.outputs.varka_master }}
+        TREE: ${{ inputs.tree }}
+      run: |
+        master="${MASTER_INPUT:-}"
+        [ "$master" != latest ] || master="${PINNED:-}"
+        if [ -n "$master" ]; then
+          dev/varka_ci_checkout.sh "$master" "${TREE:-}"
+        elif [ "${VARKA_DIFF_STATUS:-}" != no-change ] && [ "${MASTER_INPUT:-}" = latest ]; then
+          echo "::error::no commit of Varka's master was pinned for this run of a branch"
+          exit 1
+        elif [ -n "${TREE:-}" ] && [ "$(git rev-parse HEAD)" != "$TREE" ]; then
+          echo "::error::this job holds $(git rev-parse HEAD) and the precondition job $TREE"
+          exit 1
+        fi
+    - name: Say which tree the job holds
+      id: tree
+      if: github.repository != 'apache/spark'
+      shell: bash
+      env:
+        HEAD_SHA: ${{ steps.resolve-sha.outputs.head_sha }}
+        PINNED: ${{ steps.base.outputs.varka_master }}
+      run: |
+        tree="$(git rev-parse HEAD)"
+        merged=false
+        [ "$tree" = "$HEAD_SHA" ] || merged=true
+        echo "tree_sha=$tree" >> "$GITHUB_OUTPUT"
+        echo "merged=$merged" >> "$GITHUB_OUTPUT"
+        # The commit to compare the working tree with, to see only what the branch adds: the
+        # pinned master once it is merged in, the branch's merge base otherwise.
+        base="${VARKA_DIFF_BASE:-}"
+        [ "$merged" = false ] || base="$PINNED"
+        [ -z "$base" ] || echo "VARKA_TREE_BASE=$base" >> "$GITHUB_ENV"

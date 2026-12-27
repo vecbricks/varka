@@ -466,3 +466,108 @@ what it reports:
   fork's run shown as a check, and the waiter's check; a matrix comment ends in a state, in job
   counts or in nothing.
 
+### 805c, a new row says why it is in the milestone (26 December 2026)
+
+Built on `varka-805c-why-now`. `dev/varka_plan_lint.py --dated` reads the default plan in the tree
+and at the base, and fails a row above 806 that names neither an item of 1.2 nor the owner's word
+with its date, unless the base already has that row without one. The `lint` job runs it;
+`--self-test`, on a temporary repository, is in the docs job's house-rules step and fails if either
+line of the workflow is gone. Planted on a scratch copy, each of these fails it: the floor made
+`<` or dropped; the base ignored or taking everything; the item's range, the owner's word's date or
+the end of the 1.2 section not asked; `MERGE_HEAD` not read; a missing `MILESTONES` entry or an
+unreadable base passing; the table of a base without `rows/` not read; the exit status or the
+annotation lost; either workflow line removed or commented out.
+
+On 26 December the tree has four rows that only warn, since master holds them: 809, 810, 811 and
+812. Against a base of 22 December the same four fail. Rows 807 and 808 pass by the owner's word
+in their provenance cell. None of the four open pull requests adds a row. A branch gets the step
+only by merging master, whose rows are then in its base.
+
+Sheet refresh: a finding names the row file (`m9/rows/<n>.md:1`), not `m9/PLAN.md`, since each row
+is now a file, and the base is read from those files. The owner's word needs its date, and an item
+must be one that 1.2 has. `--today` is left to 805d, which is its first reader, and so is the
+commit hook's call, with its wider trigger. A merge being committed counts `MERGE_HEAD`'s rows as
+the base's too.
+
+### 805d, dates for the accepted failures and the post (26 December 2026)
+
+Built on `varka-805d-dated`, after 805c. `dev/varka_plan_lint.py --dated` also reads
+`dev/varka_ops/accepted.tsv`, `merge-exceptions.tsv`, the skip list, the `flaky=` array and
+`known_failures.tsv`, and warns when the post has no draft past the midpoint. The `lint` job
+passes it Varka's master (`--master`), and the commit hook calls it when a plan, a row or one of
+the lists changes. `--self-test` plants every case of section 5 for (d) and (f) on a temporary
+repository, each on a named day.
+
+`accepted.tsv` starts with 50 lines: 49 groups over 1207 skip entries and one flaky suite. One
+group is debt, `chainCapLongBits=128:597` (row 698, 10 February 2027); the rest say `lead` and
+31 March 2027.
+
+Changes to the design, each from the tree:
+
+* The table is in `dev/varka_ops/`, beside the other registry, not in `sql/varka/ci/`.
+  `dev/varka_matrix_scope.py` already answers `none` for a path under `dev/`, so it is unchanged
+  and this part needs no full matrix; a case of the self-test holds that a new date needs none.
+* No `rule` line: the sync of row 808 brought `bf0248fd763`, so the `torch.jit.script` rule has
+  ended. The kind stays, with a planted case.
+* A grant of `merge-exceptions.tsv` is held to its date and to a row that exists, not to an open
+  one: a standing rule outlives its row.
+* A finding of a group over its count is the base's only up to the base's excess, so one more
+  entry in a group already over still fails.
+
+`merge-exceptions.tsv`'s `pre-record` line expires on 2 January 2027: it warns now and fails
+every pull request from 3 January until it is removed.
+*27 December 2026:* removed. No open pull request named it, and every run since 802a has a record.
+
+### 805e, the runs a flipped default names (26 December 2026)
+
+Built on `varka-805e-default-runs`. `dev/varka_msg_check.py flips` reads `TABLE` at the merge
+base and at the head and asks the four `Default run:` lines of 3.1 for each flip; `pr --title`
+and `pr --number` include it, and the `lint` job runs it. `--selftest` holds its cases, parses
+the committed table and fails if either CI invocation is gone or commented out.
+
+Sheet refresh:
+
+* A 9V74 takes its class from the provenance's `vector:` line, as `VARKA-801.md` 3.1 now says:
+  the `datapath:` ratio of 3.1 above cannot tell its two classes apart. A 9V74 file with no such
+  line is refused unless it is a 128-bit run, which is `w128` whatever the CPU; no committed
+  provenance has the line, and the workflow writes it once part 801a merges. The class is read
+  with `dev/varka_cpu_class.py`.
+* The parser splits each entry of `TABLE` into its arguments rather than matching the sheet's
+  regex; an entry it cannot read, a `new Flag`, `Count` or `Choice` outside the table, and a
+  budget constant it cannot resolve are findings. Row 642's layout needed nothing more: it
+  also wrote `VarkaEmitOptions.DEFAULTS` out by value, which `flips` does not read, since
+  `VarkaEmitOptionSuite`'s "the defaults hold every option at its table default" fails a flip
+  made there alone. A default naming a constant outside `VarkaEmitBudget` (`useAVX`'s) is
+  compared by its text only.
+* The `Default run:` lines are exempt from the hard-wrapped paragraph rule.
+
+The replay over the 102 first-parent commits of master that touch `VarkaEmitOption.java` or
+`VarkaEmitBudget.java` read every one (the commit that created the option file has no base to
+compare with and reports no flip) and found nine commits that flip a default, six of them since 1 December as
+section 2 counted. None of their descriptions has a `Default run:` line, so each would have been
+refused. With the lines, #2241, #2279, #1605 (row 629) and #995 (row 329) would still have been
+refused, since none added or changed a results file. The other five held runner results of one or two classes, so lines naming them and saying
+`unchanged` for the rest would have passed.
+
+Of the 180 committed `Varka*-runner-*-results.txt` files, the check refuses 24 for every set:
+12 with no provenance beside them, 5 on a 9V74 and 7 run at 256 bits on an AVX-512 machine.
+
+Planted on a scratch copy, each of these fails the self-test: `pr` or the `flips` command no
+longer reaching the check; comments or code blocks read; budget constants not resolved, or a
+changed value ignored; a new flag that is on ignored; an option built outside the table or by a
+helper; `where:` or the class not asked; no own results file asked; a duplicate or a missing
+instruction set allowed; the wrapped-paragraph exemption or the master guard removed; a failed
+read that passes; a narrowed run, `UseAVX`, a `-256bit` name or the file's tables ignored; or the self-test line commented out.
+
+`flips` finds no flip and reads the table of `fork/varka-807b`, and part 801a's
+`varka_cpu_class.py` gives the same classes for the committed files as master's.
+
+The review's findings, fixed in one round:
+
+* An AVX-512 machine counts only at 512 bits and `UseAVX=3`, and an AVX2 one at `UseAVX=2` or
+  more. A run at 256 bits on an AVX-512 machine, by option, by a `-256bit` name or by its
+  `vector:` line, is refused: it measures neither set.
+* `VarkaEmitOption.java` and `VarkaEmitBudget.java` start the docs job
+  (`varka_docs_check_regexes`), whose self-test parses them.
+* Every table of a named file is of the claimed set, read with `varka_cpu_class.tables`, so a
+  section spliced from the laptop under a runner's provenance is refused. Any Neoverse is Arm.

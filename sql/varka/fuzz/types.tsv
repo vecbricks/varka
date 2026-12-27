@@ -13,4 +13,4 @@ TIMESTAMP_NTZ	LONG	present	20260919	col:long (untyped)	values:LONG	present	ntz,n
 TIME	LONG	present	20260919	col:long (untyped)	values:LONG	present	t,t2	present
 YM_INTERVAL	INT	present	20260903	months(col)	values:DATE,YM_INTERVAL	present	ymm,ymy,ym	present
 DT_INTERVAL	LONG	present	20260919	col:long (untyped)	values:LONG	present	dt,dt2	present
-TIMESTAMP	-	n/a	-	-	-	n/a	-	n/a
+TIMESTAMP	-	owed:656	-	-	-	owed:656	-	owed:656

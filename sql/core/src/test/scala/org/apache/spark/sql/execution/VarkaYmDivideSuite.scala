@@ -81,6 +81,17 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
       "varka_ymd_literal_overflows" -> (fits :+ Row(months(Int.MaxValue - 1), months(0))))
   }
 
+  /**
+   * Int columns for the YEAR extraction over int arithmetic that wraps with ANSI off: `bit_count`
+   * of -1 is 64 and of -65536 is 48, which is what carries the sums below past `Int.MaxValue`.
+   */
+  private val wrapSchema = StructType(Seq(StructField("a", IntegerType),
+    StructField("b", IntegerType), StructField("c", IntegerType)))
+
+  private val wrapRows: Seq[Row] = Seq(
+    Row(-65536, -1, -1), Row(3, -1, 5), Row(0, 0, 0), Row(Int.MinValue, Int.MaxValue, 1),
+    Row(null, null, null))
+
   private def cache(session: SparkSession): Unit = {
     def register(name: String, data: Seq[Row], rowSchema: StructType): Unit = {
       session.createDataFrame(session.sparkContext.parallelize(data, 1), rowSchema)
@@ -91,6 +102,7 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
       register(name, data, schema)
     }
     for ((name, data) <- pairTables) register(name, data, pairSchema)
+    register("varka_ymd_wrap", wrapRows, wrapSchema)
   }
 
   override protected def beforeAll(): Unit = {
@@ -202,5 +214,25 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
     }
     checkComposed("SELECT (ym + INTERVAL '2147483647' MONTH) / 7 AS a FROM TABLE",
       "varka_ymd_literal_overflows", raises = true)
+  }
+
+  test("the YEAR unit of a month count that wrapped keeps the overflow checks above it") {
+    // With ANSI off the int arithmetic under the cast wraps, so the quotient by 12 is negative
+    // where the unwrapped count would be positive, and the checked subtraction above it
+    // overflows on the first row. Int.MinValue is where the wrapped lane lands on that row.
+    def years(months: String): String = s"extract(YEAR FROM CAST(CAST($months AS " +
+      "INTERVAL MONTH) AS INTERVAL YEAR TO MONTH))"
+    val p = Seq.fill(5)("bit_count(c)").mkString(" * ")
+    val queries = Seq(
+      s"SELECT try_subtract(9223372036854775807L, CAST(${years(s"$p + $p")} AS BIGINT)) AS r " +
+        "FROM varka_ymd_wrap",
+      s"SELECT try_subtract(${years("bit_count(a) + 2147483600")} - bit_count(b), " +
+        "1968526617) AS r FROM varka_ymd_wrap")
+    withAnsi(false) {
+      for (query <- queries) {
+        checkFused(query)
+        assert(spark.sql(query).head() === Row(null), s"$query: the first row no longer wraps")
+      }
+    }
   }
 }

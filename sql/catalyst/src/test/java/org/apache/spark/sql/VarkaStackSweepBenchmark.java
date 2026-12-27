@@ -54,17 +54,17 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestS
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport.TierState;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFusedKernel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathPort;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTierWitness;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 
 /**
@@ -319,7 +319,7 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
   }
 
   /** The timings of {@code drive}: {@code depths} of helper A, then of B, least of the passes. */
-  private static double[] sweep(Runnable drive, int depths, int passes) {
+  static double[] sweep(Runnable drive, int depths, int passes) {
     int reps = 1;
     if (!dryRun()) {
       // The least of five single drives: one stall in a single sample would set reps too low
@@ -340,7 +340,7 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
   }
 
   /** Runs both helpers at depth 0 over every drive until the timing path is compiled. */
-  private static void warmTimingPath(List<Runnable> drives, int calls) {
+  static void warmTimingPath(List<Runnable> drives, int calls) {
     for (int i = 0; i < calls; i++) {
       Runnable drive = drives.get(i % drives.size());
       descendA(0, 1, 2, drive, 1);
@@ -635,7 +635,7 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
   }
 
   /** Drives the kernel until the tier witness reads every dense loop as C2 code. */
-  private static String settle(Class<?> kernelClass, Runnable drive) {
+  static String settle(Class<?> kernelClass, Runnable drive) {
     var s = new Settle(kernelClass, VarkaEmitterTestSupport.loopLevels(kernelClass).keySet(),
         Map.of(), () -> {
           for (int p = 0; p < SETTLE_PASSES; p++) {
@@ -650,7 +650,7 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
   }
 
   /** Fails a timed run whose kernel is no longer C2 code after its sweep; a dry run prints. */
-  private static void checkTier(String label, VarkaFusedKernel kernel, String cls) {
+  static void checkTier(String label, VarkaFusedKernel kernel, String cls) {
     var levels = VarkaEmitterTestSupport.loopLevels(kernel.getClass());
     boolean c2 = VarkaEmitterTestSupport.allLoopsC2(levels);
     if (dryRun()) {
@@ -857,7 +857,7 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
     }
   }
 
-  private static void sleepQuietly(long millis) {
+  static void sleepQuietly(long millis) {
     try {
       Thread.sleep(millis);
     } catch (InterruptedException e) {
