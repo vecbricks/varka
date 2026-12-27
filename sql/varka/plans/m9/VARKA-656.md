@@ -2196,6 +2196,14 @@ NULL on an error have their texts, in 4.3.
 
 Prediction 1 of section 7 is not scored: `emitted_bytes.json` was not regenerated.
 
+**Part A2** (27 December 2026). A2 built on `varka-656a2-twin`: `VarkaTimestampTwinSuite`, the
+four tests of 5.1a, with `compile` and the reading of the coverage table copied from
+`VarkaFamilySwitchSuite`. B0 printed what the sheet says (81 rows in line 6), but line 10, which
+prints the branch the lead made for this part. The suite compiled with `javac` against a sibling
+worktree's Scala classes. It was not run and no fault was planted: no test JVM ran.
+
+Prediction 7 of section 7 is not scored: no JVM ran the analyzer over the twins.
+
 ## 12. Seams with the plans written beside this one
 
 **Row 654.** Its plan is `VARKA-654.md` of `sql/varka/plans/m9/`. It merges first and is the
