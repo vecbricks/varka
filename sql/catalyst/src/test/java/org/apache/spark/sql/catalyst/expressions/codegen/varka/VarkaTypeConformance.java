@@ -513,9 +513,10 @@ public abstract class VarkaTypeConformance {
       Form f = new Form(sql, toBoolean ? Kind.CONDITION : Kind.VALUE, "cast:" + to, mode,
           false).over(castValues(to));
       // An ANSI narrowing raises on the type's values, and so does an interval cast under
-      // LEGACY too; TRY never raises.
-      Optional<Form> twin = mode == Mode.TRY ? Optional.empty()
-          : inRange(f, DataType.fromDDL(target));
+      // LEGACY too; TRY never raises. An owed form is only held to decline, so it has no values
+      // to compare and Spark is not evaluated for it: the oracle reads no nanosecond timestamp.
+      Optional<Form> twin = mode == Mode.TRY || owedTo(f, DataType.fromDDL(target)).isPresent()
+          ? Optional.empty() : inRange(f, DataType.fromDDL(target));
       forms.add(twin.isPresent() ? f.raising() : f);
       twin.ifPresent(forms::add);
     }
