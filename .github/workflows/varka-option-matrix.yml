@@ -18,8 +18,8 @@
 # The option configuration matrix, every configuration (VARKA-248.md 3.2.8). The Varka suites
 # rerun once per configuration - the emit defaults with one option changed, carried by every kernel
 # they emit - fanned out (VARKA-507): one job builds the test classes, or takes them from the
-# pull request's Build of the same commit, and plans the bins, about a hundred jobs of eight
-# minutes' work each run one bin of (configuration, module, suites) runner JVMs, at most `slots`
+# pull request's Build of the same commit unless that Build tested it merged with master
+# (VARKA-590), and plans the bins, about a hundred jobs of eight minutes' work each run one bin of (configuration, module, suites) runner JVMs, at most `slots`
 # at a time in each stage (38 on the fork, 16 on vecbricks/varka), one job merges their runs and
 # reports, the declining check comparing every configuration's fused batches with the defaults'
 # (dev/varka_matrix_bins.py), and one job at the end, `Option matrix: verdict`, turns the build's

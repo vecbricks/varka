@@ -1350,6 +1350,12 @@ jobs:
           +master:refs/varka/master
         python3 dev/varka_plan_lint.py --dated --master refs/varka/master \
           ${VARKA_TREE_BASE:+--base "$VARKA_TREE_BASE"}
+    # A job that checked the tree out without the action would test the head while the others
+    # test its merge with master (VARKA-590). Here because this job runs on every change, an
+    # edit of this workflow alone included.
+    - name: Every job of the Build tests one tree
+      if: ${{ !cancelled() && github.repository != 'apache/spark' }}
+      run: python3 dev/varka_action_check.py
     - name: Workflow linter
       if: fromJson(needs.precondition.outputs.required).lint-workflows != 'false'
       env:
@@ -2072,7 +2078,7 @@ jobs:
     - name: The generated files' merge driver
       run: python3 dev/varka_generated_merge.py --self-test
     - name: The merge of master into a branch
-      run: ./dev/varka_ci_merge_test.sh && python3 dev/varka_action_check.py
+      run: ./dev/varka_ci_merge_test.sh
     - name: The row records' tool
       run: python3 dev/varka_rows.py --self-test
     # The table of Intel's sin and cos is read off the committed .S files by script (VARKA-774),

@@ -255,8 +255,9 @@ master gains a later fix.
 * **The counts.** `build_and_test.yml` called the action in 18 jobs, as 2 says. Three more jobs
   check the repository out with no action, so they would have tested the head: `java25`, `ui` and
   `varka-docs`. All three now call it, 21 calls in all. `admit` stays on its sparse checkout of
-  one script, which builds nothing. `dev/varka_action_check.py` fails when a call lacks the pin
-  and the tree, or a job other than `admit` checks out without the action.
+  one script, which builds nothing. `dev/varka_action_check.py`, a step of the lint job since
+  that job runs on every change, fails when a call lacks the pin and the tree, or a job other than
+  `admit` checks out without the action.
 * **The mark** is the name of an artifact the precondition job uploads before any job builds,
   `varka-build-tree-head` or `varka-build-tree-merged`; `dev/varka_matrix_reuse.py` reuses only
   from the first alone. No mark, an expired one or both reuse nothing.
@@ -274,18 +275,19 @@ master gains a later fix.
 | size cap, `flips`, binding policy exceptions, emitted-bytes verdict, commit range | `VARKA_DIFF_HEAD` in place of `HEAD`; the size cap still knows a sync branch by its name |
 | `dev/varka_new_tests.py` list, rerun, fails-on-base | the head; the base overlay is built on the head, not on the merge |
 | plan lint `--dated`, Error Prone's pending list, `varka_fanout.py check` | `VARKA_TREE_BASE`; Error Prone's `--master` is the pinned one |
+| plan lint's `--master`, and Error Prone's on an unmerged run | master's tip when the step runs, as before: a rerun hours later judges against a later master |
 | `dev/varka_matrix.sh` (the harness store's stamp) | the merge commit, the same in each of a job's JVMs; no matrix reuses it |
 | `dev/varka_errorprone.sh`, `varka_fanout.py`, `varka_plan_lint.py` run with no base, `dev/varka_ops/`, `dev/varka_precommit.sh` | local use only |
 | option matrix (`github.sha`, `inputs.sha`), `varka_matrix_reuse.py` | the head, the commit the Build ran for |
 | `update_build_status`, `varka-pr-update`, `dev/varka_merge_check.py` | the run's `head_sha`, the pushed commit |
-| `report-scheduled-failure`, the benchmark, mutation, tier-split, demo and surface workflows | their own checkouts, not this Build's |
+| `report-scheduled-failure`, the benchmark, mutation, tier-split, demo, silent give-ups and surface workflows | their own checkouts, not this Build's |
 
 One gap is left. `dev/varka_new_tests.py` lists the new tests from the head and runs them on the
 merged build, so a test added to a suite that master renamed or moved since the fork is left out of
 the five-times rerun. The Build's own suite jobs still run it once.
 
-**What each run does.** A push of a branch, on the fork or on `vecbricks/varka`, and a dispatch of
-a branch merge `vecbricks/varka`'s master. A push to `master`, a scheduled run of `master`, the
+**What each run does.** A push of a branch, on the fork or on `vecbricks/varka`, merges
+`vecbricks/varka`'s master, as does any other run of the Build on a branch but `master`. A push to `master`, a scheduled run of `master`, the
 fork's `varka-master.yml` and a dispatch of `master` merge nothing and pin nothing; their mark
 says `head`. apache/spark, `maven_test.yml` and `python_hosted_runner_test.yml` pass no `master`
 and behave as before. A rerun of failed jobs keeps the precondition job's pin, so it tests the

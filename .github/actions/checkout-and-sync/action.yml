@@ -64,7 +64,7 @@ runs:
   using: 'composite'
   steps:
     # apache/spark checks out its own pinned ref, as upstream does. Varka builds its own
-    # commit instead. Upstream's form squash-merged the branch onto apache/spark's newest
+    # commit instead, merged further down with Varka's master alone. Upstream's form squash-merged the branch onto apache/spark's newest
     # master, which suits a small pull request against apache/spark but not a fork that
     # diverges from it by thousands of commits: every run re-merged all of Varka onto
     # whatever apache/spark had merged that hour, so one upstream edit to a file Varka
