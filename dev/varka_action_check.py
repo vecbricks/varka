@@ -38,15 +38,9 @@ upstreams a run fetches replaced by local fixtures, so the check needs no networ
   * it is a run of master: the base is the head and no fetch is tried, so an unreachable
     upstream cannot fail the run.
 
-For the merge with Varka's master (VARKA-590): `master: latest` pins Varka's tip, also when the
-commit shares no history with it; a pinned commit id measures the base against that commit
-after master has moved; a commit that cannot be fetched fails the step. The merge and tree
-steps run over a stub of dev/varka_ci_checkout.sh (dev/varka_ci_merge_test.sh checks that
-script): what each passes it, what a run with no pin does, and the outputs and VARKA_TREE_BASE
-a job is left with. In build_and_test.yml, every call of the action but the precondition job's
-needs that job, has one bare checkout before its one call, and passes the pin and the tree it got
-from it; no job but those named here checks out the tree without the action; the precondition job
-hands both on and marks a merged run as merged. Each of these is also planted as a fault.
+For the merge with Varka's master (VARKA-590): the pin (`master: latest`, a pinned id, one that
+cannot be fetched), the merge and tree steps over a stub of dev/varka_ci_checkout.sh, and the
+calls of the action in build_and_test.yml (call_site_problems), each rule also planted as a fault.
 
 The exit status is the number of failed cases.
 """

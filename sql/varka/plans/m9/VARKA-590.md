@@ -224,14 +224,11 @@ runs without the reach record, about 136 bin-minutes (both from the script's hea
 
 Rejected:
 
-* **The record names both commits** (`master=`): keeps reuse, but changes the record's pattern and
-  `shortfall` in `dev/varka_merge_check.py`, and the matrix would have to run the merged tree's
-  scripts to match its classes.
-* **The classes job and the scoped jobs build the head alone**: the Build's own Varka suites would
-  then not test the merge, which is the row's point.
-* **Accept 7.2**, saying in the record's rules that a reused run tested the merge: the run could be
-  green where the head alone is red, and a suite master added or removed would make the head's
-  suite list disagree with the classes.
+* **The record names both commits** (`master=`): keeps reuse, but the matrix would have to run the
+  merged tree's scripts, and `dev/varka_merge_check.py`'s record would change.
+* **The classes and scoped jobs build the head alone**: the Build's Varka suites would not test
+  the merge, which is the row's point.
+* **Accept 7.2**: a reused run could be green where the head alone is red.
 
 **Prediction 1 cannot run as 6.1 writes it.** A push Build runs the workflow and the action of
 the pushed commit, so a branch cut at `d1e1a2c48f0^1` has no merge step, and copying this row's
@@ -303,8 +300,7 @@ both marks, which reuses nothing.
 and its matrix runs its own scripts at the same commit: there is no skew between them. It is
 tested merged after it takes master once.
 
-**What only a Build can show:** that `python3` and `git` in the lint, docs and pyspark containers
-and on the arm runner make the same merge commit; that the mark is listed by the time a matrix
-looks; and that a head's workflow file works with the local actions and `dev/` scripts that now
-come from the merged tree. The last is a risk 7 does not name: a master commit that changes the
-contract between a workflow step and its script fails a branch until it takes master.
+**What only a Build can show:** that the containers and the arm runner make the same merge
+commit; that a matrix finds the mark; and that a head's workflow works with the local actions and
+`dev/` scripts of the merged tree (a change of their contract on master fails a branch until it
+takes master).
