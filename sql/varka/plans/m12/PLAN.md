@@ -160,6 +160,27 @@ and greatest value of each column in a file, a row group or a page, carry them u
 and find that `price * qty > 100` is false for all of its rows. This is reasoning about ranges and
 not a fast loop, so it is no kernel.
 
+**The solver works both ways** (the owner's word of the same day).
+
+| direction | when | example |
+| :--- | :--- | :--- |
+| down: from the filter to each column | once, at planning | `year(d) = 2024` gives `d` from 2024-01-01 to 2024-12-31 |
+| up: from the columns' ranges to the filter | for each block | `price` 1 to 5 and `qty` 1 to 10 give 1 to 50, so `> 100` is false |
+| both, until nothing narrows | for each block | `qty` at most 10 in this block, so `price * qty > 100` needs `price > 10` |
+
+- **Down** gives plain ranges of single columns, which are what Spark's own pushdown, partition
+  pruning and page index take. So these gains come even where our reader does not run. The original
+  filter stays, so an inferred range may be too wide and never too narrow.
+- **Both** is the pass that `m10/SCOPE.md` item 21 found in DataFusion (`cp_solver.rs`): what is
+  known of the whole narrows its parts, and an empty range proves that no row passes. A range for
+  `price` in one block then picks pages of `price` alone.
+- **On "maybe"** the widest range is halved a few times, as in item 166's prototype, where a
+  decision took 15 to 233 ns a file on a laptop.
+- **Which solver runs where.** Ours, small and in Java, runs in the query. Z3 and cvc5 run before a
+  release only and prove its rules, in both directions. Z3 needed 263 ms to 1.2 s to infer one range
+  from a condition (item 166), and a query should not depend on it.
+- **What is left helps the kernel.** The narrowed ranges hold for the rows that pass, so a checked
+  operation above the filter may run unchecked, where the solver computed the range itself.
 - **What it stands on.** `VarkaRangeAnalysis` and its proofs. Today it takes no statistics, a date's
   `year` has one range whatever the date, and decimals, floating point and `TIMESTAMP` to `DATE`
   have no rule. Item 166 makes the first version, over the Arrow cache, for integers and dates. If
@@ -321,7 +342,7 @@ counted lines.
 | B | **The place in Spark.** The configuration, `parrow`, the bridge, the reasons in `EXPLAIN`, the metrics, the same branch in v2, and a CI job that runs Spark's Parquet suites with the reader on, since only 11 of their files switch readers themselves. Every read goes over the bridge | large | |
 | C | **Fixed-width types.** Pages to Arrow: nulls, plain and dictionary values, the delta and split encodings, memory from Spark's manager | large | A, B |
 | D | **Strings**, `CHAR`, `VARCHAR` and `BINARY`; bytes that are not UTF-8 are kept | medium | C |
-| E | **Skipping.** The filter as a kernel in the scan, the bitmap, pages not decompressed, the one place for distrust. Then blocks skipped by the range of a whole expression (item 166) | large | C |
+| E | **Skipping.** The filter as a kernel in the scan, the bitmap, pages not decompressed, the one place for distrust. Then the range solver, both ways: columns' ranges from the filter at planning, blocks skipped by a whole expression (items 21 and 166) | large | C |
 | F | **Columns in their own form** (2.5): the vector classes, the forms a node accepts and their costs, decoding for everyone else; then predicates per distinct value, runs, group keys | large | D, E |
 | G | **Old files off the bridge**: `INT96`, the old calendar, widened types, timestamps in milliseconds | medium | C |
 | H | **Stored pages in place, and cache-sized blocks** | small | C |
@@ -360,9 +381,10 @@ benchmark, which the owner decides. A to H, L, M, O and P are the milestone.
 
 **From other milestones:** the `TIMESTAMP` lane (row 656 of milestone 9) for time-zone timestamps,
 and grouping and strings as keys (milestone 10) for F's group keys and the six queries. Nothing here
-waits for milestone 11. Item 166 of `m10/SCOPE.md` is row E's second half, if no earlier milestone
-takes it. If milestone 11's part 6 is built, the forms of 2.5 become members of its classes and its
-costs replace the fixed rule; if its gate stops it earlier, the fixed rule stays.
+waits for milestone 11. The range solver (items 21 and 166 of `m10/SCOPE.md`) is row E's second
+half, if no earlier milestone takes it. If milestone 11's part 6 is built, the forms of 2.5 become
+members of its classes and its costs replace the fixed rule; if its gate stops it earlier, the fixed
+rule stays.
 
 ## 5. Risks
 
