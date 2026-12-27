@@ -21,7 +21,6 @@ import java.math.BigInteger;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.temporal.IsoFields;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -1418,7 +1417,8 @@ public final class VarkaReference {
     private static long toLocal(long micros, String zone) {
       Instant at = Instant.ofEpochSecond(Math.floorDiv(micros, 1_000_000L),
           Math.floorMod(micros, 1_000_000L) * 1000L);
-      return micros + ZoneId.of(zone).getRules().getOffset(at).getTotalSeconds() * 1_000_000L;
+      var offset = DateTimeUtils.getZoneId(zone).getRules().getOffset(at);
+      return micros + offset.getTotalSeconds() * 1_000_000L;
     }
 
     private OptionalLong mixedOf(VarkaVectorIR child, int[] intLits, long[] longLits) {

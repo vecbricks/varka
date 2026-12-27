@@ -409,7 +409,8 @@ New interface `V/VarkaZoneData.java`:
     }
 
 - `changes(least, greatest)`: the number of changes `c` with `least < c <= greatest`, capped
-  at `MANY = 4096`. A change at exactly `least` is already in the base offset.
+  at `MANY = 4096`. A change at exactly `least` is already in the base offset. The cap must be
+  greater than the steps of any kernel, or a capped count would pass for one that fits.
 - `toLocalArgs`: `args[first]` is the offset at `least`, in microseconds; then one `at`,
   `delta` pair per change in order; then padding up to `steps`. It throws
   `IllegalArgumentException` when the changes exceed `steps`: the caller asked `changes`
@@ -735,7 +736,8 @@ long, as the class does. The suite compares the two over every set of rules of t
    is an upper bound: the production data counts the windows the range touches, `hi >
    least` and `lo <= greatest` (`VARKA-678.md` 4.5), which is never more. A test compares
    the two counts with `<=`, never with equality.
-   A static `Provider PROVIDER = VarkaJavaTimeZoneData::new`.
+   A static `Provider PROVIDER`, which reads an id as Spark does (`DateTimeUtils.getZoneId`) and
+   has null for one that Spark refuses.
 3. `TJ/VarkaEmitterZoneSuite.java`: new (below).
 
 **Tests.** `VarkaEmitterZoneSuite`, JUnit 5, `@VarkaSuite(ownJvm = true)`. Its helper fills a
@@ -755,6 +757,8 @@ kernel's arguments from `VarkaJavaTimeZoneData` and compares each row with
 | kernel: a batch spanning two changes under `STEPS_2`; eight under `STEPS_8` | steps that do not accumulate |
 | kernel at two, four and eight lanes (`lanesOverride`; the suite has a JVM of its own, where any species may run) | a width-specific slip in the masked add |
 | data: the reference and `VarkaChronoZoneChanges` give the same counts and arguments, for every set of rules | a rule that only one of the two follows |
+| data: the provider serves `PST` and `+1:00`, and has null for an unknown id | a provider that throws where null is promised |
+| data: the cap of a count is over the steps of every form | a capped count that passes for one that fits |
 | kernel: instants of year 1, before 1900 and 1970 off a whole second, 2101, 2437 and 9999 | a second rounded toward zero; a table that ends |
 | kernel of no step: a change at the least live instant, a null row before it | a null row that widens the range |
 
@@ -764,7 +768,7 @@ kernel's arguments from `VarkaJavaTimeZoneData` and compares each row with
     python3 dev/varka_push_check.py
 
 Expected: both suites are JUnit, so sbt prints `Passed: Total N, Failed 0, Errors 0` for the
-run; `VarkaEmitterZoneSuite` reports 11 tests; the push check exits 0.
+run; `VarkaEmitterZoneSuite` reports 13 tests; the push check exits 0.
 
 **Planted faults:** count a change at `least` (the first data test fails); write `delta` as
 the new offset (the kernel tests fail for every zone with a change); skip the padding (the
