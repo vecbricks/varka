@@ -3489,8 +3489,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(scaled.dataType !== dayInterval, scaled)
       val plus = resolved(Add(d, scaled))
       assert(plus.isInstanceOf[TimestampAddInterval], plus)
-      assert(intervalDeclineReason(plus) ===
-        "a TIMESTAMP plus a day-time interval is row 671's: not fused yet")
+      assert(intervalDeclineReason(plus) === VarkaZoneCompiler.ZONED_INTERVAL_REASON)
     }
   }
 

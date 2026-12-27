@@ -1911,9 +1911,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "host of two 64-bit lanes in a zone whose offset changes", domain = Some(dyDayBound)),
       Row("hour(ltzy + INTERVAL '1' HOUR)", "a zoned field over a computed timestamp: the " +
         "batch's offsets follow the operand's range, worked out from the column's range " +
-        "(VARKA-688)"),
+        "(VARKA-688)", domain = Some(tryDomain("try_add(ltzy, INTERVAL '1' HOUR)", "ltzy"))),
       Row("minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))",
-        "as hour(ltzy + INTERVAL '1' HOUR)"))),
+        "as hour(ltzy + INTERVAL '1' HOUR)",
+        domain = Some(tryDomain("try_add(ltzy, INTERVAL '-90' MINUTE)", "ltzy"))))),
     Family("TIMESTAMP in the session time zone, in a condition", predicates = true, Seq(
       Row("hour(ltzy) > 12"),
       Row("CAST(ltzy AS DATE) = d"),
