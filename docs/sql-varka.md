@@ -498,6 +498,11 @@ The cast of a `DATE` column to `TIMESTAMP` is the instant at which the day begin
 the same kernel over the day's midnight, but for a midnight that the clocks skipped, which becomes
 the end of the gap.
 
+A `TIMESTAMP` plus or minus a literal day-time interval fuses. The whole days of the interval are
+calendar days in the zone: `ts + INTERVAL '1' DAY` has the same local time a day later, so it is 23
+or 25 hours on across a change. A result that the clocks repeated keeps the offset `ts` had, and one
+that they skipped moves later by the length of the gap. The rest of the interval is added after.
+
 Each executor reads the time zone rules of its own JVM, as the row engine does there.
 
 What goes to the row engine:
@@ -511,10 +516,11 @@ What goes to the row engine:
   compiler does not know yet. `dayofweek` and `weekday` need no range and fuse.
 * A field of a computed timestamp whose computation holds a node with no range rule, in a zone
   whose offset changes. `EXPLAIN` names the node. A field or a cast over `greatest`, `least`,
-  `IF`, `CASE` or a sum fuses, and so does a `TIMESTAMP` plus a literal interval of under a day; a
-  longer or a column interval is not fused yet.
-* The cast of a `DATE` to `TIMESTAMP` in a zone whose offset changes, on an x86 host whose 64-bit
-  vectors have two lanes: its kernel would be no faster there.
+  `IF`, `CASE` or a sum fuses.
+* A `TIMESTAMP` plus an interval column, whose days differ by row, for now.
+* The cast of a `DATE` to `TIMESTAMP`, and a `TIMESTAMP` plus a literal of a day or more, in a zone
+  whose offset changes, on an x86 host whose 64-bit vectors have two lanes: their kernels would be
+  no faster there.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
   data is one.
 

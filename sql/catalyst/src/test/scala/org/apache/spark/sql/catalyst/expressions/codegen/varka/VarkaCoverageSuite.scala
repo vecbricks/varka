@@ -1912,7 +1912,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "batch's offsets follow the operand's range, worked out from the column's range " +
         "(VARKA-688)"),
       Row("minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))",
-        "as hour(ltzy + INTERVAL '1' HOUR)"))),
+        "as hour(ltzy + INTERVAL '1' HOUR)"),
+      Row("ltzy + INTERVAL '1' DAY", "a calendar day in the zone: the local time moved by it, " +
+        "and back to an instant by the offset the value had where the clocks repeated it; " +
+        "left to the row engine as CAST(dy AS TIMESTAMP) is"),
+      Row("ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND",
+        "the whole days as above, then the rest of the interval on the instant"))),
     Family("TIMESTAMP in the session time zone, in a condition", predicates = true, Seq(
       Row("hour(ltzy) > 12"),
       Row("CAST(ltzy AS DATE) = d"),

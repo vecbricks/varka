@@ -304,6 +304,31 @@ public final class VarkaOperandRangeSuite {
     }
   }
 
+  @Test
+  @DisplayName("the range of ts plus a day in a zone is the instants' moved by the day, and wider "
+      + "by both conversions")
+  void rangeOfTsPlusDay() {
+    var local = new ToLocal(A, 0);
+    var tree = new ToInstantKept(new IntArith(IntOp.ADD, Overflow.FAIL, local, lit(0)),
+        new IntArith(IntOp.SUB, Overflow.WRAP, local, A), 0);
+    var random = new Random(690);
+    for (long days : new long[] {DAY, -7 * DAY}) {
+      var program = compile(tree, days);
+      for (String zone : ZONES) {
+        long least = random.nextLong(-2_000_000_000_000_000L, 4_000_000_000_000_000L);
+        long greatest = least + random.nextLong(400 * DAY);
+        Answer range = ask(program, iv(least, greatest));
+        assertLive(least + days - 2 * M, greatest + days + 2 * M, range);
+        for (int i = 0; i < 1000; i++) {
+          long at = i == 0 ? least : i == 1 ? greatest : random.nextLong(least, greatest + 1);
+          long value = VarkaReference.mixedValue(tree, new long[] {at}, new boolean[1], new int[0],
+              new long[] {days}, null, List.of(zone)).getAsLong();
+          assertTrue(value >= range.ends()[0] && value <= range.ends()[1], zone + " at " + at);
+        }
+      }
+    }
+  }
+
   /** A change of America/Los_Angeles, in microseconds. */
   private static final long CHANGE = 1_730_624_400_000_000L;
 

@@ -217,7 +217,8 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
    * to the row path under {@link #DST}: their kernels resolve a local time by the gap's end or by
    * a kept offset, which gains nothing at two long lanes (VARKA-690).
    */
-  static final List<String> TWO_LANE_REFUSED_DST = List.of("CAST(d@ AS TIMESTAMP)");
+  static final List<String> TWO_LANE_REFUSED_DST =
+      List.of("CAST(d@ AS TIMESTAMP)", "ts@ + INTERVAL '1' DAY");
 
   /** {@code all} as a session plans it that refuses two-lane conditions where {@code declines}. */
   static List<Timed> refusing(List<Timed> all, boolean declines) {

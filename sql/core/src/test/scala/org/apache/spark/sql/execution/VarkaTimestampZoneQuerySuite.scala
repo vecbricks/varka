@@ -162,6 +162,23 @@ class VarkaTimestampZoneQuerySuite
     }
   }
 
+  test("the verbose EXPLAIN names the decline of a sum of days on a host of two long lanes, and " +
+      "under UTC the sum fuses there") {
+    withBothConf("spark.sql.codegen.varka.declineTwoLaneConditions", "true") {
+      val query = "SELECT i, ts + INTERVAL '1' DAY AS a, hour(ts) AS h FROM varka_zone_week"
+      for ((zone, want) <- Seq(
+          losAngeles -> "a: residual (a local time resolved by the gap's end or by the kept offset",
+          "UTC" -> "a: fused")) {
+        withBothConf(zoneKey, zone) {
+          val actual = varkaSpark.sql(query)
+          val text = actual.queryExecution.explainString(ExplainMode.fromString("formatted"))
+          assert(text.contains(want), text)
+          checkAnswer(actual, expectedSql(query, actual))
+        }
+      }
+    }
+  }
+
   test("the plan's metrics name the zone form that served each batch") {
     withZoneForm(ZoneForm.LADDER) {
       // The two-lane cap is the host's reading; off, the eight-step form is taken at any width.
