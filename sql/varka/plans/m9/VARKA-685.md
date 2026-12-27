@@ -989,3 +989,17 @@ a status or a decline text; touch `VarkaWarmupGate` or `VarkaKernelWarmup`; add 
 ## 11. Outcome
 
 To be written when the row closes.
+
+### Part a, built on `varka-685a-kernel-list`, 27 December 2026
+
+Built on the branch of row 657's parts A to D, not on `master`. The premises of 5.1 hold there.
+Differences from the plan of 26 November, none of which changes the design:
+
+- The branch is `varka-685a-kernel-list`, not `varka-685a-kernels`.
+- `emissionFailed(Throwable)`, `batchPrograms` and the catches of `runnerOf` take the kernel too,
+  so that an emission failure names the kernel that failed and not the one in hand.
+- `VarkaBatchArgs.dataOf` (`VARKA-690.md` 4.4) does not exist yet.
+- The row's line lives in `rows/685.md`, not in `PLAN.md`.
+
+No test has run: part a owes the two new tests, the suites of 5.1's first command and its two
+planted faults.
