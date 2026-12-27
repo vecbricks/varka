@@ -6979,6 +6979,13 @@ Not covered yet, and coming in the second part: the checks removed for `date_add
 `VarkaIrSeries` also lists trees by size, to run them through the emitter. Its gates keep the
 compiler's own bounds true, which leaves out the trees this search is for, so it is not reused.
 
+**Every arm is listed.** The search finds a fault it can reach at its size; beside it,
+`VarkaRangeProofsSuite` lists for every node of the IR what the analysis claims and where each
+claim is proven (`proofs/README.md`, "The range analysis, arm by arm"), and fails on a node or a
+claim that is not listed. Some claims are premises, a guard's or the compiler's admission of a
+day: `range_analysis.smt2` states each as an assertion and a test enforces it. No arm was found
+unsound.
+
 **What remains.** Rows made from row 684's kernel terms, which is the item's **Done when**; a
 derived step through a calendar field for a day rule's fault; a count of the predicate sides each
 rule took; and a last step whose literal puts the bound one past the limit.
