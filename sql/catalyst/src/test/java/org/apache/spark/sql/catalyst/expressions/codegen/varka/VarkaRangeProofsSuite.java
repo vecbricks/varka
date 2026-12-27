@@ -136,6 +136,12 @@ public final class VarkaRangeProofsSuite {
           + "VarkaExpressionCompilerSuite.scala",
       "a literal day shift fuses at the bound and declines one day past it");
 
+  /** The admission premise of the week's Thursday, which is up to three days off the date. */
+  private static final Proof WEEK_ADMITTED = new Proof.InTest(
+      TESTS + "scala/org/apache/spark/sql/catalyst/expressions/codegen/"
+          + "VarkaExpressionCompilerSuite.scala",
+      "the range analysis bounds the Thursday shift at three days either way");
+
   /** The calendar's admitted range, swept over every day. */
   private static Proof swept(String name) {
     return new Proof.InTest(JAVA_TESTS + "VarkaRangeRulesSuite.java", name);
@@ -267,9 +273,17 @@ public final class VarkaRangeProofsSuite {
         claims(NOTHING, new DateDiff(new AddDays(A, B), B)));
 
     // The calendar: a shift of a day the compiler has admitted, or a field's constant.
-    arm(AddMonths.class,
-        List.of(analysis("AddMonths by a literal k"), analysis("AddMonths by a column"),
-            calendar("add_months, k >= 0, y >= 0, ty >= 0"), GUARD_EDGES, ADMITTED),
+    var monthShift = new ArrayList<Proof>(List.of(analysis("AddMonths by a literal k"),
+        analysis("AddMonths by a column"), calendar("add_months by a column count"),
+        GUARD_EDGES, ADMITTED));
+    for (String k : List.of("k >= 0", "k < 0")) {
+      for (String y : List.of("y >= 0", "y < 0")) {
+        for (String ty : List.of("ty >= 0", "ty < 0")) {
+          monthShift.add(calendar("add_months, " + k + ", " + y + ", " + ty + ":"));
+        }
+      }
+    }
+    arm(AddMonths.class, List.copyOf(monthShift),
         claims(DAYS, new AddMonths(A, TEN)), claims(DAYS, new AddMonths(A, MINUS_THREE)),
         claims(DAYS, new AddMonths(A, B)),
         claims(DAYS, new AddMonths(new AddDays(A, B), TEN)));
@@ -277,11 +291,13 @@ public final class VarkaRangeProofsSuite {
         calendar("last_day: the last day of the month"), ADMITTED),
         claims(DAYS, new LastDay(A)), claims(DAYS, new LastDay(new AddDays(A, B))));
     arm(TruncDate.class, List.of(analysis("TruncDate and TruncDateDynamic over an admitted"),
-        calendar("trunc to the year"), ADMITTED),
+        calendar("trunc to the year"), calendar("trunc to the quarter"),
+        calendar("trunc to the month"), ADMITTED),
         claims(DAYS, new TruncDate(A, TruncLevel.YEAR)));
     arm(TruncDateDynamic.class,
         List.of(analysis("TruncDate and TruncDateDynamic over an admitted"),
-            calendar("trunc to the week"), ADMITTED),
+            calendar("trunc to the year"), calendar("trunc to the quarter"),
+            calendar("trunc to the month"), calendar("trunc to the week"), ADMITTED),
         claims(DAYS, new TruncDateDynamic(A, B)));
     arm(MakeDate.class, List.of(calendar("make_date: a valid date"), GUARD_EDGES),
         claims(DAYS, new MakeDate(A, TEN, TEN, true)),
@@ -296,7 +312,7 @@ public final class VarkaRangeProofsSuite {
         claims(INTS, new Quarter(A)));
     arm(DayOfYear.class, List.of(calendar("day_of_year:"), FIELDS_SWEPT, ADMITTED),
         claims(INTS, new DayOfYear(A)));
-    arm(WeekOfYear.class, List.of(calendar("weekofyear:"), FIELDS_SWEPT, ADMITTED),
+    arm(WeekOfYear.class, List.of(calendar("weekofyear:"), FIELDS_SWEPT, WEEK_ADMITTED),
         claims(INTS, new WeekOfYear(new ThursdayOf(A))));
     arm(DayOfWeek.class, List.of(calendar("dayofweek:"), WEEKDAYS_SWEPT),
         claims(INTS, new DayOfWeek(A)));
