@@ -3308,6 +3308,18 @@ differed from this plan:
 - `sql/varka/types.tsv`, `sql/varka/fuzz/types.tsv`, the 102 lines of `casts_fused.tsv` and the
   renamed lines of `casts_suites.tsv` were written by a script that mirrors their suites'
   writers. `dev/varka_regen_generated.sh --all` is owed to show that the suites print the same.
+- The branch is `varka-661a-types`, not `varka-661a-nanos-types`, and the title is shorter than
+  section 5's. The row's state is in `rows/661.md`, not in `PLAN.md`.
+- The review found that the two new cast tests threw in the `DATE`, `TIMESTAMP_NTZ` and `TIME`
+  conformance suites: `castTo` evaluated Spark's cast for its in-range values before the register
+  said the pair was owed, and `VarkaSparkOracle` reads no nanosecond timestamp. `castTo` now asks
+  the oracle only where the register does not owe the form. Prediction 3 stays to be scored by
+  the suites' run.
+
+Where row 656's part B meets this row, as `varka-656b-lane` stood: the last arm of the four
+switches over `VarkaTypeId`; the list of types in `README.md` and the count in
+`docs/sql-varka.md`; `declineNamesTheType` in `VarkaTypesSuite`; the lines of
+`census_curated.txt`, the five cast entries among them; and every generated file.
 
 **Part B, 27 December 2026,** built on `varka-661b-admission`, on top of part A. It holds
 `VarkaSqlResolve.check`, `VarkaNanosAdmissionSuite`, `--asked` and the table's lines: 63 entries,
@@ -3318,10 +3330,13 @@ written the answers and they are committed. scalac passes on the resolver and ja
 suite. The planted faults that need a JVM were not run. Where the base differed from this plan:
 
 - `CALLS` has 64 calls, not 65. `timestampdiff` is a curated entry now, so it is added by line 12
-  of 5.2's "The first run": `timestampdiff(HOUR, c, c2)`, its unit read from the grammar.
-  `known_not_null` is out of the census since 13 December 2026 and has no call.
+  of 5.2's "The first run": `timestampdiff(HOUR, c, c2)`, its unit the first of the function's own
+  examples. By 4.7 Spark rejects it over a nanosecond type, so two rejected lines beyond
+  prediction 5's five are expected. `known_not_null` is out of the census since 13 December 2026
+  and has no call.
 - `try_eval` has no call and is not asked: since SPARK-62950 no SQL builds `TryEval`.
   `dev/varka_census.py` names it in `NOT_ASKED`, and `admit_nanos` gives it no nanosecond type.
   Part C's `alone` and its curated edits have to leave the entry out the same way, and its
   counts are one pair smaller for each type than 4.5 and section 7 say.
-
+- Facts 20, 21, 26, 27 and 32 of section 3 were run again and print as before.
+- The title is the plan's; the branch is `varka-661b-admission`, not `varka-661b-nanos-admission`.
