@@ -16,6 +16,8 @@
  */
 package org.apache.spark.sql.catalyst.expressions.codegen.varka
 
+import java.util.function.LongSupplier
+
 import scala.jdk.CollectionConverters._
 
 import org.apache.arrow.memory.RootAllocator
@@ -152,5 +154,111 @@ class VarkaMemorySanitizerSuite extends SparkFunSuite {
     }
     VarkaMemorySanitizer.end()
     VarkaMemorySanitizer.check(Base + 4096L, 4L)
+  }
+
+  /** The every-byte-back check over an allocator of its own, waiting out of `budget`. */
+  private def everyByteBack(
+      root: RootAllocator,
+      before: Long,
+      budget: VarkaArrowLeakCheck.Budget,
+      onRead: () => Unit = () => ()): Unit = {
+    val allocated: LongSupplier = () => {
+      onRead()
+      root.getAllocatedMemory
+    }
+    VarkaArrowLeakCheck.check("PlantedSuite", allocated, before, () => (), budget)
+  }
+
+  private def budget(millis: Long) = new VarkaArrowLeakCheck.Budget(millis)
+
+  test("a suite that gives everything back reads the allocator once") {
+    // Catches: a wait, or a second reading, on the path every clean suite takes.
+    val root = new RootAllocator()
+    try {
+      var reads = 0
+      everyByteBack(root, 0L, budget(60000L), () => reads += 1)
+      assert(reads == 1)
+    } finally {
+      root.close()
+    }
+  }
+
+  test("memory that nothing frees fails the suite, and the next leak is not waited for") {
+    // Catches: a wait that ends in a pass, and a wait in every leaking suite, which together
+    // outlast a job's time limit before its report names any of them.
+    val root = new RootAllocator()
+    val buffer = root.buffer(528)
+    try {
+      val shared = budget(200L)
+      val e = intercept[IllegalStateException] { everyByteBack(root, 0L, shared) }
+      assert(e.getMessage.contains(
+        s"PlantedSuite left ${root.getAllocatedMemory} bytes"), e.getMessage)
+      var reads = 0
+      intercept[IllegalStateException] { everyByteBack(root, 0L, shared, () => reads += 1) }
+      assert(reads == 1)
+    } finally {
+      buffer.close()
+      root.close()
+    }
+  }
+
+  test("memory freed by a thread that ends after the suite passes the check") {
+    // Catches: judging the first reading, which fails the suite and, the buffer then going during
+    // the next suite, that one too.
+    val root = new RootAllocator()
+    val buffer = root.buffer(528)
+    val late = new Thread(() => {
+      Thread.sleep(200)
+      buffer.close()
+    })
+    late.start()
+    try {
+      everyByteBack(root, 0L, budget(60000L))
+      assert(root.getAllocatedMemory == 0L)
+    } finally {
+      late.join()
+      root.close()
+    }
+  }
+
+  test("a task that passes through the starting level between two batches is waited for") {
+    // Catches: ending the wait at the first reading of the starting level, which leaves the
+    // task's next buffer to be counted against the next suite. The thread is named as an
+    // executor names one that runs a task.
+    val root = new RootAllocator()
+    val first = root.buffer(528)
+    @volatile var done = false
+    val task = new Thread(() => {
+      Thread.sleep(100)
+      first.close()
+      Thread.sleep(300)
+      val second = root.buffer(528)
+      Thread.sleep(100)
+      second.close()
+      done = true
+    }, "Executor task launch worker for task 0.0 in stage 0.0 (TID 0)")
+    task.start()
+    try {
+      everyByteBack(root, 0L, budget(60000L))
+      assert(done)
+      assert(root.getAllocatedMemory == 0L)
+    } finally {
+      task.join()
+      root.close()
+    }
+  }
+
+  test("a level below the suite's start fails without a wait") {
+    // Catches: waiting for a level that cannot come back, on every suite that frees too much.
+    val root = new RootAllocator()
+    try {
+      var reads = 0
+      intercept[IllegalStateException] {
+        everyByteBack(root, 64L, budget(60000L), () => reads += 1)
+      }
+      assert(reads == 1)
+    } finally {
+      root.close()
+    }
   }
 }
