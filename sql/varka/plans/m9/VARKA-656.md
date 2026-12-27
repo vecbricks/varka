@@ -2196,6 +2196,30 @@ NULL on an error have their texts, in 4.3.
 
 Prediction 1 of section 7 is not scored: `emitted_bytes.json` was not regenerated.
 
+**Part A2** (27 December 2026). A2 built on `varka-656a2-twin`: `VarkaTimestampTwinSuite`, the
+four tests of 5.1a, with `compile` and the reading of the coverage table copied from
+`VarkaFamilySwitchSuite`. B0 printed what the sheet says (81 rows in line 6), but line 10, which
+prints the branch the lead made for this part. The suite compiled with `javac` against a sibling
+worktree's Scala classes. It was not run and no fault was planted: no test JVM ran.
+
+Prediction 7 of section 7 is not scored: no JVM ran the analyzer over the twins.
+
+**After A2's review** (27 December 2026), four changes to what 5.1a prescribes, all in the suite,
+none run and no fault planted:
+
+- A twin is held apart from its row's kernel and also from the kernel of its own resolved tree
+  retyped to `TIMESTAMP_NTZ`. `time_bucket` bakes its origin into the IR, and the origin resolved
+  under Los Angeles is not the row's, so an NTZ arm widened to the lane passed.
+- `timestampadd` by a unit below a day is zone-free: it adds the count to the instant in every
+  zone. Without this the suite would refuse a right fusion by row 671.
+- Test 2 asserts that at least 56 twins read the zone and, at the default options, that each
+  one's row has a kernel; test 4 that it judged none while the type is owed and at least 19 at
+  the defaults after. Both passed while judging nothing. A row the configuration declines is not
+  judged.
+- Rows that make a `TIMESTAMP_NTZ` with no `ntz` column have twins too (`make_timestamp_ntz` of a
+  date and a time, the casts of a `DATE` and a `TIME`), and `makeTimestamp`, which carries no
+  zone marker, is zone-reading. 85 rows have twins, 56 of them zone-reading.
+
 ## 12. Seams with the plans written beside this one
 
 **Row 654.** Its plan is `VARKA-654.md` of `sql/varka/plans/m9/`. It merges first and is the

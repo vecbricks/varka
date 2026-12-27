@@ -201,8 +201,8 @@ change how outputs are grouped into methods, the `run` dispatch or the class fil
 
 - `VarkaVectorIR` 1,797: the IR, a sealed interface whose records, one per node, are permitted
   from the families' files; what every node shares, `LaneType` among it.
-- `Varka<Family>Nodes`: a family's node records, twelve files (Leaf, Choice, Conversion, Decimal,
-  Division, Int, Hash, Math, Rounding, Date, Chrono, Cond). `VarkaNodeChecks` holds the lane
+- `Varka<Family>Nodes`: a family's node records, thirteen files (Leaf, Choice, Conversion, Decimal,
+  Division, Int, Hash, Math, Rounding, Date, Chrono, Cond, Zone). `VarkaNodeChecks` holds the lane
   checks they share.
 - `Analysis` 2,008: known before emitting: validation, node order, validity words, guards.
 - `VarkaChronoLowering` 1,918: the bytecode of every calendar node.

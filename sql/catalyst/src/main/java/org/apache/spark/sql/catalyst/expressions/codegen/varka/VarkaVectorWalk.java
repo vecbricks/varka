@@ -319,6 +319,8 @@ final class VarkaVectorWalk {
           VarkaHashLowering.emitCanonicalBits(cb, n, dense, analysis, s, computed);
       case VarkaHashNodes.HashStep n ->
           VarkaHashLowering.emitHashStep(cb, n, dense, analysis, s, computed);
+      case VarkaZoneNodes.ToLocal n ->
+          VarkaZoneLowering.emitToLocal(cb, n, dense, analysis, s, computed);
       case DateDiff n -> {
         lane.requireInt(n);
         emitAndValidatedOp(cb, node, n.end(), n.start(), "sub", LANEWISE_VV,
