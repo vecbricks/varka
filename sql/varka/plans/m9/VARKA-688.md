@@ -4,6 +4,27 @@
 repository's `AGENTS.md` files, nothing else. Not started: milestone 9 waits for the owner's
 word (`m9/PLAN.md` decision 18). The code facts below were checked on master `325511d01a3`.*
 
+## 0. What the parts found when they were built, 27 December 2026
+
+The base is `81024e68604`: rows 682, 678, 657 (parts A to D), 685 (parts a to c) and 690 (parts a
+to d). Where this section and a later one differ, this one is right.
+
+1. **The records live in the `Varka*Nodes` files,** so the greps of 5.1's B0 over
+   `VarkaVectorIR.java` print 0. The branches are `varka-688a-spans` and, stacked on it, one a
+   part.
+2. **Row 690's `ToInstant` and `ToInstantKept` exist,** so part a adds their arms. Of a
+   `ToInstantKept` it walks the local operand alone: the kept offset chooses between two instants,
+   both within 18 hours of the local time.
+3. **The IR has records 4.3's list of no rule lacks:** `DecimalPair`, `WordConst`, `WideMul`,
+   `ScaleDown`, `PairMul`, `FloatRemainder`, `TableLookup`, `MathBinary`, `MathFinish` and
+   `RoundToScale`. None has a rule.
+4. **Row 686 is not built,** so no kernel has a table form: part b's steps 2 and 5 do not apply
+   and part e waits.
+5. **The compiler's test of a computed operand is one method's** (`VarkaZoneCompiler.converted`,
+   `VARKA-690.md` 0, item 10), for both directions, so part c admits a computed local time too.
+6. **The row's state is in `rows/688.md`** and not in `PLAN.md`.
+7. **Part a counts 999 lines and not the 640 estimated,** so this section came with part b.
+
 ## 1. What this row is
 
 Row 688 of `sql/varka/plans/m9/PLAN.md`: "The range of a computed operand for each batch.

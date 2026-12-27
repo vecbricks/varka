@@ -2618,8 +2618,10 @@ VARKA-22 extends the account to the SQL UI and to JDK Flight Recorder:
   bit no name covers), and each form of a time zone kernel counts the batches
   it served, `numZoneFormBatches[<form>]` (`ONE`, `STEPS_2`, `STEPS_8`). `batch-args` is a batch whose time zone offsets cannot
   be prepared for the kernel: its timestamps span more changes of the zone's
-  offset than the widest form of the kernel follows, or one is within 18
-  hours of the ends of the range of a long. A reason reads as a count, 0 included, where every
+  offset than the widest form of the kernel follows, one is within 18
+  hours of the ends of the range of a long, or a computed timestamp's range in the batch cannot
+  be worked out, because a value on the way to it would leave a long. A reason reads as a count,
+  0 included, where every
   declined batch that named it named it exactly, and as "not reported" where
   a batch named it among others: under the default emit options a loop
   method that holds guards of several reasons reports all of them for a

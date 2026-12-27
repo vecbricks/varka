@@ -258,16 +258,21 @@ public final class VarkaBatchArgsSuite {
   }
 
   @Test
-  @DisplayName("a local time over a computed value is refused by name, over a column it is not")
+  @DisplayName("a local time over a value with no range rule is refused by name, over a sum it"
+      + " is not")
   void computedOperandIsRefused() {
-    var sum = new IntArith(IntOp.ADD, Overflow.WRAP, COL, COL);
-    assertEquals(-1, VarkaBatchArgs.operandColumn(new ToLocal(sum, 0)));
-    var refusal = VarkaKernelPlan.of(List.of(new ToLocal(sum, 0)), VarkaMatrixRuns.BASE).refusal();
+    var xor = new BitOp(BitOpKind.XOR, COL, COL);
+    assertEquals(-1, VarkaBatchArgs.operandColumn(new ToLocal(xor, 0)));
+    var refusal =
+        VarkaKernelPlan.of(List.of(new ToLocal(xor, 0)), VarkaMatrixRuns.BASE).refusal();
     assertEquals(Optional.of(new VarkaKernelPlan.Refusal(VarkaKernelPlan.Kind.ZONE_OPERAND,
         VarkaKernelPlan.ZONE_OPERAND_REASON)), refusal);
     var guarded = new ToLocal(
         new GuardedRange(new ColumnRef(2, LaneType.LONG), -HOUR, HOUR), 0);
     assertEquals(2, VarkaBatchArgs.operandColumn(guarded));
+    var sum = new ToLocal(
+        new IntArith(IntOp.ADD, Overflow.WRAP, COL, new ColumnRef(1, LaneType.LONG)), 0);
+    assertTrue(VarkaKernelPlan.of(List.of(sum), VarkaMatrixRuns.BASE).refusal().isEmpty());
     assertTrue(VarkaKernelPlan.of(List.of(guarded), VarkaMatrixRuns.BASE).refusal().isEmpty());
   }
 
@@ -351,6 +356,30 @@ public final class VarkaBatchArgsSuite {
                   form + ", " + step + ", " + changes + " changes");
             }
           }
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a kernel over a column plus a literal compares the sum with each change")
+  void stepsCompareTheSum() {
+    var root = new ToLocal(
+        new IntArith(IntOp.ADD, Overflow.WRAP, COL, new LiteralSlot(0, LaneType.LONG)), 0);
+    long offset = 5 * HOUR;
+    for (ZoneForm form : List.of(ZoneForm.STEPS_2, ZoneForm.STEPS_8)) {
+      long[] program = program(form, form.steps());
+      long[] args = new long[1 + program.length];
+      args[0] = offset;
+      System.arraycopy(program, 0, args, 1, program.length);
+      // Each row's sum is just before a change, at it or just after it; its column is not.
+      IntToLongFunction value = i -> program[1 + 2 * (i / 3 % form.steps())] + i % 3 - 1 - offset;
+      for (ZoneStep step : ZoneStep.values()) {
+        for (IntPredicate isNull : NULLS) {
+          long[] got = run(steps(form, step), List.of(root), 1, new int[0], args, 1001, isNull,
+              value).get(0);
+          assertRows(i -> local(value.applyAsLong(i) + offset, program), got, isNull,
+              form + ", " + step);
         }
       }
     }
