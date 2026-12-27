@@ -522,7 +522,11 @@ public final class VarkaRangeHoles {
         String rule = broken != null ? broken : "DroppedCheck " + name(ir);
         report.overflowing.merge(rule, 1L, Long::sum);
         if (!report.wrong.containsKey(rule)) {
-          long kernel = referenceValue(ir, INT_LITS, LONG_LITS, row).getAsLong();
+          // next_day past the DATE end has no reference value, Spark raising there: the lane's.
+          long a = x.values[row];
+          long kernel = ir instanceof NextDay
+              ? (int) (a + 1 + Math.floorMod((int) y.values[row] - (int) a, 7))
+              : referenceValue(ir, INT_LITS, LONG_LITS, row).getAsLong();
           report.wrong.put(rule, new Wrong(ir, INT_LITS, LONG_LITS, row, kernel));
         }
         return;
