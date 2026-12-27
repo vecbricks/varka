@@ -400,8 +400,10 @@ skipped.
   round trip. So neither moving a filter's constant into the old calendar nor rebasing a block's
   least and greatest value is safe. **The rule: in a file that needs rebasing, a block is skipped by
   its statistics only if its least value is at or after the switch.** Any other block is "maybe".
-  `ParquetFilters` moves the constant (`dateToDays`, `timestampToMicros`), so by reading the code
-  Spark can lose rows on those days. A test on both readers settles that before row E.
+  `ParquetFilters` moves the constant (`dateToDays`, `timestampToMicros`), and so Spark loses such
+  rows: in a test on Spark 4.3.0 a file marked as Spark 2.4's, holding 29 February 1000, gave its
+  row to `= DATE'1000-03-01'`, `>=` and `IN` only with pushdown off. Row E's tests keep that case,
+  and the right answer is the one without pushdown.
 - **Every other step sees rebased values.** A dictionary is rebased once, before a predicate runs on
   it. Two of its codes can then stand for one value, so a filter takes a set of codes and a group
   key merges them. A join's Bloom filter hashes the rebased value. The packed form of 2.5 stays
