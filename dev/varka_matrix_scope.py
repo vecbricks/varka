@@ -243,8 +243,11 @@ def bench_users(base_ref, head, paths, cwd=None):
         if not BENCH.search(path) or "/src/test/" not in path:
             continue
         name = re.sub(r"\.(scala|java)$", "", path.rsplit("/", 1)[-1])
+        # The name is a file's, which a pull request chooses: `-e` keeps one that starts with a
+        # dash from being read as an option (`-O` runs a command), `-F` from being a pattern.
         got = subprocess.run(
-            ["git", "grep", "-l", "-w", name, head, "--", "*Suite.scala", "*Suite.java"],
+            ["git", "grep", "-l", "-w", "-F", "-e", name, head, "--"]
+            + ["*Suite.scala", "*Suite.java"],
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -1040,6 +1043,15 @@ class SuitesSelfTest(unittest.TestCase):
         ).stdout
         self.assertEqual(out.split(), ["BSuite", "CSuite"])
         self.assertEqual(skip_suites(head, "no-such-rev", cwd=self.repo), [])
+
+    def test_a_file_name_is_a_fixed_string_to_git_grep(self):
+        odd = self.cat + "-OtouchBenchmark.java"
+        dotted = self.cat + "A.Benchmark.java"
+        files = {odd: "a", dotted: "a", self.cat + "OddSuite.java": "-OtouchBenchmark AxBenchmark"}
+        base = self.commit(files)
+        head = self.commit({odd: "b", dotted: "b"})
+        used = bench_users(base, head, changed_paths(base, head, cwd=self.repo), cwd=self.repo)
+        self.assertEqual(used, {odd: ["OddSuite"]})
 
     def test_a_benchmark_class_adds_the_suites_that_name_it(self):
         bench = self.cat + "PairBenchmark.java"
