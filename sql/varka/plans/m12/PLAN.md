@@ -1,0 +1,382 @@
+# Varka Milestone 12 Plan: Parquet in and out, and a Spark to download
+
+*Opened 27 December 2026, while milestone 9 runs. The owner set the theme the same day. No row
+starts before milestone 11 closes; reading and small experiments beside the work in flight are
+allowed. The owner decides later when a preview of row L may appear (section 7). The rows have
+letters and not task numbers: numbers are given when the milestone opens.*
+
+Spark and Varka were read for this plan at master `9e758402ad1`; line numbers are of that
+commit. The measurements are in `sql/varka/spikes/parquet-scan`. They come from
+GitHub's runners, on three to five kinds of CPU, with generated data in memory; `levels-mix.txt`
+alone is from a laptop.
+
+## 1. The question, and what "done" means
+
+**Can a query over Parquet files stay in Varka from the file to the answer, and back into a file,
+with Spark's result, faster than Spark on every shape, in a Spark that anyone can download?**
+
+Today it cannot. Spark's reader fills its own vectors. Over them Varka leaves a filter to Spark, and
+a projection falls back on every batch with a copy (`VarkaColumnarRule.scala:446-452`,
+`VarkaProjectExec.scala:270-280`). So Varka's published gains hold for cached Arrow data alone.
+
+**The owner's decisions (27 December 2026).**
+
+1. The milestone ends with a vectorized Parquet reader that returns Arrow batches and a writer that
+   accepts them. The aim is a best-in-class Parquet data source.
+2. Users get a **distribution**: a Spark with Varka in it, which replaces the vanilla one.
+3. Users switch the reader and the writer by a **SQL configuration**, as `spark.sql.orc.impl` does
+   for ORC. The format's name stays `parquet`. A second name, `parrow`, is a **strict mode for
+   tests**: it fails where the other falls back.
+4. Bold ideas are wanted: a reader generated for the query and the file, and a decompressor of our
+   own. This plan takes both, each behind a measurement (2.6, 2.7).
+5. The finish line for speed is to **beat Spark everywhere**. Against other engines the plan
+   promises a comparison and no result.
+
+### 1.1 Goals
+
+- **G1. Spark's answer, on every file.** *Done when* Spark's Parquet suites pass with the new reader
+  switched on for the whole run, over both of Spark's scan paths, v1 and v2, and every test that
+  Comet or Gluten excludes from them passes or has a reason here.
+- **G2. No copy between file and kernel** for every type Varka has, strings included. *Done when*
+  strict mode reads the six queries of milestone 10 and a table of every such type.
+- **G3. Beat Spark everywhere.** *Done when* every entry of `DataSourceReadBenchmark` and
+  `FilterPushdownBenchmark` that reads flat columns, and every query of row A, is faster than with
+  Spark's reader on the EPYC 7763, by more than the noise of two runs. Flat columns that still go
+  over the bridge (2.2) count as losses. Nested columns stay Spark's and may not get slower.
+- **G4. Compared in public.** *Done when* the same files and queries are timed on one machine
+  against Trino, DuckDB, DataFusion and Polars, losses included. No result against them is promised.
+- **G5. A writer whose files every reader takes.** *Done when* Spark, parquet-java, Arrow, DuckDB
+  and Trino read them back equal, their metadata is what Spark writes, and every
+  Parquet entry of `BuiltInDataSourceWriteBenchmark` but the bucketed one (1.2) is faster than with
+  Spark's writer.
+- **G6. A Spark to download.** *Done when* a fresh machine runs the archive and the image, Varka
+  runs in them (a check fails the build if it does not), and Spark's bundled examples pass there.
+- **G7. The post.** *Done when* it is published with the numbers of G3 and G4 on real files and the
+  time split of row A.
+
+### 1.2 What is out
+
+- New encodings, new page layouts, or anything that another reader could refuse. "A writer tuned to
+  its reader" chooses among what the standard has.
+- Vectorized reading of `ARRAY`, `STRUCT`, `MAP` and `VARIANT`. Spark's reader takes those columns
+  (2.2).
+- Table formats, object-store clients and a cache of files. Spark's stay.
+- `INSERT` into bucketed tables.
+
+## 2. Design
+
+### 2.1 Where the time goes
+
+This decides the order of work, so it comes first.
+
+| step, on the EPYC 7763 | cost, ns per row and column | source |
+| :--- | :--- | :--- |
+| Spark's scan and sum of one `INT`, `DOUBLE`, `BIGINT` column | 9.0, 20.2, 21.1 | `DataSourceReadBenchmark-jdk25-results.txt`, v1 pages |
+| Snappy, plain `DOUBLE` prices | 12.525 | `codec.txt` |
+| Snappy, plain sorted `BIGINT` | 14.0 | the same |
+| Snappy, 13-bit codes, skewed; evenly spread | 2.6; 0.08 | the same |
+| unpack 13-bit codes, look the values up, filter, sum two columns | 1.26 | `hard.txt`, no nulls |
+| the same on codes, without the lookup | 0.64 | the same |
+| the same in one generated loop | 0.72 | the same |
+
+The data of the benchmark and of the spike differ, so the table shows sizes and not shares.
+Row A measures the shares. What it says already:
+
+- **Decompression is a large term**, where a column compresses at all. The last three rows, three
+  forms of the same decoding, differ by less than 1 ns. Prices cost 6 to 13 ns with Snappy on all
+  five CPUs.
+- So the order is: **do not read or decompress what the query does not need; then compute on codes;
+  then fuse the loops.**
+
+### 2.2 The reader's place in Spark, and its fallback
+
+The choice is a branch inside `ParquetFileFormat`, read once when the scan is planned. A second
+format class would lose features without a word, since Spark tests the class of the format in nine
+places (`DataSourceScanExec.scala:909`, `HiveMetastoreCatalog.scala:206` and others). For the same
+reason `parrow` is a second name for the same class with an option that means "strict", which stays
+with the relation. Spark's v2 path builds its reader elsewhere
+(`ParquetPartitionReaderFactory.scala:363`) and gets the same branch.
+
+A scan that declares Arrow vectors is held to them: the class is cast in generated code
+(`Columnar.scala:167-172`), planned before any footer is read. A scan that declares nothing may mix,
+but then Varka cannot plan on Arrow. So one scan does not hand over Arrow vectors for one file and
+Spark's for the next. Hence two
+levels:
+
+| when | what decides | what happens |
+| :--- | :--- | :--- |
+| planning | the schema and the options: a nested column, a type Varka lacks | the whole scan is Spark's, and `EXPLAIN` says why |
+| opening a file, a row group or a column chunk | the footer: old calendar, `INT96`, encryption, an encoding or a codec we do not decode | **the bridge**: Spark's own reader decodes that file, and the batch is copied to Arrow |
+
+The bridge makes the answer right from the first day, on every file Spark can read, and it needs no
+second copy of Spark's 2,088 lines of type conversion. It costs a copy, so it is counted in a metric
+and strict mode refuses it. Work then shrinks its share: first `INT96` and the old calendar, which
+are common in old tables.
+
+Two conditions on the Varka side: `arrowFriendly` must accept constant and reused Arrow vectors
+(`VarkaColumnarRule.scala:446-450`), and buffers must live until the next batch is asked for.
+
+### 2.3 From pages to batches
+
+- **Pages.** Parquet-java stays for footers, indexes, decryption and I/O planning. Our code starts
+  at the page's bytes.
+- **Memory.** Direct buffers, reused, allocated through Spark's memory manager so that a scan can be
+  refused memory instead of killing the executor. Arrow's allocators are outside it today.
+- **Nulls.** For a flat column a definition level is one bit, as in Arrow's validity bitmap, stored
+  in Parquet's mix of packed and repeated runs. Packed runs are copied by words with a shift, and
+  repeated runs are filled. A footer's `null_count` is a hint and never a
+  proof: Trino, StarRocks, QuestDB and ClickHouse trust it.
+- **Values with nulls.** A vector of codes is spread by `expand` under the null mask. In the spike
+  `IntVector.expand` takes the loop of 2.6 from 0.21 to 0.24 ns a row on the EPYC 9V45 at 512 bits
+  and from 0.72 to 1.03 on the EPYC 7763. `Long.expand`, which the JIT compiled as plain Java, is
+  slower on every CPU.
+- **Bit unpacking.** One kernel with the width as data (a byte shuffle, a shift and a mask), not one
+  per width: one JVM ran the widths 1 to 20 through it in turn, and 13 bits took 0.189 ns a row,
+  against 0.188 in a JVM that saw that width alone (`levels-mix.txt`, a laptop; row C repeats it).
+
+### 2.4 Doing less: selection
+
+Four levels, each cheaper than the next one down: files, row groups, pages, values.
+
+1. **Prune** by partition, statistics, Bloom filter, dictionary and page index, as Spark does.
+   Statistics are distrusted in one place in the code: writers known to be wrong, a missing null
+   count, NaN, `-0.0` and truncated strings.
+2. **Filter first.** The filter's columns are read and the filter runs in the scan as a Varka
+   kernel. Its result is a bitmap of rows.
+3. **Read the other columns under the bitmap.** A page without a selected row is not decompressed.
+   Within a page, a decoder skips runs, or decodes all and compacts, by measured thresholds. The
+   published ones (a mean run of 32 rows in arrow-rs, 5% in Trino, 20% in StarRocks) are of other
+   engines.
+4. **Spark's filter stays above the scan** until the scan's filter is shown to be exact.
+
+Two rules come from Spark. A filter that can raise an error is not moved before another one and not
+run on a dictionary entry without a check that a row uses it. And a bad type raises only when a row
+is decoded, so a file whose rows are all pruned reads without an error.
+
+The effect depends on the data: with rows selected at random, a page of 20,000 rows is skipped only
+if nearly nothing passes. Sorted and clustered columns are where this pays.
+
+### 2.5 Computing on codes
+
+A dictionary column holds small codes and a list of its distinct values. Most columns are like that:
+in the study of Zeng and others, over 80% of integer columns and 60% of string columns have fewer
+distinct values than 1% of their rows.
+
+- **A predicate runs once per distinct value** and becomes a set of codes: a compare for one code or
+  a range, a lookup otherwise. Velox, DuckDB and StarRocks do it. Braams measured 4 to 8 times for
+  point queries on strings and 1 to 2 times on integers.
+- **A repeated value is one test for the whole run.** In the spike this takes a run of about 20 rows
+  from 0.70 to 0.27 ns a row on the EPYC 7763, before any fusing.
+- **A group key stays a code** until the end of a row group; milestone 10's grouping then indexes an
+  array instead of hashing.
+- **Strings are built only for rows that pass.**
+
+For this a kernel gets a new kind of input, **packed codes with their dictionary**, beside plain
+Arrow vectors. A column that leaves its dictionary inside a chunk, which the writer of parquet-java
+does when it grows too large, goes on as plain values from that page.
+
+### 2.6 One generated loop, behind a gate
+
+The boldest form: Varka generates, for this query and this file's layout, one loop from the packed
+bytes to the sum, with no batch between. None of the thirteen systems read for this plan does it.
+
+What the spike says, against **the best form that does not fuse** and not the slowest. Above 1 the
+loop is faster (`hard.txt`, 13-bit codes, 65,536 rows):
+
+| CPU, vector | no nulls | 10% nulls | 50% nulls | runs of 4 | runs of 20 | runs of 500 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| EPYC 9V45, 512 bits | 1.23 | 1.28 | 1.10 | 1.25 | 1.54 | 0.96 |
+| Xeon 6975P-C, 512 bits | 1.07 | 1.29 | 1.07 | 1.12 | 1.57 | 1.05 |
+| EPYC 9V74, 512 bits | 1.09 | 1.20 | 1.03 | 1.13 | 1.49 | 1.20 |
+| EPYC 9V45, 256 bits | 1.24 | 1.27 | 1.12 | 1.11 | 2.05 | 1.10 |
+| Xeon 6975P-C, 256 bits | 0.99 | 1.07 | 0.94 | 0.86 | 1.80 | 1.21 |
+| EPYC 9V74, 256 bits | 1.04 | 1.14 | 0.98 | 0.86 | 1.92 | 1.16 |
+| EPYC 7763, 256 bits | 0.89 | 0.91 | 0.80 | 0.93 | 1.48 | 1.01 |
+| Neoverse N2, 128 bits | 0.93 | 0.70 | 0.54 | 0.76 | 1.17 | 1.07 |
+
+So at 512 bits it wins in all cells but one, often by little. At 256 bits the answer depends on the
+CPU: the 9V45 gains everywhere, and the 7763, where our numbers are published, loses in four cells
+of six. Braams found "little impact" for filters on still-packed codes. This row is therefore a
+trial with a rule: at 512 bits it goes on **only if it takes at least 10% off a whole query on real
+compressed files, against the finished design of 2.5**, in each of five starts. Elsewhere the design
+of 2.5 stays, unless the same rule is met there. The new input kind of 2.5 is what it needs, so a
+"no" wastes nothing.
+
+### 2.7 Decompression
+
+- **Skip it** (2.4), which is the largest gain.
+- **Native libraries write into our memory.** Those that Spark ships for Snappy, LZ4 and Zstd take
+  direct buffers, and a `MemorySegment` outside the heap gives one over the same bytes. Spark's
+  reader decompresses into heap arrays by default.
+- **Where the loops fuse** depends on what the page is:
+
+  | page | fused |
+  | :--- | :--- |
+  | Parquet's own encodings, not compressed | in registers, the loop of 2.6 |
+  | stored by Snappy as one literal, since it did not shrink | in registers, read where it lies |
+  | compressed | in the cache: decompress a block, run the kernel, take the next |
+
+  Compressed data cannot stay in registers. Its pieces repeat bytes written earlier, often 64 KB
+  back, so the output has to be in memory; and pieces of a few bytes do not line up with values.
+- **A decompressor of our own**, the owner's idea, is trial I. `aircompressor`, plain Java that Spark
+  already ships, lost to the native libraries in 56 of 60 cells (`codecs-java-native.txt`), and no
+  decompressor on the Vector API was found. So one was tried: a table in place of branches, copies
+  of a fixed size, byte shuffles for near repeats. On three CPUs and four columns our Snappy beat
+  the native one in 3 of 12 cells, all of them codes or sorted numbers, and our LZ4 in none
+  (`own-decoders.txt`). LZ4 stayed behind even without Java's bounds checks, so it is native here.
+  **Pass mark for Snappy:** with those checks, and refusing every damaged page, it beats the native
+  library on row A's files in total, on the EPYC 7763 and on one CPU with 512-bit vectors. Otherwise
+  the native library stays.
+- **Reusing answers, not bytes**, is what only a decompressor of our own can do. A piece that says
+  "copy these earlier values" also says that a filter's answers for them are known, so the answers
+  are copied. It needs pieces that start and end on whole values. **So trial I first counts, on row
+  A's files, the share of values that such pieces cover.** On generated pages it was 0% for prices
+  and 20% for sorted numbers. If it is small there too, this idea stops.
+- **The codec may matter more than who decodes it.** LZ4 took 1.6 to 2.8 ns a row on prices,
+  where Snappy took 6 to 13, at nearly the same size. Row A times all three, and row
+  P's post says what it finds.
+
+### 2.8 The writer
+
+- **What it must write is what Spark writes**: the keys for version, schema, calendar and time zone,
+  field ids, the timestamp type, the codec and every option under `parquet.*`. An option that it
+  does not know sends the write to Spark's writer.
+- **Encoding is chosen after looking at the row group**, as DuckDB does, and not given up in the
+  middle of a chunk as parquet-java does. Our own reader then never meets a mixed chunk.
+- **Indexes always**: the column and offset index, so that any reader can skip pages.
+- **Checked by reading back**, as Trino does: every file in tests, and a share of files if a user
+  asks. Spark's reader does the check too, since ours could repeat the writer's error.
+- **First step: a table without partitions.** Spark's default insert is row by row
+  (`WriteFiles.scala:80`), and with partitions it sorts rows. Partitioned writes are a row of their
+  own.
+
+### 2.9 The distribution
+
+`dev/make-distribution.sh` ships no engine jar: it is in test scope (`sql/core/pom.xml:301-306`), so
+a Spark built today would decline every batch and only log it (`sql/varka/ISSUES.md:615`). Row L
+mends that first. The larger question is the base. Our tree is Spark's development version on Java
+25; the next release branch, 4.4, targets Java 17 and lacks 871 of master's commits. The owner
+decides this later (section 7).
+
+## 3. Tasks
+
+Sizes are the house's small, medium and large; a large row is several pull requests under 1000
+counted lines.
+
+| row | what | size | after |
+| :--- | :--- | :--- | :--- |
+| A | **The baseline.** Files of the six queries and of a wide table, Snappy, LZ4 and Zstd, sorted and not. Spark's time split into I/O, decompression, levels, values, copies and the query. The other engines on the same files | medium | |
+| B | **The place in Spark.** The configuration, `parrow`, the bridge, the reasons in `EXPLAIN`, the metrics, the same branch in v2, and a CI job that runs Spark's Parquet suites with the reader on, since only 11 of their files switch readers themselves. Every read goes over the bridge | large | |
+| C | **Fixed-width types.** Pages to Arrow: nulls, plain and dictionary values, the delta and split encodings, memory from Spark's manager | large | A, B |
+| D | **Strings**, `CHAR`, `VARCHAR` and `BINARY`; bytes that are not UTF-8 are kept | medium | C |
+| E | **Skipping.** The filter as a kernel in the scan, the bitmap, pages not decompressed, the one place for distrust | large | C |
+| F | **Codes as an input of kernels**: predicates per distinct value, runs, group keys | large | D, E |
+| G | **Old files off the bridge**: `INT96`, the old calendar, widened types, timestamps in milliseconds | medium | C |
+| H | **Stored pages in place, and cache-sized blocks** | small | C |
+| I | **Trial: our own Snappy.** First the count of pieces that cover whole values, then the reuse of answers if it pays, then the decoder. Pass mark of 2.7 | medium | A |
+| J | **Trial: one generated loop.** Gate of 2.6 | medium | F |
+| K | **The reader learns**: filters ordered by time saved for each row dropped, value ranges found on the way given to the compiler | medium | E |
+| L | **The distribution**: the engine as a runtime dependency, archive, image, a check that Varka runs, licences | medium | |
+| M | **The writer**, without partitions: encodings, statistics, indexes, footer, reading back | large | C, D |
+| N | **Partitioned writes** and `maxRecordsPerFile` | medium | M |
+| O | **Fuzzing and other readers**: random files, layouts and filters against Spark's reader each night; our files read by four engines; the tests that Comet and Gluten exclude, as named cases | medium | B, grows with each row |
+| P | **The comparison and the post** | medium | all that is built |
+
+| goal | rows |
+| :--- | :--- |
+| G1 Spark's answer | B, G, O for the excluded tests, and a test in every row |
+| G2 no copy | C, D, G |
+| G3 speed | A, C, E, F, H; I, J, K |
+| G4 comparison | A, P |
+| G5 the writer | M, N, O |
+| G6 the download | L |
+| G7 the post | P |
+
+## 4. Order, and what goes first if time is short
+
+1. **A and B**, side by side. A's numbers show where Spark is hardest to beat. **L** needs neither
+   and may come first.
+2. **C**, then **D**, **E** and **G**. The owner decides
+   whether the reader is on by default once E and G are measured.
+3. **F** and **H**. This is the reader that the goals need.
+4. **M**, then **N**. **I**, **J** and **K** beside them.
+5. **P.**
+
+**This is a lot for one milestone. Cut in this order: J, I, K.** Each is an addition to something
+that works without it. If N has to go too, G5 loses the partitioned entry of the write
+benchmark, which the owner decides. A to H, L, M, O and P are the milestone.
+
+**From other milestones:** the `TIMESTAMP` lane (row 656 of milestone 9) for time-zone timestamps,
+and grouping and strings as keys (milestone 10) for F's group keys and the six queries. Nothing
+here waits for milestone 11: the new input kind is one more leaf in whichever form the IR then has.
+
+## 5. Risks
+
+- **The reader is right on our files and wrong on the world's.** Comet and Gluten return wrong dates
+  before 1582 and list dozens of excluded tests. The bridge, Spark's own suites and row O are the
+  answer.
+- **The bridge hides a slow reader.** It gives right answers at a copy's cost, so a benchmark that
+  uses it fails (strict mode), and `EXPLAIN` shows it.
+- **Freed or reused memory is read.** Spark closes a scan's vectors as soon as the scan ends
+  (`RecordReaderIterator.scala:37-49`). Arrow's checks stay on in tests.
+- **Memory.** Large pages in direct buffers outside Spark's accounting can kill an executor. Row C
+  refuses memory at each request in turn, as milestone 10 does.
+- **Hostile files.** Lengths and codes come from outside. Every length is checked before it is used,
+  every code against its dictionary, and row O damages files at random.
+- **The gain is I/O's to lose.** From a slow store all readers look alike. Every number says where
+  its files were.
+- **Upstream moves.** Spark is working on the same scan code. The branch point is kept to a few
+  lines.
+
+## 6. Tests
+
+- **Spark's own**: 37 suites and 785 declared tests under `datasources/parquet`, run with the
+  new reader on. Several use Spark's decoder classes directly and prove nothing about ours; they are
+  listed and not counted.
+- **What others could not pass**: Comet's skipped tests and known issues, and Gluten's exclusion
+  list, each a named case.
+- **Files from other writers**: parquet-java of several versions, Arrow, DuckDB, Trino, Polars, and
+  the damaged and odd files in Spark's tree.
+- **Selections**: none, one row, all, runs across page borders, columns whose pages do not align.
+- **Every width of vector**, and the scalar path, on every decoder.
+- **Proofs** for the unpacking kernel: each code it returns equals the bits of the format, for every
+  width and every starting bit, with the solvers of `sql/varka/proofs`.
+
+## 7. Questions for the owner
+
+1. **May the writer leave a column uncompressed** when compression saves under a tenth? The standard
+   allows a codec per column.
+   (a) *Yes, behind an option that is off.* Recommended: files stay as users asked, and the
+   comparison can show the gain.
+   (b) Yes, by default. (c) No.
+2. **Native libraries for decompression**, or Java alone?
+   (a) *Native, as Spark does*, unless row I wins. Recommended. (b) Java alone, slower today.
+3. **Where does the code live?**
+   (a) *In Varka, as a module that can be lifted out.* Recommended. (b) A repository of its own now.
+
+**Put off by the owner (27 December 2026):** on which Spark the distribution is built, our tree or a
+release, and when a preview may appear. Only row L waits for it.
+
+## 8. What was read
+
+Six papers and theses: Woehrl, a master's thesis on Parquet scans in HyPer and Vectorwise (2014);
+Braams, *Predicate Pushdown in Parquet and Apache Spark* (2018); Rey and others on Parquet files in
+Umbra (BTW 2023) and *Nested Parquet Is Flat, Why Not Use It?*; Zeng and others, *An Empirical
+Evaluation of Columnar Storage Formats*; Aluc and others, *Overlay Bitmap Encoding*, whose encoding
+is outside the standard and is not used here.
+
+Thirteen systems in source. None generates a decoder for a scan at run time, as far as was found.
+
+| system | taken | left |
+| :--- | :--- | :--- |
+| Velox | filters on codes, positions passed from column to column, filter order by time per dropped row | |
+| DuckDB | encoding chosen from the whole row group; no reordering of filters that can fail | its statistics default for NaN |
+| Trino | reading back what was written | files without page indexes |
+| arrow-rs, DataFusion | levels copied to validity, two forms of a selection | |
+| Arrow C++ | shuffle-and-shift unpacking | |
+| ClickHouse | pages chosen before I/O | trust in `null_count` |
+| Polars | levels as the bitmap | string statistics cut without a mark |
+| StarRocks | expressions once per distinct value, errors kept per code | a column that changes its form per batch |
+| QuestDB | testing the bitmap over a page before decompressing it | trust in `null_count` |
+| Druid | grouping on codes in an array | row-by-row reading |
+| Comet, Gluten | reasons for a fallback on the plan; their exclusion lists as our tests | wrong dates from the old calendar, checks off by default |
