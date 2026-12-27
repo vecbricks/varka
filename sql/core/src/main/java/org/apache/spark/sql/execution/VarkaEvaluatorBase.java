@@ -491,7 +491,7 @@ public abstract class VarkaEvaluatorBase {
       String id = compiled.zones().get(program.node().zone());
       VarkaZoneData zone = zoneData().of(id);
       if (zone == null) {
-        throw new IllegalStateException("no zone data for " + id);
+        throw VarkaErrors.illegalState("no zone data for " + id);
       }
       // The emitter refuses a node over anything but a column, so the ordinal is an input's.
       programs[i] = new VarkaKernelRunner.BatchProgram(program,
