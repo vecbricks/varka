@@ -6972,7 +6972,8 @@ result recorded.
 *27 December 2026, a spike (`SPIKE_SOLVER_USES.md`):* a solver that fills the constants of a short
 shape found the unsigned compare again, but not the fold without its shape; the five further
 lowerings were not run. Open from it: a 7-operation `floorMod(x, 7)`, against the 12 of the shipped
-form, wants an emit option, a proof of the whole composed from its lemmas, and a benchmark.
+form, wants an emit option, a proof of the whole composed from its lemmas, and a benchmark. It is
+milestone 9's row 826 since 27 December 2026.
 
 ### Item 162. Proofs of the optimizer rules Varka's inputs pass through (26 December 2026)
 
