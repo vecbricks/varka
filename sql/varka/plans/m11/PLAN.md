@@ -75,8 +75,9 @@ shared between outputs, and most of the emit options.
   emit options today are members of a class, chosen by cost, and are never slower than the option's
   default at 256 and 128 bits.
 - **G7. A column in its own form** (only after a yes). *Done when* a kernel takes a column as plain
-  values, as a dictionary, as one value and as runs, each correct against the plain form, and the
-  plan gives milestone 12's scan the accepted forms with their costs.
+  values, as a dictionary, as packed codes, as one value, as runs and as a base plus offsets, each
+  correct against the plain form, and the plan gives milestone 12's scan the accepted forms with
+  their costs.
 
 ### 1.2 What is out
 
@@ -185,17 +186,20 @@ All on one laptop (Ryzen AI 9 HX PRO 370), warm but for the last row, from Septe
   `VarkaFilterEvaluator.java:135` call the compiler, and only then is the class cache asked.
 - Memory allocated by one compile: **unmeasured**. A node's size is known from a spike that is no
   longer in the tree: 24 bytes as a record, 32 as a row (`m7/VARKA-291.md` 9.8).
-- jegg's own benchmark at the commit named above, a projection of 64 nodes, 20 rules and a limit of
-  200 nodes: 0.21 ms to saturate and extract warm, **8.7 ms cold**, 446 KB allocated. At a limit of
-  1,000 nodes, 2.9 ms warm.
+- jegg's benchmark (its file ProjectionBenchmark-jdk25-results.txt), a projection of 64 nodes and
+  20 rules. Limit of 200 nodes: 0.21 ms to saturate and extract warm, **8.7 ms cold**, 446 KB
+  allocated. Limit of 1,000: 2.9 ms warm, **about 32 ms cold** (8 to saturate, 24 plus or minus 15
+  to extract), 3.1 MB. Both runs stopped at their limit. For scale, a first run of 16 outputs takes
+  105 ms, of 100 outputs 364 ms (`VarkaColdPathBenchmark-jdk25-results.txt`).
 
 ### 2.5 Where the code and the decisions disagree
 
-The decisions stand. This is what a reader should know, and how the plan reads each one.
+The decisions stand. There are **eight** points, each with how the plan reads it.
 
 1. **The compile-time half of the gate.** Saturation adds work: jegg's 0.21 ms is about three times
    what `year(d)` takes from expression to class. "No worse" read strictly on a warm compile of a
-   new shape cannot be met. Section 4 caps the added time instead. Question 1.
+   new shape cannot be met. Nor can it cold: the band of a first run is under 3% for 32 outputs
+   (143 ms), and jegg's 8.7 ms is 6%. Section 4 caps the added time instead. Question 1.
 2. **A budget "of nodes and time".** With a clock, one query could compile to two kernels on two
    machines, and committed hashes would stop being stable. Item 11 forbids a wall-clock limit for
    that reason, and jegg has none. The plan counts work instead of time. Question 2.
@@ -290,8 +294,11 @@ not in the text.
 - **`Civil(d)`** stands for the split of a day into era, year, month and day. It has several
   results. In the table it is one row, and small rows read it: `YearOf(Civil(d))`, and so on. A
   reader's payload names the result.
-- `Civil` itself has no single value, so nothing but a reader may have it as a child. `add` refuses
-  any other parent.
+- `Civil` itself has no single value, so nothing but a reader may have it as a child. `NodeTable`
+  knows kinds only as numbers and cannot check that, so Varka's builder refuses any other parent,
+  as it checks lanes. Rows that a rule adds do not pass the builder: the builder checks each rule's
+  patterns when the rule is registered, and a variable that stands for a `Civil` may appear only
+  under readers. In tests the whole graph is checked after saturation.
 - **Which results are needed** is computed from the readers. That is how the month step is left out
   when nobody reads it, as `elideChronoMonth` does now. The three calendar options stay.
 - **Its inverse**, `DayFromCivil(y, m, d)`, sits under `make_date`, `add_months` and `last_day`.
@@ -344,7 +351,12 @@ may decline on those. This is what makes classes safe:
   different values could each be equal to a declining form and so to each other.
 - A rule that would drop an overflow check needs a side condition which proves that the check never
   fires. In parts 3 and 4 the condition asks today's `VarkaRangeAnalysis`; in part 5 it reads a
-  fact.
+  fact. Until part 5 it may use only an answer that needs no check elsewhere. The range of a bare
+  date column (`CONTRACT`) does, since the caller must guard each column the analysis reports
+  (`VarkaRangeAnalysis.java:271`). So does the range of a day moved by a column, which rests on a
+  guard the emitter adds and the analysis does not report (`:644`). Allowed are literals, the types
+  of narrow columns, results such as a month, and a child under a `GuardedRange` that declines; one
+  that gives null instead bounds only the rows that are not null (`:362`).
 - Item 137's stricter rules stand on top of that: operands of an integral `+`, `*`, `greatest` or
   `least` swap only where neither can raise; only wrapping sums are associated; no floating `+`,
   `*`, `greatest` or `least` is touched; an operand in a restricted position stays in it.
@@ -356,11 +368,18 @@ may decline on those. This is what makes classes safe:
    dropping a check, a week's truncation as a next-day step, moving a condition between lanes, and
    the lowering of decimal products. Given a kernel without one of these rewrites, the graph must
    find the form that the compiler builds today; row M tests that.
-2. *New ones*: `DayFromCivil` read again by `Civil`, which is `year(add_months(d, k))`; two day
-   shifts as one, where a range shows that the middle day does not leave its type;
-   `datediff(date_add(d, k), d)`; swapping and grouping as above. The sum of two literal slots is
-   already allowed as a day offset (`VarkaOperandPosition.DAY_OFFSET`). Joining two shifts pays only
-   if that sum is computed before the loop, which row N checks.
+2. *New ones*, each with what it needs to be true:
+   - `Civil(DayFromCivil(y, m, day))` is `(y, m, day)`, which is `year(add_months(d, k))`. Only for
+     a real date inside the calendar's guarded range: `add_months` clamps the day first, and
+     `make_date` gives null or declines on a date that does not exist. The nulls and declines of
+     `d`, `k` and the guards stay.
+   - `date_add(date_add(d, a), b)` is `date_add(d, a + b)` only if neither the middle day, nor the
+     result, nor `a + b` can leave the int range. It pays only if `a + b` is computed before the
+     loop, which row N checks. A sum of two slots is already a legal day offset
+     (`VarkaOperandPosition.DAY_OFFSET`).
+   - `datediff(date_add(d, k), d)` is `k` only where `d` is not null and `date_add` cannot
+     overflow. With a nullable `d` the right side is "`k`, null where `d` is null".
+   - Swapping and grouping as above, for integers only, so NaN and `-0.0` do not arise.
 
 **Proofs.** For each rule a file under `sql/varka/proofs` is generated: the pattern variables are
 free, the side condition is assumed, and the solver looks for an input where the outcomes differ.
@@ -371,10 +390,11 @@ in time carries that as its reason, an exhaustive check at 16 bits, and a random
 width. The owner's review admits it, not the suite.
 
 **Limits.** All are counts, so they are the same everywhere: a row limit of 4 times the kernel's
-rows and at most 2,000, 8 rounds, and jegg's backoff for a rule that matches too often. These are
-first guesses, and row O sets them from the corpus. A kernel that reaches the row or round limit is
-emitted as today, by decision 8, though what the graph holds by then is correct too. A kernel that
-already has over 1,000 rows does not start.
+rows and at most 1,000, 8 rounds, and jegg's backoff for a rule that matches too often. The cap
+follows jegg's times (2.4): a small kernel stays near 9 ms cold, and only one of 250 rows may cost
+32 ms, where the first run is long too. Row R sets the limits once all rules exist. A kernel that
+reaches the row or round limit is emitted as today, by decision 8, though what the graph holds by
+then is correct too. A kernel that already has over 250 rows does not start.
 
 **Beside today's compiler.** An internal option, off by default, puts the graph between the
 compilers and the emitter. In tests a comparing mode builds both kernels, runs both, and compares
@@ -405,7 +425,10 @@ operations and bytes, and the report of the gate says so.
 **The choice.** jegg's `extractAll` works on all outputs together: it takes the cheapest node of
 each class first, then tries single changes and keeps those that lower the cost of the whole. The
 port does the same, with Varka's cost. A node may not reach itself. On equal cost today's form wins,
-then the smaller row id, so a kernel does not change without a gain.
+so a kernel does not change without a gain. Then structure decides: the number of the kind, the
+payload, and then the chosen forms of the children, compared the same way. Classes are visited in
+walk order from the outputs. Row ids decide nothing, since they depend on the order of filling. The
+package takes this order from its caller; the comparison with jegg passes jegg's own order, by id.
 
 **Grouping.** Which outputs share a method is part of the same cost. After the forms are chosen,
 outputs may move between methods while the cost falls. The projection's order is kept for the
@@ -423,7 +446,8 @@ cheaper by at least 2%, today's is emitted.
   the kind (item 85 step 3).
 - **Nulls**: never null, or null exactly where these inputs are.
 - **Offset**: this class is that class plus a constant, for wrapping integers. The Thursday shift, a
-  frame of reference and `datediff(date_add(d, k), d)` are cases.
+  frame of reference and `datediff(date_add(d, k), d)` are cases. The fact is about values that are
+  not null; the two classes may differ in their nulls, and a rule that uses it must keep them.
 - **Encoding**: which physical form the class's values have (3.6).
 - **Unconditional or guarded.** A column's date range is not known; it is an obligation that is
   checked per batch (`CONTRACT`, `:181`). A fact from it is marked with its guard. A rule that uses
@@ -450,9 +474,10 @@ price and, if needed, a fact as condition:
 An option disappears only when the extraction's choice is as fast as the best arm on both widths.
 Options stay as test arms where a suite needs to force one.
 
-**A date** as a day number, as civil fields, as `yyyymmdd`, as month number and day of month; a
-**time** as nanoseconds or as seconds and a rest. These exist inside kernels only, never in memory
-between operators.
+**A date** as a day number or as its civil fields, and a **time** as nanoseconds or as seconds and a
+rest, are forms of one class (row W). They exist inside kernels only, never in memory between
+operators. Item 11's other two forms of a date, `yyyymmdd` and month number with day of month, are
+left out: no source gives them and no rule here needs them.
 
 **The forms of a column.** The same idea at the kernel's edge. The value is one, and a node says how
 it is read:
@@ -471,11 +496,15 @@ it is read:
 
 The rules follow milestone 12's plan (its section 2.5): a function of a decoded column is the
 decoding of the function over the dictionary, `f(Decode(c, dict)) = Decode(c, f(dict))`, and a
-filter becomes a set of codes. Three things must hold:
+filter becomes a set of codes. `f` reads one such column and otherwise literals. This must hold:
 
 - A dictionary may contain a value that no live row has. If `f` declines on it, the batch must not
   decline: the entry is marked, and only a row that reads the mark declines.
-- NULL is not in the dictionary, so `f(NULL)` is computed beside it.
+- NULL is not in the dictionary, so `f(NULL)` is computed beside it. The same goes for a run or a
+  whole batch that is null.
+- Two codes may hold equal values, `0.0` and `-0.0` or two NaNs among them. So a comparison is
+  evaluated on the values, and codes are compared directly only if the dictionary has no such pair.
+- `base + offset` is computed on the wide lane and must not overflow for a row that is not null.
 - A sum of `DOUBLE` over a run still adds row by row, because the rounding is per addition.
 
 **What milestone 12 gets.** For each column of a kernel, the plan carries the forms it accepts with
@@ -502,27 +531,37 @@ and 2 cost is judged against row S's baseline, taken before row A.
 **Where**: EPYC 7763 through `benchmark.yml`, at 256 and 128 bits. An AVX-512 machine is reported if
 one is drawn, and does not decide. Shapes with the same bytes under both compilers are equal and are
 not timed. Of the rest all are timed, or 300 drawn with a fixed seed if there are more, K2 and K4
-first.
+first. K2 is part of K1. K1 and K3 come from different sources, but a fuzz shape may repeat another
+or be a coverage row, so 2,259 and 1,099 are counts of entries; row S counts the distinct shapes.
 
 **Go on only if all of these hold:**
 
 - **N1, answers.** No mismatch in the corpora and in seven nights of fuzzing.
-- **N2, speed no worse.** No shape is slower than its noise in two runs. Noise is the band of
-  repeated runs, at least 3%.
-- **N3, bytes no worse.** No kernel is over 2% larger, and no method is newly over 8,000 bytes.
-- **N4, cold compile.** The first run of a query in a fresh JVM is within the band of
-  `VarkaColdPathBenchmark`, measured again on the runner.
+- **N2, speed no worse.** The limit `t` comes from an A/A run (row S): today's kernels as two
+  separately defined classes, timed as in the gate, for as many shapes and widths as the gate may
+  time (300 and 2). A *run* is one dispatch, both arms in turn on one machine; a second run is
+  another dispatch. `t` is the largest slowdown that an A/A pair shows in *both* of two runs, and
+  at least 3%. A shape is suspect if it is slower than `t` in both runs. With 600 comparisons
+  about one suspect by chance is expected, so suspects alone are timed in two more runs. A shape
+  fails if it is slower than `t` in all four.
+- **N3, bytes no worse.** No kernel's methods are larger in total than today's, and no method is
+  newly over 8,000 bytes. So today's predicted bytes are a hard limit in extraction, and the gate
+  measures the emitted ones.
+- **N4, cold compile.** The first run of a query in a fresh JVM is at most 10% longer, for each
+  size of `VarkaColdPathBenchmark`, measured on the runner.
 - **N5, warm compile.** A repeated shape is no slower than today. A new shape takes at most 0.5 ms
-  more at the median and 5 ms more at worst, once per JVM. jegg's 0.21 ms fits, and the JIT then
-  needs about 2 s for the same kernel.
-- **N6, better.** At least 26 of the 259 shapes of K2 (one in ten) are faster by 5% or more, and so
-  is at least one entry of K4. The widest ladders of K2 are past the 1,000-row cap of 3.3; they stay
-  in the 259 and count as not better.
+  more at the median and 5 ms more at worst, once per JVM. jegg's times fit: 0.21 ms at a limit of
+  200 nodes and 2.9 ms at 1,000. The JIT then needs about 2 s for a kernel of 16 outputs.
+- **N6, better.** At least 26 of the 259 shapes of K2 (one in ten) are faster by 5% or by `t`,
+  whichever is more, in both runs, and so is at least one entry of K4. Shapes of K2 past the row
+  cap of 3.3 stay in the 259 and count as not better. Row S counts them before the gate; if fewer
+  than 52 shapes are under the cap, the owner is asked again before anything is timed.
 
 One shape that fails N2 or N3 does not end it: it is studied, and either the price or the rule is
 corrected **once**, then everything is measured again. A second failure is a no.
 
-**Prediction, to be scored.** N1 to N4 hold after the one correction. N5 is the closest. N6 is met
+**Prediction, to be scored.** N1, N2 and N5 hold after the one correction. N3 and N4 are the
+closest: the byte prediction is off by 2.5% to 9% at the median, and cold is 10%. N6 is met
 by grouping and by the shared calendar steps, not by algebra, and in K4 by one or two entries.
 
 **If the answer is no**, this stays and this goes:
@@ -537,13 +576,26 @@ by grouping and by the shared calendar steps, not by algebra, and in K4 by one o
 
 ## 5. Tasks
 
-Small and medium rows are one pull request; a large row is several. **Every
-code pull request is under 1,000 counted lines.** The number of parts is a guess that the row's own
-plan corrects.
+Small and medium rows are one pull request; a large row is several. **Every code pull request is
+under 1,000 counted lines**, tests and comments included; a file that only moves counts nearly
+nothing. The number of parts is a guess that the row's own plan corrects. For the port it comes from
+jegg's files, counted in lines at the commit above, with nothing taken off for what Varka's table
+makes unnecessary:
+
+| row | main | tests | sum | parts |
+| :--- | ---: | ---: | ---: | :--- |
+| J, graph (`EGraph`, `EClass`, `UnionFind`, lists) | 1,775 | 2,075 | 3,850 | 5 |
+| J, matching (`Matcher`, `Pattern`, `Subst`, rules) | 2,152 | 1,521 | 3,673 | 4 |
+| K, rounds, with jegg's rule sets as tests | 783 | 3,308 | 4,091 | 5, and 1 for the traces |
+| Q, extraction | 1,023 | 1,201 | 2,224 | 3, and 1 for Varka's cost |
+
+jegg's patterns over several roots, its benchmarks and its tools for comparing with egg are not
+ported. Row A has four parts because 74 kinds need their numbers and readers, then their checks and
+`props()` (3,794 lines in the node files today), then a translator in both directions.
 
 | row | what | size | waits for |
 | :--- | :--- | :--- | :--- |
-| A | The table, the kinds, the translator | large, 2 parts | S part 1 |
+| A | The table, the kinds, the builder, the translator | large, 4 parts | S part 1 |
 | B | Text, hash and shape key from rows | medium | A |
 | C | Range analysis and operand positions on rows | medium | A |
 | D | `Analysis` on rows | large, 2 parts | B, C |
@@ -552,21 +604,21 @@ plan corrects.
 | G | The compilers build rows; records move to tests | large, 6 parts | B, C; last part F |
 | H | `Civil(d)`, its readers and its inverse | large, 2 parts | F |
 | I | Local time, the ISO Thursday, wide products | medium | H |
-| J | Port: union-find, node hash, rebuilding, matching | large, 3 parts | A |
-| K | Port: rounds, backoff, limits; jegg's traces | medium | J |
+| J | Port: union-find, node hash, rebuilding, matching | large, 9 parts | A |
+| K | Port: rounds, backoff, limits; jegg's traces | large, 6 parts | J |
 | L | Rules as values, and their proofs | medium | J |
 | M | Today's rewrites as rules | large, 3 parts | H, K, L |
 | N | The new rules | large, 2 parts | I, M |
 | O | The graph beside the compiler; the kept results | medium | Q, G but its last part |
 | P | The table of times | medium | H |
-| Q | Port of extraction, and Varka's cost | large, 2 parts | K, P |
-| R | Grouping by cost | medium | O |
+| Q | Port of extraction, and Varka's cost | large, 4 parts | K, P |
+| R | Grouping by cost; then the limits | large, 2 parts | N, O |
 | S | Baseline; the gate's corpora and harness | large, 2 parts | milestones 9 and 10 |
-| T | **The gate** | small | G, I, N, R, S |
+| T | **The gate** | small | G, R, S |
 | U | Facts: range, nulls, offset; cost that reads them | large, 3 parts | T says yes |
 | V | Guarded facts, one kernel per assumption | medium | U |
-| W | Lowerings as forms | large, 3 parts | U |
-| X | Column forms: dictionary, one value, runs | large, 4 parts | V, W |
+| W | Lowerings as forms; a date as its fields; a time in two parts | large, 5 parts | U |
+| X | Column forms: all of 3.6 that are not there today | large, 6 parts | V, W |
 | Y | Column forms: accepted forms and costs in the plan | medium | X |
 | Z | Results, documentation, the post | medium | T, or Y |
 
@@ -592,24 +644,26 @@ plan corrects.
   and the graph then holds the form built with it on. Exceptions are listed with a reason each.
 - **N.** Each rule comes with its proof, the count of shapes in K1 and K3 where it fires, and one
   of them read by eye. A rule that never fires is not kept.
-- **O.** The limits are set from K1, with the count of shapes that reach them. With no rule on, the
-  bytes are today's. The comparing mode runs in the nightly fuzzers. A second task does not
-  saturate, shown by a counter.
+- **O.** With no rule on, the bytes are today's. The comparing mode runs in the nightly fuzzers. A
+  second task does not saturate, shown by a counter.
 - **P.** The times are committed for both widths, with their spread and with the check of 3.4.
 - **Q.** jegg's extraction fixtures give jegg's costs. Extraction twice, and on a table filled in
   another order, gives the same kernel.
 - **R.** `year(d), year(d2), month(d)` shares its prefix, and the suite that pins the limitation is
-  changed with it.
+  changed with it. Then, with all rules in, the limits are set from K1, K2 and K3, with the count of
+  shapes that reach them and the cold and warm times of N4 and N5.
 - **S.** Part 1, before A: today's compile time, cold and warm, and bytes allocated, on the runner,
-  committed. Part 2: a script makes the four corpora again, and a dry run compares today's compiler
-  with itself and finds no difference.
+  committed. Part 2: a script makes the four corpora again and counts distinct shapes and those
+  under the row cap; the A/A run of N2 is timed at both widths, and `t` is committed with it.
 - **T.** The numbers of section 4, committed, and the owner's decision.
 - **U.** Each fact is checked against real values by the fuzzers: a value outside its range fails.
 - **V.** The zone ladder of milestone 9 comes out of the graph, no slower.
-- **W.** G6 is met.
-- **X, Y.** G7 is met. Each form is fuzzed against the plain form, with dead dictionary values that
-  would decline and with nulls.
-- **Z.** The user documentation says what changed, and the post has the losses too.
+- **W.** G6 is met. `Civil` and the day number are forms of one date, and so are nanoseconds and
+  seconds with a rest for a time; for each a kernel is shown where the cost picks the second form.
+- **X, Y.** G7 is met. X's parts are the dictionary (2), one value, runs, packed codes, and base
+  plus offset. The last two have no source before milestone 12, so tests make the batches. Each form
+  is fuzzed against the plain form, with dead dictionary values that would decline and with nulls.
+- **Z.** The user documentation says what changed; the post has the losses too.
 
 **Goals to rows**: G1, A to G. G2, H and I. G3, L to N. G4, O and T. G5, P to T. G6, U to W. G7, X
 and Y.
@@ -626,8 +680,8 @@ and Y.
 | 6 | N; Q, then O, then R | rules; extraction |
 | 7 | T, then U; then V and W; then X, Y; then Z | |
 
-**The critical path** to the gate is S, A, B or C, D, E, F, H, P, Q, O, R, T. The port (J, K, L)
-runs beside part 1 and has slack, so it is the place for a builder who waits.
+**The critical path** to the gate is S, A, B or C, D, E, F, H, then both P, Q, O and I, M, N, then
+R and T. The port (J, K, L) is 16 pull requests beside part 1, so it must start right after A.
 
 `Analysis`, `Slots` and the walk are the files that most pull requests touch. During D, E and F no
 other row may add a node kind. That is one more reason to start after milestones 9 and 10 close.
@@ -641,17 +695,17 @@ its queries for K4, and the aggregate's nodes, which are then kinds like the oth
 
 ## 7. Risks
 
-- **Part 1 is large and has no gain a user sees.** About 20 of the plan's pull requests change no
+- **Part 1 is large and has no gain a user sees.** About 25 of the plan's pull requests change no
   byte. If it has to stop halfway, the safe places are after F (the emitter reads rows, the
   compilers build records) and after G.
 - **Swapping and grouping make the graph explode.** They are the known cause, and a kernel that
   reaches the limit gets nothing. They are the last rules admitted, the backoff limits them, and
-  row O counts the shapes that reach a limit.
+  row R counts the shapes that reach a limit.
 - **The cost orders kernels wrongly.** Then extraction makes kernels slower with confidence. The 85%
   check, today's form on ties and the 2% margin are the defences; N2 is the judge.
-- **The cold compile.** jegg's first run takes 9 ms, and Varka's kernel starts late already. If N4
-  fails, saturation can move behind the first batches: they run today's kernel, and the graph's
-  replaces it. That is not planned, because it makes two kernels per shape normal.
+- **The cold compile.** jegg's first run takes 9 to 32 ms, and Varka's kernel starts late already.
+  If N4 fails, saturation can move behind the first batches: they run today's kernel, and the
+  graph's replaces it. That is not planned, because it makes two kernels per shape normal.
 - **A proof that no solver finishes**, most likely with 64-bit multiplication. The rule then waits
   or carries its reason; the milestone does not wait for it.
 - **A false proof.** The meanings in `VarkaSmtNodes` are written by hand. The fuzzers compare with
@@ -663,9 +717,10 @@ its queries for K4, and the aggregate's nodes, which are then kinds like the oth
 Each has the recommended answer first.
 
 **1. What does "no worse on compile time" mean at the gate?**
-- (a) *As N4 and N5*: the first run of a query within noise, a repeated shape no slower, a new shape
-  at most 0.5 ms more. For: it is small beside the JIT's 2 s, and jegg's time fits in it. Against:
-  a small kernel's warm compile may take several times as long, once per shape and JVM.
+- (a) *As N4 and N5*: the first run at most 10% longer, a repeated shape no slower, a new shape at
+  most 0.5 ms more at the median and 5 ms at worst. For: small beside the JIT's 2 s, and jegg's
+  times fit. Against: a user could measure 10%, and a small kernel's warm compile may take several
+  times as long, once per shape and JVM.
 - (b) Strictly no slower, new shapes too. For: simple. Against: the graph adds work, so the answer
   is no before anything is measured.
 
@@ -680,13 +735,14 @@ Each has the recommended answer first.
   synthetic, and one real entry is a low bar.
 - (b) One in ten of the real entries as well. For: users run those. Against: many are single
   comparisons with nothing to share, so this may measure the queries and not the compiler.
-- (c) A share of all 3,358 shapes. Against: most are one small expression, and it cannot be met.
+- (c) A share of all 3,358 entries of K1 and K3. Against: most are one small expression, and it
+  cannot be met.
 
 **4. If the answer is no, does the ported graph leave the main tree?**
 - (a) *Yes; the table, shared nodes, proofs of kept rules and the times stay.* For: no unused
   compiler code to maintain. Against: bringing it back means a merge.
 - (b) It stays as a test tool that looks for missed rewrites. For: it could find work for later.
-  Against: about 3,000 lines kept for a use nobody has asked for.
+  Against: about 5,700 lines and their tests kept for a use nobody has asked for.
 
 **5. Do the records stay in the test tree for good?**
 - (a) *Yes, as the way tests write a tree.* For: 6,113 constructions, the grammars and the
