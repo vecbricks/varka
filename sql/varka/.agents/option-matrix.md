@@ -25,7 +25,8 @@ A Varka pull request's Build runs
 the suites at the defaults only: its option configurations are checked by the
 `varka-option-matrix` workflow, dispatched on its branch on the fork or with `pr` and `sha`
 on vecbricks/varka. After a dispatch on the fork by hand, dispatch `varka-matrix-check.yml`
-too, so the pull request's `Matrix verdict` check follows the run. A pull request's run
+too, so the pull request's `Matrix verdict` check follows the run. It judges once, and the
+watcher (`update_build_status.yml`) that its completion starts follows the run. A pull request's run
 plans the core matrix, the configurations of
 `sql/varka/matrix/core-configs.tsv`, the cover of what failed on pull requests
 (`dev/varka_matrix_yield.py`, VARKA-780), plus, when its diff changes the option table, the

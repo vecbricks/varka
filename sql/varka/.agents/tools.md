@@ -453,8 +453,9 @@ parts it is made of.
 - `dev/varka_merge_check.py`: whether a pull request has the green option matrix its diff needs
   on its head, or an exception its description names. It exits 0 to pass, 1 to refuse, 3 to wait
   and 2 on an error, and changes nothing but with `--post`, which writes the check run `Matrix
-  verdict` (the workflow `varka-matrix-check.yml` does; dispatch that after a matrix on the fork
-  or an edited description). `--post --dry-run` prints it instead. `[no JVM]` (needs gh)
+  verdict` (the watcher, `update_build_status.yml`, runs it with `--watch`; dispatch
+  `varka-matrix-check.yml` after a matrix on the fork or an edited description). `--post
+  --dry-run` prints it instead. `[no JVM]` (needs gh)
   `dev/varka_merge_check.py 2352`
 - `dev/varka_msg_check.py`: the rules for commit messages and for a pull request's title, body
   and size. `[no JVM]` (`pr --number` and `pr --this-branch` need gh)

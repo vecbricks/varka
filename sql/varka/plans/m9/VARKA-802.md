@@ -323,6 +323,16 @@ no run is `failure`. **Planted:** `error` mapped to
   dispatches the next loop: the schedule does, so no job may start workflows.
 - The checkout takes every blob: without them the scope rule's `git grep` fetched one at a time.
 
+*Corrected on 27 December 2026. This holds over the text above on where the check runs.* The
+loop of `varka-matrix-check.yml` and the loop of `update_build_status.yml` held two of the 20
+runner slots between them (in the 16.8 hours measured, 32.7 slot-hours, with one of the two
+running at every moment). The updater's job now runs both: `varka_merge_check.py --post --watch`
+as a child beside its passes, started again within ten minutes of its end and for a new head. It
+takes the matrix's `workflow_run` events and the cron, and dispatches itself at its cap for a
+waiting verdict too. `varka-matrix-check.yml` is left with `workflow_dispatch` alone: one pass,
+whose completion starts the updater. The checker's script is unchanged. It now runs with the
+updater's token, which may also start workflows (`actions: write`).
+
 ## 4. Files
 
 | file | what | part |

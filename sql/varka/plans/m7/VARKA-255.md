@@ -427,6 +427,12 @@ first-time contributor's `pull_request` run waits for a maintainer's approval (t
 fork-run policy is `first_time_contributors`), which `pull_request_target` did not; the cron covers
 that case.*
 
+*Corrected 27 December 2026: the sync's job now also writes the `Matrix verdict` check
+(VARKA-802.md 3.6), so that the two watches hold one runner slot and not two. It runs
+`dev/varka_merge_check.py --post --watch` beside its passes, stays while a fork run is in flight
+or a verdict waits, checks out master's whole history, and also starts when "Varka option matrix"
+or "Varka matrix verdict" completes.*
+
 ### 3.3 Master's head after each merge, on the base
 
 A workflow on `vecbricks/varka`, `varka-master.yml`, on `push` to `master` and `workflow_dispatch`,
