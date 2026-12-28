@@ -3,7 +3,7 @@
 *Opened 27 December 2026, while milestone 9 runs. The owner set the theme the same day. No row
 starts before milestone 11 closes; reading and small experiments beside the work in flight are
 allowed. The owner decides later when a preview of row L may appear (section 7). The rows have
-letters and not task numbers: numbers are given when the milestone opens.*
+letters, and since 28 December 2026 the numbers 853 (A) to 868 (P); section 3 has both.*
 
 Spark and Varka were read for this plan at master `9e758402ad1`; line numbers are of that
 commit. The measurements are in `sql/varka/spikes/parquet-scan`. They come from
@@ -317,7 +317,8 @@ of 2.5 stays, unless the same rule is met there. The packed form of 2.5 is what 
 - **Skip it** (2.4), which is the largest gain.
 - **Native libraries write into our memory.** Those that Spark ships for Snappy, LZ4 and Zstd take
   direct buffers, and a `MemorySegment` outside the heap gives one over the same bytes. Spark's
-  reader decompresses into heap arrays by default.
+  reader decompresses into heap arrays by default. Gzip pages, which many real files have, go
+  through `java.util.zip.Inflater`, which takes direct buffers too and is part of Java.
 - **Where the loops fuse** depends on what the page is:
 
   | page | fused |
@@ -434,26 +435,30 @@ skipped.
 ## 3. Tasks
 
 Sizes are the house's small, medium and large; a large row is several pull requests under 1000
-counted lines.
+counted lines. The table is one file a row under `rows/`, named by the row's number;
+`dev/varka_plan_rows.py table m12` prints it and `row <n>` prints one row. This document names a row
+by its letter; the letters and the numbers are:
 
-| row | what | size | after |
-| :--- | :--- | :--- | :--- |
-| A | **The baseline.** Files of the six queries and of a wide table, Snappy, LZ4 and Zstd, sorted and not. Spark's time split into I/O, decompression, levels, values, copies and the query. Spark with its late reading off and on. The other engines on the same files | medium | |
-| B | **The place in Spark.** The configuration, `parrow`, the bridge, the reasons in `EXPLAIN`, the metrics, the same branch in v2, and a CI job that runs Spark's Parquet suites with the reader on, since only 11 of their files switch readers themselves. Every read goes over the bridge | large | |
-| C | **Fixed-width types.** First the cost around an empty kernel (2.3). Pages to Arrow: nulls, plain and dictionary values, the delta and split encodings, memory from Spark's manager | large | A, B |
-| D | **Strings**, `CHAR`, `VARCHAR` and `BINARY`; bytes that are not UTF-8 are kept | medium | C |
-| E | **Skipping**, in the order of 2.4: any filter first, with the bitmap, pages not decompressed and the one place for distrust, which knows the old calendar (2.10); a join's Bloom filter; the range solver, both ways (items 21 and 166) | large, three parts | C |
-| F | **Columns in their own form** (2.5): the vector classes, the forms a node accepts and their costs, decoding for everyone else; then predicates per distinct value, their answers kept while the dictionary stays, runs, group keys | large | D, E |
-| G | **Old files off the bridge**: `INT96`, dates and timestamps of the old calendar by the rules of 2.10, widened types, timestamps in milliseconds | medium | C |
-| H | **Stored pages in place, and cache-sized blocks** | small | C |
-| I | **Trial: our own Snappy.** First the count of pieces that cover whole values, then the reuse of answers if it pays, then the decoder. Pass mark of 2.7 | medium | A |
-| J | **Trial: one generated loop.** Gate of 2.6; the executor chooses by its own CPU (item 127) | medium | F |
-| K | **The reader learns**: filters ordered by time saved for each row dropped, value ranges found on the way given to the compiler | medium | E |
-| L | **The distribution**: the inventory of a plugin; the engine as a runtime dependency, archive, image, a check that Varka runs, the support table, licences | medium | |
-| M | **The writer**, without partitions: encodings, statistics, indexes, footer, reading back | large | C, D |
-| N | **Partitioned writes** and `maxRecordsPerFile` | medium | M |
-| O | **Fuzzing and other readers**: random files, layouts and filters against Spark's reader each night; our files read by four engines; the tests that Comet and Gluten exclude, as named cases. Shadow checking: on a user's own data a small share of batches is read by Spark's reader too and compared (item 163). A nightly gate that no shape is slower than with Spark's reader (item 120, as milestone 9's row 680) | large | B, grows with each row |
-| P | **The comparison and the post** | medium | all that is built |
+| row | number | what | size | after |
+| :--- | ---: | :--- | :--- | :--- |
+| A | 853 | **The baseline.** Files of the six queries and of a wide table, Snappy, LZ4, Zstd and Gzip, sorted and not. Spark's time split into I/O, decompression, levels, values, copies and the query. Spark with its late reading off and on. The other engines on the same files | medium | |
+| B | 854 | **The place in Spark.** The configuration, `parrow`, the bridge, the reasons in `EXPLAIN`, the metrics, the same branch in v2, and a CI job that runs Spark's Parquet suites with the reader on, since only 11 of their files switch readers themselves. Every read goes over the bridge | large | |
+| C | 855 | **Fixed-width types.** First the cost around an empty kernel (2.3). Pages to Arrow: nulls, plain and dictionary values, the delta and split encodings, memory from Spark's manager | large | A, B |
+| D | 856 | **Strings**, `CHAR`, `VARCHAR` and `BINARY`; bytes that are not UTF-8 are kept | medium | C |
+| E | 857 | **Skipping**, in the order of 2.4: any filter first, with the bitmap, pages not decompressed and the one place for distrust, which knows the old calendar (2.10); a join's Bloom filter; the range solver, both ways (items 21 and 166) | large, three parts | C |
+| F | 858 | **Columns in their own form** (2.5): the vector classes, the forms a node accepts and their costs, decoding for everyone else; then predicates per distinct value, their answers kept while the dictionary stays, runs, group keys | large | D, E |
+| G | 859 | **Old files off the bridge**: `INT96`, dates and timestamps of the old calendar by the rules of 2.10, widened types, timestamps in milliseconds | medium | C |
+| H | 860 | **Stored pages in place, and cache-sized blocks** | small | C |
+| I | 861 | **Trial: our own Snappy.** First the count of pieces that cover whole values, then the reuse of answers if it pays, then the decoder. Pass mark of 2.7 | medium | A |
+| J | 862 | **Trial: one generated loop.** Gate of 2.6; the executor chooses by its own CPU (item 127) | medium | F |
+| K | 863 | **The reader learns**: filters ordered by time saved for each row dropped, value ranges found on the way given to the compiler | medium | E |
+| L | 864 | **The distribution**: the inventory of a plugin; the engine as a runtime dependency, archive, image, a check that Varka runs, the support table, licences | medium | |
+| M | 865 | **The writer**, without partitions: encodings, statistics, indexes, footer, reading back | large | C, D |
+| N | 866 | **Partitioned writes** and `maxRecordsPerFile` | medium | M |
+| O | 867 | **Fuzzing and other readers**: random files, layouts and filters against Spark's reader each night; our files read by four engines; the tests that Comet and Gluten exclude, as named cases. Shadow checking: on a user's own data a small share of batches is read by Spark's reader too and compared (item 163). A nightly gate that no shape is slower than with Spark's reader (item 120, as milestone 9's row 680) | large | B, grows with each row |
+| P | 868 | **The comparison and the post** | medium | all that is built |
+
+<!-- varka-task-table -->
 
 | goal | rows |
 | :--- | :--- |
@@ -535,6 +540,12 @@ stays.
    (a) *Native, as Spark does*, unless row I wins. Recommended. (b) Java alone, slower today.
 3. **Where does the code live?**
    (a) *In Varka, as a module that can be lifted out.* Recommended. (b) A repository of its own now.
+4. **May a string column with few distinct values be slower than Spark's for a while?** Spark's
+   vector keeps the codes and looks a value up when asked. Row D (856) writes every value out, so it
+   may lose there until row F (858) returns codes. How much is not measured.
+   (a) *Yes: row D merges with the ratio written down, and the finish line is checked after row F.*
+   Recommended, and the default. (b) Leave such columns on the bridge until row F, which is slower
+   still. (c) Hold row D until row F is ready.
 
 **Put off by the owner (27 December 2026):** on which Spark the distribution is built, our tree or a
 release, and when a preview may appear. Only row L waits for it.
