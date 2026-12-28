@@ -228,7 +228,7 @@ class VarkaEmitterChronoSuite extends VarkaEmitterTestBase {
     }
   }
 
-  test("next_day matches Spark's own wrapping formula for every weekday, at the extremes") {
+  test("next_day matches Spark's for every weekday, at the ends of the kernel's domain") {
     // One root per weekday offset (k = dayOfWeek - 1). DateTimeUtils.getDayOfWeekFromString
     // returns [0, 6] with THURSDAY = 0 .. WEDNESDAY = 6, so k itself ranges over [-1, 5], not
     // [0, 6] - THURSDAY's k = -1 is the one value a naive 0-to-6 sweep would miss (caught by
@@ -236,25 +236,22 @@ class VarkaEmitterChronoSuite extends VarkaEmitterTestBase {
     // - the point of "k is a runtime literal" (section 2).
     val roots = (0 to 6).map(slot => new NextDay(new ColumnRef(0), new LiteralSlot(slot)))
     val lits = Array(-1, 0, 1, 2, 3, 4, 5)
-    // The 15-bit fold boundaries are edges of the shared floorMod7 lowering; the rest probe
-    // the deliberate k - d overflow (section 2) near both ends of the int range.
-    val extremes = Array(Int.MinValue, Int.MaxValue, Int.MinValue + 1, Int.MaxValue - 1,
-      -1, 0, 1, -7, 7, -8, 8, Int.MaxValue - 3, Int.MinValue + 3,
+    // The kernel computes k - d in int32, so it is Spark's only where the compiler admits d:
+    // from Int.MinValue + 11 to Int.MaxValue - 7. The rest are the fold boundaries of the
+    // shared floorMod7 lowering.
+    val extremes = Array(Int.MinValue + 11, Int.MinValue + 12, Int.MinValue + 17,
+      Int.MaxValue - 7, Int.MaxValue - 8, -1, 0, 1, -7, 7, -8, 8,
       32767, 32768, -32768, -32769)
     def days(c: Int, i: Int): Int =
       if (i < extremes.length) extremes(i) else i * 997 - 300000
     checkMatrix(roots, 1, lits, Seq(1, 13, 17, 64, 1000),
       nullPatterns.map(p => Seq(p._2)), data = days, ctx = "next_day")
-    // The independent oracle behind the reference: Spark's own getNextDateForDayOfWeek,
-    // which wraps in plain int arithmetic - checked against the reduce-first form the recipe
-    // warns is wrong, to confirm the two really do disagree at the boundary it names.
-    def spark(startDay: Int, dayOfWeek: Int): Int =
-      startDay + 1 + ((dayOfWeek - 1 - startDay) % 7 + 7) % 7
-    def reduceFirst(startDay: Int, k: Int): Int =
-      startDay + 1 + Math.floorMod(k - Math.floorMod(startDay, 7), 7)
-    assert(spark(Int.MinValue, 3) === -2147483647, "oracle self-check")
-    assert(reduceFirst(Int.MinValue, 2) === -2147483643, "reduce-first disagrees as documented")
-    assert(spark(Int.MinValue, 3) !== reduceFirst(Int.MinValue, 2))
+    // Outside that domain the int32 formula is not Spark's, which computes in long.
+    val below = Int.MinValue + 5
+    assert(below + 1 + Math.floorMod(5 - below, 7) !==
+      DateTimeUtils.getNextDateForDayOfWeek(below, 6))
+    assert(VarkaReference.value(roots.head, Array(below), Array(false), Array.fill(7)(5)) ===
+      java.util.OptionalInt.of(DateTimeUtils.getNextDateForDayOfWeek(below, 6)))
   }
 
   test("the calendar extractions match LocalDate over the range they cover") {

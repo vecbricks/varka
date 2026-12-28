@@ -1274,15 +1274,25 @@ final class VarkaChronoCompiler {
     };
   }
 
-  /** The most days next_day moves a day: 1 to 7 forward, and trunc to a week starts at d - 7. */
-  private static final int NEXT_DAY_REACH = 7;
+  /** The most days next_day moves a day forward, which the upper end of int32 has to hold. */
+  private static final int NEXT_DAY_UPPER_REACH = 7;
+
+  /**
+   * How far above the lower end of int32 the operand stays. The kernel computes {@code k - d} in
+   * int32, {@code k} being the weekday less one. {@code trunc} to a week is next_day over
+   * {@code d - 7} with {@code k} = 3 (Monday), so it computes {@code 3 - (d - 7)}, an int only
+   * from {@code d = Integer.MIN_VALUE + 11} up. next_day itself, whose {@code k} is at most 5,
+   * needs less and takes the same.
+   */
+  private static final int NEXT_DAY_LOWER_REACH = 11;
 
   /**
    * The operand of {@code next_day}, and of {@code trunc} to a week, which is next_day over
    * {@code d - 7}. Since SPARK-60929 they raise {@code DATETIME_OVERFLOW} where the result
    * leaves the DATE range, which is the int32 day count, and the kernel adds the shift in int32.
    * So the operand is admitted only where the range analysis, with no guard armed under it,
-   * keeps it {@link #NEXT_DAY_REACH} days clear of both ends of int32, and the date columns that
+   * keeps it {@link #NEXT_DAY_LOWER_REACH} days clear of the lower end of int32 and
+   * {@link #NEXT_DAY_UPPER_REACH} of the upper, and the date columns that
    * range rests on get the column bound as a guard: a batch holding a day outside it goes to the
    * row engine, which raises as Spark does. An operand the analysis does not bound, or whose
    * range reaches an end, declines, so that the row engine answers.
@@ -1300,8 +1310,8 @@ final class VarkaChronoCompiler {
     VarkaValueRange.Range range = VarkaRangeAnalysis.range(day, VarkaRangeAnalysis.Kind.DAY,
         policy, VarkaNodeCompiler.literalAt(literals), columns::add);
     return switch (range) {
-      case VarkaValueRange.Bounded b when b.lo() >= Integer.MIN_VALUE + NEXT_DAY_REACH
-          && b.hi() <= Integer.MAX_VALUE - NEXT_DAY_REACH -> {
+      case VarkaValueRange.Bounded b when b.lo() >= Integer.MIN_VALUE + NEXT_DAY_LOWER_REACH
+          && b.hi() <= Integer.MAX_VALUE - NEXT_DAY_UPPER_REACH -> {
         columns.forEach(sink::dayColumnBound);
         yield Optional.of(day);
       }
@@ -1316,7 +1326,7 @@ final class VarkaChronoCompiler {
    * The compiled operand of {@code next_day} or of {@code trunc} to a week, admitted by
    * {@link #admitNextDayOperand}. The date of a {@code TIMESTAMP_NTZ} is admitted as it is: its
    * day count is the floor division of a long count of microseconds by a day, which is at most
-   * 107 million days either way, twenty times inside int32, so no shift of seven days leaves it.
+   * 107 million days either way, twenty times inside int32, so neither end is near.
    */
   private static Optional<VarkaVectorIR> nextDayOperand(
       Expression child,
