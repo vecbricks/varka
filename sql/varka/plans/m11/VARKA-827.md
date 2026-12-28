@@ -128,9 +128,11 @@ letter and taking the record's components in order, rows for nodes: `int addDays
 offset)`. It makes the checks of the record's constructor, computes the lane and the payload, and
 passes them on with the children in the order of `childrenOf` (`MathFinish`: vector, rare, left,
 right). Checks and messages are copied, with `VarkaNodeKind.recordName` where the record prints a
-class name. **The records keep their own checks**: they stay in the tests for good (`PLAN.md`,
-question 5), and a test compares the two (section 5). `BoundedDivide.of` gets a twin,
-`boundedDivideOf`.
+class name. **One check is new**: a component typed `Cond` says in Java that only a condition fits,
+and a row is an `int`. So each method refuses, with `IllegalArgumentException`, a value where the
+record's component is a `Cond`; `VarkaNodeKind.isCondition()` answers which kinds are conditions.
+**The records keep their own checks**: they stay in the tests for good (`PLAN.md`, question 5), and
+a test compares the two (section 5). `BoundedDivide.of` gets a twin, `boundedDivideOf`.
 
 **One end point, two modes.** No kind's method calls the table. Each ends in the private `emit(kind,
 lane, children, w0, w1)` or `emitWithSide(kind, lane, children, entry, w1)`. A builder made by `new
@@ -208,6 +210,9 @@ final class VarkaNodeRows {
 - `find` is the same walk and the same switch with the finder (3.2) in the builder's place. It stops
   with `NONE` at the first node that is not in the table, before a parent is asked with a child
   `NONE`. The map keeps the rows it found and never a `NONE`, since the node may be added later.
+- **The translator has a file of its own**, `VarkaRecordRows`: the walk, the map, the kept records
+  and the two switches. `VarkaNodeRows` holds one, and its `row`, `rows`, `find`, `record` and
+  `canonical` only pass on. So row 833 can move that file to the tests as it is.
 - A node the builder refuses cannot be loaded. No record of that kind exists, since the constructor
   makes the same checks.
 
@@ -223,7 +228,8 @@ writes on `VARKA_DIGEST_REGEN=true`.
 A shape the emitter declines has `declined:` and the first clause of the reason in place of the
 digest; under the default options no shape of K2 does today (`emit_cost_audit.json`).
 
-It is a tool of this move and not a lasting record: row 833's last part deletes it with its suite.
+It is a tool of this move and not a lasting record: row 835's last part deletes it with its suite,
+since rows 834 and 835 still change which row a line of the line table belongs to.
 
 ### 3.4 What is deliberately unchanged
 
@@ -242,7 +248,8 @@ None: no emitted code moves.
 | `varka/VarkaNodeKind.java` (new) | a | 3.1 |
 | `dev/varka_errorprone.sh` | a | `"$codegen"/varka/egraph/*.java` among the sources |
 | `varka/VarkaNodeBuilder.java`, `VarkaNodes.java`, `VarkaNodeFacts.java` (new) | b-d | 3.2 |
-| `varka/VarkaNodeRows.java` (new) | b-d | 3.3 |
+| `varka/VarkaNodeRows.java` (new) | b | 3.3 |
+| `varka/VarkaRecordRows.java` (new) | b-d | 3.3 |
 | `VarkaReproductionSuite.java` (test) | b | its examples lose `private` |
 | `VarkaCoverageRows.scala` (test, exists) | e | gets `coverageOf` |
 | the suites of section 5 (test, new) | a-e | |
@@ -397,8 +404,8 @@ nothing when d starts).
 
 Steps:
 
-1. In 827b first: the builder's two modes, the walk, the map and `find` of `VarkaNodeRows`, the two
-   cases that throw, and the examples without `private`.
+1. In 827b first: the builder's two modes, the walk, the map and `find` of `VarkaRecordRows`, the
+   two cases that throw, and the examples without `private`.
 2. One family at a time: payload, builder, readers, facts, the two cases of the translator, then the
    examples of the family in the three suites.
 3. For each constructor `throw`, one refusal case, as rows of one table in the suite. Count them: as
