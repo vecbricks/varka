@@ -25,58 +25,58 @@ import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
 import java.util.function.IntUnaryOperator;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.DayOfMonth;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.DayOfYear;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.LastDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.MakeDate;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Month;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Quarter;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDateDynamic;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.WeekOfYear;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.AddDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DateDiff;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DayOfWeek;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DayOfWeekIso;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.GuardedDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.NextDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.SubDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.ThursdayOf;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.WeekDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathFinish;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.CanonicalFloat;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToIntegral;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange.Range;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddDays;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddMonths;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CanonicalFloat;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DateDiff;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfMonth;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfWeek;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfWeekIso;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfYear;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Greatest;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedDay;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitCount;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoundedDivide;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConstDivide;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LastDay;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MakeDate;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Month;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NextDay;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Quarter;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.SubDays;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ThursdayOf;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncDate;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncDateDynamic;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekDay;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekOfYear;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Year;
 
 /**
  * The compile-time value-range analysis over the IR: one traversal, with the compiler's two
@@ -120,15 +120,23 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Yea
  * policy for its own subtree whatever the caller's policy was, so a producer under a
  * {@code last_day} inside a {@code datediff} is still bounded.
  *
- * <p><b>Under {@code INT} the answers the compiler's trees produce are intervals symmetric about
- * zero</b>, {@code [-m, m]}. That reproduces the magnitude arithmetic the compiler used before
- * this class exactly: a sum bounds as the sum of magnitudes, a product as their product, and the
- * hull nodes stay unknown. Both are looser than interval arithmetic could be and are registered
- * as debt rather than changed here, because the refactor's contract is that every shape is
- * admitted or declined as before. Two arms answer asymmetric intervals - a {@link GuardedRange}'s
- * own bounds and a {@link BoundedDivide}'s {@code [0, q]} - so the arithmetic arms are the
- * lattice's general operations, which {@code range_analysis.smt2} proves over two general
+ * <p><b>Under {@code INT} a literal and a calendar field answer intervals symmetric about
+ * zero</b>, {@code [-m, m]}. Over such operands interval arithmetic is magnitude arithmetic: a
+ * sum bounds as the sum of magnitudes, a product as their product. The hull nodes stay unknown.
+ * Both are looser than interval arithmetic could be and are registered as debt. Other producers
+ * answer asymmetric intervals - a {@link GuardedRange}'s own bounds, a {@link BoundedDivide}'s
+ * {@code [0, q]}, a {@link BitCount}'s {@code [0, 64]}, a {@link CondValue}'s {@code [0, 1]}, a
+ * narrow column's type range - so a tree over one is asymmetric too, and the arithmetic arms are
+ * the lattice's general operations, which {@code range_analysis.smt2} proves over two general
  * intervals (VARKA-281).
+ *
+ * <p><b>An int-lane interval may leave int32</b>, where a wrapping sum or product is under it.
+ * The lane then holds not the value but its residue modulo {@code 2^32}. Addition, subtraction,
+ * multiplication and negation keep that residue, so their intervals still account for the lane.
+ * Division does not: the quotient of a wrapped lane can lie anywhere the int lane's quotients do,
+ * so an arm that divides must not take such an interval's ends. Nor does overflow: whether an
+ * operation overflows depends on the values its operands' lanes hold, so {@link
+ * #operationMagnitude} reads a wrapped operand as any int.
  *
  * <p>The switch over the sealed IR is exhaustive, so a node type without a transfer function
  * does not compile - which is the protection the two traversals this replaces did not have. The
@@ -176,7 +184,10 @@ public final class VarkaRangeAnalysis {
   /** What a caller that does not act on the columns an answer rests on passes for them. */
   public static final IntConsumer NO_COLUMNS = slot -> { };
 
-  /** Every value an int lane holds: what a widened int is on the long lane. */
+  /**
+   * Every value an int lane holds: what a widened int is on the long lane, and what an int-lane
+   * operand is read as where its exact value matters and its interval leaves the lane.
+   */
   static final Range INT_RANGE = VarkaValueRange.of(Integer.MIN_VALUE, Integer.MAX_VALUE);
 
   /** The range a guarded day producer's own result is held to, and {@link GuardedDay}'s. */
@@ -224,6 +235,10 @@ public final class VarkaRangeAnalysis {
    * bound, its week result at most six days back.
    */
   static final Shift TRUNC_SHIFT = new Shift(-365, 0);
+
+  /** A local time is its instant moved by an offset, at most 18 hours either way. */
+  static final Shift ZONE_SHIFT =
+      new Shift(-VarkaBatchArgs.MAX_OFFSET_MICROS, VarkaBatchArgs.MAX_OFFSET_MICROS);
 
   /**
    * The least day an NTZ value's date is held to under a calendar node: {@link
@@ -277,9 +292,7 @@ public final class VarkaRangeAnalysis {
     // narrow types (32768^2 < 2^31). Only the column: narrow arithmetic is not ranged here, which
     // is what keeps a checked narrow operation's check ({@code VarkaNodeCompiler.arithOver}).
     if (node instanceof ColumnRef c && kind == Kind.INT && c.lane().isNarrow()) {
-      return c.lane() == VarkaVectorIR.LaneType.BYTE
-          ? VarkaValueRange.of(Byte.MIN_VALUE, Byte.MAX_VALUE)
-          : VarkaValueRange.of(Short.MIN_VALUE, Short.MAX_VALUE);
+      return VarkaValueRange.of(c.lane().minValue(), c.lane().maxValue());
     }
     // Another lane has neither of the two things this analysis reads: the epoch-day contract is
     // an int32 statement, and its values have no table here. Answering UNKNOWN is the safe
@@ -294,10 +307,10 @@ public final class VarkaRangeAnalysis {
       // A decimal's unscaled words are long-lane values this analysis has no table or contract
       // for, so they are unknown.
       case DecimalColumn c -> VarkaValueRange.UNKNOWN;
-      case VarkaVectorIR.DecimalWord c -> VarkaValueRange.UNKNOWN;
-      case VarkaVectorIR.DecimalPair c -> VarkaValueRange.UNKNOWN;
+      case VarkaLeafNodes.DecimalWord c -> VarkaValueRange.UNKNOWN;
+      case VarkaLeafNodes.DecimalPair c -> VarkaValueRange.UNKNOWN;
       case WidenDecimal n -> VarkaValueRange.UNKNOWN;
-      case VarkaVectorIR.InterleaveDecimal n -> VarkaValueRange.UNKNOWN;
+      case VarkaDecimalNodes.InterleaveDecimal n -> VarkaValueRange.UNKNOWN;
       // A day column is the column bound, which the answer rests on: the caller that relies on
       // the answer has the kernel check it per batch (`columns` names the column to it).
       case ColumnRef c -> {
@@ -334,6 +347,8 @@ public final class VarkaRangeAnalysis {
           : TRUNC_SHIFT.over(range(n.days(), Kind.DAY, GuardPolicy.ARMED, literals, columns));
       case TruncDateDynamic n -> kind != Kind.DAY ? VarkaValueRange.UNKNOWN
           : TRUNC_SHIFT.over(range(n.days(), Kind.DAY, GuardPolicy.ARMED, literals, columns));
+      case VarkaZoneNodes.ToLocal n -> kind != Kind.INT ? VarkaValueRange.UNKNOWN
+          : ZONE_SHIFT.over(range(n.instant(), Kind.INT, policy, literals, columns));
       // make_date publishes only whole years of the narrow range; a year outside declines the
       // batch before any consumer sees it, so its operands are not asked.
       case MakeDate n -> kind != Kind.DAY ? VarkaValueRange.UNKNOWN : MAKE_DATE;
@@ -388,13 +403,18 @@ public final class VarkaRangeAnalysis {
           : arith(n, policy, literals, columns);
       case IntNeg n -> kind != Kind.INT || n.abs() ? VarkaValueRange.UNKNOWN
           : range(n.child(), Kind.INT, policy, literals, columns).neg();
-      // A constant division only ever shrinks a range, so a bounded child stays bounded and an
-      // unbounded one is no worse off - which is the point of the node: it needs no bound to be
-      // correct, and it hands one on where it had one. The node truncates, as divideBy's `/`
-      // does; on the long lane it is exact under the dividend bound its caller proved, so its
-      // lane values are the truncated quotients of values in the child's interval.
-      case ConstDivide n -> kind != Kind.INT ? VarkaValueRange.UNKNOWN
-          : range(n.child(), Kind.INT, policy, literals, columns).divideBy(n.divisor());
+      // The node truncates, as divideBy's `/` does, so a bounded dividend gives a bounded
+      // quotient and an unknown one stays unknown. An int interval past int32 is not the
+      // dividend's: the lane under it has wrapped, and division does not keep the residue, so the
+      // quotient is that of any int. The long lane needs no such step: the lattice saturates to
+      // unknown rather than leave the long, and it is exact under the dividend bound its caller
+      // proved.
+      case ConstDivide n when kind == Kind.INT -> {
+        Range child = range(n.child(), Kind.INT, policy, literals, columns);
+        yield (n.laneType() == VarkaVectorIR.LaneType.INT ? onIntLane(child) : child)
+            .divideBy(n.divisor());
+      }
+      case ConstDivide n -> VarkaValueRange.UNKNOWN;
       // The bound is the node's contract, so the quotient's range follows from it alone.
       case BoundedDivide n -> kind != Kind.INT ? VarkaValueRange.UNKNOWN
           : VarkaValueRange.of(0, (n.bound() - 1) / n.divisor());
@@ -410,27 +430,27 @@ public final class VarkaRangeAnalysis {
       case MathUnary n -> VarkaValueRange.UNKNOWN;
       case Fma n -> VarkaValueRange.UNKNOWN;
       case FloatRemainder n -> VarkaValueRange.UNKNOWN;
-      case VarkaVectorIR.TableLookup n -> VarkaValueRange.UNKNOWN;
+      case VarkaMathNodes.TableLookup n -> VarkaValueRange.UNKNOWN;
       case MathBinary n -> VarkaValueRange.UNKNOWN;
       case MathFinish n -> VarkaValueRange.UNKNOWN;
       case RoundToIntegral n -> VarkaValueRange.UNKNOWN;
       case RoundToScale n -> VarkaValueRange.UNKNOWN;
       case CanonicalFloat n -> VarkaValueRange.UNKNOWN;
       // The bits of a float and a hash step span their whole lanes.
-      case VarkaVectorIR.CanonicalBits n -> VarkaValueRange.UNKNOWN;
-      case VarkaVectorIR.HashStep n -> VarkaValueRange.UNKNOWN;
+      case VarkaHashNodes.CanonicalBits n -> VarkaValueRange.UNKNOWN;
+      case VarkaHashNodes.HashStep n -> VarkaValueRange.UNKNOWN;
       // Not tracked: a product word spans its whole long lane, and a word constant is a
       // lowering's mask or count, which no compiled range reads.
-      case VarkaVectorIR.WideMul n -> VarkaValueRange.UNKNOWN;
-      case VarkaVectorIR.ScaleDown n -> VarkaValueRange.UNKNOWN;
-      case VarkaVectorIR.PairMul n -> VarkaValueRange.UNKNOWN;
-      case VarkaVectorIR.WordConst n -> VarkaValueRange.UNKNOWN;
+      case VarkaDecimalNodes.WideMul n -> VarkaValueRange.UNKNOWN;
+      case VarkaDecimalNodes.ScaleDown n -> VarkaValueRange.UNKNOWN;
+      case VarkaDecimalNodes.PairMul n -> VarkaValueRange.UNKNOWN;
+      case VarkaLeafNodes.WordConst n -> VarkaValueRange.UNKNOWN;
       // A condition as a value is 0 or 1 where it is known; an unknown row is null, whose value
       // no consumer reads.
       case CondValue n -> kind != Kind.INT ? VarkaValueRange.UNKNOWN : VarkaValueRange.of(0, 1);
       // Null on every lane, and its vector zero: the zero is what a consumer computes over, on
       // the int and the long lane; a null of any other lane is answered UNKNOWN above.
-      case VarkaVectorIR.NullValue n -> VarkaValueRange.point(0);
+      case VarkaLeafNodes.NullValue n -> VarkaValueRange.point(0);
       // A condition has no value of its own, and a boolean output's bits are no lane value.
       case BoolOutput b -> VarkaValueRange.UNKNOWN;
       case Cond c -> VarkaValueRange.UNKNOWN;
@@ -459,6 +479,69 @@ public final class VarkaRangeAnalysis {
   /** {@link #magnitude(VarkaVectorIR, IntUnaryOperator, IntConsumer)}, reporting nothing. */
   public static OptionalLong magnitude(VarkaVectorIR node, IntUnaryOperator literals) {
     return magnitude(node, literals, NO_COLUMNS);
+  }
+
+  /**
+   * What an int lane can hold of a value whose interval is {@code r}: {@code r} itself where it
+   * fits int32, and any int where it leaves it, since the lane has then wrapped. An unknown
+   * interval stays unknown.
+   */
+  static Range onIntLane(Range r) {
+    return r instanceof VarkaValueRange.Bounded b && !b.fitsInt() ? INT_RANGE : r;
+  }
+
+  /**
+   * The magnitude that decides whether the operation {@code node} can overflow its lane: it cannot
+   * where this is at most {@code Int.MaxValue}. It is {@link #magnitude} of the operation over
+   * operands as their lanes hold them ({@link #onIntLane}). The node's own interval can fit int32
+   * although an operand's does not - {@code [0, 2^31] - [100, 200]} - and there the lane
+   * subtracts from a wrapped value. A node that is not int arithmetic on the int lane has its own
+   * magnitude; a narrow one is not ranged, so it keeps its check.
+   */
+  public static OptionalLong operationMagnitude(VarkaVectorIR node, Literals literals,
+      IntConsumer columns) {
+    Range result;
+    if (node instanceof IntArith n && n.laneType() == VarkaVectorIR.LaneType.INT) {
+      result = combine(n,
+          operand(n.left(), literals, columns), operand(n.right(), literals, columns));
+    } else if (node instanceof IntNeg n && n.laneType() == VarkaVectorIR.LaneType.INT
+        && !n.abs()) {
+      result = operand(n.child(), literals, columns).neg();
+    } else {
+      result = range(node, Kind.INT, GuardPolicy.NONE, literals, columns);
+    }
+    return result.magnitude();
+  }
+
+  /**
+   * The test the compiler takes a checked operation's check off by: {@code candidate}, the
+   * operation's node built only to ask, cannot overflow its lane. On the int lane its
+   * {@link #operationMagnitude} is at most {@code Int.MaxValue}; on the long lane its range is
+   * bounded at all, since the lattice saturates to unknown rather than leave the {@code long}.
+   */
+  public static boolean cannotOverflow(VarkaVectorIR candidate, Literals literals,
+      IntConsumer columns) {
+    return candidate.laneType() == VarkaVectorIR.LaneType.LONG
+        ? range(candidate, Kind.INT, GuardPolicy.NONE, literals, columns)
+            instanceof VarkaValueRange.Bounded
+        : atMostIntMax(operationMagnitude(candidate, literals, columns));
+  }
+
+  /**
+   * The compiler's test of a value: {@code node}'s magnitude is known and at most
+   * {@code Int.MaxValue}.
+   */
+  public static boolean boundedByIntMax(VarkaVectorIR node, Literals literals,
+      IntConsumer columns) {
+    return atMostIntMax(range(node, Kind.INT, GuardPolicy.NONE, literals, columns).magnitude());
+  }
+
+  private static boolean atMostIntMax(OptionalLong magnitude) {
+    return magnitude.isPresent() && magnitude.getAsLong() <= Integer.MAX_VALUE;
+  }
+
+  private static Range operand(VarkaVectorIR node, Literals literals, IntConsumer columns) {
+    return onIntLane(range(node, Kind.INT, GuardPolicy.NONE, literals, columns));
   }
 
   /**
@@ -635,14 +718,18 @@ public final class VarkaRangeAnalysis {
   /**
    * Int arithmetic over the operands' intervals: the lattice's product, sum or difference. Over
    * the symmetric intervals the compiler's int trees produce, the difference is the sum; over
-   * asymmetric operands - a {@link BoundedDivide}'s {@code [0, q]}, an int-lane
-   * {@link GuardedRange}'s bounds - the sum misses the negative differences, so {@code SUB}
+   * asymmetric operands, such as a {@link BoundedDivide}'s {@code [0, q]} or an int-lane
+   * {@link GuardedRange}'s bounds, the sum misses the negative differences, so {@code SUB}
    * takes the true difference (VARKA-281).
    */
   private static Range arith(IntArith n, GuardPolicy policy, Literals literals,
       IntConsumer columns) {
-    Range l = range(n.left(), Kind.INT, policy, literals, columns);
-    Range r = range(n.right(), Kind.INT, policy, literals, columns);
+    return combine(n, range(n.left(), Kind.INT, policy, literals, columns),
+        range(n.right(), Kind.INT, policy, literals, columns));
+  }
+
+  /** The lattice's operation for {@code n}, over its operands' intervals. */
+  private static Range combine(IntArith n, Range l, Range r) {
     return switch (n.op()) {
       case ADD -> l.add(r);
       case SUB -> l.sub(r);

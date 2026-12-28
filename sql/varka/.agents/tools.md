@@ -143,7 +143,7 @@ One suite or one test goes through sbt as the root `AGENTS.md` says. These are t
   through a session where the expression harness would do. `[no JVM]`
   `dev/varka_session_lint.py --working-tree`
 - `dev/varka_new_lane.py`: check that every lane and type is wired at the sites no compiler
-  checks. `[no JVM]` `dev/varka_new_lane.py --check`
+  checks, and that every switch over a lane outside `Lane.java` is listed, with no `default`. `[no JVM]` `dev/varka_new_lane.py --check`
 - `dev/varka_errorprone.sh`: Error Prone and NullAway over Varka's Java, in a javac pass of its
   own. `[sbt]` (sbt exports the classpath; `--classpath-file FILE` takes one already exported)
   `dev/varka_errorprone.sh`
@@ -152,6 +152,9 @@ One suite or one test goes through sbt as the root `AGENTS.md` says. These are t
 - `dev/varka_prove.sh`: the SMT proofs under `sql/varka/proofs/`, run by Z3 or cvc5 with every
   verdict checked. `--install` downloads the pinned solvers. `[no JVM]`
   `dev/varka_prove.sh` (every proof under Z3)
+- `dev/varka_sum_chunk_proof.py`: write `sql/varka/proofs/decimal_sum_chunk.smt2`, the
+  spike's proof of how many rows a sum adds unchecked in a lane. `[no JVM]`
+  `dev/varka_sum_chunk_proof.py --check`
 - `dev/varka_gen_coverage.sh`: the coverage of the classes Varka emits and of the emitter, by
   the Varka suites under the JaCoCo agent; writes `sql/varka/coverage/`. `[sbt]`
   `dev/varka_gen_coverage.sh` (`--report-only` writes the report again from the last run)
@@ -277,7 +280,8 @@ an idle machine and refuse a busy one.
   example that the fused kernel beats the separate passes. `[no JVM]`
   `dev/varka_bench_gate.py sql/catalyst/benchmarks/VarkaEmitterParityBenchmark-jdk25-results.txt`
 - `dev/varka_bench_sections.py`: replace some sections of a results file and keep the others as
-  committed. `[no JVM]` `dev/varka_bench_sections.py list FILE`
+  committed, and name a run's files by the CPU class that measured them (`place`, the benchmark
+  workflow's step). `[no JVM]` `dev/varka_bench_sections.py list FILE`
 - `dev/varka_cpu_class.py`: the CPU classes a benchmark result is compared within, and the file
   names they give. `[no JVM]` `dev/varka_cpu_class.py slug "AMD EPYC 9V74" --width 64`
 - `dev/varka_bench_canary.sh`: is the machine in the state the committed files were measured
@@ -361,6 +365,10 @@ their logs.
 - `dev/varka_plan_lint.py`: do a milestone plan's rows hold against the tree: provenance, cited
   files, sections, row numbers, run heads. The default file is `sql/varka/plans/m9/PLAN.md`.
   `[no JVM]` (uses `gh` unless `--offline`) `dev/varka_plan_lint.py --offline`
+  `--dated` checks a row filed after the plan says why it is in the milestone (`1.2 item <n>` or
+  `the owner's word of <date>`), failing only what the change adds. `dev/varka_plan_lint.py --dated`
+  It also dates the accepted failures of `dev/varka_ops/accepted.tsv` and `merge-exceptions.tsv`,
+  where a passed date fails every branch, and warns of a post with no draft at the midpoint.
 - `dev/varka_plan_rows.py`: a milestone's task table kept one file a row (`m<n>/rows/<n>.md`), so
   pull requests that edit neighbouring rows do not conflict; prints the table, one row, checks the
   files, makes the move (`split`) and carries an open branch's row edits across it (`cross`).
@@ -372,6 +380,10 @@ their logs.
 - `dev/varka_census.py`: the census of Spark's scalar expressions over the milestone's types:
   rewrites the census, the cast matrix and the docs' support table; `--check` compares them.
   `[no JVM]` `dev/varka_census.py --check`
+- `dev/varka_fanout.py`: a fan-out task's card; `plan` writes the task's plan from it, `scope`
+  holds a change to the files the card names, and `check` is what the docs job runs over every
+  card. `[no JVM]` `dev/varka_fanout.py check`
+  (`--self-test` runs its cases)
 - `dev/varka_rows.py`: each coverage row's generated records in files of its own, and the three
   JSON files put together from them; `--check` fails on a record a regeneration would write
   otherwise. No record is committed yet (row 653's part B). `[no JVM]` `dev/varka_rows.py --check`
@@ -394,11 +406,16 @@ their logs.
 
 Workflow steps call these; a person runs them to read a run or to test the step.
 
-- `dev/varka_action_check.py`: run the checkout-and-sync action's base step over local git
-  fixtures, offline: a reachable master, an unreachable one that must fail the run by name, a
-  commit with no shared history, an unreachable apache/spark, a `git merge-base` that errors,
-  and a run of master that must need no fetch. `[no JVM]`
+- `dev/varka_action_check.py`: run the checkout-and-sync action's steps over local git
+  fixtures, offline: the base step (a reachable, unreachable or unrelated master, a run of
+  master, a pinned commit), the merge and tree steps, and that every job of the Build tests the
+  precondition job's tree (VARKA-590). `[no JVM]`
   `dev/varka_action_check.py`
+- `dev/varka_ci_checkout.sh`: merge a commit of Varka's master into the checked-out head for a
+  Build, or keep the head and say why (a conflict, an owed regeneration, a stale census)
+  (VARKA-590). `[no JVM]` `dev/varka_ci_checkout.sh MASTER [TREE]`
+- `dev/varka_ci_merge_test.sh`: run that script over a scratch repository, a branch for each of
+  its outcomes. `[no JVM]` `dev/varka_ci_merge_test.sh`
 - `dev/varka_scope.py`: classify a change by its files as `spark`, `scoped`, `docs` or `none`,
   for the Build's precondition. `[no JVM]` `git diff --name-only BASE HEAD | dev/varka_scope.py`
 - `dev/varka_ci_admit.py`: the Build's `admit` job: let a full-matrix Build start only while
@@ -433,13 +450,15 @@ parts it is made of.
   example a license header on a new file, or a name in `UPSTREAM.md` that no longer exists, which
   the Build's lint job checks too. `[no JVM]` `dev/varka_lint.py --working-tree`
 - `dev/varka_merge_pr.py`: merges a pull request with its title and description as the commit
-  message, and Spark's trailers. It refuses one whose Build is not green, and shows the state of
-  the option matrix. `[no JVM]` (needs gh) `dev/varka_merge_pr.py 2352 --dry-run`
+  message, and Spark's trailers. It refuses one whose Build is not green, or that
+  `dev/varka_merge_check.py` does not pass, and records what let it in.
+  `[no JVM]` (needs gh) `dev/varka_merge_pr.py 2352 --dry-run`
 - `dev/varka_merge_check.py`: whether a pull request has the green option matrix its diff needs
   on its head, or an exception its description names. It exits 0 to pass, 1 to refuse, 3 to wait
   and 2 on an error, and changes nothing but with `--post`, which writes the check run `Matrix
-  verdict` (the workflow `varka-matrix-check.yml` does; dispatch that after a matrix on the fork
-  or an edited description). `--post --dry-run` prints it instead. `[no JVM]` (needs gh)
+  verdict` (the watcher, `update_build_status.yml`, runs it with `--watch`; dispatch
+  `varka-matrix-check.yml` after a matrix on the fork or an edited description). `--post
+  --dry-run` prints it instead. `[no JVM]` (needs gh)
   `dev/varka_merge_check.py 2352`
 - `dev/varka_msg_check.py`: the rules for commit messages and for a pull request's title, body
   and size. `[no JVM]` (`pr --number` and `pr --this-branch` need gh)

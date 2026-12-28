@@ -62,6 +62,21 @@ From the main checkout, with the script's own two steps:
 
 The body's rules are in the header of `dev/varka_msg_check.py`.
 
+## A flipped emit option default names its runs
+
+A pull request that changes the default of an option of `VarkaEmitOption.TABLE` (its text or the
+`VarkaEmitBudget` value it names), or adds a `Flag` that is on, holds four lines in its
+description for each such option, one for each of `avx2`, `avx512`, `w128` and `arm`:
+
+    Default run: <option> <isa> sql/<module>/benchmarks/<name>-results.txt
+    Default run: <option> <isa> unchanged: <reason>
+
+At least one line names a results file the pull request itself adds or changes, so take the runs
+on a runner before the flip merges (`sql/varka/skills/benchmarking.md`). The header of
+`dev/varka_msg_check.py` says what a named file must hold and how its class is read. `open-pr.sh`
+refuses a description without the lines, and CI's `lint` job checks them; editing the description
+starts no run, so rerun that job.
+
 ## The gate, the review and the push
 
 Read `dev/varka_ops/AGENTS.md`: it holds the rule of what a push needs (a recorded high
@@ -76,11 +91,25 @@ check for when CI cannot run or the owner asks), and the steps that open or fix 
 - **A builder agent**, one that was given a single task, commits on its branch and reports. It
   does not push, open a pull request or merge unless its task says so.
 
-Before any merge, read `.agents/master-green.md`.
+Before any merge, read `.agents/master-green.md`. An agent merges by this script alone, never by
+GitHub's button, `gh` or the API.
 
 `dev/varka_merge_pr.py <n>` merges with the pull request's title and description as the commit
-message. It shows the message, the checks and the state of the option matrix, and asks before it
-merges; `--dry-run` only shows them. It does not know whose merge it is.
+message. It shows the message, the checks and the verdict of `dev/varka_merge_check.py` on the
+option matrix, and asks before it merges; `--dry-run` only shows them. It does not know whose
+merge it is. It refuses a diff without its green matrix, whether the runs are missing, red,
+narrower than the diff needs or still going. `--allow-red` passes over a failed Build, whose job
+names are then recorded. What let the diff in is the last trailer of the commit (`Varka-Matrix:`),
+a line of `$VARKA_OPS_HOME/logs/merge-matrix.log` and a comment on the pull request.
+
+A diff that may merge without its matrix says so on one line of the description, outside code
+fences, in one of two forms:
+
+    Matrix-Exception: <id>
+    Matrix-Exception: owner -- <the owner's words> (<day Month year>)
+
+`<id>` names a line of `dev/varka_ops/merge-exceptions.tsv` on master, so a pull request cannot
+grant itself one. The second form is for a word the owner gave for this pull request.
 
 ## A small error found after the pull request opens
 

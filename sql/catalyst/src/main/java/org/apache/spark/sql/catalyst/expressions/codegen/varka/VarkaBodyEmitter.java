@@ -27,6 +27,7 @@ import java.lang.classfile.Label;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -34,11 +35,11 @@ import java.util.Map;
 import java.util.Set;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.Analysis.BitmapPass;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.InterleaveDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
  * The methods of the emitted class, and the lane-group step they all run.
@@ -226,6 +227,7 @@ final class VarkaBodyEmitter {
     emitSpecies(cb, analysis, s);
     emitLookupSpill(cb, s);
     emitLiterals(cb, analysis, s);
+    emitBatchArgs(cb, analysis, s);
     emitDecimalZip(cb, analysis, s);
     if (s.guardAcc != null) {
       // An empty mask: no lane has been found out of range yet. One per reason under
@@ -615,18 +617,19 @@ final class VarkaBodyEmitter {
   }
 
   /**
-   * Whether the driver emits the all-null shortcut - return iff every output reads at least one
-   * all-null column. Only in the masked driver (the dense body has nothing null; the loop and
-   * epilogue methods never run when it fires), only when every output reads a column, and only
-   * for null-intolerant outputs: a subtree with a known output from a null input
-   * ({@code greatest}, {@code IfElse}, a {@code CondValue} over {@code AND} or {@code OR}) can be
-   * valid over an all-null column ({@link Analysis#skipping}). A {@code Cond} root is excluded
-   * outright: an OR over one all-null column and one live one still selects rows, which the
-   * zeroed bitmap the shortcut leaves behind would deny. The loop needs no shortcut to be
-   * correct there. A {@link BoolOutput} root is excluded outright for the same reason, and not
-   * through the flag it inherits: a total condition over an all-null column has an answer
-   * ({@code b IS NULL} is true on every row) whatever the flag says (`VARKA-27.md` 2.2). Both are
-   * the roots that write bitmaps ({@link VarkaVectorIR#writesBitmaps}).
+   * Whether the driver emits the all-null shortcut - return iff every output, and every node in
+   * {@link #errorNodes}, reads at least one column that is null on every row. Only in the masked
+   * driver (the dense body has nothing null; the loop and epilogue methods never run when it
+   * fires), only when each output and each such node reads a column (a check over literals alone
+   * can fail on any batch), and only for null-intolerant outputs: a subtree with a known output
+   * from a null input ({@code greatest}, {@code IfElse}, a {@code CondValue} over {@code AND} or
+   * {@code OR}) can be valid over an all-null column ({@link Analysis#skipping}). A {@code Cond}
+   * root is excluded outright: an OR over one all-null column and one live one still selects
+   * rows, which the zeroed bitmap the shortcut leaves behind would deny. The loop needs no
+   * shortcut to be correct there. A {@link BoolOutput} root is excluded outright for the same
+   * reason, and not through the flag it inherits: a total condition over an all-null column has
+   * an answer ({@code b IS NULL} is true on every row) whatever the flag says (`VARKA-27.md`
+   * 2.2). Both are the roots that write bitmaps ({@link VarkaVectorIR#writesBitmaps}).
    */
   private static boolean shortcutApplies(boolean dense, List<VarkaVectorIR> outputs,
       Analysis analysis) {
@@ -635,15 +638,39 @@ final class VarkaBodyEmitter {
       applies &= analysis.columns.get(root) != 0L && !analysis.skipping.get(root)
           && !VarkaVectorIR.writesBitmaps(root);
     }
+    for (VarkaVectorIR node : errorNodes(analysis)) {
+      applies &= analysis.columns.get(node) != 0L;
+    }
     return applies;
   }
 
   /**
-   * The column sets the driver's all-null shortcut reads, one per output in order (bit {@code i}
-   * for input {@code i}), or null where it emits no shortcut ({@link #shortcutApplies}). The one
-   * place they are computed: both driver forms emit their test from them (the table driver as
-   * {@link #shortcutColumns}, the unrolled one as an OR of the {@code dead} flags per set), and
-   * the verdict that models the batches the shortcut answers reads them through
+   * The nodes whose guard declines a batch for something Spark raises on
+   * ({@link Analysis.Refusal#mayBeSparkError}), children before parents. Null outputs do not
+   * excuse them: Spark evaluates {@code a + b} in {@code (a + b) + c} on a row whose {@code c} is
+   * NULL, and raises where it overflows, so only the node's own columns can show that no row
+   * fails it. A guard that condemns a batch because the kernel cannot compute it is not here.
+   */
+  private static List<VarkaVectorIR> errorNodes(Analysis analysis) {
+    var nodes = new ArrayList<VarkaVectorIR>();
+    for (VarkaVectorIR node : analysis.topoOrder) {
+      Analysis.Refusal refusal = analysis.refusals.get(node);
+      if (refusal != null && refusal.mayBeSparkError) {
+        nodes.add(node);
+      }
+    }
+    return nodes;
+  }
+
+  /**
+   * The column sets the driver's all-null shortcut reads (bit {@code i} for input {@code i}), each
+   * of which must hold a column null on every row, or null where it emits no shortcut
+   * ({@link #shortcutApplies}). One set per output in order, then one per node of
+   * {@link #errorNodes} that the sets before it do not already imply: a set that contains an
+   * earlier one holds an all-null column whenever that one does. The one place they are computed:
+   * both driver forms emit their test from them (the table driver as {@link #shortcutColumns}, the
+   * unrolled one as an OR of the {@code dead} flags per set), and the verdict that models the
+   * batches the shortcut answers reads them through
    * {@code VarkaLoopEmitter.shortcutColumnSetsForTest}, so the model cannot drift from the bytes.
    */
   static long[] shortcutColumnSets(boolean dense, List<VarkaVectorIR> outputs,
@@ -651,11 +678,17 @@ final class VarkaBodyEmitter {
     if (!shortcutApplies(dense, outputs, analysis)) {
       return null;
     }
-    long[] sets = new long[outputs.size()];
-    for (int o = 0; o < sets.length; o++) {
-      sets[o] = analysis.columns.get(outputs.get(o));
+    var sets = new ArrayList<Long>();
+    for (VarkaVectorIR root : outputs) {
+      sets.add(analysis.columns.get(root));
     }
-    return sets;
+    for (VarkaVectorIR node : errorNodes(analysis)) {
+      long columns = analysis.columns.get(node);
+      if (sets.stream().noneMatch(set -> (set & ~columns) == 0L)) {
+        sets.add(columns);
+      }
+    }
+    return sets.stream().mapToLong(Long::longValue).toArray();
   }
 
   /**
@@ -735,6 +768,26 @@ final class VarkaBodyEmitter {
       // Each other lane's table, in a kernel of several lanes; read from the array of its width,
       // the int one, which every `run` takes, or the long one a 64-bit drive's `run` takes.
       emitLiterals(cb, other.getKey(), other.getValue().length, s);
+    }
+  }
+
+  /**
+   * The batch arguments of the body's nodes, hoisted out of the loop as the literals are, each in
+   * the form its node's lowering reads ({@code VarkaZoneLowering.emitPrepared}).
+   */
+  private static void emitBatchArgs(CodeBuilder cb, Analysis analysis, Slots s) {
+    for (VarkaBatchArgs.Program program : analysis.batchArgs) {
+      int[] locals = s.batchArgLocal.get(program.node());
+      if (locals == null) {
+        continue; // a node no output of this body reads
+      }
+      for (int k = 0; k < locals.length; k++) {
+        cb.aload(analysis.lane.pLongArgs);
+        cb.loadConstant(program.first() + k);
+        cb.laload();
+        VarkaZoneLowering.emitPrepared(cb, program.node(), k, locals, analysis.options);
+        cb.lstore(locals[k]);
+      }
     }
   }
 
@@ -1039,13 +1092,13 @@ final class VarkaBodyEmitter {
   private static void emitStripOperands(CodeBuilder cb, boolean dense,
       List<Analysis.StripCall> stage, Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
     for (Analysis.StripCall call : stage) {
-      if (call.node() instanceof VarkaVectorIR.MathBinary b) {
+      if (call.node() instanceof VarkaMathNodes.MathBinary b) {
         emitValue(cb, b.left(), dense, analysis, s, computed);
         VarkaStripEmitter.emitOperandStore(cb, call.plane(), analysis, s);
         emitValue(cb, b.right(), dense, analysis, s, computed);
         VarkaStripEmitter.emitOperandStore(cb, call.plane() + 1, analysis, s);
       } else {
-        emitValue(cb, ((VarkaVectorIR.MathUnary) call.node()).child(), dense, analysis, s,
+        emitValue(cb, ((VarkaMathNodes.MathUnary) call.node()).child(), dense, analysis, s,
             computed);
         VarkaStripEmitter.emitOperandStore(cb, call.plane(), analysis, s);
       }
@@ -2243,7 +2296,7 @@ final class VarkaBodyEmitter {
 
   /**
    * The table {@code VarkaVectorSupport.everyOutputReadsAnAllNullColumn} reads under
-   * {@code driverOutputTable}: per output, the count of the columns it reads, then their
+   * {@code driverOutputTable}: per set, the count of its columns, then their
    * ordinals - the sets the unrolled shortcut ORs the {@code dead} flags of, both from
    * {@link #shortcutColumnSets}.
    */

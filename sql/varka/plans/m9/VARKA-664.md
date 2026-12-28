@@ -32,8 +32,10 @@ here.
 
 ### 2.2 Vechrono
 
-`vecbricks/vechrono` at `a683ded` has no month arithmetic, month floor or `plusMonths` kernel on
-any ref: its README lists `plusMonths` among what it does not have. Nothing is taken.
+`vecbricks/vechrono` at `a683ded`, and its `main` at `354a60b` on 28 December, has no month
+arithmetic, month floor or `plusMonths` kernel. Its `CalendarFields` does have the year and month
+of a day, as `VarkaChrono`'s formulas over long lanes; the lowering here asks the same of Varka's
+own int-lane `Year` and `Month` nodes. Nothing is taken.
 
 ### 2.3 The chain depth, which decides what fuses
 
@@ -73,11 +75,10 @@ A batch goes to the row engine where a date is outside `ntzDay`'s range or a buc
 than `MONTH_ARITH_*` months (about 2048 years) from the origin. An origin whose date is outside
 the calendar lowering's range, and a width past the month range, decline at compile time.
 
-The first shift sits in a condition. An arm around the whole bucket qualifies its month guard only
-with VARKA-609's change, which makes a guard in an `IfElse` condition inherit the arms around it;
-without it a row Spark skips under `CASE` or `coalesce` declines its batch. **This row therefore
-merges after #2397**, whose branch is merged into this one, and `VarkaAnsiForm` expects both
-positions served.
+The first shift sits in a condition. An arm around the whole bucket qualifies its month guard
+because a guard in an `IfElse` condition inherits the arms around it (VARKA-609, on master since
+27 December); without that a row Spark skips under `CASE` or `coalesce` would decline its batch.
+`VarkaAnsiForm` expects both positions served.
 
 The second shift, `k * n - n`, is under the step back's arm, so its guard is checked where the arm
 is taken. With `guardUnderArm` off it is checked on every row, and a batch holding a value of the
@@ -143,6 +144,7 @@ against the classes of the `varka-609-if-guard` worktree at `281025dc207`, with 
 bucket and month suites, `VarkaCoverageSuite` and `VarkaEmittedBytesSuite` passed, as did the
 coverage row's ANSI form in `VarkaCoverageHarnessSuite` and the month suite with
 `guardUnderArm=false` and with `cse=false`. No sbt build, no other `sql/core` test, no option
-matrix. `width_audit.json` is owed on its host: it has no entry for
-the new coverage row at 128, 256 or 512 bits, so the docs check fails until it is regenerated.
-Its two day-time `time_bucket` rows also quote the two-lane reason as it read before 3.1.
+matrix. On 28 December master was merged in; the node records had moved to their family files
+(VARKA-807), and the lowering names them there. On that merge the catalyst
+codegen main sources, its Varka Java tests and `VarkaCoverageSuite` compile with `javac` and
+`scalac`; `sql/core` was not compiled and no test was run on it, so CI verifies it.

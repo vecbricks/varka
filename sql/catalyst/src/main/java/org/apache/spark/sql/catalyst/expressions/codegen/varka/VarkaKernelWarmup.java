@@ -88,7 +88,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmth
  * first, so that it computes on the input's own domain. A call to the masked driver passes each
  * input, in turn, with and without validity - the batch's own bits where it has nulls, all bits
  * set where it has none, and for an input that is all null its own count, so that the driver's
- * all-null shortcut is taken too - so that C2 sees every input's null test go both ways. That is
+ * all-null shortcut, where the shape's column sets allow it, is taken too - so that C2 sees every
+ * input's null test go both ways. That is
  * sound because the kernel tests a count only against zero and the length and otherwise reads
  * the validity bits.
  * A call runs {@link #SLICE_ROWS} rows plus the batch's own length modulo that, which leaves the

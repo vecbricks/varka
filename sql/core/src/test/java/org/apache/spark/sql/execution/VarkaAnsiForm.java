@@ -48,6 +48,7 @@ import org.apache.spark.sql.types.LongType;
 import org.apache.spark.sql.types.ShortType;
 import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.sql.types.TimestampNTZType;
+import org.apache.spark.sql.types.TimestampType;
 import org.apache.spark.sql.types.YearMonthIntervalType;
 
 /**
@@ -131,6 +132,8 @@ public final class VarkaAnsiForm {
       return Optional.of("l2");
     } else if (t instanceof TimestampNTZType) {
       return Optional.of("ntz2");
+    } else if (t instanceof TimestampType) {
+      return Optional.of("ts2");
     } else if (t instanceof DoubleType) {
       return Optional.of("x2");
     } else if (t instanceof FloatType) {
@@ -431,22 +434,22 @@ public final class VarkaAnsiForm {
     out.put("d38s10 * d38s10b\t" + COALESCE_TAIL, "the wide cut product fuses, and its live "
         + "10^38 guard declines the extremes batch under ANSI (VARKA-363b2)");
     // The guarded split form is 49 levels; a CASE arm is 50 and the comparison beside a BIGINT
-    // 52, and either is a tree of the int and long lanes, which the auto cap holds to 16, so
-    // both decline at the defaults ("exceeds the emitter's fused budget"). The COALESCE's
-    // stand-in is a typed null the optimizer drops, so the expression runs alone, all long and
-    // served on the rows inside the guard; the extremes fixture's d38s0 is a bigint's digits and
-    // nineteen zeros, past 10^32 - 1, so its batch declines in every mode (part 363c3).
-    String guardedDepth = "the guarded split sum is 49 levels, a CASE arm 50 and the comparison "
-        + "beside a BIGINT 52, and either is a tree of the int and long lanes, held to the auto "
-        + "cap of 16, so the shape declines at the defaults (\"exceeds the emitter's fused "
-        + "budget\", measured; part 363c3)";
+    // 52, within the long lane's auto cap at 256 bits and more. In a CASE arm its 10^32 - 1
+    // rescale guard is qualified by the arm, so the arm not taken is served and is not listed. A
+    // false AND's right side is no arm, and the extremes fixture's d38s0, a bigint's digits and
+    // nineteen zeros, past that bound, declines its batch. The COALESCE's stand-in is a typed
+    // null the optimizer drops, so the expression runs alone and declines the same way. At two
+    // long lanes the cap is 16 and the shape declines at compile, the CASE arm's too (part
+    // 363c3).
+    String guardedFalseAnd = "the guarded split sum's 10^32 - 1 rescale guard declines the "
+        + "extremes batch from lanes the left side of the AND rejected: d38s0 is a bigint's "
+        + "digits and nineteen zeros, past that bound (part 363c3)";
     String guardedGuard = "the guarded split sum runs alone here (the stand-in is a typed null "
         + "the optimizer drops), and its 10^32 - 1 rescale guard declines the extremes batch in "
         + "every mode: d38s0 is a bigint's digits and nineteen zeros, past that bound (part "
         + "363c3)";
     for (String sql : List.of("d38s0 + d38s10", "d38s10 - d38s0", "try_add(d38s0, d38s10)")) {
-      out.put(sql + "\t" + CASE_ARM, guardedDepth);
-      out.put(sql + "\t" + FALSE_AND, guardedDepth);
+      out.put(sql + "\t" + FALSE_AND, guardedFalseAnd);
       out.put(sql + "\t" + COALESCE_TAIL, guardedGuard);
     }
     return Map.copyOf(out);

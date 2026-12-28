@@ -18,6 +18,7 @@
 """The sql module's Varka suites with a kernel's two bodies held at different JIT tiers (VARKA-557).
 
     dev/varka_tier_split.py list                       # the configurations, one a line
+    dev/varka_tier_split.py suites I/N SUITE...        # share I of N's suites, one a line
     dev/varka_tier_split.py run CONFIG [ARG...]        # dev/varka_matrix.sh under CONFIG
     dev/varka_tier_split.py check CONFIG DIR...        # the runs' tier evidence and batch count
     dev/varka_tier_split.py --self-test                # check's reading of a fixture log
@@ -36,6 +37,10 @@ compiles the other early, by C2 alone:
   its compiles are synchronous; the held side is never inlined into a compiled caller, where it
   would be compiled with the caller (`exclude` does not stop inlining).
 
+`suites` splits the suites over N shares, balanced by WEIGHTS. SLICED alone would take most of a
+job's time limit, so every share runs it, on its own slice of the rows: the job passes its share as
+`-Dvarka.coverage.slice=I/N`, and the suite's weight is one slice's time.
+
 `run` passes the options to `dev/varka_matrix.sh --defaults --module sql` with the suites below
 skipped and its JVMs balanced by WEIGHTS. `check` reads the run's logs: the directives print
 every compile of a kernel method, held side included, so the forward side must show at least
@@ -53,10 +58,13 @@ import re
 import sys
 from pathlib import Path
 
+import varka_suite_shards as shards
+
 ROOT = Path(__file__).resolve().parent.parent
 DIRECTIVES = ROOT / "sql" / "varka" / "ci" / "tier-split"
-# Each suite's seconds under dense-interpreted on a runner, which the job's shares and each share's
-# two JVMs are balanced by: a fresh runner has no earlier run's times (`m8/VARKA-557.md` 8.4).
+# Each suite's seconds under dense-c1, the dearest configuration, on a runner, which the job's
+# shares and each share's two JVMs are balanced by: a fresh runner has no earlier run's times
+# (`m8/VARKA-557.md` 8.4). SLICED's line is one of two slices' seconds.
 WEIGHTS = DIRECTIVES / "suite-times.tsv"
 
 # The kernel classes, in HotSpot's method-pattern syntax (`VarkaShapeCacheImpl.CLASS_NAME_PREFIX`
@@ -83,6 +91,27 @@ SKIPS = {
     "makes",
     "VarkaSizeLadderJitSuite": "asserts the C2 code of a size ladder, which a held side never gets",
 }
+
+# The suite every share runs a slice of, rather than one share running it whole. It reads
+# -Dvarka.coverage.slice.
+SLICED = "VarkaCoverageHarnessSuite"
+
+
+def share_suites(index, count, suites, times):
+    """Share `index` of `count`: its part of the other suites, and SLICED, by simple names.
+
+    Each share starts with SLICED's weight, so the others are balanced around it.
+
+    >>> times = {SLICED: 5.0, "A": 9.0, "B": 5.0, "C": 4.0}
+    >>> [share_suites(k, 2, ["p.A", "p.B", "p." + SLICED, "p.C"], times) for k in (0, 1)]
+    [['A', 'VarkaCoverageHarnessSuite'], ['B', 'C', 'VarkaCoverageHarnessSuite']]
+    """
+    simple = [s.split(".")[-1] for s in suites]
+    if SLICED not in simple:
+        raise SystemExit(f"{SLICED} is not among the suites; was it renamed?")
+    others = [s for s in simple if s != SLICED]
+    head = {k: times.get(SLICED, 0.0) for k in range(count)}
+    return shards.job_shard(index, count, others, times, head) + [SLICED]
 
 
 def held(config):
@@ -220,6 +249,7 @@ def check(config, dirs):
 
 def self_test():
     """check() over fixture logs: the lines are HotSpot's, from the laptop trial's run."""
+    import doctest
     import tempfile
 
     k = "org.apache.spark.sql.varka.execution.VarkaFusedProjection_dee952db4f2a64e9::"
@@ -231,7 +261,7 @@ def self_test():
         ("a held-side compile", ok + [done, f"7 150 b  4  {k}runDense"], True, False),
         ("a JVM with no exit status", ok + [done, "VarkaSlowSuite:"], False, False),
     ]
-    bad = 0
+    bad = doctest.testmod(sys.modules[__name__]).failed
     for name, lines, exited, want in cases:
         with tempfile.TemporaryDirectory() as d:
             jvm = Path(d) / "sql-0"
@@ -261,6 +291,9 @@ def main(argv):
         return self_test()
     if len(argv) >= 1 and argv[0] == "list":
         print("\n".join(CONFIGS))
+    elif len(argv) >= 3 and argv[0] == "suites":
+        index, count = (int(x) for x in argv[1].split("/"))
+        print("\n".join(share_suites(index, count, argv[2:], shards.read_weights(WEIGHTS))))
     elif len(argv) >= 2 and argv[0] == "run":
         jvm_args(argv[1])
         run(argv[1], argv[2:])

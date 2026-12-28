@@ -95,7 +95,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * @param outputs each output's canonical IR, in order: the tree text, or for a deep shared shape
  *     its DAG on one line ({@code dag;0=...;roots N}, {@link VarkaVectorIR#canonicalOneLine})
  * @param intLiterals the int literal table the kernel was called with
- * @param longLiterals the long literal table
+ * @param longLiterals the long literal table, with the batch arguments after it where the kernel
+ *        reads any ({@link VarkaBatchArgs}), as the failing call had them
+ * @param zones the ids of the kernel's time zones, in the order its nodes number them. A replay
+ *        does not need them, since the batch arguments hold the offsets; they are for a reader
  * @param call the kernel call, or null where the failure was not in one
  * @param classBytes the failing class, or null where none was defined or it was over the cap;
  *        an array, so the record's equality is identity on it, as on {@link Input}'s
@@ -115,6 +118,7 @@ public record VarkaReproduction(
     List<String> outputs,
     List<Integer> intLiterals,
     List<Long> longLiterals,
+    List<String> zones,
     @Nullable KernelCall call,
     // An array on purpose, so equality is identity on it; see @param classBytes above.
     @SuppressWarnings("ArrayRecordComponent") @Nullable byte[] classBytes) {
@@ -162,6 +166,17 @@ public record VarkaReproduction(
     outputs = List.copyOf(outputs);
     intLiterals = List.copyOf(intLiterals);
     longLiterals = List.copyOf(longLiterals);
+    zones = List.copyOf(zones);
+  }
+
+  /** The reproduction of a kernel with no time zone. */
+  public VarkaReproduction(VarkaFailureSignature signature, String stage, String context,
+      String writtenAt, String java, boolean sanitizer, String shapeHash, int numInputs,
+      int numLiterals, boolean warmed, String options, List<String> outputs,
+      List<Integer> intLiterals, List<Long> longLiterals, @Nullable KernelCall call,
+      @Nullable byte[] classBytes) {
+    this(signature, stage, context, writtenAt, java, sanitizer, shapeHash, numInputs, numLiterals,
+        warmed, options, outputs, intLiterals, longLiterals, List.of(), call, classBytes);
   }
 
   /**
@@ -283,7 +298,8 @@ public record VarkaReproduction(
    *        the definition or the verification threw
    * @param key the shape key the class was built from
    * @param intLiterals the int literal table
-   * @param longLiterals the long literal table
+   * @param longLiterals the long literal table, and the batch arguments of the call after it
+   * @param zones the ids of the kernel's time zones
    * @param capture the kernel call, given the batch cap; null when the failure was not in one.
    *        Called only when a file is written, so a kernel that fails on every batch copies one
    * @param classBytes the failing class's bytes, or null where none was defined
@@ -291,7 +307,7 @@ public record VarkaReproduction(
    */
   public static Optional<Path> write(Supplier<VarkaErrorContext> context,
       @Nullable String knownHash, Throwable failure, VarkaShapeKey key,
-      List<Integer> intLiterals, List<Long> longLiterals,
+      List<Integer> intLiterals, List<Long> longLiterals, List<String> zones,
       @Nullable LongFunction<KernelCall> capture, @Nullable byte[] classBytes) {
     boolean counted = false;
     try {
@@ -321,7 +337,7 @@ public record VarkaReproduction(
           Instant.now().toString(), System.getProperty("java.version"),
           VarkaMemorySanitizer.ENABLED, hash, key.numInputs(), key.numLiterals(), key.warmed(),
           VarkaErrorContext.renderOptions(key.options()), outputs, intLiterals, longLiterals,
-          capture == null ? null : capture.apply(settings.maxBatchBytes()),
+          zones, capture == null ? null : capture.apply(settings.maxBatchBytes()),
           classBytes != null && classBytes.length <= MAX_CLASS_BYTES ? classBytes : null);
       Path file = settings.directory().resolve(fileName(hash, signature.kind()));
       writeAtomically(settings.directory(), file, reproduction.render());
@@ -431,6 +447,9 @@ public record VarkaReproduction(
     }
     line(out, "int literals", join(intLiterals));
     line(out, "long literals", join(longLiterals));
+    if (!zones.isEmpty()) {
+      line(out, "zones", join(zones));
+    }
     if (call != null) {
       line(out, "rows", Integer.toString(call.rows()));
       line(out, "scratch bytes per row", Integer.toString(call.scratchBytesPerRow()));
@@ -562,6 +581,7 @@ public record VarkaReproduction(
     for (String v : split(reader.take("long literals"))) {
       longs.add(Long.parseLong(v));
     }
+    List<String> zones = reader.next("zones") ? split(reader.take("zones")) : List.of();
     KernelCall call = null;
     if (reader.next("rows")) {
       int rows = Integer.parseInt(reader.take("rows"));
@@ -593,8 +613,8 @@ public record VarkaReproduction(
       throw new IllegalArgumentException("unexpected '" + extra.key() + "' at the end");
     }
     return new VarkaReproduction(signature, stage, context.toString(), writtenAt, java, sanitizer,
-        shapeHash, numInputs, numLiterals, warmed, options, outputs, ints, longs, call,
-        classBytes);
+        shapeHash, numInputs, numLiterals, warmed, options, outputs, ints, longs, zones,
+        call, classBytes);
   }
 
   private static List<String> split(String value) {

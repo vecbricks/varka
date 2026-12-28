@@ -1,0 +1,62 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.apache.spark.sql.catalyst.expressions.codegen.varka;
+
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.stream.LongStream;
+
+import org.apache.spark.sql.types.DataTypes;
+
+/**
+ * `TIMESTAMP` held to the conformance contract (VARKA-484, VARKA-656): the checks of
+ * {@link VarkaTypeConformance} over microseconds since the epoch at the long lane. The values are
+ * the long range's extremes and their neighbours, zero and one each way, Spark's first and last
+ * instant, and the microsecond before and at each of the two changes of 2021 in
+ * {@code America/Los_Angeles}. The pair {@code x - y} (the census entry {@code ntz_minus_ntz},
+ * which admits {@code ltz}) reads the session time zone and is owed to row 671, so the null
+ * handling check runs its other three forms and is cancelled naming the pair. Every cast is owed
+ * to the row {@code casts.tsv} names.
+ *
+ * <p>In its own JVM: a cast to {@code DATE} runs a kernel of both lanes, whose int species is the
+ * long species' width beside the int lane's own.
+ */
+@VarkaSuite(ownJvm = true)
+public final class VarkaTimestampConformanceSuite extends VarkaTypeConformance {
+
+  private static final DateTimeFormatter LITERAL =
+      DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSSSSS");
+
+  @Override
+  protected ConformanceType type() {
+    long[] values = LongStream.concat(
+        LongStream.of(integralValues(Long.MIN_VALUE, Long.MAX_VALUE)),
+        LongStream.of(-62135596800000000L, 253402300799999999L, 1615715999999999L,
+            1615716000000000L, 1636275599999999L, 1636275600000000L)).toArray();
+    return new ConformanceType("ltz", DataTypes.TimestampType, "TIMESTAMP",
+        VarkaTimestampConformanceSuite::literal, values, new long[] {1, -1},
+        new PairForm("x - y", "ntz_minus_ntz", halfRange(Long.MIN_VALUE, Long.MAX_VALUE)));
+  }
+
+  /** A literal for the instant {@code micros}: the UTC wall clock it counts to, ending in Z. */
+  static String literal(long micros) {
+    LocalDateTime t = LocalDateTime.ofEpochSecond(Math.floorDiv(micros, 1_000_000L),
+        (int) Math.floorMod(micros, 1_000_000L) * 1000, ZoneOffset.UTC);
+    return "TIMESTAMP '" + LITERAL.format(t) + "Z'";
+  }
+}

@@ -17,6 +17,10 @@ The job's log is where a failed step's message is; without `--allow-escape-seque
 refuses a log that holds terminal colours. Each attempt is its own: `gh run view` without
 `--attempt` shows the latest, as `runs/<id>/jobs` does.
 
+- **A Build tests the branch's head merged with `vecbricks/varka`'s master** (VARKA-590), at one
+  commit its `Check changes` job pins. The step summary names the head and the master merged; to
+  reproduce a failure, merge that commit into the head. A run whose merge conflicted says so in a
+  warning and tested the head.
 - **A matrix run on vecbricks/varka is master's run.** It is dispatched on `master`, so its
   `headSha` and `headBranch` are master's, and `-b <branch>` does not find it. The commit it
   tests is in its title, "Varka option matrix of #<pr> at <sha>" (`displayTitle`), and in its `pr`
@@ -59,6 +63,10 @@ same bin's past runs before reading its tests: `dev/varka_matrix_stragglers.py h
 <repo> <run id>...`, the ids from `gh run list -R <repo> --workflow varka-option-matrix.yml`
 (`.agents/tools.md`).
 
+**"expired on <date>: re-date or remove"** in the `lint` job fails every branch and is no fault of
+yours. The lead renews or removes the line in a pull request of its own (the header of
+`dev/varka_ops/accepted.tsv`); once that is on master, rerun the job.
+
 ## A failed unit that a configuration breaks by design: its `skips.tsv` lines
 
 The worked case is #1858 (part 332c; still open on 29 November 2026, so its lines are in its
@@ -79,8 +87,10 @@ count, so the compiler declines them by design (VARKA-329, VARKA-332): a skip, n
    `VarkaMatrixRuns.Kind`). A `fails` line whose test passes is stale and fails the run.
 3. Put each line beside its neighbours, tab separated:
    `validityByWidth=false<TAB>VarkaCoverageHarnessSuite<TAB><name><TAB>fails<TAB><reason>`.
-4. `python3 dev/varka_lint.py sql/varka/matrix/skips.tsv`, then rerun the unit's test under the
-   configuration: `dev/varka_matrix.sh --module sql --config validityByWidth=false --suites
+4. `python3 dev/varka_lint.py sql/varka/matrix/skips.tsv` and
+   `python3 dev/varka_plan_lint.py --dated` (each skip needs its group's line, or count, in
+   `accepted.tsv`), then rerun the unit's test under the configuration:
+   `dev/varka_matrix.sh --module sql --config validityByWidth=false --suites
    VarkaCoverageHarnessSuite --test "<name>"`, which now cancels it, "expected to fail under
    validityByWidth=false: ...". Under another configuration that fails the same tests
    (`lanesOverride=16` in #1858), each gets its own lines with that configuration's reason.

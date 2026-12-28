@@ -26,7 +26,17 @@ import scala.jdk.OptionConverters._
 import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, DateAdd => SqlDateAdd, DateDiff => SqlDateDiff, DayOfWeek => SqlDayOfWeek, EvalMode, Expression, Literal, Month => SqlMonth, WeekDay => SqlWeekDay, Year => SqlYear}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{CondValue, IfElse}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
+  AddMonths, MakeDate, Month, Year}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{Compare, Or}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
+  AddDays, GuardedDay, SubDays}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaGuardSpec.{Shift, Verdict}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{IntArith, IntNeg}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
+  ColumnRef, DecimalWord, LiteralSlot, WordConst}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 import org.apache.spark.sql.types.DateType
 
@@ -207,11 +217,14 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
    * Each runs through both bodies, the second whatever the first returned, so the masked body meets
    * a valid out-of-range edge and the dense one a null edge made valid.
    */
-  private def run(g: Guarded): Seq[Ran] = {
+  private def run(g: Guarded): Seq[Ran] = run(g, options, None)
+
+  /** [[run]] under `o`, with column `allNull` null on every row where one is named. */
+  private def run(g: Guarded, o: VarkaEmitOptions, allNull: Option[Int]): Seq[Ran] = {
     val className =
       s"org.apache.spark.sql.varka.execution.VarkaGuardEdge${classCounter.incrementAndGet()}"
     val bytes = VarkaLoopEmitter.emit(className, g.roots.asJava, g.numInputs, g.lits.length,
-      null, null, options)
+      null, null, o)
     val ways =
       Seq((false, false, ""), (false, true, ", masked body forced"), (true, false, ", null"))
     for ((edge, values) <- g.edges; (at, where) <- positions; (nulled, forced, how) <- ways)
@@ -220,7 +233,7 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
         if (i == at) values(c) else g.filler(c)
       }
       val patterns: Seq[Int => Boolean] = (0 until g.numInputs).map { c =>
-        (i: Int) => nulled && c == g.column && i == at
+        (i: Int) => allNull.contains(c) || nulled && c == g.column && i == at
       }
       val label = s"${g.name} at $edge in $where$how"
       val statuses = if (g.long) {
@@ -273,6 +286,61 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
       shifts += 1
     }
     assert(shifts == reasons.size * 4 && reasons.size == 6, s"$shifts shifts over $reasons")
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Beside a column that is all null
+  // ---------------------------------------------------------------------------------------------
+
+  /** `g` with one more column added to each root. */
+  private def beside(g: Guarded): Guarded = {
+    val extra = new ColumnRef(g.numInputs, if (g.long) LaneType.LONG else LaneType.INT)
+    g.copy(name = s"${g.name} beside an all-null column",
+      roots = g.roots.map(new IntArith(IntOp.ADD, Overflow.WRAP, _, extra)),
+      filler = g.filler :+ 0L, edges = g.edges.map { case (l, v) => l -> (v :+ 0L) })
+  }
+
+  test("a column that is all null does not hide a check Spark raises on, in either driver") {
+    // Every output reads the all-null column, so each row's result is NULL. Spark still
+    // evaluates the check below it and raises, so the masked driver's all-null shortcut may not
+    // answer such a batch; the verdict says which batches must decline.
+    for (o <- Seq(false, true).map(options.withDriverOutputTable(_))) {
+      val ran = guarded.map(beside).flatMap(g => run(g, o, Some(g.numInputs - 1)))
+      val wrong = ran.filterNot(r => agrees(r.statuses, verdicts(r)))
+      assert(wrong.isEmpty, s"${wrong.size} of ${ran.size} batches disagree with the verdict " +
+        s"(driverOutputTable=${o.driverOutputTable()}):\n" + wrong.take(20).map(r =>
+          s"${r.label}: statuses ${r.statuses.mkString(", ")}, verdicts " +
+            verdicts(r).mkString(", ")).mkString("\n"))
+      for ((reason, rs) <- ran.groupBy(_.g.reason)) {
+        assert(rs.exists(_.declined), s"$reason: no batch declined beside the all-null column")
+      }
+    }
+  }
+
+  test("the all-null shortcut also reads the columns of each check Spark raises on") {
+    val c0 = new ColumnRef(0)
+    val c1 = new ColumnRef(1)
+    val c2 = new ColumnRef(2)
+    def add(mode: Overflow, l: VarkaVectorIR, r: VarkaVectorIR): VarkaVectorIR =
+      new IntArith(IntOp.ADD, mode, l, r)
+    def sets(roots: VarkaVectorIR*): Option[Seq[Long]] = Option(
+      VarkaLoopEmitter.shortcutColumnSetsForTest(roots.asJava, 3, 1, options)).map(_.toSeq)
+
+    // One set for the output, c0 | c1 | c2, and one for the check below it, c0 | c1.
+    assert(sets(add(Overflow.WRAP, add(Overflow.FAIL, c0, c1), c2)) === Some(Seq(7L, 3L)))
+    assert(sets(add(Overflow.WRAP, c2, add(Overflow.FAIL, c0, c1))) === Some(Seq(7L, 3L)))
+    // No check, or one that only nulls its lane (TRY), adds none.
+    assert(sets(add(Overflow.WRAP, add(Overflow.WRAP, c0, c1), c2)) === Some(Seq(7L)))
+    assert(sets(add(Overflow.WRAP, add(Overflow.NULL, c0, c1), c2)) === Some(Seq(7L)))
+    // A set an earlier one implies is left out: the check reads what the output reads.
+    assert(sets(add(Overflow.FAIL, c0, c1)) === Some(Seq(3L)))
+    assert(sets(add(Overflow.FAIL, add(Overflow.FAIL, c0, c1), c2)) === Some(Seq(7L, 3L)))
+    // Several outputs: one set each, then the checks'.
+    assert(sets(add(Overflow.WRAP, add(Overflow.FAIL, c0, c1), c2), c2) ===
+      Some(Seq(7L, 4L, 3L)))
+    // A check over literals alone can fail on any batch, so there is no shortcut.
+    val lit = new LiteralSlot(0)
+    assert(sets(add(Overflow.WRAP, add(Overflow.FAIL, lit, lit), c2)) === None)
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -488,10 +556,11 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
     private val lane = if (long) LaneType.LONG else LaneType.INT
     val max: Long = if (long) Long.MaxValue else Int.MaxValue.toLong
     val zero = new LiteralSlot(0, lane)
-    def col(c: Int) = new ColumnRef(c, lane)
-    def checked(op: IntOp, l: Int, r: Int) = new IntArith(op, Overflow.FAIL, col(l), col(r))
-    def lt(a: VarkaVectorIR, b: VarkaVectorIR) = new Compare(CompareOp.LT, a, b)
-    def gt(a: VarkaVectorIR, b: VarkaVectorIR) = new Compare(CompareOp.GT, a, b)
+    def col(c: Int): ColumnRef = new ColumnRef(c, lane)
+    def checked(op: IntOp, l: Int, r: Int): IntArith =
+      new IntArith(op, Overflow.FAIL, col(l), col(r))
+    def lt(a: VarkaVectorIR, b: VarkaVectorIR): Compare = new Compare(CompareOp.LT, a, b)
+    def gt(a: VarkaVectorIR, b: VarkaVectorIR): Compare = new Compare(CompareOp.GT, a, b)
   }
 
   /**

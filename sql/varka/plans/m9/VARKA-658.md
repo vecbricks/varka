@@ -1166,6 +1166,11 @@ few lines first. Part E is last. Each part leaves master green and useful alone.
 
 ### 5.1 Part A: cards and the scope check
 
+*Sheet refresh, 26 December 2026.* Row 653's parts B to F are not built, and part A does not
+need them: nothing in it reads a row file, a record or a skip file, so premises 6 and 7 print
+nothing and do not stop the part. The tool names the files a task writes today; section 14
+lists the differences from the text below and from appendix A.1.
+
 **B0, the premises.**
 
     test -f $M9/VARKA-658.md && echo merged                               # 1: merged
@@ -1361,6 +1366,28 @@ results file is committed and the Build is green.
 `sql/catalyst` or `sql/core`.
 
 ### 5.2 Part B: the template and the generated plan
+
+*Sheet refresh, 26 December 2026.* Row 653's parts B to F are still not built, so the part
+follows the tree as part A found it. Where the text below, 4.3 and appendices A.2 and C differ,
+the tool and the template are right:
+
+- A coverage row is not a file. The plan gives each row's family, form, SQL, note, domain and
+  executable, and the builder writes the `Row(...)` in `VarkaCoverageSuite` by hand. A card with
+  `coverage-verified` or `coverage-ansi-declined` is refused, since `Row` has no such field. The
+  generator's value `row_files` is `rows`.
+- `files` writes the census's lines and the card's lines at the end of `matrix/skips.tsv`, and
+  nothing else. A tool that writes `Row(...)` into the Scala table is not built: row 653's part
+  E replaces that table by files, and `files` writes them then.
+- The plan's files are held to the merge base's tree: a shared file that `SHARED` names and the
+  tree lacks, an `edit` of a file that is not there or an `add` of one that is, exit 2. A
+  pilot's own files are not held. A file of the sibling that has moved since is marked so.
+- The sibling's files are its diff against its first parent, so a merge commit lists them.
+- The template has no class `host`, no `.row` files, and reads `sql/varka/.agents/java.md` for
+  the Java rules.
+- The guide as it stands holds one path with `/.../` in it; `check` reads that as any
+  directories.
+- The self-test has 4 groups, not 3, since part A has two; the pilots' tables of files have 13
+  and 23 rows.
 
 **B0, the premises.**
 
@@ -2266,6 +2293,35 @@ sections named beside them were rewritten.
 ## 14. Outcome
 
 To be written when the row closes. Each part adds a dated paragraph here (5.0).
+
+**Part A, 26 December 2026**, built on `varka-658a-cards`. `dev/varka_fanout.py`, the two
+pilot cards, the docs job's three calls, and `results/VARKA-658-pilots.txt`: 13 of 13 and 23
+of 23 files named (prediction 3 holds). `check` and the self-test each take under 1 s on the
+laptop; prediction 4 is about the docs job and is scored from a Build.
+
+What differs from section 4.4, 5.1 and appendix A.1, because row 653's parts B to F are not
+built and rows 646 and 702 merged:
+
+- A task's coverage rows are in `VarkaCoverageSuite.scala` (class `row`), its records are
+  `coverage.json`, `emitted_bytes.json`, `width_audit.json`, `docs/sql-varka.md` and the
+  two-lane census `m8/results/VARKA-612-refused.txt` (class `record`), and its skips are lines
+  of `matrix/skips.tsv` (class `skip`). There is no class `host`: the host is part of
+  `width_audit.json`. The tool does not import `dev/varka_rows.py`.
+- `MOVED` holds the census files, `PLAN.md`, a task's own plan and the compiler suite alone,
+  so the pilots' blocks read `record` where 5.1 reads `lead` for `docs/sql-varka.md`.
+- The tool answers `--help` anywhere on its command line, and has its bullet in
+  `sql/varka/.agents/tools.md`, as `dev/varka_tools_lint.py` requires.
+- Parts B, C and the sections 4.3 and 4.5 still describe the layout of row 653. Each needs its
+  own reading against the tree before it is built, and the rows of row 653 that move these
+  files edit `SHARED` and `MOVED` with them.
+
+**Part B, 26 December 2026**, built on `varka-658b-plans`. `sql/varka/plans/TEMPLATE_FANOUT.md`,
+`plan`, `files`, the two pilots' plans, and the check of the names and the quoted rules; what
+differs from section 5.2 is its refresh note. Each pilot's plan names every file of its merged
+commit: of 13, 9 as they are, 3 by the class their path has become and `m8/PLAN.md`, which
+section 7 forbids by its path of today; of 23, 16, 6 and 1. The names hold on master and on
+master with pull request #2381 merged into it.
+
 
 ## Appendix A. The tool
 
