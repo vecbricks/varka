@@ -1498,6 +1498,11 @@ the two plans are committed and the Build is green.
 
 ### 5.3 Part C: the oracle
 
+*Sheet refresh, 28 December 2026.* Row 653's records are not committed. Premises 3, 6 and 15
+therefore print otherwise than below, and are no reason to stop. Where the repair table names
+`sql/varka/rows/_audit.json`, read `sql/varka/width_audit.json`; its `host` block is in that
+file. Section 14 says what differs from the steps.
+
 **Who builds it.** The lead, or an agent at full strength: this part runs three JVM commands
 that no one has run, and it may repair their command lines. It is not given to a cheaper
 model. Everything else of the part is typed as given.
