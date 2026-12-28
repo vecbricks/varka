@@ -650,15 +650,8 @@ fused conjunct keeps about 90% of the rows:
 
 The int split's condition reads no 64-bit lane, and it loses as the long one does, so the loss is
 not the long lane's alone. What it costs is not established: with three columns out, `varka on` is
-no slower than with one. The class has no
-committed x86 file to compare with. The script counts its sections as two-lane shapes because
-there is no such file.
-
-**The split's loss is row 601's subject.** `VARKA-601.md` built this class to time such splits
-and to decline the ones that lose; its runner runs (601b) moved to milestone 10 (`m10/SCOPE.md`
-item 140), and it predicted the 90% int split within 10% of the row path on either side (6.1).
-No committed x86 runner file times it, so whether the loss is Arm's or the split's own on every
-host is not known.
+no slower than with one. The class is row 601's: `VARKA-601.md` built it to time such splits and
+to decline the ones that lose. 9.3 reads it on x86.
 
 **Every section slower than the row path in both runs**, six of them. Four are the split filter's
 above: int and long with no nulls, int with three columns out and no nulls, and long with one row
@@ -706,8 +699,8 @@ reads a `loss`. 3.3 names a family by the reason that declines it on x86. The lo
 control `VarkaFloatingCastBaselineBenchmark` twice each, by hand, by 8.3. This plan quotes no
 price. The two classes' jobs took 16 to 20 minutes on the N2, build included, so an estimate is two
 to three hours of instance time, plus the owner's time for 8.3's steps. It answers one question:
-whether the split's two losses and four ties hold on the host 3.3 decides by. It does not say
-whether the loss is Arm's: the EPYC 7763 runs of this class, which row 601 owes, do that.
+whether the split's two losses and four ties hold on the host 3.3 decides by. 9.3 says what that
+is still worth.
 
 **Why the decimal class stopped.** The chain's last node is a sum of two scales, built by the
 split form as a tree of the long lane alone. The default chain-depth cap of such a tree is 16 where
@@ -729,6 +722,54 @@ provenance's `cpu:` line now reads `Neoverse-N2`, so no line was added by hand. 
 notes only above the first table, and `VarkaTwoLaneLongBenchmark` writes each after its table, as
 "the varka on arm runs ...": the table was scored with its `if title is None` widened to take those
 lines too. 713d must do the same.
+
+### 9.3 The split filter on x86
+
+Four runs of `VarkaSplitFilterBaselineBenchmark` on `master` `9250b2b6405`, one a machine and
+width, each in its own `sql/core/benchmarks` file: an EPYC 7763 at 256 bits (52276563279), a Xeon
+8573C at 512 (52276575683), and at 128 bits, by `-XX:MaxVectorSize=16`, an EPYC 9V74 (52276586430)
+and a Xeon 8573C (52276600895). **One run a machine is no pair:** 3.1 takes minimums of two, so a
+ratio within a few percent of 1 here says neither loss nor tie for that section on that machine.
+The ratios are best time over best time, by 8.2's script.
+
+At 90% of rows kept, by machine (7763, 8573C, 9V74 at 128, 8573C at 128):
+
+| split | no nulls | one row in ten null |
+|---|---|---|
+| int | 0.95, 1.00, 0.90, 0.99 | 0.96, 1.01, 0.90, 1.03 |
+| long | 0.91, 0.94, (0.95), (1.00) | 0.94, 0.99, (0.99), (0.99) |
+| int, three columns out | 0.94, 1.01, 0.91, 0.99 | 1.01, 1.05, 0.99, 1.03 |
+
+The values in brackets time no kernel: at 128 bits on x86 the long split is declined and both arms
+run the row path. So 20 readings at 90% time a kernel. They lie between 0.90 and 1.05: by the 0.05
+floor, 8 are a `loss` and 12 a `tie`, and none is a gain. At 10% kept the 12 fused splits read
+2.02 to 2.72.
+
+**What this says.** The split that keeps most rows does not win on any host measured, and the loss
+is not Arm's alone. The long split loses at 256 and 512 bits on x86, where no mask falls back, and
+the int split reads no 64-bit lane in its condition. So it is the split's cost, not the two-lane
+mask's. It also corrects 9.1's count: with these 128-bit files the int splits fuse on x86 at two
+lanes, so only the four long split sections are two-lane shapes. 601's prediction of a 90% int
+split within 10% of the row path holds on these x86 readings and not on the N2's 0.87.
+
+**Step 2 after this.** By the letter of 3.2 its condition still holds: step 1 scored a `loss`. By
+3.3 a loss the V2 repeats asks for an aarch64 arm of the refusal of the section's family. For the
+split that would be the wrong change: x86 loses too, the int split has no x86 refusal to copy, and
+the long split's refusal is about a mask that falls back, which is not what costs here. So the
+paid session's answer would not change what to do next, and the recommendation is not to buy it
+for this row. It would still give the V2's own reading of the split, settle by the letter which of
+rows 3 and 4 applies, score prediction 8, and give a number for a publication (3.2). Whether that
+is worth the price is the owner's call.
+
+**Proposal, for row 601's successor (`m10/SCOPE.md` item 140), not filed as a row.** Do not split a
+filter whose fused part keeps most rows. The numbers: 2.02 to 2.72 times the row path at 10% kept
+on x86 (2.22 to 2.62 on the N2), against 0.90 to 1.05 at 90% on x86 (0.87 to 1.04 on the N2).
+Declining every split would give up the first to avoid the second. The share kept is not known at
+plan time for an Arrow-cached view (`VARKA-601.md` 3.2), so it takes a run-time choice
+(`m10/SCOPE.md` item 119), and these readings do not say where between 10% and 90% the line lies;
+a section at 50% would. `VARKA-601.md` 10.1 asks the owner the same question and recommends keeping
+the split while the 90% loss is under 10%: x86's worst reading, 0.90, is at that limit and the N2's
+0.87 past it. I found no recorded answer.
 
 ## 10. Questions for the owner
 

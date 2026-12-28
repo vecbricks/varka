@@ -458,3 +458,7 @@ VarkaSplitFilterBaselineBenchmark | int split u < 900 AND residual, keeps 90% of
 VarkaSplitFilterBaselineBenchmark | long split lu < 900 AND residual, keeps 90% of non-null rows, no nulls | kernel | run 1 0.90 | run 2 0.90 | both 0.90
 VarkaSplitFilterBaselineBenchmark | int split u < 900 AND residual, keeps 90% of non-null rows, three columns out, no nulls | kernel | run 1 0.97 | run 2 0.96 | both 0.96
 VarkaSplitFilterBaselineBenchmark | long split lu_n < 900 AND residual, keeps 90% of non-null rows, one row in ten null | kernel | run 1 0.96 | run 2 0.98 | both 0.98
+== The split filter class on x86 (VARKA-713.md 9.3): one run a machine and width, 9250b2b6405
+The x86 column above reads n/a for this class because there is no EPYC 7763 file at 128 bits. At
+128 bits on x86 (the two -128bit- files) the int splits fuse and the long splits do not, so the
+long splits alone are two-lane shapes, not all 12 sections as the summary counts them.
