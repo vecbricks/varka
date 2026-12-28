@@ -178,7 +178,7 @@ and the line `where: a rented AWS instance, run by hand; no GitHub runner; termi
 with its `-provenance.txt`; no `runner-` in the name, so `dev/varka_bench_sections.py`, which
 splices only into `-runner-<slug>-` files, never touches them. The scored table is
 `sql/varka/plans/m9/results/VARKA-713-graviton4.txt`, from the script of 8.2 with the class's
-`-runner-arm-128bit-` file as its third column's source. 713d adds the spelling to the list of
+`-runner-arm-` file as its third column's source. 713d adds the spelling to the list of
 names in `skills/benchmarking.md`, "Start here", point 1, which is hand-kept.
 
 ### 3.3 The decision rule
@@ -571,10 +571,10 @@ No sbt and no JVM. `<D>` is the directory the lead gave you.
 
 1. Copy the files from `<D>` to `sql/core/benchmarks/` under their names.
 2. Write 8.2's script to `<S>/ratios.py` and run it per class: `python3 -I <S>/ratios.py
-   sql/core/benchmarks/C-jdk25-runner-arm-128bit-results.txt
+   sql/core/benchmarks/C-jdk25-runner-arm-results.txt
    sql/core/benchmarks/C-jdk25-graviton4-results.txt
    sql/core/benchmarks/C-jdk25-graviton4-2-results.txt` (the third column then reads the N2's
-   class of each section; for `VarkaFloatingCastBaselineBenchmark` take its `-2-` N2 file). A
+   class of each section). A
    `missing` line is a stop.
 3. `sql/varka/plans/m9/results/VARKA-713-graviton4.txt`, as 8.2's step 5 with the instance's
    provenance in the header, and, per class, each section's N2 verdict beside its V2 verdict.
@@ -613,8 +613,8 @@ open:** seven are measured. The table of every section, each run and both runs' 
   arithmetic chain, no nulls` is listed `WHOLE` and plans `NONE` (see below).
 
 **Ratios of the fused sections to the row path** (row path's best time over `varka on`'s). The
-noise `n` of each class is 0.05, the floor: no section that runs the row path on both arms is
-further from 1 than that.
+noise `n` of each class is 0.05, the floor: by both runs' minimums, no section that runs the row
+path on both arms is further from 1 than that. A single run strays further.
 
 | class (`Varka...BaselineBenchmark`) | fused | run 1 | run 2 | win / tie / loss |
 |---|---|---|---|---|
@@ -638,8 +638,9 @@ fused conjunct keeps about 90% of the rows:
 | long, one row in ten null | 0.96 | 0.98 | 0.98 | tie |
 | int, three columns out, one row in ten null | 1.03 | 1.04 | 1.04 | tie |
 
-The int split reads no 64-bit lane, and it loses as the long one does. That suggests (it does not
-show) that the cost is the split's copy of the kept rows, not a two-lane mask. The class has no
+The int split's condition reads no 64-bit lane, and it loses as the long one does, so the loss is
+not the long lane's alone. What it costs is not established: with three columns out, `varka on` is
+no slower than with one. The class has no
 committed x86 file to compare with. The script counts its sections as two-lane shapes because
 there is no such file.
 
@@ -668,7 +669,8 @@ there asks for.
 **Why the decimal class stops.** This is read from the code; the log prints the plan, not the
 decline's reason. The chain's last node is a sum of two scales, built by the split form as a tree
 of the long lane alone. The default chain-depth cap of such a tree is 16 where the long vector is
-narrower than 256 bits (`VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH`, row 697), so a 128-bit host
+narrower than 256 bits (`VarkaEmitBudget.MAX_CHAIN_DEPTH`; the 64 of `LONG_LANE_MAX_CHAIN_DEPTH` starts at
+`LONG_LANE_DEEP_MIN_BITS`, row 697), so a 128-bit host
 declines it. On x86 at 128 bits it plans `NONE` too: the list says so there because of the
 two-lane refusal, which hides the cap. On aarch64 the refusal is off and the list still expects
 the depth a 256-bit host allows. Section 1's "every one of those shapes fuses there" is therefore
@@ -680,7 +682,10 @@ as it plans.
 
 **Differences from 2 and 3.1.** Row 801 names a run's files by its CPU class, so the Arm files are
 `-runner-arm-results.txt` and `-runner-arm-2-results.txt`, not `-runner-arm-128bit-`. The
-provenance's `cpu:` line now reads `Neoverse-N2`, so no line was added by hand.
+provenance's `cpu:` line now reads `Neoverse-N2`, so no line was added by hand. 8.2's script reads
+notes only above the first table, and `VarkaTwoLaneLongBenchmark` writes each after its table, as
+"the varka on arm runs ...": the table was scored with its `if title is None` widened to take those
+lines too. 713d must do the same.
 
 ## 10. Questions for the owner
 
