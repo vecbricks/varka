@@ -197,7 +197,8 @@ fanned-out run in CI.
   stage runs under every configuration, the configuration list a run plans (the core matrix for a
   pull request, plus the configurations of options a changed table adds or changes), and the
   scope a `scope=auto` run takes from the diff (`full`, `changed`, or `none`: no bin for
-  documentation, tooling and benchmark code alone). `[no JVM]`
+  documentation, tooling, benchmark code and plain-text result files nothing reads alone).
+  `[no JVM]`
   `dev/varka_matrix_scope.py BASE HEAD --suites`, `dev/varka_matrix_scope.py BASE HEAD --kind`
 - `dev/varka_matrix_yield.py`: what the option matrix caught, from the Actions API: the cover of
   configurations behind the core matrix, and the ones silent for 60 days. `[no JVM]` needs
