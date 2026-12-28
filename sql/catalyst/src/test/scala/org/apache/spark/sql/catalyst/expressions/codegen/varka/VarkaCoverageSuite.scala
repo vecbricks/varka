@@ -2921,7 +2921,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * for each missing or stale row, and one for each math line under a configuration not compiled
    * here (a platform's, `isa=`, is no configuration and is left alone). A line belongs to the row
    * whose SQL is the longest that its test's name starts with, after the family's title, so
-   * `sin(x)` does not take the lines of `sin(x) * 2.0D + cos(x2)`.
+   * `sin(x)` does not take the lines of `sin(x) * 2.0D + cos(x2)`. One line is enough for a row,
+   * and the lines of other suites are not read: the option matrix fails on one that is missing.
    */
   private def mathSkipFindings(skips: Seq[VarkaMatrixRuns.Skip]): Seq[String] = {
     val rows = families.flatMap(f => f.rows.filter(_.math.isDefined).map(f -> _))
@@ -2951,7 +2952,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     }
   }
 
-  test("the skip list names exactly the math rows a configuration declines", PinsDefaults) {
+  test("the harness's skip lines name each math row a configuration declines", PinsDefaults) {
     // The ports are Spark's bits, so built, on JDK 25 only.
     assume(Runtime.version().feature() == 25)
     val skips = VarkaMatrixRuns.skips().asScala.toSeq
