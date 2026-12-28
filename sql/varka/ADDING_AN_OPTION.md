@@ -62,7 +62,8 @@ does. Put a comment above the entry that says why the option exists.
 
 A math port's flag also gets a constant and a `portFlagOn` arm in
 `E/VarkaMathPortFlag.java`, which the compiler reads in place of the accessor, and its table
-entry takes `VarkaEmitOptions.DEFAULTS.mathPortX()` as its default rather than a literal.
+entry takes `VarkaEmitOptions.DEFAULTS.mathPortX()` as its default rather than a literal;
+`VarkaMathPortFlagSuite` holds the constants to the options, so run it with the check below.
 
 > *Check:* `build/sbt 'catalyst/testOnly *VarkaEmitOptionSuite *VarkaShapeCacheSuite'`. The first
 > fails until the table equals the record in order and `DEFAULTS` equals the table; the second

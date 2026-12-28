@@ -2192,6 +2192,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("csc(x)", "1 / Math.sin(x): csc(0.0) is +inf and csc(-0.0) -inf; the sine is "
         + "mathPortSin's port by default", math = Some(mathCell(Some(MathFn.SIN)))),
       Row("cot(x)", "1 / Math.tan(x)", math = Some(mathCell(Some(MathFn.TAN)))),
+      // The cell of a composition is read from one of its ports, here the sine's.
       Row("sin(x) * 2.0D + cos(x2)", "the arithmetic around the calls in the kernel; both are "
         + "the ports by default", math = Some(mathCell(Some(MathFn.SIN)))),
       Row("sin(i)", "the int converted exactly, then the call or, by default, the port",
@@ -2917,9 +2918,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   /**
    * The math rows the skip list must name under each configuration that can make a math row
    * decline, against the rows its `VarkaCoverageHarnessSuite` lines do name: the findings, one
-   * for each missing or stale row. A line belongs to the row whose SQL is the longest that its
-   * test's name starts with, after the family's title, so `sin(x)` does not take the lines of
-   * `sin(x) * 2.0D + cos(x2)`.
+   * for each missing or stale row, and one for each math line under a configuration not compiled
+   * here (a platform's, `isa=`, is no configuration and is left alone). A line belongs to the row
+   * whose SQL is the longest that its test's name starts with, after the family's title, so
+   * `sin(x)` does not take the lines of `sin(x) * 2.0D + cos(x2)`.
    */
   private def mathSkipFindings(skips: Seq[VarkaMatrixRuns.Skip]): Seq[String] = {
     val rows = families.flatMap(f => f.rows.filter(_.math.isDefined).map(f -> _))
@@ -2932,7 +2934,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       "cse=false" -> credit.withCse(false),
       "methodByteBudget=0" -> credit.withMethodByteBudget(0))
     val fusing = rows.filter { case (family, row) => fusesUnder(family, row, credit) }
-    configs.flatMap { case (config, options) =>
+    val compiled = configs.map(_._1).toSet
+    val unchecked = skips.filter(s => s.suite == "VarkaCoverageHarnessSuite" &&
+        !compiled.contains(s.config) && !s.config.startsWith("isa=") &&
+        names.exists(n => s.test.startsWith(n + " ")))
+      .map(s => s"${s.config}: a math line under a configuration this test does not compile")
+      .distinct
+    unchecked ++ configs.flatMap { case (config, options) =>
       val declined = fusing.filterNot { case (family, row) => fusesUnder(family, row, options) }
         .map { case (family, row) => s"${family.title}: ${row.sql}" }.toSet
       val listed = skips.filter(s => s.config == config && s.suite == "VarkaCoverageHarnessSuite")

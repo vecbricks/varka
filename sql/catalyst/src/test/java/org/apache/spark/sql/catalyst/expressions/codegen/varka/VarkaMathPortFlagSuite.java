@@ -96,7 +96,7 @@ public final class VarkaMathPortFlagSuite {
   }
 
   @Test
-  @DisplayName("no main source but the table calls a port's accessor")
+  @DisplayName("a port's flag is read through the table alone, and in the math family alone")
   void thePortAccessorsHaveOneReader() {
     List<Pattern> accessors = Stream.of(VarkaMathPortFlag.values())
         .map(p -> Pattern.compile(Pattern.quote("." + p.option() + "()")))
@@ -105,6 +105,9 @@ public final class VarkaMathPortFlagSuite {
     Set<String> skipped =
         Set.of(TABLE_FILE, "VarkaEmitOptions.java", "VarkaEmitOption.java");
     var readers = new TreeSet<String>();
+    // The options stay local to the math family (option-classes.tsv), so their reads through the
+    // table do too: the class suite sees only the table's own file read them.
+    var outsideFamily = new TreeSet<String>();
     var scanned = new ArrayList<Path>();
     for (String root : List.of("sql/catalyst/src/main", "sql/core/src/main",
         "sql/varka/engine/src/main")) {
@@ -124,11 +127,16 @@ public final class VarkaMathPortFlagSuite {
       if (accessors.stream().anyMatch(a -> a.matcher(text).find())) {
         readers.add(file);
       }
+      if (text.contains("portFlagOn") && !file.startsWith("VarkaMath")) {
+        outsideFamily.add(file);
+      }
     }
     assertTrue(scanned.stream().anyMatch(p -> p.endsWith(TABLE_FILE)),
         "the scan does not reach the table's own source");
     assertEquals(Set.of(), readers,
         "read a port's flag through VarkaMathPortFlag.portFlagOn, not its accessor");
+    assertEquals(Set.of(), outsideFamily,
+        "a port's flag read outside the math family makes its option global");
   }
 
   @Test
