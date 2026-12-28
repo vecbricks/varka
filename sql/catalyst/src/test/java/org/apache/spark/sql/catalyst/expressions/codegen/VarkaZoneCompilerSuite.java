@@ -209,6 +209,8 @@ public final class VarkaZoneCompilerSuite {
   @Test
   @DisplayName("each claim declines naming row 657, or the family's switch where it is off")
   void claimsDecline() {
+    // The cast is over a computed value: a cast of a bare column asks the switch only once it has
+    // a lowering, since it may be a mere relabel of the column (VarkaNodeCompiler.inFamily).
     var claims = Map.of(
         "hour(ts)", "hour of a TIMESTAMP",
         "minute(ts)", "minute of a TIMESTAMP",
@@ -219,6 +221,8 @@ public final class VarkaZoneCompilerSuite {
       assertEquals(VarkaFamily.ZONE.offReason(), reason(sql, Set.of(VarkaFamily.ZONE)), sql);
       assertFalse(reason(sql, Set.of(VarkaFamily.TIME)).contains("switched off"), sql);
     });
+    assertEquals("CAST(TIMESTAMP AS DATE) is row 657's: not fused yet",
+        reason("CAST(ts AS DATE)", Set.of()));
   }
 
   @Test
