@@ -4,12 +4,12 @@
 `m10/SCOPE.md` item 174. The decisions in section 1 are fixed; this plan works inside them. No row
 starts, and no spike starts early, before milestones 9 and 10 close.*
 
-The rows have letters; the lead gives them numbers when the milestone opens. Varka was read at
-master `255d642d054`, and line numbers are of that commit. Most files named are in `sql/catalyst`,
-package `org.apache.spark.sql.catalyst.expressions.codegen` and its subpackage `varka`. jegg was
-read at its commit `2e13186`, and milestone 12's plan at commit `b0139a7e928` of its own branch;
-neither is in this tree. Milestones 9 and 10 will add nodes and move lines, so each row counts
-again before it starts.
+The rows have letters, and since 28 December 2026 the numbers 827 (A) to 852 (Z); section 5 has
+both. Varka was read at master `255d642d054`, and line numbers are of that commit. Most files named
+are in `sql/catalyst`, package `org.apache.spark.sql.catalyst.expressions.codegen` and its
+subpackage `varka`. jegg was read at its commit `2e13186`, and milestone 12's plan at commit
+`b0139a7e928` of its own branch; neither is in this tree. Milestones 9 and 10 will add nodes and
+move lines, so each row counts again before it starts.
 
 Words used below:
 
@@ -259,7 +259,9 @@ exempted by position in `Analysis.java:2246`, already works this way.
 1. `VarkaNodeRows` translates records to rows and back. During the move the table also keeps the
    record of each row, so code that has not moved asks `record(row)` and works as before.
 2. The emitter's entry point loads the outputs into a table. Consumers move one at a time: printing
-   and keys, range analysis, `Analysis`, `Slots` and grouping, the walk and its lowerings.
+   and keys, range analysis, `Analysis`, `Slots` and grouping (with `VarkaKernelPlan`,
+   `VarkaEmitBudget` and `VarkaEmitCost`), the walk and its lowerings (with `VarkaDecimalLowering`,
+   `VarkaDecimalIntArm` and `VarkaBatchArgs`).
 3. The compilers build rows directly, a family at a time. The kept records are then dropped.
 4. The records and the translator **move to the test tree**. 6,113 constructions in tests stay as
    they are, and the grammars, the shrinker and the reference evaluator go on reading records. A new
@@ -517,7 +519,8 @@ the scan uses a fixed rule.
 
 **What is compared**: the kernel without the graph and with it, at one commit, with parts 1 and 2 in
 both. This is the plan's reading of "today's": the gate judges rules and extraction. What parts 1
-and 2 cost is judged against row S's baseline, taken before row A.
+and 2 cost is judged against the commit of row S's part 1, before row A: both are measured in one
+pair run on one machine. The numbers that row S commits are a record.
 
 **On what:**
 
@@ -548,7 +551,7 @@ or be a coverage row, so 2,259 and 1,099 are counts of entries; row S counts the
   newly over 8,000 bytes. So today's predicted bytes are a hard limit in extraction, and the gate
   measures the emitted ones.
 - **N4, cold compile.** The first run of a query in a fresh JVM is at most 10% longer, for each
-  size of `VarkaColdPathBenchmark`, measured on the runner.
+  size of `VarkaColdPathBenchmark`, measured on the runner with `VarkaFirstRunBenchmark` of row S.
 - **N5, warm compile.** A repeated shape is no slower than today. A new shape takes at most 0.5 ms
   more at the median and 5 ms more at worst, once per JVM. jegg's times fit: 0.21 ms at a limit of
   200 nodes and 2.9 ms at 1,000. The JIT then needs about 2 s for a kernel of 16 outputs.
@@ -590,80 +593,45 @@ makes unnecessary:
 | Q, extraction | 1,023 | 1,201 | 2,224 | 3, and 1 for Varka's cost |
 
 jegg's patterns over several roots, its benchmarks and its tools for comparing with egg are not
-ported. Row A has four parts because 74 kinds need their numbers and readers, then their checks and
-`props()` (3,794 lines in the node files today), then a translator in both directions.
+ported. Row A has five parts because 74 kinds need their numbers, then their readers, checks,
+`props()` (3,794 lines in the node files today) and a translator in both directions, in three parts,
+then the proof on the corpora.
 
-| row | what | size | waits for |
-| :--- | :--- | :--- | :--- |
-| A | The table, the kinds, the builder, the translator | large, 4 parts | S part 1 |
-| B | Text, hash and shape key from rows | medium | A |
-| C | Range analysis and operand positions on rows | medium | A |
-| D | `Analysis` on rows | large, 2 parts | B, C |
-| E | `Slots`, grouping and cost on rows | large, 3 parts | D |
-| F | The walk and the lowerings on rows | large, 4 parts | E |
-| G | The compilers build rows; records move to tests | large, 6 parts | B, C; last part F |
-| H | `Civil(d)`, its readers and its inverse | large, 2 parts | F |
-| I | Local time, the ISO Thursday, wide products | medium | H |
-| J | Port: union-find, node hash, rebuilding, matching | large, 9 parts | A |
-| K | Port: rounds, backoff, limits; jegg's traces | large, 6 parts | J |
-| L | Rules as values, and their proofs | medium | J |
-| M | Today's rewrites as rules | large, 3 parts | H, K, L |
-| N | The new rules | large, 2 parts | I, M |
-| O | The graph beside the compiler; the kept results | medium | Q, G but its last part |
-| P | The table of times | medium | H |
-| Q | Port of extraction, and Varka's cost | large, 4 parts | K, P |
-| R | Grouping by cost; then the limits | large, 2 parts | N, O |
-| S | Baseline; the gate's corpora and harness | large, 2 parts | milestones 9 and 10 |
-| T | **The gate** | small | G, R, S |
-| U | Facts: range, nulls, offset; cost that reads them | large, 3 parts | T says yes |
-| V | Guarded facts, one kernel per assumption | medium | U |
-| W | Lowerings as forms; a date as its fields; a time in two parts | large, 5 parts | U |
-| X | Column forms: all of 3.6 that are not there today | large, 6 parts | V, W |
-| Y | Column forms: accepted forms and costs in the plan | medium | X |
-| Z | Results, documentation, the post | medium | T, or Y |
+The table is one file a row under `rows/`, named by the row's number;
+`dev/varka_plan_rows.py table m11` prints it and `row <n>` prints one row. A row says what it is
+done with, what it waits for and its size. This document names a row by its letter; the letters and
+the numbers are:
 
-**What each row is done with**, beyond its title. For A to I "nothing moves" is the list of 3.1.
+| row | number | what | parts | waits for |
+| :--- | ---: | :--- | ---: | :--- |
+| A | 827 | The table, the kinds, the builder, the translator | 5 | S part 1 |
+| B | 828 | Text, hash and shape key from rows | 1 | A |
+| C | 829 | Range analysis and operand positions on rows | 1 | A |
+| D | 830 | `Analysis` on rows | 2 | B, C |
+| E | 831 | `Slots`, grouping and cost on rows | 3 | D |
+| F | 832 | The walk and the lowerings on rows | 4 | E |
+| G | 833 | The compilers build rows; records move to tests | 6 | B, C; last part F |
+| H | 834 | `Civil(d)`, its readers and its inverse | 2 | F |
+| I | 835 | Local time, the ISO Thursday, wide products | 1 | H |
+| J | 836 | Port: union-find, node hash, rebuilding, matching | 9 | A |
+| K | 837 | Port: rounds, backoff, limits; jegg's traces | 6 | J |
+| L | 838 | Rules as values, and their proofs | 1 | J |
+| M | 839 | Today's rewrites as rules | 3 | H, K, L |
+| N | 840 | The new rules | 2 | I, M |
+| O | 841 | The graph beside the compiler; the kept results | 1 | Q, G but its last part |
+| P | 842 | The table of times | 1 | H |
+| Q | 843 | Port of extraction, and Varka's cost | 4 | K, P |
+| R | 844 | Grouping by cost; then the limits | 2 | N, O |
+| S | 845 | Baseline; the gate's corpora; the harness | 3 | milestones 9 and 10; part 2 also A |
+| T | 846 | **The gate** | 1 | G, R, S |
+| U | 847 | Facts: range, nulls, offset; cost that reads them | 3 | T says yes |
+| V | 848 | Guarded facts, one kernel per assumption | 1 | U |
+| W | 849 | Lowerings as forms; a date as its fields; a time in two parts | 5 | U |
+| X | 850 | Column forms: all of 3.6 that are not there today | 6 | V, W |
+| Y | 851 | Column forms: accepted forms and costs in the plan | 1 | X |
+| Z | 852 | Results, documentation, the post | 1 | T, or Y |
 
-- **A.** The round-trip suite passes on K1 and K3, and `PLAN_EGRAPH_PORT.md` says port, not
-  dependency. No consumer has moved.
-- **B.** The two paths that do not intern today give one node for equal work. The key separates what
-  record equality separates.
-- **C.** Every position question is asked by number, and a test has the same column in a restricted
-  and in a free position of one node.
-- **D, E, F.** One consumer a pull request, nothing moves in any of them. F measures IR to bytes
-  against S's baseline: not slower, or the reason is recorded.
-- **G.** One family a pull request: conditions, calendar, time and zone, decimals, numbers and math,
-  then the records' move. G1 is met. Each part reports the bytes allocated against S's baseline.
-- **H, I.** Nothing moves, and G2 is met. Weights and fitted prices are kept per kind, and the wide
-  group limit counts a shared prefix only, so the new rows must add up to the old numbers.
-- **J, K.** The traces of jegg are reproduced; the import check fails on a planted import; egg's
-  notice is in `NOTICE` or `LICENSE`, as the ASF's rules ask.
-- **L.** A planted false rule is refuted by both solvers, one each for value, null and decline. The
-  suite fails for a rule with no proof and no reason.
-- **M.** For each rewrite of 2.2 that is a rule: the compiler builds K1 and K3 with it switched off,
-  and the graph then holds the form built with it on. Exceptions are listed with a reason each.
-- **N.** Each rule comes with its proof, the count of shapes in K1 and K3 where it fires, and one
-  of them read by eye. A rule that never fires is not kept.
-- **O.** With no rule on, the bytes are today's. The comparing mode runs in the nightly fuzzers. A
-  second task does not saturate, shown by a counter.
-- **P.** The times are committed for both widths, with their spread and with the check of 3.4.
-- **Q.** jegg's extraction fixtures give jegg's costs. Extraction twice, and on a table filled in
-  another order, gives the same kernel.
-- **R.** `year(d), year(d2), month(d)` shares its prefix, and the suite that pins the limitation is
-  changed with it. Then, with all rules in, the limits are set from K1, K2 and K3, with the count of
-  shapes that reach them and the cold and warm times of N4 and N5.
-- **S.** Part 1, before A: today's compile time, cold and warm, and bytes allocated, on the runner,
-  committed. Part 2: a script makes the four corpora again and counts distinct shapes and those
-  under the row cap; the A/A run of N2 is timed at both widths, and `t` is committed with it.
-- **T.** The numbers of section 4, committed, and the owner's decision.
-- **U.** Each fact is checked against real values by the fuzzers: a value outside its range fails.
-- **V.** The zone ladder of milestone 9 comes out of the graph, no slower.
-- **W.** G6 is met. `Civil` and the day number are forms of one date, and so are nanoseconds and
-  seconds with a rest for a time; for each a kernel is shown where the cost picks the second form.
-- **X, Y.** G7 is met. X's parts are the dictionary (2), one value, runs, packed codes, and base
-  plus offset. The last two have no source before milestone 12, so tests make the batches. Each form
-  is fuzzed against the plain form, with dead dictionary values that would decline and with nulls.
-- **Z.** The user documentation says what changed; the post has the losses too.
+<!-- varka-task-table -->
 
 **Goals to rows**: G1, A to G. G2, H and I. G3, L to N. G4, O and T. G5, P to T. G6, U to W. G7, X
 and Y.
@@ -673,7 +641,7 @@ and Y.
 | wave | side by side | why they do not meet |
 | :--- | :--- | :--- |
 | 1 | S part 1, then A | everything reads the table |
-| 2 | B, C; J; S part 2 | keys, ranges, a separate package, a separate harness |
+| 2 | B, C; J; S parts 2, 3 | keys, ranges, a separate package, a separate harness |
 | 3 | D; G's first parts; K, L | emitter; compilers; package |
 | 4 | E, then F; G | emitter files one after another, compilers beside |
 | 5 | H; then I, M and P | calendar; rules; measurements |
