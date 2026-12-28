@@ -19,7 +19,6 @@ package org.apache.spark.sql.catalyst.expressions.codegen;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.function.IntUnaryOperator;
 import java.util.function.Supplier;
 
@@ -110,7 +109,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandPosition;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
@@ -1444,10 +1442,8 @@ final class VarkaNodeCompiler {
    */
   static boolean boundedByIntMax(VarkaVectorIR node, VarkaSlotTable literals, DeclineSink sink) {
     var columns = new ArrayList<Integer>();
-    OptionalLong m = VarkaRangeAnalysis.range(node, VarkaRangeAnalysis.Kind.INT,
-        VarkaRangeAnalysis.GuardPolicy.NONE, rangeLiterals(literals, sink), columns::add)
-        .magnitude();
-    boolean bounded = m.isPresent() && m.getAsLong() <= Integer.MAX_VALUE;
+    boolean bounded = VarkaRangeAnalysis.boundedByIntMax(
+        node, rangeLiterals(literals, sink), columns::add);
     if (bounded) {
       columns.forEach(sink::dayColumnBound);
     }
@@ -1475,18 +1471,8 @@ final class VarkaNodeCompiler {
   static boolean cannotOverflow(VarkaVectorIR candidate, VarkaSlotTable literals,
       DeclineSink sink) {
     var columns = new ArrayList<Integer>();
-    if (candidate.laneType() != LaneType.LONG) {
-      OptionalLong m = VarkaRangeAnalysis.operationMagnitude(
-          candidate, rangeLiterals(literals, sink), columns::add);
-      boolean bounded = m.isPresent() && m.getAsLong() <= Integer.MAX_VALUE;
-      if (bounded) {
-        columns.forEach(sink::dayColumnBound);
-      }
-      return bounded;
-    }
-    boolean bounded = VarkaRangeAnalysis.range(candidate, VarkaRangeAnalysis.Kind.INT,
-        VarkaRangeAnalysis.GuardPolicy.NONE, rangeLiterals(literals, sink), columns::add)
-        instanceof VarkaValueRange.Bounded;
+    boolean bounded = VarkaRangeAnalysis.cannotOverflow(
+        candidate, rangeLiterals(literals, sink), columns::add);
     if (bounded) {
       columns.forEach(sink::dayColumnBound);
     }
