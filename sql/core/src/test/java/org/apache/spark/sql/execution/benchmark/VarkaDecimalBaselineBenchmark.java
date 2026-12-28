@@ -206,6 +206,12 @@ import org.apache.spark.sql.internal.SQLConf;
  * so that its fusion cannot turn a baseline section into a fused one unnoticed, and the results
  * file notes the class of each section that fuses.
  *
+ * <p>The classes above are those of a long vector of 256 bits or more. Under 256 the default
+ * chain-depth cap of a tree of the long lane is 16 (VARKA-697), and twelve sections have deeper
+ * trees: the {@code DECIMAL(18, 4)} chain, the two checked products and the three cut scales,
+ * each at both null densities. They are {@code NONE} there, also where nothing else is refused,
+ * as on aarch64.
+ *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
  *   gh workflow run benchmark.yml -f class=VarkaDecimalBaselineBenchmark -f jdk=25 \
@@ -663,9 +669,21 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * {@link VarkaFloatingCastBaselineBenchmark#fusesLongCasts} answers it).
    */
   static List<Section> sections(boolean declinesLongConditions, boolean fusesLongCasts) {
+    return sections(declinesLongConditions, fusesLongCasts, 0);
+  }
+
+  /**
+   * {@link #sections(boolean, boolean)} for a session whose long vector is {@code longBits} wide,
+   * 0 where that is not known. Under 256 bits the sections whose trees are deeper than the long
+   * lane's cap there are {@code NONE}.
+   */
+  static List<Section> sections(boolean declinesLongConditions, boolean fusesLongCasts,
+      int longBits) {
     // A form that reads a decimal column, a filter's condition or a value root, fuses whole, or
     // not at all where the session refuses a 64-bit condition (VARKA-597).
     Fusion fusedFilter = declinesLongConditions ? Fusion.NONE : Fusion.WHOLE;
+    // The class of a section whose tree is deeper than 16 levels (VARKA-697's cap).
+    Fusion fusedDeep = longBits != 0 && longBits < 256 ? Fusion.NONE : fusedFilter;
     List<Section> out = new ArrayList<>();
     for (Precision p : PRECISIONS) {
       for (Density d : Density.values()) {
@@ -684,7 +702,7 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
         // with it at the two-lane refusal.
         out.add(new Section(type + " arithmetic chain, " + density,
             "SELECT (" + x + " + " + y + ") * " + z + " - " + x + " AS a FROM varka_decimal",
-            p.precision() == 9 || p.precision() == 18 ? fusedFilter : Fusion.NONE));
+            p.precision() == 9 ? fusedFilter : p.precision() == 18 ? fusedDeep : Fusion.NONE));
         String castTo = p.castTo().orElseThrow(() -> new IllegalStateException(p.type()
             + " has no cast type, so its cast section has nothing to cast to"));
         // A value that reads a decimal column fuses whole where the session takes a 64-bit
@@ -786,10 +804,10 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
       addCasts(out, d, fusedFilter, fusesLongCasts);
     }
     for (Density d : Density.values()) {
-      addFullProducts(out, d, fusedFilter);
+      addFullProducts(out, d, fusedFilter, fusedDeep);
     }
     for (Density d : Density.values()) {
-      addCutScales(out, d, fusedFilter);
+      addCutScales(out, d, fusedDeep);
     }
     return out;
   }
@@ -928,9 +946,10 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * Spark keeps. The shortcut product, whose operands' digits sum to 38 or fewer, and its
    * filter fuse whole, {@code fusedFilter} (VARKA-362); so do the two products over an operand
    * that is itself a 128-bit pair, form C's checked column sum (VARKA-362b2): the check costs a
-   * guard, not a row path.
+   * guard, not a row path. Those two are deeper than 16 levels, so they take {@code fusedDeep}.
    */
-  private static void addFullProducts(List<Section> out, Density d, Fusion fusedFilter) {
+  private static void addFullProducts(List<Section> out, Density d, Fusion fusedFilter,
+      Fusion fusedDeep) {
     String x20 = d.column("x20");
     String z20 = d.column("z20");
     String y17s2 = d.column("y17s2");
@@ -943,9 +962,9 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     out.add(new Section("DECIMAL(20, 2) x * y as a value, y a DECIMAL(17, 2)" + tail,
         "SELECT " + x20 + " * " + y17s2 + value, fusedFilter));
     out.add(new Section("DECIMAL(20, 2) w * l as a value, l a BIGINT" + tail,
-        "SELECT " + w20 + " * " + l + value, fusedFilter));
+        "SELECT " + w20 + " * " + l + value, fusedDeep));
     out.add(new Section("DECIMAL(38, 2) x * w as a value" + tail,
-        "SELECT " + x38s2 + " * " + w38s2 + value, fusedFilter));
+        "SELECT " + x38s2 + " * " + w38s2 + value, fusedDeep));
     out.add(new Section("DECIMAL(20, 2) x * y < z filter, y a DECIMAL(17, 2)" + tail,
         "SELECT " + x20 + " FROM varka_decimal WHERE " + x20 + " * " + y17s2 + " < " + z20,
         fusedFilter));
@@ -955,9 +974,9 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * Adds row 363's sections at density {@code d}: the cut product within 128 bits, the 256-bit
    * one, and the equal-scale capped sum, as projections. Part 363a3 fuses the product within 128
    * bits and the one-scale sum, each cut by one digit, and part 363b2 fuses the 256-bit cut
-   * product, so all three are {@code fusedFilter}.
+   * product. All three are deeper than 16 levels, so they are {@code fusedDeep}.
    */
-  private static void addCutScales(List<Section> out, Density d, Fusion fusedFilter) {
+  private static void addCutScales(List<Section> out, Density d, Fusion fusedDeep) {
     String x19s8 = d.column("x19s8");
     String y19s8 = d.column("y19s8");
     String x38 = d.column("x38");
@@ -965,11 +984,11 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     String tail = ", " + d.words();
     String value = " AS a FROM varka_decimal";
     out.add(new Section("DECIMAL(19, 8) x * y as a value, its scale cut" + tail,
-        "SELECT " + x19s8 + " * " + y19s8 + value, fusedFilter));
+        "SELECT " + x19s8 + " * " + y19s8 + value, fusedDeep));
     out.add(new Section("DECIMAL(38, 10) x * y as a value, its scale cut" + tail,
-        "SELECT " + x38 + " * " + y38 + value, fusedFilter));
+        "SELECT " + x38 + " * " + y38 + value, fusedDeep));
     out.add(new Section("DECIMAL(38, 10) x + y as a value, its scale cut" + tail,
-        "SELECT " + x38 + " + " + y38 + value, fusedFilter));
+        "SELECT " + x38 + " + " + y38 + value, fusedDeep));
   }
 
   /** The column at another scale {@code p}'s {@code x} is compared with, which it must have. */
@@ -1050,7 +1069,7 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
       // The two-lane refusal and the emit level as the Varka session resolves them.
       VarkaSessionEmit emit = VarkaSessionEmit.of(varka.sessionState().conf());
       List<Section> sections = sections(emit.declineTwoLaneConditions(),
-          VarkaFloatingCastBaselineBenchmark.fusesLongCasts(emit));
+          VarkaFloatingCastBaselineBenchmark.fusesLongCasts(emit), emit.longBits());
       for (Section s : sections) {
         withConf(varka, s.conf(),
             () -> requireBaseline(varka, s.title(), s.query(), s.fusion(), s.batchCheck()));
