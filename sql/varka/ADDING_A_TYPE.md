@@ -147,6 +147,8 @@ compile without one. A vector that belongs to no lane - a boolean column's `BitV
 input's string - is a named case in `isArrowBacked` instead. `VarkaKernelRunner` handles any input
 whose stored width is not its type's (a bitmap is one bit a row, and its Arrow vector reports a type
 width of zero). The sanitizer registers the rows a call can reach, not the allocation's padding.
+A vector whose Arrow field needs more than the Spark type, as a `TIMESTAMP`'s needs a time zone's
+name, takes it through `VarkaLaneArrow.allocate`.
 Check: `build/sbt 'sql/testOnly *VarkaKernelEvaluatorSuite *VarkaWarmupEndToEndSuite
 *VarkaMemorySanitizerEndToEndSuite'`.
 
@@ -201,6 +203,11 @@ origin/master)"`, `./dev/lint-java`, `./dev/lint-scala`, `python3 dev/varka_cens
 Check: their exit codes, reported in the pull request.
 
 ## What the guards do not catch
+
+A new lane's own facts are members of `LaneType` and `Lane` (`plans/m9/VARKA-803.md`); the
+switches over a lane left outside them are decisions of one family, listed by file in
+`dev/varka_new_lane.py`, which fails on an unlisted one or a `default` arm. `Lane.conversionName`
+is no switch: a new lane's conversions are refused at emit time until it has arms there.
 
 Two kinds of site exist (see `plans/m8/VARKA-474.md` 1). Exhaustive switches the compiler checks:
 the IR's per-kind dispatch, `Lane.of`, the registry's entries and `VarkaLaneArrow.of` (both over

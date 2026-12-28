@@ -80,13 +80,12 @@ for a type that has none.
 | SQL type | Lane | Where its rules are written |
 | :--- | :--- | :--- |
 | `INT`, `DATE`, year-month interval | `INT`, 32 bits | `skills/calendar-algorithms.md` |
-| `BIGINT`, `TIMESTAMP_NTZ`, `TIME`, day-time interval | `LONG`, 64 bits | below; (1) |
+| `BIGINT`, `TIMESTAMP`, `TIMESTAMP_NTZ`, `TIME`, day-time interval | `LONG`, 64 bits | below; (1) |
 | `DECIMAL` to precision 18 | `LONG`, one word: the unscaled long | (2) |
 | `DECIMAL` of precision 19 to 38 | `LONG`, two words (128 bits) | (2), its `Pair` paragraph |
 | `TINYINT`, `SMALLINT` | `BYTE`, `SHORT`; their kernels also reach `INT` | (3) |
 | `FLOAT`, `DOUBLE` | `FLOAT`, `DOUBLE` | `VarkaFloatingCompiler.java`'s class Javadoc |
 | `BOOLEAN` | none: a condition, one bit a row | `ADDING_A_TYPE.md` |
-| `TIMESTAMP` (zoned) | declined today | `plans/m9/PLAN.md` row 656 |
 
 - (1) `skills/emitter-and-ir.md`, "A kernel of both lanes is driven at the long lane".
 - (2) The class Javadoc of `VarkaDecimalCompiler.java`.

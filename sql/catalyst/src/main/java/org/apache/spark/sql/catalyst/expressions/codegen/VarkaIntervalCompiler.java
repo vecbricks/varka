@@ -796,8 +796,8 @@ public final class VarkaIntervalCompiler {
     VarkaVectorIR factor = switch (x.laneType()) {
       case DOUBLE -> x;
       case FLOAT -> new ConvertLane(x, LaneType.DOUBLE);
-      default -> throw VarkaErrors.illegalArgument("an interval's floating factor is on a "
-          + "floating lane, not " + x.laneType());
+      case BYTE, SHORT, INT, LONG -> throw VarkaErrors.illegalArgument(
+          "an interval's floating factor is on a floating lane, not " + x.laneType());
     };
     boolean months = lane == LaneType.INT;
     VarkaVectorIR p = new IntArith(op, op == IntOp.DIV ? own : Overflow.WRAP,

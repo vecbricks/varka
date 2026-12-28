@@ -533,14 +533,7 @@ public final class VarkaTypes {
    * {@code MAX_VALUE}. A floating lane has none.
    */
   public static IntegralRange integralRange(LaneType lane) {
-    return switch (lane) {
-      case BYTE -> new IntegralRange(Byte.MIN_VALUE, Byte.MAX_VALUE);
-      case SHORT -> new IntegralRange(Short.MIN_VALUE, Short.MAX_VALUE);
-      case INT -> new IntegralRange(Integer.MIN_VALUE, Integer.MAX_VALUE);
-      case LONG -> new IntegralRange(Long.MIN_VALUE, Long.MAX_VALUE);
-      case FLOAT, DOUBLE -> throw VarkaErrors.illegalArgument("the " + lane
-          + " lane holds no integral range");
-    };
+    return new IntegralRange(lane.minValue(), lane.maxValue());
   }
 
   /**
@@ -736,10 +729,12 @@ public final class VarkaTypes {
           List.of(LaneType.LONG), new Conformance.Suite("DayTimeInterval"));
       // The zoned type is the same eight bytes as the others on the long lane. Its comparisons,
       // null tests and choices read no time zone; its fields, its casts with DATE and its
-      // arithmetic read the session time zone (`m9/PLAN.md` 2.1). Row 656 puts it on the lane.
+      // arithmetic read the session time zone (`m9/PLAN.md` 2.1). It is read on the long lane
+      // (VARKA-656).
       case TIMESTAMP -> new Info(id, "ltz", "TIMESTAMP",
-          new Admission.Owed("656"),
-          plain(64), List.of(DataTypes.TimestampType), List.of(), new Conformance.NotLanded());
+          new Admission.OnLane(LaneType.LONG),
+          plain(64), List.of(DataTypes.TimestampType), List.of(LaneType.LONG),
+          new Conformance.Suite("Timestamp"));
     };
   }
 

@@ -1,0 +1,650 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.spark.sql.catalyst.expressions.codegen.varka;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodType;
+import java.lang.reflect.Method;
+import java.math.BigInteger;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.function.BinaryOperator;
+import java.util.stream.IntStream;
+
+import jdk.incubator.vector.IntVector;
+import jdk.incubator.vector.LongVector;
+import jdk.incubator.vector.Vector;
+import jdk.incubator.vector.VectorMask;
+import jdk.incubator.vector.VectorOperators;
+import jdk.incubator.vector.VectorShape;
+import jdk.incubator.vector.VectorSpecies;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.Script;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.Var;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorRules.Meaning;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorRules.Rule;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorRules.Shape;
+
+/**
+ * The rules a kernel's proof rests on, against the code they describe (VARKA-684 part 4): every
+ * rule of {@link VarkaVectorRules} beside the real Vector API method, over int and long lanes at
+ * 128, 256 and 512 bits, on boundary and seeded random inputs. A species wider than the host's
+ * vectors runs on the API's Java fallback.
+ *
+ * <p>The solvers are not run here. {@link #theSolversFile} writes {@code rules.smt2}, which holds
+ * what each rule prints to the value it computed here, for
+ * {@code dev/varka_prove.sh --solver both target/varka-kernel-proofs/rules.smt2}.
+ *
+ * <p>It uses three species of a lane type, so it runs in a JVM of its own.
+ */
+@VarkaSuite(ownJvm = true)
+public final class VarkaVectorRulesSuite {
+
+  private static final int ROUNDS = 200;
+  private static final ByteOrder LE = ByteOrder.LITTLE_ENDIAN;
+  private static final ValueLayout.OfByte BYTE = ValueLayout.JAVA_BYTE;
+  private static final long[] EDGES = {0, 1, -1, 2, Long.MIN_VALUE, Long.MIN_VALUE + 1,
+      Long.MAX_VALUE, Long.MAX_VALUE - 1, Integer.MIN_VALUE, Integer.MAX_VALUE};
+
+  private static final List<Shape> SHAPES = IntStream.of(128, 256, 512).boxed()
+      .flatMap(bits -> List.of(new Shape(32, bits / 32), new Shape(64, bits / 64)).stream())
+      .toList();
+
+  // -------------------------------------------------------------------------------------------
+  // One comparison of a rule with the real call.
+  // -------------------------------------------------------------------------------------------
+
+  /** Runs a rule beside the real call on inputs it draws from the trial. */
+  private interface Check {
+    void run(Trial t);
+  }
+
+  /** One round: a rule at a shape, the unknowns its operands are, and what differed. */
+  private static final class Trial {
+    final Rule rule;
+    final Shape shape;
+    final int round;
+    final Random random;
+    final Arena arena;
+    final String prefix;
+    final List<Var> inputs = new ArrayList<>();
+    final Map<String, BigInteger> unknowns = new HashMap<>();
+    final List<String> wrong = new ArrayList<>();
+    /** Whether the call returned, so that what it gives was compared. */
+    boolean returned;
+    /** Whether each result and requirement of the rule has the value computed for it. */
+    final List<VarkaTerm> printed = new ArrayList<>();
+    /** Whether each requirement and promise evaluated was false, by its kind and place. */
+    final Map<String, Boolean> broken = new LinkedHashMap<>();
+
+    Trial(Rule rule, Shape shape, int round, Random random, Arena arena, String prefix) {
+      this.rule = rule;
+      this.shape = shape;
+      this.round = round;
+      this.random = random;
+      this.arena = arena;
+      this.prefix = prefix;
+    }
+
+    /** An operand: an unknown for each value, of {@code width} bits. */
+    List<VarkaTerm> operand(int width, long... values) {
+      var out = new ArrayList<VarkaTerm>();
+      for (long v : values) {
+        var unknown = new Var(prefix + "x" + inputs.size(), width);
+        inputs.add(unknown);
+        unknowns.put(unknown.name(), BigInteger.valueOf(v));
+        out.add(unknown);
+      }
+      return out;
+    }
+
+    /** An operand of the shape's own lanes, or one scalar of their width. */
+    List<VarkaTerm> lanes(long... values) {
+      return operand(shape.laneBits(), values);
+    }
+
+    List<VarkaTerm> operand(boolean... values) {
+      return operand(0, longs(values));
+    }
+
+    private long[] values(List<VarkaTerm> terms) {
+      return terms.stream().mapToLong(t -> {
+        BigInteger v = t.value(unknowns);
+        printed.add(VarkaTerm.eq(t, new VarkaTerm.Const(t.width(), v)));
+        return v.longValueExact();
+      }).toArray();
+    }
+
+    void gives(long[] real, List<List<VarkaTerm>> operands) {
+      returned = true;
+      conditions().forEach((kind, meaning) -> {
+        int evaluated = (int) broken.keySet().stream().filter(k -> k.startsWith(kind)).count();
+        if (meaning.of(shape, operands).size() != evaluated) {
+          wrong.add(shape + ": the test never evaluates what the rule " + kind);
+        }
+      });
+      long[] ruled = values(rule.gives().of(shape, operands));
+      if (!Arrays.equals(real, ruled)) {
+        wrong.add(shape + ": the call gives " + Arrays.toString(real) + " and the rule "
+            + Arrays.toString(ruled));
+      }
+    }
+
+    private Map<String, Meaning> conditions() {
+      return Map.of("requires", rule.requires(), "promises", rule.promises());
+    }
+
+    private boolean met(String kind, List<List<VarkaTerm>> operands) {
+      long[] held = values(conditions().get(kind).of(shape, operands));
+      for (int k = 0; k < held.length; k++) {
+        broken.put(kind + " at " + k, held[k] == 0);
+      }
+      return Arrays.stream(held).allMatch(v -> v == 1);
+    }
+
+    /** Whether the operands keep the rule's promises; the call is not compared when they do not. */
+    boolean promised(List<List<VarkaTerm>> operands) {
+      return met("promises", operands);
+    }
+
+    /** Whether the rule's requirements hold, which must be whether the call returned. */
+    void requires(boolean returned, List<List<VarkaTerm>> operands) {
+      boolean met = met("requires", operands);
+      if (met != returned) {
+        wrong.add(shape + ": the call " + (returned ? "returns" : "throws")
+            + " and the rule's requirements are " + (met ? "met" : "not met") + " at " + unknowns);
+      }
+    }
+
+    /** Nothing changed but the {@code count} bytes from {@code from}. */
+    void untouched(byte[] before, byte[] after, long from, int count) {
+      for (int k = 0; k < after.length; k++) {
+        if ((k < from || k >= from + count) && after[k] != before[k]) {
+          wrong.add(shape + ": the call at byte " + from + " wrote byte " + k);
+        }
+      }
+    }
+
+    private long fit(long v) {
+      return shape.laneBits() == 32 ? (int) v : v;
+    }
+
+    long draw() {
+      return fit(random.nextBoolean() ? random.nextLong() : EDGES[random.nextInt(EDGES.length)]);
+    }
+
+    /** An offset or a row far outside any segment, where a sum or a cut to an int can wrap. */
+    long drawFar() {
+      long[] far = {Long.MIN_VALUE, Long.MAX_VALUE, 1L << 32, 1L << 35};
+      return far[random.nextInt(far.length)] + random.nextInt(-70, 70);
+    }
+
+    int drawInt(int... edges) {
+      return random.nextBoolean() ? random.nextInt() : edges[random.nextInt(edges.length)];
+    }
+
+    long[] drawLanes() {
+      return IntStream.range(0, shape.lanes()).mapToLong(j -> draw()).toArray();
+    }
+
+    /** The lane in which {@link #drawPair} puts the round's pair of edges. */
+    int edgeLane() {
+      return round % shape.lanes();
+    }
+
+    /**
+     * Two vectors' lanes, about a third of them equal. Over the first rounds one lane goes
+     * through every pair of edges.
+     */
+    long[][] drawPair() {
+      long[] a = drawLanes();
+      long[] b = Arrays.stream(a).map(x -> random.nextInt(3) == 0 ? x : draw()).toArray();
+      if (round < EDGES.length * EDGES.length) {
+        a[edgeLane()] = fit(EDGES[round / EDGES.length]);
+        b[edgeLane()] = fit(EDGES[round % EDGES.length]);
+      }
+      return new long[][] {a, b};
+    }
+
+    boolean[] drawMask() {
+      int kind = random.nextInt(8);
+      var out = new boolean[shape.lanes()];
+      for (int j = 0; j < out.length; j++) {
+        out[j] = kind == 0 || kind > 1 && random.nextBoolean();
+      }
+      return out;
+    }
+
+    MemorySegment drawBytes(long size) {
+      MemorySegment out = arena.allocate(size);
+      for (long k = 0; k < size; k++) {
+        out.set(BYTE, k, (byte) random.nextInt());
+      }
+      return out;
+    }
+
+    VectorSpecies<?> species() {
+      return shape.laneBits() == 64 ? longSpecies() : intSpecies();
+    }
+
+    Vector<?> vector(long[] lanes) {
+      return shape.laneBits() == 64 ? LongVector.fromArray(longSpecies(), lanes, 0)
+          : IntVector.fromArray(intSpecies(),
+              Arrays.stream(lanes).mapToInt(Math::toIntExact).toArray(), 0);
+    }
+
+    VectorMask<?> mask(boolean[] lanes) {
+      return VectorMask.fromArray(species(), lanes, 0);
+    }
+
+    VectorSpecies<Integer> intSpecies() {
+      return VectorSpecies.of(int.class, VectorShape.forBitSize(32 * shape.lanes()));
+    }
+
+    VectorSpecies<Long> longSpecies() {
+      return VectorSpecies.of(long.class, VectorShape.forBitSize(64 * shape.lanes()));
+    }
+  }
+
+  private static long[] longs(boolean... values) {
+    return IntStream.range(0, values.length).mapToLong(j -> values[j] ? 1 : 0).toArray();
+  }
+
+  /** The values of a mask, read lane by lane and not through {@code toLong}, itself a rule. */
+  private static long[] longs(VectorMask<?> mask) {
+    return longs(mask.toArray());
+  }
+
+  private static boolean returns(Runnable call) {
+    try {
+      call.run();
+      return true;
+    } catch (IndexOutOfBoundsException | IllegalArgumentException e) {
+      return false;
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The checks, one a rule.
+  // -------------------------------------------------------------------------------------------
+
+  private static final Map<String, Check> CHECKS = checks();
+
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  private static Map<String, Check> checks() {
+    var c = new LinkedHashMap<String, Check>();
+    c.put("Vector.broadcast(VectorSpecies, long)", t -> {
+      long x = t.draw();
+      Vector<?> v = t.shape.laneBits() == 64 ? LongVector.broadcast(t.longSpecies(), x)
+          : IntVector.broadcast(t.intSpecies(), (int) x);
+      t.gives(v.toLongArray(), List.of(t.lanes(x)));
+    });
+    c.put("Vector.add(Vector)", vectors((a, b) -> a.add(b)));
+    c.put("Vector.min(Vector)", vectors((a, b) -> a.min(b)));
+    c.put("Vector.max(Vector)", vectors((a, b) -> a.max(b)));
+    c.put("Vector.lanewise(AND, Vector)",
+        vectors((a, b) -> a.lanewise(VectorOperators.AND, b)));
+    c.put("Vector.lanewise(XOR, Vector)",
+        vectors((a, b) -> a.lanewise(VectorOperators.XOR, b)));
+    c.put("Vector.compare(LT, long)", compareScalar(VectorOperators.LT));
+    c.put("Vector.compare(GT, long)", compareScalar(VectorOperators.GT));
+    c.put("Vector.compare(GT, Vector)", t -> {
+      long[][] ab = t.drawPair();
+      t.gives(longs(((Vector) t.vector(ab[0])).compare(VectorOperators.GT, t.vector(ab[1]))),
+          List.of(t.lanes(ab[0]), t.lanes(ab[1])));
+    });
+    c.put("Vector.blend(Vector, VectorMask)", t -> {
+      long[] a = t.drawLanes();
+      long[] b = t.drawLanes();
+      boolean[] m = t.drawMask();
+      Vector blended = ((Vector) t.vector(a)).blend(t.vector(b), t.mask(m));
+      t.gives(blended.toLongArray(), List.of(t.lanes(a), t.lanes(b), t.operand(m)));
+    });
+    c.put("VectorMask.and(VectorMask)", masks((a, b) -> a.and(b)));
+    c.put("VectorMask.or(VectorMask)", masks((a, b) -> a.or(b)));
+    c.put("VectorMask.anyTrue()", t -> {
+      boolean[] m = t.drawMask();
+      t.gives(longs(t.mask(m).anyTrue()), List.of(t.operand(m)));
+    });
+    c.put("VectorMask.toLong()", t -> {
+      boolean[] m = t.drawMask();
+      t.gives(new long[] {t.mask(m).toLong()}, List.of(t.operand(m)));
+    });
+    c.put("VectorMask.fromLong(VectorSpecies, long)", t -> {
+      long word = t.draw();
+      t.gives(longs(VectorMask.fromLong(t.species(), word)), List.of(t.operand(64, word)));
+    });
+    c.put("VectorSpecies.loopBound(int)", t -> {
+      int n = t.drawInt(0, 1, 15, 16, 17, -1, Integer.MAX_VALUE, Integer.MIN_VALUE);
+      t.gives(new long[] {t.species().loopBound(n)}, List.of(t.operand(32, n)));
+    });
+    c.put("VectorSpecies.indexInRange(int, int)", t -> {
+      // Every pair of these edges, a negative offset among them, then offsets near the limit.
+      int[] edges = {0, 1, 5, 16, 100, Integer.MAX_VALUE - 1, Integer.MAX_VALUE, -3,
+          Integer.MIN_VALUE};
+      boolean edge = t.round < edges.length * edges.length;
+      int limit = edge ? edges[t.round / edges.length] : t.random.nextInt(Integer.MAX_VALUE);
+      int offset = edge ? edges[t.round % edges.length] : Math.max(0, limit - t.random.nextInt(20));
+      var operands = List.of(t.operand(32, offset), t.operand(32, limit));
+      if (t.promised(operands)) {
+        t.gives(longs(t.species().indexInRange(offset, limit)), operands);
+      }
+    });
+    c.put("Vector.fromMemorySegment(VectorSpecies, MemorySegment, long, ByteOrder)",
+        data(false, false));
+    c.put("Vector.fromMemorySegment(VectorSpecies, MemorySegment, long, ByteOrder, VectorMask)",
+        data(false, true));
+    c.put("Vector.intoMemorySegment(MemorySegment, long, ByteOrder)", data(true, false));
+    c.put("Vector.intoMemorySegment(MemorySegment, long, ByteOrder, VectorMask)",
+        data(true, true));
+    return c;
+  }
+
+  @SuppressWarnings("rawtypes")
+  private static Check vectors(BinaryOperator<Vector> call) {
+    return t -> {
+      long[][] ab = t.drawPair();
+      t.gives(call.apply(t.vector(ab[0]), t.vector(ab[1])).toLongArray(),
+          List.of(t.lanes(ab[0]), t.lanes(ab[1])));
+    };
+  }
+
+  @SuppressWarnings("rawtypes")
+  private static Check masks(BinaryOperator<VectorMask> call) {
+    return t -> {
+      boolean[] a = t.drawMask();
+      boolean[] b = t.drawMask();
+      t.gives(longs(call.apply(t.mask(a), t.mask(b))), List.of(t.operand(a), t.operand(b)));
+    };
+  }
+
+  private static Check compareScalar(VectorOperators.Comparison op) {
+    return t -> {
+      long[][] ab = t.drawPair();
+      long[] a = ab[0];
+      long b = ab[1][t.edgeLane()];
+      VectorMask<?> m = t.vector(a) instanceof IntVector v ? v.compare(op, (int) b)
+          : ((LongVector) t.vector(a)).compare(op, b);
+      t.gives(longs(m), List.of(t.lanes(a), t.lanes(b)));
+    };
+  }
+
+  /**
+   * A load or a store, masked or not: at an offset that can leave the segment at either end, by a
+   * little or by far, for the requirement, and inside it for the lanes. A store is held to every
+   * byte of the segment.
+   */
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  private static Check data(boolean store, boolean masked) {
+    return t -> {
+      int span = t.shape.lanes() * t.shape.laneBits() / 8;
+      MemorySegment m = t.drawBytes(2L * span + t.random.nextInt(3));
+      boolean[] set = t.drawMask();
+      long[] lanes = t.drawLanes();
+      long offset = t.random.nextInt(5) == 0 ? t.drawFar()
+          : t.random.nextLong(-span - 1L, m.byteSize() + 2);
+      Vector v = t.vector(lanes);
+      byte[] before = m.toArray(BYTE);
+      var loaded = new Vector[1];
+      boolean returned = returns(() -> {
+        if (store && masked) {
+          v.intoMemorySegment(m, offset, LE, t.mask(set));
+        } else if (store) {
+          v.intoMemorySegment(m, offset, LE);
+        } else {
+          loaded[0] = load(t, m, offset, masked ? t.mask(set) : null);
+        }
+      });
+      var operands = new ArrayList<List<VarkaTerm>>();
+      if (store) {
+        operands.add(t.lanes(lanes));
+      }
+      operands.add(t.lanes(held(t, before, offset)));
+      operands.add(t.operand(64, m.byteSize()));
+      operands.add(t.operand(64, offset));
+      if (masked) {
+        operands.add(t.operand(set));
+      }
+      t.requires(returned, operands);
+      byte[] after = m.toArray(BYTE);
+      if (returned) {
+        t.gives(store ? held(t, after, offset) : loaded[0].toLongArray(), operands);
+        t.untouched(before, after, offset, store ? span : 0);
+      }
+    };
+  }
+
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  private static Vector<?> load(Trial t, MemorySegment m, long offset, VectorMask mask) {
+    if (t.shape.laneBits() == 64) {
+      return mask == null ? LongVector.fromMemorySegment(t.longSpecies(), m, offset, LE)
+          : LongVector.fromMemorySegment(t.longSpecies(), m, offset, LE, mask);
+    }
+    return mask == null ? IntVector.fromMemorySegment(t.intSpecies(), m, offset, LE)
+        : IntVector.fromMemorySegment(t.intSpecies(), m, offset, LE, mask);
+  }
+
+  /** The little-endian lanes at {@code offset}, and 77 for one that is not all inside. */
+  private static long[] held(Trial t, byte[] from, long offset) {
+    int bytes = t.shape.laneBits() / 8;
+    return IntStream.range(0, t.shape.lanes()).mapToLong(j -> {
+      long at = offset + (long) j * bytes;
+      if (at < 0 || at > from.length - bytes) {
+        return 77;
+      }
+      long v = 0;
+      for (int k = bytes - 1; k >= 0; k--) {
+        v = v << 8 | from[(int) at + k] & 0xFF;
+      }
+      return bytes == 4 ? (int) v : v;
+    }).toArray();
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The tests.
+  // -------------------------------------------------------------------------------------------
+
+  /**
+   * What differs between {@code rule} and the call named {@code call} over {@code rounds}. A
+   * requirement that no round breaks counts too, since its bound was then not tried.
+   */
+  private static List<String> differences(String call, Rule rule, Shape shape, int rounds) {
+    var random = random(call, shape);
+    var wrong = new ArrayList<String>();
+    var broken = new LinkedHashMap<String, Boolean>();
+    for (int k = 0; k < rounds; k++) {
+      try (Arena arena = Arena.ofConfined()) {
+        var trial = new Trial(rule, shape, k, random, arena, "");
+        CHECKS.get(call).run(trial);
+        wrong.addAll(trial.wrong);
+        trial.broken.forEach((condition, b) -> broken.merge(condition, b, Boolean::logicalOr));
+      }
+    }
+    broken.forEach((condition, b) -> {
+      if (!b) {
+        wrong.add(shape + ": no round breaks what the rule " + condition);
+      }
+    });
+    return wrong;
+  }
+
+  /** Seeded by the rule and the shape, so that each has inputs of its own. */
+  private static Random random(String call, Shape shape) {
+    return new Random(31L * (31L * call.hashCode() + shape.laneBits()) + shape.lanes());
+  }
+
+  private static void holds(String prefix) {
+    var wrong = new ArrayList<String>();
+    VarkaVectorRules.RULES.forEach((call, rule) -> {
+      if (call.startsWith(prefix)) {
+        for (Shape shape : SHAPES) {
+          differences(call, rule, shape, ROUNDS).stream().limit(3)
+              .forEach(d -> wrong.add(call + " at " + d));
+        }
+      }
+    });
+    assertTrue(wrong.isEmpty(), () -> String.join("\n", wrong));
+  }
+
+  @Test
+  @DisplayName("every rule has a test and is named as a call of a real method is")
+  void everyRuleIsTested() {
+    assertEquals(VarkaVectorRules.RULES.keySet(), CHECKS.keySet());
+    var calls = new HashSet<String>();
+    for (Class<?> owner : List.of(IntVector.class, LongVector.class, VectorMask.class,
+        VectorSpecies.class)) {
+      for (Method m : owner.getMethods()) {
+        for (String operator : List.of("AND", "XOR", "LT", "GT")) {
+          calls.add(VarkaVectorRules.call(owner.describeConstable().get(), m.getName(),
+              MethodType.methodType(m.getReturnType(), m.getParameterTypes())
+                  .describeConstable().get(), operator));
+        }
+      }
+    }
+    var unknown = new HashSet<>(VarkaVectorRules.RULES.keySet());
+    unknown.removeAll(calls);
+    assertEquals(new HashSet<String>(), unknown);
+  }
+
+  @Test
+  @DisplayName("a call with no rule is refused by its name")
+  void noRule() {
+    var e = assertThrows(IllegalArgumentException.class,
+        () -> VarkaVectorRules.rule("Vector.mul(Vector)"));
+    assertEquals("no rule for Vector.mul(Vector)", e.getMessage());
+  }
+
+  @Test
+  @DisplayName("the vector rules give what the int and long vectors give at three widths")
+  void vectorRules() {
+    holds("Vector.");
+  }
+
+  @Test
+  @DisplayName("the mask and species rules give what the Vector API gives at three widths")
+  void maskRules() {
+    holds("VectorMask.");
+    holds("VectorSpecies.");
+  }
+
+  private static void caught(String call, Rule broken, Shape... at) {
+    for (Shape shape : at) {
+      assertFalse(differences(call, broken, shape, ROUNDS).isEmpty(),
+          "a broken rule for " + call + " passes its test at " + shape);
+    }
+  }
+
+  @Test
+  @DisplayName("a rule broken on purpose fails its test: lane order, and GE for GT")
+  void brokenRulesFail() {
+    Shape[] every = SHAPES.toArray(Shape[]::new);
+    caught("VectorMask.fromLong(VectorSpecies, long)", new Rule((s, a) ->
+        IntStream.range(0, s.lanes())
+            .mapToObj(j -> VarkaTerm.bit(a.get(0).get(0), s.lanes() - 1 - j)).toList()), every);
+    var ge = VarkaVectorRules.lanewise((x, y) -> VarkaTerm.le(y, x));
+    caught("Vector.compare(GT, Vector)", ge, every);
+    caught("Vector.compare(GT, long)", ge, every);
+  }
+
+  @Test
+  @DisplayName("a requirement or promise that a rule's test does not evaluate, or break, fails it")
+  void everyRequirementIsTested() {
+    var at = new Shape(64, 2);
+    Meaning always = (s, a) -> List.of(VarkaTerm.TRUE);
+    Meaning none = (s, a) -> List.of();
+    String call = "Vector.add(Vector)";
+    var add = VarkaVectorRules.rule(call).gives();
+    for (Rule rule : List.of(new Rule(add, always), new Rule(add, none, always))) {
+      assertTrue(differences(call, rule, at, 1).get(0).contains("never evaluates"));
+    }
+    call = "VectorSpecies.indexInRange(int, int)";
+    var index = VarkaVectorRules.rule(call);
+    assertEquals(List.of(), differences(call, index, at, ROUNDS));
+    assertEquals(List.of(at + ": no round breaks what the rule promises at 1"),
+        differences(call, new Rule(index.gives(), none, (s, a) ->
+            List.of(index.promises().of(s, a).get(0), VarkaTerm.TRUE)), at, ROUNDS));
+  }
+
+  /** The first round in which the call returned, or null where none did. */
+  private static Trial firstReturned(String call, Rule rule, Shape shape, String prefix) {
+    var random = random(call, shape);
+    for (int k = 0; k < ROUNDS; k++) {
+      try (Arena arena = Arena.ofConfined()) {
+        var trial = new Trial(rule, shape, k, random, arena, prefix);
+        CHECKS.get(call).run(trial);
+        if (trial.returned) {
+          return trial;
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The text beside the value, for the solvers: each rule at each shape on the first inputs its
+   * call returns for, where no value but the one computed here may be possible.
+   */
+  @Test
+  @DisplayName("the file that holds each rule's text to its value under the solvers is written")
+  void theSolversFile() throws IOException {
+    var script = new Script();
+    var checked = new HashSet<String>();
+    VarkaVectorRules.RULES.forEach((call, rule) -> {
+      int number = checked.size();
+      for (Shape shape : SHAPES) {
+        Trial trial = firstReturned(call, rule, shape,
+            "r" + number + "s" + SHAPES.indexOf(shape) + ".");
+        if (trial == null) {
+          continue;
+        }
+        var inputs = VarkaTerm.all(trial.inputs.stream().map(x -> VarkaTerm.eq(x,
+            new VarkaTerm.Const(x.width(), trial.unknowns.get(x.name())))).toList());
+        VarkaTerm agree = VarkaTerm.all(trial.printed);
+        String what = call + " at " + shape.lanes() + " lanes of " + shape.laneBits();
+        script.check(what + " can have the value computed", "sat", List.of(inputs, agree));
+        script.check(what + " can have no other", "unsat",
+            List.of(inputs, VarkaTerm.not(agree)));
+        checked.add(call);
+      }
+    });
+    assertEquals(VarkaVectorRules.RULES.keySet(), checked);
+    Path out = Path.of(System.getProperty("spark.test.home", System.getenv("SPARK_HOME")),
+        "target/varka-kernel-proofs/rules.smt2");
+    Files.createDirectories(out.getParent());
+    Files.writeString(out, script.toString());
+  }
+}

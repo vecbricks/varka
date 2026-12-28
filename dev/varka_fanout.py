@@ -19,6 +19,8 @@
 
   dev/varka_fanout.py check [--branch NAME] [--base REV]   # what the docs job holds, below
   dev/varka_fanout.py scope CARD [--against REV]    # is every changed file one the plan names?
+  dev/varka_fanout.py plan CARD [--write|--check]   # print, write or compare the task's plan
+  dev/varka_fanout.py files CARD                    # write the lines the plan gives for them
   dev/varka_fanout.py --self-test
 
 A fan-out task fuses one to four (entry, type) pairs from a plan nobody writes by hand
@@ -32,10 +34,20 @@ unbuilt parts give a row, its records and a skip files of their own, and change 
 commit touched only files its plan names and added the card's tests, and with --branch the same
 holds for the branch that a card names.
 
+`plan` renders sql/varka/plans/TEMPLATE_FANOUT.md with the card and the tree's own facts (the
+census line of each entry at the branch's merge base, the files the sibling's commit changed)
+into `<id>.md` beside the card. `files` writes the census's lines and the matrix skips that the
+plan gives; the coverage rows are written by hand.
+
+`check` also holds every path and every `Varka...` class that sql/varka/ADDING_AN_EXPRESSION.md
+and the template name in backticks to the tree, and every house rule the template quotes to the
+AGENTS.md files.
+
 Exit status: 0 passed; 1 a check or a step failed; 2 a usage error or a card that does not
 parse.
 """
 
+import hashlib
 import os
 import re
 import subprocess
@@ -420,8 +432,27 @@ def cmd_scope(argv):
 COMMANDS["scope"] = cmd_scope
 
 
+# What an `edit` line's `where` names as there already: `the <kind> <Name>`, a name with a capital.
+NAMED = re.compile(r"\bthe (record|class|object|enum|interface|method|table) ([a-z_]*[A-Z]\w*)")
+
+
+def where_errors(card, text_of):
+    """One error for each type that an `edit` line's `where` names and its file does not declare,
+    and each method or table that the file does not mention. `text_of(path)` is the file's text."""
+    errors = []
+    for value in card.get("edit", []):
+        path, _, what = value.partition(" | ")
+        for kind, name in NAMED.findall(what.partition("; when: ")[0]):
+            declared = kind not in ("method", "table")
+            pattern = rf"\b{kind}\s+{name}\b" if declared else rf"\b{name}\b"
+            if not re.search(pattern, text_of(path)):
+                errors.append(f"`edit: {path}`: the file has no {kind} {name}")
+    return errors
+
+
 def card_errors(root=ROOT):
-    """Every card parses; a pilot's merged commit touched only files its plan names."""
+    """Every card parses; a pilot's merged commit touched only files its plan names; what an
+    `edit` line names is in its file, in a pilot's merged commit or in the working tree."""
     errors = []
     folder = fanout_dir(root)
     top = os.path.join(root, folder)
@@ -430,6 +461,15 @@ def card_errors(root=ROOT):
             continue
         try:
             _, card = load_card(os.path.join(top, name), root)
+            merged = card.get("merged")
+
+            def text_of(path):
+                if merged:
+                    return git("show", f"{merged[0]}:{path}", root=root)
+                there = os.path.exists(os.path.join(root, path))
+                return read(path, root) if there else ""
+
+            errors += [f"{folder}/{name}: {e}" for e in where_errors(card, text_of)]
             for commit in card.get("merged", []):
                 _, found = scope_errors(card, commit, root)
                 errors += [f"{folder}/{name}: {commit}: {e}" for e in found]
@@ -554,6 +594,12 @@ SELF_TESTS.append(test_history)
 
 def test_cards():
     card = parse_card(CARD)
+    named = "where: the record IntNeg, after the method that reads it; when: c; copy: k; result: r"
+    spot = card | {"edit": [f"a.java | {named}"]}
+    assert where_errors(spot, lambda path: "record IntNeg(int x) {}") == []
+    assert where_errors(spot, lambda path: "permits IntNeg,") == [
+        "`edit: a.java`: the file has no record IntNeg"
+    ]
     assert card["coverage"][0]["domain"] == ["i > -2147483648"], card
     for bad, why in (
         (CARD.replace("row: 9", "row: 8"), "`id` must be"),
@@ -658,6 +704,501 @@ def test_cards():
 
 
 SELF_TESTS.append(test_cards)
+
+# ---- The names and the quoted rules (part B) ------------------------------------------------
+
+PATH_CLAIM = re.compile(r"^(dev|sql|docs|build|\.github)/[A-Za-z0-9_./-]+$")
+CLASS_CLAIM = re.compile(r"^(Varka[A-Za-z0-9]+)(\.java|\.scala|\.[a-z][A-Za-z0-9]*)?$")
+# A code span: one or two backticks around text that may wrap over one line end.
+SPAN = re.compile(r"(?<!`)(``?)(?!`)((?:(?!\1).)+(?:\n(?:(?!\1).)+)?)\1(?!`)")
+
+
+def code_spans(text):
+    """The text of each code span, paired within a paragraph, its white space closed up."""
+    paragraphs = re.split(r"\n\s*\n", text)
+    return {" ".join(m.group(2).split()) for p in paragraphs for m in SPAN.finditer(p)}
+
+
+def path_held(token, paths, dirs):
+    """Whether the tree has the file or directory `token`. A `/.../` in it stands for any
+    directories, so that a long path can be written short."""
+    head, elided, tail = token.partition("/.../")
+    if elided:
+        return any(p.startswith(head + "/") and p.endswith("/" + tail) for p in paths)
+    return token in paths or token.rstrip("/") + "/" in dirs
+
+
+def name_errors(rel, text, files):
+    """The names `text` gives in backticks that the tree does not have: a path under dev, sql,
+    docs, build or .github, or a class `Varka...` with no source file of that name."""
+    paths = set(files)
+    dirs = {f[: i + 1] for f in files for i, c in enumerate(f) if c == "/"}
+    stems = {os.path.basename(f).rsplit(".", 1)[0] for f in files}
+    errors = []
+    for token in sorted(code_spans(text)):
+        if PATH_CLAIM.match(token):
+            if not path_held(token, paths, dirs):
+                errors.append(f"{rel}: `{token}` is no file or directory of the tree")
+        else:
+            cls = CLASS_CLAIM.match(token)
+            if cls and cls.group(1) not in stems:
+                errors.append(f"{rel}: `{token}`: no source file is named {cls.group(1)}")
+    return errors
+
+
+def squeeze(text):
+    return " ".join(text.split())
+
+
+def quote_errors(rel, text, rules):
+    """The template's quoted rules (`> ` lines, joined while they follow each other) that are
+    in no rule file as written."""
+    errors, quote = [], []
+    for line in text.split("\n") + [""]:
+        if line.startswith("> "):
+            quote.append(line[2:])
+        elif quote:
+            wanted = squeeze(" ".join(quote))
+            if wanted not in rules:
+                errors.append(f"{rel}: no AGENTS.md file holds the quoted rule: {wanted[:70]}")
+            quote = []
+    return errors
+
+
+def rule_text(root=ROOT):
+    texts = [read(rel, root) for rel in RULE_FILES if os.path.exists(os.path.join(root, rel))]
+    for rel in RULE_DIRS:
+        top = os.path.join(root, rel)
+        for name in sorted(os.listdir(top)) if os.path.isdir(top) else []:
+            if name.endswith(".md"):
+                texts.append(read(f"{rel}/{name}", root))
+    return squeeze(" ".join(texts))
+
+
+def check_errors(root=ROOT):
+    files = tracked(root)
+    errors = name_errors(GUIDE, read(GUIDE, root), files)
+    if os.path.exists(os.path.join(root, TEMPLATE)):
+        template = read(TEMPLATE, root)
+        errors += name_errors(TEMPLATE, template, files)
+        errors += quote_errors(TEMPLATE, template, rule_text(root))
+    return errors
+
+
+CHECKS.append(check_errors)
+
+
+def test_names():
+    files = ["dev/varka_emit.sh", "sql/x/VarkaNodeCompiler.java", "sql/varka/skills/a.md"]
+    text = "`dev/varka_emit.sh` `dev/varka_gone.sh` `sql/varka/skills/` `VarkaNodeCompiler`"
+    text += " `VarkaLost.emitValue` `m4/PLAN.md` `VarkaNodeCompiler.java` `<Class>.java`"
+    text += " `sql/.../VarkaNodeCompiler.java` `sql/.../VarkaLost.java`"
+    got = name_errors("g", text, files)
+    assert got == [
+        "g: `VarkaLost.emitValue`: no source file is named VarkaLost",
+        "g: `dev/varka_gone.sh` is no file or directory of the tree",
+        "g: `sql/.../VarkaLost.java` is no file or directory of the tree",
+    ], got
+    wrapped = "run `git show\nHEAD` and ``a ` b``, then `dev/varka_lost.sh`\n\nodd ` one\n\n"
+    assert name_errors("g", wrapped + "`VarkaLost`", files) == [
+        "g: `VarkaLost`: no source file is named VarkaLost",
+        "g: `dev/varka_lost.sh` is no file or directory of the tree",
+    ]
+    rules = squeeze("**Never `git stash`.** The stash list is one per repository.")
+    kept = "> **Never `git stash`.** The stash\n> list is one per repository.\n\ntext\n"
+    assert quote_errors("t", kept, rules) == []
+    assert len(quote_errors("t", "> Never stash anything.\n", rules)) == 1
+
+
+SELF_TESTS.append(test_names)
+
+# ---- Plans (part B) -------------------------------------------------------------------------
+
+END = "<!-- end of the generated plan -->"
+# The Outcome that `plan --write` leaves below the end marker: its heading and its three
+# fields, each empty. The oracle's `card` step fails until each field has text after it.
+HEADING = "## 9. Outcome"
+FIELDS = ("Built", "Plan gaps", "Oracle failures")
+OUTCOME = (
+    f"\n{HEADING}\n\nTo be written by the builder before the oracle runs (section 4, step 2).\n"
+    "Keep the heading and the three fields. Write after each colon: what was built; each\n"
+    "place where the plan was wrong or left a choice; each oracle run that failed, with its\n"
+    "step and the fix. Write `none` where there is nothing to say.\n\n"
+) + "".join(f"- {field}:\n" for field in FIELDS)
+# How the plan's section 2 marks a file of the sibling's commit, by the first pattern that
+# matches its path.
+SIBLING = (
+    (r"/benchmarks/|Benchmark\.(java|scala)$", "benchmark: do not copy"),
+    (r"/src/main/", "main source: read what this section's first paragraph names"),
+    (r"/src/test/", "test: do not copy; read it for a helper the marked file calls"),
+    (
+        r"^docs/sql-varka\.md$|^sql/varka/[a-z_]+\.(json|tsv)$"
+        r"|^sql/varka/plans/m\d+/(census|casts|casts_fused|casts_suites)\.tsv$|^SKILLS\.md$",
+        "generated: never copy, never edit",
+    ),
+    (r"", "plan, note or tool: do not copy"),
+)
+# The fields of a row of VarkaCoverageSuite's table that a card gives, in the order written.
+ROW_FIELDS = ("note", "domain", "executable")
+
+
+def completes(types, fused, unit_type):
+    """Whether `unit_type` is the last of the types the entry admits (groups expanded, a `!` type
+    left out) that is not fused (a `^` type is not), as dev/varka_census.py holds `need`."""
+    if types == "legal" or fused == "matrix":
+        return False
+    from varka_census import expand
+
+    admitted = expand(",".join(x for x in types.split(",") if x and not x.endswith("!")))
+    done = expand(",".join(x for x in fused.split(",") if x and not x.endswith("^")))
+    return set(done) | {unit_type} == set(admitted)
+
+
+def curated_edit(line, fields, unit_type, row):
+    """The entry's line with the type among its fused types and the row among its rows, and its
+    need `done` where that was the last type."""
+    at = 3 if len(fields) == 7 else 5
+    fused = [t for t in fields[at].split(",") if t]
+    rows = [r for r in fields[at + 2].split(",") if r]
+    if unit_type in [t.rstrip("~^") for t in fused]:
+        return None
+    new = list(fields)
+    new[at] = ",".join(fused + [unit_type])
+    if completes(fields[at - 2], fields[at], unit_type):
+        new[at + 1] = "done"
+    new[at + 2] = ",".join(rows + ([row] if row not in rows else []))
+    return "|".join(new)
+
+
+def base_text(rel, root=ROOT):
+    """A file as the branch's merge base has it: what the task starts from."""
+    return git("show", f"{merge_base(root)}:{rel}", root=root)
+
+
+def curated_edits(rel, card, text):
+    """(old line, new line) for each entry unit that `text`, the curated census of the branch's
+    merge base, does not count as fused; two units of one entry give one edit."""
+    edits = []
+    for unit in card["unit"]:
+        kind, a, b = unit.split(" ")
+        if kind != "entry":
+            continue
+        now = text
+        for old, new in edits:
+            now = now.replace(old + "\n", new + "\n")
+        line, fields = None, None
+        for candidate in now.split("\n"):
+            cells = candidate.split("|")
+            if cells[0] == a and len(cells) in (7, 9) and not candidate.startswith("#"):
+                line, fields = candidate, cells
+        if line is None:
+            raise Fail(f"{rel}: `{a}` is no entry of the curated census")
+        new = curated_edit(line, fields, b, card["row"][0])
+        if new is None and not card.get("merged"):
+            raise Fail(f"{rel}: `{a}` is fused over `{b}` already; a pilot's card says `merged:`")
+        if new is not None:
+            first = [i for i, (_, n) in enumerate(edits) if n == line]
+            if first:
+                edits[first[0]] = (edits[first[0]][0], new)
+            else:
+                edits.append((line, new))
+    return edits
+
+
+def skip_cells(card):
+    return [
+        [s["skip"], s["suite"][0], s["test"][0], s["verdict"][0], s["reason"][0]]
+        for s in card.get("skip", [])
+    ]
+
+
+def given_files(card, edits, curated_path, curated_now, skips_now):
+    """What `files` writes, as {path: text}: the curated census with the edits applied to its
+    text of now, and the skip list with the card's lines added at its end. A line already there
+    is left, so a second run writes nothing."""
+    written = {}
+    for old, new in edits:
+        if curated_now.count(new + "\n") == 1 and curated_now.count(old + "\n") == 0:
+            continue
+        if curated_now.count(old + "\n") != 1:
+            raise Fail(f"{curated_path}: the line of `{old.split('|')[0]}` is not there once")
+        curated_now = curated_now.replace(old + "\n", new + "\n")
+        written[curated_path] = curated_now
+    held = {tuple(x.split("\t")[:3]): x for x in skips_now.split("\n")}
+    added = []
+    for cells in skip_cells(card):
+        line = "\t".join(cells)
+        old = held.get(tuple(cells[:3]))
+        if old is None:
+            added.append(line + "\n")
+        elif old != line:
+            raise Fail(f"{SKIPS}: the test `{cells[2]}` has another skip line under {cells[0]}")
+    if added:
+        written[SKIPS] = skips_now + "".join(added)
+    return written
+
+
+def tree_errors(card, named, tree):
+    """The files the plan would name that `tree`, the merge base's, does not bear out: a shared
+    file that is gone, and, on a task's card, an `edit` of no file or an `add` of one that is
+    there. A pilot's files are those of its merged commit, so its own are not held."""
+    errors = []
+    for path, (cls, _) in named.items():
+        if cls in ("edit", "add"):
+            if not card.get("merged") and (path in tree) != (cls == "edit"):
+                there = "has" if path in tree else "does not have"
+                errors.append(f"`{cls}: {path}`: the tree {there} it")
+        elif cls != "plan" and path not in tree:
+            errors.append(f"`{path}`, which the tool names as {cls}: the tree does not have it")
+    return errors
+
+
+def bullets(items):
+    return "\n".join(f"- {item}" for item in items) if items else "None."
+
+
+def table_cell(text):
+    return text.replace("|", "\\|")
+
+
+def row_blocks(rel, card):
+    """Each coverage row as the plan gives it, for the builder to write in the table."""
+    blocks = []
+    for row in card["coverage"]:
+        odd = [k for k in ("verified", "ansi-declined") if row.get(k)]
+        if odd:
+            raise Fail(f"{rel}: `coverage-{odd[0]}`: the coverage table's `Row` has no such field")
+        lines = [f"    sql: {row['coverage']}"]
+        lines += [f"    {key}: {value}" for key in ROW_FIELDS for value in row.get(key, [])]
+        head = f"Family `{row['family'][0]}`, form `{row['form'][0]}`:"
+        blocks.append(head + "\n\n" + "\n".join(lines))
+    return "\n\n".join(blocks)
+
+
+def sibling_table(rel, card, root=ROOT):
+    """The sibling commit's subject and the files it changed against its first parent, each
+    marked by what it is to the task. A file the tree has moved or dropped since says so."""
+    commit, sibling_test, _ = card["sibling"][0].split(" | ", 2)
+    subject = git("show", "-s", "--format=%s", commit, root=root).strip()
+    changed = git("diff", "--name-only", "--no-renames", commit + "^1", commit, root=root)
+    changed = [p for p in changed.split("\n") if p]
+    if sibling_test not in changed:
+        raise Fail(f"{rel}: the sibling {commit} did not change {sibling_test}")
+    tree = set(git("ls-tree", "-r", "--name-only", merge_base(root), root=root).split("\n"))
+    out = [f"`{commit} {subject}`", "", "| file | what it is to you |", "| :--- | :--- |"]
+    for path in changed:
+        what = [w for pattern, w in SIBLING if re.search(pattern, path)][0]
+        if path == sibling_test:
+            what = "test: **the file to copy the shape of your tests from**"
+        if path not in tree:
+            what += f"; no longer at this path, so read it with `git show {commit}:<file>`"
+        out.append(f"| `{path}` | {what} |")
+    return "\n".join(out)
+
+
+def render(rel, card, root=ROOT):
+    """The task's plan: the template with the card's and the tree's facts."""
+    m = milestone(root)
+    folder = f"sql/varka/plans/m{m}"
+    named = names(card, m)
+    tree = set(git("ls-tree", "-r", "--name-only", merge_base(root), root=root).split("\n"))
+    errors = tree_errors(card, named, tree)
+    if errors:
+        raise Fail(f"{rel}: {errors[0]}")
+    template = read(TEMPLATE, root)
+    digest = hashlib.sha256(template.encode("utf-8")).hexdigest()[:12]
+    merged = card.get("merged", [])
+    units = []
+    for unit in card["unit"]:
+        kind, a, b = unit.split(" ")
+        if kind == "cast":
+            where = f"`{folder}/casts.tsv`, the line of `{a}` and `{b}`"
+            units.append(f"| `CAST({a} AS {b})` | cast | {where} |")
+        else:
+            where = f"`{folder}/census_curated.txt`, the line of `{a}`"
+            units.append(f"| `{a}` over `{b}` | entry | {where} |")
+    edits = curated_edits(rel, card, base_text(f"{folder}/census_curated.txt", root))
+    curated = [f"Old, once in the file:\n\n    {old}\n\nNew:\n\n    {new}" for old, new in edits]
+    files = [
+        f"| {n} | `{p}` | {c} | {table_cell(w)} |" for n, (p, (c, w)) in enumerate(named.items(), 1)
+    ]
+    skips = "None: the card names no skip."
+    if card.get("skip"):
+        body = "\n".join("    " + "<TAB>".join(c) for c in skip_cells(card))
+        skips = f"`{SKIPS}`, one line a skip at its end, `<TAB>` standing for one tab:\n\n{body}"
+    tests = []
+    for value in card.get("test", []):
+        where, _, test = value.partition(" | ")
+        made = (
+            "a test `VarkaCoverageHarnessSuite` makes from the coverage row"
+            if where == "coverage"
+            else f"in `{where}`"
+        )
+        tests.append(f"`{test}`, {made}")
+    for claim in card.get("no-own-test", []):
+        tests.append(
+            f"No test file of its own, by the card's claim, which the lead's review "
+            f"confirms or rejects: {claim}"
+        )
+    suites = {
+        "catalyst": ["VarkaCoverageSuite"],
+        "sql": ["VarkaCoverageHarnessSuite", "VarkaCoverageDifferentialSuite"],
+    }
+    mine = {module: [] for module in suites}
+    for value in card.get("suite", []):
+        module, _, suite = value.partition(" | ")
+        if module not in suites:
+            raise Fail(f"{rel}: `suite: {value}`: the module is catalyst or sql")
+        mine[module].append(suite)
+    own = [
+        f'        flock "$LOCK" build/sbt {"-Phive " if module == "sql" else ""}'
+        f"'{module}/testOnly {' '.join('*' + s for s in wanted)}'"
+        for module, wanted in mine.items()
+        if wanted
+    ]
+    declines = [
+        f'`{d["decline"]}` declines with "{d["reason"][0]}", held by the test "{d["test"][0]}"'
+        for d in card.get("decline", [])
+    ]
+    bench = [
+        b[7:] if b.startswith("none | ") else f"`{b.replace(' | ', '`, the section `')}`"
+        for b in card["bench"]
+    ]
+    values = {
+        "id": card["id"][0],
+        "row": card["row"][0],
+        "title": card["title"][0],
+        "branch": card["branch"][0],
+        "card": rel,
+        "plan": rel[:-4] + ".md",
+        "milestone": str(m),
+        "lowering": card["lowering"][0],
+        "units": "\n".join(units),
+        "spark": bullets(card["spark"]),
+        "sibling": card["sibling"][0].split(" | ", 2)[2],
+        "sibling_files": sibling_table(rel, card, root),
+        "tests": bullets(tests),
+        "own_suites": "\n".join(own) or "        # none: this task has no suite of its own",
+        "files": "\n".join(files),
+        "rows": row_blocks(rel, card),
+        "curated": "\n\n".join(curated) or "None: no entry's line changes.",
+        "skips": skips,
+        "declines": bullets(declines),
+        "bench": bullets(bench),
+        "suites_catalyst": " ".join("*" + s for s in suites["catalyst"] + mine["catalyst"]),
+        "suites_sql": " ".join("*" + s for s in suites["sql"] + mine["sql"]),
+        "not_here": bullets(card.get("not-here", [])),
+        "merged": f"`{merged[0]}`" if merged else "no",
+    }
+    used = set(re.findall(r"\{\{([a-z_]+)\}\}", template))
+    if used != set(values):
+        odd = sorted(used ^ set(values))
+        raise Fail(f"{TEMPLATE}: placeholders and the generator's values differ: {odd}")
+    body = re.sub(r"\{\{([a-z_]+)\}\}", lambda found: values[found.group(1)], template)
+    head = f"<!-- Generated by dev/varka_fanout.py plan from {rel}, template {digest}."
+    return f"{head} Do not edit above the end marker. -->\n{body.rstrip()}\n\n{END}\n"
+
+
+def cmd_plan(argv):
+    if not argv:
+        raise Fail("usage: plan CARD [--write|--check]")
+    rel, card = load_card(argv[0])
+    text = render(rel, card)
+    path = os.path.join(ROOT, rel[:-4] + ".md")
+    old = read(rel[:-4] + ".md") if os.path.exists(path) else ""
+    if "--check" in argv:
+        same = old.split(END)[0] == text.split(END)[0]
+        print(f"fanout: {rel[:-4]}.md is {'current' if same else 'behind its card or the tree'}")
+        return 0 if same else 1
+    if "--write" in argv:
+        tail = old.split(END + "\n", 1)[1] if END + "\n" in old else OUTCOME
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text + tail)
+        print(f"fanout: wrote {rel[:-4]}.md")
+        return 0
+    sys.stdout.write(text)
+    return 0
+
+
+def cmd_files(argv):
+    """Write what the plan gives word for word: the census lines and the skip lines."""
+    if not argv:
+        raise Fail("usage: files CARD")
+    rel, card = load_card(argv[0])
+    if card.get("merged"):
+        raise Fail(f"{rel}: a pilot's card of a merged entry writes no file")
+    curated = f"sql/varka/plans/m{milestone()}/census_curated.txt"
+    edits = curated_edits(rel, card, base_text(curated))
+    for path, text in given_files(card, edits, curated, read(curated), read(SKIPS)).items():
+        with open(os.path.join(ROOT, path), "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"fanout: wrote {path}")
+    return 0
+
+
+COMMANDS["plan"] = cmd_plan
+COMMANDS["files"] = cmd_files
+
+
+def test_plans():
+    card = parse_card(CARD)
+    line = "abs|NUM,IVL|same|byte,short,bigint|semantics|330,104|the minimum overflows"
+    new = curated_edit(line, line.split("|"), "int", "621")
+    want = "abs|NUM,IVL|same|byte,short,bigint,int|semantics|330,104,621|the minimum overflows"
+    assert new == want, new
+    assert curated_edit(new, new.split("|"), "int", "621") is None
+    last = "year|date,ntz,ltz|int|date,ntz~|semantics|340,668|note"
+    new = curated_edit(last, last.split("|"), "ltz", "999")
+    assert new == "year|date,ntz,ltz|int|date,ntz~,ltz|done|340,668,999|note", new
+    part = "abs|NUM|same|byte,dec^|semantics|330|note"
+    assert curated_edit(part, part.split("|"), "dec", "9") is None
+    assert row_blocks("c", card) == (
+        "Family `Integer arithmetic`, form `projection`:\n\n"
+        "    sql: abs(i)\n    domain: i > -2147483648"
+    ), row_blocks("c", card)
+    try:
+        row_blocks("c", card | {"coverage": [card["coverage"][0] | {"verified": ["x"]}]})
+        raise AssertionError("a field the table does not have")
+    except Fail as e:
+        assert "has no such field" in str(e), str(e)
+    assert skip_cells(card)[0][3:] == ["fails", "the check is off by design"]
+    base = "# note\n" + line + "\nacos|double|double||ulp|367|Math\n"
+    edits = curated_edits("c", card, base)
+    wanted = line.replace("bigint|", "bigint,int|").replace("104|", "104,9|")
+    assert edits == [(line, wanted)], edits
+    skips = "# note\n"
+    got = given_files(card, edits, "m/census_curated.txt", base, skips)
+    assert got["m/census_curated.txt"] == base.replace(line, edits[0][1])
+    assert got[SKIPS].startswith(skips) and got[SKIPS].count("\t") == 4, got[SKIPS]
+    again = given_files(
+        card, edits, "m/census_curated.txt", got["m/census_curated.txt"], got[SKIPS]
+    )
+    assert again == {}, again
+    try:
+        given_files(card, edits, "m/c.txt", base, got[SKIPS].replace("by design", "by chance"))
+        raise AssertionError("another reason for the same test")
+    except Fail as e:
+        assert "has another skip line" in str(e), str(e)
+    try:
+        curated_edits("c", card, got["m/census_curated.txt"])
+        raise AssertionError("fused already")
+    except Fail as e:
+        assert "is fused over `int` already" in str(e), str(e)
+    named = names(card, 9)
+    edit, add = [p for p, (c, _) in named.items() if c in ("edit", "add")]
+    tree = {p for p, (c, _) in named.items() if c not in ("add", "plan")}
+    assert tree_errors(card, named, tree) == []
+    assert tree_errors(card, named, tree - {edit} | {add}) == [
+        f"`edit: {edit}`: the tree does not have it",
+        f"`add: {add}`: the tree has it",
+    ]
+    assert tree_errors(card | {"merged": ["0"]}, named, tree - {edit} | {add}) == []
+    gone = tree_errors(card, named, tree - {COVERAGE_SUITE})
+    assert len(gone) == 1 and "which the tool names as row" in gone[0], gone
+    assert table_cell("a | b") == "a \\| b"
+
+
+SELF_TESTS.append(test_plans)
 
 # ---- The command line (part A) --------------------------------------------------------------
 
