@@ -409,7 +409,8 @@ New interface `V/VarkaZoneData.java`:
     }
 
 - `changes(least, greatest)`: the number of changes `c` with `least < c <= greatest`, capped
-  at `MANY = 4096`. A change at exactly `least` is already in the base offset.
+  at `MANY = 4096`. A change at exactly `least` is already in the base offset. The cap must be
+  greater than the steps of any kernel, or a capped count would pass for one that fits.
 - `toLocalArgs`: `args[first]` is the offset at `least`, in microseconds; then one `at`,
   `delta` pair per change in order; then padding up to `steps`. It throws
   `IllegalArgumentException` when the changes exceed `steps`: the caller asked `changes`
@@ -483,8 +484,9 @@ ranges are the runner's (part e). `LocalSteps` is for the way back, row 690.
 
 Row 678 has merged as `V/VarkaChronoZoneChanges.java`. It has `changes(least, greatest)`, capped at
 4096, and `toLocalArgs(least, greatest, steps, args, first)`, both in microseconds and by the rule of
-section 4.7. Part c's sheet is refreshed over it before part c starts: the interface may be that
-class's own face, and `java.time` stays the reference of the tests.
+section 4.7. The interface keeps the text of section 4.7, which other plans name: that class has no
+id and takes a `Rule` where the interface takes a node, so the class that puts one behind the other
+is row 678's part d. `java.time` stays the reference of the tests.
 
 ## 5. The parts
 
@@ -711,7 +713,11 @@ change to `COMPILED_NODE_KINDS`.
 ### Part c: the zone data and its reference
 
 Title: `[VARKA-682] Add VarkaZoneData and its java.time reference for tests`.
-Branch: `varka-682c-zone-data`. Estimate: 580 counted lines. Needs part b.
+Branch: `varka-682c-zones`. Estimate: 580 counted lines. Needs part b.
+
+Refreshed on 27 December 2026 over `V/VarkaChronoZoneChanges.java` (row 678): the reference caps its
+counts at that class's `MANY`, and answers `MANY` for local times within 36 hours of an end of a
+long, as the class does. The suite compares the two over every set of rules of the JVM.
 
 **B0.**
 
@@ -730,7 +736,8 @@ Branch: `varka-682c-zone-data`. Estimate: 580 counted lines. Needs part b.
    is an upper bound: the production data counts the windows the range touches, `hi >
    least` and `lo <= greatest` (`VARKA-678.md` 4.5), which is never more. A test compares
    the two counts with `<=`, never with equality.
-   A static `Provider PROVIDER = VarkaJavaTimeZoneData::new`.
+   A static `Provider PROVIDER`, which reads an id as Spark does (`DateTimeUtils.getZoneId`) and
+   has null for one that Spark refuses.
 3. `TJ/VarkaEmitterZoneSuite.java`: new (below).
 
 **Tests.** `VarkaEmitterZoneSuite`, JUnit 5, `@VarkaSuite(ownJvm = true)`. Its helper fills a
@@ -748,7 +755,12 @@ kernel's arguments from `VarkaJavaTimeZoneData` and compares each row with
 | kernel, each zone and each form: random instants inside one year, with nulls, equal the reference | a wrong offset sign; a `delta` taken as new offset instead of difference |
 | kernel: rows exactly at a change, one microsecond before and after | a boundary row in the old offset |
 | kernel: a batch spanning two changes under `STEPS_2`; eight under `STEPS_8` | steps that do not accumulate |
-| kernel at four lanes and at two (`lanesOverride`, emit and run only where `VarkaSpeciesGuard` allows; else emit and verify) | a width-specific slip in the masked add |
+| kernel at two, four and eight lanes (`lanesOverride`; the suite has a JVM of its own, where any species may run) | a width-specific slip in the masked add |
+| data: the reference and `VarkaChronoZoneChanges` give the same counts and arguments, for every set of rules | a rule that only one of the two follows |
+| data: the provider serves `PST` and `+1:00`, and has null for an unknown id | a provider that throws where null is promised |
+| data: the cap of a count is over the steps of every form | a capped count that passes for one that fits |
+| kernel: instants of year 1, before 1900 and 1970 off a whole second, 2101, 2437 and 9999 | a second rounded toward zero; a table that ends |
+| kernel of no step: a change at the least live instant, a null row before it | a null row that widens the range |
 
 **Commands.**
 
@@ -756,7 +768,7 @@ kernel's arguments from `VarkaJavaTimeZoneData` and compares each row with
     python3 dev/varka_push_check.py
 
 Expected: both suites are JUnit, so sbt prints `Passed: Total N, Failed 0, Errors 0` for the
-run; `VarkaEmitterZoneSuite` reports 8 tests; the push check exits 0.
+run; `VarkaEmitterZoneSuite` reports 13 tests; the push check exits 0.
 
 **Planted faults:** count a change at `least` (the first data test fails); write `delta` as
 the new offset (the kernel tests fail for every zone with a change); skip the padding (the
@@ -790,13 +802,15 @@ parts b and c.
 2. `C/DeclineSink.java`: the four methods, beside `longSlot`, `longMark`, `truncateLong`.
 3. `C/VarkaExpressionCompiler.java`: `Marks.zones` in `of`, `restore` and `classify`'s
    rollback; `Tables` passes `sink.zoneIds()`.
-4. `TS/VarkaEmitterBoolSuite.scala` and `TS/VarkaExpressionCompilerSuite.scala`: the two
-   hand-built results pass an empty list.
+4. `TS/VarkaEmitterBoolSuite.scala`, `VarkaExpressionCompilerSuite.scala` (in the package above
+   it) and `sql/core`'s `VarkaCoverageHarnessSuite.java`: the three hand-built results pass an
+   empty list.
 5. `V/VarkaReproduction.java`: the component, a second constructor without it, the optional
    line in `render` and `parse`, the parameter of `write`. Callers:
    `E/VarkaEvaluatorBase.java` twice and `C/VarkaSizeAdmission.java` once pass
    `compiled.zones()`; the test callers pass `List.of()`.
-6. `TJ/VarkaZoneListSuite.java`: new (below).
+6. `VarkaZoneListSuite.java`, new (below), in the test package `codegen`, where `DeclineSink` is
+   visible; `Marks` becomes visible in the package for it.
 
 **Tests.** `VarkaZoneListSuite`, JUnit 5, `@VarkaSuite`:
 
@@ -1067,3 +1081,12 @@ P1 holds: 133 bytes. P2 and P3 hold for the masked add they were made for: 190 a
 19 `LongVector` calls, no `VectorMask` call. The blend is one lane call longer: 202 and 393 bytes,
 8 and 20 calls. The default step, `BLEND`, is `vechrono`'s and provisional: no timed run has been
 made in a kernel yet.
+
+Part c built on `varka-682c-zones` on 27 December 2026: the interface `VarkaZoneData`, its
+`java.time` reference in the tests, and `VarkaEmitterZoneSuite`, whose kernels take their arguments
+from the range of a batch's live rows. The suite had no run on the laptop; CI runs it.
+
+Part d built on `varka-682d-zone-list` on 27 December 2026: the zone list in the sink, in the marks
+of a rollback, in the compile result and in the reproduction file, which has the line `zones` only
+where a kernel names a zone. No compiler arm names one yet, so the rollback in `classify` is held by
+row 657's first arm; the suite holds `Marks.restore`. The suites had no run on the laptop.
