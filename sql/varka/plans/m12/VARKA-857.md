@@ -36,21 +36,30 @@ and c are the "first part" that rows 858 and 863 wait for.
      constant in whole microseconds is let through (`:988`). `ts < x.0005` becomes `ts < x.000` and
      loses the row `x.000`; `<>` and a negated `=` lose it too. Evidence: by reading; 857a's test 3.
    - `0.0` against `-0.0`: SQL takes them as equal; parquet-java orders them, in statistics,
-     dictionary and page index. `d = 0.0` finds no `-0.0`. Evidence: Spark 4.3.0 with default
-     settings, v1 and v2, finds 0 of 1,000 rows of `-0.0` for `d = 0.0` and for `d >= 0.0`, and all
-     without pushdown (`spikes/parquet-scan/results/negzero-pushdown.txt`). There the dictionary
-     loses them, so a table of one row, which has none, is right. With parquet-java 1.18.1, which
-     master uses, the statistics and the page index lose them too (`float-pushdown.txt` beside it).
+     dictionary, Bloom filter and page index. `d = 0.0` finds no `-0.0`. Evidence: Spark 4.3.0 with
+     default settings, v1 and v2, finds 0 of 1,000 rows of `-0.0` for `d = 0.0` and for `d >= 0.0`,
+     and all without pushdown (`spikes/parquet-scan/results/negzero-pushdown.txt`). There the
+     dictionary loses them, so a table of one row, which has none, is right. With parquet-java
+     1.18.1, which master uses, the statistics and the page index lose them too
+     (`float-pushdown.txt` beside it).
    - two stored days that become one (`LEGACY`): as in the first line; a move of the constant has no
      inverse. Evidence: the same file as the first.
 
-   No line for signed zeros was found in Spark's Parquet sources (`git grep -- "-0\.0"`).
+   No line for signed zeros was found in Spark's Parquet sources (`git grep -- "-0\.0"`). Apache
+   Spark has tickets with open pull requests: SPARK-61739 (constants in the days of 1582 that the
+   calendar lacks), SPARK-61738 (precision of timestamp constants) and SPARK-60322 (zeros).
 3. **What is guarded already**, by parquet-java 1.18.1 where no other is named, so that it needs a
    test and no code of ours:
 
    - a NaN that the writer left out of least and greatest: without `nan_count` it keeps the block
      for `>`, `>=`, `<>` and NaN constants (`float-pushdown.txt`); for `<` and `=` with a number NaN
      cannot match.
+   - a NaN whose bits differ from the constant's, which SQL takes as equal: no level of 1.18.1
+     leaves out a block for `=`, `<=>` (pushed as the same `eq`) or `IN` with a NaN. Bloom filters
+     hash raw bits, but `BloomFilterImpl`, `DictionaryFilter` and `StatisticsFilter` ask first
+     whether a constant is NaN. 1.17.0, in Spark 4.3.0, did not, and its Bloom filter loses such
+     rows (`float-pushdown.txt`, last part). So 3.1 has no rule for NaN, and test 5 fails if the
+     library goes back.
    - missing `null_count`: `Statistics.isNumNullsSet()` is asked first.
    - deprecated `min`/`max`: taken only where the signed order is the column's, or both are equal
      (`ParquetMetadataConverter.fromParquetStatisticsInternal`).
@@ -120,9 +129,9 @@ with `RebaseSpec(CORRECTED)` if the mode was `LEGACY`**, and with the file's own
 
 It is called where `ParquetFilters` is made, in `PF` and in `V2/ParquetPartitionReaderFactory`, only
 if `OPTION` is present: for our reader and for files on the bridge, whose answers are ours too.
-Spark's own reader is not changed (`PLAN.md` section 7, question 5). The filter reaches parquet-java
-before `ParquetFileReader` is made, as today, so row groups are pruned by it there, by dictionaries
-that parquet-java decompresses itself (`VARKA-855.md` 3.2, two modes).
+Spark's own reader is not changed: SPARK-61739, SPARK-61738 and SPARK-60322 are about it. The filter
+reaches parquet-java before `ParquetFileReader` is made, as today, so row groups are pruned by it
+there, by dictionaries that parquet-java decompresses itself (`VARKA-855.md` 3.2, two modes).
 
 ### 3.2 The filter in the plan (857b for v1, 857c for v2)
 
@@ -464,9 +473,11 @@ is read as `parrow`.
    its 1,000 rows, the footer showing a dictionary; `FLOAT` too. *Fails today.*
 5. `whatIsGuardedAlready`: one file a line of 2.3. Footers are written with
    `ParquetMetadataConverter` over changed `FileMetaData`, as no writer makes them: no `nan_count`
-   with a hidden NaN and `d > 5`; no `null_count` and `IS NULL`; `min`/`max` alone on a string
-   column with bytes over 127; `created_by` of parquet-mr 1.7 with wrong string statistics. The test
-   reads each footer back and requires what its name says. Strings over 64 bytes in a page index.
+   with a hidden NaN and `d > 5`; a stored NaN of other bits (`0xfff8000000000001`, `0xffc00001`) in
+   a plain column with a Bloom filter, which the test requires to be there, against `=`, `<=>` and
+   `IN` with a NaN; no `null_count` and `IS NULL`; `min`/`max` alone on a string column with bytes
+   over 127; `created_by` of parquet-mr 1.7 with wrong string statistics. The test reads each footer
+   back and requires what its name says. Strings over 64 bytes in a page index.
 6. `aPartOfAnOrIsNotKept`: `i > 5 OR d = 0.0` reads all row groups. `i > 5 AND d = 0.0` prunes by
    `i`.
 
