@@ -292,9 +292,7 @@ public final class VarkaRangeAnalysis {
     // narrow types (32768^2 < 2^31). Only the column: narrow arithmetic is not ranged here, which
     // is what keeps a checked narrow operation's check ({@code VarkaNodeCompiler.arithOver}).
     if (node instanceof ColumnRef c && kind == Kind.INT && c.lane().isNarrow()) {
-      return c.lane() == VarkaVectorIR.LaneType.BYTE
-          ? VarkaValueRange.of(Byte.MIN_VALUE, Byte.MAX_VALUE)
-          : VarkaValueRange.of(Short.MIN_VALUE, Short.MAX_VALUE);
+      return VarkaValueRange.of(c.lane().minValue(), c.lane().maxValue());
     }
     // Another lane has neither of the two things this analysis reads: the epoch-day contract is
     // an int32 statement, and its values have no table here. Answering UNKNOWN is the safe
@@ -513,6 +511,33 @@ public final class VarkaRangeAnalysis {
       result = range(node, Kind.INT, GuardPolicy.NONE, literals, columns);
     }
     return result.magnitude();
+  }
+
+  /**
+   * The test the compiler takes a checked operation's check off by: {@code candidate}, the
+   * operation's node built only to ask, cannot overflow its lane. On the int lane its
+   * {@link #operationMagnitude} is at most {@code Int.MaxValue}; on the long lane its range is
+   * bounded at all, since the lattice saturates to unknown rather than leave the {@code long}.
+   */
+  public static boolean cannotOverflow(VarkaVectorIR candidate, Literals literals,
+      IntConsumer columns) {
+    return candidate.laneType() == VarkaVectorIR.LaneType.LONG
+        ? range(candidate, Kind.INT, GuardPolicy.NONE, literals, columns)
+            instanceof VarkaValueRange.Bounded
+        : atMostIntMax(operationMagnitude(candidate, literals, columns));
+  }
+
+  /**
+   * The compiler's test of a value: {@code node}'s magnitude is known and at most
+   * {@code Int.MaxValue}.
+   */
+  public static boolean boundedByIntMax(VarkaVectorIR node, Literals literals,
+      IntConsumer columns) {
+    return atMostIntMax(range(node, Kind.INT, GuardPolicy.NONE, literals, columns).magnitude());
+  }
+
+  private static boolean atMostIntMax(OptionalLong magnitude) {
+    return magnitude.isPresent() && magnitude.getAsLong() <= Integer.MAX_VALUE;
   }
 
   private static Range operand(VarkaVectorIR node, Literals literals, IntConsumer columns) {
