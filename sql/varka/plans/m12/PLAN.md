@@ -330,11 +330,11 @@ is work of row J after a "yes", so a "no" wastes nothing.
 
   Compressed data cannot stay in registers. Its pieces repeat bytes written earlier, often 64 KB
   back, so the output has to be in memory; and pieces of a few bytes do not line up with values.
-- **A decompressor of our own**, the owner's idea, is trial I. `aircompressor`, plain Java that Spark
-  already ships, lost to the native libraries in 56 of 60 cells (`codecs-java-native.txt`), and no
-  decompressor on the Vector API was found. So one was tried: a table in place of branches, copies
-  of a fixed size, byte shuffles for near repeats. On three CPUs and four columns our Snappy beat
-  the native one in 3 of 12 cells, all of them codes or sorted numbers, and our LZ4 in none
+- **A decompressor of our own**, the owner's idea, is trial I. `aircompressor`, plain Java that
+  Spark already ships, lost to the native libraries in 56 of 60 cells (`codecs-java-native.txt`),
+  and no decompressor on the Vector API was found. So one was tried: a table in place of branches,
+  copies of a fixed size, byte shuffles for near repeats. On three CPUs and four columns our Snappy
+  beat the native one in 3 of 12 cells, all of them codes or sorted numbers, and our LZ4 in none
   (`own-decoders.txt`). LZ4 stayed behind even without Java's bounds checks, so it is native here.
   **Pass mark for Snappy:** with those checks, and refusing every damaged page, it beats the native
   library on row A's files in total, on the EPYC 7763 and on one CPU with 512-bit vectors. Otherwise
@@ -450,10 +450,10 @@ by its letter; the letters and the numbers are:
 | F | 858 | **Columns in their own form** (2.5): the vector classes, the forms a node accepts and their costs, decoding for everyone else; then predicates per distinct value, their answers kept while the dictionary stays, runs, group keys | large | D, E |
 | G | 859 | **Old files off the bridge**: `INT96`, dates and timestamps of the old calendar by the rules of 2.10, widened types, timestamps in milliseconds | medium | C, 857a |
 | H | 860 | **Stored pages in place, and cache-sized blocks** | small | C, 857b |
-| I | 861 | **Trial: our own Snappy.** First the count of pieces that cover whole values, then the reuse of answers if it pays, then the decoder. Pass mark of 2.7 | medium | A |
-| J | 862 | **Trial: one generated loop.** Gate of 2.6; the executor chooses by its own CPU (item 127) | medium | F |
-| K | 863 | **The reader learns**: filters ordered by time saved for each row dropped, value ranges found on the way given to the compiler | medium | E |
-| L | 864 | **The distribution**: the inventory of a plugin; the engine as a runtime dependency, archive, image, a check that Varka runs, the support table, licences | medium | |
+| I | 861 | **Trial: our own Snappy.** First the count of pieces that cover whole values, then the decoder against the pass mark of 2.7; the reuse of answers needs a yes from both. Last, the numbers for giving the decoders away | medium, four parts | A |
+| J | 862 | **Trial: one generated loop.** First the share of a query that a loop could touch, then the loop by hand and the gate of 2.6; on a yes the executor chooses by its own CPU (item 127) | medium, two parts | F, H, 861a, 817 |
+| K | 863 | **The reader learns**: filters ordered by time spent for each row dropped, if a measurement says it pays; value ranges that the filter proves given to the compiler | medium, three parts | E, F, G, 861a |
+| L | 864 | **The distribution**: the inventory of a plugin; the engine as a runtime dependency, archive, image, a check that Varka runs, the support table, licences | medium, four parts | |
 | M | 865 | **The writer**, without partitions: encodings, statistics, indexes, footer, reading back | large | C, D |
 | N | 866 | **Partitioned writes** and `maxRecordsPerFile` | medium | M |
 | O | 867 | **Fuzzing and other readers**: random files, layouts and filters against Spark's reader each night; our files read by four engines; the tests that Comet and Gluten exclude, as named cases. Shadow checking: on a user's own data a small share of batches is read by Spark's reader too and compared (item 163). A nightly gate that no shape is slower than with Spark's reader (item 120, as milestone 9's row 680) | large | B, grows with each row |
@@ -530,6 +530,33 @@ stays.
 - **Proofs** for the unpacking kernel: each code it returns equals the bits of the format, for every
   width and every starting bit, with the solvers of `sql/varka/proofs`.
 
+### 6.1 How a measurement decides
+
+The rule for a part that is built, kept or dropped by a comparison of two arms, `base` and `new`. A
+plan names the arms, the cases and the mark, and refers here; rows 861 to 863 do.
+Where a plan of rows 854 to 860 gives a mark and names no starts, CPUs or margin, this rule holds
+for it too; a part that merges before the class below exists dispatches its benchmark five times.
+
+- **Starts.** The benchmark's `main` starts itself five times by `ProcessBuilder`, one after the
+  other, with its own class path and JVM options. In a start both arms run in one JVM over the same
+  data: 20 seconds untimed over all cases, then 12 rounds a case of `base, new, new, base`. An arm's
+  time is its median, and `r = new / base`.
+- **Noise.** `N` is the A/A difference: the medians of the first and of the last `base` of the
+  rounds, as `|1 - first / last|`. A start with `N` over 0.05 for a case does not count for that
+  case and is made again for it; after three of them the run is dispatched anew.
+- **Two CPUs**, fixed before the run: the EPYC 7763 (256 bits) and the EPYC 9V45 (512 bits), each
+  pinned by `expected-cpu`. If one does not come within the workflow's retries, dispatch once more a
+  day later; after three days the first CPU with 512 bits that a run with no pin draws takes the
+  place of the 9V45.
+- **"Saves g"**: `r <= 1 - max(g, 2 * N)` in each of the five starts on each CPU. **"Is faster"** is
+  "saves 0.03". One start that misses makes it a no.
+- **"Loses"**: `r > 1 + max(0.03, 2 * N)` in at least four of the five starts on one CPU. So noise
+  in one start cannot fail a part with many cases.
+
+The class for it, `VarkaTrialRuns`, comes with 861a: `static void main(String[] args, Trial trial)`
+starts the children or runs one start, warms up, compares the answers of the two arms, and prints
+every start and each case's verdict for the CPU it ran on. `VARKA-861.md` 3.8 has `Trial`.
+
 ## 7. Questions for the owner
 
 1. **May the writer leave a column uncompressed** when compression saves under a tenth? The standard
@@ -557,6 +584,33 @@ stays.
    filter that can lose rows, more blocks are read, and one may hold a day before the switch.
    (a) *Yes, and the documentation says it.* Recommended: Spark's skip there is the unsafe one.
    (b) No: keep Spark's filter for such files, with its lost rows.
+7. **Which files decide about the one loop** (`VARKA-862.md` 3.1)? With Snappy, decompression takes
+   most of the time and leaves a loop little to save. With LZ4 more is left.
+   (a) *Snappy, which Spark writes by default; LZ4 and Zstd are recorded.* Recommended, and the
+   default. (b) Any of the three: a loop is then kept that most files do not gain from.
+8. **What does the download switch on** (`VARKA-864.md` 3.2)? (a) *Varka and the cache in Arrow's
+   form; our Parquet reader when rows 854 to 857 are measured and the owner says so.* Recommended,
+   and the default. (b) Varka alone: then a cached table does not run in it. (c) Nothing: users
+   switch it on themselves.
+9. **The download's name, greeting and logo** (`VARKA-864.md` 2, point 8). The ASF asks for a new
+   name for a changed version. The shell's greeting and the UI still show Spark's name and logo.
+   (a) *`varka-<version>`, "powered by Apache Spark"; before publishing, the owner asks the ASF's
+   trademark address about greeting and logo.* Recommended, and the default for the files.
+   (b) Change both in our tree first, which touches more of Spark's files.
+10. **Are ranges from a filter worth building** (`VARKA-863.md` 3.4)? Under ANSI, Spark's default, a
+    product of two integer columns never runs in Varka today. With the ranges it does, if the filter
+    bounds both columns. Probably no query of TPC-H or TPC-DS changes, since their products are
+    decimals.
+    (a) *Yes, about 520 lines, after 857e.* Recommended, and the default: it opens a common
+    expression, and a benchmark for each type decides whether it stays. (b) First count such queries
+    in the plans we have, and build only if there are some. (c) No.
+11. **How are changed files of Spark marked before anything is published** (`VARKA-864.md` 3.2)? The
+    Apache licence, 4(b), says: "You must cause any modified files to carry prominent notices
+    stating that You changed the files". 55 of Spark's files are changed. (a) *One comment line in
+    each of them, "Modified by the Varka contributors", in a small pull request of its own before
+    publishing; a file that cannot hold a comment is named in the list.* Recommended: it is what the
+    words ask for. (b) The list `MODIFICATIONS` in the archive alone, which may not be enough.
+    Nothing is built differently: the archive has the list either way, and only publishing waits.
 
 **Put off by the owner (27 December 2026):** on which Spark the distribution is built, our tree or a
 release, and when a preview may appear. Only row L waits for it.
