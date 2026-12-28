@@ -178,7 +178,7 @@ and the line `where: a rented AWS instance, run by hand; no GitHub runner; termi
 with its `-provenance.txt`; no `runner-` in the name, so `dev/varka_bench_sections.py`, which
 splices only into `-runner-<slug>-` files, never touches them. The scored table is
 `sql/varka/plans/m9/results/VARKA-713-graviton4.txt`, from the script of 8.2 with the class's
-`-runner-arm-128bit-` file as its third column's source. 713d adds the spelling to the list of
+`-runner-arm-` file as its third column's source. 713d adds the spelling to the list of
 names in `skills/benchmarking.md`, "Start here", point 1, which is hand-kept.
 
 ### 3.3 The decision rule
@@ -571,10 +571,10 @@ No sbt and no JVM. `<D>` is the directory the lead gave you.
 
 1. Copy the files from `<D>` to `sql/core/benchmarks/` under their names.
 2. Write 8.2's script to `<S>/ratios.py` and run it per class: `python3 -I <S>/ratios.py
-   sql/core/benchmarks/C-jdk25-runner-arm-128bit-results.txt
+   sql/core/benchmarks/C-jdk25-runner-arm-results.txt
    sql/core/benchmarks/C-jdk25-graviton4-results.txt
    sql/core/benchmarks/C-jdk25-graviton4-2-results.txt` (the third column then reads the N2's
-   class of each section; for `VarkaFloatingCastBaselineBenchmark` take its `-2-` N2 file). A
+   class of each section). A
    `missing` line is a stop.
 3. `sql/varka/plans/m9/results/VARKA-713-graviton4.txt`, as 8.2's step 5 with the instance's
    provenance in the header, and, per class, each section's N2 verdict beside its V2 verdict.
@@ -598,7 +598,94 @@ spelling, and section 9 names the row of 3.3 that follows.
 
 ## 9. Outcome
 
-Not built.
+### 9.1 Step 1, the N2 runner (713b)
+
+Built on `varka-713b-arm-results`, on 28 December 2026. **The verdict over the nine classes is
+open:** seven are measured. The table of every section, each run and both runs' minimums, is
+`results/VARKA-713-arm-n2.txt`.
+
+**The runs.** 52119049018 and 52119059656, both on `master` `674eae7c474` with the same inputs
+(their provenance files differ in the run's link and date only), on a Neoverse N2. In both:
+
+- `VarkaFloatingCastBaselineBenchmark` drew a Neoverse V3 and failed the CPU check before the
+  build. Nothing was measured.
+- `VarkaDecimalBaselineBenchmark` stopped on its fuse check, before any timing: `DECIMAL(18, 4)
+  arithmetic chain, no nulls` is listed `WHOLE` and plans `NONE` (see below).
+
+**Ratios of the fused sections to the row path** (row path's best time over `varka on`'s). The
+noise `n` of each class is 0.05, the floor: by both runs' minimums, no section that runs the row
+path on both arms is further from 1 than that. A single run strays further.
+
+| class (`Varka...BaselineBenchmark`) | fused | run 1 | run 2 | win / tie / loss |
+|---|---|---|---|---|
+| `DayTimeInterval` | 24 | 1.46 to 26.13 | 1.45 to 27.18 | 24 / 0 / 0 |
+| `TimestampNtzFields` | 14 | 3.45 to 8.65 | 3.44 to 8.24 | 14 / 0 / 0 |
+| `BigintArithmetic` | 44 | 1.67 to 9.00 | 1.68 to 8.25 | 44 / 0 / 0 |
+| `TimestampNtz` | 8 | 1.73 to 18.38 | 1.79 to 18.55 | 8 / 0 / 0 |
+| `VarkaTwoLaneLongBenchmark` | 34 | 1.42 to 20.92 | 1.47 to 22.00 | 34 / 0 / 0 |
+| `SplitFilter` | 12 | 0.89 to 2.27 | 0.87 to 2.62 | 6 / 4 / 2 |
+| `Floating` | 30 | 1.62 to 6.72 | 1.62 to 6.21 | 30 / 0 / 0 |
+
+**Every tie and loss**, all in `VarkaSplitFilterBaselineBenchmark`, each a split filter whose
+fused conjunct keeps about 90% of the rows:
+
+| section (`u < 900` or `lu < 900` beside the residual) | run 1 | run 2 | both | verdict |
+|---|---|---|---|---|
+| int, no nulls | 0.89 | 0.87 | 0.87 | loss |
+| long, no nulls | 0.90 | 0.90 | 0.90 | loss |
+| int, three columns out, no nulls | 0.97 | 0.96 | 0.96 | tie |
+| int, one row in ten null | 1.01 | 1.03 | 1.03 | tie |
+| long, one row in ten null | 0.96 | 0.98 | 0.98 | tie |
+| int, three columns out, one row in ten null | 1.03 | 1.04 | 1.04 | tie |
+
+The int split's condition reads no 64-bit lane, and it loses as the long one does, so the loss is
+not the long lane's alone. What it costs is not established: with three columns out, `varka on` is
+no slower than with one. The class has no
+committed x86 file to compare with. The script counts its sections as two-lane shapes because
+there is no such file.
+
+**Predictions of 6.1.**
+
+1. Holds: every fused filter of the five classes it names is a `win` at both densities.
+2. Holds for the forms that fuse. `l * 3` and `l * m` in ANSI mode and `try_multiply(l, m)` are
+   on the row path on Arm, so they are not readings.
+3. Open: the decimal class did not run. `VarkaTwoLaneLongBenchmark`'s decimal sections are all
+   `win`.
+4. Fails in its second half. `dt / 24` (4.00 and 4.38) and `dt / 1.5` (27.18 and 23.04) are
+   `win`, but neither is among the two lowest fused ratios of its density, which are `extract` of
+   the four fields (1.45 and 1.55) and the `dt > dt2` filter (1.71 and 1.81).
+5. Holds: `make_timestamp_ntz(d, tm)` reads 8.65 and 7.76.
+6. "At least six of the nine under 0.10" holds: seven read 0.05. "Every one under 0.20" is open
+   for the two classes not run.
+7. The seven jobs took 16 to 22 minutes. Whether the decimal job is the longest is open.
+8. Open: step 2 has not run.
+
+**The step of 3.3.** 3.2's condition for step 2 is met already: two sections are a `loss` and four
+a `tie`. Which row of 3.3's table follows waits for the V2's reading (rows 3 and 4 turn on it) and
+for the two classes not run. 3.3 names a family by the reason that declines it on x86. The long
+split's is `TWO_LANE_CONDITION_REASON`. The int split has none, so 3.3 does not say what a loss
+there asks for.
+
+**Why the decimal class stops.** This is read from the code; the log prints the plan, not the
+decline's reason. The chain's last node is a sum of two scales, built by the split form as a tree
+of the long lane alone. The default chain-depth cap of such a tree is 16 where the long vector is
+narrower than 256 bits (`VarkaEmitBudget.MAX_CHAIN_DEPTH`; the 64 of `LONG_LANE_MAX_CHAIN_DEPTH` starts at
+`LONG_LANE_DEEP_MIN_BITS`, row 697), so a 128-bit host
+declines it. On x86 at 128 bits it plans `NONE` too: the list says so there because of the
+two-lane refusal, which hides the cap. On aarch64 the refusal is off and the list still expects
+the depth a 256-bit host allows. Section 1's "every one of those shapes fuses there" is therefore
+wrong for the trees deeper than 16. The `isa=arm` line of `sql/varka/matrix/skips.tsv` for
+`VarkaDecimalBaselineQueriesSuite` records five more section families past the cap, at both
+densities: the two checked products (`w * l`, `x38s2 * w38s2`), the two products and the sum whose
+scale is cut. 7's risk 1 foresaw the failure. `-Dvarka.baseline.fuseCheck=false` times the class
+as it plans.
+
+**Differences from 2 and 3.1.** Row 801 names a run's files by its CPU class, so the Arm files are
+`-runner-arm-results.txt` and `-runner-arm-2-results.txt`, not `-runner-arm-128bit-`. The
+provenance's `cpu:` line now reads `Neoverse-N2`, so no line was added by hand. 8.2's script reads
+notes only above the first table, and `VarkaTwoLaneLongBenchmark` writes each after its table, as
+"the varka on arm runs ...": the table was scored with its `if title is None` widened to take those
+lines too. 713d must do the same.
 
 ## 10. Questions for the owner
 
