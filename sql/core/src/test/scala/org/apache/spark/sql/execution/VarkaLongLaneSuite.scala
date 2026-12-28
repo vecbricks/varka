@@ -43,7 +43,7 @@ class VarkaLongLaneSuite extends QueryTest with VarkaSharedSessions with VarkaTe
    * The three fixtures - nulls mixed in, none, all - each a cached view with the columns the
    * tests read: `d`, `d2` (dates, for the mixed-lane shapes), `l`, `l2` (`bigint`, across the
    * whole range), `t3`, `t3b` (`TIME(3)`), `t6`, `t9` (the same times at wider precisions),
-   * `dt`, `dt2` (day-time intervals, both signs) and the two timestamps the compiler declines.
+   * `dt`, `dt2` (day-time intervals, both signs) and the two timestamps, `ts` and `ntz`.
    */
   private val fixtures: Seq[(String, String)] = {
     def big(v: String) = s"CAST('$v' AS BIGINT)"
@@ -251,24 +251,19 @@ class VarkaLongLaneSuite extends QueryTest with VarkaSharedSessions with VarkaTe
     }
   }
 
-  test("a zoned timestamp comparison stays on the row engine, and an NTZ one fuses") {
-    // Both timestamp types are the same eight-byte count physically. The zoned one is read by no
-    // lane until row 656's (VarkaTypes): a predicate on it alone fuses nothing, and beside a date
-    // conjunct it stays as the residual row filter above the Varka node. TIMESTAMP_NTZ is read
-    // on the long lane (VARKA-338), so its predicate fuses alone and beside the date conjunct.
-    // The rows straddle a DST transition in the session zone, which is the case a wrongly
-    // admitted zoned kernel would get wrong, and which an NTZ value, having no zone, ignores.
+  test("a zoned timestamp comparison fuses as an NTZ one does, across a change of the session " +
+      "zone's offset") {
+    // Both timestamp types are the same eight-byte count physically, and both are read on the
+    // long lane (VARKA-338, VARKA-656): a comparison reads the count and no time zone, so each
+    // predicate fuses alone and beside the date conjunct. The rows straddle a change of the
+    // session zone's offset, which a kernel that read the zone would show.
     withSQLConf("spark.sql.session.timeZone" -> "America/Los_Angeles") {
       fixtures.foreach { case (fixture, _) =>
         for ((col, prefix) <- Seq("ts" -> "TIMESTAMP", "ntz" -> "TIMESTAMP_NTZ")) {
           val alone = s"SELECT l FROM $fixture WHERE $col > $prefix'2021-03-14 02:00:00'"
           val aloneActual = varkaSpark.sql(alone)
           withClue(s"$fixture: $alone") {
-            if (col == "ntz") {
-              assertFused(aloneActual.queryExecution.executedPlan)
-            } else {
-              assertNotFused(aloneActual.queryExecution.executedPlan)
-            }
+            assertFused(aloneActual.queryExecution.executedPlan)
             checkAnswer(aloneActual, expectedSql(alone, aloneActual))
           }
           val beside = s"SELECT l FROM $fixture WHERE d > d2 AND $col > " +
@@ -279,7 +274,7 @@ class VarkaLongLaneSuite extends QueryTest with VarkaSharedSessions with VarkaTe
             assertFused(plan)
             // A conjunct the kernel does not take is a row filter above the Varka node.
             val residual = collect(plan) { case f: FilterExec => f }
-            assert(residual.isEmpty === (col == "ntz"), plan.treeString)
+            assert(residual.isEmpty, plan.treeString)
             checkAnswer(besideActual, expectedSql(beside, besideActual))
           }
         }

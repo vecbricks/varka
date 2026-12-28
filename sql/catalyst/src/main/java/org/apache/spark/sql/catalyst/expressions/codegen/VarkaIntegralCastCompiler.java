@@ -219,11 +219,10 @@ final class VarkaIntegralCastCompiler {
   private static Optional<Cond> test(
       Cast c, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     return operand(c, inputs, literals, sink).map(x -> {
-      VarkaVectorIR zero = switch (x.laneType()) {
-        case LONG -> sink.longSlot(0L);
-        case BYTE, SHORT, INT -> VarkaNodeCompiler.slot(0, x.laneType(), literals);
-        case FLOAT, DOUBLE -> throw VarkaErrors.illegalState("a floating operand: " + x);
-      };
+      if (x.laneType().isFloating()) {
+        throw VarkaErrors.illegalState("a floating operand: " + x);
+      }
+      VarkaVectorIR zero = VarkaNodeCompiler.bitsSlot(0L, x.laneType(), literals, sink);
       return new Not(new Compare(CompareOp.EQ, x, zero));
     });
   }

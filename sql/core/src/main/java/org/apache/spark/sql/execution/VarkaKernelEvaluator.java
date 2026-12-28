@@ -117,6 +117,7 @@ public class VarkaKernelEvaluator extends VarkaEvaluatorBase {
 
   private final Seq<NamedExpression> projectList;
   private final boolean offHeapColumnVectorEnabled;
+  private final String sessionTimeZone;
 
   // Made once, so that no batch allocates the functional object that hands the kernel its outputs.
   private final VectorAllocator vectorAllocator = this::allocateVector;
@@ -161,6 +162,8 @@ public class VarkaKernelEvaluator extends VarkaEvaluatorBase {
    * @param classDumpDirectory where to write each emitted class, or None to write none
    * @param metrics the exec node's Varka metric set; every field is optional, and suites or
    *                diagnostics that construct the evaluator directly pass {@code NONE}
+   * @param sessionTimeZone the session time zone's name, which a TIMESTAMP output's Arrow field
+   *                        carries as a label
    */
   public VarkaKernelEvaluator(
       Seq<NamedExpression> projectList,
@@ -171,11 +174,28 @@ public class VarkaKernelEvaluator extends VarkaEvaluatorBase {
       VarkaExecMetrics metrics,
       VarkaSessionEmit sessionEmit,
       boolean warmupEnabled,
-      boolean readsArrowCache) {
+      boolean readsArrowCache,
+      String sessionTimeZone) {
     super(childOutput, operatorName, classDumpDirectory, metrics, sessionEmit, warmupEnabled,
         readsArrowCache);
     this.projectList = projectList;
     this.offHeapColumnVectorEnabled = offHeapColumnVectorEnabled;
+    this.sessionTimeZone = sessionTimeZone;
+  }
+
+  /** An evaluator whose TIMESTAMP outputs are labelled {@code UTC}. */
+  public VarkaKernelEvaluator(
+      Seq<NamedExpression> projectList,
+      Seq<Attribute> childOutput,
+      boolean offHeapColumnVectorEnabled,
+      String operatorName,
+      Option<String> classDumpDirectory,
+      VarkaExecMetrics metrics,
+      VarkaSessionEmit sessionEmit,
+      boolean warmupEnabled,
+      boolean readsArrowCache) {
+    this(projectList, childOutput, offHeapColumnVectorEnabled, operatorName, classDumpDirectory,
+        metrics, sessionEmit, warmupEnabled, readsArrowCache, "UTC");
   }
 
   /**
@@ -506,10 +526,11 @@ public class VarkaKernelEvaluator extends VarkaEvaluatorBase {
   private BaseFixedWidthVector allocateVector(
       DataType dataType, int ordinal, int len, BufferAllocator allocator) {
     // The lane's table names the vector a type is written to (VARKA-474 2.2): the long lane's
-    // three from the Arrow field Spark's own writer builds, so the row path and the cache
+    // types from the Arrow field Spark's own writer builds, so the row path and the cache
     // serializer read them back as they expect. A destination is needed even where no arithmetic
     // fuses: greatest, least and CASE WHEN produce a column of their type.
-    ValueVector vector = VarkaLaneArrow.allocate("varka" + ordinal, dataType, allocator);
+    ValueVector vector =
+        VarkaLaneArrow.allocate("varka" + ordinal, dataType, sessionTimeZone, allocator);
     if (vector == null) {
       throw VarkaErrors.illegalState("no Varka output vector for " + dataType);
     }

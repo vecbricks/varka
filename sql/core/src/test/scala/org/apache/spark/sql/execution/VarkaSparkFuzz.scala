@@ -99,7 +99,9 @@ object VarkaSparkFuzz {
    * hostile years are the largest ones that still fit, so the interval operations of a composition
    * are what overflow. The TIMESTAMP_NTZ columns are derived, `ntz` from `d` at the time `t` and
    * `ntz2` from `d2` at `t2`, as the differential suite derives them; every date drawn here
-   * converts without overflow. The floating columns are the differential suite's (VARKA-341),
+   * converts without overflow. `ts` and `ts2` are the instants of the same counts, built by
+   * `timestamp_micros`, which reads no time zone (VARKA-656). The
+   * floating columns are the differential suite's (VARKA-341),
    * each picked by the value of `l`, `l2`, `i` or `d2` modulo the lists' length. The narrow
    * columns `y1`, `y2` (TINYINT), `s1`, `s2` (SMALLINT) and the BOOLEAN `b`, `b2` are `VALUES`
    * columns of their own (VARKA-352), the last six, which [[drawData]] fills from a stream of its
@@ -136,6 +138,8 @@ object VarkaSparkFuzz {
        |       y1, y2, s1, s2, b, b2,
        |       CAST(d AS TIMESTAMP_NTZ) + (t - TIME'00:00:00') AS ntz,
        |       CAST(d2 AS TIMESTAMP_NTZ) + (t2 - TIME'00:00:00') AS ntz2,
+       |       timestamp_micros(unix_date(d) * 86400000000L + time_to_micros(t)) AS ts,
+       |       timestamp_micros(unix_date(d2) * 86400000000L + time_to_micros(t2)) AS ts2,
        |       $floating,
        |       ${VarkaCoverageDifferentialSuite.decimalColumns(D9s4Unscaled).mkString(",\n       ")}
        |FROM VALUES ${valueRows.mkString(",\n  ")}

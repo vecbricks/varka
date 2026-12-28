@@ -2196,6 +2196,58 @@ NULL on an error have their texts, in 4.3.
 
 Prediction 1 of section 7 is not scored: `emitted_bytes.json` was not regenerated.
 
+**Part A2** (27 December 2026). A2 built on `varka-656a2-twin`: `VarkaTimestampTwinSuite`, the
+four tests of 5.1a, with `compile` and the reading of the coverage table copied from
+`VarkaFamilySwitchSuite`. B0 printed what the sheet says (81 rows in line 6), but line 10, which
+prints the branch the lead made for this part. The suite compiled with `javac` against a sibling
+worktree's Scala classes. It was not run and no fault was planted: no test JVM ran.
+
+Prediction 7 of section 7 is not scored: no JVM ran the analyzer over the twins.
+
+**After A2's review** (27 December 2026), four changes to what 5.1a prescribes, all in the suite,
+none run and no fault planted:
+
+- A twin is held apart from its row's kernel and also from the kernel of its own resolved tree
+  retyped to `TIMESTAMP_NTZ`. `time_bucket` bakes its origin into the IR, and the origin resolved
+  under Los Angeles is not the row's, so an NTZ arm widened to the lane passed.
+- `timestampadd` by a unit below a day is zone-free: it adds the count to the instant in every
+  zone. Without this the suite would refuse a right fusion by row 671.
+- Test 2 asserts that at least 56 twins read the zone and, at the default options, that each
+  one's row has a kernel; test 4 that it judged none while the type is owed and at least 19 at
+  the defaults after. Both passed while judging nothing. A row the configuration declines is not
+  judged.
+- Rows that make a `TIMESTAMP_NTZ` with no `ntz` column have twins too (`make_timestamp_ntz` of a
+  date and a time, the casts of a `DATE` and a `TIME`), and `makeTimestamp`, which carries no
+  zone marker, is zone-reading. 85 rows have twins, 56 of them zone-reading.
+
+**Part B** (27 December 2026). B built on `varka-656b-lane`, on top of A2: the registry has the
+type on the long lane, a kernel's `TIMESTAMP` output is a `TimeStampMicroTZVector` under the
+session zone's name, and the rows, fixtures and suites of 5.2 are added. No sbt build and no test
+JVM ran. The catalyst Java, the two sql/core sources and the changed Scala compiled against a
+sibling worktree's classes. No planted fault was run. The generated files are not regenerated:
+`types.tsv`, `fuzz/types.tsv`, `coverage.json`, `emitted_bytes.json`, `width_audit.json`, the
+generated blocks and the refusal's word in `docs/sql-varka.md`, `census.tsv` and
+`casts_suites.tsv`. Until they are, the census check fails for want of coverage rows, and the
+WIP commits skipped the hook that runs it.
+
+Where the sheet and master differ:
+
+- The script of 4.8 made 18 entries `done` rather than `isnull` and `isnotnull` alone: `coalesce
+  if ifnull nullif nvl nvl2 when between isnull isnotnull equal_null <=> = == > >= < <=`. Master
+  has since fused every other type of these entries, so `ltz` was the last one missing and
+  `varka_census.py --check` asks for `done`. The sheet calls this a stop; the lead approved it.
+  Each cell stands only if its coverage row over `ts` fuses after the regeneration.
+- `VarkaCatalystGrammar`'s two maps already held ten pairs, `Map.of`'s limit, so they are
+  `Map.ofEntries`.
+- The lane table of `ADDING_AN_EXPRESSION.md` also said `TIMESTAMP` is declined, and is updated.
+- The compiler suite's new test resolves through `VarkaSqlResolve.resolveAsWritten`.
+- The counts: 76 pairs for `ltz` in line 10 of B0, 243 lines quoting the refusal in line 19, and
+  49 fuzz columns, now 51.
+
+Predictions 2 to 4 and 6 are not scored: they need the regeneration and the test runs.
+Prediction 5: part B counts 744 lines against part A2, past 720 by less than half; part A2 counts 419 after its
+review, past 270 by more than half.
+
 ## 12. Seams with the plans written beside this one
 
 **Row 654.** Its plan is `VARKA-654.md` of `sql/varka/plans/m9/`. It merges first and is the

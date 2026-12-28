@@ -246,9 +246,9 @@ public final class VarkaKernelPlan {
 
   /** The reason a filter's condition records where {@link #hostRefusal} refuses it. */
   public static final String TWO_LANE_CONDITION_REASON = "a filter's condition in a kernel driven "
-      + "at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on "
-      + "an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and "
-      + "the selection would run the Vector API's Java fallback";
+      + "at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, "
+      + "DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask "
+      + "there, and the selection would run the Vector API's Java fallback";
 
   /** The refusal of a decimal output wider than 18 digits at two long lanes (VARKA-359). */
   public static final String TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON = "a DECIMAL output wider than "
@@ -458,11 +458,11 @@ public final class VarkaKernelPlan {
    * admitted.
    *
    * <p>The key being the drive lane, the column types refused are every type the registry reads
-   * on a 64-bit lane ({@link VarkaTypes#lane}): {@code BIGINT}, {@code TIMESTAMP_NTZ},
-   * {@code TIME}, the day-time intervals and a {@code DECIMAL} of up to 18 digits on the long
-   * lane, {@code DOUBLE} on its own. Only {@code BIGINT} and {@code DOUBLE} were timed; the others
-   * are refused by the mechanism, since their compares and null tests are the same long-lane
-   * masks. The zoned {@code TIMESTAMP} is not among them only because no lane reads it yet.
+   * on a 64-bit lane ({@link VarkaTypes#lane}): {@code BIGINT}, {@code TIMESTAMP},
+   * {@code TIMESTAMP_NTZ}, {@code TIME}, the day-time intervals and a {@code DECIMAL} of up to 18
+   * digits on the long lane, {@code DOUBLE} on its own. Only {@code BIGINT} and {@code DOUBLE}
+   * were timed; the others are refused by the mechanism, since their compares and null tests are
+   * the same long-lane masks.
    *
    * <p>Only the condition roots, and not every kernel that makes a long mask, because that is
    * where the measurement put the loss. At two long lanes under {@code -XX:UseAVX=2} the long
