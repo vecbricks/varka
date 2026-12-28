@@ -763,7 +763,7 @@ is worth the price is the owner's call.
 
 **Proposal, for row 601's successor (`m10/SCOPE.md` item 140), not filed as a row.** Do not split a
 filter whose fused part keeps most rows. The numbers: 2.02 to 2.72 times the row path at 10% kept
-on x86 (2.22 to 2.62 on the N2), against 0.90 to 1.05 at 90% on x86 (0.87 to 1.04 on the N2).
+on x86 (2.27 to 2.62 on the N2), against 0.90 to 1.05 at 90% on x86 (0.87 to 1.04 on the N2).
 Declining every split would give up the first to avoid the second. The share kept is not known at
 plan time for an Arrow-cached view (`VARKA-601.md` 3.2), so it takes a run-time choice
 (`m10/SCOPE.md` item 119), and these readings do not say where between 10% and 90% the line lies;
