@@ -29,7 +29,8 @@ import org.apache.spark.sql.catalyst.analysis.FunctionRegistry
 import org.apache.spark.sql.catalyst.expressions.{Abs, AbsOrNull, Add, AddMonths, Alias, And, Attribute, AttributeReference, BoundReference, BRound, CaseWhen, Cast, Ceil, Coalesce, CollationAwareMurmur3Hash, Concat, CurrentTime, DateAdd, DateAddYMInterval, DateDiff, DateFromUnixDate, DateSub, DayOfMonth, DayOfWeek, DayOfYear, Divide, DivideDTInterval, DivideYMInterval, EqualNullSafe, EqualTo, EvalMode, Expression, Extract, ExtractANSIIntervalMonths, ExtractANSIIntervalYears, Floor, GreaterThan, GreaterThanOrEqual, Greatest, HoursOfTime, If, In, InheritAnalysisRules, InSet, IsNotNull, IsNull, KnownFloatingPointNormalized, LastDay, LeafExpression, Least, LessThan, LessThanOrEqual, Literal, MakeDate, MakeTime, MakeTimestampNTZ, MakeYMInterval, MinutesOfTime, Month, Multiply, MultiplyDTInterval, MultiplyYMInterval, Murmur3Hash, NamedExpression, NegateOrNull, NextDay, Not, NumericEvalContext, Nvl, Nvl2, Or, Quarter, Rand, Remainder, Rint, Round, RuntimeReplaceable, SecondsOfTime, SecondsOfTimeWithFraction, Subtract, SubtractDates, SubtractTimes, SubtractTimestamps, TimeAddInterval, TimeBucket, TimeDiff, TimeExpression, TimeFromMicros, TimeFromMillis, TimeFromSeconds, TimestampAddInterval, TimeToMicros, TimeToMillis, TimeToSeconds, TimeTrunc, ToTime, Truncate, TruncDate, TryAbs, TryNegative, UnaryMinus, UnixDate, Upper, WeekDay, WeekOfYear, XxHash64, Year, YearOfWeek}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{ForwardedOutput, FusedOutput, KernelOutput}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaChrono, VarkaDerivedKind, VarkaEmitOptions, VarkaEmitterHashSuite, VarkaEmitterTestSupport, VarkaLoopEmitter, VarkaMatrix, VarkaMatrixRuns, VarkaShapeCache, VarkaVectorIR}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaFamily, VarkaHostIsa, VarkaKernelPlan, VarkaKernelWarmup, VarkaShapeKey}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaFamily,
+  VarkaHostIsa, VarkaKernelPlan, VarkaKernelWarmup, VarkaShapeKey, VarkaSqlResolve}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
   BoolOutput, Greatest => IRGreatest, IfElse, Least => IRLeast}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{
@@ -3585,7 +3586,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
         new LiteralSlot(0))),
       java.util.List.of[DataType](IntegerType), java.util.List.of(Int.box(0)),
       java.util.List.of(Int.box(1)), java.util.List.of(), java.util.List.of(),
-      java.util.List.of(Long.box(1L)), java.util.List.of())
+      java.util.List.of(Long.box(1L)), java.util.List.of(), java.util.List.of())
     val e = intercept[Exception](intKernel.requireLiteralTables(baked))
     assert(e.getMessage.contains("reads no long literal table"), e.getMessage)
   }
@@ -3656,37 +3657,43 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       "day-time interval narrowed to a coarser end field, which truncates")
   }
 
-  test("a zoned timestamp column declines with its type's reason, and an NTZ one fuses") {
-    // The zoned type is owed to row 656 (VarkaTypes), and its reason names the type and the row,
-    // so EXPLAIN tells a plan from a gap. NTZ is read on the long lane (VARKA-338): its
-    // comparison and its greatest each fuse into a kernel driven at the long lane.
-    val reason = "a timestamp column: the TIMESTAMP lane is row 656's"
-    val predicate = VarkaExpressionCompiler.compilePredicate(
-      And(GreaterThan(d, d2), GreaterThan(ts, ts)), withLong, VarkaEmitOptions.DEFAULTS,
-        VarkaAdmission.NO_HOST_REFUSAL).get
-    assert(predicate.specs.asScala.toSeq.map(_.fused) === Seq(true, false))
-    assert(predicate.specs.get(1).decline.get.reason === reason)
-    val projection = VarkaExpressionCompiler.compilePartial(
-      Seq(out(DateAdd(d, Literal(1))), out(Greatest(Seq(ts, ts)))), withLong).get
-    assert(projection.specs.asScala.toSeq === Seq(new FusedOutput(0), VarkaOutputSpec.RESIDUAL))
-    assert(projection.declines.asScala(1).reason === reason)
-
-    val ntzPredicate = VarkaExpressionCompiler.compilePredicate(
-      GreaterThan(ntz, Literal(0L, TimestampNTZType)), withLong, VarkaEmitOptions.DEFAULTS,
-        VarkaAdmission.NO_HOST_REFUSAL).get
-    assert(ntzPredicate.specs.asScala.toSeq.map(_.fused) === Seq(true))
-    assert(ntzPredicate.fused.lane(VarkaEmitOptions.DEFAULTS) === LaneType.LONG)
-    val ntzProjection = VarkaExpressionCompiler.compilePartial(
-      Seq(out(Greatest(Seq(ntz, ntz)))), withLong).get
-    assert(ntzProjection.specs.asScala.toSeq === Seq(new FusedOutput(0)))
-    assert(ntzProjection.fused.lane(VarkaEmitOptions.DEFAULTS) === LaneType.LONG)
+  test("a zoned timestamp column fuses at the long lane, as an NTZ one does") {
+    // Both timestamp types are read on the long lane (VARKA-338, VARKA-656): a comparison and a
+    // greatest of each fuse into a kernel driven at the long lane.
+    for ((column, literal) <- Seq(ts -> Literal(0L, TimestampType),
+        ntz -> Literal(0L, TimestampNTZType))) {
+      val predicate = VarkaExpressionCompiler.compilePredicate(
+        GreaterThan(column, literal), withLong, VarkaEmitOptions.DEFAULTS,
+          VarkaAdmission.NO_HOST_REFUSAL).get
+      assert(predicate.specs.asScala.toSeq.map(_.fused) === Seq(true), column)
+      assert(predicate.fused.lane(VarkaEmitOptions.DEFAULTS) === LaneType.LONG, column)
+      val projection = VarkaExpressionCompiler.compilePartial(
+        Seq(out(Greatest(Seq(column, column)))), withLong).get
+      assert(projection.specs.asScala.toSeq === Seq(new FusedOutput(0)), column)
+      assert(projection.fused.lane(VarkaEmitOptions.DEFAULTS) === LaneType.LONG, column)
+    }
   }
 
   test("the identity cast of a TIMESTAMP is its child") {
-    // Built by hand, since the resolver and the optimizer strip it. The reason is the column's,
-    // so the arm compiled the cast as its child; with no arm it would name the cast.
-    assert(declineReason(Greatest(Seq(Cast(ts, TimestampType), ts)), withLong) ===
-      "a timestamp column: the TIMESTAMP lane is row 656's")
+    // Built by hand, since the resolver and the optimizer strip it. With no arm for it the
+    // entry would decline naming the cast.
+    val cast = VarkaExpressionCompiler.compilePartial(
+      Seq(out(Greatest(Seq(Cast(ts, TimestampType), ts)))), withLong).get
+    assert(cast.specs.asScala.toSeq === Seq(new FusedOutput(0)))
+    val plain = VarkaExpressionCompiler.compilePartial(
+      Seq(out(Greatest(Seq(ts, ts)))), withLong).get
+    assert(cast.fused.outputs.asScala.toSeq === plain.fused.outputs.asScala.toSeq)
+  }
+
+  test("a TIMESTAMP beside a TIMESTAMP_NTZ reaches the compiler under a cast of the " +
+      "TIMESTAMP_NTZ side") {
+    VarkaSqlResolve.resolveAsWritten(LessThan(ts, ntz), withLong) match {
+      case LessThan(left, c: Cast) =>
+        assert(left === ts)
+        assert(c.child === ntz)
+        assert(c.dataType === TimestampType)
+      case other => fail(s"expected a cast of the TIMESTAMP_NTZ side, got $other")
+    }
   }
 
   test("a month shift of a TIMESTAMP_NTZ's date fuses beside its fields, over the guarded date") {

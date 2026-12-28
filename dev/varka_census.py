@@ -2159,6 +2159,11 @@ def closed_main(args):
     return 0
 
 
+# --check's exit status when the committed files are only behind their inputs, which a
+# regeneration fixes; 1 is for what no regeneration can.
+STALE = 3
+
+
 def stale(files, committed):
     """For each rendered file whose committed text (`committed(path)`) differs, the message that
     names it and the command that rewrites it: a hand edit of one cell of the support table is a
@@ -2224,7 +2229,7 @@ def main():
         found = stale(files, read)
         for message in found:
             print(message, file=sys.stderr)
-        return 1 if found else 0
+        return STALE if found else 0
     if not args.summary:
         for path, text in files.items():
             with open(os.path.join(ROOT, path), "w", encoding="utf-8") as f:

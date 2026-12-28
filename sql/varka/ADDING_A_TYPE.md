@@ -147,6 +147,8 @@ compile without one. A vector that belongs to no lane - a boolean column's `BitV
 input's string - is a named case in `isArrowBacked` instead. `VarkaKernelRunner` handles any input
 whose stored width is not its type's (a bitmap is one bit a row, and its Arrow vector reports a type
 width of zero). The sanitizer registers the rows a call can reach, not the allocation's padding.
+A vector whose Arrow field needs more than the Spark type, as a `TIMESTAMP`'s needs a time zone's
+name, takes it through `VarkaLaneArrow.allocate`.
 Check: `build/sbt 'sql/testOnly *VarkaKernelEvaluatorSuite *VarkaWarmupEndToEndSuite
 *VarkaMemorySanitizerEndToEndSuite'`.
 

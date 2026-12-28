@@ -1724,8 +1724,10 @@ class Tests(unittest.TestCase):
 
     def test_the_shipped_list_of_exceptions(self):
         root = Path(__file__).resolve().parent.parent
-        ids = [g.id for g in parse_registry((root / EXCEPTIONS).read_text(encoding="utf-8"))]
-        self.assertIn("pre-record", ids)
+        text = (root / EXCEPTIONS).read_text(encoding="utf-8")
+        # Every line is read, whichever they are: a line leaves the file when it has done its work.
+        lines = [line for line in text.splitlines() if line and not line.startswith("#")]
+        self.assertEqual([g.id for g in parse_registry(text)], [x.split("\t")[0] for x in lines])
 
 
 def self_test():

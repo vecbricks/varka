@@ -262,12 +262,12 @@ final class VarkaTimeCompiler {
       VarkaSlotTable literals,
       DeclineSink sink) {
     return switch (e) {
-      // The long lane's column leaf: a `bigint`, a `TIME(p)`, a day-time interval and a
-      // `TIMESTAMP_NTZ` are one eight-byte lane, holding the value, nanoseconds of day,
-      // microseconds and microseconds since the epoch respectively (VARKA-29, VARKA-338). As
-      // with the interval leaf, Spark's own typing decides where such a value may appear - never
-      // in a date or an int position - so the leaf cannot put one there, and the IR's
-      // constructors refuse a tree that mixes it with the int lane anyway.
+      // The long lane's column leaf: a `bigint`, a `TIME(p)`, a day-time interval, a
+      // `TIMESTAMP_NTZ` and a `TIMESTAMP` are one eight-byte lane, holding the value, nanoseconds
+      // of day, microseconds, and microseconds since the epoch for the two timestamps (VARKA-29,
+      // VARKA-338, VARKA-656). As with the interval leaf, Spark's own typing decides where such a
+      // value may appear - never in a date or an int position - so the leaf cannot put one there,
+      // and the IR's constructors refuse a tree that mixes it with the int lane anyway.
       // A decimal column is never a long column, whatever lane the registry gives it
       // (VARKA-347): its sixteen-byte slots are read by its own leaf, with the check Spark's
       // reader makes. Under a comparison or a null test and as a decimal output, a decimal
@@ -351,7 +351,8 @@ final class VarkaTimeCompiler {
       // `ntz + dt` is `addExact`, in every evaluation mode: the checked long add and subtract
       // compute them, and a batch with a lane that overflows goes to the row engine, which
       // raises Spark's error on the row. The legacy CalendarInterval difference is a type no
-      // kernel carries. A zoned TIMESTAMP is no lane's, so these arms ask for NTZ operands.
+      // kernel carries. A zoned TIMESTAMP computes these in the session time zone, so these arms
+      // ask for NTZ operands, and the zoned forms decline naming row 671.
       case SubtractTimestamps s when VarkaTypes.isNtz(s.left().dataType())
           && VarkaTypes.isNtz(s.right().dataType()) ->
           () -> s.legacyInterval()

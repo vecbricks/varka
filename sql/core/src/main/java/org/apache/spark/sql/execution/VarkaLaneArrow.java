@@ -33,6 +33,7 @@ import org.apache.arrow.vector.IntVector;
 import org.apache.arrow.vector.IntervalYearVector;
 import org.apache.arrow.vector.SmallIntVector;
 import org.apache.arrow.vector.TimeNanoVector;
+import org.apache.arrow.vector.TimeStampMicroTZVector;
 import org.apache.arrow.vector.TimeStampMicroVector;
 import org.apache.arrow.vector.TinyIntVector;
 import org.apache.arrow.vector.ValueVector;
@@ -73,7 +74,8 @@ final class VarkaLaneArrow {
   /** Builds an empty destination vector of one Arrow class for a Spark type stored in it. */
   @FunctionalInterface
   interface Allocate {
-    ValueVector create(String name, DataType dataType, BufferAllocator allocator);
+    ValueVector create(String name, DataType dataType, String timeZone,
+        BufferAllocator allocator);
   }
 
   /**
@@ -96,27 +98,30 @@ final class VarkaLaneArrow {
       // A narrow column's one or two bytes a row (VARKA-329); the kernel stores into it at the
       // type's own width.
       case BYTE -> new Vector(id, TinyIntVector.class,
-          (name, type, allocator) -> new TinyIntVector(name, allocator));
+          (name, type, timeZone, allocator) -> new TinyIntVector(name, allocator));
       case SHORT -> new Vector(id, SmallIntVector.class,
-          (name, type, allocator) -> new SmallIntVector(name, allocator));
+          (name, type, timeZone, allocator) -> new SmallIntVector(name, allocator));
       case DATE -> new Vector(id, DateDayVector.class,
-          (name, type, allocator) -> new DateDayVector(name, allocator));
+          (name, type, timeZone, allocator) -> new DateDayVector(name, allocator));
       case INT -> new Vector(id, IntVector.class,
-          (name, type, allocator) -> new IntVector(name, allocator));
+          (name, type, timeZone, allocator) -> new IntVector(name, allocator));
       // A year-month interval is a count of months in an int32 buffer whatever its unit, which
       // rides on the Spark type and never on the buffer, so every unit is one vector class.
       case YM_INTERVAL -> new Vector(id, IntervalYearVector.class,
-          (name, type, allocator) -> new IntervalYearVector(name, allocator));
-      // The long lane's four: a bigint, a TIME(p) - nanoseconds of day at every precision - a
-      // day-time interval and a TIMESTAMP_NTZ, both in microseconds, each built from the Arrow
-      // field Spark's own writer builds for the type, so TimeNanoVector carries the precision in
-      // its field metadata and the row path reads all four back through ArrowColumnVector. An
-      // NTZ column is a TimeStampMicroVector, a class apart from the zoned type's
-      // TimeStampMicroTZVector, so this entry admits no zoned column.
+          (name, type, timeZone, allocator) -> new IntervalYearVector(name, allocator));
+      // The long lane's five: a bigint, a TIME(p) - nanoseconds of day at every precision - and
+      // a day-time interval, a TIMESTAMP_NTZ and a TIMESTAMP, each in microseconds, each built
+      // from the Arrow field Spark's own writer builds for the type, so TimeNanoVector carries the
+      // precision in its field metadata and the row path reads all five back through
+      // ArrowColumnVector. A TIMESTAMP_NTZ column is a TimeStampMicroVector and a TIMESTAMP column
+      // a TimeStampMicroTZVector, two classes of which neither extends the other, so each entry
+      // admits its own type's columns. A TIMESTAMP field names a time zone, a label over
+      // instants: an output takes the session zone's name.
       case LONG -> new Vector(id, BigIntVector.class, VarkaLaneArrow::fromField);
       case TIME -> new Vector(id, TimeNanoVector.class, VarkaLaneArrow::fromField);
       case DT_INTERVAL -> new Vector(id, DurationVector.class, VarkaLaneArrow::fromField);
       case TIMESTAMP_NTZ -> new Vector(id, TimeStampMicroVector.class, VarkaLaneArrow::fromField);
+      case TIMESTAMP -> new Vector(id, TimeStampMicroTZVector.class, VarkaLaneArrow::fromField);
       // The floating lanes (VARKA-341): IEEE 754 values in four- and eight-byte buffers, built
       // from Spark's own field as the long lane's are.
       case FLOAT -> new Vector(id, Float4Vector.class, VarkaLaneArrow::fromField);
@@ -130,16 +135,15 @@ final class VarkaLaneArrow {
       // but written: a boolean output's data bitmap holds the known-true rows and its validity
       // the known ones (VARKA-27), the only vector Spark's ArrowColumnVector reads a BOOLEAN from.
       case BOOLEAN -> new Vector(id, BitVector.class,
-          (name, type, allocator) -> new BitVector(name, allocator));
-      // Owed to row 656 (VarkaTypes): no lane reads it yet.
-      case TIMESTAMP -> null;
+          (name, type, timeZone, allocator) -> new BitVector(name, allocator));
       // Two Arrow vectors a value in the cache, which no lane reads before row 699.
       case TIMESTAMP_NTZ_NANOS, TIMESTAMP_LTZ_NANOS -> null;
     };
   }
 
-  private static ValueVector fromField(String name, DataType type, BufferAllocator allocator) {
-    return ArrowUtils.toArrowField(name, type, true, null, false, Metadata.empty(), false)
+  private static ValueVector fromField(String name, DataType type, String timeZone,
+      BufferAllocator allocator) {
+    return ArrowUtils.toArrowField(name, type, true, timeZone, false, Metadata.empty(), false)
         .createVector(allocator);
   }
 
@@ -151,13 +155,13 @@ final class VarkaLaneArrow {
    * asked again here, it is an assertion that none got through, rather than a vector the kernel
    * would fill wrongly.
    */
-  private static ValueVector decimalFromField(String name, DataType type,
+  private static ValueVector decimalFromField(String name, DataType type, String timeZone,
       BufferAllocator allocator) {
     Optional<String> refused = VarkaTypes.decimalOutputDeclineReason((DecimalType) type);
     if (refused.isPresent()) {
       throw VarkaErrors.illegalState(refused.get() + ", and the plan admitted it");
     }
-    return fromField(name, type, allocator);
+    return fromField(name, type, timeZone, allocator);
   }
 
   /** Every type's vector, in the id's order, built once: the admission reads it on every batch. */
@@ -210,15 +214,16 @@ final class VarkaLaneArrow {
 
   /**
    * An empty destination vector for an output of {@code dataType}, or null where no lane stores
-   * the type; a decimal wider than a long is refused by its allocator.
+   * the type; a decimal wider than a long is refused by its allocator. {@code timeZone} is the
+   * zone's name a {@code TIMESTAMP}'s field carries, and no other type reads it.
    */
-  static @Nullable ValueVector allocate(String name, DataType dataType,
+  static @Nullable ValueVector allocate(String name, DataType dataType, String timeZone,
       BufferAllocator allocator) {
     VarkaTypeId id = VarkaTypes.idOf(dataType);
     for (Vector v : ALL) {
       if (v.id() == id) {
         Allocate allocate = v.allocate();
-        return allocate == null ? null : allocate.create(name, dataType, allocator);
+        return allocate == null ? null : allocate.create(name, dataType, timeZone, allocator);
       }
     }
     return null;

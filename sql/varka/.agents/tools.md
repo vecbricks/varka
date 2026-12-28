@@ -380,8 +380,9 @@ their logs.
 - `dev/varka_census.py`: the census of Spark's scalar expressions over the milestone's types:
   rewrites the census, the cast matrix and the docs' support table; `--check` compares them.
   `[no JVM]` `dev/varka_census.py --check`
-- `dev/varka_fanout.py`: a fan-out task's card; `scope` holds a change to the files the card names,
-  and `check` is what the docs job runs over every card. `[no JVM]` `dev/varka_fanout.py check`
+- `dev/varka_fanout.py`: a fan-out task's card; `plan` writes the task's plan from it, `scope`
+  holds a change to the files the card names, and `check` is what the docs job runs over every
+  card. `[no JVM]` `dev/varka_fanout.py check`
   (`--self-test` runs its cases)
 - `dev/varka_rows.py`: each coverage row's generated records in files of its own, and the three
   JSON files put together from them; `--check` fails on a record a regeneration would write
@@ -405,14 +406,14 @@ their logs.
 
 Workflow steps call these; a person runs them to read a run or to test the step.
 
-- `dev/varka_action_check.py`: run the checkout-and-sync action's base step over local git
-  fixtures, offline: a reachable master, an unreachable one that must fail the run by name, a
-  commit with no shared history, an unreachable apache/spark, a `git merge-base` that errors,
-  and a run of master that must need no fetch. `[no JVM]`
+- `dev/varka_action_check.py`: run the checkout-and-sync action's steps over local git
+  fixtures, offline: the base step (a reachable, unreachable or unrelated master, a run of
+  master, a pinned commit), the merge and tree steps, and that every job of the Build tests the
+  precondition job's tree (VARKA-590). `[no JVM]`
   `dev/varka_action_check.py`
 - `dev/varka_ci_checkout.sh`: merge a commit of Varka's master into the checked-out head for a
   Build, or keep the head and say why (a conflict, an owed regeneration, a stale census)
-  (VARKA-590). `[no JVM]` `dev/varka_ci_checkout.sh MASTER`
+  (VARKA-590). `[no JVM]` `dev/varka_ci_checkout.sh MASTER [TREE]`
 - `dev/varka_ci_merge_test.sh`: run that script over a scratch repository, a branch for each of
   its outcomes. `[no JVM]` `dev/varka_ci_merge_test.sh`
 - `dev/varka_scope.py`: classify a change by its files as `spark`, `scoped`, `docs` or `none`,

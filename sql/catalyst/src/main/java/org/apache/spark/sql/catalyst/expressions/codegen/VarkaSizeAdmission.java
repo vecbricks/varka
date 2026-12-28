@@ -150,7 +150,7 @@ final class VarkaSizeAdmission {
           VarkaShapeCache.sourceFileFor(hash) + " [" + ir + "] (planning)", hash,
           VarkaErrorContext.renderOptions(key.options()), null, failure);
       VarkaReproduction.write(() -> ctx, hash, failure, key, fused.literals(),
-          fused.longLiterals(), null, null);
+          fused.longLiterals(), fused.zones(), null, null);
     } catch (Throwable t) {
       VarkaReproduction.unwritten(t);
     }

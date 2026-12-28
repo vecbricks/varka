@@ -741,10 +741,12 @@ public final class VarkaTypes {
           List.of(LaneType.LONG), new Conformance.Suite("DayTimeInterval"));
       // The zoned type is the same eight bytes as the others on the long lane. Its comparisons,
       // null tests and choices read no time zone; its fields, its casts with DATE and its
-      // arithmetic read the session time zone (`m9/PLAN.md` 2.1). Row 656 puts it on the lane.
+      // arithmetic read the session time zone (`m9/PLAN.md` 2.1). It is read on the long lane
+      // (VARKA-656).
       case TIMESTAMP -> new Info(id, "ltz", "TIMESTAMP",
-          new Admission.Owed("656"),
-          plain(64), List.of(DataTypes.TimestampType), List.of(), new Conformance.NotLanded());
+          new Admission.OnLane(LaneType.LONG),
+          plain(64), List.of(DataTypes.TimestampType), List.of(LaneType.LONG),
+          new Conformance.Suite("Timestamp"));
       // A nanosecond timestamp, TIMESTAMP_NTZ(p) or TIMESTAMP_LTZ(p) with p from 7 to 9: one
       // id a kind, the precision a form (`m9/VARKA-660.md` 4.4). The storage is the eight
       // bytes of Arrow's nanosecond timestamp, which Spark's standard mapping writes

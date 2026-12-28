@@ -201,13 +201,16 @@ public final class VarkaCastMatrixSuite {
   }
 
   @Test
-  @DisplayName("TIMESTAMP's pairs are the 23 Cast allows, 21 of them under ANSI and TRY")
+  @DisplayName("TIMESTAMP's pairs are the 23 Cast allows beside the nanosecond types', "
+      + "21 of them under ANSI and TRY")
   void timestampPairs() throws IOException {
     Map<String, Legality> file = committed();
     long pairs = 0;
     long ansi = 0;
     for (var e : file.entrySet()) {
-      if (List.of(e.getKey().split(">")).contains("ltz")) {
+      List<String> ends = List.of(e.getKey().split(">"));
+      // nanosPairs holds the four pairs with a nanosecond timestamp.
+      if (ends.contains("ltz") && !ends.contains("ntz_ns") && !ends.contains("ltz_ns")) {
         pairs++;
         ansi += e.getValue().ansi() ? 1 : 0;
       }

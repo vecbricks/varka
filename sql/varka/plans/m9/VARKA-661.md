@@ -3316,7 +3316,10 @@ differed from this plan:
   the oracle only where the register does not owe the form. Prediction 3 stays to be scored by
   the suites' run.
 
-Where row 656's part B meets this row, as `varka-656b-lane` stood: the last arm of the four
-switches over `VarkaTypeId`; the list of types in `README.md` and the count in
-`docs/sql-varka.md`; `declineNamesTheType` in `VarkaTypesSuite`; the lines of
-`census_curated.txt`, the five cast entries among them; and every generated file.
+**Part A, 28 December 2026,** merged with master at `d74ac8c0373`, which holds row 656's part B
+and the zone steps. `TIMESTAMP` is on the long lane there, so the README's list names it among the
+read types and only the two nanosecond types as unread. Every switch over `VarkaTypeId` carries
+both sides' arms. Master has 1005 pairs, 714 of them fused, and 196 cast pairs with 129 legal;
+with this part they are 1015, 714, 256 and 149, so `k` is still 0. The decline of a nanosecond
+cast in `VarkaZonedDeclines` names row 674 ahead of the registry and is unchanged. javac passes
+over the codegen sources, the catalyst Varka tests and `VarkaLaneArrow.java`; no JVM ran a suite.
