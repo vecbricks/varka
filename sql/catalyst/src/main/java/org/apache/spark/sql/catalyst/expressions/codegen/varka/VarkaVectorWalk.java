@@ -510,12 +510,12 @@ final class VarkaVectorWalk {
         emitValue(cb, n.offset(), dense, analysis, s, computed);
         cb.swap();
         line(cb, analysis, node);
-        // w = k - d, wrapping on purpose: next_day's oracle is Spark's own
-        // getNextDateForDayOfWeek, which computes this in plain int arithmetic, so
-        // byte-exactness with the row engine means reproducing the wrap, not avoiding it.
+        // w = k - d in int32. Spark computes it in long (SPARK-60929), so this is Spark's
+        // value only while k - d stays an int32, which the compiler's admission of the operand
+        // guarantees (VarkaChronoCompiler.admitNextDayOperand).
         cb.invokevirtual(INT_VECTOR, "sub", LANEWISE_VV);
         VarkaChronoLowering.emitFloorMod7(cb, node, analysis, s);
-        // result = d + r + 1, wrapping again.
+        // result = d + r + 1, an int32 for the same admitted days.
         cb.invokevirtual(INT_VECTOR, "add", LANEWISE_VV);
         cb.loadConstant(1);
         cb.invokevirtual(INT_VECTOR, "add", LANEWISE_VI);
