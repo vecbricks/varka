@@ -647,7 +647,7 @@ line asks for them.
 | a zone with rules, an instant thousands of years on | reduced by whole cycles | part a, test 4 |
 | a zone whose stored changes reach past today and that has no rule (a change in the future) | stored changes like any other | part a, test 6 |
 | a zone with no change that is not fixed | served, `n = 0` | part a, test 10 |
-| a zone whose rules `java.time` reads in another year, or out of order, or whose windows touch | not served: the compile declines by name | part a, test 9; part b, test 11 |
+| a zone whose rules `java.time` reads in another year, or out of order, or two of whose windows share a local time | not served: the compile declines by name | part a, test 9; part b, test 11 |
 | an id in another spelling (`PST`, `+1:00`, `UTC+1`) | resolved by Spark's own function | part d, tests 1 and 2 |
 | an unknown id | `of` returns null and throws nothing | part d, test 3 |
 | two threads, one zone | one entry | part c, test 3 |
