@@ -49,12 +49,14 @@ here counts deletions, which `--suites` leaves out.
 A plain-text result file (`RESULT`: a `.txt` under `sql/varka/plans/**/results/` or
 `sql/varka/spikes/`) that nothing reads counts as documentation too, deleted or renamed ones by
 their old names (`unread_results`). The head's tree is searched: a result file is read when a file
-that is neither Markdown nor a result file names it, or names its directory, as a path, as quoted
-path pieces (`"m99", "results"`) or with a wildcard or variable for the file. A script kept in a
-folder below `results` reads all of that folder, and one directly in `results` reads what starts
-with its own task id (`VARKA-<n>`), or all of it when it has none. A wildcard in place of a
-directory name (`plans/*/results`) names no directory: the quote check globs every result file that
-way, and counting it would count them all. The generated files are read: their tools name them.
+that is neither Markdown nor a result file names it, or names its directory or one above it up to
+`results` or the spike, as a path, as quoted path pieces (`"m99", "results"`) or with a wildcard or
+variable for the file. A script kept in a folder below `results` reads all of that folder, and one
+directly in `results` reads what starts with its own task id (`VARKA-<n>`), or all of it when it
+has none. A wildcard in place of a directory name (`plans/*/results`) names no directory: the quote
+check globs the result files directly in every `results` folder that way, and counting it would
+count all of those. A walk of a milestone's folder itself (`plans/m99`) is not seen. The generated
+files are read: their tools name them.
 
   dev/varka_matrix_scope.py PLAN.json --scope changed|full|none
 
@@ -115,6 +117,8 @@ Without the two flags (an older workflow) the option table's change plans every 
 """
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -123,6 +127,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 # The changed test files that are suites, by their simple names (pre-pr.sh's `suites`).
 SUITE = re.compile(r"^sql/(?:catalyst|core)/src/test/.*/([^/]+Suite)\.(?:scala|java)$")
@@ -175,7 +180,7 @@ PIECES = re.compile(r"""["']\s*[,/]\s*["']""")
 PATHLIKE = re.compile(r"[\w.*?${}-]+(?:/[\w.*?${}-]+)+")
 # `results` as a directory relative to another: quoted, after a variable or `./`, or `results/$x`.
 RELATIVE = re.compile(
-    r"""(?:["']|\$\{?\w+\}?/|\./)results(?=[/"'])|(?<![\w/.-])results/(?=[$*{"'])"""
+    r"""(?:["')}]/?|\$\{?\w+\}?/|\./)results(?=[/"'])|(?<![\w/.-])results/(?=[$*{"'])"""
 )
 # The skip list: it only marks tests a configuration may not run, so the suites its changed lines
 # name, run under every configuration, vouch for it (`skip_suites`).
@@ -287,11 +292,11 @@ def bench_users(base_ref, head, paths, cwd=None):
 
 def names_directory(token, directory):
     """Whether the path `token` of some file names `directory` (a list of its parts): the token
-    is two or more of its last parts, with nothing after them but a file pattern."""
+    is two or more of its last parts, with nothing after them but patterns."""
     # `{@code a/results/}` leaves a brace behind; `{name}.txt` keeps its pair.
     parts = [p if "{" in p else p.rstrip("}") for p in token.strip(".").split("/")]
-    # A last part that is a file pattern: `*.txt`, `$1.txt`, `{name}.txt`, or the lone brace.
-    if not parts[-1] or any(c in parts[-1] for c in "*?${"):
+    # Last parts that are patterns: `**/*.txt`, `$1.txt`, `{name}.txt`, or the lone brace.
+    while parts and (not parts[-1] or any(c in parts[-1] for c in "*?${")):
         parts.pop()
     while parts and (parts[0] in (".", "..", "") or "$" in parts[0] or "{" in parts[0]):
         parts.pop(0)
@@ -360,13 +365,17 @@ def unread_results(head, paths, cwd=None):
         relative = RELATIVE.search("\n".join(lines))
         for path in list(unread):
             directory, name = path.rsplit("/", 1)
+            # A directory is read from `results`, or the spike, down.
+            parts = directory.split("/")
+            top = 4 if parts[2] == "spikes" else parts.index("results") + 1
+            above = [parts[:n] for n in range(min(top, len(parts)), len(parts) + 1)]
             owner = owners[path]
             last = owner.rsplit("/", 1)[-1]
             if (
                 re.search(r"(?<![\w.${}-])%s(?![\w-])" % re.escape(name), text)
-                or any(names_directory(t, directory.split("/")) for t in tokens)
+                or any(names_directory(t, d) for t in tokens for d in above)
                 or relative
-                and directory.endswith("/results")
+                and "results" in parts
                 and (
                     reader.startswith("sql/varka/%s/" % owner)
                     or re.search(
@@ -1425,6 +1434,20 @@ class ResultsSelfTest(unittest.TestCase):
 
     PLAIN = "sql/varka/plans/m99/results/X-1.txt"
     SPIKE = "sql/varka/spikes/fake/results/y-2.txt"
+    NESTED = "sql/varka/plans/m99/results/pair/base.txt"
+
+    def test_a_failed_search_reads_every_file(self):
+        run = subprocess.run
+        for command in ("grep", "ls-tree"):
+            # A stand-in for git failing at one command: a bad head would fail both at once.
+            def fail(args, **options):
+                if args[1] == command:
+                    return subprocess.CompletedProcess(args, 128, "", "no")
+                return run(args, **options)
+
+            with self.subTest(command), mock.patch.object(subprocess, "run", fail):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(self.scope({}, {self.PLAIN: "a"}), "full")
 
     def test_results_nobody_names_need_nothing(self):
         readers = {
@@ -1460,6 +1483,14 @@ class ResultsSelfTest(unittest.TestCase):
             (self.PLAIN, "dev/a.sh", 'cat "sql/varka/plans/m99/results/$1.txt"'),
             (self.PLAIN, "a/A.java", " * in {@code m99/results/}."),
             (self.PLAIN, "sql/varka/plans/m99/results/score.py", "HERE.glob(side)"),
+            (self.SPIKE, "sql/varka/spikes/fake/a.sh", 'cat "$here"/results/*.txt'),
+            (self.SPIKE, "sql/varka/spikes/fake/a.sh", 'cat "$(dirname "$0")/results/$1.txt"'),
+            (self.PLAIN, "dev/a.py", 'M = "sql/varka/plans/m99"\nopen(f"{M}/results/{n}.txt")'),
+            (self.PLAIN, "a/A.java", 'M = "sql/varka/plans/m99";\nread(M + "/results/" + n);'),
+            (self.NESTED, "dev/a.py", 'glob("sql/varka/plans/m99/results/**/*.txt")'),
+            (self.NESTED, "a/A.java", 'Files.walk(Path.of("plans", "m99", "results"))'),
+            # The second line holds nothing that is searched for: it comes as context.
+            (self.NESTED, "dev/a.py", 'listdir(join(base, "results",\n    "pair"))'),
         ):
             with self.subTest(text):
                 self.assertEqual(self.scope({reader: text}, {path: "a"}), "full")
