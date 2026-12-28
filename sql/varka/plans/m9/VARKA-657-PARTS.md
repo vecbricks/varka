@@ -492,8 +492,7 @@ the sections it fuses, and the timed run is a results pull request of its own.
 
 ### 5.1 Part A: the family, the compiler class, the fold
 
-**Refreshed on 27 December 2026**, over rows 682, 678 and 656, stacked and not merged yet. Branch
-`varka-657a-zone-family`. What changed in the steps:
+**Refreshed on 27 December 2026**, over rows 682, 678 and 656. Branch `varka-657a-zone-family`. What changed in the steps:
 
 - Steps 2 and 3, and the sixth test, are done: row 682's part d built the zone table, its marks and
   its rollback, and `VarkaZoneListSuite` holds them.
@@ -503,8 +502,7 @@ the sections it fuses, and the timed run is a results pull request of its own.
   JVM ends with the report.
 - A column under a range guard is no computed operand: `VarkaBatchArgs.operandColumn` decides, as
   it does for the emitter and the runner.
-- The coverage table's column is `ts`, so the probe and the seam are `hour(ts)`. They read
-  `coverage.json`, which row 656's part b has yet to regenerate.
+- The coverage table's column is `ts`, so the probe and the seam are `hour(ts)`.
 
 **B0, the premises.**
 
@@ -1071,12 +1069,11 @@ fixture; add a coverage row for an entry this row does not name; print the envir
 
 Part A built on `varka-657a-zone-family` on 27 December 2026: the family `ZONE` and its switch,
 `VarkaZoneCompiler` with `toLocal`, the emit tool's `--zone`, and the time zone of the test
-resolver. The four claims decline as before. The suites had no run on the laptop. Owed: the
-generated table of switches in `docs/sql-varka.md`, and `coverage.json` with row 656's column.
+resolver. The four claims decline as before.
 
 Part B built on `varka-657b-zoned-fields` on 27 December 2026: `hour`, `minute` and `second` fuse,
 the evaluator reads its zones from `VarkaChronoZone.PROVIDER`, and `VarkaTimestampZoneSuite` holds
 each kernel to Spark's expression over twelve windows of eight zones. `VarkaZoneFillAllocationSuite`
 holds the allocation of a batch's whole fill, and two tests of `VarkaZoneCompilerSuite` the rollback
-of the zone list. The suites had no run on the laptop. Owed: `zone_fold.smt2`, rendered from
-`VarkaProofFiles.zoneFold`, and the switch table.
+of the zone list. `VarkaProofFiles.zoneFold` renders the proof of the fixed zone's sum. Owed: the
+timed run of `VarkaTimestampFieldsBaselineBenchmark` at both widths, which is part E's.
