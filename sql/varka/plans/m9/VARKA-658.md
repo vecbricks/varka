@@ -1498,6 +1498,11 @@ the two plans are committed and the Build is green.
 
 ### 5.3 Part C: the oracle
 
+*Sheet refresh, 28 December 2026.* Row 653's records are not committed. Premises 3, 6 and 15
+therefore print otherwise than below, and are no reason to stop. Where the repair table names
+`sql/varka/rows/_audit.json`, read `sql/varka/width_audit.json`; its `host` block is in that
+file. Section 14 says what differs from the steps.
+
 **Who builds it.** The lead, or an agent at full strength: this part runs three JVM commands
 that no one has run, and it may repair their command lines. It is not given to a cheaper
 model. Everything else of the part is typed as given.
@@ -2322,6 +2327,44 @@ commit: of 13, 9 as they are, 3 by the class their path has become and `m8/PLAN.
 section 7 forbids by its path of today; of 23, 16, 6 and 1. The names hold on master and on
 master with pull request #2381 merged into it.
 
+
+**Part C, 28 December 2026**, built on `varka-658c-oracle`. `oracle` and `ready` in
+`dev/varka_fanout.py`, from appendix A.3. The runs of section 5.3 were made on 0622db34e9f and
+are in `results/VARKA-658-oracle.txt`:
+
+- Run 1: the oracle passes on the merged entry, every regeneration forced, in 5988 s, and writes
+  nothing. Other regenerations shared the laptop, so this is an upper bound.
+- Prediction 1 (12 to 30 minutes, `regen` more than half) is missed: 100 minutes at most, of
+  which `regen` is 2663 s (44%), `fused` 1899 s and `suites` 1418 s.
+- Runs 2b, 2c and 3 fail or answer as written, for the planted reason.
+- Run 2, with the arm deleted, fails for the planted reason: at 82236b853b0, `--only fused`,
+  in 59 s, `VarkaCoverageSuite` names `Integer arithmetic: abs(i)  ->  no entry fused`. A first
+  run of all steps up to `fused` (1122 s) left no evidence: a run overwrote the log of the run
+  before it for the same card, and run 2b did. The oracle now keeps the older log beside the
+  new one.
+
+What differs from appendix A.3, sections 4.5 and 5.3, because row 653's records
+are not committed:
+
+- The width audit is one file, so there is no head to compare with `host` alone. The `regen`
+  step fails where an entry of `coverage.json`, `emitted_bytes.json` or `width_audit.json`
+  changed for SQL that no `coverage` line of the card gives (another row's bytes moved, which
+  the scope check cannot see in a file every row writes), and where the audit changed outside
+  its rows and its `host` block. `option_arms` is not compared: every new row moves it. Run
+  over the merged commits of both pilots, the check reports nothing.
+- The `checks` step does not run `dev/varka_rows.py --check`, which fails on master for want of
+  records. It runs `dev/varka_push_check.py --no-jvm` against the branch's merge base, and the
+  census. Row 653's part that commits the records puts the call back.
+
+The review added to 4.5: a test that sbt's log shows as canceled, or as a failed JUnit
+assumption, fails the step, since the report holds it as it holds a passed one; the JUnit form
+is read from the listener's format string and no run has shown it, so it is owed with runs 1
+and 2. `checks` fails on an uncommitted file that the regeneration does not write.
+
+Run without a JVM: `--self-test` (5 groups), ruff 0.14.8, `oracle --only card,scope,checks,bench`
+on both pilots, `ready` on a planted `PASSED` line, the `fused` and `suites` steps with `run`
+replaced and reports planted, and the report reader over the 192 reports of other worktrees in
+which every test passed.
 
 ## Appendix A. The tool
 
