@@ -2329,10 +2329,20 @@ master with pull request #2381 merged into it.
 
 
 **Part C, 28 December 2026**, built on `varka-658c-oracle`. `oracle` and `ready` in
-`dev/varka_fanout.py`, from appendix A.3. No JVM ran, so the runs of section 5.3 (1, 2, 2b and
-2c), the results file, the oracle's time and prediction 1 are all owed, and the done-when's
-"passes on that entry", "fails with its kernel reverted" and "time on the laptop is measured"
-are not claimed. What differs from appendix A.3, sections 4.5 and 5.3, because row 653's records
+`dev/varka_fanout.py`, from appendix A.3. The runs of section 5.3 were made on 0622db34e9f and
+are in `results/VARKA-658-oracle.txt`:
+
+- Run 1: the oracle passes on the merged entry, every regeneration forced, in 5988 s, and writes
+  nothing. Other regenerations shared the laptop, so this is an upper bound.
+- Prediction 1 (12 to 30 minutes, `regen` more than half) is missed: 100 minutes at most, of
+  which `regen` is 2663 s (44%), `fused` 1899 s and `suites` 1418 s.
+- Runs 2b, 2c and 3 fail or answer as written, for the planted reason.
+- Run 2 exits 1 at `fused` with `a coverage row does not fuse`, but run 2b overwrote its
+  `fused.log`, so the row it names cannot be read. "Fails with its kernel reverted" is not
+  claimed; run 2 is owed (under 20 minutes), with its log copied aside before another run. The
+  oracle keeps one log a step, so any later run overwrites it.
+
+What differs from appendix A.3, sections 4.5 and 5.3, because row 653's records
 are not committed:
 
 - The width audit is one file, so there is no head to compare with `host` alone. The `regen`
