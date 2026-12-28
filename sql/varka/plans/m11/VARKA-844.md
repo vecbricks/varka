@@ -108,8 +108,12 @@ shape key, as the emitter reads it.
 
 **With `egraph` on**, `VarkaExtraction` prices both kernels under the key's options, and so under
 the gathered order where the option is on, through `VarkaKernelCost.of`. That method asks
-`VarkaOutputOrder` first; `of` prices by a private method that takes an order, so the two do not
-call each other in a circle.
+`VarkaOutputOrder` first; `of` prices by a private method that takes an order, so the two do
+not call each other in a circle.
+
+*After the gate*, row 847c may price a row with no column below it at 0. It does so inside that
+private method, on the rows it is given, so the calls of `VarkaOutputOrder` and `VarkaExtraction`
+stay as they are, also with the graph off. Nothing of it is built in 844.
 
 ### 3.2 844b: arms with the graph
 
