@@ -454,10 +454,10 @@ by its letter; the letters and the numbers are:
 | J | 862 | **Trial: one generated loop.** First the share of a query that a loop could touch, then the loop by hand and the gate of 2.6; on a yes the executor chooses by its own CPU (item 127) | medium, two parts | F, H, 861a, 817 |
 | K | 863 | **The reader learns**: filters ordered by time spent for each row dropped, if a measurement says it pays; value ranges that the filter proves given to the compiler | medium, three parts | E, F, G, 861a |
 | L | 864 | **The distribution**: the inventory of a plugin; the engine as a runtime dependency, archive, image, a check that Varka runs, the support table, licences | medium, four parts | |
-| M | 865 | **The writer**, without partitions: encodings, statistics, indexes, footer, reading back | large | C, D |
-| N | 866 | **Partitioned writes** and `maxRecordsPerFile` | medium | M |
-| O | 867 | **Fuzzing and other readers**: random files, layouts and filters against Spark's reader each night; our files read by four engines; the tests that Comet and Gluten exclude, as named cases. Shadow checking: on a user's own data a small share of batches is read by Spark's reader too and compared (item 163). A nightly gate that no shape is slower than with Spark's reader (item 120, as milestone 9's row 680) | large | B, grows with each row |
-| P | 868 | **The comparison and the post** | medium | all that is built |
+| M | 865 | **The writer**: encodings, statistics, indexes, footer, reading back; for files with partitions too, whose tests are row N's | large, eight parts | C, D, 857b, 858a, 859a and b, 861a |
+| N | 866 | **Partitioned writes** and `maxRecordsPerFile`: right, inside memory and fast, as row M's writer already serves them | medium, two parts | M |
+| O | 867 | **Fuzzing and other readers**: random files, layouts and filters against Spark's reader each night; our files read by five engines; the tests that Comet and Gluten exclude, as named cases. Shadow checking: on a user's own data a small share of files is read by Spark's reader too and compared (item 163). A nightly gate that no shape is slower than with Spark's reader (item 120, as milestone 9's row 680) | large, six parts | B, C, 857c, 861a; the parts on written files wait for M and N |
+| P | 868 | **The comparison and the post**: the verdict on G3 with both readers, stock Spark and four engines on real files, the check of the milestone's results, the close | medium, three parts | all that is built; its benchmark class waits only for C and 861a |
 
 <!-- varka-task-table -->
 
@@ -611,6 +611,29 @@ every start and each case's verdict for the CPU it ran on. `VARKA-861.md` 3.8 ha
     publishing; a file that cannot hold a comment is named in the list.* Recommended: it is what the
     words ask for. (b) The list `MODIFICATIONS` in the archive alone, which may not be enough.
     Nothing is built differently: the archive has the list either way, and only publishing waits.
+12. **Has the writer a switch of its own** (`VARKA-865.md` 3.2)?
+    (a) *Yes, `spark.sql.parquet.writer.impl`, `spark` by default.* Recommended, and the default: a
+    bad reader is switched off and the answers are right again, a bad writer leaves bad files. So
+    each is tried and blamed alone. (b) One switch for both.
+13. **May CI's runners fetch these tools** (`VARKA-853.md` 3.6, `VARKA-867.md` 3.3)? Each at one
+    version, checked by SHA-256, on the runners alone; nothing goes on the laptop or into what we
+    ship.
+    - PyArrow, by the Apache Arrow project, Apache 2.0; Spark's own CI installs it already.
+    - DuckDB, by the DuckDB Foundation, MIT.
+    - Polars, by Ritchie Vink and others, MIT.
+    - DataFusion's Python package, by the Apache DataFusion project, Apache 2.0.
+    - Trino's server and command line, by the Trino project, Apache 2.0.
+    - The files of `apache/parquet-testing`, by the Apache Parquet project, Apache 2.0.
+
+    The builder reads the licence of each again at the version that is pinned. (a) *Yes, all.*
+    Recommended: G4 and G5 name most of them. (b) Without PyArrow and the test files: G5 then lacks
+    Arrow. (c) No: G4 falls, and G5 rests on Spark and parquet-java.
+14. **May the comparison use New York's taxi files** (`VARKA-868.md` 2, point 4)? G7 asks for real
+    files. The Taxi and Limousine Commission publishes these as Parquet for anyone to fetch; its page
+    names no licence and vouches for no accuracy.
+    (a) *Yes: a run fetches them, checks their hash, and only times and answers are kept; the post
+    names the source.* Recommended. (b) No: the numbers then rest on data that we made, and G7's
+    words change.
 
 **Put off by the owner (27 December 2026):** on which Spark the distribution is built, our tree or a
 release, and when a preview may appear. Only row L waits for it.
