@@ -345,8 +345,10 @@ or none, and a proof or the reason for having none.
 
 **What "equal" means.** `VarkaSmtNodes` already gives each node an outcome of three parts: does the
 lane decline, is the value non-null, and the value where it is not null. **Two forms are equal only
-if all three parts are equal for every input**, values stored under a null included, since a guard
-may decline on those. This is what makes classes safe:
+if, for every input, they decline on the same lanes, are non-null on the same lanes that do not
+decline, and hold the same value where they are non-null.** A value stored under a null may differ:
+a proof for each node shows that no parent reads it (`VARKA-838.md` 3.1). *This is the default of
+question 6 of section 8, which is open.* This is what makes classes safe:
 
 - *Null semantics* are in the second part.
 - *Errors*: a rule may not remove or add a decline. If "one side may decline" counted as equal, two
@@ -375,9 +377,10 @@ may decline on those. This is what makes classes safe:
      a real date inside the calendar's guarded range: `add_months` clamps the day first, and
      `make_date` gives null or declines on a date that does not exist. The nulls and declines of
      `d`, `k` and the guards stay.
-   - `date_add(date_add(d, a), b)` is `date_add(d, a + b)` only if neither the middle day, nor the
-     result, nor `a + b` can leave the int range. It pays only if `a + b` is computed before the
-     loop, which row N checks. A sum of two slots is already a legal day offset
+   - `date_add(date_add(d, a), b)` is `date_add(d, a + b)`. For the plain, wrapping nodes this holds
+     for every int (`VARKA-840.md` 2.1); a literal shift that can leave the int range is a checked
+     sum, another node, which the rule does not match. It pays only if `a + b` is computed before
+     the loop, which row N checks. A sum of two slots is already a legal day offset
      (`VarkaOperandPosition.DAY_OFFSET`).
    - `datediff(date_add(d, k), d)` is `k` only where `d` is not null and `date_add` cannot
      overflow. With a nullable `d` the right side is "`k`, null where `d` is null".
@@ -587,10 +590,14 @@ makes unnecessary:
 
 | row | main | tests | sum | parts |
 | :--- | ---: | ---: | ---: | :--- |
-| J, graph (`EGraph`, `EClass`, `UnionFind`, lists) | 1,775 | 2,075 | 3,850 | 5 |
-| J, matching (`Matcher`, `Pattern`, `Subst`, rules) | 2,152 | 1,521 | 3,673 | 4 |
-| K, rounds, with jegg's rule sets as tests | 783 | 3,308 | 4,091 | 5, and 1 for the traces |
+| J, graph (`EGraph`, `EClass`, `UnionFind`, lists) | 1,775 | 2,075 | 3,850 | 1 |
+| J, matching (`Matcher`, `Pattern`, `Subst`, rules) | 2,152 | 1,521 | 3,673 | 2 |
+| K, rounds, with jegg's rule sets as tests | 783 | 3,308 | 4,091 | 1, and 1 for the traces |
 | Q, extraction | 1,023 | 1,201 | 2,224 | 3, and 1 for Varka's cost |
+
+Row J has three parts and not the nine guessed first: `VARKA-836.md` 3.6 lists what Varka's table
+makes unnecessary. Row K has two and not six: jegg's rule sets come as text in the traces
+(`VARKA-837.md` 3.2).
 
 jegg's patterns over several roots, its benchmarks and its tools for comparing with egg are not
 ported. Row A has five parts because 74 kinds need their numbers, then their readers, checks,
@@ -613,11 +620,11 @@ the numbers are:
 | G | 833 | The compilers build rows; records move to tests | 15 | B, C; last two parts F |
 | H | 834 | `Civil(d)`, its readers and its inverse | 2 | G's 833m |
 | I | 835 | Local time, the ISO Thursday, wide products | 2 | H |
-| J | 836 | Port: union-find, node hash, rebuilding, matching | 9 | A |
-| K | 837 | Port: rounds, backoff, limits; jegg's traces | 6 | J |
-| L | 838 | Rules as values, and their proofs | 1 | J |
-| M | 839 | Today's rewrites as rules | 3 | H, K, L |
-| N | 840 | The new rules | 2 | I, M |
+| J | 836 | Port: union-find, node hash, rebuilding, matching | 3 | A |
+| K | 837 | Port: rounds, backoff, limits; jegg's traces | 2 | J |
+| L | 838 | Rules as values, and their proofs | 2 | J, C |
+| M | 839 | Today's rewrites as rules | 2 | H, K, L |
+| N | 840 | The new rules | 3 | I, M |
 | O | 841 | The graph beside the compiler; the kept results | 1 | Q, G but its last part |
 | P | 842 | The table of times | 1 | H |
 | Q | 843 | Port of extraction, and Varka's cost | 4 | K, P |
@@ -649,7 +656,7 @@ and Y.
 | 7 | T, then U; then V and W; then X, Y; then Z | |
 
 **The critical path** to the gate is S, A, B or C, D, E, F, G's 833m, H, then both P, Q, O and I, M,
-N, then R and T. The port (J, K, L) is 16 pull requests beside part 1, so it must start right after
+N, then R and T. The port (J, K, L) is 7 pull requests beside part 1, so it must start right after
 A.
 
 `Analysis`, `Slots` and the walk are the files that most pull requests touch. During D, E and F no
@@ -664,7 +671,7 @@ its queries for K4, and the aggregate's nodes, which are then kinds like the oth
 
 ## 7. Risks
 
-- **Part 1 is large and has no gain a user sees.** About 36 of the plan's pull requests change no
+- **Part 1 is large and has no gain a user sees.** About 37 of the plan's pull requests change no
   byte. If it has to stop halfway, the safe places are after F (the emitter reads rows, the
   compilers build records) and after G.
 - **Swapping and grouping make the graph explode.** They are the known cause, and a kernel that
@@ -719,3 +726,18 @@ Each has the recommended answer first.
   written down twice.
 - (b) Move the tests too, after the gate. For: one description. Against: a very large change with no
   gain in what is tested.
+
+**6. What must two equal forms agree on?** New with `VARKA-838.md`; (a) is built unless the owner
+says otherwise.
+- (a) *The declines, the nulls, and the value where it is not null.* For: it is all a query can see,
+  and a proof for each node shows that no node reads a value under a null. Against: one guard, the
+  bound of a bare date column, does read them, and may send a batch to the row engine; no rule
+  touches such a column.
+- (b) The value under a null too. For: nothing to argue about. Against: it forbids the swap of
+  `greatest` and `least` and the calendar rule of 3.3. `VARKA-838.md` 3.1 lists all that drops.
+
+**7. Does `year(add_months(d, k))` keep its rule if no shape of K1 and K3 has it?** New with
+`VARKA-840.md`; (a) is the default.
+- (a) *Yes, if a query of K4 has it or the measured kernel is faster by more than `t`.* For: people
+  write it, and the corpora were not made to show it. Against: a rule that no corpus holds.
+- (b) No, by the letter of "a rule that never fires is not kept".
