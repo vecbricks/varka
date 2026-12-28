@@ -91,7 +91,7 @@ batch runs twice.
 | `VarkaEvaluatorBase.zoneData()` | reads (682, 657) | the provider of zone data on the executor |
 | `LongRangeOps.leastAndGreatest(srcData, srcValidity, srcNullCount, length, out)` | reads (683) | the least and greatest live value; false when no row is live |
 | `VarkaKernelRunner.STATUS_BATCH_ARGS`, reason `batch-args` | reads (682) | the decline of a batch whose arguments cannot be filled |
-| `VarkaKernelRunner.BatchProgram(node, input, zone, steps, first)` | reads (682) | a program as the runner holds it |
+| `VarkaKernelRunner.BatchProgram(program, input, zone, steps)` | reads (682) | a program as the runner holds it |
 | `VarkaBatchRanges` | adds, sql/core | the range of each program's operand for the current batch |
 | `VarkaEvaluatorBase.Kernel` | adds, private | one kernel of the evaluator: its options, runner, gate, names |
 | `VarkaExecMetrics.servedByZoneForm`, key `numZoneFormBatches[<form>]` | adds | batches served, by the form of the kernel that served them |

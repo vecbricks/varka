@@ -2555,8 +2555,11 @@ VARKA-22 extends the account to the SQL UI and to JDK Flight Recorder:
   reason has its own metric, `numDeclinedBatches[<reason>]` (`day-producer`,
   `month-count`, `make-date`, `int-overflow`, `day-range`, `value-range`,
   `decimal-slot`, `divide-by-zero`, `rounding-band`, `remainder-band`, `input-bound`,
-  `derived-input`, `forced`, and `unrecognised` for a status
-  bit no name covers). A reason reads as a count, 0 included, where every
+  `derived-input`, `forced`, `batch-args`, and `unrecognised` for a status
+  bit no name covers). `batch-args` is a batch whose time zone offsets cannot
+  be prepared for the kernel: its timestamps span more changes of the zone's
+  offset than the kernel follows, or one is within 18 hours of the ends of
+  the range of a long. A reason reads as a count, 0 included, where every
   declined batch that named it named it exactly, and as "not reported" where
   a batch named it among others: under the default emit options a loop
   method that holds guards of several reasons reports all of them for a
