@@ -247,6 +247,9 @@ def parse_card(text, name="card"):
     sibling = card["sibling"][0].split(" | ", 2)
     if len(sibling) != 3 or "/src/test/" not in sibling[1]:
         raise Fail(f"{name}: `sibling` is `<commit> | <a test file of it> | <what to copy>`")
+    for value in card.get("suite", []):
+        if value.partition(" | ")[0] not in ("catalyst", "sql"):
+            raise Fail(f"{name}: `suite: {value}`: the module is catalyst or sql")
     test_errors(name, card)
     return card
 
@@ -619,6 +622,7 @@ def test_cards():
         (CARD.replace("coverage-form: projection\n", ""), "one family and one form"),
         (CARD.replace("skip-verdict: fails\n", ""), "needs suite, test, verdict"),
         (CARD + "colour: red\n", "unknown key"),
+        (CARD.replace("suite: catalyst |", "suite: hive |"), "the module is catalyst or sql"),
         (CARD.replace("title: Fuse abs", "title: Fuse `abs`"), "the title holds"),
         (CARD.replace("lowering: one node\n", ""), "`lowering` must be given once"),
         (CARD.replace("; copy: k", "", 1), "is not `where: <place>; when:"),
@@ -1228,8 +1232,13 @@ AUDIT_JSON = "sql/varka/width_audit.json"
 
 
 def lock():
-    path = os.environ.get("VARKA_HEAVY_LOCK", os.path.expanduser("~/proj/.varka-locks/heavy.lock"))
-    return [] if path == "none" else ["flock", path]
+    """The command prefix that takes the heavy lock, whose folder is made where it is missing."""
+    default = os.path.expanduser("~/proj/.varka-locks/heavy.lock")
+    path = os.environ.get("VARKA_HEAVY_LOCK") or default
+    if path == "none":
+        return []
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    return ["flock", path]
 
 
 def run(command, log, locked=False):
@@ -1337,7 +1346,27 @@ def card_tests(card):
     return pairs
 
 
-def not_passed(wanted, reports):
+def canceled(log, suite, test):
+    """Whether the run's log says `test` of `suite` was canceled or met a failed assumption.
+    sbt's report holds such a test as an empty element, as it holds a passed one."""
+    log = re.sub(r"\x1b\[[0-9;]*m", "", log)
+    if re.search(rf"- {re.escape(test)} !!! CANCELED !!!", log):
+        return True
+    found = JUNIT_NAME.match(test)
+    method = found.group(1) if found else None
+    aborted = re.findall(r"Test assumption in test (.*?) failed:", log)
+    return any(method and re.search(rf"\b{suite}\b.*\b{method}\b", name) for name in aborted)
+
+
+def log_text(rel, root=ROOT):
+    path = os.path.join(root, rel)
+    if not os.path.exists(path):
+        return ""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def not_passed(wanted, reports, log=""):
     """Why an sbt run that exited 0 is no pass: `testOnly` exits 0 when no test matched its
     filter. `wanted` is (suite, test) pairs, the test None for any test of the suite;
     `reports(suite)` is the text of the suite's reports of this run. A test is sought by the
@@ -1350,6 +1379,8 @@ def not_passed(wanted, reports):
             error = f"{suite} wrote no report in this run: sbt ran no test of it"
         elif test is None:
             error = "" if passed_tests(text) else f"no test of {suite} passed in this run's report"
+        elif canceled(log, suite, test):
+            error = f"the test `{test}` was canceled in {suite}, so it did not run"
         elif test in passed_tests(text):
             error = ""
         else:
@@ -1395,9 +1426,10 @@ def bench_verdict(card, changed, root=ROOT):
                 failures.append(f"{rel} has no section `{title}`")
             elif rel not in changed:
                 notes.append(f"owed: {rel} holds the baseline's numbers of `{title}`")
-            elif "varka on" not in ratios or ratios["varka on"] < 1.0:
-                ratio = ratios.get("varka on")
-                failures.append(f"{rel}: `{title}` runs at {ratio}X of the row path")
+            elif "varka on" not in ratios:
+                failures.append(f"{rel}: `{title}` has no `varka on` line")
+            elif ratios["varka on"] < 1.0:
+                failures.append(f"{rel}: `{title}` runs at {ratios['varka on']}X of the row path")
     return failures, notes
 
 
@@ -1418,6 +1450,14 @@ def unit_errors(card, root=ROOT):
             if not line or not line[0][8]:
                 errors.append(f"{folder}/casts.tsv does not count the cast `{a}` to `{b}` as fused")
     return errors
+
+
+def uncommitted_errors(card, changed, root=ROOT):
+    """The house checks of the `checks` step read commits, so only what the regeneration writes
+    may be uncommitted when it runs."""
+    named = names(card, milestone(root))
+    written = {p for p, (cls, _) in named.items() if cls in ("record", "census", "casts")}
+    return [f"{p} is not committed: commit it, then run again" for p in changed if p not in written]
 
 
 def tree_of_worktree(root=ROOT):
@@ -1452,19 +1492,24 @@ def oracle_steps(rel, card, full_regen, logs):
             return wrong
         if not run(command, f"{logs}/fused.log", True):
             return ["a coverage row does not fuse"]
-        return not_passed([("VarkaCoverageSuite", FUSED_TEST)], lambda s: report_text(s, began))
+        return not_passed(
+            [("VarkaCoverageSuite", FUSED_TEST)],
+            lambda s: report_text(s, began),
+            log_text(f"{logs}/fused.log"),
+        )
 
     def step_regen():
         command = ["dev/varka_regen_generated.sh", "--all"] + (["--full"] if full_regen else [])
         wrong = jdk_errors(jdk_version())
         if wrong:
             return wrong
-        if not run(command, f"{logs}/regen.log"):
-            return ["the regeneration failed"]
+        done = run(command, f"{logs}/regen.log")
         # Under VARKA_HEAVY_LOCK=none the script's own flock leaves an empty file `none`.
         stray = os.path.join(ROOT, "none")
         if not lock() and os.path.isfile(stray) and os.path.getsize(stray) == 0:
             os.remove(stray)
+        if not done:
+            return ["the regeneration failed"]
         errors = []
         changed = changed_paths()
         for path in (COVERAGE_JSON, BYTES_JSON, AUDIT_JSON):
@@ -1489,13 +1534,20 @@ def oracle_steps(rel, card, full_regen, logs):
         if not run(command, f"{logs}/suites.log", True):
             return ["a suite failed"]
         ran = [(suite, None) for m in ("catalyst", "sql") for suite in suites[m]]
-        return not_passed(ran + card_tests(card), lambda s: report_text(s, began))
+        return not_passed(
+            ran + card_tests(card),
+            lambda s: report_text(s, began),
+            log_text(f"{logs}/suites.log"),
+        )
 
     def step_checks():
         failures = []
         command = ["python3", "dev/varka_push_check.py", "--no-jvm", "--base", merge_base()]
         if not run(command, f"{logs}/checks-push.log"):
             failures.append("dev/varka_push_check.py --no-jvm failed")
+        dirty = git("diff", "--name-only", "--no-renames", "HEAD").split("\n")
+        dirty += git("ls-files", "--others", "--exclude-standard").split("\n")
+        failures += uncommitted_errors(card, sorted({p for p in dirty if p}))
         return failures + unit_errors(card)
 
     def step_bench():
@@ -1556,7 +1608,10 @@ def run_steps(ident, steps, only, logs, clock=time.time):
         if only and name not in only:
             continue
         began = clock()
-        failures = step()
+        try:
+            failures = step()
+        except Fail as e:
+            failures = [str(e)]
         took = int(clock() - began)
         for failure in failures:
             print(f"fanout: {name}: {failure}")
@@ -1571,8 +1626,9 @@ def cmd_oracle(argv):
         raise Fail("usage: oracle CARD [--only STEPS] [--full-regen]")
     rel, card = load_card(argv[0])
     ident = card["id"][0]
-    only = argv[argv.index("--only") + 1].split(",") if "--only" in argv else []
-    if [s for s in only if s not in STEPS]:
+    only = argv[argv.index("--only") + 1 :][:1] if "--only" in argv else []
+    only = only[0].split(",") if only else only
+    if ("--only" in argv and not only) or [s for s in only if s not in STEPS]:
         raise Fail(f"--only takes steps of: {', '.join(STEPS)}")
     logs = f"target/varka-fanout/{ident}"
     steps = oracle_steps(rel, card, "--full-regen" in argv, logs)
@@ -1656,7 +1712,11 @@ def cmd_ready(argv):
     if len(argv) < 3 or argv[1] != "--body-file":
         raise Fail("usage: ready CARD --body-file FILE")
     _, card = load_card(argv[0])
-    with open(argv[2], encoding="utf-8") as f:
+    # The message check runs in ROOT, so it gets the path as the caller's folder reads it.
+    body_file = os.path.abspath(argv[2])
+    if not os.path.isfile(body_file):
+        raise Fail(f"{argv[2]}: no such body file")
+    with open(body_file, encoding="utf-8") as f:
         body = f.read()
     findings = f"target/varka-fanout/{card['id'][0]}/findings.md"
     errors = ready_errors(
@@ -1668,7 +1728,7 @@ def cmd_ready(argv):
         *push_state(read(findings) if os.path.exists(os.path.join(ROOT, findings)) else ""),
     )
     title = f"[VARKA-{card['row'][0]}] {card['title'][0]}"
-    check = ["python3", "dev/varka_msg_check.py", "pr", "--title", title, "--body-file", argv[2]]
+    check = ["python3", "dev/varka_msg_check.py", "pr", "--title", title, "--body-file", body_file]
     if subprocess.run(check, cwd=ROOT).returncode != 0:
         errors.append("dev/varka_msg_check.py pr failed")
     for e in errors:
@@ -1763,6 +1823,25 @@ def test_oracle():
 
     assert held(card, BYTES_JSON, digests("a", "b", "c"), digests("a", "b", "z")) == []
     assert len(held(card, BYTES_JSON, digests("a", "b", "c"), digests("y", "z", "c"))) == 2
+    empty_case = '<testsuite><testcase name="a test"/></testsuite>'
+    for log in ("[info] - a test \x1b[33m!!! CANCELED !!!\x1b[0m (1 ms)",):
+        got = not_passed([("S", "a test")], lambda suite: empty_case, log)
+        assert got == ["the test `a test` was canceled in S, so it did not run"], got
+    assert (
+        not_passed([("S", "a test")], lambda suite: empty_case, "- another !!! CANCELED !!!") == []
+    )
+    aborted = "Test assumption in test a.b.VarkaAbsIntSuite.absOverAnInt failed: x"
+    assert canceled(aborted, "VarkaAbsIntSuite", "absOverAnInt()")
+    assert not canceled(aborted, "VarkaAbsIntSuite", "absOverAnIntTwice()")
+    with contextlib.redirect_stdout(io.StringIO()) as printed:
+
+        def refuses():
+            raise Fail("no such entry")
+
+        assert run_steps("T", [("card", refuses)], [], "")[0] == "card"
+    assert "fanout: card: no such entry" in printed.getvalue()
+    left = uncommitted_errors(card, ["sql/varka/coverage.json", "sql/a/X.java"])
+    assert len(left) == 1 and left[0].startswith("sql/a/X.java is not committed"), left
     stub = f"plan\n{END}\n{OUTCOME}"
     assert outcome_errors(stub, True) == []
     empty = outcome_errors(stub, False)

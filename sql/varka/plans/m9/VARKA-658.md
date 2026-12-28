@@ -2340,6 +2340,11 @@ are not committed:
   records. It runs `dev/varka_push_check.py --no-jvm` against the branch's merge base, and the
   census. Row 653's part that commits the records puts the call back.
 
+The review added to 4.5: a test that sbt's log shows as canceled, or as a failed JUnit
+assumption, fails the step, since the report holds it as it holds a passed one; the JUnit form
+is read from the listener's format string and no run has shown it, so it is owed with runs 1
+and 2. `checks` fails on an uncommitted file that the regeneration does not write.
+
 Run without a JVM: `--self-test` (5 groups), ruff 0.14.8, `oracle --only card,scope,checks,bench`
 on both pilots, `ready` on a planted `PASSED` line, the `fused` and `suites` steps with `run`
 replaced and reports planted, and the report reader over the 192 reports of other worktrees in
