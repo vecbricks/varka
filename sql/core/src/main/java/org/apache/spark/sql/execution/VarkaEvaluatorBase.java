@@ -17,6 +17,7 @@
 package org.apache.spark.sql.execution;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +49,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDerivedInput;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaInputBound;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAllocationSampler;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitDeclined;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
@@ -65,6 +67,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaShapeKey;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaShapeLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneData;
 import org.apache.spark.sql.execution.metric.SQLMetric;
 import org.apache.spark.sql.execution.varka.VarkaBatchDeclined;
 import org.apache.spark.sql.execution.varka.VarkaBatchLedger;
@@ -280,13 +283,23 @@ public abstract class VarkaEvaluatorBase {
 
   /**
    * A further kernel of this evaluator's projection, built with this evaluator's settings - the
-   * class dump, the metrics, the AVX level and the warm-up - and allocating from its allocator, so
-   * that the first kernel and the further ones cannot drift apart.
+   * class dump, the metrics, the AVX level, the warm-up and the time zones' data - and allocating
+   * from its allocator, so that the first kernel and the further ones cannot drift apart.
    */
   protected final VarkaKernelPart kernelPart(
       CompiledVarkaProjection plan, Seq<NamedExpression> entries) {
     return new VarkaKernelPart(plan, entries, childOutput, operatorName,
-        Option.apply(classDumpDirectory), metrics, sessionEmit, warmupEnabled, this::taskAllocator);
+        Option.apply(classDumpDirectory), metrics, sessionEmit, warmupEnabled, this::taskAllocator,
+        zoneData());
+  }
+
+  /**
+   * Where a kernel's time zones are looked up. The default serves none, and a kernel that names a
+   * zone then fails as one that cannot be emitted does: its batches take the row path. Asked while
+   * the runner is built, never per batch.
+   */
+  protected VarkaZoneData.Provider zoneData() {
+    return VarkaZoneData.Provider.NONE;
   }
 
   /** The options this evaluator emits with, which its compiler call must use too. */
@@ -408,7 +421,7 @@ public abstract class VarkaEvaluatorBase {
           // A class that fails to verify or define fails here, and no class dump has it.
           try {
             VarkaReproduction.write(() -> ctx, null, e, shapeKey(compiled), compiled.literals(),
-                compiled.longLiterals(), null, null);
+                compiled.longLiterals(), compiled.zones(), null, null);
           } catch (Throwable t) {
             VarkaReproduction.unwritten(t);
           }
@@ -457,9 +470,33 @@ public abstract class VarkaEvaluatorBase {
       VarkaInputBound b = declared.get(i);
       bounds[i] = new VarkaKernelRunner.Bound(b.inputIndex(), b.lo(), b.hi());
     }
+    // The options and the outputs the class was emitted from, so that both sides lay the arguments
+    // out alike.
+    List<VarkaBatchArgs.Program> layout =
+        VarkaBatchArgs.layout(compiled.outputs(), compiled.numLiterals(), emitOptions());
+    long[] longArgs = VarkaBatchArgs.argsLength(
+        longs(compiled.longLiterals()), compiled.numLiterals(), layout);
     return new VarkaKernelRunner(entry, compiled.lane(emitOptions()), inputOrdinals, derived,
-        bounds, compiled.outputs().size(), ints(compiled.literals()),
-        longs(compiled.longLiterals()), scratch(), accounting(), RUNNER_HOOKS);
+        bounds, batchPrograms(compiled, layout), compiled.outputs().size(),
+        ints(compiled.literals()), longArgs, scratch(), accounting(), RUNNER_HOOKS);
+  }
+
+  /** {@code layout} with each node's column and its zone's data. */
+  private VarkaKernelRunner.BatchProgram[] batchPrograms(CompiledVarkaProjection compiled,
+      List<VarkaBatchArgs.Program> layout) {
+    var programs = new VarkaKernelRunner.BatchProgram[layout.size()];
+    for (int i = 0; i < programs.length; i++) {
+      VarkaBatchArgs.Program program = layout.get(i);
+      String id = compiled.zones().get(program.node().zone());
+      VarkaZoneData zone = zoneData().of(id);
+      if (zone == null) {
+        throw VarkaErrors.illegalState("no zone data for " + id);
+      }
+      // The emitter refuses a node over anything but a column, so the ordinal is an input's.
+      programs[i] = new VarkaKernelRunner.BatchProgram(program,
+          VarkaBatchArgs.operandColumn(program.node()), zone, emitOptions().zoneForm().steps());
+    }
+    return programs;
   }
 
   private static int[] ints(List<Integer> values) {
@@ -642,11 +679,11 @@ public abstract class VarkaEvaluatorBase {
 
   /**
    * The reproduction file of a failure inside this evaluator's kernel (VARKA-315): its shape key,
-   * its literals, the call it failed in and its class. The projection's {@link #runKernel} and the
-   * filter's mask call it from their catches. Nothing here may throw, since the failure being
-   * handled is rethrown after it: {@link VarkaReproduction#write} catches its own failures, and
-   * this catches what building its arguments could throw. The record and the call are built only
-   * when a file is written, so a kernel that fails on every batch pays for them once.
+   * its literals and batch arguments, the call it failed in and its class. The projection's {@link
+   * #runKernel} and the filter's mask call it from their catches. Nothing here may throw, since the
+   * failure being handled is rethrown after it: {@link VarkaReproduction#write} catches its own
+   * failures, and this catches what building its arguments could throw. The record and the call are
+   * built only when a file is written, so a kernel that fails on every batch pays for them once.
    */
   protected final void reproduceKernelFailure(String kind, Throwable failure,
       VarkaKernelRunner kernel, ColumnarBatch input, int len, boolean selectionBitmaps) {
@@ -655,7 +692,7 @@ public abstract class VarkaEvaluatorBase {
       VarkaReproduction.write(
           () -> errorContext(kind, failure, null, kernel.shapeHash, ownFamilies(), input, true),
           kernel.shapeHash, failure, shapeKey(compiled), compiled.literals(),
-          compiled.longLiterals(),
+          Arrays.stream(kernel.longArgs).boxed().toList(), compiled.zones(),
           maxBatchBytes -> kernel.capture(input, len, maxBatchBytes, selectionBitmaps),
           kernel.classBytes);
     } catch (Throwable t) {

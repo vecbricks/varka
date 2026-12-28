@@ -172,34 +172,36 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(table.filter(o => VarkaEmitOption.readOnlyBy(o).isPresent)
       .map(o => o.name -> VarkaEmitOption.readOnlyBy(o).get) ===
       Seq(
-        "decimalAbsLanewise" -> classOf[VarkaVectorIR.DecimalColumn],
-        "decimalStore" -> classOf[VarkaVectorIR.WidenDecimal],
-        "wideConversionForm" -> classOf[VarkaVectorIR.ConvertLane],
-        "roundToOddByShifts" -> classOf[VarkaVectorIR.ConvertLane],
-        "narrowConversionForm" -> classOf[VarkaVectorIR.ConvertLane],
-        "decimalLoad" -> classOf[VarkaVectorIR.DecimalColumn],
-        "decimalCheckShuffleFree" -> classOf[VarkaVectorIR.DecimalColumn],
-        "decimalIntLane" -> classOf[VarkaVectorIR.DecimalColumn],
-        "mathPortSinh" -> classOf[VarkaVectorIR.MathUnary],
-        "mathPortCosh" -> classOf[VarkaVectorIR.MathUnary],
-        "mathPortTanh" -> classOf[VarkaVectorIR.MathUnary],
-        "mathPortExp" -> classOf[VarkaVectorIR.MathUnary],
-        "mathPortExpm1" -> classOf[VarkaVectorIR.MathUnary],
-        "mathPortLog" -> classOf[VarkaVectorIR.MathUnary],
-        "mathPortLog10" -> classOf[VarkaVectorIR.MathUnary],
-        "mathPortLog1p" -> classOf[VarkaVectorIR.MathUnary],
-        "mathPortPow" -> classOf[VarkaVectorIR.MathBinary],
-        "mathPortAsin" -> classOf[VarkaVectorIR.MathUnary],
-        "mathPortAcos" -> classOf[VarkaVectorIR.MathUnary],
-        "mathPortAtan" -> classOf[VarkaVectorIR.MathUnary],
-        "mathPortAtan2" -> classOf[VarkaVectorIR.MathBinary],
-        "mathPortHypot" -> classOf[VarkaVectorIR.MathBinary],
-        "mathPortDispatch" -> classOf[VarkaVectorIR.MathUnary],
-        "decimalWideMulLow" -> classOf[VarkaVectorIR.WideMul],
-        "decimalSignWord" -> classOf[VarkaVectorIR.WideMul],
-        "tableLookup" -> classOf[VarkaVectorIR.TableLookup],
-        "mathPortSin" -> classOf[VarkaVectorIR.MathUnary],
-        "mathPortCos" -> classOf[VarkaVectorIR.MathUnary]))
+        "decimalAbsLanewise" -> classOf[VarkaLeafNodes.DecimalColumn],
+        "decimalStore" -> classOf[VarkaDecimalNodes.WidenDecimal],
+        "wideConversionForm" -> classOf[VarkaConversionNodes.ConvertLane],
+        "roundToOddByShifts" -> classOf[VarkaConversionNodes.ConvertLane],
+        "narrowConversionForm" -> classOf[VarkaConversionNodes.ConvertLane],
+        "decimalLoad" -> classOf[VarkaLeafNodes.DecimalColumn],
+        "decimalCheckShuffleFree" -> classOf[VarkaLeafNodes.DecimalColumn],
+        "decimalIntLane" -> classOf[VarkaLeafNodes.DecimalColumn],
+        "mathPortSinh" -> classOf[VarkaMathNodes.MathUnary],
+        "mathPortCosh" -> classOf[VarkaMathNodes.MathUnary],
+        "mathPortTanh" -> classOf[VarkaMathNodes.MathUnary],
+        "mathPortExp" -> classOf[VarkaMathNodes.MathUnary],
+        "mathPortExpm1" -> classOf[VarkaMathNodes.MathUnary],
+        "mathPortLog" -> classOf[VarkaMathNodes.MathUnary],
+        "mathPortLog10" -> classOf[VarkaMathNodes.MathUnary],
+        "mathPortLog1p" -> classOf[VarkaMathNodes.MathUnary],
+        "mathPortPow" -> classOf[VarkaMathNodes.MathBinary],
+        "mathPortAsin" -> classOf[VarkaMathNodes.MathUnary],
+        "mathPortAcos" -> classOf[VarkaMathNodes.MathUnary],
+        "mathPortAtan" -> classOf[VarkaMathNodes.MathUnary],
+        "mathPortAtan2" -> classOf[VarkaMathNodes.MathBinary],
+        "mathPortHypot" -> classOf[VarkaMathNodes.MathBinary],
+        "mathPortDispatch" -> classOf[VarkaMathNodes.MathUnary],
+        "decimalWideMulLow" -> classOf[VarkaDecimalNodes.WideMul],
+        "decimalSignWord" -> classOf[VarkaDecimalNodes.WideMul],
+        "tableLookup" -> classOf[VarkaMathNodes.TableLookup],
+        "mathPortSin" -> classOf[VarkaMathNodes.MathUnary],
+        "mathPortCos" -> classOf[VarkaMathNodes.MathUnary],
+        "zoneForm" -> classOf[VarkaVectorIR.Zoned],
+        "zoneStep" -> classOf[VarkaVectorIR.Zoned]))
     for (name <- Seq(
       "decimalAbsLanewise",
       "decimalStore",
@@ -228,10 +230,14 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       "mathPortCos",
       "decimalWideMulLow",
       "decimalSignWord",
-      "tableLookup")) {
+      "tableLookup",
+      "zoneForm",
+      "zoneStep")) {
       assert(reasonOf(name) === Reason.MACHINE, name)
       assert(!VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named(name)), name)
     }
+    // No compiler arm builds a zone node yet, so the matrix runs neither of their options.
+    assert(!VarkaMatrixRuns.configurations().asScala.exists(_.startsWith("zone")))
     // The matrix runs an option of a node the compiler builds end to end (VARKA-157 157b): the
     // decimal store's, whose node every decimal output's root is, and the decimal load's forms,
     // which every kernel over a 64-bit decimal column reads (VARKA-347).

@@ -29,77 +29,77 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddDays;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddMonths;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.And;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitCount;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolCompare;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolNullSafeEq;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoundedDivide;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CanonicalFloat;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.DayOfMonth;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.DayOfYear;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.LastDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.MakeDate;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Month;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Quarter;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDateDynamic;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.WeekOfYear;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.And;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolCompare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolNullSafeEq;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CondConst;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CondIf;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CrossLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.InRanges;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Not;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.NullSafeEqual;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Or;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.AddDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DateDiff;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DayOfWeek;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DayOfWeekIso;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.GuardedDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.NextDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.SubDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.ThursdayOf;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.WeekDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.InterleaveDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalWord;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathFinish;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.TableLookup;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.CanonicalFloat;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToIntegral;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondConst;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondIf;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConstDivide;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CrossLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DateDiff;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfMonth;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfWeek;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfWeekIso;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DayOfYear;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalWord;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Greatest;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedDay;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InRanges;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LastDay;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MakeDate;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Month;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NextDay;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NullSafeEqual;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Or;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Quarter;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.SubDays;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ThursdayOf;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncDate;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncDateDynamic;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Truth;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekDay;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekOfYear;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Year;
 
 /**
  * The walk over one output's DAG: {@link #emitValue} leaves a node's vector on the operand
@@ -188,8 +188,8 @@ final class VarkaVectorWalk {
     // null of a lane are never shared (Slots), and are emitted again at each use; nor is a
     // decimal word, whose later visits read its parked local (emitDecimalWord).
     if (shared == null && analysis.options.cse() && !(node instanceof LiteralSlot)
-        && !(node instanceof VarkaVectorIR.WordConst)
-        && !(node instanceof VarkaVectorIR.NullValue) && !(node instanceof DecimalWord)
+        && !(node instanceof VarkaLeafNodes.WordConst)
+        && !(node instanceof VarkaLeafNodes.NullValue) && !(node instanceof DecimalWord)
         && !s.emittedUnshared.add(node)) {
       throw VarkaErrors.illegalState("the body visits " + VarkaVectorIR.canonicalBrief(node)
           + " twice without a shared slot: its use count (Slots.bodyUses) is too low");
@@ -234,8 +234,8 @@ final class VarkaVectorWalk {
       }
       case DecimalColumn c -> emitDecimalLoad(cb, c, dense, analysis, s);
       case DecimalWord w -> emitDecimalWord(cb, w, dense, analysis, s);
-      case VarkaVectorIR.DecimalPair p -> throw Analysis.pairNotWalked(p);
-      case VarkaVectorIR.NullValue n -> {
+      case VarkaLeafNodes.DecimalPair p -> throw Analysis.pairNotWalked(p);
+      case VarkaLeafNodes.NullValue n -> {
         // A broadcast zero, null on every lane: its word is all clear. Only the masked bodies
         // reach it, since a kernel holding one has no dense body (nullsFromValidInputs).
         line(cb, analysis, node);
@@ -273,7 +273,7 @@ final class VarkaVectorWalk {
         emitAndValidatedOp(cb, node, n.days(), n.offset(), "sub", LANEWISE_VV,
             dense, analysis, s, computed);
       }
-      case VarkaVectorIR.WordConst w -> {
+      case VarkaLeafNodes.WordConst w -> {
         // A constant in the code, so C2 sees a replicated constant (VarkaDecimalLowering). Its
         // word is all true, as a literal's is.
         line(cb, analysis, node);
@@ -283,11 +283,11 @@ final class VarkaVectorWalk {
       }
       case IntArith n -> emitIntArith(cb, n, dense, analysis, s, computed);
       case IntNeg n -> emitIntNeg(cb, n, dense, analysis, s, computed);
-      case VarkaVectorIR.WideMul n -> throw VarkaErrors.illegalState(
+      case VarkaDecimalNodes.WideMul n -> throw VarkaErrors.illegalState(
           "a wide product reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
-      case VarkaVectorIR.ScaleDown n -> throw VarkaErrors.illegalState(
+      case VarkaDecimalNodes.ScaleDown n -> throw VarkaErrors.illegalState(
           "a scale-down reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
-      case VarkaVectorIR.PairMul n -> throw VarkaErrors.illegalState(
+      case VarkaDecimalNodes.PairMul n -> throw VarkaErrors.illegalState(
           "a pair product reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
       case ConstDivide n ->
           VarkaDivisionLowering.emitConstDivide(cb, n, dense, analysis, s, computed);
@@ -315,10 +315,12 @@ final class VarkaVectorWalk {
       case RoundToScale n ->
           VarkaScaleRoundingLowering.emit(cb, n, dense, analysis, s, computed);
       case CanonicalFloat n -> emitCanonicalFloat(cb, n, dense, analysis, s, computed);
-      case VarkaVectorIR.CanonicalBits n ->
+      case VarkaHashNodes.CanonicalBits n ->
           VarkaHashLowering.emitCanonicalBits(cb, n, dense, analysis, s, computed);
-      case VarkaVectorIR.HashStep n ->
+      case VarkaHashNodes.HashStep n ->
           VarkaHashLowering.emitHashStep(cb, n, dense, analysis, s, computed);
+      case VarkaZoneNodes.ToLocal n ->
+          VarkaZoneLowering.emitToLocal(cb, n, dense, analysis, s, computed);
       case DateDiff n -> {
         lane.requireInt(n);
         emitAndValidatedOp(cb, node, n.end(), n.start(), "sub", LANEWISE_VV,
@@ -368,7 +370,7 @@ final class VarkaVectorWalk {
         // kernel of either width. The word is the child's.
         emitValue(cb, n.child(), dense, analysis, s, computed);
         line(cb, analysis, node);
-        emitReinterpret(cb, n.target());
+        Lane.of(n.target()).emitReinterpret(cb);
       }
       case ConvertLane n -> {
         // Java's primitive cast as one conversion, part 0, into the target's species of the
@@ -1030,7 +1032,7 @@ final class VarkaVectorWalk {
   private static void emitDecimalWord(CodeBuilder cb, DecimalWord w, boolean dense,
       Analysis analysis, Slots s) {
     Lane lane = Lane.LONG;
-    VarkaVectorIR.DecimalPair key = w.pair();
+    VarkaLeafNodes.DecimalPair key = w.pair();
     int[] tmp = s.decimalTmp.get(key);
     if (analysis.laneOf(w) != lane || analysis.lane != lane) {
       throw VarkaErrors.illegalState("a decimal word read in a " + analysis.lane
@@ -1187,20 +1189,6 @@ final class VarkaVectorWalk {
   }
 
   /**
-   * The vector on the stack viewed at {@code target}, the other kind of its width: its bits
-   * unchanged, in the species of {@code target}'s lane with the same lane count.
-   */
-  private static void emitReinterpret(CodeBuilder cb, VarkaVectorIR.LaneType target) {
-    switch (target) {
-      case LONG -> cb.invokevirtual(VECTOR, "reinterpretAsLongs", REINTERPRET_L);
-      case DOUBLE -> cb.invokevirtual(VECTOR, "reinterpretAsDoubles", REINTERPRET_D);
-      case INT -> cb.invokevirtual(VECTOR, "reinterpretAsInts", REINTERPRET_I);
-      case FLOAT -> cb.invokevirtual(VECTOR, "reinterpretAsFloats", REINTERPRET_F);
-      case BYTE, SHORT -> throw VarkaErrors.illegalArgument("no reinterpretation to " + target);
-    }
-  }
-
-  /**
    * The value on the stack, of lane {@code from}, as lane {@code to}: {@code I2L} and
    * {@code L2I}, and the ten conversions with a floating side, part 0, each into the target
    * species of the width the emission bakes. A narrow value is widened once at its load and
@@ -1219,24 +1207,7 @@ final class VarkaVectorWalk {
     if (from == to) {
       return;
     }
-    String op = from == Lane.INT && to == Lane.LONG ? "I2L"
-        : from == Lane.LONG && to == Lane.INT ? "L2I"
-        : from == Lane.INT && to == Lane.FLOAT ? "I2F"
-        : from == Lane.INT && to == Lane.DOUBLE ? "I2D"
-        : from == Lane.LONG && to == Lane.FLOAT ? "L2F"
-        : from == Lane.LONG && to == Lane.DOUBLE ? "L2D"
-        : from == Lane.DOUBLE && to == Lane.LONG ? "D2L"
-        : from == Lane.FLOAT && to == Lane.DOUBLE ? "F2D"
-        : from == Lane.DOUBLE && to == Lane.FLOAT ? "D2F"
-        : from == Lane.FLOAT && to == Lane.INT ? "F2I"
-        : from == Lane.DOUBLE && to == Lane.INT ? "D2I"
-        : from == Lane.FLOAT && to == Lane.LONG ? "F2L"
-        : null;
-    if (op == null) {
-      throw VarkaErrors.illegalArgument(
-          "no conversion from the " + from + " lane to the " + to + " lane");
-    }
-    cb.getstatic(VECTOR_OPERATORS, op, VO_CONVERSION);
+    cb.getstatic(VECTOR_OPERATORS, Lane.conversionName(from, to), VO_CONVERSION);
     emitConstantSpecies(cb, to, analysis);
     cb.loadConstant(0);
     cb.invokevirtual(VECTOR, "convertShape", CONVERT_SHAPE);
@@ -1865,12 +1836,7 @@ final class VarkaVectorWalk {
       lane.pushZero(cb);
       cb.invokevirtual(lane.vector, "add", lane.lanewiseVI);   // [x + 0.0]
     }
-    switch (lane.laneType) {
-      case FLOAT -> cb.loadConstant(Float.NaN);
-      case DOUBLE -> cb.loadConstant(Double.NaN);
-      case BYTE, SHORT, INT, LONG -> throw VarkaErrors.illegalArgument(
-          "a canonicalisation at the integral lane " + lane.laneType + ": " + n);
-    }
+    lane.pushNaN(cb, n);
     emitIsNaN(cb, lane, x);                                     // [x + 0.0, NaN, isNaN(x)]
     cb.invokevirtual(lane.vector, "blend", lane.lanewiseVIMasked);
   }
@@ -2022,7 +1988,7 @@ final class VarkaVectorWalk {
   private static void emitBitOp(CodeBuilder cb, BitOp n, boolean dense, Analysis analysis,
       Slots s, Set<VarkaVectorIR> computed) {
     emitValue(cb, n.left(), dense, analysis, s, computed);
-    if (n.right() instanceof VarkaVectorIR.WordConst w) {
+    if (n.right() instanceof VarkaLeafNodes.WordConst w) {
       emitBitOpByConstant(cb, n, w, dense, analysis, s);
       return;
     }
@@ -2048,14 +2014,14 @@ final class VarkaVectorWalk {
   }
 
   /**
-   * A {@link BitOp} whose right operand is a {@link VarkaVectorIR.WordConst}, a lowering's mask
+   * A {@link BitOp} whose right operand is a {@link VarkaLeafNodes.WordConst}, a lowering's mask
    * or count, as {@code lanewise(op, long)}: the Vector API takes a shift to its scalar-count
    * form and a logical operator to a broadcast of the constant. Both leave the constant a
    * constant in C2's graph, a shift's count an {@code RShiftCntV} of a constant and a mask a
    * replicated one, the two forms {@code MulVLNode::has_uint_inputs} reads (`VARKA-361.md` 0.7).
    * The constant's word is all true, so the node's is the left operand's.
    */
-  private static void emitBitOpByConstant(CodeBuilder cb, BitOp n, VarkaVectorIR.WordConst w,
+  private static void emitBitOpByConstant(CodeBuilder cb, BitOp n, VarkaLeafNodes.WordConst w,
       boolean dense, Analysis analysis, Slots s) {
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
@@ -2608,11 +2574,7 @@ final class VarkaVectorWalk {
       cb.invokestatic(VECTOR_MASK, "fromLong", FROM_LONG);
       return;
     }
-    Lane integral = switch (lane) {
-      case BYTE, SHORT, INT, LONG -> lane;
-      case FLOAT -> Lane.INT;
-      case DOUBLE -> Lane.LONG;
-    };
+    Lane integral = Lane.of(lane.laneType.integralTwin());
     var species = integral.speciesField(analysis.lanesOf(lane));
     int lanes = analysis.lanesOf(lane) == 0 ? lane.preferredLanes : analysis.lanesOf(lane);
     boolean narrow = integral == Lane.BYTE || integral == Lane.SHORT;
@@ -2656,11 +2618,7 @@ final class VarkaVectorWalk {
     }
     if (integral != Lane.LONG) {
       cb.l2i();
-      if (integral == Lane.SHORT) {
-        cb.i2s();
-      } else if (integral == Lane.BYTE) {
-        cb.i2b();
-      }
+      integral.narrowScalar(cb);
     }
     cb.invokestatic(integral.vector, "broadcast", integral.broadcast);
     emitLaneBitsTest(cb, integral, species);
@@ -2678,7 +2636,7 @@ final class VarkaVectorWalk {
   private static void emitLaneBitsTest(CodeBuilder cb, Lane integral, String species) {
     cb.getstatic(integral.vector, species, VECTOR_SPECIES);
     var table = integral.scalar.arrayType();
-    cb.getstatic(MASK_FROM_WORD, laneBitsTable(integral), table);
+    cb.getstatic(MASK_FROM_WORD, integral.bitsTable(), table);
     cb.iconst_0();
     cb.invokestatic(integral.vector, "fromArray",
         MethodTypeDesc.of(integral.vector, VECTOR_SPECIES, table, ConstantDescs.CD_int));
@@ -2690,17 +2648,6 @@ final class VarkaVectorWalk {
       cb.iconst_0();
     }
     cb.invokevirtual(integral.vector, "compare", integral.compareVI);
-  }
-
-  /** The {@link VarkaMaskFromWord} table of each lane's bit at an integral lane. */
-  private static String laneBitsTable(Lane integral) {
-    return switch (integral) {
-      case BYTE -> "BYTE_BITS";
-      case SHORT -> "SHORT_BITS";
-      case INT -> "INT_BITS";
-      case LONG -> "LONG_BITS";
-      case FLOAT, DOUBLE -> throw VarkaErrors.illegalArgument("no bit table at " + integral);
-    };
   }
 
   /**

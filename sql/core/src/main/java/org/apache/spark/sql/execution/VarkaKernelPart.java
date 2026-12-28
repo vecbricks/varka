@@ -28,6 +28,7 @@ import org.apache.arrow.memory.BufferAllocator;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneData;
 import org.apache.spark.sql.execution.varka.VarkaBatchDeclined;
 import org.apache.spark.sql.execution.varka.VarkaKernelFailure;
 import org.apache.spark.sql.vectorized.ColumnVector;
@@ -51,6 +52,7 @@ final class VarkaKernelPart extends VarkaEvaluatorBase {
   private final CompiledVarkaProjection plan;
   private final Seq<NamedExpression> entries;
   private final Supplier<BufferAllocator> allocator;
+  private final VarkaZoneData.Provider zoneData;
 
   VarkaKernelPart(
       CompiledVarkaProjection plan,
@@ -61,13 +63,15 @@ final class VarkaKernelPart extends VarkaEvaluatorBase {
       VarkaExecMetrics metrics,
       VarkaSessionEmit sessionEmit,
       boolean warmupEnabled,
-      Supplier<BufferAllocator> allocator) {
+      Supplier<BufferAllocator> allocator,
+      VarkaZoneData.Provider zoneData) {
     // It reads no input rows; the projection's evaluator does, through its own view.
     super(childOutput, operatorName, classDumpDirectory, metrics, sessionEmit, warmupEnabled,
         false);
     this.plan = plan;
     this.entries = entries;
     this.allocator = allocator;
+    this.zoneData = zoneData;
   }
 
   @Override
@@ -84,6 +88,12 @@ final class VarkaKernelPart extends VarkaEvaluatorBase {
   @Override
   protected BufferAllocator taskAllocator() {
     return allocator.get();
+  }
+
+  /** The projection's own, so that its kernels read one zone's offsets from one place. */
+  @Override
+  protected VarkaZoneData.Provider zoneData() {
+    return zoneData;
   }
 
   // A decline or failure this kernel raises names it, so the projection's fallback log line and

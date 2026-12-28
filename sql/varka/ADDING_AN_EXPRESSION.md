@@ -80,13 +80,12 @@ for a type that has none.
 | SQL type | Lane | Where its rules are written |
 | :--- | :--- | :--- |
 | `INT`, `DATE`, year-month interval | `INT`, 32 bits | `skills/calendar-algorithms.md` |
-| `BIGINT`, `TIMESTAMP_NTZ`, `TIME`, day-time interval | `LONG`, 64 bits | below; (1) |
+| `BIGINT`, `TIMESTAMP`, `TIMESTAMP_NTZ`, `TIME`, day-time interval | `LONG`, 64 bits | below; (1) |
 | `DECIMAL` to precision 18 | `LONG`, one word: the unscaled long | (2) |
 | `DECIMAL` of precision 19 to 38 | `LONG`, two words (128 bits) | (2), its `Pair` paragraph |
 | `TINYINT`, `SMALLINT` | `BYTE`, `SHORT`; their kernels also reach `INT` | (3) |
 | `FLOAT`, `DOUBLE` | `FLOAT`, `DOUBLE` | `VarkaFloatingCompiler.java`'s class Javadoc |
 | `BOOLEAN` | none: a condition, one bit a row | `ADDING_A_TYPE.md` |
-| `TIMESTAMP` (zoned) | declined today | `plans/m9/PLAN.md` row 656 |
 
 - (1) `skills/emitter-and-ir.md`, "A kernel of both lanes is driven at the long lane".
 - (2) The class Javadoc of `VarkaDecimalCompiler.java`.
@@ -143,12 +142,10 @@ by a constant has a multiply form (`VarkaChronoLowering.emitFloorMod7` on the in
 lane's rule is above). A branch becomes a mask and a blend. If neither works, declining the
 expression is a normal outcome. Check: none. Write the lowering into the row's plan file.
 
-**2. Add the IR node**: a record in its family's `Varka<Family>Nodes.java` (or, for a family
-that has no file yet, nested in `VarkaVectorIR` as its records are, with its name added to
-`STILL_IN_THE_IR` in `VarkaNodePropsSuite`), plus an entry in the `permits` of the sealed
-`VarkaVectorIR`; `dev/varka_move_nodes.py` lists the families, and a new record needs its name
-in that list. A node holds no literal value, only a literal slot index, so two queries that
-differ in constants share one class.
+**2. Add the IR node**: a record in its family's `Varka<Family>Nodes.java`, plus an entry in the
+`permits` of the sealed `VarkaVectorIR`; `dev/varka_move_nodes.py` lists the families, and a new
+record needs its name in that list. A node holds no literal value, only a literal slot index, so two
+queries that differ in constants share one class.
 Check (**JVM**): `build/sbt catalyst/Test/compile`. It must fail, and its `[error]` lines list
 every `switch` that lacks the node: the work of steps 3 and 4.
 

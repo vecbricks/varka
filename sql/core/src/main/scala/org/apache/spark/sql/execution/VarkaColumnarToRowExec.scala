@@ -164,7 +164,8 @@ case class VarkaColumnarToRowExec(
       varkaMetrics,
       sessionEmit = sessionEmit,
       warmupEnabled = conf.varkaWarmupEnabled,
-      readsArrowCache = VarkaColumnarRule.readsArrowCache(child))
+      readsArrowCache = VarkaColumnarRule.readsArrowCache(child),
+      sessionTimeZone = conf.sessionLocalTimeZone)
     if (conf.usePartitionEvaluator) {
       child.executeColumnar().mapPartitionsWithEvaluator(evaluatorFactory)
     } else {
@@ -290,7 +291,8 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
     varkaMetrics: VarkaExecMetrics,
     sessionEmit: VarkaSessionEmit = VarkaSessionEmit.DEFAULTS,
     warmupEnabled: Boolean = false,
-    readsArrowCache: Boolean = false)
+    readsArrowCache: Boolean = false,
+    sessionTimeZone: String = "UTC")
     extends PartitionEvaluatorFactory[ColumnarBatch, InternalRow] with Logging {
 
   override def createEvaluator(): PartitionEvaluator[ColumnarBatch, InternalRow] = {
@@ -323,7 +325,8 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
 
     private val kernels = new VarkaKernelEvaluator(
       projectList, childOutput, offHeapColumnVectorEnabled, "ProjectToRow",
-      classDumpDirectory, varkaMetrics, sessionEmit, warmupEnabled, readsArrowCache)
+      classDumpDirectory, varkaMetrics, sessionEmit, warmupEnabled, readsArrowCache,
+      sessionTimeZone)
 
     // Merge-at-row (see 2.3): for a projection with forwarded or residual entries the
     // kernels produce only the fused columns, and this projection - over the input row joined

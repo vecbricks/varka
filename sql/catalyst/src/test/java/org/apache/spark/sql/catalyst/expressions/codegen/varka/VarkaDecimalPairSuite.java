@@ -71,8 +71,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaPredicate;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaConjunctSpec;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataType;
@@ -609,7 +609,7 @@ public final class VarkaDecimalPairSuite {
       DecimalType tb, VarkaEmitOptions options, int lanes, BigInteger[] got) {
     assertEquals(1, p.outputs().size());
     VarkaVectorIR root = p.outputs().get(0);
-    assertTrue(root instanceof VarkaVectorIR.InterleaveDecimal,
+    assertTrue(root instanceof VarkaDecimalNodes.InterleaveDecimal,
         () -> "not the pair's store: " + VarkaVectorIR.canonical(root));
     long[] lits = new long[p.longLiterals().size()];
     for (int i = 0; i < lits.length; i++) {
@@ -832,9 +832,9 @@ public final class VarkaDecimalPairSuite {
   void storeAdmission() {
     var wide = new DecimalType(38, 2);
     assertTrue(VarkaTypes.decimalOutputDeclineReason(wide).isEmpty());
-    VarkaVectorIR root = new VarkaVectorIR.InterleaveDecimal(
-        new VarkaVectorIR.DecimalWord(0, VarkaVectorIR.Word.LOW, 38),
-        new VarkaVectorIR.DecimalWord(0, VarkaVectorIR.Word.HIGH, 38));
+    VarkaVectorIR root = new VarkaDecimalNodes.InterleaveDecimal(
+        new VarkaLeafNodes.DecimalWord(0, VarkaVectorIR.Word.LOW, 38),
+        new VarkaLeafNodes.DecimalWord(0, VarkaVectorIR.Word.HIGH, 38));
     assertEquals("(idec decw:0:lo:p38 decw:0:hi:p38)", VarkaVectorIR.canonical(root));
   }
 

@@ -69,6 +69,7 @@ import org.apache.spark.sql.types.LongType;
 import org.apache.spark.sql.types.ShortType;
 import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.sql.types.TimestampNTZType;
+import org.apache.spark.sql.types.TimestampType;
 import org.apache.spark.sql.types.YearMonthIntervalType;
 
 /**
@@ -267,9 +268,9 @@ public final class VarkaDomains {
           quantity[1]));
     }
     // Each guard on one operand alone beside a null in the other: the guard declines the batch
-    // though the row's value is null, wherever the batch holds a valid value in that column. A
-    // batch null on every row there, as each is at one row a batch, takes the all-null shortcut,
-    // which answers before any guard runs.
+    // though the row's value is null. A batch null on every row in the other column, as each is
+    // at one row a batch, takes the all-null shortcut only for a guard the kernel declines on
+    // and Spark would not raise on; a check Spark raises on holds the shortcut back.
     rows.add(row("d", "NULL", "dt", "INTERVAL '-106751991 04:00:54.775808' DAY TO SECOND"));
     rows.add(row("d2", "NULL", "d", day(lastNtzDay + 1)));
     var months = new ArrayList<>(around(minMonths, maxMonths));
@@ -783,8 +784,8 @@ public final class VarkaDomains {
       return Lane.of(row.getByte(o));
     } else if (t instanceof ShortType) {
       return Lane.of(row.getShort(o));
-    } else if (t instanceof LongType || t instanceof TimestampNTZType || t instanceof TimeType
-        || t instanceof DayTimeIntervalType) {
+    } else if (t instanceof LongType || t instanceof TimestampType || t instanceof TimestampNTZType
+        || t instanceof TimeType || t instanceof DayTimeIntervalType) {
       return Lane.of(row.getLong(o));
     } else if (t instanceof DoubleType) {
       // A floating value is its raw bits on its lane (VARKA-341).

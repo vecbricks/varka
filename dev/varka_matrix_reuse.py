@@ -34,6 +34,12 @@ job. `reason=` says it in a sentence. The matrix compiles for itself then. A run
 job a few seconds after its admit job succeeds or is skipped, so for two minutes after the first
 poll that sees the precondition and the admit done and no such job the run still counts as pending.
 
+`missing=` is `merged` when the Build tested the commit merged with Varka's master, so that its
+classes are not this commit's (VARKA-590), and `unmarked` when it says neither. Which tree a Build
+ran is in the name of the artifact its precondition job uploads, `varka-build-tree-head` or
+`varka-build-tree-merged`. Only the first, alone, allows reuse: both, as a rerun of a run can
+leave, count as merged.
+
 The same Build's varka-scoped sql jobs record, as they run the suites at the defaults, which
 configurations move each test (VarkaTestReach), one `varka-matrix-reach-<job>` artifact a job.
 `reach RUN` prints `reach=1` when every such job of the run has succeeded with its artifact, so
@@ -43,7 +49,8 @@ classes are uploaded about four minutes into a Build and the sql jobs finish fou
 after that, and the record saves about 136 bin-minutes (m8/results/VARKA-matrix-bins-1030.txt,
 sections 1 and 5). `reach_state=` says why there is no record: `running` (the jobs had not
 finished by then), `failed` (a job failed, which ends the wait at once, or left no artifact),
-`absent` (the run has none) or `error` (the API failed on four polls in a row).
+`absent` (the run has none), `merged` or `unmarked` (the run's tree, as above) or `error` (the
+API failed on four polls in a row).
 
 Artifacts are looked up by their exact name (`artifacts?name=`), one request each, rather than
 by paging through a Build's several dozen on every 30 s poll, and the reach artifacts are not
@@ -69,6 +76,10 @@ UPLOAD = "Upload the test classes for the option matrix"
 # The scoped jobs that record: the sql ones (build_and_test.yml says why not the catalyst ones).
 SCOPED = "Varka suites: sql "
 REACH = "varka-matrix-reach-"
+# The mark of the tree a Build ran (build_and_test.yml, the precondition job): the commit itself,
+# or its merge with Varka's master (VARKA-590).
+MARK_HEAD = "varka-build-tree-head"
+MARK_MERGED = "varka-build-tree-merged"
 PRECONDITION = "Check changes"
 # The fork's queue (dev/varka_ci_admit.py ADMIT_JOB_NAME). In a run of Spark's module matrix the
 # classes job needs it, and the jobs API may not list a job until what it needs has finished.
@@ -118,6 +129,19 @@ def named(repository, run, name):
 def holds(artifacts):
     """Whether the artifacts include the archive, unexpired."""
     return any(a["name"] == ARTIFACT and not a.get("expired") for a in artifacts)
+
+
+def marked(artifacts):
+    """Whether a listing of a mark's name holds it, unexpired."""
+    return any(not a.get("expired") for a in artifacts)
+
+
+def merged_run(repository, run):
+    return marked(named(repository, run, MARK_MERGED))
+
+
+def head_run(repository, run):
+    return marked(named(repository, run, MARK_HEAD))
 
 
 def verdict(run, artifacts, jobs, again=lambda: ()):
@@ -183,14 +207,22 @@ def find(repository, sha, wait_minutes, sleep=time.sleep, now=time.monotonic):
         ]
         states = {}
         for r in sorted(runs, key=lambda r: r["id"], reverse=True):
+            # A merged run's artifacts are never this commit's, so it is not waited for.
+            if merged_run(repository, r["id"]):
+                states[r["id"]] = "merged"
+                continue
             artifacts = named(repository, r["id"], ARTIFACT)
             # The archive is there: the jobs need not be listed.
             if holds(artifacts):
-                return runs, states, r["id"]
-            jobs = gh_all(f"repos/{repository}/actions/runs/{r['id']}/jobs", "jobs")
-            state = verdict(r, artifacts, jobs, lambda: named(repository, r["id"], ARTIFACT))
+                state = "ready"
+            else:
+                jobs = gh_all(f"repos/{repository}/actions/runs/{r['id']}/jobs", "jobs")
+                state = verdict(r, artifacts, jobs, lambda: named(repository, r["id"], ARTIFACT))
             if state == "ready":
-                return runs, states, r["id"]
+                # The mark is uploaded before any job that builds, so a missing one stays missing.
+                if head_run(repository, r["id"]):
+                    return runs, states, r["id"]
+                state = "unmarked"
             if state == "unlisted":
                 # Pending for the grace from the first poll that saw it, then absent.
                 first = unlisted_at.setdefault(r["id"], now())
@@ -218,10 +250,18 @@ def find(repository, sha, wait_minutes, sleep=time.sleep, now=time.monotonic):
             deadline = start + wait_minutes * 60
         admitting = set(waiting)
         failed = [i for i, v in states.items() if v == "failed"]
-        if runs and all(v in ("failed", "absent") for v in states.values()):
+        if runs and all(v in ("failed", "absent", "merged", "unmarked") for v in states.values()):
             if failed:
                 why = f"the classes job of Build run {failed[0]} failed or skipped its upload"
                 return None, "classes", why + waited()
+            for i, v in states.items():
+                if v == "merged":
+                    why = f"Build run {i} tested this commit merged with Varka's master"
+                    return None, "merged", why + waited()
+            for i, v in states.items():
+                if v == "unmarked":
+                    why = f"Build run {i} does not say which tree it tested"
+                    return None, "unmarked", why + waited()
             return None, "none", f"no Build of this commit ran its Varka jobs{waited()}"
         started = [i for i, v in states.items() if v == "started"]
         if started:
@@ -273,14 +313,20 @@ def reach_state(jobs, artifacts_of):
 
 
 def reach(repository, run, wait_minutes, sleep=time.sleep, now=time.monotonic):
-    """The run's `reach_state`, read again every 30 s while it is `running`, up to the wait. A
-    poll the API fails is retried up to `RETRIES` times in a row before the error is raised."""
+    """The run's `reach_state`, read again every 30 s while it is `running`, up to the wait, or
+    `merged` or `unmarked` where the run's record is not this commit's. A poll the API fails is
+    retried up to `RETRIES` times in a row before the error is raised."""
     deadline = now() + wait_minutes * 60
     errors = 0
     while True:
         try:
-            jobs = gh_all(f"repos/{repository}/actions/runs/{run}/jobs", "jobs")
-            state = reach_state(jobs, lambda name: named(repository, run, name))
+            if merged_run(repository, run):
+                state = "merged"
+            elif not head_run(repository, run):
+                state = "unmarked"
+            else:
+                jobs = gh_all(f"repos/{repository}/actions/runs/{run}/jobs", "jobs")
+                state = reach_state(jobs, lambda name: named(repository, run, name))
         except TRANSIENT as e:
             errors += 1
             if errors > RETRIES:
@@ -410,13 +456,15 @@ class SelfTest(unittest.TestCase):
             reach_state(jobs + [catalyst], of(both)), "complete", "catalyst jobs record nothing"
         )
 
-    def fake(self, runs, jobs, artifacts=()):
+    def fake(self, runs, jobs, artifacts=(), marks=({"name": MARK_HEAD},)):
         """A `gh` over a repository whose Build runs and artifacts never change, serving job
         listings a page at a time as the API does and artifacts only by exact name, as this
         script asks for them. `jobs` and `artifacts` are lists, or callables giving each
-        listing's items. `self.artifact_reads` counts the artifact requests and
-        `self.job_reads` the job listings."""
+        listing's items. `marks` are the run's marks of the tree it built, by default the head's;
+        `self.mark_reads` counts their requests, `self.artifact_reads` the other artifact
+        requests and `self.job_reads` the job listings."""
         self.artifact_reads = 0
+        self.mark_reads = 0
         self.job_reads = 0
 
         def api(path):
@@ -424,9 +472,13 @@ class SelfTest(unittest.TestCase):
                 return {"workflow_runs": runs}
             if "/artifacts" in path:
                 self.assertIn("/artifacts?name=", path, "artifacts are looked up by name")
-                self.artifact_reads += 1
                 name = path.split("?name=", 1)[1]
-                held = artifacts() if callable(artifacts) else artifacts
+                if name in (MARK_HEAD, MARK_MERGED):
+                    self.mark_reads += 1
+                    held = marks() if callable(marks) else marks
+                else:
+                    self.artifact_reads += 1
+                    held = artifacts() if callable(artifacts) else artifacts
                 return {"artifacts": [a for a in held if a["name"] == name]}
             page = int(path.rsplit("page=", 1)[1]) if "&page=" in path else 1
             if page == 1:
@@ -449,10 +501,10 @@ class SelfTest(unittest.TestCase):
             gh = saved
         return got, clock[0] - t0
 
-    def fake_find(self, runs, jobs, wait, artifacts=(), t0=0.0, api=None):
+    def fake_find(self, runs, jobs, wait, artifacts=(), t0=0.0, api=None, **marks):
         """`find` over `fake` (or `api` given the fake); the run, what is missing and the
         seconds slept."""
-        fake = self.fake(runs, jobs, artifacts)
+        fake = self.fake(runs, jobs, artifacts, **marks)
         got, slept = self.run_with(
             api(fake) if api else fake,
             lambda sleep, now: find("o/r", "s", wait, sleep=sleep, now=now),
@@ -541,6 +593,58 @@ class SelfTest(unittest.TestCase):
                 got = self.fake_find([self.RUNNING], jobs, 25, artifacts, t0=t0)
                 self.assertEqual(got[:2], (1, ""))
                 self.assertGreaterEqual(got[2], (minutes + 20) * 60)
+
+    def reach_with(self, marks):
+        done = {"name": "Run / Varka suites: sql 1 of 3", "status": "completed"}
+        done["conclusion"] = "success"
+        api = self.fake([], [done], [{"name": REACH + "sql-1of3"}], marks)
+        got, _ = self.run_with(api, lambda sleep, now: reach("o/r", 1, 10, sleep=sleep, now=now))
+        return got
+
+    def test_only_a_run_that_built_the_head_is_reused(self):
+        archive = [{"name": ARTIFACT}]
+        head, merged = {"name": MARK_HEAD}, {"name": MARK_MERGED}
+        for marks, missing, state in (
+            ([head], "", "complete"),
+            ([merged], "merged", "merged"),
+            # A rerun after master moved can leave both.
+            ([head, merged], "merged", "merged"),
+            ([], "unmarked", "unmarked"),
+            ([dict(head, expired=True)], "unmarked", "unmarked"),
+        ):
+            with self.subTest(marks=marks):
+                got = self.fake_find([self.RUNNING], [], 25, archive, marks=marks)
+                self.assertEqual(got[:2], (None if missing else 1, missing))
+                self.assertEqual(self.reach_with(marks), state)
+
+    def test_a_merged_run_is_not_waited_for(self):
+        job = {"name": "Run / " + JOB, "status": "in_progress", "steps": []}
+        got = self.fake_find([self.RUNNING], [job], 25, marks=[{"name": MARK_MERGED}])
+        self.assertEqual(got, (None, "merged", 0.0))
+
+    def test_an_older_run_of_the_head_is_reused_past_a_merged_one(self):
+        runs = [self.RUNNING, dict(self.RUNNING, id=2)]
+        api = self.fake(runs, [], [{"name": ARTIFACT}])
+
+        def by_run(path):
+            if path.endswith(MARK_MERGED):
+                return {"artifacts": [{"name": MARK_MERGED}] if "/runs/2/" in path else []}
+            return api(path)
+
+        got, _ = self.run_with(
+            by_run, lambda sleep, now: find("o/r", "s", 25, sleep=sleep, now=now)
+        )
+        self.assertEqual(got[:2], (1, ""))
+
+    def test_a_mark_that_cannot_be_read_reuses_nothing(self):
+        def unreadable(api):
+            return lambda path: {} if path.endswith(MARK_HEAD) else api(path)
+
+        with self.assertRaises(KeyError):
+            self.fake_find([self.RUNNING], [], 25, [{"name": ARTIFACT}], api=unreadable)
+        api = unreadable(self.fake([], [], marks=[]))
+        with self.assertRaises(KeyError):
+            self.run_with(api, lambda sleep, now: reach("o/r", 1, 10, sleep=sleep, now=now))
 
     def test_find_retries_a_failed_poll(self):
         job = {"name": "Run / " + JOB, "status": "in_progress", "steps": []}

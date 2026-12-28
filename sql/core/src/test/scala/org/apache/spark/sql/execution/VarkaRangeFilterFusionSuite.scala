@@ -28,6 +28,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaEmitterTestSupport,
   VarkaLoopEmitter, VarkaVectorIR}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
 import org.apache.spark.sql.types.IntegerType
@@ -76,9 +77,9 @@ class VarkaRangeFilterFusionSuite extends SparkFunSuite with VarkaTestWatchdog {
     val compiled = VarkaExpressionCompiler.compilePredicate(condition(200), Seq(s), options,
       VarkaAdmission.NO_HOST_REFUSAL).get
     val sets = compiled.fused.outputs.asScala.toSeq.flatMap { root =>
-      def find(n: VarkaVectorIR): Seq[VarkaVectorIR.InRanges] = n match {
-        case r: VarkaVectorIR.InRanges => Seq(r)
-        case a: VarkaVectorIR.And => find(a.left()) ++ find(a.right())
+      def find(n: VarkaVectorIR): Seq[VarkaCondNodes.InRanges] = n match {
+        case r: VarkaCondNodes.InRanges => Seq(r)
+        case a: VarkaCondNodes.And => find(a.left()) ++ find(a.right())
         case _ => Nil
       }
       find(root)

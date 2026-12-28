@@ -75,7 +75,7 @@ public final class VarkaEmitterScaleRoundingSuite {
       Optional<CompiledVarkaProjection> plan =
           VarkaExpressionCompiler.compile(entry, cols, VarkaMatrixRuns.BASE);
       assertTrue(plan.isPresent(), sql + " does not compile");
-      assertTrue(plan.get().outputs().get(0) instanceof VarkaVectorIR.RoundToScale,
+      assertTrue(plan.get().outputs().get(0) instanceof VarkaRoundingNodes.RoundToScale,
           sql + " does not lower through the node: " + plan.get().outputs());
       var emitted = VarkaEmitterFixtures.emit(plan.get().outputs(), 1,
           plan.get().numLiterals(), VarkaMatrixRuns.BASE);
@@ -223,13 +223,13 @@ public final class VarkaEmitterScaleRoundingSuite {
   @Test
   @DisplayName("a rounding to a scale takes a double child and a scale from 0 to 22 only")
   void rejectsAnIntegralChildAndAScaleOutOfRange() {
-    var doubleChild = new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE);
-    assertThrows(IllegalArgumentException.class, () -> new VarkaVectorIR.RoundToScale(
+    var doubleChild = new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE);
+    assertThrows(IllegalArgumentException.class, () -> new VarkaRoundingNodes.RoundToScale(
         VarkaVectorIR.ScaleMode.HALF_UP, 2,
-        new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.INT),
+        new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.INT),
         VarkaVectorIR.ScaleOut.DOUBLE));
-    for (int scale : new int[] {-1, VarkaVectorIR.RoundToScale.MAX_SCALE + 1}) {
-      assertThrows(IllegalArgumentException.class, () -> new VarkaVectorIR.RoundToScale(
+    for (int scale : new int[] {-1, VarkaRoundingNodes.RoundToScale.MAX_SCALE + 1}) {
+      assertThrows(IllegalArgumentException.class, () -> new VarkaRoundingNodes.RoundToScale(
           VarkaVectorIR.ScaleMode.HALF_UP, scale, doubleChild, VarkaVectorIR.ScaleOut.DOUBLE),
           "scale " + scale);
     }
