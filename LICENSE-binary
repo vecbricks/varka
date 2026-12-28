@@ -471,6 +471,11 @@ The CSS style for the navigation sidebar of the documentation was originally
 submitted by Óscar Nájera for the scikit-learn project. The scikit-learn project
 is distributed under the 3-Clause BSD license.
 
+fdlibm License (Sun Microsystems)
+---------------------------------
+
+sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMathPort.java
+
 
 MIT License
 -----------
