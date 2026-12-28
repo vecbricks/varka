@@ -59,6 +59,7 @@ import org.apache.spark.sql.types.NullType;
 import org.apache.spark.sql.types.ShortType;
 import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.sql.types.TimestampNTZType;
+import org.apache.spark.sql.types.TimestampType;
 import org.apache.spark.sql.types.YearMonthIntervalType;
 
 /**
@@ -176,6 +177,8 @@ final class VarkaHashCompiler {
           unscaled(child, inputs, literals, sink);
       case DecimalType d -> sink.decline("a hash of a decimal above precision 18, whose word is "
           + "its unscaled value's byte array (row 337b)", child);
+      case TimestampType _ ->
+          sink.decline(VarkaZonedDeclines.notYet("a hash of a TIMESTAMP", 667), child);
       default -> sink.decline("a hash of a " + t.simpleString() + " child, outside the types "
           + "Varka hashes (VARKA-337)", child);
     };

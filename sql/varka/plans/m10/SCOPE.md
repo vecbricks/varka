@@ -7005,6 +7005,12 @@ relative. **Done when** the search finds again `floorMod7`'s fold and the leap h
 compare from their reference formulas, and has been run on five more named lowerings, with each
 result recorded.
 
+*27 December 2026, a spike (`SPIKE_SOLVER_USES.md`):* a solver that fills the constants of a short
+shape found the unsigned compare again, but not the fold without its shape; the five further
+lowerings were not run. Open from it: a 7-operation `floorMod(x, 7)`, against the 12 of the shipped
+form, wants an emit option, a proof of the whole composed from its lemmas, and a benchmark. It is
+milestone 9's row 826 since 27 December 2026.
+
 ### Item 162. Proofs of the optimizer rules Varka's inputs pass through (26 December 2026)
 
 Catalyst rewrites an expression before Varka sees it, and a wrong rule gives a wrong answer with or
@@ -7145,6 +7151,10 @@ too; `BIGINT` values have none from their type. **Done when** the proofs stand i
 chunk one row too long is caught by a proof and by a test. The row that builds the sums may take
 this item over.
 
+*27 December 2026, a spike (`SPIKE_SOLVER_USES.md`):* the bound is proved for `DECIMAL` precisions
+1 to 18, `INT` and `BIGINT` in `proofs/decimal_sum_chunk.smt2`. No kernel reads it yet, and no test
+catches a chunk one row too long.
+
 ### Item 169. Unnoticed code changes, sorted by a solver (26 December 2026)
 
 A mutation run changes the code in small ways and lists the changes that no test notices. Each
@@ -7216,3 +7226,94 @@ It takes over item 104: the material that item lists, on the proofs of milestone
 evidence here, and a post on it alone remains one of the forms that the owner can choose. **Done
 when** the chosen text is submitted or published by the owner, or the survey shows that the work is
 not new enough for a paper and the owner has decided whether a post is still wanted.
+
+### Item 174. Milestone 11's theme: e-graphs as the compiler's foundation (27 December 2026)
+
+*The owner's decision of 27 December 2026, over joins, a Parquet scan, strings and a code generator
+of our own (item 105): the compiler goes deeper before Varka goes wider.* In the owner's words, "we
+should integrate e-graph deeply to Varka, so, we should have foundation for future optimizations
+over isomorphic intermediate representations". Nothing of it starts before milestones 9 and 10
+close, the jegg change below included.
+
+**The question.** Can one structure hold every equal form of a value, and one cost decide for the
+whole kernel which forms are used, with the answers Spark gives? Today each such choice is made by
+hand and alone: the zone forms and their ladder (rows 682, 685 and 686), the division forms, the int
+or the long lane of a computation, and most of the emit options.
+
+**The parts**, from items 11, 85, 135 and 137, in order:
+
+1. *The IR as rows of flat arrays.* The owner asked for it again the same day. `VARKA-291.md` 9.8
+   measured it and decided the layout: plain `int[]` columns behind one final class that owns them
+   (layout C). On one laptop, warm, an analysis was 2.8 to 7 times as fast as over records and a
+   rebuild about twice; a node takes 32 bytes against about 24, and the first compile in a fresh
+   JVM is no faster on small graphs. The larger gain is the shape: a node becomes a row id, which
+   is what an e-graph works on, so the IR and the graph can be one table and nothing is copied in
+   or out. The cost is the sealed `switch` over records. An enum of node kinds keeps the
+   compiler's check that every kind is handled, in a `switch` expression with no `default`; what
+   is lost is reading a node's fields by a record pattern.
+2. *A node for each meaningful step that several expressions share* (the owner's decision of the
+   same day). `year`, `month` and `day` of one date share the civil-from-days decomposition, about
+   45 of the 65 or so vector operations of the three together (`m4/VARKA-32.md`), and the IR does
+   not show it: the emitter finds it by keys of its own (`Slots.chronoPrefixTmp`), with 8 locals
+   and the options `shareChronoPrefix`, `materializeChronoPrefix` and `elideChronoMonth`. It
+   becomes a node over the date, `Civil(d)` say, with several results and one small reader for
+   each field, and so does its inverse, as item 11 noted on 27 September 2026. The local time under
+   the clock fields and the Thursday of an ISO week, nodes already, get readers of the same kind.
+   Not a node for each multiply and shift: the graph would explode, and the bounds that make the
+   calendar's divisions exact would have to be carried through every one of them.
+   - First as a restructuring: the emitted bytes of every shape stay the same, the month step left
+     out where nothing reads it included.
+   - A node with several results is new. `WideMul` has the nearest form, two nodes for the two
+     words of one product that share its network.
+   - The price of a shared node includes the locals it keeps alive, or a sharing that looks cheap
+     runs out of registers.
+   - The rules it is for come with part 3: `year(add_months(d, k))` recomposes a day and takes it
+     apart again today, and over the civil form it does neither.
+3. *The compiler's rewrites as rules* (item 85 step 1): the same answers and the same or better
+   kernels, run beside today's compiler and compared, before anything is replaced.
+4. *Extraction by the measured cost of a whole selection* (item 85 step 2), so that sharing and
+   grouping follow the priced cost and not a budget.
+5. *Facts on classes* (item 85 step 3): ranges, nullability and encoding, which tighten with each
+   equality found and take off guards.
+6. *Lowerings and physical forms as members of one class* (item 85 steps 4 and 5): the hand-made
+   options become alternatives, then a date as its fields, dictionaries and Varka's own encodings.
+
+**The gate** is after part 4. On the shapes of `VarkaEmitCostCorpus`, the coverage table and the
+TPC queries, the graph's kernels are compared with today's for speed, emitted bytes and compile
+time, cold and warm. The later parts are built only if they are no worse on any of these and better
+on a share of the shapes that the plan fixes beforehand.
+
+**What bounds it.**
+
+- The answer stays bit-identical to Spark's (item 137's rules): no commuted or associated floating
+  sum, no error raised in another order.
+- Each rule is proved for every input before it is admitted, by the solvers under
+  `sql/varka/proofs`, or carries the reason why it cannot be.
+- Saturation has a budget of nodes and time, and past it the compiler emits what it emits today.
+- A cost that reads the facts of a node's children is missing in jegg (its issue #122), and parts 5
+  and 6 need it, in a port as in the library. It is made in the milestone and not before it, by the
+  owner's word.
+
+**Who owns the rows.** Varka, by the owner's decision of the same day, which answers question 1 of
+`VARKA-291.md` 9.8: the range analysis, the shape key, the emitter and the e-graph read one table,
+whose schema is Varka's.
+
+**How jegg's algorithms come to it:** by a port into Varka, later out again as a library, perhaps
+as version 2 of jegg (the owner's decision of the same day, over a redesign of jegg first, its issue
+#92). Union-find, the hash of nodes, congruence repair, the matcher, the schedule and extraction are
+written over Varka's table. jegg is small, 31 files and about 3,300 lines of code on 27 December
+2026, and under the same license. Until then jegg stays as it is, the reference that the port is
+compared with, id by id and count by count, as `vfdlibm` is for the math ports.
+
+What the later extraction asks of the port from its first day:
+
+- a package of its own that imports nothing of Varka's IR, compilers or emitter, and a check that
+  fails when it does;
+- the algorithms read a row through one final class, the owner of the columns, and know a node only
+  as a kind, child ids and payload words. A library then replaces that class and nothing else, and
+  the hot path has no interface in it, as `VARKA-291.md` 9.7 asks;
+- Varka's rules, costs and facts stay outside the package;
+- its tests come with it: jegg's own, ported, and the comparison with jegg.
+
+**After it**, in the order proposed the same day and not decided: joins, a Parquet scan, strings,
+and the code generator of item 105, which would read the same table.

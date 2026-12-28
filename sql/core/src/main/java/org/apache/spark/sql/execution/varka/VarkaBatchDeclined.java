@@ -22,7 +22,8 @@ package org.apache.spark.sql.execution.varka;
  * The batch was declined to the row engine: the kernel ran and returned a non-zero status,
  * meaning some lane lay outside the range a partial lowering is defined over, or the evaluator's
  * own pre-check found an input lane outside a bound the compiler recorded
- * ({@link VarkaKernelRunner#STATUS_INPUT_BOUND}). Not an error - it carries no cause and no stack
+ * ({@link VarkaKernelRunner#STATUS_INPUT_BOUND}), or could not prepare the batch's arguments
+ * ({@link VarkaKernelRunner#STATUS_BATCH_ARGS}). Not an error - it carries no cause and no stack
  * trace, because it is control flow on a designed path, and the evaluator's {@code serveBatch}
  * turns it into the row-engine fallback.
  */

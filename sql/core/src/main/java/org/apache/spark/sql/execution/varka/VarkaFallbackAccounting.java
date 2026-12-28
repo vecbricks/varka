@@ -113,11 +113,11 @@ public final class VarkaFallbackAccounting {
       VarkaFusedKernel.STATUS_DECIMAL_SLOT, VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO,
       VarkaFusedKernel.STATUS_ROUNDING_BAND, VarkaFusedKernel.STATUS_REMAINDER_BAND,
       VarkaKernelRunner.STATUS_INPUT_BOUND, VarkaKernelRunner.STATUS_DERIVED_INPUT,
-      VarkaKernelRunner.STATUS_FORCED};
+      VarkaKernelRunner.STATUS_FORCED, VarkaKernelRunner.STATUS_BATCH_ARGS};
   private static final String[] STATUS_NAMES = {
       "day-producer", "month-count", "make-date", "int-overflow", "day-range", "value-range",
       "decimal-slot", "divide-by-zero", "rounding-band", "remainder-band", "input-bound",
-      "derived-input", "forced"};
+      "derived-input", "forced", "batch-args"};
 
   /** The reason a status bit outside {@link #STATUS_BITS} is counted under. */
   public static final String UNRECOGNISED = "unrecognised";

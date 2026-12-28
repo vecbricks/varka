@@ -48,6 +48,7 @@ import org.apache.spark.sql.types.LongType;
 import org.apache.spark.sql.types.ShortType;
 import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.sql.types.TimestampNTZType;
+import org.apache.spark.sql.types.TimestampType;
 import org.apache.spark.sql.types.YearMonthIntervalType;
 
 /**
@@ -131,6 +132,8 @@ public final class VarkaAnsiForm {
       return Optional.of("l2");
     } else if (t instanceof TimestampNTZType) {
       return Optional.of("ntz2");
+    } else if (t instanceof TimestampType) {
+      return Optional.of("ts2");
     } else if (t instanceof DoubleType) {
       return Optional.of("x2");
     } else if (t instanceof FloatType) {
@@ -274,20 +277,13 @@ public final class VarkaAnsiForm {
     for (String position : List.of(CASE_ARM, COALESCE_TAIL, FALSE_AND)) {
       out.put("d + CAST(i AS INTERVAL DAY)\t" + position, columnBound);
     }
-    // A bigint into DECIMAL(18, 2) guards the column itself, so the guard is the column's input
-    // bound too (VARKA-350), and Long.MaxValue is past it.
-    String bigintBound = "the bigint column's bound of 10^16 is checked per batch whichever arm "
-        + "reads it, and Long.MaxValue is past it, so the batch declines (m10/SCOPE.md item 96)";
-    for (String position : List.of(CASE_ARM, COALESCE_TAIL)) {
-      out.put("CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)\t" + position, bigintBound);
-    }
     // A check that condemns the batch is qualified by a CASE arm's condition (guardUnderArm) but
     // not by the left side of an AND: the kernel computes the right side on every lane, and the
     // extremes row's lane condemns the batch although rid < 0 already rejected it.
     String unqualified = "a check on the right side of an AND condemns the batch from a lane "
         + "the left side rejected (m10/SCOPE.md item 96)";
     for (String sql : List.of("make_date(2021, i, 1)", "date_add(d, i)", "add_months(d, i)",
-        "d + ym", "d - ym", "ym - ymm", "ym + ym", "i + 1", "year(d) + i",
+        "d + ym", "d - ym", "ym - ymm", "abs(ym - ymm)", "ym + ym", "i + 1", "year(d) + i",
         "if(i < 0, i, i + 1)", "y1 + y2",
         "y1 - y2", "y1 * y2", "-y1", "abs(y1)", "s1 + s2", "s1 - s2", "s1 * s2", "-s1",
         "abs(s1)", "x / x2", "x % x2", "mod(x, x2)", "pmod(x, x2)", "f / f2", "ntz + dt",
@@ -376,21 +372,19 @@ public final class VarkaAnsiForm {
       out.put(sql + "\t" + FALSE_AND, narrowUnderDouble);
     }
     // An interval times a floating factor is a month or microsecond count under a DOUBLE
-    // kernel's drive, and its guard (the double product's HALF_UP range, NaN outside) declines the
-    // extremes batch with VALUE_RANGE from a lane the untaken position's own test rejected
-    // (VARKA-342.md A.5, scaledHalfUp).
+    // kernel's drive, and its guard (the double product's HALF_UP range, NaN outside) is qualified
+    // by a CASE arm but not by the left side of an AND: on the right of a false AND it declines the
+    // extremes batch with VALUE_RANGE from a lane the left side rejected (VARKA-342.md A.5,
+    // scaledHalfUp).
     String ymProductGuard = "the product's HALF_UP guard declines the extremes batch with "
         + "VALUE_RANGE from the fixture's NaN and infinite lanes (and, for a day-time count, its "
-        + "extreme ones), which the position's own condition rejected (VARKA-342.md A.5)";
+        + "extreme ones), which the left side of the AND rejected (VARKA-342.md A.5)";
     String ymQuotientGuard = "the quotient's zero-divisor test and HALF_UP guard decline the "
-        + "extremes batch from the fixture's zero, NaN and infinite lanes, which the position's "
-        + "own condition rejected (VARKA-342.md A.5)";
+        + "extremes batch from the fixture's zero, NaN and infinite lanes, which the left side of "
+        + "the AND rejected (VARKA-342.md A.5)";
     for (String sql : List.of("ym * x", "ym * f", "dt * x", "dt * f", "ym / x", "ym / f", "dt / x",
         "dt / f")) {
-      String why = sql.contains("/") ? ymQuotientGuard : ymProductGuard;
-      out.put(sql + "\t" + CASE_ARM, why);
-      out.put(sql + "\t" + COALESCE_TAIL, why);
-      out.put(sql + "\t" + FALSE_AND, why);
+      out.put(sql + "\t" + FALSE_AND, sql.contains("/") ? ymQuotientGuard : ymProductGuard);
     }
     // A bigint, a decimal, or a day-time interval's whole units, narrowed to a narrow type, or
     // the TINYINT bit of a bigint, as a COALESCE argument beside a narrow column: a narrow
@@ -440,22 +434,22 @@ public final class VarkaAnsiForm {
     out.put("d38s10 * d38s10b\t" + COALESCE_TAIL, "the wide cut product fuses, and its live "
         + "10^38 guard declines the extremes batch under ANSI (VARKA-363b2)");
     // The guarded split form is 49 levels; a CASE arm is 50 and the comparison beside a BIGINT
-    // 52, and either is a tree of the int and long lanes, which the auto cap holds to 16, so
-    // both decline at the defaults ("exceeds the emitter's fused budget"). The COALESCE's
-    // stand-in is a typed null the optimizer drops, so the expression runs alone, all long and
-    // served on the rows inside the guard; the extremes fixture's d38s0 is a bigint's digits and
-    // nineteen zeros, past 10^32 - 1, so its batch declines in every mode (part 363c3).
-    String guardedDepth = "the guarded split sum is 49 levels, a CASE arm 50 and the comparison "
-        + "beside a BIGINT 52, and either is a tree of the int and long lanes, held to the auto "
-        + "cap of 16, so the shape declines at the defaults (\"exceeds the emitter's fused "
-        + "budget\", measured; part 363c3)";
+    // 52, within the long lane's auto cap at 256 bits and more. In a CASE arm its 10^32 - 1
+    // rescale guard is qualified by the arm, so the arm not taken is served and is not listed. A
+    // false AND's right side is no arm, and the extremes fixture's d38s0, a bigint's digits and
+    // nineteen zeros, past that bound, declines its batch. The COALESCE's stand-in is a typed
+    // null the optimizer drops, so the expression runs alone and declines the same way. At two
+    // long lanes the cap is 16 and the shape declines at compile, the CASE arm's too (part
+    // 363c3).
+    String guardedFalseAnd = "the guarded split sum's 10^32 - 1 rescale guard declines the "
+        + "extremes batch from lanes the left side of the AND rejected: d38s0 is a bigint's "
+        + "digits and nineteen zeros, past that bound (part 363c3)";
     String guardedGuard = "the guarded split sum runs alone here (the stand-in is a typed null "
         + "the optimizer drops), and its 10^32 - 1 rescale guard declines the extremes batch in "
         + "every mode: d38s0 is a bigint's digits and nineteen zeros, past that bound (part "
         + "363c3)";
     for (String sql : List.of("d38s0 + d38s10", "d38s10 - d38s0", "try_add(d38s0, d38s10)")) {
-      out.put(sql + "\t" + CASE_ARM, guardedDepth);
-      out.put(sql + "\t" + FALSE_AND, guardedDepth);
+      out.put(sql + "\t" + FALSE_AND, guardedFalseAnd);
       out.put(sql + "\t" + COALESCE_TAIL, guardedGuard);
     }
     return Map.copyOf(out);
