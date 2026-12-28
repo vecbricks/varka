@@ -647,7 +647,7 @@ line asks for them.
 | a zone with rules, an instant thousands of years on | reduced by whole cycles | part a, test 4 |
 | a zone whose stored changes reach past today and that has no rule (a change in the future) | stored changes like any other | part a, test 6 |
 | a zone with no change that is not fixed | served, `n = 0` | part a, test 10 |
-| a zone whose rules `java.time` reads in another year, or out of order, or whose windows touch | not served: the compile declines by name | part a, test 9; part b, test 11 |
+| a zone whose rules `java.time` reads in another year, or out of order, or two of whose windows share a local time | not served: the compile declines by name | part a, test 9; part b, test 11 |
 | an id in another spelling (`PST`, `+1:00`, `UTC+1`) | resolved by Spark's own function | part d, tests 1 and 2 |
 | an unknown id | `of` returns null and throws nothing | part d, test 3 |
 | two threads, one zone | one entry | part c, test 3 |
@@ -1622,3 +1622,15 @@ repeats them. (Row 681's line is edited by part d, step 4, since it names a test
 
 *To be written when the row closes: the four pull requests, test 1's line on CI's JDK, the
 sizes, the benchmark's numbers, and each prediction of 7.1 scored.*
+
+Parts c and d go in one pull request, on `varka-678d-zone-data`.
+
+Part c built on 27 December 2026: `VarkaChronoZones`, ported from `vechrono`'s `Zones`, its suite of
+seven tests and `VarkaChronoZoneBenchmark`. The suite's sixth and seventh tests are the sizes and
+the allocation of section 5.3. Owed: the benchmark's run on GitHub, its results file, and the scores
+of 7.1. The suite had no run on the laptop.
+
+Part d built on 27 December 2026: `VarkaChronoZone` and its `PROVIDER`, with a suite of eight tests.
+Tests 4 and 5 walk each set of rules once, under its first id, and not every id: ids of one set
+share an entry, which part c's suite holds. Row 681's register had merged, so the JDK's time-zone
+data is its seventh entry. The suite had no run on the laptop.
