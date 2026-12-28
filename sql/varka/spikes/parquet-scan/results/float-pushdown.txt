@@ -1,0 +1,338 @@
+Pushed comparisons on DOUBLE columns with signed zeros and NaN, 28 December 2026.
+parquet-java 1.18.1 alone, no Spark, JDK 25. Counts and decisions only, no timings.
+
+First program: files of 100 rows written by parquet-java itself. "neg" holds -0.0 and -5.0,
+"onlyneg" holds -0.0, "pos" holds 0.0 and 5.0, "nan" holds 1.0 and NaN, "one" holds 1.0 and 2.0.
+Each number is how many rows are left to read when only that level prunes. SQL takes 0.0 and -0.0 as
+equal, so at least 50 rows must stay in the first eight lines: a 0 there loses rows.
+
+OUT neg.parquet = 0.0: stats=0 dict=0 bloom=100 index=0
+OUT neg.parquet >= 0.0: stats=0 dict=0 bloom=100 index=0
+OUT neg.parquet in(0.0): stats=0 dict=0 bloom=100 index=0
+OUT onlyneg.parquet = 0.0: stats=0 dict=0 bloom=100 index=0
+OUT onlyneg.parquet >= 0.0: stats=0 dict=0 bloom=100 index=0
+OUT onlyneg.parquet in(0.0): stats=0 dict=0 bloom=100 index=0
+OUT pos.parquet = -0.0: stats=0 dict=0 bloom=100 index=0
+OUT pos.parquet <= -0.0: stats=0 dict=0 bloom=100 index=0
+OUT onlyneg.parquet <> 5.0: stats=100 dict=100 bloom=100 index=100
+OUT nan.parquet > 5.0: stats=100 dict=100 bloom=100 index=100
+OUT nan.parquet = NaN: stats=100 dict=100 bloom=100 index=100
+OUT nan.parquet <> 1.0: stats=100 dict=100 bloom=100 index=100
+OUT one.parquet > 5.0 (no NaN): stats=0 dict=0 bloom=100 index=0
+
+Second program: statistics and a page index as another writer may leave them, with no nan_count.
+
+OUT no nan_count, min 1 max 2, a NaN may be hidden, > 5: row group kept, page kept
+OUT no nan_count, min 1 max 2, a NaN may be hidden, >= 5: row group kept, page kept
+OUT no nan_count, min 1 max 2, a NaN may be hidden, <> 1 (min = max = 1): row group kept, page kept
+OUT no nan_count, min 1 max 2, a NaN may be hidden, = NaN: row group kept, page kept
+OUT no nan_count, min 1 max 2, a NaN may be hidden, < 0.5: row group kept, page kept
+OUT no nan_count, min 1 max 2, a NaN may be hidden, = 5: row group SKIPPED, page SKIPPED
+OUT no nan_count, min 1 max 2, a NaN may be hidden, in (5, NaN): row group kept, page kept
+OUT no nan_count, stored -5 to -0.0, = 0.0: row group SKIPPED, page SKIPPED
+OUT neg.parquet: min: -5.0, max: -0.0, num_nulls: 0,
+OUT   column order IEEE_754_TOTAL_ORDER, created by parquet-mr version 1.18.1 (build 7c22cdba6792fa29c5bda74bf1f866a08d7572a9)
+
+The programs (java -cp <parquet-java, hadoop-client, jts> X.java):
+
+import java.util.*;
+import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.Path;
+import org.apache.parquet.*;
+import org.apache.parquet.column.*;
+import org.apache.parquet.example.data.Group;
+import org.apache.parquet.example.data.simple.SimpleGroupFactory;
+import org.apache.parquet.filter2.compat.FilterCompat;
+import org.apache.parquet.filter2.predicate.*;
+import org.apache.parquet.hadoop.*;
+import org.apache.parquet.hadoop.example.ExampleParquetWriter;
+import org.apache.parquet.hadoop.util.HadoopInputFile;
+import org.apache.parquet.schema.*;
+public class Zero {
+  static Configuration conf = new Configuration(false);
+  static Path write(String n, double[] vals, int rows, boolean bloom, boolean dict) throws Exception {
+    MessageType s = MessageTypeParser.parseMessageType("message m { required double d; }");
+    Path p = new Path("file:///tmp/m12probe/" + n + ".parquet");
+    var b = ExampleParquetWriter.builder(p).withConf(conf).withType(s).withWriteMode(ParquetFileWriter.Mode.OVERWRITE)
+      .withDictionaryEncoding(dict);
+    if (bloom) b = b.withBloomFilterEnabled("d", true).withBloomFilterNDV("d", 10);
+    try (var w = b.build()) { var f = new SimpleGroupFactory(s); for (int i = 0; i < rows; i++) w.write(f.newGroup().append("d", vals[i % vals.length])); }
+    return p;
+  }
+  static void ask(Path p, String t, FilterPredicate f) throws Exception {
+    var in = HadoopInputFile.fromPath(p, conf);
+    StringBuilder sb = new StringBuilder();
+    for (int lv = 0; lv < 4; lv++) {
+      var o = HadoopReadOptions.builder(conf).useStatsFilter(lv == 0).useDictionaryFilter(lv == 1).useBloomFilter(lv == 2).useColumnIndexFilter(lv == 3)
+        .withRecordFilter(FilterCompat.get(f)).build();
+      try (var r = ParquetFileReader.open(in, o)) {
+        long n = lv == 3 ? r.getFilteredRecordCount() : r.getRowGroups().stream().mapToLong(x -> x.getRowCount()).sum();
+        sb.append(new String[]{" stats=", " dict=", " bloom=", " index="}[lv]).append(n);
+      }
+    }
+    System.out.println(p.getName() + " " + t + ":" + sb);
+  }
+  public static void main(String[] a) throws Exception {
+    var d = FilterApi.doubleColumn("d");
+    Path neg = write("neg", new double[]{-0.0, -5.0}, 100, true, true), pos = write("pos", new double[]{0.0, 5.0}, 100, true, true), only = write("onlyneg", new double[]{-0.0}, 100, true, true);
+    for (Path p : List.of(neg, only)) { ask(p, "= 0.0", FilterApi.eq(d, 0.0)); ask(p, ">= 0.0", FilterApi.gtEq(d, 0.0)); ask(p, "in(0.0)", FilterApi.in(d, new HashSet<>(List.of(0.0)))); }
+    ask(pos, "= -0.0", FilterApi.eq(d, -0.0)); ask(pos, "<= -0.0", FilterApi.ltEq(d, -0.0));
+    ask(only, "<> 5.0", FilterApi.notEq(d, 5.0));
+    Path nan = write("nan", new double[]{1.0, Double.NaN}, 100, false, true);
+    ask(nan, "> 5.0", FilterApi.gt(d, 5.0)); ask(nan, "= NaN", FilterApi.eq(d, Double.NaN)); ask(nan, "<> 1.0", FilterApi.notEq(d, 1.0));
+    Path one = write("one", new double[]{1.0, 2.0}, 100, false, true);
+    ask(one, "> 5.0 (no NaN)", FilterApi.gt(d, 5.0));
+    try (var r = ParquetFileReader.open(HadoopInputFile.fromPath(nan, conf))) { var c = r.getRowGroups().get(0).getColumns().get(0); System.out.println("nan stats " + c.getStatistics() + " nanSet " + c.getStatistics().isNanCountSet() + " " + c.getStatistics().getNanCount() + " index " + r.readColumnIndex(c)); }
+    try (var r = ParquetFileReader.open(HadoopInputFile.fromPath(one, conf))) { var c = r.getRowGroups().get(0).getColumns().get(0); System.out.println("one nanSet " + c.getStatistics().isNanCountSet()); }
+  }
+}
+
+import java.nio.*; import java.util.*; import java.util.function.*;
+import org.apache.parquet.bytes.BytesUtils;
+import org.apache.parquet.column.*; import org.apache.parquet.column.statistics.Statistics;
+import org.apache.parquet.filter2.predicate.*; import org.apache.parquet.filter2.statisticslevel.StatisticsFilter;
+import org.apache.parquet.hadoop.ParquetFileReader; import org.apache.parquet.hadoop.metadata.*; import org.apache.parquet.hadoop.util.HadoopInputFile;
+import org.apache.parquet.internal.column.columnindex.*;
+import org.apache.parquet.schema.*;
+public class Foreign {
+  static ByteBuffer le(double d) { return ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putDouble(0, d); }
+  static void ask(String name, PrimitiveType t, double lo, double hi, FilterPredicate p, String text) {
+    Statistics<?> s = Statistics.getBuilderForReading(t).withMin(le(lo).array()).withMax(le(hi).array()).withNumNulls(0).build();
+    ColumnChunkMetaData c = ColumnChunkMetaData.get(ColumnPath.get("d"), t, CompressionCodecName.UNCOMPRESSED, null, Set.of(Encoding.PLAIN), s, 4, 0, 100, 800, 800);
+    ColumnIndex ix = ColumnIndexBuilder.build(t, BoundaryOrder.UNORDERED, List.of(false), List.of(0L), List.of(le(lo)), List.of(le(hi)));
+    boolean page = ix == null || p.accept(ix).hasNext();
+    System.out.println(name + " " + text + ": row group " + (StatisticsFilter.canDrop(p, List.of(c)) ? "SKIPPED" : "kept") + ", page " + (ix == null ? "no index" : page ? "kept" : "SKIPPED"));
+  }
+  public static void main(String[] a) throws Exception {
+    PrimitiveType t = Types.required(PrimitiveType.PrimitiveTypeName.DOUBLE).named("d");
+    var d = FilterApi.doubleColumn("d");
+    String n = "no nan_count, min 1 max 2, a NaN may be hidden,";
+    ask(n, t, 1, 2, FilterApi.gt(d, 5.0), "> 5"); ask(n, t, 1, 2, FilterApi.gtEq(d, 5.0), ">= 5"); ask(n, t, 1, 1, FilterApi.notEq(d, 1.0), "<> 1 (min = max = 1)");
+    ask(n, t, 1, 2, FilterApi.eq(d, Double.NaN), "= NaN"); ask(n, t, 1, 2, FilterApi.lt(d, 0.5), "< 0.5"); ask(n, t, 1, 2, FilterApi.eq(d, 5.0), "= 5");
+    ask(n, t, 1, 2, FilterApi.in(d, new HashSet<>(List.of(5.0, Double.NaN))), "in (5, NaN)");
+    ask("no nan_count, stored -5 to -0.0,", t, -5, -0.0, FilterApi.eq(d, 0.0), "= 0.0");
+    try (var r = ParquetFileReader.open(HadoopInputFile.fromPath(new org.apache.hadoop.fs.Path("file:///tmp/m12probe/neg.parquet"), new org.apache.hadoop.conf.Configuration(false)))) {
+      var c = r.getRowGroups().get(0).getColumns().get(0); System.out.println("neg.parquet: " + c.getStatistics() + ", column order " + c.getPrimitiveType().columnOrder() + ", created by " + r.getFooter().getFileMetaData().getCreatedBy()); }
+  }
+}
+
+NaN of other bits, and Bloom filters that are there, 28 December 2026.
+
+SQL takes every NaN bit pattern as one value. This program stores a NaN of the usual bits or of
+others (0xfff8000000000001, 0xffc00001), alone or beside 1.0, and asks for each of them. It says
+whether the file has a Bloom filter: the writer keeps none for a chunk that is all dictionary pages,
+so the lines "bloom=100" of the first program above are of files without one. A number under 100 on
+a line about NaN means lost rows. "= 5.0" is the control: the level at work gives 0.
+
+parquet-java 1.18.1, the version of master: no level leaves out a block for a NaN constant.
+BloomFilterImpl, DictionaryFilter and StatisticsFilter each ask first whether a constant is NaN
+(isNaNLiteral, containsNaNLiteral, hasNaNLiteral; read with javap). The last lines show that a Bloom
+filter loses -0.0 for "= 0.0" too.
+
+OUT DOUBLE, usual bits, 1.0 and NaN, plain: read back as 7ff8000000000000, Bloom filter yes
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=100 bloom=0 index=0
+OUT DOUBLE, usual bits, 1.0 and NaN, dictionary: read back as 7ff8000000000000, Bloom filter no
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=0 bloom=100 index=0
+OUT DOUBLE, usual bits, all NaN, plain: read back as 7ff8000000000000, Bloom filter yes
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=100 bloom=0 index=0
+OUT DOUBLE, usual bits, all NaN, dictionary: read back as 7ff8000000000000, Bloom filter no
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=0 bloom=100 index=0
+OUT DOUBLE, other bits, 1.0 and NaN, plain: read back as fff8000000000001, Bloom filter yes
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=100 bloom=0 index=0
+OUT DOUBLE, other bits, 1.0 and NaN, dictionary: read back as fff8000000000001, Bloom filter no
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=0 bloom=100 index=0
+OUT DOUBLE, other bits, all NaN, plain: read back as fff8000000000001, Bloom filter yes
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=100 bloom=0 index=0
+OUT DOUBLE, other bits, all NaN, dictionary: read back as fff8000000000001, Bloom filter no
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=0 bloom=100 index=0
+OUT FLOAT, usual bits, 1.0 and NaN, plain: read back as 7fc00000, Bloom filter yes
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=100 bloom=0 index=0
+OUT FLOAT, usual bits, 1.0 and NaN, dictionary: read back as 7fc00000, Bloom filter no
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=0 bloom=100 index=0
+OUT FLOAT, usual bits, all NaN, plain: read back as 7fc00000, Bloom filter yes
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=100 bloom=0 index=0
+OUT FLOAT, usual bits, all NaN, dictionary: read back as 7fc00000, Bloom filter no
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=0 bloom=100 index=0
+OUT FLOAT, other bits, 1.0 and NaN, plain: read back as ffc00001, Bloom filter yes
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=100 bloom=0 index=0
+OUT FLOAT, other bits, 1.0 and NaN, dictionary: read back as ffc00001, Bloom filter no
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=0 bloom=100 index=0
+OUT FLOAT, other bits, all NaN, plain: read back as ffc00001, Bloom filter yes
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=100 bloom=0 index=0
+OUT FLOAT, other bits, all NaN, dictionary: read back as ffc00001, Bloom filter no
+OUT   = NaN: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=100 index=100
+OUT   = NaN of other bits: stats=100 dict=100 bloom=100 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=100 index=100
+OUT   = 5.0 (control): stats=0 dict=0 bloom=100 index=0
+OUT DOUBLE, all -0.0, plain: read back as 8000000000000000, Bloom filter yes
+OUT   = 0.0: stats=0 dict=100 bloom=0 index=0
+
+parquet-java 1.17.0, with the jars of the release Spark 4.3.0, the same program. Only the lines
+that lose rows: a Bloom filter hashes the raw bits. This writer stores the usual bits in the page.
+
+OUT DOUBLE, usual bits, 1.0 and NaN, plain: read back as 7ff8000000000000, Bloom filter yes
+OUT   = NaN of other bits: stats=100 dict=100 bloom=0 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=0 index=100
+OUT DOUBLE, usual bits, all NaN, plain: read back as 7ff8000000000000, Bloom filter yes
+OUT   = NaN of other bits: stats=100 dict=100 bloom=0 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=0 index=100
+OUT DOUBLE, other bits, 1.0 and NaN, plain: read back as 7ff8000000000000, Bloom filter yes
+OUT   = NaN: stats=100 dict=100 bloom=0 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=0 index=100
+OUT DOUBLE, other bits, all NaN, plain: read back as 7ff8000000000000, Bloom filter yes
+OUT   = NaN: stats=100 dict=100 bloom=0 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=0 index=100
+OUT FLOAT, usual bits, 1.0 and NaN, plain: read back as 7fc00000, Bloom filter yes
+OUT   = NaN of other bits: stats=100 dict=100 bloom=0 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=0 index=100
+OUT FLOAT, usual bits, all NaN, plain: read back as 7fc00000, Bloom filter yes
+OUT   = NaN of other bits: stats=100 dict=100 bloom=0 index=100
+OUT   in (5, NaN of other bits): stats=100 dict=100 bloom=0 index=100
+OUT FLOAT, other bits, 1.0 and NaN, plain: read back as 7fc00000, Bloom filter yes
+OUT   = NaN: stats=100 dict=100 bloom=0 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=0 index=100
+OUT FLOAT, other bits, all NaN, plain: read back as 7fc00000, Bloom filter yes
+OUT   = NaN: stats=100 dict=100 bloom=0 index=100
+OUT   in (5, NaN): stats=100 dict=100 bloom=0 index=100
+OUT DOUBLE, all -0.0, plain: read back as 8000000000000000, Bloom filter yes
+OUT   = 0.0: stats=100 dict=100 bloom=0 index=100
+
+The program:
+
+import java.util.*;
+import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.Path;
+import org.apache.parquet.example.data.Group;
+import org.apache.parquet.example.data.simple.SimpleGroupFactory;
+import org.apache.parquet.filter2.compat.FilterCompat;
+import org.apache.parquet.filter2.predicate.*;
+import org.apache.parquet.*;
+import org.apache.parquet.hadoop.*;
+import org.apache.parquet.hadoop.example.*;
+import org.apache.parquet.hadoop.util.HadoopInputFile;
+import org.apache.parquet.schema.*;
+public class NanBits {
+  static final Configuration conf = new Configuration(false);
+  static final double ODD = Double.longBitsToDouble(0xfff8000000000001L);
+  static final float ODDF = Float.intBitsToFloat(0xffc00001);
+  // Column d or f, 100 rows, the NaN in every second row or in every row; a Bloom filter is only
+  // kept by the writer for a chunk that is not all dictionary pages.
+  static Path write(boolean dbl, double nd, float nf, boolean all, boolean dict) throws Exception {
+    MessageType s = MessageTypeParser.parseMessageType("message m { required " + (dbl ? "double d" : "float f") + "; }");
+    String c = dbl ? "d" : "f";
+    Path p = new Path("file:///tmp/m12probe/nanbits/" + UUID.randomUUID() + ".parquet");
+    try (var w = ExampleParquetWriter.builder(p).withConf(conf).withType(s).withDictionaryEncoding(dict)
+        .withBloomFilterEnabled(c, true).withBloomFilterNDV(c, 10).build()) {
+      var g = new SimpleGroupFactory(s);
+      for (int i = 0; i < 100; i++) {
+        boolean one = !all && i % 2 == 0;
+        w.write(dbl ? g.newGroup().append(c, one ? 1.0 : nd) : g.newGroup().append(c, one ? 1.0f : nf));
+      }
+    }
+    return p;
+  }
+  static String ask(Path p, FilterPredicate f) throws Exception {
+    var sb = new StringBuilder();
+    for (int lv = 0; lv < 4; lv++) {
+      var o = HadoopReadOptions.builder(conf).useStatsFilter(lv == 0).useDictionaryFilter(lv == 1)
+        .useBloomFilter(lv == 2).useColumnIndexFilter(lv == 3).withRecordFilter(FilterCompat.get(f)).build();
+      try (var r = ParquetFileReader.open(HadoopInputFile.fromPath(p, conf), o)) {
+        long n = lv == 3 ? r.getFilteredRecordCount() : r.getRowGroups().stream().mapToLong(x -> x.getRowCount()).sum();
+        sb.append(new String[]{" stats=", " dict=", " bloom=", " index="}[lv]).append(n);
+      }
+    }
+    return sb.toString();
+  }
+  static String describe(Path p, boolean dbl) throws Exception {
+    boolean bloom; 
+    try (var r = ParquetFileReader.open(HadoopInputFile.fromPath(p, conf))) {
+      bloom = r.readBloomFilter(r.getRowGroups().get(0).getColumns().get(0)) != null;
+    }
+    try (var r = ParquetReader.builder(new GroupReadSupport(), p).withConf(conf).build()) {
+      r.read(); Group g = r.read();
+      return "read back as " + (dbl ? Long.toHexString(Double.doubleToRawLongBits(g.getDouble(0, 0)))
+        : Integer.toHexString(Float.floatToRawIntBits(g.getFloat(0, 0)))) + ", Bloom filter " + (bloom ? "yes" : "no");
+    }
+  }
+  public static void main(String[] a) throws Exception {
+    var d = FilterApi.doubleColumn("d"); var f = FilterApi.floatColumn("f");
+    for (boolean dbl : new boolean[]{true, false}) for (boolean odd : new boolean[]{false, true})
+      for (boolean all : new boolean[]{false, true}) for (boolean dict : new boolean[]{false, true}) {
+        Path p = write(dbl, odd ? ODD : Double.NaN, odd ? ODDF : Float.NaN, all, dict);
+        System.out.println((dbl ? "DOUBLE" : "FLOAT") + ", " + (odd ? "other bits" : "usual bits") + (all ? ", all NaN" : ", 1.0 and NaN")
+          + (dict ? ", dictionary: " : ", plain: ") + describe(p, dbl));
+        for (boolean lit : new boolean[]{false, true}) {
+          FilterPredicate eq = dbl ? FilterApi.eq(d, lit ? ODD : Double.NaN) : FilterApi.eq(f, lit ? ODDF : Float.NaN);
+          FilterPredicate in = dbl ? FilterApi.in(d, new HashSet<>(List.of(5.0, lit ? ODD : Double.NaN))) : FilterApi.in(f, new HashSet<>(List.of(5.0f, lit ? ODDF : Float.NaN)));
+          String l = lit ? "NaN of other bits" : "NaN";
+          System.out.println("  = " + l + ":" + ask(p, eq)); System.out.println("  in (5, " + l + "):" + ask(p, in));
+        }
+        System.out.println("  = 5.0 (control):" + ask(p, dbl ? FilterApi.eq(d, 5.0) : FilterApi.eq(f, 5.0f)));
+      }
+    // signed zeros against a Bloom filter that is there
+    MessageType s = MessageTypeParser.parseMessageType("message m { required double d; }");
+    Path z = write(true, -0.0, 0f, true, false);
+    System.out.println("DOUBLE, all -0.0, plain: " + describe(z, true)); System.out.println("  = 0.0:" + ask(z, FilterApi.eq(d, 0.0)));
+  }
+}

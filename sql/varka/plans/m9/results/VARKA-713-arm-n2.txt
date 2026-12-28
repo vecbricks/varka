@@ -1,0 +1,237 @@
+VARKA-713, step 1 (713b): the two-lane shapes against the row path on GitHub's Arm runner.
+Seven of the nine classes. Not measured: VarkaDecimalBaselineBenchmark (stopped on its fuse
+check in both runs) and VarkaFloatingCastBaselineBenchmark (drew a Neoverse-V3 in both runs).
+TimestampNtz, TimestampNtzFields, TwoLaneLong and Floating have no section that runs the row
+path on both arms: their noise n of 0.05 is the script's floor, not a measurement.
+
+run 1:    https://github.com/vecbricks/varka/actions/runs/52119049018 (attempt 1)
+run 2:    https://github.com/vecbricks/varka/actions/runs/52119059656 (attempt 1)
+commit:   674eae7c474 (master of vecbricks/varka), both runs
+cpu:      Neoverse-N2, MaxVectorSize=16 UseSVE=2
+jdk:      OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+dispatch: gh workflow run benchmark.yml -R vecbricks/varka --ref master -f jdk=25
+          -f runner=ubuntu-24.04-arm -f expected-cpu=Neoverse-N2 -f class=<the nine classes>
+scored:   python3 -I ratios.py <x86 epyc7763-128bit file, or -> <run 1 file> <run 2 file>
+          (VARKA-713.md 8.2, step 4), with one change: the script also reads the notes that
+          VarkaTwoLaneLongBenchmark writes after each table, "the varka on arm runs ...",
+          without which every section of that class reads as the row path. One run's column is
+          the same script given that run's file twice. Best Time(ms) throughout.
+
+== VarkaDayTimeIntervalBaselineBenchmark
+# noise n = 0.05: the largest |1 - ratio| of the sections that time the row path on both arms, at least 0.05
+# section | on Arm | x86 two lanes | run 1: row ms/varka ms = ratio | run 2: row ms/varka ms = ratio | both runs' minimums: row/varka = ratio | verdict
+dt + dt2 - dt, no nulls | kernel | row | 100/28 = 3.57 | 100/26 = 3.85 | 100/26 = 3.85 | win
+abs(dt), no nulls | kernel | row | 90/27 = 3.33 | 88/21 = 4.19 | 88/21 = 4.19 | win
+dt * 3, no nulls | kernel | row | 80/22 = 3.64 | 79/19 = 4.16 | 79/19 = 4.16 | win
+dt * 1.5, no nulls | kernel | kernel | 135/25 = 5.40 | 135/22 = 6.14 | 135/22 = 6.14 | win
+dt / 24, no nulls | kernel | row | 92/26 = 3.54 | 88/22 = 4.00 | 88/22 = 4.00 | win
+dt / 1.5, no nulls | kernel | row | 601/23 = 26.13 | 598/22 = 27.18 | 598/22 = 27.18 | win
+dt / 2, no nulls | kernel | kernel | 86/21 = 4.10 | 85/21 = 4.05 | 85/21 = 4.05 | win
+extract(DAY FROM dt), no nulls | kernel | kernel | 77/20 = 3.85 | 75/19 = 3.95 | 75/19 = 3.95 | win
+extract(HOUR FROM dt), no nulls | kernel | row | 77/24 = 3.21 | 76/25 = 3.04 | 76/24 = 3.17 | win
+extract DAY, HOUR, MINUTE and SECOND together, no nulls | kernel | row | 98/67 = 1.46 | 97/67 = 1.45 | 97/67 = 1.45 | win
+make_dt_interval(i, i2, i3), no nulls | row | row | 131/130 = 1.01 | 129/129 = 1.00 | 129/129 = 1.00 | -
+make_dt_interval(i, i2, i3, s), DECIMAL(18, 6) seconds, no nulls | row | row | 204/204 = 1.00 | 203/201 = 1.01 | 203/201 = 1.01 | -
+CAST(dt AS INTERVAL HOUR), no nulls | row | row | 111/111 = 1.00 | 109/108 = 1.01 | 109/108 = 1.01 | -
+filter extract(HOUR FROM dt) >= 12, no nulls | row | row | 71/72 = 0.99 | 69/70 = 0.99 | 69/70 = 0.99 | -
+filter dt > dt2, control, fuses today, no nulls | kernel | row | 102/58 = 1.76 | 99/58 = 1.71 | 99/58 = 1.71 | win
+CASE WHEN dt > dt2 THEN dt ELSE dt2 END, control, fuses at both widths, no nulls | kernel | kernel | 106/18 = 5.89 | 106/19 = 5.58 | 106/18 = 5.89 | win
+dt + dt2 - dt, one row in ten null | kernel | row | 108/19 = 5.68 | 105/21 = 5.00 | 105/19 = 5.53 | win
+abs(dt), one row in ten null | kernel | row | 88/23 = 3.83 | 88/23 = 3.83 | 88/23 = 3.83 | win
+dt * 3, one row in ten null | kernel | row | 80/18 = 4.44 | 79/19 = 4.16 | 79/18 = 4.39 | win
+dt * 1.5, one row in ten null | kernel | kernel | 158/21 = 7.52 | 153/23 = 6.65 | 153/21 = 7.29 | win
+dt / 24, one row in ten null | kernel | row | 93/21 = 4.43 | 92/22 = 4.18 | 92/21 = 4.38 | win
+dt / 1.5, one row in ten null | kernel | row | 555/24 = 23.12 | 553/24 = 23.04 | 553/24 = 23.04 | win
+dt / 2, one row in ten null | kernel | kernel | 89/17 = 5.24 | 89/19 = 4.68 | 89/17 = 5.24 | win
+extract(DAY FROM dt), one row in ten null | kernel | kernel | 80/18 = 4.44 | 79/17 = 4.65 | 79/17 = 4.65 | win
+extract(HOUR FROM dt), one row in ten null | kernel | row | 81/22 = 3.68 | 82/21 = 3.90 | 81/21 = 3.86 | win
+extract DAY, HOUR, MINUTE and SECOND together, one row in ten null | kernel | row | 101/64 = 1.58 | 99/65 = 1.52 | 99/64 = 1.55 | win
+make_dt_interval(i, i2, i3), one row in ten null | row | row | 144/145 = 0.99 | 144/144 = 1.00 | 144/144 = 1.00 | -
+make_dt_interval(i, i2, i3, s), DECIMAL(18, 6) seconds, one row in ten null | row | row | 198/197 = 1.01 | 196/196 = 1.00 | 196/196 = 1.00 | -
+CAST(dt AS INTERVAL HOUR), one row in ten null | row | row | 106/105 = 1.01 | 121/104 = 1.16 | 106/104 = 1.02 | -
+filter extract(HOUR FROM dt) >= 12, one row in ten null | row | row | 66/67 = 0.99 | 65/67 = 0.97 | 65/67 = 0.97 | -
+filter dt > dt2, control, fuses today, one row in ten null | kernel | row | 96/53 = 1.81 | 96/53 = 1.81 | 96/53 = 1.81 | win
+CASE WHEN dt > dt2 THEN dt ELSE dt2 END, control, fuses at both widths, one row in ten null | kernel | kernel | 111/23 = 4.83 | 110/19 = 5.79 | 110/19 = 5.79 | win
+== VarkaTimestampNtzFieldsBaselineBenchmark
+# noise n = 0.05: the largest |1 - ratio| of the sections that time the row path on both arms, at least 0.05
+# section | on Arm | x86 two lanes | run 1: row ms/varka ms = ratio | run 2: row ms/varka ms = ratio | both runs' minimums: row/varka = ratio | verdict
+TIMESTAMP_NTZ year(ntz), no nulls | kernel | kernel | 169/49 = 3.45 | 173/50 = 3.46 | 169/49 = 3.45 | win
+TIMESTAMP_NTZ weekofyear(ntz), no nulls | kernel | kernel | 257/62 = 4.15 | 275/64 = 4.30 | 257/62 = 4.15 | win
+TIMESTAMP_NTZ hour(ntz), no nulls | kernel | kernel | 126/28 = 4.50 | 128/32 = 4.00 | 126/28 = 4.50 | win
+TIMESTAMP_NTZ CAST(ntz AS TIME), no nulls | kernel | kernel | 95/22 = 4.32 | 98/26 = 3.77 | 95/22 = 4.32 | win
+TIMESTAMP_NTZ CAST(ntz AS TIME(3)), no nulls | kernel | row | 93/23 = 4.04 | 93/27 = 3.44 | 93/23 = 4.04 | win
+TIMESTAMP_NTZ CAST(tm AS TIMESTAMP_NTZ), no nulls | kernel | kernel | 128/21 = 6.10 | 129/21 = 6.14 | 128/21 = 6.10 | win
+TIMESTAMP_NTZ make_timestamp_ntz(d, tm), no nulls | kernel | row | 173/20 = 8.65 | 173/21 = 8.24 | 173/20 = 8.65 | win
+TIMESTAMP_NTZ year(ntz), one row in ten null | kernel | kernel | 156/38 = 4.11 | 156/39 = 4.00 | 156/38 = 4.11 | win
+TIMESTAMP_NTZ weekofyear(ntz), one row in ten null | kernel | kernel | 247/56 = 4.41 | 262/59 = 4.44 | 247/56 = 4.41 | win
+TIMESTAMP_NTZ hour(ntz), one row in ten null | kernel | kernel | 123/20 = 6.15 | 124/23 = 5.39 | 123/20 = 6.15 | win
+TIMESTAMP_NTZ CAST(ntz AS TIME), one row in ten null | kernel | kernel | 93/16 = 5.81 | 95/20 = 4.75 | 93/16 = 5.81 | win
+TIMESTAMP_NTZ CAST(ntz AS TIME(3)), one row in ten null | kernel | row | 96/19 = 5.05 | 95/23 = 4.13 | 95/19 = 5.00 | win
+TIMESTAMP_NTZ CAST(tm AS TIMESTAMP_NTZ), one row in ten null | kernel | kernel | 129/16 = 8.06 | 131/19 = 6.89 | 129/16 = 8.06 | win
+TIMESTAMP_NTZ make_timestamp_ntz(d, tm), one row in ten null | kernel | row | 164/21 = 7.81 | 163/24 = 6.79 | 163/21 = 7.76 | win
+== VarkaBigintArithmeticBaselineBenchmark
+# noise n = 0.05: the largest |1 - ratio| of the sections that time the row path on both arms, at least 0.05
+# section | on Arm | x86 two lanes | run 1: row ms/varka ms = ratio | run 2: row ms/varka ms = ratio | both runs' minimums: row/varka = ratio | verdict
+l + 1, LEGACY, no nulls | kernel | kernel | 88/24 = 3.67 | 85/23 = 3.70 | 85/23 = 3.70 | win
+l + 1, ANSI, no nulls | kernel | row | 87/19 = 4.58 | 87/20 = 4.35 | 87/19 = 4.58 | win
+l + l2, LEGACY, no nulls | kernel | kernel | 100/16 = 6.25 | 103/20 = 5.15 | 100/16 = 6.25 | win
+l + l2, ANSI, no nulls | kernel | row | 100/17 = 5.88 | 102/18 = 5.67 | 100/17 = 5.88 | win
+try_add(l, l2), no nulls | kernel | row | 101/18 = 5.61 | 101/20 = 5.05 | 101/18 = 5.61 | win
+l - l2, LEGACY, no nulls | kernel | kernel | 96/15 = 6.40 | 98/16 = 6.12 | 96/15 = 6.40 | win
+l - l2, ANSI, no nulls | kernel | row | 97/16 = 6.06 | 100/17 = 5.88 | 97/16 = 6.06 | win
+try_subtract(l, l2), no nulls | kernel | row | 98/19 = 5.16 | 99/18 = 5.50 | 98/18 = 5.44 | win
+l * 3, LEGACY, no nulls | kernel | kernel | 78/16 = 4.88 | 78/14 = 5.57 | 78/14 = 5.57 | win
+l * 3, ANSI, no nulls | row | row | 80/81 = 0.99 | 80/80 = 1.00 | 80/80 = 1.00 | -
+l * m, LEGACY, no nulls | kernel | kernel | 97/16 = 6.06 | 97/15 = 6.47 | 97/15 = 6.47 | win
+l * m, ANSI, no nulls | row | row | 99/99 = 1.00 | 99/99 = 1.00 | 99/99 = 1.00 | -
+try_multiply(l, m), no nulls | row | row | 100/99 = 1.01 | 99/99 = 1.00 | 99/99 = 1.00 | -
+-l, LEGACY, no nulls | kernel | kernel | 77/13 = 5.92 | 77/13 = 5.92 | 77/13 = 5.92 | win
+-l, ANSI, no nulls | kernel | row | 77/14 = 5.50 | 76/13 = 5.85 | 76/13 = 5.85 | win
+abs(l), LEGACY, no nulls | kernel | kernel | 76/13 = 5.85 | 76/13 = 5.85 | 76/13 = 5.85 | win
+abs(l), ANSI, no nulls | kernel | row | 84/14 = 6.00 | 84/13 = 6.46 | 84/13 = 6.46 | win
+CAST(i AS BIGINT) + 1, LEGACY, no nulls | kernel | kernel | 79/15 = 5.27 | 81/13 = 6.23 | 79/13 = 6.08 | win
+CAST(i AS BIGINT) + 1, ANSI, no nulls | kernel | kernel | 79/14 = 5.64 | 79/13 = 6.08 | 79/13 = 6.08 | win
+try_add(CAST(i AS BIGINT), 1), no nulls | kernel | kernel | 82/14 = 5.86 | 81/13 = 6.23 | 81/13 = 6.23 | win
+CAST(i AS BIGINT) * 1000, LEGACY, no nulls | kernel | kernel | 77/14 = 5.50 | 77/13 = 5.92 | 77/13 = 5.92 | win
+CAST(i AS BIGINT) * 1000, ANSI, no nulls | kernel | kernel | 79/14 = 5.64 | 78/13 = 6.00 | 78/13 = 6.00 | win
+try_multiply(CAST(i AS BIGINT), 1000), no nulls | kernel | kernel | 82/14 = 5.86 | 81/12 = 6.75 | 81/12 = 6.75 | win
+filter l + l2 > 0, ANSI, no nulls | kernel | row | 99/57 = 1.74 | 96/57 = 1.68 | 96/57 = 1.68 | win
+l ^ l2, control, fuses today, no nulls | kernel | kernel | 99/14 = 7.07 | 99/13 = 7.62 | 99/13 = 7.62 | win
+l + 1, LEGACY, one row in ten null | kernel | kernel | 77/12 = 6.42 | 76/12 = 6.33 | 76/12 = 6.33 | win
+l + 1, ANSI, one row in ten null | kernel | row | 85/15 = 5.67 | 83/14 = 5.93 | 83/14 = 5.93 | win
+l + l2, LEGACY, one row in ten null | kernel | kernel | 102/13 = 7.85 | 101/13 = 7.77 | 101/13 = 7.77 | win
+l + l2, ANSI, one row in ten null | kernel | row | 109/14 = 7.79 | 101/15 = 6.73 | 101/14 = 7.21 | win
+try_add(l, l2), one row in ten null | kernel | row | 101/15 = 6.73 | 101/15 = 6.73 | 101/15 = 6.73 | win
+l - l2, LEGACY, one row in ten null | kernel | kernel | 100/12 = 8.33 | 99/13 = 7.62 | 99/12 = 8.25 | win
+l - l2, ANSI, one row in ten null | kernel | row | 101/14 = 7.21 | 100/14 = 7.14 | 100/14 = 7.14 | win
+try_subtract(l, l2), one row in ten null | kernel | row | 101/15 = 6.73 | 101/15 = 6.73 | 101/15 = 6.73 | win
+l * 3, LEGACY, one row in ten null | kernel | kernel | 79/12 = 6.58 | 82/11 = 7.45 | 79/11 = 7.18 | win
+l * 3, ANSI, one row in ten null | row | row | 82/81 = 1.01 | 81/81 = 1.00 | 81/81 = 1.00 | -
+l * m, LEGACY, one row in ten null | kernel | kernel | 100/13 = 7.69 | 99/12 = 8.25 | 99/12 = 8.25 | win
+l * m, ANSI, one row in ten null | row | row | 101/101 = 1.00 | 101/101 = 1.00 | 101/101 = 1.00 | -
+try_multiply(l, m), one row in ten null | row | row | 101/101 = 1.00 | 101/101 = 1.00 | 101/101 = 1.00 | -
+-l, LEGACY, one row in ten null | kernel | kernel | 79/11 = 7.18 | 79/10 = 7.90 | 79/10 = 7.90 | win
+-l, ANSI, one row in ten null | kernel | row | 79/13 = 6.08 | 79/12 = 6.58 | 79/12 = 6.58 | win
+abs(l), LEGACY, one row in ten null | kernel | kernel | 79/11 = 7.18 | 78/11 = 7.09 | 78/11 = 7.09 | win
+abs(l), ANSI, one row in ten null | kernel | row | 87/14 = 6.21 | 86/13 = 6.62 | 86/13 = 6.62 | win
+CAST(i AS BIGINT) + 1, LEGACY, one row in ten null | kernel | kernel | 79/11 = 7.18 | 78/10 = 7.80 | 78/10 = 7.80 | win
+CAST(i AS BIGINT) + 1, ANSI, one row in ten null | kernel | kernel | 81/11 = 7.36 | 80/10 = 8.00 | 80/10 = 8.00 | win
+try_add(CAST(i AS BIGINT), 1), one row in ten null | kernel | kernel | 82/11 = 7.45 | 80/10 = 8.00 | 80/10 = 8.00 | win
+CAST(i AS BIGINT) * 1000, LEGACY, one row in ten null | kernel | kernel | 79/11 = 7.18 | 79/10 = 7.90 | 79/10 = 7.90 | win
+CAST(i AS BIGINT) * 1000, ANSI, one row in ten null | kernel | kernel | 80/11 = 7.27 | 80/10 = 8.00 | 80/10 = 8.00 | win
+try_multiply(CAST(i AS BIGINT), 1000), one row in ten null | kernel | kernel | 80/10 = 8.00 | 81/10 = 8.10 | 80/10 = 8.00 | win
+filter l + l2 > 0, ANSI, one row in ten null | kernel | row | 92/55 = 1.67 | 91/54 = 1.69 | 91/54 = 1.69 | win
+l ^ l2, control, fuses today, one row in ten null | kernel | kernel | 99/11 = 9.00 | 98/12 = 8.17 | 98/11 = 8.91 | win
+== VarkaTimestampNtzBaselineBenchmark
+# noise n = 0.05: the largest |1 - ratio| of the sections that time the row path on both arms, at least 0.05
+# section | on Arm | x86 two lanes | run 1: row ms/varka ms = ratio | run 2: row ms/varka ms = ratio | both runs' minimums: row/varka = ratio | verdict
+TIMESTAMP_NTZ comparison, no nulls | kernel | row | 102/59 = 1.73 | 104/58 = 1.79 | 102/58 = 1.76 | win
+TIMESTAMP_NTZ arithmetic chain, no nulls | kernel | kernel | 625/34 = 18.38 | 612/33 = 18.55 | 612/33 = 18.55 | win
+TIMESTAMP_NTZ cast to DATE, no nulls | kernel | kernel | 131/27 = 4.85 | 145/26 = 5.58 | 131/26 = 5.04 | win
+TIMESTAMP_NTZ choice, no nulls | kernel | kernel | 105/23 = 4.57 | 104/22 = 4.73 | 104/22 = 4.73 | win
+TIMESTAMP_NTZ comparison, one row in ten null | kernel | row | 85/46 = 1.85 | 83/46 = 1.80 | 83/46 = 1.80 | win
+TIMESTAMP_NTZ arithmetic chain, one row in ten null | kernel | kernel | 455/32 = 14.22 | 465/28 = 16.61 | 455/28 = 16.25 | win
+TIMESTAMP_NTZ cast to DATE, one row in ten null | kernel | kernel | 126/21 = 6.00 | 137/21 = 6.52 | 126/21 = 6.00 | win
+TIMESTAMP_NTZ choice, one row in ten null | kernel | kernel | 99/26 = 3.81 | 99/25 = 3.96 | 99/25 = 3.96 | win
+== VarkaTwoLaneLongBenchmark
+# noise n = 0.05: the largest |1 - ratio| of the sections that time the row path on both arms, at least 0.05
+# section | on Arm | x86 two lanes | run 1: row ms/varka ms = ratio | run 2: row ms/varka ms = ratio | both runs' minimums: row/varka = ratio | verdict
+l < l2 filter, no nulls | kernel | n/a | 112/79 = 1.42 | 109/74 = 1.47 | 109/74 = 1.47 | win
+l > 500000000000 filter, no nulls | kernel | n/a | 85/52 = 1.63 | 83/50 = 1.66 | 83/50 = 1.66 | win
+i < l filter, no nulls | kernel | n/a | 116/59 = 1.97 | 113/54 = 2.09 | 113/54 = 2.09 | win
+x < x2 filter, no nulls | kernel | n/a | 118/75 = 1.57 | 114/72 = 1.58 | 114/72 = 1.58 | win
+x > 1.5D filter, no nulls | kernel | n/a | 87/51 = 1.71 | 84/48 = 1.75 | 84/48 = 1.75 | win
+(d < d2) AND (l < l2) filter, no nulls | kernel | n/a | 207/70 = 2.96 | 195/69 = 2.83 | 195/69 = 2.83 | win
+l < l2 boolean output projection, no nulls | kernel | n/a | 121/25 = 4.84 | 118/21 = 5.62 | 118/21 = 5.62 | win
+x < x2 boolean output projection, no nulls | kernel | n/a | 126/25 = 5.04 | 123/21 = 5.86 | 123/21 = 5.86 | win
+l + l2 projection, ANSI, no nulls | kernel | n/a | 120/22 = 5.45 | 118/20 = 5.90 | 118/20 = 5.90 | win
+l + l2 projection, legacy, no nulls | kernel | n/a | 118/21 = 5.62 | 116/20 = 5.80 | 116/20 = 5.80 | win
+l ^ l2 projection, no nulls | kernel | n/a | 120/21 = 5.71 | 115/17 = 6.76 | 115/17 = 6.76 | win
+CASE WHEN l < l2 THEN l ELSE l2 END projection, no nulls | kernel | n/a | 118/21 = 5.62 | 116/18 = 6.44 | 116/18 = 6.44 | win
+greatest(l, l2) projection, no nulls | kernel | n/a | 124/21 = 5.90 | 123/17 = 7.24 | 123/17 = 7.24 | win
+if(l IS NULL, l2, l) projection, no nulls | kernel | n/a | 114/21 = 5.43 | 111/19 = 5.84 | 111/19 = 5.84 | win
+DECIMAL(9, 2) x < y boolean output projection, no nulls | kernel | n/a | 139/35 = 3.97 | 135/33 = 4.09 | 135/33 = 4.09 | win
+DECIMAL(38, 10) x < y boolean output projection, no nulls | kernel | n/a | 785/39 = 20.13 | 781/36 = 21.69 | 781/36 = 21.69 | win
+DECIMAL(20, 2) x < y boolean output projection, no nulls | kernel | n/a | 795/38 = 20.92 | 792/36 = 22.00 | 792/36 = 22.00 | win
+l < l2 filter, one row in ten null | kernel | n/a | 103/57 = 1.81 | 101/55 = 1.84 | 101/55 = 1.84 | win
+l > 500000000000 filter, one row in ten null | kernel | n/a | 77/40 = 1.93 | 76/37 = 2.05 | 76/37 = 2.05 | win
+i < l filter, one row in ten null | kernel | n/a | 122/57 = 2.14 | 120/55 = 2.18 | 120/55 = 2.18 | win
+x < x2 filter, one row in ten null | kernel | n/a | 101/59 = 1.71 | 98/58 = 1.69 | 98/58 = 1.69 | win
+x > 1.5D filter, one row in ten null | kernel | n/a | 78/40 = 1.95 | 77/39 = 1.97 | 77/39 = 1.97 | win
+(d < d2) AND (l < l2) filter, one row in ten null | kernel | n/a | 179/65 = 2.75 | 175/63 = 2.78 | 175/63 = 2.78 | win
+l < l2 boolean output projection, one row in ten null | kernel | n/a | 113/21 = 5.38 | 111/19 = 5.84 | 111/19 = 5.84 | win
+x < x2 boolean output projection, one row in ten null | kernel | n/a | 118/22 = 5.36 | 117/19 = 6.16 | 117/19 = 6.16 | win
+l + l2 projection, ANSI, one row in ten null | kernel | n/a | 115/22 = 5.23 | 113/20 = 5.65 | 113/20 = 5.65 | win
+l + l2 projection, legacy, one row in ten null | kernel | n/a | 112/18 = 6.22 | 111/16 = 6.94 | 111/16 = 6.94 | win
+l ^ l2 projection, one row in ten null | kernel | n/a | 112/19 = 5.89 | 110/15 = 7.33 | 110/15 = 7.33 | win
+CASE WHEN l < l2 THEN l ELSE l2 END projection, one row in ten null | kernel | n/a | 120/24 = 5.00 | 119/21 = 5.67 | 119/21 = 5.67 | win
+greatest(l, l2) projection, one row in ten null | kernel | n/a | 121/22 = 5.50 | 119/22 = 5.41 | 119/22 = 5.41 | win
+if(l IS NULL, l2, l) projection, one row in ten null | kernel | n/a | 113/21 = 5.38 | 110/20 = 5.50 | 110/20 = 5.50 | win
+DECIMAL(9, 2) x < y boolean output projection, one row in ten null | kernel | n/a | 131/40 = 3.27 | 129/40 = 3.23 | 129/40 = 3.23 | win
+DECIMAL(38, 10) x < y boolean output projection, one row in ten null | kernel | n/a | 709/51 = 13.90 | 690/51 = 13.53 | 690/51 = 13.53 | win
+DECIMAL(20, 2) x < y boolean output projection, one row in ten null | kernel | n/a | 716/50 = 14.32 | 702/51 = 13.76 | 702/50 = 14.04 | win
+== VarkaSplitFilterBaselineBenchmark
+# noise n = 0.05: the largest |1 - ratio| of the sections that time the row path on both arms, at least 0.05
+# section | on Arm | x86 two lanes | run 1: row ms/varka ms = ratio | run 2: row ms/varka ms = ratio | both runs' minimums: row/varka = ratio | verdict
+int split u < 900 AND residual, keeps 90% of non-null rows, no nulls | kernel | n/a | 160/179 = 0.89 | 146/167 = 0.87 | 146/167 = 0.87 | loss
+int split u < 100 AND residual, keeps 10% of non-null rows, no nulls | kernel | n/a | 128/58 = 2.21 | 114/48 = 2.38 | 114/48 = 2.38 | win
+long split lu < 900 AND residual, keeps 90% of non-null rows, no nulls | kernel | n/a | 146/163 = 0.90 | 137/152 = 0.90 | 137/152 = 0.90 | loss
+long split lu < 100 AND residual, keeps 10% of non-null rows, no nulls | kernel | n/a | 117/58 = 2.02 | 109/48 = 2.27 | 109/48 = 2.27 | win
+int split u < 900 AND residual, keeps 90% of non-null rows, three columns out, no nulls | kernel | n/a | 160/165 = 0.97 | 153/159 = 0.96 | 153/159 = 0.96 | tie
+u < 900 alone, control, fuses whole, no nulls | kernel | n/a | 109/55 = 1.98 | 104/50 = 2.08 | 104/50 = 2.08 | win
+residual AND u IS NOT NULL, control, row path, no nulls | row | n/a | 141/144 = 0.98 | 136/141 = 0.96 | 136/141 = 0.96 | -
+int split u_n < 900 AND residual, keeps 90% of non-null rows, one row in ten null | kernel | n/a | 143/141 = 1.01 | 140/136 = 1.03 | 140/136 = 1.03 | tie
+int split u_n < 100 AND residual, keeps 10% of non-null rows, one row in ten null | kernel | n/a | 109/48 = 2.27 | 106/42 = 2.52 | 106/42 = 2.52 | win
+long split lu_n < 900 AND residual, keeps 90% of non-null rows, one row in ten null | kernel | n/a | 137/143 = 0.96 | 132/135 = 0.98 | 132/135 = 0.98 | tie
+long split lu_n < 100 AND residual, keeps 10% of non-null rows, one row in ten null | kernel | n/a | 109/49 = 2.22 | 105/40 = 2.62 | 105/40 = 2.62 | win
+int split u_n < 900 AND residual, keeps 90% of non-null rows, three columns out, one row in ten null | kernel | n/a | 158/154 = 1.03 | 153/147 = 1.04 | 153/147 = 1.04 | tie
+u_n < 900 alone, control, fuses whole, one row in ten null | kernel | n/a | 109/62 = 1.76 | 106/57 = 1.86 | 106/57 = 1.86 | win
+residual AND u_n IS NOT NULL, control, row path, one row in ten null | row | n/a | 139/142 = 0.98 | 133/135 = 0.99 | 133/135 = 0.99 | -
+== VarkaFloatingBaselineBenchmark
+# noise n = 0.05: the largest |1 - ratio| of the sections that time the row path on both arms, at least 0.05
+# section | on Arm | x86 two lanes | run 1: row ms/varka ms = ratio | run 2: row ms/varka ms = ratio | both runs' minimums: row/varka = ratio | verdict
+DOUBLE comparison, no nulls | kernel | row | 95/56 = 1.70 | 98/58 = 1.69 | 95/56 = 1.70 | win
+DOUBLE arithmetic chain, no nulls | kernel | kernel | 125/30 = 4.17 | 126/31 = 4.06 | 125/30 = 4.17 | win
+DOUBLE cast to BIGINT, no nulls | kernel | row | 85/26 = 3.27 | 86/27 = 3.19 | 85/26 = 3.27 | win
+DOUBLE choice, no nulls | kernel | kernel | 103/26 = 3.96 | 102/27 = 3.78 | 102/26 = 3.92 | win
+DOUBLE comparison with a literal, no nulls | kernel | row | 52/28 = 1.86 | 53/29 = 1.83 | 52/28 = 1.86 | win
+DOUBLE comparison, one row in ten null | kernel | row | 82/46 = 1.78 | 83/46 = 1.80 | 82/46 = 1.78 | win
+DOUBLE arithmetic chain, one row in ten null | kernel | kernel | 115/24 = 4.79 | 115/26 = 4.42 | 115/24 = 4.79 | win
+DOUBLE cast to BIGINT, one row in ten null | kernel | row | 81/23 = 3.52 | 82/24 = 3.42 | 81/23 = 3.52 | win
+DOUBLE choice, one row in ten null | kernel | kernel | 98/32 = 3.06 | 99/33 = 3.00 | 98/32 = 3.06 | win
+DOUBLE comparison with a literal, one row in ten null | kernel | row | 47/29 = 1.62 | 47/29 = 1.62 | 47/29 = 1.62 | win
+FLOAT comparison, no nulls | kernel | kernel | 88/28 = 3.14 | 88/28 = 3.14 | 88/28 = 3.14 | win
+FLOAT arithmetic chain, no nulls | kernel | kernel | 121/18 = 6.72 | 121/20 = 6.05 | 121/18 = 6.72 | win
+FLOAT cast to DOUBLE, no nulls | kernel | kernel | 81/16 = 5.06 | 82/19 = 4.32 | 81/16 = 5.06 | win
+FLOAT choice, no nulls | kernel | kernel | 104/19 = 5.47 | 102/19 = 5.37 | 102/19 = 5.37 | win
+FLOAT comparison with a literal, no nulls | kernel | kernel | 49/19 = 2.58 | 50/19 = 2.63 | 49/19 = 2.58 | win
+FLOAT comparison, one row in ten null | kernel | kernel | 82/38 = 2.16 | 82/38 = 2.16 | 82/38 = 2.16 | win
+FLOAT arithmetic chain, one row in ten null | kernel | kernel | 117/19 = 6.16 | 118/19 = 6.21 | 117/19 = 6.16 | win
+FLOAT cast to DOUBLE, one row in ten null | kernel | kernel | 82/16 = 5.12 | 81/17 = 4.76 | 81/16 = 5.06 | win
+FLOAT choice, one row in ten null | kernel | kernel | 101/19 = 5.32 | 102/21 = 4.86 | 101/19 = 5.32 | win
+FLOAT comparison with a literal, one row in ten null | kernel | kernel | 47/23 = 2.04 | 48/26 = 1.85 | 47/23 = 2.04 | win
+DOUBLE x % w, no nulls | kernel | kernel | 107/32 = 3.34 | 108/33 = 3.27 | 107/32 = 3.34 | win
+DOUBLE x % 2.5, no nulls | kernel | kernel | 90/27 = 3.33 | 91/28 = 3.25 | 90/27 = 3.33 | win
+DOUBLE pmod(x, w), no nulls | kernel | kernel | 114/47 = 2.43 | 114/49 = 2.33 | 114/47 = 2.43 | win
+DOUBLE cast to DECIMAL(10, 2), no nulls | kernel | row | 210/43 = 4.88 | 212/43 = 4.93 | 210/43 = 4.88 | win
+FLOAT f % wf, no nulls | kernel | kernel | 110/33 = 3.33 | 110/34 = 3.24 | 110/33 = 3.33 | win
+DOUBLE x % w, one row in ten null | kernel | kernel | 106/46 = 2.30 | 107/47 = 2.28 | 106/46 = 2.30 | win
+DOUBLE x % 2.5, one row in ten null | kernel | kernel | 90/29 = 3.10 | 90/29 = 3.10 | 90/29 = 3.10 | win
+DOUBLE pmod(x, w), one row in ten null | kernel | kernel | 111/62 = 1.79 | 112/63 = 1.78 | 111/62 = 1.79 | win
+DOUBLE cast to DECIMAL(10, 2), one row in ten null | kernel | row | 203/41 = 4.95 | 201/42 = 4.79 | 201/41 = 4.90 | win
+FLOAT f % wf, one row in ten null | kernel | kernel | 111/53 = 2.09 | 111/54 = 2.06 | 111/53 = 2.09 | win
+== Summary (fused = the sections that time a kernel on Arm)
+VarkaDayTimeIntervalBaselineBenchmark | n 0.05 | fused 24: win 24 clear 0 tie 0 loss 0 | two-lane 18: win 18 clear 0 tie 0 loss 0 | run 1 1.46 to 26.13 | run 2 1.45 to 27.18
+VarkaTimestampNtzFieldsBaselineBenchmark | n 0.05 | fused 14: win 14 clear 0 tie 0 loss 0 | two-lane 4: win 4 clear 0 tie 0 loss 0 | run 1 3.45 to 8.65 | run 2 3.44 to 8.24
+VarkaBigintArithmeticBaselineBenchmark | n 0.05 | fused 44: win 44 clear 0 tie 0 loss 0 | two-lane 16: win 16 clear 0 tie 0 loss 0 | run 1 1.67 to 9.00 | run 2 1.68 to 8.25
+VarkaTimestampNtzBaselineBenchmark | n 0.05 | fused 8: win 8 clear 0 tie 0 loss 0 | two-lane 2: win 2 clear 0 tie 0 loss 0 | run 1 1.73 to 18.38 | run 2 1.79 to 18.55
+VarkaTwoLaneLongBenchmark | n 0.05 | fused 34: win 34 clear 0 tie 0 loss 0 | two-lane 34: win 34 clear 0 tie 0 loss 0 | run 1 1.42 to 20.92 | run 2 1.47 to 22.00
+VarkaSplitFilterBaselineBenchmark | n 0.05 | fused 12: win 6 clear 0 tie 4 loss 2 | two-lane 12: win 6 clear 0 tie 4 loss 2 | run 1 0.89 to 2.27 | run 2 0.87 to 2.62
+VarkaFloatingBaselineBenchmark | n 0.05 | fused 30: win 30 clear 0 tie 0 loss 0 | two-lane 8: win 8 clear 0 tie 0 loss 0 | run 1 1.62 to 6.72 | run 2 1.62 to 6.21
+== Every tie and loss
+VarkaSplitFilterBaselineBenchmark | int split u < 900 AND residual, keeps 90% of non-null rows, no nulls | run 1 0.89 | run 2 0.87 | both 0.87 | loss
+VarkaSplitFilterBaselineBenchmark | long split lu < 900 AND residual, keeps 90% of non-null rows, no nulls | run 1 0.90 | run 2 0.90 | both 0.90 | loss
+VarkaSplitFilterBaselineBenchmark | int split u < 900 AND residual, keeps 90% of non-null rows, three columns out, no nulls | run 1 0.97 | run 2 0.96 | both 0.96 | tie
+VarkaSplitFilterBaselineBenchmark | int split u_n < 900 AND residual, keeps 90% of non-null rows, one row in ten null | run 1 1.01 | run 2 1.03 | both 1.03 | tie
+VarkaSplitFilterBaselineBenchmark | long split lu_n < 900 AND residual, keeps 90% of non-null rows, one row in ten null | run 1 0.96 | run 2 0.98 | both 0.98 | tie
+VarkaSplitFilterBaselineBenchmark | int split u_n < 900 AND residual, keeps 90% of non-null rows, three columns out, one row in ten null | run 1 1.03 | run 2 1.04 | both 1.04 | tie
