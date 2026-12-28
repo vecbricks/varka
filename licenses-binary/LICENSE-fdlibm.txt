@@ -1,4 +1,4 @@
-fdlibm 5.3, by Sun Microsystems, Inc. Its files carry one of these two notices.
+fdlibm 5.3, by Sun Microsystems, Inc. The files ported here carry one of these two notices.
 
 ====================================================
 Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.
