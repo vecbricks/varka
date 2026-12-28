@@ -703,11 +703,12 @@ public final class VarkaVectorSupport {
   }
 
   /**
-   * Whether every output reads at least one all-null column - the masked driver's all-null
-   * shortcut, which then returns before any loop runs. {@code columns} holds, per output in
-   * order, the count of the columns it reads and then their ordinals; a column is all-null when
-   * its null count is the batch's length. The table form of the test the driver otherwise
-   * unrolls once per output; see {@link #prepareOutputValidity}.
+   * Whether every column set holds at least one all-null column - the masked driver's all-null
+   * shortcut, which then returns before any loop runs. {@code columns} holds, per set, the count
+   * of its columns and then their ordinals; a column is all-null when its null count is the
+   * batch's length. The emitter passes the columns each output reads, and then those of each
+   * check that Spark would raise on where they are not implied by an output's. The table form of
+   * the test the driver otherwise unrolls once per set; see {@link #prepareOutputValidity}.
    */
   public static boolean everyOutputReadsAnAllNullColumn(int[] nullCounts, String columns,
       int rows) {
@@ -719,7 +720,7 @@ public final class VarkaVectorSupport {
         any |= nullCounts[columns.charAt(at + k)] == rows;
       }
       if (!any) {
-        // One output with no all-null column is enough: the shortcut is off for the batch, which
+        // One set with no all-null column is enough: the shortcut is off for the batch, which
         // is the common case, so it is answered without reading the rest of the table.
         return false;
       }

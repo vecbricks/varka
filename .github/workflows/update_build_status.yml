@@ -30,22 +30,29 @@
 
 name: Update build status workflow
 
-# The check sync (VARKA-255.md 3.2). Each push to a pull request starts varka-pr-update.yml
-# ("On pull request update") on `pull_request`, a job with a read-only token that writes nothing;
-# this workflow starts when that run completes, creates the pull request's Build check on its
-# first pass, and keeps passing over every open pull request every 120 seconds while any of their
-# fork runs is not completed. GitHub's cron runs hours late here (VARKA-255.md 2.1), so it is only
-# the backstop. Nothing here checks out or runs a pull request's code or reads the triggering
-# run's payload: it reads the API and writes checks with this repository's own token. The
-# header above is upstream's, whose updater runs on its cron alone; here the cron is the backstop.
+# One job watches both check runs of this repository, so that the two hold one runner slot and
+# not two: the pull requests' `Build` check (the check sync, VARKA-255.md 3.2) and their
+# `Matrix verdict` check (VARKA-802.md 3.6). Each push to a pull request starts
+# varka-pr-update.yml ("On pull request update") on `pull_request`, a job with a read-only token
+# that writes nothing; this workflow starts when that run completes, creates the pull request's
+# Build check on its first pass, and keeps passing over every open pull request every 120 seconds
+# while any of their fork runs is not completed. Beside those passes it runs master's
+# dev/varka_merge_check.py, which judges the matrices, and stays while a verdict waits. GitHub's
+# cron runs hours late here (VARKA-255.md 2.1), so it is only the backstop. Nothing here checks
+# out or runs a pull request's code or reads the triggering run's payload: it reads the API,
+# fetches the pull requests' commits for their diff, and writes checks with this repository's own
+# token. The header above is upstream's, whose updater runs on its cron alone; here the cron is
+# the backstop.
 on:
   schedule:
   - cron: "*/15 * * * *"
+  # A matrix run on the fork and an edited description send no event here: the person or script
+  # that makes one dispatches varka-matrix-check.yml, whose completion starts this workflow.
   workflow_run:
-    workflows: ["On pull request update"]
+    workflows: ["On pull request update", "Varka option matrix", "Varka matrix verdict"]
     types: [completed]
-  # For a rerun of a fork run with no push, which fires nothing here, and the loop's own
-  # re-dispatch at its cap.
+  # For a rerun of a fork run with no push, which fires nothing here, and the `again` job's
+  # dispatch of the next run.
   workflow_dispatch:
 
 # One loop at a time: a trigger during a loop leaves one pending run, and the loop already
@@ -57,20 +64,33 @@ concurrency:
 jobs:
   update:
     name: Update build status
+    # This repository's checks alone: a fork that carries this file is not watched by it.
+    if: github.repository == 'vecbricks/varka'
     # ubuntu-latest, not ubuntu-slim: a slim job is cut off at 15 minutes, and the loop runs
-    # for as long as a fork run is in flight, up to the cap below.
+    # for as long as a fork run is in flight or a verdict waits, up to the cap below.
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    # No `actions: write` here: this job runs the checker over what pull request authors wrote.
+    # The job below dispatches the next run.
     permissions:
-      # write, to dispatch this workflow again when the loop reaches its cap.
-      actions: write
       checks: write
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      # 'true' when the loop ended with nothing left to watch.
+      done: ${{ steps.watch.outputs.done }}
     steps:
+      # The loop's time limits count from here, as the job's own limit does.
+      - name: Note when the job started
+        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       # This repository's own step-time tool and budget, from its default branch, for the
       # table a completed check's summary carries (VARKA-255.md 3.6). Never the pull request's
-      # code: the job holds a write token.
+      # code: the job holds a write token. The verdict's checker makes its own clone, so that
+      # neither half waits for or fails with the other's files; a failure here costs the table.
       - name: Checkout the step-time budget
         uses: actions/checkout@v6
+        continue-on-error: true
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -79,6 +99,7 @@ jobs:
             sql/varka/ci/step-budget.tsv
           sparse-checkout-cone-mode: false
       - name: "Update build status"
+        id: watch
         uses: actions/github-script@v9
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -199,7 +220,7 @@ jobs:
 
             // A completed run's steps against the budget, as markdown for the check's summary,
             // or '' when the tool fails; the summary is a disclosure, never worth a failed pass.
-            const { execFileSync } = require('child_process')
+            const { execFileSync, spawn } = require('child_process')
             const marker = '<!-- varka-step-times -->'
             const stepTimes = (params) => {
               // The run's coordinates come from the check's own text; only plain names and a
@@ -228,6 +249,9 @@ jobs:
               }
             }
 
+            // The heads of the open pull requests that the passes have read.
+            const heads = new Set()
+
             // One pass over the open pull requests; returns how many of their fork runs are
             // not completed, read from the runs themselves, so a rerun that reopens a
             // completed run keeps the loop going.
@@ -240,6 +264,7 @@ jobs:
               // Each page
               for await (const pr of prs.data) {
                 console.log('SHA: ' + pr.head.sha)
+                heads.add(pr.head.sha)
                 console.log('  Mergeable status: ' + pr.mergeable_state)
                 if (pr.mergeable_state == null || maybeReady.includes(pr.mergeable_state)) {
                   let checkRuns
@@ -545,19 +570,75 @@ jobs:
             return inFlight
             }
 
-            // Pass every 120 seconds while any fork run is in flight. At 345 minutes, with a
-            // run still in flight, dispatch this workflow again before the job's cap; the new
-            // run waits in the concurrency group until this one ends. workflow_dispatch is the
-            // one event a GITHUB_TOKEN may start a workflow with. A pass that throws (the pull
-            // request listing failing, a rate limit) is retried at the next interval; five in a
-            // row end the loop without a dispatch, so a lasting fault cannot chain runs.
-            const started = Date.now()
-            const capMs = 345 * 60 * 1000
+            // Pass every 120 seconds while any fork run is in flight or a verdict waits, up to
+            // 330 minutes from the job's start; the `again` job then dispatches this workflow
+            // again. A pass that throws (the pull request listing failing, a rate limit) is
+            // retried at the next interval; five in a row end the sync, and no run is
+            // dispatched for it, so a lasting fault cannot chain runs.
+            const started = Number(process.env.JOB_STARTED) * 1000 || Date.now()
+            const capMs = 330 * 60 * 1000
             const pollMs = 120 * 1000
             const maxFailedPasses = 5
             let failedPasses = 0
+
+            // The verdicts are a child process, so that neither half waits for or stops the
+            // other. `--watch` judges every open pull request every ten minutes and ends when no
+            // verdict waits: 0, 3 if one still waits as its minutes run out, anything else if it
+            // could not judge. It is started again within ten minutes of its end, or at once for a
+            // head it has not seen, while this loop lives.
+            //
+            // It needs master's whole history, for the merge bases, and the blobs with it: no
+            // `--filter`, since its scope rule runs `git grep` over a head's tree, and a clone
+            // without blobs fetches them one at a time, for many minutes. The clone is public,
+            // made without a token, and made again if it failed.
+            const verdictScript = [
+              'set -e',
+              'if [ ! -d "$1" ]; then',
+              '  rm -rf "$1.partial"',
+              '  timeout 900 git clone --quiet --single-branch --no-tags --branch "$2" "$3" \\',
+              '    "$1.partial"',
+              '  mv "$1.partial" "$1"',
+              'fi',
+              'exec python3 "$1/dev/varka_merge_check.py" --post --watch "$4"'
+            ].join('\n')
+            const verdictClone = (process.env.RUNNER_TEMP || '/tmp') + '/verdict'
+            const branch = context.payload.repository?.default_branch || 'master'
+            const cloneUrl = 'https://github.com/' + context.repo.owner + '/' + context.repo.repo
+            const verdictPauseMs = 480 * 1000
+            const lastWaitMs = 340 * 60 * 1000  // the job's own limit is 355 minutes
+            let verdictChild = null
+            let killed = false
+            let verdictRunning = null  // the promise of a running child
+            let verdictExit = 0
+            // A verdict waits from a child's 3 until a later child ends with 0: one that could
+            // not judge says nothing of it.
+            let verdictWaits = false
+            let verdictEnded = -Infinity
+            let judgedHeads = new Set()
+            const startVerdict = () => {
+              const minutes = Math.floor((started + capMs - Date.now()) / 60000)
+              judgedHeads = new Set(heads)
+              verdictRunning = new Promise(resolve => {
+                const end = code => {
+                  if (killed) {
+                    return
+                  }
+                  verdictExit = code
+                  verdictWaits = code == 3 || (verdictWaits && code != 0)
+                  verdictEnded = Date.now()
+                  verdictRunning = null
+                  console.log('The verdicts ended with ' + code)
+                  resolve()
+                }
+                const child = verdictChild = spawn('bash', ['-c', verdictScript, 'verdict',
+                  verdictClone, branch, cloneUrl, String(minutes)], {stdio: 'inherit'})
+                child.on('error', error => { console.error(error); end(2) })
+                child.on('exit', code => end(code === null ? 2 : code))
+              })
+            }
+
+            let inFlight
             for (;;) {
-              let inFlight
               try {
                 inFlight = await syncPass()
                 failedPasses = 0
@@ -565,37 +646,91 @@ jobs:
                 failedPasses++
                 console.error('Pass failed (' + failedPasses + ' in a row)')
                 console.error(error)
-                if (failedPasses >= maxFailedPasses) {
-                  core.setFailed(maxFailedPasses + ' passes in a row failed; the loop ends')
-                  break
-                }
                 inFlight = -1
               }
-              if (inFlight == 0) {
-                console.log('No fork run in flight; the loop ends')
+              const due = Date.now() - verdictEnded >= verdictPauseMs
+                || [...heads].some(head => !judgedHeads.has(head))
+              if (!verdictRunning && due && Date.now() + pollMs < started + capMs) {
+                startVerdict()
+              }
+              const syncIdle = inFlight == 0 || failedPasses >= maxFailedPasses
+              // A child that ended with 3 ran out of time; any other that left a verdict waiting
+              // is started again, after its pause.
+              if (syncIdle && !verdictRunning && (!verdictWaits || verdictExit == 3)) {
+                console.log('Nothing in flight and no verdict waiting; the loop ends')
                 break
               }
               if (Date.now() - started + pollMs > capMs) {
-                if (inFlight < 0) {
-                  console.log('At the cap after a failed pass; not dispatching again')
-                  break
-                }
-                console.log('At the cap with ' + inFlight + ' run(s) in flight; dispatching again')
-                try {
-                  await github.rest.actions.createWorkflowDispatch({
-                    owner: context.repo.owner,
-                    repo: context.repo.repo,
-                    workflow_id: 'update_build_status.yml',
-                    ref: (context.payload.repository && context.payload.repository.default_branch) || 'master'
-                  })
-                } catch (error) {
-                  core.setFailed('Could not dispatch the sync again: ' + error.message)
-                }
                 break
               }
               await new Promise(resolve => setTimeout(resolve, pollMs))
+            }
+            // A child still in its last pass at the cap is waited for, but not past the job's time
+            // limit, which would lose the dispatch below: it is stopped and counted as waiting.
+            if (verdictRunning) {
+              let timer
+              const late = new Promise(resolve => {
+                timer = setTimeout(() => resolve(true),
+                  Math.max(0, started + lastWaitMs - Date.now()))
+              })
+              if (await Promise.race([verdictRunning, late])) {
+                console.log('The verdicts are still running; stopping them')
+                killed = true
+                verdictExit = 3
+                verdictWaits = true
+                verdictChild.kill()
+              }
+              clearTimeout(timer)
+            }
+            const syncWaits = inFlight > 0
+            console.log('The loop ends with ' + (syncWaits ? inFlight + ' run(s) in flight'
+              : 'no run in flight') + (verdictWaits ? ' and a verdict waiting' : ''))
+            core.setOutput('done', !syncWaits && !verdictWaits)
+            if (failedPasses >= maxFailedPasses) {
+              core.setFailed(maxFailedPasses + ' passes in a row failed; the sync ends')
+            }
+            if (verdictExit != 0 && verdictExit != 3) {
+              core.setFailed('The matrix verdicts ended with ' + verdictExit)
             }
             if (failedPRs.size > 0) {
               core.setFailed('Failed to sync ' + failedPRs.size + ' PR(s) on the last pass: #'
                 + [...failedPRs].join(', #'))
             }
+
+  # The next run, when this one ran out of time with work left, or was cut off. It is a job of
+  # its own so that it alone may start workflows, and so that it runs when the job above hit its
+  # time limit. It cannot chain runs that fail at once: it dispatches only after a job that ran
+  # 300 minutes or more, so there are at most five runs a day of its making.
+  again:
+    name: Dispatch the next watch
+    needs: update
+    if: >-
+      always() && github.repository == 'vecbricks/varka'
+      && needs.update.result != 'skipped' && needs.update.outputs.done != 'true'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the next watch
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const {data} = await github.rest.actions.listJobsForWorkflowRun({
+              ...context.repo,
+              run_id: context.runId,
+              filter: 'latest'
+            })
+            const job = data.jobs.find(j => j.name == 'Update build status')
+            const minutes = (Date.parse(job.completed_at) - Date.parse(job.started_at)) / 60000
+            if (!(minutes >= 300)) {
+              console.log('The watch ran ' + minutes + ' minutes; nothing to dispatch')
+              return
+            }
+            // workflow_dispatch is the one event a GITHUB_TOKEN may start a workflow with. The
+            // new run waits in the concurrency group until this one ends.
+            await github.rest.actions.createWorkflowDispatch({
+              ...context.repo,
+              workflow_id: 'update_build_status.yml',
+              ref: context.payload.repository?.default_branch || 'master'
+            })

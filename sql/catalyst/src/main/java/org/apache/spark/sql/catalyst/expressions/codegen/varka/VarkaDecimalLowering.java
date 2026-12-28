@@ -29,23 +29,23 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nullable;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.PairMul;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.ScaleDown;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalSignWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalWideMulLow;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.WordConst;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.PairMul;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleDown;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleRound;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WordConst;
 
 /**
  * The lowerings of the decimal composites to primitive nodes (`VARKA-506.md` 2.1): a pure function
@@ -229,10 +229,10 @@ final class VarkaDecimalLowering {
         }
       }
       for (VarkaVectorIR node : network) {
-        if (!(node instanceof VarkaVectorIR.LiteralSlot)
+        if (!(node instanceof VarkaLeafNodes.LiteralSlot)
             && !(node instanceof WordConst)
-            && !(node instanceof VarkaVectorIR.NullValue)
-            && !(node instanceof VarkaVectorIR.DecimalWord)) {
+            && !(node instanceof VarkaLeafNodes.NullValue)
+            && !(node instanceof VarkaLeafNodes.DecimalWord)) {
           shared.add(node);
         }
       }
@@ -768,8 +768,8 @@ final class VarkaDecimalLowering {
   private static final int[] HIGH_CALLS = laneCallsOf(Word.HIGH);
 
   private static int[] laneCallsOf(Word word) {
-    var x = new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.LONG);
-    var y = new VarkaVectorIR.ColumnRef(1, VarkaVectorIR.LaneType.LONG);
+    var x = new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.LONG);
+    var y = new VarkaLeafNodes.ColumnRef(1, VarkaVectorIR.LaneType.LONG);
     int[] counts = new int[2];
     for (int oneLimb = 0; oneLimb < 2; oneLimb++) {
       Set<VarkaVectorIR> seen = new HashSet<>(Set.of(x, y));

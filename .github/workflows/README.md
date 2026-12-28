@@ -47,6 +47,8 @@ The [`pull_request` workflow trigger][prt] provides key benefits that make worki
 
 Without these benefits, some GitHub Actions patterns become more difficult or impossible to implement. We've implemented our own custom checkout pattern via the [`checkout-and-sync`](../actions/checkout-and-sync/) composite action.
 
+Outside `apache/spark`, the Build of a branch tests its head merged with `vecbricks/varka`'s master. The precondition job pins one commit of master, and every job merges that commit and checks that it got the precondition job's tree. A merge that conflicts, or leaves a generated file to regenerate, is dropped with a warning and the run tests the head. What measures the branch's own change (change detection, the size cap, the new tests) reads `VARKA_DIFF_BASE` and `VARKA_DIFF_HEAD`, not `HEAD`. The option matrix takes no artifact from a merged run (`dev/varka_matrix_reuse.py`).
+
 If in the future GitHub somehow allows workflows to run `on: pull_request` while counting those jobs against the forks' limits instead of ours, that would help eliminate various distortions of our build caused by the move away from `on: pull_request`. We would get the best functionality from GitHub Actions without hitting job run limits.
 
 ## Composite actions

@@ -305,9 +305,9 @@ public final class VarkaMatrixRuns {
    * {@code decimalSignWord}'s two other arms run (VARKA-361.md 361b).
    */
   static final Set<Class<? extends VarkaVectorIR>> COMPILED_NODE_KINDS = Set.of(
-      VarkaVectorIR.WidenDecimal.class, VarkaVectorIR.ConvertLane.class,
-      VarkaVectorIR.MathUnary.class, VarkaVectorIR.MathBinary.class,
-      VarkaVectorIR.WideMul.class);
+      VarkaDecimalNodes.WidenDecimal.class, VarkaConversionNodes.ConvertLane.class,
+      VarkaMathNodes.MathUnary.class, VarkaMathNodes.MathBinary.class,
+      VarkaDecimalNodes.WideMul.class);
 
   /**
    * The options of a {@code DecimalColumn} the matrix runs: the decimal load's forms, which every

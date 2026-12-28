@@ -85,6 +85,7 @@ final class VarkaChronoZoneFixtures {
     sets.add(new RuleSet(sets.size(), "made-up/standard-only", standardOnly(), List.of()));
     sets.add(new RuleSet(sets.size(), "made-up/touching-windows", touchingWindows(), List.of()));
     sets.add(new RuleSet(sets.size(), "made-up/changes-of-one-day", changesOfOneDay(), List.of()));
+    sets.add(new RuleSet(sets.size(), "made-up/odd-rules", oddRules(), List.of()));
     return sets;
   }
 
@@ -140,6 +141,18 @@ final class VarkaChronoZoneFixtures {
   /** Yearly rules and no stored change, which java.time answers with the base offset alone. */
   static ZoneRules rulesOnly() {
     return ZoneRules.of(STD, STD, List.of(), List.of(), List.of(MARCH, JUNE, OCTOBER));
+  }
+
+  /**
+   * A change at each New Year to an offset of one second more than an hour, and one back to whole
+   * hours each July, which is the last of a cycle.
+   */
+  static ZoneRules oddRules() {
+    ZoneOffset odd = ZoneOffset.ofTotalSeconds(3601);
+    ZoneOffset two = ZoneOffset.ofHours(2);
+    var stored = ZoneOffsetTransition.of(LocalDateTime.of(2000, 7, 1, 3, 0), odd, two);
+    return ZoneRules.of(two, odd, List.of(), List.of(stored), List.of(
+        rule(Month.JANUARY, 1, null, 5, two, odd), rule(Month.JULY, 1, null, 3, odd, two)));
   }
 
   /** A gap from 02:00 to 03:00, and an overlap from 03:00 to 04:00 of the same day. */

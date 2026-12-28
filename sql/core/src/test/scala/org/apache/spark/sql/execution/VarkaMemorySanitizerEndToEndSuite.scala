@@ -22,8 +22,8 @@ import org.scalatest.{Args, Reporter}
 import org.scalatest.events.Event
 
 import org.apache.spark.sql.QueryTest
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaMatrixTests,
-  VarkaMemorySanitizer, VarkaMemoryViolation, VarkaSegments, VarkaTestWatchdog}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaArrowLeakCheck,
+  VarkaMatrixTests, VarkaMemorySanitizer, VarkaMemoryViolation, VarkaSegments, VarkaTestWatchdog}
 import org.apache.spark.sql.util.ArrowUtils
 import org.apache.spark.sql.varka.vector.VarkaVectorSupport
 
@@ -177,6 +177,10 @@ class VarkaMemorySanitizerEndToEndSuite
     withSanitizer {
       val leaked = new java.util.concurrent.atomic.AtomicReference[ArrowBuf]()
       class Leaker extends VarkaMatrixTests {
+        // Nothing frees this buffer while the suite is judged. A budget of its own, so that this
+        // planted leak does not spend the JVM's.
+        override protected def arrowBudget: VarkaArrowLeakCheck.Budget =
+          new VarkaArrowLeakCheck.Budget(200L)
         test("allocates and forgets") {
           leaked.set(ArrowUtils.rootAllocator.buffer(128L))
         }

@@ -23,14 +23,13 @@ import java.util.Random;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes.Admission;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddDays;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddMonths;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.BoolColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.AddDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Chrono;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 
 /**
@@ -223,7 +222,8 @@ public final class VarkaFuzzTypes {
       n -> n instanceof AddMonths a && column(a.months(), LaneType.INT));
 
   // The long corpus, the second committed one. Its grammar is the lane's integer arithmetic and
-  // has no node of TIMESTAMP_NTZ, TIME or DT_INTERVAL: they share the lane's column untyped.
+  // has no node of TIMESTAMP, TIMESTAMP_NTZ, TIME or DT_INTERVAL: they share the lane's column
+  // untyped.
   private static IrLeaf longCorpus(String form, boolean typed, Predicate<VarkaVectorIR> reads) {
     return new IrLeaf(form, typed, reads, VarkaIrGrammar.LONG_FUZZ_SEED,
         rnd -> VarkaIrGrammar.drawLongShape(rnd).roots(), "values:LONG");
@@ -283,6 +283,9 @@ public final class VarkaFuzzTypes {
       2932896);
   private static final ValueSource NTZ_VALUES = integral(-62135596800000000L, -1, 0, 1,
       86400000000L, 253402300799999999L);
+  /** Spark's first and last instant, and the two changes of 2021 in America/Los_Angeles. */
+  private static final ValueSource LTZ_VALUES = integral(-62135596800000000L, -1, 0, 1,
+      1615716000000000L, 1636275600000000L, 253402300799999999L);
   /** Nanoseconds of the day, each a {@code TIME(6)} value: whole microseconds. */
   private static final ValueSource TIME_VALUES = integral(0, 1000, 43200000000000L,
       86399999999000L);
@@ -343,14 +346,6 @@ public final class VarkaFuzzTypes {
     return new FuzzType(id, ir, spark, values, List.of(tlpShapes));
   }
 
-  /** The registry's decision for a declined type, which no fuzzer draws. */
-  private static <T> Site<T> declined(VarkaTypeId id) {
-    if (VarkaTypes.info(id).admission() instanceof Admission.Declined d) {
-      return new NotApplicable<>("declined: " + d.decision());
-    }
-    throw new IllegalStateException(id + " is not declined in the registry");
-  }
-
   /** The entry of {@code id}. Adding a type to {@link VarkaTypeId} fails to compile here. */
   public static FuzzType of(VarkaTypeId id) {
     return switch (id) {
@@ -404,7 +399,9 @@ public final class VarkaFuzzTypes {
       case DT_INTERVAL -> entry(id, new Present<>(LONG_COLUMN),
           columns(col("dt", "INTERVAL DAY TO SECOND"), col("dt2", "INTERVAL DAY TO SECOND")),
           new Present<>(DT_VALUES));
-      case TIMESTAMP -> entry(id, declined(id), declined(id), declined(id));
+      case TIMESTAMP -> entry(id, new Present<>(LONG_COLUMN),
+          columns(derived("ts", "TIMESTAMP"), derived("ts2", "TIMESTAMP")),
+          new Present<>(LTZ_VALUES));
     };
   }
 
