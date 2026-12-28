@@ -309,8 +309,9 @@ CPU: the 9V45 gains everywhere, and the 7763, where our numbers are published, l
 of six. Braams found "little impact" for filters on still-packed codes. This row is therefore a
 trial with a rule: at 512 bits it goes on **only if it takes at least 10% off a whole query on real
 compressed files, against the finished design of 2.5**, in each of five starts. Elsewhere the design
-of 2.5 stays, unless the same rule is met there. The packed form of 2.5 is what it needs, so a
-"no" wastes nothing.
+of 2.5 stays, unless the same rule is met there. The trial reads the pages itself
+and needs no packed form. The scan gives codes as 32-bit ints (row F); handing on packed ones (2.5)
+is work of row J after a "yes", so a "no" wastes nothing.
 
 ### 2.7 Decompression
 
@@ -445,10 +446,10 @@ by its letter; the letters and the numbers are:
 | B | 854 | **The place in Spark.** The configuration, `parrow`, the bridge, the reasons in `EXPLAIN`, the metrics, the same branch in v2, and a CI job that runs Spark's Parquet suites with the reader on, since only 11 of their files switch readers themselves. Every read goes over the bridge | large | |
 | C | 855 | **Fixed-width types.** First the cost around an empty kernel (2.3). Pages to Arrow: nulls, plain and dictionary values, the delta and split encodings, memory from Spark's manager | large | A, B |
 | D | 856 | **Strings**, `CHAR`, `VARCHAR` and `BINARY`; bytes that are not UTF-8 are kept | medium | C |
-| E | 857 | **Skipping**, in the order of 2.4: any filter first, with the bitmap, pages not decompressed and the one place for distrust, which knows the old calendar (2.10); a join's Bloom filter; the range solver, both ways (items 21 and 166) | large, three parts | C |
+| E | 857 | **Skipping**, in the order of 2.4: any filter first, with the bitmap, pages not decompressed and the one place for distrust, which knows the old calendar (2.10); a join's Bloom filter; the range solver, both ways (items 21 and 166) | large, six parts | C |
 | F | 858 | **Columns in their own form** (2.5): the vector classes, the forms a node accepts and their costs, decoding for everyone else; then predicates per distinct value, their answers kept while the dictionary stays, runs, group keys | large | D, E |
-| G | 859 | **Old files off the bridge**: `INT96`, dates and timestamps of the old calendar by the rules of 2.10, widened types, timestamps in milliseconds | medium | C |
-| H | 860 | **Stored pages in place, and cache-sized blocks** | small | C |
+| G | 859 | **Old files off the bridge**: `INT96`, dates and timestamps of the old calendar by the rules of 2.10, widened types, timestamps in milliseconds | medium | C, 857a |
+| H | 860 | **Stored pages in place, and cache-sized blocks** | small | C, 857b |
 | I | 861 | **Trial: our own Snappy.** First the count of pieces that cover whole values, then the reuse of answers if it pays, then the decoder. Pass mark of 2.7 | medium | A |
 | J | 862 | **Trial: one generated loop.** Gate of 2.6; the executor chooses by its own CPU (item 127) | medium | F |
 | K | 863 | **The reader learns**: filters ordered by time saved for each row dropped, value ranges found on the way given to the compiler | medium | E |
@@ -474,11 +475,11 @@ by its letter; the letters and the numbers are:
 
 1. **A and B**, side by side. A's numbers show where Spark is hardest to beat. **L** needs neither
    and may come first.
-2. **C**, then **D**, **G** and the first part of **E**. The owner decides whether the reader is on
-   by default once these are measured. Then E's Bloom filter.
+2. **C**, then **D**, **G** and the first part of **E**, 857a to 857c. The owner decides whether the
+   reader is on by default once these are measured. Then E's Bloom filter.
 3. **F** and **H**. This is the reader that the goals need.
 4. **M**, then **N**. Beside them **I**, **J**, **K** and the range solver of **E**. F and K need
-   only E's first part.
+   only E's first part, 857a to 857c.
 5. **P.** Then the decision about the decompressors (2.7).
 
 **This is a lot for one milestone. Cut in this order: J, I, K, then the range solver of E.** Each is
@@ -546,6 +547,16 @@ stays.
    (a) *Yes: row D merges with the ratio written down, and the finish line is checked after row F.*
    Recommended, and the default. (b) Leave such columns on the bridge until row F, which is slower
    still. (c) Hold row D until row F is ready.
+5. **Spark's own reader loses rows in four cases** (`VARKA-857.md` section 2): old calendars, a
+   `TIMESTAMP_MILLIS` column against a constant inside a millisecond, and `0.0` against `-0.0`.
+   Our reader is guarded by 857a. What about Spark's?
+   (a) *Report them to Apache Spark, with the fix of 857a's rules if wanted; nothing changes here.*
+   Recommended. (b) Fix Spark's reader in this repository too, which moves it from upstream.
+   (c) Leave it.
+6. **In `EXCEPTION` mode, may our reader raise where Spark's skips a block?** Where 857a refuses a
+   filter that can lose rows, more blocks are read, and one may hold a day before the switch.
+   (a) *Yes, and the documentation says it.* Recommended: Spark's skip there is the unsafe one.
+   (b) No: keep Spark's filter for such files, with its lost rows.
 
 **Put off by the owner (27 December 2026):** on which Spark the distribution is built, our tree or a
 release, and when a preview may appear. Only row L waits for it.
