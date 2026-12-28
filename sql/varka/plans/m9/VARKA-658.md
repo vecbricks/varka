@@ -1367,6 +1367,28 @@ results file is committed and the Build is green.
 
 ### 5.2 Part B: the template and the generated plan
 
+*Sheet refresh, 26 December 2026.* Row 653's parts B to F are still not built, so the part
+follows the tree as part A found it. Where the text below, 4.3 and appendices A.2 and C differ,
+the tool and the template are right:
+
+- A coverage row is not a file. The plan gives each row's family, form, SQL, note, domain and
+  executable, and the builder writes the `Row(...)` in `VarkaCoverageSuite` by hand. A card with
+  `coverage-verified` or `coverage-ansi-declined` is refused, since `Row` has no such field. The
+  generator's value `row_files` is `rows`.
+- `files` writes the census's lines and the card's lines at the end of `matrix/skips.tsv`, and
+  nothing else. A tool that writes `Row(...)` into the Scala table is not built: row 653's part
+  E replaces that table by files, and `files` writes them then.
+- The plan's files are held to the merge base's tree: a shared file that `SHARED` names and the
+  tree lacks, an `edit` of a file that is not there or an `add` of one that is, exit 2. A
+  pilot's own files are not held. A file of the sibling that has moved since is marked so.
+- The sibling's files are its diff against its first parent, so a merge commit lists them.
+- The template has no class `host`, no `.row` files, and reads `sql/varka/.agents/java.md` for
+  the Java rules.
+- The guide as it stands holds one path with `/.../` in it; `check` reads that as any
+  directories.
+- The self-test has 4 groups, not 3, since part A has two; the pilots' tables of files have 13
+  and 23 rows.
+
 **B0, the premises.**
 
     grep -c "^# ---- The command line (part A) " dev/varka_fanout.py      # 1: 1 (part A merged)
@@ -2292,6 +2314,14 @@ built and rows 646 and 702 merged:
 - Parts B, C and the sections 4.3 and 4.5 still describe the layout of row 653. Each needs its
   own reading against the tree before it is built, and the rows of row 653 that move these
   files edit `SHARED` and `MOVED` with them.
+
+**Part B, 26 December 2026**, built on `varka-658b-plans`. `sql/varka/plans/TEMPLATE_FANOUT.md`,
+`plan`, `files`, the two pilots' plans, and the check of the names and the quoted rules; what
+differs from section 5.2 is its refresh note. Each pilot's plan names every file of its merged
+commit: of 13, 9 as they are, 3 by the class their path has become and `m8/PLAN.md`, which
+section 7 forbids by its path of today; of 23, 16, 6 and 1. The names hold on master and on
+master with pull request #2381 merged into it.
+
 
 ## Appendix A. The tool
 

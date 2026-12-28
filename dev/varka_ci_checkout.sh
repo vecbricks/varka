@@ -20,7 +20,12 @@
 # Merge one commit of Varka's master into the checked-out head, for a Build to test the two
 # together (VARKA-590.md 3.1).
 #
-#   dev/varka_ci_checkout.sh MASTER     # MASTER: a commit id of Varka's master
+#   dev/varka_ci_checkout.sh MASTER [TREE]   # MASTER: a commit id of Varka's master
+#
+# TREE is the commit the run's precondition job was left on, its tree_sha. Given it, this job
+# must end on the same commit or fail: with TREE the head it merges nothing, and otherwise it
+# merges without the checks of the generated files, which the precondition job ran on that very
+# commit, and a merge it cannot make ends the step.
 #
 # Every job of a run passes the same MASTER, and the merge's author, committer, dates and message
 # are fixed, so every job makes the same commit and the run tests one tree. The head stays as it
@@ -28,8 +33,11 @@
 #   * the run is of master, or the head already contains MASTER;
 #   * the two share no history;
 #   * the merge conflicts;
-#   * the merge leaves a generated file to regenerate, or a tree whose generated files are stale:
-#     the Build's staleness checks would fail a tree the branch never committed.
+#   * the merge leaves a generated file to regenerate, or a tree whose generated files are stale
+#     (a check's exit status 3): the Build's staleness checks would fail a tree the branch never
+#     committed.
+# A check of the merged tree that fails with any other status is no staleness: the merge is kept,
+# so that the Build fails on it, and VARKA_MERGE_CHECK_FAILED in GITHUB_ENV names the check.
 # The last three print a `::warning title=Not merged with master::` line that says why. Any other
 # failure ends the step with exit 1: among them a worktree with uncommitted changes to tracked
 # files, which a fall back would discard, a merge that cannot be aborted, and a merge driver that
@@ -49,6 +57,7 @@ case "${1:-}" in
     ;;
 esac
 master_arg=$1
+want=${2:-}
 
 cd "$(git rev-parse --show-toplevel)"
 head=$(git rev-parse HEAD)
@@ -56,6 +65,8 @@ head=$(git rev-parse HEAD)
 finish() { # merged(true|false) why
   local tree
   tree=$(git rev-parse HEAD)
+  [ -z "$want" ] || [ "$tree" = "$want" ] ||
+    fail "this job built $tree and the precondition job $want: $2"
   printf 'tree_sha=%s\nmerged=%s\n' "$tree" "$1" >> "${GITHUB_OUTPUT:-/dev/stdout}"
   echo "built tree $tree: $2" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
   echo "$2"
@@ -75,6 +86,8 @@ fail() {
   echo "::error title=Merge with master failed::$1"
   exit 1
 }
+
+[ "$want" != "$head" ] || finish false "head $head alone, as the precondition job decided"
 
 if [ "${GITHUB_REF_NAME:-}" = master ] && [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then
   finish false "a run of master has nothing to merge"
@@ -135,15 +148,31 @@ fall_back() { # reason
   not_merged "$1"
 }
 
+[ -z "$want" ] || finish true "head $head merged with master $master"
+
 # What the merge driver left to regenerate, which needs sbt.
 owed=$(python3 dev/varka_generated_merge.py --owed) || fail "could not list the owed files"
 [ -z "$owed" ] || fall_back "the merge owes a regeneration of $(paste -sd, - <<< "$owed")"
 
 # The owed list leaves out the census, which is rendered from its inputs, so the merged tree is
 # also read by the Build's two checks of the generated files that need no JVM.
+stale="" broken=""
 for check in dev/varka_census.py dev/varka_generated_merge.py; do
   [ -x "$check" ] || continue
-  "$check" --check || fall_back "the merged tree fails $check --check"
+  status=0
+  "$check" --check || status=$?
+  case $status in
+    0) ;;
+    3) stale=$check ;;
+    *) broken=$check ;;
+  esac
 done
+if [ -n "$broken" ]; then
+  echo "::warning title=The merge with master fails a check::$broken --check fails on the merged" \
+    "tree with no staleness to fall back from; this Build tests the merge"
+  echo "VARKA_MERGE_CHECK_FAILED=$broken" >> "${GITHUB_ENV:-/dev/null}"
+elif [ -n "$stale" ]; then
+  fall_back "the merged tree is stale by $stale --check"
+fi
 
 finish true "head $head merged with master $master"
