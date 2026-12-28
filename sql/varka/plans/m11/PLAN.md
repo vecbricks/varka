@@ -608,11 +608,11 @@ the numbers are:
 | B | 828 | Text, hash and shape key from rows | 1 | A |
 | C | 829 | Range analysis and operand positions on rows | 1 | A |
 | D | 830 | `Analysis` on rows | 2 | B, C |
-| E | 831 | `Slots`, grouping and cost on rows | 3 | D |
-| F | 832 | The walk and the lowerings on rows | 4 | E |
-| G | 833 | The compilers build rows; records move to tests | 6 | B, C; last part F |
-| H | 834 | `Civil(d)`, its readers and its inverse | 2 | F |
-| I | 835 | Local time, the ISO Thursday, wide products | 1 | H |
+| E | 831 | `Slots`, grouping and cost on rows | 4 | D |
+| F | 832 | The walk and the lowerings on rows | 5 | E |
+| G | 833 | The compilers build rows; records move to tests | 15 | B, C; last two parts F |
+| H | 834 | `Civil(d)`, its readers and its inverse | 2 | G's 833m |
+| I | 835 | Local time, the ISO Thursday, wide products | 2 | H |
 | J | 836 | Port: union-find, node hash, rebuilding, matching | 9 | A |
 | K | 837 | Port: rounds, backoff, limits; jegg's traces | 6 | J |
 | L | 838 | Rules as values, and their proofs | 1 | J |
@@ -648,8 +648,9 @@ and Y.
 | 6 | N; Q, then O, then R | rules; extraction |
 | 7 | T, then U; then V and W; then X, Y; then Z | |
 
-**The critical path** to the gate is S, A, B or C, D, E, F, H, then both P, Q, O and I, M, N, then
-R and T. The port (J, K, L) is 16 pull requests beside part 1, so it must start right after A.
+**The critical path** to the gate is S, A, B or C, D, E, F, G's 833m, H, then both P, Q, O and I, M,
+N, then R and T. The port (J, K, L) is 16 pull requests beside part 1, so it must start right after
+A.
 
 `Analysis`, `Slots` and the walk are the files that most pull requests touch. During D, E and F no
 other row may add a node kind. That is one more reason to start after milestones 9 and 10 close.
@@ -663,7 +664,7 @@ its queries for K4, and the aggregate's nodes, which are then kinds like the oth
 
 ## 7. Risks
 
-- **Part 1 is large and has no gain a user sees.** About 25 of the plan's pull requests change no
+- **Part 1 is large and has no gain a user sees.** About 36 of the plan's pull requests change no
   byte. If it has to stop halfway, the safe places are after F (the emitter reads rows, the
   compilers build records) and after G.
 - **Swapping and grouping make the graph explode.** They are the known cause, and a kernel that
