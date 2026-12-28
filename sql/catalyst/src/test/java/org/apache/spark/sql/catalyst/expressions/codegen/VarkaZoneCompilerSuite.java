@@ -216,8 +216,12 @@ public final class VarkaZoneCompilerSuite {
   @DisplayName("the family's switch covers the three fields and the cast, and the TIME family's "
       + "does not")
   void oneSwitch() {
+    // The cast is over a computed value: a cast of a bare column asks the switch only once it has
+    // a lowering, since it may be a mere relabel of the column (VarkaNodeCompiler.inFamily).
     String cast = "CAST(coalesce(ts, ts) AS DATE)";
-    assertEquals("CAST(TIMESTAMP AS DATE) is row 657's: not fused yet", reason(cast, Set.of()));
+    for (String sql : List.of(cast, "CAST(ts AS DATE)")) {
+      assertEquals("CAST(TIMESTAMP AS DATE) is row 657's: not fused yet", reason(sql, Set.of()));
+    }
     for (String sql : List.of("hour(ts)", "minute(ts)", "second(ts)", cast)) {
       assertEquals(VarkaFamily.ZONE.offReason(), reason(sql, Set.of(VarkaFamily.ZONE)), sql);
     }

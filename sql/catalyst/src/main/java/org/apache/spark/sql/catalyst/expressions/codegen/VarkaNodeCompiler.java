@@ -19,7 +19,6 @@ package org.apache.spark.sql.catalyst.expressions.codegen;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.function.IntUnaryOperator;
 import java.util.function.Supplier;
 
@@ -110,7 +109,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandPosition;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
@@ -1446,10 +1444,8 @@ final class VarkaNodeCompiler {
    */
   static boolean boundedByIntMax(VarkaVectorIR node, VarkaSlotTable literals, DeclineSink sink) {
     var columns = new ArrayList<Integer>();
-    OptionalLong m = VarkaRangeAnalysis.range(node, VarkaRangeAnalysis.Kind.INT,
-        VarkaRangeAnalysis.GuardPolicy.NONE, rangeLiterals(literals, sink), columns::add)
-        .magnitude();
-    boolean bounded = m.isPresent() && m.getAsLong() <= Integer.MAX_VALUE;
+    boolean bounded = VarkaRangeAnalysis.boundedByIntMax(
+        node, rangeLiterals(literals, sink), columns::add);
     if (bounded) {
       columns.forEach(sink::dayColumnBound);
     }
@@ -1477,18 +1473,8 @@ final class VarkaNodeCompiler {
   static boolean cannotOverflow(VarkaVectorIR candidate, VarkaSlotTable literals,
       DeclineSink sink) {
     var columns = new ArrayList<Integer>();
-    if (candidate.laneType() != LaneType.LONG) {
-      OptionalLong m = VarkaRangeAnalysis.operationMagnitude(
-          candidate, rangeLiterals(literals, sink), columns::add);
-      boolean bounded = m.isPresent() && m.getAsLong() <= Integer.MAX_VALUE;
-      if (bounded) {
-        columns.forEach(sink::dayColumnBound);
-      }
-      return bounded;
-    }
-    boolean bounded = VarkaRangeAnalysis.range(candidate, VarkaRangeAnalysis.Kind.INT,
-        VarkaRangeAnalysis.GuardPolicy.NONE, rangeLiterals(literals, sink), columns::add)
-        instanceof VarkaValueRange.Bounded;
+    boolean bounded = VarkaRangeAnalysis.cannotOverflow(
+        candidate, rangeLiterals(literals, sink), columns::add);
     if (bounded) {
       columns.forEach(sink::dayColumnBound);
     }
@@ -1522,13 +1508,7 @@ final class VarkaNodeCompiler {
       if (lane == LaneType.LONG && sink.declinesTwoLaneChecks()) {
         return sink.decline(VarkaKernelPlan.TWO_LANE_CHECK_REASON, whole);
       }
-      long minimum = switch (lane) {
-        case BYTE -> Byte.MIN_VALUE;
-        case SHORT -> Short.MIN_VALUE;
-        case INT -> Integer.MIN_VALUE;
-        case LONG -> Long.MIN_VALUE;
-        default -> throw VarkaErrors.illegalArgument("a floating lane has no minimum to null");
-      };
+      long minimum = lane.minValue();
       x = new GuardedRange(x, minimum + 1, -(minimum + 1), Overflow.NULL);
     }
     return Optional.of(new IntNeg(Overflow.WRAP, x, abs));
@@ -1736,12 +1716,7 @@ final class VarkaNodeCompiler {
 
   /** The quiet NaN as a literal of a floating lane: its bits in the table of the lane's width. */
   static LiteralSlot nanSlot(LaneType lane, VarkaSlotTable literals, DeclineSink sink) {
-    return switch (lane) {
-      case FLOAT -> bitsSlot(Float.floatToRawIntBits(Float.NaN), lane, literals, sink);
-      case DOUBLE -> bitsSlot(Double.doubleToRawLongBits(Double.NaN), lane, literals, sink);
-      case BYTE, SHORT, INT, LONG -> throw VarkaErrors.illegalArgument(
-          "no NaN on the integral lane " + lane);
-    };
+    return bitsSlot(lane.floatingBits(Double.NaN), lane, literals, sink);
   }
 
   /** The literal slot of the double {@code v}, its raw bits on the {@code DOUBLE} lane. */
