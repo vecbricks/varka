@@ -272,7 +272,7 @@ buffers, bit for bit. Spark's final aggregate reads them and never knows.
   as `year(..)` into a `Project` below the aggregate, which today's rewrite takes. A `FLOAT` or
   `DOUBLE` key does not stay a plain column: the physical planner wraps the aggregate's own grouping
   expression in `KnownFloatingPointNormalized(NormalizeNaNAndZero(..))`
-  (`SparkStrategies.scala:493-500`). Varka compiles both (`VarkaNodeCompiler.java:307`,
+  (`SparkStrategies.scala:646-652`). Varka compiles both (`VarkaNodeCompiler.java:307`,
   `VarkaFloatingCompiler.java:122`), so the node only has to ask. The two left the census's scope on
   13 December 2026 because no query brings them to Varka; for a grouping key that stops being true,
   and row 814 puts them back.

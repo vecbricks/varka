@@ -69,8 +69,9 @@ workload: the review does.
   dev/varka_msg_check.py pr --this-branch    # the open pull request of a CI run's branch, if
                                              # any; its size is the `size` step's, in the lint job
   dev/varka_msg_check.py size [--base REF] [--head REF]  # the size alone
-  dev/varka_msg_check.py flips [--base REF] [--this-branch | --body-file F]
-                                             # the default flips of HEAD against REF alone, over
+  dev/varka_msg_check.py flips [--base REF] [--head REF] [--this-branch | --body-file F]
+                                             # the default flips of HEAD (or --head) against
+                                             # REF alone, over
                                              # the description of F or of this CI run's pull
                                              # request; `pr --title` and `--number` include it
   dev/varka_msg_check.py --selftest
@@ -79,7 +80,9 @@ Exit status is the number of findings.
 """
 
 import codecs
+import contextlib
 import importlib
+import io
 import json
 import os
 import re
@@ -572,7 +575,8 @@ def size_findings(base, head="HEAD", branch=None, cwd=ROOT):
     base = base or default_base(head, cwd)
     if not base:
         return ["pull request size: no merge base with origin/master; name one with --base"]
-    if head == "HEAD" and not branch:
+    # VARKA_DIFF_HEAD is the run's own branch head, checked out merged with master (VARKA-590).
+    if head in ("HEAD", os.environ.get("VARKA_DIFF_HEAD")) and not branch:
         branch = os.environ.get("GITHUB_HEAD_REF") or os.environ.get("GITHUB_REF_NAME")
         branch = branch or git(cwd, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
     branch = branch or head  # `size --head X`: a branch named X may be a sync
@@ -782,6 +786,12 @@ def size_selftest():
         os.environ.update(GITHUB_HEAD_REF="", GITHUB_REF_NAME=SYNC_BRANCH + "1")
         try:
             sync = size_findings(base, "HEAD", cwd=tmp)
+            # CI names the branch's head by id where the checkout is merged with master.
+            os.environ["VARKA_DIFF_HEAD"] = sync_head
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                size_findings(base, sync_head, cwd=tmp)
+            by_id = [] if "of sync " in printed.getvalue() else [printed.getvalue()]
             sync_line = pr_size(base, sync_head, tmp, SYNC_BRANCH + "1")[1] or ""
             sync_short = git(tmp, "rev-parse", "--short=11", sync_head).stdout.strip()
         finally:
@@ -852,6 +862,7 @@ def size_selftest():
         ("a pull request at the cap", over[0], 1),
         ("the largest file named", [] if f"Big.scala ({SIZE_CAP})" in over[0][0] else [1], 0),
         ("a sync read from GITHUB_REF_NAME", sync, 0),
+        ("... and with its head named by id", by_id, 0),
         (
             "a sync counts its own commits",
             [] if "27 counted lines" in sync_line else [sync_line],
@@ -1142,7 +1153,8 @@ def flips_command(argv):
     if not base and master and os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
         print("default flips: a run of master has no change to read")
         return []
-    flipped, findings = changed_defaults(base)
+    head = opts.get("--head", "HEAD")
+    flipped, findings = changed_defaults(base, head)
     if flipped:
         body = None
         if "--body-file" in opts:
@@ -1160,7 +1172,7 @@ def flips_command(argv):
         for name, what in flipped:
             print(f"default flips: {name} ({what})")
         if body is not None:
-            findings = flip_findings(base, body)
+            findings = flip_findings(base, body, head)
         elif not findings:
             findings = ["default flips: no description to check; --this-branch or --body-file"]
     elif not findings:
@@ -1410,15 +1422,17 @@ def flips_git_selftest(flag):
         raise OSError("no network")
 
     saved = changed_defaults, open_pr_of_this_branch
-    globals().update(
-        changed_defaults=lambda base: ([("a", "x")], []), open_pr_of_this_branch=unread
-    )
+    globals().update(changed_defaults=lambda *a: ([("a", "x")], []), open_pr_of_this_branch=unread)
+    seen = []
     try:
         failed = flips_command(["--base", "b", "--this-branch"])
+        globals().update(changed_defaults=lambda *a: (seen.append(a), ([], []))[1])
+        flips_command(["--base", "b", "--head", "h"])
     finally:
         globals().update(changed_defaults=saved[0], open_pr_of_this_branch=saved[1])
     return [
         ("a flip read through git", found, 1),
+        ("flips reads the head it is given", [] if seen == [("b", "h")] else [seen], 0),
         ("a run of master", none, 0),
         ("a base that is not here", unreadable, 1),
         ("a flip whose pull request cannot be read", failed, 1),

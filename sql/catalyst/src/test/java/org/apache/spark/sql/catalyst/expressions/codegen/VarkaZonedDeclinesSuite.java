@@ -36,7 +36,6 @@ import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.EvalMode;
 import org.apache.spark.sql.catalyst.expressions.Expression;
-import org.apache.spark.sql.catalyst.expressions.InSet;
 import org.apache.spark.sql.catalyst.expressions.KnownNotNull;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
@@ -62,8 +61,8 @@ import org.apache.spark.sql.types.TimestampNTZNanosType;
  * forgets, or gives another row, fails here.
  *
  * <p>A cast, a zone-reading form or a zone-free form that fuses is not judged here, so a row that
- * fuses one changes nothing in those tests. The column, the literal and the IN list are row
- * 656's own, and their test holds them to their texts.
+ * fuses one changes nothing in those tests. The column, the literal and the IN list fuse, and
+ * their test holds that.
  */
 @VarkaSuite
 public final class VarkaZonedDeclinesSuite {
@@ -84,9 +83,6 @@ public final class VarkaZonedDeclinesSuite {
       VarkaSqlResolve.column("t", new TimeType(6)),
       VarkaSqlResolve.column("dt", DataTypes.createDayTimeIntervalType()),
       VarkaSqlResolve.column("ym", DataTypes.createYearMonthIntervalType()))).toSeq();
-
-  private static final String LTZ_COLUMN =
-      "a timestamp column: the TIMESTAMP lane is row 656's";
 
   /** The reason the resolved expression {@code e} declines with, or empty where it fuses. */
   private static Optional<String> outcome(Expression e, Set<VarkaFamily> off,
@@ -260,21 +256,15 @@ public final class VarkaZonedDeclinesSuite {
   }
 
   @Test
-  @DisplayName("a TIMESTAMP column, a literal and an IN list decline naming row 656")
-  void columnLiteralAndInName656() {
-    var forms = new LinkedHashMap<String, String>();
-    put(forms, LTZ_COLUMN, "ts < ts2", "ts = ts2", "ts <=> ts2", "ts IS NULL",
-        "greatest(ts, ts2)", "coalesce(ts, ts2)", "if(ts IS NULL, ts2, ts)");
-    put(forms, later("a TIMESTAMP literal", 656), "TIMESTAMP '2021-06-01 12:00:00Z' < ts");
-    put(forms, later("IN over a TIMESTAMP", 656),
-        "ts IN (TIMESTAMP '2021-06-01 12:00:00Z', TIMESTAMP '1969-12-31 18:00:00Z')");
+  @DisplayName("a TIMESTAMP column, a literal and an IN list fuse")
+  void columnLiteralAndInFuse() {
     var failures = new ArrayList<String>();
-    forms.forEach((sql, text) -> {
-      Optional<String> why = outcome(parse(sql));
-      if (!why.equals(Optional.of(text))) {
-        failures.add(sql + ": " + why.orElse("fused"));
-      }
-    });
+    for (String sql : List.of("ts < ts2", "ts = ts2", "ts <=> ts2", "ts IS NULL",
+        "greatest(ts, ts2)", "coalesce(ts, ts2)", "if(ts IS NULL, ts2, ts)",
+        "TIMESTAMP '2021-06-01 12:00:00Z' < ts",
+        "ts IN (TIMESTAMP '2021-06-01 12:00:00Z', TIMESTAMP '1969-12-31 18:00:00Z')")) {
+      outcome(parse(sql)).ifPresent(why -> failures.add(sql + ": " + why));
+    }
     assertEquals(List.of(), failures);
   }
 
@@ -282,14 +272,10 @@ public final class VarkaZonedDeclinesSuite {
   @DisplayName("the arms that no SQL reaches answer by their class")
   void armsNoSqlReaches() {
     Attribute ts = column("ts");
-    scala.collection.immutable.Set<Object> two =
-        CollectionConverters.asScala(Set.<Object>of(1L, 2L)).<Object>toSet();
     assertEquals(Optional.of(later("known_not_null of a TIMESTAMP", 667)),
         VarkaZonedDeclines.reason(new KnownNotNull(ts)));
     assertEquals(Optional.of(later("try_eval of a TIMESTAMP", 667)),
         VarkaZonedDeclines.reason(new TryEval(ts)));
-    assertEquals(Optional.of(later("IN over a TIMESTAMP", 656)),
-        VarkaZonedDeclines.reason(new InSet(ts, two)));
     assertEquals(Optional.of("Cast over a TIMESTAMP: no row of milestone 9 fuses it"),
         VarkaZonedDeclines.reason(
             new Cast(ts, DataTypes.BinaryType, Option.empty(), EvalMode.LEGACY())));

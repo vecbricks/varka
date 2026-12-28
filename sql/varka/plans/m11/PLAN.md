@@ -1,0 +1,721 @@
+# Varka Milestone 11 Plan: e-graphs as the compiler's foundation
+
+*Written 28 December 2026, while milestone 9 runs. The owner set the theme on 27 December 2026:
+`m10/SCOPE.md` item 174. The decisions in section 1 are fixed; this plan works inside them. No row
+starts, and no spike starts early, before milestones 9 and 10 close.*
+
+The rows have letters, and since 28 December 2026 the numbers 827 (A) to 852 (Z); section 5 has
+both. Varka was read at master `255d642d054`, and line numbers are of that commit. Most files named
+are in `sql/catalyst`, package `org.apache.spark.sql.catalyst.expressions.codegen` and its
+subpackage `varka`. jegg was read at its commit `2e13186`, and milestone 12's plan at commit
+`b0139a7e928` of its own branch; neither is in this tree. Milestones 9 and 10 will add nodes and
+move lines, so each row counts again before it starts.
+
+Words used below:
+
+- **Kernel**: the generated class that computes a batch of rows for one or more output expressions.
+  A **lane** is one value's place in a vector register, and "the int lane" or "the long lane" its
+  width. A **shape** is a kernel without the values of its literals.
+- **IR**: the tree of typed nodes that a Spark expression is compiled to, before bytecode.
+- **e-graph**: a table of nodes in which equal nodes are kept in one *class*. A node's children are
+  classes, so one node stands for many trees.
+- **Rule**: a pair of patterns that always give the same value. Applying a rule adds the other form
+  to the class and removes nothing. Applying rules until nothing new appears is *saturation*.
+- **Extraction**: choosing one node from each class that is needed, by cost.
+- **Decline**: a kernel never raises an error. When a *guard* finds a value that would overflow or
+  leave its range, the kernel gives the batch back, and Spark's row path computes it or raises.
+
+## 1. The question, and what "done" means
+
+**Can one structure hold every equal form of a value, and one cost decide for the whole kernel
+which forms are used, with the answers Spark gives?** Today each such choice is made by hand and
+alone: how a time zone is applied, how a division is done, on which lane a value lives, what is
+shared between outputs, and most of the emit options.
+
+**The owner's decisions (27 December 2026).**
+
+1. **The theme**: e-graphs as the foundation of the compiler, before joins, a Parquet scan, strings
+   or a code generator of our own.
+2. **Six parts, in this order**: the IR as rows of flat arrays; a node for each meaningful step
+   that several expressions share; the rewrites as rules; extraction by measured cost; facts on
+   classes; lowerings and physical forms as members of one class.
+3. **A gate after part 4.** Parts 5 and 6 are built only if the graph's kernels are no worse than
+   today's in speed, emitted bytes and compile time, cold and warm, and better on a share of the
+   shapes that is fixed beforehand (section 4).
+4. **Varka owns the rows.** The range analysis, the shape key, the emitter and the e-graph read one
+   table, whose schema is Varka's.
+5. **jegg is ported, not depended on.** jegg is the owner's e-graph library. Its algorithms are
+   written again over Varka's table, in a package that can later be taken out as a library. Until
+   then jegg is the reference that the port is compared with.
+6. **Shared steps, not every operation.** `Civil(d)` becomes a node; a multiply or a shift inside it
+   does not.
+7. **Exact answers.** No floating sum is commuted or associated, and no error is raised in another
+   order. Each rule is proved for every input by the solvers of `sql/varka/proofs` before it is
+   admitted, or carries the reason why it cannot be.
+8. **A budget** of nodes and time for saturation; past it the compiler emits what it emits today.
+9. **Forms of a column.** The Parquet source of milestone 12 returns Arrow batches whose columns may
+   come in different forms, dictionary codes for example. Part 6 must name these forms as physical
+   forms that extraction can choose between.
+10. **Nothing is built before milestones 9 and 10 close**, jegg's missing cost over children's facts
+    (its issue #122) included.
+
+### 1.1 Goals
+
+- **G1. One table.** *Done when* no class under `src/main` reads a node as a Java record, and
+  `emitted_bytes.json`, every committed shape hash, `coverage.json` and `width_audit.json` are byte
+  for byte what they were before part 1.
+- **G2. Shared steps are nodes.** *Done when* the emitter has no key of its own for the calendar
+  prefix (`Slots.chronoPrefixTmp` is gone) and G1's files still have not moved.
+- **G3. Rules with proofs.** *Done when* each rule names a proof that both solvers accept, or the
+  reason it has none, and a suite fails for a rule with neither.
+- **G4. Same answers.** *Done when* the fuzzers have run seven nights with the graph on and no
+  mismatch is open.
+- **G5. The gate is answered** with the numbers of section 4, committed, whichever way it goes.
+- **G6. Fewer hand-made choices** (only after a yes). *Done when* at least three choices that are
+  emit options today are members of a class, chosen by cost, and are never slower than the option's
+  default at 256 and 128 bits.
+- **G7. A column in its own form** (only after a yes). *Done when* a kernel takes a column as plain
+  values, as a dictionary, as packed codes, as one value, as runs and as a base plus offsets, each
+  correct against the plain form, and the plan gives milestone 12's scan the accepted forms with
+  their costs.
+
+### 1.2 What is out
+
+- Joins, a Parquet scan, strings, the code generator of item 105. They come after, in no decided
+  order.
+- Equalities that hold only inside one arm of a condition. In `IF(x <> 0, a, b)` the graph does not
+  learn `x <> 0` for `a`.
+- Floating-point algebra of any kind, also as an option.
+- Sharing one kernel between queries that differ in slot order (item 85 step 6). There is no corpus
+  of real queries to measure the gain on.
+- A solver at run time, parallel saturation, and extraction that proves its result optimal.
+
+## 2. What exists today
+
+### 2.1 A node
+
+- `VarkaVectorIR.java:156` is a sealed interface. 74 records in 13 files named
+  `Varka<Family>Nodes.java` implement it. Children are record components, so a kernel is a graph of
+  Java objects.
+- Records with children keep a structural hash, computed once (`hashOf`, `:611`). Constructors
+  refuse trees of the wrong lane.
+- Two nodes are equal by record equality. An equal copy costs a walk, so `sameStructure` (`:1538`)
+  walks with a memo, and an `Interner` (`:1606`) makes equal nodes one object within a compile
+  (`VarkaExpressionCompiler.java:607` and `:1007`). Two paths do not intern: the split of a
+  predicate and the check that one entry fits a kernel alone (items 135 and 144).
+- `childrenOf` (`:1672`) and `withChildren` (`:1765`) list every kind once more.
+- `canonical` (`:1008`) prints a tree as text. The hash of that text is in committed files and in
+  the names of generated classes.
+- A literal's value is not in the IR. `LiteralSlot(index, lane)` points into a table, so queries
+  that differ in a literal share a kernel.
+- `VarkaShapeKey.java:60` is the key of the class cache: the output trees, the counts of inputs and
+  literals, 88 emit options and a flag. It holds records.
+
+How much code reads records, by grep at the base commit, so about:
+
+| what | where | count |
+| :--- | :--- | ---: |
+| `case` or `instanceof` on a node record | 28 main files | 1,024 |
+| of them in `Analysis`, `Slots`, `VarkaVectorWalk`, `VarkaRangeAnalysis` | | 442 |
+| constructions in the compilers | main | 690 |
+| constructions in the emitter, node files left out | main | 386 |
+| constructions in tests | `sql/catalyst`, `sql/core` | 6,113 |
+
+### 2.2 The rewrites, and where the order loses something
+
+There is no rewrite stage. Each rewrite happens where its author needed it, once. (`X:n` is line `n`
+of `X.java`.)
+
+| rewrite | where | what the order loses |
+| :--- | :--- | :--- |
+| drop a check a range proves away | `VarkaNodeCompiler:1681` | a later guard cannot help |
+| a day plus an offset | `VarkaChronoCompiler:569` | two shifts stay two additions |
+| guard a calendar function's operand | the same, `:998`, `:1107` | placed per function |
+| guard a date column | `VarkaRangeAnalysis:538` | other entries' guards are not seen |
+| move a condition to another lane | `VarkaConditionCompiler:399`, `:657` | decided per conjunct |
+| pick the kernel's lane | `VarkaExpressionCompiler:586` | earlier outputs decide for later ones |
+| balance `AND`, `OR`; sort `IN` | `VarkaConditionCompiler:1340`, `:1266` | nothing known |
+| split a decimal product into words | `VarkaDecimalLowering:175` | comes after other choices |
+| short decimals on the int lane | `VarkaDecimalIntArm:67` | all outputs or none |
+| share the calendar prefix | `VarkaChronoLowering:442` | the IR does not show it |
+| group outputs into methods | `VarkaLoopEmitter:1357` | greedy in output order |
+
+Three losses are visible in the code or its comments:
+
+- **`year(add_months(d, k))`** splits the date into year, month and day, shifts the month, builds a
+  day number, and splits that again.
+- **`year(d), year(d2), month(d)`** computes the prefix of `d` twice. The comment at
+  `VarkaLoopEmitter.java:1343` calls it a known limitation, and a suite pins it.
+- **`a + b` and `b + a`** are two nodes. Item 137 lists what may be done about it.
+
+How often any of this happens in real queries is **unmeasured**. Item 85 guesses that algebra alone
+changes the cost of under one shape in ten, and that grouping is the larger gap.
+
+**Two node kinds are ahead of their users.** At the base commit only tests build `BoundedDivide`
+(`VarkaDivisionNodes.java:245`) and `ToLocal`; no compiler does. `ToLocal` gets its users in
+milestone 9 (rows 682 to 690). `BoundedDivide` is a ready example of a form nobody chooses.
+
+### 2.3 Costs
+
+- `VarkaEmitBudget.java` holds hand-set weights and limits: the calendar prefix weighs 29 (`:640`),
+  a group takes 16 (`:595`) or 400 where a prefix is shared (`:612`), a method 93 call sites
+  (`:208`) and under 8,000 bytes (`:76`), past which HotSpot does not compile it.
+- `VarkaEmitCostTable.java` holds fitted prices: **bytes and call sites, not time**, at 16 int lanes
+  and default options. Some prices are negative (`And/INT`, `:55`). On methods of 2,000 to 7,999
+  bytes the median error is 2.5% (`emit_cost_audit.json`).
+- **No committed table gives the time of a node.** `m8/VARKA-662.md` 4.8 to 4.10 gives times for one
+  family and warns that a chain is not the sum of its parts.
+- Sharing can lose. 64 outputs `year(d) + k` take 2.6 ns a row in 5 methods and 243.1 ns in one
+  method past the call-site budget (`VarkaSharedPrefixBenchmark-jdk25-results.txt`).
+
+### 2.4 Compile time and memory
+
+All on one laptop (Ryzen AI 9 HX PRO 370), warm but for the last row, from September and October
+2026, before much of milestone 8.
+
+| step | time | file |
+| :--- | :--- | :--- |
+| expression to IR, 4 to 6 outputs | 4 to 9 us | `VarkaCompileBenchmark-jdk25-results.txt` |
+| expression to IR, 60 mixed outputs | 229 us | the same |
+| IR to bytes and a defined class, `year(d)` | 72 us | `VarkaEmissionBenchmark-jdk25-results.txt` |
+| the same, four calendar outputs | 167 us | the same |
+| IR to bytes, 100 outputs of four operations | 8.3 ms | the same |
+| first run until the JIT is done, 16 outputs | 2 s | `VarkaColdPathBenchmark-jdk25-results.txt` |
+
+- The IR is compiled **again in every task**: `VarkaKernelEvaluator.java:197` and
+  `VarkaFilterEvaluator.java:135` call the compiler, and only then is the class cache asked.
+- Memory allocated by one compile: **unmeasured**. A node's size is known from a spike that is no
+  longer in the tree: 24 bytes as a record, 32 as a row (`m7/VARKA-291.md` 9.8).
+- jegg's benchmark (its file ProjectionBenchmark-jdk25-results.txt), a projection of 64 nodes and
+  20 rules. Limit of 200 nodes: 0.21 ms to saturate and extract warm, **8.7 ms cold**, 446 KB
+  allocated. Limit of 1,000: 2.9 ms warm, **about 32 ms cold** (8 to saturate, 24 plus or minus 15
+  to extract), 3.1 MB. Both runs stopped at their limit. For scale, a first run of 16 outputs takes
+  105 ms, of 100 outputs 364 ms (`VarkaColdPathBenchmark-jdk25-results.txt`).
+
+### 2.5 Where the code and the decisions disagree
+
+The decisions stand. There are **eight** points, each with how the plan reads it.
+
+1. **The compile-time half of the gate.** Saturation adds work: jegg's 0.21 ms is about three times
+   what `year(d)` takes from expression to class. "No worse" read strictly on a warm compile of a
+   new shape cannot be met. Nor can it cold: the band of a first run is under 3% for 32 outputs
+   (143 ms), and jegg's 8.7 ms is 6%. Section 4 caps the added time instead. Question 1.
+2. **A budget "of nodes and time".** With a clock, one query could compile to two kernels on two
+   machines, and committed hashes would stop being stable. Item 11 forbids a wall-clock limit for
+   that reason, and jegg has none. The plan counts work instead of time. Question 2.
+3. **"Measured cost".** The only fitted prices are bytes, and some are negative, which jegg's
+   extraction refuses. A table of times has to be made first (row P).
+4. **"About 45 of the 65 operations"** that `year`, `month` and `day` share: the 65 of
+   `m4/VARKA-32.md` is for four fields. Today's weights say 29 shared of 43 for the three. The
+   reason for the node is unchanged.
+5. **"No interface in the hot path"** and "facts and costs stay outside the package". Facts and
+   costs are therefore called once per new row or per candidate through one abstract class with one
+   implementation. Matching and rebuilding call neither.
+6. **The table belongs to Varka, but the port may not import Varka's IR.** So the class that owns
+   the columns sits in the port's package and knows a kind as an `int`. Varka's enum of kinds and
+   its typed readers sit outside.
+7. **The analysis speedup, 2.8 to 7 times**, was measured on a stand-in. It is not promised here.
+8. **`PLAN_EGRAPH_PORT.md`** still says that Varka will depend on a released jegg. Row A corrects
+   it.
+
+## 3. Design
+
+### 3.1 Part 1: one table
+
+**The class.** `NodeTable`, final, in a new package `varka.egraph`. One table per compile, used by
+one thread, dropped afterwards. A row id is an `int`, given in order of creation, so children always
+have smaller ids than their parent. Eight `int[]` columns, 32 bytes a row:
+
+| column | holds |
+| :--- | :--- |
+| `kind` | the number of the node kind |
+| `c0`, `c1`, `c2` | child row ids, -1 for none |
+| `w0`, `w1` | payload: small numbers, a long in two halves, or an index into a side list |
+| `hash` | of kind, children and payload |
+| `meta` | lane, count of children, whether something is in a side array |
+
+- `PairMul`, `MathFinish` and `ScaleDown` can have more than three children. Theirs are in a side
+  `int[]`, with offset and count in `c0` and `c1`.
+- A payload that does not fit two words (`BigInteger`, lists, four ints) is one entry of a side list
+  that keeps equal entries once, so equal payloads have equal indexes.
+- `add(kind, children, payload)` returns the row that is already there or a new one. So **equal
+  means the same id**, and interning is no longer a step that a path can forget. This closes items
+  135 and 144.
+- Rows are never changed or removed.
+
+**Kinds.** An enum `VarkaNodeKind`, each with a fixed number that is never used again. Code that
+handles every kind uses a `switch` *expression* over the enum with no `default`, which the compiler
+still checks. What is lost is reading fields by a record pattern; a class of static readers
+(`VarkaNodes.offset(t, row)`) takes its place. The checks that record constructors make, derived
+fields such as `BoundedDivide.of`'s, and `props()` move to one builder method and one entry a kind.
+
+**Positions.** Some code asks "is this very object the restricted operand of its parent"
+(`VarkaRangeAnalysis.java:596`). With ids, two equal operands are one row. So the question becomes
+"is operand number `i` of this kind restricted", asked by position. The condition of `MathFinish`,
+exempted by position in `Analysis.java:2246`, already works this way.
+
+**Records and the table side by side.** The table grows from the emitter backwards:
+
+1. `VarkaNodeRows` translates records to rows and back. During the move the table also keeps the
+   record of each row, so code that has not moved asks `record(row)` and works as before.
+2. The emitter's entry point loads the outputs into a table. Consumers move one at a time: printing
+   and keys, range analysis, `Analysis`, `Slots` and grouping (with `VarkaKernelPlan`,
+   `VarkaEmitBudget` and `VarkaEmitCost`), the walk and its lowerings (with `VarkaDecimalLowering`,
+   `VarkaDecimalIntArm` and `VarkaBatchArgs`).
+3. The compilers build rows directly, a family at a time. The kept records are then dropped.
+4. The records and the translator **move to the test tree**. 6,113 constructions in tests stay as
+   they are, and the grammars, the shrinker and the reference evaluator go on reading records. A new
+   node then needs a kind in main and a record in test; the exhaustive switches fail to compile
+   until both exist (question 5).
+
+A consumer is moved in one pull request, and its old code goes with it.
+
+**How nothing moves.** Every pull request of part 1 is held to this list, with no file regenerated:
+
+- `emitted_bytes.json`: the bytes of 1,099 coverage rows and of the fuzz shapes, at two widths and
+  under the option arms;
+- shape hashes and reproduction files: the canonical text is printed from rows and must be the same
+  text;
+- `coverage.json`, `width_audit.json`, `operator_census.json`, `emit_cost_audit.json`;
+- a new suite: for every shape of `VarkaEmitCostCorpus` and every coverage row, records to rows to
+  records gives an equal tree, and rows are equal exactly where records are.
+
+Three orders must be kept for that, and each is written down in the code that keeps it: slots are
+numbered at first use, outputs keep their order, and a shared node is emitted at its first use in a
+walk from the left. Row ids must decide none of them. A test loads each shape with its nodes added
+in another order and expects the same bytes.
+
+**The shape key.** A row id means nothing outside its compile. The key therefore copies the rows
+that the outputs reach, numbered in walk order, into one `int[]`, plus the side entries. Equality is
+`Arrays.equals`, so no walk can be exponential. It must separate exactly what record equality
+separates, also where the text does not: the dividend bound of `ConstDivide` is in the record and
+not in the text.
+
+### 3.2 Part 2: a node for each shared step
+
+- **`Civil(d)`** stands for the split of a day into era, year, month and day. It has several
+  results. In the table it is one row, and small rows read it: `YearOf(Civil(d))`, and so on. A
+  reader's payload names the result.
+- `Civil` itself has no single value, so nothing but a reader may have it as a child. `NodeTable`
+  knows kinds only as numbers and cannot check that, so Varka's builder refuses any other parent,
+  as it checks lanes. Rows that a rule adds do not pass the builder: the builder checks each rule's
+  patterns when the rule is registered, and a variable that stands for a `Civil` may appear only
+  under readers. In tests the whole graph is checked after saturation.
+- **Which results are needed** is computed from the readers. That is how the month step is left out
+  when nobody reads it, as `elideChronoMonth` does now. The three calendar options stay.
+- **Its inverse**, `DayFromCivil(y, m, d)`, sits under `make_date`, `add_months` and `last_day`.
+- **The same for** the local time under the clock fields (`ToLocal`), the Thursday of an ISO week
+  and the two words of a wide product (`WideMul`).
+- **The registers.** A shared row keeps up to 8 values alive. The table does not know that; the cost
+  of part 4 does.
+
+**Nothing moves here either.** The records in the test tree do not change: `Year(d)` stays one
+record. Loading it into the table makes two rows, and printing two such rows gives the old text
+`year(d)`. The text stays unambiguous because no other tree prints it. So shape hashes, reproduction
+files and the grammars' draws stay as they are.
+
+### 3.3 Part 3: the rewrites as rules
+
+**The graph over the table.** The graph adds its own columns beside the rows: the parent link of the
+union-find, the children of each row as classes, the next row of the same class, and the list of
+parents. The rows stay as they were written. The first `n` rows are the kernel as the compiler built
+it, so **today's kernel can always be taken from the table**, also after saturation has stopped.
+
+- *Union-find*: the smaller row id wins, as in jegg, so class ids are stable.
+- *Hash of nodes*: from (kind, child classes, payload) to a row.
+- *Rebuilding*: a union changes the child classes of the parents. They wait in a list; after each
+  round every parent on it is looked up again, and if an equal one exists the two classes are united
+  too, until the list is empty.
+- *Matching*: a pattern is a small program over kinds and child positions. The classes to try come
+  from an index by kind, in id order.
+- *Order*: one thread, no hash iteration order, no clock. One input gives one result.
+
+**The port.** From jegg: `EGraph`, `EClass`, `UnionFind`, `Matcher`, `Pattern`, `Subst`, `Rewrite`,
+`Runner`, `BackoffScheduler`, `RunLimits` and later `Extractor`. Left out until something needs
+them: patterns over several roots and the generic language layer. The package imports nothing from
+Varka outside itself, and a suite reads its sources and fails if it does. Its own tests come along.
+
+**Compared with jegg without depending on it.** A script run by hand, in jegg's checkout at a pinned
+commit, writes traces for jegg's own test terms: after each round, the class of each node and the
+counts of nodes, classes and matches. The traces are committed as test data, and the port must
+reproduce them. egg's MIT notice comes with the port, as it is in jegg's `NOTICE`.
+
+**A rule** is a Java value outside the package: a name, a left and a right pattern, a side condition
+or none, and a proof or the reason for having none.
+
+**What "equal" means.** `VarkaSmtNodes` already gives each node an outcome of three parts: does the
+lane decline, is the value non-null, and the value where it is not null. **Two forms are equal only
+if all three parts are equal for every input**, values stored under a null included, since a guard
+may decline on those. This is what makes classes safe:
+
+- *Null semantics* are in the second part.
+- *Errors*: a rule may not remove or add a decline. If "one side may decline" counted as equal, two
+  different values could each be equal to a declining form and so to each other.
+- A rule that would drop an overflow check needs a side condition which proves that the check never
+  fires. In parts 3 and 4 the condition asks today's `VarkaRangeAnalysis`; in part 5 it reads a
+  fact. Until part 5 it may use only an answer that needs no check elsewhere. The range of a bare
+  date column (`CONTRACT`) does, since the caller must guard each column the analysis reports
+  (`VarkaRangeAnalysis.java:271`). So does the range of a day moved by a column, which rests on a
+  guard the emitter adds and the analysis does not report (`:644`). Allowed are literals, the types
+  of narrow columns, results such as a month, and a child under a `GuardedRange` that declines; one
+  that gives null instead bounds only the rows that are not null (`:362`).
+- Item 137's stricter rules stand on top of that: operands of an integral `+`, `*`, `greatest` or
+  `least` swap only where neither can raise; only wrapping sums are associated; no floating `+`,
+  `*`, `greatest` or `least` is touched; an operand in a restricted position stays in it.
+- A guard is not free and is not equal to its child. It stays a node.
+
+**The first rules**, in two groups:
+
+1. *Today's rewrites, said as rules*: those of 2.2 that are choices between equal forms, such as
+   dropping a check, a week's truncation as a next-day step, moving a condition between lanes, and
+   the lowering of decimal products. Given a kernel without one of these rewrites, the graph must
+   find the form that the compiler builds today; row M tests that.
+2. *New ones*, each with what it needs to be true:
+   - `Civil(DayFromCivil(y, m, day))` is `(y, m, day)`, which is `year(add_months(d, k))`. Only for
+     a real date inside the calendar's guarded range: `add_months` clamps the day first, and
+     `make_date` gives null or declines on a date that does not exist. The nulls and declines of
+     `d`, `k` and the guards stay.
+   - `date_add(date_add(d, a), b)` is `date_add(d, a + b)` only if neither the middle day, nor the
+     result, nor `a + b` can leave the int range. It pays only if `a + b` is computed before the
+     loop, which row N checks. A sum of two slots is already a legal day offset
+     (`VarkaOperandPosition.DAY_OFFSET`).
+   - `datediff(date_add(d, k), d)` is `k` only where `d` is not null and `date_add` cannot
+     overflow. With a nullable `d` the right side is "`k`, null where `d` is null".
+   - Swapping and grouping as above, for integers only, so NaN and `-0.0` do not arise.
+
+**Proofs.** For each rule a file under `sql/varka/proofs` is generated: the pattern variables are
+free, the side condition is assumed, and the solver looks for an input where the outcomes differ.
+"None" is the proof. The per-node meanings come from `VarkaSmtNodes`, so rules and kernels are
+proved against the same definitions. Files are checked on each pull request
+(`dev/varka_prove.sh --lint`) and solved each night by both solvers. A rule whose proof does not end
+in time carries that as its reason, an exhaustive check at 16 bits, and a random check at full
+width. The owner's review admits it, not the suite.
+
+**Limits.** All are counts, so they are the same everywhere: a row limit of 4 times the kernel's
+rows and at most 1,000, 8 rounds, and jegg's backoff for a rule that matches too often. The cap
+follows jegg's times (2.4): a small kernel stays near 9 ms cold, and only one of 250 rows may cost
+32 ms, where the first run is long too. Row R sets the limits once all rules exist. A kernel that
+reaches the row or round limit is emitted as today, by decision 8, though what the graph holds by
+then is correct too. A kernel that already has over 250 rows does not start.
+
+**Beside today's compiler.** An internal option, off by default, puts the graph between the
+compilers and the emitter. In tests a comparing mode builds both kernels, runs both, and compares
+their answers with each other and with Spark. Nothing old is removed before the gate.
+
+**Not once per task.** Since tasks compile again (2.4), the graph's result is kept in a bounded map
+of the JVM: from the compiled rows, the options and the literal values that conditions read, to the
+chosen rows. The second task pays one lookup. Column and literal numbers are never changed by the
+graph, so the evaluator binds batches as before.
+
+### 3.4 Part 4: extraction by measured cost
+
+**The table of times.** For each kind and lane: ns a row at 256 and at 128 bits on the EPYC 7763,
+measured in a loop of its own and in a chain. `VARKA-662.md` 4.10 says a sum of node times is
+not the time of a loop. So the cost of a kernel has four parts:
+
+- for each method, the sum of its nodes' times, each shared node once;
+- a fixed price for each method, its loop and its loads and stores;
+- a price for each value kept alive past the registers the machine has;
+- hard limits, not prices: 93 call sites and 8,000 bytes a method, predicted by today's fitted
+  table as it is. Its negative prices do no harm in a limit, and a refit would move today's bytes.
+
+The model is kept simple until its order is shown to be wrong. **It is accepted if**, over pairs of
+kernels it was not fitted on that differ by more than 5% in measured time, it orders at least 85%
+correctly, and the pair of `VARKA-58` (0.58x) is among them. If not, extraction uses the number of
+operations and bytes, and the report of the gate says so.
+
+**The choice.** jegg's `extractAll` works on all outputs together: it takes the cheapest node of
+each class first, then tries single changes and keeps those that lower the cost of the whole. The
+port does the same, with Varka's cost. A node may not reach itself. On equal cost today's form wins,
+so a kernel does not change without a gain. Then structure decides: the number of the kind, the
+payload, and then the chosen forms of the children, compared the same way. Classes are visited in
+walk order from the outputs. Row ids decide nothing, since they depend on the order of filling. The
+package takes this order from its caller; the comparison with jegg passes jegg's own order, by id.
+
+**Grouping.** Which outputs share a method is part of the same cost. After the forms are chosen,
+outputs may move between methods while the cost falls. The projection's order is kept for the
+caller; only the methods change. This is what can repair `year(d), year(d2), month(d)`.
+
+**Never worse than today, by the model.** Today's kernel is also priced. If the new one is not
+cheaper by at least 2%, today's is emitted.
+
+### 3.5 Part 5: facts on classes (after a yes)
+
+- A fact belongs to a class and holds for each of its forms. When two classes are united, both facts
+  hold, so the result is the tighter one. That is how equalities sharpen ranges.
+- **Range**: a lower and an upper bound as longs. The answer today depends on whether the consumer
+  wants a day or an int (`VarkaRangeAnalysis.java:166`); the fact is per value, so that moves into
+  the kind (item 85 step 3).
+- **Nulls**: never null, or null exactly where these inputs are.
+- **Offset**: this class is that class plus a constant, for wrapping integers. The Thursday shift, a
+  frame of reference and `datediff(date_add(d, k), d)` are cases. The fact is about values that are
+  not null; the two classes may differ in their nulls, and a rule that uses it must keep them.
+- **Encoding**: which physical form the class's values have (3.6).
+- **Unconditional or guarded.** A column's date range is not known; it is an obligation that is
+  checked per batch (`CONTRACT`, `:181`). A fact from it is marked with its guard. A rule that uses
+  it gives a kernel that is right only behind the guard. So **extraction runs once per set of
+  assumptions**: one kernel for batches in range, one for the others. That is the ladder that
+  milestone 9 builds by hand for zones (`m9/VARKA-657.md` 3.5), with ranges filled once a batch
+  (row 688). At most three kernels per shape.
+- **Literal values** may be read by a fact, but then the value's range is part of the result's key.
+- **Cost that reads children's facts**, jegg's issue #122: the cost gets the row and the facts of
+  its child classes. A division costs less when its dividend is known to be small.
+
+### 3.6 Part 6: lowerings and physical forms (after a yes)
+
+**Lowerings.** A choice that is an emit option today becomes several forms in one class, each with a
+price and, if needed, a fact as condition:
+
+| choice today | forms in the class | condition |
+| :--- | :--- | :--- |
+| division by a constant | `ConstDivide`, `BoundedDivide` | range of the dividend |
+| `zoneForm` | one offset, 2 steps, 8 steps, later a table | range of the batch |
+| `decimalWideMulLow`, `decimalSignWord` | their values today | none; the machine's price |
+| `decimalIntLane`, the lane of a value | int or long, per value | up to 9 digits, or a range |
+
+An option disappears only when the extraction's choice is as fast as the best arm on both widths.
+Options stay as test arms where a suite needs to force one.
+
+**A date** as a day number or as its civil fields, and a **time** as nanoseconds or as seconds and a
+rest, are forms of one class (row W). They exist inside kernels only, never in memory between
+operators. Item 11's other two forms of a date, `yyyymmdd` and month number with day of month, are
+left out: no source gives them and no rule here needs them.
+
+**The forms of a column.** The same idea at the kernel's edge. The value is one, and a node says how
+it is read:
+
+| form | node | who gives it | what a kernel gains |
+| :--- | :--- | :--- | :--- |
+| plain values | `Column` | every source | the form every kernel takes |
+| codes and a dictionary | `Decode(codes, dict)` | Arrow, 8-32 bits | work once a distinct value |
+| packed codes | `Decode(Unpack(w, bits), dict)` | milestone 12 | no unpacking to memory |
+| one value for the batch | `Splat(slot)` | a run, a partition column | work once per batch |
+| runs (value and end) | `Expand(values, ends)` | Arrow, run-end | work once per run |
+| base plus small offsets | `Add(base, narrow)` | Parquet's delta blocks | a narrower lane |
+| derived codes | today's weekday and trunc-level leaves | the evaluator | there today |
+| a narrower lane | today's widened columns | the evaluator | more rows a vector |
+| no nulls in the batch | today's dense body | the evaluator | no masks |
+
+The rules follow milestone 12's plan (its section 2.5): a function of a decoded column is the
+decoding of the function over the dictionary, `f(Decode(c, dict)) = Decode(c, f(dict))`, and a
+filter becomes a set of codes. `f` reads one such column and otherwise literals. This must hold:
+
+- A dictionary may contain a value that no live row has. If `f` declines on it, the batch must not
+  decline: the entry is marked, and only a row that reads the mark declines.
+- NULL is not in the dictionary, so `f(NULL)` is computed beside it. The same goes for a run or a
+  whole batch that is null.
+- Two codes may hold equal values, `0.0` and `-0.0` or two NaNs among them. So a comparison is
+  evaluated on the values, and codes are compared directly only if the dictionary has no such pair.
+- `base + offset` is computed on the wide lane and must not overflow for a row that is not null.
+- A sum of `DOUBLE` over a run still adds row by row, because the rounding is per addition.
+
+**What milestone 12 gets.** For each column of a kernel, the plan carries the forms it accepts with
+a price each. The scan gives the cheapest one it has. A kernel is compiled for a form when the first
+batch in that form arrives, under the same cap as in 3.5. Decoding to plain values is always
+possible. Milestone 12's row on columns in their own form does not wait for this part; without it
+the scan uses a fixed rule.
+
+## 4. The gate after part 4
+
+**What is compared**: the kernel without the graph and with it, at one commit, with parts 1 and 2 in
+both. This is the plan's reading of "today's": the gate judges rules and extraction. What parts 1
+and 2 cost is judged against the commit of row S's part 1, before row A: both are measured in one
+pair run on one machine. The numbers that row S commits are a record.
+
+**On what:**
+
+| corpus | size | what it says |
+| :--- | :--- | :--- |
+| K1, `VarkaEmitCostCorpus`, as audited | 2,259 shapes, 2,000 of them fuzz | breadth |
+| K2, those of K1 that are not fuzz | 259 | several outputs, where sharing matters |
+| K3, `coverage.json` | 1,099 rows | every supported expression, mostly one output |
+| K4, what fuses of the TPC and milestone 10 queries | row S counts | real queries |
+
+**Where**: EPYC 7763 through `benchmark.yml`, at 256 and 128 bits. An AVX-512 machine is reported if
+one is drawn, and does not decide. Shapes with the same bytes under both compilers are equal and are
+not timed. Of the rest all are timed, or 300 drawn with a fixed seed if there are more, K2 and K4
+first. K2 is part of K1. K1 and K3 come from different sources, but a fuzz shape may repeat another
+or be a coverage row, so 2,259 and 1,099 are counts of entries; row S counts the distinct shapes.
+
+**Go on only if all of these hold:**
+
+- **N1, answers.** No mismatch in the corpora and in seven nights of fuzzing.
+- **N2, speed no worse.** The limit `t` comes from an A/A run (row S): today's kernels as two
+  separately defined classes, timed as in the gate, for as many shapes and widths as the gate may
+  time (300 and 2). A *run* is one dispatch, both arms in turn on one machine; a second run is
+  another dispatch. `t` is the largest slowdown that an A/A pair shows in *both* of two runs, and
+  at least 3%. A shape is suspect if it is slower than `t` in both runs. With 600 comparisons
+  about one suspect by chance is expected, so suspects alone are timed in two more runs. A shape
+  fails if it is slower than `t` in all four.
+- **N3, bytes no worse.** No kernel's methods are larger in total than today's, and no method is
+  newly over 8,000 bytes. So today's predicted bytes are a hard limit in extraction, and the gate
+  measures the emitted ones.
+- **N4, cold compile.** The first run of a query in a fresh JVM is at most 10% longer, for each
+  size of `VarkaColdPathBenchmark`, measured on the runner with `VarkaFirstRunBenchmark` of row S.
+- **N5, warm compile.** A repeated shape is no slower than today. A new shape takes at most 0.5 ms
+  more at the median and 5 ms more at worst, once per JVM. jegg's times fit: 0.21 ms at a limit of
+  200 nodes and 2.9 ms at 1,000. The JIT then needs about 2 s for a kernel of 16 outputs.
+- **N6, better.** At least 26 of the 259 shapes of K2 (one in ten) are faster by 5% or by `t`,
+  whichever is more, in both runs, and so is at least one entry of K4. Shapes of K2 past the row
+  cap of 3.3 stay in the 259 and count as not better. Row S counts them before the gate; if fewer
+  than 52 shapes are under the cap, the owner is asked again before anything is timed.
+
+One shape that fails N2 or N3 does not end it: it is studied, and either the price or the rule is
+corrected **once**, then everything is measured again. A second failure is a no.
+
+**Prediction, to be scored.** N1, N2 and N5 hold after the one correction. N3 and N4 are the
+closest: the byte prediction is off by 2.5% to 9% at the median, and cold is 10%. N6 is met
+by grouping and by the shared calendar steps, not by algebra, and in K4 by one or two entries.
+
+**If the answer is no**, this stays and this goes:
+
+- Parts 1 and 2 stay. They are judged by G1 and G2, and they pay by themselves: one meaning of
+  equal, no exponential walks, no private keys for the calendar.
+- A single rule that won somewhere stays as an ordinary rewrite, with its proof.
+- The table of times stays, and grouping by cost too if it alone passed N2 to N5.
+- The graph, the matcher and the extraction leave the main tree. The last commit that has them is
+  written here, as was done for the layout spike (`m7/VARKA-291.md` 9.9).
+- Rows U to Y are withdrawn. Milestone 12 uses its fixed rule for column forms.
+
+## 5. Tasks
+
+Small and medium rows are one pull request; a large row is several. **Every code pull request is
+under 1,000 counted lines**, tests and comments included; a file that only moves counts nearly
+nothing. The number of parts is a guess that the row's own plan corrects. For the port it comes from
+jegg's files, counted in lines at the commit above, with nothing taken off for what Varka's table
+makes unnecessary:
+
+| row | main | tests | sum | parts |
+| :--- | ---: | ---: | ---: | :--- |
+| J, graph (`EGraph`, `EClass`, `UnionFind`, lists) | 1,775 | 2,075 | 3,850 | 5 |
+| J, matching (`Matcher`, `Pattern`, `Subst`, rules) | 2,152 | 1,521 | 3,673 | 4 |
+| K, rounds, with jegg's rule sets as tests | 783 | 3,308 | 4,091 | 5, and 1 for the traces |
+| Q, extraction | 1,023 | 1,201 | 2,224 | 3, and 1 for Varka's cost |
+
+jegg's patterns over several roots, its benchmarks and its tools for comparing with egg are not
+ported. Row A has five parts because 74 kinds need their numbers, then their readers, checks,
+`props()` (3,794 lines in the node files today) and a translator in both directions, in three parts,
+then the proof on the corpora.
+
+The table is one file a row under `rows/`, named by the row's number;
+`dev/varka_plan_rows.py table m11` prints it and `row <n>` prints one row. A row says what it is
+done with, what it waits for and its size. This document names a row by its letter; the letters and
+the numbers are:
+
+| row | number | what | parts | waits for |
+| :--- | ---: | :--- | ---: | :--- |
+| A | 827 | The table, the kinds, the builder, the translator | 5 | S part 1 |
+| B | 828 | Text, hash and shape key from rows | 1 | A |
+| C | 829 | Range analysis and operand positions on rows | 1 | A |
+| D | 830 | `Analysis` on rows | 2 | B, C |
+| E | 831 | `Slots`, grouping and cost on rows | 4 | D |
+| F | 832 | The walk and the lowerings on rows | 5 | E |
+| G | 833 | The compilers build rows; records move to tests | 15 | B, C; last two parts F |
+| H | 834 | `Civil(d)`, its readers and its inverse | 2 | G's 833m |
+| I | 835 | Local time, the ISO Thursday, wide products | 2 | H |
+| J | 836 | Port: union-find, node hash, rebuilding, matching | 9 | A |
+| K | 837 | Port: rounds, backoff, limits; jegg's traces | 6 | J |
+| L | 838 | Rules as values, and their proofs | 1 | J |
+| M | 839 | Today's rewrites as rules | 3 | H, K, L |
+| N | 840 | The new rules | 2 | I, M |
+| O | 841 | The graph beside the compiler; the kept results | 1 | Q, G but its last part |
+| P | 842 | The table of times | 1 | H |
+| Q | 843 | Port of extraction, and Varka's cost | 4 | K, P |
+| R | 844 | Grouping by cost; then the limits | 2 | N, O |
+| S | 845 | Baseline; the gate's corpora; the harness | 3 | milestones 9 and 10; part 2 also A |
+| T | 846 | **The gate** | 1 | G, R, S |
+| U | 847 | Facts: range, nulls, offset; cost that reads them | 3 | T says yes |
+| V | 848 | Guarded facts, one kernel per assumption | 1 | U |
+| W | 849 | Lowerings as forms; a date as its fields; a time in two parts | 5 | U |
+| X | 850 | Column forms: all of 3.6 that are not there today | 6 | V, W |
+| Y | 851 | Column forms: accepted forms and costs in the plan | 1 | X |
+| Z | 852 | Results, documentation, the post | 1 | T, or Y |
+
+<!-- varka-task-table -->
+
+**Goals to rows**: G1, A to G. G2, H and I. G3, L to N. G4, O and T. G5, P to T. G6, U to W. G7, X
+and Y.
+
+## 6. Order, and what runs side by side
+
+| wave | side by side | why they do not meet |
+| :--- | :--- | :--- |
+| 1 | S part 1, then A | everything reads the table |
+| 2 | B, C; J; S parts 2, 3 | keys, ranges, a separate package, a separate harness |
+| 3 | D; G's first parts; K, L | emitter; compilers; package |
+| 4 | E, then F; G | emitter files one after another, compilers beside |
+| 5 | H; then I, M and P | calendar; rules; measurements |
+| 6 | N; Q, then O, then R | rules; extraction |
+| 7 | T, then U; then V and W; then X, Y; then Z | |
+
+**The critical path** to the gate is S, A, B or C, D, E, F, G's 833m, H, then both P, Q, O and I, M,
+N, then R and T. The port (J, K, L) is 16 pull requests beside part 1, so it must start right after
+A.
+
+`Analysis`, `Slots` and the walk are the files that most pull requests touch. During D, E and F no
+other row may add a node kind. That is one more reason to start after milestones 9 and 10 close.
+
+**Who builds.** A strong model plans A, J, L, Q and U and reviews every rule. B to I are mechanical
+and tightly checked, so a cheaper model can build them.
+
+**From milestone 9**: the zone nodes with users (rows 682 to 690), the ranges of a batch (688), and
+the gate that nothing is slower than Spark (680), which N2 does not replace. **From milestone 10**:
+its queries for K4, and the aggregate's nodes, which are then kinds like the others.
+
+## 7. Risks
+
+- **Part 1 is large and has no gain a user sees.** About 36 of the plan's pull requests change no
+  byte. If it has to stop halfway, the safe places are after F (the emitter reads rows, the
+  compilers build records) and after G.
+- **Swapping and grouping make the graph explode.** They are the known cause, and a kernel that
+  reaches the limit gets nothing. They are the last rules admitted, the backoff limits them, and
+  row R counts the shapes that reach a limit.
+- **The cost orders kernels wrongly.** Then extraction makes kernels slower with confidence. The 85%
+  check, today's form on ties and the 2% margin are the defences; N2 is the judge.
+- **The cold compile.** jegg's first run takes 9 to 32 ms, and Varka's kernel starts late already.
+  If N4 fails, saturation can move behind the first batches: they run today's kernel, and the
+  graph's replaces it. That is not planned, because it makes two kernels per shape normal.
+- **A proof that no solver finishes**, most likely with 64-bit multiplication. The rule then waits
+  or carries its reason; the milestone does not wait for it.
+- **A false proof.** The meanings in `VarkaSmtNodes` are written by hand. The fuzzers compare with
+  Spark itself, independently of them.
+- **Milestone 12 changes its forms.** Its plan is not merged. Rows X and Y read it again first.
+
+## 8. Questions for the owner
+
+Each has the recommended answer first.
+
+**1. What does "no worse on compile time" mean at the gate?**
+- (a) *As N4 and N5*: the first run at most 10% longer, a repeated shape no slower, a new shape at
+  most 0.5 ms more at the median and 5 ms at worst. For: small beside the JIT's 2 s, and jegg's
+  times fit. Against: a user could measure 10%, and a small kernel's warm compile may take several
+  times as long, once per shape and JVM.
+- (b) Strictly no slower, new shapes too. For: simple. Against: the graph adds work, so the answer
+  is no before anything is measured.
+
+**2. May the budget count work instead of time?**
+- (a) *Yes: rows, rounds and matches.* For: the same query gives the same kernel everywhere, and
+  committed hashes stay stable. Against: a slow machine can take longer than hoped.
+- (b) A clock as well. For: a hard bound. Against: a failure may not come back when run again.
+
+**3. What share must be better?**
+- (a) *One in ten of the 259 shapes with several outputs, by 5%, and one real query entry.* For: it
+  is above what item 85 expects of algebra alone, so grouping has to work too. Against: the 259 are
+  synthetic, and one real entry is a low bar.
+- (b) One in ten of the real entries as well. For: users run those. Against: many are single
+  comparisons with nothing to share, so this may measure the queries and not the compiler.
+- (c) A share of all 3,358 entries of K1 and K3. Against: most are one small expression, and it
+  cannot be met.
+
+**4. If the answer is no, does the ported graph leave the main tree?**
+- (a) *Yes; the table, shared nodes, proofs of kept rules and the times stay.* For: no unused
+  compiler code to maintain. Against: bringing it back means a merge.
+- (b) It stays as a test tool that looks for missed rewrites. For: it could find work for later.
+  Against: about 5,700 lines and their tests kept for a use nobody has asked for.
+
+**5. Do the records stay in the test tree for good?**
+- (a) *Yes, as the way tests write a tree.* For: 6,113 constructions, the grammars and the
+  reproduction files stay untouched, which is also what proves part 1. Against: a new node is
+  written down twice.
+- (b) Move the tests too, after the gate. For: one description. Against: a very large change with no
+  gain in what is tested.

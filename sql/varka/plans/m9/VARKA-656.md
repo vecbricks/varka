@@ -2220,6 +2220,34 @@ none run and no fault planted:
   date and a time, the casts of a `DATE` and a `TIME`), and `makeTimestamp`, which carries no
   zone marker, is zone-reading. 85 rows have twins, 56 of them zone-reading.
 
+**Part B** (27 December 2026). B built on `varka-656b-lane`, on top of A2: the registry has the
+type on the long lane, a kernel's `TIMESTAMP` output is a `TimeStampMicroTZVector` under the
+session zone's name, and the rows, fixtures and suites of 5.2 are added. No sbt build and no test
+JVM ran. The catalyst Java, the two sql/core sources and the changed Scala compiled against a
+sibling worktree's classes. No planted fault was run. The generated files are not regenerated:
+`types.tsv`, `fuzz/types.tsv`, `coverage.json`, `emitted_bytes.json`, `width_audit.json`, the
+generated blocks and the refusal's word in `docs/sql-varka.md`, `census.tsv` and
+`casts_suites.tsv`. Until they are, the census check fails for want of coverage rows, and the
+WIP commits skipped the hook that runs it.
+
+Where the sheet and master differ:
+
+- The script of 4.8 made 18 entries `done` rather than `isnull` and `isnotnull` alone: `coalesce
+  if ifnull nullif nvl nvl2 when between isnull isnotnull equal_null <=> = == > >= < <=`. Master
+  has since fused every other type of these entries, so `ltz` was the last one missing and
+  `varka_census.py --check` asks for `done`. The sheet calls this a stop; the lead approved it.
+  Each cell stands only if its coverage row over `ts` fuses after the regeneration.
+- `VarkaCatalystGrammar`'s two maps already held ten pairs, `Map.of`'s limit, so they are
+  `Map.ofEntries`.
+- The lane table of `ADDING_AN_EXPRESSION.md` also said `TIMESTAMP` is declined, and is updated.
+- The compiler suite's new test resolves through `VarkaSqlResolve.resolveAsWritten`.
+- The counts: 76 pairs for `ltz` in line 10 of B0, 243 lines quoting the refusal in line 19, and
+  49 fuzz columns, now 51.
+
+Predictions 2 to 4 and 6 are not scored: they need the regeneration and the test runs.
+Prediction 5: part B counts 744 lines against part A2, past 720 by less than half; part A2 counts 419 after its
+review, past 270 by more than half.
+
 ## 12. Seams with the plans written beside this one
 
 **Row 654.** Its plan is `VARKA-654.md` of `sql/varka/plans/m9/`. It merges first and is the

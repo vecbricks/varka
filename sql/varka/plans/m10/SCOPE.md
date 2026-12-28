@@ -6957,6 +6957,32 @@ The rows join the parity harness beside its random streams, and also run through
 for each outcome or a proof that none exists, and a named planted fault that the random streams miss
 is caught.
 
+#### First part: a search over IR trees for unsound range rules (26 December 2026)
+
+The owner approved it that day. It searches trees where the item as filed takes rows from row
+684's kernel terms: a range rule's fault needs a particular tree as much as a particular row, the
+trees exist today, and no solver is needed. `VarkaRangeHoles` (test code) enumerates IR trees by
+size, keeps one of those that behave alike, evaluates them on 64 edge rows with `VarkaReference`,
+and reports each removed overflow check that a live row overflows, asked through the tests the
+compiler calls, and each lane value outside its node's interval, with a derived query where the
+nodes have SQL. `VarkaRangeHolesSuite` runs it at size 4 (about 10 seconds); `KNOWN_UNSOUND`
+holds any rule left unfixed, and is empty.
+
+**Outcome.** It found two faults, both fixed before it merged (#2404): `ConstDivide` divided an
+int interval past int32 although the lane had wrapped, which a query over a `smallint` column
+reached with a wrong answer; and the test for a removed check read only the result's interval,
+which no query reached. With both fixed: every tree of size 5 (20.3 million), and sizes 6 and 7
+over the arithmetic core (`-Dvarka.rangeHoles.core=true`; 4.6 and 50 million), show nothing.
+Not covered yet, and coming in the second part: the checks removed for `date_add`, `date_sub` and
+`next_day` (`shiftedDay`, `admitNextDayOperand`), and the ends of the calendar rules.
+
+`VarkaIrSeries` also lists trees by size, to run them through the emitter. Its gates keep the
+compiler's own bounds true, which leaves out the trees this search is for, so it is not reused.
+
+**What remains.** Rows made from row 684's kernel terms, which is the item's **Done when**; a
+derived step through a calendar field for a day rule's fault; a count of the predicate sides each
+rule took; and a last step whose literal puts the bound one past the limit.
+
 ### Item 161. A search for shorter instruction sequences, proved before use (26 December 2026)
 
 A superoptimizer: for one small lane formula (a division by a constant, a saturating step, a
