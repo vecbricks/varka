@@ -6,7 +6,8 @@ pins it, and what to do when it changes. **Read this before a sync of apache/spa
 change of JDK.** A *pin* is a test that fails when the upstream behaviour changes; a test that
 only holds Varka's workaround in place is not one.
 
-The entries still to come arrive with the rows that build their tests: rows 661 and 662 (SPARK-56822 and SPARK-60335) and item 50 (SPARK-57853, if taken).
+The entries still to come arrive with the rows that build their tests: rows 661 and 662
+(SPARK-56822 and SPARK-60335) and item 50 (SPARK-57853, if taken).
 
 `dev/varka_lint.py` (rule `upstream-register`) checks that every file, class and test case named
 here exists. It reads these forms, so keep to them: a path in backticks starts at the repository
