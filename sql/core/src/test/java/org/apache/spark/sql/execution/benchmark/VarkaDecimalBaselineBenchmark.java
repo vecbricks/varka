@@ -699,7 +699,8 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
         // by the pair (widePair), and at DECIMAL(18, 4) one Spark caps at 38 digits with its
         // scale cut, built by the split form (VARKA-363.md 11.4.6, part 363c1). Either is a pair
         // output, so the chain fuses whole where the session admits the pair output and declines
-        // with it at the two-lane refusal.
+        // with it at the two-lane refusal. At DECIMAL(18, 4) the split form's tree is also past
+        // the long lane's cap under 256 bits (fusedDeep).
         out.add(new Section(type + " arithmetic chain, " + density,
             "SELECT (" + x + " + " + y + ") * " + z + " - " + x + " AS a FROM varka_decimal",
             p.precision() == 9 ? fusedFilter : p.precision() == 18 ? fusedDeep : Fusion.NONE));
