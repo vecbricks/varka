@@ -1863,9 +1863,10 @@ jobs:
         rm -rf target/varka-compile-state
         echo "== the compile state of Build run ${{ steps.compile-state.outputs.run }}"
     # The lane walk of the docs job (VARKA-474 2.3), here too: the files it reads are Varka
-    # sources, whose changes run this job and not the docs one. It runs in a second.
+    # sources, whose changes run this job and not the docs one. It runs in a second, in sql's
+    # first share too: a change to sql/core alone runs no catalyst job.
     - name: Every lane and type is wired where no compiler checks
-      if: matrix.module == 'catalyst' && matrix.job == '1'
+      if: matrix.job == '1'
       run: ./dev/varka_new_lane.py --check
     # The sql suites record, as they run at the defaults, which option configurations move each
     # test (VarkaTestReach), so that the option matrix dispatched on this commit runs a
