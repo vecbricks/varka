@@ -232,11 +232,13 @@ public final class VarkaReference {
       case WeekDay n -> map(n.days(), row, isNull, lits, v -> (Math.floorMod(v, 7) + 3) % 7);
       // The definition: Spark's own weekday plus one, not the emitter's offset arithmetic.
       case DayOfWeekIso n -> map(n.days(), row, isNull, lits, v -> DateTimeUtils.getWeekDay(v) + 1);
-      // The oracle is Spark's own getNextDateForDayOfWeek, quoted directly, not the lowering:
-      // Java's int arithmetic wraps exactly as the lanes do, so this is exact even at
-      // Integer.MIN_VALUE, and it is byte-for-byte what the row engine evaluates.
-      case NextDay(var days, var offset, _) ->
-          both(days, offset, row, isNull, lits, (d, k) -> d + 1 + Math.floorMod(k - d, 7));
+      // For a weekday, k = dayOfWeek - 1 in [-1, 5], Spark's own getNextDateForDayOfWeek, which
+      // computes in long and raises past the DATE range; the kernel computes in int32, so it
+      // agrees only on the days the compiler admits. Spark has no answer for another k, which
+      // only a generated tree holds: that one is the lanes' own wrapping formula.
+      case NextDay(var days, var offset, _) -> both(days, offset, row, isNull, lits,
+          (d, k) -> k >= -1 && k <= 5 ? DateTimeUtils.getNextDateForDayOfWeek(d, k + 1)
+              : d + 1 + Math.floorMod(k - d, 7));
       // The Thursday of the day's ISO (Monday-based) week, by java.time's own adjuster - not
       // d + 3 - weekday0, which is what the emitter computes.
       case ThursdayOf n -> map(n.days(), row, isNull, lits, v -> (int) LocalDate.ofEpochDay(v)
