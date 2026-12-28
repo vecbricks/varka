@@ -488,10 +488,10 @@ Each executor reads the time zone rules of its own JVM, as the row engine does t
 
 What goes to the row engine:
 
-* A batch that spans more changes of offset than the kernel follows, two by default, which is any
-  year of a zone with daylight saving time. So does a batch with an instant within 18 hours of the
-  ends of the range of a long. Both are counted under `batch-args`, and the second under
-  `value-range` where the offset is fixed.
+* A batch that spans more changes of offset than the kernel follows, two by default. Most zones
+  with daylight saving time change twice in a calendar year; some have had years with more. A
+  batch with an instant within 18 hours of the ends of the range of a long goes there too. Both are
+  counted under `batch-args`, and the second under `value-range` where the offset is fixed.
 * The calendar fields, `year(ts)` to `weekofyear(ts)`, for now: they read the date, whose range the
   compiler does not know yet. `dayofweek` and `weekday` need no range and fuse.
 * A field of a computed timestamp, such as `hour(greatest(ts, ts2))`, in a zone whose offset
