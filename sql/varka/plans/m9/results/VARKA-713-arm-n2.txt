@@ -1,6 +1,8 @@
 VARKA-713, step 1 (713b): the two-lane shapes against the row path on GitHub's Arm runner.
 Seven of the nine classes. Not measured: VarkaDecimalBaselineBenchmark (stopped on its fuse
 check in both runs) and VarkaFloatingCastBaselineBenchmark (drew a Neoverse-V3 in both runs).
+TimestampNtz, TimestampNtzFields, TwoLaneLong and Floating have no section that runs the row
+path on both arms: their noise n of 0.05 is the script's floor, not a measurement.
 
 run 1:    https://github.com/vecbricks/varka/actions/runs/52119049018 (attempt 1)
 run 2:    https://github.com/vecbricks/varka/actions/runs/52119059656 (attempt 1)
