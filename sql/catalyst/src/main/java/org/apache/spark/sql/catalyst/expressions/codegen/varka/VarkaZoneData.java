@@ -33,7 +33,7 @@ import javax.annotation.Nullable;
  */
 public interface VarkaZoneData {
 
-  /** The zone's id, as the query names it. */
+  /** The zone's id. A provider may resolve the one it was asked for, such as {@code PST}. */
   String id();
 
   /** Whether the zone has one offset for ever, so that no range of instants spans a change. */
