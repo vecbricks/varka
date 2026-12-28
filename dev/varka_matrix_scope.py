@@ -46,6 +46,16 @@ and `--suites` names those suites. Anything else - a shared test helper, a test 
 suite reads, a deleted file - prints `full`, as do an empty diff and a diff that fails. The diff
 here counts deletions, which `--suites` leaves out.
 
+A plain-text result file (`RESULT`: a `.txt` under `sql/varka/plans/**/results/` or
+`sql/varka/spikes/`) that nothing reads counts as documentation too, deleted or renamed ones by
+their old names (`unread_results`). The head's tree is searched: a result file is read when a file
+that is neither Markdown nor a result file names it, or names its directory, as a path, as quoted
+path pieces (`"m99", "results"`) or with a wildcard or variable for the file. A script kept in a
+folder below `results` reads all of that folder, and one directly in `results` reads what starts
+with its own task id (`VARKA-<n>`), or all of it when it has none. A wildcard in place of a
+directory name (`plans/*/results`) names no directory: the quote check globs every result file that
+way, and counting it would count them all. The generated files are read: their tools name them.
+
   dev/varka_matrix_scope.py PLAN.json --scope changed|full|none
 
 (VARKA-718) applies the run's scope to the planner's plan. With `full`, or anything but
@@ -157,6 +167,16 @@ BENCH = re.compile(
     r"^sql/varka/bench/|^sql/varka/engine/(benchmarks/|src/jmh/)"
     r"|(^|/)src/test/.*[^/]Benchmark\.(scala|java)$|(^|/)benchmarks/[^/]+\.txt$"
 )
+# A plain-text result file, which needs no matrix bin when nothing reads it (`unread_results`).
+RESULT = re.compile(r"^sql/varka/(plans/(.*/)?results/(.*/)?|spikes/(.*/)?)[^/]+\.txt$")
+# `"sql", "varka"` and `"results" / "x"` become `sql/varka` and `results/x`.
+PIECES = re.compile(r"""["']\s*[,/]\s*["']""")
+# A run of path characters with a slash in it; `$x` and `{x}` stand for a part not known here.
+PATHLIKE = re.compile(r"[\w.*?${}-]+(?:/[\w.*?${}-]+)+")
+# `results` as a directory relative to another: quoted, after a variable or `./`, or `results/$x`.
+RELATIVE = re.compile(
+    r"""(?:["']|\$\{?\w+\}?/|\./)results(?=[/"'])|(?<![\w/.-])results/(?=[$*{"'])"""
+)
 # The skip list: it only marks tests a configuration may not run, so the suites its changed lines
 # name, run under every configuration, vouch for it (`skip_suites`).
 SKIPS = "sql/varka/matrix/skips.tsv"
@@ -265,19 +285,116 @@ def bench_users(base_ref, head, paths, cwd=None):
     return out
 
 
-def kind(paths, deleted=(), used=()):
+def names_directory(token, directory):
+    """Whether the path `token` of some file names `directory` (a list of its parts): the token
+    is two or more of its last parts, with nothing after them but a file pattern."""
+    # `{@code a/results/}` leaves a brace behind; `{name}.txt` keeps its pair.
+    parts = [p if "{" in p else p.rstrip("}") for p in token.strip(".").split("/")]
+    # A last part that is a file pattern: `*.txt`, `$1.txt`, `{name}.txt`, or the lone brace.
+    if not parts[-1] or any(c in parts[-1] for c in "*?${"):
+        parts.pop()
+    while parts and (parts[0] in (".", "..", "") or "$" in parts[0] or "{" in parts[0]):
+        parts.pop(0)
+    if len(parts) < 2 or len(parts) > len(directory) or any("*" in p for p in parts):
+        return False
+    return all("$" in p or "{" in p or p == d for p, d in zip(parts, directory[-len(parts) :]))
+
+
+def script_reach(script):
+    """The paths a script kept among results may read without naming them, as a pattern."""
+    directory, name = script.rsplit("/", 1)
+    task = re.match(r"VARKA-\d+[a-z]?", name)
+    if task and directory.endswith("/results"):
+        return re.compile(re.escape(directory + "/" + task.group()) + r"(?![0-9a-z])")
+    return re.compile(re.escape(directory + "/"))
+
+
+def unread_results(head, paths, cwd=None):
+    """The result files of `paths` that nothing in the tree of `head` reads. A failed search
+    names none, which leaves them all to the matrix."""
+    results = {p for p in paths if RESULT.match(p)}
+    if not results:
+        return set()
+    # The folder that holds a `results` directory, or the spike: `plans/m99`, `spikes/name`.
+    owners = {p: re.match(r"sql/varka/((?:plans|spikes)(?:/[^/]+)?)", p).group(1) for p in results}
+    needles = {"results", "spikes"} | {p.rsplit("/", 1)[1] for p in results}
+    for owner in owners.values():
+        needles.update((owner, '"%s"' % owner.rsplit("/", 1)[-1]))
+    args = ["git", "grep", "-I", "-z", "-F", "-C1", "--no-line-number", "--no-column"]
+    for needle in sorted(needles):
+        args += ["-e", needle]
+    got = subprocess.run(
+        args + [head, "--", ":(top)", ":(top,exclude)*.md"],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        errors="replace",
+    )
+    if got.returncode not in (0, 1):
+        print(f"varka_matrix_scope: git grep {head} failed: {got.stderr.strip()}", file=sys.stderr)
+        return set()
+    texts = {}
+    for line in got.stdout.split("\n"):
+        name, nul, text = line.partition("\0")
+        path = name[len(head) + 1 :]
+        if nul and not RESULT.match(path):
+            texts.setdefault(path, []).append(text)
+    listed = subprocess.run(
+        ["git", "ls-tree", "-r", "-z", "--full-tree", "--name-only", head, "--", "sql/varka/plans"],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+    )
+    if listed.returncode != 0:
+        return set()
+    # A script among results finds the files beside and below it by itself.
+    scripted = [
+        script_reach(f)
+        for f in listed.stdout.split("\0")
+        if "/results/" in f and f.endswith((".py", ".sh"))
+    ]
+    unread = {p for p in results if not any(r.match(p) for r in scripted)}
+    for reader, lines in texts.items():
+        text = PIECES.sub("/", "\n".join(lines))
+        tokens = set(PATHLIKE.findall(text))
+        relative = RELATIVE.search("\n".join(lines))
+        for path in list(unread):
+            directory, name = path.rsplit("/", 1)
+            owner = owners[path]
+            last = owner.rsplit("/", 1)[-1]
+            if (
+                re.search(r"(?<![\w.${}-])%s(?![\w-])" % re.escape(name), text)
+                or any(names_directory(t, directory.split("/")) for t in tokens)
+                or relative
+                and directory.endswith("/results")
+                and (
+                    reader.startswith("sql/varka/%s/" % owner)
+                    or re.search(
+                        r"""(?<![\w-])%s(?![\w-]|/(?!results))|["']%s["']"""
+                        % (re.escape(owner), re.escape(last)),
+                        text,
+                    )
+                )
+            ):
+                unread.discard(path)
+    return unread
+
+
+def kind(paths, deleted=(), used=(), unread=()):
     """The scope `paths` need: `full`, `changed` or `none`. A failed diff (`None`), an empty one,
     and any deleted path outside NONE and BENCH are `full`: the changed suites cannot vouch for
     them. A benchmark class in `used` (a suite names it, see `bench_users`) is not benchmark-only:
-    its suites vouch for it, as for a suite, and a deleted one is `full`."""
+    its suites vouch for it, as for a suite, and a deleted one is `full`. A result file in `unread`
+    (see `unread_results`) is documentation."""
     used = set(used)
+    unread = set(unread)
 
     def bench(p):
         return BENCH.search(p) and p not in used
 
     if not paths or any(FULL.search(p) and not bench(p) for p in paths):
         return "full"
-    rest = [p for p in paths if not (NONE.search(p) or bench(p))]
+    rest = [p for p in paths if not (NONE.search(p) or bench(p) or p in unread)]
     if not rest:
         return "none"
     if any(
@@ -1272,6 +1389,99 @@ class KindSelfTest(unittest.TestCase):
         self.assertEqual(kind([]), "full")
 
 
+class ResultsSelfTest(unittest.TestCase):
+    """The names are of no real milestone or spike: this file is searched like any other."""
+
+    def scope(self, readers, changes, delete=()):
+        with tempfile.TemporaryDirectory() as tmp:
+
+            def git(*args):
+                return subprocess.run(
+                    ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                    cwd=tmp,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout.strip()
+
+            def commit(files):
+                for name, content in files.items():
+                    path = Path(tmp, name)
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(content, encoding="utf-8")
+                git("add", "-A")
+                git("commit", "-q", "--allow-empty", "-m", "c")
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q")
+            base = commit({**readers, **{name: "old" for name in delete}})
+            for name in delete:
+                Path(tmp, name).unlink()
+            head = commit(changes)
+            paths = all_paths(base, head, cwd=tmp)
+            kept = changed_paths(base, head, cwd=tmp)
+            unread = unread_results(head, paths, cwd=tmp)
+            return kind(paths, set(paths) - set(kept), (), unread)
+
+    PLAIN = "sql/varka/plans/m99/results/X-1.txt"
+    SPIKE = "sql/varka/spikes/fake/results/y-2.txt"
+
+    def test_results_nobody_names_need_nothing(self):
+        readers = {
+            "sql/varka/spikes/fake/README.md": "results/y-2.txt",
+            "dev/all.py": 'G = "sql/varka/plans/*/results/*.txt", "sql/varka/spikes/*/results"',
+            "dev/cites.py": "# sql/varka/plans/m99/results/other.txt, plans/m99/PLAN.md",
+        }
+        both = {self.PLAIN: "a", self.SPIKE: "see X-1.txt", "a.md": "x"}
+        self.assertEqual(self.scope(readers, both), "none")
+        self.assertEqual(self.scope(readers, {}, delete=[self.PLAIN]), "none")
+
+    def test_a_named_result_needs_the_matrix(self):
+        for reader, text in (
+            ("dev/varka_generated_merge.py", 'FILES = ["%s"]' % self.PLAIN),
+            ("sql/core/src/test/scala/ASuite.scala", 'read("m99/results/X-1.txt")'),
+            ("dev/read.py", 'open(name + "X-1.txt")'),
+        ):
+            with self.subTest(reader):
+                self.assertEqual(self.scope({reader: text}, {self.PLAIN: "a"}), "full")
+                self.assertEqual(self.scope({reader: text}, {}, delete=[self.PLAIN]), "full")
+
+    def test_a_named_directory_needs_the_matrix(self):
+        for path, reader, text in (
+            (
+                self.PLAIN,
+                "a/ASuite.java",
+                'Path.of(home, "sql", "varka", "plans", "m99",\n    "results");',
+            ),
+            (self.PLAIN, "dev/a.py", 'glob("sql/varka/plans/m99/results/*.txt")'),
+            (self.PLAIN, "dev/a.py", 'M = join(R, "plans", "m99")\nlistdir(join(M, "results"))'),
+            (self.SPIKE, "sql/varka/spikes/fake/run.sh", 'cat > "$here/results/$1.txt"'),
+            (self.PLAIN, "dev/a.py", 'open(f"sql/varka/plans/m99/results/{name}.txt")'),
+            (self.PLAIN, "dev/a.sh", 'cat "sql/varka/plans/m99/results/$1.txt"'),
+            (self.PLAIN, "a/A.java", " * in {@code m99/results/}."),
+            (self.PLAIN, "sql/varka/plans/m99/results/score.py", "HERE.glob(side)"),
+        ):
+            with self.subTest(text):
+                self.assertEqual(self.scope({reader: text}, {path: "a"}), "full")
+
+    def test_a_script_among_results_reads_its_own_task(self):
+        script = {"sql/varka/plans/m99/results/VARKA-1-score.py": "HERE.glob(side)"}
+        for name, scope in (("VARKA-1-pair/base.txt", "full"), ("VARKA-12-x.txt", "none")):
+            with self.subTest(name):
+                path = "sql/varka/plans/m99/results/" + name
+                self.assertEqual(self.scope(script, {path: "a"}), scope)
+
+    def test_a_renamed_result_counts_by_its_old_name(self):
+        readers = {"dev/read.py": "X-1.txt"}
+        moved = {"sql/varka/plans/m99/results/Z-3.txt": "old"}
+        self.assertEqual(self.scope(readers, moved, delete=[self.PLAIN]), "full")
+
+    def test_results_and_code_need_what_the_code_needs(self):
+        suite = "sql/core/src/test/scala/ASuite.scala"
+        self.assertEqual(self.scope({}, {self.PLAIN: "a", suite: "b"}), "changed")
+        self.assertEqual(self.scope({}, {self.PLAIN: "a", "sql/x/src/main/A.scala": "b"}), "full")
+
+
 def main(argv, cwd=None):
     if argv in (["--help"], ["-h"]):
         print(__doc__.strip())
@@ -1286,6 +1496,7 @@ def main(argv, cwd=None):
                 "OptionTableSelfTest",
                 "ScopeSelfTest",
                 "KindSelfTest",
+                "ResultsSelfTest",
             ],
             exit=False,
             verbosity=0,
@@ -1305,7 +1516,8 @@ def main(argv, cwd=None):
         kept = changed_paths(args.base, args.head, cwd=cwd) if paths is not None else None
         deleted = set(paths or []) - set(kept or [])
         used = bench_users(args.base, args.head, paths or [], cwd=cwd)
-        print(kind(paths, deleted, used) if kept is not None else "full")
+        unread = unread_results(args.head, paths or [], cwd=cwd)
+        print(kind(paths, deleted, used, unread) if kept is not None else "full")
         return 0
     if argv[:1] == ["--select"]:
         args = list(argv)

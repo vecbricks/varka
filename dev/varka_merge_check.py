@@ -263,6 +263,12 @@ def bench_users(rule, repo, base, head, paths):
     return rule.bench_users(base, head, paths, cwd=repo)
 
 
+def unread_results(rule, repo, head, paths):
+    """The rule's `unread_results`; none for a master from before it."""
+    search = getattr(rule, "unread_results", None)
+    return search(head, paths, cwd=repo) if search else set()
+
+
 def required_scope(repo, master, head, rule=None):
     """`full`, `changed` or `none`, as the script's `--kind` answers it for the pull request."""
     rule = rule or scope_module(repo, master)
@@ -274,7 +280,9 @@ def required_scope(repo, master, head, rule=None):
     used = bench_users(rule, repo, base, head, paths)
     if used is None:
         return "full"
-    return rule.kind(paths, set(paths) - set(kept), used)
+    unread = unread_results(rule, repo, head, paths)
+    extra = {"unread": unread} if unread else {}
+    return rule.kind(paths, set(paths) - set(kept), used, **extra)
 
 
 def generated(repo, master, paths):
@@ -298,7 +306,11 @@ def tests_nothing(rule, repo, master, paths, base, head):
         p for p in paths if git(repo, "cat-file", "-e", f"{head}:{p}", codes=(0, 128)).returncode
     }
     used = bench_users(rule, repo, base, head, paths)
-    return used is not None and rule.kind(paths, deleted, used) == "none"
+    if used is None:
+        return False
+    unread = unread_results(rule, repo, head, paths)
+    extra = {"unread": unread} if unread else {}
+    return rule.kind(paths, deleted, used, **extra) == "none"
 
 
 def names(text):
@@ -954,6 +966,8 @@ class Scratch:
         branch("plan", lambda: self.commit("plan", {PLAN: "plan 2\n"}))
         branch("suite", lambda: self.commit("suite", {SUITE_FILE: "s\n"}))
         branch("bench", lambda: self.commit("bench", {BENCH_FILE: "s\n"}))
+        result = "sql/varka/plans/m98/results/r.txt"
+        branch("result", lambda: self.commit("result", {result: "1\n"}))
         branch("docs-after", code, lambda: self.commit("note", {PLAN: "plan 3\n"}))
         branch("coverage-after", code, lambda: self.commit("regen", {COVERAGE: "2\n"}))
         for name in ("merged", "resolved", "edited", "clash"):
@@ -1561,6 +1575,10 @@ class Tests(unittest.TestCase):
         with unittest.mock.patch(f"{__name__}.GIT_SECONDS", 1e-6):
             with self.assertRaisesRegex(CheckError, "git"):
                 git(self.dir, "log")
+
+    def test_a_result_file_nobody_reads_needs_no_matrix(self):
+        head, master = self.scratch.heads["result"], self.scratch.master
+        self.assertEqual(required_scope(self.dir, master, head), "none")
 
     def test_many_benchmark_classes_need_a_full_matrix(self):
         head, master = self.scratch.heads["bench"], self.scratch.master
