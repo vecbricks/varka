@@ -44,6 +44,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowGroupStore;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TruncDateForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.WideConversionForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
@@ -869,7 +871,20 @@ public sealed interface VarkaEmitOption
           new FlagTag("noPortSin", false), Subject.DEFAULTS, Optional.of(MathUnary.class)),
       new Flag("mathPortCos", Reason.MACHINE, true,
           VarkaEmitOptions::mathPortCos, Builder::mathPortCos,
-          new FlagTag("noPortCos", false), Subject.DEFAULTS, Optional.of(MathUnary.class)));
+          new FlagTag("noPortCos", false), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      // A machine choice (682): how many changes of a zone's offset one batch may span. The steps
+      // cost every row, by an amount that depends on the vector width, and spare a decline. Only
+      // the zone nodes read it, so no general draw has it. Its tag keeps the defaults' rendering
+      // empty.
+      new Choice<>("zoneForm", Reason.MACHINE, ZoneForm.class, ZoneForm.STEPS_2,
+          VarkaEmitOptions::zoneForm, Builder::zoneForm, new ChoiceTag("zoneForm="),
+          Optional.of(VarkaVectorIR.Zoned.class)),
+      // A machine choice (682): how a step is written, by a blend of the offset after its change
+      // or by a masked add of the difference it makes. The answers are the same. Its two values
+      // differ under a zoneForm with steps, which the default is.
+      new Choice<>("zoneStep", Reason.MACHINE, ZoneStep.class, ZoneStep.BLEND,
+          VarkaEmitOptions::zoneStep, Builder::zoneStep, new ChoiceTag("zoneStep="),
+          Optional.of(VarkaVectorIR.Zoned.class)));
 
   /** The option with this name. */
   static VarkaEmitOption named(String name) {

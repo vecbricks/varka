@@ -63,9 +63,11 @@ public interface VarkaZoneNodes {
 
     @Override
     public VarkaNodeProps props() {
-      // One add of the offset at the batch's least instant; the word is the instant's.
-      return new VarkaNodeProps(NEVER, false, STRICT, 1, getClass().getSimpleName(), FILLS_NOTHING,
-          RESTRICTS_NOTHING, LongNarrowReader.NONE);
+      // The weight is the default form's; VarkaEmitBudget.weightOf weighs the options' own. The
+      // word is the instant's.
+      return new VarkaNodeProps(NEVER, false, STRICT,
+          VarkaZoneLowering.laneCalls(VarkaEmitOptions.DEFAULTS), getClass().getSimpleName(),
+          FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }
 }

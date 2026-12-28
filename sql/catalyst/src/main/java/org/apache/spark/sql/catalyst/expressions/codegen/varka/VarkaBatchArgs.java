@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
@@ -45,6 +46,12 @@ public final class VarkaBatchArgs {
   /** The greatest offset of a zone from UTC, 18 hours, in microseconds: {@code ZoneOffset.MAX}. */
   public static final long MAX_OFFSET_MICROS = 18L * 3600 * 1_000_000;
 
+  /**
+   * The instant of a step that stands for no change, whose difference is 0. No live row reaches
+   * it: the caller declines a batch within {@link #MAX_OFFSET_MICROS} of either end of a long.
+   */
+  public static final long NEVER = Long.MAX_VALUE;
+
   private VarkaBatchArgs() {
   }
 
@@ -54,23 +61,30 @@ public final class VarkaBatchArgs {
   /**
    * The programs of {@code outputs}, one for each distinct {@link Zoned} node, in the order a walk
    * of the outputs finishes them: a node's children, in {@code childrenOf} order, before the node.
-   * They lie one after another from index {@code numLiterals}.
+   * They lie one after another from index {@code numLiterals}, each as long as {@code options}'
+   * {@code zoneForm} makes it.
    */
-  public static List<Program> layout(List<VarkaVectorIR> outputs, int numLiterals) {
+  public static List<Program> layout(List<VarkaVectorIR> outputs, int numLiterals,
+      VarkaEmitOptions options) {
     List<Program> programs = new ArrayList<>();
     int first = numLiterals;
     for (Zoned node : zoned(outputs)) {
-      int count = count(node);
+      int count = count(node, options.zoneForm());
       programs.add(new Program(node, first, count));
       first += count;
     }
     return List.copyOf(programs);
   }
 
-  /** How many arguments {@code node} reads: for a {@link ToLocal} the batch's one offset. */
-  public static int count(Zoned node) {
+  /**
+   * How many arguments {@code node} reads under {@code form}. For a {@link ToLocal}: the offset at
+   * the batch's least instant, then for each step the instant of a change, which the offset after
+   * it holds from, and that offset less the one before it. The changes rise, and steps to spare
+   * come last ({@link #NEVER}).
+   */
+  public static int count(Zoned node, ZoneForm form) {
     return switch (node) {
-      case ToLocal _ -> 1;
+      case ToLocal _ -> 1 + 2 * form.steps();
     };
   }
 
@@ -91,9 +105,21 @@ public final class VarkaBatchArgs {
     return Arrays.copyOf(longLiterals, last.first() + last.count());
   }
 
-  /** Writes the arguments of a batch with no live row, whose answers nobody reads: no offset. */
+  /**
+   * Writes the arguments of a batch with no live row, whose answers nobody reads: no offset, and
+   * no step that stands for a change.
+   */
   public static void neutral(Program program, long[] args) {
-    Arrays.fill(args, program.first(), program.first() + program.count(), 0L);
+    int end = program.first() + program.count();
+    switch (program.node()) {
+      case ToLocal _ -> {
+        args[program.first()] = 0L;
+        for (int at = program.first() + 1; at < end; at += 2) {
+          args[at] = NEVER;
+          args[at + 1] = 0L;
+        }
+      }
+    }
   }
 
   /**

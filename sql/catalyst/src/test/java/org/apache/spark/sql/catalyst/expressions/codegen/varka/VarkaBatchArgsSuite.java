@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.IntPredicate;
@@ -41,6 +42,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs.Pr
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
@@ -72,17 +75,28 @@ public final class VarkaBatchArgsSuite {
     return (i - 40) * 86_399_999_983L;
   }
 
-  /**
-   * Runs the kernel of {@code roots} over one long column of {@code n} instants, and returns each
-   * output's rows, an int output's widened. A row is asserted valid exactly where the column is.
-   */
+  /** The kernels of one offset, whose program is that offset alone. */
+  private static final VarkaEmitOptions ONE = VarkaMatrixRuns.BASE.withZoneForm(ZoneForm.ONE);
+
+  /** {@link #run(VarkaEmitOptions, List, int, int[], long[], int, IntPredicate,
+   * IntToLongFunction)} of the one-offset kernel over {@link #instant}. */
   private static List<long[]> run(List<VarkaVectorIR> roots, int numLiterals, int[] ints,
       long[] longs, int n, IntPredicate isNull) {
+    return run(ONE, roots, numLiterals, ints, longs, n, isNull, VarkaBatchArgsSuite::instant);
+  }
+
+  /**
+   * Runs the kernel of {@code roots} over one long column of the {@code n} instants that
+   * {@code value} gives, and returns each output's rows, an int output's widened. A row is
+   * asserted valid exactly where the column is.
+   */
+  private static List<long[]> run(VarkaEmitOptions options, List<VarkaVectorIR> roots,
+      int numLiterals, int[] ints, long[] longs, int n, IntPredicate isNull,
+      IntToLongFunction value) {
     var loaded = VarkaEmitterFixtures.load(
-        VarkaEmitterFixtures.emit(roots, 1, numLiterals, VarkaMatrixRuns.BASE));
+        VarkaEmitterFixtures.emit(roots, 1, numLiterals, options));
     try (Arena arena = Arena.ofConfined()) {
-      var in = VarkaEmitterFixtures.makeLongInput(
-          arena, n, isNull, VarkaBatchArgsSuite::instant, true);
+      var in = VarkaEmitterFixtures.makeLongInput(arena, n, isNull, value, true);
       var outs = new ArrayList<VarkaEmitterFixtures.Output>();
       for (VarkaVectorIR root : roots) {
         outs.add(root.laneType() == LaneType.LONG ? VarkaEmitterFixtures.makeLongOutput(arena, n)
@@ -130,9 +144,10 @@ public final class VarkaBatchArgsSuite {
     var under = new BitOp(BitOpKind.AND, second, new LiteralSlot(0, LaneType.LONG));
     List<VarkaVectorIR> outputs = List.of(under, first);
     assertEquals(List.of(new Program(second, 3, 1), new Program(first, 4, 1)),
-        VarkaBatchArgs.layout(outputs, 3));
+        VarkaBatchArgs.layout(outputs, 3, ONE));
     assertEquals(2, VarkaBatchArgs.zonesNeeded(outputs));
-    long[] args = VarkaBatchArgs.argsLength(new long[] {7L}, 3, VarkaBatchArgs.layout(outputs, 3));
+    long[] args = VarkaBatchArgs.argsLength(new long[] {7L}, 3,
+        VarkaBatchArgs.layout(outputs, 3, ONE));
     assertArrayEquals(new long[] {7L, 0L, 0L, 0L, 0L}, args);
   }
 
@@ -143,13 +158,13 @@ public final class VarkaBatchArgsSuite {
     List<VarkaVectorIR> outputs =
         List.of(new ToLocal(COL, 0), new NarrowLane(new ToLocal(COL, 0)));
     assertEquals(List.of(new Program(new ToLocal(COL, 0), 0, 1)),
-        VarkaBatchArgs.layout(outputs, 0));
+        VarkaBatchArgs.layout(outputs, 0, ONE));
   }
 
   @Test
   @DisplayName("a kernel with no zone node has no program and keeps its argument array")
   void noZoneNoProgram() {
-    List<Program> none = VarkaBatchArgs.layout(List.of(COL), 1);
+    List<Program> none = VarkaBatchArgs.layout(List.of(COL), 1, ONE);
     assertEquals(List.of(), none);
     long[] literals = {5L};
     assertSame(literals, VarkaBatchArgs.argsLength(literals, 1, none));
@@ -230,7 +245,7 @@ public final class VarkaBatchArgsSuite {
     var narrowed = new NarrowLane(new ToLocal(COL, 0));
     var sum = new IntArith(IntOp.ADD, Overflow.WRAP, new NarrowLane(COL), new LiteralSlot(0));
     List<VarkaVectorIR> roots = List.of(narrowed, sum);
-    long[] args = VarkaBatchArgs.argsLength(new long[0], 1, VarkaBatchArgs.layout(roots, 1));
+    long[] args = VarkaBatchArgs.argsLength(new long[0], 1, VarkaBatchArgs.layout(roots, 1, ONE));
     assertEquals(2, args.length);
     // A kernel that read the padding would answer with this.
     args[0] = 77L;
@@ -261,9 +276,159 @@ public final class VarkaBatchArgsSuite {
   @DisplayName("the loop of a local time is a load, an add and a store, in 133 bytes")
   void theLoopsSize() {
     byte[] bytes = VarkaEmitterFixtures.emit(List.of(new ToLocal(COL, 0)), 1, 0,
-        VarkaMatrixRuns.BASE.withLanesOverride(8)).bytes();
+        ONE.withLanesOverride(8)).bytes();
     assertEquals(3, VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0",
         "jdk.incubator.vector.LongVector"));
     assertEquals(133, VarkaEmitterTestSupport.codeSize(bytes, "loopDense0"));
+  }
+
+  /** The options of {@code form} with its steps written as {@code step}. */
+  private static VarkaEmitOptions steps(ZoneForm form, ZoneStep step) {
+    return VarkaMatrixRuns.BASE.withZoneForm(form).withZoneStep(step);
+  }
+
+  /**
+   * A program of {@code form} with {@code changes} of its steps used: a first offset of an hour,
+   * and changes a day apart from {@link #FIRST_CHANGE} on, whose differences are of both signs and
+   * all distinct, so that a step left out, taken twice or taken for another shows.
+   */
+  private static long[] program(ZoneForm form, int changes) {
+    var node = new ToLocal(COL, 0);
+    long[] args = new long[VarkaBatchArgs.count(node, form)];
+    VarkaBatchArgs.neutral(new Program(node, 0, args.length), args);
+    args[0] = HOUR;
+    for (int i = 0; i < changes; i++) {
+      args[1 + 2 * i] = FIRST_CHANGE + i * 24 * HOUR;
+      args[2 + 2 * i] = (i % 2 == 0 ? 1 : -1) * (HOUR + i * 60_000_000L);
+    }
+    return args;
+  }
+
+  private static final long FIRST_CHANGE = -30 * HOUR;
+
+  /** The local time of {@code instant} by {@code args}, read as the layout says. */
+  private static long local(long instant, long[] args) {
+    long local = instant + args[0];
+    for (int at = 1; at < args.length; at += 2) {
+      local += instant >= args[at] ? args[at + 1] : 0;
+    }
+    return local;
+  }
+
+  @Test
+  @DisplayName("a program is 1, 5 or 17 arguments long by its form, and the next starts after it")
+  void theFormSizesTheProgram() {
+    var first = new ToLocal(COL, 0);
+    var second = new ToLocal(COL, 1);
+    int[] counts = {1, 5, 17};
+    for (ZoneForm form : ZoneForm.values()) {
+      int count = counts[form.ordinal()];
+      assertEquals(List.of(new Program(first, 2, count), new Program(second, 2 + count, count)),
+          VarkaBatchArgs.layout(List.of(first, second), 2,
+              VarkaMatrixRuns.BASE.withZoneForm(form)), form.name());
+    }
+    long[] args = {7L, 7L, 7L, 7L, 7L, 7L, 7L};
+    VarkaBatchArgs.neutral(new Program(first, 1, 5), args);
+    assertArrayEquals(
+        new long[] {7L, 0L, VarkaBatchArgs.NEVER, 0L, VarkaBatchArgs.NEVER, 0L, 7L}, args);
+  }
+
+  @Test
+  @DisplayName("a kernel with steps adds every change an instant has reached, in both forms")
+  void addsTheStepsReached() {
+    var root = new ToLocal(COL, 0);
+    for (ZoneForm form : List.of(ZoneForm.STEPS_2, ZoneForm.STEPS_8)) {
+      for (int changes : new int[] {1, form.steps()}) {
+        long[] args = program(form, changes);
+        // Rows of one change after another, each just before it, at it and just after it.
+        IntToLongFunction value = i -> args[1 + 2 * (i / 3 % changes)] + i % 3 - 1;
+        for (ZoneStep step : ZoneStep.values()) {
+          for (int n : VarkaEmitterFixtures.LENGTHS) {
+            for (IntPredicate isNull : NULLS) {
+              long[] got = run(steps(form, step), List.of(root), 0, new int[0], args, n, isNull,
+                  value).get(0);
+              assertRows(i -> local(value.applyAsLong(i), args), got, isNull,
+                  form + ", " + step + ", " + changes + " changes");
+            }
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("steps to spare change no row, up to the greatest instant a caller lets through")
+  void sparesAddNothing() {
+    long greatest = Long.MAX_VALUE - VarkaBatchArgs.MAX_OFFSET_MICROS;
+    IntToLongFunction value = i -> i % 2 == 0 ? greatest - i : -greatest + i;
+    for (ZoneForm form : List.of(ZoneForm.STEPS_2, ZoneForm.STEPS_8)) {
+      long[] args = program(form, 0);
+      for (ZoneStep step : ZoneStep.values()) {
+        for (IntPredicate isNull : NULLS) {
+          long[] got = run(steps(form, step), List.of(new ToLocal(COL, 0)), 0, new int[0], args,
+              1001, isNull, value).get(0);
+          assertRows(i -> value.applyAsLong(i) + HOUR, got, isNull, form + ", " + step);
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("two zones with steps, after a literal, each read their own program")
+  void twoZonesWithSteps() {
+    // The second program holds other changes, and an int output reads it.
+    long mask = 0xFFFF_FFFF_FFFFL;
+    List<VarkaVectorIR> roots = List.of(
+        new BitOp(BitOpKind.AND, new ToLocal(COL, 1), new LiteralSlot(0, LaneType.LONG)),
+        new NarrowLane(new ToLocal(COL, 0)));
+    long[] first = program(ZoneForm.STEPS_2, 2);
+    long[] second = {-3 * HOUR, 5 * HOUR, 2 * HOUR, 700 * HOUR, -HOUR};
+    long[] args = new long[11];
+    args[0] = mask;
+    System.arraycopy(first, 0, args, 1, 5);
+    System.arraycopy(second, 0, args, 6, 5);
+    for (ZoneStep step : ZoneStep.values()) {
+      for (IntPredicate isNull : NULLS) {
+        List<long[]> got = run(steps(ZoneForm.STEPS_2, step), roots, 1, new int[0], args, 1001,
+            isNull, VarkaBatchArgsSuite::instant);
+        assertRows(i -> local(instant(i), first) & mask, got.get(0), isNull, "first, " + step);
+        assertRows(i -> (int) local(instant(i), second), got.get(1), isNull, "second, " + step);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("each form has a shape key of its own, and the default's is the plain one")
+  void eachFormHasItsKey() {
+    var keys = new HashSet<String>();
+    for (ZoneForm form : ZoneForm.values()) {
+      for (ZoneStep step : ZoneStep.values()) {
+        keys.add(steps(form, step).canonical());
+      }
+    }
+    assertEquals(ZoneForm.values().length * ZoneStep.values().length, keys.size());
+    assertEquals("", VarkaEmitOptions.DEFAULTS.withZoneForm(ZoneForm.STEPS_2)
+        .withZoneStep(ZoneStep.BLEND).canonical());
+  }
+
+  @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
+  @DisplayName("the loops with steps are this long, with two lane calls a step and no mask call")
+  void theStepLoopsSize() {
+    record Pin(ZoneForm form, ZoneStep step, int calls, int bytes) {}
+    for (Pin pin : List.of(
+        new Pin(ZoneForm.STEPS_2, ZoneStep.BLEND, 8, 202),
+        new Pin(ZoneForm.STEPS_8, ZoneStep.BLEND, 20, 393),
+        new Pin(ZoneForm.STEPS_2, ZoneStep.MASKED_ADD, 7, 190),
+        new Pin(ZoneForm.STEPS_8, ZoneStep.MASKED_ADD, 19, 363))) {
+      byte[] bytes = VarkaEmitterFixtures.emit(List.of(new ToLocal(COL, 0)), 1, 0,
+          steps(pin.form(), pin.step()).withLanesOverride(8)).bytes();
+      assertEquals(pin.calls(), VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0",
+          "jdk.incubator.vector.LongVector"), pin.toString());
+      assertEquals(0, VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0",
+          "jdk.incubator.vector.VectorMask"), pin.toString());
+      assertEquals(pin.bytes(), VarkaEmitterTestSupport.codeSize(bytes, "loopDense0"),
+          pin.toString());
+    }
   }
 }

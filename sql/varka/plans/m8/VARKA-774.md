@@ -656,3 +656,35 @@ with their provenance. Every kernel arm answers Spark's bits on all 8192 rows of
   steady at 50.1). The haversine post's 1.76x was measured before part 774e; `-774e` reads 1.81x.
 * A second 128-bit run was dispatched and landed on other CPUs five times (an EPYC 9V74 last);
   one 128-bit run is recorded.
+
+*27 December 2026, the wide shape still released, and the gather's index `add` now warmed on
+every int species.* `VarkaKernelWarmupSuite`'s wide shape ended RELEASED in the option matrix now
+and then, its last probe at 884,736 bytes each time. The gather's index vector is an int vector of
+another species than the kernels', and its `add(offset)` goes through
+`IntVector.lanewiseTemplate`. On some JVM starts C2 compiles that template guarding on one
+receiver class, an index vector trips the guard (`speculate_class_check`, bci 131), and the
+template keeps a decompile count; the wide kernel's compiles then read sums of 227 to 268 against
+the cutoff of 201, keep virtual calls and box (`VARKA-389.md` 8.4a's mechanism). Three failing
+starts of three logged showed the trap and four passing starts did not; the build before #2271
+trapped in 0 of 320 starts and master then in 13 of 320. It needs no unwarmed kernel first: a
+probe without one released in 1 of 52 starts at default options. The template warm-up now calls
+`add(int)` on a zero vector of all four int species in every round (`indexVectors`).
+
+This is not what `VARKA-373.md` section 9 rejected. There the whole warm-up was fed the 128-bit
+species beside the preferred one, every operation at every shared site, under a 4-lane override,
+and releases rose from 14-16 to 62 of 100. Here one operation, the one the gather already calls,
+gets the four index species; `add` of a vector keeps the preferred class alone. The template it
+reaches is still shared, so the difference is one of amount, which the runs below check at the
+preferred species. The 4-lane override arm was not run again.
+
+The wide shape's probe on a laptop, 4 CPUs, `-XX:UseAVX=2`, 120 s deadline: master released in
+7 of 332 starts, the change in 0 of 213. `VarkaSparkFuzzSuite`'s warm arm, its first 100
+compositions, preferred species, one run each, released of all verdicts:
+
+| Run | Base | master | with the change |
+|---|---|---|---|
+| AVX-512, first | `460e31b8986` | 9 of 160 | 5 of 160 |
+| AVX-512, second | `9e758402ad1` | 8 of 168 | 6 of 168 |
+| AVX2 (`-XX:UseAVX=2`) | `9e758402ad1` | 21 of 168 | 18 of 168 |
+
+The change releases no more than master in any pair; single runs this close show no gain either.
