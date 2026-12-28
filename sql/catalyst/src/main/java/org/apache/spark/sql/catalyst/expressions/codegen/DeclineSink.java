@@ -39,10 +39,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.FloatingFault;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.IntervalFault;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 
 /**
  * Collects why a projection entry declined, and the side tables a compile appends to, for the
@@ -64,7 +64,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lit
  * rather than a second table: a kernel driven at the int lane reads only the int slots, and one
  * driven at the long lane the long slots and, where it converts between lanes, the int ones too
  * (VARKA-28), each lane's slots indexing its own table. It follows the bounds' rollback
- * discipline - a mark before an entry, a truncate when the entry declines.
+ * discipline - a mark before an entry, a truncate when the entry declines. The time zones the
+ * entries name are a table here too, under the same discipline.
  *
  * <p>The recursion works on bound expressions, whose {@code BoundReference}s render as
  * {@code input[1, int, true]}; the child's attributes go back in before the text is kept, so a
@@ -103,6 +104,8 @@ final class DeclineSink {
   private final List<VarkaFamily> used = new ArrayList<>();
   private final List<Bound> bounds = new ArrayList<>();
   private final LinkedHashMap<Long, Integer> longLiterals = new LinkedHashMap<>();
+  /** The ids of the time zones the entries name, each at the index its nodes hold. */
+  private final List<String> zones = new ArrayList<>();
   /** The decimal compiler's choice conditions compiled in its current call; see below. */
   private final IdentityHashMap<Expression, VarkaVectorIR.Cond> decimalConditions =
       new IdentityHashMap<>();
@@ -352,6 +355,33 @@ final class DeclineSink {
     while (longLiterals.size() > mark) {
       longLiterals.pollLastEntry();
     }
+  }
+
+  /**
+   * The index of the time zone {@code id} in the kernel's zone list, which gains it at its first
+   * use. Ids are compared as text: two names of one zone are two entries.
+   */
+  int zone(String id) {
+    int index = zones.indexOf(id);
+    if (index < 0) {
+      index = zones.size();
+      zones.add(id);
+    }
+    return index;
+  }
+
+  int zoneMark() {
+    return zones.size();
+  }
+
+  /** Drops the time zones added since {@code mark} - a declining entry's. */
+  void truncateZones(int mark) {
+    zones.subList(mark, zones.size()).clear();
+  }
+
+  /** The zone list in index order, for the compiled plan. */
+  List<String> zoneIds() {
+    return List.copyOf(zones);
   }
 
   /**

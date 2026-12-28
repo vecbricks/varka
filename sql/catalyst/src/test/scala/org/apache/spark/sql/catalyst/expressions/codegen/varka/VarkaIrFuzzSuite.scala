@@ -24,9 +24,24 @@ import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
 
 import org.apache.spark.SparkFunSuite
+import org.apache.spark.sql.catalyst.expressions.{Alias, AttributeReference, Cast, NamedExpression}
+import org.apache.spark.sql.catalyst.expressions.{Year => CatalystYear}
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
+  BoolOutput, CondValue, Greatest, IfElse, Least}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.{LastDay, WeekOfYear, Year}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{Compare, CrossLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
+  ConvertLane, GuardedRange, NarrowLane, WidenLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{AddDays, ThursdayOf}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar.Drawn
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{ColumnRef, LiteralSlot}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{Fma, MathUnary}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
-import org.apache.spark.sql.catalyst.util.DateTimeUtils
+import org.apache.spark.sql.catalyst.util.{DateTimeConstants, DateTimeUtils}
+import org.apache.spark.sql.types.{DateType, TimestampNTZType}
 
 /**
  * Random IR trees against the reference evaluator.
@@ -230,7 +245,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
    */
   private val decimalColumnOptions = VarkaEmitOption.TABLE.asScala.toSeq
     .filter(o => o.reason.drawn &&
-      VarkaEmitOption.readOnlyBy(o).toScala.contains(classOf[VarkaVectorIR.DecimalColumn]))
+      VarkaEmitOption.readOnlyBy(o).toScala.contains(classOf[VarkaLeafNodes.DecimalColumn]))
 
   /** The decimal column options the case's own stream draws: those the committed seeds hold. */
   private val decimalColumnCaseStream = Set("decimalAbsLanewise")
@@ -566,24 +581,32 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
    * as the check. Not shrunk on failure: the shrinker's case holds one literal table, and the
    * failure names its seed and iteration for a replay.
    */
-  private def runOneMixed(iteration: Int): Unit = {
-    val rnd = VarkaIrGrammar.shapeRandom(mixedSeed, iteration)
-    val drawn = VarkaIrGrammar.drawMixedShape(rnd)
+  private def runOneMixed(iteration: Int): Unit =
+    runOneMixed(iteration, mixedSeed, "mixed", VarkaIrGrammar.drawMixedShape(_))
+
+  private def runOneMixed(iteration: Int, drawSeed: Long, lane: String,
+      draw: java.util.Random => VarkaIrGrammar.DrawnMixed,
+      skipPastTheCap: Boolean = false): Unit = {
+    val rnd = VarkaIrGrammar.shapeRandom(drawSeed, iteration)
+    val drawn = draw(rnd)
     val roots = drawn.roots
     val numInputs = drawn.numInputs
     val intLits = Array.fill(drawn.intLiterals)(VarkaIrGrammar.intWithin(rnd, literalBound))
-    val longLits = Array.fill(drawn.longLiterals)(VarkaIrGrammar.within(rnd, longLiteralBound))
+    // The slots the shape pins follow the drawn ones.
+    val pinned = drawn.pinnedLongs.asScala.map(_.longValue).toArray
+    val longLits = Array.fill(drawn.longLiterals - pinned.length)(
+      VarkaIrGrammar.within(rnd, longLiteralBound)) ++ pinned
     val length = lengths(rnd.nextInt(lengths.length))
     val patternIds = Seq.fill(numInputs)(rnd.nextInt(patternNames.length))
     val patterns = patternIds.map(pattern(rnd, _, length))
     val forceMasked = length > 1 && rnd.nextInt(4) == 0
-    val options = randomOptions(rnd, VarkaMatrix.base, mixedSeed, iteration)
-    val values = valueStream(mixedSeed, iteration)
+    val options = randomOptions(rnd, VarkaMatrix.base, drawSeed, iteration)
+    val values = valueStream(drawSeed, iteration)
     val data = Array.tabulate(numInputs, length) { (c, _) =>
       if (c < drawn.intInputs) intValues.draw(rnd, values, intColumnBound, edgeOneIn)
       else longValues.draw(rnd, values, longColumnBound, edgeOneIn)
     }
-    val label = s"lane=mixed seed=$mixedSeed iteration=$iteration " +
+    val label = s"lane=$lane seed=$drawSeed iteration=$iteration " +
       s"roots=${roots.asScala.map(r => VarkaVectorIR.canonical(r)).mkString("[", ", ", "]")} " +
       s"options=${if (options.isDefault) "(defaults)" else options.canonical()} " +
       s"length=$length patterns=${patternIds.map(patternNames).mkString(",")} " +
@@ -594,7 +617,9 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     val numLiterals = drawn.numLiterals
     def emitWith(o: VarkaEmitOptions): Array[Byte] = VarkaLoopEmitter.emitTraced(
       className, roots, numInputs, numLiterals, o, randomTrace)
-    emitOrSkip(label, options)(emitWith).foreach { bytes =>
+    // A tree over the chain cap is one the compiler declines, so there is no kernel to check.
+    lazy val overTheCap = skipPastTheCap && !fitsWithoutBudget(roots, numInputs, options)
+    emitOrSkip(label, options, overTheCap)(emitWith).foreach { bytes =>
       VarkaKernelChecks.runAndCompareMixed(label, className, bytes, roots, numInputs, intLits,
         longLits, new VarkaKernelChecks.LongBatch(length,
           Array.tabulate(numInputs, length)((c, i) => patterns(c)(i)), data, forceMasked),
@@ -1291,6 +1316,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       "WideMul" - "WordConst" - // their own long draws (VARKA-360)
       "ScaleDown" - // the scale-down's own draw (VARKA-363)
       "PairMul" - // in the wide products' draw (VARKA-362a)
+      "ToLocal" - // its offsets are batch arguments, which no draw fills yet (VARKA-684)
       "IsNull" // the null test's own suite, a production with the next refit (VARKA-726)
     assert(missing.isEmpty,
       s"the generator never built: ${missing.toSeq.sorted.mkString(", ")} - add an arm, or " +
@@ -1312,6 +1338,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     "WideMul", "WordConst", // the wide products' own draw (VARKA-360)
     "ScaleDown", // the scale-down's own draw (VARKA-363)
     "PairMul", // in the wide products' draw (VARKA-362a)
+    "ToLocal", // no draw fills batch arguments yet (VARKA-684)
     "IsNull") // VARKA-726: the null test's own suite, a production with the next refit
 
   test("the long-lane generator reaches every node type that admits 64-bit lanes") {
@@ -1629,6 +1656,94 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     }
     reportReach(reach)
     reportSkipped()
+  }
+
+  // The mixed draw's side sequence with a calendar node over a TIMESTAMP_NTZ's guarded day
+  // (VARKA-579): the guard over a narrowed long that only the compiler builds otherwise.
+  private val ntzDaySeed =
+    sys.props.get("varka.fuzz.seed").map(_.toLong).getOrElse(VarkaIrGrammar.NTZ_DAY_FUZZ_SEED)
+  private val ntzDayIterations =
+    sys.props.get("varka.fuzz.ntzDayIterations").map(_.toInt).getOrElse(300)
+
+  test(s"random NTZ-day trees of both lanes match the reference evaluator (seed $ntzDaySeed, " +
+      s"$ntzDayIterations iterations)") {
+    val ks = only.map(Seq(_)).getOrElse(0 until ntzDayIterations)
+    ks.foreach(runOneMixed(_, ntzDaySeed, "ntzDay", VarkaIrGrammar.drawMixedNtzDayShape(_),
+      skipPastTheCap = true))
+    // The calendar chain is deep, so some trees pass the cap: a few in a thousand, not most.
+    val skipped = skippedPastTheOpCap.getAndSet(0)
+    info(s"$skipped of ${ks.size} shape(s) over the chain cap, skipped")
+    assert(skipped <= 2 + ks.size / 50, s"$skipped of ${ks.size} shapes over the chain cap")
+    reportSkipped()
+  }
+
+  /** The year, week or last-day nodes of `n`'s subtree that sit over a guarded narrowing. */
+  private def ntzCalendars(n: VarkaVectorIR): Seq[String] = {
+    def guarded(day: VarkaVectorIR): Boolean = day match {
+      case g: GuardedRange => g.child().isInstanceOf[NarrowLane]
+      case _ => false
+    }
+    val here = n match {
+      case y: Year if guarded(y.days()) => Seq("Year")
+      case w: WeekOfYear => w.days() match {
+        case t: ThursdayOf if guarded(t.days()) => Seq("WeekOfYear")
+        case _ => Nil
+      }
+      case l: LastDay if guarded(l.days()) => Seq("LastDay")
+      case _ => Nil
+    }
+    here ++ VarkaVectorIR.childrenOf(n).toSeq.flatMap(ntzCalendars)
+  }
+
+  test("the NTZ-day draw reaches a year, a week and a last-day node over a guarded narrowing, " +
+      "and the committed mixed draw reaches none") {
+    val perDay = DateTimeConstants.MICROS_PER_DAY
+    val seen = scala.collection.mutable.Set.empty[String]
+    for (k <- 0 until 2000) {
+      val drawn = VarkaIrGrammar.drawMixedNtzDayShape(
+        VarkaIrGrammar.shapeRandom(VarkaIrGrammar.NTZ_DAY_FUZZ_SEED, k))
+      seen ++= drawn.roots.asScala.flatMap(ntzCalendars)
+      // A pinned whole number of days is the offset that puts the day near an end.
+      drawn.pinnedLongs.asScala.map(_.longValue).filter(v => v != 0 && v % perDay == 0)
+        .foreach { v =>
+          if (v / perDay - VarkaRangeAnalysis.NTZ_MIN_DAYS <= 2000) seen += "low end"
+          if (VarkaChrono.NARROW_MAX_DAYS - v / perDay <= 2000) seen += "high end"
+        }
+    }
+    val wanted = Set("Year", "WeekOfYear", "LastDay", "low end", "high end")
+    assert((wanted -- seen).isEmpty, s"never drawn: ${(wanted -- seen).toSeq.sorted}")
+    val committed = (0 until 20000).flatMap(k =>
+      VarkaIrGrammar.drawMixedShape(
+        VarkaIrGrammar.shapeRandom(VarkaIrGrammar.MIXED_FUZZ_SEED, k))
+        .roots.asScala.flatMap(ntzCalendars))
+    assert(committed.isEmpty, s"the committed mixed draw reaches ${committed.distinct}")
+  }
+
+  test("the NTZ-day draw's day is the compiler's") {
+    val t = AttributeReference("t", TimestampNTZType)()
+    val compiled = VarkaExpressionCompiler.compile(
+      Seq[NamedExpression](Alias(CatalystYear(Cast(t, DateType)), "y")()), Seq(t)).get
+    val compiledDay = compiled.outputs.get(0).asInstanceOf[Year].days()
+    val pinned = scala.collection.mutable.ArrayBuffer.empty[Long]
+    val drawnDay = VarkaIrGrammar.ntzGuard(new NarrowLane(VarkaIrGrammar.floorDivByDay(
+      new ColumnRef(0, LaneType.LONG), { v =>
+        pinned += v
+        new LiteralSlot(pinned.length - 1, LaneType.LONG)
+      }), LaneType.INT))
+    // The two number their slots differently, so each slot is renumbered by its value.
+    val values = scala.collection.mutable.ArrayBuffer.empty[Long]
+    def byValue(n: VarkaVectorIR, table: Int => Long): VarkaVectorIR = n match {
+      case l: LiteralSlot =>
+        val v = table(l.index())
+        if (!values.contains(v)) values += v
+        new LiteralSlot(values.indexOf(v), l.lane())
+      case _ =>
+        val children = VarkaVectorIR.childrenOf(n)
+        if (children.isEmpty) n
+        else VarkaVectorIR.withChildren(n, children.map(byValue(_, table)).toSeq: _*)
+    }
+    assert(byValue(drawnDay, pinned(_)) ===
+      byValue(compiledDay, compiled.longLiterals.get(_).longValue))
   }
 
   // The narrow sequences (VARKA-352 2.2): `fuzz_byte` and `fuzz_short`, trees whose every value
@@ -2147,7 +2262,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
   test("the null-lane draw reaches every lane at each of the null's positions") {
     def position(n: VarkaVectorIR): String = n match {
       case x: IfElse if x.elseNode().isInstanceOf[IfElse] => "twice"
-      case x: IfElse if x.elseNode().isInstanceOf[VarkaVectorIR.NullValue] => "else"
+      case x: IfElse if x.elseNode().isInstanceOf[VarkaLeafNodes.NullValue] => "else"
       case _: IfElse => "then"
       case _ => "pick"
     }
@@ -2306,8 +2421,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       def walk(n: VarkaVectorIR): Unit = {
         n match {
           // A rescale multiplies by a slot; a product (VARKA-349) by a column or a value.
-          case m: VarkaVectorIR.IntArith => seen += (m.op() match {
-            case VarkaVectorIR.IntOp.MUL if m.right().isInstanceOf[VarkaVectorIR.LiteralSlot] =>
+          case m: VarkaIntNodes.IntArith => seen += (m.op() match {
+            case VarkaVectorIR.IntOp.MUL if m.right().isInstanceOf[VarkaLeafNodes.LiteralSlot] =>
               "rescale"
             case VarkaVectorIR.IntOp.MUL => "product"
             case VarkaVectorIR.IntOp.ADD => "sum"
@@ -2315,11 +2430,11 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
             // The floating division (VARKA-342); the decimal draw builds none.
             case VarkaVectorIR.IntOp.DIV => "division"
           })
-          case m: VarkaVectorIR.IntNeg => seen += (if (m.abs()) "abs" else "neg")
-          case _: VarkaVectorIR.IfElse => seen += "choice"
-          case _: VarkaVectorIR.Greatest => seen += "greatest"
-          case _: VarkaVectorIR.Least => seen += "least"
-          case _: VarkaVectorIR.IsNotNull => seen += "null test"
+          case m: VarkaIntNodes.IntNeg => seen += (if (m.abs()) "abs" else "neg")
+          case _: VarkaChoiceNodes.IfElse => seen += "choice"
+          case _: VarkaChoiceNodes.Greatest => seen += "greatest"
+          case _: VarkaChoiceNodes.Least => seen += "least"
+          case _: VarkaCondNodes.IsNotNull => seen += "null test"
           case _ =>
         }
         VarkaVectorIR.childrenOf(n).foreach(walk)
@@ -2630,16 +2745,16 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     // `emitted_bytes.json` pins do not move: reached at each lane, as a choice's ELSE and its
     // THEN, as an operand of greatest and least, and twice in one tree, where CSE leaves the two
     // equal leaves unshared and the walk emits each; never committed.
-    def nulls(roots: java.util.List[VarkaVectorIR]): Seq[VarkaVectorIR.NullValue] = {
-      def walk(n: VarkaVectorIR): Seq[VarkaVectorIR.NullValue] = (n match {
-        case v: VarkaVectorIR.NullValue => Seq(v)
+    def nulls(roots: java.util.List[VarkaVectorIR]): Seq[VarkaLeafNodes.NullValue] = {
+      def walk(n: VarkaVectorIR): Seq[VarkaLeafNodes.NullValue] = (n match {
+        case v: VarkaLeafNodes.NullValue => Seq(v)
         case _ => Seq.empty
       }) ++ VarkaVectorIR.childrenOf(n).toSeq.flatMap(walk)
       roots.asScala.toSeq.flatMap(walk)
     }
     // The parents of the null leaves in one tree, by the position the leaf holds.
     def positions(root: VarkaVectorIR): Seq[String] = {
-      val isNull = (n: VarkaVectorIR) => n.isInstanceOf[VarkaVectorIR.NullValue]
+      val isNull = (n: VarkaVectorIR) => n.isInstanceOf[VarkaLeafNodes.NullValue]
       (root match {
         case n: IfElse if isNull(n.elseNode()) => Seq("else")
         case n: IfElse if isNull(n.thenNode()) => Seq("then")

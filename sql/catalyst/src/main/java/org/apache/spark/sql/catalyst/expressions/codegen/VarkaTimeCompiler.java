@@ -58,22 +58,23 @@ import org.apache.spark.sql.catalyst.expressions.TimeTrunc;
 import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConstDivide;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
 import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.types.DataType;
@@ -261,12 +262,12 @@ final class VarkaTimeCompiler {
       VarkaSlotTable literals,
       DeclineSink sink) {
     return switch (e) {
-      // The long lane's column leaf: a `bigint`, a `TIME(p)`, a day-time interval and a
-      // `TIMESTAMP_NTZ` are one eight-byte lane, holding the value, nanoseconds of day,
-      // microseconds and microseconds since the epoch respectively (VARKA-29, VARKA-338). As
-      // with the interval leaf, Spark's own typing decides where such a value may appear - never
-      // in a date or an int position - so the leaf cannot put one there, and the IR's
-      // constructors refuse a tree that mixes it with the int lane anyway.
+      // The long lane's column leaf: a `bigint`, a `TIME(p)`, a day-time interval, a
+      // `TIMESTAMP_NTZ` and a `TIMESTAMP` are one eight-byte lane, holding the value, nanoseconds
+      // of day, microseconds, and microseconds since the epoch for the two timestamps (VARKA-29,
+      // VARKA-338, VARKA-656). As with the interval leaf, Spark's own typing decides where such a
+      // value may appear - never in a date or an int position - so the leaf cannot put one there,
+      // and the IR's constructors refuse a tree that mixes it with the int lane anyway.
       // A decimal column is never a long column, whatever lane the registry gives it
       // (VARKA-347): its sixteen-byte slots are read by its own leaf, with the check Spark's
       // reader makes. Under a comparison or a null test and as a decimal output, a decimal
@@ -280,7 +281,7 @@ final class VarkaTimeCompiler {
       case BoundReference br when br.dataType() instanceof DecimalType d ->
           () -> sink.decline(VarkaTypes.declineReason(d).orElse("a " + d.simpleString()
               + " column as a value: "
-              + (d.precision() > VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION
+              + (d.precision() > VarkaLeafNodes.DecimalColumn.MAX_LONG_PRECISION
                   ? "its comparisons, null tests, negation, abs and choices fuse, as a "
                       + "decimal output too; its +, - and * are rows 360 to 363"
                   : "its comparisons, null tests, the values they read and a decimal output "
@@ -350,7 +351,8 @@ final class VarkaTimeCompiler {
       // `ntz + dt` is `addExact`, in every evaluation mode: the checked long add and subtract
       // compute them, and a batch with a lane that overflows goes to the row engine, which
       // raises Spark's error on the row. The legacy CalendarInterval difference is a type no
-      // kernel carries. A zoned TIMESTAMP is no lane's, so these arms ask for NTZ operands.
+      // kernel carries. A zoned TIMESTAMP computes these in the session time zone, so these arms
+      // ask for NTZ operands, and the zoned forms decline naming row 671.
       case SubtractTimestamps s when VarkaTypes.isNtz(s.left().dataType())
           && VarkaTypes.isNtz(s.right().dataType()) ->
           () -> s.legacyInterval()

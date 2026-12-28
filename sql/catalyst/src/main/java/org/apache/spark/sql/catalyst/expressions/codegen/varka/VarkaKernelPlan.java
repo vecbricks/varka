@@ -25,17 +25,17 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ReinterpretLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.LongNarrowReader;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 
 /**
  * The lanes of one kernel, decided once from its roots and the emit options (VARKA-488,
@@ -71,8 +71,15 @@ public final class VarkaKernelPlan {
      */
     TWO_LANE_CONDITION,
     /** A per-lane math call at a width with no baked lane count. */
-    MATH_CALL
+    MATH_CALL,
+    /** A time zone node over anything but a column ({@link #ZONE_OPERAND_REASON}). */
+    ZONE_OPERAND
   }
+
+  /** Why a time zone node over a computed value is refused: its batch arguments have no range. */
+  public static final String ZONE_OPERAND_REASON = "a time zone conversion over a computed value:"
+      + " a batch's offsets follow the least and greatest value of a column, and a computed"
+      + " value's range in a batch is not worked out (VARKA-688)";
 
   private final Optional<Refusal> refusal;
   private final LaneType drive;
@@ -145,15 +152,18 @@ public final class VarkaKernelPlan {
     }
     // A per-lane math call is unrolled over the baked lane count of the 64-bit drive lane.
     for (VarkaVectorIR node : nodes) {
-      boolean call = (node instanceof VarkaVectorIR.MathUnary m && m.fn().laneCall())
-          || node instanceof VarkaVectorIR.MathBinary
-          || node instanceof VarkaVectorIR.MathFinish;
+      boolean call = (node instanceof VarkaMathNodes.MathUnary m && m.fn().laneCall())
+          || node instanceof VarkaMathNodes.MathBinary
+          || node instanceof VarkaMathNodes.MathFinish;
       if (call && (lanes == 0 || lane.bits != Long.SIZE)) {
         return refused(new Refusal(Kind.MATH_CALL, NO_BAKED_LANES_FOR_A_CALL));
       }
-      if (node instanceof VarkaVectorIR.TableLookup && lanes == 0
+      if (node instanceof VarkaMathNodes.TableLookup && lanes == 0
           && !VarkaTableLookup.gather(options, lanes)) {
         return refused(new Refusal(Kind.MATH_CALL, NO_BAKED_LANES_FOR_A_LOOKUP));
+      }
+      if (node instanceof VarkaVectorIR.Zoned z && VarkaBatchArgs.operandColumn(z) < 0) {
+        return refused(new Refusal(Kind.ZONE_OPERAND, ZONE_OPERAND_REASON));
       }
     }
     Set<VarkaVectorIR> storeNarrowings = new HashSet<>();
@@ -186,7 +196,7 @@ public final class VarkaKernelPlan {
         narrowMixed |= !VarkaVectorIR.narrowValuesIn(root).isEmpty();
       }
       for (VarkaVectorIR node : nodes) {
-        narrowMixed |= node.laneType().isNarrow() && !(node instanceof VarkaVectorIR.ColumnRef)
+        narrowMixed |= node.laneType().isNarrow() && !(node instanceof VarkaLeafNodes.ColumnRef)
             && !storeNarrowings.contains(node);
       }
       // A narrowing to a narrow type at its store makes the kernel convert between lanes only
@@ -236,9 +246,9 @@ public final class VarkaKernelPlan {
 
   /** The reason a filter's condition records where {@link #hostRefusal} refuses it. */
   public static final String TWO_LANE_CONDITION_REASON = "a filter's condition in a kernel driven "
-      + "at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on "
-      + "an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and "
-      + "the selection would run the Vector API's Java fallback";
+      + "at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, "
+      + "DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask "
+      + "there, and the selection would run the Vector API's Java fallback";
 
   /** The refusal of a decimal output wider than 18 digits at two long lanes (VARKA-359). */
   public static final String TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON = "a DECIMAL output wider than "
@@ -448,11 +458,11 @@ public final class VarkaKernelPlan {
    * admitted.
    *
    * <p>The key being the drive lane, the column types refused are every type the registry reads
-   * on a 64-bit lane ({@link VarkaTypes#lane}): {@code BIGINT}, {@code TIMESTAMP_NTZ},
-   * {@code TIME}, the day-time intervals and a {@code DECIMAL} of up to 18 digits on the long
-   * lane, {@code DOUBLE} on its own. Only {@code BIGINT} and {@code DOUBLE} were timed; the others
-   * are refused by the mechanism, since their compares and null tests are the same long-lane
-   * masks. The zoned {@code TIMESTAMP} is not among them only because no lane reads it yet.
+   * on a 64-bit lane ({@link VarkaTypes#lane}): {@code BIGINT}, {@code TIMESTAMP},
+   * {@code TIMESTAMP_NTZ}, {@code TIME}, the day-time intervals and a {@code DECIMAL} of up to 18
+   * digits on the long lane, {@code DOUBLE} on its own. Only {@code BIGINT} and {@code DOUBLE}
+   * were timed; the others are refused by the mechanism, since their compares and null tests are
+   * the same long-lane masks.
    *
    * <p>Only the condition roots, and not every kernel that makes a long mask, because that is
    * where the measurement put the loss. At two long lanes under {@code -XX:UseAVX=2} the long
@@ -470,8 +480,8 @@ public final class VarkaKernelPlan {
    * the decimal compiler's readers decline it first
    * ({@code VarkaDecimalCompiler.declinesAtTwoLanes}, VARKA-597), a {@code BOOLEAN} output over a
    * decimal column among them, which row 596 refused here. A decimal output of the lane pair
-   * ({@link VarkaVectorIR.InterleaveDecimal}) is still refused here, for the pair that reads no
-   * column: its store is two two-vector rearranges. A {@link VarkaVectorIR.WidenDecimal}
+   * ({@link VarkaDecimalNodes.InterleaveDecimal}) is still refused here, for the pair that reads no
+   * column: its store is two two-vector rearranges. A {@link VarkaDecimalNodes.WidenDecimal}
    * store, which interleaves in the same way, is not refused by itself: no measurement shows
    * that store losing, and this refusal follows the measured losses.
    *
@@ -491,7 +501,7 @@ public final class VarkaKernelPlan {
       if (root instanceof VarkaVectorIR.Cond) {
         return Optional.of(new Refusal(Kind.TWO_LANE_CONDITION, TWO_LANE_CONDITION_REASON));
       }
-      if (root instanceof VarkaVectorIR.InterleaveDecimal) {
+      if (root instanceof VarkaDecimalNodes.InterleaveDecimal) {
         return Optional.of(new Refusal(Kind.TWO_LANE_CONDITION,
             TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON));
       }
@@ -704,7 +714,7 @@ public final class VarkaKernelPlan {
       // A narrow-typed root stores through the narrow species whatever it reads: a boolean
       // column's value as a TINYINT reads no narrow column, and still stores a byte a row.
       boolean narrowStore = root.laneType().isNarrow() && !(root instanceof VarkaVectorIR.Cond)
-          && !(root instanceof VarkaVectorIR.BoolOutput);
+          && !(root instanceof VarkaChoiceNodes.BoolOutput);
       if (!VarkaVectorIR.needsNarrowSpecies(root) && !narrowStore) {
         // A narrow column whose only use is a validity word - `y1 IS NOT NULL`, or the same
         // test lifted to a bigint kernel's lane - reads no value and needs no narrow species,
@@ -739,9 +749,9 @@ public final class VarkaKernelPlan {
    * its own. Both null tests take this form over a column and read its word alone.
    */
   private static boolean readsColumnWord(VarkaVectorIR n) {
-    VarkaVectorIR child = n instanceof VarkaVectorIR.IsNotNull known ? known.child()
-        : ((VarkaVectorIR.IsNull) n).child();
-    return VarkaVectorIR.unwidened(child) instanceof VarkaVectorIR.ColumnRef;
+    VarkaVectorIR child = n instanceof VarkaCondNodes.IsNotNull known ? known.child()
+        : ((VarkaCondNodes.IsNull) n).child();
+    return VarkaVectorIR.unwidened(child) instanceof VarkaLeafNodes.ColumnRef;
   }
 
   /**
@@ -776,15 +786,15 @@ public final class VarkaKernelPlan {
       if (!seen.add(node)) {
         continue;
       }
-      if (node.laneType().isNarrow() && !(node instanceof VarkaVectorIR.ColumnRef)) {
+      if (node.laneType().isNarrow() && !(node instanceof VarkaLeafNodes.ColumnRef)) {
         return false;
       }
-      if (node instanceof VarkaVectorIR.IsNotNull n
+      if (node instanceof VarkaCondNodes.IsNotNull n
           && VarkaVectorIR.lanesIn(n).stream().anyMatch(LaneType::isNarrow)
           && !readsColumnWord(n)) {
         return false;
       }
-      if (node instanceof VarkaVectorIR.IsNull n
+      if (node instanceof VarkaCondNodes.IsNull n
           && VarkaVectorIR.lanesIn(n).stream().anyMatch(LaneType::isNarrow)
           && !readsColumnWord(n)) {
         return false;
@@ -962,44 +972,48 @@ public final class VarkaKernelPlan {
   /** {@code node}'s {@link LongNarrowRole}, read as if {@code node} were narrow-typed. */
   static LongNarrowRole longNarrowRole(VarkaVectorIR node) {
     return switch (node) {
-      case VarkaVectorIR.ColumnRef c -> LongNarrowRole.COLUMN;
+      case VarkaLeafNodes.ColumnRef c -> LongNarrowRole.COLUMN;
       case NarrowLane n -> !n.target().isNarrow() ? LongNarrowRole.NONE
           : switch (n.child().laneType()) {
             case INT, LONG -> LongNarrowRole.NARROWING;
             case BYTE, SHORT -> LongNarrowRole.NARROWING_AT_ROOT;
             case FLOAT, DOUBLE -> LongNarrowRole.NONE;
           };
-      case VarkaVectorIR.Compare c -> LongNarrowRole.COND;
-      case VarkaVectorIR.NullSafeEqual e -> LongNarrowRole.COND;
-      case VarkaVectorIR.And a -> LongNarrowRole.COND;
-      case VarkaVectorIR.Or o -> LongNarrowRole.COND;
-      case VarkaVectorIR.Not n -> LongNarrowRole.COND;
-      case VarkaVectorIR.CrossLane c -> LongNarrowRole.COND;
-      case VarkaVectorIR.BoolOutput b -> LongNarrowRole.OUTPUT;
+      case VarkaCondNodes.Compare c -> LongNarrowRole.COND;
+      case VarkaCondNodes.NullSafeEqual e -> LongNarrowRole.COND;
+      case VarkaCondNodes.And a -> LongNarrowRole.COND;
+      case VarkaCondNodes.Or o -> LongNarrowRole.COND;
+      case VarkaCondNodes.Not n -> LongNarrowRole.COND;
+      case VarkaCondNodes.CrossLane c -> LongNarrowRole.COND;
+      case VarkaChoiceNodes.BoolOutput b -> LongNarrowRole.OUTPUT;
       // Every other node, each named so that a new one is a compile error until it is placed.
-      case VarkaVectorIR.IsNotNull _, VarkaVectorIR.IsNull _, VarkaVectorIR.InRanges _,
-          VarkaVectorIR.BoolColumn _,
-          VarkaVectorIR.CondConst _, VarkaVectorIR.BoolCompare _, VarkaVectorIR.CondIf _,
-          VarkaVectorIR.BoolNullSafeEq _, VarkaVectorIR.Chrono _, VarkaVectorIR.DecimalColumn _,
-          VarkaVectorIR.DecimalWord _, VarkaVectorIR.DecimalPair _,
-          VarkaVectorIR.LiteralSlot _, VarkaVectorIR.GuardedDay _, VarkaVectorIR.GuardedRange _,
-          WidenLane _, VarkaVectorIR.AddDays _, VarkaVectorIR.SubDays _,
-          VarkaVectorIR.DateDiff _, IntArith _, VarkaVectorIR.IntNeg _,
-          VarkaVectorIR.ConstDivide _, VarkaVectorIR.BoundedDivide _, VarkaVectorIR.BitOp _,
-          VarkaVectorIR.BitCount _, VarkaVectorIR.MathUnary _, VarkaVectorIR.Fma _,
-          VarkaVectorIR.FloatRemainder _, VarkaVectorIR.MathBinary _, VarkaVectorIR.MathFinish _,
-          VarkaVectorIR.TableLookup _,
-          VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
-          VarkaVectorIR.CanonicalFloat _, VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _,
-          VarkaVectorIR.WideMul _, VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _,
-          VarkaVectorIR.WordConst _,
-          VarkaVectorIR.IfElse _,
-          VarkaVectorIR.CondValue _, VarkaVectorIR.Greatest _, VarkaVectorIR.Least _,
-          VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _, VarkaVectorIR.DayOfWeekIso _,
-          VarkaVectorIR.NextDay _, VarkaVectorIR.ThursdayOf _, VarkaVectorIR.AddMonths _,
-          VarkaVectorIR.MakeDate _, VarkaVectorIR.WidenDecimal _, VarkaVectorIR.NullValue _,
-          VarkaVectorIR.InterleaveDecimal _, ConvertLane _,
-          ReinterpretLane _ ->
+      case VarkaCondNodes.IsNotNull _, VarkaCondNodes.IsNull _, VarkaCondNodes.InRanges _,
+          VarkaCondNodes.BoolColumn _,
+          VarkaCondNodes.CondConst _, VarkaCondNodes.BoolCompare _, VarkaCondNodes.CondIf _,
+          VarkaCondNodes.BoolNullSafeEq _, VarkaVectorIR.Chrono _, VarkaLeafNodes.DecimalColumn _,
+          VarkaLeafNodes.DecimalWord _, VarkaLeafNodes.DecimalPair _,
+          VarkaLeafNodes.LiteralSlot _, VarkaDateNodes.GuardedDay _,
+              VarkaConversionNodes.GuardedRange _,
+          WidenLane _, VarkaDateNodes.AddDays _, VarkaDateNodes.SubDays _,
+          VarkaDateNodes.DateDiff _, IntArith _, VarkaIntNodes.IntNeg _,
+          VarkaDivisionNodes.ConstDivide _, VarkaDivisionNodes.BoundedDivide _,
+              VarkaIntNodes.BitOp _,
+          VarkaIntNodes.BitCount _, VarkaMathNodes.MathUnary _, VarkaMathNodes.Fma _,
+          VarkaDivisionNodes.FloatRemainder _, VarkaMathNodes.MathBinary _,
+              VarkaMathNodes.MathFinish _,
+          VarkaMathNodes.TableLookup _,
+          VarkaRoundingNodes.RoundToIntegral _, VarkaRoundingNodes.RoundToScale _,
+          VarkaRoundingNodes.CanonicalFloat _, VarkaHashNodes.CanonicalBits _,
+              VarkaHashNodes.HashStep _,
+          VarkaDecimalNodes.WideMul _, VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _,
+          VarkaLeafNodes.WordConst _,
+          VarkaChoiceNodes.IfElse _,
+          VarkaChoiceNodes.CondValue _, VarkaChoiceNodes.Greatest _, VarkaChoiceNodes.Least _,
+          VarkaDateNodes.DayOfWeek _, VarkaDateNodes.WeekDay _, VarkaDateNodes.DayOfWeekIso _,
+          VarkaDateNodes.NextDay _, VarkaDateNodes.ThursdayOf _, VarkaChronoNodes.AddMonths _,
+          VarkaChronoNodes.MakeDate _, VarkaDecimalNodes.WidenDecimal _, VarkaLeafNodes.NullValue _,
+          VarkaDecimalNodes.InterleaveDecimal _, ConvertLane _,
+          ReinterpretLane _, VarkaZoneNodes.ToLocal _ ->
           LongNarrowRole.NONE;
     };
   }

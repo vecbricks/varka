@@ -299,7 +299,8 @@ nine hours late (2.2): the harm is a full-matrix run taking every slot, not two 
   A re-push cancels a waiting run through the Build's own concurrency group.
 * **The check sync**, `update_build_status.yml` on the base, starts when notify ("On pull request
   update") completes for a push, and passes every 120 seconds while any open pull request's fork
-  run is in flight. Rerunning a fork run fires nothing on the base: dispatch the sync yourself
+  run is in flight. The same job writes the `Matrix verdict` check and stays while a verdict
+  waits, so the two hold one runner slot. Rerunning a fork run fires nothing on the base: dispatch the sync yourself
   (`gh workflow run update_build_status.yml -R vecbricks/varka`) if no loop is alive.
 * **A job that waits cannot run on `ubuntu-slim`**: GitHub stops a slim job at 15 minutes (the
   runner's changelog of 28 October 2025), so both run on `ubuntu-latest`. A slot is a slot either

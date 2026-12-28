@@ -78,7 +78,9 @@ import org.apache.spark.internal.SparkLoggerFactory;
  * <p><b>What it does not do.</b> It computes nothing the engine uses and it cannot undo a trap a
  * template has already recorded, which is why it runs before any of the engine's vector code. It
  * feeds the templates receivers of the preferred species only, but for the table lookup's
- * gather, which it calls at several double widths (VARKA-774; see {@code gathers}). A call that
+ * gather, which it calls at several double widths, and the {@code add} of a lane value that the
+ * gather runs on its index vector, which it calls at all four int species (VARKA-774; see
+ * {@code gathers} and {@code indexVectors}). A call that
  * throws (an unsupported shape on some CPU) ends the warm-up there: a gather that throws is
  * ignored, then the int, long and double groups run in that order, the float one next, then the
  * two narrow ones, the conversions last, and the rest stay cold.
@@ -647,6 +649,7 @@ final class VarkaVectorTemplateWarmup {
       queuePeak = queueBefore;
       long waited = awaitC2Queue(PACE_BUDGET_MILLIS);
       for (int round = 0; round < ROUNDS; round++) {
+        acc += indexVectors();
         acc += gathers(ds, gatherData, gatherIndex);
         acc += ints(is, ia, ib, segment);
         acc += longs(ls, la, lb, segment);
@@ -703,6 +706,32 @@ final class VarkaVectorTemplateWarmup {
         }
       }
       return acc;
+    }
+
+    /**
+     * The {@code add} of a lane value that the gather runs on its index vector, at all four int
+     * species. The gather's own calls are few beside {@code ints}'s: a template compiled while
+     * one class holds nearly all of its profile can guard on that class, the next index vector
+     * trips the guard, and the deoptimisation stays in the template's {@code MethodData} for
+     * every wide kernel to sum.
+     *
+     * <p>Only the form the gather calls: {@code add} of a vector keeps the preferred class alone.
+     * More species at the shared sites is not free: VARKA-373 section 9 fed the 128-bit species
+     * to the whole warm-up beside the preferred one, under a 4-lane override, and released more
+     * of the fuzzer's warmed kernels.
+     */
+    private static long indexVectors() {
+      long acc = 0;
+      for (int r = 0; r < THIN_CALLS_PER_ROUND; r++) {
+        acc += index(IntVector.SPECIES_64) + index(IntVector.SPECIES_128)
+            + index(IntVector.SPECIES_256) + index(IntVector.SPECIES_512);
+      }
+      return acc;
+    }
+
+    private static long index(VectorSpecies<Integer> s) {
+      IntVector v = IntVector.zero(s);
+      return v.add(1).lane(0);
     }
 
     private static long ints(VectorSpecies<Integer> s, int[] ia, int[] ib, MemorySegment seg) {

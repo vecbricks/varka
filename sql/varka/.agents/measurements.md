@@ -45,8 +45,8 @@ some stack depths on AVX2, with the same code").
 To dispatch `benchmark.yml` for a runner results file: `skills/benchmarking.md`, "Start here",
 points 1 and 2 (the `expected-cpu` check and `varka-bench-cpu-retry.yml`'s reruns, the provenance
 file, the file names). A run lands in the committed files through
-`dev/varka_bench_sections.py`: `restore` splices the named `sections` into the runner file in the
-workflow itself, and `splice OLD NEW --sections ...` does it by hand for a run that came back as
+`dev/varka_bench_sections.py`: `place` names the run's files by the CPU that measured them and
+splices the named `sections` into that class's file in the workflow itself, and `splice OLD NEW --sections ...` does it by hand for a run that came back as
 an artifact (the script's header; `plans/m8/VARKA-597.md` 4 and 11.5 are worked cases).
 
 Two more guards. `dev/varka_bench_canary.sh` runs three fixed loops - a

@@ -33,7 +33,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CanonicalFloat;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.CanonicalFloat;
 import org.apache.spark.sql.catalyst.optimizer.NormalizeFloatingNumbers$;
 
 /**
@@ -51,10 +51,10 @@ import org.apache.spark.sql.catalyst.optimizer.NormalizeFloatingNumbers$;
 public final class VarkaEmitterCanonicalFloatSuite {
 
   private static final VarkaVectorIR FLOAT_CANON =
-      CanonicalFloat.of(new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.FLOAT));
+      CanonicalFloat.of(new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.FLOAT));
 
   private static final VarkaVectorIR DOUBLE_CANON =
-      CanonicalFloat.of(new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE));
+      CanonicalFloat.of(new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE));
 
   /** The {@code FLOAT} cells, as raw bits: the regions of 3.2 at the 32-bit width. */
   static final int[] FLOAT_CELLS = {
@@ -213,9 +213,9 @@ public final class VarkaEmitterCanonicalFloatSuite {
   void idempotentByConstruction() {
     assertSame(FLOAT_CANON, CanonicalFloat.of(FLOAT_CANON));
     assertEquals(DOUBLE_CANON, CanonicalFloat.of(
-        new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE)));
+        new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE)));
     var refused = assertThrows(IllegalArgumentException.class,
-        () -> CanonicalFloat.of(new VarkaVectorIR.ColumnRef(0)));
+        () -> CanonicalFloat.of(new VarkaLeafNodes.ColumnRef(0)));
     assertTrue(refused.getMessage().contains("floating child"), refused.getMessage());
   }
 

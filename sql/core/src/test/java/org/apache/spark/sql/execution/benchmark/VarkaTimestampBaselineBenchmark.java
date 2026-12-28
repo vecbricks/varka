@@ -35,14 +35,14 @@ import java.util.Map;
  * forms have a {@code TIMESTAMP_NTZ} twin over the same instants read in UTC; the twins
  * fuse today, and their {@code varka on} arm times a kernel.
  *
- * <p>A baseline is only one while nothing fuses. Every {@code TIMESTAMP} form is listed
- * {@code Fusion.NONE} in {@link #sections(boolean)}; the run and
- * {@code VarkaTimestampBaselineQueriesSuite} fail when a section's plan has another
- * class. A row that fuses a form sets the form's class there: a filter over the long lane
- * takes {@code filter}, which is {@code Fusion.NONE} in a session that refuses a filter's
- * condition in a kernel driven at 64 bits ({@code declinesLongConditions}, VARKA-503), the
- * 128-bit companion's host by default; a projection is never refused and takes
- * {@code Fusion.WHOLE}.
+ * <p>The comparison, {@code greatest} and the choice fuse (VARKA-656). A form is listed with
+ * the class a session plans it at in {@link #sections(boolean)}; the run and
+ * {@code VarkaTimestampBaselineQueriesSuite} fail when a section's plan has another class. A
+ * row that fuses a form sets the form's class there: a filter over the long lane takes
+ * {@code filter}, which is {@code Fusion.NONE} in a session that refuses a filter's condition
+ * in a kernel driven at 64 bits ({@code declinesLongConditions}, VARKA-503), the 128-bit
+ * companion's host by default; a projection is never refused and takes {@code Fusion.WHOLE}.
+ * The conversions with the epoch and the hashes are listed {@code Fusion.NONE}.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -76,9 +76,9 @@ public class VarkaTimestampBaselineBenchmark extends VarkaTimestampBaselineBase 
     // A fused filter over the long lane: the row path's in a session that refuses it.
     Fusion filter = declinesLongConditions ? Fusion.NONE : Fusion.WHOLE;
     // How much of each TIMESTAMP form fuses. A row that fuses a form sets its class here.
-    Fusion comparison = Fusion.NONE;
-    Fusion pick = Fusion.NONE;
-    Fusion choice = Fusion.NONE;
+    Fusion comparison = filter;
+    Fusion pick = Fusion.WHOLE;
+    Fusion choice = Fusion.WHOLE;
     Fusion epoch = Fusion.NONE;
     Fusion hashes = Fusion.NONE;
     String ltz = "TIMESTAMP";

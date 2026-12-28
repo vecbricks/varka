@@ -447,6 +447,10 @@ are not the obvious spelling, each for a reason:
 | `known_not_null` | `c` | the optimizer puts `KnownNotNull` over any expression; the question is whether a query may hold the column |
 | `try_eval` | `try_add(c, INTERVAL '1' DAY)` | `TryEval` is built by the `try_` functions; `try_add` over a datetime is `TryEval(Add(...))` |
 
+*Since SPARK-62950 (row 665, 26 December 2026) no `try_` function builds `TryEval`, so this entry's
+query no longer reaches it: the builder of this part names another query or takes the entry out.*
+
+
 **Spark's answer under one ANSI setting: the rule.** One ask is one call over one form under
 one setting. Its outcome is one of the five lines below, taken in this order, and the suite
 applies the rule itself (`rejection`), so no reader judges a condition. The *control* of the

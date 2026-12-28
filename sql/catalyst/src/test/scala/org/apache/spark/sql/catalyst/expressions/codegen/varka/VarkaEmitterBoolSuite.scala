@@ -25,6 +25,13 @@ import org.apache.spark.sql.catalyst.expressions
 import org.apache.spark.sql.catalyst.expressions.{Expression, Literal}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CompiledVarkaProjection,
   PartialVarkaProjection, VarkaOutputSpec}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.{
+  BoolOutput, CondValue, Greatest, IfElse}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
+  And, BoolColumn, BoolCompare, BoolNullSafeEq, Compare, CondConst, CondIf, IsNotNull, Not, Or}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{BitCount, IntArith}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaReference.{Truth => Tri}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, IntegerType, LongType}
@@ -561,7 +568,7 @@ class VarkaEmitterBoolSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     // the validity, so every true row reads false.
     def kernel(root: VarkaVectorIR, dataType: DataType): CompiledVarkaProjection =
       new CompiledVarkaProjection(JList.of(root), JList.of(dataType), JList.of(0), JList.of(),
-        JList.of(), JList.of(), JList.of(), JList.of())
+        JList.of(), JList.of(), JList.of(), JList.of(), JList.of())
     def projection(k: CompiledVarkaProjection): PartialVarkaProjection =
       new PartialVarkaProjection(JList.of(new VarkaOutputSpec.FusedOutput(0)), k,
         Collections.emptyMap(), JList.of())

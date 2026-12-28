@@ -53,14 +53,15 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.Forward
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.FusedOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.KernelOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCompileObserver;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.package$;
@@ -722,7 +723,7 @@ public final class VarkaExpressionCompiler {
         }
       }
       // `misdescribeRollback` is a fault injector for the forced-decline check: zero in
-      // production, where this restores the four tables exactly.
+      // production, where this restores the five tables exactly.
       switch (options.misdescribeRollback()) {
         case 1 -> { }
         case 3 -> inputs.truncate(Math.max(0, marks.inputs() - 1));
@@ -734,6 +735,7 @@ public final class VarkaExpressionCompiler {
         sink.truncateBounds(marks.bounds());
       }
       sink.truncateUsed(marks.used());
+      sink.truncateZones(marks.zones());
       if (compiled.isPresent()) {
         sink.take(); // an entry that compiled clean; its reason is the budget, or the force
         if (forced) {
@@ -1234,7 +1236,7 @@ public final class VarkaExpressionCompiler {
   }
 
   private static void collectDisjuncts(Cond c, List<Cond> leaves) {
-    if (c instanceof VarkaVectorIR.Or or) {
+    if (c instanceof VarkaCondNodes.Or or) {
       collectDisjuncts(or.left(), leaves);
       collectDisjuncts(or.right(), leaves);
     } else {
@@ -1318,11 +1320,12 @@ public final class VarkaExpressionCompiler {
       List<VarkaDerivedInput> derivedInputs,
       List<Long> longLiterals,
       List<VarkaFamily> families,
+      List<String> zones,
       VarkaEmitOptions options) {
 
     CompiledVarkaProjection projection(List<VarkaVectorIR> outputs, List<DataType> outputTypes) {
       var projection = new CompiledVarkaProjection(outputs, outputTypes, inputOrdinals, literals,
-          inputBounds, derivedInputs, longLiterals, families);
+          inputBounds, derivedInputs, longLiterals, families, zones);
       projection.requireLiteralTables(options);
       return projection;
     }
@@ -1332,7 +1335,7 @@ public final class VarkaExpressionCompiler {
    * {@link Tables} from the compile's own: {@code inputOrdinals} and {@code derivedInputs} from
    * the input table (a derived input is interned under a negative key beside the child ordinals,
    * see {@link VarkaDerivedInput#key}), the literal slots, and the sink's bounds, 64-bit
-   * literals and the families the accepted entries used.
+   * literals, time zones and the families the accepted entries used.
    */
   private static Tables tables(VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink,
       VarkaEmitOptions options) {
@@ -1350,20 +1353,20 @@ public final class VarkaExpressionCompiler {
       }
     }
     return new Tables(ordinals, literals.keys(), sink.inputBounds(inputs), derived,
-        sink.longLiteralValues(), sink.familiesUsed(), options);
+        sink.longLiteralValues(), sink.familiesUsed(), sink.zoneIds(), options);
   }
 
   /**
-   * The sizes of a pass's four tables, and of its list of families used, before an entry or
+   * The sizes of a pass's five tables, and of its list of families used, before an entry or
    * conjunct: the tables are shared across the entries and append in order, so truncating to
    * these restores the state before it, and a declining entry leaves no column or literal behind
-   * to widen the kernel's input set, nor a family the kernel does not hold.
+   * to widen the kernel's input set, nor a family or a time zone the kernel does not hold.
    */
-  private record Marks(int inputs, int literals, int longs, int bounds, int used) {
+  record Marks(int inputs, int literals, int longs, int bounds, int used, int zones) {
 
     static Marks of(VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
       return new Marks(inputs.size(), literals.size(), sink.longMark(), sink.boundsMark(),
-          sink.usedMark());
+          sink.usedMark(), sink.zoneMark());
     }
 
     void restore(VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
@@ -1372,6 +1375,7 @@ public final class VarkaExpressionCompiler {
       sink.truncateLong(longs);
       sink.truncateBounds(bounds);
       sink.truncateUsed(used);
+      sink.truncateZones(zones);
     }
   }
 

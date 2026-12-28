@@ -45,7 +45,7 @@ dispatch() {
   url=$(echo "$out" | grep -o "https://github.com/$FORK/actions/runs/[0-9]*" | tail -1)
   [ -n "$url" ] && "$OPS_DIR/matrix-link.sh" "$B" "$url" >> "$O" 2>&1
   # The check run `Matrix verdict` hears nothing of a run on the fork: start its workflow, once
-  # the run is listed, and its loop follows the run.
+  # the run is listed. Its completion starts the watcher, which follows the run.
   sleep 30
   gh workflow run varka-matrix-check.yml -R "$REPO" --ref master >> "$O" 2>&1 \
     || echo "$(date +%H:%M) $B the verdict workflow was not dispatched" >> "$O"

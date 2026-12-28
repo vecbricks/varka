@@ -19,6 +19,8 @@ package org.apache.spark.sql.catalyst.expressions.codegen;
 import java.util.List;
 import java.util.Optional;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
@@ -37,7 +39,9 @@ import org.apache.spark.sql.types.DataType;
  * what tells a {@code datediff} day-count column ({@code IntegerType}) apart from a date column
  * when the output vectors are allocated. {@code families} are the switchable expression families
  * whose nodes the accepted entries hold, in declaration order (VARKA-318): the switches a failure
- * of this kernel names, which no kernel byte depends on.
+ * of this kernel names, which no kernel byte depends on. {@code zones} are the ids of the time
+ * zones its nodes name by index: no kernel byte depends on them either, since the evaluator writes
+ * their offsets among a batch's arguments ({@link VarkaBatchArgs}).
  *
  * <p>Internal to Spark SQL; public for {@code sql/core}.
  */
@@ -49,7 +53,8 @@ public record CompiledVarkaProjection(
     List<VarkaInputBound> inputBounds,
     List<VarkaDerivedInput> derivedInputs,
     List<Long> longLiterals,
-    List<VarkaFamily> families) {
+    List<VarkaFamily> families,
+    List<String> zones) {
 
   public CompiledVarkaProjection {
     outputs = List.copyOf(outputs);
@@ -60,6 +65,12 @@ public record CompiledVarkaProjection(
     derivedInputs = List.copyOf(derivedInputs);
     longLiterals = List.copyOf(longLiterals);
     families = List.copyOf(families);
+    zones = List.copyOf(zones);
+    int zonesNeeded = VarkaBatchArgs.zonesNeeded(outputs);
+    if (zonesNeeded > zones.size()) {
+      throw VarkaErrors.illegalArgument("the outputs name " + zonesNeeded
+          + " time zones, and the kernel is given " + zones);
+    }
     // An output's element width has two sources: the emitter maps and stores the destination at
     // the root's lane, and the evaluator allocates the Arrow vector from the Spark type. They
     // agree because every compiler arm builds matching roots, and nothing downstream checks it:
@@ -90,13 +101,8 @@ public record CompiledVarkaProjection(
         }
         // A wide decimal's two words are its type's sixteen bytes (VARKA-359); a decimal of
         // 18 digits or fewer is its long, its type's eight.
-        int stored = root instanceof VarkaVectorIR.InterleaveDecimal ? 16
-            : switch (root.laneType()) {
-              case BYTE -> 1;
-              case SHORT -> 2;
-              case INT, FLOAT -> 4;
-              case LONG, DOUBLE -> 8;
-            };
+        int stored = root instanceof VarkaDecimalNodes.InterleaveDecimal ? 16
+            : root.laneType().bits() / Byte.SIZE;
         if (stored != outputTypes.get(i).defaultSize()) {
           throw VarkaErrors.illegalArgument("output " + i + " is stored " + stored
               + " bytes a row at the " + root.laneType() + " lane, but its type "

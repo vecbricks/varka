@@ -28,7 +28,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.function.Function;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Ring;
@@ -75,86 +74,6 @@ public final class VarkaNodePropsSuite {
       r -> VarkaIrGrammar.drawMixedShape(r).roots());
 
   /**
-   * The records still declared in {@link VarkaVectorIR} itself and not in a family's
-   * {@code Varka<Family>Nodes} file. {@code dev/varka_move_nodes.py} rewrites the list as it
-   * moves them; it only shrinks.
-   */
-  private static final List<String> STILL_IN_THE_IR = List.of(
-      "ColumnRef",
-      "DecimalColumn",
-      "DecimalWord",
-      "DecimalPair",
-      "LiteralSlot",
-      "WordConst",
-      "NullValue",
-      "GuardedDay",
-      "GuardedRange",
-      "WidenLane",
-      "NarrowLane",
-      "ConvertLane",
-      "ReinterpretLane",
-      "WidenDecimal",
-      "InterleaveDecimal",
-      "AddDays",
-      "SubDays",
-      "DateDiff",
-      "IntArith",
-      "WideMul",
-      "ScaleDown",
-      "PairMul",
-      "IntNeg",
-      "ConstDivide",
-      "BoundedDivide",
-      "BitOp",
-      "BitCount",
-      "MathUnary",
-      "Fma",
-      "TableLookup",
-      "FloatRemainder",
-      "MathBinary",
-      "MathFinish",
-      "RoundToIntegral",
-      "RoundToScale",
-      "CanonicalFloat",
-      "CanonicalBits",
-      "HashStep",
-      "Compare",
-      "NullSafeEqual",
-      "BoolColumn",
-      "CondConst",
-      "BoolCompare",
-      "CondIf",
-      "BoolNullSafeEq",
-      "And",
-      "Or",
-      "Not",
-      "CrossLane",
-      "IsNotNull",
-      "IsNull",
-      "InRanges",
-      "IfElse",
-      "CondValue",
-      "BoolOutput",
-      "Greatest",
-      "Least",
-      "DayOfWeek",
-      "WeekDay",
-      "DayOfWeekIso",
-      "NextDay",
-      "ThursdayOf",
-      "AddMonths",
-      "MakeDate",
-      "Year",
-      "Month",
-      "DayOfMonth",
-      "Quarter",
-      "DayOfYear",
-      "LastDay",
-      "TruncDate",
-      "TruncDateDynamic",
-      "WeekOfYear");
-
-  /**
    * The roots of {@code shapes} drawn shapes, the grammars taken in turn, each seeded from the
    * shape's index so that a failure names a shape that replays.
    */
@@ -194,14 +113,15 @@ public final class VarkaNodePropsSuite {
     Method props = VarkaVectorIR.class.getMethod("props");
     assertTrue(Modifier.isAbstract(props.getModifiers()), "props() must stay abstract");
     assertFalse(props.isDefault(), "props() must have no default");
-    for (Class<?> family : List.of(Cond.class, VarkaVectorIR.Chrono.class)) {
+    for (Class<?> family : List.of(Cond.class, VarkaVectorIR.Chrono.class,
+        VarkaVectorIR.Zoned.class)) {
       for (Method m : family.getDeclaredMethods()) {
         assertFalse(m.getName().equals("props"), family.getSimpleName() + " defines props()");
       }
     }
     var records = new ArrayList<Class<?>>();
     leaves(VarkaVectorIR.class, records);
-    assertTrue(records.size() >= 61, "the walk found only " + records.size() + " records");
+    assertTrue(records.size() >= 62, "the walk found only " + records.size() + " records");
     for (Class<?> r : records) {
       Method own = r.getDeclaredMethod("props");
       assertEquals(VarkaNodeProps.class, own.getReturnType(), r.getSimpleName());
@@ -209,21 +129,15 @@ public final class VarkaNodePropsSuite {
   }
 
   @Test
-  @DisplayName("every IR record is declared in a family's Nodes file, or still listed in the IR")
+  @DisplayName("every IR record is declared in a family's Nodes file")
   void everyNodeIsInAFamilyFile() {
     var records = new ArrayList<Class<?>>();
     leaves(VarkaVectorIR.class, records);
-    var inTheIr = new TreeSet<String>();
     for (Class<?> r : records) {
       Class<?> holder = r.getEnclosingClass();
-      if (holder == VarkaVectorIR.class) {
-        inTheIr.add(r.getSimpleName());
-      } else {
-        assertTrue(holder != null && holder.getSimpleName().matches("Varka\\w+Nodes"),
-            r.getName() + " is not declared in a Varka<Family>Nodes interface");
-      }
+      assertTrue(holder != null && holder.getSimpleName().matches("Varka\\w+Nodes"),
+          r.getName() + " is not declared in a Varka<Family>Nodes interface");
     }
-    assertEquals(new TreeSet<>(STILL_IN_THE_IR), inTheIr);
   }
 
   @Test
@@ -250,7 +164,7 @@ public final class VarkaNodePropsSuite {
     assertTrue(checked > 0 && narrowRing > 0, "drew " + checked + " checked nodes, "
         + narrowRing + " of them narrow ring arithmetic");
     // The one checked node the ring cannot name: an abs is never a ring node.
-    var abs = new VarkaVectorIR.IntNeg(Overflow.FAIL, new VarkaVectorIR.ColumnRef(0), true);
+    var abs = new VarkaIntNodes.IntNeg(Overflow.FAIL, new VarkaLeafNodes.ColumnRef(0), true);
     assertTrue(abs.props().intOverflowCheck());
     assertEquals(Ring.NEVER, abs.props().ring());
   }
