@@ -613,8 +613,10 @@ open:** seven are measured. The table of every section, each run and both runs' 
   arithmetic chain, no nulls` is listed `WHOLE` and plans `NONE` (see below).
 
 **Ratios of the fused sections to the row path** (row path's best time over `varka on`'s). The
-noise `n` of each class is 0.05, the floor: by both runs' minimums, no section that runs the row
-path on both arms is further from 1 than that. A single run strays further.
+noise `n` of each class is 0.05, the floor. Only three classes have a section that runs the row
+path on both arms (`DayTimeInterval`, `BigintArithmetic`, `SplitFilter`), and by both runs'
+minimums none is further from 1 than that; a single run strays further. The other four have no
+such section, so their noise is not measured.
 
 | class (`Varka...BaselineBenchmark`) | fused | run 1 | run 2 | win / tie / loss |
 |---|---|---|---|---|
@@ -644,9 +646,16 @@ no slower than with one. The class has no
 committed x86 file to compare with. The script counts its sections as two-lane shapes because
 there is no such file.
 
+**The split's loss is row 601's subject.** `VARKA-601.md` built this class to time such splits
+and to decline the ones that lose; its runner runs (601b) moved to milestone 10 (`m10/SCOPE.md`
+item 140), and it predicted the 90% int split within 10% of the row path on either side (6.1).
+No committed x86 runner file times it, so whether the loss is Arm's or the split's own on every
+host is not known.
+
 **Predictions of 6.1.**
 
-1. Holds: every fused filter of the five classes it names is a `win` at both densities.
+1. Holds: every fused filter of the five classes it names is a `win` at both densities. The long
+   split, a 64-bit condition in a class it does not name, reads 0.90 and 0.98.
 2. Holds for the forms that fuse. `l * 3` and `l * m` in ANSI mode and `try_multiply(l, m)` are
    on the row path on Arm, so they are not readings.
 3. Open: the decimal class did not run. `VarkaTwoLaneLongBenchmark`'s decimal sections are all
@@ -655,8 +664,8 @@ there is no such file.
    `win`, but neither is among the two lowest fused ratios of its density, which are `extract` of
    the four fields (1.45 and 1.55) and the `dt > dt2` filter (1.71 and 1.81).
 5. Holds: `make_timestamp_ntz(d, tm)` reads 8.65 and 7.76.
-6. "At least six of the nine under 0.10" holds: seven read 0.05. "Every one under 0.20" is open
-   for the two classes not run.
+6. Open. The three classes that measure their noise read 0.05 or less; four have no section that
+   does, and two did not run.
 7. The seven jobs took 16 to 22 minutes. Whether the decimal job is the longest is open.
 8. Open: step 2 has not run.
 
