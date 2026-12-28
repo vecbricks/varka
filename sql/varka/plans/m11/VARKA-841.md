@@ -119,6 +119,15 @@ equal values at these slots would ask the same questions and end the same.
 
 **Counters**: a `LongAdder` for each outcome, for runs of the graph and for hits.
 
+**After the gate the key of a `Kept` is a pair.** *Nothing of it is built in 841.* From row 847b on
+a condition can also rely on what is known of a column, from 848 on what was checked of a batch, and
+from 850b on which columns come by distinct value. `keyOf` then gets one argument more,
+`VarkaKnown`, and the map goes from `plain` *and* `VarkaKnown`, compared as a whole, to a `Kept`.
+The argument above needs that: a run is then a function of the rows, of that value and of the
+literals it reads. Every caller changes with it: the two named in 3.1, `anyForm`,
+`VarkaVariantChecks`, `VarkaGraphCorpora`, `VarkaCoverageCompositionFuzzSuite`, the overload with a
+rule list and row 846's harness (`VARKA-847.md` 3.4 has the table).
+
 ### 3.3 841b: the comparing mode
 
 Both kernels, the same data, equal answers in the sense of question 6 of `PLAN.md`, answer (a):

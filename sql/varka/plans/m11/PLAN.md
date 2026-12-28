@@ -633,10 +633,14 @@ the numbers are:
 | T | 846 | **The gate**; then the graph on, or out | 2 | G, R, S |
 | U | 847 | Facts: range, nulls, offset; cost that reads them | 3 | T says yes |
 | V | 848 | Guarded facts, one kernel per assumption | 1 | U |
-| W | 849 | Lowerings as forms; a date as its fields; a time in two parts | 5 | U |
-| X | 850 | Column forms: all of 3.6 that are not there today | 6 | V, W |
+| W | 849 | Lowerings as forms; a date as its fields; a time in two parts | 2 | U |
+| X | 850 | Column forms: all of 3.6 that are not there today | 5 | V |
 | Y | 851 | Column forms: accepted forms and costs in the plan | 1 | X |
-| Z | 852 | Results, documentation, the post | 1 | T, or Y |
+| Z | 852 | Results, documentation, the post | 1 | T; after a yes W, X, Y |
+
+Rows W and X have fewer parts than first guessed, and row U others: an offset is a row of the graph
+and no fact (`VARKA-847.md` 2.7); the int lane, the sign word and the forms of `trunc` are not worth
+building (`VARKA-849.md` 2); packed codes and offsets are one part (`VARKA-850.md` 8).
 
 <!-- varka-task-table -->
 
@@ -754,3 +758,51 @@ says otherwise.
   and the gate measured exactly this setting. Against: every user gets it with the next release.
 - (b) It stays an option until the milestone closes. For: more nights. Against: the later rows are
   measured on kernels that nobody runs.
+
+**10. How many kernels may a shape have?** New with `VARKA-848.md`; (a) is planned. Section 3.5 says
+three; with row 686 the zone ladder alone has four forms.
+- (a) *Four, the last place kept for the one that serves most batches.* For: milestone 9's ladder
+  fits as it is, and the cap holds for column forms too. Against: a fourth kernel to compile in a
+  task that meets every kind of batch.
+- (b) Three, the last place kept in the same way. For: less for the JIT. Against: with batches of
+  three spreads in one task, the third runs the table: 0.829 against 0.755 ns a row at four lanes,
+  0.621 against 0.289 at eight.
+
+**11. Is G6 met, if the price decides only one of today's options?** New with `VARKA-849.md`; (a) is
+planned. The goal says three. The division by a constant is a real choice. The zone lookup's forms
+are in one class, but on the laptop eight steps beat the table at both widths, 0.755 to 0.829 and
+0.289 to 0.621 ns a row, so there is nothing to choose. The low word of a decimal product was within
+7% either way, in one provisional run that 849a repeats.
+- (a) *Yes: G6 then says "every option that a price can decide".* For: nothing is built for a count.
+  A second choice comes by itself if on the runner the table beats eight steps at some width, or if
+  the repeated run shows a gain. Against: less than the goal promised.
+- (b) No: part 849c, about 350 lines, puts the low word into a class too. For: closer to the goal.
+  Against: a rule that the price is not expected to pick at 256 or 128 bits, and still not three
+  real choices.
+
+**12. May column forms be built more simply than section 3.6 says?** New with `VARKA-850.md`; (a) is
+planned. Each point departs from 3.5 or 3.6, two of them from its "This must hold". A single point
+may be refused; the others stand without it, but the first two go together.
+- (a) *Yes, in five points:*
+  - no `Decode` node: a loop before the kernel decodes, since a kernel reads a column already;
+  - no fact "encoding" on a class: with no such node there is nothing for it to describe;
+  - no mark on a dictionary value that declines: the whole dictionary goes the plain way, since a
+    kernel's status speaks for a batch;
+  - no `f(NULL)` beside the dictionary: only what is null exactly where the column is runs once a
+    value, and the rest runs by row, which is right for a null;
+  - a base plus offsets is decoded and not read on a narrow lane: milestone 12's plan has no such
+    form, so nothing would give it.
+
+  For: no answer changes, and no new node, lowering or proof. Against: a store and a load a row, and
+  one dead value that declines costs its dictionary the gain.
+- (b) No: 3.6 as written. For: a gather inside the loop, and the gain kept beside a dead value.
+  Against: a node kind with lowerings, and a second kind of kernel that marks rows; two or three
+  parts more, for a source that does not exist yet.
+
+**13. May the choice between an int and a long lane stay out?** New with `VARKA-849.md`; (a) is
+planned. Item 174 of `m10/SCOPE.md` names it among the choices that one cost should make.
+- (a) *Yes; `decimalIntLane` stays an option.* For: ints ran at 0.64 to 1.06 of the best long form
+  at 256 bits and at 0.45 at 128, so the cost would nearly always say long. Against: a choice by
+  hand stays, and it must be opened again when a scan gives narrow columns.
+- (b) No: two graphs a kernel, one a lane, and the cheaper kernel. For: item 174 as written.
+  Against: twice the graph's time at each new shape.

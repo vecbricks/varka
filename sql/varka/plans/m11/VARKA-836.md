@@ -198,13 +198,21 @@ i)` asks the condition, at this moment and not at the search, since an earlier m
 changed the graph; then it adds the right side, children first from the left, and unites. It returns
 true if the union changed the graph.
 
+**After the gate, row 849a adds a third word**, `record Entry(Object side) implements Word {}`, for
+a `right` node with a side entry that `left` does not have. *It is not built in 836.* What it
+touches here: `Rule`'s constructor allows `Entry` as the `side` word of a `right` node and refuses
+it in `left`, so the search never sees one; `words()` does not count it, as it binds nothing;
+`Matcher.apply` calls `addWithSide(kind, lane, children, side, w1)` for it, where for `Any` it has
+the entry's number already. The order of matches does not change.
+
 ### 3.6 What becomes of each class of jegg
 
 | jegg | here | equal behaviour shown by |
 | :--- | :--- | :--- |
 | `UnionFind` | `EGraph.up` | `EGraphSuite` |
 | `EGraph`: add, lookup, merge, rebuild | `EGraph` | `EGraphSuite`, property suite, traces |
-| `EGraph`: facts, `modify` | left out: row 847 | |
+| `EGraph`: facts | left out: row 847a | |
+| `EGraph`: `modify` | left out: row 847 does not need it | |
 | `EGraph`: `retainNodes`, pruned nodes | left out: no rule prunes a class | |
 | `EGraph`: `addTree`, `lookupTree`; `TreeBridge` | left out: kernels come as rows | |
 | `EClass`, its `Parent` | the list columns of `EGraph` | `EGraphSuite` |

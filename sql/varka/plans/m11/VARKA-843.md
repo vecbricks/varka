@@ -144,9 +144,12 @@ stands somewhere special offers less, for all its readers. That may lose a cheap
 reader; it cannot give a wrong kernel.
 
 1. **A class that holds a leaf** (a column, a literal slot) offers its smallest leaf alone, wherever
-   it stands in the class. Nothing is cheaper. So the offset of a day shift that is a literal in one
-   form is written as its `LITERAL_SLOT`, and gets no guard for a runtime offset (`VARKA-838.md`
-   2.4).
+   it stands in the class. Nothing is cheaper. (*After the gate, not in 843d*: row 850b puts columns
+   into a class that stand for its value worked out once a distinct value, and those cost a
+   decoding. They are no leaf in this rule: such a class offers all its rows, and its other leaves
+   go on by the rule. 850b hands their rows to `VarkaExtraction` as a `BitSet`.) So the offset of a
+   day shift that is a literal in one form is written as its `LITERAL_SLOT`, and gets no guard for a
+   runtime offset (`VARKA-838.md` 2.4).
 2. **An operand in a restricted position** (`VarkaNodeFacts.props(rows, row).restricted()`, of every
    listed row, not only of the kernel's): the class offers only rows whose `fills` has the position.
 3. **The three parts under a `DAY_FROM_CIVIL`** must be parts of one date row: each of the three
@@ -186,6 +189,11 @@ the sum over methods of count times price, a node shared inside a method once; `
 price of a method; `spill` is added if row 842 needed it. `bytes` are those of the size table, all
 methods and the widest one; -1 if a kind has no size price, which holds for the 38 kinds of
 `awaitingRefit` and for the parts of row 840.
+
+**After the gate, row 847c**, if row 840 kept `gather-add`, leaves out of the sum each row with no
+column below it, and gives `Extractor.Prices` the same 0. `of` sees that on its rows, so **its
+signature stays**: a chosen kernel comes in a table of its own (`Selection.write`), where the facts
+of the graph have no row to stand on. Not built in 843d.
 
 **The grouping is today's.** Row 844 changes it under its own switch, and this method then sees the
 new groups without a change here.
