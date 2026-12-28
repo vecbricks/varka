@@ -1243,9 +1243,12 @@ def lock():
 
 def run(command, log, locked=False):
     """Run a command with its output in `log` and no input, as `build/sbt -batch` runs; True
-    when it exits 0."""
+    when it exits 0. The log of an earlier run is kept beside it, its time in the name."""
     env = dict(os.environ, SPARK_LOCAL_IP="127.0.0.1")
     os.makedirs(os.path.dirname(log), exist_ok=True)
+    if os.path.exists(log):
+        stem, ext = os.path.splitext(log)
+        os.replace(log, f"{stem}-{os.stat(log).st_mtime_ns}{ext}")
     with open(log, "w", encoding="utf-8") as out:
         full = (lock() if locked else []) + command
         done = subprocess.run(
@@ -1842,6 +1845,13 @@ def test_oracle():
     assert "fanout: card: no such entry" in printed.getvalue()
     left = uncommitted_errors(card, ["sql/varka/coverage.json", "sql/a/X.java"])
     assert len(left) == 1 and left[0].startswith("sql/a/X.java is not committed"), left
+    with tempfile.TemporaryDirectory() as folder:
+        log = os.path.join(folder, "step.log")
+        for text in ("first", "second"):
+            assert run([sys.executable, "-c", f"print('{text}')"], log)
+        older = [n for n in os.listdir(folder) if n != "step.log"]
+        assert read("step.log", folder) == "second\n" and len(older) == 1, older
+        assert read(older[0], folder) == "first\n"
     stub = f"plan\n{END}\n{OUTCOME}"
     assert outcome_errors(stub, True) == []
     empty = outcome_errors(stub, False)

@@ -22,8 +22,16 @@ fanout: fused: a coverage row does not fuse
 fanout: VARKA-621-abs-int step fused: FAILED in 1122 s
 fanout: FAILED VARKA-621-abs-int at fused in 1122 s (logs under target/varka-fanout/VARKA-621-abs-int)
 exit 1
-NOT A PROOF YET: run 2b overwrote fused.log, so nothing on disk says which row did not fuse,
-or that sbt failed on a row and not on something else (section 5.3, run 2). Run 2 is owed.
+This run proves nothing alone: each run then overwrote the log of the run before it for the
+same card, and run 2b overwrote its fused.log. Run 2 again, below, is the evidence.
+
+## run 2 again, at 82236b853b0: the same arm deleted, --only fused
+fanout: fused: a coverage row does not fuse
+fanout: VARKA-621-abs-int step fused: FAILED in 59 s
+fanout: FAILED VARKA-621-abs-int at fused in 59 s (logs under target/varka-fanout/VARKA-621-abs-int)
+exit 1
+(fused.log: "Tests: succeeded 0, failed 1", "documented as covered, but the compiler declines:"
+and "Integer arithmetic: abs(i)  ->  no entry fused")
 
 ## run 2b: a -z sentence that matches no test
 fanout: fused: the test `no documented expression compiles to a fused kernel` did not run and pass in VarkaCoverageSuite

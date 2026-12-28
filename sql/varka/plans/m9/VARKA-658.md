@@ -2337,10 +2337,11 @@ are in `results/VARKA-658-oracle.txt`:
 - Prediction 1 (12 to 30 minutes, `regen` more than half) is missed: 100 minutes at most, of
   which `regen` is 2663 s (44%), `fused` 1899 s and `suites` 1418 s.
 - Runs 2b, 2c and 3 fail or answer as written, for the planted reason.
-- Run 2 exits 1 at `fused` with `a coverage row does not fuse`, but run 2b overwrote its
-  `fused.log`, so the row it names cannot be read. "Fails with its kernel reverted" is not
-  claimed; run 2 is owed (under 20 minutes), with its log copied aside before another run. The
-  oracle keeps one log a step, so any later run overwrites it.
+- Run 2, with the arm deleted, fails for the planted reason: at 82236b853b0, `--only fused`,
+  in 59 s, `VarkaCoverageSuite` names `Integer arithmetic: abs(i)  ->  no entry fused`. A first
+  run of all steps up to `fused` (1122 s) left no evidence: a run overwrote the log of the run
+  before it for the same card, and run 2b did. The oracle now keeps the older log beside the
+  new one.
 
 What differs from appendix A.3, sections 4.5 and 5.3, because row 653's records
 are not committed:
