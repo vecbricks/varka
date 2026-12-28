@@ -1,0 +1,35 @@
+# A decimal sum that leaves 38 digits and comes back, on the released Spark 4.3.0
+# (Scala 2.13.18, Java 25.0.5.1), run on 27 December 2026 in spark-shell. Not a run on master:
+# part A of row 817 runs the same on master. Rows 9e37, 9e37, -9e37, -9e37, one partition.
+# FALLBACK and NO_CODEGEN are spark.sql.codegen.factoryMode. Messages are cut at 60 characters.
+#
+# The program:
+#   val n = "9" + "0" * 37
+#   val p = new java.io.File("dec").getAbsolutePath
+#   spark.range(0, 4, 1, 1).selectExpr(s"cast(if(id < 2, '$n', '-$n') as decimal(38,0)) v").write.mode("overwrite").parquet(p)
+#   println("OUT rows in order " + spark.read.parquet(p).collect().map(_.getDecimal(0).signum).mkString(","))
+#   for (ansi <- Seq("false", "true"); ws <- Seq("true", "false"); fac <- Seq("FALLBACK", "NO_CODEGEN"); q <- Seq("sum(v)", "avg(v)")) {
+#     spark.conf.set("spark.sql.ansi.enabled", ansi); spark.conf.set("spark.sql.codegen.wholeStage", ws); spark.conf.set("spark.sql.codegen.factoryMode", fac)
+#     val r = scala.util.Try(spark.read.parquet(p).selectExpr(s"cast($q as string)").collect()(0).get(0))
+#     println(s"OUT ansi=$ansi wholeStage=$ws $fac $q -> " + r.fold(e => { var c: Throwable = e; while (c.getCause != null) c = c.getCause; "error " + c.getMessage.take(60).replace("\n", " ") }, x => String.valueOf(x)))
+#   }
+#   System.exit(0)
+
+# Its output, the lines it prints:
+OUT rows in order 1,1,-1,-1
+OUT ansi=false wholeStage=true FALLBACK sum(v) -> 0
+OUT ansi=false wholeStage=true FALLBACK avg(v) -> 0.0000
+OUT ansi=false wholeStage=true NO_CODEGEN sum(v) -> null
+OUT ansi=false wholeStage=true NO_CODEGEN avg(v) -> null
+OUT ansi=false wholeStage=false FALLBACK sum(v) -> null
+OUT ansi=false wholeStage=false FALLBACK avg(v) -> null
+OUT ansi=false wholeStage=false NO_CODEGEN sum(v) -> null
+OUT ansi=false wholeStage=false NO_CODEGEN avg(v) -> null
+OUT ansi=true wholeStage=true FALLBACK sum(v) -> 0
+OUT ansi=true wholeStage=true FALLBACK avg(v) -> 0.0000
+OUT ansi=true wholeStage=true NO_CODEGEN sum(v) -> error [ARITHMETIC_OVERFLOW] Overflow in sum of decimals. Use 'try_
+OUT ansi=true wholeStage=true NO_CODEGEN avg(v) -> error [ARITHMETIC_OVERFLOW] Overflow in sum of decimals. Use 'try_
+OUT ansi=true wholeStage=false FALLBACK sum(v) -> error [ARITHMETIC_OVERFLOW] Overflow in sum of decimals. Use 'try_
+OUT ansi=true wholeStage=false FALLBACK avg(v) -> error [ARITHMETIC_OVERFLOW] Overflow in sum of decimals. Use 'try_
+OUT ansi=true wholeStage=false NO_CODEGEN sum(v) -> error [ARITHMETIC_OVERFLOW] Overflow in sum of decimals. Use 'try_
+OUT ansi=true wholeStage=false NO_CODEGEN avg(v) -> error [ARITHMETIC_OVERFLOW] Overflow in sum of decimals. Use 'try_
