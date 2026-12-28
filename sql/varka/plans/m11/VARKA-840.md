@@ -188,8 +188,9 @@ line for the milestone's section on what is left out.
   from a kernel's rows in walk order, not from ids of the graph, so it cannot see the order either.
 - *The offset of a day shift* must be taken as its `LITERAL_SLOT`, the class's oldest row, and never
   as another member: a shift by anything else gets a guard (`VARKA-838.md` 2.4).
-- A form is chosen for a class, but some positions take only some kinds (`WeekOfYear` over
-  `ThursdayOf`). Extraction asks `VarkaOperandPosition.admits` for a member. That is row 843's.
+- A form is chosen for a class, but some positions take only some kinds: a day offset, a month
+  count, a weekday, a truncation level. Extraction asks `VarkaOperandPosition.admits` for a member.
+  That is row 843's.
 
 ### 3.6 What is deliberately unchanged
 

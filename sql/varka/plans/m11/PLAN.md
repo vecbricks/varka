@@ -163,7 +163,7 @@ milestone 9 (rows 682 to 690). `BoundedDivide` is a ready example of a form nobo
 - `VarkaEmitCostTable.java` holds fitted prices: **bytes and call sites, not time**, at 16 int lanes
   and default options. Some prices are negative (`And/INT`, `:55`). On methods of 2,000 to 7,999
   bytes the median error is 2.5% (`emit_cost_audit.json`).
-- **No committed table gives the time of a node.** `m8/VARKA-662.md` 4.8 to 4.10 gives times for one
+- **No committed table gives the time of a node.** `m9/VARKA-662.md` 4.8 to 4.10 gives times for one
   family and warns that a chain is not the sum of its parts.
 - Sharing can lose. 64 outputs `year(d) + k` take 2.6 ns a row in 5 methods and 243.1 ns in one
   method past the call-site budget (`VarkaSharedPrefixBenchmark-jdk25-results.txt`).
@@ -430,10 +430,9 @@ operations and bytes, and the report of the gate says so.
 **The choice.** jegg's `extractAll` works on all outputs together: it takes the cheapest node of
 each class first, then tries single changes and keeps those that lower the cost of the whole. The
 port does the same, with Varka's cost. A node may not reach itself. On equal cost today's form wins,
-so a kernel does not change without a gain. Then structure decides: the number of the kind, the
-payload, and then the chosen forms of the children, compared the same way. Classes are visited in
-walk order from the outputs. Row ids decide nothing, since they depend on the order of filling. The
-package takes this order from its caller; the comparison with jegg passes jegg's own order, by id.
+so a kernel does not change without a gain. Then the smallest row id decides. That is the same on
+every machine, since the graph is made over a fresh table filled in walk order from the shape key
+(`VARKA-836.md` 3.1), and the kernel's own rows come first.
 
 **Grouping.** Which outputs share a method is part of the same cost. After the forms are chosen,
 outputs may move between methods while the cost falls. The projection's order is kept for the
@@ -559,9 +558,10 @@ or be a coverage row, so 2,259 and 1,099 are counts of entries; row S counts the
   more at the median and 5 ms more at worst, once per JVM. jegg's times fit: 0.21 ms at a limit of
   200 nodes and 2.9 ms at 1,000. The JIT then needs about 2 s for a kernel of 16 outputs.
 - **N6, better.** At least 26 of the 259 shapes of K2 (one in ten) are faster by 5% or by `t`,
-  whichever is more, in both runs, and so is at least one entry of K4. Shapes of K2 past the row
-  cap of 3.3 stay in the 259 and count as not better. Row S counts them before the gate; if fewer
-  than 52 shapes are under the cap, the owner is asked again before anything is timed.
+  whichever is more, in both runs, and so is at least one entry of K4, the same one at both widths.
+  Shapes of K2 past the row cap of 3.3 stay in the 259 and count as not better. Row S counts them
+  before the gate; if fewer than 52 shapes are under the cap, the owner is asked again before
+  anything is timed.
 
 One shape that fails N2 or N3 does not end it: it is studied, and either the price or the rule is
 corrected **once**, then everything is measured again. A second failure is a no.
@@ -625,12 +625,12 @@ the numbers are:
 | L | 838 | Rules as values, and their proofs | 2 | J, C |
 | M | 839 | Today's rewrites as rules | 2 | H, K, L |
 | N | 840 | The new rules | 3 | I, M |
-| O | 841 | The graph beside the compiler; the kept results | 1 | Q, G but its last part |
-| P | 842 | The table of times | 1 | H |
-| Q | 843 | Port of extraction, and Varka's cost | 4 | K, P |
-| R | 844 | Grouping by cost; then the limits | 2 | N, O |
+| O | 841 | The graph beside the compiler; the kept results | 2 | Q, G but its last part; S |
+| P | 842 | The table of times | 1 | H, S |
+| Q | 843 | Port of extraction, and Varka's cost | 4 | K; part 4 also M, P, S |
+| R | 844 | Grouping by cost; then the limits | 2 | N, O; part 1 only Q |
 | S | 845 | Baseline; the gate's corpora; the harness | 3 | milestones 9 and 10; part 2 also A |
-| T | 846 | **The gate** | 1 | G, R, S |
+| T | 846 | **The gate**; then the graph on, or out | 2 | G, R, S |
 | U | 847 | Facts: range, nulls, offset; cost that reads them | 3 | T says yes |
 | V | 848 | Guarded facts, one kernel per assumption | 1 | U |
 | W | 849 | Lowerings as forms; a date as its fields; a time in two parts | 5 | U |
@@ -741,3 +741,16 @@ says otherwise.
 - (a) *Yes, if a query of K4 has it or the measured kernel is faster by more than `t`.* For: people
   write it, and the corpora were not made to show it. Against: a rule that no corpus holds.
 - (b) No, by the letter of "a rule that never fires is not kept".
+
+**8. Must the gate's gain show at both widths?** New with `VARKA-846.md`; (a) is built.
+- (a) *Yes: 26 of the 259 shapes and one real entry at 256 bits, and the same at 128.* For: users
+  have both, and the runs are made anyway. Against: the 128-bit kernels have fewer registers, so
+  sharing gains less there, and one weak width makes the answer no.
+- (b) At 256 bits alone, 128 only for "no shape slower". For: closer to what most servers have.
+  Against: a gain that half of the measured machines do not see.
+
+**9. After a yes, is the graph on by default at once?** New with `VARKA-846.md`; (a) is planned.
+- (a) *Yes, in a pull request of its own, 846b.* For: rows 847 to 851 build on a graph that runs,
+  and the gate measured exactly this setting. Against: every user gets it with the next release.
+- (b) It stays an option until the milestone closes. For: more nights. Against: the later rows are
+  measured on kernels that nobody runs.

@@ -199,7 +199,9 @@ owed.
 
 **`VarkaEGraphGateBenchmark`** (catalyst test tree, extends `VarkaBenchmarkBase`). It times pairs of
 kernels. Today a pair is one set of bytes defined as two classes; at the gate it is today's kernel
-and the graph's. The two arms are made by one method, `arms(Entry)`, the only thing row 846 changes.
+and the graph's. The two arms are made by one method, `arms(Entry)`. Row 846 changes it, and the
+draw, which then leaves out equal bytes; it also credits every entry of a shape and can time a given
+list.
 
 *Which entries.* An entry that the emitter declines for one of the arms is listed under "not timed:
 declined by the emitter", with the reason. The gate's rule: at most 300, K2 and K4 first, the rest

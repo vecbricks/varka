@@ -32,7 +32,7 @@ condition can be read from the kernel.
 | move a condition (`VarkaConditionCompiler:657`) | to the long lane, part b | |
 | the same, by relabelling (`:559`) | to a floating lane | no rule: 3.4 |
 | the same, a narrow one to the int lane | no | no second form: `CrossLane` refuses a narrow lane |
-| pick the kernel's lane | no | one choice for a whole kernel; row 844's |
+| pick the kernel's lane | no | one choice for a whole kernel; row 849's |
 | balance `AND` and `OR` | no | same cost as a chain; only the depth cap reads it |
 | sort `IN` | no | the values are literals, and in the kernel they are slots without an order |
 | split a decimal product into words | no | see 2.2 |
