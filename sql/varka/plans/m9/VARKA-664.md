@@ -51,6 +51,10 @@ The second form is the one built. The higher figure of each pair is for an origi
 day. So a width of one month fuses at the default cap, and a wider width, whose division of the
 month difference adds three levels, does not. An origin with a time of day stands at exactly 16.
 
+So an expression around the bucket mostly declines too: `year(...)` and `CAST(... AS DATE)` of the
+bucket do at the default cap, and with a time of day in the origin also a `CASE` arm, `ntz` minus
+the bucket, and the bucket of `ntz + INTERVAL '1' HOUR`. The answers stay the row engine's.
+
 This corrects the plan's first commit, which said that no reshaping with today's nodes reaches 16:
 it had measured the sequential form only.
 
