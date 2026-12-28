@@ -650,7 +650,8 @@ fused conjunct keeps about 90% of the rows:
 
 The int split's condition reads no 64-bit lane, and it loses as the long one does, so the loss is
 not the long lane's alone. What it costs is not established: with three columns out, `varka on` is
-no slower than with one. The class is row 601's: `VARKA-601.md` built it to time such splits and
+faster than with one with no nulls (159 against 167 ms by both runs' minimums) and slower with one
+row in ten null (147 against 136 ms). The class is row 601's: `VARKA-601.md` built it to time such splits and
 to decline the ones that lose. 9.3 reads it on x86.
 
 **Every section slower than the row path in both runs**, six of them. Four are the split filter's
@@ -674,7 +675,7 @@ speaks of fused shapes; whether a shape that falls back on every batch counts is
 2. Holds for the forms that fuse. `l * 3` and `l * m` in ANSI mode and `try_multiply(l, m)` are
    on the row path on Arm, so they are not readings.
 3. Fails: every fused decimal section, of the decimal class and of `VarkaTwoLaneLongBenchmark`, is
-   a `win`, the lowest at 1.32. The one decimal cast under the row path is the fallback above, which
+   a `win`, the lowest at 1.36 by both runs' minimums. The one decimal cast under the row path is the fallback above, which
    times no kernel.
 4. Fails in its second half. `dt / 24` (4.00 and 4.38) and `dt / 1.5` (27.18 and 23.04) are
    `win`, but neither is among the two lowest fused ratios of its density, which are `extract` of
@@ -742,20 +743,22 @@ At 90% of rows kept, by machine (7763, 8573C, 9V74 at 128, 8573C at 128):
 
 The values in brackets time no kernel: at 128 bits on x86 the long split is declined and both arms
 run the row path. So 20 readings at 90% time a kernel. They lie between 0.90 and 1.05: by the 0.05
-floor, 8 are a `loss` and 12 a `tie`, and none is a gain. At 10% kept the 12 fused splits read
+floor, 8 are a `loss` and 12 a `tie`, and none is a gain. These are single-run verdicts, which
+cannot decide a section near 1, as above. At 10% kept the 12 fused splits read
 2.02 to 2.72.
 
 **What this says.** The split that keeps most rows does not win on any host measured, and the loss
 is not Arm's alone. The long split loses at 256 and 512 bits on x86, where no mask falls back, and
-the int split reads no 64-bit lane in its condition. So it is the split's cost, not the two-lane
-mask's. It also corrects 9.1's count: with these 128-bit files the int splits fuse on x86 at two
+the int split reads no 64-bit lane in its condition. So the loss is not specific to Arm or to two
+lanes; what causes it is not established. It also corrects 9.1's count: with these 128-bit files the int splits fuse on x86 at two
 lanes, so only the four long split sections are two-lane shapes. 601's prediction of a 90% int
 split within 10% of the row path holds on these x86 readings and not on the N2's 0.87.
 
 **Step 2 after this.** By the letter of 3.2 its condition still holds: step 1 scored a `loss`. By
 3.3 a loss the V2 repeats asks for an aarch64 arm of the refusal of the section's family. For the
 split that would be the wrong change: x86 loses too, the int split has no x86 refusal to copy, and
-the long split's refusal is about a mask that falls back, which is not what costs here. So the
+the long split's refusal is about a mask that falls back, and the split loses on x86 where none
+does. So the
 paid session's answer would not change what to do next, and the recommendation is not to buy it
 for this row. It would still give the V2's own reading of the split, settle by the letter which of
 rows 3 and 4 applies, score prediction 8, and give a number for a publication (3.2). Whether that
