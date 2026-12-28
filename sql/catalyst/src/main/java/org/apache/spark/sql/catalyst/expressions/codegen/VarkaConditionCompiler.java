@@ -297,8 +297,8 @@ final class VarkaConditionCompiler {
   /**
    * The null of {@code e}'s type as a value ({@link VarkaLeafNodes.NullValue}): the missing ELSE
    * of a {@code CASE WHEN}, or a {@code NULL} literal at a choice's position. It exists for the
-   * types the narrow, int, long and floating lanes carry as plain values, and a TIMESTAMP_NTZ on
-   * the long lane; every other type declines with its name.
+   * types the narrow, int, long and floating lanes carry as plain values, and the two timestamps
+   * on the long lane; every other type declines with its name.
    */
   private static Optional<VarkaVectorIR> nullLeaf(Expression e, DeclineSink sink) {
     DataType t = e.dataType();
@@ -313,12 +313,10 @@ final class VarkaConditionCompiler {
       // The floating lanes carry a broadcast zero in their own species, null by its clear word.
       case FLOAT -> Optional.of(LaneType.FLOAT);
       case DOUBLE -> Optional.of(LaneType.DOUBLE);
-      // An NTZ rides the long lane as its microseconds.
-      case TIMESTAMP_NTZ -> Optional.of(LaneType.LONG);
+      // Both timestamps ride the long lane as their microseconds.
+      case TIMESTAMP_NTZ, TIMESTAMP -> Optional.of(LaneType.LONG);
       // A decimal's choices are VarkaDecimalCompiler's, which builds their null itself.
       case DECIMAL -> Optional.empty();
-      // No lane reads it as values.
-      case TIMESTAMP -> Optional.empty();
     });
     if (lane.isEmpty()) {
       return sink.decline("no null leaf for type " + t.simpleString()

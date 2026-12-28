@@ -69,6 +69,7 @@ import org.apache.spark.sql.types.LongType;
 import org.apache.spark.sql.types.ShortType;
 import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.sql.types.TimestampNTZType;
+import org.apache.spark.sql.types.TimestampType;
 import org.apache.spark.sql.types.YearMonthIntervalType;
 
 /**
@@ -783,8 +784,8 @@ public final class VarkaDomains {
       return Lane.of(row.getByte(o));
     } else if (t instanceof ShortType) {
       return Lane.of(row.getShort(o));
-    } else if (t instanceof LongType || t instanceof TimestampNTZType || t instanceof TimeType
-        || t instanceof DayTimeIntervalType) {
+    } else if (t instanceof LongType || t instanceof TimestampType || t instanceof TimestampNTZType
+        || t instanceof TimeType || t instanceof DayTimeIntervalType) {
       return Lane.of(row.getLong(o));
     } else if (t instanceof DoubleType) {
       // A floating value is its raw bits on its lane (VARKA-341).
