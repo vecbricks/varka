@@ -35,6 +35,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathPort;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathPortFlag;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
@@ -421,30 +422,18 @@ final class VarkaMathCompiler {
   }
 
   /**
-   * Whether the port flag of {@code fn} is on in {@code options}: {@code sinh}'s, {@code exp}'s,
-   * {@code sin}'s and {@code cos}'s also where {@code mathPortDispatch} builds it as its
-   * dispatched form ({@link #dispatches}), and {@code sin}'s and {@code cos}'s only where
-   * {@link #intelSinCosPays} holds.
+   * Whether the port flag of {@code fn} ({@link VarkaMathPortFlag}) is on in {@code options}, or
+   * {@code mathPortDispatch} builds the function as its dispatched form ({@link #dispatches}); for
+   * a port of Intel's library, only where {@link #intelSinCosPays} holds.
    */
   private static boolean flagged(MathFn fn, VarkaEmitOptions options) {
-    return switch (fn) {
-      case SINH -> options.mathPortSinh() || dispatches(fn, options);
-      case COSH -> options.mathPortCosh();
-      case TANH -> options.mathPortTanh();
-      case ASIN -> options.mathPortAsin();
-      case EXP -> options.mathPortExp() || dispatches(fn, options);
-      case EXPM1 -> options.mathPortExpm1();
-      case LOG -> options.mathPortLog();
-      case LOG10 -> options.mathPortLog10();
-      case LOG1P -> options.mathPortLog1p();
-      case ACOS -> options.mathPortAcos();
-      case ATAN -> options.mathPortAtan();
-      case ATAN2 -> options.mathPortAtan2();
-      case SIN -> (options.mathPortSin() || dispatches(fn, options)) && intelSinCosPays(options);
-      case COS -> (options.mathPortCos() || dispatches(fn, options)) && intelSinCosPays(options);
-      case POW -> options.mathPortPow();
-      default -> false;
-    };
+    var port = VarkaMathPortFlag.of(fn);
+    if (port.isEmpty()) {
+      return false;
+    }
+    boolean on = port.get().portFlagOn(options) || dispatches(fn, options);
+    return on && (port.get().source() != VarkaMathPortFlag.Source.INTEL_LIBM
+        || intelSinCosPays(options));
   }
 
   /**
@@ -497,7 +486,7 @@ final class VarkaMathCompiler {
   private static Optional<VarkaVectorIR> hypot(Hypot f, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
     VarkaEmitOptions options = sink.options();
-    if (!options.mathPortHypot()) {
+    if (!VarkaMathPortFlag.HYPOT.portFlagOn(options)) {
       return sink.decline("hypot fuses only as its port, and mathPortHypot is off (row 751)", f);
     }
     if (!VarkaMathPort.hypotAnswersSparksCall()) {
