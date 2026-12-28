@@ -139,9 +139,10 @@ final class VarkaMathCompiler {
   /**
    * The 26 classes and their functions' owners, in the order of {@code VARKA-356.md} 2.1. A table
    * of classes rather than a {@code switch}, so that {@code VarkaCoverageSuite}'s scan of this
-   * file counts as admitted only the classes {@link #arm} lowers.
+   * file counts as admitted only the classes {@link #arm} lowers. {@code VarkaMathCompilerSuite}
+   * holds the hand-written lists of the functions' names to it.
    */
-  private static final List<Map.Entry<Class<? extends Expression>, Owner>> OWNERS = List.of(
+  static final List<Map.Entry<Class<? extends Expression>, Owner>> OWNERS = List.of(
       Map.entry(Sin.class, new Owner("sin", 356)),
       Map.entry(Cos.class, new Owner("cos", 356)),
       Map.entry(Tan.class, new Owner("tan", 356)),
