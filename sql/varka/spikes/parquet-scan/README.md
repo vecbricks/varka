@@ -12,6 +12,10 @@ where `city` is dictionary codes packed in `w` bits? And what does decompression
 | `results/codecs-java-native.txt` | the native libraries Spark ships against `aircompressor`, plain Java |
 | `results/own-decoders.txt` | our own Snappy and LZ4 decoders in Java against the native libraries |
 | `results/levels-mix.txt` | one kernel for every width against a kernel that saw one; a laptop |
+| `results/float-pushdown.txt` | no times: what parquet-java 1.18.1 prunes for `0.0`, `-0.0` and NaN |
+| `results/negzero-pushdown.txt` | no times: rows of `-0.0` that Spark 4.3.0 loses for `d = 0.0`, v1 and v2 |
+| `results/write-statistics.txt` | no times: the bounds, counts and column index that parquet-java 1.18.1 writes for NaN, zeros, nulls and long strings, and what its public page writers leave out |
+| `results/snappy-literals.txt` | no times: into how many pieces Snappy cuts a page that does not shrink |
 
 Every file but the last comes from GitHub's runners, where one test ran at a time, three starts of
 each. Every program compares its answer with a plain computation.
