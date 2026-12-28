@@ -1093,8 +1093,8 @@ timed run of `VarkaTimestampFieldsBaselineBenchmark` at both widths, which is pa
 Part C built on 27 December 2026, in one pull request with part D on `varka-657d-cast-date`: four
 coverage rows over the column `ltzy`, the filter of the composition fuzzer, the arguments of the
 width audit's probe, `VarkaTimestampZoneQuerySuite` with three tests, and the section of the
-documentation. Owed: step 9's two runs of the option matrix under `zoneForm=ONE`, which say which
-tests need a skip line.
+documentation. Step 9's two runs of the option matrix under `zoneForm=ONE`, one with the JVM in UTC
+and one in Los Angeles, agree: eight tests of the zoned rows have a skip line, and no other failed.
 
 Part D built on 27 December 2026: `CAST(ts AS DATE)` fuses in the three modes, with two coverage
 rows and three tests more. The four entries of the row now fuse. Owed: part E's measurement.
