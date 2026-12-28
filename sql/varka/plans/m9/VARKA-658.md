@@ -2323,6 +2323,28 @@ section 7 forbids by its path of today; of 23, 16, 6 and 1. The names hold on ma
 master with pull request #2381 merged into it.
 
 
+**Part C, 28 December 2026**, built on `varka-658c-oracle`. `oracle` and `ready` in
+`dev/varka_fanout.py`, from appendix A.3. No JVM ran, so the runs of section 5.3 (1, 2, 2b and
+2c), the results file, the oracle's time and prediction 1 are all owed, and the done-when's
+"passes on that entry", "fails with its kernel reverted" and "time on the laptop is measured"
+are not claimed. What differs from appendix A.3, sections 4.5 and 5.3, because row 653's records
+are not committed:
+
+- The width audit is one file, so there is no head to compare with `host` alone. The `regen`
+  step fails where an entry of `coverage.json`, `emitted_bytes.json` or `width_audit.json`
+  changed for SQL that no `coverage` line of the card gives (another row's bytes moved, which
+  the scope check cannot see in a file every row writes), and where the audit changed outside
+  its rows and its `host` block. `option_arms` is not compared: every new row moves it. Run
+  over the merged commits of both pilots, the check reports nothing.
+- The `checks` step does not run `dev/varka_rows.py --check`, which fails on master for want of
+  records. It runs `dev/varka_push_check.py --no-jvm` against the branch's merge base, and the
+  census. Row 653's part that commits the records puts the call back.
+
+Run without a JVM: `--self-test` (5 groups), ruff 0.14.8, `oracle --only card,scope,checks,bench`
+on both pilots, `ready` on a planted `PASSED` line, the `fused` and `suites` steps with `run`
+replaced and reports planted, and the report reader over the 192 reports of other worktrees in
+which every test passed.
+
 ## Appendix A. The tool
 
 `dev/varka_fanout.py`, as each part leaves it. A.1 is the whole file after part A. A.2, A.3
