@@ -1074,6 +1074,8 @@ resolver. The four claims decline as before.
 Part B built on `varka-657b-zoned-fields` on 27 December 2026: `hour`, `minute` and `second` fuse,
 the evaluator reads its zones from `VarkaChronoZone.PROVIDER`, and `VarkaTimestampZoneSuite` holds
 each kernel to Spark's expression over twelve windows of eight zones. `VarkaZoneFillAllocationSuite`
-holds the allocation of a batch's whole fill, and two tests of `VarkaZoneCompilerSuite` the rollback
-of the zone list. `VarkaProofFiles.zoneFold` renders the proof of the fixed zone's sum. Owed: the
+holds the allocation of a batch's whole fill, in CI's step without the memory sanitizer. Its first
+runs in a plain JVM failed at every width: 40 to 80 bytes a fill, from the pass over the rows, which
+branch `varka-683-range-allocation` cures (`VARKA-683.md` 11). Two tests of `VarkaZoneCompilerSuite`
+hold the rollback of the zone list. `VarkaProofFiles.zoneFold` renders the proof of the fixed zone's sum. Owed: the
 timed run of `VarkaTimestampFieldsBaselineBenchmark` at both widths, which is part E's.

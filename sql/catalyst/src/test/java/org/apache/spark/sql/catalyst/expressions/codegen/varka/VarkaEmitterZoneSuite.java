@@ -446,9 +446,40 @@ public final class VarkaEmitterZoneSuite {
     }
   }
 
-  /** Runs {@code fields} as one kernel and compares each row with Spark's interpreted answer. */
+  @Test
+  @DisplayName("a fixed offset is served 18 hours from the ends of a long, and declined nearer, in "
+      + "a vector and in the tail")
+  void endsOfTheGuard() {
+    Attribute ts = VarkaSqlResolve.column("ts", DataTypes.TimestampType);
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(ts)).toSeq();
+    List<Expression> hour = List.of(new Hour(ts, Option.apply("+05:30")));
+    long room = 18 * 3600 * SECOND;
+    for (int lanes : new int[] {2, 4, 8}) {
+      var options = VarkaMatrixRuns.BASE.withLanesOverride(lanes);
+      for (int row : new int[] {0, 7, 16}) {
+        for (long end : new long[] {Long.MIN_VALUE + room, Long.MAX_VALUE - room}) {
+          long[] instants = new long[17];
+          instants[row] = end;
+          checkFields(options, "+05:30", hour, columns, instants, i -> false);
+          instants[row] = end < 0 ? end - 1 : end + 1;
+          checkFields(options, "+05:30", hour, columns, instants, i -> false,
+              VarkaFusedKernel.STATUS_VALUE_RANGE);
+        }
+      }
+    }
+  }
+
   private static void checkFields(VarkaEmitOptions options, String zone, List<Expression> fields,
       Seq<Attribute> columns, long[] instants, IntPredicate isNull) {
+    checkFields(options, zone, fields, columns, instants, isNull, 0);
+  }
+
+  /**
+   * Runs {@code fields} as one kernel, which must return {@code status}, and compares each row of a
+   * batch it serves with Spark's interpreted answer.
+   */
+  private static void checkFields(VarkaEmitOptions options, String zone, List<Expression> fields,
+      Seq<Attribute> columns, long[] instants, IntPredicate isNull, int status) {
     var named = new ArrayList<NamedExpression>();
     fields.forEach(e -> named.add(VarkaSqlResolve.named(e, "o" + named.size())));
     var fused = VarkaExpressionCompiler.compile(
@@ -477,12 +508,12 @@ public final class VarkaEmitterZoneSuite {
         }
       }
       String context = zone + ", " + options.lanesOverride() + " lanes, ";
-      assertEquals(0, loaded.kernel().run(new long[] {in.data().address()},
+      assertEquals(status, loaded.kernel().run(new long[] {in.data().address()},
           new long[] {in.validityAddress(n)}, new int[] {in.nullCount()},
           outs.stream().mapToLong(o -> o.data().address()).toArray(),
           outs.stream().mapToLong(o -> o.validity().address()).toArray(), new int[0], args, n,
           VarkaEmitterTestSupport.scratch(loaded.kernel(), n)), context);
-      for (int o = 0; o < fields.size(); o++) {
+      for (int o = 0; status == 0 && o < fields.size(); o++) {
         Expression spark = VarkaSqlResolve.bind(fields.get(o), columns);
         for (int i = 0; i < n; i++) {
           Object want = spark.eval(
