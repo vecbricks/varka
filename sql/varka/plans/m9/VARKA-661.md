@@ -3322,4 +3322,7 @@ read types and only the two nanosecond types as unread. Every switch over `Varka
 both sides' arms. Master has 1005 pairs, 714 of them fused, and 196 cast pairs with 129 legal;
 with this part they are 1015, 714, 256 and 149, so `k` is still 0. The decline of a nanosecond
 cast in `VarkaZonedDeclines` names row 674 ahead of the registry and is unchanged. javac passes
-over the codegen sources, the catalyst Varka tests and `VarkaLaneArrow.java`; no JVM ran a suite.
+over the codegen sources, the catalyst Varka tests and `VarkaLaneArrow.java`. Then
+`dev/varka_regen_generated.sh --all` ran: the suites pass and print the same tables, but for 18
+lines of `casts_suites.tsv` that now name the type and not a dash. `VarkaCastMatrixSuite`'s count of
+`TIMESTAMP`'s 23 pairs leaves out the four with a nanosecond type, which its new test counts.

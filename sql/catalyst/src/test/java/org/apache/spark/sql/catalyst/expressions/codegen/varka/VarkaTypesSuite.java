@@ -216,6 +216,8 @@ public final class VarkaTypesSuite {
           + "699", VarkaTypes.declineReason(new TimestampNTZNanosType(p)).orElseThrow());
       assertEquals(VarkaTypeId.TIMESTAMP_LTZ_NANOS,
           VarkaTypes.of(new TimestampLTZNanosType(p)).orElseThrow());
+      var nanos = new TimestampNTZNanosType(p);
+      assertThrows(IllegalArgumentException.class, () -> VarkaTypes.outputWidth(nanos));
     }
     assertEquals(VarkaTypeId.TIMESTAMP_NTZ,
         VarkaTypes.of(DataTypes.TimestampNTZType).orElseThrow());

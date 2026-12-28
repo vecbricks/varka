@@ -442,7 +442,8 @@ public final class VarkaTypes {
    */
   public static int outputWidth(DataType dataType) {
     VarkaTypeId id = idOf(dataType);
-    if (id == null) {
+    // A declined type's storage is known, but no kernel writes it.
+    if (id == null || info(id).admission() instanceof Admission.Declined) {
       throw VarkaErrors.illegalArgument("no Varka output is of type " + dataType);
     }
     return switch (info(id).storage()) {
