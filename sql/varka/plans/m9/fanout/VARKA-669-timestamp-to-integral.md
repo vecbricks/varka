@@ -479,6 +479,13 @@ Keep the heading and the three fields. Write after each colon: what was built; e
 place where the plan was wrong or left a choice; each oracle run that failed, with its
 step and the fix. Write `none` where there is nothing to say.
 
-- Built:
-- Plan gaps:
-- Oracle failures:
+- Built: 669a on `varka-669a-ltz-to-integral`. `VarkaNodeCompiler.secondsOfMicros` divides the
+  microseconds by a million over every long, and `VarkaTimeCompiler.instantToIntegral` narrows
+  the seconds under a range guard. The split of the count in two is vechrono's
+  (`EpochUnits.floorDivide`); its double arithmetic was not taken, since `ConstDivide` holds the
+  small division exact already and is lowered per machine.
+- Plan gaps: built without sbt, so the oracle and `ready` were not run, by the lead's brief. The
+  first card left out the proof file, the skip counts and the casts' baseline benchmark, which
+  lists each form with how it fuses; the review found all three. The narrower casts have no
+  section in that benchmark, and no benchmark of whole queries was run with the kernel.
+- Oracle failures: none, the oracle was not run.
