@@ -58,21 +58,25 @@ baselines, Varka on and off, on one core.
 - **Each arm is planned once**, and `queryExecution.toRdd().count()` is timed over and over. The
   plan whose nodes are read is then the plan that is timed. The arms take turns, so a slow spell
   of the machine falls on both.
-- **A table of its own**, 2 million rows from `range` and hashes, one value in ten null. The
-  differential suite's ten rows hold extremes, on which many rows raise.
+- **A table of its own**, 1 million rows from `range` and hashes, one value in ten null. The
+  differential suite's ten rows hold extremes, on which many rows raise. Its 55 columns take about
+  600 MB, held once a session, and a run fails if a part of it is spilled to disk.
 - **Two sets of values.** `wide` holds ordinary signed values. A row that raises there, or whose
   kernel hands a batch back, is tried on `narrow`: small values above zero, which the domains of
   `make_date`, `time_from_seconds`, `bit_get` and the narrowing casts need.
 - **What ran is recorded**: the plan's `Fusion` class and the nodes' batch counts. A time says
   nothing about a kernel that served no batch.
 
-One line a row, tab separated: `row`, the condition or entry, kind, family, status, values, the
-kernel's and other batches, then the best and the median nanoseconds of the row path and of Varka.
+A filter whose kernel holds null tests alone is judged like the rest: item 119's case, at 0.8X, is
+one.
+
+One line a row, tab separated: `row`, the condition or entry, kind, family, status, class, values,
+the kernel's and other batches, then the best and the median nanoseconds of the row path and of Varka.
 
 | status | what it means | the gate |
 |---|---|---|
-| `kernel` | whole, split or in part, and every batch went to the kernel | judged |
-| `declined` | no Varka node, or null tests alone below a row filter | counted: both arms run rows |
+| `kernel` | the plan has a Varka node, whatever its class, and kernels took every batch | judged |
+| `declined` | the plan has no Varka node | counted: both arms run rows |
 | `fallback` | a kernel is planned and hands batches back on both sets | not measured |
 | `error` | the row raises on both sets | not measured |
 
@@ -165,9 +169,9 @@ pool, two widths each, and up to twelve lists to own.
 
 ## 7. Risks
 
-1. **The fixed cost of a query hides the ratio.** On 2 million rows a fast kernel takes a few
+1. **The fixed cost of a query hides the ratio.** On 1 million rows a fast kernel takes a few
    milliseconds, near the cost of starting a job, which pulls a ratio toward 1.0X. That can hide
-   how much a row wins or loses, not which side it is on. The class times an empty projection as a
+   how much a row wins or loses, not which side it is on. The class times `SELECT 1` as a
    floor, and the tool names the rows whose Varka arm is under twice the floor.
 2. **Eight waves are not enough.** Then a row's last reading grows old. The report counts unread
    rows, so it shows; decision (b) is the way out.
