@@ -35,6 +35,8 @@ import org.apache.spark.sql.types.DayTimeIntervalType;
 import org.apache.spark.sql.types.DayTimeIntervalType$;
 import org.apache.spark.sql.types.DecimalType;
 import org.apache.spark.sql.types.TimeType;
+import org.apache.spark.sql.types.TimestampLTZNanosType;
+import org.apache.spark.sql.types.TimestampNTZNanosType;
 import org.apache.spark.sql.types.YearMonthIntervalType;
 import org.apache.spark.sql.types.YearMonthIntervalType$;
 
@@ -422,6 +424,12 @@ public final class VarkaTypes {
     if (DataTypes.TimestampType.equals(dataType)) {
       return VarkaTypeId.TIMESTAMP;
     }
+    if (dataType instanceof TimestampNTZNanosType) {
+      return VarkaTypeId.TIMESTAMP_NTZ_NANOS;
+    }
+    if (dataType instanceof TimestampLTZNanosType) {
+      return VarkaTypeId.TIMESTAMP_LTZ_NANOS;
+    }
     return null;
   }
 
@@ -434,7 +442,8 @@ public final class VarkaTypes {
    */
   public static int outputWidth(DataType dataType) {
     VarkaTypeId id = idOf(dataType);
-    if (id == null) {
+    // A declined type's storage is known, but no kernel writes it.
+    if (id == null || info(id).admission() instanceof Admission.Declined) {
       throw VarkaErrors.illegalArgument("no Varka output is of type " + dataType);
     }
     return switch (info(id).storage()) {
@@ -450,6 +459,15 @@ public final class VarkaTypes {
    */
   public static boolean isNtz(DataType dataType) {
     return DataTypes.TimestampNTZType.equals(dataType);
+  }
+
+  /**
+   * Whether {@code dataType} is the microsecond {@code TIMESTAMP}, an instant: the test
+   * the zoned declines share. False for the nanosecond types and for
+   * {@code TIMESTAMP_NTZ}.
+   */
+  public static boolean isLtz(DataType dataType) {
+    return DataTypes.TimestampType.equals(dataType);
   }
 
   /** The facts about {@code id}. */
@@ -524,14 +542,7 @@ public final class VarkaTypes {
    * {@code MAX_VALUE}. A floating lane has none.
    */
   public static IntegralRange integralRange(LaneType lane) {
-    return switch (lane) {
-      case BYTE -> new IntegralRange(Byte.MIN_VALUE, Byte.MAX_VALUE);
-      case SHORT -> new IntegralRange(Short.MIN_VALUE, Short.MAX_VALUE);
-      case INT -> new IntegralRange(Integer.MIN_VALUE, Integer.MAX_VALUE);
-      case LONG -> new IntegralRange(Long.MIN_VALUE, Long.MAX_VALUE);
-      case FLOAT, DOUBLE -> throw VarkaErrors.illegalArgument("the " + lane
-          + " lane holds no integral range");
-    };
+    return new IntegralRange(lane.minValue(), lane.maxValue());
   }
 
   /**
@@ -645,6 +656,10 @@ public final class VarkaTypes {
     return table;
   }
 
+  // The decision that declines a nanosecond timestamp until its layout is built.
+  private static final String NANOS_DECLINED = "its value is two words, the microseconds "
+      + "and the nanoseconds within one, which no kernel reads before row 699";
+
   // One case per id, with no default, so a new id does not compile until its facts are written.
   private static Info entry(VarkaTypeId id) {
     return switch (id) {
@@ -725,13 +740,29 @@ public final class VarkaTypes {
           fields(DayTimeIntervalType$.MODULE$.DAY(), DayTimeIntervalType$.MODULE$.SECOND(),
               DayTimeIntervalType::new),
           List.of(LaneType.LONG), new Conformance.Suite("DayTimeInterval"));
-      // The zoned type is the same eight bytes as the others on the long lane, but its
-      // differences and interval additions are computed on local date-times in the session time
-      // zone, which is not lane arithmetic (`m10/SCOPE.md` item 31).
+      // The zoned type is the same eight bytes as the others on the long lane. Its comparisons,
+      // null tests and choices read no time zone; its fields, its casts with DATE and its
+      // arithmetic read the session time zone (`m9/PLAN.md` 2.1). It is read on the long lane
+      // (VARKA-656).
       case TIMESTAMP -> new Info(id, "ltz", "TIMESTAMP",
-          new Admission.Declined("its arithmetic is in the session time zone, which is not lane "
-              + "arithmetic"),
-          plain(64), List.of(DataTypes.TimestampType), List.of(), new Conformance.NotLanded());
+          new Admission.OnLane(LaneType.LONG),
+          plain(64), List.of(DataTypes.TimestampType), List.of(LaneType.LONG),
+          new Conformance.Suite("Timestamp"));
+      // A nanosecond timestamp, TIMESTAMP_NTZ(p) or TIMESTAMP_LTZ(p) with p from 7 to 9: one
+      // id a kind, the precision a form (`m9/VARKA-660.md` 4.4). The storage is the eight
+      // bytes of Arrow's nanosecond timestamp, which Spark's standard mapping writes
+      // (`ArrowUtils.toArrowType`); the cache writes a struct of two vectors, and that
+      // layout is row 699's to register.
+      case TIMESTAMP_NTZ_NANOS -> new Info(id, "ntz_ns", "TIMESTAMP_NTZ(9)",
+          new Admission.Declined(NANOS_DECLINED), plain(64),
+          List.of(new TimestampNTZNanosType(7), new TimestampNTZNanosType(8),
+              new TimestampNTZNanosType(9)),
+          List.of(), new Conformance.NotLanded());
+      case TIMESTAMP_LTZ_NANOS -> new Info(id, "ltz_ns", "TIMESTAMP_LTZ(9)",
+          new Admission.Declined(NANOS_DECLINED), plain(64),
+          List.of(new TimestampLTZNanosType(7), new TimestampLTZNanosType(8),
+              new TimestampLTZNanosType(9)),
+          List.of(), new Conformance.NotLanded());
     };
   }
 

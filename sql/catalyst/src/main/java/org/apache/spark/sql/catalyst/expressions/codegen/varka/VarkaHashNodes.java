@@ -118,7 +118,7 @@ public interface VarkaHashNodes {
 
     /** The integral lane of the same width as the child's. */
     public LaneType lane() {
-      return child.laneType() == LaneType.FLOAT ? LaneType.INT : LaneType.LONG;
+      return child.laneType().integralTwin();
     }
   }
 }

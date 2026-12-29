@@ -21,6 +21,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -95,6 +96,7 @@ final class VarkaProofFiles {
     files.put("range_analysis.smt2", rangeAnalysis());
     files.put("range_calendar.smt2", rangeCalendar());
     files.put("time_bounds.smt2", timeBounds());
+    files.put("zone_fold.smt2", zoneFold());
     files.put("bitmap.smt2", bitmap());
     files.put("narrow_wrap.smt2", narrowWrap());
     files.put("narrow_overflow.smt2", narrowOverflow());
@@ -1660,6 +1662,8 @@ final class VarkaProofFiles {
         (define-fun ra.add.hi ((a Int) (b Int) (c Int) (d Int)) Int (+ b d))
         (define-fun ra.sub.lo ((a Int) (b Int) (c Int) (d Int)) Int (- a d))
         (define-fun ra.sub.hi ((a Int) (b Int) (c Int) (d Int)) Int (- b c))
+        (define-fun ra.zone.lo ((a Int) (b Int)) Int (- a 64800000000))
+        (define-fun ra.zone.hi ((a Int) (b Int)) Int (+ b 64800000000))
         (define-fun ra.neg.lo ((a Int) (b Int)) Int (- b))
         (define-fun ra.neg.hi ((a Int) (b Int)) Int (- a))
         (define-fun ra.min ((p Int) (q Int)) Int (ite (<= p q) p q))
@@ -1964,6 +1968,16 @@ final class VarkaProofFiles {
         + "negation wraps", "sat",
         List.of(one, "(assert (= a jlong.MIN))",
             "(assert (not (= (jlong.neg x) (- x))))"));
+    // The offset is the batch's own: the premise is that it is a zone's, 18 hours at most.
+    String zone = "(declare-const x Int) (declare-const o Int)\n"
+        + "(assert (and (<= (- 64800000000) o) (<= o 64800000000)))";
+    rule(out, "ToLocal: the lane's x + o, for an offset o of at most 18 hours, is the exact sum, "
+        + "in [a - 18 h, b + 18 h]",
+        List.of("(declare-const a Int) (declare-const b Int) " + zone,
+            "(assert (and (<= a x) (<= x b)))",
+            "(assert (and (jlong.in (ra.zone.lo a b)) (jlong.in (ra.zone.hi a b))))"),
+        "(jlong.add x o)", "(ra.zone.lo a b)", "(ra.zone.hi a b)",
+        " (= (jlong.add x o) (+ x o))");
     check(out, "WidenLane to the long lane: a widened int lane value is in the int range, and in "
         + "its child's interval where that lies within int32", "unsat",
         List.of("(declare-const lo Int) (declare-const hi Int) (declare-const m Int)",
@@ -1978,11 +1992,6 @@ final class VarkaProofFiles {
             "(assert (not (and (<= lo v) (<= v hi))))"));
   }
 
-  /**
-   * The arms over leaves and over premises: what a lane holds where the analysis answers from the
-   * node alone, or from a runtime check or from the compiler's admission of a calendar node. The
-   * premise is written into each check, so that the claim cannot be read without it.
-   */
   /**
    * The tests that drop the check of {@code date_add}, {@code date_sub} and {@code next_day}. Each
    * takes the operand's lane to be its exact day.
@@ -2039,6 +2048,11 @@ final class VarkaProofFiles {
         "(assert (not (and (= b (- d " + back + ")) (= j (+ b 1 (mod (- k b) 7))))))"));
   }
 
+  /**
+   * The arms over leaves and over premises: what a lane holds where the analysis answers from the
+   * node alone, or from a runtime check or from the compiler's admission of a calendar node. The
+   * premise is written into each check, so that the claim cannot be read without it.
+   */
   private static void leavesAndPremises(StringBuilder out) {
     dayShiftTests(out);
     out.append("\n; The leaves, and the arms that rest on a premise: a runtime check the emitter\n"
@@ -2346,6 +2360,8 @@ final class VarkaProofFiles {
     }
     pinEnds(eqs, "ra.neg", ends(onLong.apply(l0)),
         onLong.apply(new VarkaIntNodes.IntNeg(VarkaVectorIR.Overflow.FAIL, l0)));
+    pinEnds(eqs, "ra.zone", ends(onLong.apply(l0)),
+        onLong.apply(new VarkaZoneNodes.ToLocal(l0, 0)));
     pin(eqs, onLong.apply(new VarkaConversionNodes.WidenLane(new VarkaConversionNodes.GuardedRange(
         c0, -12, 7))), -12, 7);
     pinEnds(eqs, "ra.constdiv", ends(onLong.apply(l0)) + " " + lit(LONG_DIVISORS.get(0)),
@@ -2618,6 +2634,35 @@ final class VarkaProofFiles {
   private static long quotientBound(long day, long d) {
     var dividend = new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.LONG);
     return new VarkaDivisionNodes.ConstDivide(dividend, d, day).quotientBound();
+  }
+
+  /**
+   * {@code zone_fold.smt2}: the sum {@code VarkaZoneCompiler.plusOffset} emits for a time zone of
+   * one offset cannot leave a long under its guard, whose bounds are the greatest offset's.
+   */
+  static String zoneFold() {
+    long most = ZoneOffset.MAX.getTotalSeconds() * DateTimeConstants.MICROS_PER_SECOND;
+    long lo = Long.MIN_VALUE + VarkaBatchArgs.MAX_OFFSET_MICROS;
+    long hi = Long.MAX_VALUE - VarkaBatchArgs.MAX_OFFSET_MICROS;
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; The local time of an instant x in a zone of one offset o (VARKA-657), both in
+        ; microseconds: VarkaZoneCompiler.plusOffset emits x + o in wrapping long arithmetic under
+        ; a guard on x alone, the same for every offset. An offset is at most 18 hours either way
+        ; (ZoneOffset.MAX). Beside each claim its neighbour, one microsecond outside the guard.
+        """);
+    out.append(RENDERED);
+    String offset = "(declare-const o Int)\n(assert (and (<= " + lit(-most) + " o) (<= o " + most
+        + ")))";
+    String instant = "(declare-const x Int)";
+    String wraps = "(assert (not (= (jlong.add x o) (+ x o))))";
+    check(out, "x + o does not wrap for a guarded x and any offset", "unsat", List.of(offset,
+        instant, "(assert (and (<= " + lit(lo) + " x) (<= x " + lit(hi) + ")))", wraps));
+    check(out, "x + o wraps for some offset one microsecond over the guard", "sat",
+        List.of(offset, instant, "(assert (= x " + lit(hi + 1) + "))", wraps));
+    check(out, "x + o wraps for some offset one microsecond under the guard", "sat",
+        List.of(offset, instant, "(assert (= x " + lit(lo - 1) + "))", wraps));
+    return out.toString();
   }
 
   /**

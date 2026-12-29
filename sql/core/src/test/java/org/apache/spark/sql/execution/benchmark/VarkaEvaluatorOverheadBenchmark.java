@@ -117,7 +117,7 @@ public class VarkaEvaluatorOverheadBenchmark extends VarkaSqlBenchmarkBase {
     return new Shape(expression.sql(), input, metrics -> new VarkaProjectEvaluatorFactory(
         seq(List.of(out)), seq(input), false, Option.empty(),
         SQLMetrics.createMetric(sc, "rows"), SQLMetrics.createMetric(sc, "batches"), metrics,
-        VarkaSessionEmit.DEFAULTS, false, false).createEvaluator());
+        VarkaSessionEmit.DEFAULTS, false, false, "UTC").createEvaluator());
   }
 
   private Shape filter(Expression condition, List<Attribute> input) {

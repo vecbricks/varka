@@ -297,8 +297,8 @@ final class VarkaConditionCompiler {
   /**
    * The null of {@code e}'s type as a value ({@link VarkaLeafNodes.NullValue}): the missing ELSE
    * of a {@code CASE WHEN}, or a {@code NULL} literal at a choice's position. It exists for the
-   * types the narrow, int, long and floating lanes carry as plain values, and a TIMESTAMP_NTZ on
-   * the long lane; every other type declines with its name.
+   * types the narrow, int, long and floating lanes carry as plain values, and the two timestamps
+   * on the long lane; every other type declines with its name.
    */
   private static Optional<VarkaVectorIR> nullLeaf(Expression e, DeclineSink sink) {
     DataType t = e.dataType();
@@ -313,12 +313,12 @@ final class VarkaConditionCompiler {
       // The floating lanes carry a broadcast zero in their own species, null by its clear word.
       case FLOAT -> Optional.of(LaneType.FLOAT);
       case DOUBLE -> Optional.of(LaneType.DOUBLE);
-      // An NTZ rides the long lane as its microseconds.
-      case TIMESTAMP_NTZ -> Optional.of(LaneType.LONG);
+      // Both timestamps ride the long lane as their microseconds.
+      case TIMESTAMP_NTZ, TIMESTAMP -> Optional.of(LaneType.LONG);
       // A decimal's choices are VarkaDecimalCompiler's, which builds their null itself.
       case DECIMAL -> Optional.empty();
-      // No lane reads it as values.
-      case TIMESTAMP -> Optional.empty();
+      // A nanosecond timestamp is two words (row 699): no lane holds its null as a value.
+      case TIMESTAMP_NTZ_NANOS, TIMESTAMP_LTZ_NANOS -> Optional.empty();
     });
     if (lane.isEmpty()) {
       return sink.decline("no null leaf for type " + t.simpleString()
@@ -818,8 +818,8 @@ final class VarkaConditionCompiler {
     if (x.isEmpty()) {
       return Optional.empty();
     }
-    Cond equal = constantCompare(CompareOp.EQ, x.get(), floatingBits(x.get().laneType(),
-        Double.NaN), literals, sink);
+    Cond equal = constantCompare(CompareOp.EQ, x.get(),
+        x.get().laneType().floatingBits(Double.NaN), literals, sink);
     return Optional.of(new VarkaCondNodes.And(new VarkaCondNodes.IsNotNull(equal), equal));
   }
 
@@ -929,7 +929,7 @@ final class VarkaConditionCompiler {
       throw new VarkaNodeCompiler.FamilyFailure(VarkaFamily.PREDICATE, e);
     }
     if (arm == null) {
-      return sink.decline("unsupported predicate", expr);
+      return sink.decline(VarkaZonedDeclines.reason(expr).orElse("unsupported predicate"), expr);
     }
     return VarkaNodeCompiler.inFamily(VarkaFamily.PREDICATE, arm, expr, sink);
   }
@@ -1321,19 +1321,11 @@ final class VarkaConditionCompiler {
    * this merges are one leaf of the chain, and one literal against the cap.
    */
   private static long sparkEqualityKey(long bits, LaneType lane) {
-    return switch (lane) {
-      case FLOAT -> {
-        float f = Float.intBitsToFloat((int) bits);
-        yield Float.isNaN(f) ? Float.floatToRawIntBits(Float.NaN)
-            : f == 0.0f ? 0L : bits;
-      }
-      case DOUBLE -> {
-        double x = Double.longBitsToDouble(bits);
-        yield Double.isNaN(x) ? Double.doubleToRawLongBits(Double.NaN)
-            : x == 0.0d ? 0L : bits;
-      }
-      case BYTE, SHORT, INT, LONG -> bits;
-    };
+    if (!lane.isFloating()) {
+      return bits;
+    }
+    double x = lane.floatingValue(bits);
+    return Double.isNaN(x) ? lane.floatingBits(Double.NaN) : x == 0.0d ? 0L : bits;
   }
 
   /** Pairwise-reduces conditions into a balanced OR tree; the base of the cap arithmetic. */
@@ -1702,13 +1694,7 @@ final class VarkaConditionCompiler {
   private static Cond constantCompare(CompareOp op, VarkaVectorIR x, long bits,
       VarkaSlotTable literals, DeclineSink sink) {
     LaneType lane = x.laneType();
-    boolean nan = switch (lane) {
-      case FLOAT -> Float.isNaN(Float.intBitsToFloat((int) bits));
-      case DOUBLE -> Double.isNaN(Double.longBitsToDouble(bits));
-      case BYTE, SHORT, INT, LONG ->
-          throw VarkaErrors.illegalArgument("not a floating lane: " + lane);
-    };
-    if (nan) {
+    if (Double.isNaN(lane.floatingValue(bits))) {
       return switch (op) {
         case EQ, GE -> new VarkaCondNodes.Not(notNaN(x, literals, sink));
         case LT -> notNaN(x, literals, sink);
@@ -1732,17 +1718,7 @@ final class VarkaConditionCompiler {
   /** {@code x <= +Infinity}, the IEEE compare false where {@code x} is NaN and nowhere else. */
   private static Cond notNaN(VarkaVectorIR x, VarkaSlotTable literals, DeclineSink sink) {
     return new Compare(CompareOp.IEEE_LE, x, VarkaNodeCompiler.bitsSlot(
-        floatingBits(x.laneType(), Double.POSITIVE_INFINITY), x.laneType(), literals, sink));
-  }
-
-  /** The raw bits of {@code v} as a value of the floating lane {@code lane}. */
-  private static long floatingBits(LaneType lane, double v) {
-    return switch (lane) {
-      case FLOAT -> Float.floatToRawIntBits((float) v);
-      case DOUBLE -> Double.doubleToRawLongBits(v);
-      case BYTE, SHORT, INT, LONG ->
-          throw VarkaErrors.illegalArgument("not a floating lane: " + lane);
-    };
+        x.laneType().floatingBits(Double.POSITIVE_INFINITY), x.laneType(), literals, sink));
   }
 
   /**

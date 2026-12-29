@@ -1,0 +1,17 @@
+# date: 2026-12-27
+# CPU: AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+# openjdk version "25.0.5.1" 2026-11-17
+# OpenJDK Runtime Environment (build 25.0.5.1+2-1-26.04.1-Ubuntu)
+# OpenJDK 64-Bit Server VM (build 25.0.5.1+2-1-26.04.1-Ubuntu, mixed mode, sharing)
+# machine: a laptop with other work running beside the run
+# question: does one kernel, with the width as data, lose speed when it sees many widths?
+# command, one start of each, 512 bits on core 5, 256 bits on core 6, side by side:
+#   taskset -c <5|6> java [-XX:UseAVX=2 -XX:MaxVectorSize=32] \
+#     --add-modules jdk.incubator.vector -cp out Levels 65536 <w> <L3|L3mix> 0.05 600
+# L3mix runs the widths 1 to 20 in turn, in one JVM; L3 sees one width
+512 L3   w=3  pass=0.05 rows=65536 lanes=16  0.173 ns/row  first pass 5066.49  settled after 110 passes, 756 ms
+512 L3   w=13 pass=0.05 rows=65536 lanes=16  0.188 ns/row  first pass 5280.11  settled after 109 passes, 751 ms
+512 L3 all widths in one kernel, lanes=16, ns/row: 1:0.168 2:0.170 3:0.172 4:0.173 5:0.172 6:0.175 7:0.173 8:0.179 9:0.179 10:0.181 11:0.183 12:0.183 13:0.189 14:0.187 15:0.198 16:0.188 17:0.196 18:0.195 19:0.196 20:0.197
+256 L3   w=3  pass=0.05 rows=65536 lanes=8  0.429 ns/row  first pass 5228.02  settled after 83 passes, 772 ms
+256 L3   w=13 pass=0.05 rows=65536 lanes=8  0.434 ns/row  first pass 4793.23  settled after 64 passes, 693 ms
+256 L3 all widths in one kernel, lanes=8, ns/row: 1:0.427 2:0.428 3:0.433 4:0.428 5:0.429 6:0.438 7:0.434 8:0.441 9:0.433 10:0.436 11:0.434 12:0.431 13:0.438 14:0.435 15:0.440 16:0.438 17:0.433 18:0.432 19:0.439 20:0.432

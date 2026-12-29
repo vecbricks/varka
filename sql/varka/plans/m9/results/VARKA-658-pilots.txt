@@ -37,3 +37,9 @@ sql/varka/plans/m8/census.tsv	census
 sql/varka/plans/m8/census_curated.txt	curated
 sql/varka/width_audit.json	record
 fanout: scope: 23 file(s), 0 not named by the plan
+
+# the files of each pilot's generated plan against its merged commit (part B): the paths of
+# `git diff --name-only <commit>^1 <commit>` looked up in the plan's table of files, else by the
+# class `MOVED` gives them; section 7 of the plan names the milestone plan
+VARKA-621-abs-int: 13 files of 43cf0d94acc: 9 named as they are, 3 by the class their path moved to, 1 the lead's (sql/varka/plans/m8/PLAN.md), 0 not named; table rows 13
+VARKA-340-time-to-ntz: 23 files of 39a404b73ec: 16 named as they are, 6 by the class their path moved to, 1 the lead's (sql/varka/plans/m8/PLAN.md), 0 not named; table rows 23

@@ -49,7 +49,6 @@ import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DayTimeIntervalType;
-import org.apache.spark.sql.types.YearMonthIntervalType;
 
 /**
  * {@code time_bucket} over a {@code TIMESTAMP_NTZ} value by a day-time width (VARKA-339,
@@ -342,13 +341,9 @@ public final class VarkaTimestampNtzBucketSuite {
   }
 
   @Test
-  @DisplayName("time_bucket declines a year-month width, a null width or origin, a windowed width "
-      + "past 2^51 and a zoned TIMESTAMP, and fuses the windowed arm's widest width")
+  @DisplayName("time_bucket declines a null width or origin, a windowed width past 2^51 and a "
+      + "zoned TIMESTAMP, and fuses the windowed arm's widest width")
   void declines() {
-    Expression ym = new TimeBucket(new Literal(1, YearMonthIntervalType.apply()), ntz,
-        new Literal(0L, DataTypes.TimestampNTZType), Option.empty());
-    assertTrue(compile(ym).isEmpty(), "a year-month width fused");
-    assertTrue(declineOf(ym).contains("row 664 of m9/PLAN.md"), declineOf(ym));
     Expression nullWidth = new TimeBucket(new Literal(null, DayTimeIntervalType.apply()), ntz,
         new Literal(0L, DataTypes.TimestampNTZType), Option.empty());
     assertTrue(compile(nullWidth).isEmpty(), "a null width fused");

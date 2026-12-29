@@ -48,8 +48,9 @@ import java.util.Random;
  * <p>The column names and types are the view's ({@code VarkaSparkFuzz.fixtureSql}): {@code d},
  * {@code d2} DATE; {@code i} INT; {@code l}, {@code l2} BIGINT; {@code t}, {@code t2} TIME(6);
  * {@code dt}, {@code dt2} INTERVAL DAY TO SECOND; {@code ymm}, {@code ymy}, {@code ym} the three
- * year-month units; {@code ntz}, {@code ntz2} TIMESTAMP_NTZ; {@code y1}, {@code y2} TINYINT;
- * {@code s1}, {@code s2} SMALLINT; {@code b}, {@code b2} BOOLEAN (VARKA-352).
+ * year-month units; {@code ntz}, {@code ntz2} TIMESTAMP_NTZ; {@code ts}, {@code ts2} TIMESTAMP;
+ * {@code y1}, {@code y2} TINYINT; {@code s1}, {@code s2} SMALLINT; {@code b}, {@code b2} BOOLEAN
+ * (VARKA-352).
  */
 public final class VarkaCatalystGrammar {
 
@@ -65,6 +66,8 @@ public final class VarkaCatalystGrammar {
     YEAR_MONTH,
     /** A TIMESTAMP_NTZ. */
     NTZ,
+    /** A TIMESTAMP, an instant. */
+    LTZ,
     BOOLEAN, TINYINT, SMALLINT
   }
 
@@ -113,17 +116,18 @@ public final class VarkaCatalystGrammar {
     }
   }
 
-  private static final Map<Type, List<String>> COLUMNS = new EnumMap<>(Map.of(
-      Type.DATE, List.of("d", "d2"),
-      Type.INT, List.of("i"),
-      Type.BIGINT, List.of("l", "l2"),
-      Type.TIME, List.of("t", "t2"),
-      Type.DAY_TIME, List.of("dt", "dt2"),
-      Type.YEAR_MONTH, List.of("ym", "ymm", "ymy"),
-      Type.NTZ, List.of("ntz", "ntz2"),
-      Type.BOOLEAN, List.of("b", "b2"),
-      Type.TINYINT, List.of("y1", "y2"),
-      Type.SMALLINT, List.of("s1", "s2")));
+  private static final Map<Type, List<String>> COLUMNS = new EnumMap<>(Map.ofEntries(
+      Map.entry(Type.DATE, List.of("d", "d2")),
+      Map.entry(Type.INT, List.of("i")),
+      Map.entry(Type.BIGINT, List.of("l", "l2")),
+      Map.entry(Type.TIME, List.of("t", "t2")),
+      Map.entry(Type.DAY_TIME, List.of("dt", "dt2")),
+      Map.entry(Type.YEAR_MONTH, List.of("ym", "ymm", "ymy")),
+      Map.entry(Type.NTZ, List.of("ntz", "ntz2")),
+      Map.entry(Type.LTZ, List.of("ts", "ts2")),
+      Map.entry(Type.BOOLEAN, List.of("b", "b2")),
+      Map.entry(Type.TINYINT, List.of("y1", "y2")),
+      Map.entry(Type.SMALLINT, List.of("s1", "s2"))));
 
   /**
    * The literals of each type. The INT ones include a TINYINT ({@code 3Y}) and a SMALLINT
@@ -131,24 +135,28 @@ public final class VarkaCatalystGrammar {
    * a negative literal is parenthesised, since {@code - -1} without its space is a comment. A
    * boolean has none: a constant condition is folded away before any compiler sees it.
    */
-  private static final Map<Type, List<String>> LITERALS = new EnumMap<>(Map.of(
-      Type.DATE, List.of("DATE'2021-06-01'", "DATE'2000-02-29'"),
-      Type.INT, List.of("3", "12", "(-1)", "3Y", "2S"),
-      Type.BIGINT, List.of("5000000000", "(-42L)"),
-      Type.TIME, List.of("TIME'09:30'", "TIME'12:34:56.789'"),
-      Type.DAY_TIME, List.of("INTERVAL '3' DAY", "INTERVAL '2' HOUR", "INTERVAL '90' MINUTE",
-          "INTERVAL '1:30' HOUR TO MINUTE", "INTERVAL '1 02:03:04.5' DAY TO SECOND"),
-      Type.YEAR_MONTH, List.of("INTERVAL '3' MONTH", "INTERVAL '1' YEAR",
-          "INTERVAL '1-2' YEAR TO MONTH"),
-      Type.NTZ, List.of("TIMESTAMP_NTZ'2021-06-01 12:00:00'",
-          "TIMESTAMP_NTZ'1969-12-31 18:00:00.000001'"),
-      Type.BOOLEAN, List.of(),
-      Type.TINYINT, List.of("5Y", "(-2Y)"),
-      Type.SMALLINT, List.of("7S", "(-42S)")));
+  private static final Map<Type, List<String>> LITERALS = new EnumMap<>(Map.ofEntries(
+      Map.entry(Type.DATE, List.of("DATE'2021-06-01'", "DATE'2000-02-29'")),
+      Map.entry(Type.INT, List.of("3", "12", "(-1)", "3Y", "2S")),
+      Map.entry(Type.BIGINT, List.of("5000000000", "(-42L)")),
+      Map.entry(Type.TIME, List.of("TIME'09:30'", "TIME'12:34:56.789'")),
+      Map.entry(Type.DAY_TIME, List.of("INTERVAL '3' DAY", "INTERVAL '2' HOUR",
+          "INTERVAL '90' MINUTE", "INTERVAL '1:30' HOUR TO MINUTE",
+          "INTERVAL '1 02:03:04.5' DAY TO SECOND")),
+      Map.entry(Type.YEAR_MONTH, List.of("INTERVAL '3' MONTH", "INTERVAL '1' YEAR",
+          "INTERVAL '1-2' YEAR TO MONTH")),
+      Map.entry(Type.NTZ, List.of("TIMESTAMP_NTZ'2021-06-01 12:00:00'",
+          "TIMESTAMP_NTZ'1969-12-31 18:00:00.000001'")),
+      Map.entry(Type.LTZ, List.of("TIMESTAMP'2021-06-01 12:00:00Z'",
+          "TIMESTAMP'1969-12-31 18:00:00.000001Z'")),
+      Map.entry(Type.BOOLEAN, List.of()),
+      Map.entry(Type.TINYINT, List.of("5Y", "(-2Y)")),
+      Map.entry(Type.SMALLINT, List.of("7S", "(-42S)"))));
 
   /** The non-boolean types, which an output and a comparison's operands draw from. */
   public static final List<Type> VALUE_TYPES = List.of(Type.DATE, Type.INT, Type.BIGINT,
-      Type.TIME, Type.DAY_TIME, Type.YEAR_MONTH, Type.NTZ, Type.TINYINT, Type.SMALLINT);
+      Type.TIME, Type.DAY_TIME, Type.YEAR_MONTH, Type.NTZ, Type.TINYINT, Type.SMALLINT,
+      Type.LTZ);
 
   private static final List<Production> PRODUCTIONS = productions();
 
@@ -296,7 +304,11 @@ public final class VarkaCatalystGrammar {
     out.add(new Production(n,
         "time_bucket(INTERVAL '1' DAY, $0, TIMESTAMP_NTZ'1970-01-01 06:00:00')", List.of(n), 1));
     out.add(new Production(n, "time_bucket(INTERVAL '7' HOUR, $0)", List.of(n), 1));
+    out.add(new Production(n, "time_bucket(INTERVAL '1' MONTH, $0)", List.of(n), 1));
     choices(out, n, n, 1);
+    // TIMESTAMP: comparison, null tests and choice read no time zone (VARKA-656); what reads one
+    // is row 684's to draw.
+    choices(out, Type.LTZ, Type.LTZ, 1);
     // TINYINT and SMALLINT (VARKA-352): the narrow types' own arithmetic, a TINYINT beside a
     // SMALLINT and either beside an INT or a BIGINT, where both modes widen it. No product: a tree
     // of the safe pool's values (within 11 and 127 of zero) sums inside the type to the deepest

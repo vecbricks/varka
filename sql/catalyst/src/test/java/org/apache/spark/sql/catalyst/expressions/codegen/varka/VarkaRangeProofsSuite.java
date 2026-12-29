@@ -48,6 +48,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysi
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis.Kind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.*;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -135,6 +136,12 @@ public final class VarkaRangeProofsSuite {
       TESTS + "scala/org/apache/spark/sql/catalyst/expressions/codegen/"
           + "VarkaExpressionCompilerSuite.scala",
       "a literal day shift fuses at the bound and declines one day past it");
+
+  /** The admission premise of the week's Thursday, which is up to three days off the date. */
+  private static final Proof WEEK_ADMITTED = new Proof.InTest(
+      TESTS + "scala/org/apache/spark/sql/catalyst/expressions/codegen/"
+          + "VarkaExpressionCompilerSuite.scala",
+      "the range analysis bounds the Thursday shift at three days either way");
 
   /** The calendar's admitted range, swept over every day. */
   private static Proof swept(String name) {
@@ -267,9 +274,17 @@ public final class VarkaRangeProofsSuite {
         claims(NOTHING, new DateDiff(new AddDays(A, B), B)));
 
     // The calendar: a shift of a day the compiler has admitted, or a field's constant.
-    arm(AddMonths.class,
-        List.of(analysis("AddMonths by a literal k"), analysis("AddMonths by a column"),
-            calendar("add_months, k >= 0, y >= 0, ty >= 0"), GUARD_EDGES, ADMITTED),
+    var monthShift = new ArrayList<Proof>(List.of(analysis("AddMonths by a literal k"),
+        analysis("AddMonths by a column"), calendar("add_months by a column count"),
+        GUARD_EDGES, ADMITTED));
+    for (String k : List.of("k >= 0", "k < 0")) {
+      for (String y : List.of("y >= 0", "y < 0")) {
+        for (String ty : List.of("ty >= 0", "ty < 0")) {
+          monthShift.add(calendar("add_months, " + k + ", " + y + ", " + ty + ":"));
+        }
+      }
+    }
+    arm(AddMonths.class, List.copyOf(monthShift),
         claims(DAYS, new AddMonths(A, TEN)), claims(DAYS, new AddMonths(A, MINUS_THREE)),
         claims(DAYS, new AddMonths(A, B)),
         claims(DAYS, new AddMonths(new AddDays(A, B), TEN)));
@@ -277,11 +292,13 @@ public final class VarkaRangeProofsSuite {
         calendar("last_day: the last day of the month"), ADMITTED),
         claims(DAYS, new LastDay(A)), claims(DAYS, new LastDay(new AddDays(A, B))));
     arm(TruncDate.class, List.of(analysis("TruncDate and TruncDateDynamic over an admitted"),
-        calendar("trunc to the year"), ADMITTED),
+        calendar("trunc to the year"), calendar("trunc to the quarter"),
+        calendar("trunc to the month"), ADMITTED),
         claims(DAYS, new TruncDate(A, TruncLevel.YEAR)));
     arm(TruncDateDynamic.class,
         List.of(analysis("TruncDate and TruncDateDynamic over an admitted"),
-            calendar("trunc to the week"), ADMITTED),
+            calendar("trunc to the year"), calendar("trunc to the quarter"),
+            calendar("trunc to the month"), calendar("trunc to the week"), ADMITTED),
         claims(DAYS, new TruncDateDynamic(A, B)));
     arm(MakeDate.class, List.of(calendar("make_date: a valid date"), GUARD_EDGES),
         claims(DAYS, new MakeDate(A, TEN, TEN, true)),
@@ -296,7 +313,7 @@ public final class VarkaRangeProofsSuite {
         claims(INTS, new Quarter(A)));
     arm(DayOfYear.class, List.of(calendar("day_of_year:"), FIELDS_SWEPT, ADMITTED),
         claims(INTS, new DayOfYear(A)));
-    arm(WeekOfYear.class, List.of(calendar("weekofyear:"), FIELDS_SWEPT, ADMITTED),
+    arm(WeekOfYear.class, List.of(calendar("weekofyear:"), FIELDS_SWEPT, WEEK_ADMITTED),
         claims(INTS, new WeekOfYear(new ThursdayOf(A))));
     arm(DayOfWeek.class, List.of(calendar("dayofweek:"), WEEKDAYS_SWEPT),
         claims(INTS, new DayOfWeek(A)));
@@ -387,6 +404,12 @@ public final class VarkaRangeProofsSuite {
     nothing(ReinterpretLane.class, "the lattice tracks no floating value",
         new ReinterpretLane(F, LaneType.INT), new ReinterpretLane(X, LaneType.LONG),
         new ReinterpretLane(TEN, LaneType.FLOAT));
+
+    // A local time: the instant moved by its zone's offset, which the batch's arguments hold.
+    arm(ToLocal.class, List.of(analysis("ToLocal: the lane's x + o"),
+        new Proof.InTest(JAVA_TESTS + "VarkaChronoZoneSuite.java",
+            "changes and toLocalArgs are the java.time reference's, long for long")),
+        claims(INTS, new ToLocal(FIVE_L, 0)), claims(NOTHING, new ToLocal(L, 0)));
 
     // Floating values, and hashes.
     nothing(MathUnary.class, "a floating value has no integer range",

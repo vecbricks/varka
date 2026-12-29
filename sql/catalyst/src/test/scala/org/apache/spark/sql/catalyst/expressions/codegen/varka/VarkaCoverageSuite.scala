@@ -18,6 +18,7 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka
 
 import java.nio.file.Files
+import java.time.LocalDate
 
 import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
@@ -32,10 +33,15 @@ import org.apache.spark.sql.catalyst.expressions.codegen.{CompiledVarkaPredicate
   VarkaExpressionCompiler, VarkaOutputSpec}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{ForwardedOutput,
   FusedOutput, KernelOutput, ResidualOutput}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
 import org.apache.spark.sql.catalyst.util.DateTimeConstants.{MICROS_PER_DAY, MICROS_PER_HOUR, MICROS_PER_MINUTE, MICROS_PER_SECOND, NANOS_PER_DAY, NANOS_PER_MICROS, NANOS_PER_MILLIS}
 import org.apache.spark.sql.internal.SQLConf
-import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DateType, DayTimeIntervalType, Decimal, DecimalType, DoubleType, FloatType, IntegerType, LongType, ShortType, StringType, TimestampNTZType, TimeType, YearMonthIntervalType}
+import org.apache.spark.sql.types.{
+  BooleanType, ByteType, DataType, DateType, DayTimeIntervalType, Decimal, DecimalType, DoubleType,
+  FloatType, IntegerType, LongType, ShortType, StringType, TimestampNTZType, TimestampType,
+  TimeType, YearMonthIntervalType}
 import org.apache.spark.util.Utils
 
 /**
@@ -113,6 +119,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   // column against column.
   private val ntz = AttributeReference("ntz", TimestampNTZType)()
   private val ntz2 = AttributeReference("ntz2", TimestampNTZType)()
+  // TIMESTAMP columns (VARKA-656), instants on the long lane; the fixtures give them the counts
+  // of ntz and ntz2.
+  private val ts = AttributeReference("ts", TimestampType)()
+  private val ts2 = AttributeReference("ts2", TimestampType)()
   // The floating lanes' columns (VARKA-341): DOUBLE `x`, `x2` and FLOAT `f`, `f2`, two of each
   // so a comparison or a pick can be column against column.
   private val x = AttributeReference("x", DoubleType)()
@@ -187,7 +197,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   private val columns: Seq[Attribute] = Seq(d, d2, i, ymm, ymy, ym, l, l2, t, t2, dt, dt2,
     b, b2,
-    y1, y2, s1, s2, ntz, ntz2, x, x2, f, f2, d9, d9b, d18, d18b,
+    y1, y2, s1, s2, ntz, ntz2, ts, ts2, x, x2, f, f2, d9, d9b, d18, d18b,
     d9s4, d16s9, d8, d19, d20, d38, d38b, d3810, CutColumns.d19s8, CutColumns.d19s8b,
     CutColumns.d3810b, CutColumns.d38s10, CutColumns.d38s10b, CutColumns.d20s10,
     CutColumns.d20s10b, CutColumns.d38s38, CutColumns.d38s38b, CutColumns.d30s2,
@@ -268,9 +278,30 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "exact: fdlibm port emitted as IR", "exact: per-lane Math call",
     "exact: Intel libm port emitted as IR")
 
-  /** The cell of a row whose default is Intel's `sin` or `cos` port (row 774d). */
-  private def intelCell(operator: Option[VarkaMathBinding.Operator] = None): MathCell =
-    MathCell(exactForms(3), portArm = true, operator = operator, portKind = "Intel libm")
+  /**
+   * The cell of a row that is one math function `fn`, or `hypot` for `None`, from the function's
+   * port ([[VarkaMathPortFlag]]). The port is an arm where it is Spark's bits on an x86 JDK 25,
+   * which Intel's library is taken to be with no call: `answersSparksCall` would run its probe on
+   * the running JVM, and the table must render the same on every host. The form is the port's
+   * where it is an arm and on by default, and otherwise the per-lane call of the class Spark
+   * names.
+   */
+  private def mathCell(
+      fn: Option[MathFn],
+      operator: Option[VarkaMathBinding.Operator] = None): MathCell = {
+    val port = fn.fold(Option(VarkaMathPortFlag.HYPOT))(f => VarkaMathPortFlag.of(f).toScala)
+    val intel = port.exists(_.source == VarkaMathPortFlag.Source.INTEL_LIBM)
+    val exact = port.isDefined && (intel || fn.fold(VarkaMathPort.hypotAnswersSparksCall(25))(
+      VarkaMathPort.answersSparksCall(_, 25, "amd64")))
+    val form =
+      if (exact && port.exists(_.portFlagOn(VarkaEmitOptions.DEFAULTS))) {
+        exactForms(if (intel) 3 else 1)
+      } else {
+        exactForms(if (fn.exists(_.owner() == "java/lang/StrictMath")) 0 else 2)
+      }
+    MathCell(form, portArm = exact, operator = operator,
+      portKind = if (intel) "Intel libm" else "fdlibm")
+  }
 
   private case class Family(title: String, predicates: Boolean, rows: Seq[Row])
 
@@ -448,6 +479,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private val ntzHeld = "TIMESTAMP_NTZ '2021-06-01 12:00:00'"
   private val ntzHeld2 = "TIMESTAMP_NTZ '1969-12-31 18:00:00'"
+  private val ltzHeld = "TIMESTAMP '2021-06-01 12:00:00Z'"
+  private val ltzHeld2 = "TIMESTAMP '1969-12-31 18:00:00Z'"
 
   /**
    * The predicate rows of a floating column pair, `a` and `b`, whose literals carry `suffix`
@@ -637,6 +670,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       + "truncated by D2I and stepped away from zero at a half; outside the guard, NaN and the "
       + "infinities among it, the batch declines, as Spark raises",
       domain = Some(ymProductDomain("x"))),
+    Row("try_multiply(ym, x)", "the guard of `ym * x` nulls its lane, exact as it is "
+      + "(`fp_half_up.smt2`)"),
+    Row("try_divide(ym, x)", "as `ym / x`, with a zero divisor's lane NULL rather than "
+      + "declined"),
     Row("ym * f", "the float factor widened exactly, then the same rounding",
       domain = Some(ymProductDomain("CAST(f AS DOUBLE)"))),
     Row("ym * 0.5D", "a literal factor, every odd month count a tie",
@@ -1052,9 +1089,18 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("ym - ymm", "exact in every mode: a difference outside the month count's int declines",
         domain = Some("CAST(ym AS BIGINT) - CAST(ymm AS BIGINT) BETWEEN "
           + s"${Int.MinValue} AND ${Int.MaxValue}")),
+      // The subtraction sits in abs's condition as well as under its choice, so this row holds a
+      // guard in a condition to the arms around it.
+      Row("abs(ym - ymm)", "the difference's check is taken by `abs`'s choice, so a row an "
+        + "enclosing CASE skips declines nothing",
+        domain = Some("CAST(ym AS BIGINT) - CAST(ymm AS BIGINT) BETWEEN "
+          + s"-${Int.MaxValue} AND ${Int.MaxValue}")),
       Row("ym + ym", "the sum, exact in every mode as the difference is",
         domain = Some("CAST(ym AS BIGINT) + CAST(ym AS BIGINT) BETWEEN "
           + s"${Int.MinValue} AND ${Int.MaxValue}")),
+      Row("try_add(ym, ym)", "NULL where the sum leaves the month count's int, where `ym + ym` "
+        + "declines the batch"),
+      Row("try_subtract(ym, ymm)", "NULL where the difference leaves the month count's int"),
       Row("CAST(ymy AS INTERVAL MONTH)"),
       Row("CAST(i AS INTERVAL MONTH)",
         "a relabel of the count; `CAST(i AS INTERVAL YEAR)` multiplies by twelve, checked"),
@@ -1097,6 +1143,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "row engine raises", domain = Some(tryDomain("try_add(dt, dt2)", "dt", "dt2"))),
       Row("dt - dt2", "the difference, exact in every mode as the sum is",
         domain = Some(tryDomain("try_subtract(dt, dt2)", "dt", "dt2"))),
+      Row("try_add(dt, dt2)", "NULL where the sum leaves the long, where `dt + dt2` declines "
+        + "the batch"),
+      Row("try_subtract(dt, dt2)", "NULL where the difference leaves the long"),
+      Row("try_multiply(dt, 3)", "the guard of `dt * 3`, exactly multiplyExact's domain, nulls "
+        + "its lane; a fraction whose guard is wider than Spark's error stays on the row path"),
+      Row("try_divide(dt, 24)", "a literal divisor cannot raise, so the kernel is `dt / 24`'s; "
+        + "a literal zero stays on the row path"),
       Row("-dt", "negateExact raises on the least interval alone",
         domain = Some(s"dt <> $leastInterval")),
       Row("try_abs(dt)", "NULL on the least interval, where `abs(dt)` declines the batch"),
@@ -1801,7 +1854,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("time_bucket(INTERVAL '7' HOUR, ntz)", "any other width by one division, the " +
         "difference from the origin held to the window that division is exact over",
         domain = Some(s"ntz - $ntzEpoch BETWEEN INTERVAL '${daySecond(-bucketWindow)}' DAY TO " +
-          s"SECOND AND INTERVAL '${daySecond(bucketWindow)}' DAY TO SECOND")))),
+          s"SECOND AND INTERVAL '${daySecond(bucketWindow)}' DAY TO SECOND")),
+      // time_bucket by one month (VARKA-664): the origin moved by whole months, the two AddMonths
+      // counts under the month guard, which from the epoch is the count of months to the value. A
+      // wider width is over the chain cap of a mixed-lane kernel.
+      Row("time_bucket(INTERVAL '1' MONTH, ntz)", "two month shifts of the origin's date, the " +
+        "later one where it is not past the value's date; a wider width passes the chain cap",
+        domain = Some("unix_date(CAST(ntz AS DATE)) BETWEEN " +
+          s"${LocalDate.EPOCH.plusMonths(minMonths).toEpochDay} AND " +
+          s"${LocalDate.EPOCH.plusMonths(maxMonths + 1L).toEpochDay - 1}")))),
 
     // The decomposition of a TIMESTAMP_NTZ (VARKA-340): the count is read at UTC, so its date is
     // an exact floor division by a day and its time of day the remainder. The calendar fields
@@ -1882,6 +1943,42 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("Null family predicates on TIMESTAMP_NTZ columns", predicates = true, Seq(
       Row("ntz BETWEEN ntz2 AND TIMESTAMP_NTZ '2100-01-01 00:00:00'"),
       Row("equal_null(ntz, ntz2)"))),
+
+    // TIMESTAMP on the long lane (VARKA-656): what reads no time zone, by the long lane's nodes.
+    // Every literal ends in Z, so a row is one tree under every session zone.
+    Family("TIMESTAMP columns", predicates = true, Seq(
+      Row("ts < ts2", "an instant is its microseconds since the epoch on the long lane; a " +
+        "comparison reads no time zone, so this is the kernel of ntz < ntz2"),
+      Row("ts <= ts2"),
+      Row("ts > ts2"),
+      Row("ts >= ts2"),
+      Row("ts = ts2"),
+      Row(s"ts = $ltzHeld", "a TIMESTAMP literal takes a slot in the long lane's table; the " +
+        "analyzer fixed its instant"),
+      Row("ts <=> ts2"),
+      Row(s"ts IN ($ltzHeld, $ltzHeld2)"),
+      Row("ts IN (11 to 16 TIMESTAMP literals)",
+        "an IN list this long arrives from the optimizer as an InSet and fuses the same way",
+        Some(InSet(ts, (1 to 11).map(h => (h * 3600000000L).asInstanceOf[Any]).toSet)),
+        executable = Some((1 to 11).map(h =>
+          f"TIMESTAMP '1970-01-01 $h%02d:00:00Z'").mkString("ts IN (", ", ", ")"))),
+      Row("ts IS NULL"),
+      Row("ts IS NOT NULL"))),
+    Family("TIMESTAMP columns choosing values", predicates = false, Seq(
+      Row("greatest(ts, ts2)"),
+      Row("least(ts, ts2)"),
+      Row("CASE WHEN ts < ts2 THEN ts ELSE ts2 END"),
+      Row("if(ts IS NULL, ts2, ts)"),
+      Row("coalesce(ts, ts2)"))),
+    Family("Null family on TIMESTAMP columns", predicates = false, Seq(
+      Row("nvl(ts, ts2)"),
+      Row("ifnull(ts, ts2)"),
+      Row("nvl2(ts, ts2, ts)"),
+      Row("nullif(ts, ts2)"),
+      Row("CASE WHEN ts < ts2 THEN ts END"))),
+    Family("Null family predicates on TIMESTAMP columns", predicates = true, Seq(
+      Row("ts BETWEEN ts2 AND TIMESTAMP '2100-01-01 00:00:00Z'"),
+      Row("equal_null(ts, ts2)"))),
     // The function form of null-safe equality over the types whose operator form is covered
     // above, so that every non-decimal type has a row under its census entry.
     Family("equal_null on every other type", predicates = true, Seq(
@@ -2070,72 +2167,65 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "774d), the same bits as Math.sin on an x86 JDK 25 whose probe agrees; a per-lane "
         + "Math.sin call, the host's answer as Spark's, elsewhere, below AVX-512 (UseAVX 2 or "
         + "less, 774e) and where the port would box or not fit or mathPortSin is off",
-        math = Some(intelCell(Some(VarkaMathBinding.Operator.SIN)))),
+        math = Some(mathCell(Some(MathFn.SIN), Some(VarkaMathBinding.Operator.SIN)))),
       Row("cos(x)", "exact: s_cos.S's sequence as IR nodes by default (mathPortCos, VARKA-774 "
         + "774d), the same bits as Math.cos on an x86 JDK 25 whose probe agrees; a per-lane "
         + "Math.cos call elsewhere, below AVX-512 (774e) and where the port would box or not fit "
         + "or mathPortCos is off",
-        math = Some(intelCell(Some(VarkaMathBinding.Operator.COS)))),
+        math = Some(mathCell(Some(MathFn.COS), Some(VarkaMathBinding.Operator.COS)))),
       Row("tan(x)", "exact: a per-lane Math.tan call",
-        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.TAN)))),
+        math = Some(mathCell(Some(MathFn.TAN), Some(VarkaMathBinding.Operator.TAN)))),
       Row("asin(x)", "exact: e_asin.c's sequence as IR nodes by default (mathPortAsin, VARKA-357 "
         + "12.6), the same bits on JDK 25; a per-lane Math.asin call, as Spark's code makes, "
         + "where the port would box or not fit or mathPortAsin is off",
-        math = Some(MathCell(exactForms(1), portArm = true,
-          operator = Some(VarkaMathBinding.Operator.ASIN)))),
+        math = Some(mathCell(Some(MathFn.ASIN), Some(VarkaMathBinding.Operator.ASIN)))),
       Row("acos(x)", "exact: e_acos.c's sequence as IR nodes by default (mathPortAcos, VARKA-357 "
         + "12.6), the same bits on JDK 25; a per-lane Math.acos call, as Spark's code makes, "
         + "where the port would box or not fit or mathPortAcos is off",
-        math = Some(MathCell(exactForms(1), portArm = true,
-          operator = Some(VarkaMathBinding.Operator.ACOS)))),
+        math = Some(mathCell(Some(MathFn.ACOS), Some(VarkaMathBinding.Operator.ACOS)))),
       Row("atan(x)", "exact: s_atan.c's sequence as IR nodes by default (mathPortAtan, VARKA-357 "
         + "12.6), the same bits on JDK 25; a per-lane Math.atan call, as Spark's code makes, "
         + "where the port would box or not fit or mathPortAtan is off",
-        math = Some(MathCell(exactForms(1), portArm = true,
-          operator = Some(VarkaMathBinding.Operator.ATAN)))),
+        math = Some(mathCell(Some(MathFn.ATAN), Some(VarkaMathBinding.Operator.ATAN)))),
       Row("atan2(x, x2)", "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make "
         + "a -0.0 operand +0.0 before the call; by default (mathPortAtan2, VARKA-357 12.6) "
         + "e_atan2.c's quadrants and its atan as IR nodes, the same bits on JDK 25, the "
         + "per-lane call where the port would box or not fit or mathPortAtan2 is off; under "
         + "mathPortDispatch, its general path with Math.atan2 finishing only the zero, "
         + "infinite and NaN lanes",
-        math = Some(MathCell(exactForms(1), portArm = true,
-          operator = Some(VarkaMathBinding.Operator.ATAN2)))),
+        math = Some(mathCell(Some(MathFn.ATAN2), Some(VarkaMathBinding.Operator.ATAN2)))),
 
       Row("sec(x)", "1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine "
         + "is an infinity and no null; the cosine is mathPortCos's port by default",
-        math = Some(intelCell())),
+        math = Some(mathCell(Some(MathFn.COS)))),
       Row("csc(x)", "1 / Math.sin(x): csc(0.0) is +inf and csc(-0.0) -inf; the sine is "
-        + "mathPortSin's port by default", math = Some(intelCell())),
-      Row("cot(x)", "1 / Math.tan(x)", math = Some(MathCell(exactForms(2)))),
+        + "mathPortSin's port by default", math = Some(mathCell(Some(MathFn.SIN)))),
+      Row("cot(x)", "1 / Math.tan(x)", math = Some(mathCell(Some(MathFn.TAN)))),
+      // The cell of a composition is read from one of its ports, here the sine's.
       Row("sin(x) * 2.0D + cos(x2)", "the arithmetic around the calls in the kernel; both are "
-        + "the ports by default", math = Some(intelCell())),
+        + "the ports by default", math = Some(mathCell(Some(MathFn.SIN)))),
       Row("sin(i)", "the int converted exactly, then the call or, by default, the port",
-        math = Some(intelCell())),
+        math = Some(mathCell(Some(MathFn.SIN)))),
       Row("exp(x)", "exact: a per-lane StrictMath.exp call, as Spark's code makes; under "
         + "mathPortExp, e_exp.c's sequence as IR nodes, the same bits on JDK 25; under "
         + "mathPortDispatch, its common path with StrictMath.exp finishing only the overflow, "
         + "underflow, subnormal and non-finite lanes",
-        math = Some(MathCell(exactForms.head, portArm = true,
-          operator = Some(VarkaMathBinding.Operator.EXP)))),
+        math = Some(mathCell(Some(MathFn.EXP), Some(VarkaMathBinding.Operator.EXP)))),
       Row("expm1(x)", "exact: a per-lane StrictMath.expm1 call; under mathPortExpm1, "
         + "s_expm1.c's sequence as IR nodes, the same bits on JDK 25",
-        math = Some(MathCell(exactForms.head, portArm = true,
-          operator = Some(VarkaMathBinding.Operator.EXPM1)))),
+        math = Some(mathCell(Some(MathFn.EXPM1), Some(VarkaMathBinding.Operator.EXPM1)))),
       Row("cbrt(x)", "exact: a per-lane Math.cbrt call, the host's answer as Spark's",
-        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.CBRT)))),
+        math = Some(mathCell(Some(MathFn.CBRT), Some(VarkaMathBinding.Operator.CBRT)))),
       Row("sinh(x)", "exact: a per-lane Math.sinh call, as Spark's code makes; under "
         + "mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25; under "
         + "mathPortDispatch, its |x| < 22 body with Math.sinh finishing only the other lanes",
-        math = Some(MathCell(exactForms(2), portArm = true,
-          operator = Some(VarkaMathBinding.Operator.SINH)))),
+        math = Some(mathCell(Some(MathFn.SINH), Some(VarkaMathBinding.Operator.SINH)))),
       Row("cosh(x)", "exact: a per-lane Math.cosh call, as Spark's code makes; under "
         + "mathPortCosh, e_cosh.c's sequence as IR nodes, the same bits on JDK 25",
-        math = Some(MathCell(exactForms(2), portArm = true,
-          operator = Some(VarkaMathBinding.Operator.COSH)))),
+        math = Some(mathCell(Some(MathFn.COSH), Some(VarkaMathBinding.Operator.COSH)))),
       Row("tanh(x)", "exact: a per-lane Math.tanh call, the host's answer as Spark's; under "
         + "mathPortTanh on aarch64, s_tanh.c's sequence as IR nodes, the same bits",
-        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.TANH)))),
+        math = Some(mathCell(Some(MathFn.TANH), Some(VarkaMathBinding.Operator.TANH)))),
       Row("asinh(x)", "Spark's five branches as blends over StrictMath.log, log1p and sqrt, "
         + "the sign the operand's", math = Some(MathCell(exactForms.head))),
       Row("acosh(x)", "Spark's five branches as blends; NaN below 1.0, as Spark answers",
@@ -2145,55 +2235,49 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("ln(x)", "exact: a per-lane StrictMath.log call, null at x <= 0.0 by Java's <=, "
         + "so at -0.0 and not at NaN; under mathPortLog, e_log.c's sequence as IR nodes under "
         + "the same null, the same bits on JDK 25",
-        math = Some(MathCell(exactForms.head, portArm = true,
-          operator = Some(VarkaMathBinding.Operator.LOG)))),
+        math = Some(mathCell(Some(MathFn.LOG), Some(VarkaMathBinding.Operator.LOG)))),
       Row("log(x)", "the one-argument log as parsed: ln's call and null, with no divide; once "
         + "the optimizer folds e, the divide by StrictMath.log(e) that Spark's code then makes; "
         + "under mathPortLog the log arithmetic is e_log.c's, under the same null",
-        math = Some(MathCell(exactForms.head, portArm = true,
-          operator = Some(VarkaMathBinding.Operator.LOG)))),
+        math = Some(mathCell(Some(MathFn.LOG), Some(VarkaMathBinding.Operator.LOG)))),
       Row("log10(x)", "exact: a per-lane StrictMath.log10 call, null at x <= 0.0; under "
         + "mathPortLog10, e_log10.c's sequence as IR nodes under the same null, the same bits "
         + "on JDK 25",
-        math = Some(MathCell(exactForms.head, portArm = true,
-          operator = Some(VarkaMathBinding.Operator.LOG10)))),
+        math = Some(mathCell(Some(MathFn.LOG10), Some(VarkaMathBinding.Operator.LOG10)))),
       Row("log1p(x)", "exact: a per-lane StrictMath.log1p call, null at x <= -1.0; under "
         + "mathPortLog1p, s_log1p.c's sequence as IR nodes under the same null, the same bits "
         + "on JDK 25",
-        math = Some(MathCell(exactForms.head, portArm = true,
-          operator = Some(VarkaMathBinding.Operator.LOG1P)))),
+        math = Some(mathCell(Some(MathFn.LOG1P), Some(VarkaMathBinding.Operator.LOG1P)))),
       Row("log2(x)", "ln(x) / StrictMath.log(2) as Spark writes it, the divisor folded; under "
         + "mathPortLog ln's arithmetic is e_log.c's, the divisor still the folded double",
-        math = Some(MathCell(exactForms.head, portArm = true))),
+        math = Some(mathCell(Some(MathFn.LOG)))),
       Row("log(2.0D, x)", "a constant base: StrictMath.log(2.0) folded as the divisor; under "
         + "mathPortLog x's logarithm is e_log.c's, under its null",
-        math = Some(MathCell(exactForms.head, portArm = true))),
+        math = Some(mathCell(Some(MathFn.LOG)))),
       Row("log(x2, x)", "StrictMath.log(x) / StrictMath.log(x2), null where either is at or "
         + "below 0.0; under mathPortLog both logarithms are e_log.c's, under the same nulls",
-        math = Some(MathCell(exactForms.head, portArm = true))),
+        math = Some(mathCell(Some(MathFn.LOG)))),
       Row("exp(x) * 2.0D + 1.0D", "the arithmetic around the call in the kernel; under "
         + "mathPortExp the call is e_exp.c's sequence",
-        math = Some(MathCell(exactForms.head, portArm = true))),
+        math = Some(mathCell(Some(MathFn.EXP)))),
       Row("hypot(x, x2)", "exact: e_hypot.c's sequence as IR nodes (mathPortHypot, on by "
         + "default, VARKA-357 12.6), the same bits as StrictMath.hypot on JDK 25; hypot has no "
         + "per-lane call, so it is the row path's where the port would box or not fit, "
         + "mathPortHypot is off or the JDK is not 25",
-        math = Some(MathCell(exactForms(1), portArm = true,
-          operator = Some(VarkaMathBinding.Operator.HYPOT)))),
+        math = Some(mathCell(None, Some(VarkaMathBinding.Operator.HYPOT)))),
       Row("pow(x, x2)", "exact: a per-lane StrictMath.pow call, as Spark's code makes, "
         + "fdlibm's weak branch included; under mathPortPow, e_pow.c's common path as IR nodes "
         + "and its other lanes by a per-lane StrictMath.pow, the same bits on JDK 25",
-        math = Some(MathCell(exactForms.head, portArm = true,
-          operator = Some(VarkaMathBinding.Operator.POW)))),
+        math = Some(mathCell(Some(MathFn.POW), Some(VarkaMathBinding.Operator.POW)))),
       Row("IF(x2 IS NULL, 0.0D, pow(x, x2))", "a choice over the call, which reads the call's "
         + "validity, both operands' AND, inside the kernel",
-        math = Some(MathCell(exactForms.head, portArm = true)))))
+        math = Some(mathCell(Some(MathFn.POW))))))
   )
 
   private def coverageRows6: Seq[Family] = Seq(
     Family("Math functions as conditions", predicates = true, Seq(
       Row("sin(x) < 0.5D", "the call or, by default, the port, then the floating compare in "
-        + "Spark's order", math = Some(intelCell())))),
+        + "Spark's order", math = Some(mathCell(Some(MathFn.SIN)))))),
     // Spark's hash and xxhash64 (VARKA-337 2.3): the seed folded through the children in order,
     // each child's word Spark's per-type rule, a null child skipped, so no answer is null.
     Family("Hash", predicates = false, Seq(
@@ -2829,6 +2913,68 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       "documented as covered, but the compiler declines:\n  " + failures.mkString("\n  "))
   }
 
+  /** Whether `row` fuses whole under `options`, with no host refusal. */
+  private def fusesUnder(family: Family, row: Row, options: VarkaEmitOptions): Boolean = {
+    val expr = expressionOf(row)
+    if (family.predicates) {
+      VarkaExpressionCompiler.compilePredicate(expr, columns, options,
+        VarkaAdmission.NO_HOST_REFUSAL).toScala.exists(_.specs.asScala.forall(_.fused))
+    } else {
+      VarkaExpressionCompiler.compile(Seq(out(expr)), columns, options).isPresent
+    }
+  }
+
+  /**
+   * The math rows the skip list must name under each configuration that can make a math row
+   * decline, against the rows its `VarkaCoverageHarnessSuite` lines do name: the findings, one
+   * for each missing or stale row, and one for each math line under a configuration not compiled
+   * here (a platform's, `isa=`, is no configuration and is left alone). A line belongs to the row
+   * whose SQL is the longest that its test's name starts with, after the family's title, so
+   * `sin(x)` does not take the lines of `sin(x) * 2.0D + cos(x2)`. One line is enough for a row,
+   * and the lines of other suites are not read: the option matrix fails on one that is missing.
+   */
+  private def mathSkipFindings(skips: Seq[VarkaMatrixRuns.Skip]): Seq[String] = {
+    val rows = families.flatMap(f => f.rows.filter(_.math.isDefined).map(f -> _))
+    val names = rows.map { case (family, row) => s"${family.title}: ${row.sql}" }
+    val credit = VarkaMatrixRuns.CREDIT
+    val configs = Seq(
+      "validityByWidth=false" -> credit.withValidityByWidth(false),
+      "lanesOverride=16" -> credit.withLanesOverride(16),
+      "mathPortHypot=false" -> credit.withMathPortHypot(false),
+      "cse=false" -> credit.withCse(false),
+      "methodByteBudget=0" -> credit.withMethodByteBudget(0))
+    val fusing = rows.filter { case (family, row) => fusesUnder(family, row, credit) }
+    val compiled = configs.map(_._1).toSet
+    val unchecked = skips.filter(s => s.suite == "VarkaCoverageHarnessSuite" &&
+        !compiled.contains(s.config) && !s.config.startsWith("isa=") &&
+        names.exists(n => s.test.startsWith(n + " ")))
+      .map(s => s"${s.config}: a math line under a configuration this test does not compile")
+      .distinct
+    unchecked ++ configs.flatMap { case (config, options) =>
+      val declined = fusing.filterNot { case (family, row) => fusesUnder(family, row, options) }
+        .map { case (family, row) => s"${family.title}: ${row.sql}" }.toSet
+      val listed = skips.filter(s => s.config == config && s.suite == "VarkaCoverageHarnessSuite")
+        .flatMap(s => names.filter(n => s.test.startsWith(n + " ")).sortBy(-_.length).headOption)
+        .toSet
+      (declined -- listed).toSeq.sorted.map(n => s"$config: no line for `$n`, which declines") ++
+        (listed -- declined).toSeq.sorted.map(n => s"$config: a line for `$n`, which fuses")
+    }
+  }
+
+  test("the harness's skip lines name each math row a configuration declines", PinsDefaults) {
+    // The ports are Spark's bits, so built, on JDK 25 only.
+    assume(Runtime.version().feature() == 25)
+    val skips = VarkaMatrixRuns.skips().asScala.toSeq
+    val findings = mathSkipFindings(skips)
+    assert(findings.isEmpty, s"${VarkaMatrixRuns.SKIPS_PATH} and the compiler disagree:\n  " +
+      findings.mkString("\n  "))
+    // Planted: one line of sinh's taken away.
+    val dropped = skips.filterNot(s => s.config == "lanesOverride=16" &&
+      s.suite == "VarkaCoverageHarnessSuite" && s.test.startsWith("Math functions: sinh(x) "))
+    assert(mathSkipFindings(dropped) ===
+      Seq("lanesOverride=16: no line for `Math functions: sinh(x)`, which declines"))
+  }
+
   test("every predicate row compiles as a projection entry to a boolean output") {
     // VARKA-27 3.3: a predicate the compiler fuses as a filter is also an output, a BoolOutput
     // over the same condition, with no rule of its own. A bare boolean column is forwarded
@@ -3003,29 +3149,20 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // port flag on, a row whose cell names the arm must compile to one, and no other math row may.
     // The compiler builds a port only where it is Spark's bits on this JVM (the gate), so where
     // the gate is closed no row may build one.
-    val gateOpen = VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.SINH) &&
-      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.COSH) &&
-      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ASIN) &&
-      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ACOS) &&
-      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ATAN) &&
-      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ATAN2) &&
-      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.EXP) &&
-      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.EXPM1) &&
-      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG) &&
-      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG10) &&
-      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG1P) &&
-      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.POW)
+    // The fdlibm ports with a per-lane call to stand in for. tanh's is left out: it is Spark's
+    // bits on aarch64 alone, so on an x86 reading, which the generated table is, its flag builds
+    // nothing and its row names no port arm.
+    val fdlibmPorts = VarkaMathPortFlag.values().toSeq.filter(p =>
+      p.source == VarkaMathPortFlag.Source.FDLIBM && p.fn != null &&
+        p.fn != MathFn.TANH)
+    val gateOpen = fdlibmPorts.forall(p => VarkaMathPort.answersSparksCall(p.fn))
     // Intel's sin and cos are Spark's bits on an x86 JDK 25 only, so their rows have a gate of
     // their own, and the other ports' gate does not close with it on aarch64.
     val intelOpen = VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.SIN) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.COS)
-    // mathPortTanh stays off: tanh's port is Spark's bits on aarch64 alone, so on an x86 reading,
-    // which the generated table is, the flag builds nothing and its row names no port arm.
-    val ports = VarkaMatrixRuns.CREDIT.withMathPortSinh(true).withMathPortCosh(true)
-      .withMathPortExp(true).withMathPortExpm1(true).withMathPortLog(true)
-      .withMathPortLog10(true).withMathPortLog1p(true).withMathPortPow(true)
-      .withMathPortAsin(true).withMathPortAcos(true).withMathPortAtan(true)
-      .withMathPortAtan2(true)
+    val ports = fdlibmPorts.foldLeft(VarkaMatrixRuns.CREDIT) { (options, p) =>
+      VarkaEmitOption.named(p.option).asInstanceOf[VarkaEmitOption.Flag].`with`(options, true)
+    }
     // Intel's sin and cos are built from AVX-512 up only (VARKA-774 part 774e), and CREDIT is at
     // level 2, so their rows compile at level 3.
     val intelPorts = ports.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
@@ -3366,7 +3503,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * The Catalyst expression classes the compiler matches on, read from its source because there
    * is no runtime list to ask: the arms are a `match`, not a registry. The arms live in
    * `VarkaExpressionCompiler`, in `VarkaNodeCompiler` (the date leaves and the int arithmetic)
-   * and in the five families it chains, so all seven files are read. All seven are Java: each
+   * and in six of the families it chains, so all eight files are read. All eight are Java: each
    * matches in a `switch`, whose type patterns (`case Add a`) and `instanceof` tests are what
    * name its classes.
    *
@@ -3381,7 +3518,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private lazy val admittedByCompiler: Set[String] = {
     val javaFiles = Seq("VarkaExpressionCompiler", "VarkaNodeCompiler", "VarkaIntervalCompiler",
-      "VarkaTimeCompiler", "VarkaConditionCompiler", "VarkaChronoCompiler", "VarkaMathCompiler")
+      "VarkaTimeCompiler", "VarkaConditionCompiler", "VarkaChronoCompiler", "VarkaMathCompiler",
+      "VarkaZoneCompiler")
     def read(name: String): String =
       withoutComments(Files.readString(
         getWorkspaceFilePath("sql", "catalyst", "src", "main", "java",

@@ -68,8 +68,9 @@
 #     (dev/varka_calibration.py --check), when one of them or the tool changed;
 #   * every number the documents quote traces to a committed results file
 #     (dev/varka_quote_check.py), when a document changed;
-#   * every lane is wired at the sites no compiler checks (dev/varka_new_lane.py --check), when
-#     the lane's members, its admission, the script or a site it walks changed;
+#   * every lane is wired at the sites no compiler checks, and every switch over a lane is listed
+#     (dev/varka_new_lane.py --check), when the lane's members, its admission, the script, a site
+#     it walks or a main file it scans changed;
 #   * every entry under dev/ whose name starts with varka has its bullet in the tool index,
 #     sql/varka/.agents/tools.md (dev/varka_tools_lint.py), and every dev/varka*.py answers
 #     --help, after each subcommand its --help names too, when such an entry or the index changed;
@@ -77,6 +78,9 @@
 #     file changed: a filled provenance cell, no row number twice, and every results file,
 #     plan section and row number a row cites exists; the run-head check needs `gh`, so the
 #     hook runs it offline and the docs job, which has a token, runs it whole;
+#   * the accepted failures have a row and a date that has not passed, and a new plan row says why
+#     it is in the milestone (dev/varka_plan_lint.py --dated), when a plan file, a list of skips,
+#     flaky suites or known failures, or one of the two registries of exceptions changed;
 #   * a Varka suite the commit adds or changes does not check expressions' answers row by row
 #     through a session (dev/varka_session_lint.py): beyond a few dozen answer checks, or a test
 #     generated a case from a collection, it is pointed at the expression harness, unless the
@@ -666,11 +670,12 @@ fi
 
 # A lane is wired at sites no compiler checks (VARKA-474 2.3): a change to the lane's members,
 # its compiler admission, the script or a site it walks re-runs the walk, so a site a new lane
-# misses is a line here rather than a silent decline at run time.
+# misses is a line here rather than a silent decline at run time. So does a change to any main
+# file the script reads for switches over a lane (VARKA-803).
 lane_inputs='^(dev/varka_new_lane\.py|sql/varka/plans/m9/census\.tsv|sql/varka/(fuzz/)?types\.tsv'
-lane_inputs+='|sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen'
-lane_inputs+='/(varka/VarkaTypes|varka/VarkaVectorIR|varka/Lane|varka/VarkaVectorTemplateWarmup)'
-lane_inputs+='\.java|sql/catalyst/src/test/.*/(VarkaFuzzTypes\.java|VarkaCoverageSuite\.scala'
+lane_inputs+='|sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/.*\.java'
+lane_inputs+='|sql/core/src/main/java/org/apache/spark/sql/execution/.*\.java'
+lane_inputs+='|sql/catalyst/src/test/.*/(VarkaFuzzTypes\.java|VarkaCoverageSuite\.scala'
 lane_inputs+='|VarkaWidthAuditShapes\.scala)'
 lane_inputs+='|sql/(catalyst|core)/src/test/java/.*/Varka[A-Za-z]*Benchmark\.java)$'
 if printf '%s\n' "${files[@]}" | grep -qE "$lane_inputs" && [ -x dev/varka_new_lane.py ]; then
@@ -725,6 +730,9 @@ fi
 # (VARKA-473): a run whose head is another commit, a results file never committed, a section
 # that moved, a repeated row number. The run-head check needs `gh`; the docs job runs it whole.
 rows_re='^sql/varka/plans/(.*/PLAN\.md|m[0-9]+/rows/[0-9]+\.md)$'
+# The lists whose accepted failures carry a row and a date (VARKA-805), and their two registries.
+dated_re='^(dev/varka_ops/(accepted|merge-exceptions)\.tsv|dev/varka_scoped_suites\.sh'
+dated_re+='|sql/varka/matrix/skips(\.tsv|\.d/.*)|sql/varka/fuzz/known_failures\.tsv)$'
 if printf '%s\n' "${files[@]}" | grep -qE "$rows_re" && [ -x dev/varka_plan_lint.py ]; then
   out="$(dev/varka_plan_lint.py --check --offline 2>&1)"; rc=$?
   # The row files and the marker agree (VARKA-646); a no-op before a milestone moves its table.
@@ -732,6 +740,14 @@ if printf '%s\n' "${files[@]}" | grep -qE "$rows_re" && [ -x dev/varka_plan_lint
   if [ "$rc" -ne 0 ] || [ "$rc2" -ne 0 ]; then
     { echo "$out"; echo "$out2"; } | sed 's/^/plan lint: /'
     findings=$((findings + rc + rc2))
+  fi
+fi
+if [ -x dev/varka_plan_lint.py ] &&
+    printf '%s\n' "${files[@]}" | grep -qE "$rows_re|$dated_re"; then
+  out="$(dev/varka_plan_lint.py --dated 2>&1)"; rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "$out" | sed 's/^/plan lint: /'
+    findings=$((findings + rc))
   fi
 fi
 

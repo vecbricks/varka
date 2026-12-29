@@ -28,6 +28,8 @@
 #   dev/varka_emit.sh "second(t)" --columns t:time --asm --width=16   # 128-bit species
 #   dev/varka_emit.sh "date_add(d, 7)" --columns d:date --bytecode     # javap's listing too
 #   dev/varka_emit.sh "hour(ntz)" --columns ntz:timestamp_ntz
+#   dev/varka_emit.sh "ts < ts2" --columns ts:timestamp,ts2:timestamp
+#   dev/varka_emit.sh "hour(ts)" --columns ts:timestamp --zone Europe/Podgorica
 #   dev/varka_emit.sh --replay /tmp/varka-reproductions/varka-repro-<hash>-<kind>-pid<pid>-<token>.txt
 #
 # --columns NAME:TYPE,... names the columns the expressions read; the default is
@@ -35,9 +37,12 @@
 # (VarkaEmitDump.columnType), an alias in brackets:
 #   boolean (bool), byte (tinyint), short (smallint), int (integer), bigint (long),
 #   float (real), double, decPsS for DECIMAL(P, S) (dec38s2: a comma would split the list),
-#   date, timestamp_ntz, time or time(P) for TIME(P), ymm (interval month),
+#   date, timestamp_ntz, timestamp, time or time(P) for TIME(P), ymm (interval month),
 #   ymy (interval year), ym (interval year to month), dt (interval day to second).
-# The session-zone TIMESTAMP has no spelling yet. An alias with a space needs the list quoted.
+# An alias with a space needs the list quoted.
+#
+# --zone ID is the session time zone, America/Los_Angeles by default: the zone that an expression
+# over a TIMESTAMP reads it in.
 #
 # --bytecode also writes the emitted class to target/varka-emit/VarkaFusedDump-XXXXXX.class, a
 # name mktemp makes unique, and prints its listing, `javap -c -p` of it (javap from
@@ -211,7 +216,7 @@ build/sbt -batch "project catalyst" "$flags" \
 # The report lines: the entries, the IR, the shape hash, the per-method table (a name and
 # four or more counters), the arena the hot run allocated and the line map.
 keep='^(entry |inputs |literals |output [0-9]+ IR|shape hash|method +bytes'
-keep+='|arena:|preferred long species:|[A-Za-z0-9_]+( +[0-9]+){4,}$|line map|  [0-9]+='
+keep+='|zones:|arena:|preferred long species:|[A-Za-z0-9_]+( +[0-9]+){4,}$|line map|  [0-9]+='
 keep+='|ran [0-9]+ rounds|\(--rounds)'
 sed -E 's/^\[(info|error)\] ?//' "$log" \
   | grep -E "$keep"

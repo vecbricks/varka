@@ -84,6 +84,8 @@ TIMED_OUT = "exceeded the maximum execution time"
 CHECK_NAME = "Matrix verdict"
 # Tells this file's check run from a job that some workflow names the same.
 EXTERNAL_ID = "varka-matrix-verdict"
+# What post_check did when a newer run than its verdict is there.
+LEFT = "left to a newer run"
 # Seconds between two passes of --watch, and how many passes in a row an unknown verdict is
 # tried for when nothing else waits. With ten pull requests open a pass is about 35 requests, so
 # six passes an hour keep the loop under a third of the 1000 the workflow's token may make.
@@ -261,6 +263,12 @@ def bench_users(rule, repo, base, head, paths):
     return rule.bench_users(base, head, paths, cwd=repo)
 
 
+def unread_results(rule, repo, head, paths):
+    """The rule's `unread_results`; none for a master from before it."""
+    search = getattr(rule, "unread_results", None)
+    return search(head, paths, cwd=repo) if search else set()
+
+
 def required_scope(repo, master, head, rule=None):
     """`full`, `changed` or `none`, as the script's `--kind` answers it for the pull request."""
     rule = rule or scope_module(repo, master)
@@ -272,7 +280,9 @@ def required_scope(repo, master, head, rule=None):
     used = bench_users(rule, repo, base, head, paths)
     if used is None:
         return "full"
-    return rule.kind(paths, set(paths) - set(kept), used)
+    unread = unread_results(rule, repo, head, paths)
+    extra = {"unread": unread} if unread else {}
+    return rule.kind(paths, set(paths) - set(kept), used, **extra)
 
 
 def generated(repo, master, paths):
@@ -296,7 +306,11 @@ def tests_nothing(rule, repo, master, paths, base, head):
         p for p in paths if git(repo, "cat-file", "-e", f"{head}:{p}", codes=(0, 128)).returncode
     }
     used = bench_users(rule, repo, base, head, paths)
-    return used is not None and rule.kind(paths, deleted, used) == "none"
+    if used is None:
+        return False
+    unread = unread_results(rule, repo, head, paths)
+    extra = {"unread": unread} if unread else {}
+    return rule.kind(paths, deleted, used, **extra) == "none"
 
 
 def names(text):
@@ -727,19 +741,32 @@ def check_run(verdict, numbers=(), named=None):
     return said
 
 
-def post_check(api, head, said):
+def post_check(api, head, said, since=None):
     """Make the head's check run say `said`; what was done. GitHub keeps a completed check
-    completed, so only one in progress is patched, and any other change is a new check run."""
+    completed, so only one in progress is patched, and any other change is a new check run.
+
+    A dispatch writes beside the watch. Two of them can each add a run, so every older run of
+    ours still in progress is ended here, or it would stay so for ever. A run added since
+    `since`, when this verdict's reads began, is another writer's newer word: it is left."""
     path = f"repos/{REPO}/commits/{head}/check-runs?check_name={CHECK_NAME.replace(' ', '%20')}"
     listed = api.items(path + "&filter=all&per_page=100", "check_runs")
     ours = [c for c in listed if c["external_id"] == EXTERNAL_ID]
     last = max(ours, key=lambda c: c["id"], default=None)
+    for c in ours:
+        if c is not last and c["status"] != "completed":
+            title = "superseded by a newer verdict"
+            end = {"status": "completed", "conclusion": "cancelled"}
+            end["output"] = {"title": title, "summary": title}
+            api.send("PATCH", f"repos/{REPO}/check-runs/{c['id']}", end)
     if last:
         # Not the summary: a text that GitHub returns otherwise than written would add a check
         # run on every pass.
         was = (last["status"], last["conclusion"], last["output"]["title"])
         if was == (said["status"], said.get("conclusion"), said["output"]["title"]):
             return "unchanged"
+        started = last.get("started_at")
+        if since and started and datetime.datetime.fromisoformat(started) >= since:
+            return LEFT
         if last["status"] != "completed":
             api.send("PATCH", f"repos/{REPO}/check-runs/{last['id']}", said)
             return "updated"
@@ -790,6 +817,8 @@ def post_pass(api, number, repo, exceptions=None, dry_run=False):
     master = None
     for head, pulls in heads.items():
         judged = []
+        # To the second, as GitHub stamps a run.
+        since = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
         for raw in pulls:
             n = raw["number"]
             try:
@@ -801,10 +830,11 @@ def post_pass(api, number, repo, exceptions=None, dry_run=False):
         named, verdict = max(judged, key=severity)
         said = check_run(verdict, [n for n, _ in judged], named)
         try:
-            done = "dry run" if dry_run else post_check(api, head, said)
+            done = "dry run" if dry_run else post_check(api, head, said, since)
         except Exception as e:
             done = f"NOT WRITTEN: {type(e).__name__}: {e}"
-        if any(v.code == WAIT for _, v in judged):
+        # A head left to another writer is judged again.
+        if done == LEFT or any(v.code == WAIT for _, v in judged):
             waiting.add(head)
         if any(v.code == ERROR for _, v in judged) or done.startswith("NOT WRITTEN"):
             unknown.add(head)
@@ -936,6 +966,8 @@ class Scratch:
         branch("plan", lambda: self.commit("plan", {PLAN: "plan 2\n"}))
         branch("suite", lambda: self.commit("suite", {SUITE_FILE: "s\n"}))
         branch("bench", lambda: self.commit("bench", {BENCH_FILE: "s\n"}))
+        result = "sql/varka/plans/m98/results/r.txt"
+        branch("result", lambda: self.commit("result", {result: "1\n"}))
         branch("docs-after", code, lambda: self.commit("note", {PLAN: "plan 3\n"}))
         branch("coverage-after", code, lambda: self.commit("regen", {COVERAGE: "2\n"}))
         for name in ("merged", "resolved", "edited", "clash"):
@@ -1365,6 +1397,27 @@ class Tests(unittest.TestCase):
                 self.assertEqual(said, (CHECK_NAME, hub.head, status, conclusion))
                 self.assertIn(title, body["output"]["title"])
 
+    def test_two_writers_leave_no_run_in_progress(self):
+        hub = self.hub().run(status="queued")
+        self.posted(hub)
+        # A second writer listed before the first wrote, and added its own.
+        hub.checks.append({**hub.checks[0], "id": 9001})
+        hub.matrix[hub.fork].clear()
+        self.posted(hub.run())
+        self.assertEqual([c["status"] for c in hub.checks], ["completed", "completed"])
+        self.assertEqual([c["conclusion"] for c in hub.checks], ["cancelled", "success"])
+
+    def test_a_run_newer_than_the_verdict_is_left(self):
+        for theirs in ({"status": "in_progress"}, {"status": "completed", "conclusion": "success"}):
+            with self.subTest(theirs):
+                hub = self.hub()  # no run: this verdict is a failure
+                ours = {"external_id": "varka-matrix-verdict", "output": {"title": "theirs"}}
+                run = {"id": 9000, "head_sha": hub.head, "started_at": "2999-01-01T00:00:00Z"}
+                hub.checks.append({**run, "conclusion": None, **ours, **theirs})
+                counts, out = self.posted(hub)
+                self.assertEqual(hub.sent, [], out)
+                self.assertEqual(counts, ({hub.head}, set()), out)
+
     def test_the_check_judges_the_matrix_alone(self):
         for conclusion, hub in (("success", self.hub().run()), ("failure", self.hub())):
             hub.builds.clear()
@@ -1522,6 +1575,10 @@ class Tests(unittest.TestCase):
         with unittest.mock.patch(f"{__name__}.GIT_SECONDS", 1e-6):
             with self.assertRaisesRegex(CheckError, "git"):
                 git(self.dir, "log")
+
+    def test_a_result_file_nobody_reads_needs_no_matrix(self):
+        head, master = self.scratch.heads["result"], self.scratch.master
+        self.assertEqual(required_scope(self.dir, master, head), "none")
 
     def test_many_benchmark_classes_need_a_full_matrix(self):
         head, master = self.scratch.heads["bench"], self.scratch.master
@@ -1685,8 +1742,10 @@ class Tests(unittest.TestCase):
 
     def test_the_shipped_list_of_exceptions(self):
         root = Path(__file__).resolve().parent.parent
-        ids = [g.id for g in parse_registry((root / EXCEPTIONS).read_text(encoding="utf-8"))]
-        self.assertIn("pre-record", ids)
+        text = (root / EXCEPTIONS).read_text(encoding="utf-8")
+        # Every line is read, whichever they are: a line leaves the file when it has done its work.
+        lines = [line for line in text.splitlines() if line and not line.startswith("#")]
+        self.assertEqual([g.id for g in parse_registry(text)], [x.split("\t")[0] for x in lines])
 
 
 def self_test():
