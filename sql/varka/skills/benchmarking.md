@@ -28,6 +28,8 @@ The names after `<Class>-jdk25-` that the tree holds:
 * `runner-9v74-`, `runner-9v45-`, `runner-epyc9v45-`, `runner-8370c-`, `runner-xeon8370c-`,
   `runner-xeon8573c-`, `runner-arm-128bit-`: a run kept from another runner CPU, named for it,
   comparable only with a run on that CPU.
+* `runner-arm-results.txt`: a run on GitHub's Arm runner (Neoverse N2, 128 bits, its only
+  width), comparable only with a run on that CPU.
 * `runner-results.txt` with no CPU in the name: two older files; the provenance file has the CPU.
 * A number or a tag before `-results.txt` (`-2-`, `-3-`, `-m7-`): one more stored run of that
   class on that CPU.

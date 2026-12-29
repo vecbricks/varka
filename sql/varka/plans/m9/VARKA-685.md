@@ -1001,8 +1001,15 @@ Differences from the plan of 26 November, none of which changes the design:
 - `VarkaBatchArgs.dataOf` (`VARKA-690.md` 4.4) does not exist yet.
 - The row's line lives in `rows/685.md`, not in `PLAN.md`.
 
-No test has run: part a owes the two new tests, the suites of 5.1's first command and its two
-planted faults.
+On 29 December 2026 the branch was merged onto part D of row 657 as pull request 2536 has it, with
+no conflict. The two new tests and the ten suites of 5.1's first command pass on the laptop,
+and each of 5.1's two planted faults fails the test it names.
+
+Compared with `vechrono` (`main` at ce23bbd): `ZoneOffsets.choose` also counts the changes in a
+call's range once and takes the least form that serves it, with the same rungs of 0, 2 and 8 steps
+(`ZoneSteps.stepsFor`). There a form is a branch between loops compiled ahead. Here a form is a
+class of its own, emitted when a batch first asks for it, which is why the evaluator needs a list.
+The library's table past eight changes is row 686's.
 
 ### Part b, built on `varka-685b-ranges`, 27 December 2026
 
@@ -1025,9 +1032,16 @@ The premises of 5.2 hold. Differences from the plan:
   `declinedBeforeKernel()`, which the harness reads where its kernel path saw none. Both came of
   the review of 27 December.
 
-No test has run: part b owes the failure test and the four new tests, both runs of 5.2's
-commands (the second under
-the memory sanitizer), `VarkaZoneFillAllocationSuite` and the four planted faults.
+On 29 December 2026 the branch was merged onto part a. `VarkaBatchArgRunnerSuite` (its new tests are
+those of 5.2 and the failure test) passes, under the memory sanitizer too, with
+`VarkaTimestampZoneSuite`, `VarkaZoneFillAllocationSuite` and the other suites of 5.2's first
+command, and each of the four planted faults fails the test it names. The failure test expected the
+rows of `java.time` from the row path. The suite's evaluator has none and answers no rows, as row
+657's part B left it, and the test says so now.
+
+`vechrono` measures a call's range once too, before it chooses a form (`ZoneOffsets.choose`). Both
+count what a null row holds for nothing. There a range that no form of steps covers goes a row at a
+time inside the library; here the evaluator declines the batch.
 
 ### Part c, built on `varka-685c-ladder`, 27 December 2026
 
@@ -1058,12 +1072,19 @@ Differences from the plan:
 - The test of no second run is one test with the test of the least form. A test of a kernel with no
   zone node and one of a form that fails to emit were added.
 
-**Owed.** No test has run. The suites of 5.3's commands; `dev/varka_regen_generated.sh --all`
+On 29 December 2026 the branch was merged onto part b. The new tests, the evaluator's suites, the
+zone suites and the query suite pass on the laptop, and each of the five planted faults fails the
+test it names. Three tests expected the rows of `java.time` from the row path, which the suite's
+evaluator does not have; they expect none now, as in part b. The ladder is `vechrono`'s
+`ZoneOffsets.choose`: the least of none, two and eight steps that covers the range. There the forms
+are branches between loops compiled ahead, a range past eight goes a row at a time, and two lanes
+on x86 have loops without masks in place of a shorter ladder.
+
+**Owed.** `dev/varka_regen_generated.sh --all`
 (`coverage.json`, the docs table from the note of `hour(ltzy)`, `emitted_bytes.json` and
 `width_audit.json` for the zoned rows) and the same under `-XX:UseAVX=2`; step 12's matrix runs;
-the five planted faults; the surviving mutants of `dev/varka_pit.sh`.
+the surviving mutants of `dev/varka_pit.sh`.
 
 After its review the part counts 965 lines against `varka-685b-ranges`: under the cap of 1000,
 over the 900 of 5.3, past which the plan moves the metric to a pull request of its own. It is not
 split, since the runner's tests of which form ran read the metric.
-
