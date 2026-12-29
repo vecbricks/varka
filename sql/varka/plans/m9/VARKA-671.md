@@ -321,8 +321,11 @@ fit 16 too, alone in its projection.
 *The census marks wait.* `varka_census.py` refuses a mark that no row of `coverage.json` shows, and
 that file is a GitHub run's to write, so the three marks of step 6 follow it.
 
-*The conformance suite.* `VarkaTimestampConformanceSuite` reads the census entry `ntz_minus_ntz`, so
-its pair `x - y` runs from this part on, and its overflow check has a form.
+*Three suites the sheet does not name.* `VarkaTimestampConformanceSuite` reads the census entry
+`ntz_minus_ntz`: its pair `x - y` and its new overflow form fail as drift until the marks land.
+`VarkaTimestampNtzArithmeticSuite` held `ltz - ltz` to a decline, and no longer does.
+`VarkaDivisorProofSuite` asks for a proof of each long divisor: a week's odd part, 73,828,125, is a
+new one in `VarkaProofFiles`, so `proofs/long_divide.smt2` is rendered again.
 
 *Against vechrono.* Nothing is taken. Its main sources have no `until` and no difference.
 `ToLocal` is the conversion Varka's node of that name has already. `TruncatedTo` and `EpochUnits`

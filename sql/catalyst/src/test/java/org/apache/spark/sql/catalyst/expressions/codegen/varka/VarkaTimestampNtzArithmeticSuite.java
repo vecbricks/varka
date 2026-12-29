@@ -287,13 +287,14 @@ public final class VarkaTimestampNtzArithmeticSuite {
   }
 
   @Test
-  @DisplayName("the legacy CalendarInterval difference and a zoned TIMESTAMP decline")
+  @DisplayName("the legacy CalendarInterval difference and a zoned TIMESTAMP plus or minus an "
+      + "interval column decline")
   void declines() {
     Expression legacy = new SubtractTimestamps(ntz, ntz2, true, Option.apply("UTC"), false);
     assertTrue(compile(legacy).isEmpty(), "the legacy difference fused");
     String reason = declineOf(legacy);
     assertTrue(reason.contains("legacy CalendarInterval"), reason);
-    for (String zoned : List.of("ltz - ltz", "ltz + dt", "ltz - dt")) {
+    for (String zoned : List.of("ltz + dt", "ltz - dt")) {
       if (compile(VarkaSqlResolve.parse(zoned, columns())).isPresent()) {
         fail(zoned + " fused over a zoned TIMESTAMP, which reads the session time zone here");
       }

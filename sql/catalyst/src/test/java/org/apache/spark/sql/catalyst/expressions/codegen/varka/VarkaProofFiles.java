@@ -237,11 +237,18 @@ final class VarkaProofFiles {
       >> Long.numberOfTrailingZeros(DateTimeConstants.MICROS_PER_DAY);
 
   /**
+   * The odd part of a week's microseconds, {@code 2^13 * 73,828,125}: the divisor under {@code
+   * timestampdiff(WEEK, ...)}'s truncating division (VARKA-671).
+   */
+  static final long WEEK_ODD = DateTimeConstants.DAYS_PER_WEEK * NTZ_DAY_ODD;
+
+  /**
    * The long-lane constant divisors: every one the {@code TIME} compiler divides by
    * ({@code VarkaTimeCompiler}'s {@code subtractTimes}, {@code timeDiff}, {@code timeTrunc}, the
    * conversions to milliseconds and microseconds, the field extracts and
    * {@code remainderOfSixty}), which are all a long-lane {@code ConstDivide} the compiler builds,
-   * -60, which takes the sign branch a positive divisor does not, and {@link #NTZ_DAY_ODD}.
+   * -60, which takes the sign branch a positive divisor does not, {@link #NTZ_DAY_ODD} and
+   * {@link #WEEK_ODD}.
    * {@code VarkaDivisorProofSuite} holds the list to the compiler (VARKA-496): it fails on a
    * long-lane divisor the coverage rows or the cast matrix compile that is missing here, and on
    * one here that none compiles, -60 apart.
@@ -256,6 +263,7 @@ final class VarkaProofFiles {
       (long) DateTimeConstants.SECONDS_PER_MINUTE,
       -60L,
       NTZ_DAY_ODD,
+      WEEK_ODD,
       // CAST(dt AS BIGINT) of a day-time interval ending in MINUTE or HOUR divides microseconds
       // by these under a 2^52 guard (VARKA-332); the SECOND end's 10^6 is above, the DAY end's is
       // the odd part of a day.
@@ -390,8 +398,9 @@ final class VarkaProofFiles {
       conversionExact(out, d, m);
       // Where the conversion form first goes wrong past 2^53 is a fact about the TIME divisors,
       // whose dividends reach the bound. The day's odd part is still exact at the dividend the
-      // rule renders - both solvers say so - and its caller states a bound near 2^50.
-      if (d != NTZ_DAY_ODD && !DAY_SPLIT_DIVISORS.contains(d)
+      // rule renders - both solvers say so - and its caller states a bound near 2^50, as the
+      // week's does.
+      if (d != NTZ_DAY_ODD && d != WEEK_ODD && !DAY_SPLIT_DIVISORS.contains(d)
           && !DECIMAL_SHIFT_DIVISORS.contains(d)) {
         conversionBound(out, d, m);
       }
