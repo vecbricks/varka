@@ -24,7 +24,7 @@ import org.apache.spark.{Partition, SparkArithmeticException, TaskContext}
 import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.{QueryTest, Row}
 import org.apache.spark.sql.catalyst.InternalRow
-import org.apache.spark.sql.catalyst.expressions.{Alias, Ascending, Attribute, AttributeReference, DateAdd, DateDiff, DateSub, LeafExpression, Literal, NamedExpression, Remainder, SortOrder}
+import org.apache.spark.sql.catalyst.expressions.{Alias, Ascending, Attribute, AttributeReference, Cast, DateAdd, DateDiff, DateSub, LeafExpression, Literal, NamedExpression, Remainder, SortOrder}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CodegenContext, ExprCode}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.catalyst.plans.physical.{HashPartitioning, Partitioning, UnknownPartitioning}
@@ -32,7 +32,7 @@ import org.apache.spark.sql.execution.metric.SQLMetrics
 import org.apache.spark.sql.execution.vectorized.OnHeapColumnVector
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.test.SharedSparkSession
-import org.apache.spark.sql.types.{DateType, IntegerType}
+import org.apache.spark.sql.types.{DateType, IntegerType, StringType}
 import org.apache.spark.sql.util.ArrowUtils
 import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch}
 
@@ -49,6 +49,10 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
   private val attrD = AttributeReference("d", DateType)()
   private val attrD2 = AttributeReference("d2", DateType)()
   private val intAttr = AttributeReference("i", IntegerType)()
+  // `i % 7` with its operand sent through STRING, which no lane holds (the owner's decision of
+  // 14 October 2026, `census.tsv`): a per-row int expression nothing fuses, as `%` over an int
+  // does (VARKA-30). Its values are `i % 7`'s.
+  private val residualInc = Remainder(Cast(Cast(intAttr, StringType), IntegerType), Literal(7))
 
   private def run(node: VarkaColumnarToRowExec): Array[Row] = {
     node.executeCollect().map(row => Row(row.toSeq(node.schema): _*))
@@ -139,11 +143,10 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
   test("ineligible projection is never rewritten and falls back") {
     val child = TestColumnarBatchPlan(
       Seq(BatchSpec("onheap", Seq(Seq[java.lang.Integer](100, 101, 102)))), Seq(intAttr))
-    // `i % 7` is not a Varka op, so no entry fuses and every batch goes through the per-row
-    // projection. It replaced `i + 1` here when VARKA-63 lowered int arithmetic and that shape
-    // started fusing.
+    // `residualInc` reads its operand through STRING, which no lane holds, so no entry fuses
+    // and every batch goes through the per-row projection.
     val node = VarkaColumnarToRowExec(
-      project(Alias(Remainder(intAttr, Literal(7)), "add")()), child)
+      project(Alias(residualInc, "add")()), child)
     assert(run(node).map(_.getInt(0)) === Seq(2, 3, 4))
     assert(node.metrics("numVarkaBatches").value === 0)
   }
@@ -157,7 +160,7 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
       project(
         Alias(DateAdd(attrD, Literal(3)), "a")(),
         intAttr,
-        Alias(Remainder(intAttr, Literal(7)), "inc")()),
+        Alias(residualInc, "inc")()),
       child)
     val rows = run(node)
     val cell = (r: Row, c: Int) => if (r.isNullAt(c)) null else Int.box(r.getInt(c))
@@ -176,7 +179,7 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
       project(
         Alias(DateAdd(attrD, Literal(3)), "a")(),
         intAttr,
-        Alias(Remainder(intAttr, Literal(7)), "inc")()),
+        Alias(residualInc, "inc")()),
       child)
     VarkaColumnarToRowExec.setFailKernelForTesting(true)
     try {
@@ -427,11 +430,11 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
       project(
         Alias(DateAdd(attrD, Literal(3)), "add")(),
         intAttr,
-        Alias(Remainder(intAttr, Literal(7)), "inc")()),
+        Alias(residualInc, "inc")()),
       ColumnarToRowExec(child))
     // Nothing fuses: an all-residual projection gains nothing and stays on Janino.
     val ineligible = ProjectExec(
-      project(Alias(Remainder(intAttr, Literal(7)), "inc")()),
+      project(Alias(residualInc, "inc")()),
       ColumnarToRowExec(child))
 
     withSQLConf(SQLConf.VARKA_ENABLED.key -> "true") {
@@ -454,9 +457,9 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
       project(
         Alias(DateAdd(attrD, Literal(3)), "add")(),
         intAttr,
-        Alias(Remainder(intAttr, Literal(7)), "inc")()),
+        Alias(residualInc, "inc")()),
       child)
-    val ineligible = ProjectExec(project(Alias(Remainder(intAttr, Literal(7)), "inc")()), child)
+    val ineligible = ProjectExec(project(Alias(residualInc, "inc")()), child)
     // A child that only produces rows has nothing for the kernels to read.
     val rowChild = ProjectExec(
       project(Alias(DateAdd(attrD, Literal(3)), "add")()), ColumnarToRowExec(child))

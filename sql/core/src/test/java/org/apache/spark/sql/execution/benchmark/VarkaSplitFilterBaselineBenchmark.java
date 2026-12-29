@@ -34,10 +34,10 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * the fused conjunct keeps, so that a rule declining the splits that lose rests on a committed
  * file.
  *
- * <p>The residual conjunct of every split is {@code hash(i) % 7 <> 0}: no Varka family computes
- * {@code hash}, so it stays on the row path, and it keeps six rows in seven. The sections, each
- * with no nulls and with one row in ten null in the fused conjunct's column, are those of
- * {@code VARKA-601.md} 3.1:
+ * <p>The residual conjunct of every split is {@code int(string(hash(i))) % 7 <> 0}: no lane holds a
+ * {@code STRING}, so it stays on the row path, and it keeps six rows in seven, the same rows as
+ * {@code hash(i) % 7 <> 0}. The sections, each with no nulls and with one row in ten null in the
+ * fused conjunct's column, are those of {@code VARKA-601.md} 3.1:
  *
  * <ul>
  *   <li>{@code u < 900} and {@code u < 100} beside the residual, an int split whose fused
@@ -87,8 +87,8 @@ public class VarkaSplitFilterBaselineBenchmark extends VarkaSqlBenchmarkBase {
   /** The table's view name. */
   static final String VIEW = "varka_split_filter";
 
-  /** The residual conjunct every split shares: no kernel computes it. */
-  static final String RESIDUAL = "hash(i) % 7 <> 0";
+  /** The residual conjunct every split shares: its {@code STRING} operand keeps it off a kernel. */
+  static final String RESIDUAL = "int(string(hash(i))) % 7 <> 0";
 
   /**
    * A section: its title, its query, and how much of it the Varka session fuses today, the
