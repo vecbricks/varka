@@ -32,22 +32,21 @@ local gate's picker does neither). A diff that fails names nothing, so no suite 
 
   dev/varka_matrix_scope.py BASE HEAD --kind
 
-prints the scope a pull request's diff needs, for a run dispatched with `scope=auto`: `full` when
-it changes main code, the build or the matrix's own tooling; `none` when every path is
-documentation or tooling the bins never run (`*.md`, `docs/`, `dev/` and `.github/` outside the
-matrix's files, a milestone's `fanout/`), since then no configuration can turn a test red that
-the Build ran green;
-`changed` when every other path is a suite, a proof the proof suite reads, or the skip list
-`sql/varka/matrix/skips.tsv` (`--suites` then names the suites its changed lines name), so that
-the changed suites' bins cover it. Benchmark-only paths (`BENCH`: `sql/varka/bench/`, the engine's
-JMH sources and results, a `*Benchmark` class under `src/test` that no suite names, a
-`benchmarks/*.txt` result) count as documentation: no bin runs them. A benchmark class a suite
-names (`VarkaDecimalPairSpikeSuite` calls `VarkaDecimalPairSpikeBenchmark.checkAll`) is `changed`,
-and `--suites` names those suites. So is a test helper of Varka's that at most MAX_HELPER_SUITES
-suites can reach, by name, through other helpers too (`helper_users`); one that nothing uses counts
-as documentation, and one the build, a script or a service file names is `full`. Anything else - a
-helper more suites share, a test resource, data a suite reads, a deleted file - prints `full`, as
-do an empty diff and a diff that fails. The diff here counts deletions, which `--suites` leaves out.
+prints the scope a pull request's diff needs, for a run dispatched with `scope=auto`: `full` when it
+changes main code, the build or the matrix's own tooling; `none` when every path is documentation or
+tooling the bins never run (`*.md`, `docs/`, `dev/` and `.github/` outside the matrix's files, a
+milestone's `fanout/`, a post's figures), since then no configuration can turn a test red that the
+Build ran green; `changed` when every other path is a suite, a proof the proof suite reads, or the
+skip list `sql/varka/matrix/skips.tsv` (`--suites` then names the suites its changed lines name), so
+that the changed suites' bins cover it. Benchmark-only paths (`BENCH`: `sql/varka/bench/`, the
+engine's JMH sources and results, a `*Benchmark` class under `src/test` that no suite names, a
+`benchmarks/*.txt` result) count as documentation: no bin runs them. A benchmark class a suite names
+(`VarkaDecimalPairSpikeSuite` calls `VarkaDecimalPairSpikeBenchmark.checkAll`) is `changed`, and
+`--suites` names those suites. So is a test helper of Varka's that at most MAX_HELPER_SUITES suites
+can reach, by name, through other helpers too (`helper_users`); one that nothing uses counts as
+documentation, and one the build, a script or a service file names is `full`. Anything else - a
+helper more suites share, a test resource, data a suite reads, a deleted file - prints `full`, as do
+an empty diff and a diff that fails. The diff here counts deletions, which `--suites` leaves out.
 
 A plain-text result file (`RESULT`: a `.txt` under `sql/varka/plans/**/results/` or
 `sql/varka/spikes/`) that nothing reads counts as documentation too, deleted or renamed ones by
@@ -167,8 +166,13 @@ FULL = re.compile(
 )
 # Paths no bin reads under a configuration: documentation, and tooling outside FULL. A suite that
 # reads a markdown file (a plan, a skill) checks its text, which no configuration changes. The
-# fan-out's cards, plans and ledger are read by `dev/varka_fanout.py` alone, in the docs job.
-NONE = re.compile(r"\.md$|^docs/|^dev/|^\.github/|^sql/varka/plans/m\d+/fanout/")
+# fan-out's cards, plans and ledger are read by `dev/varka_fanout.py` alone, in the docs job. A
+# post's figure is a script and the drawing it writes: `VarkaMethodNamesSuite` reads two of the
+# scripts for the names of methods, which no configuration changes either.
+NONE = re.compile(
+    r"\.md$|^docs/|^dev/|^\.github/|^sql/varka/plans/m\d+/fanout/"
+    r"|^sql/varka/plans/figures/(fig[^/]+\.py|svg/fig[^/]+\.svg)$"
+)
 # Benchmark-only code and its results: the `sql/varka/bench` module and the engine's JMH sources
 # and results, a benchmark class under any `src/test`, and a `benchmarks/` results file. No bin
 # runs them (the matrix runs the `*Suite` classes of catalyst and core), so a diff of them alone
@@ -1495,6 +1499,13 @@ class KindSelfTest(unittest.TestCase):
         ]
         self.assertEqual(kind(paths), "none")
         self.assertEqual(kind(["sql/varka/plans/m9/fanout.tsv"]), "full")
+
+    def test_a_post_with_its_figures_is_documentation(self):
+        figures = "sql/varka/plans/figures/"
+        post = ["sql/varka/plans/m10/POST.md", figures + "fig95-a.py", figures + "svg/fig95-a.svg"]
+        self.assertEqual(kind(post), "none")
+        for other in ("rough.py", "data/size-ladder-a.txt", "svg/fig95-a.svg.tsv"):
+            self.assertEqual(kind([figures + other]), "full", other)
 
     def test_main_code_anywhere_needs_the_whole_matrix(self):
         for path in (
