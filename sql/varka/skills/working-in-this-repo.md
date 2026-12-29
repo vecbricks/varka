@@ -430,7 +430,9 @@ joins `PRECISION` in `dev/varka_census.py`.
 A fused claim of `timestampadd` over a nanosecond type, or of a cast pair that reads its target's
 precision (`reads_precision`), needs a coverage row at each of the precisions 7, 8 and 9:
 `timestampadd(NANOSECOND, q, c)` over a bare column `c` of the precision, or `CAST(c AS T)` from a
-bare column to the type `T` at the precision. With fewer the claim is `^`, fused in part. A cast to
-the column's own type and precision counts for nothing, since the analyzer removes it: the row to
-precision 9 of `ntz_ns` to `ntz_ns` reads a column of 7 or 8. The census cannot see a row's values,
-so such a row's fixture holds a value off the precision's step.
+bare column to the type `T` at the precision. With fewer, the entry's claim is `^`, fused in part,
+and a cast pair the compiler fuses whole fails `--check`. A cast that can floor no value counts for
+nothing: the rows to 7 and 8 read a column with more digits, such as `TIME(9)` and not `TIME(6)`,
+and the row to precision 9 of `ntz_ns` to `ntz_ns` reads a column of 7 or 8, since the analyzer
+removes a cast to the column's own type. The census cannot see a row's values, so such a row's
+fixture holds a value off the precision's step.

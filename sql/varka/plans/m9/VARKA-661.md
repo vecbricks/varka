@@ -2655,7 +2655,8 @@ this list, the list holds:
   **Started**: `unix_nanos` waits for its two answers.
 - **The first expectation** does not hold: edits 4 and 6 of `VARKA-660.md` 6.1 belong to
   `unix_nanos`.
-- **The planted faults** are one for each new case, not two.
+- **The planted faults** are one for each new case, not two. The first of the two now fails other
+  cases than the table says, since the case it quotes was replaced.
 
 **B0, the premises.**
 
@@ -3420,24 +3421,35 @@ precision, now need a coverage row at each of the precisions 7, 8 and 9. The sum
 lines, `0 / 1` for each type and `0 / 6` for the cast pairs. No committed census, cast or docs table
 moved: no nanosecond cell is fused. No JVM ran.
 
-- **Edits 30 to 37 of `VARKA-660.md` 6.1** went in as printed and then changed in five ways.
-  1. `cast_bands` does not count a cast to the column's own type and precision. The analyzer removes
-     it, and beside another cast of the pair in the same row it would have shown a precision that no
-     kernel ran.
-  2. `sql_code` reads a string as Spark's lexer does. A backslash escape and a raw string `R'...'`
-     had ended at the wrong quote.
+- **Edits 30 to 37 of `VARKA-660.md` 6.1** went in as printed and then changed in six ways.
+  1. `cast_bands` does not count a cast that can floor no value: to 7 or 8 from a column with no more
+     digits than that, or to the column's own type and precision, which the analyzer removes. The
+     table's `TIME` columns are both `TIME(6)`, so rows over them would have shown all three
+     precisions for a kernel that never floors. The review found the first half. Row 674 needs a
+     `TIME(9)` column.
+  2. `sql_code` reads a backslash escape and a raw string `R'...'`, which had ended at the wrong
+     quote. It does not read a `$$...$$` string or a comment inside a comment.
   3. `precision_lines` takes the coverage table as an argument, so it has two cases of its own. It
      had none.
   4. Three cases of 6.6 could not fail on the fault they were for: the unit in a string or a comment
      beside a call that already said `HOUR`, and a cast's target alone in a string. Each now holds
      the whole call.
   5. `row` has a third case, a claim in part with one precision, which must pass.
-- **Each new case names its fault**, and each was planted once and seen to fail that case: 37 plants
-  over nine functions. The sheet's plant in the curated file gave its two lines of `--check`.
-- **The docs' cast matrices do not read the band.** A cell there counts the forms the compiler
-  fuses, as its text says, so a pair can read `fused` there while the census holds it in part.
+  6. `cast_band_errors` is new. A cast pair that the compiler fuses whole, with a precision no row
+     shows, fails `--check`. `casts.tsv` records the probe alone and calls such a pair `all`, and
+     `dev/varka_fanout.py` accepts a cast unit by that file, so row 674 could have closed the pair.
+     The review found it.
+- **Each new case names its fault**, and each was planted once and seen to fail that case: 43 plants
+  over ten functions. The sheet's plant in the curated file gave its two lines of `--check`.
+- **`casts.tsv` and the docs' cast matrices do not read the band.** They count the forms the
+  compiler fuses, as their text says. Change 6 keeps a pair from reading `fused` there while a row
+  is missing.
 - **The upkeep commands** (`VARKA-660.md` facts 7, 22 and 23) print on this base what that plan
   says, so `PRECISION` keeps its one entry.
-- **Predictions.** `VARKA-660.md` section 8, prediction 4: yes, one entry and six cast pairs.
-  Prediction 10 for part D: yes, under its bound of 450 counted lines, and over the estimate of 330.
+- **Predictions of `VARKA-660.md` section 8.** 1: no, 65 and 64 pairs for 69 and 68, four fewer
+  for each type: `unix_nanos` is not in scope yet, `unix_date` lists no timestamp, `known_not_null`
+  is out of the census and `try_eval` is not asked. 2: yes, by part A. 3: no, seven
+  lines are rejected and not five, by part B. 4: yes, one entry and six cast pairs. 7 is
+  not scored.
+- **Prediction 10 for part D:** no, over its bound of 450 counted lines, which the review's two fixes passed.
 - **What the row still lacks:** `unix_nanos`, as part C's paragraph says.

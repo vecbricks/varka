@@ -1149,8 +1149,9 @@ def reads_precision(src, dst):
 
 def sql_code(sql):
     r"""A coverage row's SQL with its string literals and its comments blanked, so that a word
-    inside one is no code. A literal ends where SqlBaseLexer.g4 ends it: a doubled quote and a
-    backslash escape stay inside, and in a raw literal, R'...', a backslash is a character.
+    inside one is no code. A doubled quote and a backslash escape stay inside a literal, and in a
+    raw literal, R'...', a backslash is a character. Two forms of SqlBaseLexer.g4 are not read: a
+    $$...$$ string and a comment inside a comment.
 
     >>> sql_code("f(a, 'it''s NANOSECOND') > b").split()  # fault: a string read as code
     ['f(a,', ')', '>', 'b']
@@ -1266,11 +1267,12 @@ def cast_bands(data):
     `casts`) and its SQL, its strings and comments apart, holds a cast written CAST(x AS T),
     TRY_CAST(x AS T) or x::T, where T is the target type at that precision and x is a bare
     column of the pair's source type. A cast of another source, a typed literal, a cast the
-    analyzer adds and a cast of anything but a column count for nothing, and so does a cast to
-    the column's own type and precision, which the analyzer removes.
+    analyzer adds and a cast of anything but a column count for nothing. So does a cast that
+    can floor no value: to 7 or 8 from a column with no more digits than that, and to the
+    column's own type and precision, which the analyzer removes.
 
     >>> def bands(sql, *casts):
-    ...     data = {"columns": {"t": "time(6)", "d": "date", "n9": "timestamp_ntz(9)"},
+    ...     data = {"columns": {"t": "time(9)", "u": "time", "d": "date", "n9": "timestamp_ntz(9)"},
     ...             "expressions": [{"executable": sql, "casts": [c + ":ansi" for c in casts]}]}
     ...     return {k: sorted(v) for k, v in cast_bands(data).items()}
     >>> # Fault: a cast in a string counted.
@@ -1281,9 +1283,9 @@ def cast_bands(data):
     ...       "ntz_ns>ntz_ns")
     {('time', 'ntz_ns'): ['p9'], ('ntz_ns', 'ntz_ns'): ['p7']}
     >>> # Fault: a band for a pair that reads no precision.
-    >>> bands("CAST(t AS TIMESTAMP_NTZ(9)) = CAST(d AS TIMESTAMP_NTZ(7))", "time>ntz_ns",
+    >>> bands("CAST(t AS TIMESTAMP_NTZ(8)) = CAST(d AS TIMESTAMP_NTZ(9))", "time>ntz_ns",
     ...       "date>ntz_ns")
-    {('time', 'ntz_ns'): ['p9']}
+    {('time', 'ntz_ns'): ['p8']}
     >>> # Fault: a typed literal's precision counted.
     >>> bands("CAST(t AS TIMESTAMP_NTZ(9)) < TIMESTAMP_NTZ(8) '2020-01-01'", "time>ntz_ns")
     {('time', 'ntz_ns'): ['p9']}
@@ -1296,12 +1298,18 @@ def cast_bands(data):
     >>> # Fault: a cast that the analyzer removes counted.
     >>> bands("CAST(n9 AS TIMESTAMP_NTZ(9)) = CAST(n9 AS TIMESTAMP_NTZ(7))", "ntz_ns>ntz_ns")
     {('ntz_ns', 'ntz_ns'): ['p7']}
+    >>> # Fault: a precision shown by a column with no digit below it, here a TIME(6).
+    >>> bands("CAST(u AS TIMESTAMP_NTZ(8)) = CAST(u AS TIMESTAMP_NTZ(9))", "time>ntz_ns")
+    {('time', 'ntz_ns'): ['p9']}
     >>> # Fault: a function that is no cast, or a cast of a sum, counted.
     >>> bands("to_timestamp_ntz(t, 7) = n9 OR CAST(n9 + t AS TIMESTAMP_NTZ(7)) = n9",
     ...       "time>ntz_ns", "ntz_ns>ntz_ns")
     {}
     """
-    columns = {n: column_type(t) for n, t in data["columns"].items()}
+    columns = {n: column_type(t)[0] for n, t in data["columns"].items()}
+    # A type that is written with no precision has 6, as TIME does.
+    digits = {n: re.search(r"\((\d)\)", t) for n, t in data["columns"].items()}
+    digits = {n: int(m.group(1)) if m else 6 for n, m in digits.items()}
     bands = collections.defaultdict(set)
     for row in data["expressions"]:
         code = sql_code(row["executable"])
@@ -1316,11 +1324,12 @@ def cast_bands(data):
             m = CAST_TARGET.fullmatch(target.strip())
             column = bare_column(operand, columns)
             if m and column:
-                src, held = columns[column]
-                dst, band = m.group(1).lower() + "_ns", "p" + m.group(2)
-                removed = (src, held) == (dst, band)
-                if reads_precision(src, dst) and (src, dst) in performed and not removed:
-                    bands[(src, dst)].add(band)
+                src, dst, to = columns[column], m.group(1).lower() + "_ns", int(m.group(2))
+                floors = digits[column] > to
+                if to == 9:  # nothing is below its step: any cast shows it but an identity
+                    floors = (src, digits[column]) != (dst, to)
+                if reads_precision(src, dst) and (src, dst) in performed and floors:
+                    bands[(src, dst)].add(f"p{to}")
     return bands
 
 
@@ -1330,7 +1339,7 @@ def precision_lines(scoped, data):
     many of the cast pairs that read their target's precision have one.
 
     >>> def lines(*precisions):
-    ...     data = {"columns": {f"n{p}": f"timestamp_ntz({p})" for p in "789"} | {"t": "time(6)"}}
+    ...     data = {"columns": {f"n{p}": f"timestamp_ntz({p})" for p in "789"} | {"t": "time(9)"}}
     ...     sql = "timestampadd(NANOSECOND, 5, n{0}) > CAST(t AS TIMESTAMP_NTZ({0}))"
     ...     data["expressions"] = [{"executable": sql.format(p), "casts": ["time>ntz_ns:ansi"],
     ...                             "operands": ["TimestampAdd:ntz_ns"]} for p in precisions]
@@ -2017,6 +2026,35 @@ def matrix_fused(name, sources, probe, cov):
     return ",".join(out)
 
 
+def cast_band_errors(cov, probe):
+    """A pair that reads its target's precision, whose every form the compiler fuses in some mode
+    and which a coverage row casts, has such a row at each precision (cast_bands). casts.tsv records
+    the probe alone and calls the pair `all`, so without this rule nothing would fail.
+
+    >>> def lacks(forms, *bands):
+    ...     pair = ("time", "ntz_ns")
+    ...     cov = {"#casts": {(*pair, "ansi")}, "#cast_bands": {pair: bands}}
+    ...     found = cast_errors(cov, {pair: ({"ansi": 9}, {"ansi": forms})})
+    ...     return [e.split(" and ")[1] for e in found if "every form" in e]
+    >>> lacks(9, "p9")  # fault: a pair fused whole passes with a precision not shown
+    ['no coverage row shows precision 7, 8']
+    >>> lacks(9, "p7", "p8", "p9")  # fault: a pair shown at every precision fails
+    []
+    >>> lacks(3, "p9")  # fault: a pair fused in part is held to every precision
+    []
+    """
+    errors = []
+    for src, dst in sorted({(s, d) for s, d, _ in cov["#casts"] if reads_precision(s, d)}):
+        shown = cov.get("#cast_bands", {}).get((src, dst), ())
+        lacks = [b[1:] for b in PRECISION_BANDS if b not in shown]
+        if lacks and fused_cells(probe, src, dst)[1] == "all":
+            errors.append(
+                f"the compiler fuses every form of cast {src} to {dst} and no coverage row shows"
+                f" precision {', '.join(lacks)}"
+            )
+    return errors
+
+
 def cast_errors(cov, probe):
     """Comet's rule over the probe and the coverage table, per mode: a pair the compiler fuses has
     a coverage row casting it, unless it is on UNSHOWN_CASTS, a pair no fixture column can show,
@@ -2047,7 +2085,7 @@ def cast_errors(cov, probe):
     for src, dst in UNSHOWN_CASTS:
         if (src, dst) not in probe:
             errors.append(f"cast {src} to {dst} is in UNSHOWN_CASTS and the probe never emits it")
-    return errors
+    return errors + cast_band_errors(cov, probe)
 
 
 # The verdicts of Spark's cast suites run under Varka, per suite, form pair and mode, written by
