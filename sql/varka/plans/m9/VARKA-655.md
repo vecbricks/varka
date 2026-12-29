@@ -2560,6 +2560,43 @@ reads `getAll`, which holds only what was set. The shard merge knows the new sur
 
 ### 5.6 Part F: the nanosecond zone-free forms and fields
 
+**Sheet refresh (29 December 2026, master at `36a63f7e32b`).** Where this note and the sheet
+below differ, the note holds.
+
+- Every form of 4.8's two rows still analyzes over its type. Part B of row 661 asked Spark's
+  analyzer for the comparison, `least`, the choice, `unix_micros` and the fields; `unix_nanos` and
+  `timestamp_nanos` it does not ask, and both accept their operand by their declared input types
+  and in Spark's golden files. The casts that build the `NTZ9` columns are in Spark's `Cast`. No
+  form is removed: `N` stays 26 and 50.
+- What Spark evaluates: `Hour`, `Minute` and `Second` over a nanosecond type are the microsecond
+  field over a cast that Spark inserts, and the calendar fields, `last_day` and `next_day` are the
+  date's field over an inserted cast to a date. `extract(SECOND FROM ...)` alone reads the
+  nanoseconds. The class says so. So prediction 17 prices the inserted cast with the field, not a
+  second word that the field reads.
+- B0 line 1 counts the builder's own branch, `varka-655f-nanos-baseline`. Lines 2 to 7 print as
+  said. Line 8 prints 8: row 661's part A put the two types in the registry as declined, so
+  `VarkaTypes.idOf` names them, where 4.8 says it returns null. No kernel reads them.
+- The trait expected no null over the null columns for `greatest` and the hashes alone. `least`
+  skips a null as `greatest` does, so it joins that list; without it the suite would fail on the
+  three `least` sections with nulls.
+- The fourth test reads the two column types from the view's schema, and checks `nt_y` beside
+  `ts_y`. The sheet's query put `typeof(ts_y)` beside an aggregate with no `GROUP BY`, which
+  Spark rejects (`MISSING_GROUP_BY`).
+- Part B's fields class now lists three fused forms and has another comment, so the text that the
+  steps edit is part B's first commit's.
+- `ts` and `ts2` of a row hold the same nanoseconds within the microsecond (4.8's third hash takes
+  no tag), so the microseconds settle every comparison. The forms are the plan's; a row that
+  measures how a kernel compares the second word needs a data set of its own.
+- The library `vechrono` was read as the reference, its `InstantVector` and the data of its
+  benchmarks. 4.8's data already has what they have: instants in no order over a week and over a
+  year, a nanosecond of the second drawn uniformly, and one row in ten that is not valid. Two
+  things differ on purpose: the layout, a second and its nanosecond there against the microseconds
+  and the nanoseconds within one that Spark's cache stores; and the range, up to 68 years there
+  against the week, year and ten years that every class of this row shares.
+- The row's state is its own file, `rows/655.md`. The size is read from
+  `dev/varka_msg_check.py size --base origin/master`. Both parts are on one branch, one commit
+  each.
+
 **B0, the premises.**
 
     git branch -a --list '*varka-655f*' | wc -l                                            # 1: 0
@@ -3106,6 +3143,10 @@ Part C: the arithmetic and the zone functions classes; results pending. Built on
 `varka-655c-arithmetic-zone`, stacked on part B's branch, from the text of 5.3, with the refresh
 note there. The commands that start a JVM, the planted faults among them, are CI's and the
 lead's: nothing was compiled or run on the laptop.
+
+Part F: the nanosecond zone-free and fields classes; results pending. Built on
+`varka-655f-nanos-baseline` from the text of 5.6, with the refresh note there. The Java and Scala
+were compiled on the laptop; the suites, the dry runs and the planted faults were not run there.
 
 ## 12. Seams with the plans written beside this one
 
