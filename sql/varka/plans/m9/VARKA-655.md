@@ -1256,7 +1256,7 @@ The rule covers comments too. Each part's commands run the four greps.
 | a section for `IN`, a null test, `least`, `in_set`, `known_not_null`, `try_eval` | row 667 adds each in a baseline pull request before its kernel (the owner, 27 November 2026) |
 | a section for each of the other eleven numeric and boolean cast pairs, and for `TIME` to `TIMESTAMP`, which reads the current date | row 669, each in a baseline pull request before its kernel (the owner, 27 November 2026) |
 | the A/B arms of the zone forms, the laptop's 512 bits | row 691 |
-| the nanosecond representations measured in hand loops | row 662, in a spike class of its own (`VARKA-662.md` 4.7) |
+| the nanosecond representations measured in hand loops | row 662, in the library's benchmarks (`VARKA-662-PARTS.md` section 4) |
 | the nanosecond kernels measured | row 699, on parts F and G's classes |
 | the surface's runs with the kernels on, and their figures | row 691 first, then row 676 for the post (the owner, 27 November 2026) |
 | a band file (`<C>-jdk25-band.txt`) | the first row that has to read a move in a class, as `sql/varka/AGENTS.md` has it |
