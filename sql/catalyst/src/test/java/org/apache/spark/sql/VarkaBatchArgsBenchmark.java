@@ -272,7 +272,7 @@ public class VarkaBatchArgsBenchmark extends VarkaBenchmarkBase {
     fills.put("the zone data", () -> batch.fill(batch.zone, least, false));
     fills.put("the zone data, one row in ten null", () -> batch.fill(batch.zone, least, true));
     fills.put("the range of the batch alone", () -> batch.range(false));
-    table("the fill for " + least, fills);
+    table(batch.shape.title() + ": the fill for " + least, fills);
     var kernelCalls = new LinkedHashMap<String, Runnable>();
     kernelCalls.put("java.time per row", batch::javaTime);
     for (ZoneForm form : covering) {
@@ -284,7 +284,7 @@ public class VarkaBatchArgsBenchmark extends VarkaBenchmarkBase {
       batch.fill(batch.zone, least, false);
       batch.run(least, false);
     });
-    table("the local time", kernelCalls);
+    table(batch.shape.title() + ": the local time", kernelCalls);
   }
 
   @Override

@@ -1139,8 +1139,9 @@ the default step stays provisional.
 | the bytes of a mix of batches | `VarkaLongRangeAllocationSuite.mixedBatchesAllocateNothing` (new), at two lanes and, by its subclass, at four; and `VarkaZoneBatchAllocationSuite` (new), over the fill and the kernel with every count of changes |
 
 **What a kernel still allocates.** The fill allocates nothing. The kernel of eight steps, over a
-batch with no null, allocated two segments of 80 bytes a batch in some JVMs and none in others: the
-residue of row 795, which kernels of any expression have, and which waits for milestone 10. So
+batch with no null, allocated two segments of 80 bytes a batch in 5 of 5 JVMs of a probe at 256
+bits, and nothing in 5 of 5 with the JDK's `reinterpretInternal` forced inline: the residue of row
+795, which kernels of any expression have, and which waits for milestone 10. So
 `VarkaZoneBatchAllocationSuite` allows the kernel four segments a batch and nothing for each vector.
 At two long lanes a step's mask is an object for every vector, which row 689 owns; the benchmark
 notes the bytes of a batch at each width.
@@ -1153,8 +1154,8 @@ notes the bytes of a batch at each width.
 | P2, P3 | hold for the masked add; the blend, the default, is one lane call longer |
 | P4 | holds: none of the row's merges changes `emitted_bytes.json`, `coverage.json` or `width_audit.json` |
 | P5, P6, P7 | not scored: they need `VarkaBatchArgsBenchmark` on an EPYC 7763 at 256 and 128 bits. The benchmark reads each kernel at one stack depth, so P6 is checked against `VarkaZoneStepBenchmark` |
-| P8 | fails: parts a, b and e and the pull request of c and d together changed 896, 848, 727 and 991 lines, each over 700 and under the cap of 1000 |
-| P9 | not scored: no time of the three suites was read on CI |
+| P8 | fails: by GitHub's lines added and removed, parts a, b and e and the pull request of c and d together changed 896, 848, 727 and 991, and part f counts over 900 |
+| P9 | holds: 3.0 s, 6.3 s and 9.3 s in option matrix run 52238312193 of the fork |
 | P10 | not scored: it needs `VarkaZoneStepBenchmark`'s run |
 
 **Compared with `vechrono`** (its `main` at `ce23bbd`, read on 29 December 2026), in operations for
