@@ -49,7 +49,7 @@ import org.apache.spark.sql.types.DataTypes;
  * The expressions that read a {@code TIMESTAMP} in the session time zone: {@code hour}, {@code
  * minute}, {@code second} and the cast to {@code DATE}. A {@code TIMESTAMP} is an instant, so each
  * is the same expression over a {@code TIMESTAMP_NTZ} that holds the zone's local time, which
- * {@link #toLocal} makes. No arm builds a kernel yet: each declines naming the row that will.
+ * {@link #toLocal} makes. The cast declines still, naming the row that will fuse it.
  */
 final class VarkaZoneCompiler {
 
@@ -90,17 +90,32 @@ final class VarkaZoneCompiler {
       VarkaSlotTable literals,
       DeclineSink sink) {
     return switch (e) {
-      case Hour h when VarkaTypes.isLtz(h.child().dataType()) -> notYet(h, sink);
-      case Minute m when VarkaTypes.isLtz(m.child().dataType()) -> notYet(m, sink);
-      case Second s when VarkaTypes.isLtz(s.child().dataType()) -> notYet(s, sink);
+      case Hour h when VarkaTypes.isLtz(h.child().dataType()) ->
+          () -> local(h, h.timeZoneId(), h.child(), inputs, literals, sink)
+              .map(t -> VarkaTimeCompiler.hourOfLocal(t, sink));
+      case Minute m when VarkaTypes.isLtz(m.child().dataType()) ->
+          () -> local(m, m.timeZoneId(), m.child(), inputs, literals, sink)
+              .map(t -> VarkaTimeCompiler.minuteOfLocal(t, sink));
+      case Second s when VarkaTypes.isLtz(s.child().dataType()) ->
+          () -> local(s, s.timeZoneId(), s.child(), inputs, literals, sink)
+              .map(t -> VarkaTimeCompiler.secondOfLocal(t, sink));
       case Cast c when DataTypes.DateType.equals(c.dataType())
-          && VarkaTypes.isLtz(c.child().dataType()) -> notYet(c, sink);
+          && VarkaTypes.isLtz(c.child().dataType()) ->
+          () -> sink.decline(VarkaZonedDeclines.reason(c).orElseThrow(), c);
       default -> null;
     };
   }
 
-  private static VarkaFamilyArm notYet(Expression e, DeclineSink sink) {
-    return () -> sink.decline(VarkaZonedDeclines.reason(e).orElseThrow(), e);
+  /** The local time of {@code operand}, a {@code TIMESTAMP}, in {@code whole}'s time zone. */
+  private static Optional<VarkaVectorIR> local(
+      Expression whole,
+      Option<String> timeZoneId,
+      Expression operand,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    return VarkaNodeCompiler.compileNode(operand, inputs, literals, sink)
+        .flatMap(instant -> toLocal(whole, timeZoneId, instant, sink));
   }
 
   /**

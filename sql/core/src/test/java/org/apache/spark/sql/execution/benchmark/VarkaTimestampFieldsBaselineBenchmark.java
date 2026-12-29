@@ -31,9 +31,9 @@ import java.util.List;
  * has a twin over the same instants read in UTC: the twin fuses today, and its
  * difference from the form is the zone's price.
  *
- * <p>A baseline is only one while nothing fuses. Every {@code TIMESTAMP} form is listed
- * {@code Fusion.NONE} in {@link #forms()}; the run and the class's queries suite fail
- * when a section's plan has another class. A row that fuses a form sets the form's class
+ * <p>A {@code TIMESTAMP} form that does not fuse is listed {@code Fusion.NONE} in {@link
+ * #forms()}; the run and the class's queries suite fail when a section's plan has another
+ * class. A row that fuses a form sets the form's class
  * in its line of {@link #forms()} and, for a lead form, what its kernel does with the
  * batches of the ten years, which span more changes of offset than a kernel's form may
  * cover.
@@ -56,9 +56,9 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
    */
   static List<Form> forms() {
     return List.of(
-        Form.lead("hour(ts@)", Fusion.NONE, BatchCheck.KERNEL),
-        Form.lead("minute(ts@)", Fusion.NONE, BatchCheck.KERNEL),
-        Form.lead("second(ts@)", Fusion.NONE, BatchCheck.KERNEL),
+        Form.lead("hour(ts@)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
+        Form.lead("minute(ts@)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
+        Form.lead("second(ts@)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
         Form.one("year(ts@)", Fusion.NONE),
         Form.one("quarter(ts@)", Fusion.NONE),
         Form.one("month(ts@)", Fusion.NONE),

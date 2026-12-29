@@ -37,12 +37,25 @@ import java.util.function.IntPredicate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import scala.Option;
+import scala.collection.immutable.Seq;
+import scala.jdk.javaapi.CollectionConverters;
+
+import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
+import org.apache.spark.sql.catalyst.expressions.Hour;
+import org.apache.spark.sql.catalyst.expressions.Minute;
+import org.apache.spark.sql.catalyst.expressions.NamedExpression;
+import org.apache.spark.sql.catalyst.expressions.Second;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs.Program;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
+import org.apache.spark.sql.types.DataTypes;
 
 /**
  * The {@link ToLocal} kernels over real time zones: their arguments come from {@link
@@ -405,6 +418,115 @@ public final class VarkaEmitterZoneSuite {
     check(one, PODGORICA, new long[] {change, change - 1, change + 1}, i -> i == 1);
     assertThrows(IllegalArgumentException.class,
         () -> check(one, PODGORICA, new long[] {change, change - 1}, i -> false));
+  }
+
+  @Test
+  @DisplayName("hour, minute and second at two, four and eight lanes are Spark's, stored as ints")
+  void fieldsAtEachWidth() {
+    Attribute ts = VarkaSqlResolve.column("ts", DataTypes.TimestampType);
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(ts)).toSeq();
+    var random = new Random(VarkaChronoZoneFixtures.seed());
+    int n = 203;
+    for (String zone : List.of("UTC", "+05:30", "America/Los_Angeles", "Asia/Kathmandu",
+        "Australia/Lord_Howe", "Africa/Monrovia", "Pacific/Apia")) {
+      Option<String> id = Option.apply(zone);
+      List<Expression> fields =
+          List.of(new Hour(ts, id), new Minute(ts, id), new Second(ts, id));
+      for (int year : new int[] {1883, 1972, 2011, 2021}) {
+        long least = year(year) + random.nextLong(SECOND);
+        long[] instants = randomly(random, n, least, lastServed(zone, least, 2));
+        for (int lanes : new int[] {2, 4, 8}) {
+          var options = VarkaMatrixRuns.BASE.withZoneForm(ZoneForm.STEPS_2)
+              .withLanesOverride(lanes);
+          for (IntPredicate isNull : NULLS) {
+            checkFields(options, zone, fields, columns, instants, isNull);
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a fixed offset is served 18 hours from the ends of a long, and declined nearer, in "
+      + "a vector and in the tail")
+  void endsOfTheGuard() {
+    Attribute ts = VarkaSqlResolve.column("ts", DataTypes.TimestampType);
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(ts)).toSeq();
+    List<Expression> hour = List.of(new Hour(ts, Option.apply("+05:30")));
+    long room = 18 * 3600 * SECOND;
+    for (int lanes : new int[] {2, 4, 8}) {
+      var options = VarkaMatrixRuns.BASE.withLanesOverride(lanes);
+      for (int row : new int[] {0, 7, 16}) {
+        for (long end : new long[] {Long.MIN_VALUE + room, Long.MAX_VALUE - room}) {
+          long[] instants = new long[17];
+          instants[row] = end;
+          checkFields(options, "+05:30", hour, columns, instants, i -> false);
+          instants[row] = end < 0 ? end - 1 : end + 1;
+          checkFields(options, "+05:30", hour, columns, instants, i -> false,
+              VarkaFusedKernel.STATUS_VALUE_RANGE);
+        }
+      }
+    }
+  }
+
+  private static void checkFields(VarkaEmitOptions options, String zone, List<Expression> fields,
+      Seq<Attribute> columns, long[] instants, IntPredicate isNull) {
+    checkFields(options, zone, fields, columns, instants, isNull, 0);
+  }
+
+  /**
+   * Runs {@code fields} as one kernel, which must return {@code status}, and compares each row of a
+   * batch it serves with Spark's interpreted answer.
+   */
+  private static void checkFields(VarkaEmitOptions options, String zone, List<Expression> fields,
+      Seq<Attribute> columns, long[] instants, IntPredicate isNull, int status) {
+    var named = new ArrayList<NamedExpression>();
+    fields.forEach(e -> named.add(VarkaSqlResolve.named(e, "o" + named.size())));
+    var fused = VarkaExpressionCompiler.compile(
+        CollectionConverters.asScala(named).toSeq(), columns, options).orElseThrow();
+    List<Program> programs =
+        VarkaBatchArgs.layout(fused.outputs(), fused.numLiterals(), options);
+    long[] args = VarkaBatchArgs.argsLength(
+        fused.longLiterals().stream().mapToLong(Long::longValue).toArray(), fused.numLiterals(),
+        programs);
+    int n = instants.length;
+    var loaded = VarkaEmitterFixtures.load(
+        VarkaEmitterFixtures.emit(fused.outputs(), 1, fused.numLiterals(), options));
+    try (Arena arena = Arena.ofConfined()) {
+      var in = VarkaEmitterFixtures.makeLongInput(arena, n, isNull, i -> instants[i], true);
+      var outs = new ArrayList<VarkaEmitterFixtures.Output>();
+      fields.forEach(f -> outs.add(VarkaEmitterFixtures.makeOutput(arena, n, -1)));
+      long[] range = new long[2];
+      boolean live = LongRangeOps.leastAndGreatest(in.data().address(), in.validityAddress(n),
+          in.nullCount(), n, range);
+      for (Program program : programs) {
+        if (live) {
+          VarkaChronoZone.of(fused.zones().get(program.node().zone())).toLocalArgs(range[0],
+              range[1], options.zoneForm().steps(), args, program.first());
+        } else {
+          VarkaBatchArgs.neutral(program, args);
+        }
+      }
+      String context = zone + ", " + options.lanesOverride() + " lanes, ";
+      assertEquals(status, loaded.kernel().run(new long[] {in.data().address()},
+          new long[] {in.validityAddress(n)}, new int[] {in.nullCount()},
+          outs.stream().mapToLong(o -> o.data().address()).toArray(),
+          outs.stream().mapToLong(o -> o.validity().address()).toArray(), new int[0], args, n,
+          VarkaEmitterTestSupport.scratch(loaded.kernel(), n)), context);
+      for (int o = 0; status == 0 && o < fields.size(); o++) {
+        Expression spark = VarkaSqlResolve.bind(fields.get(o), columns);
+        for (int i = 0; i < n; i++) {
+          Object want = spark.eval(
+              new GenericInternalRow(new Object[] {isNull.test(i) ? null : instants[i]}));
+          boolean valid = (outs.get(o).validity().get(ValueLayout.JAVA_BYTE, i / 8L)
+              >> (i % 8) & 1) != 0;
+          Object got = valid ? outs.get(o).data().get(ValueLayout.JAVA_INT, i * 4L) : null;
+          assertEquals(want, got, context + fields.get(o).sql() + " of " + instants[i]);
+        }
+      }
+    } finally {
+      loaded.loader().release();
+    }
   }
 
   @Test

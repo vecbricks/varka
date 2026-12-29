@@ -18,12 +18,12 @@
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -36,14 +36,18 @@ import scala.Option;
 import scala.collection.immutable.Seq;
 import scala.jdk.javaapi.CollectionConverters;
 
+import org.apache.spark.sql.catalyst.expressions.Add;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Hour;
+import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
+import org.apache.spark.sql.catalyst.expressions.Remainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
@@ -70,6 +74,8 @@ public final class VarkaZoneCompilerSuite {
   private static final Attribute TS = VarkaSqlResolve.column("ts", DataTypes.TimestampType);
   private static final Seq<Attribute> COLUMNS =
       CollectionConverters.asScala(List.of(TS)).toSeq();
+
+  private static final List<String> FIELDS = List.of("hour(ts)", "minute(ts)", "second(ts)");
 
   private static final ColumnRef INSTANT = new ColumnRef(0, LaneType.LONG);
 
@@ -207,22 +213,105 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
-  @DisplayName("each claim declines naming row 657, or the family's switch where it is off")
-  void claimsDecline() {
+  @DisplayName("the family's switch covers the three fields and the cast, and the TIME family's "
+      + "does not")
+  void oneSwitch() {
     // The cast is over a computed value: a cast of a bare column asks the switch only once it has
     // a lowering, since it may be a mere relabel of the column (VarkaNodeCompiler.inFamily).
-    var claims = Map.of(
-        "hour(ts)", "hour of a TIMESTAMP",
-        "minute(ts)", "minute of a TIMESTAMP",
-        "second(ts)", "second of a TIMESTAMP",
-        "CAST(coalesce(ts, ts) AS DATE)", "CAST(TIMESTAMP AS DATE)");
-    claims.forEach((sql, what) -> {
-      assertEquals(what + " is row 657's: not fused yet", reason(sql, Set.of()), sql);
+    String cast = "CAST(coalesce(ts, ts) AS DATE)";
+    for (String sql : List.of(cast, "CAST(ts AS DATE)")) {
+      assertEquals("CAST(TIMESTAMP AS DATE) is row 657's: not fused yet", reason(sql, Set.of()));
+    }
+    for (String sql : List.of("hour(ts)", "minute(ts)", "second(ts)", cast)) {
       assertEquals(VarkaFamily.ZONE.offReason(), reason(sql, Set.of(VarkaFamily.ZONE)), sql);
-      assertFalse(reason(sql, Set.of(VarkaFamily.TIME)).contains("switched off"), sql);
-    });
-    assertEquals("CAST(TIMESTAMP AS DATE) is row 657's: not fused yet",
-        reason("CAST(ts AS DATE)", Set.of()));
+    }
+    for (String sql : FIELDS) {
+      var fused = compiled(List.of(VarkaSqlResolve.parse(sql, COLUMNS)), VarkaMatrixRuns.BASE,
+          Set.of(VarkaFamily.TIME));
+      assertEquals(List.of(VarkaFamily.ZONE), fused.families(), sql);
+    }
+  }
+
+  /** The kernel of {@code entries}, those that fuse. */
+  private static CompiledVarkaProjection compiled(List<? extends Expression> entries,
+      VarkaEmitOptions options, Set<VarkaFamily> off) {
+    var named = new ArrayList<NamedExpression>();
+    entries.forEach(e -> named.add(VarkaSqlResolve.named(e, "o" + named.size())));
+    return VarkaExpressionCompiler.compilePartial(CollectionConverters.asScala(named).toSeq(),
+        COLUMNS, options, new VarkaAdmission(off, false)).orElseThrow().fused();
+  }
+
+  /** {@code tree} with its column replaced by {@code by}. */
+  private static VarkaVectorIR over(VarkaVectorIR tree, VarkaVectorIR by) {
+    if (tree instanceof ColumnRef) {
+      return by;
+    }
+    var children = Arrays.stream(VarkaVectorIR.childrenOf(tree)).map(c -> over(c, by))
+        .toArray(VarkaVectorIR[]::new);
+    return children.length == 0 ? tree : VarkaVectorIR.withChildren(tree, children);
+  }
+
+  @Test
+  @DisplayName("a field of a TIMESTAMP is the field of a TIMESTAMP_NTZ over the local time")
+  void fieldsAreTheNtzTrees() {
+    Attribute column = VarkaSqlResolve.column("ntz", DataTypes.TimestampNTZType);
+    Seq<Attribute> ntzColumns = CollectionConverters.asScala(List.of(column)).toSeq();
+    for (String sql : FIELDS) {
+      Expression over = VarkaSqlResolve.parse(sql.replace("ts", "ntz"), ntzColumns);
+      Seq<NamedExpression> entry =
+          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(over, "o"))).toSeq();
+      var twin = VarkaExpressionCompiler.compile(entry, ntzColumns, VarkaMatrixRuns.BASE)
+          .orElseThrow();
+      // Parsed in Los Angeles, as every expression of a test is.
+      var zoned = compiled(List.of(VarkaSqlResolve.parse(sql, COLUMNS)), VarkaMatrixRuns.BASE,
+          Set.of());
+      assertEquals(List.of(over(twin.outputs().getFirst(), new ToLocal(INSTANT, 0))),
+          zoned.outputs(), sql);
+      assertEquals(twin.longLiterals(), zoned.longLiterals(), sql);
+      assertEquals(List.of("America/Los_Angeles"), zoned.zones(), sql);
+    }
+    var utc = compiled(List.of(new Hour(TS, Option.apply("UTC"))), VarkaMatrixRuns.BASE, Set.of());
+    var hour = VarkaExpressionCompiler.compile(CollectionConverters.asScala(List.of(
+        VarkaSqlResolve.named(new Hour(column, Option.apply("UTC")), "o"))).toSeq(), ntzColumns,
+        VarkaMatrixRuns.BASE).orElseThrow();
+    assertEquals(hour.outputs(), utc.outputs());
+    assertEquals(List.of(), utc.zones());
+  }
+
+  @Test
+  @DisplayName("an entry that compiled and is left to the row path takes its zone back")
+  void demotedEntryLeavesNoZone() {
+    // The first entry is demoted after it compiled, as one over the budgets is.
+    var entries = List.of(new Hour(TS, Option.apply("Asia/Kathmandu")),
+        new Hour(TS, Option.apply("Europe/Paris")));
+    var both = compiled(entries, VarkaMatrixRuns.BASE, Set.of());
+    assertEquals(List.of("Asia/Kathmandu", "Europe/Paris"), both.zones());
+    var second = compiled(entries, VarkaMatrixRuns.BASE.withForceResidualAt(1), Set.of());
+    assertEquals(1, second.outputs().size());
+    assertEquals(List.of("Europe/Paris"), second.zones());
+    // And one that declines half way: its right side has no kernel.
+    Expression half = new Add(entries.get(0), new Remainder(entries.get(0), Literal.create(7,
+        DataTypes.IntegerType)));
+    assertEquals(List.of("Europe/Paris"),
+        compiled(List.of(half, entries.get(1)), VarkaMatrixRuns.BASE, Set.of()).zones());
+  }
+
+  @Test
+  @DisplayName("a conjunct refused after it compiled takes its zone back")
+  void refusedConjunctLeavesNoZone() {
+    // On a host of two long lanes a condition over a 64-bit column is refused, once its tree is
+    // built, and one over an int is not. The int one stands first and is never null: otherwise it
+    // would be left to the row path too, to keep Spark's order around a conjunct that may raise.
+    Attribute i = VarkaSqlResolve.column("i", DataTypes.IntegerType);
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, i)).toSeq();
+    Expression both = VarkaSqlResolve.parse("i IS NULL AND hour(ts) < 6", columns);
+    var wide = VarkaExpressionCompiler.compilePredicate(both, columns, VarkaMatrixRuns.BASE,
+        new VarkaAdmission(Set.of(), false)).orElseThrow();
+    assertEquals(List.of("America/Los_Angeles"), wide.fused().zones());
+    var narrow = VarkaExpressionCompiler.compilePredicate(both, columns, VarkaMatrixRuns.BASE,
+        new VarkaAdmission(Set.of(), true)).orElseThrow();
+    assertEquals(1, narrow.residualConjuncts().size());
+    assertEquals(List.of(), narrow.fused().zones());
   }
 
   @Test
