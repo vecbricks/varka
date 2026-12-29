@@ -165,7 +165,7 @@ def row_classes(text, path, provenance):
         line = re.sub(r"^\[info\] ?", "", line)
         h = HEADER.match(line)
         if h:
-            table, cls = h.group(1).strip(), next(classes)
+            table, cls = h.group(1).strip(), next(classes, None)
             continue
         m = ROW.match(line)
         if m:
