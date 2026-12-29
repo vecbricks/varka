@@ -398,3 +398,6 @@ shape hashes and the suites are CI's to verify.
 switches over a lane outside `Lane.java` (3 of `LaneType`'s and the 11 of 2.3), and
 `VarkaIntervalCompiler`'s `default` arm is gone. Run on `674eae7c474`, the scan finds 25 and both
 `default` arms (prediction 2); a switch planted in a copy of the tree makes it exit 1.
+
+*29 December 2026.* 803a and 803b merged as #2417 and #2439; the fork's Builds and full option
+matrices are green, so the bytes file, the shape hashes and the suites are verified.

@@ -400,7 +400,83 @@ final class VarkaProofFiles {
     floorDivDay(out);
     truncDivDay(out);
     timeBucket(out);
+    anyWidth(out);
     return out.toString();
+  }
+
+  /**
+   * The bounded divisions of {@code VarkaTimeCompiler.bucketStart} for every width, the divisor
+   * {@code d} left free: the double nearest {@code a / d} floors to the integer quotient, in both
+   * forms, and {@code floorDivBounded}'s moved dividend stays under the bound its node states.
+   */
+  private static void anyWidth(StringBuilder out) {
+    out.append("""
+
+        ; Any width. jdouble.rne uses b and sn only as the product S = d * sn, so one check with S
+        ; and sd free covers every divisor and binade. A negative dividend mirrors the positive one
+        ; in both forms, and 0 gives 0.0.
+        """);
+    var rounded = List.of("(declare-const a Int) (declare-const S Int) (declare-const sd Int)",
+        "(declare-const M Int)", "(assert (and (< 0 a) (< 0 S) (< 0 sd)))",
+        "(assert (jdouble.rne a S M 1 sd))");
+    for (long[] half : new long[][] {{P53 - 1, 0}, {2 * P53, 1}}) {
+      var error = new ArrayList<>(rounded);
+      error.add("(assert (not (<= (* (abs (- (* M S) (* a sd))) " + half[0] + ") (* a sd))))");
+      check(out, "any width: the double nearest a / d is within (a / d) / " + half[0] + " of it",
+          half[1] == 0 ? "unsat" : "sat", error);
+    }
+    // N / sd is the rounded quotient, N = M * sn, so the bound above reads |N d - a sd|.
+    String error = "(<= (* (abs (- (* N d) (* a sd))) " + (P53 - 1) + ") (* a sd))";
+    for (long under : new long[] {P52, 2 * P53}) {
+      var steps = new ArrayList<>(List.of(
+          "(declare-const a Int) (declare-const d Int) (declare-const q Int)",
+          "(declare-const r Int) (declare-const N Int) (declare-const sd Int)",
+          "(assert (and (< a " + under + ") (<= 0 q) (< 0 r) (< r d) (< 0 sd)))",
+          "(assert (= a (+ (* q d) r)))", "(assert " + error + ")",
+          "(assert (not (and (<= (* q sd) N) (< N (* (+ q 1) sd)))))"));
+      if (under > P52) {
+        // Given rather than searched for: cvc5 does not find the model.
+        steps.add("(assert (and (= d 2) (= r 1) (= q " + (P53 - 1) + ")))");
+      }
+      check(out, "any width: for a = q d + r < " + under + " with 0 < r < d, a double that close "
+          + "to a / d floors to q", under == P52 ? "unsat" : "sat", steps);
+    }
+    check(out, "any width: where d divides a, a / d rounds as the integer q does, which the lemma "
+        + "above keeps: jdouble.rne compares products that both carry d > 0", "unsat", List.of(
+        "(declare-const x Int) (declare-const y Int) (declare-const d Int) (assert (< 0 d))",
+        "(assert (not (and (= (<= (* x d) (* y d)) (<= x y)) (= (< (* x d) (* y d)) (< x y)))))"));
+    // A quotient below 2^52 of a / d with a, d < 2^52 is Mq * 2^-k for a k in [1, 104].
+    for (int k = 1; k <= 104; k++) {
+      BigInteger p = BigInteger.ONE.shiftLeft(k);
+      check(out, "any width: the magic form floors a quotient in binade 2^-" + k, "unsat", List.of(
+          "(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)",
+          "(assert (jdouble.M.in Mq))", magicFloor(p),
+          "(assert (not (and (= y fl) (<= (* fl " + p + ") Mq) (< Mq (* (+ fl 1) " + p + ")))))"));
+    }
+    // floorDivBounded: x moved down by d - 1 where negative, then divided truncating.
+    for (int past : new int[] {0, 1}) {
+      check(out, "any width: floorDivBounded over |x| <= bound - d" + (past == 0 ? "" : " + 1")
+          + " keeps the moved dividend under the bound, and its truncating quotient is k = "
+          + "floorDiv(x, d)", past == 0 ? "unsat" : "sat", List.of(
+          "(declare-const x Int) (declare-const d Int) (declare-const bound Int)",
+          "(declare-const k Int) (declare-const m Int)",
+          "(assert (and (< 0 d) (<= bound " + P52 + ")))",
+          "(assert (and (<= (- d (+ bound " + past + ")) x) (<= x (- (+ bound " + past + ") d))))",
+          "(assert (and (= x (+ (* k d) m)) (<= 0 m) (< m d)))",
+          "(define-fun v () Int (jlong.add x (ite (= (jlong.shr x 63) (- 1)) (- 1 d) 0)))",
+          "(assert (not (and (< (abs v) bound) (ite (>= v 0)",
+          "  (and (<= (* k d) v) (< v (* (+ k 1) d)))",
+          "  (and (< (* (- k 1) d) v) (<= v (* k d)))))))"));
+    }
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    long magnitude = -Math.floorDiv(Long.MIN_VALUE, day) + 1;
+    check(out, "any width: a width of n whole days divides a day count within the bound it "
+        + "states, " + magnitude + " + n - 1, itself within 2^52", "unsat", List.of(
+        "(declare-const x Int) (declare-const n Int)",
+        "(assert (and (jlong.in x) (<= 2 n) (<= n " + Long.MAX_VALUE / day + ")))",
+        "(define-fun bound () Int (+ " + magnitude + " n (- 1)))",
+        "(assert (not (and (<= bound " + P52 + ") (<= (abs (jlong.floorDiv x " + day + ")) "
+            + "(- bound n)))))"));
   }
 
   /**
@@ -748,7 +824,6 @@ final class VarkaProofFiles {
     for (int k = kLo; k <= kHi; k++) {
       String[] s = scale(-k);
       BigInteger p = BigInteger.ONE.shiftLeft(k);
-      String sum = "(+ Mq " + BigInteger.valueOf(P52).shiftLeft(k) + ")";
       check(out, "d = " + d + ": the magic form is v / d for 0 < |v| < " + under
           + ", quotient in binade 2^-" + k, "unsat", List.of(
           "(declare-const v Int)", "(declare-const Mq Int)", "(declare-const Ms Int)",
@@ -758,19 +833,26 @@ final class VarkaProofFiles {
               + "Mq * 2^-" + k,
           "(define-fun a () Int (ite (< v 0) (jlong.neg v) v))",
           "(assert (jdouble.rne a " + m + " Mq " + s[0] + " " + s[1] + "))",
-          "; q + 2^52 rounds into 2^52's binade or onto 2^53",
-          "(assert (or (and (jdouble.rne " + sum + " " + p + " Ms 1 1) (= s Ms))",
-          "            (and (jdouble.rne " + sum + " " + p + " Ms 2 1) (= s (* 2 Ms)))))",
-          "; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits",
-          "; masked to the low 52",
-          "(define-fun r1 () Int (- s " + P52 + "))",
-          "(define-fun fl () Int (ite (> (* r1 " + p + ") Mq) (- r1 1) r1))",
-          "(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl " + P52 + ") 0) "
-              + (VarkaDivisionLowering.MANTISSA_52 + 1) + "))",
+          magicFloor(p),
           "(define-fun r () Int (ite " + flip + " (jlong.neg y) y))",
           "(assert (not (and (<= 0 r1) (<= r1 " + P52 + ") (<= 0 fl) (< fl " + P52 + ")",
           "  (= r (jlong.div v " + lit(d) + ")))))"));
     }
+  }
+
+  /** The magic form's floor of the quotient {@code Mq / p}, ending in the bits {@code y}. */
+  private static String magicFloor(BigInteger p) {
+    String sum = "(+ Mq " + BigInteger.valueOf(P52).multiply(p) + ")";
+    return String.join("\n",
+        "; q + 2^52 rounds into 2^52's binade or onto 2^53",
+        "(assert (or (and (jdouble.rne " + sum + " " + p + " Ms 1 1) (= s Ms))",
+        "            (and (jdouble.rne " + sum + " " + p + " Ms 2 1) (= s (* 2 Ms)))))",
+        "; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits",
+        "; masked to the low 52",
+        "(define-fun r1 () Int (- s " + P52 + "))",
+        "(define-fun fl () Int (ite (> (* r1 " + p + ") Mq) (- r1 1) r1))",
+        "(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl " + P52 + ") 0) "
+            + (VarkaDivisionLowering.MANTISSA_52 + 1) + "))");
   }
 
   /** {@code |r|} with the quotient's sign: negative where exactly one of v and d is. */
