@@ -71,7 +71,8 @@ def _listed(model):
 def cpu_class(model, width=None):
     """The class of the CPU named `model` whose JVM picks `width` bytes by default, or None."""
     model = (model or "").strip()
-    if not model or model.lower() == "unknown processor":
+    # `n/a` is what the surface driver writes where /proc/cpuinfo names no model.
+    if not model or model.lower() in ("unknown processor", "n/a"):
         return None
     found = _listed(model)
     if found:
@@ -319,6 +320,7 @@ def selftest():
     assert cpu_class("Neoverse-N2") == "arm"
     assert cpu_class("AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M") == "laptop"
     assert cpu_class("") is None and cpu_class("Unknown processor") is None
+    assert cpu_class("n/a") is None
     # An unlisted CPU keeps a class of its own; a comment and a core count go.
     xeon = "intel-r-xeon-r-platinum-8573c"
     assert cpu_class("Intel(R) Xeon(R) Platinum 8573C", 64) == xeon
