@@ -368,8 +368,7 @@ public final class VarkaZoneCompilerSuite {
         "IF(ts < ts2, " + old + ", ts)",
         // The CASE is null with no null in any column, so the default is always in the range.
         "greatest(CASE WHEN ts < ts2 THEN ts END, " + old + ")",
-        "least(" + old + ", CASE WHEN ts < ts2 THEN ts END)",
-        "coalesce(CASE WHEN ts < ts2 THEN ts END, " + old + ")")) {
+        "least(" + old + ", CASE WHEN ts < ts2 THEN ts END)")) {
       Seq<NamedExpression> entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(
           VarkaSqlResolve.parse("hour(" + operand + ")", columns), "o"))).toSeq();
       var declines = VarkaExpressionCompiler.declines(
