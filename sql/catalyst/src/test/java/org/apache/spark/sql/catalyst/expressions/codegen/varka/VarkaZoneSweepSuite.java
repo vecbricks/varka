@@ -25,7 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.zone.ZoneOffsetTransition;
 import java.util.Collections;
 import java.util.List;
@@ -286,15 +285,16 @@ public final class VarkaZoneSweepSuite {
         int steps = kernel.form().steps();
         long[] args = new long[kernel.longArgs()];
         for (int c = 0; c + steps < at.length; c++) {
-          // From just before change c, at its instant exactly, to change c + steps: the narrowest
-          // range of one too many. Without its last microsecond it holds as many as the steps.
+          // From just before change c to the instant of change c + steps: the narrowest range of
+          // one change too many.
           long least = at[c] - 1;
           long greatest = at[c + steps];
           if (VarkaZoneKernels.PRODUCTION.fill(kernel, set.id(), least, greatest, args)) {
             wrong.add(kernel.form() + " answers from " + least + " to " + greatest);
           }
           declined.increment();
-          // The widest range that holds as many starts at the change before, which counts not.
+          // The widest range that holds as many as the steps: it starts at the change before c,
+          // which a range from its own instant does not span.
           long widest = c == 0 ? at[0] - DAY : at[c - 1];
           if (!VarkaZoneKernels.PRODUCTION.fill(kernel, set.id(), widest, greatest - 1, args)) {
             wrong.add(kernel.form() + " declines from " + widest + " to " + (greatest - 1));
