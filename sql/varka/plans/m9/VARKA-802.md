@@ -580,3 +580,6 @@ Planted, each failing the script's self-test and then restored:
 
 Not done: the `--dry-run` over the open pull requests of section 6, and the switch of the scripts
 in `~/varka-ops`, the row's last step. `VARKA-805.md` 3.1 still names `merge-pr.sh`.
+
+*29 December 2026.* All five parts are merged and the check run has since refused and passed open
+pull requests. No pass by a named exception has been shown on one, which the row's done-when asks.
