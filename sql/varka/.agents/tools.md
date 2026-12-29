@@ -230,6 +230,11 @@ fanned-out run in CI.
   `host.cpu` names: elsewhere it is skipped, and stays owed if a merge owed it, which the
   builder reports (`sql/varka/plans/m8/BUILD_SHEETS.md` 5). `[sbt]` **Takes the heavy lock itself.**
   `dev/varka_regen_generated.sh --all` (`--all --dry-run` prints the steps and runs nothing)
+- `.github/workflows/varka-regenerate.yml`: the same script on a GitHub runner, for everything but
+  `width_audit.json`. The artifact `varka-regenerate` holds `regen.patch`, to be applied with
+  `git apply` on the commit `head.txt` names, and, when every step passed, `marker.txt`, the lines
+  for the push check's marker.
+  `gh workflow run varka-regenerate.yml -R <fork> --ref <branch>`
 - `dev/varka_regen_inputs.py`: whether a regeneration can be skipped, because the branch changes
   nothing the generated files read. `[java]` (one `java -version` to read the JDK's version)
   `dev/varka_regen_inputs.py GENERATED_FILE...`

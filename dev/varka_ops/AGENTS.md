@@ -11,8 +11,10 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
   needs no compile, lint, suite or `pre-pr-slot.sh` run on the laptop first: heavy JVMs queue there
   one at a time, while CI runs many jobs at once. Since nothing compiled the change, reread each
   changed file for syntax, imports and types before the push. A red run is a normal fix round.
-- **Three regenerations still run on the laptop,** each `dev/varka_regen_generated.sh --all`,
-  committed under a subject that starts "Regenerate the generated files" (`review-covers.sh`
+- **Three regenerations a branch may owe,** each `dev/varka_regen_generated.sh --all`. They run on
+  a runner: `gh workflow run varka-regenerate.yml -R <fork> --ref <branch>`, whose artifact holds
+  the change for `git apply` (the workflow's header). Only `width_audit.json` needs the laptop, on
+  the CPU its `host.cpu` names. Each is committed under a subject that starts "Regenerate the generated files" (`review-covers.sh`
   passes over that subject alone; under any other the push asks for a new review):
   1. before the push, when the merge driver or the pre-push hook's rule R3 says one is owed;
   2. before the merge, when the branch changes what the emitter writes: `width_audit.json` is
