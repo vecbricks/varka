@@ -136,22 +136,24 @@ and `result` is what the new code does.
 
 | # | file | class | what goes in |
 | ---: | :--- | :--- | :--- |
-| 1 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaChronoCompiler.java` | edit | where: the method isNtzDate, renamed isTimestampDate, its two callers calendarDay and nextDayOperand, and their comments; when: a Cast to DATE of a TIMESTAMP_NTZ or of a TIMESTAMP; copy: the method isNtzDate; result: the test takes VarkaTypes.isLtz(c.child().dataType()) too, so every calendar form over CAST(ts AS DATE) fuses, those of the cards after this one with it |
-| 2 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFamily.java` | edit | where: the description string of the ZONE family's constant; when: always; copy: nothing, it is a text alone; result: the string says that the calendar fields read the local date |
-| 3 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZoneCompilerSuite.java` | edit | where: the test of the cast to DATE, whose last assertion says that year(ts) declines, and after it a new @Test method calendarFieldsAreTheNtzTrees; when: always; copy: the test that a field of a TIMESTAMP is the field of a TIMESTAMP_NTZ over the local time; result: the assertion goes, and the trees of year, quarter, month, day, dayofyear, weekofyear, last_day, next_day and trunc by YEAR, MONTH and WEEK are the NTZ trees with ToLocal(ts, 0) for the column, with the same literals |
-| 4 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZonedDeclinesSuite.java` | edit | where: the first texts of the zone-reading forms, those of year(ts), last_day(ts) and date_part('YEAR', ts); when: always; copy: nothing, lines go; result: the three forms are listed no more, since they fuse |
-| 5 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java` | edit | where: after the method fieldsAcrossTheChanges, a new @Test method calendarFieldsAcrossTheChanges; when: always; copy: the test of the cast to DATE, dateAcrossTheChanges on the stack; result: year, quarter, month and day of ts equal Spark's over every window of WINDOWS, shuffled, with batches of 64 rows and of 10,000 |
-| 6 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java` | edit | where: the map TOTAL, after the entry of hour(ltzy + INTERVAL '1' HOUR) on the stack; when: the coverage rows year(ltzy), quarter(ltzy), month(ltzy) and day(ltzy); copy: that entry; result: one Map.entry a row, with the reason that the fixture's instants are of 2021, so none is outside the domain |
-| 7 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampFieldsBaselineBenchmark.java` | edit | where: the method forms, the lines of year, quarter, month, day, dayofyear, weekofyear, last_day, next_day and trunc of ts; when: always; copy: the line of dayofweek(ts@); result: the nine are Fusion.WHOLE, since the queries suite fails on a form that fuses and is listed NONE |
-| 8 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
-| 9 | `sql/varka/coverage.json` | record | written by the regeneration |
-| 10 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
-| 11 | `sql/varka/width_audit.json` | record | written by the regeneration |
-| 12 | `docs/sql-varka.md` | record | written by the regeneration |
-| 13 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
-| 14 | `sql/varka/plans/m9/census_curated.txt` | curated | each entry's line |
-| 15 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
-| 16 | `sql/varka/plans/m9/fanout/VARKA-668-calendar-fields.md` | plan | its Outcome section alone |
+| 1 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaChronoCompiler.java` | edit | where: the test isNtzDate below the method calendarDay, renamed isTimestampDate, with its callers calendarDay and nextDayOperand and their comments; when: a Cast to DATE of a TIMESTAMP_NTZ or of a TIMESTAMP; copy: the method isNtzDate; result: the test takes VarkaTypes.isLtz(c.child().dataType()) too, so every calendar form over CAST(ts AS DATE) fuses, those of the cards after this one with it |
+| 2 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaNodeCompiler.java` | edit | where: the Javadoc of the method ntzDay; when: always; copy: the Javadoc of the method dateOfLocal; result: it says that the day may be the local date of a TIMESTAMP too; no code changes |
+| 3 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFamily.java` | edit | where: the description string of the ZONE family's constant; when: always; copy: nothing, it is a text alone; result: the string says that the calendar fields read the local date |
+| 4 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZoneCompilerSuite.java` | edit | where: the test of the cast to DATE, whose last assertion says that year(ts) declines, and after it the new @Test methods calendarFieldsAreTheNtzTrees and calendarFieldOverADayShiftDeclines; when: always; copy: the test that a field of a TIMESTAMP is the field of a TIMESTAMP_NTZ over the local time; result: the assertion goes, and the trees of year, quarter, month, day, dayofyear, weekofyear, last_day, next_day and trunc by YEAR, MONTH and WEEK are the NTZ trees with ToLocal(ts, 0) for the column, with the same literals; so are those of extract(YEAROFWEEK), of add_months, and of next_day and trunc by a column |
+| 5 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala` | edit | where: the test whose sentence says that year over a timestamp, which the analyzer casts, declines; when: always; copy: nothing, its cast has no time zone, as no analyzed cast is; result: it declines for the missing zone alone, says so, and fuses with a zone |
+| 6 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZonedDeclinesSuite.java` | edit | where: the first texts of the zone-reading forms, those of year(ts), last_day(ts) and date_part('YEAR', ts); when: always; copy: nothing, lines go; result: the three forms are listed no more, since they fuse |
+| 7 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java` | edit | where: after the method fieldsAcrossTheChanges, the new @Test methods calendarFieldsAcrossTheChanges, calendarFormsAcrossTheChanges, calendarFieldsAtTheTurns and calendarFieldsAtTheGuard, and the methods garbageUnderNulls and filterOnField; when: always; copy: the test of the cast to DATE, dateAcrossTheChanges on the stack; result: year, quarter, month and day of ts equal Spark's over every window of WINDOWS, shuffled, with batches of 64 rows and of 10,000; so do the other calendar forms this edit fuses; the fields are right a microsecond either side of a local month's start, a batch past either end of the guard or near an end of a long declines by name, a null row's value declines no batch, and month(ts) = 3 filters as Spark does |
+| 8 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java` | edit | where: the map TOTAL, after the entry of hour(ltzy + INTERVAL '1' HOUR) on the stack; when: the coverage rows year(ltzy), quarter(ltzy), month(ltzy) and day(ltzy); copy: that entry; result: one Map.entry a row, with the reason that the fixture's instants are of 2021, so none is outside the domain |
+| 9 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampFieldsBaselineBenchmark.java` | edit | where: the method forms, the lines of year, quarter, month, day, dayofyear, weekofyear, last_day, next_day and trunc of ts; when: always; copy: the line of dayofweek(ts@); result: the nine are Fusion.WHOLE, since the queries suite fails on a form that fuses and is listed NONE |
+| 10 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
+| 11 | `sql/varka/coverage.json` | record | written by the regeneration |
+| 12 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
+| 13 | `sql/varka/width_audit.json` | record | written by the regeneration |
+| 14 | `docs/sql-varka.md` | record | written by the regeneration |
+| 15 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
+| 16 | `sql/varka/plans/m9/census_curated.txt` | curated | each entry's line |
+| 17 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
+| 18 | `sql/varka/plans/m9/fanout/VARKA-668-calendar-fields.md` | plan | its Outcome section alone |
 
 **Start with one command.** It writes the census lines and the matrix skips below, word for
 word, so that you type neither:
@@ -239,7 +241,11 @@ the rest of the name. Any other name, in a `.scala` file, is the sentence of a S
 `test("...")`, word for word:
 
 - `calendarFieldsAreTheNtzTrees()`, in `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZoneCompilerSuite.java`
+- `calendarFieldOverADayShiftDeclines()`, in `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZoneCompilerSuite.java`
 - `calendarFieldsAcrossTheChanges()`, in `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java`
+- `calendarFormsAcrossTheChanges()`, in `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java`
+- `calendarFieldsAtTheTurns()`, in `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java`
+- `calendarFieldsAtTheGuard()`, in `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java`
 
 Put your compile tests (what compiles, what declines and why) and your answer tests in the
 test files of the table above. Do not add a test to `VarkaExpressionCompilerSuite.scala`:
@@ -276,7 +282,7 @@ files above say so. Run no benchmark: the lead dispatches it on the runners.
         LOCK="${VARKA_HEAVY_LOCK:-$HOME/proj/.varka-locks/heavy.lock}"
         flock "$LOCK" build/sbt catalyst/Test/compile
         flock "$LOCK" build/sbt 'catalyst/testOnly *VarkaCoverageSuite -- -z "every documented expression compiles to a fused kernel"'
-        flock "$LOCK" build/sbt 'catalyst/testOnly *VarkaZoneCompilerSuite *VarkaZonedDeclinesSuite'
+        flock "$LOCK" build/sbt 'catalyst/testOnly *VarkaZoneCompilerSuite *VarkaZonedDeclinesSuite *VarkaExpressionCompilerSuite'
         flock "$LOCK" build/sbt -Phive 'sql/testOnly *VarkaTimestampZoneSuite *VarkaTimestampFieldsBaselineQueriesSuite'
 
    A ScalaTest run passes when sbt prints `Tests: succeeded N, failed 0`. A JUnit run passes
@@ -313,7 +319,7 @@ files above say so. Run no benchmark: the lead dispatches it on the runners.
    section 9 is written), `scope` (you changed only files of section 3, and each test of
    section 3 is in your change), `fused` (every coverage row compiles to a fused kernel),
    `regen` (the regeneration writes the records, and changes no file this plan does not name),
-   `suites` (`catalyst/testOnly *VarkaCoverageSuite *VarkaZoneCompilerSuite *VarkaZonedDeclinesSuite` and, under `-Phive`, `sql/testOnly
+   `suites` (`catalyst/testOnly *VarkaCoverageSuite *VarkaZoneCompilerSuite *VarkaZonedDeclinesSuite *VarkaExpressionCompilerSuite` and, under `-Phive`, `sql/testOnly
    *VarkaCoverageHarnessSuite *VarkaCoverageDifferentialSuite *VarkaTimestampZoneSuite *VarkaTimestampFieldsBaselineQueriesSuite`; then each test of section 3 must be in sbt's reports as passed), `checks`
    (the records, the house checks, the size, and the census counts each pair as fused) and
    `bench`. Each step prints `fanout: VARKA-668-calendar-fields step <name>: passed in <n> s`. On a failure the
@@ -337,7 +343,7 @@ files above say so. Run no benchmark: the lead dispatches it on the runners.
 Each of these declines today and must still decline after your change, with this reason,
 held by this test:
 
-None.
+- `year(date_add(ts, 1))` declines with "day producer the calendar range analysis does not bound", held by the test "calendarFieldOverADayShiftDeclines() in VarkaZoneCompilerSuite"
 
 ## 6. The house rules that bind this change
 
