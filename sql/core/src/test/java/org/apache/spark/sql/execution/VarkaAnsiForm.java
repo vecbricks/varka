@@ -312,7 +312,8 @@ public final class VarkaAnsiForm {
         "time_from_millis(s1)", "time_from_micros(y1)", "time_from_millis(y1)",
         "time_from_micros(s1)",
         "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
-        "time_bucket(INTERVAL '7' HOUR, ntz)", "time_bucket(INTERVAL '1' MONTH, ntz)")) {
+        "time_bucket(INTERVAL '7' HOUR, ntz)", "time_bucket(INTERVAL '1' MONTH, ntz)",
+        "CAST(ts AS INT)", "CAST(ts AS SMALLINT)")) {
       out.put(sql + "\t" + FALSE_AND, unqualified);
     }
     // A byte computed on the long lane (the hour and the minute of a day-time interval) beside a
@@ -393,7 +394,8 @@ public final class VarkaAnsiForm {
         + "kernel (VARKA-332.md 10.1)";
     for (String sql : List.of("CAST(l AS TINYINT)", "CAST(l AS SMALLINT)",
         "try_cast(l AS TINYINT)", "try_cast(l AS SMALLINT)", "bit_get(l, i)",
-        "getbit(l, 63)", "CAST(d9 AS SMALLINT)", "CAST(d9s4 AS TINYINT)",
+        "getbit(l, 63)", "CAST(ts AS SMALLINT)", "try_cast(ts AS TINYINT)",
+        "CAST(d9 AS SMALLINT)", "CAST(d9s4 AS TINYINT)",
         "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)")) {
       out.put(sql + "\t" + COALESCE_TAIL, narrowChoice);
     }

@@ -1970,6 +1970,18 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CASE WHEN ts < ts2 THEN ts ELSE ts2 END"),
       Row("if(ts IS NULL, ts2, ts)"),
       Row("coalesce(ts, ts2)"))),
+    // CAST(timestamp AS <integral>): the whole seconds since the epoch, which no time zone moves.
+    Family("Casts of TIMESTAMP columns to integral types", predicates = false, Seq(
+      Row("CAST(ts AS BIGINT)", "the seconds rounded down, exact over every long: the shifted " +
+        "count is split in two and one bounded division taken; no mode can fail"),
+      Row("CAST(ts AS INT)", "the seconds under the int's range guard, which raises under ANSI " +
+        "and nulls under the legacy mode", domain = Some(
+          "ts BETWEEN TIMESTAMP '1901-12-13 20:45:52Z' AND " +
+          "TIMESTAMP '2038-01-19 03:14:07.999999Z'")),
+      Row("CAST(ts AS SMALLINT)", "the seconds under the short's range guard", domain = Some(
+        "ts BETWEEN TIMESTAMP '1969-12-31 14:53:52Z' AND " +
+        "TIMESTAMP '1970-01-01 09:06:07.999999Z'")),
+      Row("try_cast(ts AS TINYINT)", "the nulling guard over the byte's range"))),
     Family("Null family on TIMESTAMP columns", predicates = false, Seq(
       Row("nvl(ts, ts2)"),
       Row("ifnull(ts, ts2)"),

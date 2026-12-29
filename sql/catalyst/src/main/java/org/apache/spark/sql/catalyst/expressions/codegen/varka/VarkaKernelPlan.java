@@ -321,6 +321,18 @@ public final class VarkaKernelPlan {
       + "and that form ran slower than the row path there (VARKA-729)";
 
   /**
+   * The refusal of a {@code TIMESTAMP} cast to an integral type at two long lanes (row 669): to a
+   * type narrower than {@code BIGINT}, whose range guard is a long-lane mask, and to {@code
+   * BIGINT} where the long-to-double conversions of the division fall back. A host with AVX512DQ
+   * keeps the {@code BIGINT} kernel.
+   */
+  public static final String TWO_LANE_INSTANT_CAST_REASON = "a TIMESTAMP cast to an integral "
+      + "type, on an x86 host whose 64-bit species have two lanes or fewer: the range guard of a "
+      + "type narrower than BIGINT is a long-lane mask, which C2 does not lower there, and "
+      + "without AVX512DQ the division by a long constant converts through no instruction, so "
+      + "the kernel gains nothing on the row path there (VARKA-669)";
+
+  /**
    * The refusal of {@code signum(x)} over a {@code DOUBLE} at two long lanes (VARKA-798): the
    * value is NaN tests, compares and blends, all masks of the double lane.
    */

@@ -267,6 +267,17 @@ public final class VarkaDomains {
       rows.add(row("d", day(lastNtzDay - 1), "t", "TIME'23:59:59.999999'", quantity[0],
           quantity[1]));
     }
+    // An instant at the first and last microsecond of the seconds an INT, a SMALLINT and a
+    // TINYINT hold, and the next one past each, for the casts of a TIMESTAMP (row 669).
+    for (String[] at : new String[][] {
+        {"1901-12-13", "20:45:51.999999"}, {"1901-12-13", "20:45:52"},
+        {"2038-01-19", "03:14:07.999999"}, {"2038-01-19", "03:14:08"},
+        {"1969-12-31", "14:53:51.999999"}, {"1969-12-31", "14:53:52"},
+        {"1970-01-01", "09:06:07.999999"}, {"1970-01-01", "09:06:08"},
+        {"1969-12-31", "23:57:51.999999"}, {"1969-12-31", "23:57:52"},
+        {"1970-01-01", "00:02:07.999999"}, {"1970-01-01", "00:02:08"}}) {
+      rows.add(row("d", "DATE'" + at[0] + "'", "t", "TIME'" + at[1] + "'"));
+    }
     // Each guard on one operand alone beside a null in the other: the guard declines the batch
     // though the row's value is null. A batch null on every row in the other column, as each is
     // at one row a batch, takes the all-null shortcut only for a guard the kernel declines on
