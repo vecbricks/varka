@@ -78,8 +78,8 @@ kernel's and other batches, then the best and the median nanoseconds of the row 
 
 ### 3.2 The compositions beside the table
 
-A constant list in the class, read like coverage rows, family `composition`. It starts with
-`(d < d2) AND (l < l2)`. A case found slow by chance is added here; the list is not a search.
+A committed list, `sql/varka/ci/never-slower-compositions.tsv`, read by the class and by the tool
+like coverage rows, family `composition`. It starts with `(d < d2) AND (l < l2)`. A case found slow by chance is added here; the list is not a search.
 
 ### 3.3 The verdict
 
@@ -101,8 +101,11 @@ larger of its best and its median ratio, row path over Varka, so a row is slow o
 
 **The list** is `sql/varka/ci/never-slower.tsv`: width, ratio, owner (`VARKA-<n>`), the row's SQL,
 and a note. An entry whose SQL is in neither the table nor the compositions fails, and so does one
-with no owner. A row of a temporal family may not be listed as slow at all: G7 wants it faster or
-declined. It is listed only as not measured.
+with no owner. G7 wants no temporal row on the list: each is to be made faster or declined. The
+tool counts those that are, and the row closes at a count of zero; until then an entry keeps the
+gate able to fail on a new loser. A row is temporal when it reads a column of a date, time,
+timestamp or interval type, or its family's name says so (`Calendar fields` holds `make_date`
+over three numbers).
 
 ### 3.4 The plant
 
@@ -139,18 +142,18 @@ pool, two widths each, and up to twelve lists to own.
 | part | what | size |
 |---|---|---|
 | `varka-680-plan` | this file and the row | small |
-| 680a, `varka-680a-verdict` | the tool, its self-test, the empty list, the wiring | 500 lines |
+| 680a, `varka-680a-verdict` | the tool, its self-test, both lists, the wiring | 500 lines |
 | 680b, `varka-680b-benchmark` | the class and its queries suite | 700 lines |
-| 680c | the workflow; one run with the plant and one without; the list's first entries | 300 lines |
+| 680c | the workflow, a run with the plant and one without, the list's entries | 300 lines |
 | 680d | both widths' committed results; a row each for what the list holds | results |
 
 ## 6. Tests
 
 - The tool's self-test: a slow row not listed; one listed at its ratio; one fallen below it; a
-  stale entry; an entry with no owner; a listed temporal row; a row not repeated; an unsettled
+  stale entry; an entry with no owner; the count of temporal rows; a row not repeated; an unsettled
   row; a row not measured; the planted row.
 - `VarkaNeverSlowerQueriesSuite`: both tables have every column of `coverage.json` at its type,
-  every row of the table plans on them, and the composition of 3.2 is on the list.
+  every row of the table plans on them, and so does every composition of 3.2.
 - The live plant of 680c, which alone shows that the workflow fails.
 
 ### 6.1 Predictions, registered before the first run
