@@ -128,7 +128,7 @@ public final class LongRangeOps {
   private LongRangeOps() {}
 
   /**
-   * Whether nulls are skipped with no mask: everywhere but x86 above two long lanes.
+   * Whether a lane group skips nulls with no mask: everywhere but x86 above two long lanes.
    *
    * @param x86 whether the host is x86
    * @param lanes the preferred species' count of long lanes
@@ -149,8 +149,8 @@ public final class LongRangeOps {
   }
 
   /**
-   * The form for a column with nulls: the bitmap by words on x86, where that is measured, and
-   * elsewhere the lane group's loop, which makes no mask there.
+   * The form for a column with nulls: the bitmap by words on x86, measured at two and at four long
+   * lanes and carried over to eight; elsewhere the lane group's loop, which makes no mask there.
    *
    * @param x86 whether the host is x86
    * @param lanes the preferred species' count of long lanes
