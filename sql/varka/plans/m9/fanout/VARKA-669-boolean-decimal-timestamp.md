@@ -136,25 +136,26 @@ and `result` is what the new code does.
 | 3 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCompiler.java` | edit | where: the methods cast, pair and valid, and a new method instantPair after integralPair; when: the operand of the cast is a TIMESTAMP; copy: the case of integralIntoWide; result: cast no longer declines a TIMESTAMP; a wide target that keeps every digit is a pair |
 | 4 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFamily.java` | edit | where: the description strings of INTEGRAL_CAST and DECIMAL_CAST; when: always; copy: nothing, it is a text alone; result: the strings name the casts of a TIMESTAMP |
 | 5 | `sql/catalyst/src/main/scala/org/apache/spark/sql/internal/SQLConf.scala` | edit | where: the doc of VARKA_DECLINE_TWO_LANE_CONDITIONS; when: always; copy: nothing, it is a text alone; result: the doc names a TIMESTAMP cast to DECIMAL |
-| 6 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampCastSuite.java` | edit | where: after fromFloating, two tests; when: always; copy: the test toNarrower; result: the casts to BOOLEAN and to sixteen decimal types held to Spark at two, four and eight lanes, at the precision's end and on both sides of the division's window |
-| 7 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampConformanceSuite.java` | edit | where: the method castValues; when: the target is dec; copy: the line of int; result: counts at the ends of DECIMAL(10, 2) |
-| 8 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCastTableSuite.java` | edit | where: the test sourceGuards; when: always; copy: its line for BOOLEAN; result: a TIMESTAMP's guard is kept exactly where Long.MIN_VALUE microseconds overflow the target |
-| 9 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZonedDeclinesSuite.java` | edit | where: the test eachCastNamesItsRow; when: always; copy: the line of DECIMAL(20, 6); result: two wide decimal pairs that still decline name row 669 |
-| 10 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala` | edit | where: after the test of the floating casts on a two-lane host; when: always; copy: that test; result: the decimal casts decline at two lanes and the boolean ones fuse; the null tests of casts that cannot overflow fuse |
-| 11 | `sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaDecimalCastQuerySuite.scala` | edit | where: three tests before the one with the family off, a view of instants, and two parameters of checkProjection; when: always; copy: the test of a boolean into a decimal; result: the four casts against vanilla Spark in each mode they admit, the two-word targets included |
-| 12 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampCastsBaselineBenchmark.java` | edit | where: the lines of DECIMAL(20, 6) and of sd in the method forms; when: always; copy: the line of sec; result: both forms are fused where the session has more than two lanes |
-| 13 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampBooleanCastsBaselineBenchmark.java` | edit | where: the method forms; when: always; copy: nothing, two marks change; result: both forms are Fusion.WHOLE |
-| 14 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
-| 15 | `sql/varka/coverage.json` | record | written by the regeneration |
-| 16 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
-| 17 | `sql/varka/width_audit.json` | record | written by the regeneration |
-| 18 | `docs/sql-varka.md` | record | written by the regeneration |
-| 19 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
-| 20 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
-| 21 | `sql/varka/plans/m9/casts.tsv` | casts | written by the regeneration |
-| 22 | `sql/varka/plans/m9/casts_fused.tsv` | casts | written by the regeneration |
-| 23 | `sql/varka/plans/m9/casts_suites.tsv` | casts | written by the regeneration |
-| 24 | `sql/varka/plans/m9/fanout/VARKA-669-boolean-decimal-timestamp.md` | plan | its Outcome section alone |
+| 6 | `dev/varka_census.py` | edit | where: the map UNSHOWN_CASTS; when: in the commit that regenerates casts_fused.tsv, before which the census refuses the entries; copy: nothing, it is a list alone; result: the two pairs of BOOLEAN may fuse with no coverage row, since the table resolves under ANSI |
+| 7 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampCastSuite.java` | edit | where: after fromFloating, two tests; when: always; copy: the test toNarrower; result: the casts to BOOLEAN and to sixteen decimal types held to Spark at two, four and eight lanes, at the precision's end and on both sides of the division's window |
+| 8 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampConformanceSuite.java` | edit | where: the method castValues; when: the target is dec; copy: the line of int; result: counts at the ends of DECIMAL(10, 2) |
+| 9 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCastTableSuite.java` | edit | where: the test sourceGuards; when: always; copy: its line for BOOLEAN; result: a TIMESTAMP's guard is kept exactly where Long.MIN_VALUE microseconds overflow the target |
+| 10 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZonedDeclinesSuite.java` | edit | where: the test eachCastNamesItsRow; when: always; copy: the line of DECIMAL(20, 6); result: two wide decimal pairs that still decline name row 669 |
+| 11 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala` | edit | where: after the test of the floating casts on a two-lane host; when: always; copy: that test; result: the decimal casts decline at two lanes and the boolean ones fuse; the null tests of casts that cannot overflow fuse |
+| 12 | `sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaDecimalCastQuerySuite.scala` | edit | where: three tests before the one with the family off, a view of instants, and two parameters of checkProjection; when: always; copy: the test of a boolean into a decimal; result: the four casts against vanilla Spark in each mode they admit, the two-word targets included |
+| 13 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampCastsBaselineBenchmark.java` | edit | where: the lines of DECIMAL(20, 6) and of sd in the method forms; when: always; copy: the line of sec; result: both forms are fused where the session has more than two lanes |
+| 14 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampBooleanCastsBaselineBenchmark.java` | edit | where: the method forms; when: always; copy: nothing, two marks change; result: both forms are Fusion.WHOLE |
+| 15 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
+| 16 | `sql/varka/coverage.json` | record | written by the regeneration |
+| 17 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
+| 18 | `sql/varka/width_audit.json` | record | written by the regeneration |
+| 19 | `docs/sql-varka.md` | record | written by the regeneration |
+| 20 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
+| 21 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
+| 22 | `sql/varka/plans/m9/casts.tsv` | casts | written by the regeneration |
+| 23 | `sql/varka/plans/m9/casts_fused.tsv` | casts | written by the regeneration |
+| 24 | `sql/varka/plans/m9/casts_suites.tsv` | casts | written by the regeneration |
+| 25 | `sql/varka/plans/m9/fanout/VARKA-669-boolean-decimal-timestamp.md` | plan | its Outcome section alone |
 
 **Start with one command.** It writes the census lines and the matrix skips below, word for
 word, so that you type neither:
@@ -243,7 +244,7 @@ files above say so. Run no benchmark: the lead dispatches it on the runners.
         LOCK="${VARKA_HEAVY_LOCK:-$HOME/proj/.varka-locks/heavy.lock}"
         flock "$LOCK" build/sbt catalyst/Test/compile
         flock "$LOCK" build/sbt 'catalyst/testOnly *VarkaCoverageSuite -- -z "every documented expression compiles to a fused kernel"'
-        flock "$LOCK" build/sbt 'catalyst/testOnly *VarkaTimestampCastSuite *VarkaDecimalCastTableSuite *VarkaZonedDeclinesSuite *VarkaDivisorProofSuite *VarkaTimestampConformanceSuite *VarkaBooleanConformanceSuite *VarkaDecimalLongConformanceSuite'
+        flock "$LOCK" build/sbt 'catalyst/testOnly *VarkaTimestampCastSuite *VarkaDecimalCastTableSuite *VarkaZonedDeclinesSuite *VarkaFamilySwitchSuite *VarkaDivisorProofSuite *VarkaTimestampConformanceSuite *VarkaBooleanConformanceSuite *VarkaDecimalLongConformanceSuite'
         flock "$LOCK" build/sbt -Phive 'sql/testOnly *VarkaDecimalCastQuerySuite *VarkaTimestampCastsBaselineQueriesSuite *VarkaTimestampBooleanCastsBaselineQueriesSuite'
 
    A ScalaTest run passes when sbt prints `Tests: succeeded N, failed 0`. A JUnit run passes
@@ -280,7 +281,7 @@ files above say so. Run no benchmark: the lead dispatches it on the runners.
    section 9 is written), `scope` (you changed only files of section 3, and each test of
    section 3 is in your change), `fused` (every coverage row compiles to a fused kernel),
    `regen` (the regeneration writes the records, and changes no file this plan does not name),
-   `suites` (`catalyst/testOnly *VarkaCoverageSuite *VarkaTimestampCastSuite *VarkaDecimalCastTableSuite *VarkaZonedDeclinesSuite *VarkaDivisorProofSuite *VarkaTimestampConformanceSuite *VarkaBooleanConformanceSuite *VarkaDecimalLongConformanceSuite` and, under `-Phive`, `sql/testOnly
+   `suites` (`catalyst/testOnly *VarkaCoverageSuite *VarkaTimestampCastSuite *VarkaDecimalCastTableSuite *VarkaZonedDeclinesSuite *VarkaFamilySwitchSuite *VarkaDivisorProofSuite *VarkaTimestampConformanceSuite *VarkaBooleanConformanceSuite *VarkaDecimalLongConformanceSuite` and, under `-Phive`, `sql/testOnly
    *VarkaCoverageHarnessSuite *VarkaCoverageDifferentialSuite *VarkaDecimalCastQuerySuite *VarkaTimestampCastsBaselineQueriesSuite *VarkaTimestampBooleanCastsBaselineQueriesSuite`; then each test of section 3 must be in sbt's reports as passed), `checks`
    (the records, the house checks, the size, and the census counts each pair as fused) and
    `bench`. Each step prints `fanout: VARKA-669-boolean-decimal-timestamp step <name>: passed in <n> s`. On a failure the
