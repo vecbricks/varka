@@ -34,7 +34,9 @@ JVM. A line that starts with one of three words is read, tab separated; any othe
 
 A row's status is `kernel` (a kernel served every batch), `declined` (Varka leaves the row to
 Spark, so both arms run the same path), `fallback` (a kernel is planned and hands batches back) or
-`error` (the row raises on the benchmark's values).
+`error` (the row raises on the benchmark's values). Its values are `wide`, ordinary ones of both
+signs, or `narrow`, small ones above zero, tried where the row raises on the first; they are
+`narrow-after-fallback` where the kernel handed batches of `wide` back.
 
 One JVM's reading of a row is the larger of its best and its median ratio, row path over Varka, so
 a row reads slow only by both. Two JVMs can compile one kernel to different speeds, so a row under
@@ -50,7 +52,8 @@ and it is slow when its median reading plus the band is under 1. `check` fails o
     row that is in neither the table nor the compositions.
 
 It names, without failing, the rows no file holds, the rows under 1 within the band, the listed
-rows that no longer need their line, and the rows whose time is near the floor, where a query's
+rows that no longer need their line, the rows judged on small values only because their kernel
+handed the ordinary ones back, and the rows whose time is near the floor, where a query's
 fixed cost hides the kernel's. It counts the listed rows that are temporal, which milestone 9
 closes at zero. `--out` writes one line a row, which is the committed result of a width.
 
@@ -81,11 +84,13 @@ MIN_BAND = 0.03
 # A Varka arm under this many times the floor is mostly the fixed cost of running a query.
 NEAR_FLOOR = 2.0
 
+VALUES = ("wide", "narrow", "narrow-after-fallback")
 STATUSES = ("kernel", "declined", "fallback", "error")
 FORMS = ("projection", "predicate")
 UNMEASURED = "-"
 OWNER = re.compile(r"VARKA-\d+")
 TEMPORAL_TYPE = re.compile(r"date|time|interval")
+TEMPORAL_CAST = re.compile(r"\bAS (DATE|TIME|INTERVAL)")
 TEMPORAL_FAMILY = re.compile(r"calendar|day|month|time", re.IGNORECASE)
 
 
@@ -100,6 +105,7 @@ class Reading:
     status: str
     ratio: float | None
     near_floor: bool
+    values: str = "wide"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -151,7 +157,9 @@ def read_table(coverage, compositions):
     temporal = {
         sql
         for sql, family in rows.items()
-        if TEMPORAL_FAMILY.search(family) or temporal_columns & set(re.findall(r"\w+", sql))
+        if TEMPORAL_FAMILY.search(family)
+        or TEMPORAL_CAST.search(sql)
+        or temporal_columns & set(re.findall(r"\w+", sql))
     }
     return rows, temporal, findings
 
@@ -192,13 +200,15 @@ def parse_row(cells, floor):
     sql, status = cells[1], cells[4]
     if status not in STATUSES:
         raise ValueError(f"status {status}")
+    if cells[6] not in VALUES:
+        raise ValueError(f"values {cells[6]}")
     if status != "kernel":
-        return sql, Reading(status, None, False)
+        return sql, Reading(status, None, False, cells[6])
     row_best, row_median, best, median = map(float, cells[9:13])
     if min(row_best, row_median, best, median) <= 0:
         raise ValueError("a time that is not above zero")
     ratio = max(row_best / best, row_median / median)
-    return sql, Reading(status, ratio, median < NEAR_FLOOR * floor)
+    return sql, Reading(status, ratio, median < NEAR_FLOOR * floor, cells[6])
 
 
 def read_results(paths, width):
@@ -297,6 +307,8 @@ def check(results, rows, temporal, entries, width):
     name("listed, and needs its line no longer", sorted(idle), show)
     near = [s for s, r in results.items() if any(x.near_floor for x in r)]
     name(f"Varka's time is under {NEAR_FLOOR:g} times an empty query's", sorted(near), show)
+    small = [s for s, r in results.items() if any(x.values == VALUES[2] for x in r)]
+    name("judged on small values only, ordinary ones fall back", sorted(small), show)
     name("unread, no file holds them", sorted(rows.keys() - results.keys()), str)
     counts = {k: len(of(k)) for k in ("passes", "declined", "listed", "unsettled")}
     lines.append(
@@ -317,25 +329,26 @@ def suspects(results):
     )
 
 
-def write_summary(path, verdicts, width):
+def write_summary(path, verdicts, results, width):
     """One line a row, in the order of its text, so that two runs compare line by line."""
     with open(path, "w", encoding="utf-8") as f:
         f.write(f"# dev/varka_never_slower.py check --width {width}: row path over Varka\n")
-        f.write("# sql\tverdict\tstatus\tmedian\tband\treadings\n")
+        f.write("# sql\tverdict\tstatus\tvalues\tmedian\tband\treadings\n")
         for sql, v in sorted(verdicts.items()):
             measured = v.median is not None
+            values = ",".join(sorted({r.values for r in results[sql]}))
             median = f"{v.median:.3f}" if measured else UNMEASURED
             band = f"{v.band:.3f}" if measured else UNMEASURED
             readings = ",".join(f"{r:.3f}" for r in v.readings) or UNMEASURED
-            f.write("\t".join([sql, v.kind, v.status, median, band, readings]) + "\n")
+            f.write("\t".join([sql, v.kind, v.status, values, median, band, readings]) + "\n")
 
 
 def selftest():
     """Each rule of the module's first lines, over a table, lists and results made here."""
 
-    def row(sql, ratio, status="kernel", family="F"):
+    def row(sql, ratio, status="kernel", family="F", values="wide"):
         times = [ratio * 1e6, ratio * 1.1e6, 1e6, 1.1e6] if status == "kernel" else ["-"] * 4
-        cells = ["row", sql, "projection", family, status, "WHOLE", "wide", 8, 0, *times]
+        cells = ["row", sql, "projection", family, status, "WHOLE", values, 8, 0, *times]
         return "\t".join(map(str, cells))
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -349,6 +362,7 @@ def selftest():
         families = {"date_add(d, 3)": "Day arithmetic", "make_date(i, 1, 1)": "Calendar fields"}
         families |= {f"i + {k}": "Integer arithmetic" for k in range(6)}
         families["d = d2"] = "Predicates"
+        families["CAST(l AS INTERVAL SECOND)"] = "Integral casts"
         coverage = put(
             "coverage.json",
             json.dumps(
@@ -359,8 +373,13 @@ def selftest():
             ),
         )
         rows, temporal, found = read_table(coverage, put("c.tsv", "# x", "predicate\tl < i"))
-        assert found == [] and rows["l < i"] == "composition" and len(rows) == 10
-        assert temporal == {"date_add(d, 3)", "make_date(i, 1, 1)", "d = d2"}
+        assert found == [] and rows["l < i"] == "composition" and len(rows) == 11
+        assert temporal == {
+            "date_add(d, 3)",
+            "make_date(i, 1, 1)",
+            "d = d2",
+            "CAST(l AS INTERVAL SECOND)",
+        }
         _, _, found = read_table(coverage, put("c2.tsv", "predicate\ti + 1", "filter\tl"))
         assert len(found) == 2, found
 
@@ -429,17 +448,22 @@ def selftest():
         mixed = read_results(files([row("i + 1", 2)], [row("i + 1", 2, "fallback")]), 128)
         assert judge(mixed["i + 1"], None).kind == "not measured"
 
+        small = files([row("i + 1", 3, values="narrow-after-fallback"), row("i + 2", 3)])
+        _, lines, failing = check(read_results(small, 128), rows, temporal, {}, 128)
+        assert failing == 0
+        assert "judged on small values only, ordinary ones fall back: 1" in lines
+
         near = put("n.txt", "run\t128\tA", "floor\t9e5\t9e5", row("d = d2", 0.8))
         entries = {(128, "d = d2"): at, (256, "date_add(d, 3)"): at, (128, "i + 1"): at}
         results = read_results([near] * 3, 128)
         verdicts, lines, failing = check(results, rows, temporal, entries, 128)
-        assert failing == 0 and "unread, no file holds them: 9" in lines
+        assert failing == 0 and "unread, no file holds them: 10" in lines
         assert "Varka's time is under 2 times an empty query's: 1" in lines
         assert lines[-1].endswith("; 1 temporal rows on the list")
         out = os.path.join(tmp, "out.tsv")
-        write_summary(out, verdicts, 128)
+        write_summary(out, verdicts, results, 128)
         assert [cells for _, cells in fields(out)] == [
-            ["d = d2", "listed", "kernel", "0.800", "0.030", "0.800,0.800,0.800"]
+            ["d = d2", "listed", "kernel", "wide", "0.800", "0.030", "0.800,0.800,0.800"]
         ]
 
         two_cpus = [
@@ -504,7 +528,7 @@ def main():
         return 2
     print("\n".join(lines))
     if args.out:
-        write_summary(args.out, verdicts, args.width)
+        write_summary(args.out, verdicts, results, args.width)
     return 1 if failing or findings else 0
 
 
