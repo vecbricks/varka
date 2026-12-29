@@ -21,6 +21,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.spark.sql.execution.VarkaSessionEmit;
+
 /**
  * The baseline for the expressions over a {@code TIMESTAMP} that read no time zone, before
  * Varka has a lane for the type (VARKA-655): Spark's row path over an Arrow-cached table,
@@ -140,9 +142,9 @@ public class VarkaTimestampBaselineBenchmark extends VarkaTimestampBaselineBase 
   }
 
   @Override
-  List<Timed> timed(boolean declinesLongConditions) {
+  List<Timed> timed(VarkaSessionEmit emit) {
     var out = new ArrayList<Timed>();
-    sections(declinesLongConditions).forEach((zone, list) -> {
+    sections(emit.declineTwoLaneConditions()).forEach((zone, list) -> {
       for (Section s : list) {
         out.add(new Timed(zone, s.title(), s.query(), s.fusion(), BatchCheck.KERNEL));
       }

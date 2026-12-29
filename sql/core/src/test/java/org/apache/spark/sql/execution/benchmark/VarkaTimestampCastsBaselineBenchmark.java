@@ -19,6 +19,7 @@ package org.apache.spark.sql.execution.benchmark;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -36,10 +37,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * instants read in UTC: the twin fuses today, and its difference from the form is the zone's
  * price.
  *
- * <p>A baseline is only one while nothing fuses. Every {@code TIMESTAMP} form is listed
- * {@code Fusion.NONE} in {@link #forms()}; the run and the class's queries suite fail
+ * <p>A form is a baseline only while it does not fuse, and is then listed
+ * {@code Fusion.NONE} in {@link #forms}; the run and the class's queries suite fail
  * when a section's plan has another class. A row that fuses a form sets the form's class
- * in its line of {@link #forms()} and, for a lead form, what its kernel does with the
+ * in its line of {@link #forms} and, for a lead form, what its kernel does with the
  * batches of the ten years, which span more changes of offset than a kernel's form may
  * cover.
  *
@@ -61,15 +62,18 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
   /**
    * Every form, with how much of it the Varka session fuses and, for a lead form, the
    * batch check of its ten-year cell. A row that fuses a form sets both in its line.
+   *
+   * @param declinesDivision whether the session leaves a division by a long constant to the
+   *        row path, as it does at two 64-bit lanes without AVX512DQ
    */
-  static List<Form> forms() {
+  static List<Form> forms(boolean declinesDivision) {
     return List.of(
         Form.lead("CAST(ts@ AS DATE)", Fusion.NONE, BatchCheck.KERNEL),
         Form.lead("CAST(ntz@ AS TIMESTAMP)", Fusion.NONE, BatchCheck.KERNEL),
         Form.lead("CAST(d@ AS TIMESTAMP)", Fusion.NONE, BatchCheck.KERNEL),
         Form.one("CAST(ts@ AS TIMESTAMP_NTZ)", Fusion.NONE),
         Form.one("CAST(ts@ AS TIME)", Fusion.NONE),
-        Form.one("CAST(ts@ AS BIGINT)", Fusion.NONE),
+        Form.one("CAST(ts@ AS BIGINT)", declinesDivision ? Fusion.NONE : Fusion.WHOLE),
         Form.one("CAST(ts@ AS DOUBLE)", Fusion.NONE),
         Form.one("CAST(ts@ AS DECIMAL(20, 6))", Fusion.NONE),
         Form.one("CAST(sec@ AS TIMESTAMP)", Fusion.NONE),
@@ -100,7 +104,8 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
   }
 
   @Override
-  List<Timed> timed(boolean declinesLongConditions) {
-    return grid(VIEW, forms());
+  List<Timed> timed(VarkaSessionEmit emit) {
+    return grid(VIEW,
+        forms(VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit)));
   }
 }

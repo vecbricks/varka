@@ -18,6 +18,8 @@ package org.apache.spark.sql.execution.benchmark;
 
 import java.util.List;
 
+import org.apache.spark.sql.execution.VarkaSessionEmit;
+
 /**
  * The baseline for the arithmetic over a {@code TIMESTAMP} before Varka fuses it
  * (VARKA-655): Spark's row path over an Arrow-cached table, so that the rows that fuse a sum or
@@ -103,7 +105,7 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
   }
 
   @Override
-  List<Timed> timed(boolean declinesLongConditions) {
+  List<Timed> timed(VarkaSessionEmit emit) {
     return grid(VIEW, forms());
   }
 }
