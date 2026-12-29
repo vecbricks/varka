@@ -54,11 +54,13 @@ their old names (`unread_results`). The head's tree is searched: a result file i
 that is neither Markdown nor a result file names it, or names its directory or one above it up to
 `results` or the spike, as a path, as quoted path pieces (`"m99", "results"`) or with a wildcard or
 variable for the file. A script kept in a folder below `results` reads all of that folder, and one
-directly in `results` reads what starts with its own task id (`VARKA-<n>`), or all of it when it
-has none. A wildcard in place of a directory name (`plans/*/results`) names no directory: the quote
-check globs the result files directly in every `results` folder that way, and counting it would
-count all of those. A walk of a milestone's folder itself (`plans/m99`) is not seen. The generated
-files are read: their tools name them.
+directly in `results` reads what starts with its own task id (`VARKA-<n>`), or all of it when it has
+none. A script that the diff itself adds or changes there (`SCRIPT`) counts as a result file: when
+nothing names it, no bin runs it, and it and the results it writes are documentation. A wildcard in
+place of a directory name (`plans/*/results`) names no directory: the quote check globs the result
+files directly in every `results` folder that way, and counting it would count all of those. A walk
+of a milestone's folder itself (`plans/m99`) is not seen. The generated files are read: their tools
+name them.
 
   dev/varka_matrix_scope.py PLAN.json --scope changed|full|none
 
@@ -185,6 +187,8 @@ BENCH = re.compile(
 )
 # A plain-text result file, which needs no matrix bin when nothing reads it (`unread_results`).
 RESULT = re.compile(r"^sql/varka/(plans/(.*/)?results/(.*/)?|spikes/(.*/)?)[^/]+\.txt$")
+# A script a plan keeps beside its results. No bin runs one, unless a file names it.
+SCRIPT = re.compile(r"^sql/varka/plans/(.*/)?results/(.*/)?[^/]+\.py$")
 # `"sql", "varka"` and `"results" / "x"` become `sql/varka` and `results/x`.
 PIECES = re.compile(r"""["']\s*[,/]\s*["']""")
 # A run of path characters with a slash in it; `$x` and `{x}` stand for a part not known here.
@@ -414,7 +418,8 @@ def unread_results(head, paths, cwd=None):
 def unread_texts(head, paths, cwd=None):
     """The result files of `paths` that nothing in the tree of `head` reads. A failed search
     names none, which leaves them all to the matrix."""
-    results = {p for p in paths if RESULT.match(p)}
+    scripts = {p for p in paths if SCRIPT.match(p)}
+    results = {p for p in paths if RESULT.match(p)} | scripts
     if not results:
         return set()
     # The folder that holds a `results` directory, or the spike: `plans/m99`, `spikes/name`.
@@ -439,7 +444,7 @@ def unread_texts(head, paths, cwd=None):
     for line in got.stdout.split("\n"):
         name, nul, text = line.partition("\0")
         path = name[len(head) + 1 :]
-        if nul and not RESULT.match(path):
+        if nul and not RESULT.match(path) and path not in scripts:
             texts.setdefault(path, []).append(text)
     listed = subprocess.run(
         ["git", "ls-tree", "-r", "-z", "--full-tree", "--name-only", head, "--", "sql/varka/plans"],
@@ -453,7 +458,7 @@ def unread_texts(head, paths, cwd=None):
     scripted = [
         script_reach(f)
         for f in listed.stdout.split("\0")
-        if "/results/" in f and f.endswith((".py", ".sh"))
+        if "/results/" in f and f.endswith((".py", ".sh")) and f not in scripts
     ]
     unread = {p for p in results if not any(r.match(p) for r in scripted)}
     for reader, lines in texts.items():
@@ -483,7 +488,9 @@ def unread_texts(head, paths, cwd=None):
                 )
             ):
                 unread.discard(path)
-    return unread
+    # A script of the diff that something names reads its results, as one the diff leaves alone.
+    named = [script_reach(s) for s in scripts - unread]
+    return {p for p in unread if not any(n.match(p) for n in named)}
 
 
 def kind(paths, deleted=(), used=(), unread=()):
@@ -1713,6 +1720,22 @@ class ResultsSelfTest(unittest.TestCase):
             with self.subTest(name):
                 path = "sql/varka/plans/m99/results/" + name
                 self.assertEqual(self.scope(script, {path: "a"}), scope)
+
+    def test_a_plan_s_own_script_needs_nothing(self):
+        script = "sql/varka/plans/m99/results/VARKA-1-rules.py"
+        written = "sql/varka/plans/m99/results/VARKA-1-rules.txt"
+        plan = {script: 'OUT = "VARKA-1-rules.txt"', written: "a", "sql/varka/plans/m99/P.md": "x"}
+        self.assertEqual(self.scope({}, plan), "none")
+        self.assertEqual(self.scope({"b.md": "VARKA-1-rules.py"}, plan), "none")
+        for reader, text in (
+            ("dev/run.sh", "python3 sql/varka/plans/m99/results/VARKA-1-rules.py"),
+            ("a/ASuite.java", 'Path.of("plans", "m99", "results", "VARKA-1-rules.py")'),
+            (".github/workflows/w.yml", "run: python3 $DIR/VARKA-1-rules.py"),
+        ):
+            with self.subTest(reader):
+                self.assertEqual(self.scope({reader: text}, plan), "full")
+        # A script the diff leaves alone still reads the results of its task.
+        self.assertEqual(self.scope({script: "x"}, {written: "a"}), "full")
 
     def test_a_renamed_result_counts_by_its_old_name(self):
         readers = {"dev/read.py": "X-1.txt"}
