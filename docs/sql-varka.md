@@ -1297,11 +1297,9 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `second(ltzy)` | `zone` |  | as hour(ltzy) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(ltzy AS DATE)` | `zone` |  | the local date: the instant plus the zone's offset, floor-divided by a day; it cannot fail in any mode | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(ntzy AS TIMESTAMP)` | `zone` |  | the local time less the zone's offset: the earlier one for a time the clocks repeated, and the one before the change for a time they skipped; the column itself under UTC, one sum under a fixed offset, and up to eight steps a batch in a zone whose offset changes | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
-| `CAST(dy AS TIMESTAMP)` | `zone` | `unix_date(dy) BETWEEN -106751991 AND 106751991` | the instant the day begins: its midnight less the zone's offset, and for a midnight that the clocks skipped the end of the gap; as CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 host of two 64-bit lanes in a zone whose offset changes | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
-| `hour(ltzy + INTERVAL '1' HOUR)` | `zone` | `if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '1' HOUR) IS NOT NULL)` | a zoned field over a computed timestamp: the batch's offsets follow the operand's range, worked out from the column's range (VARKA-688) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
-| `minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))` | `intArithmetic`, `zone` | `if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '-90' MINUTE) IS NOT NULL)` | as hour(ltzy + INTERVAL '1' HOUR) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
-| `ltzy + INTERVAL '1' DAY` | `zone` | `if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '1' DAY) IS NOT NULL)` | a calendar day in the zone: the local time moved by it, and back to an instant by the offset the value had where the clocks repeated it; left to the row engine as CAST(dy AS TIMESTAMP) is | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
-| `ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND` | `zone` | `if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '-1 02:30:00' DAY TO SECOND) IS NOT NULL)` | the whole days as above, then the rest of the interval on the instant | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
+| `CAST(dy AS TIMESTAMP)` | `zone` | `unix_date(dy) BETWEEN -106751991 AND 106751991` | the instant the day begins: its midnight less the zone's offset, and for a midnight that the clocks skipped the end of the gap; as CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 host of two 64-bit lanes in a zone whose offset changes | not audited |
+| `hour(ltzy + INTERVAL '1' HOUR)` | `zone` | `if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '1' HOUR) IS NOT NULL)` | a zoned field over a computed timestamp: the batch's offsets follow the operand's range, worked out from the column's range (VARKA-688) | not audited |
+| `minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))` | `intArithmetic`, `zone` | `if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '-90' MINUTE) IS NOT NULL)` | as hour(ltzy + INTERVAL '1' HOUR) | not audited |
 
 #### TIMESTAMP in the session time zone, in a condition
 
@@ -1310,7 +1308,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `hour(ltzy) > 12` | `predicate`, `zone` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `CAST(ltzy AS DATE) = d` | `predicate`, `zone` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `CAST(ntzy AS TIMESTAMP) < ltzy` | `predicate`, `zone` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
-| `CAST(dy AS TIMESTAMP) <= ltzy` | `predicate`, `zone` | `unix_date(dy) BETWEEN -106751991 AND 106751991` |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `CAST(dy AS TIMESTAMP) <= ltzy` | `predicate`, `zone` | `unix_date(dy) BETWEEN -106751991 AND 106751991` |  | not audited |
 
 #### TIMESTAMP_NTZ fields in a condition
 
@@ -2186,10 +2184,10 @@ operands (a row counts once for each type it reads):
 | `date` | 136 | 17 | 0 | 0 | 1 | 0 | 118 |
 | `dec` | 231 | 1 | 52 | 76 | 1 | 0 | 101 |
 | `double` | 150 | 0 | 0 | 1 | 12 | 0 | 137 |
-| `dt` | 66 | 2 | 0 | 11 | 0 | 0 | 53 |
+| `dt` | 64 | 2 | 0 | 11 | 0 | 0 | 51 |
 | `float` | 81 | 0 | 0 | 0 | 0 | 0 | 81 |
 | `int` | 230 | 14 | 0 | 8 | 6 | 1 | 201 |
-| `ltz` | 35 | 0 | 0 | 0 | 0 | 0 | 35 |
+| `ltz` | 33 | 0 | 0 | 0 | 0 | 0 | 33 |
 | `ntz` | 84 | 0 | 0 | 11 | 0 | 0 | 73 |
 | `short` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
