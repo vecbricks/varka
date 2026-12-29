@@ -87,14 +87,10 @@ def member(api, repo, master, number, rule):
 
 def merged(repo, master, members):
     """The commit that merges the (number, head) pairs into master, one after the other."""
-    at = master
-    for number, head in members:
-        tree, conflicts = check.plain_merge(repo, at, head)
-        if conflicts:
-            raise Refused(f"#{number} conflicts with what is below it: {check.few(conflicts)}")
-        said = f"Merge #{number} at {head} into a batch"
-        at = check.git(repo, "commit-tree", tree, "-p", at, "-p", head, "-m", said).stdout.strip()
-    return at
+    tip, conflicts = check.stacked(repo, master, members)
+    if conflicts:
+        raise Refused("a conflict with what is below it: " + check.few(conflicts))
+    return tip
 
 
 def tree_of(repo, commit):
@@ -121,8 +117,10 @@ def build(api, repo, numbers):
     for pr in members:
         print(f"#{pr.number} at {pr.head}")
     print(f"""
-Push it from a worktree that has it checked out, which the pre-push hook asks for:
-  git worktree add ../{branch} {branch} && git -C ../{branch} push fork {branch}
+Push it from a worktree that has it checked out, which the pre-push hook asks for. The push check
+is off: its size cap and its rule for generated files are for one pull request, and each passed.
+  git worktree add ../{branch} {branch}
+  VARKA_PUSH_CHECK=off git -C ../{branch} push fork {branch}
 When its Build has made the test classes and the reach record:
   gh workflow run varka-option-matrix.yml -R {fork} --ref {branch} -f scope=full
   gh workflow run varka-matrix-check.yml -R {check.REPO} --ref master
@@ -213,7 +211,7 @@ class Hub(check.FakeGitHub):
     def land(self, number, commit):
         """Pull request `number` landed as `commit`."""
         self.master = commit
-        self.pulls[number].update(state="closed", merged=True)
+        self.pulls[number].update(state="closed", merged=True, merge_commit_sha=commit)
         return self
 
 
@@ -414,7 +412,8 @@ class Tests(unittest.TestCase):
             (check.PASS, {check.PLAN: "another plan\n"}),
         ):
             other = self.on(one, files)
-            for master in (other, self.join(one, other)):
+            squash = self.on(self.landed(squash=True), files)
+            for master in (other, self.join(one, other), squash):
                 with self.subTest(files=files, master=master):
                     hub = self.hub().land(7, master)
                     said = "batch full" if code == check.PASS else "master has"
@@ -427,6 +426,12 @@ class Tests(unittest.TestCase):
         hub = self.hub().land(7, self.on(one, {MAIN_E: "other\n"}))
         hub.pulls[8] = hub.of(8, self.join(self.eight, hub.master))
         self.expect(hub, check.REFUSE, "master has gained", number=8)
+
+    def test_a_merge_later_than_the_master_read_is_unknown(self):
+        hub = self.hub().land(7, self.landed())
+        hub.master = self.s.master
+        with self.assertRaisesRegex(check.CheckError, "#7 was merged after master was read"):
+            self.expect(hub, check.PASS, number=8)
 
     def test_a_member_that_landed_with_more_than_was_tested(self):
         more = self.on(self.seven, {MAIN_E: "late\n"})
@@ -505,7 +510,7 @@ class Tests(unittest.TestCase):
             ("the Build of #8 is red", built("failure", failed=["b1"]), (7, 8)),
             ("#8's own matrix", hub().run("failure", head=self.eight), (7, 8)),
             ("#8's own matrix", hub().run(status="queued", head=self.eight), (7, 8)),
-            (f"#8 conflicts with what is below it: {check.MAIN_A}", clash, (7, 8)),
+            (f"a conflict with what is below it: #8 in {check.MAIN_A}", clash, (7, 8)),
             ("different forks: ann/spark, eve/spark", hub(**fork), (7, 8)),
         ):
             with self.subTest(said, numbers=numbers):

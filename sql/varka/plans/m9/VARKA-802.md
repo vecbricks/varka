@@ -374,11 +374,12 @@ either: the merge driver of a clone could make a tree that GitHub's merge does n
   will not land.
 
 **What master may gain.** 3.4 does not cover this: there, master moving changes nothing, because
-the run tested the head alone. A batch's run tested the tree that is to land. So merge today's
-master with `T`: where the result differs from `T` is what master gained that the run did not
-have. A member that landed, by a merge commit or a squash, adds nothing there. The rest must be
-paths that no configuration tests, by the same `kind()` that lets an older run stand for a newer
-head; a conflict refuses. So code, a suite or a revert that lands between two members stops the
+the run tested the head alone. A batch's run tested the tree that is to land. So the
+check merges the tested heads of the members that landed into the master commit below `T`. Where
+today's master differs from that is what it gained besides. A member that landed as it was tested,
+by a merge commit or a squash and in any order, adds nothing there. The rest must be paths that no
+configuration tests, by the same `kind()` that lets an older run stand for a newer head; a
+conflict refuses. So code, a suite or a revert that lands between two members stops the
 second, and a plan does not.
 
 **What the verdict says**, on the check, in the commit and in the log:
@@ -391,6 +392,8 @@ second, and a plan does not.
   above. It refuses a conflict, a pull request that is closed, a draft, not based on master,
   without a green Build, or whose own matrix is red or running, and more than four. It prints the
   branch, its tree and the commands that push it, dispatch its matrix and post the verdicts.
+  The push skips `dev/varka_push_check.py`, whose size cap and generated-file rule are for one
+  pull request.
 - `compare BRANCH` after the merges: whether master's tree is the tested one. Only files that no
   configuration tests may differ.
 
@@ -401,7 +404,8 @@ Not covered: a commit that lands between the verdict and the merge call, which `
 afterwards; a member that never lands after the others did, which `compare` shows too; and master
 between two merges, which holds some members without the rest and which no run tested.
 
-Rejected: a batch as a pull request of its own on vecbricks/varka, whose runs need one; the
+Rejected: today's master merged with `T` and compared with `T`, the first build of this rule, since
+a member squashed and then reverted shows no difference there; a batch as a pull request of its own on vecbricks/varka, whose runs need one; the
 merge's subject for the numbers, which costs a fetch of each batch to find a member.
 
 ## 4. Files
@@ -662,6 +666,11 @@ Planted in the checker, each failing that self-test and then restored: the merge
 not compared with git's own; what master gained ignored; another member's new push ignored; the
 judged head not looked for in the branch; a branch that starts beside master; a member closed
 unmerged; a red batch skipped; a narrower scope accepted; the pull request's own red run
-overridden; the oldest batch first; the clone's merge drivers used.
+overridden; the oldest batch first; the clone's merge drivers used; master merged with the tip in place of
+the landed members; the landed members left out; a merge later than the read of master.
+
+The review found that the push check of the pre-push hook refuses a batch of two pull requests
+that pass the size cap apart, and that a squashed member reverted on master went unnoticed; both
+are fixed above. The hook then passed the four merged heads in the scratch clone.
 
 Not yet seen: a live run of a batch, and members landing after one.

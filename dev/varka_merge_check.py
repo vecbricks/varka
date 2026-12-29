@@ -258,6 +258,20 @@ def plain_merge(repo, ours, theirs):
     return tree, conflicts
 
 
+def stacked(repo, base, members):
+    """(commit, paths in conflict) of the (number, head) pairs merged into `base` one by one, up
+    to the first that conflicts."""
+    who = ("-c", "user.name=varka", "-c", "user.email=varka@example.com")
+    for number, head in members:
+        tree, conflicts = plain_merge(repo, base, head)
+        if conflicts:
+            return base, [f"#{number} in {path}" for path in conflicts]
+        said = f"Merge #{number} at {head} into a batch"
+        args = ("commit-tree", tree, "-p", base, "-p", head, "-m", said)
+        base = git(repo, *who, *args).stdout.strip()
+    return base, []
+
+
 def scope_module(repo, master):
     """Master's dev/varka_matrix_scope.py: the rule, not that of this checkout or the branch."""
     source = git(repo, "show", f"{master}:dev/varka_matrix_scope.py").stdout
@@ -387,7 +401,7 @@ def batch_gap(api, repo, master, pr, carried, rule, tip, numbers):
     whose heads that stand for each other are `carried`; or None."""
     if not has_commit(repo, tip):
         git(repo, "fetch", "-q", "--no-write-fetch-head", f"https://github.com/{pr.fork}", tip)
-    at, tested = tip, []
+    at, tested, landed = tip, [], []
     for number in reversed(numbers):
         parents = git(repo, "rev-list", "--parents", "-n", "1", at).stdout.split()[1:]
         if len(parents) != 2:
@@ -410,18 +424,23 @@ def batch_gap(api, repo, master, pr, carried, rule, tip, numbers):
             return f"#{number} was closed without a merge"
         fetch(repo, number, master, head)
         if raw["merged"]:
+            merge = raw["merge_commit_sha"]
+            if not (has_commit(repo, merge) and on_master(repo, merge, master)):
+                raise CheckError(f"#{number} was merged after master was read")
+            landed.append((number, commit))
             # What it landed as is read off master below; this says that the commit is its own.
             same = on_master(repo, commit, head)
         else:
             same = commit in carried_heads(repo, master, head, rule)
         if not same:
             return f"#{number} is no longer what was tested, {commit[:11]}"
-    # What is to land is today's master with the batch in it, and what was tested is the batch.
-    tree, conflicts = plain_merge(repo, master, tip)
+    # Master should be where the batch starts with the members that landed, and nothing else. A
+    # merge of master with the tip would not show a member that was squashed and then reverted.
+    due, conflicts = stacked(repo, at, reversed(landed))
     if conflicts:
-        return "master has changed since in conflict with it: " + few(conflicts)
-    gained = names(git(repo, "diff", "--name-only", "--no-renames", "-z", tip, tree).stdout)
-    if not tests_nothing(rule, repo, master, gained, tip, tree):
+        return "what landed of it does not merge without the rest: " + few(conflicts)
+    gained = names(git(repo, "diff", "--name-only", "--no-renames", "-z", due, master).stdout)
+    if not tests_nothing(rule, repo, master, gained, due, master):
         return "master has gained since what it did not test: " + few(gained)
     return None
 
