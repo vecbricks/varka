@@ -62,7 +62,9 @@ simple names, which the bin's job hands to `dev/varka_matrix.sh --suites`.
 `plan --stages two` (VARKA-637 3.1) prints {"first": [...], "rest": [...]}: `first` runs the
 changed suites (`dev/varka_matrix_scope.py --suites`) under every configuration and platform
 without the reach record; `rest` runs every other unit, so the two lists run all that one list
-would. `--stages one` leaves `first` empty. `--ran-by` writes the reach record the
+would. `--stages one` leaves `first` empty. A plan of one list that is over GitHub's cap of jobs
+a matrix at the longest lane is split over both lists, and the plan says `"split": true`.
+`--ran-by` writes the reach record the
 configurations then ran by.
 
 `replay` (VARKA-617) reads one run's downloaded bin artifacts and its jobs from the Actions API
@@ -544,6 +546,17 @@ STAGES = ("two", "one")
 # The `reach` field of a bin whose units run every test, without the Build's record: the
 # changed suites' bins of the first stage. The bin step reads it.
 WHOLE = "off"
+
+
+def split_over_cap(out, cap=MATRIX_CAP):
+    """The staged plan `out` with its one list, `rest`, split over the two matrices a run has,
+    or None when the split does not help: `first` holds bins already, or two matrices are too few.
+    `split` tells dev/varka_matrix_scope.py that `first` is not the changed suites' bins, which a
+    `changed` run would run alone."""
+    bins = out["rest"]
+    if out["first"] or not cap < len(bins) <= 2 * cap:
+        return None
+    return dict(out, first=bins[:cap], rest=bins[cap:], split=True)
 
 
 def unit_triples(include):
@@ -2150,6 +2163,50 @@ class SelfTest(unittest.TestCase):
                     self.assertIn("whose cut fits the cap", err.getvalue())
                     self.assertNotIn("1500 s lane", err.getvalue())
 
+    def test_plan_splits_a_list_over_the_cap_at_the_longest_lane(self):
+        # Suites run alone that each outweigh the longest lane take a bin each at every lane. Two
+        # matrices hold up to twice the cap; one bin more, a given lane, and a plan without stages
+        # are refused.
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "times.tsv").write_text("HeavySuite\t2000\n", encoding="utf-8")
+            Path(root, "none.tsv").write_text("", encoding="utf-8")
+            saved = {k: globals()[k] for k in ("SUITE_TIMES", "SUITE_SECONDS")}
+            globals()["SUITE_TIMES"] = str(Path(root, "times.tsv"))
+            globals()["SUITE_SECONDS"] = str(Path(root, "none.tsv"))
+            self.addCleanup(globals().update, saved)
+            Path(root, "configurations").write_text("", encoding="utf-8")
+            staged = ["--stages", "two"]
+            for count, more, split in (
+                (MATRIX_CAP, staged, None),
+                (MATRIX_CAP + 1, staged, (MATRIX_CAP, 1)),
+                (2 * MATRIX_CAP, staged, (MATRIX_CAP, MATRIX_CAP)),
+                (2 * MATRIX_CAP + 1, staged, ()),
+                (MATRIX_CAP + 1, staged + ["--target", "1500"], ()),
+                (MATRIX_CAP + 1, [], ()),
+            ):
+                with self.subTest(count=count, more=more):
+                    suites = "".join(f"@own p{i}.HeavySuite\n" for i in range(count))
+                    Path(root, "sql").write_text(suites, encoding="utf-8")
+                    argv = ["plan", "--configurations", str(Path(root, "configurations"))]
+                    argv += ["--suites", f"sql={Path(root, 'sql')}"] + more
+                    out, err = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        code = main(argv)
+                    if split == ():
+                        self.assertEqual((code, out.getvalue()), (1, ""))
+                        self.assertIn("over GitHub's cap", err.getvalue())
+                        continue
+                    self.assertEqual(code, 0)
+                    got = json.loads(out.getvalue())
+                    sizes = (len(got["first"]), len(got["rest"]))
+                    self.assertEqual(sizes, split or (0, count))
+                    self.assertEqual(got.get("split", False), split is not None)
+                    self.assertEqual("split over the run's two" in err.getvalue(), bool(split))
+                    if split:
+                        self.assertNotIn("whose cut fits the cap", err.getvalue())
+                    names = [b["bin"] for b in got["first"] + got["rest"]]
+                    self.assertEqual(names, [f"b{i:03d}" for i in range(count)])
+
     def test_as_run_replays_a_run_to_its_measured_phase(self):
         # One slot, each job 30 s of set-up and 3 of upload around its units, 2 s of wait for a
         # runner: b000's units of 10 and 20 s take 20 s on two lanes, b001's three of 5 s take 10.
@@ -2565,8 +2622,18 @@ def main(argv):
             lane = min(round(lane * 1.1), MAX_FIT_LANE)
             planned["lane"] = lane
     out, lists = kept if kept is not None and args.stages is None else cut()
+    if fit and args.stages is not None and over_cap({"include": out["rest"]}, lane):
+        halves = split_over_cap(out)
+        if halves:
+            out, lists = halves, [halves["first"], halves["rest"]]
+            print(
+                f"::warning::varka_matrix_bins plan: {sum(map(len, lists))} bins at the longest"
+                f" lane, {lane:.0f} s, over the cap of {MATRIX_CAP} jobs a matrix, so the bins are"
+                f" split over the run's two matrices, {len(lists[0])} and {len(lists[1])}",
+                file=sys.stderr,
+            )
     fits = not any(over_cap({"include": include}, lane) for include in lists)
-    if fit and lane != DEFAULT_LANE and fits:
+    if fit and lane != DEFAULT_LANE and fits and "split" not in out:
         print(
             f"plan: a {lane:.0f} s lane, the shortest from {DEFAULT_LANE:.0f} s by tenths whose"
             f" cut fits the cap of {MATRIX_CAP} jobs",

@@ -53,7 +53,8 @@
     "d38s9" : "decimal(38,9)",
     "d38s0" : "decimal(38,0)",
     "dtd" : "interval day",
-    "ltzy" : "timestamp"
+    "ltzy" : "timestamp",
+    "ntzy" : "timestamp_ntz"
   },
   "expressions" : [ {
     "sql" : "date_add(d, 3)",
@@ -6140,6 +6141,18 @@
     "note" : "any other width by one division, the difference from the origin held to the window that division is exact over",
     "verified" : "proof: long_divide.smt2"
   }, {
+    "sql" : "time_bucket(INTERVAL '1' MONTH, ntz)",
+    "executable" : "time_bucket(INTERVAL '1' MONTH, ntz)",
+    "family" : "TIMESTAMP_NTZ arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeBucket" ],
+    "casts" : [ ],
+    "operands" : [ "TimeBucket:ntz", "TimeBucket:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled" ],
+    "domain" : "unix_date(CAST(ntz AS DATE)) BETWEEN -748017 AND 747682",
+    "note" : "two month shifts of the origin's date, the later one where it is not past the value's date; a wider width passes the chain cap",
+    "verified" : "differential"
+  }, {
     "sql" : "year(ntz)",
     "executable" : "year(ntz)",
     "family" : "TIMESTAMP_NTZ fields",
@@ -6461,7 +6474,7 @@
     "operands" : [ "Hour:ltz" ],
     "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
     "domain" : "",
-    "note" : "the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, one sum under a fixed offset, and up to two steps a batch in a zone whose offset changes; a batch that spans more goes to the row engine",
+    "note" : "the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, one sum under a fixed offset, and up to eight steps a batch, in the least form that covers the batch, in a zone whose offset changes; a batch that spans more goes to the row engine",
     "verified" : "differential"
   }, {
     "sql" : "minute(ltzy)",
@@ -6500,6 +6513,18 @@
     "note" : "the local date: the instant plus the zone's offset, floor-divided by a day; it cannot fail in any mode",
     "verified" : "differential"
   }, {
+    "sql" : "CAST(ntzy AS TIMESTAMP)",
+    "executable" : "CAST(ntzy AS TIMESTAMP)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "ntz>ltz:ansi" ],
+    "operands" : [ "Cast:ntz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "",
+    "note" : "the local time less the zone's offset: the earlier one for a time the clocks repeated, and the one before the change for a time they skipped; the column itself under UTC, one sum under a fixed offset, and up to eight steps a batch in a zone whose offset changes",
+    "verified" : "differential"
+  }, {
     "sql" : "hour(ltzy) > 12",
     "executable" : "hour(ltzy) > 12",
     "family" : "TIMESTAMP in the session time zone, in a condition",
@@ -6519,6 +6544,18 @@
     "catalyst" : [ "Cast", "EqualTo" ],
     "casts" : [ "ltz>date:ansi" ],
     "operands" : [ "Cast:ltz", "EqualTo:date" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "",
+    "note" : "",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(ntzy AS TIMESTAMP) < ltzy",
+    "executable" : "CAST(ntzy AS TIMESTAMP) < ltzy",
+    "family" : "TIMESTAMP in the session time zone, in a condition",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThan" ],
+    "casts" : [ "ntz>ltz:ansi" ],
+    "operands" : [ "Cast:ntz", "LessThan:ltz" ],
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
     "domain" : "",
     "note" : "",

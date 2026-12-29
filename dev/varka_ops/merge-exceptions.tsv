@@ -19,5 +19,4 @@
 # dev/varka_merge_check.py reads master's copy. Tab-separated: id row granted expires pr words.
 # Dates are yyyy-mm-dd and pr is a number or `any`. A line that ends when something merges is
 # deleted then; a standing rule is renewed by the owner before it expires.
-pre-record	802	2026-12-26	2027-01-02	any	the matrix run was dispatched before runs recorded what they ran (802a)
 both-green-keep-both	802	2026-12-18	2027-01-31	any	two green matrices and a hand-resolved conflict keeping both sides; master gets a full matrix after

@@ -146,7 +146,7 @@ public final class VarkaChronoZoneSuite {
   }
 
   @Test
-  @DisplayName("localChanges is at most the reference's, which counts every change near the range")
+  @DisplayName("localChanges is the zone data's count, never over the reference's wider one")
   void localChangesWithinTheReference() {
     VarkaChronoZoneFixtures.eachSet(VarkaChronoZoneFixtures.sets(), (set, wrong) -> {
       var zone = VarkaChronoZone.of(set.id());
@@ -157,6 +157,11 @@ public final class VarkaChronoZoneSuite {
           int got = zone.localChanges(range[0], range[1]);
           if (got > most) {
             wrong.add(Arrays.toString(range) + " expected at most " + most + " got " + got);
+          }
+          // Too low a count would take too few steps. VarkaChronoZoneLocalSuite checks this one.
+          int exact = zone.data().localChanges(range[0], range[1]);
+          if (got != exact) {
+            wrong.add(Arrays.toString(range) + " expected " + exact + " got " + got);
           }
         }
       }
