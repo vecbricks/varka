@@ -2293,7 +2293,7 @@ sections named beside them were rewritten.
 | 4. How do the library's pull requests count for G5 (`m9/PLAN.md` 2.10)? | ledger lines of kind `library`, counted beside the fan-out's share | the owner, 27 November 2026 |
 | 5. Must this row wait for rows 642 and 646, as its "first" column says? | yes: the column stands, and part A's premises 16 and 17 hold both rows as done. That no sheet reads either row's layout stays in 4.10 as a recorded fact | the owner, 27 November 2026 |
 | 6. Should a command draft a card from the census? | not in this row: row 659 decides after its first cards | the owner, 27 November 2026 |
-| 7. Which builders are "cheaper models" for the share? | decision 3's three names, a constant of the tool (`CHEAPER`). *29 December 2026:* decision 3 no longer names them as builders; the constant stays, so the share's line reads 0, and the report of 1.2 item 8 is the summary's line a builder | the owner, 27 November 2026 |
+| 7. Which builders are "cheaper models" for the share? | decision 3's three names, a constant of the tool (`CHEAPER`). *29 December 2026:* decision 3 no longer names them as builders; the constant stays, so the share's line reads 0, and the report of 1.2 item 8 is counted from the lines of kind `fanout`, since the summary's line a builder mixes the kinds | the owner, 27 November 2026 |
 | 8. Who writes a ledger line? | the lead, when the pull request merges or closes | the owner, 27 November 2026 |
 
 **Open, raised by the first review's fixes.** The plan is written on the default of each.

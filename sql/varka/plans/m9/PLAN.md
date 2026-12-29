@@ -42,7 +42,9 @@ cheaper models from written task plans?
    The same review holds their pull requests to the same bar as any other.
    *29 December 2026:* this no longer holds, by the owner's word of that day: "assign to Claude
    Opus agents". The pilot (row 659) and the fan-out rows (667 to 669 and 672 to 674) are built
-   by Claude Opus agents. What the decision changes elsewhere in this plan is marked where it
+   by Claude Opus agents. The pilot's first code was written earlier that day by a Claude Sonnet
+   agent; an Opus agent reviews and finishes it, and the ledger takes the builder from the
+   commits' `Generated-by` lines. What the decision changes elsewhere in this plan is marked where it
    stands, with the same date; the text before each mark is what was planned.
 4. Delivery by cheaper models is a goal of the milestone (G5), not only its method.
    *29 December 2026:* it rested on decision 3 and ends with it; G5 below says what stays.
@@ -65,7 +67,8 @@ cheaper models from written task plans?
     *23 December 2026:* the owner confirmed it: the whole task is done there, the one named
     exception to the rule that the laptop runs no suite before a push.
     *29 December 2026:* the exception was made for those models. A Claude Opus agent works on
-    the laptop too, and runs there what its brief allows, no more; CI verifies the rest.
+    the laptop too. The oracle and `ready` stay the end of a task; where the lead's brief allows
+    no sbt, which the oracle needs, 2.7 says what stands in for them.
 11. The rows that bring a new type into the census, 654 and 656, wait for milestone 8's close
     (section 4).
 12. The pilot's first task goes to one of the three models, not to all three (2.7).
@@ -171,8 +174,9 @@ entries and rows 654 and 661 add the new types.
    counts, reported from row 658's ledger; no threshold.
    *29 December 2026* (decision 3): the item counts, from the same ledger, the fan-out pull
    requests of each builder that landed, with their fix rounds and their review finding counts;
-   still no threshold. The ledger's own line for the cheaper models' share stays, and is
-   expected to read 0.
+   still no threshold. They are counted from the ledger's lines of kind `fanout` whose outcome is
+   `merged` or `taken-over`: the summary's line a builder adds up every kind but `reference`. The
+   ledger's own line for the cheaper models' share stays, and is expected to read 0.
 9. **G6:** the post is published.
 10. **G7:** on the AMD EPYC 7763 at 256 bits, in the baseline classes of row 655 under a
     daylight-saving zone with a year of instants in no order, every `TIMESTAMP_LTZ` section whose
@@ -571,8 +575,11 @@ rendered in a commit of their own. By the owner's word the census's files are ro
 and of the fan-out are Claude Opus agents, not the three cheaper models. Read "a model" below as
 the agent that builds the task. What stays: the generated task plan, the oracle, `ready`, the
 lead's review with one fix round, the lead opening every pull request, and the ledger. What
-ends, marked again where it stands: the choice among three models and the admission rule. The
-rest of this section is the text as it was planned.
+ends, marked again where it stands: the choice among three models and the admission rule. A
+brief may allow no sbt on the laptop, as the pilot's did. Then the oracle and `ready` cannot run:
+the builder's report names them as not run and lists what ran instead, the Build and the option
+matrix verify the pull request before it merges, and the lead, not `ready`, takes the task as
+ended. The rest of this section is the text as it was planned.
 
 **The task plan** is generated, not written by hand, so that it holds nothing to decide. For one
 entry and one type it names:
@@ -840,6 +847,7 @@ request that runs Spark's matrix can time out in the catalyst job.
 
 **Wave 2.** Behind row 807, rows 682 and 683, then row 657, and behind it rows 684 to 690; the pilot
 (row 659); then the fan-out that reads no zone: row 672, row 667 and the first 16 pairs of row 669.
+*29 December 2026:* the first 16 pairs of row 669 start beside the pilot, not behind it (2.7).
 Row 696 (the census's files, split from row 653), behind rows 654, 656 and 653, and before the
 pilot's second round where it is ready by then.
 
