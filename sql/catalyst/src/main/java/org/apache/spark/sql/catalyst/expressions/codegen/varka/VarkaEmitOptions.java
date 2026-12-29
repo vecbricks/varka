@@ -868,13 +868,15 @@ public record VarkaEmitOptions(
     ZoneStep zoneStep) {
 
   /**
-   * The three mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
-   * by an exact Granlund-Montgomery magic division. The other two are the
+   * The four mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
+   * by an exact Granlund-Montgomery magic division. The others are the
    * reference variants the parity benchmark and the differential suite check it against -
-   * {@link #DIGIT_SUM} is the full base-8 digit sum, and {@link #DIV} is
-   * the certainly-correct lanewise divide, which scalarizes on every lane type this JVM has.
+   * {@link #DIGIT_SUM} is the full base-8 digit sum, {@link #DIV} is
+   * the certainly-correct lanewise divide, which scalarizes on every lane type this JVM has, and
+   * {@link #LOW_PRODUCT} is one 15-bit fold, then the top three bits of the low 32 bits of a
+   * product by {@code ceil(2^32 / 7)}, which are the remainder itself (VARKA-826).
    */
-  public enum FloorMod7 { MAGIC, DIV, DIGIT_SUM }
+  public enum FloorMod7 { MAGIC, DIV, DIGIT_SUM, LOW_PRODUCT }
 
   /**
    * The three lowerings of a constant division in the calendar prefix. {@link #MAGIC} is what
