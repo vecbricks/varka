@@ -154,8 +154,8 @@ jobs:
         # go before anything downloads: a run that fails in make-data or a download would
         # otherwise upload last run's numbers, and its summary, as this run's evidence.
         if [ "${{ inputs.stop-after }}" = run ]; then
-          rm -f "sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421-"*"-jdk17-${slug}-results.txt"
-          rm -f "sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-summary-${slug}-results.txt"
+          rm -f "sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421-"*"-jdk17-runner-${slug}-results.txt"
+          rm -f "sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-summary-runner-${slug}-results.txt"
         fi
 
     - name: Restore the Spark distribution
