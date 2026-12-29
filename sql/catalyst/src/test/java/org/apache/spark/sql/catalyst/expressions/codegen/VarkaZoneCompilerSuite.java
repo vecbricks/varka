@@ -55,6 +55,7 @@ import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
 import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
+import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
@@ -511,6 +512,38 @@ public final class VarkaZoneCompilerSuite {
         assertEquals(List.of(sum(INSTANT, 0)), kernel.outputs(), zone);
         assertEquals(List.of(micros), kernel.longLiterals(), zone);
         assertEquals(List.of(), kernel.zones(), zone);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("ts minus a literal the optimizer did not fold is ts plus the literal negated, "
+      + "under the interval family's switch too, and the least interval declines by name")
+  void negatedLiteral() {
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2, DT)).toSeq();
+    for (String zone : List.of("America/Los_Angeles", "UTC")) {
+      for (long micros : new long[] {HOUR, 24 * HOUR, -53 * HOUR / 2, Long.MAX_VALUE}) {
+        var minus = plus(new UnaryMinus(dayTime(micros), true), zone);
+        var kernel = ofTimestamps(minus).orElseThrow();
+        var folded = ofTimestamps(plus(dayTime(-micros), zone)).orElseThrow();
+        assertEquals(folded.outputs(), kernel.outputs(), zone + ", " + micros);
+        assertEquals(folded.longLiterals(), kernel.longLiterals(), zone + ", " + micros);
+        assertEquals(folded.zones(), kernel.zones(), zone + ", " + micros);
+        assertEquals(Set.of(VarkaFamily.INTERVAL, VarkaFamily.ZONE),
+            Set.copyOf(kernel.families()), zone + ", " + micros);
+      }
+      record Case(Expression interval, Set<VarkaFamily> off, String reason) {}
+      for (Case c : List.of(
+          new Case(dayTime(Long.MIN_VALUE), Set.of(), VarkaZoneCompiler.LEAST_INTERVAL_REASON),
+          new Case(dayTime(null), Set.of(), VarkaZoneCompiler.ZONED_INTERVAL_REASON),
+          new Case(DT, Set.of(), VarkaZoneCompiler.ZONED_INTERVAL_REASON),
+          new Case(dayTime(HOUR), Set.of(VarkaFamily.INTERVAL),
+              VarkaFamily.INTERVAL.offReason()))) {
+        Seq<NamedExpression> entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(
+            plus(new UnaryMinus(c.interval(), true), zone), "o"))).toSeq();
+        var declines = VarkaExpressionCompiler.declines(
+            entry, columns, VarkaMatrixRuns.BASE, new VarkaAdmission(c.off(), false));
+        assertEquals(c.reason(), declines.get(0).reason(), c.toString());
       }
     }
   }

@@ -40,11 +40,13 @@ import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
 import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
+import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZoneChanges;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
@@ -85,6 +87,9 @@ final class VarkaZoneCompiler {
   static final String ZONED_INTERVAL_REASON =
       "a TIMESTAMP plus a day-time interval that is no literal: its whole days are calendar days in"
       + " the session time zone and differ by row, which is row 671's";
+  static final String LEAST_INTERVAL_REASON =
+      "a TIMESTAMP minus the least day-time interval, whose negation is no long, which Spark raises"
+      + " for";
   static final String FIXED_DEFAULT_REASON =
       "a time zone whose offset changes, over a CASE, IF, greatest or least with a literal that no"
       + " batch can leave out: a batch's offsets would span from the literal to the column's"
@@ -204,20 +209,36 @@ final class VarkaZoneCompiler {
    * <p>With no whole day, or in a zone of one offset for ever, where every day is 24 hours, that is
    * one sum on the instant. The sums are checked, and
    * are parts of Spark's own: a lane that leaves a long declines its batch, and the row engine
-   * raises Spark's error. {@code ts - dt} arrives as a sum with a negated literal, which the
-   * optimizer folds. An interval that is no literal is not fused.
+   * raises Spark's error. An interval that is no literal is not fused.
    */
   private static Optional<VarkaVectorIR> zonedPlusInterval(
       TimestampAddInterval a,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
-    if (!(a.interval() instanceof Literal l && l.value() instanceof Long micros)) {
-      return sink.decline(ZONED_INTERVAL_REASON, a);
+    return literalMicros(a, sink).flatMap(micros ->
+        VarkaNodeCompiler.compileNode(a.start(), inputs, literals, sink).flatMap(instant ->
+            instant.laneType() != LaneType.LONG
+                ? sink.decline(LANE_REASON, a) : plusLiteral(a, instant, micros, sink)));
+  }
+
+  /**
+   * The microseconds that {@code a} adds, where its interval is a literal. {@code ts - dt} arrives
+   * as a sum with {@code UnaryMinus(dt)}. The optimizer folds that over a literal, but not in every
+   * place, so it is folded here too, under the interval family's switch, whose node it is. The
+   * least interval has no negation: Spark raises, so the row engine is left to do it.
+   */
+  private static Optional<Long> literalMicros(TimestampAddInterval a, DeclineSink sink) {
+    if (a.interval() instanceof Literal l && l.value() instanceof Long micros) {
+      return Optional.of(micros);
     }
-    return VarkaNodeCompiler.compileNode(a.start(), inputs, literals, sink).flatMap(instant ->
-        instant.laneType() != LaneType.LONG
-            ? sink.decline(LANE_REASON, a) : plusLiteral(a, instant, micros, sink));
+    if (a.interval() instanceof UnaryMinus n && n.child() instanceof Literal l
+        && l.value() instanceof Long micros) {
+      return VarkaNodeCompiler.<Long>inFamily(VarkaFamily.INTERVAL,
+          () -> micros == Long.MIN_VALUE
+              ? sink.decline(LEAST_INTERVAL_REASON, n) : Optional.of(-micros), n, sink);
+    }
+    return sink.decline(ZONED_INTERVAL_REASON, a);
   }
 
   private static Optional<VarkaVectorIR> plusLiteral(

@@ -325,7 +325,14 @@ that file is a GitHub run's to write, so the three marks of step 6 follow it.
 `ntz_minus_ntz`: its pair `x - y` and its new overflow form fail as drift until the marks land.
 `VarkaTimestampNtzArithmeticSuite` held `ltz - ltz` to a decline, and no longer does.
 `VarkaDivisorProofSuite` asks for a proof of each long divisor: a week's odd part, 73,828,125, is a
-new one in `VarkaProofFiles`, so `proofs/long_divide.smt2` is rendered again.
+new one in `VarkaProofFiles`, so `proofs/long_divide.smt2` is rendered again. The suite reads the
+rows of the committed `coverage.json`, so it calls that divisor unused until the file holds
+`timestampdiff(WEEK, dy, ltzy)`.
+
+*A literal the optimizer has not folded.* The coverage suite compiles without the optimizer, where
+`ltzy - INTERVAL '1' DAY` is a sum with `UnaryMinus` over the literal. `VarkaZoneCompiler` folds
+that itself, under the interval family's switch, and declines the least interval, for which Spark
+raises.
 
 *Against vechrono.* Nothing is taken. Its main sources have no `until` and no difference.
 `ToLocal` is the conversion Varka's node of that name has already. `TruncatedTo` and `EpochUnits`
