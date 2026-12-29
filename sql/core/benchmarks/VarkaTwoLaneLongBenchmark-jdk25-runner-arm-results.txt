@@ -1,0 +1,442 @@
+================================================================================================
+l < l2 filter, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+l < l2 filter, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                        112            116           3         17.9          55.8       1.0X
+varka on                                                           79             84           3         25.2          39.7       1.4X
+
+l < l2 filter, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+l > 500000000000 filter, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+l > 500000000000 filter, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                   85             86           1         23.6          42.3       1.0X
+varka on                                                                     52             54           1         38.2          26.1       1.6X
+
+l > 500000000000 filter, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+i < l filter, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+i < l filter, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                       116            118           1         17.2          58.1       1.0X
+varka on                                                          59             61           2         34.1          29.3       2.0X
+
+i < l filter, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+x < x2 filter, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+x < x2 filter, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                        118            118           1         17.0          58.8       1.0X
+varka on                                                           75             76           1         26.6          37.5       1.6X
+
+x < x2 filter, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+x > 1.5D filter, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+x > 1.5D filter, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                           87             88           1         23.0          43.5       1.0X
+varka on                                                             51             53           2         39.2          25.5       1.7X
+
+x > 1.5D filter, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+(d < d2) AND (l < l2) filter, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+(d < d2) AND (l < l2) filter, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                       207            208           1          9.7         103.4       1.0X
+varka on                                                                          70             71           2         28.6          34.9       3.0X
+
+(d < d2) AND (l < l2) filter, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+l < l2 boolean output projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+l < l2 boolean output projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                           121            121           0         16.6          60.4       1.0X
+varka on                                                                              25             27           3         80.0          12.5       4.8X
+
+l < l2 boolean output projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+x < x2 boolean output projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+x < x2 boolean output projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                           126            127           0         15.9          63.1       1.0X
+varka on                                                                              25             26           3         80.6          12.4       5.1X
+
+x < x2 boolean output projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+l + l2 projection, ANSI, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+l + l2 projection, ANSI, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                  120            121           1         16.7          60.0       1.0X
+varka on                                                                     22             24           2         89.8          11.1       5.4X
+
+l + l2 projection, ANSI, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+l + l2 projection, legacy, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+l + l2 projection, legacy, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                    118            119           0         16.9          59.1       1.0X
+varka on                                                                       21             23           3         93.6          10.7       5.5X
+
+l + l2 projection, legacy, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+l ^ l2 projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+l ^ l2 projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                            120            121           0         16.7          59.8       1.0X
+varka on                                                               21             22           3         97.6          10.3       5.8X
+
+l ^ l2 projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+CASE WHEN l < l2 THEN l ELSE l2 END projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+CASE WHEN l < l2 THEN l ELSE l2 END projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                         118            119           0         16.9          59.1       1.0X
+varka on                                                                                            21             23           3         94.4          10.6       5.6X
+
+CASE WHEN l < l2 THEN l ELSE l2 END projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+greatest(l, l2) projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+greatest(l, l2) projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                     124            126           2         16.1          62.1       1.0X
+varka on                                                                        21             22           3         97.1          10.3       6.0X
+
+greatest(l, l2) projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+if(l IS NULL, l2, l) projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+if(l IS NULL, l2, l) projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                          114            115           1         17.6          56.8       1.0X
+varka on                                                                             21             22           2         96.3          10.4       5.5X
+
+if(l IS NULL, l2, l) projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+DECIMAL(9, 2) x < y boolean output projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DECIMAL(9, 2) x < y boolean output projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                        139            141           6         14.4          69.3       1.0X
+varka on                                                                                           35             36           1         57.0          17.5       3.9X
+
+DECIMAL(9, 2) x < y boolean output projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+DECIMAL(38, 10) x < y boolean output projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DECIMAL(38, 10) x < y boolean output projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                          785            792           7          2.5         392.3       1.0X
+varka on                                                                                             39             39           1         51.9          19.3      20.3X
+
+DECIMAL(38, 10) x < y boolean output projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+DECIMAL(20, 2) x < y boolean output projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DECIMAL(20, 2) x < y boolean output projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                         795            802           6          2.5         397.7       1.0X
+varka on                                                                                            38             39           1         52.1          19.2      20.7X
+
+DECIMAL(20, 2) x < y boolean output projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+l < l2 filter, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+l < l2 filter, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                   103            106           3         19.3          51.7       1.0X
+varka on                                                                      57             58           0         35.0          28.6       1.8X
+
+l < l2 filter, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+l > 500000000000 filter, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+l > 500000000000 filter, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                              77             78           0         25.9          38.6       1.0X
+varka on                                                                                40             41           1         50.5          19.8       2.0X
+
+l > 500000000000 filter, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+i < l filter, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+i < l filter, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                  122            123           1         16.4          61.1       1.0X
+varka on                                                                     57             59           1         35.0          28.6       2.1X
+
+i < l filter, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+x < x2 filter, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+x < x2 filter, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                   101            101           1         19.9          50.3       1.0X
+varka on                                                                      59             60           0         34.0          29.4       1.7X
+
+x < x2 filter, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+x > 1.5D filter, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+x > 1.5D filter, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                      78             79           0         25.7          38.9       1.0X
+varka on                                                                        40             41           1         50.1          20.0       1.9X
+
+x > 1.5D filter, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+(d < d2) AND (l < l2) filter, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+(d < d2) AND (l < l2) filter, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                  179            179           1         11.2          89.3       1.0X
+varka on                                                                                     65             66           1         30.8          32.4       2.8X
+
+(d < d2) AND (l < l2) filter, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+l < l2 boolean output projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+l < l2 boolean output projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                      113            114           1         17.7          56.4       1.0X
+varka on                                                                                         21             22           1         95.1          10.5       5.4X
+
+l < l2 boolean output projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+x < x2 boolean output projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+x < x2 boolean output projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                      118            118           1         17.0          58.8       1.0X
+varka on                                                                                         22             23           1         91.8          10.9       5.4X
+
+x < x2 boolean output projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+l + l2 projection, ANSI, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+l + l2 projection, ANSI, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                             115            116           0         17.4          57.4       1.0X
+varka on                                                                                22             23           1         91.6          10.9       5.3X
+
+l + l2 projection, ANSI, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+l + l2 projection, legacy, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+l + l2 projection, legacy, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                               112            113           0         17.8          56.2       1.0X
+varka on                                                                                  18             19           2        110.0           9.1       6.2X
+
+l + l2 projection, legacy, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+l ^ l2 projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+l ^ l2 projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                       112            113           1         17.8          56.1       1.0X
+varka on                                                                          19             20           1        107.0           9.3       6.0X
+
+l ^ l2 projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+CASE WHEN l < l2 THEN l ELSE l2 END projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+CASE WHEN l < l2 THEN l ELSE l2 END projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                    120            121           1         16.7          60.1       1.0X
+varka on                                                                                                       24             25           1         82.6          12.1       5.0X
+
+CASE WHEN l < l2 THEN l ELSE l2 END projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+greatest(l, l2) projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+greatest(l, l2) projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                121            121           0         16.6          60.4       1.0X
+varka on                                                                                   22             23           1         89.8          11.1       5.4X
+
+greatest(l, l2) projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+if(l IS NULL, l2, l) projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+if(l IS NULL, l2, l) projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                     113            113           1         17.8          56.3       1.0X
+varka on                                                                                        21             22           1         96.5          10.4       5.4X
+
+if(l IS NULL, l2, l) projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+DECIMAL(9, 2) x < y boolean output projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DECIMAL(9, 2) x < y boolean output projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                   131            133           5         15.3          65.3       1.0X
+varka on                                                                                                      40             41           1         49.9          20.0       3.3X
+
+DECIMAL(9, 2) x < y boolean output projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+DECIMAL(38, 10) x < y boolean output projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DECIMAL(38, 10) x < y boolean output projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                     709            716           8          2.8         354.4       1.0X
+varka on                                                                                                        51             52           1         38.9          25.7      13.8X
+
+DECIMAL(38, 10) x < y boolean output projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+DECIMAL(20, 2) x < y boolean output projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DECIMAL(20, 2) x < y boolean output projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                    716            723           6          2.8         358.0       1.0X
+varka on                                                                                                       50             51           0         39.8          25.1      14.3X
+
+DECIMAL(20, 2) x < y boolean output projection, one row in ten null: the varka on arm runs a Varka kernel
+

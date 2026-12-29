@@ -179,10 +179,10 @@ date_part|date,ntz,ltz,time,ym,dt|int,byte,dec|date,ym,time,ntz^,dt|semantics|34
 datepart|date,ntz,ltz,time,ym,dt|int,byte,dec|date,ym,time,ntz^,dt|semantics|340,103,351,668|as extract: the same Extract node, the parser maps the name to it; ltz is row 668's
 date_from_unix_date|int|date|int~|done||fused in `date_from_unix_date(unix_date(d))`
 unix_date|date|int|date|done||
-time_bucket|ym!,dt,ntz,ltz|ntz,ltz|dt,ntz|semantics|339,668|the bucket's remainder by the time of day, the day or one bounded division; a year-month width is out of milestone 8 by the owner's answer of 27 October 2026 (VARKA-339.md 8, row 664 of m9/PLAN.md); ltz is row 668's
+time_bucket|ym,dt,ntz,ltz|ntz,ltz|ym^,dt,ntz|semantics|339,664,668|the bucket's remainder by the time of day, the day or one bounded division; a year-month width of one month alone, by the months from the origin and two AddMonths, wider ones over the chain cap (VARKA-664.md); ltz is row 668's
 hash|ALL|int|bool,byte,short,int,bigint,float,double,date,ntz,time,ym,dt,dec^|semantics|337,359,368,667|Murmur3 over each column's word, NaN and -0.0 canonicalised first (337a2); a decimal above precision 18 declined naming 337b (its hash is a variable-length byte array); ltz is row 667's
 xxhash64|ALL|bigint|bool,byte,short,int,bigint,float,double,date,ntz,time,ym,dt,dec^|semantics|337,359,368,667|XxHash64 over each column's word, NaN and -0.0 canonicalised first (337a2); a decimal above precision 18 declined naming 337b; ltz is row 667's
-cast|ALL|ALL|matrix|semantics|332,343,350,338,28,364,365,366,368,669|the matrix in m8/PLAN.md 2.2; a floating source declines a non-integral value from `L_s` and every value from `2^52` below `10^(p - s)` (346); ltz is row 669's
+cast|ALL|ALL|matrix|semantics|332,343,350,338,28,364,365,366,368,669,674|the matrix in m8/PLAN.md 2.2; a floating source declines a non-integral value from `L_s` and every value from `2^52` below `10^(p - s)` (346); ltz is row 669's; the nanosecond types are row 674's
 boolean|legal|bool|matrix|semantics|332,343,350,364,669|cast alias; ltz is row 669's
 tinyint|legal|byte|matrix|semantics|332,343,350,364,365,669|cast alias; ltz is row 669's
 smallint|legal|short|matrix|semantics|332,343,350,364,365,669|cast alias; ltz is row 669's
@@ -191,8 +191,8 @@ bigint|legal|bigint|matrix|semantics|332,343,350,28,364,669|cast alias; ltz is r
 float|legal|float|matrix|semantics|343,364,366,669|cast alias; ltz is row 669's
 double|legal|double|matrix|semantics|343,364,366,669|cast alias; ltz is row 669's
 decimal|legal|dec|matrix|semantics|350,364,366,669|cast alias; DECIMAL(10,0) by default; ltz is row 669's
-date|legal|date|matrix|semantics|340,669|cast alias; ltz is row 669's
-time|legal|time|matrix|plumbing|340,669|cast alias; TIME widening fuses, a narrowing does not yet (VARKA-340); ltz is row 669's
+date|legal|date|matrix|semantics|340,669,674|cast alias; ltz is row 669's; the nanosecond types are row 674's
+time|legal|time|matrix|plumbing|340,669,674|cast alias; TIME widening fuses, a narrowing does not yet (VARKA-340); ltz is row 669's; the nanosecond types are row 674's
 bitmap_bucket_number|bigint|bigint|bigint|done||a shift and an offset over a blend, proven by SMT (bitmap.smt2)
 bitmap_bit_position|bigint|bigint|bigint|done||a mask over a blend, proven by SMT (bitmap.smt2)
 # TIMESTAMP_LTZ's own entries, in scope since milestone 9 (m9/PLAN.md 2.4, VARKA-654).
@@ -211,10 +211,10 @@ make_timestamp|date,time,int,dec|ltz||semantics|670|the date and time form and t
 try_make_timestamp|date,time,int,dec|ltz||semantics|670|null instead of an error
 make_timestamp_ltz|date,time,int,dec|ltz||semantics|670|as make_timestamp, always TIMESTAMP_LTZ
 try_make_timestamp_ltz|date,time,int,dec|ltz||semantics|670|null instead of an error
-timestamp|legal|ltz|matrix|semantics|669|the cast alias; its pairs are the cast matrix's
+timestamp|legal|ltz|matrix|semantics|669,674|the cast alias; its pairs are the cast matrix's; the nanosecond types are row 674's
 
 [implicit]
-try_cast|Cast|conversion|ALL|ALL|matrix|semantics|332,343,350,364,365,366,368,669|the parser's TRY mode: null instead of an error; a floating source declines a non-integral value from `L_s` and every value from `2^52` below `10^(p - s)` (346); ltz is row 669's
+try_cast|Cast|conversion|ALL|ALL|matrix|semantics|332,343,350,364,365,366,368,669,674|the parser's TRY mode: null instead of an error; a floating source declines a non-integral value from `L_s` and every value from `2^52` below `10^(p - s)` (346); ltz is row 669's; the nanosecond types are row 674's
 in_set|InSet|predicate|ALL|bool|date,ym,byte,short,int,bigint,time,dt,ntz,ltz,float,double|plumbing|341,348,359,329,497,667,656|IN over many literals; dec to precision 18 fuses at every scale through row 497's single IN arm (348a4) and counts fused with 359, 360 and 363 (2.8); ltz on the long lane (VARKA-656)
 date_minus_date|SubtractDates|datetime|date|dt|date|done|39|row 39: days times micros per day, exact
 ntz_minus_ntz|SubtractTimestamps|datetime|ntz,ltz|dt|ntz|semantics|339,671|plain long arithmetic in UTC, exact or raise; ltz is row 671's

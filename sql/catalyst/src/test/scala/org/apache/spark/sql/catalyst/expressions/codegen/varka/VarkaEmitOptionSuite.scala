@@ -236,8 +236,13 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       assert(reasonOf(name) === Reason.MACHINE, name)
       assert(!VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named(name)), name)
     }
-    // No compiler arm builds a zone node yet, so the matrix runs neither of their options.
-    assert(!VarkaMatrixRuns.configurations().asScala.exists(_.startsWith("zone")))
+    // The matrix runs both options of the zone nodes, which a field of a TIMESTAMP compiles to
+    // in a time zone whose offset changes (VARKA-657).
+    assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("zone")) ===
+      Seq(
+        "zoneForm=ONE",
+        "zoneForm=STEPS_8",
+        "zoneStep=MASKED_ADD"))
     // The matrix runs an option of a node the compiler builds end to end (VARKA-157 157b): the
     // decimal store's, whose node every decimal output's root is, and the decimal load's forms,
     // which every kernel over a 64-bit decimal column reads (VARKA-347).

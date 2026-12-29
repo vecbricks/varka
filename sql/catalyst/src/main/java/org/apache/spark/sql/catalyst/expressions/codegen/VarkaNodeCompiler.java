@@ -228,7 +228,8 @@ final class VarkaNodeCompiler {
   }
 
   /**
-   * The chain, in order: the date leaves, the four families, then the int arithmetic and the
+   * The chain, in order: the date leaves, the calendar, the intervals, the TIME functions, what
+   * reads a TIMESTAMP in the session time zone, the conditionals, then the int arithmetic and the
    * picks, then the floating arithmetic, which claims only floating-valued nodes, then the
    * floating casts, the integral casts row 28's arms do not hold, the decimal casts, the rounding
    * functions, the math functions and last the two hashes. The int arithmetic comes after the
@@ -240,6 +241,7 @@ final class VarkaNodeCompiler {
       new Family(VarkaFamily.CALENDAR, VarkaChronoCompiler::arm),
       new Family(VarkaFamily.INTERVAL, VarkaIntervalCompiler::arm),
       new Family(VarkaFamily.TIME, VarkaTimeCompiler::arm),
+      new Family(VarkaFamily.ZONE, VarkaZoneCompiler::arm),
       new Family(VarkaFamily.CONDITION, VarkaConditionCompiler::arm),
       new Family(VarkaFamily.INT_ARITHMETIC, VarkaNodeCompiler::arithmeticArm),
       new Family(VarkaFamily.FLOATING_ARITHMETIC, VarkaFloatingCompiler::arm),

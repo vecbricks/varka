@@ -25,6 +25,7 @@ import org.apache.spark.SparkArithmeticException
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaChrono, VarkaMatrix}
 import org.apache.spark.sql.execution.VarkaMaybeThrows.Answered
+import org.apache.spark.sql.internal.SQLConf
 
 /**
  * Dates outside the column bound (VARKA-379). The compiler reads a bare date column as
@@ -100,6 +101,9 @@ class VarkaFarDaySuite extends QueryTest with VarkaMaybeThrows {
       s"CAST(c AS INTERVAL YEAR) AS ymy FROM (SELECT $cols FROM VALUES " +
       values.mkString(", ") + " AS t(v, w, i, a, b, c))"
     for (session <- Seq(spark, varkaSpark)) {
+      // Dates are collected as LocalDate: java.sql.Date cannot hold the lowest days, and two
+      // engines that both fail to convert their answers would compare as equal.
+      session.conf.set(SQLConf.DATETIME_JAVA8API_ENABLED.key, "true")
       session.sql(view).coalesce(1).createOrReplaceTempView("varka_far_days")
       session.catalog.cacheTable("varka_far_days")
     }
@@ -237,15 +241,25 @@ class VarkaFarDaySuite extends QueryTest with VarkaMaybeThrows {
         for (e <- Seq(
             "next_day(date_add(d, 2147483000), 'MONDAY')",
             "trunc(date_add(d, 2147483000), 'WEEK')",
-            "next_day(date_sub(d, 2147483000), 'MONDAY')",
             // Admitted: the shift keeps a day of the column bound clear of the DATE end, and a
             // day past the bound (100000000) is sent to the row engine by the column guard.
             "next_day(date_add(d, 2144000000), 'MONDAY')",
             "trunc(date_add(d, 2144000000), 'WEEK')",
-            "trunc(date_sub(d, 2147483000), 'WEEK')",
             "next_day(date_add(d, v + 2147483000 - 647), 'MONDAY')")) {
           withClue(s"$e, nulls=$nulls: ") {
             check(s"SELECT v, $e AS r FROM varka_far_days")
+          }
+        }
+        // The lowest day of the column bound less 2147483000 leaves int32, so these decline.
+        for (e <- Seq(
+            "next_day(date_sub(d, 2147483000), 'MONDAY')",
+            "trunc(date_sub(d, 2147483000), 'WEEK')")) {
+          val q = s"SELECT v, $e AS r FROM varka_far_days"
+          withClue(s"$q, nulls=$nulls: ") {
+            val onSpark = outcome(spark, q)
+            val (onVarka, plan) = runOutcome(varkaSpark, q)
+            VarkaMaybeThrows.difference(onSpark, onVarka).foreach(d => fail(s"$q\n$d"))
+            assert(collect(plan.get) { case v if isVarkaNode(v) => v }.isEmpty)
           }
         }
         // Alone, a column offset below next_day has no guard and the entry declines; under a
@@ -255,6 +269,34 @@ class VarkaFarDaySuite extends QueryTest with VarkaMaybeThrows {
         withClue(s"$underYear, nulls=$nulls: ") {
           withDayGuard(check(s"SELECT v, $underYear AS r FROM varka_far_days"))
         }
+      }
+    }
+  }
+
+  test("trunc to a week over a day shifted to the lowest dates answers Spark's") {
+    // trunc to a week is next_day over d - 7, and its kernel computes 3 - (d - 7) in int32,
+    // which wraps below Int.MinValue + 11. The column bound's lowest day shifted by `atLimit`
+    // is that day, so one less must decline to the row engine.
+    val atLimit = Int.MinValue + 11 - VarkaChrono.CONTRACT_MIN_DAYS
+    val days = (0 until 8).map(VarkaChrono.CONTRACT_MIN_DAYS + _) :+ 19000
+    for (nulls <- Seq(true, false)) {
+      withDays(days, nulls) {
+        for (shift <- Seq(atLimit - 4, atLimit - 1, atLimit)) {
+          val q = s"SELECT v, unix_date(trunc(date_add(d, $shift), 'WEEK')) AS r " +
+            "FROM varka_far_days"
+          withClue(s"$q, nulls=$nulls: ") {
+            val onSpark = outcome(spark, q)
+            val (onVarka, plan) = runOutcome(varkaSpark, q)
+            VarkaMaybeThrows.difference(onSpark, onVarka).foreach(d => fail(s"$q\n$d"))
+            assert(collect(plan.get) { case v if isVarkaNode(v) => v }.nonEmpty ===
+              (shift == atLimit))
+            if (shift == atLimit) {
+              assert(metric(plan.get, "numVarkaBatches") > 0L)
+              assert(metric(plan.get, "numFallbackBatchesDeclined") === 0L)
+            }
+          }
+        }
+        assert(check("SELECT v, trunc(d, 'WEEK') AS r FROM varka_far_days").contains(0L))
       }
     }
   }

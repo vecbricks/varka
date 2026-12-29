@@ -197,7 +197,8 @@ fanned-out run in CI.
   stage runs under every configuration, the configuration list a run plans (the core matrix for a
   pull request, plus the configurations of options a changed table adds or changes), and the
   scope a `scope=auto` run takes from the diff (`full`, `changed`, or `none`: no bin for
-  documentation, tooling and benchmark code alone). `[no JVM]`
+  documentation, tooling, benchmark code and plain-text result files nothing reads alone).
+  `[no JVM]`
   `dev/varka_matrix_scope.py BASE HEAD --suites`, `dev/varka_matrix_scope.py BASE HEAD --kind`
 - `dev/varka_matrix_yield.py`: what the option matrix caught, from the Actions API: the cover of
   configurations behind the core matrix, and the ones silent for 60 days. `[no JVM]` needs
@@ -383,7 +384,9 @@ their logs.
 - `dev/varka_fanout.py`: a fan-out task's card; `plan` writes the task's plan from it, `scope`
   holds a change to the files the card names, and `check` is what the docs job runs over every
   card. `[no JVM]` `dev/varka_fanout.py check`
-  (`--self-test` runs its cases)
+  (`--self-test` runs its cases). `oracle` says whether a task is done and `ready` whether its
+  pull request may open; `[JVM]` `dev/varka_fanout.py oracle <card>`, which takes the heavy lock
+  itself.
 - `dev/varka_rows.py`: each coverage row's generated records in files of its own, and the three
   JSON files put together from them; `--check` fails on a record a regeneration would write
   otherwise. No record is committed yet (row 653's part B). `[no JVM]` `dev/varka_rows.py --check`

@@ -179,9 +179,6 @@ public final class VarkaZonedDeclinesSuite {
       + "declines naming its row, while it declines")
   void eachZoneReadingFormNamesItsRow() {
     var forms = new LinkedHashMap<String, String>();
-    put(forms, later("hour of a TIMESTAMP", 657), "hour(ts)", "extract(HOUR FROM ts)");
-    put(forms, later("minute of a TIMESTAMP", 657), "minute(ts)");
-    put(forms, later("second of a TIMESTAMP", 657), "second(ts)");
     put(forms, later("CAST(TIMESTAMP AS DATE)", 657),
         "year(ts)", "last_day(ts)", "date_part('YEAR', ts)");
     put(forms, later("CAST(DATE AS TIMESTAMP)", 690), "d < ts");

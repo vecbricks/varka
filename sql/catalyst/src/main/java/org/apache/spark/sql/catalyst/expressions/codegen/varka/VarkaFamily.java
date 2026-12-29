@@ -51,7 +51,8 @@ public enum VarkaFamily {
       + " date_from_unix_date), the calendar fields (year to weekofyear), make_date, last_day,"
       + " next_day, trunc, add_months and a date plus a year-month interval, and the same fields"
       + " and month shifts of a TIMESTAMP_NTZ through its date, its sum with a year-month interval"
-      + " and timestampadd of months, quarters or years"),
+      + " and timestampadd of months, quarters or years, and time_bucket of a TIMESTAMP_NTZ by one"
+      + " month"),
   /** {@code VarkaIntervalCompiler}. */
   INTERVAL("interval", "interval", "year-month and day-time interval arithmetic, negation and"
       + " abs, make_ym_interval, the year and month extractions, extract(DAY) of a day-time"
@@ -119,6 +120,10 @@ public enum VarkaFamily {
       + " spark.sql.codegen.varka.math.ulpContract.enabled is true; hypot"
       + " fuses only as its fdlibm port, behind its emit flag, on by default, and otherwise"
       + " declines naming why"),
+  /** {@code VarkaZoneCompiler}. */
+  ZONE("zone", "zone", "hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to"
+      + " DATE, each read in the session time zone, under every zone; the cast declines"
+      + " naming row 657"),
   /** {@code VarkaHashCompiler}. */
   HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
       + " double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or"
