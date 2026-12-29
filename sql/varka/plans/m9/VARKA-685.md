@@ -1001,5 +1001,12 @@ Differences from the plan of 26 November, none of which changes the design:
 - `VarkaBatchArgs.dataOf` (`VARKA-690.md` 4.4) does not exist yet.
 - The row's line lives in `rows/685.md`, not in `PLAN.md`.
 
-No test has run: part a owes the two new tests, the suites of 5.1's first command and its two
-planted faults.
+On 29 December 2026 the branch was merged onto part D of row 657 as pull request 2536 has it, with
+no conflict. The two new tests and the ten suites of 5.1's first command pass on the laptop,
+and each of 5.1's two planted faults fails the test it names.
+
+Compared with `vechrono` (`main` at ce23bbd): `ZoneOffsets.choose` also counts the changes in a
+call's range once and takes the least form that serves it, with the same rungs of 0, 2 and 8 steps
+(`ZoneSteps.stepsFor`). There a form is a branch between loops compiled ahead. Here a form is a
+class of its own, emitted when a batch first asks for it, which is why the evaluator needs a list.
+The library's table past eight changes is row 686's.
