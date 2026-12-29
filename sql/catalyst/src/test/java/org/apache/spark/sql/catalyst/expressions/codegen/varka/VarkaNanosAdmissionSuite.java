@@ -58,7 +58,9 @@ import org.apache.spark.sql.types.DataTypes;
  *
  * <p>The file's lines are the census's: {@code python3 dev/varka_census.py --asked} writes one
  * for each entry it asks and each type. This suite fails where an asked entry has no line, answers
- * the lines it finds and adds none.
+ * the lines it finds and adds none. While it regenerates it does not compare the lines with the
+ * asked entries: {@code --asked} has just written them from the curated file, and
+ * {@code census.tsv} is rewritten only afterwards.
  */
 @VarkaSuite
 public final class VarkaNanosAdmissionSuite {
@@ -348,6 +350,10 @@ public final class VarkaNanosAdmissionSuite {
         ? Files.readAllLines(file, StandardCharsets.UTF_8) : List.of();
     assertTrue(committed.size() > 1 && committed.get(0).equals(HEADER), FILE + " holds no "
         + "line: python3 dev/varka_census.py --asked writes its lines");
+    if ("true".equals(System.getenv("VARKA_NANOS_ADMISSION_REGEN"))) {
+      Files.write(file, answered(committed), StandardCharsets.UTF_8);
+      return;
+    }
     var lines = new LinkedHashSet<String>();
     for (String line : committed.subList(1, committed.size())) {
       String[] f = line.split("\t", -1);
@@ -356,10 +362,6 @@ public final class VarkaNanosAdmissionSuite {
     assertEquals(askedLines(), lines, FILE + " does not hold a line for each asked entry and "
         + "type: run python3 dev/varka_census.py --asked");
     List<String> fresh = answered(committed);
-    if ("true".equals(System.getenv("VARKA_NANOS_ADMISSION_REGEN"))) {
-      Files.write(file, fresh, StandardCharsets.UTF_8);
-      return;
-    }
     List<String> moved = VarkaCastMatrixSuite.fusionMoves(committed, fresh);
     if (!moved.isEmpty()) {
       fail("Spark's answers moved from " + FILE + ":\n  " + String.join("\n  ", moved)
@@ -391,9 +393,13 @@ public final class VarkaNanosAdmissionSuite {
   }
 
   @Test
-  @DisplayName("the preview flag is the one this suite sets, and a malformed call is no answer")
+  @DisplayName("the flag and ANSI are the ones this suite sets, and a broken call is no answer")
   void theFlagIsSetAndABrokenCallFails() {
     DataType ntz9 = NANOS.get("ntz_ns").get(2);
+    // ANSI reaches the analyzer: beside a string, coalesce is the timestamp under it and the
+    // string without it.
+    assertEquals(ntz9, ask("coalesce(c, 'x')", ntz9, true, true).dataType());
+    assertEquals(DataTypes.StringType, ask("coalesce(c, 'x')", ntz9, true, false).dataType());
     // A cast to a nanosecond type is parsed and checked under the flag: on, Spark takes it.
     String cast = "CAST(c AS TIMESTAMP_NTZ(8))";
     assertEquals(NANOS.get("ntz_ns").get(1), ask(cast, ntz9, true, true).dataType());

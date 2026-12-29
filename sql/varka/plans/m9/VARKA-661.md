@@ -3346,6 +3346,10 @@ pass. The planted faults that need a JVM were not run.
 - **Predictions 4, 6 and 10.** 4: yes, no line is on record as corrected for a compiler. 6: no,
   64 calls, as below. 10: no, the part is a few lines over its bound of 750.
 
+An independent review added: regeneration no longer compares the table with `census.tsv`, which
+is rewritten after sbt; `modules.py` classes the table as code; and a control holds the ANSI
+setting to the analyzer. `casts_fused.tsv` is still classed as a document.
+
 Where the base differed from this plan:
 
 - `CALLS` has 64 calls, not 65. `timestampdiff` is a curated entry now, so it is added by line 12
