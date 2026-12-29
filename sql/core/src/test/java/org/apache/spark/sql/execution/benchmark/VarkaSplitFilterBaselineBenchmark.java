@@ -36,8 +36,9 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  *
  * <p>The residual conjunct of every split is {@code int(string(hash(i))) % 7 <> 0}: no lane holds a
  * {@code STRING}, so it stays on the row path, and it keeps six rows in seven, the same rows as
- * {@code hash(i) % 7 <> 0}. The sections, each with no nulls and with one row in ten null in the
- * fused conjunct's column, are those of {@code VARKA-601.md} 3.1:
+ * {@code hash(i) % 7 <> 0}, which the files committed before 29 December 2026 time under titles
+ * that say {@code residual} alone; the two are not comparable. The sections, each with no nulls and
+ * with one row in ten null in the fused conjunct's column, are those of {@code VARKA-601.md} 3.1:
  *
  * <ul>
  *   <li>{@code u < 900} and {@code u < 100} beside the residual, an int split whose fused
@@ -134,8 +135,8 @@ public class VarkaSplitFilterBaselineBenchmark extends VarkaSqlBenchmarkBase {
       String from = " FROM " + VIEW + " WHERE ";
       // The share is of the rows whose fused column is not null: at one row in ten null the
       // splits keep about 81% and 9% of all rows.
-      String high = " < 900 AND residual, keeps 90% of non-null rows";
-      String low = " < 100 AND residual, keeps 10% of non-null rows";
+      String high = " < 900 AND STRING residual, keeps 90% of non-null rows";
+      String low = " < 100 AND STRING residual, keeps 10% of non-null rows";
       out.add(new Section("int split " + u + high + density,
           "SELECT l" + from + u + " < 900 AND " + RESIDUAL, Fusion.SPLIT));
       out.add(new Section("int split " + u + low + density,
@@ -150,7 +151,7 @@ public class VarkaSplitFilterBaselineBenchmark extends VarkaSqlBenchmarkBase {
           "SELECT l" + from + u + " < 900", Fusion.WHOLE));
       // The null test keeps each density's rows those of its splits; of this filter only the
       // null test would fuse, so it stays whole on the row path (VARKA-598).
-      out.add(new Section("residual AND " + u + " IS NOT NULL, control, row path" + density,
+      out.add(new Section("STRING residual AND " + u + " IS NOT NULL, control, row path" + density,
           "SELECT l" + from + RESIDUAL + " AND " + u + " IS NOT NULL", Fusion.NONE));
     }
     return out;
