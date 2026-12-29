@@ -42,3 +42,143 @@ In eight of the nightly runs' logs of December, 9 of 45 x86 jobs drew one: one i
 that must run on a 7763 needs five draws on average. A draw that misses costs about a minute if
 the CPU is read before anything is downloaded. With 8 waves, a shard is read on 83% of nights
 (1 - 0.8^8), so on most nights some shard is not read, and the design must not call that a pass.
+
+## 3. The design
+
+Java measures and classifies; one Python tool holds every rule of the verdict, so that a rule is
+tested without a JVM and changed without a build.
+
+### 3.1 The measurement
+
+`VarkaNeverSlowerBenchmark` (sql/core, tests) reads the `expressions` of `coverage.json` and times
+each as `VarkaCoverageDifferentialSuite` queries it: a predicate as `SELECT d, d2, i FROM t WHERE
+<e>`, a projection as `SELECT <e> AS v FROM t`. Its two sessions are the Arrow-cached ones of the
+baselines, Varka on and off, on one core.
+
+- **Each arm is planned once**, and `queryExecution.toRdd().count()` is timed over and over. The
+  plan whose nodes are read is then the plan that is timed. The arms take turns, so a slow spell
+  of the machine falls on both.
+- **A table of its own**, 2 million rows from `range` and hashes, one value in ten null. The
+  differential suite's ten rows hold extremes, on which many rows raise.
+- **Two sets of values.** `wide` holds ordinary signed values. A row that raises there, or whose
+  kernel hands a batch back, is tried on `narrow`: small values above zero, which the domains of
+  `make_date`, `time_from_seconds`, `bit_get` and the narrowing casts need.
+- **What ran is recorded**: the plan's `Fusion` class and the nodes' batch counts. A time says
+  nothing about a kernel that served no batch.
+
+One line a row, tab separated: `row`, the condition or entry, kind, family, status, values, the
+kernel's and other batches, then the best and the median nanoseconds of the row path and of Varka.
+
+| status | what it means | the gate |
+|---|---|---|
+| `kernel` | whole, split or in part, and every batch went to the kernel | judged |
+| `declined` | no Varka node, or null tests alone below a row filter | counted: both arms run rows |
+| `fallback` | a kernel is planned and hands batches back on both sets | not measured |
+| `error` | the row raises on both sets | not measured |
+
+### 3.2 The compositions beside the table
+
+A constant list in the class, read like coverage rows, family `composition`. It starts with
+`(d < d2) AND (l < l2)`. A case found slow by chance is added here; the list is not a search.
+
+### 3.3 The verdict
+
+`dev/varka_never_slower.py` reads the lines of one width. One JVM's **reading** of a row is the
+larger of its best and its median ratio, row path over Varka, so a row is slow only by both.
+
+1. The screen gives each row one reading. A row under **1.30** is a suspect. The margin is wide
+   because a kernel's speed can differ between JVMs by more than a tenth.
+2. Suspects are timed in **two more** JVMs on the same machine.
+3. The **band** is the spread of a row's readings, largest less smallest, and at least **0.03**.
+   A row is slow when its median reading plus the band is under 1.0X.
+4. A slow row that is not listed fails the gate. A listed row fails when its median plus the band
+   is under its listed ratio.
+5. A median under 1.0X within the band is reported as unsettled and passes.
+6. A row with fewer than three readings that is under 1.30 fails as not repeated: a job that lost
+   its reruns must not pass.
+7. `fallback` and `error` rows fail unless listed with the ratio `-`.
+8. A row no shard read is named as unread and does not fail. Its last reading is in an older run.
+
+**The list** is `sql/varka/ci/never-slower.tsv`: width, ratio, owner (`VARKA-<n>`), the row's SQL,
+and a note. An entry whose SQL is in neither the table nor the compositions fails, and so does one
+with no owner. A row of a temporal family may not be listed as slow at all: G7 wants it faster or
+declined. It is listed only as not measured.
+
+### 3.4 The plant
+
+`-Dvarka.neverSlower.plant=<sql>` swaps the arms of one row, so a row at 4X reads as 0.25X. The
+workflow takes it as an input, and a run with it must fail naming that row. The tool's self-test
+holds the same case over fixture lines.
+
+### 3.5 The workflow
+
+`varka-never-slower.yml`, after the tier split's pattern: one job builds and packs the class path,
+then 8 shards run it, each `row k mod 8`. A shard reads its CPU first. On a 7763 it unpacks, runs
+both widths and their repeats, and uploads its lines; on any other CPU it ends there. A second
+wave takes the shards that are left, up to 8 waves. The last job joins the lines, runs the tool
+for each width and calls `report-scheduled-failure`.
+
+## 4. Choices, each with its default
+
+| choice | default | why |
+|---|---|---|
+| consumer | rows (`toRdd`) | what a direct query pays, the copy out of the columns included |
+| nulls | one in ten only | null-free doubles the cost; a second null pattern can come later |
+| suspect line | 1.30 | see 3.3; the first run says how many rows that is |
+| smallest band | 0.03 | under it a repeat says nothing |
+| nights | Monday to Friday | the weekend's slots are the sweeps' and the matrices' |
+| unread rows | named, not failed | the CPU draw is not the change's fault |
+
+**Owner's decision.** What to do when the draw is not a 7763. (a) End the job at once and try
+again in the next wave: *recommended*, and what the row's text asks for. (b) Measure on whatever
+came and keep a list a CPU: every shard is read every night, but there are six x86 models in the
+pool, two widths each, and up to twelve lists to own.
+
+## 5. Parts, stacked
+
+| part | what | size |
+|---|---|---|
+| `varka-680-plan` | this file and the row | small |
+| 680a, `varka-680a-verdict` | the tool, its self-test, the empty list, the wiring | 500 lines |
+| 680b, `varka-680b-benchmark` | the class and its queries suite | 700 lines |
+| 680c | the workflow; one run with the plant and one without; the list's first entries | 300 lines |
+| 680d | both widths' committed results; a row each for what the list holds | results |
+
+## 6. Tests
+
+- The tool's self-test: a slow row not listed; one listed at its ratio; one fallen below it; a
+  stale entry; an entry with no owner; a listed temporal row; a row not repeated; an unsettled
+  row; a row not measured; the planted row.
+- `VarkaNeverSlowerQueriesSuite`: both tables have every column of `coverage.json` at its type,
+  every row of the table plans on them, and the composition of 3.2 is on the list.
+- The live plant of 680c, which alone shows that the workflow fails.
+
+### 6.1 Predictions, registered before the first run
+
+1. A shard takes under 60 minutes on a 7763, both widths and the repeats.
+2. Under 15% of the rows are suspects at 256 bits, and more at 128.
+3. The slow rows at 128 bits are mostly predicates over long lanes.
+4. Under 5% of the rows are `fallback` or `error` on both sets of values.
+
+## 7. Risks
+
+1. **The fixed cost of a query hides the ratio.** On 2 million rows a fast kernel takes a few
+   milliseconds, near the cost of starting a job, which pulls a ratio toward 1.0X. That can hide
+   how much a row wins or loses, not which side it is on. The class times an empty projection as a
+   floor, and the tool names the rows whose Varka arm is under twice the floor.
+2. **Eight waves are not enough.** Then a row's last reading grows old. The report counts unread
+   rows, so it shows; decision (b) is the way out.
+3. **A slow row passes as unsettled for ever** because its speed differs between JVMs. The report
+   names unsettled rows each night, and more repeats settle one by hand.
+4. **`numVarkaBatches` counts a node's batches, not an entry's.** A row fused in part is judged
+   with its row work included, which is what a user gets.
+
+## 8. What stays as it is
+
+The gate fixes no slow row: each gets its own row (`PLAN.md` 2.11). The laptop's widths stay with
+item 120. `VarkaCoverageRows` and the differential suite are not touched, since the time zone
+stack changes them; the class reads the JSON itself, and joining the readers is left for after it.
+
+## 9. Outcome
+
+Not yet: no run has been made.
