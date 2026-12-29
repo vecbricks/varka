@@ -221,6 +221,19 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(compiled.derivedInputs.asScala.isEmpty)
   }
 
+  test("next_day and trunc to a week take an operand from Int.MinValue + 11 up") {
+    // trunc to a week computes 3 - (d - 7) in int32, which is an int only from there.
+    // A literal shift puts the column bound's lowest day at Int.MinValue + 11 or one below.
+    val atLimit = Int.MinValue + 11 - VarkaChrono.CONTRACT_MIN_DAYS
+    for (e <- Seq[Expression => Expression](
+        TruncDate(_, Literal("WEEK")), NextDay(_, Literal("MO"), false))) {
+      val fits = e(DateAdd(d, Literal(atLimit)))
+      assert(VarkaExpressionCompiler.compile(Seq(out(fits)), childOutput).isPresent, fits)
+      assert(declineReason(e(DateAdd(d, Literal(atLimit - 1)))).contains(
+        "can leave the DATE range"))
+    }
+  }
+
   private val dow = AttributeReference("dow", StringType)()
   private val withDow: Seq[Attribute] = childOutput :+ dow
 
@@ -1919,13 +1932,21 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(declineReason(Month(DateSub(d, Literal(-shiftLo + 1)))) ===
       s"day range [${VarkaChrono.NARROW_MIN_DAYS - 1}, " +
         s"${VarkaChrono.CONTRACT_MAX_DAYS + shiftLo - 1}] leaves the calendar lowering's range")
-    // Every calendar arm checks: the same shift declines under each of the seven.
+    // Every calendar arm checks: the same shift declines under each. A week truncation is a
+    // next_day, which has no such bound; under a level read from a column it has the bound.
     val far = DateAdd(d, Literal(shiftHi + 1))
     Seq[Expression](Year(far), Month(far), DayOfMonth(far), Quarter(far), DayOfYear(far),
       LastDay(far), AddMonths(far, Literal(1)),
-      DateAddYMInterval(far, Literal.create(1, YearMonthIntervalType()))).foreach { e =>
+      DateAddYMInterval(far, Literal.create(1, YearMonthIntervalType())),
+      TruncDate(far, Literal("YEAR")), TruncDate(far, Literal("QUARTER")),
+      TruncDate(far, Literal("MONTH"))).foreach { e =>
       assert(!fuses(e), s"$e should decline")
     }
+    val level = AttributeReference("level", StringType)()
+    def fusesByLevel(date: Expression): Boolean = VarkaExpressionCompiler.compile(
+      Seq(out(TruncDate(date, level))), childOutput :+ level).isPresent
+    assert(fusesByLevel(DateAdd(d, Literal(shiftHi))))
+    assert(!fusesByLevel(far))
     // The same literal that the removed runtime guard's differential used, and the exact
     // query VARKA-52.md names as fusing wrongly after VARKA-51.
     assert(!fuses(Year(DateAdd(d, Literal(20000000)))))

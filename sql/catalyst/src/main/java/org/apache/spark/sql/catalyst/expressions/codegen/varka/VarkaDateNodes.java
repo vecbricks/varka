@@ -229,8 +229,14 @@ public interface VarkaDateNodes {
    * not {@code [0, 6]}. A literal weekday resolves at compile time to a {@link LiteralSlot},
    * so one emitted class serves every weekday; a weekday column is a {@link ColumnRef} over
    * the int32 column the evaluator derives from the names before the kernel runs (
-   * {@code WeekdayLeaf} ), and the lowering is the same either way, exact for every int
-   * {@code offset} since it reproduces Spark's wrapping arithmetic.
+   * {@code WeekdayLeaf} ), and the lowering is the same either way.
+   *
+   * <p>The contract: for an {@code offset} in {@code [-1, 5]} the node is Spark's
+   * {@code next_day} for {@code days} in
+   * {@code [Integer.MIN_VALUE + 11, Integer.MAX_VALUE - 7]}. The lane computes in int32 and can
+   * wrap below that range, where Spark computes in long, and Spark raises past its upper end.
+   * The compiler admits an operand only inside it, and a generated tree must stay inside it to
+   * be compared with Spark's arithmetic.
    */
   record NextDay(VarkaVectorIR days, VarkaVectorIR offset, int hash) implements VarkaVectorIR {
     @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
