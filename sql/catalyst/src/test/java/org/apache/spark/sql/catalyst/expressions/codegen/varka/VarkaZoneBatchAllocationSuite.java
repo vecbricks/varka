@@ -61,7 +61,14 @@ public final class VarkaZoneBatchAllocationSuite {
 
   /** How often a round serves each batch, so that an object for one kind alone is seen. */
   private static final int TIMES = 300;
+
+  /**
+   * The rounds and the time that C2 has at the least to compile what the mix runs, before a round
+   * that allocates fails the test. A round of a kernel that does allocate is slow, so the rounds
+   * have no higher count of their own.
+   */
   private static final int ROUNDS = 10;
+  private static final long SETTLE_NANOS = 30_000_000_000L;
 
   /** The rows of a long batch: 256 vectors, so an object for each is over what is allowed. */
   private static final int ROWS = 1024;
@@ -190,8 +197,10 @@ public final class VarkaZoneBatchAllocationSuite {
       int calls = TIMES * batches.size();
       long fill = Long.MAX_VALUE;
       long run = Long.MAX_VALUE;
-      for (int round = 0; round < ROUNDS && (fill > VarkaAllocationSampler.FIXED_ALLOWANCE_BYTES
-          || run > calls * SEGMENT_BYTES); round++) {
+      long start = System.nanoTime();
+      for (int round = 0; (round < ROUNDS || System.nanoTime() - start < SETTLE_NANOS)
+          && (fill > VarkaAllocationSampler.FIXED_ALLOWANCE_BYTES
+              || run > calls * SEGMENT_BYTES); round++) {
         task.round(batches);
         fill = Math.min(fill, task.fillBytes);
         run = Math.min(run, task.kernelBytes);
