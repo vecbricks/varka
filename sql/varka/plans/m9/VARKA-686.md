@@ -523,9 +523,9 @@ has the fact a local bucket needs: "closest two local thresholds of one zone: 60
 ### 4.10 `zone_bucket.smt2`
 
 Rendered by `VarkaProofFiles.zoneBucket()`, logic `ALL`, over `java.smt2`. Its constants
-come from `VarkaZoneTable`, and the renderer throws `IllegalStateException` where `SHIFT` is
-not 39, `BUCKETS` is not `((LIMIT - ORIGIN) >>> SHIFT) + 2`, or `UNITS_A_SECOND << UNIT_SHIFT`
-is not 1000000. The header says what 4.2 and 4.3 say, and why the logic is `ALL` (section 3).
+come from `VarkaZoneTable`, and the renderer guards none of them: checks 1, 6, 7 and 14 fail for
+a wrong width, count of buckets or unit, and test 1 of 5.1 pins each. The header says what 4.2
+and 4.3 say, and why the logic is `ALL` (section 3).
 The fragments:
 
     O = -2208988800000000   LIM = 4102444800000000   N = 11482   B = 549755813888 (2^39)
@@ -653,8 +653,8 @@ Title `[VARKA-686] Pack a zone's offsets into 16-byte buckets, with their proof`
 5. `$T/VarkaZoneTableSuite.java`: new, the tests below.
 6. `m9/rows/686.md`: it opens with `**Started**` and says parts b to d are left.
 
-**Tests.** `VarkaZoneTableSuite`, JUnit 5, `@VarkaSuite`, each test with a `@DisplayName`; part b
-adds `ownJvm = true` with the first kernel. Tests 1 to 7, and three more cases of the library's
+**Tests.** `VarkaZoneTableSuite`, JUnit 5, `@VarkaSuite(ownJvm = true)`, since the table that every
+zone keeps is about 60 MB in all, each test with a `@DisplayName`. Tests 1 to 7, and three more cases of the library's
 `TableTest`: `covers`, the layout of one bucket of `America/Los_Angeles`, and a change at the first
 instant of a bucket. Test 4 also holds that a zone has a table exactly where no bucket holds two of
 its changes.

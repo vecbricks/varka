@@ -41,9 +41,10 @@ import org.junit.jupiter.api.Test;
  * {@link VarkaZoneTable} and the two {@link VarkaZoneData}s that write one, against
  * {@code java.time}, over every zone of the running JVM and the made-up rules of
  * {@link VarkaChronoZoneFixtures}. The cases are those of {@code TableTest} in the library
- * {@code vechrono}, on the scalar lookup that defines what a kernel answers.
+ * {@code vechrono}, on the scalar lookup that defines what a kernel answers. Every zone asked keeps
+ * its table, about 60 MB in all, so the suite runs in a JVM of its own.
  */
-@VarkaSuite
+@VarkaSuite(ownJvm = true)
 public final class VarkaZoneTableSuite {
 
   private static final long MICROS = 1_000_000L;
@@ -204,7 +205,7 @@ public final class VarkaZoneTableSuite {
     assertTrue(zone.toLocalTable(args, first));
     int i = first + 2 * (int) ((change - ORIGIN) / WIDTH);
     assertEquals(change, args[i]);
-    assertEquals((-28_800L * 15_625 << 32) | (0xFFFF_FFFFL & (-25_200 * 15_625)), args[i + 1]);
+    assertEquals(((-28_800L * 15_625) << 32) | (0xFFFF_FFFFL & (-25_200 * 15_625)), args[i + 1]);
     assertEquals(Long.MAX_VALUE, args[i + 2]);
     assertEquals(change - 1 - 28_800 * MICROS, VarkaZoneTable.toLocal(args, first, change - 1));
     assertEquals(change - 25_200 * MICROS, VarkaZoneTable.toLocal(args, first, change));
@@ -272,7 +273,7 @@ public final class VarkaZoneTableSuite {
     assertTrue(VarkaZoneTable.pack(new long[0], new int[] {20_700}, table, 0));
     for (int i = 0; i < LONGS; i += 2) {
       assertEquals(Long.MAX_VALUE, table[i]);
-      assertEquals((20_700L * 15_625 << 32) | (20_700 * 15_625), table[i + 1]);
+      assertEquals(((20_700L * 15_625) << 32) | (20_700 * 15_625), table[i + 1]);
     }
     assertEquals(20_700 * MICROS, VarkaZoneTable.offsetMicros(table[1], true));
     long[] fixed = new long[LONGS];
