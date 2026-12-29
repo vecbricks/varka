@@ -162,14 +162,15 @@ If b passes 1000 lines, the range rules and their proofs go first as a part of t
 
 ### 5.1 The build sheet of part a
 
-**Branch:** `varka-670a-utc-timestamps`, from master after 690f merged.
+**Branch:** `varka-670a-utc-shifts`, from master after 690f merged.
 
 **Sheet refresh** (29 December 2026, when it was built). What was built differs from the steps:
 
-- The branch is `varka-670a-utc-shifts`, from part 690f's branch before the stack merged.
+- The branch starts from part 690f's, before the stack merged.
 - `convert_timezone` is not in it: its steps, tests and fault below are part a2's.
 - Both arms ask for a `TIMESTAMP` operand: Spark gives the two functions nanosecond timestamps too.
-- The coverage rows are a family of their own, "TIMESTAMP in a literal time zone".
+- The two reasons of the stack that said "the session time zone" say "a time zone whose offset
+  changes", since these functions read another.
 - `VarkaZoneCompilerSuite` gains five tests, `VarkaTimestampZoneSuite` five and
   `VarkaTimestampSuite` one.
 
@@ -180,7 +181,7 @@ Shell prelude: `export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 SPARK_LOCAL_
 
 **B0.**
 
-    git branch --list 'varka-670a-utc-timestamps' | wc -l                   # 0
+    git branch --list 'varka-670a-utc-shifts' | wc -l                   # 0
     grep -c 'toInstantKept(' $C/VarkaZoneCompiler.java                      # at least 2: 690f merged
     grep -n 'static Optional<VarkaVectorIR> toInstant(\|static Optional<VarkaVectorIR> toLocal(' $C/VarkaZoneCompiler.java   # two lines
     grep -n 'static @Nullable VarkaFamilyArm arm(' $C/VarkaZoneCompiler.java            # one line

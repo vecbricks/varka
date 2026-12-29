@@ -78,9 +78,9 @@ final class VarkaZoneCompiler {
       "a TIMESTAMP plus a day-time interval that is no literal: its whole days are calendar days in"
       + " the session time zone and differ by row, which is row 671's";
   static final String FIXED_DEFAULT_REASON =
-      "the session time zone over a CASE, IF, greatest or least with a literal that no batch can"
-      + " leave out: a batch's offsets would span from the literal to the column's values, more"
-      + " changes than any kernel follows";
+      "a time zone whose offset changes, over a CASE, IF, greatest or least with a literal that no"
+      + " batch can leave out: a batch's offsets would span from the literal to the column's"
+      + " values, more changes than any kernel follows";
   static final String ZONE_COLUMN_REASON =
       "a time zone that is no literal, such as a column: a kernel reads one zone for all its rows";
   static final String NULL_ZONE_REASON = "a null time zone, whose result is always null";
@@ -104,8 +104,9 @@ final class VarkaZoneCompiler {
 
   /** The reason for an operand that holds the node {@code node}, which has no range rule. */
   static String unrangedReason(String node) {
-    return "the session time zone over a computed timestamp: a kernel finds a batch's offsets from"
-        + " the least and greatest value of the operand, and no range rule covers its node " + node;
+    return "a time zone whose offset changes, over a computed timestamp: a kernel finds a batch's"
+        + " offsets from the least and greatest value of the operand, and no range rule covers its"
+        + " node " + node;
   }
 
   static String unresolvedReason(String id) {

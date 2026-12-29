@@ -253,7 +253,7 @@ class VarkaTimestampZoneQuerySuite
       val text = varkaSpark.sql(query).queryExecution
         .explainString(ExplainMode.fromString("formatted"))
       assert(text.contains("a: fused"), text)
-      assert(text.contains("b: residual (the session time zone over a CASE"), text)
+      assert(text.contains("b: residual (a time zone whose offset changes, over a CASE"), text)
       served(query)
     }
   }

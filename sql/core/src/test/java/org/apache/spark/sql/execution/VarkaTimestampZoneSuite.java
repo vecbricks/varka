@@ -781,7 +781,7 @@ public final class VarkaTimestampZoneSuite {
   // from_utc_timestamp and to_utc_timestamp, in the zone they are given
 
   /** The session's zone below: no literal is it, and it has no change that a batch could span. */
-  private static final String SESSION = "+05:30";
+  private static final String SESSION = "+03:30";
 
   private enum Shift {
     FROM_UTC, TO_UTC;

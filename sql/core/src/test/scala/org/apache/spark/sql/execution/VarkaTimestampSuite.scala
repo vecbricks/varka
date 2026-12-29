@@ -141,7 +141,9 @@ class VarkaTimestampSuite extends QueryTest with VarkaSharedSessions with VarkaT
       "error beside a kernel") {
     for (f <- Seq("from_utc_timestamp", "to_utc_timestamp"); s <- Seq(spark, varkaSpark)) {
       val query = s"SELECT greatest(ts, ts2) AS g, $f(ts, 'Nowhere/Land') AS v FROM varka_ts"
-      val e = intercept[Exception](s.sql(query).collect())
+      val df = s.sql(query)
+      if (s eq varkaSpark) varkaNode(df.queryExecution.executedPlan)
+      val e = intercept[Exception](df.collect())
       val raised = Iterator.iterate[Throwable](e)(_.getCause).takeWhile(_ != null).collectFirst {
         case t: SparkDateTimeException => t.getCondition
       }
