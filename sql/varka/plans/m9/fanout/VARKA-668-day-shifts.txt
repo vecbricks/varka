@@ -11,9 +11,11 @@ spark: AddMonths over CAST(ts AS DATE): DateTimeUtils.dateAddMonths, the day hel
 sibling: 2790bba66a4 | sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | hour, minute and second of a TIMESTAMP: the NTZ tree over the local time, held to Spark across every change of offset by the method fieldsAcrossTheChanges.
 lowering: Nothing to build: dateadd fuses on the stack, add_months since the card calendar-fields, by its calendarInput over the guarded local date. In the census line write `ltz~` where the tool writes `ltz` (VARKA-668.md, section 4), and add `dateadd(ltzy, 7)` or `add_months(ltzy, 1)` in backticks to the entry's note, which quotes no row today.
 edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | where: after the method garbageUnderNulls, a new @Test method dayShiftsAcrossTheChanges; when: always; copy: the test of the cast to DATE, dateAcrossTheChanges on the stack; result: dateadd(ts, 7), add_months(ts, 1), add_months(ts, -1) and add_months(ts, rid) equal Spark's over every window of WINDOWS, shuffled, with 29 to 31 January of the zone among the rows of each window
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java | where: the map TOTAL, after the entry of hour(ltzy + INTERVAL '1' HOUR) on the stack; when: the coverage rows dateadd(ltzy, 7) and add_months(ltzy, 1); copy: that entry; result: one Map.entry a row, with the reason that the fixture's instants are of 2021, so none is outside the domain
 coverage: dateadd(ltzy, 7)
 coverage-family: TIMESTAMP in the session time zone
 coverage-form: projection
+coverage-domain: unix_date(CAST(ltzy AS DATE)) <= 2147483640
 coverage: add_months(ltzy, 1)
 coverage-family: TIMESTAMP in the session time zone
 coverage-form: projection

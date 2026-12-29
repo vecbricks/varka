@@ -88,9 +88,9 @@ Spark's class and the methods that define the answer. Read them under
 of Spark's row engine is the reference: the kernel's answer equals it bit for bit, or the
 kernel declines and the row engine answers.
 
-- DateDiff, DateAdd and DateSub over CAST(ts AS DATE): datediff raises DATETIME_OVERFLOW where the count leaves INT, date_add and date_sub wrap an int, in every mode
+- DateDiff, DateAdd and DateSub over CAST(ts AS DATE): each raises DATETIME_OVERFLOW where its result leaves INT, in every mode (SPARK-59859, SPARK-60910)
 
-**The lowering.** Nothing to build: the four fuse on the stack over the bare local date. A datediff with a cast date is the checked subtraction, since no column bound covers it; two dates of microsecond counts are at most 214 million days apart, so it never raises between two timestamps. In the census line write `ltz~` where the tool writes `ltz` (VARKA-668.md, section 4), and add `datediff(ltzy, dy)` or `date_add(ltzy, 1)` in backticks to the entry's note, which quotes no row today.
+**The lowering.** Nothing to build: the four fuse on the stack over the bare local date. Each is a checked int sum or difference, since no column bound covers the cast date, so each row names a domain; two dates of microsecond counts are at most 214 million days apart, so it never raises between two timestamps. In the census line write `ltz~` where the tool writes `ltz` (VARKA-668.md, section 4), and add `datediff(ltzy, dy)` or `date_add(ltzy, 1)` in backticks to the entry's note, which quotes no row today.
 
 ## 2. The sibling to copy
 
@@ -136,15 +136,16 @@ and `result` is what the new code does.
 | # | file | class | what goes in |
 | ---: | :--- | :--- | :--- |
 | 1 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java` | edit | where: after the method endsOfLong, a new @Test method dayDifferencesAcrossTheChanges; when: always; copy: the test of the cast to DATE, dateAcrossTheChanges on the stack; result: datediff(ts, DATE'2021-06-01'), datediff(DATE'2021-06-01', ts), date_add(ts, 1), date_sub(ts, 400) and date_add(ts, rid) equal Spark's over every window of WINDOWS, shuffled, with ANSI on and off |
-| 2 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
-| 3 | `sql/varka/coverage.json` | record | written by the regeneration |
-| 4 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
-| 5 | `sql/varka/width_audit.json` | record | written by the regeneration |
-| 6 | `docs/sql-varka.md` | record | written by the regeneration |
-| 7 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
-| 8 | `sql/varka/plans/m9/census_curated.txt` | curated | each entry's line |
-| 9 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
-| 10 | `sql/varka/plans/m9/fanout/VARKA-668-day-differences.md` | plan | its Outcome section alone |
+| 2 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java` | edit | where: the map TOTAL, after the entry of hour(ltzy + INTERVAL '1' HOUR) on the stack; when: the coverage rows datediff(ltzy, dy), date_diff(ltzy, dy), date_add(ltzy, 1) and date_sub(ltzy, 1); copy: that entry; result: one Map.entry a row, with the reason that the fixture's instants are of 2021, so none is outside the domain |
+| 3 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
+| 4 | `sql/varka/coverage.json` | record | written by the regeneration |
+| 5 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
+| 6 | `sql/varka/width_audit.json` | record | written by the regeneration |
+| 7 | `docs/sql-varka.md` | record | written by the regeneration |
+| 8 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
+| 9 | `sql/varka/plans/m9/census_curated.txt` | curated | each entry's line |
+| 10 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
+| 11 | `sql/varka/plans/m9/fanout/VARKA-668-day-differences.md` | plan | its Outcome section alone |
 
 **Start with one command.** It writes the census lines and the matrix skips below, word for
 word, so that you type neither:
@@ -163,19 +164,23 @@ Family `TIMESTAMP in the session time zone`, form `projection`:
 
     sql: datediff(ltzy, dy)
     note: the days between the local date and a date
+    domain: CAST(unix_date(CAST(ltzy AS DATE)) AS BIGINT) - unix_date(dy) BETWEEN -2147483648 AND 2147483647
 
 Family `TIMESTAMP in the session time zone`, form `projection`:
 
     sql: date_diff(ltzy, dy)
+    domain: CAST(unix_date(CAST(ltzy AS DATE)) AS BIGINT) - unix_date(dy) BETWEEN -2147483648 AND 2147483647
 
 Family `TIMESTAMP in the session time zone`, form `projection`:
 
     sql: date_add(ltzy, 1)
     note: the local date and a day; a DATE, not the instant ltzy + INTERVAL '1' DAY gives
+    domain: unix_date(CAST(ltzy AS DATE)) < 2147483647
 
 Family `TIMESTAMP in the session time zone`, form `projection`:
 
     sql: date_sub(ltzy, 1)
+    domain: unix_date(CAST(ltzy AS DATE)) > -2147483648
 
 **The census.** In `sql/varka/plans/m9/census_curated.txt` exactly these lines
 change. Each change adds the pair's type to the entry's fused types and row 668 to its

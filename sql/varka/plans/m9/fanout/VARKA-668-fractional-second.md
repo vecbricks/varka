@@ -136,19 +136,20 @@ and `result` is what the new code does.
 | # | file | class | what goes in |
 | ---: | :--- | :--- | :--- |
 | 1 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCompiler.java` | edit | where: the switch of the method value, a new arm after the arm of ExtractANSIIntervalSeconds; when: a SecondWithFraction s whose child is a TIMESTAMP; copy: the arm of ExtractANSIIntervalSeconds; result: a Scaled of the node of VarkaZoneCompiler.fractionalSecond with (DecimalType) s.dataType(), under VarkaFamily.ZONE |
-| 2 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZoneCompiler.java` | edit | where: after the method toLocal, a new package-private method fractionalSecond; when: always; copy: the method secondsOf of VarkaIntervalCompiler; result: the unscaled long on the long lane, or the decline of toLocal |
+| 2 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZoneCompiler.java` | edit | where: after the method toLocal, a new package-private method fractionalSecond, and in the switch of the method arm, after the arm of Second, an arm of SecondWithFraction over a TIMESTAMP; when: always; copy: the method secondsOf of VarkaIntervalCompiler, and that compiler's arm of ExtractANSIIntervalSeconds; result: the method answers the unscaled long on the long lane or the decline of toLocal; the arm declines, saying that the decimal compiler takes a fractional second, so that the family claims the form and its switch is asked |
 | 3 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZonedDeclines.java` | edit | where: the arm of SecondWithFraction in the method reason; when: always; copy: nothing, a line goes; result: the class names row 668 for time_bucket alone |
 | 4 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZonedDeclinesSuite.java` | edit | where: the text of extract(SECOND FROM ts); when: always; copy: nothing, a line goes; result: the form is listed no more, since it fuses |
 | 5 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java` | edit | where: after the method filterOnField, a new @Test method fractionalSecondAcrossTheChanges; when: always; copy: the test of the cast to DATE, dateAcrossTheChanges on the stack; result: extract(SECOND FROM ts) and date_part('SECOND', ts) equal Spark's over every window of WINDOWS, shuffled, with a fraction in every row and instants before 1970 among them |
-| 6 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
-| 7 | `sql/varka/coverage.json` | record | written by the regeneration |
-| 8 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
-| 9 | `sql/varka/width_audit.json` | record | written by the regeneration |
-| 10 | `docs/sql-varka.md` | record | written by the regeneration |
-| 11 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
-| 12 | `sql/varka/plans/m9/census_curated.txt` | curated | each entry's line |
-| 13 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
-| 14 | `sql/varka/plans/m9/fanout/VARKA-668-fractional-second.md` | plan | its Outcome section alone |
+| 6 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java` | edit | where: the map TOTAL, after the entry of hour(ltzy + INTERVAL '1' HOUR) on the stack; when: the coverage rows extract(YEAR FROM ltzy); copy: that entry; result: one Map.entry a row, with the reason that the fixture's instants are of 2021, so none is outside the domain |
+| 7 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
+| 8 | `sql/varka/coverage.json` | record | written by the regeneration |
+| 9 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
+| 10 | `sql/varka/width_audit.json` | record | written by the regeneration |
+| 11 | `docs/sql-varka.md` | record | written by the regeneration |
+| 12 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
+| 13 | `sql/varka/plans/m9/census_curated.txt` | curated | each entry's line |
+| 14 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
+| 15 | `sql/varka/plans/m9/fanout/VARKA-668-fractional-second.md` | plan | its Outcome section alone |
 
 **Start with one command.** It writes the census lines and the matrix skips below, word for
 word, so that you type neither:

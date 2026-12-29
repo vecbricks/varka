@@ -137,15 +137,16 @@ and `result` is what the new code does.
 | # | file | class | what goes in |
 | ---: | :--- | :--- | :--- |
 | 1 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java` | edit | where: after the method endsOfSparksRange, a new @Test method weeksAndTruncationAcrossTheChanges; when: always; copy: the test of the cast to DATE, dateAcrossTheChanges on the stack; result: weekofyear, last_day, next_day and trunc by each unit equal Spark's over every window of WINDOWS, shuffled, with 31 December and 1 January of the zone among the rows of each window |
-| 2 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
-| 3 | `sql/varka/coverage.json` | record | written by the regeneration |
-| 4 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
-| 5 | `sql/varka/width_audit.json` | record | written by the regeneration |
-| 6 | `docs/sql-varka.md` | record | written by the regeneration |
-| 7 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
-| 8 | `sql/varka/plans/m9/census_curated.txt` | curated | each entry's line |
-| 9 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
-| 10 | `sql/varka/plans/m9/fanout/VARKA-668-weeks-and-truncation.md` | plan | its Outcome section alone |
+| 2 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java` | edit | where: the map TOTAL, after the entry of hour(ltzy + INTERVAL '1' HOUR) on the stack; when: the coverage rows weekofyear(ltzy), extract(YEAROFWEEK FROM ltzy), last_day(ltzy) and trunc(ltzy, ...) by YEAR, QUARTER and MONTH; copy: that entry; result: one Map.entry a row, with the reason that the fixture's instants are of 2021, so none is outside the domain |
+| 3 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
+| 4 | `sql/varka/coverage.json` | record | written by the regeneration |
+| 5 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
+| 6 | `sql/varka/width_audit.json` | record | written by the regeneration |
+| 7 | `docs/sql-varka.md` | record | written by the regeneration |
+| 8 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
+| 9 | `sql/varka/plans/m9/census_curated.txt` | curated | each entry's line |
+| 10 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
+| 11 | `sql/varka/plans/m9/fanout/VARKA-668-weeks-and-truncation.md` | plan | its Outcome section alone |
 
 **Start with one command.** It writes the census lines and the matrix skips below, word for
 word, so that you type neither:

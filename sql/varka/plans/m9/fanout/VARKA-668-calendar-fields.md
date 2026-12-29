@@ -141,16 +141,17 @@ and `result` is what the new code does.
 | 3 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZoneCompilerSuite.java` | edit | where: the test of the cast to DATE, whose last assertion says that year(ts) declines, and after it a new @Test method calendarFieldsAreTheNtzTrees; when: always; copy: the test that a field of a TIMESTAMP is the field of a TIMESTAMP_NTZ over the local time; result: the assertion goes, and the trees of year, quarter, month, day, dayofyear, weekofyear, last_day, next_day and trunc by YEAR, MONTH and WEEK are the NTZ trees with ToLocal(ts, 0) for the column, with the same literals |
 | 4 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZonedDeclinesSuite.java` | edit | where: the first texts of the zone-reading forms, those of year(ts), last_day(ts) and date_part('YEAR', ts); when: always; copy: nothing, lines go; result: the three forms are listed no more, since they fuse |
 | 5 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java` | edit | where: after the method fieldsAcrossTheChanges, a new @Test method calendarFieldsAcrossTheChanges; when: always; copy: the test of the cast to DATE, dateAcrossTheChanges on the stack; result: year, quarter, month and day of ts equal Spark's over every window of WINDOWS, shuffled, with batches of 64 rows and of 10,000 |
-| 6 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampFieldsBaselineBenchmark.java` | edit | where: the method forms, the lines of year, quarter, month, day, dayofyear, weekofyear, last_day, next_day and trunc of ts; when: always; copy: the line of dayofweek(ts@); result: the nine are Fusion.WHOLE, since the queries suite fails on a form that fuses and is listed NONE |
-| 7 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
-| 8 | `sql/varka/coverage.json` | record | written by the regeneration |
-| 9 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
-| 10 | `sql/varka/width_audit.json` | record | written by the regeneration |
-| 11 | `docs/sql-varka.md` | record | written by the regeneration |
-| 12 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
-| 13 | `sql/varka/plans/m9/census_curated.txt` | curated | each entry's line |
-| 14 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
-| 15 | `sql/varka/plans/m9/fanout/VARKA-668-calendar-fields.md` | plan | its Outcome section alone |
+| 6 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java` | edit | where: the map TOTAL, after the entry of hour(ltzy + INTERVAL '1' HOUR) on the stack; when: the coverage rows year(ltzy), quarter(ltzy), month(ltzy) and day(ltzy); copy: that entry; result: one Map.entry a row, with the reason that the fixture's instants are of 2021, so none is outside the domain |
+| 7 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampFieldsBaselineBenchmark.java` | edit | where: the method forms, the lines of year, quarter, month, day, dayofyear, weekofyear, last_day, next_day and trunc of ts; when: always; copy: the line of dayofweek(ts@); result: the nine are Fusion.WHOLE, since the queries suite fails on a form that fuses and is listed NONE |
+| 8 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
+| 9 | `sql/varka/coverage.json` | record | written by the regeneration |
+| 10 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
+| 11 | `sql/varka/width_audit.json` | record | written by the regeneration |
+| 12 | `docs/sql-varka.md` | record | written by the regeneration |
+| 13 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
+| 14 | `sql/varka/plans/m9/census_curated.txt` | curated | each entry's line |
+| 15 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
+| 16 | `sql/varka/plans/m9/fanout/VARKA-668-calendar-fields.md` | plan | its Outcome section alone |
 
 **Start with one command.** It writes the census lines and the matrix skips below, word for
 word, so that you type neither:

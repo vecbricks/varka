@@ -45,11 +45,15 @@ TZif files at whole seconds, not Java's rules.
   day))))`, the tree of `year(ntz)` with `ToLocal(ts, zone)` for the column.
 - **The fractional second.** With `r = microsOfDay(ToLocal(ts, zone))`, the unscaled
   `DECIMAL(8, 6)` is `r - ConstDivide(r, a minute, a day) * a minute`.
-- **`time_bucket` under a day.** `VarkaTimeCompiler.bucketStart` over the instant.
+- **`time_bucket` under a day.** `VarkaTimeCompiler.ntzTimeBucket` over the instant, whole: its
+  tests of a null, a non-positive and a too wide width, and its refusal at two 64-bit lanes
+  (`TWO_LANE_TIME_BUCKET_REASON`), hold here too. In a zone of one offset a width of whole days
+  takes the same path.
 - **`time_bucket` by whole days.** With `o` the origin's instant, `w` its offset, `lo = o + w`
   and `b` the width, `k = floorDiv(ToLocal(ts) - lo, b)` and the three starts are `S(j) =
   ToInstantKept(lo + (k + j) * b, w, zone)` for `j` of -1, 0 and 1. The answer is `S(1)` where
-  `S(1) <= ts`, else `S(0)` where `S(0) <= ts`, else `S(-1)`. It is exact while the index is off
+  `S(1) <= ts`, else `S(0)` where `S(0) <= ts`, else `S(-1)`. `ts` is guarded so that the three
+  products and sums are longs; a batch past the guard goes to the row engine. It is exact while the index is off
   by at most one; the part's suite holds that over Java's rules, and a zone that breaks it
   declines by name.
 
@@ -88,10 +92,10 @@ Each card is in `fanout/`, with the plan `dev/varka_fanout.py` wrote from it.
 | e | `VARKA-668-day-shifts` | 2 | no | a |
 | f | `VARKA-668-fractional-second` | 3 | one arm and one method | a |
 | g | `time_bucket`, at full strength, with a build sheet of its own first | 1 | two arms | 670b, for its reviewed `ToInstantKept` trees |
-| h | baseline sections: `datediff(ts@, ts2@)`, `date_add(ts@, 1)`, `add_months(ts@, 1)`, `extract(SECOND FROM ts@)` | 0 | no | the stack |
+| h | baseline sections: `datediff(ts@, ts2@)`, `date_add(ts@, 1)`, `add_months(ts@, 1)`, `extract(SECOND FROM ts@)`; each adds two to `sectionCount` of the queries suite, 88 today | 0 | no | the stack |
 
-Parts b to e add no main source. One builder can take them as one pull request, each card with
-its own commit, and that is the default: it saves four runs of the matrix.
+Parts b to e add no main source. Each is a pull request of its own, since `dev/varka_fanout.py`
+holds a branch to one card. One builder can take them in turn; b, c and e wait for a alone.
 
 **One thing the tool cannot write.** The census counts `year` over `ltz` only from a coverage row
 whose `Year` node takes an `ltz` operand, and it takes a date. Its spelling for a type read
@@ -108,7 +112,8 @@ on each and commit, before a builder starts.
 
 ## 5. Tests, and what each is for
 
-Each card names its own. Across the row:
+Each card names its own. A coverage row with a guard names its domain, and since the fixture's
+`ltzy` is always of 2021, `VarkaDomains.TOTAL` lists it. Across the row:
 
 | test | the failure only it catches |
 | :--- | :--- |
@@ -151,7 +156,7 @@ gained for the work:
 | 3 | 670a: `from_utc_timestamp`, `to_utc_timestamp` | 2 | 47 | two arms on existing nodes |
 | 4 | 668f | 3 | 50 | one arm |
 | 5 | 671a: `ts - ts`, `timestampdiff` to a week | 1 | 51 | two arms |
-| 6 | 670b: `date_trunc` | 1 | 52 | five trees, a range rule |
+| 6 | 670b: `date_trunc` | 1 | 52 | two trees, four range rules |
 | 7 | 671b: `ts` and an interval column, `timestampadd` to a week | 1 | 53 | two arms |
 | 8 | 671c: months | 3 | 56 | two range rules, two arms |
 | 9 | 668g: `time_bucket` | 1 | 57 | two arms, a proof over Java's rules |
@@ -165,7 +170,7 @@ the slack.
 
 | pair of parts | where they meet | verdict |
 | :--- | :--- | :--- |
-| 668b to e, and 670a or 671a | `VarkaCoverageSuite`, `VarkaTimestampZoneSuite`, the census, generated files | side by side; keep both sides' rows and tests, then regenerate inside the merge |
+| 668b to e, and 670a or 671a | `VarkaCoverageSuite`, `VarkaDomains`, `VarkaTimestampZoneSuite`, the census, generated files | side by side; keep both sides' rows and tests, then regenerate inside the merge |
 | 668f, 670a and 671a | the switch of `VarkaZoneCompiler.arm`, one line each of `VarkaZonedDeclines` and its suite | side by side; adjacent lines, no shared logic |
 | 670b and 671c | `VarkaOperandRange`, its suite and its proofs | one after the other |
 | 671a, 671b, 671c | the same methods | one after the other |
