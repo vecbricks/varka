@@ -272,8 +272,9 @@ an idle machine and refuse a busy one.
   `dev/varka_bench_repeat.sh catalyst VarkaEmitterParityBenchmark 3`
 - `dev/varka_bench_band.py`: the per-case spread of repeated runs, as tiers. `[no JVM]`
   `dev/varka_bench_band.py run1.txt run2.txt ...`
-- `dev/varka_bench_diff.py`: compare results files row by row; `--requote` lists every document
-  line that quotes a moved number. `[no JVM]`
+- `dev/varka_bench_diff.py`: compare results files row by row, within one CPU class only (else
+  exit 3), with the age of the pair; `--requote` lists every document line that quotes a moved
+  number. `[no JVM]`
   `dev/varka_bench_diff.py --git HEAD FILE --requote`
 - `dev/varka_bench_ids.sh`: which benchmark case ids are taken and the next free one; a dry run
   of the class that times nothing. `[sbt]` `dev/varka_bench_ids.sh VarkaArithmeticBenchmark`

@@ -36,7 +36,20 @@ computed by Spark's Benchmark from the best time) is what is compared, since
 that is what every plan quotes. Rows moving by at least --threshold percent
 are marked; rows matching --control (the scalar anchors) are listed first,
 because if they moved the machine moved and nothing else in the file can be
-read. Exit status 0 always; this is a reading aid, not a gate.
+read. This is a reading aid, not a gate: it exits 0 whatever moved.
+
+Results are compared only within one CPU class (dev/varka_cpu_class.py), read
+for each table from the file, its header and the provenance beside it (at REV
+for --git, or the one --old-provenance and --new-provenance name). If a row
+both sides have was measured by two classes, or by an unknown one, the tool
+says so, prints no table and exits 3. There is no override. --table refuses
+the same way, after it has compared what the arms computed; --within reads one
+file and does not.
+
+A comparison of two files opens with the age of the pair: each side's commit
+and date, the commits between them and the days, with a warning past one day,
+or when the two branched from --master (default origin/master) at different
+commits.
 
 --table LABEL=FILE ... prints the date-surface table (VARKA-62): one row per
 entry and shape, every distribution's wall rate and the last one's ratio
@@ -50,10 +63,21 @@ line says on purpose that it quotes the number a change moved away from.
 """
 
 import argparse
+import collections
+import datetime
 import glob
 import os
 import re
 import subprocess
+import sys
+import tempfile
+
+from varka_cpu_class import tables
+
+# The exit status of a refused comparison, apart from a crash's 1 and argparse's 2.
+REFUSED = 3
+# One side of a comparison: its text, its path, the provenance beside it or None.
+Side = collections.namedtuple("Side", "text path provenance")
 
 DOCS = ["SKILLS.md", "README.md", "docs/sql-varka.md", "sql/varka/AGENTS.md"]
 DOC_GLOBS = [
@@ -110,6 +134,146 @@ def read(path, rev=None):
     return subprocess.run(
         ["git", "show", f"{rev}:{path}"], check=True, capture_output=True, text=True
     ).stdout
+
+
+def provenance_path(path):
+    """The provenance beside a results file."""
+    return re.sub(r"-results\.txt$", "-provenance.txt", path)
+
+
+def read_side(path, rev=None, provenance=None):
+    """A Side for `path`, at git revision `rev` when given. The provenance is the file named,
+    or else the sibling, which need not exist."""
+    text = read(path, rev)
+    if provenance is not None:
+        return Side(text, path, read(provenance))
+    beside = provenance_path(path)
+    if beside == path:
+        return Side(text, path, None)
+    try:
+        return Side(text, path, read(beside, rev))
+    except (OSError, subprocess.CalledProcessError):
+        return Side(text, path, None)
+
+
+def row_classes(text, path, provenance):
+    """{(table, case, occurrence): the CPU class that measured the row, or None}, keyed as
+    parse() keys rates. Table names repeat, so classes are matched to tables in file order."""
+    classes = iter(cls for _, _, cls in tables(text, path, provenance))
+    out, seen, table, cls = {}, {}, "", None
+    for line in text.splitlines():
+        line = re.sub(r"^\[info\] ?", "", line)
+        h = HEADER.match(line)
+        if h:
+            table, cls = h.group(1).strip(), next(classes)
+            continue
+        m = ROW.match(line)
+        if m:
+            base = (table, m.group(1).strip())
+            seen[base] = seen.get(base, 0) + 1
+            out[base + (seen[base],)] = cls
+    return out
+
+
+def class_names(classes):
+    return ", ".join(sorted("unknown" if c is None else c for c in classes))
+
+
+def refusal(sides):
+    """The message refusing to compare `sides`, a list of (label, Side), or None. A row two or
+    more sides have must be of one known class."""
+    by_side = [row_classes(s.text, s.path, s.provenance) for _, s in sides]
+    bad = []
+    for key in set().union(*by_side):
+        found = [c[key] for c in by_side if key in c]
+        if len(found) > 1 and (None in found or len(set(found)) > 1):
+            bad.append(key)
+    if not bad:
+        return None
+    lines = [
+        f"not compared: {len(bad)} row(s) are not of one known CPU class (dev/varka_cpu_class.py)."
+    ]
+    for (label, side), classes in zip(sides, by_side):
+        of = class_names({classes[k] for k in bad if k in classes})
+        lines.append(f"  {label:<8} {of:<24} {side.path}")
+    lines.append("An EPYC 9V74 result with no `vector:` line has an unknown class.")
+    return "\n".join(lines)
+
+
+COMMIT_LINE = re.compile(r"^\s*commit:\s*([0-9a-f]{7,40})\b", re.MULTILINE)
+DATE_LINE = re.compile(r"^\s*date:\s*(\d{4}-\d\d-\d\d)(?:[T ](\d\d:\d\d(?::\d\d)?))?", re.MULTILINE)
+SECTIONS_LINE = re.compile(r"^\s*sections:", re.MULTILINE)
+
+
+def origin_of(side):
+    """(commit, date as a datetime, whether sections are older than the date) of a side, from
+    its provenance, or else from its own header; None for what neither records."""
+    texts = [side.provenance or "", side.text]
+
+    def first(pattern):
+        return next((m for m in (pattern.search(t) for t in texts) if m), None)
+
+    commit, date = first(COMMIT_LINE), first(DATE_LINE)
+    when = None
+    if date:
+        try:
+            when = datetime.datetime.fromisoformat(f"{date.group(1)}T{date.group(2) or '00:00'}")
+        except ValueError:
+            when = None
+    spliced = any(SECTIONS_LINE.search(t) for t in texts)
+    return commit.group(1) if commit else None, when, spliced
+
+
+def git_output(*args):
+    """A git command's output, or None when it fails (a commit this clone does not have)."""
+    r = subprocess.run(["git", *args], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def baseline_age(old, new, master="origin/master"):
+    """Lines saying how far apart two Sides were measured, warnings among them."""
+    out, origins = [], []
+    for label, side in (("old", old), ("new", new)):
+        commit, when, spliced = origin_of(side)
+        origins.append((commit, when))
+        out.append(
+            f"{label}: commit {commit or 'unknown'}, "
+            f"{when.strftime('%Y-%m-%d %H:%M') if when else 'date unknown'}"
+        )
+        if spliced:
+            out.append(
+                f"  only some sections were replaced; older sections are older than {label}'s date"
+            )
+    (a, a_when), (b, b_when) = origins
+    counts = git_output("rev-list", "--left-right", "--count", f"{a}...{b}") if a and b else None
+    if counts is None or a_when is None or b_when is None:
+        out.append("WARNING: age unknown (a commit or a date is missing, or git lacks the commit)")
+        return out
+    only_old, only_new = counts.split()
+    days = abs((b_when - a_when).total_seconds()) / 86400
+    out.append(f"{only_old} commit(s) only in old, {only_new} only in new; {days:.1f} days apart")
+    if days > 1:
+        out.append("WARNING: more than one day apart")
+    bases = [git_output("merge-base", c, master) for c in (a, b)]
+    if None in bases:
+        out.append(f"WARNING: cannot tell whether both are from one {master}")
+    elif bases[0] != bases[1]:
+        out.append(
+            f"WARNING: not from one {master}: they branched at {bases[0][:11]} and {bases[1][:11]}"
+        )
+    return out
+
+
+def compare(old, new, args):
+    """Prints the comparison of two Sides, or refuses it; the exit status."""
+    message = refusal([("old", old), ("new", new)])
+    if message:
+        print(message)
+        return REFUSED
+    print("\n".join(baseline_age(old, new, args.master)))
+    print()
+    before_after(old.text, new.text, args)
+    return 0
 
 
 def pct(before, after):
@@ -397,14 +561,16 @@ def surface_table(specs):
     rate of every distribution in M rows/s, and the last distribution's ratio against each of
     the others; then the same for the executor-time tables. `specs` are LABEL=FILE, the Varka
     file last."""
-    labels, files, selected = [], [], {}
+    labels, files, selected, sides = [], [], {}, []
     sums, sels = [], []
     for spec in specs:
         label, _, path = spec.partition("=")
         if not path:
             raise SystemExit(f"--table wants LABEL=FILE, got {spec}")
         labels.append(label)
-        text = read(path)
+        side = read_side(path)
+        sides.append((label, side))
+        text = side.text
         files.append(parse(text))
         sums.append(per_entry(text, CHECKSUM))
         sels.append(per_entry(text, SELECTIVITY))
@@ -414,6 +580,11 @@ def surface_table(specs):
     if len(labels) > 1:
         compare_answers(labels, sums, "what an entry computed")
         compare_answers(labels, sels, "how many rows a filter selected")
+    # After the answers: a wrong answer is one on any CPU. A rate is not.
+    message = refusal(sides)
+    if message:
+        print(message)
+        return REFUSED
     last_rates, order = files[-1]
     for executor in (False, True):
         title = "executor time" if executor else "wall time"
@@ -435,6 +606,7 @@ def surface_table(specs):
                 cells.append(f"**{rates[-1] / r:.2f}x**" if r and rates[-1] else "-")
             print("| " + " | ".join(cells) + " |")
         print()
+    return 0
 
 
 # A results file holding the collision the parity file really has: two rows in one
@@ -518,6 +690,137 @@ def selftest():
     print("varka_bench_diff selftest: ok")
 
 
+def class_and_age_cases():
+    """The refusal and the age, on results files in a scratch repository, through the command."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GITHEAD_"))}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    script = os.path.abspath(__file__)
+    z3, z5 = "AMD EPYC 7763 64-Core Processor", "AMD EPYC 9V45 96-Core Processor"
+    v74 = "AMD EPYC 9V74 80-Core Processor"
+    wide = "vector:      MaxVectorSize=32 UseAVX=2 (the JVM's defaults)\n"
+
+    def results(cpu, rate="100.0"):
+        return (
+            f"OpenJDK 25 on Linux 6.17\n{cpu}\nt:    Best Time(ms)   Avg Time(ms)\n"
+            f"case  14 14 0 {rate} 0.7 1.0X\n"
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+
+        def git(*args):
+            r = subprocess.run(
+                ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
+                cwd=tmp,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            return r.stdout.strip()
+
+        def write(name, text):
+            with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
+                f.write(text)
+
+        def commit(message):
+            git("commit", "-q", "--allow-empty", "-m", message)
+            return git("rev-parse", "HEAD")
+
+        def run(*args):
+            r = subprocess.run(
+                [sys.executable, script, *args], cwd=tmp, env=env, capture_output=True, text=True
+            )
+            return r.returncode, r.stdout + r.stderr
+
+        git("init", "-q", "-b", "master", ".")
+        first, second = commit("one"), commit("two")
+        git("checkout", "-q", "-b", "side", first)
+        aside = commit("aside")
+
+        def prov(commit_id, date, more=""):
+            return f"commit:      {commit_id} (a branch)\ndate:        {date}\n{more}"
+
+        def pair(old_prov, new_prov, old_cpu=z3, new_cpu=z3, rate="200.0"):
+            write("a-results.txt", results(old_cpu))
+            write("b-results.txt", results(new_cpu, rate))
+            write("a-provenance.txt", old_prov)
+            write("b-provenance.txt", new_prov)
+            return run("--master", "master", "a-results.txt", "b-results.txt")
+
+        day1, day1b, day3 = "2026-01-01T00:00:00Z", "2026-01-01T12:00:00Z", "2026-01-03T00:00:00Z"
+        # Two commits of one branch meet master at the same commit.
+        later = commit("later")
+        code, out = pair(prov(aside, day1), prov(later, day1b))
+        assert code == 0 and "+100.0%" in out and "WARNING" not in out, out
+        assert "0 commit(s) only in old, 1 only in new; 0.5 days apart" in out, out
+        code, out = pair(prov(second, day1), prov(second, day3))
+        assert "WARNING: more than one day apart" in out and "not from one" not in out, out
+        code, out = pair(prov(second, day1), prov(aside, day1))
+        assert "WARNING: not from one master" in out and "more than one day" not in out, out
+        for bad in ("commit:      %s\n" % second, prov("0" * 40, day1), ""):
+            code, out = pair(prov(second, day1), bad)
+            assert code == 0 and "age unknown" in out and "Traceback" not in out, out
+        code, out = pair(prov(second, day1, "sections:    a\n"), prov(second, day1))
+        assert "older sections are older than old's date" in out, out
+        # A narrow companion has no provenance file; its own header dates it.
+        head = f"  commit:      {second}\n  date:        {day1}\n  cpu:         {z3}\n\n"
+        write("c-128bit-results.txt", head + results(z3))
+        code, out = run("--master", "master", "c-128bit-results.txt", "c-128bit-results.txt")
+        assert code == 0 and "0.0 days apart" in out, out
+
+        # Two classes, and a 9V74 whose width nothing records, are refused without a table.
+        code, out = pair("", "", z3, z5)
+        assert code == REFUSED and "epyc7763" in out and "epyc9v45" in out, out
+        assert "change" not in out, out
+        code, out = pair("", "", v74, v74)
+        assert code == REFUSED and "unknown" in out, out
+        code, out = pair(f"cpu: {v74}\n{wide}", f"cpu: {v74}\n{wide}", v74, v74)
+        assert code == 0, out
+        code, out = pair("", f"cpu: {v74}\n{wide.replace('32', '64')}", z3, v74)
+        assert code == REFUSED and "epyc9v74avx512" in out, out
+        # A provenance named by hand is read in place of the sibling.
+        write("x.txt", f"cpu: {v74}\n{wide}")
+        write("a-provenance.txt", "")
+        write("b-provenance.txt", "")
+        write("a-results.txt", results(v74))
+        write("b-results.txt", results(v74))
+        code, out = run(
+            "--old-provenance",
+            "x.txt",
+            "--new-provenance",
+            "x.txt",
+            "a-results.txt",
+            "b-results.txt",
+        )
+        assert code == 0, out
+        # A file of two CPUs is compared with its own earlier revision, row by row.
+        mixed = results(z3) + results(z5).replace("t:", "u:")
+        write("m-results.txt", mixed)
+        git("add", "m-results.txt")
+        git("commit", "-qm", "mixed")
+        code, out = run("--git", "HEAD", "m-results.txt")
+        assert code == 0, out
+        write("m-results.txt", mixed.replace(z5, z3))
+        code, out = run("--git", "HEAD", "m-results.txt")
+        assert code == REFUSED and "1 row(s)" in out, out
+
+        # --table refuses arms of two classes, but only after it has compared their answers.
+        def arm(name, cpu, fold="42"):
+            write(
+                name,
+                f"cpu:      {cpu}\ne over 10 rows:  Best Time(ms)\n"
+                f"projection  14 14 0 100.0 0.7 1.0X\n# checksum: {fold}\n",
+            )
+            return f"{name}={name}"
+
+        code, out = run("--table", arm("p", z3), arm("q", z3))
+        assert code == 0 and "1.00x" in out, out
+        code, out = run("--table", arm("p", z3), arm("q", z5))
+        assert code == REFUSED and "1.00x" not in out, out
+        code, out = run("--table", arm("p", z3), arm("q", z5, "43"))
+        assert code == 1 and "disagree" in out, out
+
+
 def main():
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -562,29 +865,43 @@ def main():
         action="store_true",
         help="list every document line quoting a moved row's old number",
     )
+    p.add_argument(
+        "--master",
+        default="origin/master",
+        help="the ref the two sides' merge bases are taken with (default origin/master)",
+    )
+    p.add_argument("--old-provenance", metavar="FILE", help="the old side's provenance file")
+    p.add_argument("--new-provenance", metavar="FILE", help="the new side's provenance file")
     args = p.parse_args()
 
     if args.selftest:
         selftest()
         selftest_rate_change()
-        return
+        class_and_age_cases()
+        return 0
     if args.table:
-        surface_table(args.table)
-        return
+        return surface_table(args.table)
     if args.within:
         if not args.ab:
             p.error("--within needs --ab A B")
         within(read(args.within), args.ab[0], args.ab[1], args.threshold)
-        return
+        return 0
     if args.git:
         if not args.old or args.new:
             p.error("--git REV takes exactly one FILE")
-        before_after(read(args.old, args.git), read(args.old), args)
-        return
+        return compare(
+            read_side(args.old, args.git, args.old_provenance),
+            read_side(args.old, None, args.new_provenance),
+            args,
+        )
     if not (args.old and args.new):
         p.error("give OLD NEW, or --git REV FILE, or --within FILE --ab A B")
-    before_after(read(args.old), read(args.new), args)
+    return compare(
+        read_side(args.old, None, args.old_provenance),
+        read_side(args.new, None, args.new_provenance),
+        args,
+    )
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
