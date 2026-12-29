@@ -208,6 +208,9 @@ varka_docs_check_regexes = (
     r"VarkaEmit(Option|Budget)\.java$",
     # The Build's merge of master into a branch: the docs job runs its test (VARKA-590).
     r"dev/varka_ci_(checkout|merge_test)\.sh$",
+    # The docs job's self-test of the CPU class tool holds that no benchmark's text pins a CPU
+    # (VARKA-801).
+    r"sql/(.*Varka[^/]*|varka/.*)Benchmark\.(java|scala)$",
 )
 
 

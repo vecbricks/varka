@@ -13,7 +13,7 @@ regenerates one benchmark at both vector widths, refuses a busy machine, writes
 the narrow run to a committed `-128bit-results.txt` companion and a provenance
 sidecar (commit, JDK, kernel, CPU, load), and ends by diffing the wide file
 against the committed one. `dev/varka_bench_diff.py` is that diff on its own:
-before/after between two files of one CPU class or against a git revision (else
+before/after between two files, or a file and a git revision, of one CPU class (else
 it exits 3), with the age of the pair, or A/B pairs inside
 one file (`--within FILE --ab "label A" "label B"`), controls listed first.
 Read the controls before anything else: a run whose scalar anchors are flat but

@@ -271,7 +271,8 @@ def check_workflows(texts):
     return findings
 
 
-PINNED_EPYC = 'expected-cpu="AMD EPYC'
+# `expected-cpu` given an AMD EPYC, however it is quoted.
+PINNED_EPYC = re.compile(r"""expected-cpu(?:=|[ \t]+)[\\"']*AMD EPYC""")
 # Where a dispatch is written for a reader to copy.
 SKILL = "sql/varka/skills/benchmarking.md"
 
@@ -280,7 +281,10 @@ def check_commands(texts):
     """The findings on {path: text}: a command that pins a run to one EPYC. A benchmark is run on
     whatever CPU it draws; a model is named only to compare with a number stored from it."""
     return [
-        f"{path}: pins an AMD EPYC" for path, text in sorted(texts.items()) if PINNED_EPYC in text
+        f"{path}:{number}: pins an AMD EPYC"
+        for path, text in sorted(texts.items())
+        for number, line in enumerate(text.splitlines(), 1)
+        if PINNED_EPYC.search(line)
     ]
 
 
@@ -404,8 +408,11 @@ def selftest():
     baseline_cases()
     commands = command_texts()
     assert len(commands) > 1 and check_commands(commands) == [], check_commands(commands)
-    planted = dict(commands, **{SKILL: commands[SKILL] + f'-f {PINNED_EPYC} 7763"'})
-    assert check_commands(planted) == [f"{SKILL}: pins an AMD EPYC"]
+    for pin in ('="AMD EPYC 7763"', "='AMD EPYC 9V45'", "=AMD EPYC 9V74", ' "AMD EPYC 7763"'):
+        for quote in ("", '"'):
+            line = f"-f {quote}expected-cpu{pin}"
+            assert check_commands({"x": "one\n" + line}) == ["x:2: pins an AMD EPYC"], line
+    assert check_commands({"x": 'the `expected-cpu` input; expected-cpu="Neoverse-N2"'}) == []
     print("varka_cpu_class: selftest passed")
 
 

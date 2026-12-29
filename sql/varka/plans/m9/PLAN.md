@@ -219,7 +219,7 @@ Section 4 has the waves. In short:
 - **Speed:** a baseline on the unchanged engine before a kernel, in its own pull request; a number is
   compared only within its CPU class (`VARKA-801.md`), and one set against a stored number pins
   that CPU; a ratio under 1.3 run again and compared by
-  minimums. The bar of decision 9 has this behind it: on the same runner the fused `BIGINT`
+  minimums. The bar of decision 9 has this behind it: on the EPYC 7763 the fused `BIGINT`
   arithmetic sections average 7.0X over their 50 sections
   (`VarkaBigintArithmeticBaselineBenchmark`'s committed results), and row 340 registered five
   times for `year(ntz)`.

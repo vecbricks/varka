@@ -25,12 +25,11 @@ The names after `<Class>-jdk25-` that the tree holds:
   file: a *runner results file*, a run on a GitHub-hosted runner, named by the CPU class that
   measured it (`dev/varka_cpu_class.py`): `epyc7763`, `epyc9v74`, `epyc9v74avx512` (the same
   model in a host that exposes AVX-512), `epyc9v45`, `arm` (GitHub's Neoverse N2, 128 bits, its
-  only width), or for a CPU the tool does not list its own name. **A new runner file takes these
+  only width; some of its files are named `runner-arm-128bit-`), or for a CPU the tool does not list its own name. **A new runner file takes these
   spellings.** A file is comparable only with a file of its class.
 * `runner-7763-`, `runner-9v45-` and `runner-9v74-`: older spellings, kept, not renamed. A 9V74
   file with no `vector:` line, which every one committed before that line is, has no class.
-* `runner-8370c-`, `runner-xeon8370c-`, `runner-xeon8573c-`, `runner-arm-128bit-`: older names of
-  runs on other CPUs.
+* `runner-8370c-`, `runner-xeon8370c-`, `runner-xeon8573c-`: older names of runs on other CPUs.
 * `runner-results.txt` with no CPU in the name: two older files; the provenance file has the CPU.
 * A number or a tag before `-results.txt` (`-2-`, `-3-`, `-m7-`): one more stored run of that
   class on that CPU.

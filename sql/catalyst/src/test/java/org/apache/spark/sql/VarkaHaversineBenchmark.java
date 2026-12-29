@@ -174,7 +174,8 @@ import org.apache.spark.sql.types.DataTypes;
  * </pre>
  * and, for VARKA-785's arms, add the flag that inlines vfdlibm's bodies (without it the library
  * arm's vectors are heap objects) to each, the 9V45 once with {@code -XX:MaxVectorSize=64} and
- * once with {@code =32} (the 256-bit species of a 512-bit host), and on Arm {@code -f
+ * once with {@code =32} (the 256-bit species of a 512-bit host; a run draws its CPU, so repeat
+ * one whose files are not named {@code epyc9v45}), and on Arm {@code -f
  * runner=ubuntu-24.04-arm}:
  * <pre>
  *   -f extra-java-options="-XX:MaxVectorSize=32 \
