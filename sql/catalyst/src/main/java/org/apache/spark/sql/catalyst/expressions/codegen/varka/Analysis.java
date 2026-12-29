@@ -108,6 +108,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
  * What the emitter knows about a shape before it emits a byte: the validation of every node
@@ -528,11 +529,11 @@ final class Analysis {
 
   /**
    * for each node, the chains of {@code IfElse} arms its uses sit under, each innermost last - or
-   * the empty list where some use sits under no arm, which includes a use outside any arm and a
-   * use in a condition. A guard on a node with chains condemns the batch only on the lanes some
-   * chain selects, the OR of each chain's AND; a guard on a node with no chain condemns as it
-   * always has. A chain whose steps include another's selects a subset of its lanes and is not
-   * kept, and past {@link #MAX_ARM_CHAINS} chains the node is unqualified.
+   * the empty list where some use sits under no arm. A use in an {@code IfElse}'s condition sits
+   * under the arms the {@code IfElse} is under. A guard on a node with chains condemns the batch
+   * only on the lanes some chain selects, the OR of each chain's AND; a guard on a node with no
+   * chain condemns as it always has. A chain whose steps include another's selects a subset of its
+   * lanes and is not kept, and past {@link #MAX_ARM_CHAINS} chains the node is unqualified.
    *
    * <p>Empty rather than absent is the unqualified answer, and the two are different: absent
    * means the walk has not reached the node. {@link #collectArmContexts} fills it once every
@@ -571,6 +572,9 @@ final class Analysis {
    * {@link VarkaEmitOptions#validityByBitmap} is off. Filled by {@link #planBitmapPass}.
    */
   BitmapPass[] served;
+  /** The runs of the kernel's batch arguments, in layout order, and each by its node. */
+  List<VarkaBatchArgs.Program> batchArgs = List.of();
+  Map<VarkaVectorIR, VarkaBatchArgs.Program> programOf = Map.of();
   /** How many value roots the pass declined for a mixed AND/OR tree - the safety net in
    *  VARKA-70.md 3.1, which the suite holds at zero over its fixtures. */
   int declinedBitmapRoots;
@@ -654,6 +658,15 @@ final class Analysis {
     this.divider = Divider.of(this);
   }
 
+  /** Takes the layout {@code VarkaLoopEmitter.emit} made over the outputs its caller passed. */
+  void setBatchArgs(List<VarkaBatchArgs.Program> programs) {
+    batchArgs = programs;
+    programOf = new HashMap<>();
+    for (VarkaBatchArgs.Program program : programs) {
+      programOf.put(program.node(), program);
+    }
+  }
+
   void analyzeRoot(VarkaVectorIR root) {
     // A Cond root is legal: it emits this output's selection bitmap into dstValidity, with the
     // dstData slot unused (see the class doc). Value positions below a root still reject
@@ -686,11 +699,12 @@ final class Analysis {
    * both arms: with the one chain the walk once kept, the node fell to the empty list and its
    * guard condemned every live zero divisor, every batch of such data declining.
    *
-   * <p>A condition's subtree is entered with the empty chain, never the enclosing one: an
-   * {@code IfElse} computes its condition on every lane it is itself computed on, so a guard
-   * inside a condition must stay unqualified. That is 3.2's rule and it falls out here rather
-   * than being checked at the guard. A pass after the walk then unqualifies a node that sits
-   * inside the condition of an arm one of its chains runs through.
+   * <p>A condition's subtree is entered with the chain its {@code IfElse} is reached by: an
+   * {@code IfElse} computes its condition on every lane it is itself computed on, and its value
+   * reaches a consumer only on the lanes that chain selects, which are the lanes Spark evaluates
+   * the condition on. So a guard inside a condition condemns under the enclosing arms only, and is
+   * unqualified where the {@code IfElse} sits under none. A pass after the walk then unqualifies a
+   * node that sits inside the condition of an arm one of its chains runs through.
    */
   void collectArmContexts(List<VarkaVectorIR> outputs) {
     roots = List.copyOf(outputs);
@@ -699,8 +713,8 @@ final class Analysis {
     }
     // A node inside the condition of an arm it is qualified by is computed while that condition
     // is, before the condition's word exists, so its guard cannot read it: such a node is
-    // unqualified. Only a node of two chains or more is one: a chain through arms nested in the
-    // condition, and one under the IfElse's own arm, since a use in a condition starts its own.
+    // unqualified. A node inside the IfElse's condition that is also used under its arm keeps the
+    // one chain the condition has, which the arm's longer chain contains, and is not one of these.
     for (Map.Entry<VarkaVectorIR, List<List<ArmStep>>> e : armChains.entrySet()) {
       VarkaVectorIR node = e.getKey();
       boolean inOwnCondition = false;
@@ -834,7 +848,7 @@ final class Analysis {
     armChains.put(node, next);
     List<ArmStep> pushed = next.isEmpty() ? List.of() : chain;
     if (node instanceof IfElse n) {
-      assignArmChain(n.cond(), List.of());
+      assignArmChain(n.cond(), pushed);
       assignArmChain(n.thenNode(), extend(pushed, n, true));
       assignArmChain(n.elseNode(), extend(pushed, n, false));
     } else {
@@ -1104,6 +1118,7 @@ final class Analysis {
         case CanonicalFloat n -> { }
         case CanonicalBits n -> { }
         case HashStep n -> { }
+        case ToLocal n -> { }
         // A product never reaches here, lowered first (analyzeRoot throws); a constant checks
         // nothing.
         case VarkaDecimalNodes.WideMul n -> { }
@@ -2066,6 +2081,7 @@ final class Analysis {
       case CanonicalBits n -> analyzeOp(node, false, n.child());
       // Known over a null word, the seed passing through: a null-skipping node.
       case HashStep n -> analyzeOp(node, true, n.seed(), n.word());
+      case ToLocal n -> analyzeOp(node, false, n.instant());
       case VarkaDecimalNodes.WideMul n -> throw VarkaErrors.illegalArgument(
           "a wide product reaches "
           + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);

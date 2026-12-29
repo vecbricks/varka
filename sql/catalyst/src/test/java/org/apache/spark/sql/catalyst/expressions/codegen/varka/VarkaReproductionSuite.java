@@ -242,6 +242,8 @@ public final class VarkaReproductionSuite {
         new VarkaHashNodes.HashStep(VarkaVectorIR.HashMix.XXH64_LONG,
             new LiteralSlot(0, LaneType.LONG), new VarkaHashNodes.CanonicalBits(
                 VarkaRoundingNodes.CanonicalFloat.of(new ColumnRef(0, LaneType.DOUBLE)))),
+        // An instant in the kernel's second zone.
+        new VarkaZoneNodes.ToLocal(x, 1),
         // A double comparison crossed to the long lane of the choice's values (VARKA-343).
         new IfElse(new CrossLane(new Compare(CompareOp.GT, new ColumnRef(2, LaneType.DOUBLE),
             new LiteralSlot(1, LaneType.DOUBLE)), LaneType.LONG), x,
@@ -738,7 +740,7 @@ public final class VarkaReproductionSuite {
 
   private Optional<Path> write(Throwable failure) {
     return VarkaReproduction.write(() -> context(VarkaFallbackEvent.EMISSION_FAILURE), null,
-        failure, addDays(), List.of(3), List.of(), null, null);
+        failure, addDays(), List.of(3), List.of(), List.of(), null, null);
   }
 
   @Test
@@ -791,7 +793,8 @@ public final class VarkaReproductionSuite {
       var key = new VarkaShapeKey(List.of(new AddDays(new ColumnRef(0), new LiteralSlot(0))), 1,
           1, VarkaEmitOptions.DEFAULTS.withGroupBudget(1 + k));
       if (VarkaReproduction.write(() -> context(VarkaFallbackEvent.EMISSION_FAILURE), null,
-          new IllegalStateException("x"), key, List.of(3), List.of(), null, null).isPresent()) {
+          new IllegalStateException("x"), key, List.of(3), List.of(), List.of(), null,
+          null).isPresent()) {
         written++;
       }
     }

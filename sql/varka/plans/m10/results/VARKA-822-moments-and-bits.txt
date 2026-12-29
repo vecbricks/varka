@@ -1,0 +1,67 @@
+VARKA-822 admission check: the merge of a central moment into an empty buffer, what a split of a
+group changes, and a bit fold in lanes with the operation's identity in the dead lanes.
+
+Method: python3 on 28 December 2026, seeded, a check and not a benchmark. The update and the
+merge are those of CentralMomentAgg.scala at master c5ada5e16e9. The output, then the program.
+
+merge into an empty buffer: 200000 buffers, 36387 with a NaN, fields that changed: 0 (of them zeros: 0)
+100000 random groups of 3 to 19 values: m2 differs after sorting in 62472, after a split and a merge in 50815
+bit folds in 8 lanes with the identity in dead ones: 60000 cases, wrong: 0
+
+----
+import random, struct, functools
+b=lambda x: struct.pack('<d',x)
+def upd(s,v):
+    n,a,m=s; N=n+1.0; d=v-a; dn=d/N
+    return (N,a+dn,m+d*(d-dn))
+def merge(l,r):
+    n1,a1,m1=l; n2,a2,m2=r; N=n1+n2
+    el=n1==0.0; er=n2==0.0
+    d=0.0 if (el or er) else a2-a1
+    dn=0.0 if N==0.0 else d/N
+    a=a2 if el else (a1 if er else a1+dn*n2)
+    return (N,a,m1+m2+d*dn*n1*n2)
+rnd=random.Random(822)
+inf=float('inf')
+special=[0.0,-0.0,1.0,-1.0,1e308,-1e308,5e-324,inf,-inf,float('nan'),1e16,3.7]
+E=(0.0,0.0,0.0)
+runs=bad=neg=nanr=0
+for i in range(200000):
+    k=rnd.randrange(0,12)
+    s=E
+    for _ in range(k):
+        v=rnd.choice(special) if rnd.random()<0.15 else rnd.uniform(-1,1)*10**rnd.randrange(-20,21)
+        s=upd(s,v)
+    r=merge(E,s); runs+=1
+    if any(x!=x for x in s): nanr+=1
+    for x,y in zip(s,r):
+        if x!=x and y!=y: continue
+        if b(x)!=b(y):
+            bad+=1
+            if x==0: neg+=1
+print("merge into an empty buffer: %d buffers, %d with a NaN, fields that changed: %d (of them zeros: %d)"%(runs,nanr,bad,neg))
+# order and split
+d1=d2=0
+for i in range(100000):
+    vs=[rnd.uniform(-1,1)*10**rnd.randrange(-3,4) for _ in range(rnd.randrange(3,20))]
+    s=functools.reduce(upd,vs,E); t=functools.reduce(upd,sorted(vs),E)
+    c=rnd.randrange(1,len(vs)); m=merge(functools.reduce(upd,vs[:c],E),functools.reduce(upd,vs[c:],E))
+    d1+= b(s[2])!=b(t[2]); d2+= b(s[2])!=b(m[2])
+print("100000 random groups of 3 to 19 values: m2 differs after sorting in %d, after a split and a merge in %d"%(d1,d2))
+# bits: identities for dead lanes, lanes in any order, split
+ops={'and':(lambda x,y:x&y,-1),'or':(lambda x,y:x|y,0),'xor':(lambda x,y:x^y,0)}
+cases=bad=0
+for name,(f,idn) in ops.items():
+  for w in (8,16,32,64):
+    lo,hi=-(1<<(w-1)),(1<<(w-1))-1
+    for _ in range(5000):
+      n=rnd.randrange(0,40); vs=[rnd.choice([lo,hi,0,-1,1,rnd.randint(lo,hi)]) for _ in range(n)]
+      live=[rnd.random()<0.7 for _ in range(n)]
+      ref=None
+      for v,l in zip(vs,live):
+        if l: ref=v if ref is None else f(ref,v)
+      lanes=[idn]*8
+      for i,(v,l) in enumerate(zip(vs,live)): lanes[i%8]=f(lanes[i%8], v if l else idn)
+      r=functools.reduce(f,lanes); r=None if not any(live) else r
+      cases+=1; bad+= r!=ref
+print("bit folds in 8 lanes with the identity in dead ones: %d cases, wrong: %d"%(cases,bad))

@@ -1101,6 +1101,11 @@ AUDIT_REGEN = "VARKA_AUDIT_REGEN=true build/sbt 'catalyst/testOnly *VarkaWidthAu
 BYTES_REGEN = "VARKA_BYTES_REGEN=true build/sbt 'catalyst/testOnly *VarkaEmittedBytesSuite'"
 
 
+# check()'s status for files that only need regenerating; a file it cannot read ends in the
+# traceback's 1 instead.
+STALE = 3
+
+
 def check(root, audit=True):
     """The coverage rows every per-row generated file must carry, read without a JVM. With
     `audit` false the width audit is not read: a regeneration on another CPU left it owed."""
@@ -1158,7 +1163,7 @@ def check(root, audit=True):
             "regeneration in order",
             file=sys.stderr,
         )
-    return 1 if errors else 0
+    return STALE if errors else 0
 
 
 # --- the self-test -------------------------------------------------------------------------
@@ -1268,7 +1273,7 @@ def self_test():
                 os.path.join(tmp, "sql", "varka", "coverage.json"), "w", encoding="utf-8"
             ) as f:
                 f.write(render_json(doc) + "\n")
-            expect(check(tmp) == 1, "a stale width audit passed the check")
+            expect(check(tmp) == STALE, "a stale width audit passed the check")
             # 13. A row the bytes file skips yet still carries digests for is named as such.
             with open(
                 os.path.join(tmp, "sql", "varka", "coverage.json"), "w", encoding="utf-8"
@@ -1290,7 +1295,7 @@ def self_test():
             with contextlib.redirect_stderr(err):
                 rc = check(tmp, audit=False)
             expect(
-                rc == 1 and "skips that still carry digests ['skipped']" in err.getvalue(),
+                rc == STALE and "skips that still carry digests ['skipped']" in err.getvalue(),
                 f"13: a skipped row's digests were reported as {err.getvalue()!r}",
             )
     # 10. A hook's GIT_DIR and GIT_INDEX_FILE must not reach the fixture's repository: they

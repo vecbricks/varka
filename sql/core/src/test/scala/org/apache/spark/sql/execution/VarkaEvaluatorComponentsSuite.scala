@@ -208,7 +208,7 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     val kernelBits = kernelNamed.map(_._2)
     val evaluatorBits = evaluatorNamed.map(_._2)
     assert(Seq("STATUS_DIVIDE_BY_ZERO", "STATUS_DECIMAL_SLOT").forall(n =>
-      kernelNamed.exists(_._1 == n)) && evaluatorBits.size == 3, (kernelNamed, evaluatorNamed))
+      kernelNamed.exists(_._1 == n)) && evaluatorBits.size == 4, (kernelNamed, evaluatorNamed))
     val bits = kernelBits ++ evaluatorBits
     val named = kernelNamed ++ evaluatorNamed
     assert(bits.forall(b => Integer.bitCount(b) == 1), named)

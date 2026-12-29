@@ -227,6 +227,7 @@ final class VarkaBodyEmitter {
     emitSpecies(cb, analysis, s);
     emitLookupSpill(cb, s);
     emitLiterals(cb, analysis, s);
+    emitBatchArgs(cb, analysis, s);
     emitDecimalZip(cb, analysis, s);
     if (s.guardAcc != null) {
       // An empty mask: no lane has been found out of range yet. One per reason under
@@ -767,6 +768,26 @@ final class VarkaBodyEmitter {
       // Each other lane's table, in a kernel of several lanes; read from the array of its width,
       // the int one, which every `run` takes, or the long one a 64-bit drive's `run` takes.
       emitLiterals(cb, other.getKey(), other.getValue().length, s);
+    }
+  }
+
+  /**
+   * The batch arguments of the body's nodes, hoisted out of the loop as the literals are, each in
+   * the form its node's lowering reads ({@code VarkaZoneLowering.emitPrepared}).
+   */
+  private static void emitBatchArgs(CodeBuilder cb, Analysis analysis, Slots s) {
+    for (VarkaBatchArgs.Program program : analysis.batchArgs) {
+      int[] locals = s.batchArgLocal.get(program.node());
+      if (locals == null) {
+        continue; // a node no output of this body reads
+      }
+      for (int k = 0; k < locals.length; k++) {
+        cb.aload(analysis.lane.pLongArgs);
+        cb.loadConstant(program.first() + k);
+        cb.laload();
+        VarkaZoneLowering.emitPrepared(cb, program.node(), k, locals, analysis.options);
+        cb.lstore(locals[k]);
+      }
     }
   }
 
@@ -1819,7 +1840,9 @@ final class VarkaBodyEmitter {
    * {@code emitCond} memoises through {@code computed}, so the output that owns the condition
    * reads it back rather than computing it again. A guard with one chain sits under that chain's
    * own conditions, which its {@code IfElse} emits first, and no shape without a guard of several
-   * chains emits anything here.
+   * chains emits anything here. That holds for a one-chain guard inside a condition emitted here
+   * too: every chain through that condition's {@code IfElse} holds the guard's arms ahead of it,
+   * outermost first, so their conditions are emitted before the condition that holds the guard.
    *
    * <p>A condition emitted here can compute, inside it, another guard of several chains whose
    * own chain conditions are not emitted yet: a guard under two {@code IfElse}s nested in the

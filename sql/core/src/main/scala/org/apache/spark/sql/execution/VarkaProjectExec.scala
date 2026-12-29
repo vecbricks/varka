@@ -137,7 +137,8 @@ case class VarkaProjectExec(
       varkaMetrics,
       sessionEmit = sessionEmit,
       warmupEnabled = conf.varkaWarmupEnabled,
-      readsArrowCache = VarkaColumnarRule.readsArrowCache(child))
+      readsArrowCache = VarkaColumnarRule.readsArrowCache(child),
+      sessionTimeZone = conf.sessionLocalTimeZone)
     if (conf.usePartitionEvaluator) {
       child.executeColumnar().mapPartitionsWithEvaluator(evaluatorFactory)
     } else {
@@ -159,7 +160,8 @@ private[sql] class VarkaProjectEvaluatorFactory(
     varkaMetrics: VarkaExecMetrics,
     sessionEmit: VarkaSessionEmit = VarkaSessionEmit.DEFAULTS,
     warmupEnabled: Boolean = false,
-    readsArrowCache: Boolean = false)
+    readsArrowCache: Boolean = false,
+    sessionTimeZone: String = "UTC")
     extends PartitionEvaluatorFactory[ColumnarBatch, ColumnarBatch] with Logging {
 
   override def createEvaluator(): PartitionEvaluator[ColumnarBatch, ColumnarBatch] = {
@@ -170,7 +172,8 @@ private[sql] class VarkaProjectEvaluatorFactory(
 
     private val kernels = new VarkaKernelEvaluator(
       projectList, childOutput, offHeapColumnVectorEnabled, "Project",
-      classDumpDirectory, varkaMetrics, sessionEmit, warmupEnabled, readsArrowCache)
+      classDumpDirectory, varkaMetrics, sessionEmit, warmupEnabled, readsArrowCache,
+      sessionTimeZone)
 
     /**
      * The input ordinals this projection is, when it only forwards columns and computes

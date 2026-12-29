@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import java.math.BigInteger;
 import java.time.DateTimeException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.IsoFields;
 import java.util.ArrayList;
@@ -100,6 +101,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToIntegral;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.apache.spark.sql.catalyst.optimizer.NormalizeFloatingNumbers$;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils$;
@@ -222,6 +224,7 @@ public final class VarkaReference {
       // A float's bits are its int row, so the view at the other 32-bit lane is the row itself.
       case ReinterpretLane n when n.target().bits() == Integer.SIZE ->
           value(n.child(), row, isNull, lits);
+      case ToLocal n -> throw new IllegalArgumentException("ToLocal is on the long lane: " + n);
       case ReinterpretLane n -> throw new IllegalArgumentException(
           "a 64-bit view is evaluated through longValue: " + n);
       case DateDiff(var end, var start, _) -> both(end, start, row, isNull, lits, (e, s) -> e - s);
@@ -229,11 +232,13 @@ public final class VarkaReference {
       case WeekDay n -> map(n.days(), row, isNull, lits, v -> (Math.floorMod(v, 7) + 3) % 7);
       // The definition: Spark's own weekday plus one, not the emitter's offset arithmetic.
       case DayOfWeekIso n -> map(n.days(), row, isNull, lits, v -> DateTimeUtils.getWeekDay(v) + 1);
-      // The oracle is Spark's own getNextDateForDayOfWeek, quoted directly, not the lowering:
-      // Java's int arithmetic wraps exactly as the lanes do, so this is exact even at
-      // Integer.MIN_VALUE, and it is byte-for-byte what the row engine evaluates.
-      case NextDay(var days, var offset, _) ->
-          both(days, offset, row, isNull, lits, (d, k) -> d + 1 + Math.floorMod(k - d, 7));
+      // For a weekday, k = dayOfWeek - 1 in [-1, 5], Spark's own getNextDateForDayOfWeek, which
+      // computes in long and raises past the DATE range; the kernel computes in int32, so it
+      // agrees only on the days the compiler admits. Spark has no answer for another k, which
+      // only a generated tree holds: that one is the lanes' own wrapping formula.
+      case NextDay(var days, var offset, _) -> both(days, offset, row, isNull, lits,
+          (d, k) -> k >= -1 && k <= 5 ? DateTimeUtils.getNextDateForDayOfWeek(d, k + 1)
+              : d + 1 + Math.floorMod(k - d, 7));
       // The Thursday of the day's ISO (Monday-based) week, by java.time's own adjuster - not
       // d + 3 - weekday0, which is what the emitter computes.
       case ThursdayOf n -> map(n.days(), row, isNull, lits, v -> (int) LocalDate.ofEpochDay(v)
@@ -880,6 +885,8 @@ public final class VarkaReference {
       // A double's bits are its long row, so the view at the other 64-bit lane is the row itself.
       case ReinterpretLane n when n.target().bits() == Long.SIZE ->
           longValue(n.child(), row, isNull, lits);
+      case ToLocal n -> throw new IllegalArgumentException(
+          "ToLocal is answered by mixedValue with the zone ids: " + n);
       case ReinterpretLane n -> throw new IllegalArgumentException(
           "a 32-bit view is evaluated through value: " + n);
       // At the DOUBLE lane by Spark's ordering, the first of two equal operands kept.
@@ -1243,7 +1250,16 @@ public final class VarkaReference {
    */
   public static OptionalLong mixedValue(VarkaVectorIR node, long[] row, boolean[] isNull,
       int[] intLits, long[] longLits, long[] highs) {
-    var rows = new MixedRow(row, isNull, highs);
+    return mixedValue(node, row, isNull, intLits, longLits, highs, List.of());
+  }
+
+  /**
+   * {@link #mixedValue} for a tree that holds time zone nodes: {@code zones} is the kernel's zone
+   * list, each id at the index its nodes name.
+   */
+  public static OptionalLong mixedValue(VarkaVectorIR node, long[] row, boolean[] isNull,
+      int[] intLits, long[] longLits, long[] highs, List<String> zones) {
+    var rows = new MixedRow(row, isNull, highs, zones);
     VarkaVectorIR flat = rows.flatten(node, intLits, longLits);
     // A FLOAT node is on the int row too, its bits there; `longValue` has no FLOAT arithmetic.
     if (flat.laneType() == LaneType.INT || flat.laneType().isNarrow()
@@ -1266,7 +1282,13 @@ public final class VarkaReference {
    */
   public static Truth mixedCond(Cond cond, long[] row, boolean[] isNull, int[] intLits,
       long[] longLits, long[] highs) {
-    var rows = new MixedRow(row, isNull, highs);
+    return mixedCond(cond, row, isNull, intLits, longLits, highs, List.of());
+  }
+
+  /** {@link #mixedCond} for a tree that holds time zone nodes, over the zone ids {@code zones}. */
+  public static Truth mixedCond(Cond cond, long[] row, boolean[] isNull, int[] intLits,
+      long[] longLits, long[] highs, List<String> zones) {
+    var rows = new MixedRow(row, isNull, highs, zones);
     Cond flat = (Cond) rows.flatten(cond, intLits, longLits);
     return flat.laneType().bits() == Integer.SIZE || flat.laneType().isNarrow()
         ? cond(flat, rows.ints(), rows.nulls(), intLits)
@@ -1293,10 +1315,13 @@ public final class VarkaReference {
     private final int columns;
     /** The high words of the row's 128-bit decimals, or null where it holds none. */
     private final long[] highs;
+    /** The zone ids a time zone node's index reads. */
+    private final List<String> zones;
 
-    MixedRow(long[] row, boolean[] isNull, long[] highs) {
+    MixedRow(long[] row, boolean[] isNull, long[] highs, List<String> zones) {
       this.columns = row.length;
       this.highs = highs;
+      this.zones = zones;
       if (highs != null && highs.length != row.length) {
         throw new IllegalArgumentException(highs.length + " high words for " + row.length
             + " columns");
@@ -1368,6 +1393,12 @@ public final class VarkaReference {
       if (node instanceof ReinterpretLane r) {
         return column(mixedOf(r.child(), intLits, longLits), r.target());
       }
+      // An instant's local time is the instant plus its zone's offset at it, by the JDK's rules.
+      if (node instanceof ToLocal t) {
+        OptionalLong v = mixedOf(t.instant(), intLits, longLits);
+        return column(v.isPresent()
+            ? OptionalLong.of(toLocal(v.getAsLong(), zones.get(t.zone()))) : v, LaneType.LONG);
+      }
       if (node instanceof ConvertLane c) {
         OptionalLong v = mixedOf(c.child(), intLits, longLits);
         return column(v.isPresent()
@@ -1383,6 +1414,13 @@ public final class VarkaReference {
         flat[k] = flatten(children[k], intLits, longLits);
       }
       return VarkaVectorIR.withChildren(node, flat);
+    }
+
+    private static long toLocal(long micros, String zone) {
+      Instant at = Instant.ofEpochSecond(Math.floorDiv(micros, 1_000_000L),
+          Math.floorMod(micros, 1_000_000L) * 1000L);
+      var offset = DateTimeUtils.getZoneId(zone).getRules().getOffset(at);
+      return micros + offset.getTotalSeconds() * 1_000_000L;
     }
 
     private OptionalLong mixedOf(VarkaVectorIR child, int[] intLits, long[] longLits) {

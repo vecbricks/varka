@@ -26,10 +26,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -100,6 +102,9 @@ import org.junit.jupiter.api.TestFactory;
  * test under the name the end-to-end suite gave it, so the option matrix's record of what a
  * configuration moves keeps a row's granularity and the skip list's lines read alike.
  *
+ * <p>{@code -Dvarka.coverage.slice=k/n} limits each factory to every n-th of its rows from the
+ * k-th, for a run that divides the suite over several jobs ({@code dev/varka_tier_split.py}).
+ *
  * <p>The kernel must answer some batch of a row on some fixture: a row whose kernel declined
  * everything would otherwise pass on the row path's answers alone.
  */
@@ -152,6 +157,22 @@ public final class VarkaCoverageHarnessSuite {
       out.put(f._1(), VarkaHarnessPlans.fixture(f._2()));
     }
     return out;
+  }
+
+  private static final String SLICE = System.getProperty("varka.coverage.slice", "");
+
+  /** The rows of {@code rows} in the slice {@code k/n}, or all of them for an empty one. */
+  static List<Row> slice(List<Row> rows, String spec) {
+    if (spec.isEmpty()) {
+      return rows;
+    }
+    String[] parts = spec.split("/");
+    int k = Integer.parseInt(parts[0]);
+    int n = Integer.parseInt(parts[1]);
+    if (k < 0 || k >= n) {
+      throw new IllegalArgumentException("varka.coverage.slice: " + spec);
+    }
+    return IntStream.range(0, rows.size()).filter(i -> i % n == k).mapToObj(rows::get).toList();
   }
 
   @BeforeAll
@@ -222,9 +243,23 @@ public final class VarkaCoverageHarnessSuite {
     assertTrue(ROWS.size() >= 57, "only " + ROWS.size() + " rows read from coverage.json");
   }
 
+  @Test
+  @DisplayName("the slices of the rows cover each row once")
+  void slicesCoverEveryRow() {
+    for (int n = 1; n <= 3; n++) {
+      var all = new ArrayList<Row>();
+      for (int k = 0; k < n; k++) {
+        all.addAll(slice(ROWS, k + "/" + n));
+      }
+      assertEquals(ROWS.size(), all.size());
+      assertEquals(new HashSet<>(ROWS), new HashSet<>(all));
+    }
+    assertEquals(ROWS, slice(ROWS, ""));
+  }
+
   @TestFactory
   Stream<DynamicTest> everyRow() {
-    return ROWS.stream().map(row -> DynamicTest.dynamicTest(
+    return slice(ROWS, SLICE).stream().map(row -> DynamicTest.dynamicTest(
         row.family() + ": " + row.sql() + " matches the row engine under both consumers", () -> {
           VarkaExpressionHarness.Outcome outcome = check(row);
           assertTrue(outcome.ok(), String.join("\n", outcome.findings));
@@ -250,7 +285,8 @@ public final class VarkaCoverageHarnessSuite {
 
   @TestFactory
   Stream<DynamicTest> partitions() {
-    return predicates().stream().map(row -> DynamicTest.dynamicTest(row.family() + ": "
+    return slice(predicates(), SLICE).stream()
+        .map(row -> DynamicTest.dynamicTest(row.family() + ": "
         + row.sql() + " splits every fixture into true, false and unknown rows", () -> {
           SQLConf base = conf(SQLConf.get().ansiEnabled());
           var settings = new LinkedHashMap<String, SQLConf>();
@@ -320,7 +356,8 @@ public final class VarkaCoverageHarnessSuite {
   @TestFactory
   Stream<DynamicTest> nullTestConditions() {
     String[][] arms = NULL_TEST_ARMS;
-    return predicates().stream().map(row -> DynamicTest.dynamicTest(row.family() + ": "
+    return slice(predicates(), SLICE).stream()
+        .map(row -> DynamicTest.dynamicTest(row.family() + ": "
         + row.sql() + " under IS NULL and IS NOT NULL fuses as a CASE condition", () -> {
           SQLConf conf = excluding(conf(SQLConf.get().ansiEnabled()),
               VarkaPartitionOracle.REWRITES);
@@ -483,7 +520,8 @@ public final class VarkaCoverageHarnessSuite {
 
   @TestFactory
   Stream<DynamicTest> booleanOutputs() {
-    return predicates().stream().map(row -> DynamicTest.dynamicTest(row.family() + ": "
+    return slice(predicates(), SLICE).stream()
+        .map(row -> DynamicTest.dynamicTest(row.family() + ": "
         + row.sql() + " as a boolean output matches the row engine", () -> {
           // Under the partition oracle's exclusions, so that the predicate reaches Varka as
           // written: NullDownPropagation would turn (d < d2) IS NULL into null tests on the
@@ -612,7 +650,8 @@ public final class VarkaCoverageHarnessSuite {
 
   @TestFactory
   Stream<DynamicTest> ansiForm() {
-    return ROWS.stream().map(row -> DynamicTest.dynamicTest(row.family() + ": " + row.sql()
+    return slice(ROWS, SLICE).stream()
+        .map(row -> DynamicTest.dynamicTest(row.family() + ": " + row.sql()
         + " raises under ANSI only where the row engine does", () -> {
           SQLConf conf = conf(true);
           List<String> findings = withConf(conf, () -> VarkaAnsiForm.check(row, EXTREMES, conf,
@@ -743,7 +782,8 @@ public final class VarkaCoverageHarnessSuite {
 
   @TestFactory
   Stream<DynamicTest> domains() {
-    return guardedRows().stream().map(row -> DynamicTest.dynamicTest(row.family() + ": "
+    return slice(guardedRows(), SLICE).stream()
+        .map(row -> DynamicTest.dynamicTest(row.family() + ": "
         + row.sql() + " is answered inside its domain and where it is unknown, and declined "
         + "outside with the verdict's status, in a projection and a filter", () -> {
           // The domain is ANSI's where the modes differ, and a batch's status names exactly the
@@ -869,7 +909,7 @@ public final class VarkaCoverageHarnessSuite {
             new WordConst(bottom.hi())));
     var guard = new GuardedRange(new CondValue(over, LaneType.LONG), 0L, 0L, Overflow.FAIL);
     var kernel = new CompiledVarkaProjection(List.of(guard), List.of(DataTypes.LongType),
-        List.of(o, p), List.of(), List.of(), List.of(), List.of(), List.of());
+        List.of(o, p), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     // Spark's own domain: try_add is not null exactly where the exact sum fits.
     List<InternalRow> truth = VarkaDomains.sparkValues(
         "if(d38 IS NULL OR d38b IS NULL, NULL, try_add(d38, d38b) IS NOT NULL)", EDGES);

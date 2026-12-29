@@ -568,7 +568,7 @@ class VarkaEmitterBoolSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     // the validity, so every true row reads false.
     def kernel(root: VarkaVectorIR, dataType: DataType): CompiledVarkaProjection =
       new CompiledVarkaProjection(JList.of(root), JList.of(dataType), JList.of(0), JList.of(),
-        JList.of(), JList.of(), JList.of(), JList.of())
+        JList.of(), JList.of(), JList.of(), JList.of(), JList.of())
     def projection(k: CompiledVarkaProjection): PartialVarkaProjection =
       new PartialVarkaProjection(JList.of(new VarkaOutputSpec.FusedOutput(0)), k,
         Collections.emptyMap(), JList.of())

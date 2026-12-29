@@ -3316,18 +3316,35 @@ differed from this plan:
   the oracle only where the register does not owe the form. Prediction 3 stays to be scored by
   the suites' run.
 
-Where row 656's part B meets this row, as `varka-656b-lane` stood: the last arm of the four
-switches over `VarkaTypeId`; the list of types in `README.md` and the count in
-`docs/sql-varka.md`; `declineNamesTheType` in `VarkaTypesSuite`; the lines of
-`census_curated.txt`, the five cast entries among them; and every generated file.
+**Part A, 28 December 2026,** merged with master at `d74ac8c0373`, which holds row 656's part B
+and the zone steps. `TIMESTAMP` is on the long lane there, so the README's list names it among the
+read types and only the two nanosecond types as unread. Every switch over `VarkaTypeId` carries
+both sides' arms. Master has 1005 pairs, 714 of them fused, and 196 cast pairs with 129 legal;
+with this part they are 1015, 714, 256 and 149, so `k` is still 0. The decline of a nanosecond
+cast in `VarkaZonedDeclines` names row 674 ahead of the registry and is unchanged. javac passes
+over the codegen sources, the catalyst Varka tests and `VarkaLaneArrow.java`. Then
+`dev/varka_regen_generated.sh --all` ran: the suites pass and print the same tables, but for 18
+lines of `casts_suites.tsv` that now name the type and not a dash. `VarkaCastMatrixSuite`'s count of
+`TIMESTAMP`'s 23 pairs leaves out the four with a nanosecond type, which its new test counts.
 
 **Part B, 27 December 2026,** built on `varka-661b-admission`, on top of part A. It holds
 `VarkaSqlResolve.check`, `VarkaNanosAdmissionSuite`, `--asked` and the table's lines: 63 entries,
-126 lines, every answer still `?`. No JVM ran a suite, so predictions 5, 7, 11 and 12 are not
-scored, and the suite's first test fails until
-`VARKA_NANOS_ADMISSION_REGEN=true build/sbt 'catalyst/testOnly *VarkaNanosAdmissionSuite'` has
-written the answers and they are committed. scalac passes on the resolver and javac on the
-suite. The planted faults that need a JVM were not run. Where the base differed from this plan:
+126 lines. On 29 December the branch was merged with master at `e4b0be65bc0`, which made `check`
+resolve in the session time zone as its siblings do, and the suite wrote the answers: 5 tests
+pass. The planted faults that need a JVM were not run.
+
+- **Prediction 5.** 119 lines are `accepted` at all three precisions and 7 are rejected at all
+  three, 21 cells and not 15: `months_between` (both types), `convert_timezone` (`ltz_ns`) and
+  `timestampdiff` (both types) with `DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE`, and
+  `ntz_minus_ntz` (both types) with `UNSUPPORTED_FEATURE.TIMESTAMP_NANOS_SUBTRACTION`. No cell
+  differs between the ANSI settings and no other condition appears. 18 entries name a nanosecond
+  result, not nine: the probe's 20 less `known_not_null` and `try_eval`, which are not asked.
+- **Prediction 7.** Yes: the suite's tests took 3.3 s under sbt on the laptop.
+- **Prediction 11.** Yes, for all five pairs: the five calls bring both operands to the pair's
+  one type under both settings.
+- **Prediction 12.** No: line 12 of "The first run" was met (`timestampdiff`, below).
+
+Where the base differed from this plan:
 
 - `CALLS` has 64 calls, not 65. `timestampdiff` is a curated entry now, so it is added by line 12
   of 5.2's "The first run": `timestampdiff(HOUR, c, c2)`, its unit the first of the function's own

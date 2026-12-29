@@ -419,6 +419,9 @@ public final class VarkaLoopEmitter {
       // VarkaShapeKey rejects a null the same way, so this closes the other door in.
       throw VarkaErrors.illegalArgument("emit options must not be null");
     }
+    // The batch arguments are laid out over the outputs the caller passed, since it lays them out
+    // the same way to fill them, and the rewrites below may change the order a walk meets nodes.
+    List<VarkaBatchArgs.Program> batchArgs = VarkaBatchArgs.layout(outputs, numLiterals, options);
     // The composites become the primitive nodes they are emitted as, before any pass plans the
     // kernel, so the analysis, the grouping and the walk read one graph (VarkaDecimalLowering).
     // After the options check, since a lowering may read them.
@@ -430,6 +433,7 @@ public final class VarkaLoopEmitter {
     outputs = VarkaDecimalIntArm.apply(outputs, options);
     Analysis analysis = analyze(outputs, numInputs, numLiterals, options,
         lowered.sharedWords());
+    analysis.setBatchArgs(batchArgs);
 
     // Method layout, all sharing the seven-parameter shape so slots line up everywhere: `run`
     // dispatches per batch to a dense or masked *driver*; the driver zeroes the output validity,

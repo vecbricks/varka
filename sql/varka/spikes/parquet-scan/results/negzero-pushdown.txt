@@ -1,0 +1,75 @@
+Pushed comparisons with 0.0 on a stored -0.0, 28 December 2026.
+Release Spark 4.3.0 with parquet-java 1.17.0, JDK 25, local, default settings but the pushdown
+switch. Counts only, no timings. Table m has 1,000 rows of -0.0, table z one row of -0.0 and table p
+one row of 0.0; all were written by Spark. "on" and "off" are the pushdown switch. The answers
+without pushdown are the right ones.
+
+First run: spark-sql, tables, the v1 scan.
+
+OUT stored	-0.0
+OUT eq_on	1
+OUT ge_on	1
+OUT in_on	1
+OUT spark.sql.parquet.filterPushdown	false
+OUT eq_off	1
+OUT ge_off	1
+OUT in_off	1
+OUT spark.sql.parquet.filterPushdown	true
+OUT le_on	1
+OUT eqneg_on	1
+OUT str_eq_on	0
+OUT str_ge_on	0
+OUT spark.sql.parquet.filterPushdown	false
+OUT str_eq_off	1000
+OUT str_ge_off	1000
+
+Second run: spark-shell, spark.read.parquet with spark.sql.sources.useV1SourceList empty, the v2 scan.
+
+OUT pushdown true, table m, d = 0.0D: 0   [+- BatchScan parquet file]
+OUT pushdown true, table m, d >= 0.0D: 0   [+- BatchScan parquet file]
+OUT pushdown true, table z, d = 0.0D: 1   [+- BatchScan parquet file]
+OUT pushdown true, table z, d >= 0.0D: 1   [+- BatchScan parquet file]
+OUT pushdown false, table m, d = 0.0D: 1000   [+- BatchScan parquet file]
+OUT pushdown false, table m, d >= 0.0D: 1000   [+- BatchScan parquet file]
+OUT pushdown false, table z, d = 0.0D: 1   [+- BatchScan parquet file]
+OUT pushdown false, table z, d >= 0.0D: 1   [+- BatchScan parquet file]
+
+The footers. This parquet-java widens the bounds of a chunk to hold both zeros, so the statistics
+keep it, and what prunes table m is its dictionary. Table z has a plain page and no dictionary, so
+it is right. parquet-java 1.18.1, the version of master, does not widen (float-pushdown.txt).
+
+OUT m 1000 rows: min: -0.0, max: 0.0, num_nulls: 0; encodings [BIT_PACKED, PLAIN_DICTIONARY]; parquet-mr version 1.17.0 (build fac0c746532e133beb928a7f6a7e57b510b477a1)
+OUT p 1 rows: min: -0.0, max: 0.0, num_nulls: 0; encodings [PLAIN, BIT_PACKED]; parquet-mr version 1.17.0 (build fac0c746532e133beb928a7f6a7e57b510b477a1)
+OUT z 1 rows: min: -0.0, max: 0.0, num_nulls: 0; encodings [PLAIN, BIT_PACKED]; parquet-mr version 1.17.0 (build fac0c746532e133beb928a7f6a7e57b510b477a1)
+
+The scripts:
+
+CREATE TABLE z USING parquet AS SELECT /*+ REPARTITION(1) */ CAST(-0.0D AS DOUBLE) AS d;
+SELECT 'stored', d FROM z;
+SELECT 'eq_on', count(*) FROM z WHERE d = 0.0D;
+SELECT 'ge_on', count(*) FROM z WHERE d >= 0.0D;
+SELECT 'in_on', count(*) FROM z WHERE d IN (0.0D, 5.0D);
+SET spark.sql.parquet.filterPushdown=false;
+SELECT 'eq_off', count(*) FROM z WHERE d = 0.0D;
+SELECT 'ge_off', count(*) FROM z WHERE d >= 0.0D;
+SELECT 'in_off', count(*) FROM z WHERE d IN (0.0D, 5.0D);
+SET spark.sql.parquet.filterPushdown=true;
+CREATE TABLE p USING parquet AS SELECT /*+ REPARTITION(1) */ CAST('0.0' AS DOUBLE) AS d;
+SELECT 'le_on', count(*) FROM p WHERE d <= CAST('-0.0' AS DOUBLE);
+SELECT 'eqneg_on', count(*) FROM p WHERE d = CAST('-0.0' AS DOUBLE);
+CREATE TABLE m USING parquet AS SELECT /*+ REPARTITION(1) */ CASE WHEN id % 2 = 0 THEN CAST('-0.0' AS DOUBLE) ELSE CAST('-0.0' AS DOUBLE) END AS d FROM range(1000);
+SELECT 'str_eq_on', count(*) FROM m WHERE d = 0.0D;
+SELECT 'str_ge_on', count(*) FROM m WHERE d >= 0.0D;
+SET spark.sql.parquet.filterPushdown=false;
+SELECT 'str_eq_off', count(*) FROM m WHERE d = 0.0D;
+SELECT 'str_ge_off', count(*) FROM m WHERE d >= 0.0D;
+
+for (on <- Seq(true, false)) {
+  spark.conf.set("spark.sql.parquet.filterPushdown", on)
+  for (t <- Seq("m", "z"); f <- Seq("d = 0.0D", "d >= 0.0D")) {
+    val q = spark.read.parquet("<dir>/wh/" + t).where(f)
+    val scan = q.queryExecution.executedPlan.toString.linesIterator.find(_.contains("Scan")).get.trim.take(60)
+    println("OUT pushdown " + on + ", table " + t + ", " + f + ": " + q.count() + "   [" + scan + "]")
+  }
+}
+System.exit(0)

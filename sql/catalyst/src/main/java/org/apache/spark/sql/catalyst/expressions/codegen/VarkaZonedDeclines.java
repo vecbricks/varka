@@ -22,17 +22,11 @@ import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.ConvertTimezone;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.FromUTCTimestamp;
-import org.apache.spark.sql.catalyst.expressions.Hour;
-import org.apache.spark.sql.catalyst.expressions.In;
-import org.apache.spark.sql.catalyst.expressions.InSet;
 import org.apache.spark.sql.catalyst.expressions.KnownNotNull;
-import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.MakeTimestamp;
 import org.apache.spark.sql.catalyst.expressions.MicrosToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.MillisToTimestamp;
-import org.apache.spark.sql.catalyst.expressions.Minute;
 import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
-import org.apache.spark.sql.catalyst.expressions.Second;
 import org.apache.spark.sql.catalyst.expressions.SecondWithFraction;
 import org.apache.spark.sql.catalyst.expressions.SecondsToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
@@ -106,13 +100,6 @@ final class VarkaZonedDeclines {
       return Optional.empty();
     }
     return Optional.of(switch (e) {
-      // A literal and an IN list are read once the type is on the long lane.
-      case Literal _ -> notYet("a TIMESTAMP literal", 656);
-      case In _ -> notYet("IN over a TIMESTAMP", 656);
-      case InSet _ -> notYet("IN over a TIMESTAMP", 656);
-      case Hour _ -> notYet("hour of a TIMESTAMP", 657);
-      case Minute _ -> notYet("minute of a TIMESTAMP", 657);
-      case Second _ -> notYet("second of a TIMESTAMP", 657);
       case SecondWithFraction _ -> notYet("the fractional second of a TIMESTAMP", 668);
       case TimeBucket _ -> notYet("time_bucket of a TIMESTAMP", 668);
       case Cast c -> cast(c);
