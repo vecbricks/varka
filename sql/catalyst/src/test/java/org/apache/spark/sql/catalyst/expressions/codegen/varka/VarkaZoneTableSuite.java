@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -98,7 +99,7 @@ public final class VarkaZoneTableSuite {
             || VarkaZoneTable.offsetMicros(before, true) != other * MICROS
             || VarkaZoneTable.offsetMicros(after, false) != other * MICROS
             || VarkaZoneTable.offsetMicros(after, true) != s * MICROS) {
-          throw new AssertionError("the offsets " + s + " and " + other);
+          fail("the offsets " + s + " and " + other);
         }
       }
     }
@@ -221,7 +222,7 @@ public final class VarkaZoneTableSuite {
    */
   @Test
   @DisplayName("a change at the first instant of a bucket, or of the table, counts from it on")
-  void aChangeAtTheFirstInstantOfABucket() {
+  void changeAtTheFirstInstantOfABucket() {
     long start = ORIGIN + 1000 * WIDTH;
     long[] packed = new long[LONGS];
     assertTrue(VarkaZoneTable.pack(new long[] {ORIGIN, start}, new int[] {0, 3600, 7200}, packed,
