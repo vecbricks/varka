@@ -148,17 +148,19 @@ and `result` is what the new code does.
 | 4 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaEmitterIntegralCastSuite.java` | edit | where: before the section of the narrow load and store; when: always; copy: the method namedBoundaryValuesCast; result: every TINYINT and SMALLINT and the named INT and BIGINT values answered as Spark does in the three modes on both arms and at two and eight long lanes |
 | 5 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala` | edit | where: the test of the TIMESTAMP cast to an integral type on a two-lane host; when: always; copy: the test itself; result: the BIGINT cast to TIMESTAMP declines on a two-lane host and the narrower ones fuse |
 | 6 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampCastsBaselineBenchmark.java` | edit | where: the lines of the four forms in the method forms; when: always; copy: the line of CAST(ts@ AS INT); result: the forms are listed Fusion.WHOLE, and the BIGINT one Fusion.NONE where the session declines it at two long lanes |
-| 7 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
-| 8 | `sql/varka/coverage.json` | record | written by the regeneration |
-| 9 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
-| 10 | `sql/varka/width_audit.json` | record | written by the regeneration |
-| 11 | `docs/sql-varka.md` | record | written by the regeneration |
-| 12 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
-| 13 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
-| 14 | `sql/varka/plans/m9/casts.tsv` | casts | written by the regeneration |
-| 15 | `sql/varka/plans/m9/casts_fused.tsv` | casts | written by the regeneration |
-| 16 | `sql/varka/plans/m9/casts_suites.tsv` | casts | written by the regeneration |
-| 17 | `sql/varka/plans/m9/fanout/VARKA-669-integral-to-timestamp.md` | plan | its Outcome section alone |
+| 7 | `dev/varka_ops/accepted.tsv` | edit | where: the lines validityByWidth=false:329 and lanesOverride=16:332; when: always; copy: nothing, a count alone changes; result: each count is greater by the two skip lines this card names for its configuration |
+| 8 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
+| 9 | `sql/varka/coverage.json` | record | written by the regeneration |
+| 10 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
+| 11 | `sql/varka/width_audit.json` | record | written by the regeneration |
+| 12 | `docs/sql-varka.md` | record | written by the regeneration |
+| 13 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
+| 14 | `sql/varka/matrix/skips.tsv` | skip | the matrix skips |
+| 15 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
+| 16 | `sql/varka/plans/m9/casts.tsv` | casts | written by the regeneration |
+| 17 | `sql/varka/plans/m9/casts_fused.tsv` | casts | written by the regeneration |
+| 18 | `sql/varka/plans/m9/casts_suites.tsv` | casts | written by the regeneration |
+| 19 | `sql/varka/plans/m9/fanout/VARKA-669-integral-to-timestamp.md` | plan | its Outcome section alone |
 
 **Start with one command.** It writes the census lines and the matrix skips below, word for
 word, so that you type neither:
@@ -199,7 +201,12 @@ None: no entry's line changes.
 
 **The matrix skips.**
 
-None: the card names no skip.
+`sql/varka/matrix/skips.tsv`, one line a skip at its end, `<TAB>` standing for one tab:
+
+    validityByWidth=false<TAB>VarkaCoverageHarnessSuite<TAB>Casts of integral columns to TIMESTAMP: CAST(y1 AS TIMESTAMP) matches the row engine under both consumers<TAB>fails<TAB>validityByWidth=false leaves no baked lane count, so a narrow value the row's kernel reads or stores, at the int or the long lane, has no narrow species to name and the compiler declines the row (VARKA-329, VARKA-332); the row engine answers it
+    validityByWidth=false<TAB>VarkaCoverageHarnessSuite<TAB>Casts of integral columns to TIMESTAMP: CAST(s1 AS TIMESTAMP) matches the row engine under both consumers<TAB>fails<TAB>validityByWidth=false leaves no baked lane count, so a narrow value the row's kernel reads or stores, at the int or the long lane, has no narrow species to name and the compiler declines the row (VARKA-329, VARKA-332); the row engine answers it
+    lanesOverride=16<TAB>VarkaCoverageHarnessSuite<TAB>Casts of integral columns to TIMESTAMP: CAST(y1 AS TIMESTAMP) matches the row engine under both consumers<TAB>fails<TAB>lanesOverride=16 bakes no long lane count, since sixteen long lanes would be a 1024-bit species, so a narrow column loaded into a bigint kernel has no narrow species to name and the compiler declines the row (VARKA-332, VARKA-332.md 2.5); the row engine answers it
+    lanesOverride=16<TAB>VarkaCoverageHarnessSuite<TAB>Casts of integral columns to TIMESTAMP: CAST(s1 AS TIMESTAMP) matches the row engine under both consumers<TAB>fails<TAB>lanesOverride=16 bakes no long lane count, since sixteen long lanes would be a 1024-bit species, so a narrow column loaded into a bigint kernel has no narrow species to name and the compiler declines the row (VARKA-332, VARKA-332.md 2.5); the row engine answers it
 
 **The tests.** The task adds these tests, and the oracle fails while one of them is missing
 from your change or did not run and pass. Each name is the name sbt's report gives the test,
@@ -456,6 +463,13 @@ Keep the heading and the three fields. Write after each colon: what was built; e
 place where the plan was wrong or left a choice; each oracle run that failed, with its
 step and the fix. Write `none` where there is nothing to say.
 
-- Built:
-- Plan gaps:
-- Oracle failures:
+- Built: 669b on `varka-669b-integral-to-ltz`, built on `varka-669a-ltz-to-integral`.
+  `VarkaTimeCompiler.integralToInstant` multiplies the seconds by a million, and for a `BIGINT`
+  selects the end of the long where the product passes it. Nothing was taken from vechrono: it
+  keeps the seconds and the nanoseconds apart, and raises past its range where Spark saturates.
+- Plan gaps: built without sbt, so the oracle and `ready` were not run, by the lead's brief. The
+  card first left out the skips of the two narrow rows under `validityByWidth=false` and
+  `lanesOverride=16`, where a narrow column has no widening load; the harness showed them. The
+  decline of the `BIGINT` cast at two long lanes is provisional, like those of 669a, and the
+  casts' baseline benchmark at 128 bits settles it.
+- Oracle failures: none, the oracle was not run.
