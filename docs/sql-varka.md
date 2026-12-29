@@ -315,7 +315,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 29 | 18 | plumbing 1, semantics 24 | 3 | 220: 106 to precision 18, 114 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 67 | 51 | 2 | semantics 14 | 0 | 112 |
 | `TimestampNTZType` (`ntz`) | LONG | 64 | 47 | 5 | plumbing 3, semantics 9 | 0 | 82 |
-| `TimeType` (`time`) | LONG | 53 | 38 | 3 | semantics 12 | 0 | 49 |
+| `TimeType` (`time`) | LONG | 53 | 42 | 3 | semantics 8 | 0 | 55 |
 | `YearMonthIntervalType` (`ym`) | INT | 55 | 47 | 3 | semantics 5 | 0 | 56 |
 | `DayTimeIntervalType` (`dt`) | LONG | 57 | 51 | 2 | semantics 4 | 0 | 55 |
 | `TimestampType` (`ltz`) | LONG | 76 | 23 | 0 | plumbing 4, semantics 49 | 0 | 23 |
@@ -368,7 +368,7 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | declined |  |  |
 | `date` | declined | declined | declined | declined | declined | declined | declined | declined | = | fused |  |  |  | declined | declined | declined |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | declined | declined | declined |
-| `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  | declined | declined | declined |
+| `time` |  | fused | fused | fused | fused |  |  | declined |  | fused | 3 of 6 |  |  | declined | declined | declined |
 | `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |  |  |  |
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |  |  |
 | `ltz` | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined |  |  | = | declined | declined |
@@ -409,7 +409,7 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | declined |  |  |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  | declined | declined | declined |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | declined | declined | declined |
-| `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  | declined | declined | declined |
+| `time` |  | fused | fused | fused | fused |  |  | declined |  | fused | 3 of 6 |  |  | declined | declined | declined |
 | `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |  |  |  |
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |  |  |
 | `ltz` |  | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined |  |  | = | declined | declined |
@@ -450,7 +450,7 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | declined |  |  |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  | declined | declined | declined |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | declined | declined | declined |
-| `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  | declined | declined | declined |
+| `time` |  | fused | fused | fused | fused |  |  | declined |  | fused | 3 of 6 |  |  | declined | declined | declined |
 | `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |  |  |  |
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |  |  |
 | `ltz` |  | declined | declined | declined | declined | declined | declined | declined | declined | declined | declined |  |  | = | declined | declined |
@@ -1032,6 +1032,12 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `CAST(dt AS INT)` | `time` | `dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND AND CAST(dt AS BIGINT) BETWEEN -2147483648 AND 2147483647` | the whole seconds under the int's range guard, beside the 2^52 microsecond guard of the division; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(dt AS SMALLINT)` | `time` | `dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND AND CAST(dt AS BIGINT) BETWEEN -32768 AND 32767` | the whole seconds under the short's range guard; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `try_cast(dt AS TINYINT)` | `time` | `dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND` | the whole seconds, null past the byte's range; the division's 2^52 guard still declines; differential | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(t AS BIGINT)` | `time` |  | the whole seconds of the day, one division; no mode can fail; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(t AS INT)` | `time` |  | the whole seconds narrowed to the int lane, which holds every one; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(t AS SMALLINT)` | `time` | `t < TIME'09:06:08'` | the whole seconds under the short's range guard, which raises under ANSI and nulls under the legacy mode; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(t AS TINYINT)` | `time` | `t < TIME'00:02:08'` | the whole seconds under the byte's range guard, which raises under ANSI and nulls under the legacy mode; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `try_cast(t AS SMALLINT)` | `time` |  | the nulling guard over the short's range; differential | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
+| `try_cast(t AS TINYINT)` | `time` |  | the nulling guard over the byte's range; differential | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 
 #### Integral cast predicates
 
@@ -2110,7 +2116,7 @@ operands (a row counts once for each type it reads):
 | `ltz` | 23 | 0 | 0 | 0 | 0 | 0 | 23 |
 | `ntz` | 82 | 0 | 0 | 11 | 0 | 0 | 71 |
 | `short` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
-| `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
+| `time` | 56 | 6 | 0 | 1 | 1 | 2 | 46 |
 | `ym` | 60 | 7 | 0 | 2 | 0 | 2 | 49 |
 
 <!-- END generated verification counts -->
@@ -3003,7 +3009,7 @@ coverage table, and regenerated by the same command:
 | :--- | :--- | :--- |
 | `spark.sql.codegen.varka.family.calendar.enabled` | `true` | The calendar family: day arithmetic (date_add, date_sub, datediff, unix_date, date_from_unix_date), the calendar fields (year to weekofyear), make_date, last_day, next_day, trunc, add_months and a date plus a year-month interval, and the same fields and month shifts of a TIMESTAMP_NTZ through its date, its sum with a year-month interval and timestampadd of months, quarters or years, and time_bucket of a TIMESTAMP_NTZ by one month. |
 | `spark.sql.codegen.varka.family.interval.enabled` | `true` | The interval family: year-month and day-time interval arithmetic, negation and abs, make_ym_interval, the year and month extractions, extract(DAY) of a day-time interval, the multiply by an int and the casts between year-month intervals and ints. |
-| `spark.sql.codegen.varka.family.time.enabled` | `true` | The time family: the TIME functions (hour, minute, second, time_trunc, time_diff, the conversions to and from micros and millis, a time plus a day-time interval), the casts to TIME and to a day-time interval, hour, minute and second of a TIMESTAMP_NTZ, make_timestamp_ntz(date, time) and the cast of a TIME to TIMESTAMP_NTZ, TIMESTAMP_NTZ minus TIMESTAMP_NTZ, a TIMESTAMP_NTZ plus or minus a day-time interval, timestampadd of a TIMESTAMP_NTZ by a unit from a microsecond to a week, and time_bucket of a TIMESTAMP_NTZ by a day-time width. |
+| `spark.sql.codegen.varka.family.time.enabled` | `true` | The time family: the TIME functions (hour, minute, second, time_trunc, time_diff, the conversions to and from micros and millis, a time plus a day-time interval), the casts to TIME and to a day-time interval, the casts of a TIME to an integral type, hour, minute and second of a TIMESTAMP_NTZ, make_timestamp_ntz(date, time) and the cast of a TIME to TIMESTAMP_NTZ, TIMESTAMP_NTZ minus TIMESTAMP_NTZ, a TIMESTAMP_NTZ plus or minus a day-time interval, timestampadd of a TIMESTAMP_NTZ by a unit from a microsecond to a week, and time_bucket of a TIMESTAMP_NTZ by a day-time width. |
 | `spark.sql.codegen.varka.family.predicate.enabled` | `true` | The predicate family: the comparisons, IN over dates and year-month intervals, IS NULL and IS NOT NULL, AND, OR and NOT, wherever they sit: a filter's predicates, so that no filter fuses, and the conditions of IF and CASE WHEN. |
 | `spark.sql.codegen.varka.family.condition.enabled` | `true` | The condition family: the conditionals IF, CASE WHEN and coalesce (the comparisons in their conditions are the predicate family's). |
 | `spark.sql.codegen.varka.family.intArithmetic.enabled` | `true` | The int arithmetic family: +, -, * and unary minus over int, bigint, tinyint and smallint operands and abs over bigint and the narrow two, checked under ANSI, greatest and least, the casts between int and bigint, and a tinyint or smallint widened to int. |

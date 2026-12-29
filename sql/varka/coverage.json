@@ -4639,6 +4639,78 @@
     "note" : "the whole seconds, null past the byte's range; the division's 2^52 guard still declines; differential",
     "verified" : "differential"
   }, {
+    "sql" : "CAST(t AS BIGINT)",
+    "executable" : "CAST(t AS BIGINT)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "time>bigint:ansi" ],
+    "operands" : [ "Cast:time" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "",
+    "note" : "the whole seconds of the day, one division; no mode can fail; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(t AS INT)",
+    "executable" : "CAST(t AS INT)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "time>int:ansi" ],
+    "operands" : [ "Cast:time" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "",
+    "note" : "the whole seconds narrowed to the int lane, which holds every one; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(t AS SMALLINT)",
+    "executable" : "CAST(t AS SMALLINT)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "time>short:ansi" ],
+    "operands" : [ "Cast:time" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "t < TIME'09:06:08'",
+    "note" : "the whole seconds under the short's range guard, which raises under ANSI and nulls under the legacy mode; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(t AS TINYINT)",
+    "executable" : "CAST(t AS TINYINT)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "time>byte:ansi" ],
+    "operands" : [ "Cast:time" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "t < TIME'00:02:08'",
+    "note" : "the whole seconds under the byte's range guard, which raises under ANSI and nulls under the legacy mode; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_cast(t AS SMALLINT)",
+    "executable" : "try_cast(t AS SMALLINT)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "time>short:try" ],
+    "operands" : [ "Cast:time" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "",
+    "note" : "the nulling guard over the short's range; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_cast(t AS TINYINT)",
+    "executable" : "try_cast(t AS TINYINT)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "time>byte:try" ],
+    "operands" : [ "Cast:time" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "",
+    "note" : "the nulling guard over the byte's range; differential",
+    "verified" : "differential"
+  }, {
     "sql" : "CAST(y1 AS BOOLEAN)",
     "executable" : "CAST(y1 AS BOOLEAN)",
     "family" : "Integral cast predicates",
