@@ -49,6 +49,8 @@ to d). Where this section and a later one differ, this one is right.
 13. **The first runs were on 29 December,** when the branches were merged onto row 690's part d. The
     suites of parts a to d pass on the laptop. One test of part c had called the wrong overload of
     its own helper. `vechrono` has no computed operand: its calls take arrays.
+14. **The pass over an int column makes no segment and gives no method a vector,** as
+    `LongRangeOps` does since `VARKA-683.md` was built: `bitsAt` takes the offset of its bitmap.
 
 ## 1. What this row is
 
