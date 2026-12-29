@@ -416,9 +416,82 @@ runner. No Arm run of the job has been made: the predictions of 6.1 are not scor
 
 **712b**: not built; it is sized by the first run.
 
-*29 December 2026.* 712a merged as #2362. The first scheduled run with the job, 51921295888, is
-green in all six Arm jobs, so the sentence above that no Arm run has been made no longer holds. The
-run is not yet read here and 6.1 is not scored.
+*29 December 2026.* 712a merged as #2362. The first scheduled run with the `arm` job is
+[51921295888](https://github.com/vecbricks/varka/actions/runs/51921295888) (26 December, master
+`f274d3fccf6`). Before it, on 25 December, the branch was dispatched on MaxGekk/spark with
+`arm_defaults=only`
+([51860937079](https://github.com/MaxGekk/spark/actions/runs/51860937079), `950f5550e97`); 6.1
+names that dispatch, so it is read too. This corrects the sentence above that no Arm run has been
+made. Both ran on Neoverse N2 with `MaxVectorSize=16 UseSVE=2`.
+
+The scheduled run's six jobs, by their matrix tables and job times:
+
+| job `On Arm:` | tests ok | cancelled | failed | minutes |
+|---|---|---|---|---|
+| catalyst 0/3 | 516 | 60 | 0 | 17.0 |
+| catalyst 1/3 | 907 | 74 | 0 | 13.0 |
+| catalyst 2/3 | 570 | 104 | 0 | 12.9 |
+| sql 0/3 | 3403 | 144 | 0 | 3.2 |
+| sql 1/3 | 670 | 4 | 0 | 8.1 |
+| sql 2/3 | 976 | 24 | 0 | 15.9 |
+| all | 7042 | 410 | 0 | 70.0 |
+
+The dispatch ran 272 suites to the scheduled run's 276: 7023 ok, 410 cancelled, none failed, the
+same cancelled tests, 71 job-minutes, 2.9 to 17.3 minutes a job.
+
+### 6.1, scored
+
+The run has no x86 job at the runner's own flags, so "Arm-only" here means against the same run's
+six `avx2-128` jobs, which run the same suites on x86.
+
+1. **Half right.** No test failed. The Arm-only cancels are 25, not six. Thirteen are of the six's
+   three suites: `VarkaTwoLaneDefault128Suite` has 11 where section 2 counted 4. Twelve are not
+   in section 2: `VarkaLongRangeAllocationSuite` and `VarkaLongRangeWideAllocationSuite`, one each
+   ("UseAVX is an x86 flag"); `VarkaSinCosPortSuite` and `VarkaMathCompilerSuite`, three each
+   (`SIN`'s port is not exact on this host); `VarkaMathExactSuite`, two (`Math.pow` is an x86
+   stub, `Math.tanh` is fdlibm there); `VarkaOperatorCensusSuite`, two ("UseAVX is an x86 flag",
+   "a host of 128 bits prefers one of the two").
+2. **The total held, the range did not.** 70.0 job-minutes against 76, a ratio of 0.92. The
+   shortest job took 3.2 against 4.9 (0.65) and the longest 17.0 against 30.3 (0.56): Arm was
+   faster by more than the factor of 1.5 at both ends. The same run's `avx2-128` jobs took 110
+   job-minutes, 2.9 to 46.1, so the suites have grown since run 46132935727.
+3. **Six more jobs, held; the wall time is not cleanly measured.** The run had 76 jobs, against
+   70 in the scheduled run of 19 December (50460692623). Its wall time was 272 minutes against
+   296 there, with as many sweep jobs (62), but that run failed and was on another commit. The
+   sweeps were 36 when the prediction was written. 70 job-minutes on 20 slots are 3.5 minutes.
+
+### The tests of section 2 item 3, on Arm
+
+| test | Arm reading, or why none |
+|---|---|
+| `VarkaTwoLaneDefault128Suite` | 11 tests cancel, "not x86: the refusal does not apply": they test a refusal aarch64 does not make, under flags it ignores. The answer on Arm, false, is read: the suite's `sessionDefault` and `VarkaTwoLaneHost128Suite` passed, both asserting it for the host fact and the session's default, and `VarkaTwoLaneConditionSuite`'s `hostTest` passed on a built aarch64 reading. |
+| `VarkaDecimalRemainderAllocationSuite` | No reading: it cancels, "UseAVX is an x86 flag". Its reason, in the test: the readings behind its allowance are x86's. A reading needs that assume lifted (712b). |
+| `VarkaHostIsaSuite.realRead` | **Neither.** It cancels, "the feature list is read only where the x86 matcher exists", and the passing test of an aarch64 list builds its own reading, so nothing in the suite reads the Arm host (712b). |
+| `VarkaAvx2SelectSuite.runsUnderAvx2` | Passed, asserting nothing: its body is under `if` x86, and its flag is x86's. The suite's five selects ran and passed. |
+| `VarkaShapeCacheSuite`, the AVX level | Passed, asserting only that the level is not below "unknown": aarch64 has no `UseAVX`. |
+| `VarkaWidthAuditSuite`, two x86-only readings | Not in this job. Both admit a known refusal on x86 alone, so on aarch64 they admit nothing. `varka-width-audit.yml` runs the suite there, and in its run [52017040693](https://github.com/vecbricks/varka/actions/runs/52017040693) (`165a3cc92c8`) neither was reached (below). |
+| `VarkaOperatorCensusSuite`, the `UseAVX` cells | `hostFactUnderAvx2` cancels, "UseAVX is an x86 flag". The reading at the host's own flags, "the host fact agrees with the conversion cells", passed. |
+| `VarkaMathBindingProbe` | Not a test. `VarkaMathBindingSuite`, which runs it, passed its three tests. |
+
+**The width audit's Arm job is green over a failed suite**, and not for the reason 8.1 gives. The
+step continues on error; its log has 8 tests passed and 1 failed, the invariant at the preferred
+width. The log's tail holds no message, so the cause is computed from the run's census artifact
+and the committed file at its commit: 44 decimal shapes decline on Arm as "exceeds the emitter's
+fused budget", which the committed 128-bit column records with x86's two-lane reasons. That is the
+test's first assertion, so the refusal of `CAST(y1 AS FLOAT)` and both x86 readings, which come
+after it, are not checked on Arm. Not this row's workflow; it needs an owner.
+
+**712b**: not built. The run found no failure. What is left is code or a choice:
+
+- `VarkaHostIsaSuite.realRead` gains its aarch64 half, as 3.2 says: on aarch64, assert that the
+  host's read succeeded and that `conversionsAreInstructions()` is true.
+- The three allocation tests that cancel on "UseAVX is an x86 flag" (the decimal remainder, and
+  the two of `VarkaLongRange*AllocationSuite`): either stay x86-only, as their comment says, or
+  lift the assume and take a reading on an Arm runner. A choice; recording the reason is enough
+  for this row's Done when.
+- A cosmetic one, on x86 too: a shard's step summary shows `a parameterized test of three ***
+  FAILED ***`, the planted child run of `VarkaSuiteHarnessSuite`'s `TemplateFixture`, under a
+  green job.
 
 ## 10. Questions for the owner
 
