@@ -138,6 +138,7 @@ By zone nodes, whose lane calls `VarkaZoneLowering.laneCalls` gives at `s` steps
 | c | the range rule of `AddMonths`; `ts` and a year-month interval; `timestampadd` by months | 3 (`ntz_plus_ym`, `timestampadd`, `datetime_sub`) | the same, `$C/varka/VarkaOperandRange.java`, `$C/VarkaChronoCompiler.java`, `range_analysis.smt2` | 850 |
 | d | `timestampdiff` by months, quarters and years | 1 (`timestampdiff`) | by question 1 | 400 |
 
+Part b also takes "A `TIMESTAMP` plus an interval column ... for now" out of `docs/sql-varka.md`.
 `datetime_sub` counts in full only when each of its subtractions does, so it waits for c.
 
 ## 5. Tests, and what each is for
