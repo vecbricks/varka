@@ -28,8 +28,10 @@ record:*
 | 4.1, the operations; 4.3, the guards; 4.9, the equalities | in force, but `ADDC` and `HASH` are not measured |
 | 4.10, the rule | in force as section 7 of `VARKA-662-PARTS.md` amends it |
 | 4.11 and 4.12, the outline of row 699 | in force as its section 8 amends them |
-| 15 and 19, the owner's answers | in force; question 4 lost its subject |
+| 15 and 19, the owner's answers | in force, but answer 8 (generated Java) has nothing to generate, and question 4 lost its subject |
 | appendices A, B, D and J, with 5.0's command and 5.8's sums | sources of parts 662d and 662e |
+| 4.13, what is out of this row | in force, but a compare with no mask at two long lanes is now part 662a's |
+| 1 to 3 and 16 to 18, the start, the facts and the reviews | the record |
 | 4.2, 4.4 to 4.8, the rest of sections 5 to 14, the other appendices | superseded: nothing there is built |
 
 ## 1. What this row is
