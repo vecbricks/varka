@@ -77,9 +77,10 @@ VARKA-68 also admits the algebra whose operands and result are both intervals:
 and, in `ADD_MONTHS`' month-count position, `d - ym_col`. None of these has a
 wrapping form - Spark computes every one with `addExact`, `subtractExact`,
 `negateExact` or `multiplyExact` whatever the session's ANSI mode - so the check
-is unconditional and only a compile-time bound takes it off. A checked `*` has
-no int-lane overflow test, so `ym * k` fuses only where the bound proves it safe
-and is residual otherwise, exactly as VARKA-63's int multiply is; `abs` is not an
+is unconditional and only a compile-time bound takes it off. A checked int `*`
+keeps its check through the high-word test (VARKA-95), but the interval `*` does
+not take it, so `ym * k` fuses only where the bound proves it safe and is
+residual otherwise; `abs` is not an
 op the IR has but the blend `if (ym < 0) -ym else ym`, whose negation arm alone
 can condemn a batch. In the `try_` form the operation's own error nulls the lane
 instead: `try_add` and `try_subtract` of two intervals of one kind, `try_multiply`
@@ -243,10 +244,12 @@ widens to a sub-day interval and becomes timestamp arithmetic instead:
   leaves the difference unbounded and the check in place. Both of those rest on
   the stored-date contract below, which nothing enforces at ingestion: a date
   column holding a day outside 0001..9999 can carry a bound that is not true of
-  it. A checked multiply whose operands carry no such bound declines: an
-  int32 lane has no cheap overflow test for `*`, so it stays on the row engine
-  rather than wrapping silently. `DIV` and `%` are not lowered; the 64-bit,
-  narrow and floating arithmetic are families of their own (What fuses, by type).
+  it. A checked int multiply whose operands carry no such bound fuses with its
+  check: the product's high word, from two long multiplies of the operands'
+  halves, is compared with the low word's sign (VARKA-95). A checked year-month
+  interval multiply without such a bound declines. `DIV` and `%` are not
+  lowered; the 64-bit, narrow and floating arithmetic are families of their own
+  (What fuses, by type).
 * Common subtrees shared *across* outputs are computed once per lane group
   (DAG-CSE), which no per-row engine can keep in a vector register.
 
@@ -503,9 +506,10 @@ off the masks it already computes. Spark's default optimizer
 or a negation into null tests on its operands, so `(d < d2) IS NULL` reaches
 Varka as `d IS NULL OR d2 IS NULL`; a test over an equality, a conjunction or
 a disjunction reaches it as written. And a checked
-multiply fuses only where a bound proves it cannot overflow, which is why the
-multiply rows below are written over a calendar field rather than over a plain
-column.
+year-month interval or `BIGINT` multiply fuses only where a bound proves it
+cannot overflow, which is why those rows below are written over a calendar
+field rather than over a plain column; a checked int `*` fuses over a plain
+column with its check (VARKA-95).
 
 The *Domain* column is filled for a row whose kernel can decline a batch: the
 predicate, over the row's columns, inside which the kernel answers. Outside it
@@ -2511,10 +2515,10 @@ attributes alone did not answer:
   for a column that is not an integer one (`ByteType` and `ShortType` ones
   fuse since VARKA-329), "day offset is not a foldable literal,
   an integer column or int arithmetic" for anything else (e.g. `i % 7`, whose
-  operator no arm lowers). Since VARKA-63, "checked int multiply whose operands
-  do not rule out overflow" names an ANSI or TRY `*` the compile-time bound
-  cannot prove safe - which since VARKA-68 is also how an unbounded `ym * k`
-  reports, the interval multiply being that same node - and "day offset
+  operator no arm lowers). "Checked year-month interval multiply whose operands
+  do not rule out overflow" names an unbounded `ym * k` (VARKA-68), the one
+  checked int-lane `*` that declines, since an int `*` keeps its check through
+  the high-word test (VARKA-95) - and "day offset
   arithmetic that lowers to a node the offset
   position does not take" names arithmetic in a `date_add`/`date_sub` offset
   that lowers to something other than an arithmetic node - `weekday(d) + 1`,

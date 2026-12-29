@@ -487,7 +487,8 @@ public final class VarkaIntervalCompiler {
    * {@code toIntExact(addExact(months, multiplyExact(years, 12)))} - two of the int32 arithmetic
    * nodes composed, both checked. Over bounded operands the bound removes both checks, which is
    * what makes {@code make_ym_interval(year(d), month(d))} fuse with none; over an unbounded int
-   * column the multiply keeps its check and declines, as every checked multiply does.
+   * column the multiply keeps its check and declines, as every checked interval product does
+   * (only Spark's own {@code Multiply} takes the int lane's high-word test, VARKA-95).
    */
   private static Optional<VarkaVectorIR> makeInterval(
       MakeYMInterval m,

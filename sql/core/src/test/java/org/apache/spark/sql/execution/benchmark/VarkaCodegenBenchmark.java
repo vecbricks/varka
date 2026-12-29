@@ -269,8 +269,7 @@ public class VarkaCodegenBenchmark extends VarkaBenchmarkBase {
    * elimination of common subexpressions has anything to find. A date list of one entry is
    * {@code date_add(d, c)}, the first section's Janino projection. The round moves every
    * constant and nothing else: a new source text for Janino, the same shape for Varka. The ints
-   * hold no {@code i * c}: Varka declines a checked int multiply whose operands do not rule out
-   * overflow, and a list it does not fuse whole would compare nothing.
+   * hold no {@code i * c}, which keeps the lists the committed rounds were measured on.
    */
   private static List<NamedExpression> projectList(ListSpec spec, int round) {
     NumericEvalContext arithmetic = NumericEvalContext$.MODULE$.fromSQLConf(SQLConf.get());
