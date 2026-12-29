@@ -32,9 +32,9 @@ import org.apache.arrow.vector.types.pojo.ArrowType
 import org.apache.spark.TaskContext
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, CaseWhen, Coalesce, DateAdd, DateAddYMInterval, EqualNullSafe, GreaterThan, Greatest, Hour, If, In, IsNull, LessThan, Literal, NamedExpression, NextDay, Remainder, TruncDate, Year}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDebugInfoReader, VarkaMatrix, VarkaReproduction, VarkaShapeCache, VarkaShapeKey, VarkaZoneLadder}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDebugInfoReader, VarkaEmissionEvent, VarkaJfrTestSupport, VarkaMatrix, VarkaReproduction, VarkaShapeCache, VarkaShapeKey, VarkaZoneLadder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.catalyst.util.DateTimeUtils
 import org.apache.spark.sql.execution.varka.{VarkaBatchDeclined, VarkaKernelRunner}
@@ -313,8 +313,10 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
     val ts = AttributeReference("ts", TimestampType)()
     val zone = "America/Los_Angeles"
     val previous = VarkaColumnarToRowExec.currentEmitOptions
-    VarkaColumnarToRowExec.setEmitOptionsForTesting(
-      VarkaMatrix.base.withZoneForm(ZoneForm.LADDER))
+    // A group budget no other test takes, so that these shapes are this test's alone.
+    val options = VarkaMatrix.base.withZoneForm(ZoneForm.LADDER)
+      .withGroupBudget(VarkaMatrix.base.groupBudget + 1)
+    VarkaColumnarToRowExec.setEmitOptionsForTesting(options)
     try {
       withSQLConf(SQLConf.VARKA_WARMUP_ENABLED.key -> "false") {
         SQLConf.withExistingConf(spark.sessionState.conf) {
@@ -334,17 +336,31 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
               new ColumnarBatch(Array[ColumnVector](new ArrowColumnVector(vector)), 2)
             }
             try {
-              VarkaShapeCache.invalidateAll()
-              val builds = VarkaShapeCache.buildCount
               val kernels = new VarkaKernelEvaluator(
                 Seq(Alias(Hour(ts, Some(zone)), "h")()), Seq(ts), false, "Test", None,
                 VarkaExecMetrics.NONE, VarkaSessionEmit.DEFAULTS, false, false)
-              for (batch <- batches) {
-                assert(kernels.canRun(batch))
-                kernels.release(kernels.project(batch))
+              // The cache's build count is the whole JVM's, so the builds are read from the
+              // emission events of this plan's shapes: the plan and the batches both emit.
+              val (_, events) = VarkaJfrTestSupport.withJfrRecording(classOf[VarkaEmissionEvent]) {
+                for (batch <- batches) {
+                  assert(kernels.canRun(batch))
+                  kernels.release(kernels.project(batch))
+                }
               }
-              // The plan's admission built the widest rung, which its first batch defines.
-              assert(VarkaShapeCache.buildCount - builds === VarkaZoneLadder.RUNGS.size)
+              val plan = kernels.partialPlan.get.fused
+              // Whether each emission of the form's shape defined a class or only admitted it.
+              def emissions(form: ZoneForm): Seq[Boolean] = {
+                val hash = VarkaShapeCache.shapeHash(new VarkaShapeKey(plan.outputs,
+                  plan.inputOrdinals.size, plan.numLiterals,
+                  VarkaColumnarToRowExec.emitOptions(VarkaSessionEmit.DEFAULTS)
+                    .withZoneForm(form), false))
+                events.filter(_.getString("shapeHash") == hash).map(_.getBoolean("defined")).sorted
+              }
+              // The plan admits the widest rung, which its first batch defines from those bytes;
+              // the other rungs are built by the batch that needs them; none under the ladder.
+              assert(VarkaZoneLadder.RUNGS.asScala.toSeq.map(emissions) ===
+                Seq(Seq(true), Seq(true), Seq(false, true)))
+              assert(emissions(ZoneForm.LADDER) === Nil)
               completeTask()
             } finally {
               batches.foreach(_.close())

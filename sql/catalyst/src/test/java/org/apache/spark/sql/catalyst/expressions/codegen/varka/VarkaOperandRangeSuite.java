@@ -230,7 +230,7 @@ public final class VarkaOperandRangeSuite {
       assertLive(10, 400, ask(program, iv(300, 400), iv(10, 20)));
       assertLive(10, 20, ask(program, iv(10, 20), null));
       assertLive(300, 400, ask(program, null, iv(300, 400)));
-      assertEquals(State.EMPTY, ask(program, null, null).state());
+      assertEquals(State.EMPTY, ask(program, new long[][] {null, null}).state());
     }
   }
 
@@ -282,7 +282,7 @@ public final class VarkaOperandRangeSuite {
 
   @Test
   @DisplayName("an interval that leaves its lane on the way is unknown")
-  void aLaneLeftIsUnknown() {
+  void laneLeftIsUnknown() {
     var sum = new IntArith(IntOp.ADD, Overflow.WRAP, A, lit(0));
     var past = compile(sum, 1);
     assertEquals(State.UNKNOWN, ask(past, iv(0, Long.MAX_VALUE)).state());

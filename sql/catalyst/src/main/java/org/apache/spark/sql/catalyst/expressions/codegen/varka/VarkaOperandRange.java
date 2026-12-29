@@ -674,7 +674,7 @@ public final class VarkaOperandRange {
       return name;
     }
     VarkaVectorIR taken = testedBranch(c);
-    boolean first = taken == c.thenNode();
+    boolean first = c.thenNode().equals(taken);
     Optional<BitSet> from = taken == null ? Optional.empty()
         : out.sources.get(out.sources.size() - (first ? 2 : 1));
     return from.isEmpty() ? out.emit(Op.HULL, 0, -1)

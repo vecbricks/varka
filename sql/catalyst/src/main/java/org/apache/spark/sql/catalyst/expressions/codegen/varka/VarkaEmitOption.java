@@ -740,28 +740,37 @@ public sealed interface VarkaEmitOption
       // read by that node kind alone, and the option matrix runs it as a node the compiler
       // builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Their tags keep the default's rendering
       // empty.
-      new Flag("mathPortSinh", Reason.MACHINE, false,
+      // A port's default is written once, in VarkaEmitOptions.DEFAULTS, which its entry here reads.
+      new Flag("mathPortSinh", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortSinh(),
           VarkaEmitOptions::mathPortSinh, Builder::mathPortSinh,
           new FlagTag("portSinh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
-      new Flag("mathPortCosh", Reason.MACHINE, false,
+      new Flag("mathPortCosh", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortCosh(),
           VarkaEmitOptions::mathPortCosh, Builder::mathPortCosh,
           new FlagTag("portCosh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
-      new Flag("mathPortTanh", Reason.MACHINE, false,
+      new Flag("mathPortTanh", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortTanh(),
           VarkaEmitOptions::mathPortTanh, Builder::mathPortTanh,
           new FlagTag("portTanh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
-      new Flag("mathPortExp", Reason.MACHINE, false,
+      new Flag("mathPortExp", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortExp(),
           VarkaEmitOptions::mathPortExp, Builder::mathPortExp,
           new FlagTag("portExp", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
-      new Flag("mathPortExpm1", Reason.MACHINE, false,
+      new Flag("mathPortExpm1", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortExpm1(),
           VarkaEmitOptions::mathPortExpm1, Builder::mathPortExpm1,
           new FlagTag("portExpm1", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
-      new Flag("mathPortLog", Reason.MACHINE, false,
+      new Flag("mathPortLog", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortLog(),
           VarkaEmitOptions::mathPortLog, Builder::mathPortLog,
           new FlagTag("portLog", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
-      new Flag("mathPortLog10", Reason.MACHINE, false,
+      new Flag("mathPortLog10", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortLog10(),
           VarkaEmitOptions::mathPortLog10, Builder::mathPortLog10,
           new FlagTag("portLog10", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
-      new Flag("mathPortLog1p", Reason.MACHINE, false,
+      new Flag("mathPortLog1p", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortLog1p(),
           VarkaEmitOptions::mathPortLog1p, Builder::mathPortLog1p,
           new FlagTag("portLog1p", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
       // pow's fdlibm port (VARKA-358.md 12): e_pow.c's common path as IR nodes, the lanes its
@@ -770,7 +779,8 @@ public sealed interface VarkaEmitOption
       // function's MathBinary, so that node kind alone reads it, and the option matrix runs it
       // as a node the compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the
       // default's rendering empty.
-      new Flag("mathPortPow", Reason.MACHINE, false,
+      new Flag("mathPortPow", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortPow(),
           VarkaEmitOptions::mathPortPow, Builder::mathPortPow,
           new FlagTag("portPow", true), Subject.DEFAULTS, Optional.of(MathBinary.class)),
       // asin's fdlibm port (VARKA-345.md 2.1, VARKA-747): e_asin.c's sequence as IR nodes in place
@@ -778,7 +788,8 @@ public sealed interface VarkaEmitOption
       // reads it where it builds the function's MathUnary, so that node kind alone reads it,
       // and the option matrix runs it as a node the compiler builds
       // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the default's rendering empty.
-      new Flag("mathPortAsin", Reason.MACHINE, true,
+      new Flag("mathPortAsin", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortAsin(),
           VarkaEmitOptions::mathPortAsin, Builder::mathPortAsin,
           new FlagTag("noPortAsin", false), Subject.DEFAULTS, Optional.of(MathUnary.class)),
       // acos's fdlibm port (VARKA-345.md 2.1, VARKA-748): e_acos.c's sequence as IR nodes in place
@@ -786,7 +797,8 @@ public sealed interface VarkaEmitOption
       // reads it where it builds the function's MathUnary, so that node kind alone reads it,
       // and the option matrix runs it as a node the compiler builds
       // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the default's rendering empty.
-      new Flag("mathPortAcos", Reason.MACHINE, true,
+      new Flag("mathPortAcos", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortAcos(),
           VarkaEmitOptions::mathPortAcos, Builder::mathPortAcos,
           new FlagTag("noPortAcos", false), Subject.DEFAULTS, Optional.of(MathUnary.class)),
       // atan's fdlibm port (VARKA-345.md 2.1, VARKA-749): s_atan.c's sequence as IR nodes in place
@@ -794,7 +806,8 @@ public sealed interface VarkaEmitOption
       // reads it where it builds the function's MathUnary, so that node kind alone reads it,
       // and the option matrix runs it as a node the compiler builds
       // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the default's rendering empty.
-      new Flag("mathPortAtan", Reason.MACHINE, true,
+      new Flag("mathPortAtan", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortAtan(),
           VarkaEmitOptions::mathPortAtan, Builder::mathPortAtan,
           new FlagTag("noPortAtan", false), Subject.DEFAULTS, Optional.of(MathUnary.class)),
       // atan2's fdlibm port (VARKA-345.md 2.1, VARKA-750): e_atan2.c's quadrants and its atan as
@@ -803,7 +816,8 @@ public sealed interface VarkaEmitOption
       // function's MathBinary, so that node kind alone reads it, and the option matrix runs it
       // as a node the compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the
       // default's rendering empty.
-      new Flag("mathPortAtan2", Reason.MACHINE, true,
+      new Flag("mathPortAtan2", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortAtan2(),
           VarkaEmitOptions::mathPortAtan2, Builder::mathPortAtan2,
           new FlagTag("noPortAtan2", false), Subject.DEFAULTS, Optional.of(MathBinary.class)),
       // hypot's fdlibm port (VARKA-345.md 2.1, VARKA-751): e_hypot.c's sequence as IR nodes,
@@ -813,7 +827,8 @@ public sealed interface VarkaEmitOption
       // builds the two-operand call nodes, so the option matrix runs it as a node the compiler
       // builds (VarkaMatrixRuns.COMPILED_NODE_KINDS), a MathBinary. Its tag keeps the default's
       // rendering empty.
-      new Flag("mathPortHypot", Reason.MACHINE, true,
+      new Flag("mathPortHypot", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortHypot(),
           VarkaEmitOptions::mathPortHypot, Builder::mathPortHypot,
           new FlagTag("noPortHypot", false), Subject.DEFAULTS, Optional.of(MathBinary.class)),
       // The shape dispatch of a math port (VARKA-760, VARKA-358g, VARKA-774): sinh, exp, sin and
@@ -866,10 +881,12 @@ public sealed interface VarkaEmitOption
       // turns them on ahead of the committed runs VARKA-357.md 12.6's rule reads, per function
       // and not settled for both): the call stays where the probe disagrees or the port would
       // box or not fit. Their tags keep the defaults' rendering empty.
-      new Flag("mathPortSin", Reason.MACHINE, true,
+      new Flag("mathPortSin", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortSin(),
           VarkaEmitOptions::mathPortSin, Builder::mathPortSin,
           new FlagTag("noPortSin", false), Subject.DEFAULTS, Optional.of(MathUnary.class)),
-      new Flag("mathPortCos", Reason.MACHINE, true,
+      new Flag("mathPortCos", Reason.MACHINE,
+          VarkaEmitOptions.DEFAULTS.mathPortCos(),
           VarkaEmitOptions::mathPortCos, Builder::mathPortCos,
           new FlagTag("noPortCos", false), Subject.DEFAULTS, Optional.of(MathUnary.class)),
       // A machine choice (682): how many changes of a zone's offset one batch may span. The steps

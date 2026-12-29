@@ -18,8 +18,9 @@
 # The option configuration matrix, every configuration (VARKA-248.md 3.2.8). The Varka suites
 # rerun once per configuration - the emit defaults with one option changed, carried by every kernel
 # they emit - fanned out (VARKA-507): one job builds the test classes, or takes them from the
-# pull request's Build of the same commit, and plans the bins, about a hundred jobs of eight
-# minutes' work each run one bin of (configuration, module, suites) runner JVMs, at most `slots`
+# pull request's Build of the same commit unless that Build tested it merged with master
+# (VARKA-590), and plans the bins, about a hundred jobs of eight minutes' work each run one bin
+# of (configuration, module, suites) runner JVMs, at most `slots`
 # at a time in each stage (38 on the fork, 16 on vecbricks/varka), one job merges their runs and
 # reports, the declining check comparing every configuration's fused batches with the defaults'
 # (dev/varka_matrix_bins.py), and one job at the end, `Option matrix: verdict`, turns the build's
@@ -189,7 +190,9 @@ jobs:
     # matrix when it changes files outside Varka's, and their classes job archives the test
     # classes of its commit: this takes that archive, waiting for it while the Build may still
     # upload it, and compiles them itself only when no Build of the commit will
-    # (dev/varka_matrix_reuse.py), whose `missing` output says why. Any failure of the lookup or
+    # (dev/varka_matrix_reuse.py), whose `missing` output says why, or when the Build tested the
+    # commit merged with Varka's master, whose classes are not this commit's (VARKA-590). Any
+    # failure of the lookup or
     # the download leaves the compile. A run with `pr`, on vecbricks/varka, compiles: its Build is
     # the fork's, whose artifacts this job's token has not been shown to download.
     - name: Find the Build's test classes
@@ -287,8 +290,10 @@ jobs:
             why="$REUSE_REASON; wait for it, then dispatch this again"
           elif [ "$REUSE_MISSING" = admit ]; then
             why="$REUSE_REASON; dispatch the matrix after the Build finishes"
-          elif [ "$REUSE_MISSING" = pr ]; then
+          elif [ "$REUSE_MISSING" = pr ] || [ "$REUSE_MISSING" = merged ]; then
             why="$REUSE_REASON"
+          elif [ "$REUSE_MISSING" = unmarked ]; then
+            why="$REUSE_REASON; rerun that Build whole, then dispatch this again"
           elif [ "$REUSE_MISSING" = none ]; then
             why="$REUSE_REASON: a change that builds neither catalyst nor sql, a Build held by"
             why+=" ci-hold, or no Build yet; dispatch this again once the Build's Varka jobs"
@@ -313,6 +318,10 @@ jobs:
               why="a Varka sql job of Build run $REUSE_RUN failed or left no record" ;;
             absent)
               why="Build run $REUSE_RUN ran no Varka sql job" ;;
+            merged)
+              why="Build run $REUSE_RUN tested this commit merged with Varka's master" ;;
+            unmarked)
+              why="Build run $REUSE_RUN does not say which tree it tested" ;;
             complete)
               why="the reach record of Build run $REUSE_RUN did not download" ;;
             *)

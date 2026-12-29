@@ -15,10 +15,10 @@
 # limitations under the License.
 #
 
-# Varka's master after each merge (VARKA-255.md 3.3). A pull request's Build checks out the
-# branch's own commit and scopes its jobs to the branch's diff from its merge base, so it never
-# builds the branch merged with today's master: two pull requests that pass on their own can
-# break master together, and this run is the only place the merged tree is built and tested.
+# Varka's master after each merge (VARKA-255.md 3.3). A pull request's Build tests its head
+# merged with master as master stood when the run began (VARKA-590), or the head alone where
+# that merge conflicts, and scopes its jobs to the branch's own change: two pull requests that
+# pass on their own can still break master together, and this run is where that shows.
 # build_main.yml skips pushes to master outside apache/spark, so nothing else runs here.
 #
 # The jobs are named rather than left to the precondition, which on master diffs the head
