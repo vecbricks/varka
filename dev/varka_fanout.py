@@ -23,6 +23,8 @@
   dev/varka_fanout.py files CARD                    # write the lines the plan gives for them
   dev/varka_fanout.py oracle CARD [--only STEPS] [--full-regen]   # is the task done?
   dev/varka_fanout.py ready CARD --body-file FILE   # may the pull request open, or merge?
+  dev/varka_fanout.py ledger [--summary]            # the ledger's table, or G5's counts
+  dev/varka_fanout.py ledger --add KEY=VALUE...     # write one line's file
   dev/varka_fanout.py --self-test
 
 A fan-out task fuses one to four (entry, type) pairs from a plan nobody writes by hand
@@ -49,6 +51,10 @@ AGENTS.md files.
 stops at the first that fails and exits 1 naming it, and on success prints `fanout: PASSED <id>
 tree <tree> in <n> s`, the line a pull request's body carries. `ready` reads that line back
 against the head.
+
+`ledger` prints one line a pull request from one file a line, as dev/varka_calibration.py
+prints its table, and --summary prints the counts of m9/PLAN.md 1.2, item 8. `check` also holds
+every line's form.
 
 Exit status: 0 passed; 1 a check or a step failed; 2 a usage error or a card that does not
 parse.
@@ -1890,6 +1896,205 @@ def test_oracle():
 
 
 SELF_TESTS.append(test_oracle)
+
+# ---- The ledger (part D) --------------------------------------------------------------------
+
+COLUMNS = (
+    "task",
+    "row",
+    "kind",
+    "repo",
+    "pr",
+    "units",
+    "builder",
+    "tool",
+    "opened",
+    "closed",
+    "outcome",
+    "fix_rounds",
+    "findings",
+    "fixed",
+    "kept",
+    "oracle_s",
+    "conflicts",
+    "note",
+)
+KINDS = ("fanout", "pilot", "library", "other", "reference")
+OUTCOMES = ("open", "merged", "taken-over", "returned")
+# The owner's decision 3 of m9/PLAN.md: the models whose pull requests G5 counts.
+CHEAPER = ("DeepSeek Flash", "Kimi K2.7 Code", "GigaChat Pro")
+DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def ledger_errors(name, cells):
+    """What is wrong with one ledger line, given its file's name and its cells."""
+    if len(cells) != len(COLUMNS):
+        return [f"{name}: {len(cells)} cells, not {len(COLUMNS)}"]
+    line = dict(zip(COLUMNS, cells))
+    errors = []
+    if name != f"{line['repo'].rsplit('/', 1)[-1]}-{line['pr']}.tsv":
+        errors.append("the file is not named <repository>-<pr>.tsv")
+    if line["kind"] not in KINDS or line["outcome"] not in OUTCOMES:
+        errors.append(f"kind is one of {KINDS} and outcome one of {OUTCOMES}")
+    for key in ("row", "pr", "units"):
+        if not line[key].isdigit():
+            errors.append(f"{key} is a number")
+    for key in ("fix_rounds", "findings", "fixed", "kept", "oracle_s"):
+        if line[key] != "-" and not line[key].isdigit():
+            errors.append(f"{key} is a number, or - where it is not known")
+    if not DATE.match(line["opened"]) or not (DATE.match(line["closed"]) or line["closed"] == "-"):
+        errors.append("opened and closed are dates as 2026-11-27, closed - while open")
+    if (line["closed"] == "-") != (line["outcome"] == "open"):
+        errors.append("a line is open exactly while it has no closed date")
+    counts = [line[k] for k in ("findings", "fixed", "kept")]
+    if all(c.isdigit() for c in counts) and int(counts[1]) + int(counts[2]) > int(counts[0]):
+        errors.append("fixed and kept are more than the findings")
+    if any(not c or c != c.strip() or "\t" in c for c in cells):
+        errors.append("a cell is empty, or has a tab or a space at an end")
+    return [f"{name}: {e}" for e in errors]
+
+
+def ledger_lines(root=ROOT):
+    """(lines as dicts in the order they were opened, errors)."""
+    top = os.path.join(root, fanout_dir(root), "ledger")
+    lines, errors = [], []
+    for name in sorted(os.listdir(top)) if os.path.isdir(top) else []:
+        text = read(os.path.join(fanout_dir(root), "ledger", name), root)
+        cells = text.rstrip("\n").split("\t")
+        found = ledger_errors(name, cells)
+        if text.count("\n") != 1:
+            found.append(f"{name}: one line, ended by one newline")
+        errors += found
+        if not found:
+            lines.append(dict(zip(COLUMNS, cells)))
+    return sorted(lines, key=lambda x: (x["opened"], int(x["pr"]))), errors
+
+
+def cheaper(line):
+    return line["builder"].startswith(CHEAPER)
+
+
+def summary(lines):
+    """G5's report (m9/PLAN.md 1.2, item 8): the share and the finding counts."""
+    fan = [x for x in lines if x["kind"] == "fanout"]
+    by = {o: [x for x in fan if x["outcome"] == o] for o in OUTCOMES}
+    landed = by["merged"] + by["taken-over"]
+    out = [
+        f"ledger: {len(lines)} line(s), {len(fan)} of them fan-out pull requests",
+        f"fan-out: merged {len(by['merged'])}, taken over {len(by['taken-over'])}, "
+        f"returned {len(by['returned'])}, open {len(by['open'])}",
+        f"built by a cheaper model: {sum(cheaper(x) for x in by['merged'])} of {len(landed)} "
+        "fan-out pull requests that landed",
+    ]
+    for builder in sorted({x["builder"] for x in lines}):
+        own = [x for x in lines if x["builder"] == builder and x["kind"] != "reference"]
+        if own:
+            total = {
+                k: sum(int(x[k]) for x in own if x[k].isdigit())
+                for k in ("findings", "fixed", "kept")
+            }
+            rounds = sorted(int(x["fix_rounds"]) for x in own if x["fix_rounds"].isdigit())
+            out.append(
+                f"{builder}: {len(own)} pull request(s), merged "
+                f"{sum(x['outcome'] == 'merged' for x in own)}; "
+                f"findings {total['findings']}, fixed {total['fixed']}, "
+                f"kept {total['kept']}; fix rounds {rounds}"
+            )
+    kinds = ", ".join(f"{k} {sum(x['kind'] == k for x in lines)}" for k in KINDS[1:])
+    return out + [f"other kinds: {kinds}"]
+
+
+def cmd_ledger(argv):
+    if "--add" in argv:
+        given = dict(pair.split("=", 1) for pair in argv[argv.index("--add") + 1 :])
+        if set(given) != set(COLUMNS):
+            raise Fail(f"--add takes every column once: {' '.join(COLUMNS)}")
+        cells = [given[c] for c in COLUMNS]
+        name = f"{given['repo'].rsplit('/', 1)[-1]}-{given['pr']}.tsv"
+        errors = ledger_errors(name, cells)
+        if errors:
+            raise Fail("; ".join(errors))
+        top = os.path.join(ROOT, fanout_dir(), "ledger")
+        os.makedirs(top, exist_ok=True)
+        with open(os.path.join(top, name), "w", encoding="utf-8") as f:
+            f.write("\t".join(cells) + "\n")
+        print(f"fanout: wrote {fanout_dir()}/ledger/{name}")
+        return 0
+    lines, errors = ledger_lines()
+    for e in errors:
+        print(f"fanout: {e}")
+    if "--summary" in argv:
+        print("\n".join(summary(lines)))
+    else:
+        print("\t".join(COLUMNS))
+        print("\n".join("\t".join(x[c] for c in COLUMNS) for x in lines))
+    return 1 if errors else 0
+
+
+COMMANDS["ledger"] = cmd_ledger
+CHECKS.append(lambda: ledger_lines()[1])
+
+LINE = (
+    "VARKA-621-abs-int\t621\treference\tvecbricks/varka\t1584\t1\tClaude Opus 5.5\tClaude Code"
+    "\t2026-11-20\t2026-11-21\tmerged\t-\t6\t4\t2\t-\t-\tthe pilot entry of VARKA-658"
+)
+
+
+def test_ledger():
+    cells = LINE.split("\t")
+    assert ledger_errors("varka-1584.tsv", cells) == []
+    assert len(ledger_errors("varka-1585.tsv", cells)) == 1
+    for at, value in ((2, "fan-out"), (4, "x"), (9, "-"), (13, "5"), (16, ""), (17, " late")):
+        bad = list(cells)
+        bad[at] = value
+        assert len(ledger_errors("varka-1584.tsv", bad)) >= 1, (at, value)
+    assert len(ledger_errors("varka-1584.tsv", cells[:-1])) == 1
+
+    def line(pr, kind, builder, outcome, findings="3", rounds="1"):
+        closed = "-" if outcome == "open" else "2026-12-02"
+        values = [
+            "VARKA-667-x",
+            "667",
+            kind,
+            "vecbricks/varka",
+            pr,
+            "2",
+            builder,
+            "Aider",
+            "2026-12-01",
+            closed,
+            outcome,
+            rounds,
+            findings,
+            findings,
+            "0",
+            "1500",
+            "-",
+            "none",
+        ]
+        assert ledger_errors(f"varka-{pr}.tsv", values) == [], values
+        return dict(zip(COLUMNS, values))
+
+    lines = [
+        dict(zip(COLUMNS, cells)),
+        line("1", "fanout", "Kimi K2.7 Code", "merged"),
+        line("2", "fanout", "Kimi K2.7 Code", "taken-over", rounds="2"),
+        line("3", "fanout", "Claude Opus 5.5", "merged"),
+        line("4", "fanout", "GigaChat Pro", "returned"),
+        line("5", "fanout", "DeepSeek Flash", "open"),
+        line("6", "pilot", "DeepSeek Flash", "merged"),
+    ]
+    got = summary(lines)
+    assert got[0] == "ledger: 7 line(s), 5 of them fan-out pull requests", got[0]
+    assert got[1] == "fan-out: merged 2, taken over 1, returned 1, open 1", got[1]
+    assert got[2] == "built by a cheaper model: 1 of 3 fan-out pull requests that landed", got[2]
+    kimi = "Kimi K2.7 Code: 2 pull request(s), merged 1; findings 6, fixed 6, kept 0; "
+    assert kimi + "fix rounds [1, 2]" in got, got
+    assert got[-1] == "other kinds: pilot 1, library 0, other 0, reference 1", got[-1]
+
+
+SELF_TESTS.append(test_ledger)
+
 
 # ---- The command line (part A) --------------------------------------------------------------
 

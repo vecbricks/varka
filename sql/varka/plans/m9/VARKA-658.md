@@ -2366,6 +2366,19 @@ on both pilots, `ready` on a planted `PASSED` line, the `fused` and `suites` ste
 replaced and reports planted, and the report reader over the 192 reports of other worktrees in
 which every test passed.
 
+**Part D, 29 December 2026**, built on `varka-658d-ledger`. `ledger`, `ledger --summary` and
+`ledger --add` in `dev/varka_fanout.py`, from appendix A.4 as written; the first line,
+`fanout/ledger/varka-1584.tsv`; a bullet each in `dev/varka_ops/AGENTS.md`, the root
+`AGENTS.md` and `sql/varka/.agents/tools.md`. No JVM: nothing here starts one.
+
+- The premises print as written, except that the tool had grown since (6 self-test groups and
+  not 5; 2139 lines after the block, not 1804).
+- Commands 1 to 4 print as written; both planted faults of command 5 fail as written.
+  `dev/agent_docs_lint.py` of command 6 is `dev/lint-agent-docs` today, and it passes.
+- Premise 8 printed nothing, so no line of kind `other` was written. Row 655's parts B and C
+  were built by Claude Sonnet 5.6, which is none of decision 3's three models, and section 11 of
+  `VARKA-655.md` does not mark them "not fan-out": whether they get lines is the lead's call.
+
 ## Appendix A. The tool
 
 `dev/varka_fanout.py`, as each part leaves it. A.1 is the whole file after part A. A.2, A.3
