@@ -1,0 +1,167 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.spark.sql.execution
+
+import java.time.Instant
+
+import scala.jdk.CollectionConverters._
+
+import org.apache.spark.sql.{QueryTest, Row}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaMatrix, VarkaTestWatchdog}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
+import org.apache.spark.sql.internal.SQLConf
+import org.apache.spark.sql.types.{IntegerType, StructField, StructType, TimestampType}
+
+/**
+ * The fields of a `TIMESTAMP` in the session time zone (VARKA-657) through a query, for what only
+ * a session has: the cache, the plan and its metrics, `EXPLAIN`, and the session's own zone
+ * reaching the task. That each field is right is `VarkaTimestampZoneSuite`'s, which has no session.
+ */
+class VarkaTimestampZoneQuerySuite
+    extends QueryTest with VarkaSharedSessions with VarkaTestWatchdog {
+
+  private val zoneKey = SQLConf.SESSION_LOCAL_TIMEZONE.key
+  private val batchKey = SQLConf.ARROW_EXECUTION_MAX_RECORDS_PER_BATCH.key
+  private val losAngeles = "America/Los_Angeles"
+
+  /** Rows of a cached batch. */
+  private val batchRows = 4
+
+  /**
+   * Three batches. In Los Angeles the first spans no change of offset, the second three, from a
+   * winter to the summer after the next one, and the third one.
+   */
+  private val batches: Seq[String] = Seq(
+    "2021-06-01T00:00:00Z", "2021-06-02T09:59:59.999999Z", null, "2021-06-30T23:30:00Z",
+    "2021-01-15T12:00:00Z", "2021-08-01T12:00:00Z", "2022-01-15T12:00:00Z",
+    "2022-06-15T12:00:00Z",
+    "2021-11-07T08:59:59.999999Z", "2021-11-07T09:00:00Z", null, "2021-11-08T00:00:00Z")
+
+  /** One batch of a week with no change of offset in any zone here. */
+  private val week: Seq[String] =
+    Seq("2021-07-05T00:00:00Z", "2021-07-06T06:15:01Z", null, "2021-07-11T23:59:59Z")
+
+  private var batchesBefore: Seq[Option[String]] = Nil
+
+  override protected def beforeAll(): Unit = {
+    super.beforeAll()
+    val schema = StructType(Seq(StructField("i", IntegerType), StructField("ts", TimestampType),
+      StructField("ts2", TimestampType)))
+    batchesBefore = Seq(spark, varkaSpark).map(_.conf.getOption(batchKey))
+    for (session <- Seq(spark, varkaSpark)) {
+      session.conf.set(batchKey, batchRows.toString)
+      for ((name, instants) <- Seq("varka_zone_batches" -> batches, "varka_zone_week" -> week)) {
+        val rows = instants.zipWithIndex.map { case (text, i) =>
+          val instant = Option(text).map(Instant.parse).orNull
+          Row(i, instant, instant)
+        }
+        session.createDataFrame(session.sparkContext.parallelize(rows, 1), schema)
+          .createOrReplaceTempView(name)
+        session.catalog.cacheTable(name)
+      }
+    }
+  }
+
+  override protected def afterAll(): Unit = {
+    try {
+      Seq(spark, varkaSpark).zip(batchesBefore).foreach {
+        case (session, Some(value)) => session.conf.set(batchKey, value)
+        case (session, None) => session.conf.unset(batchKey)
+      }
+    } finally {
+      super.afterAll()
+    }
+  }
+
+  /** Runs `body` with kernels that follow two changes of offset in a batch. */
+  private def withTwoSteps(body: => Unit): Unit = {
+    val previous = VarkaColumnarToRowExec.currentEmitOptions
+    VarkaColumnarToRowExec.setEmitOptionsForTesting(
+      VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_2))
+    try body finally VarkaColumnarToRowExec.setEmitOptionsForTesting(previous)
+  }
+
+  /** The rows of a query's first run, and how many tasks of it found or missed their class. */
+  private case class Served(rows: Seq[Row], hits: Long, misses: Long)
+
+  /**
+   * Runs `query` and checks that kernels computed every batch, then that the answer is the row
+   * engine's. The metrics are the first run's: each run of a plan starts them again, and by a
+   * second run the class is in the cache whatever its key holds.
+   */
+  private def served(query: String): Served = {
+    val actual = varkaSpark.sql(query)
+    val rows = actual.collect().toSeq
+    val plan = actual.queryExecution.executedPlan
+    assertKernelsRan(plan)
+    val node = find(plan)(isVarkaNode).get
+    assert(node.metrics("numFallbackBatchesDeclined").value === 0, query)
+    val first = Served(rows, node.metrics("numVarkaCacheHits").value,
+      node.metrics("numVarkaCacheMisses").value)
+    checkAnswer(actual, expectedSql(query, actual))
+    first
+  }
+
+  test("a cached TIMESTAMP's fields run on the kernel in the session's zone, and the batch that " +
+      "spans three changes of offset goes to the row engine alone") {
+    withTwoSteps {
+      withBothConf(zoneKey, losAngeles) {
+        val query =
+          "SELECT i, hour(ts) AS h, minute(ts) AS m, second(ts) AS s FROM varka_zone_batches"
+        val actual = varkaSpark.sql(query)
+        checkAnswer(actual, expectedSql(query, actual))
+        val node = find(actual.queryExecution.executedPlan)(isVarkaNode).get
+        assert(node.metrics("numVarkaBatches").value === 2)
+        assert(node.metrics("numFallbackBatchesDeclined").value === 1)
+        val declined = VarkaFallbackReasons.counts(node).asScala.filter(_._2.longValue > 0)
+        assert(declined.map { case (reason, n) => reason -> n.longValue } ===
+          Map("batch-args" -> 1L))
+      }
+    }
+  }
+
+  test("two session time zones share one kernel class, and each query answers in its own") {
+    withTwoSteps {
+      val query = "SELECT i, hour(ts) AS h FROM varka_zone_week"
+      val first = withBothConf(zoneKey, losAngeles)(served(query))
+      // No other query of the suites reads a TIMESTAMP in this zone, so a class keyed on the zone
+      // would be missing here.
+      val second = withBothConf(zoneKey, "Europe/Paris")(served(query))
+      assert(first.rows !== second.rows)
+      assert(second.hits > 0 && second.misses === 0, second)
+    }
+  }
+
+  test("the verbose EXPLAIN says why a field of a computed TIMESTAMP is left to the row engine " +
+      "in a zone whose offset changes, and that it fuses in UTC") {
+    val query = "SELECT hour(greatest(ts, ts2)) AS a, hour(ts) AS b FROM varka_zone_week"
+    def explained: String = varkaSpark.sql(query).queryExecution
+      .explainString(ExplainMode.fromString("formatted"))
+    withBothConf(zoneKey, losAngeles) {
+      val text = explained
+      assert(text.contains("a: residual (the session time zone over a computed timestamp"), text)
+      assert(text.contains("b: fused"), text)
+      served(query)
+    }
+    withBothConf(zoneKey, "UTC") {
+      val text = explained
+      assert(text.contains("a: fused") && text.contains("b: fused"), text)
+      served(query)
+    }
+  }
+}

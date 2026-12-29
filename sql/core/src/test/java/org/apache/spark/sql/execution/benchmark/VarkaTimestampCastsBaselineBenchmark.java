@@ -36,9 +36,9 @@ import org.apache.spark.sql.internal.SQLConf;
  * instants read in UTC: the twin fuses today, and its difference from the form is the zone's
  * price.
  *
- * <p>A baseline is only one while nothing fuses. Every {@code TIMESTAMP} form is listed
- * {@code Fusion.NONE} in {@link #forms()}; the run and the class's queries suite fail
- * when a section's plan has another class. A row that fuses a form sets the form's class
+ * <p>A {@code TIMESTAMP} form that does not fuse is listed {@code Fusion.NONE} in {@link
+ * #forms()}; the run and the class's queries suite fail when a section's plan has another
+ * class. A row that fuses a form sets the form's class
  * in its line of {@link #forms()} and, for a lead form, what its kernel does with the
  * batches of the ten years, which span more changes of offset than a kernel's form may
  * cover.
@@ -68,7 +68,7 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
    */
   static List<Form> forms() {
     return List.of(
-        Form.lead("CAST(ts@ AS DATE)", Fusion.NONE, BatchCheck.KERNEL),
+        Form.lead("CAST(ts@ AS DATE)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
         Form.lead("CAST(ntz@ AS TIMESTAMP)", Fusion.NONE, BatchCheck.KERNEL),
         Form.lead("CAST(d@ AS TIMESTAMP)", Fusion.NONE, BatchCheck.KERNEL),
         Form.one("CAST(ts@ AS TIMESTAMP_NTZ)", Fusion.NONE),

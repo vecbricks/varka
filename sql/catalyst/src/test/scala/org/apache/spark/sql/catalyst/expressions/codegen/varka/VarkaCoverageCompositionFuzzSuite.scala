@@ -81,6 +81,8 @@ class VarkaCoverageCompositionFuzzSuite
     c.dataType == org.apache.spark.sql.types.BooleanType ||
       c.dataType == org.apache.spark.sql.types.ByteType ||
       c.dataType == org.apache.spark.sql.types.ShortType)
+  // The rows that read a TIMESTAMP in the session time zone are out of the tests that run kernels,
+  // which pass no offsets (VarkaCoverageRows.readsZoned).
   // The rows that read a BOOLEAN, narrow or DECIMAL column are out of the tests that run kernels:
   // their batches draw int, long and floating columns, and a boolean input is a bitmap, a narrow
   // one a byte or two a row and a decimal one Arrow's sixteen-byte slot. They are held to the row
@@ -1709,20 +1711,23 @@ class VarkaCoverageCompositionFuzzSuite
   test("every coverage row is drawn or left out by a filter that names the row owing it") {
     val rows = table.projections ++ table.predicates
     val filters = VarkaCoverageRows.compositionFilters
-    // The oracle is the types of the columns a row's resolved expression reads, not the filters'
-    // regular expressions over its text.
+    // The oracle is the columns a row's resolved expression reads, by their types and for the
+    // zoned rows by the one column that is theirs, not the filters' regular expressions over its
+    // text.
     // A narrow column beside a decimal one is the DECIMAL filter's row (VarkaCoverageRows).
     val isDecimal = (t: DataType) => t.isInstanceOf[DecimalType]
-    val types = Map[String, Seq[DataType] => Boolean](
-      "BOOLEAN" -> ((ts: Seq[DataType]) => ts.contains(BooleanType)),
-      "TINYINT or SMALLINT" -> ((ts: Seq[DataType]) =>
+    def typed(is: Seq[DataType] => Boolean): Seq[Attribute] => Boolean =
+      read => is(read.map(_.dataType))
+    val types = Map[String, Seq[Attribute] => Boolean](
+      "BOOLEAN" -> typed(_.contains(BooleanType)),
+      "TINYINT or SMALLINT" -> typed(ts =>
         ts.exists(t => t == ByteType || t == ShortType) && !ts.exists(isDecimal)),
-      "DECIMAL" -> ((ts: Seq[DataType]) => ts.exists(isDecimal)))
+      "DECIMAL" -> typed(_.exists(isDecimal)),
+      "a TIMESTAMP in the session time zone" -> (_.exists(_.name == "ltzy")))
     assert(filters.map(_.name).toSet == types.keySet)
     var untyped = 0
     for (row <- rows) {
       val read = VarkaCoverageRows.resolve(row.executable, table.columns).references.toSeq
-        .map(_.dataType)
       val byType = types.collect { case (name, is) if is(read) => name }.toSet
       val byFilter = filters.filter(_.reads(row.executable)).map(_.name).toSet
       assert(byFilter == byType, s"${row.executable}: filters $byFilter, column types $byType")
