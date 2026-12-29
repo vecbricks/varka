@@ -1,0 +1,29 @@
+# Coverage, tests and census alone, after the card calendar-fields. built on the zone stack
+# (VARKA-668.md, section 1), so render its plan once that is on master.
+id: VARKA-668-day-shifts
+row: 668
+title: Cover dateadd and add_months of a TIMESTAMP
+branch: varka-668e-day-shifts
+unit: entry dateadd ltz
+unit: entry add_months ltz
+spark: DateAdd over CAST(ts AS DATE), as date_add
+spark: AddMonths over CAST(ts AS DATE): DateTimeUtils.dateAddMonths, the day held to the month's end; the answer is a DATE
+sibling: 2790bba66a4 | sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | hour, minute and second of a TIMESTAMP: the NTZ tree over the local time, held to Spark across every change of offset by the method fieldsAcrossTheChanges.
+lowering: Nothing to build: dateadd fuses on the stack, add_months since the card calendar-fields, by its calendarInput over the guarded local date. In the census line write `ltz~` where the tool writes `ltz` (VARKA-668.md, section 4), and add `dateadd(ltzy, 7)` or `add_months(ltzy, 1)` in backticks to the entry's note, which quotes no row today.
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | where: after the method garbageUnderNulls, a new @Test method dayShiftsAcrossTheChanges; when: always; copy: the test of the cast to DATE, dateAcrossTheChanges on the stack; result: dateadd(ts, 7), add_months(ts, 1), add_months(ts, -1) and add_months(ts, rid) equal Spark's over every window of WINDOWS, shuffled, with 29 to 31 January of the zone among the rows of each window
+coverage: dateadd(ltzy, 7)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage: add_months(ltzy, 1)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage-note: the guarded local date moved by a month; a DATE
+coverage-domain: unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643
+coverage: add_months(ltzy, i)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage-domain: unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643 AND i BETWEEN -24576 AND 24564
+test: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | dayShiftsAcrossTheChanges()
+suite: sql | VarkaTimestampZoneSuite
+not-here: ts plus a year-month interval, whose answer is an instant: row 671.
+bench: none | the baseline part of VARKA-668.md adds the section; until it is measured, dayofweek(ts@) is the nearest

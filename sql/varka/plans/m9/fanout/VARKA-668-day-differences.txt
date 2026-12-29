@@ -1,0 +1,33 @@
+# Coverage, tests and census alone: these fuse on the stack by composition. built on the zone
+# stack (VARKA-668.md, section 1), so render its plan once that is on master.
+id: VARKA-668-day-differences
+row: 668
+title: Cover datediff and the day sums of a TIMESTAMP
+branch: varka-668d-day-differences
+unit: entry datediff ltz
+unit: entry date_diff ltz
+unit: entry date_add ltz
+unit: entry date_sub ltz
+spark: DateDiff, DateAdd and DateSub over CAST(ts AS DATE): datediff raises DATETIME_OVERFLOW where the count leaves INT, date_add and date_sub wrap an int, in every mode
+sibling: 2790bba66a4 | sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | hour, minute and second of a TIMESTAMP: the NTZ tree over the local time, held to Spark across every change of offset by the method fieldsAcrossTheChanges.
+lowering: Nothing to build: the four fuse on the stack over the bare local date. A datediff with a cast date is the checked subtraction, since no column bound covers it; two dates of microsecond counts are at most 214 million days apart, so it never raises between two timestamps. In the census line write `ltz~` where the tool writes `ltz` (VARKA-668.md, section 4), and add `datediff(ltzy, dy)` or `date_add(ltzy, 1)` in backticks to the entry's note, which quotes no row today.
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | where: after the method endsOfLong, a new @Test method dayDifferencesAcrossTheChanges; when: always; copy: the test of the cast to DATE, dateAcrossTheChanges on the stack; result: datediff(ts, DATE'2021-06-01'), datediff(DATE'2021-06-01', ts), date_add(ts, 1), date_sub(ts, 400) and date_add(ts, rid) equal Spark's over every window of WINDOWS, shuffled, with ANSI on and off
+coverage: datediff(ltzy, dy)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage-note: the days between the local date and a date
+coverage: date_diff(ltzy, dy)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage: date_add(ltzy, 1)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage-note: the local date and a day; a DATE, not the instant ltzy + INTERVAL '1' DAY gives
+coverage: date_sub(ltzy, 1)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+test: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | dayDifferencesAcrossTheChanges()
+suite: sql | VarkaTimestampZoneSuite
+not-here: dateadd and add_months: the card day-shifts.
+not-here: The same entries over a TIMESTAMP_NTZ: row 672.
+bench: none | the baseline part of VARKA-668.md adds the section; until it is measured, dayofweek(ts@) is the nearest

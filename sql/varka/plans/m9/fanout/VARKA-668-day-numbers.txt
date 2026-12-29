@@ -1,0 +1,34 @@
+# Coverage, tests and census alone, after the card calendar-fields. built on the zone stack
+# (VARKA-668.md, section 1), so render its plan once that is on master.
+id: VARKA-668-day-numbers
+row: 668
+title: Cover the day numbers of a TIMESTAMP
+branch: varka-668b-day-numbers
+unit: entry dayofmonth ltz
+unit: entry dayofyear ltz
+unit: entry dayofweek ltz
+unit: entry weekday ltz
+spark: DayOfMonth, DayOfYear, DayOfWeek and WeekDay over CAST(ts AS DATE): the number of the local date; none can fail
+sibling: 2790bba66a4 | sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | hour, minute and second of a TIMESTAMP: the NTZ tree over the local time, held to Spark across every change of offset by the method fieldsAcrossTheChanges.
+lowering: Nothing to build: dayofmonth and dayofyear fuse since the card calendar-fields, inside the day guard; dayofweek and weekday fuse on the stack, exact over every day. In the census line write `ltz~` where the tool writes `ltz` (VARKA-668.md, section 4).
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | where: after the method smallBatches, a new @Test method dayNumbersAcrossTheChanges; when: always; copy: the test of the cast to DATE, dateAcrossTheChanges on the stack; result: dayofmonth, dayofyear, dayofweek, weekday and extract(DAYOFWEEK_ISO FROM ts) equal Spark's over every window of WINDOWS, shuffled, with ANSI on and off
+coverage: dayofyear(ltzy)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage-domain: unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643
+coverage: dayofweek(ltzy)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage-note: the day of the week of the local date; exact over every day, so no guard
+coverage: weekday(ltzy)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage: extract(DAYOFWEEK_ISO FROM ltzy)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+test: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | dayNumbersAcrossTheChanges()
+suite: sql | VarkaTimestampZoneSuite
+not-here: Any change of main source: a form that declines is a fault of the card before; stop and report.
+bench: VarkaTimestampFieldsBaselineBenchmark | TIMESTAMP dayofyear(ts), America/Los_Angeles, a year in no order, no nulls
+bench: VarkaTimestampFieldsBaselineBenchmark | TIMESTAMP dayofweek(ts), America/Los_Angeles, a year in no order, no nulls
+bench: VarkaTimestampFieldsBaselineBenchmark | TIMESTAMP weekday(ts), America/Los_Angeles, a year in no order, no nulls
