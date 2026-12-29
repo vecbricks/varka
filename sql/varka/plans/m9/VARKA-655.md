@@ -2997,6 +2997,9 @@ not among them, and it is no fan-out row: the generated task plan of 2.7 (row 65
 exist in wave 0. **The owner decided on 27 November 2026:** cheaper models may build parts B
 and C from their sheets once part A has merged, and parts A and E stay at full strength.
 
+*29 December 2026:* by the owner's word of that day (`m9/PLAN.md` decision 3), a part below
+that is given to "a cheaper model" and is not built yet is built by a Claude Opus agent.
+
 | part | builder | why |
 | :--- | :--- | :--- |
 | A | full strength (the owner, 27 November 2026) | the base and the trait are the logic of eight later classes, and the class is the seam with row 656's greps |
