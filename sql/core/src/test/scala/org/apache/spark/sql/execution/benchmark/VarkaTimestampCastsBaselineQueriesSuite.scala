@@ -28,7 +28,8 @@ class VarkaTimestampCastsBaselineQueriesSuite extends VarkaTimestampBaselineQuer
   override protected def newBenchmark: VarkaTimestampBaselineBase =
     new VarkaTimestampCastsBaselineBenchmark
 
-  override protected def sectionCount: Int = 52
+  override protected def sectionCount: Int = 70
 
-  override protected def settingKeys: Set[String] = Set(SQLConf.TIME_TYPE_ENABLED.key)
+  override protected def settings: Map[String, String] =
+    Map(SQLConf.TIME_TYPE_ENABLED.key -> "true")
 }
