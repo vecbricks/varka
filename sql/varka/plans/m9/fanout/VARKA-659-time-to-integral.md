@@ -483,8 +483,10 @@ step and the fix. Write `none` where there is nothing to say.
   `dev/varka_task_new.sh --part` needs a plan file the row did not have. `casts_suites.tsv` was
   edited by hand, on the brief, though section 3 calls it written by the regeneration. The
   card's test cases name LEGACY and ANSI only; the test also runs TRY. The plan lists no matrix
-  skip, and the narrow targets may need the ones the day-time interval casts hold.
+  skip; the review ran the rows under `validityByWidth=false` and `lanesOverride=16`, where a
+  filter that compares the `SMALLINT` or `TINYINT` cast with a narrow column has no kernel, as for
+  the day-time interval casts, so each has its two skip lines beside theirs.
   `casts.tsv`'s rows column follows `dev/varka_census.py` and was regenerated here.
-  `dev/varka_fanout.py check --branch` reports the card itself as not named by the plan: the
-  tool expects the card on the base before the branch that builds it.
+  `dev/varka_fanout.py check --branch` refuses a card that comes with its code: the tool reads
+  the card from the base, so the card and this plan are on `varka-659-card`, which merges first.
 - Oracle failures: none, the oracle was not run.
