@@ -558,13 +558,15 @@ public final class VarkaDifferentialHarnessSuite {
         part(NULL_FREE, shape("datediff(d2, d) AS diff", RUNS)),
         part(ALL_NULL, shape("datediff(d2, d) AS diff", RUNS)))));
     // One ineligible entry does not poison the projection: the date entry runs on the kernel,
-    // the bare `i` forwards, and `i % 7` is evaluated per row beside them.
+    // the bare `i` forwards, and `int(string(i)) % 7` is evaluated per row beside them: no lane
+    // holds the STRING its operand goes through, so it stays residual as `%` fuses (VARKA-30).
     out.add(new Case("a mixed-eligibility projection fuses partially and matches the row engine",
-        DATES, List.of(shape("date_add(d, 3) AS a, i, i % 7 AS inc", RUNS))));
+        DATES, List.of(shape("date_add(d, 3) AS a, i, int(string(i)) % 7 AS inc", RUNS))));
     out.add(new Case("a projection of forwards and residuals alone stays unfused", DATES,
-        List.of(shape("i, i % 7 AS inc", NOT_FUSED))));
+        List.of(shape("i, int(string(i)) % 7 AS inc", NOT_FUSED))));
     out.add(new Case("a predicated entry fuses beside residual and forwarded ones", PAIRS,
-        List.of(shape("CASE WHEN d < d2 THEN date_add(d, 1) ELSE d2 END AS a, i, i % 7 AS inc",
+        List.of(shape(
+            "CASE WHEN d < d2 THEN date_add(d, 1) ELSE d2 END AS a, i, int(string(i)) % 7 AS inc",
             RUNS))));
     out.add(new Case("constant-folded offsets are fused and match the row engine", DATES,
         List.of(shape("date_add(d, 1 + 2) AS a", RUNS),
