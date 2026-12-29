@@ -3343,6 +3343,8 @@ pass. The planted faults that need a JVM were not run.
 - **Prediction 11.** Yes, for all five pairs: the five calls bring both operands to the pair's
   one type under both settings.
 - **Prediction 12.** No: line 12 of "The first run" was met (`timestampdiff`, below).
+- **Predictions 4, 6 and 10.** 4: yes, no line is on record as corrected for a compiler. 6: no,
+  64 calls, as below. 10: no, the part is a few lines over its bound of 750.
 
 Where the base differed from this plan:
 
