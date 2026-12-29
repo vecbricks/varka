@@ -1024,6 +1024,9 @@ low.
 
 ## 8. Who builds it
 
+*29 December 2026:* by the owner's word of that day (`m9/PLAN.md` decision 3), a part below
+that is given to "a cheaper model" and is not built yet is built by a Claude Opus agent.
+
 | Part | Builder | Why |
 |---|---|---|
 | a | full strength | 30 files, every registry, the emitter's slot planning; a slip costs a red master |
