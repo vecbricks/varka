@@ -516,12 +516,12 @@ Each executor reads the time zone rules of its own JVM, as the row engine does t
 What goes to the row engine:
 
 * A batch that spans more changes of offset than the widest kernel follows, which is eight: about
-  four years of a zone with daylight saving time. Where 64-bit masks at two lanes fall back to
-  Java the widest follows two. Most zones with daylight saving time change twice in a calendar
-  year; some have had years with more. A batch that holds a change and spans more than a long of
-  microseconds, about 292,000 years, goes there too, and a batch with an instant within 18 hours of the ends of the
-  range of a long, or a local time within 36. All are counted under `batch-args`, and the last two
-  under `value-range` where the offset is fixed.
+  four years of a zone with daylight saving time. Where 64-bit masks at two lanes fall back to Java
+  the widest follows two. Most zones with daylight saving time change twice in a calendar year;
+  some have had years with more. A batch that holds a change and spans more than a long of
+  microseconds, about 292,000 years, goes there too, and a batch with an instant within 18 hours of
+  the ends of the range of a long, or a local time within 36. All are counted under `batch-args`,
+  and the last two under `value-range` where the offset is fixed.
 * The calendar fields, `year(ts)` to `weekofyear(ts)`, for now: they read the date, whose range the
   compiler does not know yet. `dayofweek` and `weekday` need no range and fuse.
 * A field of a computed timestamp whose computation holds a node with no range rule, in a zone
