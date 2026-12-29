@@ -67,6 +67,7 @@ emptied and the run's verdict is green with no bin: the diff changed nothing a b
 is not empty, and the step prints the summary line. When `first` is empty - no changed suite,
 or every name the changed files hold dropped by the planner's exclusions, its stages, or its cap -
 the plan is left whole and the line says so: a run of zero bins would be green and cover nothing.
+A plan the planner split over both lists for GitHub's cap of jobs (`split`) is left whole too.
 
   dev/varka_matrix_scope.py PLAN.json --configs "defaults,cse=false"
 
@@ -430,6 +431,9 @@ def apply(path, scope):
         n = len(plan.get("first", []))
         if n == 0:
             return ("scope changed, no changed-suite bin: the full matrix runs", False)
+        if plan.get("split"):
+            # `first` is then a part of one list too long for a matrix, not the changed suites.
+            return ("scope changed, no changed-suite bin (split plan): full matrix runs", False)
         plan["rest"] = []
         line = "scope changed: the %d changed-suite bin(s) run; the rest are master's" % n
     directory = os.path.dirname(os.path.abspath(path))
@@ -1292,11 +1296,11 @@ class SuitesSelfTest(unittest.TestCase):
 class ScopeSelfTest(unittest.TestCase):
     """The `--scope` mode, on a scratch plan, as the plan step calls it."""
 
-    def scope_of(self, first, scope):
+    def scope_of(self, first, scope, **more):
         with tempfile.TemporaryDirectory() as d:
             plan = os.path.join(d, "plan.json")
             with open(plan, "w", encoding="utf-8") as f:
-                json.dump({"first": first, "rest": [{"bin": "b001"}, {"bin": "b002"}]}, f)
+                json.dump({"first": first, "rest": [{"bin": "b001"}, {"bin": "b002"}], **more}, f)
             line, emptied = apply(plan, scope)
             with open(plan, encoding="utf-8") as f:
                 after = json.load(f)
@@ -1312,6 +1316,12 @@ class ScopeSelfTest(unittest.TestCase):
         line, emptied, after = self.scope_of([], "changed")
         self.assertFalse(emptied)
         self.assertEqual(len(after["rest"]), 2)
+        self.assertIn("no changed-suite bin", line)
+
+    def test_a_changed_run_of_a_split_plan_keeps_the_whole_plan(self):
+        line, emptied, after = self.scope_of([{"bin": "b000"}], "changed", split=True)
+        self.assertFalse(emptied)
+        self.assertEqual((len(after["first"]), len(after["rest"])), (1, 2))
         self.assertIn("no changed-suite bin", line)
 
     def test_the_full_scope_leaves_the_plan_alone(self):
