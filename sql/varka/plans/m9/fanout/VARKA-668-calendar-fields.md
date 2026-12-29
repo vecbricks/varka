@@ -78,10 +78,10 @@ build/sbt ...`, so that it waits for its turn. Start `dev/varka_regen_generated.
 
 | pair | kind | where the census holds it |
 | :--- | :--- | :--- |
-| `year` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `year` |
-| `quarter` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `quarter` |
-| `month` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `month` |
-| `day` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `day` |
+| `year` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `year`, marked `ltz~`: read through another expression |
+| `quarter` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `quarter`, marked `ltz~`: read through another expression |
+| `month` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `month`, marked `ltz~`: read through another expression |
+| `day` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `day`, marked `ltz~`: read through another expression |
 
 Spark's class and the methods that define the answer. Read them under
 `sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/` before you write code. The answer
@@ -91,7 +91,7 @@ kernel declines and the row engine answers.
 - Year, Quarter, Month and DayOfMonth over CAST(ts AS DATE): the analyzer puts the cast under each, so the date is DateTimeUtils.microsToDays(ts, zone), the local date
 - DateTimeUtils.getYear, getQuarter, getMonth and getDayOfMonth: the field of that date; none can fail
 
-**The lowering.** No new IR node. The child compiles to the local date, NarrowLane(floorDivLong(ToLocal(ts, zone), a day)), as CAST(ts AS DATE) does on the stack, and calendarDay puts the NTZ guard over it (VarkaNodeCompiler.ntzDay, days -5394207 to 11382643), since the date of a local time has the bound of an NTZ date. A batch with a day outside goes to the row engine. A calendar field over a day shift of the cast, as year(date_add(ts, 1)), still declines, as it does over NTZ. In the census line write `ltz~` where the tool writes `ltz` (VARKA-668.md, section 4).
+**The lowering.** No new IR node. The child compiles to the local date, NarrowLane(floorDivLong(ToLocal(ts, zone), a day)), as CAST(ts AS DATE) does on the stack, and calendarDay puts the NTZ guard over it (VarkaNodeCompiler.ntzDay, days -5394207 to 11382643), since the date of a local time has the bound of an NTZ date. A batch with a day outside goes to the row engine. A calendar field over a day shift of the cast, as year(date_add(ts, 1)), still declines, as it does over NTZ.
 
 ## 2. The sibling to copy
 
@@ -191,13 +191,16 @@ Family `TIMESTAMP in the session time zone`, form `projection`:
 change. Each change adds the pair's type to the entry's fused types and row 668 to its
 rows:
 
+The entry's note quotes a coverage row of the type. A `~` after the type says that the
+row reads it through another expression, not from a column.
+
 Old, once in the file:
 
     year|date,ntz,ltz|int|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `year(ntz)`; ltz is row 668's
 
 New:
 
-    year|date,ntz,ltz|int|date,ntz~,ltz|done|340,668|ntz through its date, the cast to DATE under the node: `year(ntz)`; ltz is row 668's
+    year|date,ntz,ltz|int|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `year(ntz)`; ltz in `year(ltzy)`
 
 Old, once in the file:
 
@@ -205,7 +208,7 @@ Old, once in the file:
 
 New:
 
-    quarter|date,ntz,ltz|int|date,ntz~,ltz|done|340,668|ntz through its date, the cast to DATE under the node: `quarter(ntz)`; ltz is row 668's
+    quarter|date,ntz,ltz|int|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `quarter(ntz)`; ltz in `quarter(ltzy)`
 
 Old, once in the file:
 
@@ -213,7 +216,7 @@ Old, once in the file:
 
 New:
 
-    month|date,ntz,ltz|int|date,ntz~,ltz|done|340,668|ntz through its date, the cast to DATE under the node: `month(ntz)`; ltz is row 668's
+    month|date,ntz,ltz|int|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `month(ntz)`; ltz in `month(ltzy)`
 
 Old, once in the file:
 
@@ -221,7 +224,7 @@ Old, once in the file:
 
 New:
 
-    day|date,ntz,ltz|int|date,ntz~,ltz|done|340,668|ntz through its date, the cast to DATE under the node: `day(ntz)`; ltz is row 668's
+    day|date,ntz,ltz|int|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `day(ntz)`; ltz in `day(ltzy)`
 
 **The matrix skips.**
 

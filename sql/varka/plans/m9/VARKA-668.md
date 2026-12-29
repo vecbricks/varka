@@ -81,12 +81,12 @@ None is new. The first card's test asserts that each tree is the `TIMESTAMP_NTZ`
 
 ## 4. Files, and the parts
 
-Each card is in `fanout/`, with the plan `dev/varka_fanout.py` wrote from it.
+Each card is in `fanout/`, with the plan `dev/varka_fanout.py` wrote from it, but for card b's.
 
 | part | card or work | pairs | changes main source | after |
 | :--- | :--- | ---: | :--- | :--- |
 | a | `VARKA-668-calendar-fields` | 4 | `VarkaChronoCompiler`, one test | the stack |
-| b | `VARKA-668-day-numbers` | 4 | no | a |
+| b | `VARKA-668-day-numbers` | 4 | no | a, also to render its plan |
 | c | `VARKA-668-weeks-and-truncation` | 4 | no | a |
 | d | `VARKA-668-day-differences` | 4 | no | the stack |
 | e | `VARKA-668-day-shifts` | 2 | no | a |
@@ -101,22 +101,22 @@ Part g is no card because its benchmark section needs a judgement: the arithmeti
 the text `VarkaZonedDeclines` has, so `VarkaZonedDeclinesSuite` asks for a width of a day instead.
 
 Parts b to e add no main source. Each is a pull request of its own, since `dev/varka_fanout.py`
-holds a branch to one card. One builder can take them in turn; b, c and e wait for a alone.
+holds a branch to one card. One builder can take them in turn: d needs the stack alone; c and e
+need a, and b needs a on master before its plan exists.
 
-**One thing the tool cannot write.** The census counts `year` over `ltz` only from a coverage row
-whose `Year` node takes an `ltz` operand, and it takes a date. Its spelling for a type read
-through the cast is `ltz~`. `dev/varka_census.py --check` was tried on a scratch copy with a row
-for `year(ltzy)`: `ltz` is refused with "no coverage row has a Year node over a ltz operand",
-`ltz~` passes. `dev/varka_fanout.py files` writes a plain `ltz`, and a card's `unit` cannot spell
-the mark. Until the tool learns it (question 1), the builder of cards a to e runs `files`, then
-puts the `~` after `ltz` on each entry's line by hand, whatever the "New:" line of the rendered
-plan shows. The entries of card f take a plain `ltz`.
+**The census mark.** The census counts `year` over `ltz` only from a coverage row whose `Year`
+node takes an `ltz` operand, and it takes a date. Its spelling for a type read through the cast is
+`ltz~`, with the coverage row quoted in the entry's note. `dev/varka_fanout.py` writes and checks
+it from the card's unit, `unit: entry year ltz~ | year(ltzy)`, so the builder edits no census line
+by hand. Cards a to e use the mark. The entries of card f take a plain `ltz`, since
+`SecondWithFraction` reads the timestamp itself, and quote their row too.
 
-`dev/varka_fanout.py` accepts the line: its check reads `census.tsv`, which holds no mark.
-
-**The rendered plans go stale once.** They were written on a master without the stack, whose
-census lines differ. After the stack lands, run `python3 dev/varka_fanout.py plan <card> --write`
-on each and commit, before a builder starts.
+**Which cards render when.** Five of the six have their plan beside them. Card b has none: its unit
+`dayofmonth` quotes `day(ltzy)`, a coverage row of card a, and the tool answers "`day(ltzy)` is no
+coverage row of the tree" until a is built and on master. `check` passes without the plan. The
+other plans were written on a master without the stack, whose census lines differ. So before a
+builder starts on a card, with the parts of its "after" column on master, run `python3
+dev/varka_fanout.py plan <card> --write` and commit.
 
 ## 5. Tests, and what each is for
 
@@ -190,9 +190,8 @@ Not built.
 
 ## 10. Questions for the owner or the lead
 
-1. **Teach `dev/varka_fanout.py` the `~` mark?** (a) A small tool change first: `unit: entry year
-   ltz~`. (b) The hand edit of section 4. Recommended: (a), before card a, since rows 672 and
-   later need it as well; the default is (b), which works today.
+1. **Teach `dev/varka_fanout.py` the `~` mark?** Settled, 29 December 2026: yes, before card a.
+   The tool has it, and section 4 says how the cards use it.
 2. **Take the fractional second of a `TIMESTAMP_NTZ` in card f?** It is the same arm without the
    conversion, and would finish `extract` over `ntz`. Row 351 owns it and was moved to milestone
    10. Recommended: yes, as a later card; the default leaves it.

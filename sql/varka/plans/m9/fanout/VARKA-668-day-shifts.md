@@ -78,8 +78,8 @@ build/sbt ...`, so that it waits for its turn. Start `dev/varka_regen_generated.
 
 | pair | kind | where the census holds it |
 | :--- | :--- | :--- |
-| `dateadd` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `dateadd` |
-| `add_months` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `add_months` |
+| `dateadd` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `dateadd`, marked `ltz~`: read through another expression |
+| `add_months` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `add_months`, marked `ltz~`: read through another expression |
 
 Spark's class and the methods that define the answer. Read them under
 `sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/` before you write code. The answer
@@ -89,7 +89,7 @@ kernel declines and the row engine answers.
 - DateAdd over CAST(ts AS DATE), as date_add
 - AddMonths over CAST(ts AS DATE): DateTimeUtils.dateAddMonths, the day held to the month's end; the answer is a DATE
 
-**The lowering.** Nothing to build: dateadd fuses on the stack, add_months since the card calendar-fields, by its calendarInput over the guarded local date. In the census line write `ltz~` where the tool writes `ltz` (VARKA-668.md, section 4), and add `dateadd(ltzy, 7)` or `add_months(ltzy, 1)` in backticks to the entry's note, which quotes no row today.
+**The lowering.** Nothing to build: dateadd fuses on the stack, add_months since the card calendar-fields, by its calendarInput over the guarded local date.
 
 ## 2. The sibling to copy
 
@@ -179,13 +179,16 @@ Family `TIMESTAMP in the session time zone`, form `projection`:
 change. Each change adds the pair's type to the entry's fused types and row 668 to its
 rows:
 
+The entry's note quotes a coverage row of the type. A `~` after the type says that the
+row reads it through another expression, not from a column.
+
 Old, once in the file:
 
     dateadd|date,INTEGRAL,ntz,ltz|date|date,int,byte,short,bigint~|semantics|329,672,668|alias of date_add; a bigint offset fuses cast to int, `date_add(d, CAST(l AS INT))` and `date_sub(d, CAST(l AS INT))` (VARKA-778): the cast's own range guard under ANSI, a wrap otherwise; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz row 668's
 
 New:
 
-    dateadd|date,INTEGRAL,ntz,ltz|date|date,int,byte,short,bigint~,ltz|semantics|329,672,668|alias of date_add; a bigint offset fuses cast to int, `date_add(d, CAST(l AS INT))` and `date_sub(d, CAST(l AS INT))` (VARKA-778): the cast's own range guard under ANSI, a wrap otherwise; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz row 668's
+    dateadd|date,INTEGRAL,ntz,ltz|date|date,int,byte,short,bigint~,ltz~|semantics|329,672,668|alias of date_add; a bigint offset fuses cast to int, `date_add(d, CAST(l AS INT))` and `date_sub(d, CAST(l AS INT))` (VARKA-778): the cast's own range guard under ANSI, a wrap otherwise; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz in `dateadd(ltzy, 7)`
 
 Old, once in the file:
 
@@ -193,7 +196,7 @@ Old, once in the file:
 
 New:
 
-    add_months|date,int,ntz,ltz|date|date,int,ltz|semantics|672,668|a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz row 668's
+    add_months|date,int,ntz,ltz|date|date,int,ltz~|semantics|672,668|a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz in `add_months(ltzy, 1)`
 
 **The matrix skips.**
 

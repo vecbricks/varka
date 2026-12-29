@@ -179,13 +179,16 @@ Family `TIMESTAMP in the session time zone`, form `projection`:
 change. Each change adds the pair's type to the entry's fused types and row 668 to its
 rows:
 
+The entry's note quotes a coverage row of the type. A `~` after the type says that the
+row reads it through another expression, not from a column.
+
 Old, once in the file:
 
     extract|date,ntz,ltz,time,ym,dt|int,byte,dec|date,ym,time,ntz^,dt|semantics|340,103,351,668|every field over date, ym, time and dt (coverage rows `extract(DAY FROM dt)` to `extract(SECOND FROM dt)`, VARKA-778; the dt SECOND is a decimal output) and over ntz but SECOND; ntz's SECOND, a decimal, still declines and is row 351's (milestone 9), as for `second`; ltz is row 668's
 
 New:
 
-    extract|date,ntz,ltz,time,ym,dt|int,byte,dec|date,ym,time,ntz^,dt,ltz|semantics|340,103,351,668|every field over date, ym, time and dt (coverage rows `extract(DAY FROM dt)` to `extract(SECOND FROM dt)`, VARKA-778; the dt SECOND is a decimal output) and over ntz but SECOND; ntz's SECOND, a decimal, still declines and is row 351's (milestone 9), as for `second`; ltz is row 668's
+    extract|date,ntz,ltz,time,ym,dt|int,byte,dec|date,ym,time,ntz^,dt,ltz|semantics|340,103,351,668|every field over date, ym, time and dt (coverage rows `extract(DAY FROM dt)` to `extract(SECOND FROM dt)`, VARKA-778; the dt SECOND is a decimal output) and over ntz but SECOND; ntz's SECOND, a decimal, still declines and is row 351's (milestone 9), as for `second`; ltz in `extract(SECOND FROM ltzy)`
 
 Old, once in the file:
 
@@ -193,7 +196,7 @@ Old, once in the file:
 
 New:
 
-    date_part|date,ntz,ltz,time,ym,dt|int,byte,dec|date,ym,time,ntz^,dt,ltz|semantics|340,103,351,668|as extract: the same Extract node, the parser maps the name to it; ltz is row 668's
+    date_part|date,ntz,ltz,time,ym,dt|int,byte,dec|date,ym,time,ntz^,dt,ltz|semantics|340,103,351,668|as extract: the same Extract node, the parser maps the name to it; ltz in `extract(SECOND FROM ltzy)`
 
 Old, once in the file:
 
@@ -201,7 +204,7 @@ Old, once in the file:
 
 New:
 
-    datepart|date,ntz,ltz,time,ym,dt|int,byte,dec|date,ym,time,ntz^,dt,ltz|semantics|340,103,351,668|as extract: the same Extract node, the parser maps the name to it; ltz is row 668's
+    datepart|date,ntz,ltz,time,ym,dt|int,byte,dec|date,ym,time,ntz^,dt,ltz|semantics|340,103,351,668|as extract: the same Extract node, the parser maps the name to it; ltz in `extract(SECOND FROM ltzy)`
 
 **The matrix skips.**
 

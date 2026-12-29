@@ -78,10 +78,10 @@ build/sbt ...`, so that it waits for its turn. Start `dev/varka_regen_generated.
 
 | pair | kind | where the census holds it |
 | :--- | :--- | :--- |
-| `weekofyear` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `weekofyear` |
-| `last_day` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `last_day` |
-| `next_day` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `next_day` |
-| `trunc` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `trunc` |
+| `weekofyear` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `weekofyear`, marked `ltz~`: read through another expression |
+| `last_day` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `last_day`, marked `ltz~`: read through another expression |
+| `next_day` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `next_day`, marked `ltz~`: read through another expression |
+| `trunc` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `trunc`, marked `ltz~`: read through another expression |
 
 Spark's class and the methods that define the answer. Read them under
 `sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/` before you write code. The answer
@@ -91,7 +91,7 @@ kernel declines and the row engine answers.
 - WeekOfYear, LastDay, NextDay and TruncDate over CAST(ts AS DATE): the answer is an INT or a DATE, so nothing goes back to an instant
 - NextDay under ANSI raises for a name that is no weekday; a literal name is folded, so a kernel holds a weekday alone
 
-**The lowering.** Nothing to build: all fuse since the card calendar-fields. next_day and trunc by WEEK take the bare local date, since no day of a count of microseconds is near the ends of int32; the others the guarded one. In the census line write `ltz~` where the tool writes `ltz` (VARKA-668.md, section 4).
+**The lowering.** Nothing to build: all fuse since the card calendar-fields. next_day and trunc by WEEK take the bare local date, since no day of a count of microseconds is near the ends of int32; the others the guarded one.
 
 ## 2. The sibling to copy
 
@@ -203,13 +203,16 @@ Family `TIMESTAMP in the session time zone`, form `projection`:
 change. Each change adds the pair's type to the entry's fused types and row 668 to its
 rows:
 
+The entry's note quotes a coverage row of the type. A `~` after the type says that the
+row reads it through another expression, not from a column.
+
 Old, once in the file:
 
     weekofyear|date,ntz,ltz|int|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `weekofyear(ntz)`; ltz is row 668's
 
 New:
 
-    weekofyear|date,ntz,ltz|int|date,ntz~,ltz|done|340,668|ntz through its date, the cast to DATE under the node: `weekofyear(ntz)`; ltz is row 668's
+    weekofyear|date,ntz,ltz|int|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `weekofyear(ntz)`; ltz in `weekofyear(ltzy)`
 
 Old, once in the file:
 
@@ -217,7 +220,7 @@ Old, once in the file:
 
 New:
 
-    last_day|date,ntz,ltz|date|date,ntz~,ltz|done|340,668|ntz through its date, the cast to DATE under the node: `last_day(ntz)`; ltz is row 668's
+    last_day|date,ntz,ltz|date|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `last_day(ntz)`; ltz in `last_day(ltzy)`
 
 Old, once in the file:
 
@@ -225,7 +228,7 @@ Old, once in the file:
 
 New:
 
-    next_day|date,ntz,ltz|date|date,ntz~,ltz|done|340,668|ntz through its date, the cast to DATE under the node: `next_day(ntz, 'MONDAY')`; ltz is row 668's
+    next_day|date,ntz,ltz|date|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `next_day(ntz, 'MONDAY')`; ltz in `next_day(ltzy, 'MONDAY')`
 
 Old, once in the file:
 
@@ -233,7 +236,7 @@ Old, once in the file:
 
 New:
 
-    trunc|date,ntz,ltz|date|date,ntz~,ltz|done|340,668|ntz through its date, the cast to DATE under the node: `trunc(ntz, 'YEAR')`; ltz is row 668's
+    trunc|date,ntz,ltz|date|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `trunc(ntz, 'YEAR')`; ltz in `trunc(ltzy, 'YEAR')`
 
 **The matrix skips.**
 

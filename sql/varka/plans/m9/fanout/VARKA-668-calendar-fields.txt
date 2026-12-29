@@ -1,18 +1,18 @@
 # The first card of row 668. Its one edit of the calendar compiler fuses every calendar form of a
-# TIMESTAMP; the cards after it add rows and tests alone. built on the zone stack (VARKA-668.md,
-# section 1), so render its plan once that is on master.
+# TIMESTAMP; the cards after it add rows and tests alone. Built on the zone stack (VARKA-668.md,
+# section 1), so render its plan again once that is on master.
 id: VARKA-668-calendar-fields
 row: 668
 title: Fuse year, quarter, month and day of a TIMESTAMP
 branch: varka-668a-calendar-fields
-unit: entry year ltz
-unit: entry quarter ltz
-unit: entry month ltz
-unit: entry day ltz
+unit: entry year ltz~ | year(ltzy)
+unit: entry quarter ltz~ | quarter(ltzy)
+unit: entry month ltz~ | month(ltzy)
+unit: entry day ltz~ | day(ltzy)
 spark: Year, Quarter, Month and DayOfMonth over CAST(ts AS DATE): the analyzer puts the cast under each, so the date is DateTimeUtils.microsToDays(ts, zone), the local date
 spark: DateTimeUtils.getYear, getQuarter, getMonth and getDayOfMonth: the field of that date; none can fail
 sibling: 2790bba66a4 | sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | hour, minute and second of a TIMESTAMP: the NTZ tree over the local time, held to Spark across every change of offset by the method fieldsAcrossTheChanges.
-lowering: No new IR node. The child compiles to the local date, NarrowLane(floorDivLong(ToLocal(ts, zone), a day)), as CAST(ts AS DATE) does on the stack, and calendarDay puts the NTZ guard over it (VarkaNodeCompiler.ntzDay, days -5394207 to 11382643), since the date of a local time has the bound of an NTZ date. A batch with a day outside goes to the row engine. A calendar field over a day shift of the cast, as year(date_add(ts, 1)), still declines, as it does over NTZ. In the census line write `ltz~` where the tool writes `ltz` (VARKA-668.md, section 4).
+lowering: No new IR node. The child compiles to the local date, NarrowLane(floorDivLong(ToLocal(ts, zone), a day)), as CAST(ts AS DATE) does on the stack, and calendarDay puts the NTZ guard over it (VarkaNodeCompiler.ntzDay, days -5394207 to 11382643), since the date of a local time has the bound of an NTZ date. A batch with a day outside goes to the row engine. A calendar field over a day shift of the cast, as year(date_add(ts, 1)), still declines, as it does over NTZ.
 edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaChronoCompiler.java | where: the method isNtzDate, renamed isTimestampDate, its two callers calendarDay and nextDayOperand, and their comments; when: a Cast to DATE of a TIMESTAMP_NTZ or of a TIMESTAMP; copy: the method isNtzDate; result: the test takes VarkaTypes.isLtz(c.child().dataType()) too, so every calendar form over CAST(ts AS DATE) fuses, those of the cards after this one with it
 edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFamily.java | where: the description string of the ZONE family's constant; when: always; copy: nothing, it is a text alone; result: the string says that the calendar fields read the local date
 edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZoneCompilerSuite.java | where: the test of the cast to DATE, whose last assertion says that year(ts) declines, and after it a new @Test method calendarFieldsAreTheNtzTrees; when: always; copy: the test that a field of a TIMESTAMP is the field of a TIMESTAMP_NTZ over the local time; result: the assertion goes, and the trees of year, quarter, month, day, dayofyear, weekofyear, last_day, next_day and trunc by YEAR, MONTH and WEEK are the NTZ trees with ToLocal(ts, 0) for the column, with the same literals

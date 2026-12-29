@@ -1,12 +1,12 @@
-# After the card calendar-fields. built on the zone stack (VARKA-668.md, section 1), so render
-# its plan once that is on master.
+# After the card calendar-fields. Built on the zone stack (VARKA-668.md, section 1), so render
+# its plan again once that is on master.
 id: VARKA-668-fractional-second
 row: 668
 title: Fuse the fractional second of a TIMESTAMP
 branch: varka-668f-fractional-second
-unit: entry extract ltz
-unit: entry date_part ltz
-unit: entry datepart ltz
+unit: entry extract ltz | extract(SECOND FROM ltzy)
+unit: entry date_part ltz | extract(SECOND FROM ltzy)
+unit: entry datepart ltz | extract(SECOND FROM ltzy)
 spark: SecondWithFraction over a TIMESTAMP: DateTimeUtils.getSecondsWithFraction, the microseconds of the local minute as DECIMAL(8, 6); it cannot fail
 spark: Extract.createExpr: every other field of extract is an expression the cards before this one fuse
 sibling: 2790bba66a4 | sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | hour, minute and second of a TIMESTAMP: the NTZ tree over the local time, held to Spark across every change of offset by the method fieldsAcrossTheChanges.

@@ -78,10 +78,10 @@ build/sbt ...`, so that it waits for its turn. Start `dev/varka_regen_generated.
 
 | pair | kind | where the census holds it |
 | :--- | :--- | :--- |
-| `datediff` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `datediff` |
-| `date_diff` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `date_diff` |
-| `date_add` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `date_add` |
-| `date_sub` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `date_sub` |
+| `datediff` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `datediff`, marked `ltz~`: read through another expression |
+| `date_diff` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `date_diff`, marked `ltz~`: read through another expression |
+| `date_add` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `date_add`, marked `ltz~`: read through another expression |
+| `date_sub` over `ltz` | entry | `sql/varka/plans/m9/census_curated.txt`, the line of `date_sub`, marked `ltz~`: read through another expression |
 
 Spark's class and the methods that define the answer. Read them under
 `sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/` before you write code. The answer
@@ -90,7 +90,7 @@ kernel declines and the row engine answers.
 
 - DateDiff, DateAdd and DateSub over CAST(ts AS DATE): each raises DATETIME_OVERFLOW where its result leaves INT, in every mode (SPARK-59859, SPARK-60910)
 
-**The lowering.** Nothing to build: the four fuse on the stack over the bare local date. Each is a checked int sum or difference, since no column bound covers the cast date, so each row names a domain; two dates of microsecond counts are at most 214 million days apart, so it never raises between two timestamps. In the census line write `ltz~` where the tool writes `ltz` (VARKA-668.md, section 4), and add `datediff(ltzy, dy)` or `date_add(ltzy, 1)` in backticks to the entry's note, which quotes no row today.
+**The lowering.** Nothing to build: the four fuse on the stack over the bare local date. Each is a checked int sum or difference, since no column bound covers the cast date, so each row names a domain; two dates of microsecond counts are at most 214 million days apart, so it never raises between two timestamps.
 
 ## 2. The sibling to copy
 
@@ -186,13 +186,16 @@ Family `TIMESTAMP in the session time zone`, form `projection`:
 change. Each change adds the pair's type to the entry's fused types and row 668 to its
 rows:
 
+The entry's note quotes a coverage row of the type. A `~` after the type says that the
+row reads it through another expression, not from a column.
+
 Old, once in the file:
 
     datediff|date,ntz,ltz|int|date|semantics|672,668|a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz row 668's
 
 New:
 
-    datediff|date,ntz,ltz|int|date,ltz|semantics|672,668|a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz row 668's
+    datediff|date,ntz,ltz|int|date,ltz~|semantics|672,668|a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz in `datediff(ltzy, dy)`
 
 Old, once in the file:
 
@@ -200,7 +203,7 @@ Old, once in the file:
 
 New:
 
-    date_diff|date,ntz,ltz|int|date,ltz|semantics|672,668|alias of datediff; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz row 668's
+    date_diff|date,ntz,ltz|int|date,ltz~|semantics|672,668|alias of datediff; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz in `date_diff(ltzy, dy)`
 
 Old, once in the file:
 
@@ -208,7 +211,7 @@ Old, once in the file:
 
 New:
 
-    date_add|date,INTEGRAL,ntz,ltz|date|date,int,byte,short,bigint~,ltz|semantics|329,672,668|a byte or short offset column is read widened to the int lane (VARKA-329); a bigint offset fuses cast to int, `date_add(d, CAST(l AS INT))` and `date_sub(d, CAST(l AS INT))` (VARKA-778): the cast's own range guard under ANSI, a wrap otherwise; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz row 668's
+    date_add|date,INTEGRAL,ntz,ltz|date|date,int,byte,short,bigint~,ltz~|semantics|329,672,668|a byte or short offset column is read widened to the int lane (VARKA-329); a bigint offset fuses cast to int, `date_add(d, CAST(l AS INT))` and `date_sub(d, CAST(l AS INT))` (VARKA-778): the cast's own range guard under ANSI, a wrap otherwise; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz in `date_add(ltzy, 1)`
 
 Old, once in the file:
 
@@ -216,7 +219,7 @@ Old, once in the file:
 
 New:
 
-    date_sub|date,INTEGRAL,ntz,ltz|date|date,int,byte,short,bigint~,ltz|semantics|329,672,668|a byte or short offset column is read widened to the int lane, as date_add's is (VARKA-329); a bigint offset fuses cast to int, `date_add(d, CAST(l AS INT))` and `date_sub(d, CAST(l AS INT))` (VARKA-778): the cast's own range guard under ANSI, a wrap otherwise; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz row 668's
+    date_sub|date,INTEGRAL,ntz,ltz|date|date,int,byte,short,bigint~,ltz~|semantics|329,672,668|a byte or short offset column is read widened to the int lane, as date_add's is (VARKA-329); a bigint offset fuses cast to int, `date_add(d, CAST(l AS INT))` and `date_sub(d, CAST(l AS INT))` (VARKA-778): the cast's own range guard under ANSI, a wrap otherwise; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz in `date_sub(ltzy, 1)`
 
 **The matrix skips.**
 
