@@ -4216,7 +4216,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val ansi = NumericEvalContext(EvalMode.ANSI)
     val raising = IntegralDivide(Literal(1L), Literal(0L), ansi)
     for (e <- Seq(IntegralDivide(Cast(i, LongType), raising, ansi),
-        IntegralDivide(raising, Cast(i, LongType), ansi))) {
+        IntegralDivide(raising, Cast(i, LongType), ansi),
+        // A checked exception declines like any other throw.
+        IntegralDivide(Cast(i, LongType), Cast(ThrowsChecked(), LongType), ansi))) {
       val declines = VarkaExpressionCompiler.declines(Seq(out(e)), withLong,
         VarkaEmitOptions.DEFAULTS, VarkaAdmission.NO_HOST_REFUSAL).asScala
       assert(declines.nonEmpty, e)

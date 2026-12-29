@@ -24,6 +24,8 @@ import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
+import scala.util.control.NonFatal;
+
 import org.apache.spark.sql.catalyst.expressions.Abs;
 import org.apache.spark.sql.catalyst.expressions.AbsOrNull;
 import org.apache.spark.sql.catalyst.expressions.Add;
@@ -1700,7 +1702,11 @@ final class VarkaNodeCompiler {
         if (e.eval(null) instanceof Long v) {
           return Optional.of(v);
         }
-      } catch (RuntimeException ex) {
+      } catch (Throwable t) {
+        // As VarkaConditionCompiler.constantValue: a checked throw out of a user's function too.
+        if (!NonFatal.apply(t)) {
+          throw t;
+        }
         return Optional.empty();
       }
     }
