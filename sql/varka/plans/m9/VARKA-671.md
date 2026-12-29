@@ -207,15 +207,19 @@ Shell prelude: `export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 SPARK_LOCAL_
 4. `VarkaFamily.ZONE`'s description and the section "Timestamps in the session time zone" of
    `docs/sql-varka.md`: "The difference of two `TIMESTAMP`s and `timestampdiff` up to a week are
    between the local times, so a day in which the clocks move is one day."
-5. Coverage rows, family "TIMESTAMP in the session time zone": `ltzy - TIMESTAMP '2021-06-01
-   00:00:00'`, `ltzy - dy` with the domain of `CAST(dy AS TIMESTAMP)`, `timestampdiff(HOUR, dy,
-   ltzy)`, `timestampdiff(DAY, dy, ltzy)`, `timestampdiff(WEEK, dy, ltzy)`,
-   `timestampdiff(MICROSECOND, dy, ltzy)`, each with that domain.
+5. Seven coverage rows, family "TIMESTAMP in the session time zone". With the domain of
+   `tryDomain` over the `try_subtract` of the same operands: `ltzy - TIMESTAMP '2021-06-01
+   00:00:00'` and `ltzy - INTERVAL '1' DAY`, which the stack fuses and no row shows. With
+   `dyDayBound`, as `CAST(dy AS TIMESTAMP)`: `ltzy - dy`, and `timestampdiff` of `dy` and `ltzy` by
+   `HOUR`, `DAY`, `WEEK` and `MICROSECOND`. `ltzy` and `dy` are always of 2021, so
+   `$XJ/VarkaDomains.java` lists all seven in `TOTAL`, with the reasons `INSTANT_OF_2021` and
+   `DAY_OF_2021`.
 6. The census: `ltz` for `ntz_minus_ntz`; `ltz^` for `datetime_sub` and `timestampdiff`, each
-   note saying which part finishes it. Then `python3 dev/varka_census.py`.
+   note saying which part finishes it; `datetime_sub` rests on the row `ltzy - INTERVAL '1' DAY`. Then `python3 dev/varka_census.py`.
 7. `VarkaTimestampArithmeticBaselineBenchmark.forms`: `ts@ - ts2@` is `Fusion.WHOLE`; after it
    `timestampdiff(HOUR, ts@, ts2@)` and `timestampdiff(DAY, ts@, ts2@)`, both `WHOLE`, and
-   `timestampdiff(MONTH, ts@, ts2@)`, `NONE`. No form here resolves a local time, so
+   `timestampdiff(MONTH, ts@, ts2@)`, `NONE`. Each adds two sections, so `sectionCount` of
+   `VarkaTimestampArithmeticBaselineQueriesSuite.scala` goes from 40 to 46. No form here resolves a local time, so
    `TWO_LANE_REFUSED_DST` does not change; `ts - d` does, and has no section.
 8. The tests. Then `dev/varka_regen_generated.sh --all`, and only then the suites that read
    generated files.
