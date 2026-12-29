@@ -1031,6 +1031,9 @@ The premises of 5.2 hold. Differences from the plan:
   path's machinery, by the row path; and a decline raised there is kept in
   `declinedBeforeKernel()`, which the harness reads where its kernel path saw none. Both came of
   the review of 27 December.
+- `varkaKernelTime` measures the kernel path alone, and the pass is ahead of that path now. So the
+  evaluator times the pass where the node has the metric, and adds it for a batch the kernel
+  served. This came of the review of 29 December.
 
 On 29 December 2026 the branch was merged onto part a. `VarkaBatchArgRunnerSuite` (its new tests are
 those of 5.2 and the failure test) passes, under the memory sanitizer too, with
