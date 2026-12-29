@@ -301,6 +301,10 @@ def fixture(gate, run, status="completed"):
 
 def self_test():
     assert verdict_of(fixture("failure", "skipped")) is False
+    # The gate's refusal is a miss at once, while the run still uploads.
+    early = fixture("failure", "skipped", "in_progress")
+    early["jobs"][-1]["status"] = "in_progress"
+    assert verdict_of(early) is False
     assert verdict_of(fixture("success", "failure")) is True
     assert verdict_of(fixture("success", "success")) is True
     # Cancelled after the gate, or a failed build: settled, and nothing measured.
