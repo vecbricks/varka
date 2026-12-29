@@ -64,7 +64,7 @@ tree subtracts the day's start and does not take the time of day. The rounding `
 `floor(y)`, plus 1 where `y - floor(y)` is at least a half: equal at 2,000,009 doubles.
 
 **The chain cap.** A tree that mixes lanes may be 16 deep. Counted on paper: `date_trunc` to a
-day 8 to 12, above it 14; `make_timestamp(date, time)` under 10. `months_between` comes to
+day 10 to 13, above it 14, and 15 for `WEEK`; `make_timestamp(date, time)` under 10. `months_between` comes to
 about 26.
 
 **From the library.** `vecbricks/vechrono` #84's `truncatedTo` cuts the local time down and
@@ -83,20 +83,22 @@ No new IR node before part d. `D` is a day of microseconds.
   EARLIER)`, **`convert_timezone`** `ToLocal(ToInstant(ntz, s, EARLIER), g)`. A literal zone goes
   to the stack's `toLocal` and `toInstant` where they take the session's; UTC and a fixed offset
   fold there. A kernel may then hold two zones, which the stack's batch arguments allow.
-- **`date_trunc`** under a second: `r = microsOfDay(ts)`, `ts - (r - ConstDivide(r, unit, D) *
-  unit)`. `floorDivLong` throws for these units, hence the day split. `MINUTE` and `HOUR`: the
-  same cut on `L`, as `floorDivLong(L, D) * D + ConstDivide(microsOfDay(L), unit, D) * unit`. `DAY`:
-  `floorDivLong(L, D) * D`. Above a day: the guarded local date, the node `trunc` of a `DATE`
-  compiles to, widened, times `D`.
+- **`date_trunc`** to a day is one cut, `x -! rest`, a checked subtraction, so that a value near
+  the least long declines and the row engine raises. `rest` is `microsOfDay(x)` for `DAY`, and with
+  `r = microsOfDay(x)` it is `r - ConstDivide(r, unit, D) * unit` for the finer units, for which
+  `floorDivLong` throws. `x` is `ts` to a second, `L` from a minute. Above a day: the local date
+  under `ntzDay`, or for `WEEK` under the guard of `ntzMidnightDay`; the node `trunc` of a `DATE`
+  compiles to; widened, times `D`. Both guards keep the product a long.
 - **`make_timestamp(date, time)`** is `ToInstant(date * D + ConstDivide(nanos, 1000), z, EARLIER)`,
   the tree of `makeTimestampNtz` under the conversion. `make_timestamp_ltz` and `CAST(time AS
   TIMESTAMP)` reach the same call.
-- **`months_between`**: `s = trunc((ts - ToInstant(floorDivLong(L, D) * D, GAP_END)) / 10^6)` for
+- **`months_between`**: `s = trunc((ts - ToInstant(L -! microsOfDay(L), GAP_END)) / 10^6)` for
   each side; the months and days from the calendar fields; the double sum, and the rounding above
   unless `roundOff` is false. Both days are the last of the month where `LastDay(day) = day`.
-- **Ranges.** `VarkaOperandRange` gains three rules, in part b, since a zone node over a cut day
+- **Ranges.** `VarkaOperandRange` gains four rules, in part b, since a zone node over a cut day
   needs its operand's range: `x - floorDiv(x, D) * D` is from 0 to `D - 1`; `TruncDate` is monotone,
-  so its ends are the cut ends; `NextDay` is 1 to 7 days on.
+  so its ends are the cut ends; `SubDays` by a literal is a subtraction and `NextDay` is 1 to 7 days
+  on, which `WEEK` needs, being `NextDay(SubDays(day, 7), MONDAY)`.
 
 ### 3.2 What is deliberately unchanged, and what declines by name
 
@@ -131,7 +133,7 @@ By zone nodes, whose lane calls `VarkaZoneLowering.laneCalls` gives at `s` steps
 | part | what | pairs in full | main files | about, lines |
 | :--- | :--- | ---: | :--- | ---: |
 | a | `from_utc_timestamp`, `to_utc_timestamp`, `convert_timezone` | 2, and 1 of `ntz` | `$C/VarkaZoneCompiler.java`, `$C/VarkaZonedDeclines.java` | 450 |
-| b | `date_trunc` and the three range rules | 1 | the same, `$C/varka/VarkaOperandRange.java`, `$C/VarkaChronoCompiler.java` for its `trunc`, `range_analysis.smt2` | 900 |
+| b | `date_trunc` and the four range rules | 1 | the same, `$C/varka/VarkaOperandRange.java`, `$C/VarkaChronoCompiler.java` for its `trunc`, `range_analysis.smt2` | 900 |
 | c | `make_timestamp(date, time)`, `make_timestamp_ltz`, `CAST(time AS TIMESTAMP)` | 0 | `$C/VarkaTimeCompiler.java`, `$C/VarkaZoneCompiler.java` | 350 |
 | d | `months_between` | 1 | `$C/VarkaZoneCompiler.java`, and question 1 | 600 |
 
@@ -144,7 +146,8 @@ If b passes 1000 lines, the range rules and their proofs go first as a part of t
 | b: `date_trunc` to each level over each window of `VarkaTimestampZoneSuite`, against the row engine | any wrong resolution |
 | b: `America/Havana`, 1605891600000000 to `MONTH` is 1604206800000000 | the first of two midnights, 1604203200000000, which `GAP_END` gives |
 | b: `America/Montreal`, 31 March to 6 April 1919 to `WEEK` | a midnight in a gap moved by its length, not to its end |
-| b: `VarkaOperandRangeSuite`, the three rules against enumerated values | a year's batch declined for a range too wide, or a wrong end |
+| b: `VarkaOperandRangeSuite`, the four rules against enumerated values | a year's batch declined for a range too wide, or a wrong end |
+| b: the least long under UTC, to `SECOND` and to `DAY` | a cut that wraps where Spark raises |
 | c: a date and time in a gap and in a repeated hour | `GAP_END` in place of `EARLIER` |
 | c: `CAST(time AS TIMESTAMP)` after the optimizer | a call matched by name with other arguments |
 | d: a day begun after a gap or before a repeated midnight, both signs, `roundOff` true and false | the clock's time of day in place of the seconds since the day began |
@@ -255,7 +258,8 @@ window, and the four faults fail as named.
 
 `VarkaTimestampZoneFunctionsBaselineBenchmark` on an EPYC 7763 at 256 and 128 bits. No results
 file of this class is committed yet, so its run on master comes first. Part c adds a section for
-`make_timestamp(d#, t#)`, the class having the six-field form alone. G7's bar for a year in no
+`make_timestamp(d#, t#)`, the class having the six-field form alone, and two to `sectionCount` of
+its queries suite, 28 today. G7's bar for a year in no
 order: 5 times the row path where the kernel reads the zone, 2 times where it does not; no section
 slower at either width.
 
