@@ -187,11 +187,11 @@ public final class VarkaZonedDeclinesSuite {
     put(forms, later("make_timestamp", 670), "make_timestamp(i, i, i, i, i, i)",
         "try_make_timestamp(i, i, i, i, i, i)", "make_timestamp_ltz(i, i, i, i, i, i)",
         "make_timestamp(d, t)", "make_timestamp_ltz(d, t)", "try_make_timestamp(d, t)");
-    put(forms, later("TIMESTAMP minus TIMESTAMP", 671), "ts - ts2", "ts - d");
     put(forms, VarkaZoneCompiler.ZONED_INTERVAL_REASON, "ts + dt", "ts - dt");
     put(forms, later("a TIMESTAMP plus a year-month interval", 671), "ts + ym");
     put(forms, later("timestampadd of a TIMESTAMP", 671), "timestampadd(HOUR, i, ts)");
-    put(forms, later("timestampdiff of a TIMESTAMP", 671), "timestampdiff(HOUR, ts, ts2)");
+    put(forms, later("timestampdiff of a TIMESTAMP by months", 671),
+        "timestampdiff(MONTH, ts, ts2)");
     assertDeclines(forms);
   }
 

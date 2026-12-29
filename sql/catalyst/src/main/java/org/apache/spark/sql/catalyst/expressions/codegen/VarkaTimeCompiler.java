@@ -352,7 +352,7 @@ final class VarkaTimeCompiler {
       // compute them, and a batch with a lane that overflows goes to the row engine, which
       // raises Spark's error on the row. The legacy CalendarInterval difference is a type no
       // kernel carries. A zoned TIMESTAMP computes these in the session time zone, so these arms
-      // ask for NTZ operands, and the zoned forms decline naming row 671.
+      // ask for NTZ operands, and VarkaZoneCompiler has the zoned forms.
       case SubtractTimestamps s when VarkaTypes.isNtz(s.left().dataType())
           && VarkaTypes.isNtz(s.right().dataType()) ->
           () -> s.legacyInterval()

@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.stream.LongStream;
 
 import org.apache.spark.sql.types.DataTypes;
@@ -28,10 +29,10 @@ import org.apache.spark.sql.types.DataTypes;
  * {@link VarkaTypeConformance} over microseconds since the epoch at the long lane. The values are
  * the long range's extremes and their neighbours, zero and one each way, Spark's first and last
  * instant, and the microsecond before and at each of the two changes of 2021 in
- * {@code America/Los_Angeles}. The pair {@code x - y} (the census entry {@code ntz_minus_ntz},
- * which admits {@code ltz}) reads the session time zone and is owed to row 671, so the null
- * handling check runs its other three forms and is cancelled naming the pair. Every cast is owed
- * to the row {@code casts.tsv} names.
+ * {@code America/Los_Angeles}. The pair is {@code x - y} (the census entry {@code ntz_minus_ntz},
+ * which admits {@code ltz}), the difference of two local times, over values whose every pair stays
+ * a long; the overflow check runs it over the extremes. The checks resolve under UTC. A cast that
+ * does not fuse is owed to the row {@code casts.tsv} names.
  *
  * <p>In its own JVM: a cast to {@code DATE} runs a kernel of both lanes, whose int species is the
  * long species' width beside the int lane's own.
@@ -51,6 +52,11 @@ public final class VarkaTimestampConformanceSuite extends VarkaTypeConformance {
     return new ConformanceType("ltz", DataTypes.TimestampType, "TIMESTAMP",
         VarkaTimestampConformanceSuite::literal, values, new long[] {1, -1},
         new PairForm("x - y", "ntz_minus_ntz", halfRange(Long.MIN_VALUE, Long.MAX_VALUE)));
+  }
+
+  @Override
+  protected List<OverflowForm> overflowForms() {
+    return List.of(new OverflowForm("x - y", "ntz_minus_ntz"));
   }
 
   /** A literal for the instant {@code micros}: the UTC wall clock it counts to, ending in Z. */

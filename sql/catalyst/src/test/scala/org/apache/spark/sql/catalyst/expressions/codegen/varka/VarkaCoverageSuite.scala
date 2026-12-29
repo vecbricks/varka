@@ -1962,7 +1962,24 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "year(ntz) is", domain = Some(ltzyFieldDays)),
       Row("quarter(ltzy)", domain = Some(ltzyFieldDays)),
       Row("month(ltzy)", domain = Some(ltzyFieldDays)),
-      Row("day(ltzy)", domain = Some(ltzyFieldDays)))),
+      Row("day(ltzy)", domain = Some(ltzyFieldDays)),
+      Row("ltzy - TIMESTAMP '2021-06-01 00:00:00'", "the difference of the two local times, " +
+        "checked, so that a day in which the clocks move is one day; the difference of the " +
+        "instants in a zone of one offset",
+        domain = Some(tryDomain("try_subtract(ltzy, TIMESTAMP '2021-06-01 00:00:00')", "ltzy"))),
+      Row("ltzy - INTERVAL '1' DAY", "as ltzy + INTERVAL '1' DAY, by the negated literal",
+        domain = Some(tryDomain("try_subtract(ltzy, INTERVAL '1' DAY)", "ltzy"))),
+      Row("ltzy - dy", "the date is the instant at which it begins in the zone, as " +
+        "CAST(dy AS TIMESTAMP), and is left to the row engine as that is",
+        domain = Some(dyDayBound)),
+      Row("timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ltzy)", "the difference's whole " +
+        "days, then the hours in the rest; each quotient is truncated toward zero",
+        domain = Some(tryDomain("try_subtract(ltzy, TIMESTAMP '2021-06-01 00:00:00')", "ltzy"))),
+      Row("timestampdiff(DAY, dy, ltzy)", "the difference of the local times over a day, " +
+        "truncated toward zero", domain = Some(dyDayBound)),
+      Row("timestampdiff(WEEK, dy, ltzy)", domain = Some(dyDayBound)),
+      Row("timestampdiff(MICROSECOND, dy, ltzy)", "the difference itself",
+        domain = Some(dyDayBound)))),
     Family("TIMESTAMP in the session time zone, in a condition", predicates = true, Seq(
       Row("hour(ltzy) > 12"),
       Row("CAST(ltzy AS DATE) = d"),

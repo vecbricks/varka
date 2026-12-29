@@ -75,12 +75,12 @@ import org.apache.spark.sql.vectorized.ColumnarBatch;
 
 /**
  * {@code hour}, {@code minute}, {@code second} and the date of a {@code TIMESTAMP} in the session
- * time zone, the calendar fields of that date, the casts of a {@code TIMESTAMP_NTZ} and a
- * {@code DATE} to {@code TIMESTAMP}, and a {@code TIMESTAMP} plus a literal interval, each kernel
- * held to Spark's own expression, interpreted and generated ({@link VarkaExpressionHarness}),
- * across the changes of each zone's offset. The changes are read from {@code java.time}, never
- * typed, and say which batches a kernel must serve: those that span no more changes than its form
- * has steps. Every other batch must be declined whole, by name.
+ * time zone, the calendar fields of that date, the casts of a {@code TIMESTAMP_NTZ} and a {@code
+ * DATE} to {@code TIMESTAMP}, a {@code TIMESTAMP} plus a literal interval, and the difference of
+ * two, each kernel held to Spark's own expression, interpreted and generated ({@link
+ * VarkaExpressionHarness}), across the changes of each zone's offset. The changes are read from
+ * {@code java.time}, never typed, and say which batches a kernel must serve: those that span no
+ * more changes than its form has steps. Every other batch must be declined whole, by name.
  */
 @VarkaSuite
 public final class VarkaTimestampZoneSuite {
@@ -634,6 +634,8 @@ public final class VarkaTimestampZoneSuite {
     garbageUnderNulls(DAY_TO_TIMESTAMP, "DATE");
     garbageUnderNulls("SELECT ts + INTERVAL '1' DAY AS a, "
         + "hour(ts + INTERVAL '-1 02:30:00' DAY TO SECOND) AS h FROM t", "TIMESTAMP");
+    garbageUnderNulls("SELECT ts - TIMESTAMP '2021-06-01 00:00:00' AS a, "
+        + "timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ts) AS h FROM t", "TIMESTAMP");
   }
 
   /** {@code sql} over a column of {@code type} whose null rows hold values of any size. */
@@ -1238,6 +1240,203 @@ public final class VarkaTimestampZoneSuite {
           assertEquals(List.of(Batch.ANSWERED),
               checkDaysOn("ts + INTERVAL '1' DAY", 1, zone, form, 1000, instants), zone);
         }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The difference of two timestamps
+
+  /** A row of two timestamps, either null. */
+  private record Pair(Long ts, Long ts2) {}
+
+  private static VarkaHarnessPlans.Fixture pairFixture(List<Pair> pairs) {
+    var rows = new ArrayList<Object[]>();
+    for (Pair pair : pairs) {
+      rows.add(new Object[] {rows.size(), pair.ts(), pair.ts2()});
+    }
+    return VarkaHarnessCases.source(
+        "SELECT * FROM VALUES (0, CAST(NULL AS TIMESTAMP), CAST(NULL AS TIMESTAMP)) "
+            + "AS v(rid, ts, ts2)", rows).fixture();
+  }
+
+  /**
+   * {@code instants}, each beside the one a third of the list on: months later in time order, and
+   * earlier for the last third. The second column has nulls at rows of its own.
+   */
+  private static List<Pair> pairs(List<Long> instants) {
+    var live = instants.stream().filter(Objects::nonNull).toList();
+    var out = new ArrayList<Pair>();
+    for (int i = 0; i < instants.size(); i++) {
+      out.add(new Pair(instants.get(i),
+          i % 5 == 2 ? null : live.get((i + live.size() / 3) % live.size())));
+    }
+    return out;
+  }
+
+  /** How many changes of {@code zone} the live values of {@code column} span. */
+  private static int spanned(String zone, List<Pair> rows, Function<Pair, Long> column) {
+    var live = rows.stream().map(column).filter(Objects::nonNull)
+        .mapToLong(Long::longValue).summaryStatistics();
+    return live.getCount() == 0 ? 0 : changes(zone, live.getMin(), live.getMax()).size();
+  }
+
+  /**
+   * Checks the outputs {@code list} over {@code pairs} and returns each batch's status. A batch is
+   * served exactly when neither column spans more changes than the form has steps.
+   */
+  private static List<Integer> checkPairs(String list, String zone, ZoneForm form, int batchRows,
+      List<Pair> pairs, Consumer consumer) {
+    int limit = form == ZoneForm.LADDER ? VarkaZoneLadder.RUNGS.getLast().steps() : form.steps();
+    String context = list + ": " + zone + ", " + form + ", by " + batchRows + ", " + consumer;
+    var fixture = pairFixture(pairs);
+    Outcome outcome = under(zone, form, batchRows, conf -> VarkaExpressionHarness.projection(
+        context, planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+        consumer, Options.COLUMN_PATH));
+    assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+    assertEquals(0, outcome.residual, context + ": left to the row path");
+    var statuses = new ArrayList<Integer>();
+    for (Batch batch : outcome.batches) {
+      var rows = pairs.subList(batch.start(), batch.start() + batch.rows());
+      int need = Math.max(spanned(zone, rows, Pair::ts), spanned(zone, rows, Pair::ts2));
+      assertEquals(need <= limit ? Batch.ANSWERED : VarkaKernelRunner.STATUS_BATCH_ARGS,
+          batch.status(), context + ", from row " + batch.start() + ": " + need + " changes");
+      statuses.add(batch.status());
+    }
+    return statuses;
+  }
+
+  /** Every difference that fuses, two to a query. */
+  private static final List<String> DIFFERENCES = List.of(
+      "ts - ts2 AS a, ts2 - ts AS b",
+      "timestampdiff(MICROSECOND, ts, ts2) AS a, timestampdiff(MILLISECOND, ts, ts2) AS b",
+      "timestampdiff(SECOND, ts, ts2) AS a, timestampdiff(MINUTE, ts, ts2) AS b",
+      "timestampdiff(HOUR, ts, ts2) AS a, timestampdiff(DAY, ts, ts2) AS b",
+      "timestampdiff(WEEK, ts, ts2) AS a, timestampdiff(DAY, ts2, ts) AS b");
+
+  @Test
+  @DisplayName("the difference of two timestamps, as an interval and in units up to a week, equals "
+      + "Spark's across every change of a year, in both signs")
+  void differencesAcrossTheChanges() {
+    int answered = 0;
+    int declined = 0;
+    for (Window w : WINDOWS) {
+      List<Long> ordered = instants(w);
+      for (List<Long> instants : List.of(ordered, shuffled(ordered))) {
+        List<Pair> pairs = pairs(instants);
+        var signs = new TreeSet<Integer>();
+        for (Pair p : pairs) {
+          if (p.ts() != null && p.ts2() != null) {
+            signs.add(p.ts().compareTo(p.ts2()));
+          }
+        }
+        assertTrue(signs.containsAll(List.of(-1, 1)), w + ": " + signs);
+        for (String list : DIFFERENCES) {
+          for (int batchRows : new int[] {64, 10_000}) {
+            var statuses = new ArrayList<Integer>();
+            statuses.addAll(checkPairs(
+                list, w.zone(), ZoneForm.LADDER, batchRows, pairs, Consumer.COLUMNS));
+            statuses.addAll(checkPairs(
+                list, w.zone(), ZoneForm.STEPS_2, batchRows, pairs, Consumer.ROWS));
+            for (int status : statuses) {
+              answered += status == Batch.ANSWERED ? 1 : 0;
+              declined += status == Batch.ANSWERED ? 0 : 1;
+            }
+          }
+        }
+      }
+    }
+    assertTrue(answered > 100 && declined > 10, answered + " answered, " + declined);
+  }
+
+  @Test
+  @DisplayName("two hours across the clocks going forward are three on the clock, two across their "
+      + "going back are one, and noon to noon is a day")
+  void differencesInLosAngeles() {
+    // Seconds since the epoch, and the difference of the local times in microseconds.
+    long[][] rows = {{1_615_719_600L, 1_615_712_400L, 10_800_000_000L},
+        {1_636_279_200L, 1_636_272_000L, 3_600_000_000L},
+        // Noon on 14 March 2021 less noon on the day before: 23 hours apart.
+        {1_615_748_400L, 1_615_665_600L, 86_400_000_000L}};
+    var zone = DateTimeUtils.getZoneId(LOS_ANGELES);
+    var pairs = new ArrayList<Pair>();
+    for (long[] row : rows) {
+      long end = row[0] * SECOND;
+      long start = row[1] * SECOND;
+      assertEquals(row[2], DateTimeUtils.subtractTimestamps(end, start, zone));
+      assertEquals(-row[2], DateTimeUtils.subtractTimestamps(start, end, zone));
+      assertEquals(row[2] / DAY, DateTimeUtils.timestampDiff("DAY", start, end, zone));
+      assertEquals(-row[2] / DAY, DateTimeUtils.timestampDiff("DAY", end, start, zone));
+      pairs.add(new Pair(end, start));
+      pairs.add(new Pair(start, end));
+    }
+    for (String list : DIFFERENCES) {
+      for (ZoneForm form : List.of(ZoneForm.LADDER, ZoneForm.STEPS_2, ZoneForm.STEPS_8)) {
+        assertEquals(List.of(Batch.ANSWERED),
+            checkPairs(list, LOS_ANGELES, form, 64, pairs, Consumer.COLUMNS), list);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a difference past a long declines its batch by name, and the row engine raises for "
+      + "it in microseconds and answers it in a longer unit")
+  void differencePastLong() {
+    // One microsecond past a long either way, and the ends of a long.
+    for (Pair pair : List.of(new Pair(Long.MAX_VALUE, -1L), new Pair(Long.MIN_VALUE, 1L),
+        new Pair(Long.MAX_VALUE, Long.MIN_VALUE), new Pair(Long.MIN_VALUE, Long.MAX_VALUE))) {
+      var fixture = pairFixture(List.of(pair));
+      for (var form : Map.of("ts - ts2", true, "timestampdiff(MICROSECOND, ts2, ts)", true,
+          "timestampdiff(HOUR, ts2, ts)", false, "timestampdiff(DAY, ts2, ts)", false)
+          .entrySet()) {
+        String context = form.getKey() + " over " + pair;
+        Outcome outcome = under("UTC", ZoneForm.LADDER, 1000,
+            conf -> VarkaExpressionHarness.projection(context,
+                planned("SELECT " + form.getKey() + " AS v FROM t", fixture.columns()), fixture,
+                conf, Consumer.ROWS, Options.COLUMN_PATH));
+        assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+        assertEquals(VarkaFusedKernel.STATUS_INT_OVERFLOW, outcome.batches.getFirst().status(),
+            context);
+        assertEquals(form.getValue() ? 1 : 0, outcome.sparkRaised, context);
+        assertEquals(form.getValue(), !outcome.rowPathErrors.isEmpty(), context);
+      }
+    }
+    // The greatest and the least difference that is a long are served.
+    for (String list : DIFFERENCES) {
+      assertEquals(List.of(Batch.ANSWERED), checkPairs(list, "UTC", ZoneForm.LADDER, 1000,
+          List.of(new Pair(Long.MAX_VALUE, 0L), new Pair(0L, Long.MAX_VALUE),
+              new Pair(-1L, Long.MAX_VALUE - 1)), Consumer.COLUMNS), list);
+    }
+  }
+
+  @Test
+  @DisplayName("a date on either side of a difference is the instant at which it begins in the "
+      + "zone")
+  void differencesOfDays() {
+    for (ZoneYear year : VarkaLocalLineKernels.YEARS) {
+      if (!List.of("America/Havana", "Pacific/Apia").contains(year.zone())) {
+        continue;
+      }
+      var zone = DateTimeUtils.getZoneId(year.zone());
+      var rows = new ArrayList<Object[]>();
+      for (Integer day : days(year, true)) {
+        int i = rows.size();
+        // Up to three days either side of the day's first instant, a microsecond off or not.
+        Long ts = day == null ? (Long) year.first() : i % 11 == 5 ? null
+            : (Long) (DateTimeUtils.daysToMicros(day, zone) + (i % 7 - 3) * DAY + i % 3 - 1);
+        rows.add(new Object[] {i, day, ts});
+      }
+      var fixture = VarkaHarnessCases.source(
+          "SELECT * FROM VALUES (0, CAST(NULL AS DATE), CAST(NULL AS TIMESTAMP)) AS v(rid, d, ts)",
+          rows).fixture();
+      for (String list : List.of("ts - d AS a, d - ts AS b", "timestampdiff(DAY, d, ts) AS a")) {
+        String context = list + ": " + year;
+        Outcome outcome = under(year.zone(), ZoneForm.LADDER, 10_000,
+            conf -> VarkaExpressionHarness.projection(context,
+                planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+                Consumer.COLUMNS, Options.COLUMN_PATH));
+        assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+        assertTrue(outcome.served(), context + ": " + outcome.batches);
       }
     }
   }

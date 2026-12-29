@@ -24,8 +24,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -46,11 +48,14 @@ import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.Remainder;
+import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
+import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
@@ -525,6 +530,126 @@ public final class VarkaZoneCompilerSuite {
           entry, columns, VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), c.twoLanes()));
       assertEquals(c.reason(), declines.isEmpty() ? null : declines.get(0).reason(), c.toString());
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The difference of two timestamps
+
+  private static final ColumnRef SECOND_INSTANT = new ColumnRef(1, LaneType.LONG);
+
+  private static SubtractTimestamps minus(Expression end, Expression start, String zone) {
+    return new SubtractTimestamps(end, start, false, Option.apply(zone), false);
+  }
+
+  private static IntArith difference(VarkaVectorIR end, VarkaVectorIR start) {
+    return new IntArith(IntOp.SUB, Overflow.FAIL, end, start);
+  }
+
+  @Test
+  @DisplayName("the difference of two timestamps is a checked one of their local times")
+  void differenceOfLocalTimes() {
+    var kernel = ofTimestamps(minus(TS, TS2, "America/Los_Angeles")).orElseThrow();
+    assertEquals(List.of(difference(new ToLocal(INSTANT, 0), new ToLocal(SECOND_INSTANT, 0))),
+        kernel.outputs());
+    assertEquals(List.of(0, 1), kernel.inputOrdinals());
+    assertEquals(List.of("America/Los_Angeles"), kernel.zones());
+    assertEquals(List.of(), kernel.longLiterals());
+    assertEquals(List.of(VarkaFamily.ZONE), kernel.families());
+  }
+
+  @Test
+  @DisplayName("in a zone of one offset the difference is one checked subtraction of the instants")
+  void differenceInFixedZones() {
+    for (String zone : List.of("UTC", "+01:00", "Etc/GMT+5")) {
+      var kernel = ofTimestamps(minus(TS, TS2, zone)).orElseThrow();
+      assertEquals(List.of(difference(INSTANT, SECOND_INSTANT)), kernel.outputs(), zone);
+      assertEquals(List.of(0, 1), kernel.inputOrdinals(), zone);
+      assertEquals(List.of(), kernel.longLiterals(), zone);
+      assertEquals(List.of(), kernel.zones(), zone);
+    }
+  }
+
+  private static IntArith wrapping(IntOp op, VarkaVectorIR left, VarkaVectorIR right) {
+    return new IntArith(op, Overflow.WRAP, left, right);
+  }
+
+  /**
+   * {@code x} over {@code 2^13 * odd}, truncated toward zero: 63 is literal 0, the divisor less
+   * one is 1, 13 is 2 and one less {@code odd} is 3.
+   */
+  private static VarkaVectorIR truncated(VarkaVectorIR x, long odd) {
+    var raised = wrapping(IntOp.ADD, x,
+        new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, x, slot(0)), slot(1)));
+    var shifted = new BitOp(BitOpKind.SHR, raised, slot(2));
+    var lowered = wrapping(IntOp.ADD, shifted,
+        new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, shifted, slot(0)), slot(3)));
+    return new ConstDivide(lowered, odd, (1L << 50) + odd);
+  }
+
+  @Test
+  @DisplayName("timestampdiff by each unit up to a week truncates the difference of the local "
+      + "times, by a unit under a day after the whole days are out")
+  void wholeUnitsOfDifference() {
+    var zone = "America/Los_Angeles";
+    long day = 86_400_000_000L;
+    // A day and a week of microseconds are 2^13 times these.
+    long oddDay = 10_546_875L;
+    long oddWeek = 73_828_125L;
+    var micros = difference(new ToLocal(INSTANT, 0), new ToLocal(SECOND_INSTANT, 0));
+    var days = truncated(micros, oddDay);
+    var rest = wrapping(IntOp.SUB, micros, wrapping(IntOp.MUL, days, slot(4)));
+    record Tree(VarkaVectorIR tree, List<Long> literals) {}
+    var want = new LinkedHashMap<String, Tree>();
+    want.put("MICROSECOND", new Tree(micros, List.of()));
+    want.put("DAY", new Tree(days, List.of(63L, day - 1, 13L, 1 - oddDay)));
+    want.put("WEEK", new Tree(
+        truncated(micros, oddWeek), List.of(63L, 7 * day - 1, 13L, 1 - oddWeek)));
+    Map.of("MILLISECOND", 1_000L, "SECOND", 1_000_000L, "MINUTE", 60_000_000L,
+        "HOUR", 3_600_000_000L).forEach((unit, length) -> want.put(unit, new Tree(
+            wrapping(IntOp.ADD, wrapping(IntOp.MUL, days, slot(5)),
+                new ConstDivide(rest, length, day)),
+            List.of(63L, day - 1, 13L, 1 - oddDay, day, day / length))));
+    // The end is compiled first, so it is input 0 whichever column it is.
+    want.forEach((unit, w) -> {
+      for (String spelled : List.of(unit, unit.toLowerCase(Locale.ROOT))) {
+        for (boolean exchanged : new boolean[] {false, true}) {
+          var kernel = ofTimestamps(new TimestampDiff(spelled, exchanged ? TS : TS2,
+              exchanged ? TS2 : TS, Option.apply(zone))).orElseThrow();
+          assertEquals(List.of(w.tree()), kernel.outputs(), spelled);
+          assertEquals(w.literals(), kernel.longLiterals(), spelled);
+          assertEquals(exchanged ? List.of(1, 0) : List.of(0, 1), kernel.inputOrdinals(), spelled);
+          assertEquals(List.of(zone), kernel.zones(), spelled);
+        }
+      }
+    });
+  }
+
+  @Test
+  @DisplayName("timestampdiff by months and by a unit Spark does not know, and the legacy "
+      + "interval, decline by name and leave no input, zone or literal")
+  void declinedDifferences() {
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2, DT)).toSeq();
+    var zone = Option.apply("America/Los_Angeles");
+    var want = new LinkedHashMap<Expression, String>();
+    for (String unit : List.of("MONTH", "QUARTER", "YEAR", "month")) {
+      want.put(new TimestampDiff(unit, TS2, TS, zone),
+          "timestampdiff of a TIMESTAMP by months is row 671's: not fused yet");
+    }
+    want.put(new TimestampDiff("NANOSECOND", TS2, TS, zone),
+        "timestampdiff by NANOSECOND, not a unit of a microsecond timestamp");
+    want.put(new SubtractTimestamps(TS, TS2, true, zone, false),
+        "legacy CalendarInterval subtraction of two timestamps");
+    want.forEach((e, reason) -> {
+      var sink = new DeclineSink(columns, VarkaMatrixRuns.BASE);
+      var inputs = new VarkaSlotTable();
+      var literals = new VarkaSlotTable();
+      var arm = VarkaZoneCompiler.arm(VarkaSqlResolve.bind(e, columns), inputs, literals, sink);
+      assertEquals(Optional.empty(), arm.compile(), e.sql());
+      assertEquals(reason, sink.take().orElseThrow().reason());
+      assertEquals(0, inputs.size() + literals.size(), e.sql());
+      assertEquals(List.of(), sink.longLiteralValues(), e.sql());
+      assertEquals(List.of(), sink.zoneIds(), e.sql());
+    });
   }
 
   // ---------------------------------------------------------------------------------------------

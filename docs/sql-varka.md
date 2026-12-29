@@ -511,6 +511,10 @@ calendar days in the zone: `ts + INTERVAL '1' DAY` has the same local time a day
 or 25 hours on across a change. A result that the clocks repeated keeps the offset `ts` had, and one
 that they skipped moves later by the length of the gap. The rest of the interval is added after.
 
+The difference of two `TIMESTAMP`s and `timestampdiff` up to a week are between the local times, so
+a day in which the clocks move is one day. `timestampdiff` by months, quarters or years goes to the
+row engine for now.
+
 Each executor reads the time zone rules of its own JVM, as the row engine does there.
 
 What goes to the row engine:

@@ -20,6 +20,8 @@ package org.apache.spark.sql.catalyst.expressions.codegen;
 import java.time.DateTimeException;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.IntFunction;
 import javax.annotation.Nullable;
@@ -32,11 +34,14 @@ import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Minute;
 import org.apache.spark.sql.catalyst.expressions.Second;
+import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
+import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZoneChanges;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
@@ -58,11 +63,12 @@ import org.apache.spark.sql.types.TimestampType;
 
 /**
  * The expressions that read a {@code TIMESTAMP} in the session time zone: {@code hour}, {@code
- * minute}, {@code second}, the cast to {@code DATE}, and the sum with a literal interval, whose
- * days are the zone's. A {@code TIMESTAMP} is an instant, so each is the same expression over a
- * {@code TIMESTAMP_NTZ} that holds the zone's local time, which {@link #toLocal} makes. And the
- * casts of a {@code TIMESTAMP_NTZ} and of a {@code DATE} to {@code TIMESTAMP}, which go the other
- * way ({@link #toInstant}), as the sum does at its end.
+ * minute}, {@code second}, the cast to {@code DATE}, the difference of two, as an interval or in
+ * units up to a week, and the sum with a literal interval, whose days are the zone's. A {@code
+ * TIMESTAMP} is an instant, so each is the same expression over a {@code TIMESTAMP_NTZ} that holds
+ * the zone's local time, which {@link #toLocal} makes. And the casts of a {@code TIMESTAMP_NTZ} and
+ * of a {@code DATE} to {@code TIMESTAMP}, which go the other way ({@link #toInstant}), as the sum
+ * does at its end.
  */
 final class VarkaZoneCompiler {
 
@@ -81,6 +87,19 @@ final class VarkaZoneCompiler {
       + " species have two lanes or fewer: each step compares and blends long lanes under a mask,"
       + " which C2 does not lower there, so the kernel would run the Vector API's Java fallback,"
       + " no faster than the row engine";
+
+  /**
+   * The units {@code timestampdiff} counts in that have one length, in microseconds, and which
+   * Spark's {@code timestampDiffMap} knows. Its other units are the months'.
+   */
+  private static final Map<String, Long> MICROS_PER_TIMESTAMPDIFF_UNIT = Map.of(
+      "MICROSECOND", 1L,
+      "MILLISECOND", DateTimeConstants.MICROS_PER_MILLIS,
+      "SECOND", DateTimeConstants.MICROS_PER_SECOND,
+      "MINUTE", DateTimeConstants.MICROS_PER_MINUTE,
+      "HOUR", DateTimeConstants.MICROS_PER_HOUR,
+      "DAY", DateTimeConstants.MICROS_PER_DAY,
+      "WEEK", DateTimeConstants.MICROS_PER_DAY * DateTimeConstants.DAYS_PER_WEEK);
 
   /** Test-only: the zone data in place of {@link VarkaChronoZone#PROVIDER}. */
   private static volatile VarkaZoneData.Provider provider = VarkaChronoZone.PROVIDER;
@@ -141,6 +160,12 @@ final class VarkaZoneCompiler {
       case Cast c when VarkaTypes.isLtz(c.dataType())
           && DataTypes.DateType.equals(c.child().dataType()) ->
           () -> instantOfDate(c, inputs, literals, sink);
+      case SubtractTimestamps s when VarkaTypes.isLtz(s.left().dataType())
+          && VarkaTypes.isLtz(s.right().dataType()) ->
+          () -> s.legacyInterval()
+              ? sink.decline("legacy CalendarInterval subtraction of two timestamps", s)
+              : localDifference(s, s.timeZoneId(), s.right(), s.left(), inputs, literals, sink);
+      case TimestampDiff d -> () -> zonedDifference(d, inputs, literals, sink);
       case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
           && a.interval().dataType() instanceof DayTimeIntervalType ->
           () -> zonedPlusInterval(a, inputs, literals, sink);
@@ -200,6 +225,90 @@ final class VarkaZoneCompiler {
 
   private static VarkaVectorIR plusChecked(VarkaVectorIR value, long micros, DeclineSink sink) {
     return new IntArith(IntOp.ADD, Overflow.FAIL, value, sink.longSlot(micros));
+  }
+
+  /**
+   * {@code end - start} over two {@code TIMESTAMP}s, in microseconds: the difference of their local
+   * times in the session time zone, as Spark's {@code subtractTimestamps} has it, so that a day in
+   * which the clocks move is one day. In a zone of one offset for ever the offset cancels, and it
+   * is the difference of the instants. The subtraction is checked: a batch whose difference is no
+   * long declines, and the row engine raises Spark's error.
+   */
+  private static Optional<VarkaVectorIR> localDifference(
+      Expression whole,
+      Option<String> timeZoneId,
+      Expression start,
+      Expression end,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    return differenceOperand(whole, timeZoneId, end, inputs, literals, sink).flatMap(to ->
+        differenceOperand(whole, timeZoneId, start, inputs, literals, sink).map(from ->
+            new IntArith(IntOp.SUB, Overflow.FAIL, to, from)));
+  }
+
+  /** What {@link #localDifference} subtracts for {@code operand}: an instant or its local time. */
+  private static Optional<VarkaVectorIR> differenceOperand(
+      Expression whole,
+      Option<String> timeZoneId,
+      Expression operand,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    if (!hasOneOffset(timeZoneId)) {
+      return local(whole, timeZoneId, operand, inputs, literals, sink);
+    }
+    return VarkaNodeCompiler.compileNode(operand, inputs, literals, sink).flatMap(instant ->
+        instant.laneType() != LaneType.LONG
+            ? sink.decline(LANE_REASON, whole) : Optional.of(instant));
+  }
+
+  /**
+   * {@code timestampdiff} by a unit up to a week: the whole units in {@link #localDifference},
+   * truncated toward zero, as Spark counts them between the two local times. A difference past a
+   * long declines the batch for every unit. Spark raises there for {@code MICROSECOND} alone, and
+   * the row engine answers the others.
+   *
+   * <p>A day and a week divide any long exactly ({@link VarkaNodeCompiler#truncDivLong}). A shorter
+   * unit does not, so the whole days are taken out first: with {@code q} days and the rest {@code
+   * r}, the answer is {@code q} times the units of a day plus the units in {@code r}. Both have the
+   * sign of the difference, so truncating {@code r}'s quotient truncates the sum. No step but the
+   * subtraction can leave a long.
+   */
+  private static Optional<VarkaVectorIR> zonedDifference(
+      TimestampDiff d,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    // Before an operand is compiled, so that a refused unit leaves no zone and no literal.
+    if (VarkaChronoCompiler.isMonthUnit(d.unit())) {
+      return sink.decline(
+          VarkaZonedDeclines.notYet("timestampdiff of a TIMESTAMP by months", 671), d);
+    }
+    Long unit = MICROS_PER_TIMESTAMPDIFF_UNIT.get(d.unit().toUpperCase(Locale.ROOT));
+    if (unit == null) {
+      return sink.decline("timestampdiff by " + d.unit() + ", not a unit of a microsecond "
+          + "timestamp", d);
+    }
+    return localDifference(
+        d, d.timeZoneId(), d.startTimestamp(), d.endTimestamp(), inputs, literals, sink)
+        .map(micros -> wholeUnits(micros, unit, sink));
+  }
+
+  private static VarkaVectorIR wholeUnits(VarkaVectorIR micros, long unit, DeclineSink sink) {
+    if (unit == 1) {
+      return micros;
+    }
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    if (unit >= day) {
+      return VarkaNodeCompiler.truncDivLong(micros, unit, sink);
+    }
+    VarkaVectorIR days = VarkaNodeCompiler.truncDivLong(micros, day, sink);
+    VarkaVectorIR rest = new IntArith(IntOp.SUB, Overflow.WRAP, micros,
+        new IntArith(IntOp.MUL, Overflow.WRAP, days, sink.longSlot(day)));
+    return new IntArith(IntOp.ADD, Overflow.WRAP,
+        new IntArith(IntOp.MUL, Overflow.WRAP, days, sink.longSlot(day / unit)),
+        new ConstDivide(rest, unit, day));
   }
 
   /**

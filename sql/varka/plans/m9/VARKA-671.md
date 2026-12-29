@@ -305,7 +305,32 @@ three rows' parts is in `VARKA-668.md`, section 8.
 
 ## 9. Outcome
 
-Not built.
+**Part a is built** on the branch `varka-671a-differences`, by the build sheet with one change. No
+part of it has been compiled or run yet.
+
+*The depth of an hour's count over a date.* The depths of section 2 leave out the operands. A
+`DATE` operand adds four nodes, the cast to `TIMESTAMP`, and makes the tree one of two lanes, whose
+cap is 16. Counted by hand, `timestampdiff` by `DAY` or `WEEK` is 10 deep over two `TIMESTAMP`
+columns and 14 with a date, and by `HOUR` down to `MILLISECOND` 14 and 18. So
+`timestampdiff(HOUR, dy, ltzy)`, a coverage row of the sheet, declines by its depth. The row is
+`timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ltzy)` in its place. The date form fuses if
+the measurement of question 1 raises the cap. A floor by the day in place of the truncation, with
+the sign's correction added to the rest as `halfUpDivLong` does, would be two nodes shallower and
+fit 16 too, alone in its projection.
+
+*The census marks wait.* `varka_census.py` refuses a mark that no row of `coverage.json` shows, and
+that file is a GitHub run's to write, so the three marks of step 6 follow it.
+
+*The conformance suite.* `VarkaTimestampConformanceSuite` reads the census entry `ntz_minus_ntz`, so
+its pair `x - y` runs from this part on, and its overflow check has a form.
+
+*Against vechrono.* Nothing is taken. Its main sources have no `until` and no difference.
+`ToLocal` is the conversion Varka's node of that name has already. `TruncatedTo` and `EpochUnits`
+divide a long by a unit in one step. `TruncatedTo.wholeUnits` shifts the power of two out first, as
+`floorDivLong` does, and holds for hours because it counts seconds, below 2^51 once shifted; in
+microseconds an hour leaves the dividend past 2^52. `EpochUnits.floorDivide` cuts any long into two
+halves and corrects by the rests, for 1,000 and 1,000,000 alone. It would replace the two divisions
+of a `MILLISECOND` or `SECOND` by one, on products of 32-bit halves that Varka has no node for.
 
 ## 10. Questions for the owner or the lead
 
