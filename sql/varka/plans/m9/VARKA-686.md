@@ -350,9 +350,10 @@ emitter has: `Lane.LONG.lanewiseVI` for the `sub` and `Lane.INT.lanewiseVI` for 
 `VarkaVectorWalk.emitShapeConversion(cb, Lane.LONG, Lane.INT, analysis)` for call 3;
 `Lane.LONG.compareVV`, `Lane.LONG.blend` and `Lane.LONG.lanewiseVV` for calls 10, 11 and 14.
 One descriptor is new, the static `LongVector.fromArray(VectorSpecies, long[], int, int[], int)`,
-whose species is `emitConstantSpecies(cb, Lane.LONG, analysis)`; `emitTableLookup` has the store. Stack order in the body: call 7 leaves `w`;
-`dup`, call 8, `swap` leave `h, w`; `aload zoneTmp`, `getstatic GE`, call 9 and call 10
-leave `h, w, mask`; then calls 11 to 13, `aload zoneTmp` and call 14.
+whose species is `emitConstantSpecies(cb, Lane.LONG, analysis)`; `emitTableLookup` has the store.
+Stack order in the body: call 7 leaves `w`; `dup`, call 8, `swap` leave `h, w`; `aload zoneTmp`,
+`getstatic GE`, call 9 and call 10 leave `h, w, mask`; then calls 11 to 13, `aload zoneTmp` and call
+14.
 
 The same bytecode serves every body: dense, masked and the epilogue. A lane the body's mask
 leaves out holds zero or a null row's storage, and its clamped index reads inside the table.
@@ -429,10 +430,10 @@ of `java.time`'s offset (`forms.txt`), as the first probe's three gathers do (fa
 the row builds a second table form, with no gather, no spill and no mask (part e, 5.5):
 
 - **`ZoneForm.TABLE_SCALAR`**, lowered by `emitToLocalTableScalar`. The operand `v` stays in
-  `zoneTmp`. For each lane `k` of the long species: `v.lane(k)`,
-  `invokestatic VarkaZoneTable.toLocal(args, first, x)`, and a `broadcast` of it for lane 0,
-  `withLane(k, <that>)` on the result for the others. It has the shape of `VarkaConversionLowering.emitScalarLanes` (fact 8) and needs a
-  baked lane count, as that does. The table and its fill are `TABLE`'s.
+  `zoneTmp`. For each lane `k` of the long species: `v.lane(k)`, `invokestatic
+  VarkaZoneTable.toLocal(args, first, x)`, and a `broadcast` of it for lane 0, `withLane(k, <that>)`
+  on the result for the others. It has the shape of `VarkaConversionLowering.emitScalarLanes` (fact
+  8) and needs a baked lane count, as that does. The table and its fill are `TABLE`'s.
 - **The host's flag.** `VarkaZoneTable.gatherFallsBack(host)` is
   `VarkaKernelPlan.twoLaneMasksFallBack(host)`, or an `arch` of `VarkaHostIsa.AARCH64` whose
   list was read (`readable()`) and has no `sve` (`hasFeature`). A list not read answers false.
@@ -932,7 +933,7 @@ on 29 December 2026** against `varka-690f-plus-days`; the ladder is `varka-685c-
 | `VarkaEmitterBudgetSuite`, the product of `RUNGS` and the local time nodes | without `TABLE` |
 | `VarkaBatchArgRunnerSuite`, "the least form that covers it": nine changes | served, on rung 3, where the host's flag is false; declined where it is true. The test of a session at two lanes and that of local times still decline, unchanged |
 | `VarkaKernelEvaluatorSuite`, "build no class twice" | one more entry, `Nil`: three small batches never emit the table |
-| `VarkaTimestampZoneSuite`: `ladderDeclinesTenYears`, `computedFieldDeclinesTenYears`, `stepsAreTheLimit`, part b's `covered` | the first two are served, renamed, where the flag is false; the third is over the step forms; `covered` knows the ladder |
+| `VarkaTimestampZoneSuite`: `ladderDeclinesTenYears`, `computedFieldDeclinesTenYears`, `stepsAreTheLimit`, `daysOnAcrossTheChanges`, part b's `covered` | the first two are served, renamed, where the flag is false; the next two are over the step forms; `covered` knows the ladder |
 | `VarkaTimestampZoneQuerySuite`, the metrics' test | `numZoneFormBatches[TABLE]` is 0 for its three batches |
 
 A test whose answer follows the host asserts both sides, by `gatherFallsBack`, and skips on neither.
