@@ -1993,18 +1993,6 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(i AS TIMESTAMP)", "one multiply, which an int cannot take past a long"),
       Row("CAST(s1 AS TIMESTAMP)"),
       Row("CAST(y1 AS TIMESTAMP)"))),
-    // Between a timestamp and a floating type: seconds, by one double operation with a million.
-    Family("Casts between TIMESTAMP and floating columns", predicates = false, Seq(
-      Row("CAST(ts AS DOUBLE)", "the count converted and divided, both rounded as Java rounds; " +
-        "below emit level 3 a batch past 2^51 microseconds, the year 2041, is declined",
-        domain = Some(instantWindow)),
-      Row("CAST(ts AS FLOAT)", "that quotient narrowed", domain = Some(instantWindow)),
-      Row("CAST(x AS TIMESTAMP)", "the product truncated to a long; ANSI declines a batch " +
-        "holding NaN, an infinity or a product past a long, LEGACY nulls the first two and " +
-        "saturates; below emit level 3 a batch past 2^51 microseconds is declined",
-        domain = Some("x BETWEEN -2251799813.0D AND 2251799813.0D")),
-      Row("CAST(f AS TIMESTAMP)", "the float widened exactly, then the same",
-        domain = Some("f BETWEEN -2251799552.0F AND 2251799552.0F")))),
     Family("Null family on TIMESTAMP columns", predicates = false, Seq(
       Row("nvl(ts, ts2)"),
       Row("ifnull(ts, ts2)"),
@@ -2417,6 +2405,17 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(VarkaMatrixRuns.LONG_WINDOW_DOMAIN)),
       Row("CAST(l AS FLOAT)", "rounded to odd without a mask at emit level 2, one "
         + "convertShape at level 3; declined at an unknown level"),
+      // Between a timestamp and a floating type: seconds, by one double operation with a million.
+      Row("CAST(ts AS DOUBLE)", "the count converted and divided, both rounded as Java rounds; " +
+        "below emit level 3 a batch past 2^51 microseconds, the year 2041, is declined",
+        domain = Some(instantWindow)),
+      Row("CAST(ts AS FLOAT)", "that quotient narrowed", domain = Some(instantWindow)),
+      Row("CAST(x AS TIMESTAMP)", "the product truncated to a long; ANSI declines a batch " +
+        "holding NaN, an infinity or a product past a long, LEGACY nulls the first two and " +
+        "saturates; below emit level 3 a batch past 2^51 microseconds is declined",
+        domain = Some("x BETWEEN -2251799813.0D AND 2251799813.0D")),
+      Row("CAST(f AS TIMESTAMP)", "the float widened exactly, then the same",
+        domain = Some("f BETWEEN -2251799552.0F AND 2251799552.0F")),
       // A choice's condition of the other kind than its values, crossed to their lane (2.2.1).
       Row("CASE WHEN f > 1.5F THEN i END", "the float condition crossed to the int values' lane"),
       Row("IF(i > 3, x, x2)", "the int condition crossed up to the double values by its word"),
