@@ -34,6 +34,11 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
 - **Never `git push` by hand.** Use `open-pr.sh`, `push-ci.sh` or `push-no-ci.sh`; they refuse
   a dirty worktree, a head without the current `origin/master` and one no review covers, and push
   to the fork remote only.
+- **A fan-out task ends at `READY`, and the lead opens it.** Its builder runs
+  `python3 dev/varka_fanout.py ready`, reports and stops; it never pushes. The lead gates
+  and reviews the branch and opens the pull request through the scripts above, as for every
+  other pull request. A fix round's `findings.md` starts with the lead's own line, `pushed:
+  <the head the lead pushed>` (`sql/varka/plans/m9/VARKA-658.md` 4.6).
 - **Two full gates at a time.** `PRE_PR_SLOTS` is 2 and the width audit's probes get 2400 s
   (`PRE_PR_WIDTH_AUDIT_TIMEOUT`); do not raise either without a trial. `PRE_PR_EXCLUSIVE=1` runs
   a gate alone. A smoke test and a light full gate take no slot (`README.md`).
