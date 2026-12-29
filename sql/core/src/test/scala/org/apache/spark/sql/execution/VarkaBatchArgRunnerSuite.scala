@@ -21,7 +21,7 @@ import java.io.File
 import java.nio.file.Files
 import java.time.Instant
 import java.util.{ArrayList => JArrayList, List => JList, Optional}
-import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.{ConcurrentLinkedQueue, CountDownLatch, TimeUnit}
 import java.util.concurrent.atomic.AtomicInteger
 
 import scala.jdk.CollectionConverters._
@@ -139,12 +139,14 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
 
     /**
      * The batch through the dispatch of an exec node: whether the kernel answered it, and each
-     * output's rows. `beforeRun` happens once the arguments are filled and before the kernel runs.
+     * output's rows, or none for a batch that went to the row path: no SQL expression makes such
+     * a kernel yet, so there is no row path to run. `beforeRun` happens once the arguments are
+     * filled and before the kernel runs.
      */
     def serve(input: ColumnarBatch, beforeRun: () => Unit = () => ()): (Boolean, Seq[Rows]) =
       serveBatch[(Boolean, Seq[Rows])](input,
         () => (true, kernelRows(this, input, taskAllocator(), beforeRun)),
-        () => (false, expected(kernel, input)))
+        () => (false, Nil))
   }
 
   /** The rows of `evaluator`'s kernel over `input`, its output vectors closed. */
@@ -248,8 +250,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
   private def assertDeclined(evaluator: ZoneEvaluator, input: ColumnarBatch): Unit = {
     val before = evaluator.counts.batchArgs
     val (byKernel, rows) = evaluator.serve(input)
-    assert(!byKernel, "the kernel answered the batch")
-    assert(rows === expected(evaluator.kernel, input))
+    assert(!byKernel && rows.isEmpty, "the kernel answered the batch")
     assert(evaluator.counts.batchArgs === before + 1)
   }
 
@@ -354,7 +355,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       assert(evaluator.runner.longArgs.toSeq === Seq(0L, never, 0L, never, 0L))
       val empty = batch(Seq(Nil))
       assert(!evaluator.canRun(empty))
-      assert(evaluator.serve(empty) === ((false, Seq(Nil))))
+      assert(evaluator.serve(empty) === ((false, Nil)))
       assert(evaluator.counts.batchArgs === 0)
     }
   }
@@ -498,7 +499,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
             val input = batch(Seq(spread(summer)))
             VarkaColumnarToRowExec.setFailureFallbackExpectedForTesting(true)
             try {
-              assert(evaluator.serve(input) === ((false, expected(evaluator.kernel, input))))
+              assert(evaluator.serve(input) === ((false, Nil)))
             } finally {
               VarkaColumnarToRowExec.setFailureFallbackExpectedForTesting(false)
             }
@@ -522,7 +523,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
           try {
             withLogAppender(appender, level = Some(Level.WARN)) {
               for (_ <- 1 to 2) {
-                assert(evaluator.serve(input) === ((false, expected(evaluator.kernel, input))))
+                assert(evaluator.serve(input) === ((false, Nil)))
               }
             }
           } finally {
@@ -547,6 +548,10 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       val filled = runner.longArgs.toSeq
       assert(filled === Seq(2 * hour, octoberChange, -hour, never, 0L))
       val seen = new ConcurrentLinkedQueue[Seq[Long]]()
+      // Holds the warm-up's first call until the task has filled its arguments for another batch.
+      // Without it the warm-up, which ends early for a kernel that allocates little, could be over
+      // before that, and arguments shared with the task would go unnoticed.
+      val refilled = new CountDownLatch(1)
       val recording = new VarkaFusedKernel {
         override def run(srcData: Array[Long], srcValidity: Array[Long], srcNullCount: Array[Int],
             dstData: Array[Long], dstValidity: Array[Long], scalarArgs: Array[Int],
@@ -554,6 +559,9 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
         override def run(srcData: Array[Long], srcValidity: Array[Long], srcNullCount: Array[Int],
             dstData: Array[Long], dstValidity: Array[Long], scalarArgs: Array[Int],
             longArgs: Array[Long], length: Int): Int = {
+          if (!refilled.await(60, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("the task filled no other batch")
+          }
           if (seen.size() < 1000) seen.add(longArgs.toSeq)
           0
         }
@@ -564,8 +572,13 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
         runner.srcValidity, runner.srcNullCount, Array(8), false, input.numRows(), Array(8),
         runner.scalarArgs, runner.longArgs))
       // The task goes on with a batch of other offsets while the warm-up runs.
-      val next = batch(Seq(spread(winter)))
-      evaluator.measured(next).fill(next, next.numRows())
+      try {
+        val next = batch(Seq(spread(winter)))
+        evaluator.measured(next).fill(next, next.numRows())
+        assert(runner.longArgs.toSeq !== filled)
+      } finally {
+        refilled.countDown()
+      }
       assert(VarkaKernelWarmup.awaitIdle(120000))
       assert(!seen.isEmpty)
       assert(seen.asScala.forall(_ == filled), seen.asScala.toSet)
@@ -581,7 +594,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       assertDeclined(evaluator, batch(Seq(spread(threeChanges))))
       assert(warmth.state() === VarkaKernelWarmth.State.COLD)
       val input = batch(Seq(spread(october)))
-      assert(evaluator.serve(input) === ((false, expected(evaluator.kernel, input))))
+      assert(evaluator.serve(input) === ((false, Nil)))
       assert(evaluator.counts.warmupBatches.value === 1)
       assert(VarkaKernelWarmup.awaitIdle(120000))
       // The kernel warmed on October's arguments serves other batches with their own.
@@ -604,7 +617,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
             VarkaReproduction.resetForTesting()
             VarkaColumnarToRowExec.setFailKernelForTesting(true)
             try {
-              assert(evaluator.serve(input) === ((false, expected(evaluator.kernel, input))))
+              assert(evaluator.serve(input) === ((false, Nil)))
             } finally {
               VarkaColumnarToRowExec.setFailKernelForTesting(false)
             }
