@@ -518,9 +518,10 @@ What goes to the row engine:
 * A batch that spans more changes of offset than the widest kernel follows, which is eight: about
   four years of a zone with daylight saving time. Where 64-bit masks at two lanes fall back to
   Java the widest follows two. Most zones with daylight saving time change twice in a calendar
-  year; some have had years with more. A batch with an instant within 18 hours of the ends of the
-  range of a long goes there too, or a local time within 36. Both are counted under `batch-args`,
-  and the second under `value-range` where the offset is fixed.
+  year; some have had years with more. A batch that holds a change and spans more than a long of
+  microseconds, about 292,000 years, goes there too, and a batch with an instant within 18 hours of the ends of the
+  range of a long, or a local time within 36. All are counted under `batch-args`, and the last two
+  under `value-range` where the offset is fixed.
 * The calendar fields, `year(ts)` to `weekofyear(ts)`, for now: they read the date, whose range the
   compiler does not know yet. `dayofweek` and `weekday` need no range and fuse.
 * A field of a computed timestamp whose computation holds a node with no range rule, in a zone
@@ -534,6 +535,9 @@ What goes to the row engine:
   data is one.
 
 `spark.sql.codegen.varka.family.zone.enabled` switches these kernels off.
+`spark.sql.codegen.varka.emit.zoneStepMask=false` (internal, unset by default) makes the kernels
+that turn an instant into a local time follow each change of offset with no vector mask, which is
+the form for an x86 host whose 64-bit vectors have two lanes. The answers are the same.
 
 ## Expression coverage
 
@@ -2650,7 +2654,8 @@ VARKA-22 extends the account to the SQL UI and to JDK Flight Recorder:
   bit no name covers), and each form of a time zone kernel counts the batches
   it served, `numZoneFormBatches[<form>]` (`ONE`, `STEPS_2`, `STEPS_8`). `batch-args` is a batch whose time zone offsets cannot
   be prepared for the kernel: its timestamps span more changes of the zone's
-  offset than the widest form of the kernel follows, one is within 18
+  offset than the widest form of the kernel follows, they hold such a change and span more
+  than a long of microseconds (about 292,000 years), one is within 18
   hours of the ends of the range of a long, or a computed timestamp's range in the batch cannot
   be worked out, because a value on the way to it would leave a long. A reason reads as a count,
   0 included, where every

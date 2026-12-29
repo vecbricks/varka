@@ -778,6 +778,12 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        give the same answer for the same batch arguments. {@link ZoneStep#BLEND}, the
  *        default, is the form {@code vechrono} takes; which is faster in a kernel is
  *        {@code VarkaZoneStepBenchmark}'s to say. {@link ZoneForm#ONE} has no step to write.
+ * @param zoneStepMask whether a step of a zone node selects its lanes by a vector mask, in the way
+ *        {@link #zoneStep} says, or, off, by the sign word of a difference and an AND. C2 lowers no
+ *        mask of two 64-bit lanes on x86, where a masked step runs as a Java loop that allocates.
+ *        The two answer alike for every batch a caller passes ({@link VarkaBatchArgs#dataOf}).
+ *        Only {@code ToLocal} has the form with no mask; the steps of the nodes that read a local
+ *        time stay masked. On by default; {@code VarkaZoneStepBenchmark} times both.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -867,7 +873,8 @@ public record VarkaEmitOptions(
     boolean mathPortSin,
     boolean mathPortCos,
     ZoneForm zoneForm,
-    ZoneStep zoneStep) {
+    ZoneStep zoneStep,
+    boolean zoneStepMask) {
 
   /**
    * The three mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
@@ -1299,6 +1306,7 @@ public record VarkaEmitOptions(
       .mathPortCos(true)
       .zoneForm(ZoneForm.LADDER)
       .zoneStep(ZoneStep.BLEND)
+      .zoneStepMask(true)
       .build();
 
   public VarkaEmitOptions {
@@ -1485,6 +1493,7 @@ public record VarkaEmitOptions(
       b.mathPortCos = mathPortCos;
       b.zoneForm = zoneForm;
       b.zoneStep = zoneStep;
+      b.zoneStepMask = zoneStepMask;
     return b;
   }
 
@@ -1578,6 +1587,7 @@ public record VarkaEmitOptions(
     private boolean mathPortCos;
     private ZoneForm zoneForm;
     private ZoneStep zoneStep;
+    private boolean zoneStepMask;
 
     private Builder() {
     }
@@ -2022,6 +2032,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder zoneStepMask(boolean mask) {
+      this.zoneStepMask = mask;
+      return this;
+    }
+
     public VarkaEmitOptions build() {
       return new VarkaEmitOptions(
           groupBudget,
@@ -2111,7 +2126,8 @@ public record VarkaEmitOptions(
           mathPortSin,
           mathPortCos,
           zoneForm,
-          zoneStep);
+          zoneStep,
+          zoneStepMask);
     }
   }
 
@@ -2497,6 +2513,11 @@ public record VarkaEmitOptions(
   /** How every step of a zone node is written ({@link #zoneStep}). */
   public VarkaEmitOptions withZoneStep(ZoneStep step) {
     return toBuilder().zoneStep(step).build();
+  }
+
+  /** Whether a step of a zone node may use a vector mask ({@link #zoneStepMask}). */
+  public VarkaEmitOptions withZoneStepMask(boolean mask) {
+    return toBuilder().zoneStepMask(mask).build();
   }
 
   public boolean isDefault() {

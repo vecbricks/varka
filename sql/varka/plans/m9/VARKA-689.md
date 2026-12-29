@@ -35,7 +35,9 @@ the tests and the tool they spell out.
    whether a host's answer comes in (0.6). `VarkaSessionEmit` holds the conf's value as its seventh
    component, `serialVersionUID` 6; its constructor of six arguments stays.
 5. **A pinned arm** (against 4.1): an option with a conf has one, so `emitted_bytes.json` gains
-   `zoneStepMask=false` under `option_arms` and its other lines stay.
+   `zoneStepMask=false` under `option_arms` and its other lines stay. The option is also a new flag
+   that is on, so `dev/varka_msg_check.py pr` wants the runs behind its default: part a's pull
+   request carries the first results files of `VarkaZoneStepBenchmark`.
 6. **The ladder's cap stays in part a** (against 4.2). `VarkaZoneLadder.widest` stops a session
    that refuses two-lane conditions at two steps. Until part b the local rules still have masks
    under either value, so part b lifts the cap.
@@ -49,7 +51,7 @@ the tests and the tool they spell out.
 
 The library writes a step with no mask as `(at - (x + 1)) >> 63 & delta`, on x86 at two lanes,
 where the batch's span fits a long, and falls back to masks for a wider one. Its measurements at
-128 bits have the steps with no mask at least fifty times faster than the masked ones, with nothing
+128 bits have the steps with no mask some fifty times faster than the masked ones, with nothing
 allocated for `ToLocal` and `EARLIER`; at eight steps `KEPT` and the gap's end still allocate.
 Taken: the sign word, its order of operations and the span rule. Different, and why:
 
@@ -150,7 +152,7 @@ two masked medians. A *class* is an architecture and a width: x86 at 128, 256 an
    `VarkaKernelPlan.twoLaneMasksFallBack`. Arm at 128 bits, a win: the same on aarch64 at two
    lanes. Each is a follow-up with these runs as its reason.
 4. The emitter's own default becomes false only when no mask wins at 256 and at 512 bits and loses
-   in no class.
+   in no class. With no run at 512 bits, which only a CPU with AVX-512 gives, it stays.
 5. In every other case the masked step stays. A tie or two runs that disagree change nothing, and
    no third run is made to break them.
 

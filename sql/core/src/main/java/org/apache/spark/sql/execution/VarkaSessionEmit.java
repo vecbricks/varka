@@ -92,13 +92,17 @@ import org.apache.spark.sql.internal.SQLConf;
  *        admitted. An executor of a narrower vector then emits such a tree at its own lane
  *        count: the answers are the same, and a deep chain is slower there than on the row path
  *        ({@code VARKA-620.md} 9).
+ * @param zoneStepMask whether the steps of a time zone kernel may use a vector mask
+ *        ({@code spark.sql.codegen.varka.emit.zoneStepMask}, VARKA-689), null to leave the base
+ *        options' setting, on every host. An emit option.
  */
 public record VarkaSessionEmit(
     int useAVX, @Nullable Boolean exactRefusalStatus, Set<VarkaFamily> familiesOff,
-    boolean declineTwoLaneConditions, @Nullable Boolean mathUlpContract, int longBits)
+    boolean declineTwoLaneConditions, @Nullable Boolean mathUlpContract, int longBits,
+    @Nullable Boolean zoneStepMask)
     implements Serializable {
 
-  private static final long serialVersionUID = 5L;
+  private static final long serialVersionUID = 6L;
 
   private static final SparkLogger LOG = SparkLoggerFactory.getLogger(VarkaSessionEmit.class);
 
@@ -169,6 +173,14 @@ public record VarkaSessionEmit(
     this(useAVX, exactRefusalStatus, familiesOff, declineTwoLaneConditions, null, 0);
   }
 
+  /** The settings with the form of a time zone kernel's steps left to the base options. */
+  public VarkaSessionEmit(int useAVX, @Nullable Boolean exactRefusalStatus,
+      Set<VarkaFamily> familiesOff, boolean declineTwoLaneConditions,
+      @Nullable Boolean mathUlpContract, int longBits) {
+    this(useAVX, exactRefusalStatus, familiesOff, declineTwoLaneConditions, mathUlpContract,
+        longBits, null);
+  }
+
   /**
    * The settings that decide which conjuncts a predicate and which entries a projection admit, as
    * every compile of this session's plan - at planning, in EXPLAIN and in a task - passes them.
@@ -230,11 +242,13 @@ public record VarkaSessionEmit(
     }
     Option<Object> twoLane = conf.varkaDeclineTwoLaneConditions();
     Option<Object> contract = conf.varkaMathUlpContract();
+    Option<Object> stepMask = conf.varkaEmitZoneStepMask();
     int level = conf.varkaEmitUseAVX();
     return new VarkaSessionEmit(level == USE_AVX_FROM_HOST ? resolve(host) : level,
         exact.isDefined() ? (Boolean) exact.get() : null, off,
         twoLane.isDefined() ? (Boolean) twoLane.get() : twoLaneMasksFallBack.getAsBoolean(),
-        contract.isDefined() ? (Boolean) contract.get() : null, longBits);
+        contract.isDefined() ? (Boolean) contract.get() : null, longBits,
+        stepMask.isDefined() ? (Boolean) stepMask.get() : null);
   }
 
   /**
@@ -307,7 +321,7 @@ public record VarkaSessionEmit(
    */
   public VarkaEmitOptions apply(VarkaEmitOptions base) {
     if (useAVX == VarkaEmitOptions.USE_AVX_UNKNOWN && exactRefusalStatus == null
-        && mathUlpContract == null
+        && mathUlpContract == null && zoneStepMask == null
         && (longBits == 0 || base.chainCapLongBits() != 0)) {
       return base;
     }
@@ -320,6 +334,9 @@ public record VarkaSessionEmit(
     }
     if (mathUlpContract != null) {
       options.mathUlpContract(mathUlpContract);
+    }
+    if (zoneStepMask != null) {
+      options.zoneStepMask(zoneStepMask);
     }
     if (longBits != 0 && base.chainCapLongBits() == 0) {
       options.chainCapLongBits(longBits);

@@ -36,7 +36,26 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
  */
 final class VarkaZoneLowering {
 
+  /**
+   * The widest range of instants, greatest less least in microseconds, over which a step with no
+   * mask ({@link #emitToLocalNoMask}) is exact by {@code zone_step.smt2}: about 292,000 years. A
+   * wider batch with a change in it is declined ({@link VarkaBatchArgs#dataOf}).
+   */
+  static final long STEP_NO_MASK_MAX_SPAN = Long.MAX_VALUE;
+
   private VarkaZoneLowering() {
+  }
+
+  /**
+   * Whether the steps of {@code node} are written with no mask under {@code options}. Only
+   * {@link ToLocal} has that form: the steps of the other zone nodes are masked under either value
+   * of {@link VarkaEmitOptions#zoneStepMask}.
+   */
+  private static boolean noMask(Zoned node, VarkaEmitOptions options) {
+    return switch (node) {
+      case ToLocal _ -> !options.zoneStepMask();
+      case ToInstant _, ToInstantKept _ -> false;
+    };
   }
 
   /**
@@ -58,6 +77,10 @@ final class VarkaZoneLowering {
       return;
     }
     int[] tmp = vectorLocals(s, n);
+    if (noMask(n, analysis.options)) {
+      emitToLocalNoMask(cb, lane, tmp[0], args);
+      return;
+    }
     switch (analysis.options.zoneStep()) {
       case BLEND -> {
         cb.astore(tmp[0]);
@@ -76,6 +99,33 @@ final class VarkaZoneLowering {
           cb.invokevirtual(lane.vector, "add", lane.lanewiseVIMasked);
         }
       }
+    }
+  }
+
+  /**
+   * The steps of {@link #emitToLocal} for a host with no instruction for a mask. The instant
+   * {@code x} is on the stack. A step adds its difference under the sign word of
+   * {@code at - (x + 1)}, which is -1 where {@code x} has reached {@code at} and 0 elsewhere, as
+   * long as that difference is a long: {@link #STEP_NO_MASK_MAX_SPAN}. {@code -(x + 1)} is
+   * {@code ~x}, kept in local {@code notX}. A step to spare adds 0 whatever its sign word is.
+   */
+  private static void emitToLocalNoMask(CodeBuilder cb, Lane lane, int notX, int[] args) {
+    cb.dup();
+    cb.getstatic(VECTOR_OPERATORS, "NOT", VO_UNARY);
+    cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseUnary());
+    cb.astore(notX);
+    cb.lload(args[0]);
+    cb.invokevirtual(lane.vector, "add", lane.lanewiseVI);               // [local]
+    for (int at = 1; at < args.length; at += 2) {
+      cb.aload(notX);
+      cb.lload(args[at]);
+      cb.invokevirtual(lane.vector, "add", lane.lanewiseVI);
+      cb.getstatic(VECTOR_OPERATORS, "ASHR", VO_BINARY);
+      lane.pushScalar(cb, Long.SIZE - 1);
+      cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseBinaryI());
+      cb.lload(args[at + 1]);                                            // [local, sign, delta]
+      cb.invokevirtual(lane.vector, "and", lane.lanewiseVI);
+      cb.invokevirtual(lane.vector, "add", lane.lanewiseVV);
     }
   }
 
@@ -216,13 +266,14 @@ final class VarkaZoneLowering {
    * Turns argument {@code k} of {@code node}'s program, on the stack, into what the lowering
    * reads from {@code locals[k]}, the arguments before it being in their locals already. A blend
    * needs the offset after a change, and the program holds the difference the change makes, so a
-   * running sum is taken here, once a call of the body. Everything else is read as it is.
+   * running sum is taken here, once a call of the body. Everything else is read as it is, the
+   * differences of a step with no mask included.
    */
   static void emitPrepared(CodeBuilder cb, Zoned node, int k, int[] locals,
       VarkaEmitOptions options) {
     int width = VarkaBatchArgs.stepWidth(node);
     boolean difference = k > 0 && k % width == 0;
-    if (difference && options.zoneStep() == ZoneStep.BLEND) {
+    if (difference && options.zoneStep() == ZoneStep.BLEND && !noMask(node, options)) {
       cb.lload(locals[k - width]);
       cb.ladd();
     }
@@ -237,6 +288,10 @@ final class VarkaZoneLowering {
     int steps = VarkaZoneLadder.emitted(options).steps();
     if (steps == 0) {
       return 1;
+    }
+    if (noMask(node, options)) {
+      // The complement and the first offset, then a step's add, shift, AND and add.
+      return 2 + 4 * steps;
     }
     int offset = 1 + 2 * steps;
     return switch (node) {

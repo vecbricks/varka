@@ -901,6 +901,13 @@ public sealed interface VarkaEmitOption
       // differ under a zoneForm with steps, which the default's admission form is.
       new Choice<>("zoneStep", Reason.MACHINE, ZoneStep.class, ZoneStep.BLEND,
           VarkaEmitOptions::zoneStep, Builder::zoneStep, new ChoiceTag("zoneStep="),
+          Optional.of(VarkaVectorIR.Zoned.class)),
+      // A machine choice (689): whether a step has a mask at all. C2 lowers none at two long lanes
+      // on x86, where the step with no mask is the one that is compiled. A session may set it. Its
+      // tag keeps the defaults' rendering empty.
+      new Flag("zoneStepMask", Reason.MACHINE, true,
+          VarkaEmitOptions::zoneStepMask, Builder::zoneStepMask,
+          new FlagTag("zoneStepNoMask", false), Subject.DEFAULTS,
           Optional.of(VarkaVectorIR.Zoned.class)));
 
   /** The option with this name. */

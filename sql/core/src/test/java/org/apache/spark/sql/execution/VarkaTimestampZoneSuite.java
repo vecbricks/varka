@@ -510,6 +510,34 @@ public final class VarkaTimestampZoneSuite {
   }
 
   @Test
+  @DisplayName("a batch wider than a long that holds a change is declined by name whichever way a "
+      + "step is written, and Spark answers it; one inside a long is served")
+  void widerThanLong() {
+    String zone = "Asia/Kathmandu";
+    // Its last change was in 1986, at the greatest instant of the wide batch: 2^63 + 1 wide.
+    long change = 504_901_800_000_000L;
+    assertEquals(List.of(change), changes(zone, change - DAY, change + DAY));
+    long half = 1L << 62;
+    record Span(long least, long greatest, int status) {}
+    for (Span span : List.of(
+        new Span(change - Long.MAX_VALUE - 2, change, VarkaKernelRunner.STATUS_BATCH_ARGS),
+        new Span(-half, half - 1, Batch.ANSWERED))) {
+      var fixture = fixture(List.of(span.greatest(), span.least()));
+      for (boolean mask : new boolean[] {true, false}) {
+        String context = span + ", " + (mask ? "a mask" : "no mask");
+        Outcome outcome = under(zone, ZoneForm.STEPS_8, 1000, conf -> {
+          VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(
+              VarkaMatrixRuns.BASE.withZoneForm(ZoneForm.STEPS_8).withZoneStepMask(mask));
+          return VarkaExpressionHarness.projection(context, planned(FIELDS, fixture.columns()),
+              fixture, conf, Consumer.ROWS, Options.COLUMN_PATH);
+        });
+        assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+        assertEquals(span.status(), outcome.batches.getFirst().status(), context);
+      }
+    }
+  }
+
+  @Test
   @DisplayName("what a null row holds changes no row's answer and declines no batch")
   void garbageUnderNulls() {
     garbageUnderNulls(FIELDS, "TIMESTAMP");

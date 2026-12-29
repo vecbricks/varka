@@ -97,6 +97,7 @@ final class VarkaProofFiles {
     files.put("range_calendar.smt2", rangeCalendar());
     files.put("time_bounds.smt2", timeBounds());
     files.put("zone_fold.smt2", zoneFold());
+    files.put("zone_step.smt2", zoneStep());
     files.put("bitmap.smt2", bitmap());
     files.put("narrow_wrap.smt2", narrowWrap());
     files.put("narrow_overflow.smt2", narrowOverflow());
@@ -2658,6 +2659,65 @@ final class VarkaProofFiles {
         List.of(offset, instant, "(assert (= x " + lit(hi + 1) + "))", wraps));
     check(out, "x + o wraps for some offset one microsecond under the guard", "sat",
         List.of(offset, instant, "(assert (= x " + lit(lo - 1) + "))", wraps));
+    return out.toString();
+  }
+
+  /**
+   * {@code zone_step.smt2}: a step that {@code VarkaZoneLowering.emitToLocalNoMask} emits adds its
+   * difference exactly where the instant has reached the change, over any batch that
+   * {@code VarkaBatchArgs.dataOf} lets through, and is wrong over a wider one.
+   */
+  static String zoneStep() {
+    long span = VarkaZoneLowering.STEP_NO_MASK_MAX_SPAN;
+    var past = BigInteger.valueOf(span).add(BigInteger.TWO);
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; A step of a time zone kernel with no mask (VARKA-689). x is a live instant of a batch from
+        ; least to greatest, at the instant of a change inside it, and delta what the offset changes
+        ; by. VarkaZoneLowering.emitToLocalNoMask adds, in wrapping long arithmetic,
+        ;
+        ;   ((~x + at) >> 63) & delta
+        ;
+        ; which is delta where x >= at and 0 elsewhere as long as at - 1 - x is a long. A batch
+        ; whose span is over STEP_NO_MASK_MAX_SPAN is declined: VarkaBatchArgs.dataOf finds it by
+        ; the sign of the wrapped greatest - least. The bound is one microsecond inside the widest
+        ; span the step is exact for, and the check past that has a counterexample.
+        """);
+    out.append(RENDERED);
+    String batch = """
+        (declare-const x Int) (declare-const at Int)
+        (declare-const least Int) (declare-const greatest Int)
+        (assert (and (jlong.in least) (jlong.in greatest) (<= least x) (<= x greatest)))
+        (assert (and (< least at) (<= at greatest)))""";
+    String step = """
+        (define-fun sign () Int (jlong.shr (jlong.add (jlong.not x) at) 63))
+        (define-fun reached () Int (ite (>= x at) (- 1) 0))""";
+    String differs = "(assert (not (= sign reached)))";
+    check(out, "~x + at is the wrapped at - 1 - x for every two longs", "unsat",
+        List.of("(declare-const x Int) (declare-const at Int)",
+            "(assert (and (jlong.in x) (jlong.in at)))",
+            "(assert (not (= (jlong.add (jlong.not x) at) (jlong.wrap (- (- at 1) x)))))"));
+    check(out, "over a batch the caller lets through the sign word is -1 where the change is "
+        + "reached and 0 elsewhere", "unsat",
+        List.of(batch, step, "(assert (<= (- greatest least) " + span + "))", differs));
+    check(out, "and it is still so one microsecond past that bound", "unsat", List.of(batch, step,
+        "(assert (= (- greatest least) " + past.subtract(BigInteger.ONE) + "))", differs));
+    check(out, "two microseconds past it a row before the change takes the step", "sat",
+        List.of(batch, step, "(assert (= (- greatest least) " + past + "))", differs));
+    check(out, "for least <= greatest the wrapped difference is negative exactly where the span is "
+        + "over the bound", "unsat",
+        List.of("(declare-const least Int) (declare-const greatest Int)",
+            "(assert (and (jlong.in least) (jlong.in greatest) (<= least greatest)))",
+            "(assert (not (= (< (jlong.sub greatest least) 0) (> (- greatest least) " + span
+                + "))))"));
+    check(out, "a step to spare, whose difference is 0, adds 0 to every long, a null row's too",
+        "unsat", List.of("(declare-const x Int) (declare-const at Int)",
+            "(assert (and (jlong.in x) (= at " + VarkaBatchArgs.NEVER + ")))", step,
+            "(assert (not (= (jlong.and.sign sign 0) 0)))"));
+    check(out, "with a difference of 1 in its place some long takes it", "sat",
+        List.of("(declare-const x Int) (declare-const at Int)",
+            "(assert (and (jlong.in x) (= at " + VarkaBatchArgs.NEVER + ")))", step,
+            "(assert (not (= (jlong.and.sign sign 1) 0)))"));
     return out.toString();
   }
 
