@@ -531,8 +531,10 @@ the lead runs `dev/pr.sh open`.
   `microOfDay(q) * 1000`, and `PlusNanos` with a day as the unit.
 - `zone` in R4: the step's compare is `less` of `(d, t)` and the change's pair, and the offset is
   added as a day and a time of day with the same carry.
-- Guards: `outside` with E31's and E41's ranges of `VARKA-662.md` 4.9, where a result goes back to
-  R1.
+- Guards: `outside` with the ranges of `VARKA-662.md` 4.9. E31's and E41's wherever a value of R3 or
+  R4 becomes R1: a result, a `convert`, and each operand of a `less` or a `chain` that arrives as
+  R3 or R4 and is computed in R1. E32's and E42's in the `convert` rows from R3 and R4 to R2. The
+  days are long lanes here, so E34 needs none. Each has its two lines in the test, as in step 4.
 - The test's edges gain, for R4, sums that land exactly on a day and one nanosecond before it.
 
 If the count passes 1000 lines, R3 and R4 become two pull requests that can be built side by side.
@@ -605,10 +607,11 @@ path or by `git show <commit>:bench/results/<file>`. It writes
 `sql/varka/plans/m9/results/VARKA-662/nanos_representation_costs.tsv`, one line a loop, host and
 width: form, arrival, operation, ns (the lesser of the two runs' means), both means, allocation,
 `ok` or `fallback`, and the file and commit it came from. Its `rule` prints section 7's lines. The
-self-test keeps the made-up tables of 4.10 that still apply. C, C3, G, H and M test `ADDC` and
-layouts and go; 6, C2, N, R and S get the outcomes of section 7's item 3, since R3 and R4 have
-no scalar loop; P1 and P2 name runners. The part ends with the outcome written here
-as section 10, the predictions scored, and the row's **Done**. The tool can be written on made-up
+self-test keeps the made-up tables of 4.10 that still apply. C, C3, G, H and M test
+`ADDC` and layouts and go. 6, C2, N, R, S, S2 and P2 get new outcomes, since R3 and R4 have no
+scalar loop and a fallback of theirs no longer leaves a class undecided (section 7, item 3); P2,
+which shows a class undecided at 512 bits, does it by an R1 with no reading. P1 and P2 name
+runners. The part ends with the outcome written here as section 11, the predictions scored, and the row's **Done**. The tool can be written on made-up
 files in JMH's format once 662a fixes the rows' names.
 
 ## 7. The decision rule, as it stands now
@@ -617,7 +620,8 @@ files in JMH's format once 662a fixes the rows' names.
 
 1. **The classes** are section 4's. Interval is `add` alone and stored is `micros` alone.
 2. **A form's layout** is one, but for `choosePartsNarrow`, which stands for R1's choice where it
-   is the faster by the band. The scalar loops are R1's.
+   is the faster by the band. The scalar loops are R1's and, in its four
+   operations, R2's.
 3. **R3 and R4 have no scalar loop.** Over Spark's parts, where a vector loop of theirs is a
    fallback the form is *out* of the class at that width and does not leave it undecided: its
    scalar loop would be R1's and a conversion, so it could not win. R1 and R2 have scalar loops and
