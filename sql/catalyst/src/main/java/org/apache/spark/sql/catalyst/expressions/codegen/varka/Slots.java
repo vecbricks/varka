@@ -217,8 +217,8 @@ final class Slots {
    *  {@link IntArith}, parked so the overflow mask can read all three. */
   final Map<VarkaVectorIR, int[]> intArithTmp = new HashMap<>();
   /**
-   * The four locals of an {@link IntDivide}: its dividend, its divisor moved off {@code -1},
-   * its remainder and {@code pmod}'s running sum, planned in both bodies.
+   * The four locals of an {@link IntDivide}: its dividend, its divisor (moved off {@code -1}
+   * for a remainder), its remainder and {@code pmod}'s running sum, planned in both bodies.
    */
   final Map<VarkaVectorIR, int[]> intDivideTmp = new HashMap<>();
   /** The four vector locals {@code emitMagicDivide} needs; empty where it is not emitted. */

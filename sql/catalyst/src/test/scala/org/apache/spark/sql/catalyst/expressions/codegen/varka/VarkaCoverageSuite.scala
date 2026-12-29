@@ -718,8 +718,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("pmod(x, x2)", "MathUtils.pmod: a negative remainder plus the divisor, then its "
         + "remainder again", domain = Some(remainderDomain("x2"))))),
 
-    // The integral division family's int forms (VARKA-30, part 30a1): `%`, `try_mod` and `pmod`
-    // over INT operands, the quotient through doubles. A narrow column meets the int `i` widened.
+    // The integral division family's int forms (VARKA-30, parts 30a1 and 30a2): `%`, `try_mod`,
+    // `pmod` and `div` over INT operands, the quotient through doubles. A narrow column meets
+    // the int `i` widened.
     Family("Integral division", predicates = false, Seq(
       Row("y1 % i", "Java's truncated remainder, the dividend's sign, through doubles: a zero "
         + "divisor raises REMAINDER_BY_ZERO under ANSI, so the batch declines and the row engine "
@@ -730,7 +731,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some("CASE WHEN s1 IS NOT NULL THEN i <> 0 END")),
       Row("try_mod(y1, i)", "null on a zero divisor in every mode"),
       Row("i % 7", "a non-zero literal divisor has no zero test; the constant forms are owed"),
-      Row("pmod(i, -7)", "a negative divisor answers a non-positive remainder")))
+      Row("pmod(i, -7)", "a negative divisor answers a non-positive remainder"),
+      Row("y1 div i", "a BIGINT: the int quotient through doubles, widened; a zero divisor "
+        + "raises DIVIDE_BY_ZERO under ANSI, so the batch declines; the legacy mode answers null",
+        domain = Some("CASE WHEN y1 IS NOT NULL THEN i <> 0 END")),
+      Row("i div -1", s"${Int.MinValue} div -1 is 2^31: the saturated int quotient plus one at "
+        + "the long lane"),
+      Row("i div 7", "a non-zero literal divisor has no zero test")))
   )
 
   /**

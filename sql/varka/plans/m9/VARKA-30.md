@@ -486,6 +486,44 @@ Owed: `int_divide.smt2` (3.3), a fuzz-grammar draw, the census cells (3.1),
 blocks, `VARKA-612-refused.txt`), `div`, the narrow types and the constant forms. A day offset such
 as `date_add(d, i % 7)` still declines.
 
+**30a2, `div` over `INT` operands, and 30a3, the census cells** (26 and 29 December 2026): 30a2 built
+on `varka-30a2-v2-r`, stacked on 30a1. `DivKind.QUOT` is the int quotient through the same double
+route with the divisor kept at `-1`, so `Integer.MIN_VALUE / -1` saturates. The compiler's
+`IntegralDivide` arm strips the two casts to `BIGINT` (a narrow operand widened to the int lane,
+a long literal inside the int range read as an int slot), widens the quotient and adds
+`CondValue(a == MIN AND b == -1)`, so that pair answers `2^31`. A literal divisor other than
+`-1` needs no such term, a literal zero declines, and a `BIGINT` operand declines naming 30b.
+The census gains `int.DIV`, `long.DIV`, `double.D2F_count` and `float.F2D_count`.
+
+*Re-applied by hand from the November branches `varka-30a2-r` and, for three fixes to this part's
+own code, `varka-30a4-r`* (26 December 2026). What changed and why:
+- The weight and the cost kind are in `IntDivide.props()` (`QUOT` 9), not in
+  `VarkaEmitBudget`; `DivKind` and the node live in `VarkaDivisionNodes` and the IR.
+- From 30a4: the `div` arm reads its operands' types, not its `BIGINT` result's; a foldable
+  `BIGINT` divisor is read by its value, so an unoptimized `CAST(7 AS BIGINT)` is a literal; a
+  fold that raises declines instead of failing the compile.
+- 30a4 also declined an ANSI `div` in the compiler on a two-lane host. It is not ported:
+  `VarkaKernelPlan.hostRefusal` (30a1's `TWO_LANE_INT_DIVIDE_REASON`) already refuses it, as a
+  run of `VarkaKernelPlan.admit` over the compiled `div` showed.
+- The census's `float.DIV` and `double.DIV` are on master already (`floating arithmetic`), so
+  only the integral and lane-count-conversion cells are added.
+- The suite holds compiled `IntegralDivide` to Spark's `eval`, ANSI on and off, at three lane
+  counts, which November left to the coverage differential.
+- The integral division baseline lists `div` over `INT` as fused: 28 sections `WHOLE`, 24 where
+  64-bit conditions are refused.
+- No `skips.tsv` line: the zero test is the node's mode and the `+ 1` wraps.
+- A kernel driven at a 64-bit lane (`div`, or `%` beside a long operand) divides the low half of
+  the int vectors only, where its rows are; the int-driven kernel divides both (26 December 2026,
+  from the review of this part). The node's weight counts both halves in either case.
+
+The fuzzer's `AIOOBE` over `QUOT` that November recorded was the draw of 30b2, which counted its
+lanes wrongly, not the kernel; that draw is not in this part.
+
+Owed for these two: the generated files (`coverage.json`, the docs blocks,
+`VARKA-612-refused.txt`, `operator_census.json`), the baseline's results files,
+`VarkaIntegralDivisionBenchmark`, `int_divide.smt2`, the cost refit, a fuzz-grammar draw, the
+narrow types, the constant forms and 30b.
+
 ## Build sheet (11 November 2026)
 
 The step this sheet builds is section 5's step 1, **the baseline**, and nothing else: a benchmark of

@@ -759,11 +759,14 @@ public sealed interface VarkaVectorIR
 
   /**
    * What an {@link IntDivide} answers from its operands' truncated quotient {@code q}:
-   * {@code REM} is Java's {@code %}, {@code a - q * b}, whose sign is the dividend's, which is
-   * Spark's {@code Remainder} and {@code try_mod}; {@code PMOD} is Spark's
+   * {@code QUOT} is {@code q} itself, Java's {@code /} but for {@code Integer.MIN_VALUE / -1},
+   * which saturates to {@code Integer.MAX_VALUE} as {@code D2I} does, one short of the
+   * {@code 2^31} Spark's {@code div} answers as a {@code BIGINT} (the compiler adds the one back
+   * at the long lane); {@code REM} is Java's {@code %}, {@code a - q * b}, whose sign is the
+   * dividend's, which is Spark's {@code Remainder} and {@code try_mod}; {@code PMOD} is Spark's
    * {@code MathUtils.pmod} over that remainder, its wrap at {@code r + n} included.
    */
-  enum DivKind { REM, PMOD }
+  enum DivKind { QUOT, REM, PMOD }
 
   /**
    * The lane-wise math function a {@link MathUnary} calls. {@code SQRT} is IEEE's square root,

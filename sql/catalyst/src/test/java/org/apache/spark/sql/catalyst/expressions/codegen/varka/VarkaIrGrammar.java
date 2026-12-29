@@ -453,8 +453,9 @@ public final class VarkaIrGrammar {
       // A mask or a shift reaches any int; the count is at most 64.
       case BitOp n -> new Bounds(INT_LANE_BOUND, guard(n.left(), n.right()));
       case BitCount n -> new Bounds(Long.SIZE, guard(n.child()));
-      // A remainder is under its dividend in magnitude; pmod's wrap reaches Integer.MAX_VALUE.
-      case IntDivide n -> n.kind() == VarkaVectorIR.DivKind.REM
+      // A remainder and a quotient are within their dividend's magnitude, MIN_VALUE / -1
+      // saturating under it; pmod's wrap reaches Integer.MAX_VALUE.
+      case IntDivide n -> n.kind() != VarkaVectorIR.DivKind.PMOD
           ? over(n.dividend(), n.divisor(), (a, b) -> a)
           : new Bounds(INT_LANE_BOUND, guard(n.dividend(), n.divisor()));
       // Either word of a product reaches any long.

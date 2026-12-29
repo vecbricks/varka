@@ -57,6 +57,7 @@ import org.apache.spark.sql.catalyst.expressions.Greatest;
 import org.apache.spark.sql.catalyst.expressions.If;
 import org.apache.spark.sql.catalyst.expressions.In;
 import org.apache.spark.sql.catalyst.expressions.InSet;
+import org.apache.spark.sql.catalyst.expressions.IntegralDivide;
 import org.apache.spark.sql.catalyst.expressions.IsNaN;
 import org.apache.spark.sql.catalyst.expressions.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.IsNull;
@@ -90,6 +91,7 @@ import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.XxHash64;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.And;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
@@ -665,6 +667,11 @@ final class VarkaNodeCompiler {
           DivKind.REM, m.failOnError(), m.left(), m.right(), m, inputs, literals, sink);
       case Pmod m when isInt(m) -> () -> intDivide(
           DivKind.PMOD, m.failOnError(), m.left(), m.right(), m, inputs, literals, sink);
+      // `div` is a BIGINT over two operands cast to BIGINT (IntegralDivisionTypeCoercion); over
+      // two int-valued ones it divides at the int lane and widens (VARKA-30 2.1). The guard
+      // reads the operands' types, so a DECIMAL or interval `div` stays unclaimed.
+      case IntegralDivide d when isLong(d.left()) && isLong(d.right()) ->
+          () -> intQuotient(d, inputs, literals, sink);
       // BIGINT arithmetic (VARKA-104): the int arms' nodes on the long lane, with the overflow
       // test at 64 bits. A checked sum or difference keeps its test unless the long lattice
       // bounds every leaf (`CAST(i AS BIGINT) + 1`); a bare bigint column is unbounded, so
@@ -1627,6 +1634,105 @@ final class VarkaNodeCompiler {
       return y;
     }
     return Optional.of(new IntDivide(kind, mode, x.get(), y.get()));
+  }
+
+  /**
+   * {@code l div r} over two operands that are int values cast to {@code BIGINT}, or long
+   * literals inside the int range: the int quotient of an {@link IntDivide} {@code QUOT},
+   * widened. Its one quotient past the int range, {@code Integer.MIN_VALUE div -1}, saturates to
+   * {@code Integer.MAX_VALUE} there, so the lanes where the pair holds add one at the long lane,
+   * giving Spark's {@code 2^31}; a literal divisor other than {@code -1} needs no such term.
+   * Spark's overflow check for {@code div} tests a {@code Long.MIN_VALUE} dividend, which a
+   * widened int never is. A {@code BIGINT} operand declines until part 30b.
+   */
+  private static Optional<VarkaVectorIR> intQuotient(
+      IntegralDivide d,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    Overflow mode = d.failOnError() ? Overflow.FAIL : Overflow.NULL;
+    Optional<Integer> literal = intLiteralOfLong(d.right());
+    if (literal.isPresent()) {
+      if (literal.get() == 0) {
+        return sink.decline("an integral division by a literal zero", d);
+      }
+      mode = Overflow.WRAP;
+    }
+    int mark = literals.size();
+    Optional<VarkaVectorIR> x = widenedIntOperand(d.left(), d, inputs, literals, sink);
+    if (x.isEmpty()) {
+      return x;
+    }
+    Optional<VarkaVectorIR> y = widenedIntOperand(d.right(), d, inputs, literals, sink);
+    if (y.isEmpty()) {
+      literals.truncate(mark);
+      return y;
+    }
+    VarkaVectorIR q = new WidenLane(new IntDivide(DivKind.QUOT, mode, x.get(), y.get()));
+    if (literal.isPresent() && literal.get() != -1) {
+      return Optional.of(q);
+    }
+    Cond overflows = new And(
+        new Compare(CompareOp.EQ, x.get(), intSlot(Integer.MIN_VALUE, literals)),
+        new Compare(CompareOp.EQ, y.get(), intSlot(-1, literals)));
+    return Optional.of(new IntArith(IntOp.ADD, Overflow.WRAP, q,
+        new WidenLane(new CondValue(overflows, LaneType.INT))));
+  }
+
+  /** A {@code BIGINT} literal inside the int range, as an int. */
+  private static Optional<Integer> intLiteralOfLong(Expression e) {
+    return foldedLong(e).filter(v -> v == (long) v.intValue()).map(Long::intValue);
+  }
+
+  /**
+   * A {@code BIGINT} literal's value, or a foldable {@code BIGINT} expression's: {@code div}'s
+   * type coercion casts an int literal to {@code BIGINT}, which the optimizer's
+   * {@code ConstantFolding} folds, and an expression compiled before it still holds the cast.
+   */
+  private static Optional<Long> foldedLong(Expression e) {
+    if (e instanceof Literal lit) {
+      return lit.value() instanceof Long v ? Optional.of(v) : Optional.empty();
+    }
+    if (e.foldable() && DataTypes.LongType.equals(e.dataType())) {
+      // A fold that raises - `1 div 0` under ANSI, left unfolded in a CASE branch - is no
+      // literal: the operand declines, and the row engine raises where Spark evaluates it.
+      try {
+        if (e.eval(null) instanceof Long v) {
+          return Optional.of(v);
+        }
+      } catch (RuntimeException ex) {
+        return Optional.empty();
+      }
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * An operand of {@code div} as an int value: the int or narrow value under its cast to
+   * {@code BIGINT}, a narrow one widened to the int lane, or a long literal inside the int range
+   * as an int slot; anything else declines, naming the part that fuses it.
+   */
+  private static Optional<VarkaVectorIR> widenedIntOperand(
+      Expression e,
+      Expression whole,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    Optional<Integer> literal = intLiteralOfLong(e);
+    if (literal.isPresent()) {
+      return Optional.of(intSlot(literal.get(), literals));
+    }
+    if (e instanceof Cast c && DataTypes.LongType.equals(c.dataType())) {
+      if (isInt(c.child())) {
+        return intOperand(c.child(), inputs, literals, sink);
+      }
+      if (isNarrow(c.child())) {
+        return compileNode(c.child(), inputs, literals, sink)
+            .map(x -> (VarkaVectorIR) new WidenLane(x, LaneType.INT));
+      }
+    }
+    return sink.decline("div over a BIGINT operand, which waits for part 30b of VARKA-30",
+        whole);
   }
 
   /**

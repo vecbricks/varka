@@ -1483,10 +1483,11 @@ final class VarkaVectorWalk {
   }
 
   /**
-   * {@code IntDivide}: the remainder of two int vectors through the double route, then
-   * {@code pmod}'s correction for {@code PMOD}, then the zero divisor's disposal.
+   * {@code IntDivide}: the quotient of two int vectors through the double route, for
+   * {@code QUOT} as it stands, and else the remainder from it and {@code pmod}'s correction for
+   * {@code PMOD}; then the zero divisor's disposal.
    *
-   * <p>The divisor is first moved off {@code -1} to {@code 1} ({@code b + 2} where
+   * <p>For a remainder the divisor is first moved off {@code -1} to {@code 1} ({@code b + 2} where
    * {@code b == -1}), the one divisor whose quotient can leave the int range; both divide every
    * dividend with remainder 0, and a remainder of 0 passes {@code pmod}'s correction unchanged
    * whatever the divisor's sign. A zero divisor is
@@ -1518,21 +1519,33 @@ final class VarkaVectorWalk {
     emitValue(cb, n.dividend(), dense, analysis, s, computed);
     emitValue(cb, n.divisor(), dense, analysis, s, computed);
     line(cb, analysis, n);
-    // b + 2 where b == -1: the masked broadcast add.
-    cb.dup();                                                   // [a, b, b]
-    cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
-    lane.pushScalar(cb, -1);
-    cb.invokevirtual(lane.vector, "compare", lane.compareVI);   // [a, b, b == -1]
-    lane.pushScalar(cb, 2);
-    cb.swap();
-    cb.invokevirtual(lane.vector, "add", lane.lanewiseVIMasked);
+    if (n.kind() != DivKind.QUOT) {
+      // b + 2 where b == -1: the masked broadcast add. A quotient keeps its -1, whose one
+      // out-of-range pair saturates (DivKind).
+      cb.dup();                                                 // [a, b, b]
+      cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
+      lane.pushScalar(cb, -1);
+      cb.invokevirtual(lane.vector, "compare", lane.compareVI); // [a, b, b == -1]
+      lane.pushScalar(cb, 2);
+      cb.swap();
+      cb.invokevirtual(lane.vector, "add", lane.lanewiseVIMasked);
+    }
     cb.astore(b);
     cb.astore(a);
     if (!dense && s.ownWord.contains(n)) {
       emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.dividend()),
           s.wordRef.get(n.divisor()));
     }
-    VarkaDivisionLowering.emitIntColumnDivide(cb, lane, analysis.divider.species(), a, b);
+    // A kernel driven at a 64-bit lane holds its rows in the int vector's low half, so only that
+    // half is divided. The zero test below still reads the whole of the divisor's vector, and
+    // misses no live row and takes no row above the group: the accumulator keeps the low half of
+    // an int-lane mask (emitGuardCollect), and a NULL division's word holds the group's bits.
+    int parts = analysis.lane.bits == Long.SIZE ? 1 : 2;
+    VarkaDivisionLowering.emitIntColumnDivide(cb, lane, analysis.divider.species(), a, b, parts);
+    if (n.kind() == DivKind.QUOT) {
+      emitIntDivideZero(cb, n, b, dense, analysis, s);
+      return;
+    }
     cb.aload(b);
     cb.invokevirtual(lane.vector, "mul", lane.lanewiseVV);      // [q * b]
     cb.aload(a);
@@ -1572,10 +1585,19 @@ final class VarkaVectorWalk {
       cb.invokevirtual(lane.vector, "compare", lane.compareVI);
       cb.invokevirtual(lane.vector, "blend", lane.blend);      // [pmod(a, b)]
     }
+    emitIntDivideZero(cb, n, b, dense, analysis, s);
+  }
+
+  /**
+   * {@code [v] -> [v]}, an {@link IntDivide}'s zero divisor disposed of by its mode: the local
+   * {@code b}, the divisor moved off {@code -1} or not, is 0 exactly where the divisor is.
+   */
+  private static void emitIntDivideZero(CodeBuilder cb, IntDivide n, int b, boolean dense,
+      Analysis analysis, Slots s) {
     if (n.mode() == Overflow.WRAP) {
       return;
     }
-    // The zero test on the moved divisor, which is 0 exactly where the divisor is.
+    Lane lane = analysis.laneOf(n);
     cb.aload(b);
     cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
     lane.pushScalar(cb, 0);

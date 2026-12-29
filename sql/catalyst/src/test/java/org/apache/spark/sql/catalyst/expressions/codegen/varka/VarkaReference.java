@@ -419,10 +419,10 @@ public final class VarkaReference {
   }
 
   /**
-   * An {@link IntDivide} by Java's own {@code %} and Spark's {@code MathUtils.pmod}, the
-   * definitions the row engine evaluates, not the double route the emitter takes. A zero
-   * divisor is null in every mode: under {@code FAIL} the kernel declines the batch instead, which
-   * the suites check apart, and {@code WRAP} is a non-zero literal's.
+   * An {@link IntDivide} by Java's own {@code /} and {@code %} and Spark's
+   * {@code MathUtils.pmod}, the definitions the row engine evaluates, not the double route the
+   * emitter takes. A zero divisor is null in every mode: under {@code FAIL} the kernel declines
+   * the batch instead, which the suites check apart, and {@code WRAP} is a non-zero literal's.
    */
   private static OptionalInt intDivide(IntDivide n, int[] row, boolean[] isNull, int[] lits) {
     var l = value(n.dividend(), row, isNull, lits);
@@ -436,6 +436,8 @@ public final class VarkaReference {
     int a = l.getAsInt();
     int b = r.getAsInt();
     return OptionalInt.of(switch (n.kind()) {
+      // D2I's saturation at the one quotient past the int range (DivKind).
+      case QUOT -> a == Integer.MIN_VALUE && b == -1 ? Integer.MAX_VALUE : a / b;
       case REM -> a % b;
       case PMOD -> MathUtils.pmod(a, b);
     });

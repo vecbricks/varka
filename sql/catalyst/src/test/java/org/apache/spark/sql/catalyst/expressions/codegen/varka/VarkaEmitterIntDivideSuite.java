@@ -27,10 +27,13 @@ import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.SplittableRandom;
+import java.util.TreeSet;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.IntStream;
 
+import scala.Option;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.junit.jupiter.api.DisplayName;
@@ -38,9 +41,11 @@ import org.junit.jupiter.api.Test;
 
 import org.apache.spark.SparkArithmeticException;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.EvalMode;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
+import org.apache.spark.sql.catalyst.expressions.IntegralDivide;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext;
 import org.apache.spark.sql.catalyst.expressions.Pmod;
@@ -61,12 +66,14 @@ import org.apache.spark.sql.catalyst.util.MathUtils;
 import org.apache.spark.sql.types.DataTypes;
 
 /**
- * The integral division by a value (VARKA-30, part 30a1): {@code %} and {@code pmod} over two
- * {@code INT} columns through the double route, held to Java's own {@code %} and Spark's
- * {@code MathUtils.pmod}, the definitions the row engine evaluates, at several lane counts.
+ * The integral division by a value (VARKA-30, parts 30a1 and 30a2): {@code %}, {@code pmod} and
+ * the int quotient of {@code div} over two {@code INT} columns through the double route, held to
+ * Java's own {@code %} and {@code /} and Spark's {@code MathUtils.pmod}, the definitions the row
+ * engine evaluates, at several lane counts.
  *
- * <p>{@code rowPathAgrees} compiles Spark's own {@code Remainder} and {@code Pmod} and holds each
- * kernel to their {@code eval}, the row path, in the modes a query can ask for.
+ * <p>{@code rowPathAgrees} compiles Spark's own {@code Remainder} and {@code Pmod}, and
+ * {@code divRowPathAgrees} its {@code IntegralDivide}, and holds each kernel to their
+ * {@code eval}, the row path, in the modes a query can ask for.
  *
  * <p>The pairs are the plan's corners ({@code VARKA-30.md} 3.2): 0, {@code +-1},
  * {@code Integer.MIN_VALUE} and {@code Integer.MAX_VALUE}, every {@code +-2^k},
@@ -102,16 +109,21 @@ public final class VarkaEmitterIntDivideSuite {
     return out.stream().mapToInt(Integer::intValue).toArray();
   }
 
-  /** What Spark answers for a valid pair with a non-zero divisor. */
+  /**
+   * What Spark answers for a valid pair with a non-zero divisor; for {@code QUOT}, the int
+   * quotient the node answers, {@code Integer.MIN_VALUE / -1} saturated, which the compiler
+   * corrects to {@code div}'s {@code 2^31} after widening.
+   */
   private static int spark(DivKind kind, int a, int b) {
     return switch (kind) {
+      case QUOT -> a == Integer.MIN_VALUE && b == -1 ? Integer.MAX_VALUE : a / b;
       case REM -> a % b;
       case PMOD -> MathUtils.pmod(a, b);
     };
   }
 
   /** One kernel's run: its status and its rows, a null row as null. */
-  private record Ran(int status, Integer[] values) {}
+  private record Ran(int status, Object[] values) {}
 
   /** {@code root} over the two columns, a null element a null row. */
   private static Ran run(VarkaVectorIR root, Integer[] as, Integer[] bs, int lanes) {
@@ -122,31 +134,44 @@ public final class VarkaEmitterIntDivideSuite {
       rows.add(new Integer[] {as[i], bs[i]});
     }
     try {
-      return run(loaded, rows, new int[0], true);
+      return run(loaded, rows, new int[0], true, false);
     } finally {
       loaded.loader().release();
     }
   }
 
-  /** A loaded kernel over rows of {@code (a, b)}; a null's lane holds 0 unless {@code poison}. */
+  /**
+   * A loaded kernel over rows of {@code (a, b)}; a null's lane holds 0 unless {@code poison}, and
+   * {@code longOutput} says that the output column is {@code BIGINT}.
+   */
   private static Ran run(VarkaEmitterFixtures.Loaded loaded, List<Integer[]> rows, int[] lits,
-      boolean poison) {
+      boolean poison, boolean longOutput) {
     int n = rows.size();
     try (Arena arena = Arena.ofConfined()) {
       Col a = VarkaEmitterFixtures.makeInputData(arena, n, i -> rows.get(i)[0] == null,
           i -> rows.get(i)[0] == null ? 0 : rows.get(i)[0], poison);
       Col b = VarkaEmitterFixtures.makeInputData(arena, n, i -> rows.get(i)[1] == null,
           i -> rows.get(i)[1] == null ? 0 : rows.get(i)[1], poison);
-      Output out = VarkaEmitterFixtures.makeOutput(arena, n, -1);
-      int status = loaded.kernel().run(new long[] {a.data().address(), b.data().address()},
-          new long[] {a.validityAddress(n), b.validityAddress(n)},
-          new int[] {a.nullCount(), b.nullCount()},
-          new long[] {out.data().address()}, new long[] {out.validity().address()}, lits, n,
-          VarkaEmitterTestSupport.scratch(loaded.kernel(), n));
-      var values = new Integer[n];
+      Output out = longOutput ? VarkaEmitterFixtures.makeLongOutput(arena, n)
+          : VarkaEmitterFixtures.makeOutput(arena, n, -1);
+      var src = new long[] {a.data().address(), b.data().address()};
+      var srcValidity = new long[] {a.validityAddress(n), b.validityAddress(n)};
+      var srcNulls = new int[] {a.nullCount(), b.nullCount()};
+      var dst = new long[] {out.data().address()};
+      var dstValidity = new long[] {out.validity().address()};
+      long scratch = VarkaEmitterTestSupport.scratch(loaded.kernel(), n);
+      // A BIGINT output's kernel is driven at the long lane, whose entry point takes the long
+      // literals too; these shapes have none.
+      int status = longOutput
+          ? loaded.kernel().run(src, srcValidity, srcNulls, dst, dstValidity, lits, new long[0],
+              n, scratch)
+          : loaded.kernel().run(src, srcValidity, srcNulls, dst, dstValidity, lits, n, scratch);
+      var values = new Object[n];
       for (int i = 0; i < n; i++) {
-        values[i] = validBit(out.validity(), i)
-            ? out.data().get(ValueLayout.JAVA_INT, i * 4L) : null;
+        if (validBit(out.validity(), i)) {
+          values[i] = longOutput ? (Object) out.data().get(ValueLayout.JAVA_LONG, i * 8L)
+              : (Object) out.data().get(ValueLayout.JAVA_INT, i * 4L);
+        }
       }
       return new Ran(status, values);
     }
@@ -235,7 +260,7 @@ public final class VarkaEmitterIntDivideSuite {
         }
       }
       for (Expression e : forms) {
-        checkAgainstRowPath(e, x, y);
+        checkAgainstRowPath(e, x, y, VarkaMatrixRuns.BASE, "REMAINDER_BY_ZERO");
       }
     }
   }
@@ -245,14 +270,15 @@ public final class VarkaEmitterIntDivideSuite {
    * row with {@code eval}. Where {@code eval} raises, those rows leave the batch, and the kernel
    * must decline the batch that holds one of them.
    */
-  private static void checkAgainstRowPath(Expression e, Attribute x, Attribute y) {
+  private static void checkAgainstRowPath(Expression e, Attribute x, Attribute y,
+      VarkaEmitOptions options, String zeroError) {
     var cols = CollectionConverters.asScala(List.of(x, y)).toSeq();
     var entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "c"))).toSeq();
     Optional<CompiledVarkaProjection> plan =
-        VarkaExpressionCompiler.compile(entry, cols, VarkaMatrixRuns.BASE);
+        VarkaExpressionCompiler.compile(entry, cols, options);
     assertTrue(plan.isPresent(), e + " does not compile");
     var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(plan.get().outputs(), 2,
-        plan.get().numLiterals(), VarkaMatrixRuns.BASE));
+        plan.get().numLiterals(), options));
     int[] lits = plan.get().literals().stream().mapToInt(Integer::intValue).toArray();
     Expression bound = VarkaSqlResolve.bind(e, cols);
 
@@ -267,15 +293,16 @@ public final class VarkaEmitterIntDivideSuite {
           expected.add(bound.eval(new GenericInternalRow(new Object[] {a, b})));
           rows.add(row);
         } catch (SparkArithmeticException ex) {
-          assertEquals("REMAINDER_BY_ZERO", ex.getCondition(), e + ": " + a + ", " + b);
+          assertEquals(zeroError, ex.getCondition(), e + ": " + a + ", " + b);
           raising.add(row);
         }
       }
     }
     try {
+      boolean longOutput = bound.dataType().equals(DataTypes.LongType);
       // A null row's lane holds an extreme, then 0: a zero under a null divisor raises nothing.
       for (boolean poison : new boolean[] {true, false}) {
-        Ran ran = run(loaded, rows, lits, poison);
+        Ran ran = run(loaded, rows, lits, poison, longOutput);
         assertEquals(0, ran.status(), e + " poison=" + poison);
         for (int i = 0; i < rows.size(); i++) {
           assertEquals(expected.get(i), ran.values()[i],
@@ -286,10 +313,31 @@ public final class VarkaEmitterIntDivideSuite {
         var batch = new ArrayList<>(rows);
         batch.add(row);
         assertEquals(VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO,
-            run(loaded, batch, lits, true).status(), e + ": " + row[0] + ", " + row[1]);
+            run(loaded, batch, lits, true, longOutput).status(),
+            e + ": " + row[0] + ", " + row[1]);
       }
     } finally {
       loaded.loader().release();
+    }
+  }
+
+  @Test
+  @DisplayName("compiled div, ANSI on and off, over a column and a literal divisor, answers as "
+      + "Spark's eval does: nulls, a zero, -1 and Integer.MIN_VALUE, whose quotient by -1 is 2^31")
+  public void divRowPathAgrees() {
+    Attribute x = VarkaSqlResolve.column("x", DataTypes.IntegerType);
+    Attribute y = VarkaSqlResolve.column("y", DataTypes.IntegerType);
+    Expression dividend = new Cast(x, DataTypes.LongType, Option.empty(), EvalMode.LEGACY());
+    for (scala.Enumeration.Value m : List.of(EvalMode.LEGACY(), EvalMode.ANSI())) {
+      for (Expression divisor : List.of(new Cast(y, DataTypes.LongType, Option.empty(),
+              EvalMode.LEGACY()), Literal.create(-1L, DataTypes.LongType),
+          Literal.create(7L, DataTypes.LongType))) {
+        for (int lanes : LANES) {
+          checkAgainstRowPath(
+              new IntegralDivide(dividend, divisor, NumericEvalContext.apply(m, false)),
+              x, y, VarkaMatrixRuns.BASE.withLanesOverride(lanes), "DIVIDE_BY_ZERO");
+        }
+      }
     }
   }
 
@@ -351,6 +399,17 @@ public final class VarkaEmitterIntDivideSuite {
   }
 
   @Test
+  @DisplayName("the quotient keeps a -1 divisor and saturates only Integer.MIN_VALUE / -1")
+  public void quotientSaturatesOnce() {
+    Ran ran = run(new IntDivide(DivKind.QUOT, Overflow.NULL, A, B),
+        new Integer[] {Integer.MIN_VALUE, Integer.MIN_VALUE, 7, -7, Integer.MAX_VALUE},
+        new Integer[] {-1, 1, -1, 2, -1}, 0);
+    assertEquals(0, ran.status());
+    assertEquals(List.of(Integer.MAX_VALUE, Integer.MIN_VALUE, -7, -3, -Integer.MAX_VALUE),
+        List.of(ran.values()));
+  }
+
+  @Test
   @DisplayName("a WRAP remainder, a non-zero literal's, tests no zero, and Integer.MIN_VALUE % -1 "
       + "is 0")
   public void wrapDividesWithoutTest() {
@@ -376,6 +435,37 @@ public final class VarkaEmitterIntDivideSuite {
       assertTrue(VarkaKernelPlan.admit(List.of(div), options, true).isEmpty(),
           mode + " in an int-driven kernel");
     }
+  }
+
+  @Test
+  @DisplayName("an int-driven kernel divides both halves of its int vectors, and a kernel driven "
+      + "at the long lane the low half alone")
+  public void longDrivenKernelDividesOneHalf() {
+    for (DivKind kind : DivKind.values()) {
+      var narrow = new IntDivide(kind, Overflow.NULL, A, B);
+      var wide = new IntArith(IntOp.ADD, Overflow.WRAP,
+          new WidenLane(narrow, LaneType.LONG), new ColumnRef(2, LaneType.LONG));
+      for (int lanes : LANES) {
+        var options = VarkaMatrixRuns.BASE.withLanesOverride(lanes);
+        assertEquals(Set.of(2), doubleDivides(
+            VarkaEmitterFixtures.emit(List.of(narrow), 2, 0, options).bytes()), kind + "");
+        assertEquals(Set.of(1), doubleDivides(
+            VarkaEmitterFixtures.emit(List.of(wide), 3, 0, options).bytes()), kind + "");
+      }
+    }
+  }
+
+  /** The counts of {@code DoubleVector} invocations, the divides, of the methods that have any. */
+  private static Set<Integer> doubleDivides(byte[] bytes) {
+    var counts = new TreeSet<Integer>();
+    for (String method : VarkaEmitterTestSupport.methodNames(bytes)) {
+      int n = VarkaEmitterTestSupport.invocationCount(bytes, method,
+          "jdk.incubator.vector.DoubleVector");
+      if (n > 0) {
+        counts.add(n);
+      }
+    }
+    return counts;
   }
 
   @Test
