@@ -44,8 +44,8 @@ trait VarkaTimestampBaselineQueries extends QueryTest with VarkaSharedSessions {
   /** How many sections the benchmark times at one width. */
   protected def sectionCount: Int
 
-  /** The keys the benchmark's `settings()` must hold, each set to `true`. */
-  protected def settingKeys: Set[String] = Set.empty
+  /** What the benchmark's `settings()` must hold. */
+  protected def settings: Map[String, String] = Map.empty
 
   private lazy val bench = newBenchmark
   private lazy val family = bench.getClass.getSimpleName
@@ -87,7 +87,7 @@ trait VarkaTimestampBaselineQueries extends QueryTest with VarkaSharedSessions {
   test(s"every section of $family runs, and both sessions answer it alike") {
     // A test JVM enables every preview type by default, so a section cannot show that
     // the benchmark sets its type's flag: the settings are held to the suite's list.
-    assert(bench.settings().asScala.toMap === settingKeys.map(_ -> "true").toMap)
+    assert(bench.settings().asScala.toMap === settings)
     val all = bench.timed(false).asScala.toSeq
     assert(all.size === sectionCount)
     assert(all.map(_.title).distinct.size === all.size)
