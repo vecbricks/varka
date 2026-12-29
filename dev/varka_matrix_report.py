@@ -27,6 +27,14 @@ is stale and fails too; a "draws" line is never stale, the test JVM letting its 
 status 1 when anything failed. The `atdef` column counts the tests a configuration left to the
 defaults' run because the Build's record says it changes nothing they compile or emit
 (VarkaTestReach): they pass unrun, record no fused count, and are not in `ok`.
+
+    dev/varka_matrix_report.py --failures target/varka-matrix/runs
+
+prints only what failed, one Markdown list item each, for a CI job's summary: the failed tests
+of the JUnit reports, the suites a run.log says aborted, and the JVMs that did not finish or
+that failed with neither. A run.log's own `*** FAILED ***` lines are not read, since
+VarkaSuiteHarnessSuite runs a test that must fail in a child JVM whose output is copied there.
+Exit status 0 whatever it finds: the run's own status is the verdict.
 """
 
 import re
@@ -89,6 +97,30 @@ def skip_lines(skips_path):
             config, suite, test, kind, _reason = line.split("\t")
             entries.add((kind, config, suite, test))
     return entries
+
+
+def failure_items(runs):
+    """What failed in the runs under `runs`, as Markdown list items (`--failures`)."""
+    from varka_ci_ledger import failures
+
+    items = [f"- `{suite}`: {test}" for _config, suite, test in failures([runs])]
+    for config in sorted(d for d in Path(runs).glob("*") if d.is_dir()):
+        for jvm in (d for m in MODULES for d in jvm_dirs(config, m)):
+            log = ANSI.sub("", read(jvm, "run.log"))
+            aborts = [ln.strip() for ln in log.splitlines() if "*** ABORTED ***" in ln]
+            items += [f"- {line}" for line in aborts]
+            reported = any(
+                re.search(r"<(failure|error)\b", xml.read_text(errors="replace"))
+                for xml in (jvm / "junit").glob("TEST-*.xml")
+            )
+            status = read(jvm, "exit").strip()
+            if not status:
+                items.append(f"- {config.name}/{jvm.name} did not finish")
+            elif status != "0" and not aborts and not reported:
+                items.append(
+                    f"- {config.name}/{jvm.name} exited {status} with no failed test reported"
+                )
+    return items
 
 
 def main(runs, skips_path):
@@ -181,5 +213,8 @@ def main(runs, skips_path):
 if __name__ == "__main__":
     if "-h" in sys.argv[1:] or "--help" in sys.argv[1:]:
         print(__doc__)
+        sys.exit(0)
+    if sys.argv[1:2] == ["--failures"]:
+        print("\n".join(failure_items(sys.argv[2])))
         sys.exit(0)
     sys.exit(main(*sys.argv[1:3]))

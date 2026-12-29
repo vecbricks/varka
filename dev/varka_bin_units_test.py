@@ -1074,32 +1074,50 @@ class SweepStep(unittest.TestCase):
 
 
 # The runner for the AVX2 step: `--list-suites` prints $STUB_SUITES, one a line; a run records its
-# arguments, one a line, in $STUB_ARGS and exits 3 when its suites hold FAIL.
+# arguments, one a line, in $STUB_ARGS and exits 3 when its suites hold FAIL. It leaves one JVM's
+# files as the real runner does: a log with two lines of tests that passed which say FAILED (the
+# failure VarkaSuiteHarnessSuite plants in a child JVM and an error condition's name) and a
+# reading, and a JUnit report, which holds a failure where a suite holds FAIL.
 AVX2_STUB = r"""#!/bin/bash
 for a in "$@"; do [ "$a" = --list-suites ] && { printf '%s\n' "$STUB_SUITES"; exit 0; }; done
 printf '%s\n' "$@" > "$STUB_ARGS"
 suites=""
 args=("$@")
 for ((i = 0; i < $#; i++)); do [ "${args[$i]}" = --suites ] && suites="${args[$((i + 1))]}"; done
-case "$suites" in *FAIL*) exit 3 ;; esac
-exit 0
+for ((i = 0; i < $#; i++)); do [ "${args[$i]}" = --out ] && out="${args[$((i + 1))]}"; done
+jvm="$out/runs/isa=stub/catalyst-0"
+mkdir -p "$jvm/junit"
+printf '%s\n' '- a planted test *** FAILED ***' '  + EXPRESSION_DECODING_FAILED (both)' \
+  'VARKA-ALLOCATION-READING a form: at most 48 bytes' > "$jvm/run.log"
+status=0 body='/>'
+case "$suites" in *FAIL*) status=3 body='><failure message="m"/></testcase>' ;; esac
+echo "<testsuite><testcase classname=\"p.FAILSuite\" name=\"a test\"$body</testsuite>" \
+  > "$jvm/junit/TEST-p.FAILSuite.xml"
+echo "$status" > "$jvm/exit"
+exit "$status"
 """
 
 AVX2_STEP = "Run this share under AVX2 at 128 bits"
 ARM_STEP = "Run this share on Arm"
 
 
-def run_avx2_step(part, suites, module="catalyst", job="avx2-128", step=AVX2_STEP):
-    """Runs the sweep workflow's AVX2 step for share `part` of `module` over `suites` (fully
-    qualified, `@own ` before one that runs alone); returns (exit status, the runner's
-    arguments)."""
+def run_avx2_step(part, suites, module="catalyst"):
+    """`run_share_step` of the AVX2 step, without its summary."""
+    return run_share_step(part, suites, module, "avx2-128", AVX2_STEP)[:2]
+
+
+def run_share_step(part, suites, module, job, step):
+    """Runs the sweep workflow's `step` of `job` for share `part` of `module` over `suites` (fully
+    qualified, `@own ` before one that runs alone); returns (exit status, the runner's arguments,
+    the job summary)."""
     doc = load_yaml(SWEEPS)
     steps = doc["jobs"][job]["steps"]
     script = next(s["run"] for s in steps if s.get("name") == step)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         (tmp / "dev").mkdir()
-        (tmp / "dev/varka_suite_shards.py").symlink_to(ROOT / "dev/varka_suite_shards.py")
+        for tool in ("varka_suite_shards.py", "varka_matrix_report.py"):
+            (tmp / "dev" / tool).symlink_to(ROOT / "dev" / tool)
         (tmp / "sql").symlink_to(ROOT / "sql")
         (tmp / "target").mkdir()
         stub = tmp / "dev/varka_matrix.sh"
@@ -1123,7 +1141,9 @@ def run_avx2_step(part, suites, module="catalyst", job="avx2-128", step=AVX2_STE
         )
         path = tmp / "runner.args"
         args = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-        return done.returncode, args
+        summary = tmp / "summary.md"
+        text = summary.read_text(encoding="utf-8") if summary.exists() else ""
+        return done.returncode, args, text
 
 
 class Avx2Step(unittest.TestCase):
@@ -1168,7 +1188,7 @@ class ArmStep(unittest.TestCase):
     SUITES = Avx2Step.SUITES
 
     def run_arm(self, part, suites):
-        return run_avx2_step(part, suites, job="arm", step=ARM_STEP)
+        return run_share_step(part, suites, "catalyst", "arm", ARM_STEP)[:2]
 
     def test_the_three_shares_run_every_suite_once_with_no_flags(self):
         ran = []
@@ -1186,6 +1206,55 @@ class ArmStep(unittest.TestCase):
             self.run_arm(part, self.SUITES + ["p.FAILSuite"])[0] for part in ("0/3", "1/3", "2/3")
         ]
         self.assertEqual(sorted(statuses), [0, 0, 3])
+
+
+class ShareSummary(unittest.TestCase):
+    """The job summary of the two steps names the failures of the JUnit reports, and no line of a
+    log that only says FAILED."""
+
+    def test_the_summary_names_the_failed_tests_and_no_planted_one(self):
+        for job, step in (("avx2-128", AVX2_STEP), ("arm", ARM_STEP)):
+            named = 0
+            for part in ("0/3", "1/3", "2/3"):
+                status, _, text = run_share_step(
+                    part, Avx2Step.SUITES + ["p.FAILSuite"], "catalyst", job, step
+                )
+                self.assertIn(f"exit {status}", text)
+                self.assertNotIn("planted", text)
+                self.assertNotIn("EXPRESSION_DECODING_FAILED", text)
+                self.assertEqual("- `FAILSuite`: a test" in text, status == 3, text)
+                self.assertEqual("VARKA-ALLOCATION-READING" in text, job == "arm", text)
+                named += status == 3
+            self.assertEqual(named, 1, job)
+
+    def test_a_jvm_that_died_or_aborted_is_named(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp) / "runs"
+            for jvm, status, log in (
+                ("catalyst-0", None, ""),
+                ("catalyst-1", "134", "- passes"),
+                ("catalyst-2", "1", "p.XSuite *** ABORTED ***"),
+                ("catalyst-3", "0", "- planted *** FAILED ***"),
+            ):
+                d = runs / "isa=stub" / jvm
+                d.mkdir(parents=True)
+                (d / "run.log").write_text(log, encoding="utf-8")
+                if status:
+                    (d / "exit").write_text(status, encoding="utf-8")
+            out = subprocess.run(
+                [sys.executable, ROOT / "dev/varka_matrix_report.py", "--failures", runs],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
+        self.assertEqual(
+            out.splitlines(),
+            [
+                "- isa=stub/catalyst-0 did not finish",
+                "- isa=stub/catalyst-1 exited 134 with no failed test reported",
+                "- p.XSuite *** ABORTED ***",
+            ],
+        )
 
 
 def main(argv):
