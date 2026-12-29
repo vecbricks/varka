@@ -654,9 +654,9 @@ Title `[VARKA-686] Pack a zone's offsets into 16-byte buckets, with their proof`
 6. `m9/rows/686.md`: it opens with `**Started**` and says parts b to d are left.
 
 **Tests.** `VarkaZoneTableSuite`, JUnit 5, `@VarkaSuite(ownJvm = true)`, since the table that every
-zone keeps is about 60 MB in all, each test with a `@DisplayName`. Tests 1 to 7, and three more cases of the library's
-`TableTest`: `covers`, the layout of one bucket of `America/Los_Angeles`, and a change at the first
-instant of a bucket. Test 4 also holds that a zone has a table exactly where no bucket holds two of
+zone keeps is about 60 MB in all, each test with a `@DisplayName`. Tests 1 to 7, and three more
+cases of the library's `TableTest`: `covers`, the layout of one bucket of `America/Los_Angeles`, and
+a change at the first instant of a bucket. Test 4 also holds that a zone has a table exactly where no bucket holds two of
 its changes.
 
 | # | test | the failure only it catches |
