@@ -326,6 +326,9 @@ public final class VarkaDomains {
   private static final String TRY_WINDOW_UNREACHED = "the fixture's floating columns hold no "
       + "value between the window 2^51 and the long's end, so no batch meets the guard";
 
+  private static final String INSTANT_OF_2021 = "ltzy is an instant of 2021, so a sum with a few "
+      + "hours or days is a long";
+
   /**
    * Rows whose outside partition is empty by construction - the guard's bound is the column
    * type's own range, or the guarded value cannot reach the bound from any value of the column -
@@ -350,6 +353,8 @@ public final class VarkaDomains {
           "a day's milliseconds, under 86400000, always fit an int"),
       Map.entry("CAST(time_to_millis(t) AS INT) > i",
           "a day's milliseconds, under 86400000, always fit an int"),
+      Map.entry("hour(ltzy + INTERVAL '1' HOUR)", INSTANT_OF_2021),
+      Map.entry("minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))", INSTANT_OF_2021),
       Map.entry("hour(t) + 1", "an hour is at most 23, so the checked add cannot overflow"),
       Map.entry("try_cast(x AS BIGINT)", TRY_WINDOW_UNREACHED),
       Map.entry("try_cast(f AS BIGINT)", TRY_WINDOW_UNREACHED),
