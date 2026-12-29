@@ -387,6 +387,7 @@ lambda or boxing on a path that runs for each batch or each row.
 
 - The coverage rows and census lines of the other calendar forms, which fuse by this card's one edit: the cards day-numbers, weeks-and-truncation, day-differences and day-shifts.
 - A calendar field over a day shift of the cast.
+- The prose of docs/sql-varka.md that says the calendar fields go to the row engine: part h of VARKA-668.md.
 
 **When to stop.** Stop and report, with the command and its output, when: a check of section
 0 fails; a pair cannot fuse as the lowering says; the oracle's `regen` or `scope` step names a

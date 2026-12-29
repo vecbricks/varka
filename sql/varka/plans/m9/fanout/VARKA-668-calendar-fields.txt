@@ -45,6 +45,7 @@ suite: sql | VarkaTimestampZoneSuite
 suite: sql | VarkaTimestampFieldsBaselineQueriesSuite
 not-here: The coverage rows and census lines of the other calendar forms, which fuse by this card's one edit: the cards day-numbers, weeks-and-truncation, day-differences and day-shifts.
 not-here: A calendar field over a day shift of the cast.
+not-here: The prose of docs/sql-varka.md that says the calendar fields go to the row engine: part h of VARKA-668.md.
 bench: VarkaTimestampFieldsBaselineBenchmark | TIMESTAMP year(ts), America/Los_Angeles, a year in no order, no nulls
 bench: VarkaTimestampFieldsBaselineBenchmark | TIMESTAMP quarter(ts), America/Los_Angeles, a year in no order, no nulls
 bench: VarkaTimestampFieldsBaselineBenchmark | TIMESTAMP month(ts), America/Los_Angeles, a year in no order, no nulls

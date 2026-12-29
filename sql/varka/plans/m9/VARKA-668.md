@@ -91,8 +91,14 @@ Each card is in `fanout/`, with the plan `dev/varka_fanout.py` wrote from it.
 | d | `VARKA-668-day-differences` | 4 | no | the stack |
 | e | `VARKA-668-day-shifts` | 2 | no | a |
 | f | `VARKA-668-fractional-second` | 3 | one arm and one method | a |
-| g | `time_bucket`, at full strength, with a build sheet of its own first | 1 | two arms | 670b, for its reviewed `ToInstantKept` trees |
-| h | baseline sections: `datediff(ts@, ts2@)`, `date_add(ts@, 1)`, `add_months(ts@, 1)`, `extract(SECOND FROM ts@)`; each adds two to `sectionCount` of the queries suite, 88 today | 0 | no | the stack |
+| g | `time_bucket` by a width under a day, by hand and not by a card | 1 | one arm | the stack |
+| h | baseline sections: `datediff(ts@, ts2@)`, `date_add(ts@, 1)`, `add_months(ts@, 1)`, `extract(SECOND FROM ts@)`; each adds two to `sectionCount` of the queries suite, 88 today. The prose of `docs/sql-varka.md`, which no card may edit: "The calendar fields ... for now" goes from what the row engine takes | 0 | no | a, at once |
+| i | `time_bucket` by whole days, at full strength, with a build sheet of its own first | 0 | one arm | 670b, for its reviewed `ToInstantKept` trees |
+
+Part g is no card because its benchmark section needs a judgement: the arithmetic is refused at two
+64-bit lanes in every zone, and `VarkaTimestampBaselineBase.refusing` knows only refusals under
+`America/Los_Angeles`. Its arm takes a literal width whose whole days are none and hands the rest to
+the text `VarkaZonedDeclines` has, so `VarkaZonedDeclinesSuite` asks for a width of a day instead.
 
 Parts b to e add no main source. Each is a pull request of its own, since `dev/varka_fanout.py`
 holds a branch to one card. One builder can take them in turn; b, c and e wait for a alone.
@@ -105,6 +111,8 @@ for `year(ltzy)`: `ltz` is refused with "no coverage row has a Year node over a 
 the mark. Until the tool learns it (question 1), the builder of cards a to e runs `files`, then
 puts the `~` after `ltz` on each entry's line by hand, whatever the "New:" line of the rendered
 plan shows. The entries of card f take a plain `ltz`.
+
+`dev/varka_fanout.py` accepts the line: its check reads `census.tsv`, which holds no mark.
 
 **The rendered plans go stale once.** They were written on a master without the stack, whose
 census lines differ. After the stack lands, run `python3 dev/varka_fanout.py plan <card> --write`
@@ -120,7 +128,7 @@ Each card names its own. A coverage row with a guard names its domain, and since
 | the trees are the `TIMESTAMP_NTZ` trees over one `ToLocal` | a calendar form reading the instant's date in UTC |
 | each form over every window of `VarkaTimestampZoneSuite`, shuffled, against the row engine | a date one off near midnight beside a change of offset |
 | the queries suite of the fields' benchmark | a form listed as not fused that fuses |
-| part g: Java's rules in place of the script's | a zone whose bucket is two off |
+| part i: Java's rules in place of the script's | a zone whose bucket is two off |
 
 ## 6. The measurement
 
@@ -155,15 +163,15 @@ gained for the work:
 | 2 | 668b to 668e | 14 | 45 | rows and tests |
 | 3 | 670a: `from_utc_timestamp`, `to_utc_timestamp` | 2 | 47 | two arms on existing nodes |
 | 4 | 668f | 3 | 50 | one arm |
-| 5 | 671a: `ts - ts`, `timestampdiff` to a week | 1 | 51 | two arms |
-| 6 | 670b: `date_trunc` | 1 | 52 | two trees, four range rules |
-| 7 | 671b: `ts` and an interval column, `timestampadd` to a week | 1 | 53 | two arms |
-| 8 | 671c: months | 3 | 56 | two range rules, two arms |
-| 9 | 668g: `time_bucket` | 1 | 57 | two arms, a proof over Java's rules |
+| 5 | 668g: `time_bucket` under a day | 1 | 51 | one arm |
+| 6 | 671a: `ts - ts`, `timestampdiff` to a week | 1 | 52 | two arms |
+| 7 | 670b: `date_trunc` | 1 | 53 | two trees, four range rules |
+| 8 | 671b: `ts` and an interval column, `timestampadd` to a week | 1 | 54 | two arms |
+| 9 | 671c: months | 3 | 57 | a range rule, two arms |
 | 10 | 671d, 670d: `timestampdiff` by months, `months_between` | 2 | 59 | a chain cap to decide first |
-| - | 670c: `make_timestamp(date, time)` | 0 | 59 | result type alone; the row asks for it |
+| - | 670c: `make_timestamp(date, time)`; 668i: `time_bucket` by whole days | 0 | 59 | the rows ask for them |
 
-G1's 57 is met at step 9 with nothing to spare. Rows 667 and 669 hold the other 17 pairs and are
+G1's 57 is met at step 9 with nothing to spare, and step 10 adds two. Rows 667 and 669 hold the other 17 pairs and are
 the slack.
 
 **Side by side.** At most three builders, one a row, after 668a:
@@ -171,10 +179,10 @@ the slack.
 | pair of parts | where they meet | verdict |
 | :--- | :--- | :--- |
 | 668b to e, and 670a or 671a | `VarkaCoverageSuite`, `VarkaDomains`, `VarkaTimestampZoneSuite`, the census, generated files | side by side; keep both sides' rows and tests, then regenerate inside the merge |
-| 668f, 670a and 671a | the switch of `VarkaZoneCompiler.arm`, one line each of `VarkaZonedDeclines` and its suite | side by side; adjacent lines, no shared logic |
+| 668f, 668g, 670a and 671a | the switch of `VarkaZoneCompiler.arm`, one line each of `VarkaZonedDeclines` and its suite | side by side; adjacent lines, no shared logic |
 | 670b and 671c | `VarkaOperandRange`, its suite and its proofs | one after the other |
 | 671a, 671b, 671c | the same methods | one after the other |
-| 668g and 670b | `VarkaZoneCompiler`, `TWO_LANE_REFUSED_DST` of the benchmarks' base | one after the other |
+| 668i and 670b | `VarkaZoneCompiler`, `TWO_LANE_REFUSED_DST` of the benchmarks' base | one after the other |
 
 ## 9. Outcome
 
@@ -189,5 +197,6 @@ Not built.
    conversion, and would finish `extract` over `ntz`. Row 351 owns it and was moved to milestone
    10. Recommended: yes, as a later card; the default leaves it.
 3. **Is `time_bucket` a plain `ltz` when a year-month width declines?** The census claims `ntz`
-   plainly though all but a width of one month decline there. Default: the same for `ltz`. If the
-   answer is no, G1 needs one pair more from rows 667, 669, 670 or 671.
+   plainly though all but a width of one month decline there. Default: the same for `ltz` once part
+   g is in. If the answer is no, part i and the zoned months come first, and G1 needs one pair
+   more from rows 667, 669, 670 or 671.
