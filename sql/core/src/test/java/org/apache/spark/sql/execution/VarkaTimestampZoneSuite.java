@@ -353,6 +353,32 @@ public final class VarkaTimestampZoneSuite {
   }
 
   @Test
+  @DisplayName("next_day and trunc to a week, whose day has no guard, are served up to the ends of "
+      + "a long that the zone serves")
+  void weekFormsAtTheEndsOfLong() {
+    String sql = "SELECT next_day(ts, 'MONDAY') AS n, trunc(ts, 'WEEK') AS w FROM t";
+    long room = 18 * HOUR;
+    for (String zone : List.of("UTC", "+01:00", LOS_ANGELES)) {
+      // UTC adds no offset, so every instant's local time is a long.
+      int end = zone.equals("UTC") ? Batch.ANSWERED : zone.equals(LOS_ANGELES)
+          ? VarkaKernelRunner.STATUS_BATCH_ARGS : VarkaFusedKernel.STATUS_VALUE_RANGE;
+      long[][] cases = {{Long.MIN_VALUE + room, Batch.ANSWERED},
+          {Long.MAX_VALUE - room, Batch.ANSWERED}, {Long.MIN_VALUE, end}, {Long.MAX_VALUE, end}};
+      for (long[] c : cases) {
+        var fixture = fixture(List.of(c[0]));
+        String context = zone + ", " + c[0];
+        Outcome outcome = under(zone, ZoneForm.STEPS_2, 1000,
+            conf -> VarkaExpressionHarness.projection(context,
+                planned(sql, fixture.columns()), fixture, conf, Consumer.ROWS,
+                Options.COLUMN_PATH));
+        assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+        assertEquals(0, outcome.residual, context);
+        assertEquals(c[1], outcome.batches.getFirst().status(), context);
+      }
+    }
+  }
+
+  @Test
   @DisplayName("the cast to DATE equals Spark's across every change of a year, with ANSI on "
       + "and off")
   void dateAcrossTheChanges() {
