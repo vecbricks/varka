@@ -317,6 +317,8 @@ final class VarkaConditionCompiler {
       case TIMESTAMP_NTZ, TIMESTAMP -> Optional.of(LaneType.LONG);
       // A decimal's choices are VarkaDecimalCompiler's, which builds their null itself.
       case DECIMAL -> Optional.empty();
+      // A nanosecond timestamp is two words (row 699): no lane holds its null as a value.
+      case TIMESTAMP_NTZ_NANOS, TIMESTAMP_LTZ_NANOS -> Optional.empty();
     });
     if (lane.isEmpty()) {
       return sink.decline("no null leaf for type " + t.simpleString()

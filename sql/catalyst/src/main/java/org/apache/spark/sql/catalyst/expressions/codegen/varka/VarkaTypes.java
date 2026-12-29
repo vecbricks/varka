@@ -35,6 +35,8 @@ import org.apache.spark.sql.types.DayTimeIntervalType;
 import org.apache.spark.sql.types.DayTimeIntervalType$;
 import org.apache.spark.sql.types.DecimalType;
 import org.apache.spark.sql.types.TimeType;
+import org.apache.spark.sql.types.TimestampLTZNanosType;
+import org.apache.spark.sql.types.TimestampNTZNanosType;
 import org.apache.spark.sql.types.YearMonthIntervalType;
 import org.apache.spark.sql.types.YearMonthIntervalType$;
 
@@ -422,6 +424,12 @@ public final class VarkaTypes {
     if (DataTypes.TimestampType.equals(dataType)) {
       return VarkaTypeId.TIMESTAMP;
     }
+    if (dataType instanceof TimestampNTZNanosType) {
+      return VarkaTypeId.TIMESTAMP_NTZ_NANOS;
+    }
+    if (dataType instanceof TimestampLTZNanosType) {
+      return VarkaTypeId.TIMESTAMP_LTZ_NANOS;
+    }
     return null;
   }
 
@@ -434,7 +442,8 @@ public final class VarkaTypes {
    */
   public static int outputWidth(DataType dataType) {
     VarkaTypeId id = idOf(dataType);
-    if (id == null) {
+    // A declined type's storage is known, but no kernel writes it.
+    if (id == null || info(id).admission() instanceof Admission.Declined) {
       throw VarkaErrors.illegalArgument("no Varka output is of type " + dataType);
     }
     return switch (info(id).storage()) {
@@ -647,6 +656,10 @@ public final class VarkaTypes {
     return table;
   }
 
+  // The decision that declines a nanosecond timestamp until its layout is built.
+  private static final String NANOS_DECLINED = "its value is two words, the microseconds "
+      + "and the nanoseconds within one, which no kernel reads before row 699";
+
   // One case per id, with no default, so a new id does not compile until its facts are written.
   private static Info entry(VarkaTypeId id) {
     return switch (id) {
@@ -735,6 +748,21 @@ public final class VarkaTypes {
           new Admission.OnLane(LaneType.LONG),
           plain(64), List.of(DataTypes.TimestampType), List.of(LaneType.LONG),
           new Conformance.Suite("Timestamp"));
+      // A nanosecond timestamp, TIMESTAMP_NTZ(p) or TIMESTAMP_LTZ(p) with p from 7 to 9: one
+      // id a kind, the precision a form (`m9/VARKA-660.md` 4.4). The storage is the eight
+      // bytes of Arrow's nanosecond timestamp, which Spark's standard mapping writes
+      // (`ArrowUtils.toArrowType`); the cache writes a struct of two vectors, and that
+      // layout is row 699's to register.
+      case TIMESTAMP_NTZ_NANOS -> new Info(id, "ntz_ns", "TIMESTAMP_NTZ(9)",
+          new Admission.Declined(NANOS_DECLINED), plain(64),
+          List.of(new TimestampNTZNanosType(7), new TimestampNTZNanosType(8),
+              new TimestampNTZNanosType(9)),
+          List.of(), new Conformance.NotLanded());
+      case TIMESTAMP_LTZ_NANOS -> new Info(id, "ltz_ns", "TIMESTAMP_LTZ(9)",
+          new Admission.Declined(NANOS_DECLINED), plain(64),
+          List.of(new TimestampLTZNanosType(7), new TimestampLTZNanosType(8),
+              new TimestampLTZNanosType(9)),
+          List.of(), new Conformance.NotLanded());
     };
   }
 
