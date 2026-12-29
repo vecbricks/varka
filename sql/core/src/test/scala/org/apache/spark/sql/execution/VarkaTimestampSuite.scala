@@ -103,12 +103,24 @@ class VarkaTimestampSuite extends QueryTest with VarkaSharedSessions with VarkaT
 
   /**
    * Runs `body` with the session zone `zone` on both sessions, and with `java.time` values in the
-   * collected rows: an `Instant` holds every long of microseconds.
+   * collected rows: an `Instant` holds every long of microseconds, and `java.sql.Timestamp` does
+   * not. A DataFrame picks its row encoder from the active session's settings, and the shared
+   * sessions leave none active, so one is made active here; both have the same setting.
    */
-  private def inZone(zone: String)(body: => Unit): Unit =
-    withBothConf(SQLConf.DATETIME_JAVA8API_ENABLED.key, "true") {
-      withBothConf(SQLConf.SESSION_LOCAL_TIMEZONE.key, zone)(body)
+  private def inZone(zone: String)(body: => Unit): Unit = {
+    val before = SparkSession.getActiveSession
+    SparkSession.setActiveSession(varkaSpark)
+    try {
+      withBothConf(SQLConf.DATETIME_JAVA8API_ENABLED.key, "true") {
+        withBothConf(SQLConf.SESSION_LOCAL_TIMEZONE.key, zone)(body)
+      }
+    } finally {
+      before match {
+        case Some(active) => SparkSession.setActiveSession(active)
+        case None => SparkSession.clearActiveSession()
+      }
     }
+  }
 
   test("a TIMESTAMP filter fuses and answers as the row engine does, under UTC, a fixed offset " +
       "and a zone with changes") {
