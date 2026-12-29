@@ -186,7 +186,28 @@ the slack.
 
 ## 9. Outcome
 
-Not built.
+**Part a is built**, on the branch `varka-668a-calendar-fields`. `VarkaChronoCompiler` holds the
+date of a `TIMESTAMP` to the days that the date of a `TIMESTAMP_NTZ` is held to, 1 March -12799 to
+15 August 33134, and a batch with a live day outside goes to the row engine.
+
+*What fuses by it.* The card's four, `year`, `quarter`, `month` and `day`. Also `dayofmonth`,
+`dayofyear`, `weekofyear`, `last_day`, `next_day` and `trunc` (by a literal or a column),
+`add_months` (likewise), `CAST(ts AS DATE)` plus or minus a year-month interval, and `extract`,
+`date_part` and `datepart` of `YEAR`, `QUARTER`, `MONTH`, `DAY`, `DOY`, `WEEK` and `YEAROFWEEK`.
+Their coverage rows and census marks are the later cards'. `next_day` and `trunc` to a week need no
+guard: a local date is at most 107 million days from 1970. A field over a day shift of the cast,
+`year(date_add(ts, 1))`, still declines.
+
+*Declines that became false.* One assertion of `VarkaZoneCompilerSuite`, one line of three
+expressions in `VarkaZonedDeclinesSuite`, and nine `Fusion.NONE` marks of
+`VarkaTimestampFieldsBaselineBenchmark`. A test of `VarkaExpressionCompilerSuite` still passed, but
+only because its cast has no time zone; it says so now.
+
+*Against vechrono.* Nothing is taken. Its zoned getters add the offset and then run the local
+getters, the shape used here, and its calendar arithmetic came from `VarkaChrono`. It differs in
+range: it finds the 400-year era by a division of doubles, so it serves every day of a
+`LocalDateTime` with no guard, where Varka multiplies and shifts on int lanes, exact over the
+guarded days only. Spark's documented years, 1 to 9999, are far inside them.
 
 ## 10. Questions for the owner or the lead
 
