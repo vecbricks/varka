@@ -35,7 +35,8 @@ local gate's picker does neither). A diff that fails names nothing, so no suite 
 prints the scope a pull request's diff needs, for a run dispatched with `scope=auto`: `full` when
 it changes main code, the build or the matrix's own tooling; `none` when every path is
 documentation or tooling the bins never run (`*.md`, `docs/`, `dev/` and `.github/` outside the
-matrix's files), since then no configuration can turn a test red that the Build ran green;
+matrix's files, a milestone's `fanout/`), since then no configuration can turn a test red that
+the Build ran green;
 `changed` when every other path is a suite, a proof the proof suite reads, or the skip list
 `sql/varka/matrix/skips.tsv` (`--suites` then names the suites its changed lines name), so that
 the changed suites' bins cover it. Benchmark-only paths (`BENCH`: `sql/varka/bench/`, the engine's
@@ -163,8 +164,9 @@ FULL = re.compile(
     r"|varka_bin_units_test)"
 )
 # Paths no bin reads under a configuration: documentation, and tooling outside FULL. A suite that
-# reads a markdown file (a plan, a skill) checks its text, which no configuration changes.
-NONE = re.compile(r"\.md$|^docs/|^dev/|^\.github/")
+# reads a markdown file (a plan, a skill) checks its text, which no configuration changes. The
+# fan-out's cards, plans and ledger are read by `dev/varka_fanout.py` alone, in the docs job.
+NONE = re.compile(r"\.md$|^docs/|^dev/|^\.github/|^sql/varka/plans/m\d+/fanout/")
 # Benchmark-only code and its results: the `sql/varka/bench` module and the engine's JMH sources
 # and results, a benchmark class under any `src/test`, and a `benchmarks/` results file. No bin
 # runs them (the matrix runs the `*Suite` classes of catalyst and core), so a diff of them alone
@@ -1349,8 +1351,11 @@ class KindSelfTest(unittest.TestCase):
             ".github/workflows/varka-issues.yml",
             ".github/ISSUE_TEMPLATE/varka-take-a-task.md",
             "docs/sql-ref.md",
+            "sql/varka/plans/m9/fanout/VARKA-621-abs-int.txt",
+            "sql/varka/plans/m9/fanout/ledger/varka-1584.tsv",
         ]
         self.assertEqual(kind(paths), "none")
+        self.assertEqual(kind(["sql/varka/plans/m9/fanout.tsv"]), "full")
 
     def test_main_code_anywhere_needs_the_whole_matrix(self):
         for path in (
