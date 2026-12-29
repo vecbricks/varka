@@ -456,6 +456,15 @@ Keep the heading and the three fields. Write after each colon: what was built; e
 place where the plan was wrong or left a choice; each oracle run that failed, with its
 step and the fix. Write `none` where there is nothing to say.
 
-- Built:
-- Plan gaps:
-- Oracle failures:
+- Built: 669d on `varka-669d-boolean-decimal-ltz`, built on `varka-669c-floating-ltz`. The two
+  casts of `BOOLEAN` are the integral cast family's test and select at the long lane. The decimal
+  ones are `VarkaDecimalCastCompiler.toInstant` and a branch of its `intoDecimal`, and
+  `VarkaDecimalCompiler.instantPair` for the wide targets that keep every digit. Nothing was taken
+  from vechrono, which converts neither type.
+- Plan gaps: no Java ran for this part, by the owner's rule: it is written and reread, not
+  compiled, and CI is its first run. The oracle and `ready` were not run either. The forms were
+  checked by a model in Python, which is not the code. Below scale 6 a batch with an instant past
+  the rounding's window is declined, the year 2255 at scale 5 and 3111 at scale 3; the split
+  division of part A would lift that. The declines of the decimal casts at two long lanes follow
+  row 597's rule for decimals and are provisional like those of the other parts.
+- Oracle failures: none, the oracle was not run.
