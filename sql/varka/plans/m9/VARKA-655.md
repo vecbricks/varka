@@ -2785,6 +2785,21 @@ first kernel. **Not here:** a census type, a registry entry, any reader of the s
 
 ### 5.7 Part G: the nanosecond casts and functions
 
+**Sheet refresh (29 December 2026, master at `36a63f7e32b`).** As the note of 5.6, and:
+
+- Every form of 4.8's two rows still analyzes over its type. Part B of row 661 asked Spark's
+  analyzer for the sums, `timestampadd`, `date_trunc`, the two UTC functions and `convert_timezone`
+  over a `TIMESTAMP_NTZ(9)`; it asked the last with both zones named, and the form with one passes
+  the session zone as the other to the same expression. `Cast` allows each pair of the casts class,
+  and the cast table (`casts.tsv`) lists each as legal. `N` stays 36 and 42.
+- What Spark rejects has not grown: the difference of two timestamps, `months_between`,
+  `timestampdiff` and, over the zoned type, `convert_timezone`. The functions class says so.
+- No form of either class rests on a cast of a timestamp that Spark inserts. The casts class times
+  the two kinds that it does insert under the fields, to a date and to the microsecond type.
+- `convert_timezone` with one zone named reads the session zone, while its section's title, as that
+  of every `TIMESTAMP_NTZ(9)` form, names none. It runs under the zone with changes.
+- B0 line 1 prints 0, as said: the part is on part F's branch. The other lines print as said.
+
 **B0, the premises.**
 
     git branch -a --list '*varka-655g*' | wc -l                                            # 1: 0
@@ -3147,6 +3162,9 @@ lead's: nothing was compiled or run on the laptop.
 Part F: the nanosecond zone-free and fields classes; results pending. Built on
 `varka-655f-nanos-baseline` from the text of 5.6, with the refresh note there. The Java and Scala
 were compiled on the laptop; the suites, the dry runs and the planted faults were not run there.
+
+Part G: the nanosecond casts and functions classes; results pending. Built on the branch of part F
+from the text of 5.7, with the refresh note there, and checked as part F was.
 
 ## 12. Seams with the plans written beside this one
 
