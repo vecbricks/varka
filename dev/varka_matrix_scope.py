@@ -43,9 +43,11 @@ the changed suites' bins cover it. Benchmark-only paths (`BENCH`: `sql/varka/ben
 JMH sources and results, a `*Benchmark` class under `src/test` that no suite names, a
 `benchmarks/*.txt` result) count as documentation: no bin runs them. A benchmark class a suite
 names (`VarkaDecimalPairSpikeSuite` calls `VarkaDecimalPairSpikeBenchmark.checkAll`) is `changed`,
-and `--suites` names those suites. Anything else - a shared test helper, a test resource, data a
-suite reads, a deleted file - prints `full`, as do an empty diff and a diff that fails. The diff
-here counts deletions, which `--suites` leaves out.
+and `--suites` names those suites. So is a test helper of Varka's that at most MAX_HELPER_SUITES
+suites can reach, by name, through other helpers too (`helper_users`); one that nothing uses counts
+as documentation, and one the build, a script or a service file names is `full`. Anything else - a
+helper more suites share, a test resource, data a suite reads, a deleted file - prints `full`, as
+do an empty diff and a diff that fails. The diff here counts deletions, which `--suites` leaves out.
 
 A plain-text result file (`RESULT`: a `.txt` under `sql/varka/plans/**/results/` or
 `sql/varka/spikes/`) that nothing reads counts as documentation too, deleted or renamed ones by
@@ -187,6 +189,17 @@ PATHLIKE = re.compile(r"[\w.*?${}-]+(?:/[\w.*?${}-]+)+")
 RELATIVE = re.compile(
     r"""(?:["')}]/?|\$\{?\w+\}?/|\./)results(?=[/"'])|(?<![\w/.-])results/(?=[$*{"'])"""
 )
+# A test helper of Varka's in the two modules the bins run, which the suites that can reach it vouch
+# for (`helper_users`), up to a number of suites past which the whole matrix is the simpler answer.
+HELPER = re.compile(r"^sql/(?:catalyst|core)/src/test/(?:.*/)?Varka\w*\.(?:java|scala)$")
+TEST_SOURCE = re.compile(r"^sql/(?:catalyst|core)/src/test/.*\.(?:java|scala)$")
+MAX_HELPER_SUITES = 12
+# A type declared at the start of a line, whatever modifiers and annotations come before it.
+TOP_TYPE = re.compile(
+    r"^(?:@\w+(?:\([^)\n]*\))?\s+|[a-z-]+(?:\[\w+\])?\s+)*"
+    r"(?:class|interface|enum|record|trait|object)\s+(\w+)",
+    re.MULTILINE,
+)
 # The skip list: it only marks tests a configuration may not run, so the suites its changed lines
 # name, run under every configuration, vouch for it (`skip_suites`).
 SKIPS = "sql/varka/matrix/skips.tsv"
@@ -263,12 +276,75 @@ def skip_suites(base, head, cwd=None):
     return sorted(out)
 
 
+def sources_with(head, args, cwd=None):
+    """The files of `head` that `git grep` finds with `args`, without the documents and plans no
+    test runs; None when it fails or finds a file that is no test source of the two modules."""
+    got = subprocess.run(
+        ["git", "grep", "-l", *args, head, "--", ".", ":!*.md", ":!sql/varka/plans"],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+    )
+    files = {line.split(":", 1)[-1] for line in got.stdout.splitlines()}
+    return files if got.returncode in (0, 1) and all(map(TEST_SOURCE.match, files)) else None
+
+
+def users_of(head, file, cwd=None):
+    """The test sources that use a test source: for a suite those that extend it or call its
+    members, and for any other file those that name it or a type it declares at the top level. None
+    when that cannot be told: it cannot be read, may be used unnamed (a package object), or is
+    named outside the tests."""
+    suite = SUITE.match(file)
+    if suite:
+        name = suite.group(1)
+        if not re.fullmatch(r"\w+", name):
+            return None
+        # `XSuite.member`, but not the file names `XSuite.java` and `XSuite.scala`.
+        member = rf"\b{name}\.([A-Za-ik-rt-z_]|j[^a]|s[^c])"
+        return sources_with(head, ["-E", "-e", rf"\b(extends|with)\s+{name}\b|{member}"], cwd)
+    got = subprocess.run(["git", "show", f"{head}:{file}"], cwd=cwd, capture_output=True)
+    text = got.stdout.decode("utf-8", "replace")
+    if got.returncode != 0 or re.search(r"\bpackage\s+object\b", text):
+        return None
+    names = {file.rsplit("/", 1)[-1].rsplit(".", 1)[0], *TOP_TYPE.findall(text)}
+    return sources_with(head, ["-w", "-F"] + [a for n in sorted(names) for a in ("-e", n)], cwd)
+
+
+def helper_users(head, paths, cwd=None):
+    """The suites a changed test helper can reach: {path: [suites]}, with no suite for a helper that
+    nothing uses. A helper is a `Varka*` source under catalyst's or core's `src/test` that is no
+    suite, benchmark, proof renderer or class of the matrix. Its users are followed by name,
+    through other helpers and benchmarks, to the suites and those that use a suite. A helper is
+    left out, and so needs the whole matrix, when `head` does not hold it, when `users_of` cannot
+    tell a user, and past MAX_HELPER_SUITES suites. A name put together at run time is not seen."""
+    out = {}
+    others = (SUITE, BENCH, OPTIONS, PROOF_FILES, FULL)
+    for path in paths:
+        if not HELPER.match(path) or any(rule.search(path) for rule in others):
+            continue
+        found, seen, todo = set(), {path}, [path]
+        while todo and len(found) <= MAX_HELPER_SUITES:
+            file = todo.pop()
+            users = users_of(head, file, cwd)
+            if users is None:
+                break
+            if SUITE.match(file):
+                found.add(SUITE.match(file).group(1))
+            todo += users - seen
+            seen |= users
+        else:
+            if len(found) <= MAX_HELPER_SUITES:
+                out[path] = sorted(found)
+    return out
+
+
 def bench_users(base_ref, head, paths, cwd=None):
     """The suites that name a changed benchmark class under `src/test`: {path: [suites]}, for the
     paths a suite uses only. A suite may call a benchmark class's kernels (`checkAll`), so a
     change to the class needs that suite's bins. A failed `git grep` that is not a plain
-    no-match names every path as used by an unknown suite (`[""]`): the safe side."""
-    out = {}
+    no-match names every path as used by an unknown suite (`[""]`): the safe side. A test helper
+    that suites can reach is given with them too (`helper_users`)."""
+    out = {path: found for path, found in helper_users(head, paths, cwd).items() if found}
     for path in paths:
         if not BENCH.search(path) or "/src/test/" not in path:
             continue
@@ -320,6 +396,13 @@ def script_reach(script):
 
 
 def unread_results(head, paths, cwd=None):
+    """The paths no bin reads though their names do not say so: the result files that nothing reads
+    (`unread_texts`) and the test helpers that no suite can reach (`helper_users`)."""
+    helpers = helper_users(head, paths, cwd)
+    return unread_texts(head, paths, cwd) | {p for p, found in helpers.items() if not found}
+
+
+def unread_texts(head, paths, cwd=None):
     """The result files of `paths` that nothing in the tree of `head` reads. A failed search
     names none, which leaves them all to the matrix."""
     results = {p for p in paths if RESULT.match(p)}
@@ -1225,6 +1308,62 @@ class SuitesSelfTest(unittest.TestCase):
         head = self.commit({odd: "b", dotted: "b"})
         used = bench_users(base, head, changed_paths(base, head, cwd=self.repo), cwd=self.repo)
         self.assertEqual(used, {odd: ["OddSuite"]})
+
+    def scope_of(self, base, head):
+        paths = changed_paths(base, head, cwd=self.repo)
+        used = bench_users(base, head, paths, cwd=self.repo)
+        unread = unread_results(head, paths, cwd=self.repo)
+        return kind(paths, used=used, unread=unread), sorted(sum(used.values(), []))
+
+    def test_a_helper_runs_the_suites_that_can_reach_it(self):
+        walk, inner = self.cat + "VarkaWalk.java", self.cat + "VarkaInner.java"
+        base = self.commit(
+            {
+                walk: "final class VarkaWalk {}\n@A(1) record Step(int a) {}",
+                inner: "public final class VarkaInner { Step s; }",
+                self.cat + "FirstSuite.java": "VarkaWalk.go();",
+                self.cat + "BaseSuite.scala": "abstract class BaseSuite { VarkaInner.go() }",
+                self.core + "ChildSuite.scala": "class ChildSuite extends BaseSuite",
+                self.cat + "NotSuite.java": "// VarkaWalker, BaseSuite and BaseSuite.scala",
+                self.cat + "CallerSuite.java": "FirstSuite.sample();",
+                self.cat + "VarkaPairBenchmark.java": "VarkaInner.go();",
+                self.cat + "BenchSuite.java": "VarkaPairBenchmark.checkAll();",
+                "sql/varka/plans/m9/VARKA-1.md": "VarkaWalk",
+            }
+        )
+        head = self.commit({walk: "final class VarkaWalk { int b; }\nrecord Step(int a) {}"})
+        self.assertEqual(
+            self.scope_of(base, head),
+            ("changed", ["BaseSuite", "BenchSuite", "CallerSuite", "ChildSuite", "FirstSuite"]),
+        )
+
+    def test_a_helper_that_nothing_uses_needs_no_bin(self):
+        base = self.commit({self.cat + "ASuite.java": "a"})
+        head = self.commit({self.cat + "VarkaLone.java": "class VarkaLone {}"})
+        self.assertEqual(self.scope_of(base, head), ("none", []))
+
+    def test_a_helper_whose_reach_is_not_known_needs_the_whole_matrix(self):
+        helper = self.cat + "VarkaShared.scala"
+        many = {self.cat + f"S{i}Suite.java": "VarkaShared" for i in range(MAX_HELPER_SUITES + 1)}
+        for number, extra in enumerate(
+            (
+                many,
+                {"project/SparkBuild.scala": "VarkaShared"},
+                {"sql/catalyst/src/test/resources/META-INF/services/x": "org.a.VarkaShared"},
+                {"sql/hive/src/test/java/HiveSuite.java": "VarkaShared"},
+                {self.cat + "VarkaMid.java": "VarkaShared", "dev/a.sh": "run VarkaMid"},
+                {helper: "package object VarkaShared { }"},
+            )
+        ):
+            head = self.commit({helper: f"object VarkaShared {{ {number} }}", **extra})
+            got = helper_users(head, [helper], cwd=self.repo)
+            self.assertEqual(got, {}, number)
+            self.assertEqual(kind([helper], used=got), "full", number)
+            self.commit(dict.fromkeys(extra, "nothing"))
+        self.assertEqual(helper_users("no-such-rev", [helper], cwd=self.repo), {})
+        gone = self.cat + "VarkaGone.java"
+        self.assertEqual(helper_users("HEAD", [gone], cwd=self.repo), {})
+        self.assertEqual(kind([gone], deleted=[gone]), "full")
 
     def test_a_benchmark_class_adds_the_suites_that_name_it(self):
         bench = self.cat + "PairBenchmark.java"
