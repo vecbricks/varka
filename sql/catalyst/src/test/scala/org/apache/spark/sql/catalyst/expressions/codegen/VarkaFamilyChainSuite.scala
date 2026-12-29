@@ -74,12 +74,13 @@ class VarkaFamilyChainSuite extends SparkFunSuite with VarkaTestWatchdog {
   /**
    * Shapes beside the table's that sit on a seam between two groups: the one arm the calendar
    * family and the int arithmetic both look at, in both operand orders; the identity date cast
-   * the leaves unwrap; arithmetic over a calendar field; and a math function, which no row of
-   * the table reaches before the math family's rows land (VARKA-345).
+   * the leaves unwrap; arithmetic over a calendar field; a math function; and a field of a
+   * TIMESTAMP, which no row of the table reads before VARKA-657 fuses it.
    */
   private val seams = Seq(
     "weekday(d) + 1", "1 + weekday(d)", "weekday(d) + 2", "cast(d as date)",
-    "year(d) + i", "-(month(d))", "greatest(d, d2)", "d + INTERVAL 3 MONTH", "sin(x)")
+    "year(d) + i", "-(month(d))", "greatest(d, d2)", "d + INTERVAL 3 MONTH", "sin(x)",
+    "hour(ts)")
 
   private def bound(sql: String): Expression = BindReferences.bindReference[Expression](
     VarkaSqlResolve.resolve(CatalystSqlParser.parseExpression(sql), columns), columns)

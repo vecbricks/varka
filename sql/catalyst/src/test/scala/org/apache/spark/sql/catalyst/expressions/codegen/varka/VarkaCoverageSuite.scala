@@ -3503,7 +3503,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * The Catalyst expression classes the compiler matches on, read from its source because there
    * is no runtime list to ask: the arms are a `match`, not a registry. The arms live in
    * `VarkaExpressionCompiler`, in `VarkaNodeCompiler` (the date leaves and the int arithmetic)
-   * and in the five families it chains, so all seven files are read. All seven are Java: each
+   * and in six of the families it chains, so all eight files are read. All eight are Java: each
    * matches in a `switch`, whose type patterns (`case Add a`) and `instanceof` tests are what
    * name its classes.
    *
@@ -3518,7 +3518,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private lazy val admittedByCompiler: Set[String] = {
     val javaFiles = Seq("VarkaExpressionCompiler", "VarkaNodeCompiler", "VarkaIntervalCompiler",
-      "VarkaTimeCompiler", "VarkaConditionCompiler", "VarkaChronoCompiler", "VarkaMathCompiler")
+      "VarkaTimeCompiler", "VarkaConditionCompiler", "VarkaChronoCompiler", "VarkaMathCompiler",
+      "VarkaZoneCompiler")
     def read(name: String): String =
       withoutComments(Files.readString(
         getWorkspaceFilePath("sql", "catalyst", "src", "main", "java",

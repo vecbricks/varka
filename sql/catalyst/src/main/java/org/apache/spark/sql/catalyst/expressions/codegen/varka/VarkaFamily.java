@@ -120,6 +120,10 @@ public enum VarkaFamily {
       + " spark.sql.codegen.varka.math.ulpContract.enabled is true; hypot"
       + " fuses only as its fdlibm port, behind its emit flag, on by default, and otherwise"
       + " declines naming why"),
+  /** {@code VarkaZoneCompiler}. */
+  ZONE("zone", "zone", "hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to"
+      + " DATE, each read in the session time zone, under every zone; none fuses yet, and each"
+      + " declines naming row 657"),
   /** {@code VarkaHashCompiler}. */
   HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
       + " double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or"

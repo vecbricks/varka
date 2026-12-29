@@ -235,7 +235,7 @@ change how outputs are grouped into methods, the `run` dispatch or the class fil
 - `VarkaIntervalCompiler` 973: year-month and day-time interval arithmetic and casts.
 - `VarkaConjunctOrder` 746: which fused conjuncts of a split filter would change Spark's errors.
 - Under 500 lines, same form: `VarkaDecimalCastCompiler`, `VarkaRoundingCompiler`,
-  `VarkaIntegralCastCompiler`, `VarkaFloatingCompiler`, `VarkaMathCompiler`,
+  `VarkaIntegralCastCompiler`, `VarkaFloatingCompiler`, `VarkaMathCompiler`, `VarkaZoneCompiler`,
   `VarkaHashCompiler`, `VarkaFloatingCastCompiler`.
 
 Which file holds one expression's arm: take the row's `catalyst` class from
