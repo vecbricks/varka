@@ -1152,3 +1152,26 @@ count. It is an ordinary row node over a columnar child; the rule never plans it
 always with an aggregate or Spark's result projection above it. It overrides `producedAttributes`
 to `AttributeSet(output)` because the result attribute is made by the node, not read from the
 child; without that `QueryPlan.missingInput` counts it as a missing input and a plan prints a `!`.
+
+## A value that changes with each batch is a scalar argument after the literals, not a literal
+
+VARKA-682. A time zone's offset is known only once a batch's range is, so a kernel cannot have it
+as a literal, and a class for each zone would defeat the cache of shapes.
+
+* **The arguments start at the count of the literals** in the kernel's long array, one program
+  after another in the order of the outputs. `VarkaBatchArgs.layout` works that out from the final
+  IR and the options, for the emitter and for the runner, so neither can move a literal's slot. A
+  test needs several literals to see a slot move: with one, a shift of slot 1 goes unseen.
+* **The values are no part of the shape**, only their count is. Two tasks in two zones run one
+  class, so everything that a batch changes is in the task's own array and never in the class.
+* **The kernel broadcasts scalars** and takes no vector: a vector passed to a method that C2 leaves
+  a call is an object for every batch. Whether broadcasts before the loop beat those in it is row
+  691's to measure.
+* **A change belongs to the rows at or after it**: `instant >= at` adds the change, and the zone
+  data gives those after the least instant and at or before the greatest. A list that is shorter
+  than the form is padded with `Long.MAX_VALUE` and a change of 0, so that even an instant of
+  `Long.MAX_VALUE`, which reaches the padding, stays right.
+* **An allocation test of such a kernel mixes the kinds of batch**, after a run of one kind alone,
+  and serves each kind often enough that one object a batch of one kind passes the allowance. A
+  warmed kernel may still allocate the segments it maps (row 795), so the test bounds the kernel by
+  those and holds only the fill to zero.
