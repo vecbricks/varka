@@ -122,11 +122,16 @@ M8_CLOSED = {
     "casts_fused.tsv": "5ab5292c175b785d59fb871ccdbe783c9f84981737a2d08e93ff1cab735fd2a9",
     "casts_suites.tsv": "e1f44b62f146d928a50344d80d86d971d923da781760db279825af2977b7549f",
 }
+# The nanosecond timestamps, TIMESTAMP_NTZ(p) and TIMESTAMP_LTZ(p) with p from 7 to 9
+# (m9/VARKA-660.md): one census type a kind, the precision a form of it, as TIME's is.
+NS = ["ntz_ns", "ltz_ns"]
+# The types that hold an instant; DATE, TIME and the NTZ timestamps hold a local time.
+LTZ_KIND = {"ltz", "ltz_ns"}
 MILESTONES = {
     8: Milestone(8, M8_TYPES, M8_NEW, M8_CLOSED),
-    # Milestone 9 adds TIMESTAMP_LTZ, "ltz", to milestone 8's thirteen (m9/PLAN.md 2.4); the
-    # nanosecond types join both lists with row 661.
-    9: Milestone(9, M8_TYPES + ["ltz"], ["ltz"], None),
+    # Milestone 9 adds TIMESTAMP_LTZ, "ltz", and the nanosecond timestamps, NS, to milestone
+    # 8's thirteen (m9/PLAN.md 2.4, m9/VARKA-660.md).
+    9: Milestone(9, M8_TYPES + ["ltz"] + NS, ["ltz"] + NS, None),
 }
 # The milestone whose files this script writes and every reader reads (reader_errors()). To
 # close it: record its files' sha256 in `closed`, add the next milestone and move CURRENT
@@ -141,6 +146,7 @@ GROUPS = {
     "FLOAT": ["float", "double"],
     "NUM": ["byte", "short", "int", "bigint", "float", "double", "dec"],
     "IVL": ["ym", "dt"],
+    "NS": NS,
     "ALL": ORDER,
 }
 NEEDS = ["done", "plumbing", "semantics", "ulp", "hard"]  # hard: empty since 14 October 2026
@@ -561,6 +567,11 @@ def row(section, name, cls, types, result, fused, need, rows, note, cov, errors,
     # (and so the done-when denominator) and is recorded in the reason column instead.
     declined = expand(",".join(p[:-1] for p in types.split(",") if p.endswith("!")))
     t = expand(",".join(p for p in types.split(",") if p and not p.endswith("!")))
+    # A nanosecond type is admitted by Spark's own answer and by no list (m9/PLAN.md 2.4): until
+    # the census reads that answer, no entry admits one but a cast entry, whose types are the
+    # cast table's, which VarkaCastMatrixSuite holds to Cast.
+    if name not in CAST_ENTRY_MODES:
+        t = [x for x in t if x not in NS]
     res = t if result == "same" else expand(result)
     fused_by_matrix = fused == "matrix" and name in CAST_ENTRY_MODES
     if fused_by_matrix:
@@ -767,10 +778,22 @@ def legal(src, dst):
     23
     >>> sum(legal(a, b)[1] for a in types for b in types if "ltz" in (a, b))
     21
+    >>> [legal(NS[0], t) for t in ("int", "bool", "dt", "date", "time", "ltz", NS[-1], NS[0])]
+    [(False, False), (False, False), (False, False), (True, True), (True, True), (True, True), \
+(True, True), (True, True)]
+    >>> types = M8_TYPES + ["ltz"] + NS
+    >>> sum(all(legal(a, b)) for a in types for b in types if {a, b} & set(NS))
+    20
     """
     if src == dst:
         return True, True
     num = NUMERIC
+    if src in NS or dst in NS:
+        other = dst if src in NS else src
+        # A nanosecond timestamp casts to and from DATE, TIME and the four timestamps, in every
+        # mode alike; to no number, BOOLEAN or interval.
+        ok = other in NS + ["date", "ntz", "time", "ltz"]
+        return ok, ok
     if "ltz" in (src, dst):
         other = dst if src == "ltz" else src
         zoned = num + ["date", "ntz", "time"]
@@ -814,9 +837,16 @@ def cast_kind(src, dst):
             return "relabel or unit narrowing", "SECOND end field keeps the micros; coarser divides"
         if src == "time":
             return "relabel or truncation", "wider precision keeps the nanos; narrower floors"
+        if src in NS:
+            return (
+                "relabel or truncation",
+                "a wider precision keeps the nanoseconds; a narrower one floors them to its step",
+            )
         if src == "dec":
             return "rescale", "scale up multiplies by 10^k; scale down rounds HALF_UP; overflow"
         return "identity", ""
+    if src in NS or dst in NS:
+        return ns_cast_kind(src, dst)
     if "ltz" in (src, dst):
         return ltz_cast_kind(src, dst)
     if dst == "bool":
@@ -952,6 +982,73 @@ def cast_kind(src, dst):
     return "?", ""
 
 
+def ns_cast_kind(src, dst):
+    """cast_kind for a pair of two types with a nanosecond timestamp on one side or on both, from
+    Cast.castToTimestampNTZNanos, castToTimestampLTZNanos and the nanosecond cases of
+    castToTimestamp, castToTimestampNTZ, castToDate and castToTime. A value is two words: the
+    microseconds, and the nanoseconds within the microsecond, 0 to 999. Only a cast to a
+    nanosecond type reads a precision, the target's.
+
+    >>> [ns_cast_kind(*p)[0] for p in (("ntz", NS[0]), (NS[-1], "ltz"), (NS[0], NS[-1]))]
+    ['widening', 'floor division', 'local to instant']
+    >>> cast_kind("date", NS[-1])[0], cast_kind(NS[0], "time")[0], cast_kind("time", NS[0])[0]
+    ('local to instant', 'floor modulo', 'session date')
+    """
+    zoned = (src in LTZ_KIND) != (dst in LTZ_KIND)
+    if src == "time":
+        return (
+            "session date",
+            "the date comes from CURRENT_DATE in the session zone, a literal after"
+            " ComputeCurrentTime; the nanoseconds of the day are floored to the target precision"
+            + ("; then local to instant" if zoned else ""),
+        )
+    if dst == "time":
+        if zoned:
+            return (
+                "instant to local",
+                "the local time of day in the session zone, in nanoseconds, truncated to the"
+                " precision",
+            )
+        return (
+            "floor modulo",
+            "floorMod of the microsecond word by micros per day, to nanos, plus the second word;"
+            " truncated to the precision",
+        )
+    if src == "date":
+        if zoned:
+            return (
+                "local to instant",
+                "midnight of the day in the session zone, with a second word of zero; a midnight"
+                " inside a gap takes the gap's end (daysToMicros)",
+            )
+        return (
+            "scale up",
+            "days times micros per day, with a second word of zero; the overflow is DATE to"
+            " TIMESTAMP_NTZ's",
+        )
+    if dst == "date":
+        if zoned:
+            return (
+                "instant to local",
+                "the local date of the microsecond word in the session zone (microsToDays)",
+            )
+        return "floor division", "floorDiv of the microsecond word by micros per day, exact"
+    if zoned:
+        way = "local to instant" if dst in LTZ_KIND else "instant to local"
+        if src in NS and dst in NS:
+            words = "the second word floored to the target precision"
+        else:
+            words = "a second word of zero" if dst in NS else "the second word dropped"
+        return way, "the microsecond word converted in the session zone (convertTz); " + words
+    if dst in NS:
+        return "widening", "the microseconds, with a second word of zero: exact"
+    return (
+        "floor division",
+        "the microsecond word alone: the floor of the nanoseconds by a thousand, exact in every"
+        " mode",
+    )
+
+
 def ltz_cast_kind(src, dst):
     """cast_kind for a pair with TIMESTAMP_LTZ on one side, from Cast.castToTimestamp and the
     TimestampType case of each other castTo method. A pair with DATE, TIMESTAMP_NTZ or TIME
@@ -1047,17 +1144,21 @@ def cast_proof(src, dst):
     64-bit source rounding to a floating type, which floating-point theory does not decide in
     useful time (VARKA-241.md); the sweep of every zone where the pair reads the session time
     zone, which no proof over one long decides."""
-    if "ltz" in (src, dst) and {src, dst} & {"date", "ntz", "time"}:
+    if (src in LTZ_KIND) != (dst in LTZ_KIND) and {src, dst} & {"date", "ntz", "time", "ntz_ns"}:
         return ZONE_PROOF
     if src in ("bool", "byte", "short", "int", "date", "ym", "float"):
         return "exhaustion"
-    if src in ("bigint", "dt", "time", "ntz", "ltz", "dec") and dst not in ("float", "double"):
+    if src in ("bigint", "dt", "time", "ntz", "ltz", "dec", *NS) and dst not in ("float", "double"):
         return "SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer"
     return "sampled regions and the fuzzer"
 
 
 def cast_rows(src, dst):
     lanes = {src, dst}
+    # The nanosecond types' pairs are row 674's (m9/PLAN.md 3); the cast to the microseconds of
+    # the same kind is row 699's first kernel over the two words.
+    if lanes & set(NS):
+        return "699,674" if (src, dst) in (("ntz_ns", "ntz"), ("ltz_ns", "ltz")) else "674"
     # TIMESTAMP_LTZ's pairs are row 669's (m9/PLAN.md 3), but the first kernel of each zone
     # conversion: the cast to DATE is row 657's, the casts from DATE and TIMESTAMP_NTZ row 690's.
     if "ltz" in lanes:
@@ -1094,7 +1195,8 @@ def cast_rows(src, dst):
 
 # What the compiler fuses, per form pair and mode: written by VarkaCastMatrixSuite, which compiles
 # every legal cast between two forms of the census's types (each interval field range, three time
-# precisions, two decimals) and fails when the compiler's answers move from the file (VARKA-486).
+# precisions, two decimals, three precisions of each nanosecond timestamp) and fails when the
+# compiler's answers move from the file (VARKA-486).
 # casts.tsv's fused_today is derived from it, so a claim cannot drift from the compiler.
 CASTS_FUSED = MILESTONE.path("casts_fused.tsv")
 FUSED_MODES = ["legacy", "ansi", "try"]
@@ -1436,13 +1538,15 @@ SIMPLE_COLUMN_TYPES = {
 
 
 def column_type(declared):
-    """The census type of a coverage column's declared type, and its band for a decimal, read
-    from the type rather than the column's name.
+    """The census type of a coverage column's declared type, and its band for a decimal and for
+    a nanosecond timestamp, read from the type rather than the column's name.
 
     >>> [column_type(t) for t in ["decimal(18,2)", "decimal(19,2)", "interval day to second"]]
     [('dec', 'p18'), ('dec', 'p38'), ('dt', None)]
     >>> column_type("time(6)"), column_type("interval year")
     (('time', None), ('ym', None))
+    >>> column_type("timestamp_ntz(7)"), column_type("TIMESTAMP_LTZ(9)")
+    (('ntz_ns', 'p7'), ('ltz_ns', 'p9'))
     >>> column_type("decimal(40,2)")
     Traceback (most recent call last):
     SystemExit: census: coverage column type 'decimal(40,2)' has no census type
@@ -1453,6 +1557,9 @@ def column_type(declared):
         return "dec", "p18" if int(m.group(1)) <= 18 else "p38"
     if d in SIMPLE_COLUMN_TYPES:
         return SIMPLE_COLUMN_TYPES[d], None
+    m = re.fullmatch(r"timestamp_(ntz|ltz)\(([789])\)", d)
+    if m:
+        return m.group(1) + "_ns", "p" + m.group(2)
     if re.fullmatch(r"time(\(\d\))?", d):
         return "time", None
     m = re.fullmatch(r"interval (year|month)( to month)?", d)
@@ -1492,7 +1599,7 @@ def coverage_by_type(data):
     for row in data["expressions"]:
         read = columns_read(row["executable"], columns)
         counts.update({columns[c][0] for c in read})
-        bands = {columns[c][1] for c in read if columns[c][1]}
+        bands = {columns[c][1] for c in read if columns[c][0] == "dec"}
         if bands:
             counts["p38" if "p38" in bands else "p18"] += 1
     return counts
@@ -2052,6 +2159,11 @@ def closed_main(args):
     return 0
 
 
+# --check's exit status when the committed files are only behind their inputs, which a
+# regeneration fixes; 1 is for what no regeneration can.
+STALE = 3
+
+
 def stale(files, committed):
     """For each rendered file whose committed text (`committed(path)`) differs, the message that
     names it and the command that rewrites it: a hand edit of one cell of the support table is a
@@ -2117,7 +2229,7 @@ def main():
         found = stale(files, read)
         for message in found:
             print(message, file=sys.stderr)
-        return 1 if found else 0
+        return STALE if found else 0
     if not args.summary:
         for path, text in files.items():
             with open(os.path.join(ROOT, path), "w", encoding="utf-8") as f:

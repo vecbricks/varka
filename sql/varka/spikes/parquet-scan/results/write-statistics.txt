@@ -1,0 +1,223 @@
+What a writer leaves as statistics, 28 December 2026.
+parquet-java 1.18.1 alone, no Spark, JDK 25. Footers and column indexes only, no timings.
+
+Lines "parquet-java v1" and "v2": files of 20 rows in pages of 10, written by parquet-java's own
+ExampleParquetWriter, whose column writers are those that Spark's writer uses. Lines
+"ParquetFileWriter": pages that this program encoded itself, given to the public writeDataPage (v1),
+to the public writeDataPageV2 (v2), or to a ColumnChunkPageWriteStore of one column (store).
+"page-bounds-for-NaN" says whether a page of NaN alone was given NaN bounds or none. Bounds are
+printed as value/bytes, bytes in the file's order. "kept" is what is left to read under a filter.
+
+OUT parquet-java v1 double first page NaN: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[000000000000f87f, 000000000000f03f] max=[000000000000f87f, 0000000000002440] nulls=[0, 0] nans=[10, 0] DESCENDING
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v1 double first page -NaN: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[000000000000f8ff, 000000000000f03f] max=[000000000000f8ff, 0000000000002440] nulls=[0, 0] nans=[10, 0] ASCENDING
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v1 float first page NaN: chunk has bounds=true min=1.0/0000803f max=10.0/00002041 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[0000c07f, 0000803f] max=[0000c07f, 00002041] nulls=[0, 0] nans=[10, 0] DESCENDING
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v2 double first page NaN: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[000000000000f87f, 000000000000f03f] max=[000000000000f87f, 0000000000002440] nulls=[0, 0] nans=[10, 0] DESCENDING
+OUT    encoding stats v2=true encodings [PLAIN]
+OUT parquet-java v2 double first page -NaN: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[000000000000f8ff, 000000000000f03f] max=[000000000000f8ff, 0000000000002440] nulls=[0, 0] nans=[10, 0] ASCENDING
+OUT    encoding stats v2=true encodings [PLAIN]
+OUT parquet-java v2 float first page NaN: chunk has bounds=true min=1.0/0000803f max=10.0/00002041 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[0000c07f, 0000803f] max=[0000c07f, 00002041] nulls=[0, 0] nans=[10, 0] DESCENDING
+OUT    encoding stats v2=true encodings [PLAIN]
+OUT parquet-java v1 double all NaN of both signs: chunk has bounds=true min=NaN/000000000000f8ff max=NaN/000000000000f87f nulls=0 nans=20 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[000000000000f8ff, 000000000000f8ff] max=[000000000000f87f, 000000000000f87f] nulls=[0, 0] nans=[10, 10] ASCENDING
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v1 double mixed 1 and NaN: chunk has bounds=true min=1.0/000000000000f03f max=1.0/000000000000f03f nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[000000000000f03f, 000000000000f03f] max=[000000000000f03f, 000000000000f03f] nulls=[0, 0] nans=[5, 5] ASCENDING
+OUT    encoding stats v2=false encodings [PLAIN_DICTIONARY, BIT_PACKED, RLE]
+OUT parquet-java v1 double -0.0 only: chunk has bounds=true min=-0.0/0000000000000080 max=-0.0/0000000000000080 nulls=0 nans=0 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[0000000000000080, 0000000000000080] max=[0000000000000080, 0000000000000080] nulls=[0, 0] nans=[0, 0] ASCENDING
+OUT    encoding stats v2=false encodings [PLAIN_DICTIONARY, BIT_PACKED, RLE]
+OUT parquet-java v1 double 0.0 only: chunk has bounds=true min=0.0/0000000000000000 max=0.0/0000000000000000 nulls=0 nans=0 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[0000000000000000, 0000000000000000] max=[0000000000000000, 0000000000000000] nulls=[0, 0] nans=[0, 0] ASCENDING
+OUT    encoding stats v2=false encodings [PLAIN_DICTIONARY, BIT_PACKED, RLE]
+OUT parquet-java v1 double null page then values: chunk has bounds=true min=10.0/0000000000002440 max=19.0/0000000000003340 nulls=10 nans=0 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[true, false] min=[, 0000000000002440] max=[, 0000000000003340] nulls=[10, 0] nans=[0, 0] ASCENDING
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v1 double nulls only: chunk has bounds=false nulls=20 nans=0 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[true, true] min=[, ] max=[, ] nulls=[10, 10] nans=[0, 0] ASCENDING
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v1 double no rows: no row group
+OUT parquet-java v1 int null page then values: chunk has bounds=true min=10/0a000000 max=19/13000000 nulls=10 nans=unset order=TYPE_DEFINED_ORDER
+OUT    index nullPages=[true, false] min=[, 0a000000] max=[, 13000000] nulls=[10, 0] nans=null ASCENDING
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v1 boolean: chunk has bounds=true min=false/00 max=true/01 nulls=0 nans=unset order=TYPE_DEFINED_ORDER
+OUT    index nullPages=[false, false] min=[00, 01] max=[00, 01] nulls=[0, 0] nans=null ASCENDING
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v1 int96 different: chunk has bounds=false nulls=0 nans=unset order=UNDEFINED
+OUT    index NONE
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v1 int96 same: chunk has bounds=true min=010000000000000001000000 max=010000000000000001000000 nulls=0 nans=unset order=UNDEFINED
+OUT    index NONE
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v1 decimal fixed: chunk has bounds=true min=16 bytes ffffffffffff..ff00 max=16 bytes 000000000000..0013 nulls=0 nans=unset order=TYPE_DEFINED_ORDER
+OUT    index nullPages=[false, false] min=[16 bytes ffffffffffff..ff00, 16 bytes 000000000000..000a] max=[16 bytes ffffffffffff..ff09, 16 bytes 000000000000..0013] nulls=[0, 0] nans=null ASCENDING
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v1 string of 64: chunk has bounds=true min=64 bytes 616161616161..6161 max=64 bytes 626262626262..6262 nulls=0 nans=unset order=TYPE_DEFINED_ORDER
+OUT    index nullPages=[false, false] min=[64 bytes 616161616161..6161, 64 bytes 626262626262..6262] max=[64 bytes 616161616161..6161, 64 bytes 626262626262..6262] nulls=[0, 0] nans=null ASCENDING
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v1 string of 65: chunk has bounds=true min=65 bytes 616161616161..6161 max=65 bytes 626262626262..6262 nulls=0 nans=unset order=TYPE_DEFINED_ORDER
+OUT    index nullPages=[false, false] min=[64 bytes 616161616161..6161, 64 bytes 626262626262..6262] max=[64 bytes 616161616161..6162, 64 bytes 626262626262..6263] nulls=[0, 0] nans=null ASCENDING
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v1 string of 5000: chunk has bounds=false nulls=-1 nans=unset order=TYPE_DEFINED_ORDER
+OUT    index nullPages=[false, false] min=[64 bytes 616161616161..6161, 64 bytes 626262626262..6262] max=[64 bytes 616161616161..6162, 64 bytes 626262626262..6263] nulls=[0, 0] nans=null ASCENDING
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v1 string of 100 x U+10FFFF: chunk has bounds=true min=400 bytes f48fbfbff48f..bfbf max=400 bytes f48fbfbff48f..bfbf nulls=0 nans=unset order=TYPE_DEFINED_ORDER
+OUT    index nullPages=[false, false] min=[64 bytes f48fbfbff48f..bfbf, 64 bytes f48fbfbff48f..bfbf] max=[400 bytes f48fbfbff48f..bfbf, 400 bytes f48fbfbff48f..bfbf] nulls=[0, 0] nans=null ASCENDING
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v1 binary of 100 x FF: chunk has bounds=true min=100 bytes ffffffffffff..ffff max=100 bytes ffffffffffff..ffff nulls=0 nans=unset order=TYPE_DEFINED_ORDER
+OUT    index nullPages=[false, false] min=[64 bytes ffffffffffff..ffff, 64 bytes ffffffffffff..ffff] max=[100 bytes ffffffffffff..ffff, 100 bytes ffffffffffff..ffff] nulls=[0, 0] nans=null ASCENDING
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v1 string empty: chunk has bounds=true min= max= nulls=0 nans=unset order=TYPE_DEFINED_ORDER
+OUT    index nullPages=[false, false] min=[, ] max=[, ] nulls=[0, 0] nans=null ASCENDING
+OUT    encoding stats v2=false encodings [BIT_PACKED, RLE, PLAIN]
+OUT parquet-java v2 binary v2 dictionary: chunk has bounds=true min=78 max=78 nulls=0 nans=unset order=TYPE_DEFINED_ORDER
+OUT    index nullPages=[false, false] min=[78, 78] max=[78, 78] nulls=[0, 0] nans=null ASCENDING
+OUT    encoding stats v2=true encodings [PLAIN, RLE_DICTIONARY]
+OUT ParquetFileWriter v1 page-bounds-for-NaN=true first NaN: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[000000000000f87f, 000000000000f03f] max=[000000000000f87f, 0000000000002440] nulls=[0, 0] nans=[10, 0] DESCENDING
+OUT    encoding stats v2=false encodings [RLE, PLAIN]
+OUT    kept: > 5 groups 1 rows 20; < 5 groups 1 rows 20; = NaN groups 1 rows 10; = 2 groups 1 rows 10;
+OUT ParquetFileWriter v1 page-bounds-for-NaN=false first NaN: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index NONE
+OUT    encoding stats v2=false encodings [RLE, PLAIN]
+OUT    kept: > 5 groups 1 rows 20; < 5 groups 1 rows 20; = NaN groups 1 rows 20; = 2 groups 1 rows 20;
+OUT ParquetFileWriter v2 page-bounds-for-NaN=true first NaN: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[000000000000f87f, 000000000000f03f] max=[000000000000f87f, 0000000000002440] nulls=[0, 0] nans=[10, 0] DESCENDING
+OUT    encoding stats v2=false encodings [PLAIN]
+OUT    kept: > 5 groups 1 rows 20; < 5 groups 1 rows 20; = NaN groups 1 rows 10; = 2 groups 1 rows 10;
+OUT ParquetFileWriter v2 page-bounds-for-NaN=false first NaN: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index NONE
+OUT    encoding stats v2=false encodings [PLAIN]
+OUT    kept: > 5 groups 1 rows 20; < 5 groups 1 rows 20; = NaN groups 1 rows 20; = 2 groups 1 rows 20;
+OUT ParquetFileWriter store page-bounds-for-NaN=true first NaN: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[000000000000f87f, 000000000000f03f] max=[000000000000f87f, 0000000000002440] nulls=[0, 0] nans=[10, 0] DESCENDING
+OUT    encoding stats v2=true encodings [PLAIN]
+OUT    kept: > 5 groups 1 rows 20; < 5 groups 1 rows 20; = NaN groups 1 rows 10; = 2 groups 1 rows 10;
+OUT ParquetFileWriter store page-bounds-for-NaN=false first NaN: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index NONE
+OUT    encoding stats v2=true encodings [PLAIN]
+OUT    kept: > 5 groups 1 rows 20; < 5 groups 1 rows 20; = NaN groups 1 rows 20; = 2 groups 1 rows 20;
+OUT ParquetFileWriter v1 page-bounds-for-NaN=true first -NaN: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[000000000000f8ff, 000000000000f03f] max=[000000000000f8ff, 0000000000002440] nulls=[0, 0] nans=[10, 0] ASCENDING
+OUT    encoding stats v2=false encodings [RLE, PLAIN]
+OUT    kept: > 5 groups 1 rows 20; < 5 groups 1 rows 20; = NaN groups 1 rows 10; = 2 groups 1 rows 10;
+OUT ParquetFileWriter v1 page-bounds-for-NaN=true NaN in the middle: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false, false] min=[000000000000f03f, 000000000000f87f, 000000000000f03f] max=[0000000000002440, 000000000000f87f, 0000000000002440] nulls=[0, 0, 0] nans=[0, 10, 0] UNORDERED
+OUT    encoding stats v2=false encodings [RLE, PLAIN]
+OUT    kept: > 5 groups 1 rows 30; < 5 groups 1 rows 30; = NaN groups 1 rows 10; = 2 groups 1 rows 20;
+OUT ParquetFileWriter v1 page-bounds-for-NaN=true all NaN: chunk has bounds=true min=NaN/000000000000f8ff max=NaN/000000000000f87f nulls=0 nans=20 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[000000000000f87f, 000000000000f8ff] max=[000000000000f87f, 000000000000f8ff] nulls=[0, 0] nans=[10, 10] DESCENDING
+OUT    encoding stats v2=false encodings [RLE, PLAIN]
+OUT    kept: > 5 groups 1 rows 20; < 5 groups 1 rows 20; = NaN groups 1 rows 20; = 2 groups 0 rows 0;
+OUT ParquetFileWriter v1 page-bounds-for-NaN=true both signs then values: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index nullPages=[false, false] min=[000000000000f8ff, 000000000000f03f] max=[000000000000f87f, 0000000000002440] nulls=[0, 0] nans=[10, 0] UNORDERED
+OUT    encoding stats v2=false encodings [RLE, PLAIN]
+OUT    kept: > 5 groups 1 rows 20; < 5 groups 1 rows 20; = NaN groups 1 rows 10; = 2 groups 1 rows 20;
+OUT ParquetFileWriter v1 page-bounds-for-NaN=false first -NaN: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index NONE
+OUT    encoding stats v2=false encodings [RLE, PLAIN]
+OUT    kept: > 5 groups 1 rows 20; < 5 groups 1 rows 20; = NaN groups 1 rows 20; = 2 groups 1 rows 20;
+OUT ParquetFileWriter v1 page-bounds-for-NaN=false NaN in the middle: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index NONE
+OUT    encoding stats v2=false encodings [RLE, PLAIN]
+OUT    kept: > 5 groups 1 rows 30; < 5 groups 1 rows 30; = NaN groups 1 rows 30; = 2 groups 1 rows 30;
+OUT ParquetFileWriter v1 page-bounds-for-NaN=false all NaN: chunk has bounds=false nulls=0 nans=20 order=IEEE_754_TOTAL_ORDER
+OUT    index NONE
+OUT    encoding stats v2=false encodings [RLE, PLAIN]
+OUT    kept: > 5 groups 1 rows 20; < 5 groups 1 rows 20; = NaN groups 1 rows 20; = 2 groups 0 rows 0;
+OUT ParquetFileWriter v1 page-bounds-for-NaN=false both signs then values: chunk has bounds=true min=1.0/000000000000f03f max=10.0/0000000000002440 nulls=0 nans=10 order=IEEE_754_TOTAL_ORDER
+OUT    index NONE
+OUT    encoding stats v2=false encodings [RLE, PLAIN]
+OUT    kept: > 5 groups 1 rows 20; < 5 groups 1 rows 20; = NaN groups 1 rows 20; = 2 groups 1 rows 20;
+
+The program (java -cp <parquet-java, hadoop-client, jts> Stats.java <dir>):
+
+import java.util.*; import java.nio.*; import java.nio.charset.StandardCharsets;
+import org.apache.hadoop.conf.Configuration; import org.apache.hadoop.fs.Path;
+import org.apache.parquet.bytes.*; import org.apache.parquet.column.*; import org.apache.parquet.column.page.*;
+import org.apache.parquet.column.statistics.*; import org.apache.parquet.example.data.*; import org.apache.parquet.example.data.simple.*;
+import org.apache.parquet.hadoop.*; import org.apache.parquet.hadoop.example.*; import org.apache.parquet.hadoop.metadata.*; import org.apache.parquet.hadoop.util.*;
+import org.apache.parquet.io.api.Binary; import org.apache.parquet.schema.*; import org.apache.parquet.filter2.predicate.*; import org.apache.parquet.filter2.compat.FilterCompat;
+public class Stats {
+  static Configuration conf = new Configuration(false); static String dir;
+  static Path path(String n){ return new Path("file://"+dir+"/"+n.replaceAll("[^a-z0-9]","_")+".parquet"); }
+  static String hex(byte[] b){ if(b==null) return "null"; if(b.length>12) return b.length+" bytes "+HexFormat.of().formatHex(Arrays.copyOf(b,6))+".."+HexFormat.of().formatHex(Arrays.copyOfRange(b,b.length-2,b.length)); return HexFormat.of().formatHex(b); }
+  static void show(String n, Path p) throws Exception {
+    try (var r = ParquetFileReader.open(HadoopInputFile.fromPath(p, conf))) {
+      if (r.getRowGroups().isEmpty()) { System.out.println("OUT "+n+": no row group"); return; }
+      for (var c : r.getRowGroups().get(0).getColumns()) {
+        var s=c.getStatistics(); var ci=r.readColumnIndex(c);
+        System.out.println("OUT "+n+": chunk has bounds="+s.hasNonNullValue()+(s.hasNonNullValue()?" min="+(s instanceof BinaryStatistics?hex(s.getMinBytes()):s.genericGetMin()+"/"+hex(s.getMinBytes()))+" max="+(s instanceof BinaryStatistics?hex(s.getMaxBytes()):s.genericGetMax()+"/"+hex(s.getMaxBytes())):"")+" nulls="+s.getNumNulls()+" nans="+(s.isNanCountSet()?s.getNanCount():"unset")+" order="+c.getPrimitiveType().columnOrder()
+          +"\nOUT    index "+(ci==null?"NONE":"nullPages="+ci.getNullPages()+" min="+ci.getMinValues().stream().map(b->hex(arr(b))).toList()+" max="+ci.getMaxValues().stream().map(b->hex(arr(b))).toList()+" nulls="+ci.getNullCounts()+" nans="+ci.getNanCounts()+" "+ci.getBoundaryOrder())
+          +"\nOUT    encoding stats v2="+(c.getEncodingStats()==null?"null":c.getEncodingStats().usesV2Pages()+" encodings "+c.getEncodings()));
+      } } }
+  static byte[] arr(ByteBuffer b){ byte[] a=new byte[b.remaining()]; b.duplicate().get(a); return a; }
+  interface Add { void add(Group g, int i); }
+  static void mr(String n, String type, int rows, boolean v2, boolean dict, Add a) throws Exception {
+    var s=MessageTypeParser.parseMessageType("message m { optional "+type+"; }"); Path p=path("mr "+n+v2);
+    try (var w=ExampleParquetWriter.builder(p).withConf(conf).withType(s).withWriteMode(ParquetFileWriter.Mode.OVERWRITE).withDictionaryEncoding(dict).withPageRowCountLimit(10).withMinRowCountForPageSizeCheck(1).withMaxRowCountForPageSizeCheck(1).withWriterVersion(v2?ParquetProperties.WriterVersion.PARQUET_2_0:ParquetProperties.WriterVersion.PARQUET_1_0).build()) {
+      var f=new SimpleGroupFactory(s); for(int i=0;i<rows;i++){ var g=f.newGroup(); a.add(g,i); w.write(g);} }
+    show("parquet-java "+(v2?"v2 ":"v1 ")+n,p);
+  }
+  static final double NN = Double.longBitsToDouble(0xfff8000000000000L);
+  // pages of 10 doubles, our way: ParquetFileWriter and the builder, required column
+  static void ours(String n, double[][] pages, String how, boolean bounds) throws Exception {
+    var s=MessageTypeParser.parseMessageType("message m { required double d; }"); Path p=path("ours "+n+how+bounds); var col=s.getColumns().get(0);
+    var props=ParquetProperties.builder().build();
+    var w=new ParquetFileWriter(HadoopOutputFile.fromPath(p,conf),s,ParquetFileWriter.Mode.OVERWRITE,1<<27,8<<20,null,props);
+    w.start(); int total=0; for(var x:pages) total+=x.length; w.startBlock(total);
+    ColumnChunkPageWriteStore store=null; PageWriter pw=null; var alloc=new HeapByteBufferAllocator();
+    if(how.equals("store")){ var cf=new CodecFactory(conf,1<<20); store=ColumnChunkPageWriteStore.builder().withCompressorProvider(c->cf.getCompressor(CompressionCodecName.UNCOMPRESSED)).withSchema(s).withAllocator(alloc).build(); pw=store.getPageWriter(col); }
+    else w.startColumn(col,total,CompressionCodecName.UNCOMPRESSED);
+    for(var x:pages){ var bb=ByteBuffer.allocate(8*x.length).order(ByteOrder.LITTLE_ENDIAN); double lo=Double.NaN,hi=Double.NaN; long nan=0; boolean any=false;
+      var ref=org.apache.parquet.column.statistics.Statistics.createStats(s.getColumns().get(0).getPrimitiveType()); for(double v:x){ bb.putDouble(v); ref.updateStats(v); if(Double.isNaN(v)) nan++; }
+      bb.flip(); var b=org.apache.parquet.column.statistics.Statistics.getBuilderForReading(col.getPrimitiveType()).withNumNulls(0).withNanCount(nan);
+      if(bounds||nan<x.length) b=b.withMin(ref.getMinBytes()).withMax(ref.getMaxBytes()); var st=b.build(); var e=BytesInput.empty(); var data=BytesInput.from(bb);
+      if(how.equals("v1")) w.writeDataPage(x.length,8*x.length,data,st,x.length,Encoding.RLE,Encoding.RLE,Encoding.PLAIN);
+      else if(how.equals("v2")) w.writeDataPageV2(x.length,0,x.length,e,e,Encoding.PLAIN,data,8*x.length,st);
+      else pw.writePageV2(x.length,0,x.length,e,e,Encoding.PLAIN,data,st); }
+    if(store!=null){ store.flushToFileWriter(w); store.close(); } else w.endColumn();
+    w.endBlock(); w.end(new HashMap<>()); show("ParquetFileWriter "+how+" page-bounds-for-NaN="+bounds+" "+n,p);
+    var d=FilterApi.doubleColumn("d"); StringBuilder sb=new StringBuilder();
+    for(var q: List.of(Map.entry("> 5",(FilterPredicate)FilterApi.gt(d,5.0)),Map.entry("< 5",(FilterPredicate)FilterApi.lt(d,5.0)),Map.entry("= NaN",(FilterPredicate)FilterApi.eq(d,Double.NaN)),Map.entry("= 2",(FilterPredicate)FilterApi.eq(d,2.0))))
+      try(var r=ParquetFileReader.open(HadoopInputFile.fromPath(p,conf),org.apache.parquet.HadoopReadOptions.builder(conf).withRecordFilter(FilterCompat.get(q.getValue())).build())){ sb.append(q.getKey()+" groups "+r.getRowGroups().size()+" rows "+r.getFilteredRecordCount()+"; "); }
+    System.out.println("OUT    kept: "+sb);
+  }
+  static double[] f(double v){ double[] a=new double[10]; Arrays.fill(a,v); return a; }
+  public static void main(String[] a) throws Exception {
+    dir=a[0]; double N=Double.NaN;
+    for(boolean v2: new boolean[]{false,true}) {
+      mr("double first page NaN","double d",20,v2,false,(g,i)->g.append("d",i<10?N:i-9.0));
+      mr("double first page -NaN","double d",20,v2,false,(g,i)->g.append("d",i<10?NN:i-9.0));
+      mr("float first page NaN","float d",20,v2,false,(g,i)->g.append("d",i<10?Float.NaN:i-9f)); }
+    mr("double all NaN of both signs","double d",20,false,false,(g,i)->g.append("d",i%2==0?N:NN));
+    mr("double mixed 1 and NaN","double d",20,false,true,(g,i)->g.append("d",i%2==0?N:1.0));
+    mr("double -0.0 only","double d",20,false,true,(g,i)->g.append("d",-0.0));
+    mr("double 0.0 only","double d",20,false,true,(g,i)->g.append("d",0.0));
+    mr("double null page then values","double d",20,false,false,(g,i)->{ if(i>=10) g.append("d",(double)i); });
+    mr("double nulls only","double d",20,false,false,(g,i)->{});
+    mr("double no rows","double d",0,false,false,(g,i)->{});
+    mr("int null page then values","int32 d",20,false,false,(g,i)->{ if(i>=10) g.append("d",i); });
+    mr("boolean","boolean d",20,false,false,(g,i)->g.append("d",i>=10));
+    mr("int96 different","int96 d",20,false,false,(g,i)->g.append("d",Binary.fromConstantByteArray(new byte[]{(byte)i,0,0,0,0,0,0,0,1,0,0,0})));
+    mr("int96 same","int96 d",20,false,false,(g,i)->g.append("d",Binary.fromConstantByteArray(new byte[]{1,0,0,0,0,0,0,0,1,0,0,0})));
+    mr("decimal fixed","fixed_len_byte_array(16) d (DECIMAL(38,2))",20,false,false,(g,i)->{ byte[] b=new byte[16]; if(i<10) Arrays.fill(b,(byte)-1); b[15]=(byte)i; g.append("d",Binary.fromConstantByteArray(b)); });
+    for(int len: new int[]{64,65,5000}) { final int L=len; mr("string of "+len,"binary d (UTF8)",20,false,false,(g,i)->g.append("d",(i<10?"a":"b").repeat(L))); }
+    mr("string of 100 x U+10FFFF","binary d (UTF8)",20,false,false,(g,i)->g.append("d","\udbff\udfff".repeat(100)));
+    mr("binary of 100 x FF","binary d",20,false,false,(g,i)->{ byte[] b=new byte[100]; Arrays.fill(b,(byte)-1); g.append("d",Binary.fromConstantByteArray(b)); });
+    mr("string empty","binary d (UTF8)",20,false,false,(g,i)->g.append("d",""));
+    mr("binary v2 dictionary","binary d",20,true,true,(g,i)->g.append("d","x"));
+    double[] vals=new double[10]; for(int i=0;i<10;i++) vals[i]=i+1; double[] mix=new double[10]; for(int i=0;i<10;i++) mix[i]=i%2==0?N:NN;
+    double[][] first={f(N),vals}, firstNeg={f(NN),vals}, mid={vals,f(N),vals}, all={f(N),f(NN)};
+    for(String how: List.of("v1","v2","store")) for(boolean b: new boolean[]{true,false}) { ours("first NaN",first,how,b); }
+    for(boolean b: new boolean[]{true,false}) { ours("first -NaN",firstNeg,"v1",b); ours("NaN in the middle",mid,"v1",b); ours("all NaN",all,"v1",b); ours("both signs then values",new double[][]{mix,vals},"v1",b); }
+  }
+}

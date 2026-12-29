@@ -110,7 +110,7 @@ final class VarkaZoneCompiler {
    * The family's claim. It asks for the class and the types alone, and not for the zone, so the
    * family's switch covers these expressions under every zone, UTC too.
    */
-  static VarkaFamilyArm arm(
+  static @Nullable VarkaFamilyArm arm(
       Expression e,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
@@ -259,7 +259,7 @@ final class VarkaZoneCompiler {
       return sink.decline(unresolvedReason(timeZoneId.get()), whole);
     }
     if (zone instanceof ZoneOffset offset) {
-      long micros = sign * offset.getTotalSeconds() * VarkaChronoZoneChanges.MICROS;
+      long micros = (long) sign * offset.getTotalSeconds() * VarkaChronoZoneChanges.MICROS;
       return Optional.of(plusMicros(operand, micros, sink));
     }
     if (slowAtTwoLanes && sink.declinesTwoLaneChecks()) {

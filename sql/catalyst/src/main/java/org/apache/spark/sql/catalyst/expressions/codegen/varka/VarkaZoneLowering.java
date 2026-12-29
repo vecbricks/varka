@@ -154,7 +154,7 @@ final class VarkaZoneLowering {
     }
     // In every form, since a reader of this node loads the word whichever it is.
     if (!dense && s.ownWord.contains(n)) {
-      emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.local()), s.wordRef.get(n.kept()));
+      emitAndWord(cb, s, wordOf(s, n), wordOf(s, n.local()), wordOf(s, n.kept()));
     }
   }
 
@@ -175,6 +175,15 @@ final class VarkaZoneLowering {
       emitReached(cb, lane, x, args[at + threshold]);                    // [offset, change, mask]
       cb.invokevirtual(lane.vector, step, lane.lanewiseVIMasked);
     }
+  }
+
+  /** Where the validity word of {@code node} is. */
+  private static int wordOf(Slots s, VarkaVectorIR node) {
+    Integer word = s.wordRef.get(node);
+    if (word == null) {
+      throw VarkaErrors.illegalState("a node with no validity word planned: " + node);
+    }
+    return word;
   }
 
   /** The long locals of {@code node}'s batch arguments. */

@@ -29,6 +29,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.function.Function;
 import java.util.function.IntBinaryOperator;
 import java.util.function.IntUnaryOperator;
 import java.util.function.LongBinaryOperator;
@@ -1514,8 +1516,9 @@ final class VarkaProofFiles {
   }
 
   /**
-   * {@code range_analysis.smt2}: the arithmetic arms of {@code VarkaRangeAnalysis} in the witness
-   * form, over Java's wrapping, each pinned to the analysis's own answer on a sample tree.
+   * {@code range_analysis.smt2}: the arms of {@code VarkaRangeAnalysis}, over Java's wrapping and,
+   * where an arm rests on a premise, under it, each pinned to the analysis's own answer on a
+   * sample tree. {@code VarkaRangeProofsSuite} names the check each arm rests on.
    */
   static String rangeAnalysis() {
     var out = new StringBuilder(LICENSE);
@@ -1577,10 +1580,24 @@ final class VarkaProofFiles {
         (define-fun ra.add.hi ((a Int) (b Int) (c Int) (d Int)) Int (+ b d))
         (define-fun ra.sub.lo ((a Int) (b Int) (c Int) (d Int)) Int (- a d))
         (define-fun ra.sub.hi ((a Int) (b Int) (c Int) (d Int)) Int (- b c))
+        (define-fun ra.zone.lo ((a Int) (b Int)) Int (- a 64800000000))
+        (define-fun ra.zone.hi ((a Int) (b Int)) Int (+ b 64800000000))
+        ; VarkaOperandRange's shift right by s, and its s & v for a sign word s in [x, y].
+        (define-fun ra.shr.lo ((a Int) (b Int) (s Int)) Int (jlong.shr a s))
+        (define-fun ra.shr.hi ((a Int) (b Int) (s Int)) Int (jlong.shr b s))
+        (define-fun ra.sign.lo ((x Int) (y Int) (c Int) (d Int)) Int
+          (ite (= x y) (ite (= x 0) 0 c) (ite (<= c 0) c 0)))
+        (define-fun ra.sign.hi ((x Int) (y Int) (c Int) (d Int)) Int
+          (ite (= x y) (ite (= x 0) 0 d) (ite (>= d 0) d 0)))
         (define-fun ra.neg.lo ((a Int) (b Int)) Int (- b))
         (define-fun ra.neg.hi ((a Int) (b Int)) Int (- a))
         (define-fun ra.min ((p Int) (q Int)) Int (ite (<= p q) p q))
         (define-fun ra.max ((p Int) (q Int)) Int (ite (>= p q) p q))
+        (define-fun ra.mag ((a Int) (b Int)) Int (ra.max (abs a) (abs b)))
+        ; q and r are the truncating quotient and remainder of x by d.
+        (define-fun ra.quo ((x Int) (d Int) (q Int) (r Int)) Bool
+          (and (= x (+ (* q d) r)) (< (abs r) (abs d))
+            (=> (>= x 0) (>= r 0)) (=> (<= x 0) (<= r 0))))
         (define-fun ra.mul.lo ((a Int) (b Int) (c Int) (d Int)) Int
           (ra.min (ra.min (* a c) (* a d)) (ra.min (* b c) (* b d))))
         (define-fun ra.mul.hi ((a Int) (b Int) (c Int) (d Int)) Int
@@ -1596,6 +1613,9 @@ final class VarkaProofFiles {
         (define-fun ra.constdiv.hi ((a Int) (b Int) (d Int)) Int
           (ra.max (trunc.div a d) (trunc.div b d)))
         (define-fun ra.boundeddiv.hi ((bound Int) (d Int)) Int (div (- bound 1) d))
+        ; A day moved by a shift [s0, s1], and the larger of two ends' magnitudes.
+        (define-fun ra.shift.lo ((a Int) (b Int) (s0 Int) (s1 Int)) Int (+ a s0))
+        (define-fun ra.shift.hi ((a Int) (b Int) (s0 Int) (s1 Int)) Int (+ b s1))
         ; What an int lane can hold of an operand whose interval is [a, b].
         (define-fun ra.lane.lo ((a Int) (b Int)) Int
           (ite (and (jint.in a) (jint.in b)) a jint.MIN))
@@ -1770,6 +1790,7 @@ final class VarkaProofFiles {
           "(jint.div x " + d + ")", "0", "(ra.boundeddiv.hi bound " + d + ")");
     }
     longLane(out);
+    leavesAndPremises(out);
     out.append("\n; The stated rules against VarkaRangeAnalysis.range, on sample trees.\n");
     equations(out, "each rule as stated is the analysis's own answer", analysisPins());
     return out.toString();
@@ -1872,6 +1893,38 @@ final class VarkaProofFiles {
         + "negation wraps", "sat",
         List.of(one, "(assert (= a jlong.MIN))",
             "(assert (not (= (jlong.neg x) (- x))))"));
+    // The offset is the batch's own: the premise is that it is a zone's, 18 hours at most.
+    String zone = "(declare-const x Int) (declare-const o Int)\n"
+        + "(assert (and (<= (- 64800000000) o) (<= o 64800000000)))";
+    rule(out, "ToLocal: the lane's x + o, for an offset o of at most 18 hours, is the exact sum, "
+        + "in [a - 18 h, b + 18 h]",
+        List.of("(declare-const a Int) (declare-const b Int) " + zone,
+            "(assert (and (<= a x) (<= x b)))",
+            "(assert (and (jlong.in (ra.zone.lo a b)) (jlong.in (ra.zone.hi a b))))"),
+        "(jlong.add x o)", "(ra.zone.lo a b)", "(ra.zone.hi a b)",
+        " (= (jlong.add x o) (+ x o))");
+    rule(out, "ToInstant: the lane's x - o, for an offset o of at most 18 hours, is the exact "
+        + "difference, in [a - 18 h, b + 18 h]",
+        List.of("(declare-const a Int) (declare-const b Int) " + zone,
+            "(assert (and (<= a x) (<= x b)))",
+            "(assert (and (jlong.in (ra.zone.lo a b)) (jlong.in (ra.zone.hi a b))))"),
+        "(jlong.sub x o)", "(ra.zone.lo a b)", "(ra.zone.hi a b)",
+        " (= (jlong.sub x o) (- x o))");
+    // Under GAP_END the lane is the later of x and the end e of the last gap it has reached, less
+    // the offset o after that gap. Inside the gap, e - o and s - p are both the change's instant,
+    // for the gap's start s and the offset p before it.
+    rule(out, "ToInstant under GAP_END: the lane's max(x, e) - o, for the end e of a gap that x is "
+        + "in or past and the offset o after it, is the exact difference, in [a - 18 h, b + 18 h]",
+        List.of("(declare-const a Int) (declare-const b Int) " + zone,
+            "(declare-const e Int) (declare-const s Int) (declare-const p Int)",
+            "(assert (and (<= a x) (<= x b) (jlong.in e)))",
+            "(assert (and (<= (- 64800000000) p) (<= p 64800000000)))",
+            "(assert (=> (< x e) (and (<= s x) (= (- e o) (- s p)))))",
+            "(assert (and (jlong.in (ra.zone.lo a b)) (jlong.in (ra.zone.hi a b))))",
+            "(define-fun m () Int (ite (< x e) e x))"),
+        "(jlong.sub m o)", "(ra.zone.lo a b)", "(ra.zone.hi a b)",
+        " (= (jlong.sub m o) (- m o))");
+    operandRangeRules(out);
     check(out, "WidenLane to the long lane: a widened int lane value is in the int range, and in "
         + "its child's interval where that lies within int32", "unsat",
         List.of("(declare-const lo Int) (declare-const hi Int) (declare-const m Int)",
@@ -1884,6 +1937,206 @@ final class VarkaProofFiles {
             "(assert (and (<= lo m) (<= m hi) (= hi (+ jint.MAX 1))))",
             "(define-fun v () Int (i2l (jint.wrap m)))",
             "(assert (not (and (<= lo v) (<= v hi))))"));
+  }
+
+  /**
+   * The tests that drop the check of {@code date_add}, {@code date_sub} and {@code next_day}. Each
+   * takes the operand's lane to be its exact day.
+   */
+  private static void dayShiftTests(StringBuilder out) {
+    out.append("\n; The day shifts' tests (shiftNeedsNoCheck, clearOfDateEnds).\n");
+    long reach = 1L << 30;
+    for (String[] op : new String[][] {{"add", "+"}, {"sub", "-"}}) {
+      String exact = "(" + op[1] + " d v)";
+      String lane = "(define-fun j () Int (jint." + op[0] + " d v))";
+      check(out, "shiftNeedsNoCheck, literal " + op[0] + ": where the moved interval lies in "
+          + "int32, the lane is the exact day", "unsat", List.of(
+          "(declare-const lo Int) (declare-const hi Int) (declare-const d Int)",
+          "(declare-const v Int)", "(assert (and (jint.in d) (jint.in v) (<= lo d) (<= d hi)))",
+          "(assert (and (jint.in (" + op[1] + " lo v)) (jint.in (" + op[1] + " hi v))))", lane,
+          "(assert (not (= j " + exact + ")))"));
+      for (long within : new long[] {reach, Integer.MAX_VALUE}) {
+        check(out, "shiftNeedsNoCheck, runtime " + op[0] + " of a day within " + within
+            + ": a lane the calendar's guard passes is the exact day",
+            within == reach ? "unsat" : "sat", List.of(
+            "(declare-const d Int) (declare-const v Int)",
+            "(assert (and (jint.in v) (<= (- " + within + ") d) (<= d " + within + ")))", lane,
+            "(assert (and (<= " + lit(VarkaChrono.NARROW_MIN_DAYS) + " j) (<= j "
+                + lit(VarkaChrono.NARROW_DECOMPOSE_MAX_DAYS) + ")))",
+            "(assert (not (= j " + exact + ")))"));
+      }
+    }
+    // next_day over d with k = dayOfWeek - 1, and trunc to a week: next_day, Monday, over d - 7.
+    long min = Integer.MIN_VALUE;
+    long max = Integer.MAX_VALUE;
+    String admitted = "(<= (+ " + lit(min) + " 11) d) (<= d (- " + max + " 7)) ";
+    nextDay(out, "next_day's shift is exact over an admitted day", "unsat", 0,
+        admitted + "(<= (- 1) k) (<= k 5)");
+    nextDay(out, "trunc to a week is exact over an admitted day", "unsat", 7,
+        admitted + "(= k 3)");
+    nextDay(out, "next_day's shift is not exact 5 days clear of the lower end", "sat", 0,
+        "(= d " + lit(min + 5) + ") (= k 5)");
+    nextDay(out, "nor 6 days clear of the upper end", "sat", 0,
+        "(= d " + lit(max - 6) + ") (= k 1)");
+    nextDay(out, "trunc to a week is not exact 10 days clear of the lower end", "sat", 7,
+        "(= d " + lit(min + 10) + ") (= k 3)");
+  }
+
+  /**
+   * One check of next_day's lane over {@code d - back} under {@code given}: its value is the exact
+   * {@code d - back + 1 + floorMod(k - (d - back), 7)}.
+   */
+  private static void nextDay(
+      StringBuilder out, String what, String expect, int back, String given) {
+    check(out, "clearOfDateEnds: " + what, expect, List.of(
+        "(declare-const d Int) (declare-const k Int)", "(assert (and " + given + "))",
+        "(define-fun b () Int (jint.sub d " + back + "))",
+        "(define-fun j () Int (jint.add (jint.add b 1) (jint.floorMod (jint.sub k b) 7)))",
+        "(assert (not (and (= b (- d " + back + ")) (= j (+ b 1 (mod (- k b) 7))))))"));
+  }
+
+  /**
+   * The arms over leaves and over premises: what a lane holds where the analysis answers from the
+   * node alone, or from a runtime check or from the compiler's admission of a calendar node. The
+   * premise is written into each check, so that the claim cannot be read without it.
+   */
+  private static void leavesAndPremises(StringBuilder out) {
+    dayShiftTests(out);
+    out.append("\n; The leaves, and the arms that rest on a premise: a runtime check the emitter\n"
+        + "; writes, or the compiler's admission of a calendar node's day. A premise is stated as\n"
+        + "; an assertion, and the test that enforces it is named in VarkaRangeProofsSuite.\n");
+    for (int bits : new int[] {Byte.SIZE, Short.SIZE}) {
+      long max = (1L << (bits - 1)) - 1;
+      rule(out, "ColumnRef on a " + bits + "-bit lane: any bit pattern, sign-extended, lies in "
+          + "the type's range", List.of("(declare-const u Int)",
+              "(assert (and (<= 0 u) (< u " + (1L << bits) + ")))",
+              "(define-fun v () Int (ite (<= u " + max + ") u (- u " + (1L << bits) + ")))"),
+          "v", lit(-max - 1), lit(max));
+      rule(out, "WidenLane over a " + bits + "-bit lane: the sign extension keeps the value",
+          List.of("(declare-const x Int)",
+              "(assert (and (<= " + lit(-max - 1) + " x) (<= x " + max + ")))"),
+          "(i2l x)", lit(-max - 1), lit(max));
+    }
+    rule(out, "LiteralSlot on the long lane: a long literal is the point [v, v]",
+        List.of("(declare-const v Int)", "(assert (jlong.in v))"), "v", "v", "v");
+    rule(out, "CondValue: a condition read as a value is 0 or 1",
+        List.of("(declare-const c Bool)"), "(ite c 1 0)", "0", "1");
+    rule(out, "NullValue: the vector under a typed null is zero", List.of(), "0", "0", "0");
+    var bits = new ArrayList<String>();
+    var sum = new StringBuilder("(+");
+    for (int i = 0; i < Long.SIZE; i++) {
+      bits.add("(declare-const b" + i + " Int) (assert (and (<= 0 b" + i + ") (<= b" + i
+          + " 1)))");
+      sum.append(" b").append(i);
+    }
+    rule(out, "BitCount: a count of " + Long.SIZE + " bits is 0 to " + Long.SIZE, bits,
+        sum.append(')').toString(), "0", lit(Long.SIZE));
+    rule(out, "NarrowLane over BitCount: truncation to int keeps a count",
+        List.of("(declare-const v Int)", "(assert (and (<= 0 v) (<= v " + Long.SIZE + ")))"),
+        "(l2i v)", "0", lit(Long.SIZE));
+    rule(out, "GuardedRange: a lane that neither compare of the guard reports lies in its bounds",
+        List.of("(declare-const x Int) (declare-const lo Int) (declare-const hi Int)",
+            "(assert (<= lo hi))", "(assert (not (or (< x lo) (> x hi))))"),
+        "x", "lo", "hi");
+    String narrow = lit(((VarkaValueRange.Bounded) VarkaRangeAnalysis.NARROW).lo());
+    String narrowMax = lit(((VarkaValueRange.Bounded) VarkaRangeAnalysis.NARROW).hi());
+    rule(out, "GuardedDay: a day the guard does not report lies in NARROW",
+        List.of("(declare-const x Int)",
+            "(assert (not (or (< x " + narrow + ") (> x " + narrowMax + "))))"),
+        "x", narrow, narrowMax);
+    for (String op : new String[] {"add", "sub"}) {
+      rule(out, (op.equals("add") ? "AddDays" : "SubDays") + " by a column under ARMED: a lane "
+          + "the producer guard does not report lies in NARROW, however the day or the offset "
+          + "wrapped", List.of("(declare-const d Int) (declare-const o Int)",
+              "(define-fun jn () Int (jint." + op + " (jint.wrap d) (jint.wrap o)))",
+              "(assert (not (or (< jn " + narrow + ") (> jn " + narrowMax + "))))"),
+          "jn", narrow, narrowMax);
+    }
+    // The calendar consumers' shifts. Unlike next_day's, these hold of a day the compiler has
+    // admitted, so its lane is its witness; range_calendar.smt2 proves each shift's bounds.
+    String admitted = "(declare-const lo Int) (declare-const hi Int) (declare-const m Int)\n"
+        + "(assert (and (<= " + lit(VarkaChrono.NARROW_MIN_DAYS) + " lo) (<= lo m) (<= m hi) "
+        + "(<= hi " + lit(VarkaChrono.NARROW_DECOMPOSE_MAX_DAYS) + ")))";
+    VarkaRangeAnalysis.Shift lastDay = VarkaRangeAnalysis.LAST_DAY_SHIFT;
+    VarkaRangeAnalysis.Shift trunc = VarkaRangeAnalysis.TRUNC_SHIFT;
+    String[][] shifts = {
+        {"LastDay", lit(lastDay.lo()), lit(lastDay.hi())},
+        {"TruncDate and TruncDateDynamic", lit(trunc.lo()), lit(trunc.hi())}};
+    for (String[] shift : shifts) {
+      rule(out, shift[0] + " over an admitted day: the lane's d + s with s in the calendar's "
+          + "shift is in [lo + s0, hi + s1]", List.of(admitted, "(declare-const s Int)",
+              "(assert (and (<= " + shift[1] + " s) (<= s " + shift[2] + ")))"),
+          "(jint.add (jint.wrap m) s)",
+          "(ra.shift.lo lo hi " + shift[1] + " " + shift[2] + ")",
+          "(ra.shift.hi lo hi " + shift[1] + " " + shift[2] + ")");
+    }
+    String months = "(declare-const k Int) (declare-const s Int)\n"
+        + "(assert (and (<= " + lit(VarkaChrono.MONTH_ARITH_MIN_MONTHS) + " k) (<= k "
+        + lit(VarkaChrono.MONTH_ARITH_MAX_MONTHS) + ")))";
+    String s0 = "(ra.min (* " + VarkaRangeAnalysis.MONTH_DAYS_MIN + " k) (* "
+        + VarkaRangeAnalysis.MONTH_DAYS_MAX + " k))";
+    String s1 = "(ra.max (* " + VarkaRangeAnalysis.MONTH_DAYS_MIN + " k) (* "
+        + VarkaRangeAnalysis.MONTH_DAYS_MAX + " k))";
+    rule(out, "AddMonths by a literal k over an admitted day: the lane's d + s is in "
+        + "[lo + s0(k), hi + s1(k)]",
+        List.of(admitted, months, "(assert (and (<= " + s0 + " s) (<= s " + s1 + ")))"),
+        "(jint.add (jint.wrap m) s)", "(+ lo " + s0 + ")", "(+ hi " + s1 + ")");
+    String cMin =
+        lit((long) VarkaRangeAnalysis.MONTH_DAYS_MAX * VarkaChrono.MONTH_ARITH_MIN_MONTHS);
+    String cMax =
+        lit((long) VarkaRangeAnalysis.MONTH_DAYS_MAX * VarkaChrono.MONTH_ARITH_MAX_MONTHS);
+    rule(out, "AddMonths by a column over an admitted day: the lane's d + s is in the guard's "
+        + "extremes of the longest month", List.of(admitted, "(declare-const s Int)",
+            "(assert (and (<= " + cMin + " s) (<= s " + cMax + ")))"),
+        "(jint.add (jint.wrap m) s)", "(ra.shift.lo lo hi " + cMin + " " + cMax + ")",
+        "(ra.shift.hi lo hi " + cMin + " " + cMax + ")");
+    rule(out, "boundedByIntMax: an interval of magnitude within int32 holds the lane value, "
+        + "within that magnitude", List.of("(declare-const a Int) (declare-const b Int) "
+            + "(declare-const m Int)", "(assert (and (<= a m) (<= m b)))",
+            "(assert (<= (ra.mag a b) jint.MAX))"),
+        "(jint.wrap m)", "(- (ra.mag a b))", "(ra.mag a b)");
+    anyDivisor(out);
+  }
+
+  /**
+   * The quotient's interval for every divisor, symbolic: what {@code divideBy} answers for a
+   * {@code ConstDivide} on either lane, whatever constant the query or a lowering divides by, and
+   * for a {@code BoundedDivide}.
+   */
+  private static void anyDivisor(StringBuilder out) {
+    out.append("\n; Division by any constant: q = x / d truncating is the q with x = q d + r, |r| "
+        + "< |d|,\n; and r zero or of x's sign. It is monotone in x, and only MIN / -1, which the "
+        + "plan refuses,\n; leaves the lane.\n");
+    String declare = "(declare-const d Int) (declare-const x Int)";
+    check(out, "Any divisor: the prelude's trunc.div is that quotient", "unsat",
+        List.of(declare, "(assert (not (= d 0)))",
+            "(assert (not (ra.quo x d (trunc.div x d) (- x (* (trunc.div x d) d)))))"));
+    check(out, "Any divisor: the floor quotient is not", "sat",
+        List.of(declare, "(assert (> d 0))",
+            "(assert (not (ra.quo x d (div x d) (- x (* (div x d) d)))))"));
+    var three = new ArrayList<String>();
+    three.add("(declare-const d Int)");
+    for (String v : new String[] {"a", "x", "b"}) {
+      three.add("(declare-const " + v + " Int) (declare-const q" + v + " Int) (declare-const r"
+          + v + " Int)");
+      three.add("(assert (ra.quo " + v + " d q" + v + " r" + v + "))");
+    }
+    three.add("(assert (and (<= a x) (<= x b)))");
+    var up = new ArrayList<>(three);
+    up.add("(assert (> d 0))");
+    rule(out, "Any divisor above zero: a <= x <= b gives a / d <= x / d <= b / d", up, "qx", "qa",
+        "qb");
+    var down = new ArrayList<>(three);
+    down.add("(assert (< d 0))");
+    rule(out, "Any divisor below zero: a <= x <= b gives b / d <= x / d <= a / d", down, "qx",
+        "qb", "qa");
+    for (String type : new String[] {"jint", "jlong"}) {
+      check(out, "Any divisor but -1: the quotient of " + type + " values stays in " + type,
+          "unsat", List.of(declare + " (declare-const q Int) (declare-const r Int)",
+              "(assert (and (not (= d 0)) (not (= d (- 1))) (" + type + ".in x) (" + type
+                  + ".in d) (ra.quo x d q r)))",
+              "(assert (not (" + type + ".in q)))"));
+    }
   }
 
   /** The analysis's answers on sample trees, as equations over the stated rules. */
@@ -1955,7 +2208,171 @@ final class VarkaProofFiles {
     }
     eqs.add("(= (ra.boundeddiv.hi 367 7) " + lit(((VarkaValueRange.Bounded) intRange(weeks,
         table)).hi()) + ")");
+    leafAndPremisePins(eqs, table);
     return eqs;
+  }
+
+  /** The pins of the arms {@link #leavesAndPremises} states, and of the pinless ones beside. */
+  private static void leafAndPremisePins(List<String> eqs, IntUnaryOperator table) {
+    var c0 = new VarkaLeafNodes.ColumnRef(0);
+    var c1 = new VarkaLeafNodes.ColumnRef(1);
+    var slot0 = new VarkaLeafNodes.LiteralSlot(0);
+    var slot1 = new VarkaLeafNodes.LiteralSlot(1);
+    Range contract = day(c0, table);
+    String c = ends(contract);
+    // The leaves.
+    pin(eqs, intRange(new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.BYTE), table),
+        Byte.MIN_VALUE, Byte.MAX_VALUE);
+    pin(eqs, intRange(new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.SHORT), table),
+        Short.MIN_VALUE, Short.MAX_VALUE);
+    pin(eqs, intRange(new VarkaConversionNodes.WidenLane(new VarkaLeafNodes.ColumnRef(0,
+        VarkaVectorIR.LaneType.BYTE), VarkaVectorIR.LaneType.INT), table),
+        Byte.MIN_VALUE, Byte.MAX_VALUE);
+    pin(eqs, intRange(new VarkaConversionNodes.WidenLane(new VarkaLeafNodes.ColumnRef(0,
+        VarkaVectorIR.LaneType.SHORT), VarkaVectorIR.LaneType.LONG), table),
+        Short.MIN_VALUE, Short.MAX_VALUE);
+    pin(eqs, day(slot1, table), table.applyAsInt(1), table.applyAsInt(1));
+    pin(eqs, intRange(new VarkaChoiceNodes.CondValue(new VarkaCondNodes.IsNotNull(c0),
+        VarkaVectorIR.LaneType.INT), table), 0, 1);
+    pin(eqs, intRange(new VarkaLeafNodes.NullValue(VarkaVectorIR.LaneType.INT), table), 0, 0);
+    pin(eqs, intRange(new VarkaIntNodes.BitCount(c0), table), 0, Long.SIZE);
+    pin(eqs, intRange(new VarkaConversionNodes.NarrowLane(new VarkaIntNodes.BitCount(
+        new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.LONG))), table), 0, Long.SIZE);
+    // The guards, and the column day shift that rests on the producer guard.
+    pin(eqs, intRange(new VarkaConversionNodes.GuardedRange(c0, -12, 7), table), -12, 7);
+    pin(eqs, day(new VarkaDateNodes.GuardedDay(c0), table), VarkaChrono.NARROW_MIN_DAYS,
+        VarkaChrono.NARROW_MAX_DAYS);
+    for (VarkaVectorIR shifted : new VarkaVectorIR[] {new VarkaDateNodes.AddDays(c0, c1),
+        new VarkaDateNodes.SubDays(c0, c1)}) {
+      pin(eqs, VarkaRangeAnalysis.range(shifted, VarkaRangeAnalysis.Kind.DAY,
+          VarkaRangeAnalysis.GuardPolicy.ARMED, table), VarkaChrono.NARROW_MIN_DAYS,
+          VarkaChrono.NARROW_MAX_DAYS);
+    }
+    // The hulls not pinned above.
+    var added = new VarkaDateNodes.AddDays(c0, slot0);
+    String hull = c + " " + ends(day(added, table));
+    pinEnds(eqs, "ra.hull", hull, day(new VarkaChoiceNodes.Least(c0, added), table));
+    pinEnds(eqs, "ra.hull", hull, day(new VarkaChoiceNodes.IfElse(
+        new VarkaCondNodes.IsNotNull(c0), c0, added), table));
+    // The calendar consumers' shifts, and the dates and fields they publish.
+    VarkaRangeAnalysis.Shift lastDay = VarkaRangeAnalysis.LAST_DAY_SHIFT;
+    VarkaRangeAnalysis.Shift trunc = VarkaRangeAnalysis.TRUNC_SHIFT;
+    pinEnds(eqs, "ra.shift", c + " " + lit(lastDay.lo()) + " " + lit(lastDay.hi()),
+        day(new VarkaChronoNodes.LastDay(c0), table));
+    String truncArgs = c + " " + lit(trunc.lo()) + " " + lit(trunc.hi());
+    pinEnds(eqs, "ra.shift", truncArgs, day(new VarkaChronoNodes.TruncDate(c0,
+        VarkaVectorIR.TruncLevel.YEAR), table));
+    pinEnds(eqs, "ra.shift", truncArgs, day(new VarkaChronoNodes.TruncDateDynamic(c0, c1), table));
+    for (int slot : new int[] {0, 1}) {
+      long k = table.applyAsInt(slot);
+      long a = VarkaRangeAnalysis.MONTH_DAYS_MIN * k;
+      long b = VarkaRangeAnalysis.MONTH_DAYS_MAX * k;
+      pinEnds(eqs, "ra.shift", c + " " + lit(Math.min(a, b)) + " " + lit(Math.max(a, b)),
+          day(new VarkaChronoNodes.AddMonths(c0, new VarkaLeafNodes.LiteralSlot(slot)), table));
+    }
+    pinEnds(eqs, "ra.shift", c + " "
+        + lit((long) VarkaRangeAnalysis.MONTH_DAYS_MAX * VarkaChrono.MONTH_ARITH_MIN_MONTHS) + " "
+        + lit((long) VarkaRangeAnalysis.MONTH_DAYS_MAX * VarkaChrono.MONTH_ARITH_MAX_MONTHS),
+        day(new VarkaChronoNodes.AddMonths(c0, c1), table));
+    var made = (VarkaValueRange.Bounded) VarkaRangeAnalysis.MAKE_DATE;
+    pin(eqs, day(new VarkaChronoNodes.MakeDate(c0, c1, c1, false), table), made.lo(), made.hi());
+    VarkaVectorIR[] fields = {new VarkaChronoNodes.Year(c0), new VarkaChronoNodes.Month(c0),
+        new VarkaChronoNodes.DayOfMonth(c0), new VarkaChronoNodes.Quarter(c0),
+        new VarkaChronoNodes.DayOfYear(c0), new VarkaChronoNodes.WeekOfYear(
+            new VarkaDateNodes.ThursdayOf(c0)), new VarkaDateNodes.DayOfWeek(c0),
+        new VarkaDateNodes.DayOfWeekIso(c0), new VarkaDateNodes.WeekDay(c0)};
+    int[] magnitudes = {VarkaChrono.YEAR_FIELD_MAGNITUDE, VarkaRangeAnalysis.MONTH_MAGNITUDE,
+        VarkaRangeAnalysis.DAY_OF_MONTH_MAGNITUDE, VarkaRangeAnalysis.QUARTER_MAGNITUDE,
+        VarkaRangeAnalysis.DAY_OF_YEAR_MAGNITUDE, VarkaRangeAnalysis.WEEK_OF_YEAR_MAGNITUDE,
+        VarkaRangeAnalysis.DAY_OF_WEEK_MAGNITUDE, VarkaRangeAnalysis.DAY_OF_WEEK_MAGNITUDE,
+        VarkaRangeAnalysis.WEEK_DAY_MAGNITUDE};
+    for (int i = 0; i < fields.length; i++) {
+      pin(eqs, intRange(fields[i], table), -magnitudes[i], magnitudes[i]);
+    }
+    // The long lane: its literals, arithmetic, widening and division.
+    long[] longLits = {1_000_000L, -7L};
+    var longs = new VarkaRangeAnalysis.Literals(table,
+        slot -> OptionalLong.of(longLits[slot]));
+    Function<VarkaVectorIR, Range> onLong = node -> VarkaRangeAnalysis.range(node,
+        VarkaRangeAnalysis.Kind.INT, VarkaRangeAnalysis.GuardPolicy.NONE, longs,
+        VarkaRangeAnalysis.NO_COLUMNS);
+    var l0 = new VarkaLeafNodes.LiteralSlot(0, VarkaVectorIR.LaneType.LONG);
+    var l1 = new VarkaLeafNodes.LiteralSlot(1, VarkaVectorIR.LaneType.LONG);
+    pin(eqs, onLong.apply(l1), longLits[1], longLits[1]);
+    String args = ends(onLong.apply(l0)) + " " + ends(onLong.apply(l1));
+    for (VarkaVectorIR.IntOp op : new VarkaVectorIR.IntOp[] {VarkaVectorIR.IntOp.ADD,
+        VarkaVectorIR.IntOp.SUB, VarkaVectorIR.IntOp.MUL}) {
+      pinEnds(eqs, "ra." + op.name().toLowerCase(Locale.ROOT), args, onLong.apply(
+          new VarkaIntNodes.IntArith(op, VarkaVectorIR.Overflow.WRAP, l0, l1)));
+    }
+    pinEnds(eqs, "ra.neg", ends(onLong.apply(l0)),
+        onLong.apply(new VarkaIntNodes.IntNeg(VarkaVectorIR.Overflow.FAIL, l0)));
+    pinEnds(eqs, "ra.zone", ends(onLong.apply(l0)),
+        onLong.apply(new VarkaZoneNodes.ToLocal(l0, 0)));
+    for (VarkaZoneNodes.Resolve rule : VarkaZoneNodes.Resolve.values()) {
+      pinEnds(eqs, "ra.zone", ends(onLong.apply(l0)),
+          onLong.apply(new VarkaZoneNodes.ToInstant(l0, 0, rule)));
+    }
+    pinEnds(eqs, "ra.zone", ends(onLong.apply(l0)),
+        onLong.apply(new VarkaZoneNodes.ToInstantKept(l0, l1, 0)));
+    pinOperandRange(eqs);
+    pin(eqs, onLong.apply(new VarkaConversionNodes.WidenLane(new VarkaConversionNodes.GuardedRange(
+        c0, -12, 7))), -12, 7);
+    pinEnds(eqs, "ra.constdiv", ends(onLong.apply(l0)) + " " + lit(LONG_DIVISORS.get(0)),
+        onLong.apply(new VarkaDivisionNodes.ConstDivide(l0, LONG_DIVISORS.get(0),
+            VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND)));
+  }
+
+  /**
+   * The two rules of {@link VarkaOperandRange} that are no operation of the lattice: a shift
+   * right, one statement a count, and the mask of a value by a sign word.
+   */
+  private static void operandRangeRules(StringBuilder out) {
+    String ab = "(declare-const a Int) (declare-const b Int) (declare-const x Int)";
+    String in = "(assert (and (jlong.in a) (<= a x) (<= x b) (jlong.in b)))";
+    var escapes = new StringBuilder("(assert (or");
+    for (int s = 0; s < 64; s++) {
+      escapes.append("\n  (not (<= (ra.shr.lo a b ").append(s).append(") (jlong.shr x ").append(s)
+          .append(") (ra.shr.hi a b ").append(s).append(")))");
+    }
+    check(out, "VarkaOperandRange's shift right: x >> s is in [a >> s, b >> s] for every count s",
+        "unsat", List.of(ab, in, escapes.append("))").toString()));
+    rule(out, "VarkaOperandRange's shift right by 13, a day's", List.of(ab, in),
+        "(jlong.shr x 13)", "(ra.shr.lo a b 13)", "(ra.shr.hi a b 13)");
+    rule(out, "VarkaOperandRange's sign mask: s & v for a sign word s in [x, y] and v in [c, d] "
+        + "is v, 0 or either", List.of("(declare-const x Int) (declare-const y Int) "
+            + "(declare-const c Int) (declare-const d Int) (declare-const s Int) "
+            + "(declare-const v Int)",
+            "(assert (and (<= (- 1) x) (<= x s) (<= s y) (<= y 0)))",
+            "(assert (and (jlong.in c) (<= c v) (<= v d) (jlong.in d)))"),
+        "(jlong.and.sign s v)", "(ra.sign.lo x y c d)", "(ra.sign.hi x y c d)");
+  }
+
+  /** The code's ends of those two rules at sample intervals are the proven functions'. */
+  private static void pinOperandRange(List<String> eqs) {
+    var a = new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.LONG);
+    var b = new VarkaLeafNodes.ColumnRef(1, VarkaVectorIR.LaneType.LONG);
+    var count = new VarkaLeafNodes.LiteralSlot(0, VarkaVectorIR.LaneType.LONG);
+    var shift = new VarkaIntNodes.BitOp(VarkaVectorIR.BitOpKind.SHR, a, count);
+    var mask = new VarkaIntNodes.BitOp(VarkaVectorIR.BitOpKind.AND, shift, b);
+    long[] v = {-70, 900};
+    for (long[] x : new long[][] {{-86_400_000_001L, 5}, {3, 1L << 40}, {-9, -2}}) {
+      for (int s : new int[] {0, 13, 63}) {
+        pinEnds(eqs, "ra.shr", ends(x) + " " + s, VarkaOperandRangeSuite.rangeOf(shift, s, x));
+      }
+      pinEnds(eqs, "ra.sign", ends(new long[] {x[0] >> 63, x[1] >> 63}) + " " + ends(v),
+          VarkaOperandRangeSuite.rangeOf(mask, 63, x, v));
+    }
+  }
+
+  /** {@code result}'s ends are the proven rule's ({@code lo}, {@code hi}). */
+  private static void pin(List<String> eqs, Range result, long lo, long hi) {
+    if (!(result instanceof VarkaValueRange.Bounded b)) {
+      throw new IllegalStateException("the analysis answers UNKNOWN at a sample stated as ["
+          + lo + ", " + hi + "]");
+    }
+    eqs.add("(= " + lit(lo) + " " + lit(b.lo()) + ")");
+    eqs.add("(= " + lit(hi) + " " + lit(b.hi()) + ")");
   }
 
   private static Range day(VarkaVectorIR node, IntUnaryOperator table) {

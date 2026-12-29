@@ -21,7 +21,7 @@ to d). Where this section and a later one differ, this one is right.
 4. **Row 686 is not built,** so no kernel has a table form: part b's steps 2 and 5 do not apply
    and part e waits.
 5. **The compiler's test of a computed operand is one method's** (`VarkaZoneCompiler.converted`,
-   `VARKA-690.md` 0, item 10), for both directions, so part c admits a computed local time too.
+   `VARKA-690.md` 0, item 12), for both directions, so part c admits a computed local time too.
 6. **The row's state is in `rows/688.md`** and not in `PLAN.md`.
 7. **Part a counts 999 lines and not the 640 estimated,** so this section came with part b.
 8. **Part c's benchmark, `VarkaZoneOperandBenchmark`, is owed by part f,** as 5.3 allows: its
@@ -1242,9 +1242,10 @@ The row moves nothing of G5.
 8. **Row 671 claims the same expression.** Part c's arm is the smallest form the done-when
    needs. Row 671 widens `zonedPlusInterval` and retires `ZONED_INTERVAL_REASON`; part c's
    B0 stops if row 671 started first.
-9. **Two new rules have no SMT claim.** The shift and the sign mask are held by tests over
-   every count and every case, not by `range_analysis.smt2`. The row adds no lowering, so
-   the house rule does not ask for a file; the owner may ask for the claims all the same.
+9. **The two rules that are not the lattice's have their SMT claims,** in `range_analysis.smt2`
+   under z3 and cvc5 since 29 December: the shift at every count, and the sign mask. The code's
+   ends are pinned to the proven ones, and `VarkaRangeProofsSuite` names both. Part b holds them,
+   since part a had no lines left under the cap.
 10. **Six pull requests where the family plan had two.** The int pass, the table and the
     row's own SQL entry were not in the family's count; each part is under the size rule.
 11. **The census mark of part c leans on row 654's file,** which is not built: B0 prints the
