@@ -19,6 +19,7 @@ edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codeg
 edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCompiler.java | where: the methods cast, pair and valid, and a new method instantPair after integralPair; when: the operand of the cast is a TIMESTAMP; copy: the case of integralIntoWide; result: cast no longer declines a TIMESTAMP; a wide target that keeps every digit is a pair
 edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFamily.java | where: the description strings of INTEGRAL_CAST and DECIMAL_CAST; when: always; copy: nothing, it is a text alone; result: the strings name the casts of a TIMESTAMP
 edit: sql/catalyst/src/main/scala/org/apache/spark/sql/internal/SQLConf.scala | where: the doc of VARKA_DECLINE_TWO_LANE_CONDITIONS; when: always; copy: nothing, it is a text alone; result: the doc names a TIMESTAMP cast to DECIMAL
+edit: dev/varka_census.py | where: the map UNSHOWN_CASTS; when: always; copy: nothing, it is a list alone; result: the two pairs of BOOLEAN may fuse with no coverage row, since the table resolves under ANSI
 edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampCastSuite.java | where: after fromFloating, two tests; when: always; copy: the test toNarrower; result: the casts to BOOLEAN and to sixteen decimal types held to Spark at two, four and eight lanes, at the precision's end and on both sides of the division's window
 edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampConformanceSuite.java | where: the method castValues; when: the target is dec; copy: the line of int; result: counts at the ends of DECIMAL(10, 2)
 edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCastTableSuite.java | where: the test sourceGuards; when: always; copy: its line for BOOLEAN; result: a TIMESTAMP's guard is kept exactly where Long.MIN_VALUE microseconds overflow the target
@@ -49,6 +50,7 @@ test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codeg
 suite: catalyst | VarkaTimestampCastSuite
 suite: catalyst | VarkaDecimalCastTableSuite
 suite: catalyst | VarkaZonedDeclinesSuite
+suite: catalyst | VarkaFamilySwitchSuite
 suite: catalyst | VarkaDivisorProofSuite
 suite: catalyst | VarkaTimestampConformanceSuite
 suite: catalyst | VarkaBooleanConformanceSuite
