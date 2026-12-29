@@ -445,8 +445,9 @@ The run has no x86 job at the runner's own flags, so "Arm-only" here means again
 six `avx2-128` jobs, which run the same suites on x86.
 
 1. **Half right.** No test failed. The Arm-only cancels are 25, not six. Thirteen are of the six's
-   three suites: `VarkaTwoLaneDefault128Suite` has 11 where section 2 counted 4. Twelve are not
-   in section 2: `VarkaLongRangeAllocationSuite` and `VarkaLongRangeWideAllocationSuite`, one each
+   three suites: `VarkaTwoLaneDefault128Suite` has 11 where section 2 counted 4. Of the other
+   twelve, eleven are not in section 2 and one, the census's `UseAVX` cancel, it names as outside
+   the matrix. They are `VarkaLongRangeAllocationSuite` and `VarkaLongRangeWideAllocationSuite`, one each
    ("UseAVX is an x86 flag"); `VarkaSinCosPortSuite` and `VarkaMathCompilerSuite`, three each
    (`SIN`'s port is not exact on this host); `VarkaMathExactSuite`, two (`Math.pow` is an x86
    stub, `Math.tanh` is fdlibm there); `VarkaOperatorCensusSuite`, two ("UseAVX is an x86 flag",
@@ -469,7 +470,7 @@ six `avx2-128` jobs, which run the same suites on x86.
 | `VarkaHostIsaSuite.realRead` | **Neither.** It cancels, "the feature list is read only where the x86 matcher exists", and the passing test of an aarch64 list builds its own reading, so nothing in the suite reads the Arm host (712b). |
 | `VarkaAvx2SelectSuite.runsUnderAvx2` | Passed, asserting nothing: its body is under `if` x86, and its flag is x86's. The suite's five selects ran and passed. |
 | `VarkaShapeCacheSuite`, the AVX level | Passed, asserting only that the level is not below "unknown": aarch64 has no `UseAVX`. |
-| `VarkaWidthAuditSuite`, two x86-only readings | Not in this job. Both admit a known refusal on x86 alone, so on aarch64 they admit nothing. `varka-width-audit.yml` runs the suite there, and in its run [52017040693](https://github.com/vecbricks/varka/actions/runs/52017040693) (`165a3cc92c8`) neither was reached (below). |
+| `VarkaWidthAuditSuite`, two x86-only readings | Not in this job. Both admit a known refusal on x86 alone, so on aarch64 they admit nothing. `varka-width-audit.yml` runs the suite there, and in its run [52017040693](https://github.com/vecbricks/varka/actions/runs/52017040693) (`165a3cc92c8`) the invariant test stopped before applying either (below). |
 | `VarkaOperatorCensusSuite`, the `UseAVX` cells | `hostFactUnderAvx2` cancels, "UseAVX is an x86 flag". The reading at the host's own flags, "the host fact agrees with the conversion cells", passed. |
 | `VarkaMathBindingProbe` | Not a test. `VarkaMathBindingSuite`, which runs it, passed its three tests. |
 
@@ -478,8 +479,8 @@ step continues on error; its log has 8 tests passed and 1 failed, the invariant 
 width. The log's tail holds no message, so the cause is computed from the run's census artifact
 and the committed file at its commit: 44 decimal shapes decline on Arm as "exceeds the emitter's
 fused budget", which the committed 128-bit column records with x86's two-lane reasons. That is the
-test's first assertion, so the refusal of `CAST(y1 AS FLOAT)` and both x86 readings, which come
-after it, are not checked on Arm. Not this row's workflow; it needs an owner.
+test's first assertion, so what that test asserts after it, the refusal of `CAST(y1 AS FLOAT)`
+and the two x86 admissions among it, was not checked on Arm in that run. Not this row's workflow; it needs an owner.
 
 **712b**: not built. The run found no failure. What is left is code or a choice:
 
