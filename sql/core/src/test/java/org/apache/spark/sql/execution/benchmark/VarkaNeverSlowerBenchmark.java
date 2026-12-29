@@ -21,9 +21,9 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -31,12 +31,12 @@ import java.util.stream.IntStream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import jdk.incubator.vector.IntVector;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.benchmark.Benchmark;
 import org.apache.spark.rdd.RDD;
 import org.apache.spark.sql.SparkSession;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
 import org.apache.spark.sql.execution.QueryExecution;
 import org.apache.spark.sql.execution.VarkaCoverageDifferentialSuite$;
 import org.apache.spark.sql.internal.SQLConf;
@@ -207,7 +207,7 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     }
 
     String view() {
-      return "never_slower_" + name().toLowerCase(java.util.Locale.ROOT);
+      return "never_slower_" + name().toLowerCase(Locale.ROOT);
     }
 
     /** An integer from 1 to {@code limit}, of either sign in {@code WIDE}, by the seed. */
@@ -295,7 +295,7 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     var names = new ArrayList<String>();
     drawn(values).forEach(c -> names.add(c.name()));
     derived().forEach(c -> names.add(c.name()));
-    // The last argument is the unscaled value of d9s4, at most 100 above the point.
+    // The argument is the unscaled value of d9s4, which stays under 100 for a cast to TINYINT.
     List<String> decimals = CollectionConverters.asJava(
         VarkaCoverageDifferentialSuite$.MODULE$.decimalColumns("l2 % 1000000", false));
     for (String decimal : decimals) {
@@ -392,8 +392,8 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   /** The line of one row that {@code dev/varka_never_slower.py} reads; its times may be absent. */
   static String line(Row row, Values values, Planned planned, Optional<List<Times>> times) {
     var fields = new ArrayList<Object>(List.of("row", row.sql(), row.form(), row.family(),
-        planned.status().name().toLowerCase(java.util.Locale.ROOT), planned.fusion(),
-        values.name().toLowerCase(java.util.Locale.ROOT), planned.kernelBatches(),
+        planned.status().name().toLowerCase(Locale.ROOT), planned.fusion(),
+        values.name().toLowerCase(Locale.ROOT), planned.kernelBatches(),
         planned.otherBatches()));
     if (times.isPresent()) {
       times.get().forEach(t -> fields.addAll(List.of(t.best(), t.median())));
@@ -443,7 +443,7 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     SparkSession rowPath = session("varka-never-slower-off", false);
     SparkSession varka = session("varka-never-slower-on", true);
     try {
-      note("run\t" + IntVector.SPECIES_PREFERRED.vectorBitSize() + "\t"
+      note("run\t" + VarkaHostIsa.host().longBits() + "\t"
           + Benchmark.getProcessorName().strip());
       Times floor = time(List.of(plan(varka, "SELECT 1 AS v").rdd().orElseThrow())).getFirst();
       note("floor\t" + floor.best() + "\t" + floor.median());
@@ -490,9 +490,8 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
       }
       Optional<List<Times>> times = Optional.empty();
       if (planned.status() == Status.KERNEL) {
-        List<RDD<?>> arms =
-            Arrays.asList(baseline.rdd().orElseThrow(), planned.rdd().orElseThrow());
-        List<Times> timed = time(arms);
+        List<Times> timed =
+            time(List.of(baseline.rdd().orElseThrow(), planned.rdd().orElseThrow()));
         times = Optional.of(row.sql().equals(plant) ? timed.reversed() : timed);
       }
       note(line(row, values, planned, times));
