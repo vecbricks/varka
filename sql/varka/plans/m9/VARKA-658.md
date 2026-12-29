@@ -1894,6 +1894,13 @@ script that pushes; the guide.
 
 ### 5.5 Part E: the guide
 
+*Sheet refresh, 29 December 2026.* The guide was rewritten after this sheet was written (step 0,
+the lanes, the closing flow), and row 653's row files are not built: there is no `sql/varka/rows`.
+So step 1 does not replace the guide with appendix B, which would undo that work and name files
+that do not exist. Part E keeps the guide of today and adds appendix B's two sections to it, "Two
+ways to take the path" and "A fan-out task", written for today's layout; premises 2, 3 and 5 and
+command 2 do not apply.
+
 **B0, the premises.**
 
     grep -c "^# ---- The ledger (part D) \|^# ---- The oracle (part C) \|^# ---- Plans (part B) " dev/varka_fanout.py   # 1: 3 (parts B, C and D merged)
@@ -2378,6 +2385,22 @@ which every test passed.
 - Premise 8 printed nothing, so no line of kind `other` was written. Row 655's parts B and C
   were built by Claude Sonnet 5.6, which is none of decision 3's three models, and section 11 of
   `VARKA-655.md` does not mark them "not fan-out": whether they get lines is the lead's call.
+
+**Part E, 29 December 2026**, built on `varka-658d-ledger`, with part D. The guide kept its text
+and gained the fan-out's two sections (see the refresh note of section 5.5). Its stale statements
+went with it: the milestone in flight's rule, a `unix_seconds` example that the census now holds
+`in`, the comment beside three `unix_` entries of `NAME_EXCLUSIONS` that are gone, and the
+two-lane census missing from the list of generated files. No JVM. `check` passes on the guide and
+fails on a planted `VarkaNodeStroller.java`; `dev/varka_quote_check.py` reports 0 orphans, and
+`dev/varka_toc.py --check` and `dev/lint-agent-docs` pass. The guide's `build/sbt` and
+`dev/varka_emit.sh` commands were not run.
+
+The predictions of section 7: 1 missed and 2 and 3 held, as parts A and C record above. 4: in
+part A's Build (run 51979520066) the step "The fan-out cards match the tree" took under 1 s; the
+self-test shares a step there and has no time of its own; part E's Build is not run yet. 5 holds:
+837 counted lines for A against 755, 964 for B against 830, 749 for C against 600, 229 for D
+against 240, and part E under its 390. 6 is scored by row 659's first task and 7 by the fan-out's
+first ten pull requests.
 
 ## Appendix A. The tool
 
