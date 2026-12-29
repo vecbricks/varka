@@ -556,6 +556,11 @@ half alone. It costs `i div 7` a second widening, multiply, shift and narrowing 
 multiply-high route. Dividing one half there changes the emitted bytes of kernels that are on
 master already, so it is owed as a change of its own, with its measurement (29 December 2026).
 
+The constant forms are deeper than the one `IntDivide` they replace: 3 levels for `%`, up to 8 for
+`pmod` by a negative literal. So a tree of mixed lanes that nests them, such as
+`pmod(pmod(i, -7), -5) + l`, can pass the automatic chain cap and stay on the row engine
+(29 December 2026, from the review; accepted, since the nesting is rare and the answers stay right).
+
 Owed: the generated files (`coverage.json`, the docs blocks, `VARKA-612-refused.txt`), the census's
 curated claims (`%`, `mod`, `pmod`, `try_mod` fused for `byte`, `short` and `int`, `div` for the
 three as derived), which wait for `coverage.json`, the four opt-in `SMALLINT` sweeps' times, the
