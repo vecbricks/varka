@@ -313,6 +313,15 @@ public class VarkaKernelEvaluator extends VarkaEvaluatorBase {
   }
 
   @Override
+  long rangeNanos() {
+    long nanos = super.rangeNanos();
+    for (VarkaKernelPart part : parts()) {
+      nanos += part.rangeNanos();
+    }
+    return nanos;
+  }
+
+  @Override
   boolean emissionFailed() {
     if (super.emissionFailed()) {
       return true;
