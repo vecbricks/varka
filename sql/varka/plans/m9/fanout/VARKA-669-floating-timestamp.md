@@ -165,17 +165,18 @@ and `result` is what the new code does.
 | 13 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaWidthAuditSuite.scala` | edit | where: the set unknownLevelShapes; when: always; copy: its lines for BIGINT; result: the four casts are known declines of the unknown level |
 | 14 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaAnsiForm.java` | edit | where: the method declined, its lists unqualified and castBound, and the map RAISES; when: always; copy: the lines of the BIGINT casts; result: the four casts decline behind a false AND; CAST(x AS TIMESTAMP) is the first row that raises CAST_INVALID_INPUT |
 | 15 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampCastsBaselineBenchmark.java` | edit | where: the lines of the four forms in the method forms, and its two callers; when: always; copy: VarkaFloatingCastBaselineBenchmark's fusesLongCasts and fusesToBigint; result: the forms are listed Fusion.WHOLE where the session's level converts and, into a TIMESTAMP, where it has more than two lanes |
-| 16 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
-| 17 | `sql/varka/coverage.json` | record | written by the regeneration |
-| 18 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
-| 19 | `sql/varka/width_audit.json` | record | written by the regeneration |
-| 20 | `docs/sql-varka.md` | record | written by the regeneration |
-| 21 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
-| 22 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
-| 23 | `sql/varka/plans/m9/casts.tsv` | casts | written by the regeneration |
-| 24 | `sql/varka/plans/m9/casts_fused.tsv` | casts | written by the regeneration |
-| 25 | `sql/varka/plans/m9/casts_suites.tsv` | casts | written by the regeneration |
-| 26 | `sql/varka/plans/m9/fanout/VARKA-669-floating-timestamp.md` | plan | its Outcome section alone |
+| 16 | `sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaCoverageDifferentialSuite.scala` | edit | where: the test made of each entry of RAISES; when: the condition is CAST_INVALID_INPUT; copy: withBothConf over VARKA_EMIT_USE_AVX of VarkaFloatingLaneSuite; result: its session names emit level 2, since the cast has no kernel at an unknown one |
+| 17 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
+| 18 | `sql/varka/coverage.json` | record | written by the regeneration |
+| 19 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
+| 20 | `sql/varka/width_audit.json` | record | written by the regeneration |
+| 21 | `docs/sql-varka.md` | record | written by the regeneration |
+| 22 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
+| 23 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
+| 24 | `sql/varka/plans/m9/casts.tsv` | casts | written by the regeneration |
+| 25 | `sql/varka/plans/m9/casts_fused.tsv` | casts | written by the regeneration |
+| 26 | `sql/varka/plans/m9/casts_suites.tsv` | casts | written by the regeneration |
+| 27 | `sql/varka/plans/m9/fanout/VARKA-669-floating-timestamp.md` | plan | its Outcome section alone |
 
 **Start with one command.** It writes the census lines and the matrix skips below, word for
 word, so that you type neither:
@@ -190,25 +191,25 @@ of class `row` above). Each row below goes after the last row of its family, the
 given, each a string literal: copy the form of a neighbouring row. If the table has no family of
 that name, or the family's `predicates` flag does not suit the form given, stop and report.
 
-Family `Casts between TIMESTAMP and floating columns`, form `projection`:
+Family `Floating casts`, form `projection`:
 
     sql: CAST(ts AS DOUBLE)
     note: the count converted and divided, both rounded as Java rounds; below emit level 3 a batch past 2^51 microseconds, the year 2041, is declined
     domain: ts BETWEEN TIMESTAMP '1898-08-23 12:03:06.314752Z' AND TIMESTAMP '2041-05-10 11:56:53.685247Z'
 
-Family `Casts between TIMESTAMP and floating columns`, form `projection`:
+Family `Floating casts`, form `projection`:
 
     sql: CAST(ts AS FLOAT)
     note: that quotient narrowed
     domain: ts BETWEEN TIMESTAMP '1898-08-23 12:03:06.314752Z' AND TIMESTAMP '2041-05-10 11:56:53.685247Z'
 
-Family `Casts between TIMESTAMP and floating columns`, form `projection`:
+Family `Floating casts`, form `projection`:
 
     sql: CAST(x AS TIMESTAMP)
     note: the product truncated to a long; ANSI declines a batch holding NaN, an infinity or a product past a long, LEGACY nulls the first two and saturates; below emit level 3 a batch past 2^51 microseconds is declined
     domain: x BETWEEN -2251799813.0D AND 2251799813.0D
 
-Family `Casts between TIMESTAMP and floating columns`, form `projection`:
+Family `Floating casts`, form `projection`:
 
     sql: CAST(f AS TIMESTAMP)
     note: the float widened exactly, then the same

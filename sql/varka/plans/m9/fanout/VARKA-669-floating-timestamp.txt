@@ -29,23 +29,24 @@ edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codeg
 edit: sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaWidthAuditSuite.scala | where: the set unknownLevelShapes; when: always; copy: its lines for BIGINT; result: the four casts are known declines of the unknown level
 edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaAnsiForm.java | where: the method declined, its lists unqualified and castBound, and the map RAISES; when: always; copy: the lines of the BIGINT casts; result: the four casts decline behind a false AND; CAST(x AS TIMESTAMP) is the first row that raises CAST_INVALID_INPUT
 edit: sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampCastsBaselineBenchmark.java | where: the lines of the four forms in the method forms, and its two callers; when: always; copy: VarkaFloatingCastBaselineBenchmark's fusesLongCasts and fusesToBigint; result: the forms are listed Fusion.WHOLE where the session's level converts and, into a TIMESTAMP, where it has more than two lanes
+edit: sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaCoverageDifferentialSuite.scala | where: the test made of each entry of RAISES; when: the condition is CAST_INVALID_INPUT; copy: withBothConf over VARKA_EMIT_USE_AVX of VarkaFloatingLaneSuite; result: its session names emit level 2, since the cast has no kernel at an unknown one
 coverage: CAST(ts AS DOUBLE)
-coverage-family: Casts between TIMESTAMP and floating columns
+coverage-family: Floating casts
 coverage-form: projection
 coverage-note: the count converted and divided, both rounded as Java rounds; below emit level 3 a batch past 2^51 microseconds, the year 2041, is declined
 coverage-domain: ts BETWEEN TIMESTAMP '1898-08-23 12:03:06.314752Z' AND TIMESTAMP '2041-05-10 11:56:53.685247Z'
 coverage: CAST(ts AS FLOAT)
-coverage-family: Casts between TIMESTAMP and floating columns
+coverage-family: Floating casts
 coverage-form: projection
 coverage-note: that quotient narrowed
 coverage-domain: ts BETWEEN TIMESTAMP '1898-08-23 12:03:06.314752Z' AND TIMESTAMP '2041-05-10 11:56:53.685247Z'
 coverage: CAST(x AS TIMESTAMP)
-coverage-family: Casts between TIMESTAMP and floating columns
+coverage-family: Floating casts
 coverage-form: projection
 coverage-note: the product truncated to a long; ANSI declines a batch holding NaN, an infinity or a product past a long, LEGACY nulls the first two and saturates; below emit level 3 a batch past 2^51 microseconds is declined
 coverage-domain: x BETWEEN -2251799813.0D AND 2251799813.0D
 coverage: CAST(f AS TIMESTAMP)
-coverage-family: Casts between TIMESTAMP and floating columns
+coverage-family: Floating casts
 coverage-form: projection
 coverage-note: the float widened exactly, then the same
 coverage-domain: f BETWEEN -2251799552.0F AND 2251799552.0F
