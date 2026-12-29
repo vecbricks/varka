@@ -59,7 +59,8 @@ public final class VarkaTimestampConformanceSuite extends VarkaTypeConformance {
    * {@code BIGINT} raises past its range: the checks run over the counts at the ends of each
    * target's seconds, so that the values Spark answers compare more than zeros. A cast to a
    * floating type converts the count to a double, whose bounded form declines a batch past its
-   * window, so it runs inside that.
+   * window, so it runs inside that. A cast to the census's {@code DECIMAL(10, 2)} runs at the ends
+   * of its eight integral digits, the last half cent rounding past them.
    */
   @Override
   protected long[] castValues(String to) {
@@ -70,6 +71,7 @@ public final class VarkaTimestampConformanceSuite extends VarkaTypeConformance {
       case "double", "float" -> VarkaMatrixRuns.boundedForms(VarkaMatrixRuns.BASE)
           ? integralValues(-VarkaConversionLowering.MAGIC_WINDOW,
               VarkaConversionLowering.MAGIC_WINDOW) : null;
+      case "dec" -> secondsWithin(-99_999_999, 99_999_999);
       default -> null;
     };
   }

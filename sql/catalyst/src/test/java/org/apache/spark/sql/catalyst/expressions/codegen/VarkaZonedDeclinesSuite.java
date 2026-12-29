@@ -159,6 +159,10 @@ public final class VarkaZonedDeclinesSuite {
         later("CAST(TIMESTAMP AS DECIMAL(18,6))", 669));
     casts.put(parse("CAST(ts AS DECIMAL(20, 6))"),
         later("CAST(TIMESTAMP AS DECIMAL(20,6))", 669));
+    casts.put(parse("CAST(ts AS DECIMAL(20, 2))"),
+        later("CAST(TIMESTAMP AS DECIMAL(20,2))", 669));
+    casts.put(parse("CAST(CAST(d18 AS DECIMAL(20, 2)) AS TIMESTAMP)"),
+        later("CAST(DECIMAL(20,2) AS TIMESTAMP)", 669));
     casts.put(parse("CAST(d AS TIMESTAMP)"), later("CAST(DATE AS TIMESTAMP)", 690));
     casts.put(parse("CAST(ts AS DATE)"), later("CAST(TIMESTAMP AS DATE)", 657));
     casts.put(parse("CAST(ntz AS TIMESTAMP)"), later("CAST(TIMESTAMP_NTZ AS TIMESTAMP)", 690));

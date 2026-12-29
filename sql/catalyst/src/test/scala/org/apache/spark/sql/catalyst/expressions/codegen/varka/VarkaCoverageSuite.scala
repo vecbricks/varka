@@ -2650,6 +2650,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(d16s9 AS DECIMAL(36, 29))", "a 64-bit value times 10^20, the constant's two "
         + "words"),
       Row("CAST(l AS DECIMAL(38, 4))", "a BIGINT times 10^4, its 19 integral digits kept"),
+      Row("CAST(ts AS DECIMAL(20, 6))", "the microseconds, which are the unscaled value at scale "
+        + "6, sign-extended"),
       Row("d38 + d9s4", "capped at DECIMAL(38, 4): d38 times 10^2 behind the guard |d38| <= "
         + "10^36 - 1, both words then checked against 10^38 - 1 (VARKA-360c2); it fuses at "
         + "four and eight long lanes only: 25 levels (maxChainDepth measured: compiles at 25, "
@@ -2800,7 +2802,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "multiply: the target's precision check moved onto the operand, so the multiply "
         + "never wraps", domain = Some("abs(d9) < 100000")),
       Row("CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)", "the bigint guarded below 10^16, then "
-        + "times 100", domain = Some("l > -10000000000000000 AND l < 10000000000000000")))),
+        + "times 100", domain = Some("l > -10000000000000000 AND l < 10000000000000000")),
+      Row("CAST(d18 AS TIMESTAMP)", "the seconds in microseconds: the unscaled value times 10^4, "
+        + "whose low 64 bits are Spark's answer past a long too"),
+      Row("CAST(d16s9 AS TIMESTAMP)", "past six digits of scale the quotient by 10^3, truncated"),
+      Row("CAST(CAST(ts AS DECIMAL(18, 6)) AS BIGINT)", "the microseconds are the unscaled value "
+        + "at scale 6, behind the precision check, then the truncation, whose division's guard "
+        + "declines a batch past 2^58 microseconds, the year 11103",
+        domain = Some("abs(CAST(ts AS DECIMAL(20, 6))) < 288230376151.711744")))),
 
     Family("Decimal cast predicates", predicates = true, Seq(
       Row("CAST(d9 AS BOOLEAN)", "the unscaled value against zero, which cannot fail"),

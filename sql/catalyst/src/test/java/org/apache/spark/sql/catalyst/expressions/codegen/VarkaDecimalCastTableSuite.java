@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -269,7 +270,7 @@ public final class VarkaDecimalCastTableSuite {
   }
 
   @Test
-  @DisplayName("an integral or boolean source's guard is kept exactly where its "
+  @DisplayName("an integral, boolean or TIMESTAMP source's guard is kept exactly where its "
       + "widest value overflows the target")
   void sourceGuards() {
     var types = Map.of(DataTypes.ByteType, 1L << 7, DataTypes.ShortType, 1L << 15,
@@ -286,6 +287,11 @@ public final class VarkaDecimalCastTableSuite {
         assertTrue(VarkaDecimalCastCompiler.sourceCanOverflow(DataTypes.LongType, to));
         assertEquals(p == s,
             VarkaDecimalCastCompiler.sourceCanOverflow(DataTypes.BooleanType, to));
+        // The greatest count of microseconds, rounded to the target's scale.
+        var widest = BigDecimal.valueOf(Long.MIN_VALUE, 6).setScale(s, RoundingMode.HALF_UP);
+        assertEquals(widest.precision() > p,
+            VarkaDecimalCastCompiler.sourceCanOverflow(DataTypes.TimestampType, to),
+            to.toString());
       }
     }
   }

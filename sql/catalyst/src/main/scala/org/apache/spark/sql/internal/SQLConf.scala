@@ -3986,6 +3986,7 @@ object SQLConf {
         " BIGINT, a year-month interval multiplied by a DOUBLE, time_from_seconds of a DOUBLE" +
         " or FLOAT, floor and ceil of a DOUBLE or FLOAT, a TIMESTAMP cast to TINYINT, SMALLINT or" +
         " INT, and to BIGINT below emit level 3, a BIGINT, DOUBLE or FLOAT cast to TIMESTAMP," +
+        " a TIMESTAMP cast to DECIMAL," +
         " and at emit level 3 a day-time interval" +
         " multiplied or divided by a DOUBLE column. A test" +
         " that checks two-lane kernels' answers sets it false.")
