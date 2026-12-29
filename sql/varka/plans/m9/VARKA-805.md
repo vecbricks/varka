@@ -571,3 +571,6 @@ The review's findings, fixed in one round:
   (`varka_docs_check_regexes`), whose self-test parses them.
 * Every table of a named file is of the claimed set, read with `varka_cpu_class.tables`, so a
   section spliced from the laptop under a runner's provenance is refused. Any Neoverse is Arm.
+
+*29 December 2026.* All of 805a to 805e are merged (#2368, #2379, #2389, #2395, #2408, with #2421),
+their self-tests run in the Build and the row is done.
