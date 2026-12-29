@@ -499,6 +499,7 @@ What was x86's is whether each loop has a reason to run on Arm.
 | test | on x86 it protects | on Arm |
 |---|---|---|
 | `VarkaLongRangeAllocationSuite`, two lanes | the pass at the runners' narrow width, no form of it running as the Vector API's Java fallback | **Held to the allowance.** The same risk: `VarkaKernelRunner` calls the pass on every host, at two lanes here. `aarch64_vector.ad` has a rule for a long `min` and `max` on NEON and on SVE, and the operator census reads the long shift as an instruction |
+| the same suite, batches of different kinds in turn | the same pass, called for a kind of batch C2 did not compile it for | **Held to its bound**, 4096 bytes for 10,000 calls: 1000 calls of a kind that made one object each would be over it, since no object is under 5 bytes |
 | the same, its form that makes a mask | held at four lanes, left out at two | **Printed, not held.** The pass never picks it off x86 (`LongRangeOps.NO_MASK`), and `aarch64_vector.ad` makes a mask from a word only with `svebitperm`, which the N2 has and a Neoverse V1 or N1 has not |
 | `VarkaLongRangeWideAllocationSuite`, four lanes | the masked form where it is the default | **Cancels, with the true reason**: the runner has two long lanes and no flag gives it four. It runs on an Arm host of 256 bits |
 | `VarkaDecimalRemainderAllocationSuite` | split F after other vector code | **Stays on x86.** Split F is the form for a host whose two long lanes have no compare, blend, mask or rearrange (`m8/VARKA-604.md` 3.1); no main class calls its helper yet, and row 604 plans the call for x86. Its comment says that the allowance stays if that changes |
@@ -576,7 +577,7 @@ a failed test and its message in the job's summary, puts a warning on the run's 
 when the suite did not finish, where the census that is uploaded would be the committed one. The
 census's summary counts the declines apart from the lines that are no verdict. The job stays green.
 
-**Left to the lead**, with what each costs:
+**The ways to make it visible**, with what each costs:
 
 | way | for | against |
 |---|---|---|
@@ -585,10 +586,8 @@ census's summary counts the declines apart from the lines that are no verdict. T
 | 3. The job red on a finding | cannot be missed | red from the first day and on every push without 2 |
 | 4. An issue on a finding, by the sweeps' `report-failure` | reaches someone, blocks nothing | without 2 it opens on every push for the known set |
 
-Recommended: 2, then 3 or 4 on top of it. And, apart from how the finding shows, a row of its own
-for its cause: the depth benchmark and the five decimal sections on the N2 runner with
-`maxChainDepth` at 64 beside the default, and the 128-bit cap for aarch64 set by that reading. If
-the cap rises, the 44 go, and the `isa=arm` lines of `skips.tsv` with them.
+Way 2, and what may follow it, is filed as `m10/SCOPE.md` item 176. The cause, the cap itself, is
+item 175: measured on the N2, and then set for aarch64. Neither is built in this milestone.
 
 The operator census's step has the same `| tail` without `pipefail`. Its suite passed in this run.
 

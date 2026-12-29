@@ -7327,3 +7327,127 @@ What the later extraction asks of the port from its first day:
 
 **After it**, in the order proposed the same day and not decided: joins, a Parquet scan, strings,
 and the code generator of item 105, which would read the same table.
+
+### Item 175. The chain cap of a 128-bit long vector, measured on Arm (29 December 2026)
+
+Filed by the lead's word while milestone 9 runs, so that milestone 9 does not grow. The reading is
+`m9/VARKA-712.md` 9, "The width audit on Arm".
+
+**What is lost.** A tree of the long lane alone may be 64 levels high where the long vector has 256
+bits or more, and 16 where it has 128 (`VarkaEmitBudget.LONG_LANE_DEEP_MIN_BITS`). The 16 rests on
+an x86 reading: at two lanes on an EPYC 7763 the fused `BIGINT` chain is 6.4 to 9.3 times slower
+than the row path at every depth (`m8/VARKA-620.md` 9), because x86 at that width runs the masks as
+Java. An Arm core lowers them, and it takes the same cap. In run
+[52017040693](https://github.com/vecbricks/varka/actions/runs/52017040693) of the width audit
+(26 December 2026, Neoverse N2) 44 shapes decline for it and run on Spark's row path. No answer is
+wrong. All 44 fuse at 256 and 512 bits, and all are decimal:
+
+```
+CASE WHEN d38 < 0.00 THEN d38s38 ELSE d19 END
+CASE WHEN d9 > 0.00 THEN d38s38 ELSE d19 END >= d19
+CAST(d3810 AS DECIMAL(38, 0)) >= d38s0
+CAST(d38s38 AS DECIMAL(38, 0)) = d38s0
+CAST(d38s38 AS DECIMAL(38, 21)) <=> d19
+CAST(nvl2(d38s38, d19, d3810) AS DECIMAL(38, 2)) > d38b
+IF(d18 > 0.00, d38s0, d3810)
+IF(d9 > 0.00, d38s38, d19) >= d19
+coalesce(d19, d38s38) >= d19
+coalesce(d38s38, d19)
+d18 * d38
+d19 < CAST(d38s38 AS DECIMAL(38, 21))
+d19s8 * d19s8b
+d19s8 * d19s8b < d19s8
+d20 * l
+d20s10 * d20s10b
+d30s2 + d38s10
+d38 * d38b
+d38 + d9s4
+d38 - d9s4 < 0
+d3810 + d3810b
+d3810 + d3810b > d3810 - d3810b
+d3810 - d3810b
+d38s0 + d38s10
+d38s0 BETWEEN CAST(d38s38 AS DECIMAL(38, 0)) AND CAST(d3810 AS DECIMAL(38, 0))
+d38s10 * d38s10b
+d38s10 - d30s2
+d38s10 - d38s0
+d38s10 - d38s9
+d38s38 * d38s38b
+d38s9 + d38s10
+equal_null(d38, CAST(d38s38 AS DECIMAL(38, 2)))
+ifnull(d38s38, d19)
+ifnull(d38s38, d19) >= d19
+nullif(d19, CAST(d38s38 AS DECIMAL(38, 21))) <=> d19
+nullifzero(CAST(d38s38 AS DECIMAL(38, 28))) >= CAST(d38s38 AS DECIMAL(38, 28))
+nvl(d38s38, d3810) >= d3810
+try_add(d30s2, d38s10)
+try_add(d3810, d3810b)
+try_add(d3810, d3810b) >= d3810 - d3810b
+try_add(d38s0, d38s10)
+try_add(d38s9, d38s10)
+try_multiply(d38, d38b)
+try_multiply(d38s10, d38s10b)
+```
+
+Five of them are timed, dense, in `VarkaDecimalBaselineBenchmark`. The EPYC 7763 figure is at 256
+bits, four long lanes, so **it is no prediction for the two lanes of the N2**; it says only that
+these kernels are worth fusing somewhere:
+
+| value, no nulls | EPYC 7763, 256 bits | Neoverse N2, two runs |
+|---|---|---|
+| `DECIMAL(20, 2)` times `BIGINT` | 21.9X | 1.0X, 1.0X |
+| `DECIMAL(38, 2) x * w` | 25.9X | 1.0X, 1.0X |
+| `DECIMAL(19, 8) x * y`, its scale cut | 29.9X | 1.0X, 1.0X |
+| `DECIMAL(38, 10) x * y`, its scale cut | 19.7X | 1.0X, 1.0X |
+| `DECIMAL(38, 10) x + y`, its scale cut | 34.6X | 1.0X, 1.0X |
+
+The nearest reading at two lanes on Arm is a product that is under the cap and fuses there:
+`DECIMAL(20, 2) x * y` with `y` a `DECIMAL(17, 2)` is 21.2X and 19.6X on the N2, and 32.2X on the
+EPYC.
+
+**The work, in order.**
+
+1. *The chain.* `VarkaChainDepthBenchmark` on `ubuntu-24.04-arm`, twice. It times the kernel under
+   `maxChainDepth` 64 against the row path at depths 16 to 64, and it runs there as it is.
+2. *The decimal shapes.* `maxChainDepth` is an emit option with no SQL configuration, so a session
+   takes the default cap. The second reading is `VarkaDecimalBaselineBenchmark` on a branch that
+   gives aarch64 the cap of 64, beside the committed N2 runs, and it is what decides: the chain is
+   `BIGINT` arithmetic and does not price a decimal network.
+3. *The cap.* aarch64's cap at 128 bits is set from the two: 64, or the deepest height that is not
+   slower than the row path, or 16 with the reading that keeps it. x86 keeps 16.
+
+**What moves with the cap:** the `isa=arm` lines of `sql/varka/matrix/skips.tsv` that name it, the
+list of expected plans in `VarkaDecimalBaselineBenchmark`, the default cap that
+`VarkaChainDepthBenchmark` asserts, and item 176's list if it is built first.
+
+**Done when** both readings are committed, aarch64's cap follows them, and each of the 44 shapes
+fuses on the N2 or has the number that declines it.
+
+### Item 176. A committed list of what the width audit finds on Arm (29 December 2026)
+
+Filed with item 175, from the same reading. The width audit's Arm job failed its suite under a
+green job on 8, 19 and 26 December 2026, the runs that were read, and it was noticed on the last.
+Part 712b made the job name the failure in its summary with a warning. That tells a reader of the
+run and nobody else, and the same 44 shapes are named each time, so a 45th is easy to miss.
+
+**The proposal.** Commit what the audit finds on the N2 runner beyond the x86 column: the declines,
+each with its reason, and the refusals, today `CAST(y1 AS FLOAT)` alone. On an aarch64 host of 128
+bits the suite compares with that list, and fails on a shape that is new, that is gone, or whose
+reason changed.
+
+| | |
+|---|---|
+| for | only a change fails, so a red job means something new |
+| for | a stale line fails too, so the list shrinks when item 175 lifts the cap |
+| for | it is the condition of any louder signal: without it a red job, or an issue opened by the sweeps' `report-failure`, fires on every push for the known set |
+| against | one more generated file, and no x86 host can make it: it is taken from the runner's artifact |
+| against | each new deep decimal shape moves it, as it moves `skips.tsv`, and a pull request learns of it only after the audit has run on Arm |
+| against | the refusal of `CAST(y1 AS FLOAT)` comes and goes on x86 with what C2 compiled before it (`m8/rows/732.md`); if it does so on Arm, an exact comparison is flaky and the refusals need a looser rule than the declines |
+
+**After it**, a choice: the job red on a finding, or an issue. The first is simpler, and nothing has
+to be stored or closed.
+
+Best after item 175, which may leave the list of declines nearly empty.
+
+**Done when** the audit's suite passes on the N2 against the list, a planted extra line and a
+planted missing one each fail it, and a finding reaches someone who has not opened the run.
