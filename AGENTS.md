@@ -114,6 +114,8 @@ Before the first code edit or running test in a session, ensure a clean working 
 - Always get user approval before external operations such as pushing commits, creating PRs, or
   posting comments. Use `gh pr create` to open PRs. If `gh` is not installed, generate the GitHub
   PR URL for the user and recommend installing the GitHub CLI.
+- A Varka fan-out task, built from a plan that `dev/varka_fanout.py plan` wrote, ends at
+  `READY`: its builder does not push, opens no PR and runs no `gh`. The lead opens the PR.
 
 ## Investigations
 
