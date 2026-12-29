@@ -2248,6 +2248,10 @@ Predictions 2 to 4 and 6 are not scored: they need the regeneration and the test
 Prediction 5: part B counts 744 lines against part A2, past 720 by less than half; part A2 counts 419 after its
 review, past 270 by more than half.
 
+*29 December 2026.* Parts A, A2 and B merged as #2400, #2419 and #2438. CI's generated-file checks
+and suites are green on them (Build 52163088717 of the fork for part B), which supersedes the notes
+above that the generated files are not regenerated. Part C is below; part D is open.
+
 **Part C** (29 December 2026). C built on `varka-656c-sessions`: `VarkaTimestampSuite`, the three
 tests of 5.3, and the `TIMESTAMP` case of the IN order test. B0 printed what the sheet says, line 7
 apart, which prints the branch the lead made for this part. The catalyst Java and the two Scala
