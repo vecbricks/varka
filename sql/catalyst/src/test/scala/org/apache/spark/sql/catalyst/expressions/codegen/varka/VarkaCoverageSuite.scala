@@ -191,7 +191,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   }
 
   // A TIMESTAMP and a TIMESTAMP_NTZ inside one year (VARKA-657, VARKA-690), for the rows that
-  // convert by the session time zone: a kernel follows two changes of a zone's offset in a batch,
+  // convert by the session time zone: a kernel follows eight changes of a zone's offset in a batch,
   // and `ts` and `ntz` span many. They live in an object for CutColumns' reason.
   private object ZonedColumns {
     val ntzy = AttributeReference("ntzy", TimestampNTZType)()
