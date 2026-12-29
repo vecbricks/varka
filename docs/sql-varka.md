@@ -245,8 +245,10 @@ widens to a sub-day interval and becomes timestamp arithmetic instead:
   column holding a day outside 0001..9999 can carry a bound that is not true of
   it. A checked multiply whose operands carry no such bound declines: an
   int32 lane has no cheap overflow test for `*`, so it stays on the row engine
-  rather than wrapping silently. `DIV` and `%` are not lowered; the 64-bit,
-  narrow and floating arithmetic are families of their own (What fuses, by type).
+  rather than wrapping silently. `%`, `try_mod` and `pmod` over `INT` operands
+  are lowered, and a live zero divisor under ANSI declines the batch, so the row
+  engine raises `REMAINDER_BY_ZERO`; `DIV` is not lowered. The 64-bit, narrow and
+  floating arithmetic are families of their own (What fuses, by type).
 * Common subtrees shared *across* outputs are computed once per lane group
   (DAG-CSE), which no per-row engine can keep in a vector register.
 
@@ -2616,7 +2618,7 @@ VARKA-22 extends the account to the SQL UI and to JDK Flight Recorder:
   own status bit (`VarkaFusedKernel`: day producer, month count,
   `make_date`, int overflow, re-armed day range, value range,
   `STATUS_DECIMAL_SLOT` for a decimal column's slot that holds no value of
-  its type, `STATUS_DIVIDE_BY_ZERO` for a floating division by zero under
+  its type, `STATUS_DIVIDE_BY_ZERO` for a division or remainder by zero under
   ANSI, `STATUS_ROUNDING_BAND` for a `round`, `bround` or `truncate` of a
   double in its scale's declined band, `STATUS_REMAINDER_BAND` for a floating remainder whose
   quotient reaches `2^53`), above them the evaluator's own

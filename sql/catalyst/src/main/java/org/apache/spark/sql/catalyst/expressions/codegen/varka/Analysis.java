@@ -84,6 +84,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionLowe
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.HashStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
@@ -394,10 +395,11 @@ final class Analysis {
      */
     INT_OVERFLOW(Family.CHECKED, false, true, VarkaFusedKernel.STATUS_INT_OVERFLOW),
     /**
-     * A FAIL-mode floating {@link IntArith} {@code DIV}: a live lane whose divisor is
-     * {@code 0.0} or {@code -0.0}, which Spark's ANSI division raises on. The node's own
-     * correctness, so never behind an option. The divisor is tested off the operand stack, so it
-     * parks nothing.
+     * A FAIL-mode floating {@link IntArith} {@code DIV}: a live lane whose divisor is {@code 0.0}
+     * or {@code -0.0}, which Spark's ANSI division raises on; and a FAIL-mode {@link IntDivide}: a
+     * live lane whose divisor is {@code 0}, on which the row engine raises {@code
+     * REMAINDER_BY_ZERO}. The node's own correctness, so never behind an option. The divisor is
+     * tested off the operand stack, so it parks nothing.
      */
     DIVIDE_BY_ZERO(Family.SELF, false, true, VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO),
     /**
@@ -1028,6 +1030,13 @@ final class Analysis {
         // behind checkIntOverflow; no other floating node has a check.
         case IntArith n when n.laneType().isFloating() -> {
           if (n.op() == IntOp.DIV && n.mode() == Overflow.FAIL) {
+            refuse(node, Refusal.DIVIDE_BY_ZERO);
+          }
+        }
+        // An integral division's zero test under FAIL is the same reason, the row engine
+        // raising REMAINDER_BY_ZERO rather than DIVIDE_BY_ZERO on the declined batch.
+        case IntDivide n -> {
+          if (n.mode() == Overflow.FAIL) {
             refuse(node, Refusal.DIVIDE_BY_ZERO);
           }
         }
@@ -2065,6 +2074,21 @@ final class Analysis {
       // So does the fused multiply-add, over its three operands.
       case Fma n -> analyzeOp(node, false, n.a(), n.b(), n.c());
       case FloatRemainder n -> analyzeOp(node, false, n.dividend(), n.divisor());
+      case IntDivide n -> {
+        // A null operand nulls the result; under NULL a zero divisor nulls a lane whose operands
+        // are both valid, as a NULL IntArith's overflow does. The double route needs the int
+        // lane and a double species of its width, which an int width of fewer than two lanes has
+        // not (Divider.of).
+        analyzeOp(node, false, n.dividend(), n.divisor());
+        if (n.mode() == Overflow.NULL) {
+          nullsFromValidInputs = true;
+        }
+        if (laneOf(n) != Lane.INT || !divider.canConvert()) {
+          throw VarkaErrors.illegalArgument("an integral division by a value needs the int lane "
+              + "and a double species to convert through, which " + lane.laneType + " at "
+              + lanes + " lanes has not: " + node);
+        }
+      }
       case TableLookup n -> {
         // One static table per distinct table, named in the order the tables are met.
         lookupTables.computeIfAbsent(n.table(), k -> "TABLE" + lookupTables.size());

@@ -208,6 +208,9 @@ public final class VarkaReproductionSuite {
         new VarkaMathNodes.Fma(new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(1, LaneType.DOUBLE),
             new LiteralSlot(0, LaneType.DOUBLE)),
         // Java's floating remainder over two double columns (VARKA-346).
+        // An int pmod by a column through the double route, its zero divisor nulled (VARKA-30).
+        new VarkaDivisionNodes.IntDivide(VarkaVectorIR.DivKind.PMOD, Overflow.NULL,
+            new ColumnRef(0), new ColumnRef(1)),
         new VarkaDivisionNodes.FloatRemainder(new ColumnRef(0, LaneType.DOUBLE),
             new ColumnRef(1, LaneType.DOUBLE)),
         // A table lookup at a narrowed, masked long (VARKA-772).

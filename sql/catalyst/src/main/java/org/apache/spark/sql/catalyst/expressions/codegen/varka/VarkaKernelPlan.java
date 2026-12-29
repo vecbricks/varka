@@ -62,8 +62,8 @@ public final class VarkaKernelPlan {
     /** A conversion this part of row 343 does not lower: from BIGINT, or to an integral lane. */
     CONVERSION,
     /**
-     * A condition root of a kernel driven at a 64-bit lane, {@code LONG} or {@code DOUBLE}, or a
-     * decimal pair output, on an
+     * A condition root of a kernel driven at a 64-bit lane, {@code LONG} or {@code DOUBLE}, a
+     * decimal pair output or a root holding an ANSI integral division there, on an
      * x86 host whose 64-bit species have two lanes or fewer and whose masks C2 does not lower
      * ({@link #TWO_LANE_CONDITION_REASON} names the column types): a refusal
      * of the host, not of the roots, so the compiler asks for it at admission ({@link #admit})
@@ -243,6 +243,15 @@ public final class VarkaKernelPlan {
   // -------------------------------------------------------------------------------------------
   // The host's refusal
   // -------------------------------------------------------------------------------------------
+
+  /**
+   * The reason a projection entry records where {@link #hostRefusal} refuses its ANSI integral
+   * division in a kernel driven at a 64-bit lane (VARKA-30).
+   */
+  public static final String TWO_LANE_INT_DIVIDE_REASON = "an ANSI integral division in a kernel "
+      + "driven at a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its "
+      + "zero test's mask joins the drive lane's long masks, which C2 does not lower there, so the "
+      + "kernel would run the Vector API's Java fallback";
 
   /** The reason a filter's condition records where {@link #hostRefusal} refuses it. */
   public static final String TWO_LANE_CONDITION_REASON = "a filter's condition in a kernel driven "
@@ -508,8 +517,32 @@ public final class VarkaKernelPlan {
         return Optional.of(new Refusal(Kind.TWO_LANE_CONDITION,
             TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON));
       }
+      // An ANSI integral division's zero test is an int-lane mask, which crosses to the drive
+      // lane and joins its long masks in a kernel driven at a 64-bit lane (VARKA-30).
+      if (checksIntDivide(root, new HashSet<>())) {
+        return Optional.of(new Refusal(Kind.TWO_LANE_CONDITION, TWO_LANE_INT_DIVIDE_REASON));
+      }
     }
     return Optional.empty();
+  }
+
+  /**
+   * Whether {@code node}'s tree holds an integral division by a value whose zero divisor fails
+   * the batch. {@code seen} holds the nodes already walked, so a shared subtree is walked once.
+   */
+  private static boolean checksIntDivide(VarkaVectorIR node, Set<VarkaVectorIR> seen) {
+    if (node instanceof VarkaDivisionNodes.IntDivide d && d.mode() == Overflow.FAIL) {
+      return true;
+    }
+    if (!seen.add(node)) {
+      return false;
+    }
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      if (checksIntDivide(child, seen)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1000,7 +1033,7 @@ public final class VarkaKernelPlan {
           WidenLane _, VarkaDateNodes.AddDays _, VarkaDateNodes.SubDays _,
           VarkaDateNodes.DateDiff _, IntArith _, VarkaIntNodes.IntNeg _,
           VarkaDivisionNodes.ConstDivide _, VarkaDivisionNodes.BoundedDivide _,
-              VarkaIntNodes.BitOp _,
+          VarkaDivisionNodes.IntDivide _, VarkaIntNodes.BitOp _,
           VarkaIntNodes.BitCount _, VarkaMathNodes.MathUnary _, VarkaMathNodes.Fma _,
           VarkaDivisionNodes.FloatRemainder _, VarkaMathNodes.MathBinary _,
               VarkaMathNodes.MathFinish _,

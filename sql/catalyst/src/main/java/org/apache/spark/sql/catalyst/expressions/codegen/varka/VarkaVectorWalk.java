@@ -78,6 +78,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
@@ -96,6 +97,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DivKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -283,6 +285,7 @@ final class VarkaVectorWalk {
       }
       case IntArith n -> emitIntArith(cb, n, dense, analysis, s, computed);
       case IntNeg n -> emitIntNeg(cb, n, dense, analysis, s, computed);
+      case IntDivide n -> emitIntDivide(cb, n, dense, analysis, s, computed);
       case VarkaDecimalNodes.WideMul n -> throw VarkaErrors.illegalState(
           "a wide product reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
       case VarkaDecimalNodes.ScaleDown n -> throw VarkaErrors.illegalState(
@@ -1477,6 +1480,107 @@ final class VarkaVectorWalk {
     cb.invokevirtual(lane.vector, "compare", lane.compareVI);
     emitOverflowMask(cb, n.mode(), n, dense, analysis, s);
     cb.aload(r);
+  }
+
+  /**
+   * {@code IntDivide}: the remainder of two int vectors through the double route, then
+   * {@code pmod}'s correction for {@code PMOD}, then the zero divisor's disposal.
+   *
+   * <p>The divisor is first moved off {@code -1} to {@code 1} ({@code b + 2} where
+   * {@code b == -1}), the one divisor whose quotient can leave the int range; both divide every
+   * dividend with remainder 0, and a remainder of 0 passes {@code pmod}'s correction unchanged
+   * whatever the divisor's sign. A zero divisor is
+   * left as it is: its lane's quotient is whatever {@code D2I} makes of an infinity or a NaN, and
+   * the lane is nulled or condemns the batch below, so its value is never read. The quotient is
+   * {@link VarkaDivisionLowering#emitIntColumnDivide}'s, exact for every other pair, and the
+   * remainder {@code a - q * b} wraps as Java's {@code %} does.
+   *
+   * <p>{@code PMOD} is {@code MathUtils.pmod} without a second division. With {@code t = r + n}
+   * and {@code u = t + n}, both wrapping: where {@code r < 0} and {@code t >= 0} the answer is
+   * {@code t}, which is {@code r + n} for a positive {@code n} and the wrapped {@code r + n} for
+   * a negative one; and where, beyond that, {@code n < 0} and {@code u >= 0}, it is {@code u}, the
+   * second division's one subtraction of {@code |n|}; everywhere else it is {@code r}. Each test
+   * of two signs is one {@code AND_NOT} and one compare: {@code r < 0 && t >= 0} is
+   * {@code (r & ~t) < 0}. {@code VARKA-30.md}'s decisions record the derivation, and
+   * {@code int_divide.smt2} is owed the proof.
+   *
+   * <p>Four locals hold the operands, the remainder and the sum, so no value is computed twice.
+   */
+  private static void emitIntDivide(CodeBuilder cb, IntDivide n, boolean dense,
+      Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    Lane lane = analysis.laneOf(n);
+    lane.requireInt(n);
+    int[] tmp = s.intDivideTmp.get(n);
+    int a = tmp[0];
+    int b = tmp[1];
+    int r = tmp[2];
+    int t = tmp[3];
+    emitValue(cb, n.dividend(), dense, analysis, s, computed);
+    emitValue(cb, n.divisor(), dense, analysis, s, computed);
+    line(cb, analysis, n);
+    // b + 2 where b == -1: the masked broadcast add.
+    cb.dup();                                                   // [a, b, b]
+    cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
+    lane.pushScalar(cb, -1);
+    cb.invokevirtual(lane.vector, "compare", lane.compareVI);   // [a, b, b == -1]
+    lane.pushScalar(cb, 2);
+    cb.swap();
+    cb.invokevirtual(lane.vector, "add", lane.lanewiseVIMasked);
+    cb.astore(b);
+    cb.astore(a);
+    if (!dense && s.ownWord.contains(n)) {
+      emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.dividend()),
+          s.wordRef.get(n.divisor()));
+    }
+    VarkaDivisionLowering.emitIntColumnDivide(cb, lane, analysis.divider.species(), a, b);
+    cb.aload(b);
+    cb.invokevirtual(lane.vector, "mul", lane.lanewiseVV);      // [q * b]
+    cb.aload(a);
+    cb.swap();
+    cb.invokevirtual(lane.vector, "sub", lane.lanewiseVV);      // [r]
+    if (n.kind() == DivKind.PMOD) {
+      cb.astore(r);
+      cb.aload(r);
+      cb.aload(b);
+      cb.invokevirtual(lane.vector, "add", lane.lanewiseVV);
+      cb.astore(t);                                             // t = r + n
+      cb.aload(r);
+      cb.getstatic(VECTOR_OPERATORS, "AND_NOT", VO_BINARY);
+      cb.aload(t);
+      cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseBinaryV());
+      cb.astore(a);                                             // a = r & ~t
+      cb.aload(r);
+      cb.aload(t);
+      cb.aload(a);
+      cb.getstatic(VECTOR_OPERATORS, "LT", VO_COMPARISON);
+      lane.pushScalar(cb, 0);
+      cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+      cb.invokevirtual(lane.vector, "blend", lane.blend);      // [r < 0 && t >= 0 ? t : r]
+      cb.aload(t);
+      cb.aload(b);
+      cb.invokevirtual(lane.vector, "add", lane.lanewiseVV);
+      cb.astore(t);                                             // t = u = r + n + n
+      cb.aload(t);                                              // [res, u]
+      cb.aload(b);
+      cb.getstatic(VECTOR_OPERATORS, "AND_NOT", VO_BINARY);
+      cb.aload(t);
+      cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseBinaryV());
+      cb.aload(a);
+      cb.invokevirtual(lane.vector, "and", lane.lanewiseVV);   // [res, u, n & ~u & r & ~t]
+      cb.getstatic(VECTOR_OPERATORS, "LT", VO_COMPARISON);
+      lane.pushScalar(cb, 0);
+      cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+      cb.invokevirtual(lane.vector, "blend", lane.blend);      // [pmod(a, b)]
+    }
+    if (n.mode() == Overflow.WRAP) {
+      return;
+    }
+    // The zero test on the moved divisor, which is 0 exactly where the divisor is.
+    cb.aload(b);
+    cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
+    lane.pushScalar(cb, 0);
+    cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+    emitOverflowMask(cb, n.mode(), n, dense, analysis, s);
   }
 
   /**

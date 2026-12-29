@@ -40,7 +40,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
   PairMul, ScaleDown, WideMul, WidenDecimal}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
-  BoundedDivide, ConstDivide, FloatRemainder}
+  BoundedDivide, ConstDivide, FloatRemainder, IntDivide}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
   CanonicalBits, HashStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
@@ -87,6 +87,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     new IntArith(IntOp.ADD, Overflow.WRAP, intCol, intLit),
     new IntNeg(Overflow.WRAP, intCol),
     new ConstDivide(intCol, 12),
+    new IntDivide(DivKind.REM, Overflow.NULL, intCol, intCol),
     BoundedDivide.of(intCol, 60, 3600),
     new BitOp(BitOpKind.SHL, intCol, intLit),
     new BitCount(intCol),
@@ -135,6 +136,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     classOf[BoolNullSafeEq],
     classOf[ConstDivide], classOf[GuardedRange], classOf[BitOp], classOf[BitCount],
     classOf[CondValue], classOf[BoolOutput],
+    // The division by a value answers at its dividend's lane, the int lane today (VARKA-30).
+    classOf[IntDivide],
     // A hash step's lane is its primitive's, and a floating value's bits are at its width.
     classOf[HashStep], classOf[CanonicalBits])
 
@@ -599,6 +602,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "MathUnary" => new MathUnary(MathFn.SQRT, c)
         case "Fma" => new Fma(c, l, c)
         case "FloatRemainder" => new FloatRemainder(c, c)
+        // The division by a value is at the int lane only (VARKA-30), refused at the long lane.
+        case "IntDivide" => new IntDivide(DivKind.REM, Overflow.NULL, c, c1)
         case "TableLookup" => new TableLookup(new NarrowLane(new BitOp(BitOpKind.AND, c,
           new WordConst(1, LaneType.LONG))), java.util.List.of(0L, 1L))
         case "MathBinary" => new MathBinary(MathFn.POW, c, c)

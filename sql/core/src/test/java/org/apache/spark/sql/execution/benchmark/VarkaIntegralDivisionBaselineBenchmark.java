@@ -53,10 +53,12 @@ import org.apache.spark.sql.internal.SQLConf;
  * <p>A baseline is only one while nothing fuses: before any section is timed, the run checks
  * each section's plan on the Varka session against the section's {@link Fusion} class, and fails
  * when the plan's class differs
- * ({@link VarkaSqlBenchmarkBase#requireBaseline(SparkSession, String, String, Fusion)}). Every
- * section but the control plans no Varka node and is {@code NONE}: no operator of the family
- * fuses, and a filter's inferred {@code IS NOT NULL} tests, the only conjuncts that would, are
- * left to Spark beside the division the row path keeps (VARKA-598), at either setting of the
+ * ({@link VarkaSqlBenchmarkBase#requireBaseline(SparkSession, String, String, Fusion)}).
+ * {@code %}, {@code try_mod} and {@code pmod} over {@code INT} operands fuse whole, projections
+ * and filters alike, 20 sections (VARKA-30). Every other section but the control
+ * plans no Varka node and is {@code NONE}: no other operator of the family fuses, and a
+ * filter's inferred {@code IS NOT NULL} tests, the only conjuncts that would, are left to Spark
+ * beside the division the row path keeps (VARKA-598), at either setting of the
  * session's refusal of 64-bit conditions (VARKA-503). The control is {@code WHOLE} and must also
  * run every batch as a kernel ({@link VarkaSizeLadder#varkaFused}). A row that fuses more of a
  * section sets its new class, so that its fusion cannot turn a baseline section into a fused one
@@ -168,33 +170,35 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
         String b = t[2];
         String an = t[1];
         Fusion nullTests = "INT".equals(t[0]) ? intNullTests : longNullTests;
+        // `%`, `try_mod` and `pmod` over INT operands fuse whole, projections and filters alike
+        // (VARKA-30 part 30a1); `div` and every BIGINT form still decline.
+        Fusion rem = "INT".equals(t[0]) ? Fusion.WHOLE : Fusion.NONE;
         out.add(new Section(type + an + " div " + b + ", LEGACY" + density,
             "SELECT " + a + " div " + b + from, legacy, Fusion.NONE));
         out.add(new Section(type + an + " div " + b + ", ANSI" + density,
             "SELECT " + a + " div " + b + from, ansi, Fusion.NONE));
         out.add(new Section(type + an + " % " + b + ", LEGACY" + density,
-            "SELECT " + a + " % " + b + from, legacy, Fusion.NONE));
+            "SELECT " + a + " % " + b + from, legacy, rem));
         out.add(new Section(type + an + " % " + b + ", ANSI" + density,
-            "SELECT " + a + " % " + b + from, ansi, Fusion.NONE));
+            "SELECT " + a + " % " + b + from, ansi, rem));
         out.add(new Section(type + "try_mod(" + an + ", " + b + ")" + density,
-            "SELECT try_mod(" + a + ", " + b + ")" + from, Map.of(), Fusion.NONE));
+            "SELECT try_mod(" + a + ", " + b + ")" + from, Map.of(), rem));
         out.add(new Section(type + "pmod(" + an + ", " + b + "), LEGACY" + density,
-            "SELECT pmod(" + a + ", " + b + ")" + from, legacy, Fusion.NONE));
+            "SELECT pmod(" + a + ", " + b + ")" + from, legacy, rem));
         out.add(new Section(type + "pmod(" + an + ", " + b + "), ANSI" + density,
-            "SELECT pmod(" + a + ", " + b + ")" + from, ansi, Fusion.NONE));
+            "SELECT pmod(" + a + ", " + b + ")" + from, ansi, rem));
         out.add(new Section(type + an + " % 7, LEGACY" + density,
-            "SELECT " + a + " % 7" + from, legacy, Fusion.NONE));
+            "SELECT " + a + " % 7" + from, legacy, rem));
         out.add(new Section(type + an + " % 7, ANSI" + density,
-            "SELECT " + a + " % 7" + from, ansi, Fusion.NONE));
+            "SELECT " + a + " % 7" + from, ansi, rem));
         out.add(new Section(type + "filter " + an + " div " + b + " > 0, ANSI" + density,
             "SELECT " + a + from + " WHERE " + a + " div " + b + " > 0", ansi, nullTests));
         out.add(new Section(type + "filter " + an + " % " + b + " > 0, ANSI" + density,
-            "SELECT " + a + from + " WHERE " + a + " % " + b + " > 0", ansi, nullTests));
+            "SELECT " + a + from + " WHERE " + a + " % " + b + " > 0", ansi, rem));
         out.add(new Section(type + "filter pmod(" + an + ", " + b + ") > 0, ANSI" + density,
-            "SELECT " + a + from + " WHERE pmod(" + a + ", " + b + ") > 0", ansi, nullTests));
-        Fusion bySeven = nullTests;
+            "SELECT " + a + from + " WHERE pmod(" + a + ", " + b + ") > 0", ansi, rem));
         out.add(new Section(type + "filter " + an + " % 7 = 0, ANSI" + density,
-            "SELECT " + a + from + " WHERE " + a + " % 7 = 0", ansi, bySeven));
+            "SELECT " + a + from + " WHERE " + a + " % 7 = 0", ansi, rem));
       }
       String s = "s" + nulls;
       out.add(new Section("SMALLINT s % s2, LEGACY" + density,

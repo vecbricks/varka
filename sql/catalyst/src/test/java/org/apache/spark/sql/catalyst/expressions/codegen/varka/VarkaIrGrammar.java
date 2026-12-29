@@ -75,6 +75,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
@@ -452,6 +453,10 @@ public final class VarkaIrGrammar {
       // A mask or a shift reaches any int; the count is at most 64.
       case BitOp n -> new Bounds(INT_LANE_BOUND, guard(n.left(), n.right()));
       case BitCount n -> new Bounds(Long.SIZE, guard(n.child()));
+      // A remainder is under its dividend in magnitude; pmod's wrap reaches Integer.MAX_VALUE.
+      case IntDivide n -> n.kind() == VarkaVectorIR.DivKind.REM
+          ? over(n.dividend(), n.divisor(), (a, b) -> a)
+          : new Bounds(INT_LANE_BOUND, guard(n.dividend(), n.divisor()));
       // Either word of a product reaches any long.
       case WideMul n -> new Bounds(Long.MAX_VALUE, guard(n.left(), n.right()));
       case ScaleDown n -> new Bounds(Long.MAX_VALUE,

@@ -82,6 +82,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.HashStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
@@ -105,6 +106,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
 import org.apache.spark.sql.catalyst.optimizer.NormalizeFloatingNumbers$;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils$;
+import org.apache.spark.sql.catalyst.util.MathUtils;
 import org.apache.spark.sql.catalyst.util.SQLOrderingUtil;
 import org.apache.spark.unsafe.hash.Murmur3_x86_32;
 
@@ -252,6 +254,7 @@ public final class VarkaReference {
       case MakeDate m -> makeDate(m, row, isNull, lits);
       case IntArith n when n.laneType() == LaneType.FLOAT -> floatArith(n, row, isNull, lits);
       case IntArith n -> intArith(n, row, isNull, lits);
+      case IntDivide n -> intDivide(n, row, isNull, lits);
       // Java's float negation and Math.abs, which flip and clear the sign bit, NaN included.
       case IntNeg n when n.laneType() == LaneType.FLOAT -> map(n.child(), row, isNull, lits,
           v -> Float.floatToRawIntBits(n.abs() ? Math.abs(Float.intBitsToFloat(v))
@@ -413,6 +416,29 @@ public final class VarkaReference {
     } catch (DateTimeException e) {
       return OptionalInt.empty();
     }
+  }
+
+  /**
+   * An {@link IntDivide} by Java's own {@code %} and Spark's {@code MathUtils.pmod}, the
+   * definitions the row engine evaluates, not the double route the emitter takes. A zero
+   * divisor is null in every mode: under {@code FAIL} the kernel declines the batch instead, which
+   * the suites check apart, and {@code WRAP} is a non-zero literal's.
+   */
+  private static OptionalInt intDivide(IntDivide n, int[] row, boolean[] isNull, int[] lits) {
+    var l = value(n.dividend(), row, isNull, lits);
+    if (l.isEmpty()) {
+      return l;
+    }
+    var r = value(n.divisor(), row, isNull, lits);
+    if (r.isEmpty() || r.getAsInt() == 0) {
+      return OptionalInt.empty();
+    }
+    int a = l.getAsInt();
+    int b = r.getAsInt();
+    return OptionalInt.of(switch (n.kind()) {
+      case REM -> a % b;
+      case PMOD -> MathUtils.pmod(a, b);
+    });
   }
 
   /**
@@ -719,6 +745,8 @@ public final class VarkaReference {
             mathDouble(n.fn(), Double.longBitsToDouble(c.getAsLong()))));
       }
       case Fma n -> doubleFma(n, row, isNull, lits);
+      case IntDivide n -> throw VarkaErrors.illegalArgument(
+          "an integral division by a value is an int-lane node: " + n);
       case FloatRemainder n -> doubleRemainder(n, row, isNull, lits);
       case TableLookup n -> {
         // The entry's bits at the index, null where the index is (or a dead lane's, outside

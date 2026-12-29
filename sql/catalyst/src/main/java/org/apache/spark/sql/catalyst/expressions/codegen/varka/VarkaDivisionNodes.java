@@ -21,12 +21,15 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeC
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.FILLS_NOTHING;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.RESTRICTS_NOTHING;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Ring.NEVER;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Validity.OWN;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Validity.STRICT;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.hashOf;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.LongNarrowReader;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DivKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 
 /**
  * The IR's division nodes. A namespace for them in the package, not a type of the IR: each is a
@@ -338,6 +341,54 @@ public interface VarkaDivisionNodes {
       return new VarkaNodeProps(NEVER, false, STRICT, VarkaFloatRemainderLowering.WEIGHT,
           getClass().getSimpleName() + '/' + laneType(), FILLS_NOTHING, RESTRICTS_NOTHING,
           LongNarrowReader.NONE);
+    }
+  }
+
+  /**
+   * An integral division by a divisor that is a value rather than a constant: Spark's
+   * {@code %} ({@code Remainder}, and {@code try_mod}) and {@code pmod} over two {@code INT}
+   * operands, {@link DivKind} saying which (VARKA-30). The lane has no integer divide
+   * ({@code VARKA-30.md} 0 item 12), so the quotient is the double route's: each half of the two
+   * operands converted to doubles, divided, and truncated back by {@code D2I}, which is exact for
+   * every pair but {@code Integer.MIN_VALUE / -1}, whose quotient {@code 2^31} saturates. A
+   * divisor of {@code -1} is divided as {@code 1}, since {@code a % -1} and {@code a % 1} are both
+   * 0, so the saturated quotient never reaches the remainder {@code a - q * b}, which wraps as
+   * Java's does.
+   *
+   * <p>{@code mode} is the zero divisor's disposal, as a floating {@code IntArith} {@code DIV}'s
+   * is: {@code NULL} nulls a lane whose divisor is 0, the legacy mode's and {@code try_mod}'s
+   * answer; {@code FAIL} condemns the batch on a live lane whose divisor is 0, so the row engine
+   * raises Spark's {@code REMAINDER_BY_ZERO}; {@code WRAP} tests nothing, for a non-zero literal
+   * divisor. A null dividend over a zero divisor is null in every mode, as Spark's
+   * {@code DivModLike} answers it, so it does not condemn. The test is the node's own
+   * correctness and is never behind {@code checkIntOverflow}.
+   */
+  record IntDivide(DivKind kind, Overflow mode, VarkaVectorIR dividend, VarkaVectorIR divisor,
+      int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
+    public IntDivide {
+      requireSameLane("an integral division", dividend, divisor);
+      if (dividend.laneType() != LaneType.INT) {
+        throw VarkaErrors.illegalArgument("an integral division by a value is at the int lane "
+            + "only, not " + dividend.laneType());
+      }
+      hash = hashOf(kind, mode, dividend, divisor);
+    }
+
+    public IntDivide(DivKind kind, Overflow mode, VarkaVectorIR dividend, VarkaVectorIR divisor) {
+      this(kind, mode, dividend, divisor, 0);
+    }
+    @Override public int hashCode() { return hash; }
+
+    @Override
+    public VarkaNodeProps props() {
+      // The -1 move (2), two halves of two I2D, a divide and a D2I (8), the join, the product
+      // and the difference (3); pmod's correction (9); the zero test where the mode has one.
+      // Under NULL the word is the operands' AND narrowed by that test, its own.
+      int weight = (kind == DivKind.PMOD ? 22 : 13) + (mode == Overflow.WRAP ? 0 : 1);
+      return new VarkaNodeProps(NEVER, false, mode == Overflow.NULL ? OWN : STRICT, weight,
+          getClass().getSimpleName() + '/' + kind + '/' + mode + '/' + laneType(), FILLS_NOTHING,
+          RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }
 }
