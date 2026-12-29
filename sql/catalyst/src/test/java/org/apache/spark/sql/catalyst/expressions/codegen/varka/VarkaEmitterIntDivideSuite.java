@@ -18,6 +18,7 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -66,14 +67,15 @@ import org.apache.spark.sql.catalyst.util.MathUtils;
 import org.apache.spark.sql.types.DataTypes;
 
 /**
- * The integral division by a value (VARKA-30, parts 30a1 and 30a2): {@code %}, {@code pmod} and
+ * The integral division over {@code INT} operands (VARKA-30): {@code %}, {@code pmod} and
  * the int quotient of {@code div} over two {@code INT} columns through the double route, held to
  * Java's own {@code %} and {@code /} and Spark's {@code MathUtils.pmod}, the definitions the row
  * engine evaluates, at several lane counts.
  *
  * <p>{@code rowPathAgrees} compiles Spark's own {@code Remainder} and {@code Pmod}, and
  * {@code divRowPathAgrees} its {@code IntegralDivide}, and holds each kernel to their
- * {@code eval}, the row path, in the modes a query can ask for.
+ * {@code eval}, the row path, in the modes a query can ask for. A literal divisor compiles to the
+ * constant forms rather than to the node; {@code divRowPathAgrees} holds {@code div}'s.
  *
  * <p>The pairs are the plan's corners ({@code VARKA-30.md} 3.2): 0, {@code +-1},
  * {@code Integer.MIN_VALUE} and {@code Integer.MAX_VALUE}, every {@code +-2^k},
@@ -322,16 +324,20 @@ public final class VarkaEmitterIntDivideSuite {
   }
 
   @Test
-  @DisplayName("compiled div, ANSI on and off, over a column and a literal divisor, answers as "
+  @DisplayName("compiled div, ANSI on and off, over a column and literal divisors, answers as "
       + "Spark's eval does: nulls, a zero, -1 and Integer.MIN_VALUE, whose quotient by -1 is 2^31")
   public void divRowPathAgrees() {
     Attribute x = VarkaSqlResolve.column("x", DataTypes.IntegerType);
     Attribute y = VarkaSqlResolve.column("y", DataTypes.IntegerType);
     Expression dividend = new Cast(x, DataTypes.LongType, Option.empty(), EvalMode.LEGACY());
     for (scala.Enumeration.Value m : List.of(EvalMode.LEGACY(), EvalMode.ANSI())) {
-      for (Expression divisor : List.of(new Cast(y, DataTypes.LongType, Option.empty(),
-              EvalMode.LEGACY()), Literal.create(-1L, DataTypes.LongType),
-          Literal.create(7L, DataTypes.LongType))) {
+      var divisors = new ArrayList<Expression>();
+      divisors.add(new Cast(y, DataTypes.LongType, Option.empty(), EvalMode.LEGACY()));
+      // Each constant form: 1, -1, a general divisor of either sign and Integer.MIN_VALUE.
+      for (long c : new long[] {1, -1, 7, -7, 8, Integer.MIN_VALUE}) {
+        divisors.add(Literal.create(c, DataTypes.LongType));
+      }
+      for (Expression divisor : divisors) {
         for (int lanes : LANES) {
           checkAgainstRowPath(
               new IntegralDivide(dividend, divisor, NumericEvalContext.apply(m, false)),
@@ -410,8 +416,7 @@ public final class VarkaEmitterIntDivideSuite {
   }
 
   @Test
-  @DisplayName("a WRAP remainder, a non-zero literal's, tests no zero, and Integer.MIN_VALUE % -1 "
-      + "is 0")
+  @DisplayName("a WRAP remainder tests no zero, and Integer.MIN_VALUE % -1 is 0")
   public void wrapDividesWithoutTest() {
     Ran ran = run(new IntDivide(DivKind.REM, Overflow.WRAP, A, B),
         new Integer[] {Integer.MIN_VALUE, 7, -7, 5},
@@ -435,6 +440,16 @@ public final class VarkaEmitterIntDivideSuite {
       assertTrue(VarkaKernelPlan.admit(List.of(div), options, true).isEmpty(),
           mode + " in an int-driven kernel");
     }
+  }
+
+  @Test
+  @DisplayName("only two narrow operands widened to the int lane take the float route")
+  public void floatRouteNeedsTwoWidenedNarrowOperands() {
+    var s = new WidenLane(new ColumnRef(0, LaneType.SHORT), LaneType.INT);
+    var y = new WidenLane(new ColumnRef(1, LaneType.BYTE), LaneType.INT);
+    assertTrue(new IntDivide(DivKind.REM, Overflow.NULL, s, y).floatRoute());
+    assertFalse(new IntDivide(DivKind.REM, Overflow.NULL, s, B).floatRoute());
+    assertFalse(new IntDivide(DivKind.QUOT, Overflow.NULL, A, B).floatRoute());
   }
 
   @Test

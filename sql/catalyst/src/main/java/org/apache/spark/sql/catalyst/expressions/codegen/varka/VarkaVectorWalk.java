@@ -1493,7 +1493,8 @@ final class VarkaVectorWalk {
    * whatever the divisor's sign. A zero divisor is
    * left as it is: its lane's quotient is whatever {@code D2I} makes of an infinity or a NaN, and
    * the lane is nulled or condemns the batch below, so its value is never read. The quotient is
-   * {@link VarkaDivisionLowering#emitIntColumnDivide}'s, exact for every other pair, and the
+   * {@link VarkaDivisionLowering#emitIntColumnDivide}'s, exact for every other pair, or for two
+   * widened narrow operands {@link VarkaDivisionLowering#emitIntFloatDivide}'s, and the
    * remainder {@code a - q * b} wraps as Java's {@code %} does.
    *
    * <p>{@code PMOD} is {@code MathUtils.pmod} without a second division. With {@code t = r + n}
@@ -1536,12 +1537,17 @@ final class VarkaVectorWalk {
       emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.dividend()),
           s.wordRef.get(n.divisor()));
     }
-    // A kernel driven at a 64-bit lane holds its rows in the int vector's low half, so only that
-    // half is divided. The zero test below still reads the whole of the divisor's vector, and
-    // misses no live row and takes no row above the group: the accumulator keeps the low half of
-    // an int-lane mask (emitGuardCollect), and a NULL division's word holds the group's bits.
-    int parts = analysis.lane.bits == Long.SIZE ? 1 : 2;
-    VarkaDivisionLowering.emitIntColumnDivide(cb, lane, analysis.divider.species(), a, b, parts);
+    if (n.floatRoute()) {
+      // One divide at the int species' own count, whatever lane drives the kernel.
+      VarkaDivisionLowering.emitIntFloatDivide(cb, lane, analysis.divider.species(), a, b);
+    } else {
+      // A kernel driven at a 64-bit lane holds its rows in the int vector's low half, so only that
+      // half is divided. The zero test below still reads the whole of the divisor's vector, and
+      // misses no live row and takes no row above the group: the accumulator keeps the low half of
+      // an int-lane mask (emitGuardCollect), and a NULL division's word holds the group's bits.
+      int parts = analysis.lane.bits == Long.SIZE ? 1 : 2;
+      VarkaDivisionLowering.emitIntColumnDivide(cb, lane, analysis.divider.species(), a, b, parts);
+    }
     if (n.kind() == DivKind.QUOT) {
       emitIntDivideZero(cb, n, b, dense, analysis, s);
       return;

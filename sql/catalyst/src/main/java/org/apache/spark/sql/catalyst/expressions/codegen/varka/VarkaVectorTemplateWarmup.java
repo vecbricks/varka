@@ -923,9 +923,9 @@ final class VarkaVectorTemplateWarmup {
         for (Comparison op : FLOATING_COMPARISONS) {
           acc += x.compare(op, y).toLong();
         }
-        // The floating arithmetic at the FLOAT lane (VARKA-342): the three operators,
-        // negation, abs and the fused multiply-add.
-        acc += (long) (x.add(y).lane(0) + x.sub(y).lane(0) + x.mul(y).lane(0)
+        // The floating arithmetic at the FLOAT lane (VARKA-342): the four operators, negation,
+        // abs and the fused multiply-add. The divide is the quotient of two narrow integers.
+        acc += (long) (x.add(y).lane(0) + x.sub(y).lane(0) + x.mul(y).lane(0) + x.div(y).lane(0)
             + x.lanewise(VectorOperators.NEG).lane(0) + x.lanewise(VectorOperators.ABS).lane(0)
             + x.fma(y, x).lane(0));
         // The canonicalisation's calls (VARKA-337): the add of a scalar zero and the blend of

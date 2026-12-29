@@ -54,12 +54,13 @@ import org.apache.spark.sql.internal.SQLConf;
  * each section's plan on the Varka session against the section's {@link Fusion} class, and fails
  * when the plan's class differs
  * ({@link VarkaSqlBenchmarkBase#requireBaseline(SparkSession, String, String, Fusion)}).
- * {@code div}, {@code %}, {@code try_mod} and {@code pmod} over {@code INT} operands fuse
- * whole, projections and filters alike, 26 sections (VARKA-30). Where the session refuses 64-bit
+ * {@code div}, {@code %}, {@code try_mod} and {@code pmod} over {@code INT} operands, and
+ * {@code %} and {@code try_mod} over {@code SMALLINT} ones, fuse whole, projections and filters
+ * alike, 34 sections (VARKA-30). Where the session refuses 64-bit
  * conditions (VARKA-503), the ANSI {@code div} projections and filters are {@code NONE}: the
  * quotient is a {@code BIGINT}, so their kernels are driven at the long lane. Every other section
- * but the control plans no Varka node and is {@code NONE}: no {@code BIGINT} or {@code SMALLINT}
- * form fuses, and a filter's inferred {@code IS NOT NULL} tests, the only conjuncts that would,
+ * but the control plans no Varka node and is {@code NONE}: no {@code BIGINT} form fuses, and a
+ * filter's inferred {@code IS NOT NULL} tests, the only conjuncts that would,
  * are left to Spark beside the division the row path keeps (VARKA-598). The control is
  * {@code WHOLE} and must also
  * run every batch as a kernel ({@link VarkaSizeLadder#varkaFused}). A row that fuses more of a
@@ -173,8 +174,9 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
         String an = t[1];
         Fusion nullTests = "INT".equals(t[0]) ? intNullTests : longNullTests;
         // `%`, `try_mod`, `pmod` and `div` over INT operands fuse whole, projections and
-        // filters alike (VARKA-30); every BIGINT form still declines. ANSI `div` is driven at
-        // the long lane, so the refusal of 64-bit conditions keeps it on the row path.
+        // filters alike, as the SMALLINT forms below do (VARKA-30); every BIGINT form still
+        // declines. ANSI `div` is driven at the long lane, so the refusal of 64-bit conditions
+        // keeps it on the row path.
         Fusion rem = "INT".equals(t[0]) ? Fusion.WHOLE : Fusion.NONE;
         Fusion ansiDiv = declinesLongConditions ? Fusion.NONE : rem;
         out.add(new Section(type + an + " div " + b + ", LEGACY" + density,
@@ -207,13 +209,13 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
       }
       String s = "s" + nulls;
       out.add(new Section("SMALLINT s % s2, LEGACY" + density,
-          "SELECT " + s + " % s2" + from, legacy, Fusion.NONE));
+          "SELECT " + s + " % s2" + from, legacy, Fusion.WHOLE));
       out.add(new Section("SMALLINT s % s2, ANSI" + density,
-          "SELECT " + s + " % s2" + from, ansi, Fusion.NONE));
+          "SELECT " + s + " % s2" + from, ansi, Fusion.WHOLE));
       out.add(new Section("SMALLINT try_mod(s, s2)" + density,
-          "SELECT try_mod(" + s + ", s2)" + from, Map.of(), Fusion.NONE));
+          "SELECT try_mod(" + s + ", s2)" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("SMALLINT filter s % s2 > 0, ANSI" + density,
-          "SELECT " + s + from + " WHERE " + s + " % s2 > 0", ansi, intNullTests));
+          "SELECT " + s + from + " WHERE " + s + " % s2 > 0", ansi, Fusion.WHOLE));
       out.add(new Section("INT i ^ j, control, fuses today" + density,
           "SELECT i" + nulls + " ^ j" + from, ansi, Fusion.WHOLE));
     }
