@@ -269,6 +269,14 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
    */
   abstract List<Timed> timed(boolean declinesLongConditions);
 
+  /**
+   * Every section, with the classes a session of {@code emit} plans them at. A class overrides
+   * it where a section's class depends on more than the refusal, such as the level.
+   */
+  List<Timed> timed(VarkaSessionEmit emit) {
+    return timed(emit.declineTwoLaneConditions());
+  }
+
   /** The view's query at {@code rows} rows. */
   final String table(int rows) {
     return tableSql(rows, dataSets(), columns(), free());
@@ -289,9 +297,8 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
       for (SparkSession session : sessions) {
         settings().forEach((key, value) -> session.conf().set(key, value));
       }
-      // The refusal as the Varka session resolves it, as VarkaBooleanOutputBenchmark reads it.
-      List<Timed> all = timed(
-          VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions());
+      // The emit settings as the Varka session resolves them.
+      List<Timed> all = timed(VarkaSessionEmit.of(varka.sessionState().conf()));
       for (String zone : ZONES) {
         underZone(zone, sessions, () -> {
           for (Timed t : all) {

@@ -58,6 +58,8 @@ import org.apache.spark.sql.catalyst.expressions.TimeTrunc;
 import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
@@ -70,6 +72,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
@@ -385,6 +388,15 @@ final class VarkaTimeCompiler {
       case Cast c when c.dataType() instanceof TimeType to
           && VarkaTypes.isNtz(c.child().dataType()) ->
           () -> ntzToTime(c, to, inputs, literals, sink);
+      // CAST(ts AS TINYINT | SMALLINT | INT | BIGINT): the whole seconds since the epoch, which
+      // no time zone moves.
+      case Cast c when VarkaTypes.isLtz(c.child().dataType())
+          && c.dataType() instanceof IntegralType ->
+          () -> instantToIntegral(c, inputs, literals, sink);
+      // CAST(<integral> AS TIMESTAMP): the seconds since the epoch in microseconds.
+      case Cast c when VarkaTypes.isLtz(c.dataType())
+          && c.child().dataType() instanceof IntegralType ->
+          () -> integralToInstant(c, inputs, literals, sink);
       // CAST(time AS TIMESTAMP_NTZ) takes its date from CURRENT_DATE. The optimizer's
       // ComputeCurrentTime rewrites it to `make_timestamp_ntz(<the query's date>, time)` before
       // a plan reaches Varka, which the StaticInvoke arm above lowers; a cast left unrewritten
@@ -453,6 +465,68 @@ final class VarkaTimeCompiler {
       DeclineSink sink) {
     return longOperand(ntz, inputs, literals, sink)
         .map(t -> VarkaNodeCompiler.microsOfDay(t, sink));
+  }
+
+  /**
+   * {@code CAST(ts AS <integral>)}: Spark's {@code timestampToLong}, the floor division of the
+   * instant's microseconds by a million ({@code Cast.castToLong} and its kin), so an instant
+   * before the epoch rounds down. A {@code BIGINT} holds every quotient and cannot fail. A
+   * narrower target takes the quotient under a guard of its range: past it Spark raises {@code
+   * CAST_OVERFLOW} under ANSI and answers null under {@code LEGACY} and {@code TRY}, unlike a
+   * narrowing of an integral value, which keeps the low bits under {@code LEGACY}. At two long
+   * lanes the guarded casts decline, and the {@code BIGINT} one does without AVX512DQ.
+   */
+  private static Optional<VarkaVectorIR> instantToIntegral(
+      Cast c,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    LaneType target = VarkaTypes.lane(c.dataType()).orElseThrow();
+    if (sink.declinesTwoLaneChecks() && (target != LaneType.LONG || conversionsFallBack(sink))) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_INSTANT_CAST_REASON, c);
+    }
+    return longOperand(c.child(), inputs, literals, sink).map(t -> {
+      VarkaVectorIR seconds = VarkaNodeCompiler.secondsOfMicros(t, sink);
+      if (target == LaneType.LONG) {
+        return seconds;
+      }
+      VarkaTypes.IntegralRange range = VarkaTypes.integralRange(target);
+      Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode()) == Overflow.FAIL
+          ? Overflow.FAIL : Overflow.NULL;
+      return new NarrowLane(new GuardedRange(seconds, range.min(), range.max(), mode), target);
+    });
+  }
+
+  /**
+   * {@code CAST(<integral> AS TIMESTAMP)}: Spark's {@code longToTimestamp}, {@code
+   * TimeUnit.SECONDS.toMicros}, a product with a million that saturates at the ends of a long and
+   * so fails in no mode. An {@code INT}'s product is below 2^51 and a narrower type's smaller, so
+   * each is one multiply. A {@code BIGINT} past {@code Long.MAX_VALUE / 10^6} on either side takes
+   * that end of the long, by two selects: a guard would send the whole batch to the row engine
+   * for a value Spark answers. The selects are long-lane masks, so the {@code BIGINT} cast
+   * declines at two long lanes.
+   */
+  private static Optional<VarkaVectorIR> integralToInstant(
+      Cast c,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    LaneType source = VarkaTypes.lane(c.child().dataType()).orElseThrow();
+    if (source == LaneType.LONG && sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_SECONDS_CAST_REASON, c);
+    }
+    return VarkaDecimalCastCompiler.integralOperand(c, source, inputs, literals, sink).map(s -> {
+      VarkaVectorIR micros = new IntArith(IntOp.MUL, Overflow.WRAP, s,
+          sink.longSlot(DateTimeConstants.MICROS_PER_SECOND));
+      if (source != LaneType.LONG) {
+        return micros;
+      }
+      long most = Long.MAX_VALUE / DateTimeConstants.MICROS_PER_SECOND;
+      return new IfElse(new Compare(CompareOp.GT, s, sink.longSlot(most)),
+          sink.longSlot(Long.MAX_VALUE),
+          new IfElse(new Compare(CompareOp.LT, s, sink.longSlot(-most)),
+              sink.longSlot(Long.MIN_VALUE), micros));
+    });
   }
 
   /**

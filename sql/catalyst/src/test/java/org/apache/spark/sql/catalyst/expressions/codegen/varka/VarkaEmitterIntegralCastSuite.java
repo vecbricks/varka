@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntPredicate;
+import java.util.stream.LongStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
@@ -123,6 +124,8 @@ public final class VarkaEmitterIntegralCastSuite {
   private static final Type BIGINT = type("BIGINT", DataTypes.LongType, "l");
   private static final Type BOOLEAN = type("BOOLEAN", DataTypes.BooleanType, "b");
   private static final List<Type> TARGETS = List.of(TINYINT, SMALLINT, INT, BIGINT, BOOLEAN);
+
+  private static final Type TIMESTAMP = type("TIMESTAMP", DataTypes.TimestampType, "ts");
 
   private static final AtomicInteger CLASS_COUNTER = new AtomicInteger();
 
@@ -451,6 +454,32 @@ public final class VarkaEmitterIntegralCastSuite {
               batches.add(column(many, i -> false));
             }
             runAll((Kernel) compiled, batches, where);
+          }
+        }
+      }
+    }
+    assumeTrue(cancelled.isEmpty(), "declined by width: " + cancelled);
+  }
+
+  @Test
+  @DisplayName("each integral type casts to TIMESTAMP as its seconds in microseconds in the three "
+      + "modes on both arms, a BIGINT past a long of them saturating; no batch is declined")
+  public void integralCastsToTimestamp() {
+    long most = Long.MAX_VALUE / DateTimeConstants.MICROS_PER_SECOND;
+    long[] seconds = {0, 1, -1, 1_704_067_200L, most - 1, most, most + 1, -most + 1, -most,
+        -most - 1, 2 * most, -2 * most, Long.MAX_VALUE - 1, Long.MIN_VALUE + 1};
+    var cancelled = new ArrayList<String>();
+    for (Type from : List.of(TINYINT, SMALLINT, INT, BIGINT)) {
+      long[] values = from.equals(INT) ? named(INT) : from.equals(BIGINT)
+          ? LongStream.concat(Arrays.stream(named(BIGINT)), Arrays.stream(seconds)).toArray()
+          : every(from);
+      for (Mode mode : MODES) {
+        for (Arm arm : ARMS) {
+          for (int lanes : new int[] {0, 2, 8}) {
+            Arm at = lanes == 0 ? arm : new Arm(arm.name() + " at " + lanes + " long lanes",
+                arm.options().toBuilder().lanesOverride(lanes).build());
+            // runAll holds a batch to Spark: it declines only where Spark raises, which is never.
+            check(from, TIMESTAMP, mode, at, values).ifPresent(cancelled::add);
           }
         }
       }

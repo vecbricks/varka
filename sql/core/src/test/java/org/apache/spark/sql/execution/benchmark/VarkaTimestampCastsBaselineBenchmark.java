@@ -19,6 +19,7 @@ package org.apache.spark.sql.execution.benchmark;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -36,10 +37,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * instants read in UTC: the twin fuses today, and its difference from the form is the zone's
  * price.
  *
- * <p>A baseline is only one while nothing fuses. Every {@code TIMESTAMP} form is listed
- * {@code Fusion.NONE} in {@link #forms()}; the run and the class's queries suite fail
+ * <p>A form is a baseline only while it does not fuse, and is then listed
+ * {@code Fusion.NONE} in {@link #forms}; the run and the class's queries suite fail
  * when a section's plan has another class. A row that fuses a form sets the form's class
- * in its line of {@link #forms()} and, for a lead form, what its kernel does with the
+ * in its line of {@link #forms} and, for a lead form, what its kernel does with the
  * batches of the ten years, which span more changes of offset than a kernel's form may
  * cover.
  *
@@ -65,26 +66,32 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
   /**
    * Every form, with how much of it the Varka session fuses and, for a lead form, the
    * batch check of its ten-year cell. A row that fuses a form sets both in its line.
+   *
+   * @param declinesGuard whether the session leaves a check on the long lane to the row path, as
+   *        it does at two 64-bit lanes
+   * @param declinesDivision whether it leaves a division by a long constant there, as it does at
+   *        two such lanes without AVX512DQ
    */
-  static List<Form> forms() {
+  static List<Form> forms(boolean declinesGuard, boolean declinesDivision) {
+    Fusion guarded = declinesGuard ? Fusion.NONE : Fusion.WHOLE;
     return List.of(
         Form.lead("CAST(ts@ AS DATE)", Fusion.NONE, BatchCheck.KERNEL),
         Form.lead("CAST(ntz@ AS TIMESTAMP)", Fusion.NONE, BatchCheck.KERNEL),
         Form.lead("CAST(d@ AS TIMESTAMP)", Fusion.NONE, BatchCheck.KERNEL),
         Form.one("CAST(ts@ AS TIMESTAMP_NTZ)", Fusion.NONE),
         Form.one("CAST(ts@ AS TIME)", Fusion.NONE),
-        Form.one("CAST(ts@ AS BIGINT)", Fusion.NONE),
+        Form.one("CAST(ts@ AS BIGINT)", declinesDivision ? Fusion.NONE : Fusion.WHOLE),
         Form.one("CAST(ts@ AS DOUBLE)", Fusion.NONE),
         Form.one("CAST(ts@ AS DECIMAL(20, 6))", Fusion.NONE),
-        Form.one("CAST(sec@ AS TIMESTAMP)", Fusion.NONE),
+        Form.one("CAST(sec@ AS TIMESTAMP)", guarded),
         Form.one("CAST(dbl@ AS TIMESTAMP)", Fusion.NONE),
-        Form.one("CAST(ts@ AS INT)", Fusion.NONE),
-        Form.one("CAST(tss# AS SMALLINT)", Fusion.NONE),
-        Form.one("CAST(tsb# AS TINYINT)", Fusion.NONE),
+        Form.one("CAST(ts@ AS INT)", guarded),
+        Form.one("CAST(tss# AS SMALLINT)", guarded),
+        Form.one("CAST(tsb# AS TINYINT)", guarded),
         Form.one("CAST(ts@ AS FLOAT)", Fusion.NONE),
-        Form.one("CAST(sb# AS TIMESTAMP)", Fusion.NONE),
-        Form.one("CAST(ss# AS TIMESTAMP)", Fusion.NONE),
-        Form.one("CAST(si# AS TIMESTAMP)", Fusion.NONE),
+        Form.one("CAST(sb# AS TIMESTAMP)", Fusion.WHOLE),
+        Form.one("CAST(ss# AS TIMESTAMP)", Fusion.WHOLE),
+        Form.one("CAST(si# AS TIMESTAMP)", Fusion.WHOLE),
         Form.one("CAST(sf# AS TIMESTAMP)", Fusion.NONE),
         Form.one("CAST(sd# AS TIMESTAMP)", Fusion.NONE),
         Form.twin("CAST(ntz@ AS DATE)", Fusion.WHOLE));
@@ -132,8 +139,15 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
     return Map.of(SQLConf.TIME_TYPE_ENABLED().key(), "true");
   }
 
+  /** The classes at the level of a host without AVX512DQ, as {@link #forms} has them. */
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
-    return grid(VIEW, forms());
+    return grid(VIEW, forms(declinesLongConditions, declinesLongConditions));
+  }
+
+  @Override
+  List<Timed> timed(VarkaSessionEmit emit) {
+    return grid(VIEW, forms(emit.declineTwoLaneConditions(),
+        VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit)));
   }
 }
