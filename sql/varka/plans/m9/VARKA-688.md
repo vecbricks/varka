@@ -44,6 +44,9 @@ to d). Where this section and a later one differ, this one is right.
     batch of the projection to the row engine; with a null in the column the batch does. A choice
     on any other condition with a literal branch can leave nothing out, so the compiler declines
     that entry (`FIXED_DEFAULT_REASON`).
+13. **The first runs were on 29 December,** when the branches were merged onto row 690's part d. The
+    suites of parts a to d pass on the laptop. One test of part c had called the wrong overload of
+    its own helper. `vechrono` has no computed operand: its calls take arrays.
 
 ## 1. What this row is
 

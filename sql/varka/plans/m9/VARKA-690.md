@@ -2239,7 +2239,8 @@ lengths of the loops, which a first run prints, and the eight steps at two lanes
 Part d built on `varka-690d-ntz-cast` on 27 December 2026: `CAST(TIMESTAMP_NTZ AS TIMESTAMP)` fuses
 in the three modes, with two coverage rows over the new column `ntzy`, the decline by name of the
 gap's end on a host of two long lanes, which no expression reaches yet, four tests of the compiler,
-five of `VarkaTimestampZoneSuite` and one of the queries suite. The suites had no run on the laptop.
+five of `VarkaTimestampZoneSuite` and one of the queries suite. On 29 December the branch was merged
+onto row 685's part c, and these suites pass on the laptop, with the IR fuzzer.
 Owed: the regeneration with `casts_fused.tsv` and the census among its files; Spark's three cast
 suites under Varka; `VarkaWarmupReachSuite`; the option matrix under `zoneForm=ONE`, which says
 which tests need a skip line; and the measurement, part i's.
@@ -2249,14 +2250,14 @@ three modes by the gap's end over the day's midnight, and with it a comparison o
 `TIMESTAMP`. `VarkaZonedDeclines` has no text for row 690 any more. On a host of two long lanes the
 cast declines by name in a zone with changes, and the baselines' `refusing` lists it so. Two
 coverage rows over the new column `dy`, two tests of the compiler and four of
-`VarkaTimestampZoneSuite`, over every day of sixteen years, `Africa/Cairo` 2023 among them. The
-suites had no run on the laptop. Owed: as part d.
+`VarkaTimestampZoneSuite`, over every day of sixteen years, `Africa/Cairo` 2023 among them. They
+pass on the laptop since 29 December. Owed: as part d.
 
 Part f built on `varka-690f-plus-days` on 27 December 2026: `ts` plus a literal day-time interval
 fuses for whole days in both signs, with a time part or without, by the tree of 4.10. Two coverage
 rows, three tests of the compiler, one of the range, four of `VarkaTimestampZoneSuite` with
-`hour(ts + INTERVAL '1' DAY)` among them, and one of the queries suite. The suites had no run on
-the laptop. Owed: as part d; and the curated census line of `ntz_plus_dt`, which quotes a coverage
+`hour(ts + INTERVAL '1' DAY)` among them, and one of the queries suite. They pass on the
+laptop since 29 December. Owed: as part d; and the curated census line of `ntz_plus_dt`, which quotes a coverage
 row that the regeneration writes: `~/varka-ops/state/varka-690f-census.py` edits it, after row
 688's patch of the same line.
 
