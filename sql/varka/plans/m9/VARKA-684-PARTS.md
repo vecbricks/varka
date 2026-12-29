@@ -242,6 +242,52 @@ The kernels, each at 128, 256 and 512 bits: `a + b` and `if(a > b, a, b)` over `
 
 **Done when** each file holds under both solvers in a run by hand, or under the exception of 3.6.
 
+**Build sheet, 26 December 2026.** Test code again, and past the cap of 1000 lines, so two pull
+requests, the second on the first:
+
+| step | branch and title | files |
+| :--- | :--- | :--- |
+| 4b1 | `varka-684e1`, `[VARKA-684] State a kernel's contract and its trees' meaning as terms` | `VarkaKernelBatch`, `VarkaTermReference`, `VarkaKernelProofs` (the list), `VarkaTermReferenceSuite`, this sheet |
+| 4b2 | `varka-684e`, the title above | `VarkaKernelWalk`, the proof files in `VarkaKernelProofs`, `VarkaKernelProofsSuite` |
+
+*Premises.* The kernels are built from IR and not from SQL, so no config decides what is proved. The
+fifteen classes were compared with the ones `VarkaEmitDump` writes for the SQL, each in a JVM of its
+own width: the bytecode is the same. One JVM emits all three widths by `lanesOverride`, and wrote the
+same fifteen files under AVX-512, under `-XX:UseAVX=2 -XX:MaxVectorSize=32` and under
+`-XX:MaxVectorSize=16`. The emitter was again the one built in the worktree of `varka-654b-ltz`.
+
+*What is taken as given*: `VarkaKernelBatch`, which is section 2's `requires`, `VarkaTermReference`,
+and the rules of 4a. Nothing else is: each requirement and promise of a rule is a claim where the
+rule is used, and so is each fact of a loop. The contract is held to a few real batches by a test,
+the reference to `VarkaReference` on seeded rows.
+
+*How the walk goes.*
+
+- It takes every path by itself, so a kernel of two columns has nine paths or more in each masked
+  body, by the columns' null counts. A branch on a constant is followed and not forked.
+- A group's bitmap bytes are unknown before it, but for its own rows' bits: those are what
+  `prepareOutputValidity` left. This is true at the loop's first group, and stays true because each
+  group is claimed to keep the bits of the others in its byte (3.3).
+- The decline fact of 3.5 is the code after the loop, followed from the locals at the loop's head.
+- The epilogue is the same group step at row `n & -lanes`, where only the rows below `n` are to be
+  right and the others are to be left alone.
+- A segment is claimed to be no longer than its buffer, since a load's own bound is relative to the
+  size the kernel gave.
+- Each path is also a check that expects `sat`: some batch takes it, up to its first use of a buffer.
+  After that a path can be impossible for a good reason: with a column of nulls alone no row can
+  overflow.
+
+`VarkaKernelWalk` refuses what the fifteen classes do not have, by name: another instruction, a
+second loop, a body in several groups. 4c brings the rules for `OR`, `LE` and `GE`.
+
+*Commands.* `build/sbt 'catalyst/testOnly *VarkaTermReferenceSuite *VarkaKernelProofsSuite'` writes
+the files, and
+
+    VARKA_PROVE_LIMIT_MS=30000 VARKA_PROVE_RUN_LIMIT=600 dev/varka_prove.sh --solver both \
+      target/varka-kernel-proofs/{add,if,date_add}_*.smt2
+
+proves them.
+
 ### 4.3 Part 4c: the planted faults and the nightly job
 
 Branch `varka-684f`; title `[VARKA-684] Run the bytecode proofs nightly and plant faults in them`.
