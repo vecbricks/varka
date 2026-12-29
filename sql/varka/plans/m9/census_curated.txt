@@ -179,7 +179,7 @@ date_part|date,ntz,ltz,time,ym,dt|int,byte,dec|date,ym,time,ntz^,dt|semantics|34
 datepart|date,ntz,ltz,time,ym,dt|int,byte,dec|date,ym,time,ntz^,dt|semantics|340,103,351,668|as extract: the same Extract node, the parser maps the name to it; ltz is row 668's
 date_from_unix_date|int|date|int~|done||fused in `date_from_unix_date(unix_date(d))`
 unix_date|date|int|date|done||
-time_bucket|ym!,dt,ntz,ltz|ntz,ltz|dt,ntz|semantics|339,668|the bucket's remainder by the time of day, the day or one bounded division; a year-month width is out of milestone 8 by the owner's answer of 27 October 2026 (VARKA-339.md 8, row 664 of m9/PLAN.md); ltz is row 668's
+time_bucket|ym,dt,ntz,ltz|ntz,ltz|ym^,dt,ntz|semantics|339,664,668|the bucket's remainder by the time of day, the day or one bounded division; a year-month width of one month alone, by the months from the origin and two AddMonths, wider ones over the chain cap (VARKA-664.md); ltz is row 668's
 hash|ALL|int|bool,byte,short,int,bigint,float,double,date,ntz,time,ym,dt,dec^|semantics|337,359,368,667|Murmur3 over each column's word, NaN and -0.0 canonicalised first (337a2); a decimal above precision 18 declined naming 337b (its hash is a variable-length byte array); ltz is row 667's
 xxhash64|ALL|bigint|bool,byte,short,int,bigint,float,double,date,ntz,time,ym,dt,dec^|semantics|337,359,368,667|XxHash64 over each column's word, NaN and -0.0 canonicalised first (337a2); a decimal above precision 18 declined naming 337b; ltz is row 667's
 cast|ALL|ALL|matrix|semantics|332,343,350,338,28,364,365,366,368,669|the matrix in m8/PLAN.md 2.2; a floating source declines a non-integral value from `L_s` and every value from `2^52` below `10^(p - s)` (346); ltz is row 669's

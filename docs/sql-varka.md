@@ -314,9 +314,9 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `DoubleType` (`double`) | DOUBLE | 102 | 85 | 3 | semantics 14 | 0 | 134 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 29 | 18 | plumbing 1, semantics 24 | 3 | 220: 106 to precision 18, 114 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 67 | 51 | 2 | semantics 14 | 0 | 112 |
-| `TimestampNTZType` (`ntz`) | LONG | 64 | 47 | 5 | plumbing 3, semantics 9 | 0 | 81 |
+| `TimestampNTZType` (`ntz`) | LONG | 64 | 47 | 5 | plumbing 3, semantics 9 | 0 | 82 |
 | `TimeType` (`time`) | LONG | 53 | 38 | 3 | semantics 12 | 0 | 49 |
-| `YearMonthIntervalType` (`ym`) | INT | 54 | 47 | 2 | semantics 5 | 1 | 56 |
+| `YearMonthIntervalType` (`ym`) | INT | 55 | 47 | 3 | semantics 5 | 0 | 56 |
 | `DayTimeIntervalType` (`dt`) | LONG | 57 | 51 | 2 | semantics 4 | 0 | 55 |
 | `TimestampType` (`ltz`) | LONG | 76 | 23 | 0 | plumbing 4, semantics 49 | 0 | 23 |
 
@@ -330,7 +330,7 @@ One row per section of Spark's function registry, and per family of the operator
 | predicate | 16 | 15 | 16 | 1 | bool, dec | 329, 341, 348, 359, 497, 656 |
 | math | 62 | 44 | 54 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 361, 362, 363, 577, 656 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
-| datetime | 56 | 11 | 38 | 3 | byte, short, int, bigint, float, double, dec, date, ntz, time, ltz | 103, 329, 339, 340, 343, 351, 657, 667, 668, 670, 672 |
+| datetime | 56 | 11 | 38 | 4 | byte, short, int, bigint, float, double, dec, date, ntz, time, ym, ltz | 103, 329, 339, 340, 343, 351, 657, 664, 667, 668, 670, 672 |
 | hash | 2 | 0 | 2 | 2 | dec, ltz | 337, 359, 368, 667 |
 | conversion | 12 | 0 | 11 | 10 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz | 28, 332, 338, 340, 343, 350, 364, 365, 366, 368, 669 |
 | misc | 2 | 2 | 2 | 0 |  |  |
@@ -1185,10 +1185,11 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `timestampadd(QUARTER, l, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND l BETWEEN -8192 AND 8188` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `timestampadd(YEAR, i, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND i BETWEEN -2048 AND 2047` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `timestampadd(YEAR, l, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND l BETWEEN -2048 AND 2047` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
-| `time_bucket(INTERVAL '15' MINUTE, ntz)` | `time` | `ntz >= TIMESTAMP_NTZ '1970-01-01 00:00:00' - INTERVAL '106751991 04:00:00.000000' DAY TO SECOND` | a width that divides a day takes the remainder through the time of day, exact over every long | not emitted: time_bucket of a TIMESTAMP_NTZ by a width under a day that divides it, or by more than one whole day, on an x86 host whose 64-bit species have two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the fused form divides by a long constant twice, and that form ran slower than the row path there (VARKA-790) |
+| `time_bucket(INTERVAL '15' MINUTE, ntz)` | `time` | `ntz >= TIMESTAMP_NTZ '1970-01-01 00:00:00' - INTERVAL '106751991 04:00:00.000000' DAY TO SECOND` | a width that divides a day takes the remainder through the time of day, exact over every long | not emitted: time_bucket of a TIMESTAMP_NTZ by a width under a day that divides it, or by more than one whole day, or by months from an origin with a time of day, on an x86 host whose 64-bit species have two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the fused form divides by a long constant twice, and that form ran slower than the row path there (VARKA-790) |
 | `time_bucket(INTERVAL '1' DAY, ntz, TIMESTAMP_NTZ '1970-01-01 06:00:00')` | `time` | `ntz >= CAST(date_from_unix_date(-106751991) AS TIMESTAMP_NTZ) + INTERVAL '6' HOUR AND ntz < CAST(date_from_unix_date(106751990) AS TIMESTAMP_NTZ) + INTERVAL '6' HOUR` | a width of whole days through the day, an origin's start checked, the next bucket's guarded | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
-| `time_bucket(INTERVAL '30' DAY, ntz)` | `time` | `ntz >= CAST(date_from_unix_date(-106751970) AS TIMESTAMP_NTZ) AND ntz < CAST(date_from_unix_date(106751970) AS TIMESTAMP_NTZ)` | the day's floor division by the days | not emitted: time_bucket of a TIMESTAMP_NTZ by a width under a day that divides it, or by more than one whole day, on an x86 host whose 64-bit species have two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the fused form divides by a long constant twice, and that form ran slower than the row path there (VARKA-790) |
+| `time_bucket(INTERVAL '30' DAY, ntz)` | `time` | `ntz >= CAST(date_from_unix_date(-106751970) AS TIMESTAMP_NTZ) AND ntz < CAST(date_from_unix_date(106751970) AS TIMESTAMP_NTZ)` | the day's floor division by the days | not emitted: time_bucket of a TIMESTAMP_NTZ by a width under a day that divides it, or by more than one whole day, or by months from an origin with a time of day, on an x86 host whose 64-bit species have two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the fused form divides by a long constant twice, and that form ran slower than the row path there (VARKA-790) |
 | `time_bucket(INTERVAL '7' HOUR, ntz)` | `time` | `ntz - TIMESTAMP_NTZ '1970-01-01 00:00:00' BETWEEN INTERVAL '-52124 16:53:47.370496' DAY TO SECOND AND INTERVAL '52124 16:53:47.370496' DAY TO SECOND` | any other width by one division, the difference from the origin held to the window that division is exact over | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_bucket(INTERVAL '1' MONTH, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -748017 AND 747682` | two month shifts of the origin's date, the later one where it is not past the value's date; a wider width passes the chain cap | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 
 #### TIMESTAMP_NTZ fields
 
@@ -2099,10 +2100,10 @@ operands (a row counts once for each type it reads):
 | `float` | 81 | 0 | 0 | 0 | 0 | 0 | 81 |
 | `int` | 229 | 14 | 0 | 8 | 6 | 1 | 200 |
 | `ltz` | 23 | 0 | 0 | 0 | 0 | 0 | 23 |
-| `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
+| `ntz` | 82 | 0 | 0 | 11 | 0 | 0 | 71 |
 | `short` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
-| `ym` | 59 | 7 | 0 | 2 | 0 | 2 | 48 |
+| `ym` | 60 | 7 | 0 | 2 | 0 | 2 | 49 |
 
 <!-- END generated verification counts -->
 
@@ -2992,7 +2993,7 @@ coverage table, and regenerated by the same command:
 
 | Config | Default | Covers |
 | :--- | :--- | :--- |
-| `spark.sql.codegen.varka.family.calendar.enabled` | `true` | The calendar family: day arithmetic (date_add, date_sub, datediff, unix_date, date_from_unix_date), the calendar fields (year to weekofyear), make_date, last_day, next_day, trunc, add_months and a date plus a year-month interval, and the same fields and month shifts of a TIMESTAMP_NTZ through its date, its sum with a year-month interval and timestampadd of months, quarters or years. |
+| `spark.sql.codegen.varka.family.calendar.enabled` | `true` | The calendar family: day arithmetic (date_add, date_sub, datediff, unix_date, date_from_unix_date), the calendar fields (year to weekofyear), make_date, last_day, next_day, trunc, add_months and a date plus a year-month interval, and the same fields and month shifts of a TIMESTAMP_NTZ through its date, its sum with a year-month interval and timestampadd of months, quarters or years, and time_bucket of a TIMESTAMP_NTZ by one month. |
 | `spark.sql.codegen.varka.family.interval.enabled` | `true` | The interval family: year-month and day-time interval arithmetic, negation and abs, make_ym_interval, the year and month extractions, extract(DAY) of a day-time interval, the multiply by an int and the casts between year-month intervals and ints. |
 | `spark.sql.codegen.varka.family.time.enabled` | `true` | The time family: the TIME functions (hour, minute, second, time_trunc, time_diff, the conversions to and from micros and millis, a time plus a day-time interval), the casts to TIME and to a day-time interval, hour, minute and second of a TIMESTAMP_NTZ, make_timestamp_ntz(date, time) and the cast of a TIME to TIMESTAMP_NTZ, TIMESTAMP_NTZ minus TIMESTAMP_NTZ, a TIMESTAMP_NTZ plus or minus a day-time interval, timestampadd of a TIMESTAMP_NTZ by a unit from a microsecond to a week, and time_bucket of a TIMESTAMP_NTZ by a day-time width. |
 | `spark.sql.codegen.varka.family.predicate.enabled` | `true` | The predicate family: the comparisons, IN over dates and year-month intervals, IS NULL and IS NOT NULL, AND, OR and NOT, wherever they sit: a filter's predicates, so that no filter fuses, and the conditions of IF and CASE WHEN. |

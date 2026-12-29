@@ -17,6 +17,7 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Map;
@@ -62,6 +63,7 @@ import org.apache.spark.sql.catalyst.expressions.NextDay;
 import org.apache.spark.sql.catalyst.expressions.Quarter;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.SubtractDates;
+import org.apache.spark.sql.catalyst.expressions.TimeBucket;
 import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddYMInterval;
 import org.apache.spark.sql.catalyst.expressions.TruncDate;
@@ -81,6 +83,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.Th
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandPosition;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis;
@@ -104,8 +107,9 @@ import org.apache.spark.unsafe.types.UTF8String;
 /**
  * The calendar family of the compiler: date arithmetic, the day-of-week nodes, {@code next_day},
  * the civil-field extractions and {@code make_date}, {@code last_day}, the ISO week, {@code trunc},
- * and month arithmetic - every Catalyst expression that lowers onto {@code VarkaChronoLowering}'s
- * nodes - with the range analysis that admits a day producer under a calendar node
+ * and month arithmetic, {@code time_bucket} of a {@code TIMESTAMP_NTZ} by a year-month width among
+ * it - every Catalyst expression that lowers onto {@code VarkaChronoLowering}'s nodes - with the
+ * range analysis that admits a day producer under a calendar node
  * ({@link #admitCalendar}, {@link #rearm}) and the compile-time folds of a weekday name and a
  * trunc level.
  *
@@ -122,6 +126,13 @@ final class VarkaChronoCompiler {
 
   private VarkaChronoCompiler() {
   }
+
+  /**
+   * More than the months between any two dates of the calendar lowering's narrowed range, which
+   * spans the years -12800 to 33134: the bias that makes a month difference non-negative, so that
+   * the truncating division of {@link #ntzMonthBucket} floors.
+   */
+  private static final int MONTH_DIFF_BOUND = 600_000;
 
   /** The months in each {@code timestampadd} unit this family lowers, as Spark spells them. */
   private static final Map<String, Integer> MONTHS_PER_TIMESTAMPADD_UNIT =
@@ -321,6 +332,11 @@ final class VarkaChronoCompiler {
       case TimestampAdd n when VarkaTypes.isNtz(n.timestamp().dataType())
           && isMonthUnit(n.unit()) ->
           () -> ntzTimestampAddMonths(n, inputs, literals, sink);
+      // `time_bucket` over an NTZ value by a year-month width; a day-time width is the time
+      // family's arm.
+      case TimeBucket tb when VarkaTypes.isNtz(tb.ts().dataType())
+          && tb.bucketSize().dataType() instanceof YearMonthIntervalType ->
+          () -> ntzMonthBucket(tb, inputs, literals, sink);
       default -> null;
     };
   }
@@ -470,6 +486,129 @@ final class VarkaChronoCompiler {
     }
     return VarkaNodeCompiler.compileNode(n.timestamp(), inputs, literals, sink)
         .flatMap(t -> ntzMonthShift(n, t, admitted.get(), literals, sink));
+  }
+
+  /**
+   * {@code time_bucket(n months, t, o)} over an NTZ value: Spark's {@code timeBucketYMInterval} at
+   * UTC ({@code VARKA-664.md}). With {@code d} the months from the origin's month to {@code t}'s,
+   * the bucket's index is {@code k = floorDiv(d, n)}, its candidate start is the origin moved by
+   * {@code k * n} months - {@code plusMonths}, which clamps the day to the month's end and keeps
+   * the origin's time of day - and a candidate past {@code t} steps back one bucket. A candidate
+   * is past {@code t} exactly where its date is past the date of {@code t} less the origin's time
+   * of day, so both candidates are dates, compared and chosen on the int lane. The width and the
+   * origin are foldable, as the analyzer requires.
+   *
+   * <p>The tree stands 15 or 16 levels high for a width of one month, within the chain cap of a
+   * kernel of int and long lanes, and 18 or 19 for a wider width, whose division of {@code d}
+   * adds three: at the default cap a wider width is declined by the fused budget.
+   *
+   * <p>A batch goes to the row engine where it holds a count whose day is outside
+   * {@link VarkaNodeCompiler#ntzDay}'s range, or a bucket whose start is more months from the
+   * origin than {@code AddMonths}' guard admits ({@code MONTH_ARITH_*}, about 2048 years either
+   * way). Inside the two guards no step of Spark's raises and no step here wraps.
+   */
+  private static Optional<VarkaVectorIR> ntzMonthBucket(
+      TimeBucket tb,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    Optional<Integer> width = foldedMonths(tb.bucketSize());
+    Optional<Long> origin = VarkaTimeCompiler.foldedQuantity(tb.originTs());
+    if (width.isEmpty() || origin.isEmpty()) {
+      return sink.decline("time_bucket's width or origin folds to null or raises", tb);
+    }
+    int n = width.get();
+    if (n <= 0) {
+      return sink.decline("time_bucket by a width that is not positive", tb);
+    }
+    if (n > VarkaChrono.MONTH_ARITH_MAX_MONTHS) {
+      return sink.decline("time_bucket by a year-month width past the month arithmetic's range",
+          tb);
+    }
+    long o = origin.get();
+    long originDay = Math.floorDiv(o, DateTimeConstants.MICROS_PER_DAY);
+    if (originDay < VarkaChrono.NARROW_MIN_DAYS || originDay > VarkaChrono.NARROW_MAX_DAYS) {
+      return sink.decline("time_bucket from an origin outside the calendar lowering's range", tb);
+    }
+    // An origin with a time of day divides by a day twice, the date of t and of t less that time,
+    // the form that ran slower than the row path at two long lanes (VARKA-790).
+    if (Math.floorMod(o, DateTimeConstants.MICROS_PER_DAY) != 0
+        && sink.declinesTwoLaneChecks() && VarkaTimeCompiler.conversionsFallBack(sink)) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_TIME_BUCKET_REASON, tb);
+    }
+    Optional<VarkaVectorIR> t =
+        VarkaNodeCompiler.longOperand(tb.ts(), inputs, literals, sink);
+    if (t.isEmpty()) {
+      return t;
+    }
+    VarkaVectorIR date = VarkaNodeCompiler.ntzDay(new VarkaConversionNodes.NarrowLane(
+        VarkaNodeCompiler.floorDivLong(t.get(), DateTimeConstants.MICROS_PER_DAY, sink)));
+    return admitCalendar(date, tb, literals, sink)
+        .map(day -> monthBucketStart(t.get(), day, n, o, literals, sink));
+  }
+
+  /** {@link #ntzMonthBucket}'s value, over the count {@code t} and its admitted date. */
+  private static VarkaVectorIR monthBucketStart(
+      VarkaVectorIR t,
+      VarkaVectorIR day,
+      int n,
+      long o,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    long originDay = Math.floorDiv(o, DateTimeConstants.MICROS_PER_DAY);
+    long originOfDay = Math.floorMod(o, DateTimeConstants.MICROS_PER_DAY);
+    LocalDate originDate = LocalDate.ofEpochDay(originDay);
+    // `year * 12 + month` of the origin, the month counted from 1 as the Month node counts it.
+    int originMonth = originDate.getYear() * DateTimeConstants.MONTHS_PER_YEAR
+        + originDate.getMonthValue();
+    int bias = n == 1 ? 0 : Math.ceilDiv(MONTH_DIFF_BOUND, n) * n;
+    // Year * 12 + (Month - c), the origin's month and the bias folded into c.
+    VarkaVectorIR months = intArith(IntOp.ADD,
+        intArith(IntOp.MUL, new VarkaChronoNodes.Year(day),
+            VarkaNodeCompiler.intSlot(DateTimeConstants.MONTHS_PER_YEAR, literals)),
+        intArith(IntOp.SUB, new VarkaChronoNodes.Month(day),
+            VarkaNodeCompiler.intSlot(originMonth - bias, literals)));
+    VarkaVectorIR whole = months;
+    VarkaVectorIR before;
+    if (n == 1) {
+      before = intArith(IntOp.SUB, months, VarkaNodeCompiler.intSlot(1, literals));
+    } else {
+      VarkaVectorIR scaled = intArith(IntOp.MUL, new VarkaDivisionNodes.ConstDivide(months, n),
+          VarkaNodeCompiler.intSlot(n, literals));
+      whole = intArith(IntOp.SUB, scaled, VarkaNodeCompiler.intSlot(bias, literals));
+      before = intArith(IntOp.SUB, scaled, VarkaNodeCompiler.intSlot(bias + n, literals));
+    }
+    VarkaVectorIR originLeaf = VarkaNodeCompiler.intSlot((int) originDay, literals);
+    VarkaVectorIR candidate = new VarkaChronoNodes.AddMonths(originLeaf, whole);
+    // The last day whose midnight plus the origin's time of day is not past t.
+    VarkaVectorIR last = originOfDay == 0
+        ? new VarkaConversionNodes.NarrowLane(
+            VarkaNodeCompiler.floorDivLong(t, DateTimeConstants.MICROS_PER_DAY, sink))
+        : new VarkaConversionNodes.NarrowLane(VarkaNodeCompiler.floorDivLong(
+            new VarkaIntNodes.IntArith(IntOp.SUB, Overflow.WRAP, t, sink.longSlot(originOfDay)),
+            DateTimeConstants.MICROS_PER_DAY, sink));
+    VarkaVectorIR chosen = new IfElse(
+        new VarkaCondNodes.Compare(VarkaVectorIR.CompareOp.GT, candidate, last),
+        new VarkaChronoNodes.AddMonths(originLeaf, before), candidate);
+    VarkaVectorIR midnight = new VarkaIntNodes.IntArith(IntOp.MUL, Overflow.WRAP,
+        new VarkaConversionNodes.WidenLane(chosen),
+        sink.longSlot(DateTimeConstants.MICROS_PER_DAY));
+    return originOfDay == 0 ? midnight : new VarkaIntNodes.IntArith(IntOp.ADD, Overflow.WRAP,
+        midnight, sink.longSlot(originOfDay));
+  }
+
+  /** An int-lane operation whose range the caller has bounded, so it cannot overflow. */
+  private static VarkaVectorIR intArith(IntOp op, VarkaVectorIR left, VarkaVectorIR right) {
+    return new VarkaIntNodes.IntArith(op, Overflow.WRAP, left, right);
+  }
+
+  /** A foldable year-month width's months, or empty where it is null or its evaluation raises. */
+  private static Optional<Integer> foldedMonths(Expression width) {
+    try {
+      return width.eval(null) instanceof Integer v ? Optional.of(v) : Optional.empty();
+    } catch (RuntimeException e) {
+      return Optional.empty();
+    }
   }
 
   /**

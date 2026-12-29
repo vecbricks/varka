@@ -18,6 +18,7 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka
 
 import java.nio.file.Files
+import java.time.LocalDate
 
 import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
@@ -1853,7 +1854,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("time_bucket(INTERVAL '7' HOUR, ntz)", "any other width by one division, the " +
         "difference from the origin held to the window that division is exact over",
         domain = Some(s"ntz - $ntzEpoch BETWEEN INTERVAL '${daySecond(-bucketWindow)}' DAY TO " +
-          s"SECOND AND INTERVAL '${daySecond(bucketWindow)}' DAY TO SECOND")))),
+          s"SECOND AND INTERVAL '${daySecond(bucketWindow)}' DAY TO SECOND")),
+      // time_bucket by one month (VARKA-664): the origin moved by whole months, the two AddMonths
+      // counts under the month guard, which from the epoch is the count of months to the value. A
+      // wider width is over the chain cap of a mixed-lane kernel.
+      Row("time_bucket(INTERVAL '1' MONTH, ntz)", "two month shifts of the origin's date, the " +
+        "later one where it is not past the value's date; a wider width passes the chain cap",
+        domain = Some("unix_date(CAST(ntz AS DATE)) BETWEEN " +
+          s"${LocalDate.EPOCH.plusMonths(minMonths).toEpochDay} AND " +
+          s"${LocalDate.EPOCH.plusMonths(maxMonths + 1L).toEpochDay - 1}")))),
 
     // The decomposition of a TIMESTAMP_NTZ (VARKA-340): the count is read at UTC, so its date is
     // an exact floor division by a day and its time of day the remainder. The calendar fields
