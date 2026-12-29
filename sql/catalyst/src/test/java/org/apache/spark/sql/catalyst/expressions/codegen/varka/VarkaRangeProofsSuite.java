@@ -48,6 +48,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysi
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis.Kind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.*;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -410,6 +412,13 @@ public final class VarkaRangeProofsSuite {
         new Proof.InTest(JAVA_TESTS + "VarkaChronoZoneSuite.java",
             "changes and toLocalArgs are the java.time reference's, long for long")),
         claims(INTS, new ToLocal(FIVE_L, 0)), claims(NOTHING, new ToLocal(L, 0)));
+    // An instant: the local time less an offset, its zone's too.
+    arm(ToInstant.class, List.of(analysis("ToInstant: the lane's x - o"),
+        new Proof.InTest(JAVA_TESTS + "VarkaChronoZoneLocalSuite.java",
+            "20000 random local times a set under the three rules are java.time's")),
+        claims(INTS, new ToInstant(FIVE_L, 0, Resolve.EARLIER)),
+        claims(INTS, new ToInstant(FIVE_L, 0, Resolve.GAP_END)),
+        claims(NOTHING, new ToInstant(L, 0, Resolve.EARLIER)));
 
     // Floating values, and hashes.
     nothing(MathUnary.class, "a floating value has no integer range",

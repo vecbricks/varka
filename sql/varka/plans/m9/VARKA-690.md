@@ -41,6 +41,22 @@ The base is row 657's part D. Where this section and a later one differ, this on
    `readsLocalLine`, which only the ladder calls, is row 685's to add.
 7. **`VarkaLaneTypeSuite` emits each node under the default form, `STEPS_2`.** Parts a and b give
    the new records the form `ONE` there, and part c takes that away.
+8. **Compared with `vechrono` (`main` at ce23bbd, 29 December 2026),** its `ToInstant`, `LocalSteps` and
+   `Resolve`:
+   - *The same:* the three rules and what they answer in a gap and in an overlap; the thresholds
+     (`EARLIER` by the window's end, `GAP_END` by its start, with an empty window for an overlap);
+     the 36 hours from each end of a long inside which a range of local times has no arguments.
+   - *Different in form, not in answers:* a step to spare holds `NEVER`, the greatest long, where
+     the library's holds the greatest local time of the range plus one. No live row reaches either.
+   - *Cheaper there:* `GAP_END` with steps. The library takes one compare a step for the offset and
+     the window's end, so `4 + 3k` operations; part c's lowering writes that compare twice, `3 +
+     4k`: 10 against 11 for two steps and 28 against 35 for eight. C2 may share the two compares.
+     Nothing has been measured, so part c keeps its form.
+   - *Only there:* the arm with no mask for two lanes on x86, which is row 689's.
+9. **Part c owes a proof for `GAP_END`.** The check of part a covers a kernel that subtracts an
+   offset. With steps, `GAP_END` moves a time in a gap to the gap's end first. The interval still
+   holds, since the instant is then between the local time less the later offset and less the
+   earlier one, but no check says so yet. `ToInstantKept` needs its own entry in part b.
 
 ## 1. What this row is
 
@@ -2166,8 +2182,12 @@ census differences of parts d and e, and each prediction of section 7 scored.*
 Part a built on `varka-690a-to-instant` on 27 December 2026: `Resolve` and `ToInstant` in every
 registry, the one-offset kernel, and the refusal of a form with steps. `VarkaLocalLineKernels` runs
 one kernel over rows with nulls, and `VarkaLocalLineSuite` holds the record, the layout, the kernel
-and the reference, the last against Spark's `convertTz` and `daysToMicros`. The code compiles with
-`javac` and `scalac`. The suites had no run on the laptop.
+and the reference, the last against Spark's `convertTz` and `daysToMicros`. On 29 December
+the branch was merged onto part D of row 657 as pull request 2536 has it, and the range arm of
+`ToInstant` got its proof there: `x - o`, for an offset of at most 18 hours, is the exact
+difference and within 18 hours of the operand's interval (`range_analysis.smt2`, three checks, z3
+and cvc5). The new suite, the suites of the zone nodes, those that walk every IR node and the
+fuzzer pass on the laptop.
 
 ## 12. Seams with the plans written beside this one
 
