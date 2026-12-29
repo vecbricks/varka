@@ -518,9 +518,11 @@ still a non-foldable, non-column offset expression" is how the next reader
 learns the fixture's purpose, and a stale one teaches the wrong thing.
 
 When you replace such a fixture, pick the replacement from the far side of the
-frontier and say so in the comment: `i % 7` is residual because integer
-division has no arm, and the comment says that rather than "not a kernel op",
-so the next task to lower `%` finds a sentence that tells it to look.
+frontier and say so in the comment: `i % 7` was residual because integer
+division had no arm, and the comment said that rather than "not a kernel op",
+so row 30, which lowers `%` over INT, found a sentence that told it to look.
+Its replacement, `int(string(i)) % 7`, is residual because no lane holds a
+STRING (VARKA-30), and its comments say that.
 
 ## A refusal shared by two positions carries one reason, and it can be true of only one
 

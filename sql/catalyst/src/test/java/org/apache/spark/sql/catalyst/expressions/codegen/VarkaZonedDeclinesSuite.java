@@ -158,7 +158,6 @@ public final class VarkaZonedDeclinesSuite {
     casts.put(parse("CAST(ts AS DECIMAL(20, 6))"),
         later("CAST(TIMESTAMP AS DECIMAL(20,6))", 669));
     casts.put(parse("CAST(d AS TIMESTAMP)"), later("CAST(DATE AS TIMESTAMP)", 690));
-    casts.put(parse("CAST(ts AS DATE)"), later("CAST(TIMESTAMP AS DATE)", 657));
     casts.put(parse("CAST(ntz AS TIMESTAMP)"), later("CAST(TIMESTAMP_NTZ AS TIMESTAMP)", 690));
     casts.put(parse("CAST(ts AS TIMESTAMP_NTZ)"), later("CAST(TIMESTAMP AS TIMESTAMP_NTZ)", 669));
     casts.put(VarkaSqlResolve.parseAsWritten("CAST(t AS TIMESTAMP)", COLUMNS),
@@ -179,7 +178,8 @@ public final class VarkaZonedDeclinesSuite {
       + "declines naming its row, while it declines")
   void eachZoneReadingFormNamesItsRow() {
     var forms = new LinkedHashMap<String, String>();
-    put(forms, later("CAST(TIMESTAMP AS DATE)", 657),
+    // The cast to DATE fuses, and says nothing of the range of the day it gives.
+    put(forms, "day producer the calendar range analysis does not bound",
         "year(ts)", "last_day(ts)", "date_part('YEAR', ts)");
     put(forms, later("CAST(DATE AS TIMESTAMP)", 690), "d < ts");
     put(forms, later("CAST(TIMESTAMP_NTZ AS TIMESTAMP)", 690), "ntz < ts");
