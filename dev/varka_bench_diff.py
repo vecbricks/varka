@@ -200,28 +200,45 @@ def refusal(sides):
     return "\n".join(lines)
 
 
-COMMIT_LINE = re.compile(r"^\s*commit:\s*([0-9a-f]{7,40})\b", re.MULTILINE)
-DATE_LINE = re.compile(r"^\s*date:\s*(\d{4}-\d\d-\d\d)(?:[T ](\d\d:\d\d(?::\d\d)?))?", re.MULTILINE)
-SECTIONS_LINE = re.compile(r"^\s*sections:", re.MULTILINE)
+COMMIT_LINE = re.compile(
+    r"^\s*commit:\s*([0-9a-f]{7,40})\b( \(working tree dirty\))?", re.MULTILINE
+)
+# The time may follow a `T`, a space or, in a provenance written by hand, a comma.
+WHEN = r"(\d{4}-\d\d-\d\d)(?:(?:T|,? )(\d\d:\d\d(?::\d\d)?))?"
+DATE_LINE = re.compile(r"^\s*date:\s*" + WHEN, re.MULTILINE)
+# A merged shard file has no `date:` line: each shard's is inside its own `shard N:` line.
+SHARD_DATE = re.compile(r"^shard \d+:.*?\bdate=" + WHEN, re.MULTILINE)
+# `sections:` as the workflow and the regeneration write it for a spliced file (not for a whole
+# one), and the hand-written `spliced:` notes.
+SPLICED_LINE = re.compile(r"^\s*(?:spliced:|sections:(?!.*not spliced))", re.MULTILINE)
 
 
 def origin_of(side):
-    """(commit, date as a datetime, whether sections are older than the date) of a side, from
-    its provenance, or else from its own header; None for what neither records."""
+    """(commit, whether its tree was dirty, date as a datetime, whether some sections were
+    measured at another time) of a side, from its provenance, or else from its own header; None
+    for what neither records."""
     texts = [side.provenance or "", side.text]
 
     def first(pattern):
         return next((m for m in (pattern.search(t) for t in texts) if m), None)
 
-    commit, date = first(COMMIT_LINE), first(DATE_LINE)
-    when = None
-    if date:
+    def when_of(date, time):
         try:
-            when = datetime.datetime.fromisoformat(f"{date.group(1)}T{date.group(2) or '00:00'}")
+            return datetime.datetime.fromisoformat(f"{date}T{time or '00:00'}")
         except ValueError:
-            when = None
-    spliced = any(SECTIONS_LINE.search(t) for t in texts)
-    return commit.group(1) if commit else None, when, spliced
+            return None
+
+    commit, date = first(COMMIT_LINE), first(DATE_LINE)
+    when = when_of(date.group(1), date.group(2)) if date else None
+    if not date:
+        shards = [when_of(*m) for m in SHARD_DATE.findall(side.text)]
+        when = min((d for d in shards if d), default=None)
+    spliced = any(SPLICED_LINE.search(t) for t in texts)
+    return (
+        (commit.group(1), bool(commit.group(2)), when, spliced)
+        if commit
+        else (None, False, when, spliced)
+    )
 
 
 def git_output(*args):
@@ -234,16 +251,14 @@ def baseline_age(old, new, master="origin/master"):
     """Lines saying how far apart two Sides were measured, warnings among them."""
     out, origins = [], []
     for label, side in (("old", old), ("new", new)):
-        commit, when, spliced = origin_of(side)
+        commit, dirty, when, spliced = origin_of(side)
         origins.append((commit, when))
         out.append(
-            f"{label}: commit {commit or 'unknown'}, "
+            f"{label}: commit {commit or 'unknown'}{' (working tree dirty)' if dirty else ''}, "
             f"{when.strftime('%Y-%m-%d %H:%M') if when else 'date unknown'}"
         )
         if spliced:
-            out.append(
-                f"  only some sections were replaced; older sections are older than {label}'s date"
-            )
+            out.append(f"  some sections were replaced: {label}'s date is not every section's")
     (a, a_when), (b, b_when) = origins
     counts = git_output("rev-list", "--left-right", "--count", f"{a}...{b}") if a and b else None
     if counts is None or a_when is None or b_when is None:
@@ -259,7 +274,8 @@ def baseline_age(old, new, master="origin/master"):
         out.append(f"WARNING: cannot tell whether both are from one {master}")
     elif bases[0] != bases[1]:
         out.append(
-            f"WARNING: not from one {master}: they branched at {bases[0][:11]} and {bases[1][:11]}"
+            f"WARNING: not from one {master}: their merge bases with it are {bases[0][:11]} "
+            f"and {bases[1][:11]}"
         )
     return out
 
@@ -761,7 +777,21 @@ def class_and_age_cases():
             code, out = pair(prov(second, day1), bad)
             assert code == 0 and "age unknown" in out and "Traceback" not in out, out
         code, out = pair(prov(second, day1, "sections:    a\n"), prov(second, day1))
-        assert "older sections are older than old's date" in out, out
+        assert "old's date is not every section's" in out, out
+        note = "spliced: a section, another day\n"
+        code, out = pair(prov(second, day1, note), prov(second, day1))
+        assert "old's date is not every section's" in out, out
+        code, out = pair(prov(second, day1, "sections:    a (not spliced; whole)\n"), "")
+        assert "every section's" not in out, out
+        dirty = prov(second, day1).replace("(a branch)", "(working tree dirty)")
+        code, out = pair(dirty, prov(second, "2026-01-01, 18:00 CEST"))
+        assert f"{second} (working tree dirty)" in out and "0.8 days apart" in out, out
+        merged = f"commit:  {second}\nshard 0: host=a  date={day3}\nshard 1: date={day1}\n\n"
+        write("s-results.txt", merged + results(z3))
+        code, out = run("--master", "master", "s-results.txt", "s-results.txt")
+        assert code == 0 and "2026-01-01 00:00" in out and "age unknown" not in out, out
+        code, out = run("--within", "s-results.txt", "--ab", "a", "b", "--old-provenance", "x")
+        assert code == 2 and "two-file" in out, out
         # A narrow companion has no provenance file; its own header dates it.
         head = f"  commit:      {second}\n  date:        {day1}\n  cpu:         {z3}\n\n"
         write("c-128bit-results.txt", head + results(z3))
@@ -879,6 +909,8 @@ def main():
         selftest_rate_change()
         class_and_age_cases()
         return 0
+    if (args.old_provenance or args.new_provenance) and (args.table or args.within):
+        p.error("--old-provenance and --new-provenance name the sides of a two-file comparison")
     if args.table:
         return surface_table(args.table)
     if args.within:
