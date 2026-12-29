@@ -898,13 +898,13 @@ whose `zoneData()` returns `VarkaJavaTimeZoneData.PROVIDER`:
 |---|---|
 | a batch inside one offset: answers equal the reference; no decline | a fill that never runs |
 | three batches in turn: summer, across the October change, winter | arguments left from the last batch |
-| a batch spanning three changes under `STEPS_2`: declined, metric `batch-args` is 1, rows come from Spark's path and are right | a silent wrong answer past the form's steps |
+| a batch spanning three changes under `STEPS_2`: declined, metric `batch-args` is 1 (the rows of Spark's path need an SQL expression, so row 657 checks them) | a silent wrong answer past the form's steps |
 | the same batch under `STEPS_8`: not declined | a decline that ignores the form |
 | a batch holding `Long.MIN_VALUE + 1`, and one holding `Long.MAX_VALUE - 1`: declined | a wrapped add on a live row |
 | an all-null batch and an empty batch: run, no decline, output all null | a decline or a throw with no live row |
 | nulls over poison values (`VarkaEmitterFixtures.makeLongInput`): the range ignores them | a range taken over dead rows |
 | a provider that returns null: the evaluator falls back as for an emission failure, and logs the zone id | a null dereference per batch |
-| warm-up: a recording kernel started through `VarkaKernelWarmup.start` sees the filled arguments | a warm-up that runs on zeros and trains the wrong branch |
+| warm-up: a recording kernel started through `VarkaKernelWarmup.start` sees the filled arguments, though the task has filled others before its first call | a warm-up that runs on zeros, or on the arguments of another batch |
 | a forced kernel failure (`setFailKernelForTesting`): the reproduction file holds the batch arguments and the zones, and `VarkaReplay` reruns it to the same answer | a reproduction that cannot reproduce |
 | two zone nodes over two columns: each program is filled from its own column | programs crossed |
 

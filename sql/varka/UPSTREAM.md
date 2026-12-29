@@ -6,7 +6,8 @@ pins it, and what to do when it changes. **Read this before a sync of apache/spa
 change of JDK.** A *pin* is a test that fails when the upstream behaviour changes; a test that
 only holds Varka's workaround in place is not one.
 
-The entries still to come arrive with the rows that build their tests: rows 661 and 662 (SPARK-56822 and SPARK-60335) and item 50 (SPARK-57853, if taken).
+The entries still to come arrive with the rows that build their tests: rows 661 and 662
+(SPARK-56822 and SPARK-60335) and item 50 (SPARK-57853, if taken).
 
 `dev/varka_lint.py` (rule `upstream-register`) checks that every file, class and test case named
 here exists. It reads these forms, so keep to them: a path in backticks starts at the repository
@@ -130,8 +131,8 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 ## 7. Every zone of the JDK's time-zone data fits a sorted array of changes
 
 * **Upstream.** `java.time.zone.ZoneRules` allows more than the JDK's data uses: yearly rules out
-  of order, a change that falls in another year than the one it is read for, a gap that touches the
-  next overlap. No zone of the JDK's data has one of these.
+  of order, a change that falls in another year than the one it is read for, a gap or an overlap
+  that shares local times with the next one. No zone of the JDK's data has one of these.
 * **Version.** The time-zone data of the running JDK, which an update of the JDK replaces.
 * **Issue.** None: it is a property of the data.
 * **Varka depends on it** in `VarkaChronoZoneChanges`, which lays a zone out as one ascending array,

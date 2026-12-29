@@ -152,8 +152,8 @@ the last has merged:
 | step | branch and title | files | lines |
 | :--- | :--- | :--- | ---: |
 | 4a1 | `varka-684d1`, `[VARKA-684] Add bit-vector terms that print as SMT-LIB and compute their value` | `VarkaTerm`, `VarkaTermSuite`, this sheet | 730 |
-| 4a2 | `varka-684d2`, `[VARKA-684] State the Vector API's rules and test them against the API` | `VarkaVectorRules`, `VarkaVectorRulesSuite` | 770 |
-| 4a3 | `varka-684d`, `[VARKA-684] State the validity helpers' rules and test them on real bitmaps` | the same two files | 420 |
+| 4a2 | `varka-684d2`, `[VARKA-684] State the Vector API's rules and test them against the API` | `VarkaVectorRules`, `VarkaVectorRulesSuite` | 840 |
+| 4a3 | `varka-684d`, `[VARKA-684] State the validity helpers' rules and test them on real bitmaps` | the same two files | 640 |
 
 *The premise, the list of rules.* The five kernels of 4b were emitted at the three widths by
 `VarkaEmitDump --class-file` in a JVM with `-XX:MaxVectorSize=16`, `32` and `64`. The laptop has
@@ -195,11 +195,20 @@ Varka's own.
 and `GE`.
 
 *Two choices.* `VarkaTerm` is not `VarkaSmtTerm`, whose longs are integers: that one has no `&` or
-`|` of two unknowns, and prints a shared operand once for each use. A rule also states what it
-`requires`, such as a load being inside its segment, and the suite holds that to whether the real
-call throws. 4b proves the requirements where it uses the rule. One requirement is not the API's own:
-`indexInRange` takes an offset of 0 or more, because the source of JDK 25's first release computes
-`limit - offset` as an `int`, which wraps for a negative offset and a large limit. 25.0.5 does not.
+`|` of two unknowns, and prints a shared operand once for each use. And a rule says when it may be
+used, in two lists that 4b proves at each use:
+
+- what it `requires`, such as a load being inside its segment. The call throws exactly when one is
+  broken, and the suite holds the rule to that;
+- what its caller `promises`, which the call does not check. `prepareOutputValidity` works on
+  addresses, so its promises are section 2's: the outputs overlap neither a column's bitmap nor each
+  other, each bitmap holds its bytes, a column with some nulls among them, and `n` is from 0 to
+  2^31 - 8. The rule takes each bitmap's address and size as operands for this. `indexInRange`
+  promises an offset of 0 or more, because the source of JDK 25's first release computes
+  `limit - offset` as an `int`, which wraps for a negative offset and a large limit. 25.0.5 does not.
+
+The suite fails when a test does not evaluate a requirement or a promise of its rule, and when no
+round breaks one.
 
 *Commands.* Both suites, in CI or by hand:
 
@@ -215,6 +224,13 @@ The limit is for the check of `*` at 64 bits, which takes Z3 about 4 seconds on 
 rule named for a width, such as `validityBitsAt4`, is tested at the species of that many lanes; every
 other rule is tested at all three widths, for int and long lanes.
 
+*What it showed, 26 December 2026, on the laptop under JDK 25.0.5.* The 34 rules, inside prediction
+1's 25 to 45, agree with the real calls with the host's AVX-512 and under `-XX:UseAVX=2` and
+`-XX:UseAVX=1`. Both solvers hold the 364 checks of the two files. The three planted rules fail their
+tests, which the suite asserts. By hand, 39 more changes were made to the rules, one at a time: the
+suite refused 38, and the other, which operand `min` gives for equal lanes, changes no answer. The
+two suites take about 5 seconds together.
+
 ### 4.2 Part 4b: the walk, on kernels that exist
 
 Branch `varka-684e`; title `[VARKA-684] Prove emitted long and int kernels from their bytecode`.
@@ -225,6 +241,52 @@ The kernels, each at 128, 256 and 512 bits: `a + b` and `if(a > b, a, b)` over `
 `int`, and `date_add(d, 7)`.
 
 **Done when** each file holds under both solvers in a run by hand, or under the exception of 3.6.
+
+**Build sheet, 26 December 2026.** Test code again, and past the cap of 1000 lines, so two pull
+requests, the second on the first:
+
+| step | branch and title | files |
+| :--- | :--- | :--- |
+| 4b1 | `varka-684e1`, `[VARKA-684] State a kernel's contract and its trees' meaning as terms` | `VarkaKernelBatch`, `VarkaTermReference`, `VarkaKernelProofs` (the list), `VarkaTermReferenceSuite`, this sheet |
+| 4b2 | `varka-684e`, the title above | `VarkaKernelWalk`, the proof files in `VarkaKernelProofs`, `VarkaKernelProofsSuite` |
+
+*Premises.* The kernels are built from IR and not from SQL, so no config decides what is proved. The
+fifteen classes were compared with the ones `VarkaEmitDump` writes for the SQL, each in a JVM of its
+own width: the bytecode is the same. One JVM emits all three widths by `lanesOverride`, and wrote the
+same fifteen files under AVX-512, under `-XX:UseAVX=2 -XX:MaxVectorSize=32` and under
+`-XX:MaxVectorSize=16`. The emitter was again the one built in the worktree of `varka-654b-ltz`.
+
+*What is taken as given*: `VarkaKernelBatch`, which is section 2's `requires`, `VarkaTermReference`,
+and the rules of 4a. Nothing else is: each requirement and promise of a rule is a claim where the
+rule is used, and so is each fact of a loop. The contract is held to a few real batches by a test,
+the reference to `VarkaReference` on seeded rows.
+
+*How the walk goes.*
+
+- It takes every path by itself, so a kernel of two columns has nine paths or more in each masked
+  body, by the columns' null counts. A branch on a constant is followed and not forked.
+- A group's bitmap bytes are unknown before it, but for its own rows' bits: those are what
+  `prepareOutputValidity` left. This is true at the loop's first group, and stays true because each
+  group is claimed to keep the bits of the others in its byte (3.3).
+- The decline fact of 3.5 is the code after the loop, followed from the locals at the loop's head.
+- The epilogue is the same group step at row `n & -lanes`, where only the rows below `n` are to be
+  right and the others are to be left alone.
+- A segment is claimed to be no longer than its buffer, since a load's own bound is relative to the
+  size the kernel gave.
+- Each path is also a check that expects `sat`: some batch takes it, up to its first use of a buffer.
+  After that a path can be impossible for a good reason: with a column of nulls alone no row can
+  overflow.
+
+`VarkaKernelWalk` refuses what the fifteen classes do not have, by name: another instruction, a
+second loop, a body in several groups. 4c brings the rules for `OR`, `LE` and `GE`.
+
+*Commands.* `build/sbt 'catalyst/testOnly *VarkaTermReferenceSuite *VarkaKernelProofsSuite'` writes
+the files, and
+
+    VARKA_PROVE_LIMIT_MS=30000 VARKA_PROVE_RUN_LIMIT=600 dev/varka_prove.sh --solver both \
+      target/varka-kernel-proofs/{add,if,date_add}_*.smt2
+
+proves them.
 
 ### 4.3 Part 4c: the planted faults and the nightly job
 

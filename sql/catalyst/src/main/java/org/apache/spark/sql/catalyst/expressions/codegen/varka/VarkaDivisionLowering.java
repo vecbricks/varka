@@ -520,7 +520,7 @@ final class VarkaDivisionLowering {
    */
   private static void emitDoubleConvert(CodeBuilder cb, Lane lane, Divider divider,
       long divisor, int in, int out) {
-    cb.getstatic(VECTOR_OPERATORS, lane == Lane.LONG ? "L2D" : "I2D", VO_CONVERSION);
+    cb.getstatic(VECTOR_OPERATORS, Lane.conversionName(lane, Lane.DOUBLE), VO_CONVERSION);
     cb.getstatic(DOUBLE_VECTOR, divider.species(), VECTOR_SPECIES);
     cb.loadConstant(in);
     cb.invokevirtual(VECTOR, "convertShape", CONVERT_SHAPE);
@@ -532,7 +532,7 @@ final class VarkaDivisionLowering {
       cb.loadConstant((double) divisor);
       cb.invokevirtual(DOUBLE_VECTOR, "div", LANEWISE_VD);
     }
-    cb.getstatic(VECTOR_OPERATORS, lane == Lane.LONG ? "D2L" : "D2I", VO_CONVERSION);
+    cb.getstatic(VECTOR_OPERATORS, Lane.conversionName(Lane.DOUBLE, lane), VO_CONVERSION);
     cb.getstatic(lane.vector, divider.species(), VECTOR_SPECIES);
     cb.loadConstant(out);
     cb.invokevirtual(VECTOR, "convertShape", CONVERT_SHAPE);

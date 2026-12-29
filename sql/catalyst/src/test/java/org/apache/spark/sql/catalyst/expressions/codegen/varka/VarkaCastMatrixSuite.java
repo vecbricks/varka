@@ -68,9 +68,9 @@ public final class VarkaCastMatrixSuite {
   /**
    * Each census type as a Spark type, in every form it has: a decimal's precision and scale (the
    * registry's two, {@link #WIDE_SCALE_0}, {@link #WIDE_PAST_BIGINT} and {@link #FLOAT_SERVED}), a
-   * time's precision (three), an interval's start and end fields (all of them). A pair within one
-   * type casts between two of its forms, since Spark's cast there is a real one, and the file's
-   * same-type row stands for it. The fusion test
+   * time's and a nanosecond timestamp's precision (three each), an interval's start and end fields
+   * (all of them). A pair within one type casts between two of its forms, since Spark's cast there
+   * is a real one, and the file's same-type row stands for it. The fusion test
    * reads every form, since the compiler's answer depends on the form: it fuses a day-time cast
    * whose target ends in {@code SECOND} and no other.
    */
@@ -201,13 +201,16 @@ public final class VarkaCastMatrixSuite {
   }
 
   @Test
-  @DisplayName("TIMESTAMP's pairs are the 23 Cast allows, 21 of them under ANSI and TRY")
+  @DisplayName("TIMESTAMP's pairs are the 23 Cast allows beside the nanosecond types', "
+      + "21 of them under ANSI and TRY")
   void timestampPairs() throws IOException {
     Map<String, Legality> file = committed();
     long pairs = 0;
     long ansi = 0;
     for (var e : file.entrySet()) {
-      if (List.of(e.getKey().split(">")).contains("ltz")) {
+      List<String> ends = List.of(e.getKey().split(">"));
+      // nanosPairs holds the four pairs with a nanosecond timestamp.
+      if (ends.contains("ltz") && !ends.contains("ntz_ns") && !ends.contains("ltz_ns")) {
         pairs++;
         ansi += e.getValue().ansi() ? 1 : 0;
       }
@@ -219,6 +222,25 @@ public final class VarkaCastMatrixSuite {
     assertEquals(new Legality(true, true, true), file.get("ltz>ltz"));
     assertNull(file.get("ltz>ym"));
     assertNull(file.get("dt>ltz"));
+  }
+
+  @Test
+  @DisplayName("the nanosecond timestamps' pairs are the 20 Cast allows, in every mode")
+  void nanosPairs() throws IOException {
+    Map<String, Legality> file = committed();
+    long pairs = 0;
+    for (var e : file.entrySet()) {
+      List<String> ends = List.of(e.getKey().split(">"));
+      if (ends.contains("ntz_ns") || ends.contains("ltz_ns")) {
+        pairs++;
+        assertEquals(new Legality(true, true, true), e.getValue(), e.getKey());
+      }
+    }
+    assertEquals(20, pairs);
+    assertEquals(new Legality(true, true, true), file.get("ntz_ns>ntz_ns"));
+    assertEquals(new Legality(true, true, true), file.get("time>ltz_ns"));
+    assertNull(file.get("ntz_ns>int"));
+    assertNull(file.get("dt>ltz_ns"));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -283,6 +305,9 @@ public final class VarkaCastMatrixSuite {
     String sql = (mode.equals("try") ? "try_cast" : "CAST") + "(x AS " + to.sql() + ")";
     SQLConf conf = SQLConf.get().clone();
     conf.setConfString(SQLConf.ANSI_ENABLED().key(), mode.equals("legacy") ? "false" : "true");
+    // A nanosecond target's name parses only with the preview flag on: set here, and
+    // not left to the tests' default.
+    conf.setConfString(SQLConf.TIMESTAMP_NANOS_TYPES_ENABLED().key(), "true");
     return SQLConf$.MODULE$.withExistingConf(conf, () -> VarkaSqlResolve.parse(sql, cols));
   }
 
