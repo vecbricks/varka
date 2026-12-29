@@ -315,8 +315,7 @@ Not built.
    loses; the option matrix already runs `maxChainDepth=32`. (b) A new int node
    `MonthsUntil(start, end, divisor)` for `timestampdiff` alone, about 14 deep. Recommended and
    the default: (a), since it serves both forms and `hour(ts + ym)` with no new node. If it loses,
-   (b), and `months_between` keeps a reason. It changes a default of the emitter, so the lead
-   takes the measurement to the owner.
+   (b), and `months_between` keeps a reason. **The owner chose (a) on 29 December 2026.**
 2. **The two baseline sections that must wait.** `q` within 1000 days or months spans more changes
    than eight. (a) Keep them, marked as waiting for row 693, and add
    `timestampadd(DAY, k#, ts@)` and `timestampadd(MONTH, k#, ts@)` with `k` within 12. (b) Hold
