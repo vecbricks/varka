@@ -511,6 +511,11 @@ calendar days in the zone: `ts + INTERVAL '1' DAY` has the same local time a day
 or 25 hours on across a change. A result that the clocks repeated keeps the offset `ts` had, and one
 that they skipped moves later by the length of the gap. The rest of the interval is added after.
 
+`from_utc_timestamp` and `to_utc_timestamp` of a `TIMESTAMP` fuse for a time zone given as a
+literal. They are the same two conversions in that zone, and do not read the session's: the first
+adds the offset to the instant, and the second takes it away from the value read as a local time,
+with the rules of the cast of a `TIMESTAMP_NTZ` for a time that the clocks repeated or skipped.
+
 Each executor reads the time zone rules of its own JVM, as the row engine does there.
 
 What goes to the row engine:
@@ -527,6 +532,8 @@ What goes to the row engine:
   whose offset changes. `EXPLAIN` names the node. A field or a cast over `greatest`, `least`,
   `IF`, `CASE` or a sum fuses.
 * A `TIMESTAMP` plus an interval column, whose days differ by row, for now.
+* `from_utc_timestamp` and `to_utc_timestamp` whose time zone is a column. An id that names no zone
+  goes there too, and raises Spark's error.
 * The cast of a `DATE` to `TIMESTAMP`, and a `TIMESTAMP` plus a literal of a day or more, in a zone
   whose offset changes, on an x86 host whose 64-bit vectors have two lanes: their kernels would be
   no faster there.

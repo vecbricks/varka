@@ -31,12 +31,11 @@ import java.util.List;
  * speed bar reads. No form here has a fused {@code TIMESTAMP_NTZ} twin; the column
  * {@code ntz} is the operand of {@code convert_timezone} and of the queries suite's control.
  *
- * <p>A baseline is only one while nothing fuses. Every {@code TIMESTAMP} form is listed
- * {@code Fusion.NONE} in {@link #forms()}; the run and the class's queries suite fail
- * when a section's plan has another class. A row that fuses a form sets the form's class
- * in its line of {@link #forms()} and, for a lead form, what its kernel does with the
- * batches of the ten years, which span more changes of offset than a kernel's form may
- * cover.
+ * <p>A {@code TIMESTAMP} form that does not fuse is listed {@code Fusion.NONE} in {@link
+ * #forms()}; the run and the class's queries suite fail when a section's plan has another
+ * class. A row that fuses a form sets the form's class in its line of {@link #forms()} and,
+ * for a lead form, what its kernel does with the batches of the ten years, which span more
+ * changes of offset than a kernel's form may cover.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -59,8 +58,8 @@ public class VarkaTimestampZoneFunctionsBaselineBenchmark extends VarkaTimestamp
         Form.lead("date_trunc('DAY', ts@)", Fusion.NONE, BatchCheck.KERNEL),
         Form.one("date_trunc('HOUR', ts@)", Fusion.NONE),
         Form.one("date_trunc('MONTH', ts@)", Fusion.NONE),
-        Form.one("from_utc_timestamp(ts@, 'Europe/Amsterdam')", Fusion.NONE),
-        Form.one("to_utc_timestamp(ts@, 'Europe/Amsterdam')", Fusion.NONE),
+        Form.one("from_utc_timestamp(ts@, 'Europe/Amsterdam')", Fusion.WHOLE),
+        Form.one("to_utc_timestamp(ts@, 'Europe/Amsterdam')", Fusion.WHOLE),
         Form.one("convert_timezone('Europe/Amsterdam', ntz@)", Fusion.NONE),
         Form.one("months_between(ts@, ts2@)", Fusion.NONE),
         Form.one("make_timestamp(y#, mo, dd, hh, mi, s)", Fusion.NONE),

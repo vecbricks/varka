@@ -70,8 +70,14 @@ about 26.
 **From the library.** `vecbricks/vechrono` #84's `truncatedTo` cuts the local time down and
 resolves it by the row's own offset, for units to a day: the same tree. Taken: that shape, for
 `MINUTE` to `DAY`. Different: it divides seconds, `floorDiv(s >> k, m)`, where Varka's lane holds
-microseconds and takes the day out first. It has nothing above a day, nothing for the other
-entries, and its cut at 128 bits loses to a plain loop (#120), which 6.1 watches.
+microseconds and takes the day out first. It has nothing above a day, nothing for `months_between`,
+and its cut at 128 bits loses to a plain loop (#120), which 6.1 watches.
+`from_utc_timestamp` and `to_utc_timestamp` are its `InstantVector.atZone` and
+`LocalDateTimeVector.atZone` (`ToLocal`, and `ToInstant` by `Resolve.EARLIER`), which the stack's
+two nodes already follow. Part a takes nothing more from it. What differs: the lane holds one long
+of microseconds and not a second and a nanosecond; a batch of more than eight changes goes to the
+row engine, where the library has a table or a loop; and a zone's id is read by Spark's `getZoneId`,
+which takes `+1:00` and the short ids too.
 
 ## 3. The design
 
@@ -132,7 +138,8 @@ By zone nodes, whose lane calls `VarkaZoneLowering.laneCalls` gives at `s` steps
 
 | part | what | pairs in full | main files | about, lines |
 | :--- | :--- | ---: | :--- | ---: |
-| a | `from_utc_timestamp`, `to_utc_timestamp`, `convert_timezone` | 2, and 1 of `ntz` | `$C/VarkaZoneCompiler.java`, `$C/VarkaZonedDeclines.java` | 450 |
+| a | `from_utc_timestamp`, `to_utc_timestamp` | 2 | `$C/VarkaZoneCompiler.java`, `$C/VarkaZonedDeclines.java` | 450 |
+| a2 | `convert_timezone`, by part a's `literalZone` | 1 of `ntz` | the same | 150 |
 | b | `date_trunc` and the four range rules | 1 | the same, `$C/varka/VarkaOperandRange.java`, `$C/VarkaChronoCompiler.java` for its `trunc`, `range_analysis.smt2` | 900 |
 | c | `make_timestamp(date, time)`, `make_timestamp_ltz`, `CAST(time AS TIMESTAMP)` | 0 | `$C/VarkaTimeCompiler.java`, `$C/VarkaZoneCompiler.java` | 350 |
 | d | `months_between` | 1 | `$C/VarkaZoneCompiler.java`, and question 1 | 600 |
@@ -156,6 +163,15 @@ If b passes 1000 lines, the range rules and their proofs go first as a part of t
 ### 5.1 The build sheet of part a
 
 **Branch:** `varka-670a-utc-timestamps`, from master after 690f merged.
+
+**Sheet refresh** (29 December 2026, when it was built). What was built differs from the steps:
+
+- The branch is `varka-670a-utc-shifts`, from part 690f's branch before the stack merged.
+- `convert_timezone` is not in it: its steps, tests and fault below are part a2's.
+- Both arms ask for a `TIMESTAMP` operand: Spark gives the two functions nanosecond timestamps too.
+- The coverage rows are a family of their own, "TIMESTAMP in a literal time zone".
+- `VarkaZoneCompilerSuite` gains five tests, `VarkaTimestampZoneSuite` five and
+  `VarkaTimestampSuite` one.
 
 Shell prelude: `export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 SPARK_LOCAL_IP=127.0.0.1`,
 `LOCK="${VARKA_HEAVY_LOCK:-$HOME/proj/.varka-locks/heavy.lock}"`; every `build/sbt` under `flock
@@ -283,14 +299,26 @@ slower at either width.
 
 ## 8. Sequencing
 
-a, b, c, d. a is beside every part of row 668 and beside 671a: they meet in the switch of
+a, b, c, d, and a2 at any time after a. a is beside every part of row 668 and beside 671a: they meet in the switch of
 `VarkaZoneCompiler.arm` and in lists of tests and rows. b goes before 671c, which uses its rule of
 `microsOfDay`, and before part i of row 668, `time_bucket` by whole days. c edits other methods than b and can
 be built beside it. The table of all three rows' parts is in `VARKA-668.md`, section 8.
 
 ## 9. Outcome
 
-Not built.
+**Part a** is built on `varka-670a-utc-shifts`: `from_utc_timestamp` and `to_utc_timestamp` of a
+`TIMESTAMP` in a literal zone, each one node of the stack. Its suites have not run: nothing was
+compiled where it was written, and the generated files wait for a run on GitHub. Not measured.
+The two census lines wait with them, `ltz` fused and `done`, since the census refuses a claim that
+`coverage.json` does not show yet.
+
+What stays on the row engine: a zone that is no literal and a null one, by the two texts beside
+`literalZone`; an id that names no zone, by `unresolvedReason`, where Spark raises
+`INVALID_TIMEZONE`; and the batches near an end of a long. An instant within 18 hours of one, a
+local time within 36, and either within 18 under a fixed offset decline their batch. Spark then
+answers, or raises an `ArithmeticException` where its answer is no long.
+
+Open: parts a2, b, c and d.
 
 ## 10. Questions for the owner or the lead
 

@@ -21,7 +21,6 @@ import java.util.Optional;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.ConvertTimezone;
 import org.apache.spark.sql.catalyst.expressions.Expression;
-import org.apache.spark.sql.catalyst.expressions.FromUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.KnownNotNull;
 import org.apache.spark.sql.catalyst.expressions.MakeTimestamp;
 import org.apache.spark.sql.catalyst.expressions.MicrosToTimestamp;
@@ -35,7 +34,6 @@ import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddYMInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
-import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.TruncTimestamp;
 import org.apache.spark.sql.catalyst.expressions.TryEval;
 import org.apache.spark.sql.catalyst.expressions.UnixMicros;
@@ -104,8 +102,6 @@ final class VarkaZonedDeclines {
       case Cast c -> cast(c);
       case TruncTimestamp _ -> notYet("date_trunc", 670);
       case MonthsBetween _ -> notYet("months_between", 670);
-      case FromUTCTimestamp _ -> notYet("from_utc_timestamp", 670);
-      case ToUTCTimestamp _ -> notYet("to_utc_timestamp", 670);
       case MakeTimestamp _ -> notYet("make_timestamp", 670);
       // make_timestamp of a date and a time, and a TIME cast to TIMESTAMP after the
       // optimizer's rewrite, arrive as this call.

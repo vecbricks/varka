@@ -28,11 +28,13 @@ import scala.Option;
 
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.FromUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Minute;
 import org.apache.spark.sql.catalyst.expressions.Second;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
+import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZoneChanges;
@@ -63,6 +65,10 @@ import org.apache.spark.sql.types.TimestampType;
  * {@code TIMESTAMP_NTZ} that holds the zone's local time, which {@link #toLocal} makes. And the
  * casts of a {@code TIMESTAMP_NTZ} and of a {@code DATE} to {@code TIMESTAMP}, which go the other
  * way ({@link #toInstant}), as the sum does at its end.
+ *
+ * <p>{@code from_utc_timestamp} and {@code to_utc_timestamp} are the same two conversions, in the
+ * time zone they are given in place of the session's. Each answers with a {@code TIMESTAMP}: the
+ * microseconds of a local time taken for those of an instant, or the other way.
  */
 final class VarkaZoneCompiler {
 
@@ -75,6 +81,9 @@ final class VarkaZoneCompiler {
       "the session time zone over a CASE, IF, greatest or least with a literal that no batch can"
       + " leave out: a batch's offsets would span from the literal to the column's values, more"
       + " changes than any kernel follows";
+  static final String ZONE_COLUMN_REASON =
+      "a time zone that is no literal, such as a column: a kernel reads one zone for all its rows";
+  static final String NULL_ZONE_REASON = "a null time zone, whose result is always null";
   static final String LANE_REASON = "a timestamp operand that is not on the long lane";
   static final String TWO_LANE_LOCAL_RULE_REASON =
       "a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit"
@@ -141,6 +150,14 @@ final class VarkaZoneCompiler {
       case Cast c when VarkaTypes.isLtz(c.dataType())
           && DataTypes.DateType.equals(c.child().dataType()) ->
           () -> instantOfDate(c, inputs, literals, sink);
+      // A nanosecond timestamp is an operand of these two as well, and no arm takes it.
+      case FromUTCTimestamp f when VarkaTypes.isLtz(f.left().dataType()) ->
+          () -> literalZone(f, f.right(), sink).flatMap(zone ->
+              local(f, Option.apply(zone), f.left(), inputs, literals, sink));
+      case ToUTCTimestamp u when VarkaTypes.isLtz(u.left().dataType()) ->
+          () -> literalZone(u, u.right(), sink).flatMap(zone ->
+              VarkaNodeCompiler.compileNode(u.left(), inputs, literals, sink).flatMap(t ->
+                  toInstant(u, Option.apply(zone), t, Resolve.EARLIER, sink)));
       case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
           && a.interval().dataType() instanceof DayTimeIntervalType ->
           () -> zonedPlusInterval(a, inputs, literals, sink);
@@ -217,6 +234,20 @@ final class VarkaZoneCompiler {
             : toInstant(c, c.timeZoneId(),
                 VarkaNodeCompiler.midnightOf(VarkaNodeCompiler.ntzMidnightDay(d), sink),
                 Resolve.GAP_END, sink));
+  }
+
+  /**
+   * The id that {@code zone}, the time zone argument of {@code whole}, holds. Whether the id names
+   * a zone is left to the conversion that reads it, which declines one that does not; the row
+   * engine then raises Spark's error.
+   */
+  private static Optional<String> literalZone(
+      Expression whole, Expression zone, DeclineSink sink) {
+    if (!(zone instanceof Literal l)) {
+      return sink.decline(ZONE_COLUMN_REASON, whole);
+    }
+    return l.value() == null
+        ? sink.decline(NULL_ZONE_REASON, whole) : Optional.of(l.value().toString());
   }
 
   /** The local time of {@code operand}, a {@code TIMESTAMP}, in {@code whole}'s time zone. */

@@ -1960,6 +1960,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(ltzy AS DATE) = d"),
       Row("CAST(ntzy AS TIMESTAMP) < ltzy"),
       Row("CAST(dy AS TIMESTAMP) <= ltzy", domain = Some(dyDayBound)))),
+    // The two conversions in a zone given as a literal, in place of the session's (VARKA-670).
+    Family("TIMESTAMP in a literal time zone", predicates = false, Seq(
+      Row("from_utc_timestamp(ltzy, 'America/Los_Angeles')", "the instant plus the literal " +
+        "zone's offset, whatever the session's zone is; in the forms of hour(ltzy)"),
+      Row("to_utc_timestamp(ltzy, 'America/Los_Angeles')", "the value read as a local time of " +
+        "the literal zone, less its offset; a repeated and a skipped time as in " +
+        "CAST(ntzy AS TIMESTAMP)"),
+      Row("hour(from_utc_timestamp(ltzy, 'Asia/Kathmandu'))", "a field in the session's zone " +
+        "over a conversion in another: a kernel holds both"))),
     // The same fields as a filter's condition, where a batch the guard declines is the filter's
     // kernel declining it (VARKA-340).
     Family("TIMESTAMP_NTZ fields in a condition", predicates = true, Seq(

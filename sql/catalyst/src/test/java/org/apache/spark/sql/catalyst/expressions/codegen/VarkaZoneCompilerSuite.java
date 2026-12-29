@@ -18,6 +18,7 @@
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,11 +43,13 @@ import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.EvalMode;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.FromUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.Remainder;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
+import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
@@ -71,6 +74,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.TimestampLTZNanosType;
+import org.apache.spark.sql.types.TimestampNTZNanosType;
 
 /**
  * What {@link VarkaZoneCompiler} makes of an instant in each kind of time zone - itself, a sum, or
@@ -476,6 +481,111 @@ public final class VarkaZoneCompilerSuite {
       var declines = VarkaExpressionCompiler.declines(
           entry, columns, VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), c.twoLanes()));
       assertEquals(c.reason(), declines.isEmpty() ? null : declines.get(0).reason(), c.toString());
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // from_utc_timestamp and to_utc_timestamp, in the zone they are given
+
+  /** The two functions over {@code operand}: the way to a local time and the way back. */
+  private static List<Expression> zoneFunctions(Expression operand, Expression zone) {
+    return List.of(new FromUTCTimestamp(operand, zone), new ToUTCTimestamp(operand, zone));
+  }
+
+  private static Literal zoneId(String id) {
+    return Literal.create(id, DataTypes.StringType);
+  }
+
+  @Test
+  @DisplayName("from_utc_timestamp is one local time and to_utc_timestamp one instant of the "
+      + "earlier offset, in the literal zone and under the family's switch")
+  void zoneFunctionsAreOneNode() {
+    List<VarkaVectorIR> want =
+        List.of(new ToLocal(INSTANT, 0), new ToInstant(INSTANT, 0, Resolve.EARLIER));
+    // The second is a short id of the first; Kathmandu's changes are all past ones.
+    Map.of("America/Los_Angeles", "America/Los_Angeles", "PST", "America/Los_Angeles",
+        "Asia/Kathmandu", "Asia/Kathmandu").forEach((id, zone) -> {
+          for (int i = 0; i < 2; i++) {
+            Expression call = zoneFunctions(TS, zoneId(id)).get(i);
+            var kernel = ofTimestamps(call).orElseThrow();
+            assertEquals(List.of(want.get(i)), kernel.outputs(), call.toString());
+            assertEquals(List.of(zone), kernel.zones(), call.toString());
+            assertEquals(List.of(), kernel.longLiterals(), call.toString());
+            assertEquals(List.of(VarkaFamily.ZONE), kernel.families(), call.toString());
+            assertEquals(Optional.empty(), ofColumn(TS, call, Set.of(VarkaFamily.ZONE)));
+          }
+        });
+  }
+
+  @Test
+  @DisplayName("under UTC the two functions are the column, and under a fixed offset a guarded sum "
+      + "with it and with its negation")
+  void zoneFunctionsInFixedZones() {
+    for (String zone : List.of("UTC", "Z", "Etc/UTC", "+00:00")) {
+      for (Expression call : zoneFunctions(TS, zoneId(zone))) {
+        var kernel = ofTimestamps(call).orElseThrow();
+        assertEquals(List.of(INSTANT), kernel.outputs(), call.toString());
+        assertEquals(List.of(), kernel.zones(), call.toString());
+      }
+    }
+    var sum = new IntArith(IntOp.ADD, Overflow.WRAP,
+        new GuardedRange(INSTANT, Long.MIN_VALUE + EIGHTEEN_HOURS,
+            Long.MAX_VALUE - EIGHTEEN_HOURS), slot(0));
+    Map.of("+01:00", 3_600L, "+1:00", 3_600L, "-08:00", -28_800L, "+05:45", 20_700L,
+        "Etc/GMT+5", -18_000L).forEach((zone, seconds) -> {
+          List<Expression> calls = zoneFunctions(TS, zoneId(zone));
+          for (int i = 0; i < 2; i++) {
+            var kernel = ofTimestamps(calls.get(i)).orElseThrow();
+            assertEquals(List.of(sum), kernel.outputs(), zone);
+            assertEquals(List.of((i == 0 ? seconds : -seconds) * 1_000_000L),
+                kernel.longLiterals(), zone);
+            assertEquals(List.of(), kernel.zones(), zone);
+          }
+        });
+  }
+
+  @Test
+  @DisplayName("a field over from_utc_timestamp reads the session's zone from the local time in "
+      + "the literal one")
+  void fieldOverZoneFunction() {
+    var call = new FromUTCTimestamp(TS, zoneId("America/Los_Angeles"));
+    var kernel = ofTimestamps(new Hour(call, Option.apply("Asia/Kathmandu"))).orElseThrow();
+    var inner = new ToLocal(INSTANT, 0);
+    assertEquals(Set.of(inner, new ToLocal(inner, 1)), localTimes(kernel));
+    assertEquals(List.of("America/Los_Angeles", "Asia/Kathmandu"), kernel.zones());
+  }
+
+  @Test
+  @DisplayName("a zone column, a null zone and an id of no zone decline by name, and nothing does "
+      + "for having two long lanes")
+  void zoneFunctionsDeclineByName() {
+    Attribute z = VarkaSqlResolve.column("z", DataTypes.StringType);
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, z)).toSeq();
+    record Case(Expression zone, String reason) {}
+    for (Case c : List.of(new Case(z, VarkaZoneCompiler.ZONE_COLUMN_REASON),
+        new Case(zoneId(null), VarkaZoneCompiler.NULL_ZONE_REASON),
+        new Case(zoneId("Nowhere/Land"), VarkaZoneCompiler.unresolvedReason("Nowhere/Land")),
+        new Case(zoneId(""), VarkaZoneCompiler.unresolvedReason("")),
+        new Case(zoneId("America/Los_Angeles"), null))) {
+      for (Expression call : zoneFunctions(TS, c.zone())) {
+        Seq<NamedExpression> entry =
+            CollectionConverters.asScala(List.of(VarkaSqlResolve.named(call, "o"))).toSeq();
+        var declines = VarkaExpressionCompiler.declines(
+            entry, columns, VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), true));
+        assertEquals(
+            c.reason(), declines.isEmpty() ? null : declines.get(0).reason(), call.toString());
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("the two functions over a nanosecond timestamp are not the family's")
+  void zoneFunctionsOfNanos() {
+    for (var type : List.of(new TimestampLTZNanosType(9), new TimestampNTZNanosType(9))) {
+      for (Expression call : zoneFunctions(VarkaSqlResolve.column("n", type), zoneId("UTC"))) {
+        assertNull(VarkaZoneCompiler.arm(call, new VarkaSlotTable(), new VarkaSlotTable(), sink()),
+            call.toString());
+      }
     }
   }
 

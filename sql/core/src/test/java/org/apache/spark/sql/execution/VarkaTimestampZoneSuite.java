@@ -76,7 +76,8 @@ import org.apache.spark.sql.vectorized.ColumnarBatch;
 /**
  * {@code hour}, {@code minute}, {@code second} and the date of a {@code TIMESTAMP} in the session
  * time zone, the casts of a {@code TIMESTAMP_NTZ} and a {@code DATE} to {@code TIMESTAMP}, and a
- * {@code TIMESTAMP} plus a literal interval, each kernel held to Spark's own expression,
+ * {@code TIMESTAMP} plus a literal interval, and {@code from_utc_timestamp} and {@code
+ * to_utc_timestamp} in a literal zone, each kernel held to Spark's own expression,
  * interpreted and generated ({@link VarkaExpressionHarness}), across the changes of each zone's
  * offset. The changes are read from {@code java.time}, never typed, and say which batches a kernel
  * must serve: those that span no more changes than its form has steps. Every other batch must be
@@ -773,6 +774,219 @@ public final class VarkaTimestampZoneSuite {
               planned(sql, fixture.columns()), fixture, conf, Consumer.COLUMNS));
       assertTrue(outcome.ok(), String.join("\n", outcome.findings));
       assertTrue(outcome.answered > 0 && outcome.declined == 0, year + ": " + outcome.batches);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // from_utc_timestamp and to_utc_timestamp, in the zone they are given
+
+  /** The session's zone below: no literal is it, and it has no change that a batch could span. */
+  private static final String SESSION = "+05:30";
+
+  private enum Shift {
+    FROM_UTC, TO_UTC;
+
+    String of(String operand, String zone) {
+      String function = this == FROM_UTC ? "from_utc_timestamp" : "to_utc_timestamp";
+      return function + "(" + operand + ", '" + zone + "')";
+    }
+
+    /** Spark's answer for {@code micros}. */
+    long answer(long micros, String zone) {
+      return this == FROM_UTC
+          ? DateTimeUtils.fromUTCTime(micros, zone) : DateTimeUtils.toUTCTime(micros, zone);
+    }
+
+    /** How many steps of a kernel's form a batch of this range takes. */
+    int steps(String zone, long least, long greatest) {
+      return this == FROM_UTC ? changes(zone, least, greatest).size()
+          : VarkaLocalLineKernels.touched(zone, least, greatest).size();
+    }
+
+    /** The function in {@code zone}, beside an output that a kernel computes under UTC too. */
+    String query(String zone) {
+      return "SELECT " + of("ts", zone) + " AS v, hour(ts) AS h FROM t";
+    }
+  }
+
+  /**
+   * Checks {@code shift} over {@code values} and returns each batch's status, which must be that of
+   * a batch served exactly when it takes no more steps in the literal zone than the form has.
+   */
+  private static List<Integer> checkShift(Shift shift, String zone, ZoneForm form, int batchRows,
+      List<Long> values, Consumer consumer) {
+    int limit = form == ZoneForm.LADDER ? VarkaZoneLadder.RUNGS.getLast().steps() : form.steps();
+    String context = shift.of("ts", zone) + ": " + form + ", " + values.size() + " rows by "
+        + batchRows + ", " + consumer;
+    var fixture = fixture(values);
+    Outcome outcome = under(SESSION, form, batchRows, conf -> VarkaExpressionHarness.projection(
+        context, planned(shift.query(zone), fixture.columns()), fixture, conf, consumer,
+        Options.COLUMN_PATH));
+    assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+    assertEquals(0, outcome.residual, context + ": left to the row path");
+    var statuses = new ArrayList<Integer>();
+    for (Batch batch : outcome.batches) {
+      var live = values.subList(batch.start(), batch.start() + batch.rows()).stream()
+          .filter(Objects::nonNull).mapToLong(Long::longValue).summaryStatistics();
+      int steps = live.getCount() == 0 ? 0 : shift.steps(zone, live.getMin(), live.getMax());
+      assertEquals(steps <= limit ? Batch.ANSWERED : VarkaKernelRunner.STATUS_BATCH_ARGS,
+          batch.status(), context + ", from row " + batch.start() + ": " + steps + " steps");
+      statuses.add(batch.status());
+    }
+    return statuses;
+  }
+
+  @Test
+  @DisplayName("from_utc_timestamp and to_utc_timestamp equal Spark's across every change of a "
+      + "year in the zone they are given, in and out of time order, in each form")
+  void shiftsAcrossTheChanges() {
+    var statuses = new ArrayList<Integer>();
+    for (ZoneForm form : ZoneForm.values()) {
+      for (Consumer consumer : Consumer.values()) {
+        for (Window w : WINDOWS) {
+          List<Long> ordered = instants(w);
+          statuses.addAll(checkShift(Shift.FROM_UTC, w.zone(), form, 64, ordered, consumer));
+          statuses.addAll(checkShift(
+              Shift.FROM_UTC, w.zone(), form, 10_000, shuffled(ordered), consumer));
+        }
+        for (ZoneYear year : VarkaLocalLineKernels.YEARS) {
+          List<Long> ordered = locals(year);
+          statuses.addAll(checkShift(Shift.TO_UTC, year.zone(), form, 64, ordered, consumer));
+          statuses.addAll(checkShift(
+              Shift.TO_UTC, year.zone(), form, 10_000, shuffled(ordered), consumer));
+        }
+      }
+    }
+    long answered = statuses.stream().filter(s -> s == Batch.ANSWERED).count();
+    long declined = statuses.size() - answered;
+    assertTrue(answered > 100 && declined > 50, answered + " answered, " + declined);
+  }
+
+  @Test
+  @DisplayName("a skipped and a repeated time, a zone given as an offset and one with no change "
+      + "near give the answers of Spark, written out in seconds")
+  void shiftsByHand() {
+    record Row(Shift shift, String zone, long from, long to) {}
+    for (Row r : List.of(
+        // 02:30 on 14 March 2021, skipped, moves an hour later; 01:30 on 7 November is the first.
+        new Row(Shift.TO_UTC, LOS_ANGELES, 1_615_689_000L, 1_615_717_800L),
+        new Row(Shift.TO_UTC, LOS_ANGELES, 1_636_248_600L, 1_636_273_800L),
+        // The seconds on both sides of the gap, and the two instants that are both 01:30.
+        new Row(Shift.FROM_UTC, LOS_ANGELES, 1_615_715_999L, 1_615_687_199L),
+        new Row(Shift.FROM_UTC, LOS_ANGELES, 1_615_716_000L, 1_615_690_800L),
+        new Row(Shift.FROM_UTC, LOS_ANGELES, 1_636_273_800L, 1_636_248_600L),
+        new Row(Shift.FROM_UTC, LOS_ANGELES, 1_636_277_400L, 1_636_248_600L),
+        new Row(Shift.FROM_UTC, "+05:45", 0, 20_700),
+        new Row(Shift.TO_UTC, "+05:45", 0, -20_700),
+        // An hour of one digit, which Spark reads, and a region of one offset, five hours behind.
+        new Row(Shift.FROM_UTC, "+1:00", 0, 3_600),
+        new Row(Shift.TO_UTC, "Etc/GMT+5", 0, 18_000),
+        new Row(Shift.FROM_UTC, "UTC", 7, 7),
+        new Row(Shift.TO_UTC, "UTC", 7, 7),
+        // Its last change was in 1986.
+        new Row(Shift.FROM_UTC, "Asia/Kathmandu", 1_622_505_600L, 1_622_526_300L),
+        new Row(Shift.TO_UTC, "Asia/Kathmandu", 1_622_526_300L, 1_622_505_600L))) {
+      long from = r.from() * SECOND;
+      assertEquals(r.to() * SECOND, r.shift().answer(from, r.zone()), r.toString());
+      for (ZoneForm form : List.of(ZoneForm.STEPS_2, ZoneForm.LADDER)) {
+        assertEquals(List.of(Batch.ANSWERED), checkShift(r.shift(), r.zone(), form, 64,
+            Arrays.asList(from, null, from), Consumer.COLUMNS), r.toString());
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("what a null row holds changes no answer of from_utc_timestamp or "
+      + "to_utc_timestamp, and a batch with no live row is served")
+  void shiftsOfNulls() {
+    garbageUnderNulls("SELECT " + Shift.FROM_UTC.of("ts", LOS_ANGELES) + " AS f, "
+        + Shift.TO_UTC.of("ts", LOS_ANGELES) + " AS t, "
+        + Shift.TO_UTC.of("ts", "+01:00") + " AS o FROM t", "TIMESTAMP");
+    var none = new ArrayList<Long>(Collections.nCopies(65, null));
+    for (Shift shift : Shift.values()) {
+      for (String zone : List.of("UTC", "+01:00", LOS_ANGELES)) {
+        assertEquals(List.of(Batch.ANSWERED),
+            checkShift(shift, zone, ZoneForm.ONE, 1000, none, Consumer.COLUMNS), zone);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("near an end of a long the two functions decline their batch by name, and Spark "
+      + "answers it, or raises where its own answer is no long")
+  void shiftsAtTheEnds() {
+    record End(Shift shift, String zone, long value, int status, boolean raises) {}
+    int args = VarkaKernelRunner.STATUS_BATCH_ARGS;
+    int range = VarkaFusedKernel.STATUS_VALUE_RANGE;
+    long least = Long.MIN_VALUE;
+    long greatest = Long.MAX_VALUE;
+    String kathmandu = "Asia/Kathmandu";
+    for (End end : List.of(
+        // An instant within 18 hours of an end.
+        new End(Shift.FROM_UTC, LOS_ANGELES, least + 18 * HOUR, Batch.ANSWERED, false),
+        new End(Shift.FROM_UTC, LOS_ANGELES, least + 18 * HOUR - 1, args, false),
+        new End(Shift.FROM_UTC, LOS_ANGELES, least, args, true),
+        new End(Shift.FROM_UTC, LOS_ANGELES, greatest, args, false),
+        new End(Shift.FROM_UTC, kathmandu, greatest, args, true),
+        // A local time within 36.
+        new End(Shift.TO_UTC, LOS_ANGELES, least + 36 * HOUR, Batch.ANSWERED, false),
+        new End(Shift.TO_UTC, LOS_ANGELES, least + 36 * HOUR - 1, args, false),
+        new End(Shift.TO_UTC, LOS_ANGELES, least, args, false),
+        new End(Shift.TO_UTC, LOS_ANGELES, greatest, args, true),
+        new End(Shift.TO_UTC, kathmandu, least, args, true),
+        // Under one offset for ever, a value within 18 hours, whichever way.
+        new End(Shift.FROM_UTC, "+01:00", greatest - 18 * HOUR, Batch.ANSWERED, false),
+        new End(Shift.FROM_UTC, "+01:00", greatest - 18 * HOUR + 1, range, false),
+        new End(Shift.FROM_UTC, "+01:00", greatest, range, true),
+        new End(Shift.TO_UTC, "+01:00", least + 18 * HOUR - 1, range, false),
+        new End(Shift.TO_UTC, "+01:00", least, range, true),
+        // Under UTC every value is its own answer.
+        new End(Shift.FROM_UTC, "UTC", least, Batch.ANSWERED, false),
+        new End(Shift.TO_UTC, "UTC", greatest, Batch.ANSWERED, false))) {
+      if (end.raises()) {
+        assertThrows(ArithmeticException.class,
+            () -> end.shift().answer(end.value(), end.zone()), end.toString());
+      }
+      var fixture = fixture(List.of(end.value()));
+      // The session under UTC, whose hour declines no value.
+      Outcome outcome = under("UTC", ZoneForm.STEPS_2, 1000,
+          conf -> VarkaExpressionHarness.projection(end.toString(),
+              planned(end.shift().query(end.zone()), fixture.columns()), fixture, conf,
+              Consumer.ROWS, Options.COLUMN_PATH));
+      assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+      assertEquals(end.status(), outcome.batches.getFirst().status(), end.toString());
+      assertEquals(end.raises(), outcome.sparkRaised > 0, end.toString());
+      assertEquals(end.raises(), !outcome.rowPathErrors.isEmpty(), end.toString());
+    }
+  }
+
+  @Test
+  @DisplayName("what reads from_utc_timestamp and to_utc_timestamp answers as Spark does, in a "
+      + "session whose own zone changes too")
+  void readersOfTheShifts() {
+    for (Window w : WINDOWS) {
+      var fixture = fixture(shuffled(instants(w)));
+      String from = Shift.FROM_UTC.of("ts", w.zone());
+      String to = Shift.TO_UTC.of("ts", w.zone());
+      for (String list : List.of("hour(" + from + ") AS a, CAST(" + from + " AS DATE) AS b",
+          "minute(" + to + ") AS a, hour(ts) AS b",
+          // There and back, and through a second zone.
+          Shift.TO_UTC.of(from, w.zone()) + " AS a, " + Shift.FROM_UTC.of(to, "Europe/Paris")
+              + " AS b, hour(ts) AS c",
+          "greatest(ts, " + from + ") AS a")) {
+        String context = list + ": " + w;
+        Outcome outcome = under("Australia/Lord_Howe", ZoneForm.LADDER, 10_000,
+            conf -> VarkaExpressionHarness.projection(context,
+                planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+                Consumer.COLUMNS, Options.COLUMN_PATH));
+        assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+        assertTrue(outcome.served(), context + ": " + outcome.batches);
+      }
+      Outcome filter = under("Australia/Lord_Howe", ZoneForm.LADDER, 10_000,
+          conf -> VarkaExpressionHarness.filter(w.toString(),
+              VarkaHarnessPlans.condition(from + " <= " + to, fixture.columns()), fixture, conf));
+      assertTrue(filter.ok(), String.join("\n", filter.findings));
+      assertTrue(filter.served(), w + ": " + filter.batches);
     }
   }
 

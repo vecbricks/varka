@@ -183,8 +183,6 @@ public final class VarkaZonedDeclinesSuite {
     put(forms, later("time_bucket of a TIMESTAMP", 668), "time_bucket(INTERVAL '1' HOUR, ts)");
     put(forms, later("date_trunc", 670), "date_trunc('HOUR', ts)");
     put(forms, later("months_between", 670), "months_between(ts, ts2)");
-    put(forms, later("from_utc_timestamp", 670), "from_utc_timestamp(ts, 'Asia/Kathmandu')");
-    put(forms, later("to_utc_timestamp", 670), "to_utc_timestamp(ts, 'Asia/Kathmandu')");
     put(forms, later("convert_timezone", 670), "convert_timezone('Asia/Kathmandu', ts)",
         "convert_timezone('UTC', 'Asia/Kathmandu', ntz)");
     put(forms, later("make_timestamp", 670), "make_timestamp(i, i, i, i, i, i)",
