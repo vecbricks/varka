@@ -63,7 +63,9 @@ baselines, Varka on and off, on one core.
   600 MB, held once a session, and a run fails if a part of it is spilled to disk.
 - **Two sets of values.** `wide` holds ordinary signed values. A row that raises there, or whose
   kernel hands a batch back, is tried on `narrow`: small values above zero, which the domains of
-  `make_date`, `time_from_seconds`, `bit_get` and the narrowing casts need.
+  `make_date`, `time_from_seconds`, `bit_get` and the narrowing casts need. A row whose kernel
+  handed batches back on `wide` says so in its line, and the report names it: its verdict holds
+  for small values only.
 - **What ran is recorded**: the plan's `Fusion` class and the nodes' batch counts. A time says
   nothing about a kernel that served no batch.
 
@@ -108,8 +110,8 @@ and a note. An entry whose SQL is in neither the table nor the compositions fail
 with no owner. G7 wants no temporal row on the list: each is to be made faster or declined. The
 tool counts those that are, and the row closes at a count of zero; until then an entry keeps the
 gate able to fail on a new loser. A row is temporal when it reads a column of a date, time,
-timestamp or interval type, or its family's name says so (`Calendar fields` holds `make_date`
-over three numbers).
+timestamp or interval type, casts to one, or its family's name says so (`Calendar fields` holds
+`make_date` over three numbers).
 
 ### 3.4 The plant
 
