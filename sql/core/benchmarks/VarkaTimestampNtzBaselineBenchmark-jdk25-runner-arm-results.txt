@@ -1,0 +1,104 @@
+TIMESTAMP_NTZ comparison, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TIMESTAMP_NTZ arithmetic chain, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TIMESTAMP_NTZ cast to DATE, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TIMESTAMP_NTZ choice, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TIMESTAMP_NTZ comparison, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TIMESTAMP_NTZ arithmetic chain, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TIMESTAMP_NTZ cast to DATE, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TIMESTAMP_NTZ choice, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+================================================================================================
+TIMESTAMP_NTZ comparison, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+TIMESTAMP_NTZ comparison, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                   102            109           4         19.6          50.9       1.0X
+varka on                                                                      59             63           4         33.7          29.6       1.7X
+
+
+================================================================================================
+TIMESTAMP_NTZ arithmetic chain, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+TIMESTAMP_NTZ arithmetic chain, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                         625            629           3          3.2         312.5       1.0X
+varka on                                                                            34             36           2         59.1          16.9      18.5X
+
+
+================================================================================================
+TIMESTAMP_NTZ cast to DATE, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+TIMESTAMP_NTZ cast to DATE, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                     131            133           1         15.2          65.6       1.0X
+varka on                                                                        27             29           3         74.5          13.4       4.9X
+
+
+================================================================================================
+TIMESTAMP_NTZ choice, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+TIMESTAMP_NTZ choice, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                               105            106           1         19.1          52.4       1.0X
+varka on                                                                  23             26           2         85.3          11.7       4.5X
+
+
+================================================================================================
+TIMESTAMP_NTZ comparison, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+TIMESTAMP_NTZ comparison, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                               85             87           1         23.5          42.5       1.0X
+varka on                                                                                 46             48           1         43.0          23.2       1.8X
+
+
+================================================================================================
+TIMESTAMP_NTZ arithmetic chain, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+TIMESTAMP_NTZ arithmetic chain, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                    455            461           6          4.4         227.6       1.0X
+varka on                                                                                       32             34           3         63.5          15.8      14.4X
+
+
+================================================================================================
+TIMESTAMP_NTZ cast to DATE, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+TIMESTAMP_NTZ cast to DATE, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                126            127           1         15.9          63.1       1.0X
+varka on                                                                                   21             24           3         94.2          10.6       5.9X
+
+
+================================================================================================
+TIMESTAMP_NTZ choice, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+TIMESTAMP_NTZ choice, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                           99            102           2         20.1          49.7       1.0X
+varka on                                                                             26             29           5         75.7          13.2       3.8X
+
+

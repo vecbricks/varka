@@ -7,32 +7,32 @@
       "fitted (VarkaEmitCostTable)" : {
         "bytes" : {
           "under 500 bytes" : {
-            "methods" : 22238,
-            "median error %" : 9.4,
+            "methods" : 22221,
+            "median error %" : 9.5,
             "90th percentile %" : 28.9,
-            "99th percentile %" : 78.3,
+            "99th percentile %" : 78.5,
             "worst %" : 488.0,
-            "under-predicted %" : 50.1,
-            "under-predicted past the margin" : 1076,
-            "within 10% share" : 52.4
+            "under-predicted %" : 50.2,
+            "under-predicted past the margin" : 1099,
+            "within 10% share" : 52.2
           },
           "500 to 1999 bytes" : {
-            "methods" : 25158,
+            "methods" : 25152,
             "median error %" : 3.8,
             "90th percentile %" : 10.5,
-            "99th percentile %" : 21.0,
-            "worst %" : 89.7,
-            "under-predicted %" : 60.4,
-            "under-predicted past the margin" : 455,
+            "99th percentile %" : 20.9,
+            "worst %" : 89.6,
+            "under-predicted %" : 60.3,
+            "under-predicted past the margin" : 462,
             "within 10% share" : 88.6
           },
           "2000 to 7999 bytes" : {
-            "methods" : 6190,
+            "methods" : 6183,
             "median error %" : 2.5,
-            "90th percentile %" : 13.2,
-            "99th percentile %" : 15.1,
-            "worst %" : 28.0,
-            "under-predicted %" : 32.3,
+            "90th percentile %" : 13.3,
+            "99th percentile %" : 15.2,
+            "worst %" : 27.3,
+            "under-predicted %" : 32.1,
             "under-predicted past the margin" : 4,
             "within 10% share" : 86.5
           },
@@ -40,51 +40,51 @@
             "methods" : 208,
             "median error %" : 1.6,
             "90th percentile %" : 3.1,
-            "99th percentile %" : 5.0,
+            "99th percentile %" : 4.9,
             "worst %" : 5.1,
             "under-predicted %" : 78.4,
             "under-predicted past the margin" : 0,
             "within 10% share" : 100.0
           },
           "2000 bytes and over" : {
-            "methods" : 6398,
+            "methods" : 6391,
             "median error %" : 2.5,
-            "90th percentile %" : 13.2,
-            "99th percentile %" : 15.1,
-            "worst %" : 28.0,
-            "under-predicted %" : 33.8,
+            "90th percentile %" : 13.3,
+            "99th percentile %" : 15.2,
+            "worst %" : 27.3,
+            "under-predicted %" : 33.6,
             "under-predicted past the margin" : 4,
             "within 10% share" : 87.0
           }
         },
         "call sites" : {
           "under 500 bytes" : {
-            "methods" : 21898,
+            "methods" : 21881,
             "median error %" : 4.5,
-            "90th percentile %" : 21.3,
-            "99th percentile %" : 65.0,
-            "worst %" : 521.9,
-            "under-predicted %" : 56.1,
-            "under-predicted past the margin" : 1542,
-            "within 10% share" : 71.5
+            "90th percentile %" : 21.5,
+            "99th percentile %" : 65.4,
+            "worst %" : 521.6,
+            "under-predicted %" : 56.4,
+            "under-predicted past the margin" : 1572,
+            "within 10% share" : 71.3
           },
           "500 to 1999 bytes" : {
-            "methods" : 25158,
+            "methods" : 25152,
             "median error %" : 2.6,
             "90th percentile %" : 9.0,
-            "99th percentile %" : 20.3,
+            "99th percentile %" : 20.6,
             "worst %" : 128.6,
-            "under-predicted %" : 46.8,
-            "under-predicted past the margin" : 72,
-            "within 10% share" : 92.3
+            "under-predicted %" : 46.7,
+            "under-predicted past the margin" : 74,
+            "within 10% share" : 92.2
           },
           "2000 to 7999 bytes" : {
-            "methods" : 6190,
+            "methods" : 6183,
             "median error %" : 1.6,
             "90th percentile %" : 4.2,
             "99th percentile %" : 8.4,
-            "worst %" : 32.1,
-            "under-predicted %" : 52.2,
+            "worst %" : 34.8,
+            "under-predicted %" : 52.1,
             "under-predicted past the margin" : 0,
             "within 10% share" : 99.5
           },
@@ -99,12 +99,12 @@
             "within 10% share" : 100.0
           },
           "2000 bytes and over" : {
-            "methods" : 6398,
+            "methods" : 6391,
             "median error %" : 1.7,
             "90th percentile %" : 4.3,
             "99th percentile %" : 8.3,
-            "worst %" : 32.1,
-            "under-predicted %" : 52.9,
+            "worst %" : 34.8,
+            "under-predicted %" : 52.7,
             "under-predicted past the margin" : 0,
             "within 10% share" : 99.5
           }
@@ -113,34 +113,34 @@
       "register (VarkaEmitCostRegister)" : {
         "bytes" : {
           "under 500 bytes" : {
-            "methods" : 22238,
+            "methods" : 22221,
             "median error %" : 1.3,
             "90th percentile %" : 32.2,
             "99th percentile %" : 84.0,
             "worst %" : 551.3,
             "under-predicted %" : 37.7,
-            "under-predicted past the margin" : 1041,
+            "under-predicted past the margin" : 1045,
             "within 10% share" : 69.7
           },
           "500 to 1999 bytes" : {
-            "methods" : 25158,
+            "methods" : 25152,
             "median error %" : 12.2,
             "90th percentile %" : 63.2,
             "99th percentile %" : 103.0,
             "worst %" : 162.1,
             "under-predicted %" : 30.3,
-            "under-predicted past the margin" : 1212,
+            "under-predicted past the margin" : 1208,
             "within 10% share" : 45.2
           },
           "2000 to 7999 bytes" : {
-            "methods" : 6190,
+            "methods" : 6183,
             "median error %" : 11.3,
             "90th percentile %" : 72.9,
             "99th percentile %" : 97.1,
             "worst %" : 123.6,
             "under-predicted %" : 21.0,
             "under-predicted past the margin" : 2,
-            "within 10% share" : 46.7
+            "within 10% share" : 46.6
           },
           "8000 bytes and over" : {
             "methods" : 208,
@@ -153,44 +153,44 @@
             "within 10% share" : 0.0
           },
           "2000 bytes and over" : {
-            "methods" : 6398,
+            "methods" : 6391,
             "median error %" : 12.1,
             "90th percentile %" : 74.7,
             "99th percentile %" : 97.0,
             "worst %" : 123.6,
-            "under-predicted %" : 20.3,
+            "under-predicted %" : 20.4,
             "under-predicted past the margin" : 2,
             "within 10% share" : 45.1
           }
         },
         "call sites" : {
           "under 500 bytes" : {
-            "methods" : 21898,
+            "methods" : 21881,
             "median error %" : 0.0,
             "90th percentile %" : 14.3,
             "99th percentile %" : 81.0,
             "worst %" : 633.3,
             "under-predicted %" : 8.6,
             "under-predicted past the margin" : 103,
-            "within 10% share" : 86.0
+            "within 10% share" : 85.9
           },
           "500 to 1999 bytes" : {
-            "methods" : 25158,
+            "methods" : 25152,
             "median error %" : 0.7,
             "90th percentile %" : 10.0,
             "99th percentile %" : 31.6,
             "worst %" : 158.3,
-            "under-predicted %" : 29.4,
+            "under-predicted %" : 29.3,
             "under-predicted past the margin" : 33,
             "within 10% share" : 90.1
           },
           "2000 to 7999 bytes" : {
-            "methods" : 6190,
+            "methods" : 6183,
             "median error %" : 2.3,
             "90th percentile %" : 31.8,
             "99th percentile %" : 31.8,
             "worst %" : 50.2,
-            "under-predicted %" : 35.5,
+            "under-predicted %" : 35.4,
             "under-predicted past the margin" : 0,
             "within 10% share" : 79.5
           },
@@ -205,12 +205,12 @@
             "within 10% share" : 77.9
           },
           "2000 bytes and over" : {
-            "methods" : 6398,
+            "methods" : 6391,
             "median error %" : 2.5,
             "90th percentile %" : 31.8,
             "99th percentile %" : 31.8,
             "worst %" : 50.2,
-            "under-predicted %" : 36.8,
+            "under-predicted %" : 36.7,
             "under-predicted past the margin" : 0,
             "within 10% share" : 79.4
           }
@@ -220,12 +220,12 @@
     "bytes of methods of 2000 bytes and over, by shape family" : {
       "fitted (VarkaEmitCostTable)" : {
         "fuzz int" : {
-          "methods" : 662,
-          "median error %" : 3.0,
-          "90th percentile %" : 6.6,
+          "methods" : 658,
+          "median error %" : 3.1,
+          "90th percentile %" : 6.7,
           "99th percentile %" : 10.1,
           "worst %" : 13.3,
-          "under-predicted %" : 16.2,
+          "under-predicted %" : 16.6,
           "under-predicted past the margin" : 0,
           "within 10% share" : 98.9
         },
@@ -233,31 +233,31 @@
           "methods" : 0
         },
         "wide int" : {
-          "methods" : 3453,
+          "methods" : 3450,
           "median error %" : 2.4,
           "90th percentile %" : 6.1,
           "99th percentile %" : 10.7,
           "worst %" : 25.8,
-          "under-predicted %" : 50.3,
+          "under-predicted %" : 49.9,
           "under-predicted past the margin" : 0,
           "within 10% share" : 98.7
         },
         "wide long" : {
           "methods" : 647,
           "median error %" : 2.1,
-          "90th percentile %" : 6.6,
+          "90th percentile %" : 6.5,
           "99th percentile %" : 9.8,
-          "worst %" : 12.1,
+          "worst %" : 12.2,
           "under-predicted %" : 37.1,
           "under-predicted past the margin" : 0,
           "within 10% share" : 99.2
         },
         "size ladder" : {
           "methods" : 1540,
-          "median error %" : 10.5,
-          "90th percentile %" : 14.0,
-          "99th percentile %" : 15.6,
-          "worst %" : 15.7,
+          "median error %" : 10.6,
+          "90th percentile %" : 14.1,
+          "99th percentile %" : 15.7,
+          "worst %" : 15.8,
           "under-predicted %" : 0.8,
           "under-predicted past the margin" : 0,
           "within 10% share" : 49.9
@@ -274,10 +274,10 @@
         },
         "cheap tails" : {
           "methods" : 8,
-          "median error %" : 27.7,
-          "90th percentile %" : 28.0,
-          "99th percentile %" : 28.0,
-          "worst %" : 28.0,
+          "median error %" : 27.0,
+          "90th percentile %" : 27.3,
+          "99th percentile %" : 27.3,
+          "worst %" : 27.3,
           "under-predicted %" : 100.0,
           "under-predicted past the margin" : 4,
           "within 10% share" : 50.0
@@ -285,20 +285,20 @@
       },
       "register (VarkaEmitCostRegister)" : {
         "fuzz int" : {
-          "methods" : 662,
-          "median error %" : 6.4,
-          "90th percentile %" : 21.5,
+          "methods" : 658,
+          "median error %" : 6.7,
+          "90th percentile %" : 21.6,
           "99th percentile %" : 30.4,
           "worst %" : 44.4,
           "under-predicted %" : 14.7,
           "under-predicted past the margin" : 0,
-          "within 10% share" : 63.0
+          "within 10% share" : 62.8
         },
         "fuzz long" : {
           "methods" : 0
         },
         "wide int" : {
-          "methods" : 3453,
+          "methods" : 3450,
           "median error %" : 10.6,
           "90th percentile %" : 23.0,
           "99th percentile %" : 34.9,
@@ -309,7 +309,7 @@
         },
         "wide long" : {
           "methods" : 647,
-          "median error %" : 84.9,
+          "median error %" : 84.8,
           "90th percentile %" : 96.9,
           "99th percentile %" : 113.0,
           "worst %" : 123.6,
@@ -352,9 +352,9 @@
     "call sites of methods of 2000 bytes and over, by shape family" : {
       "fitted (VarkaEmitCostTable)" : {
         "fuzz int" : {
-          "methods" : 662,
+          "methods" : 658,
           "median error %" : 1.2,
-          "90th percentile %" : 3.0,
+          "90th percentile %" : 3.1,
           "99th percentile %" : 8.4,
           "worst %" : 15.1,
           "under-predicted %" : 23.4,
@@ -365,14 +365,14 @@
           "methods" : 0
         },
         "wide int" : {
-          "methods" : 3453,
+          "methods" : 3450,
           "median error %" : 1.6,
-          "90th percentile %" : 4.4,
+          "90th percentile %" : 4.5,
           "99th percentile %" : 8.9,
-          "worst %" : 26.3,
-          "under-predicted %" : 57.3,
+          "worst %" : 26.2,
+          "under-predicted %" : 57.0,
           "under-predicted past the margin" : 0,
-          "within 10% share" : 99.2
+          "within 10% share" : 99.3
         },
         "wide long" : {
           "methods" : 647,
@@ -406,10 +406,10 @@
         },
         "cheap tails" : {
           "methods" : 8,
-          "median error %" : 31.6,
-          "90th percentile %" : 32.1,
-          "99th percentile %" : 32.1,
-          "worst %" : 32.1,
+          "median error %" : 34.3,
+          "90th percentile %" : 34.8,
+          "99th percentile %" : 34.8,
+          "worst %" : 34.8,
           "under-predicted %" : 0.0,
           "under-predicted past the margin" : 0,
           "within 10% share" : 50.0
@@ -417,25 +417,25 @@
       },
       "register (VarkaEmitCostRegister)" : {
         "fuzz int" : {
-          "methods" : 662,
+          "methods" : 658,
           "median error %" : 0.4,
           "90th percentile %" : 10.0,
-          "99th percentile %" : 17.4,
+          "99th percentile %" : 18.0,
           "worst %" : 20.1,
-          "under-predicted %" : 24.2,
+          "under-predicted %" : 24.3,
           "under-predicted past the margin" : 0,
-          "within 10% share" : 90.2
+          "within 10% share" : 90.1
         },
         "fuzz long" : {
           "methods" : 0
         },
         "wide int" : {
-          "methods" : 3453,
+          "methods" : 3450,
           "median error %" : 2.8,
-          "90th percentile %" : 10.4,
+          "90th percentile %" : 10.5,
           "99th percentile %" : 19.7,
           "worst %" : 50.2,
-          "under-predicted %" : 46.6,
+          "under-predicted %" : 46.4,
           "under-predicted past the margin" : 0,
           "within 10% share" : 89.1
         },
@@ -487,8 +487,8 @@
       "shapes" : 1000,
       "emitted in one build, weights" : 1000,
       "emitted in one build, predicted" : 1000,
-      "loop methods, weights" : 1677,
-      "loop methods, predicted" : 1677,
+      "loop methods, weights" : 1676,
+      "loop methods, predicted" : 1676,
       "shapes with more loop methods, predicted" : [ ],
       "declined, weights" : 0,
       "declined, predicted" : 0,
@@ -514,7 +514,7 @@
       },
       "shapes built more than once, weights" : [ ],
       "shapes built more than once, predicted" : [ ],
-      "predicted first groupings, digest" : "d7438afec8675df5",
+      "predicted first groupings, digest" : "7c5ea59a2ca7a76c",
       "emitted in one build, planned" : 1000,
       "loop methods, planned" : 1462,
       "shapes with more loop methods, planned" : [ ],
@@ -585,8 +585,8 @@
       "shapes" : 100,
       "emitted in one build, weights" : 100,
       "emitted in one build, predicted" : 100,
-      "loop methods, weights" : 9056,
-      "loop methods, predicted" : 9056,
+      "loop methods, weights" : 9044,
+      "loop methods, predicted" : 9044,
       "shapes with more loop methods, predicted" : [ ],
       "declined, weights" : 0,
       "declined, predicted" : 0,
@@ -612,9 +612,9 @@
       },
       "shapes built more than once, weights" : [ ],
       "shapes built more than once, predicted" : [ ],
-      "predicted first groupings, digest" : "4805218a145e4752",
+      "predicted first groupings, digest" : "4ff524dd5f813baa",
       "emitted in one build, planned" : 100,
-      "loop methods, planned" : 6565,
+      "loop methods, planned" : 6557,
       "shapes with more loop methods, planned" : [ ],
       "declined, planned" : 0,
       "builds, planned" : 100,
@@ -808,7 +808,7 @@
       },
       "shapes built more than once, weights" : [ "22: 2 builds (1 call-site splits)", "64: 3 builds (2 call-site splits)" ],
       "shapes built more than once, predicted" : [ ],
-      "predicted first groupings, digest" : "484c9844c1cad43f",
+      "predicted first groupings, digest" : "213a3b61ad486a07",
       "emitted in one build, planned" : 2,
       "loop methods, planned" : 7,
       "shapes with more loop methods, planned" : [ "64: 4 -> 5" ],
@@ -1075,8 +1075,8 @@
       "shapes" : 20,
       "emitted in one build, weights" : 0,
       "emitted in one build, predicted" : 0,
-      "loop methods, weights" : 5554,
-      "loop methods, predicted" : 5554,
+      "loop methods, weights" : 5548,
+      "loop methods, predicted" : 5548,
       "shapes with more loop methods, predicted" : [ ],
       "declined, weights" : 0,
       "declined, predicted" : 0,
@@ -1102,9 +1102,9 @@
       },
       "shapes built more than once, weights" : [ "0: 2 builds (1 stage splits)", "1: 2 builds (1 stage splits)", "2: 2 builds (1 stage splits)", "3: 2 builds (1 stage splits)", "4: 2 builds (1 stage splits)", "5: 2 builds (1 stage splits)", "6: 2 builds (1 stage splits)", "7: 2 builds (1 stage splits)", "8: 2 builds (1 stage splits)", "9: 2 builds (1 stage splits)", "10: 2 builds (1 stage splits)", "11: 2 builds (1 stage splits)", "12: 2 builds (1 stage splits)", "13: 2 builds (1 stage splits)", "14: 2 builds (1 stage splits)", "15: 2 builds (1 stage splits)", "16: 2 builds (1 stage splits)", "17: 2 builds (1 stage splits)", "18: 2 builds (1 stage splits)", "19: 2 builds (1 stage splits)" ],
       "shapes built more than once, predicted" : [ "0: 2 builds (1 stage splits)", "1: 2 builds (1 stage splits)", "2: 2 builds (1 stage splits)", "3: 2 builds (1 stage splits)", "4: 2 builds (1 stage splits)", "5: 2 builds (1 stage splits)", "6: 2 builds (1 stage splits)", "7: 2 builds (1 stage splits)", "8: 2 builds (1 stage splits)", "9: 2 builds (1 stage splits)", "10: 2 builds (1 stage splits)", "11: 2 builds (1 stage splits)", "12: 2 builds (1 stage splits)", "13: 2 builds (1 stage splits)", "14: 2 builds (1 stage splits)", "15: 2 builds (1 stage splits)", "16: 2 builds (1 stage splits)", "17: 2 builds (1 stage splits)", "18: 2 builds (1 stage splits)", "19: 2 builds (1 stage splits)" ],
-      "predicted first groupings, digest" : "eee58fe94f8b720d",
+      "predicted first groupings, digest" : "7253e9d625a4d514",
       "emitted in one build, planned" : 20,
-      "loop methods, planned" : 3918,
+      "loop methods, planned" : 3915,
       "shapes with more loop methods, planned" : [ ],
       "declined, planned" : 0,
       "builds, planned" : 20,
