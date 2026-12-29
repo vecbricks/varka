@@ -407,8 +407,8 @@ public final class VarkaRangeProofsSuite {
 
     // A local time: the instant moved by its zone's offset, which the batch's arguments hold.
     arm(ToLocal.class, List.of(analysis("ToLocal: the lane's x + o"),
-        new Proof.InTest(JAVA_TESTS + "VarkaEmitterZoneSuite.java",
-            "a range at the ends of a long neither throws nor wraps")),
+        new Proof.InTest(JAVA_TESTS + "VarkaChronoZoneSuite.java",
+            "changes and toLocalArgs are the java.time reference's, long for long")),
         claims(INTS, new ToLocal(FIVE_L, 0)), claims(NOTHING, new ToLocal(L, 0)));
 
     // Floating values, and hashes.
