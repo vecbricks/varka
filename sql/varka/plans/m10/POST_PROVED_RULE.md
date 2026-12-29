@@ -41,11 +41,13 @@ The compiler does read only ranges that fit.
 
 ## Then you divide
 
-Take the range that went too far, and divide it by 12.
+Take the range that went too far, and divide it by 12. In the query below, `x` is a small count
+plus 2,147,483,600. Varka keeps a constant like that one as "minus to plus this much", so the range
+of `x` starts at -2,147,483,600.
 
 | | what the range says | what the `int` holds |
 | :--- | ---: | ---: |
-| `x` | up to 2,147,483,664 | -2,147,483,648 |
+| `x` | -2,147,483,600 to 2,147,483,664 | -2,147,483,648 |
 | `x / 12` | -178,956,966 to 178,956,972 | **-178,956,970** |
 
 ![The ranges of x and of x / 12](figures/svg/fig95-the-value-outside-its-range.svg)
@@ -69,9 +71,9 @@ FROM t
 ```
 
 A year is twelve months, so `extract(YEAR ...)` is the division. Spark's `bit_count` counts over 64
-bits, so `bit_count(a)` is 48. The sum is then 2,147,483,648, one too many, and it wraps. The true result is -2,147,483,651, three below what
-an `int` can hold, so the answer is `NULL`. Varka worked out that the result could not go below
--2,147,483,647, dropped the check, and returned 2,147,483,645.
+bits, so `bit_count(a)` is 48. The sum is then 2,147,483,648, one too many, and it wraps. The true
+result is -2,147,483,651, three below what an `int` can hold, so the answer is `NULL`. Varka worked
+out that the result could not go below -2,147,483,647, dropped the check, and returned 2,147,483,645.
 
 Nobody writes this query. I would still rather not explain to anyone which wrong answers do not
 count.
@@ -125,7 +127,8 @@ search and no discovery. A small run of it is now one of the tests.
 analysis claims about it, and the proof, or why it claims nothing. A new kind of step with no
 entry fails the test. So does a rule that starts or stops answering on a sample expression. Some
 claims rest on a check made while the query runs: the proof assumes it, and a separate test has to
-hold it. The list sees a rule only through its samples, so it can still miss a case.
+hold it. The list sees a rule only through its samples, so it can still miss a case. This is
+[pull request #2534](https://github.com/vecbricks/varka/pull/2534).
 
 Proving the remaining cases turned up one more wrong answer. `trunc` to a week was wrong on four
 days near the earliest date an `int` can hold, millions of years before anyone's data
