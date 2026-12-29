@@ -236,6 +236,10 @@ public final class VarkaRangeAnalysis {
    */
   static final Shift TRUNC_SHIFT = new Shift(-365, 0);
 
+  /** A local time is its instant moved by an offset, at most 18 hours either way. */
+  static final Shift ZONE_SHIFT =
+      new Shift(-VarkaBatchArgs.MAX_OFFSET_MICROS, VarkaBatchArgs.MAX_OFFSET_MICROS);
+
   /**
    * The least day an NTZ value's date is held to under a calendar node: {@link
    * VarkaChrono#NARROW_MIN_DAYS} moved up by the widest downward shift a calendar node makes
@@ -288,9 +292,7 @@ public final class VarkaRangeAnalysis {
     // narrow types (32768^2 < 2^31). Only the column: narrow arithmetic is not ranged here, which
     // is what keeps a checked narrow operation's check ({@code VarkaNodeCompiler.arithOver}).
     if (node instanceof ColumnRef c && kind == Kind.INT && c.lane().isNarrow()) {
-      return c.lane() == VarkaVectorIR.LaneType.BYTE
-          ? VarkaValueRange.of(Byte.MIN_VALUE, Byte.MAX_VALUE)
-          : VarkaValueRange.of(Short.MIN_VALUE, Short.MAX_VALUE);
+      return VarkaValueRange.of(c.lane().minValue(), c.lane().maxValue());
     }
     // Another lane has neither of the two things this analysis reads: the epoch-day contract is
     // an int32 statement, and its values have no table here. Answering UNKNOWN is the safe
@@ -345,6 +347,8 @@ public final class VarkaRangeAnalysis {
           : TRUNC_SHIFT.over(range(n.days(), Kind.DAY, GuardPolicy.ARMED, literals, columns));
       case TruncDateDynamic n -> kind != Kind.DAY ? VarkaValueRange.UNKNOWN
           : TRUNC_SHIFT.over(range(n.days(), Kind.DAY, GuardPolicy.ARMED, literals, columns));
+      case VarkaZoneNodes.ToLocal n -> kind != Kind.INT ? VarkaValueRange.UNKNOWN
+          : ZONE_SHIFT.over(range(n.instant(), Kind.INT, policy, literals, columns));
       // make_date publishes only whole years of the narrow range; a year outside declines the
       // batch before any consumer sees it, so its operands are not asked.
       case MakeDate n -> kind != Kind.DAY ? VarkaValueRange.UNKNOWN : MAKE_DATE;
@@ -507,6 +511,89 @@ public final class VarkaRangeAnalysis {
       result = range(node, Kind.INT, GuardPolicy.NONE, literals, columns);
     }
     return result.magnitude();
+  }
+
+  /**
+   * The test the compiler takes a checked operation's check off by: {@code candidate}, the
+   * operation's node built only to ask, cannot overflow its lane. On the int lane its
+   * {@link #operationMagnitude} is at most {@code Int.MaxValue}; on the long lane its range is
+   * bounded at all, since the lattice saturates to unknown rather than leave the {@code long}.
+   */
+  public static boolean cannotOverflow(VarkaVectorIR candidate, Literals literals,
+      IntConsumer columns) {
+    return candidate.laneType() == VarkaVectorIR.LaneType.LONG
+        ? range(candidate, Kind.INT, GuardPolicy.NONE, literals, columns)
+            instanceof VarkaValueRange.Bounded
+        : atMostIntMax(operationMagnitude(candidate, literals, columns));
+  }
+
+  /**
+   * The compiler's test of a value: {@code node}'s magnitude is known and at most
+   * {@code Int.MaxValue}.
+   */
+  public static boolean boundedByIntMax(VarkaVectorIR node, Literals literals,
+      IntConsumer columns) {
+    return atMostIntMax(range(node, Kind.INT, GuardPolicy.NONE, literals, columns).magnitude());
+  }
+
+  /**
+   * How far from the epoch a day may be for {@code date_add} and {@code date_sub} to leave a
+   * runtime shift of it to the calendar consumer's guard: 2^30 days, so that a wrapped sum is at
+   * least 2^30 days away from the epoch, far outside the narrow range the guard holds.
+   */
+  private static final int SHIFT_REACH = 1 << 30;
+
+  /** The most days next_day moves a day forward, which the upper end of int32 has to hold. */
+  private static final int NEXT_DAY_UPPER_REACH = 7;
+
+  /**
+   * How far above the lower end of int32 next_day's operand stays. The kernel computes
+   * {@code k - d} in int32, {@code k} being the weekday less one. {@code trunc} to a week is
+   * next_day over {@code d - 7} with {@code k} = 3 (Monday), so it computes
+   * {@code 3 - (d - 7)}, an int only from {@code d = Integer.MIN_VALUE + 11} up. next_day
+   * itself, whose {@code k} is at most 5, needs less and takes the same.
+   */
+  private static final int NEXT_DAY_LOWER_REACH = 11;
+
+  /**
+   * The days {@code day} can produce where the compiler asks about an overflow: under a calendar
+   * consumer the guards below it are armed, and alone, or under a datediff, nothing arms them.
+   */
+  public static Range dayRange(VarkaVectorIR day, boolean underCalendar, IntUnaryOperator literals,
+      IntConsumer columns) {
+    return range(day, Kind.DAY, underCalendar ? GuardPolicy.ARMED : GuardPolicy.NONE, literals,
+        columns);
+  }
+
+  /**
+   * The test {@code date_add} and {@code date_sub} drop their overflow check by, for the
+   * {@link VarkaVectorIR} shift node built only to ask. A literal offset needs the moved day
+   * inside {@code INT}. A runtime one needs a calendar consumer above, whose guard refuses a
+   * wrapped day, and a day within {@link #SHIFT_REACH} to move.
+   */
+  public static boolean shiftNeedsNoCheck(VarkaVectorIR shift, boolean runtimeOffset,
+      boolean underCalendar, IntUnaryOperator literals, IntConsumer columns) {
+    if (runtimeOffset && !underCalendar) {
+      return false;
+    }
+    Range range = dayRange(runtimeOffset ? VarkaVectorIR.childrenOf(shift)[0] : shift,
+        underCalendar, literals, columns);
+    return range instanceof VarkaValueRange.Bounded b && (runtimeOffset
+        ? b.within(-SHIFT_REACH, SHIFT_REACH) : b.within(Integer.MIN_VALUE, Integer.MAX_VALUE));
+  }
+
+  /**
+   * The test {@code next_day} admits its operand by: {@code days}, the operand's
+   * {@link #dayRange}, stays {@link #NEXT_DAY_LOWER_REACH} days clear of the lower end of int32
+   * and {@link #NEXT_DAY_UPPER_REACH} of the upper.
+   */
+  public static boolean clearOfDateEnds(VarkaValueRange.Bounded days) {
+    return days.lo() >= Integer.MIN_VALUE + NEXT_DAY_LOWER_REACH
+        && days.hi() <= Integer.MAX_VALUE - NEXT_DAY_UPPER_REACH;
+  }
+
+  private static boolean atMostIntMax(OptionalLong magnitude) {
+    return magnitude.isPresent() && magnitude.getAsLong() <= Integer.MAX_VALUE;
   }
 
   private static Range operand(VarkaVectorIR node, Literals literals, IntConsumer columns) {

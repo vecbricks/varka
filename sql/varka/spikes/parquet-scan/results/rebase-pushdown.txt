@@ -1,0 +1,85 @@
+Pushed date and timestamp filters on files of the old calendar, 27 December 2026.
+Release Spark 4.3.0 (spark-shell, local, JDK 25). The files are built by hand with parquet-java, one
+row each, and carry 2.4.8 as Spark's version in the footer. Each count is taken with
+spark.sql.parquet.filterPushdown off, then on. Counts only, no timings.
+
+OUT version 4.3.0 java 25.0.5.1
+OUT date_feb29 holds 1000-03-01
+OUT   c = DATE'1000-03-01': off 1, on 0 <== ROWS LOST
+OUT   c >= DATE'1000-03-01': off 1, on 0 <== ROWS LOST
+OUT   c <= DATE'1000-03-01': off 1, on 1 same
+OUT   c > DATE'1000-02-28': off 1, on 1 same
+OUT   c IN (DATE'1000-03-01'): off 1, on 0 <== ROWS LOST
+OUT   c < DATE'1000-03-02': off 1, on 1 same
+OUT date_mar1_control holds 1000-03-01
+OUT   c = DATE'1000-03-01': off 1, on 1 same
+OUT   c >= DATE'1000-03-01': off 1, on 1 same
+OUT date_modern_control holds 2020-01-01
+OUT   c = DATE'2020-01-01': off 1, on 1 same
+OUT ts_feb29_noon holds 1000-03-01 12:00:00
+OUT   c = TIMESTAMP'1000-03-01 12:00:00': off 1, on 0 <== ROWS LOST
+OUT   c >= TIMESTAMP'1000-03-01 06:00:00': off 1, on 0 <== ROWS LOST
+OUT   c < TIMESTAMP'1000-03-02 00:00:00': off 1, on 1 same
+
+OUT version 4.3.0
+OUT date_oct15 holds 1582-10-15
+OUT   c > DATE'1582-10-10': off 1, on 0 <== ROWS LOST
+OUT   c >= DATE'1582-10-10': off 1, on 1 same
+OUT   c <> DATE'1582-10-10': off 1, on 0 <== ROWS LOST
+OUT   c = DATE'1582-10-10': off 0, on 0 same
+OUT   c < DATE'1582-10-10': off 0, on 0 same
+OUT   c <= DATE'1582-10-10': off 0, on 0 same
+OUT   c > DATE'1582-10-04': off 1, on 1 same
+OUT   c = DATE'1582-10-15': off 1, on 1 same
+OUT date_oct16_control holds 1582-10-16
+OUT   c > DATE'1582-10-10': off 1, on 1 same
+OUT   c <> DATE'1582-10-10': off 1, on 1 same
+OUT ts_oct15_noon holds 1582-10-15 12:00:00
+OUT   c > TIMESTAMP'1582-10-10 18:00:00': off 1, on 0 <== ROWS LOST
+OUT   c > TIMESTAMP'1582-10-10 06:00:00': off 1, on 1 same
+OUT   c <> TIMESTAMP'1582-10-10 12:00:00': off 1, on 0 <== ROWS LOST
+
+The program (spark-shell -i), with the checks of both runs:
+
+import org.apache.hadoop.fs.Path
+import org.apache.parquet.example.data.simple.SimpleGroupFactory
+import org.apache.parquet.hadoop.example.ExampleParquetWriter
+import org.apache.parquet.schema.MessageTypeParser
+import scala.jdk.CollectionConverters._
+val base = new java.io.File("data").getAbsolutePath
+def write(dir: String, typ: String, raws: Seq[Long]): String = {
+  val s = MessageTypeParser.parseMessageType(s"message spark_schema { required $typ; }")
+  raws.zipWithIndex.foreach { case (r, i) =>
+    val p = new Path(s"$base/$dir/f$i.parquet")
+    val w = ExampleParquetWriter.builder(p).withType(s).withExtraMetaData(
+      Map("org.apache.spark.version" -> "2.4.8").asJava)
+      .withWriteMode(org.apache.parquet.hadoop.ParquetFileWriter.Mode.OVERWRITE).build()
+    val g = new SimpleGroupFactory(s).newGroup()
+    if (typ.contains("int32")) g.add(0, r.toInt) else g.add(0, r)
+    w.write(g); w.close()
+  }
+  s"$base/$dir"
+}
+spark.conf.set("spark.sql.session.timeZone", "UTC")
+val day = 86400L * 1000000L
+def check(path: String, filters: Seq[String]): Unit = {
+  println("OUT " + path.split("/").last + " holds " + spark.read.parquet(path).selectExpr("cast(c as string)").collect().map(_.getString(0)).sorted.mkString(" | "))
+  filters.foreach { f =>
+    val r = Seq("false", "true").map { on =>
+      spark.conf.set("spark.sql.parquet.filterPushdown", on)
+      spark.read.parquet(path).where(f).count()
+    }
+    println(s"OUT   $f: off ${r(0)}, on ${r(1)} ${if (r(0) != r(1)) "<== ROWS LOST" else "same"}")
+  }
+}
+println("OUT version " + spark.version + " java " + System.getProperty("java.version"))
+val one = write("date_feb29", "int32 c (DATE)", Seq(-354221L))
+check(one, Seq("c = DATE'1000-03-01'", "c >= DATE'1000-03-01'", "c <= DATE'1000-03-01'", "c > DATE'1000-02-28'", "c IN (DATE'1000-03-01')", "c < DATE'1000-03-02'"))
+check(write("date_mar1_control", "int32 c (DATE)", Seq(-354220L)), Seq("c = DATE'1000-03-01'", "c >= DATE'1000-03-01'"))
+check(write("date_modern_control", "int32 c (DATE)", Seq(18262L)), Seq("c = DATE'2020-01-01'"))
+check(write("ts_feb29_noon", "int64 c (TIMESTAMP(MICROS,true))", Seq(-354221L * day + day / 2)),
+  Seq("c = TIMESTAMP'1000-03-01 12:00:00'", "c >= TIMESTAMP'1000-03-01 06:00:00'", "c < TIMESTAMP'1000-03-02 00:00:00'"))
+check(write("date_oct15", "int32 c (DATE)", Seq(-141427L)), Seq("c > DATE'1582-10-10'", "c >= DATE'1582-10-10'", "c <> DATE'1582-10-10'", "c = DATE'1582-10-10'", "c < DATE'1582-10-10'", "c <= DATE'1582-10-10'", "c > DATE'1582-10-04'", "c = DATE'1582-10-15'"))
+check(write("date_oct16_control", "int32 c (DATE)", Seq(-141426L)), Seq("c > DATE'1582-10-10'", "c <> DATE'1582-10-10'"))
+check(write("ts_oct15_noon", "int64 c (TIMESTAMP(MICROS,true))", Seq(-141427L * day + day / 2)), Seq("c > TIMESTAMP'1582-10-10 18:00:00'", "c > TIMESTAMP'1582-10-10 06:00:00'", "c <> TIMESTAMP'1582-10-10 12:00:00'"))
+System.exit(0)

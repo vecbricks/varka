@@ -52,6 +52,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.{
   CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal
 import org.apache.spark.sql.varka.vector.VarkaVectorSupport
 
 /**
@@ -165,7 +166,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       classOf[VarkaDecimalNodes.InterleaveDecimal] + classOf[ConvertLane] +
           classOf[ReinterpretLane] +
       classOf[WideMul] + classOf[WordConst] + classOf[ScaleDown] +
-      classOf[PairMul] === // long-lane only (362a)
+      classOf[PairMul] + // long-lane only (362a)
+      classOf[ToLocal] === // an instant is a long
       concreteNodeTypes(classOf[VarkaVectorIR]) - classOf[CrossLane]) // its child: another lane
     val doubleCol = new ColumnRef(0, LaneType.DOUBLE)
     assert(new MathUnary(MathFn.SQRT, doubleCol).laneType() === LaneType.DOUBLE)
@@ -371,6 +373,44 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(Lane.DOUBLE.vector === ClassDesc.of("jdk.incubator.vector.DoubleVector"))
   }
 
+  test("a lane's range, integral twin and floating bits are the hand-written ones") {
+    import VarkaVectorIR.LaneType._
+    // VARKA-803: the facts the compiler and the emitter once wrote out at each use. The table
+    // names every lane, so a derived number that is wrong on a lane no kernel reaches fails here.
+    val ranges = Map(
+      BYTE -> ((Byte.MinValue.toLong, Byte.MaxValue.toLong)),
+      SHORT -> ((Short.MinValue.toLong, Short.MaxValue.toLong)),
+      INT -> ((Int.MinValue.toLong, Int.MaxValue.toLong)),
+      LONG -> ((Long.MinValue, Long.MaxValue)))
+    val twins = Map(BYTE -> BYTE, SHORT -> SHORT, INT -> INT, LONG -> LONG,
+      FLOAT -> INT, DOUBLE -> LONG)
+    assert(twins.keySet === VarkaVectorIR.LaneType.values().toSet)
+    for (lane <- VarkaVectorIR.LaneType.values()) {
+      assert(lane.integralTwin() === twins(lane), s"$lane")
+      ranges.get(lane) match {
+        case Some((min, max)) =>
+          assert(lane.minValue() === min && lane.maxValue() === max, s"$lane")
+          intercept[IllegalArgumentException](lane.floatingBits(1.0))
+          intercept[IllegalArgumentException](lane.floatingValue(0L))
+        case None =>
+          assert(lane.isFloating, s"$lane")
+          intercept[IllegalArgumentException](lane.minValue())
+          intercept[IllegalArgumentException](lane.maxValue())
+      }
+    }
+    // The NaN is the one the literal tables hold: a float's from the int bits, sign-extended.
+    assert(FLOAT.floatingBits(Double.NaN) === java.lang.Float.floatToRawIntBits(Float.NaN).toLong)
+    assert(DOUBLE.floatingBits(Double.NaN) ===
+      java.lang.Double.doubleToRawLongBits(Double.NaN))
+    assert(FLOAT.floatingBits(-0.0d) === java.lang.Float.floatToRawIntBits(-0.0f).toLong)
+    assert(DOUBLE.floatingBits(-0.0d) === Long.MinValue)
+    for (lane <- Seq(FLOAT, DOUBLE);
+         v <- Seq(0.0d, -0.0d, 1.5d, -2.0d, Double.PositiveInfinity, Double.NaN)) {
+      val back = lane.floatingValue(lane.floatingBits(v))
+      assert(java.lang.Double.compare(back, v) === 0, s"$lane $v gave $back")
+    }
+  }
+
   test("a lane's literal table and local width follow its width, not its scalar") {
     // A double literal is its bits in the long table and a float literal its bits in the int one
     // (VARKA-341 2.3), so the 64-bit lanes share one `run` descriptor and the 32-bit lanes the
@@ -569,6 +609,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "CanonicalFloat" => CanonicalFloat.of(c)
         // A hash step on the lane's own primitive, and a canonical floating value's bits at the
         // integral lane of its width (VARKA-337).
+        case "ToLocal" => new ToLocal(c, 0)
         case "HashStep" => new HashStep(if (lane == LaneType.INT) HashMix.MURMUR3_INT
           else HashMix.XXH64_LONG, c, c1)
         case "CanonicalBits" => new CanonicalBits(CanonicalFloat.of(new ColumnRef(0,
@@ -621,9 +662,9 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "RoundToIntegral" + "RoundToScale" +
       "CanonicalFloat" ===
       types.map(_.getSimpleName).toSet - "DecimalWord" - "DecimalPair" - "WideMul" -
-        "WordConst" - "ScaleDown" - "PairMul",
+        "WordConst" - "ScaleDown" - "PairMul" - "ToLocal",
       "every integral node type is emittable at INT but the decimal word and its pair, the " +
-        "wide product, the word constant, the scale-down and the pair product")
+        "wide product, the word constant, the scale-down, the pair product and the local time")
     val sqrt = new MathUnary(MathFn.SQRT, new ColumnRef(0, LaneType.DOUBLE))
     val sqrtBytes = VarkaLoopEmitter.emit("VarkaReachMathUnaryDOUBLE",
       java.util.List.of[VarkaVectorIR](sqrt), 1, 0, null, null, VarkaMatrix.base)
@@ -669,14 +710,14 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "DecimalColumn", "DecimalWord", "DecimalPair", "NullValue", "WidenDecimal",
       "InterleaveDecimal", "ConvertLane", "CrossLane",
       "HashStep", "CanonicalBits", "ReinterpretLane", "WideMul", "WordConst", "ScaleDown",
-      "PairMul", "TableLookup"),
+      "PairMul", "TableLookup", "ToLocal"),
       "the long lane serves the lane-generic subset, VARKA-88's division, VARKA-102's guard, " +
         "the two conversions, which build over the other lane's child whatever the row, " +
         "VARKA-335's bitwise operations, VARKA-336's null-safe equality, VARKA-460's " +
         "condition as a value, VARKA-27's boolean output, VARKA-347's decimal column, " +
         "VARKA-157's decimal output, VARKA-343's conversion to the double lane and VARKA-333's " +
         "null leaf, VARKA-337's hash step and floating bits, VARKA-345's reinterpretation, " +
-        "and VARKA-360's wide product and word constant")
+        "VARKA-360's wide product and word constant, and VARKA-682's local time")
   }
 
   test("a narrowing is an int over a long child, and a kernel that holds one is driven at the " +

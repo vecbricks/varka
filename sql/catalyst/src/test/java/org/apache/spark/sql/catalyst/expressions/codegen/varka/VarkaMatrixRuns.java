@@ -302,12 +302,14 @@ public final class VarkaMatrixRuns {
    * {@code mathPortHypot} with them, the same family reading it where it decides whether to
    * build hypot's port. A {@code WideMul} is every widening product's and every rescale's word
    * pair since row 361a, so {@code decimalWideMulLow=MULVL} and
-   * {@code decimalSignWord}'s two other arms run (VARKA-361.md 361b).
+   * {@code decimalSignWord}'s two other arms run (VARKA-361.md 361b). A {@code Zoned} node is
+   * what a field of a {@code TIMESTAMP} compiles to in a zone whose offset changes, so
+   * {@code zoneForm}'s and {@code zoneStep}'s other arms run.
    */
   static final Set<Class<? extends VarkaVectorIR>> COMPILED_NODE_KINDS = Set.of(
       VarkaDecimalNodes.WidenDecimal.class, VarkaConversionNodes.ConvertLane.class,
       VarkaMathNodes.MathUnary.class, VarkaMathNodes.MathBinary.class,
-      VarkaDecimalNodes.WideMul.class);
+      VarkaDecimalNodes.WideMul.class, VarkaVectorIR.Zoned.class);
 
   /**
    * The options of a {@code DecimalColumn} the matrix runs: the decimal load's forms, which every

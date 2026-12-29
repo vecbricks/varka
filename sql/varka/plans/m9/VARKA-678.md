@@ -647,7 +647,7 @@ line asks for them.
 | a zone with rules, an instant thousands of years on | reduced by whole cycles | part a, test 4 |
 | a zone whose stored changes reach past today and that has no rule (a change in the future) | stored changes like any other | part a, test 6 |
 | a zone with no change that is not fixed | served, `n = 0` | part a, test 10 |
-| a zone whose rules `java.time` reads in another year, or out of order, or whose windows touch | not served: the compile declines by name | part a, test 9; part b, test 11 |
+| a zone whose rules `java.time` reads in another year, or out of order, or two of whose windows share a local time | not served: the compile declines by name | part a, test 9; part b, test 11 |
 | an id in another spelling (`PST`, `+1:00`, `UTC+1`) | resolved by Spark's own function | part d, tests 1 and 2 |
 | an unknown id | `of` returns null and throws nothing | part d, test 3 |
 | two threads, one zone | one entry | part c, test 3 |
@@ -1133,7 +1133,7 @@ Branch `varka-678d-zone-data`. It starts when row 682's part c has merged.
     grep -c 'void toLocalArgs(long least, long greatest, int steps, long\[\] args, int first);' $V/VarkaZoneData.java   # 1
     grep -n 'interface Provider' -A3 $V/VarkaZoneData.java        # NONE = id -> null, and "@Nullable VarkaZoneData of(String zoneId);": note the import of Nullable
     grep -c 'boolean toLocalTable' $V/VarkaZoneData.java          # 0: row 686's part a needs this part, so it cannot have merged
-    grep -c 'PROVIDER = VarkaJavaTimeZoneData::new' $T/VarkaJavaTimeZoneData.java                # 1
+    grep -c 'Provider PROVIDER = VarkaJavaTimeZoneData::' $T/VarkaJavaTimeZoneData.java          # 1
     git grep -l 'implements VarkaZoneData' -- sql/catalyst/src/main sql/core/src/main | wc -l    # 0
     grep -c 'public static VarkaChronoZoneChanges of(ZoneRules rules)' $V/VarkaChronoZones.java  # 1 (part c merged)
     grep -c 'sealed interface Zoned' $V/VarkaVectorIR.java        # 1; note the records it permits
@@ -1620,5 +1620,102 @@ repeats them. (Row 681's line is edited by part d, step 4, since it names a test
 
 ## 12. Outcome
 
-*To be written when the row closes: the four pull requests, test 1's line on CI's JDK, the
-sizes, the benchmark's numbers, and each prediction of 7.1 scored.*
+*Recorded on 28 December 2026. The code of every part has merged. The row stays **Started**: one
+clause of its "Done when" has no test yet (12.4).*
+
+### 12.1 The pull requests
+
+| pull request | what it merged | counted lines |
+| :--- | :--- | ---: |
+| #1782 | this plan and its edits to other plans | 1550 |
+| #2363 | part a: the entry and the instant line | 948 |
+| #2370 | part a2: the made-up rules that the layout refuses (the cut line of 5.1) | 313 |
+| #2377 | part b: the local line and the three rules | 983 |
+| #2382 | part b2: the table's inputs and the whole-minute instants | 264 |
+| #2520 | parts c and d: the cache, its benchmark, `VarkaChronoZone` and `PROVIDER` | 923 |
+
+The counts are `dev/varka_msg_check.py size` of each merge commit against its first parent. The
+benchmark's results files came after #2520, not in it as section 7 planned.
+
+### 12.2 What was built
+
+Part c is `VarkaChronoZones`, ported from `vechrono`'s `Zones`, its suite of seven tests and
+`VarkaChronoZoneBenchmark`. The suite's sixth and seventh tests are the sizes and the allocation
+of section 5.3.
+
+Part d is `VarkaChronoZone` and its `PROVIDER`, with a suite of eight tests. Tests 4 and 5 walk
+each set of rules once, under its first id, and not every id: ids of one set share an entry,
+which part c's suite holds. Row 681's register had merged, so the JDK's time-zone data is its
+seventh entry. Parts c and d were built on 27 December 2026 and went in one pull request, on
+`varka-678d-zone-data`. Neither suite
+had a run on the laptop when its part was built; #2520 then reports a laptop run of
+`VarkaChronoZoneSuite`'s tests after a merge of `master`.
+
+The Build of #2520 (run 52253017652 of `MaxGekk/spark`, head `f9313978f9b`) passed the four
+suites with no test skipped: 16 tests of `VarkaChronoZoneChangesSuite`, 14 of
+`VarkaChronoZoneLocalSuite`, 7 of `VarkaChronoZonesSuite` and 8 of `VarkaChronoZoneSuite`.
+
+### 12.3 Test 1's line, and the sizes
+
+**Test 1's line**, from the option matrix of #2520 (run 52275808662 of `MaxGekk/spark`, head
+`f9313978f9b`, the `run.log` of bin `b109`'s unit `useAVX=3|catalyst`):
+
+    checked: 349 sets of rules for 604 zone ids, tzdata 2026f, 106829 changes held, 0 stored changes with equal offsets, 820794 lookups, closest windows 597600 s (America/Boa_Vista)
+
+The Build's own job logs and JUnit XML do not hold it: they keep no output of a passing suite.
+
+The sizes are in the notes of the benchmark, from another runner on the Build's JDK build
+(Zulu 25.38.201, 25.0.5.1), in
+`sql/catalyst/benchmarks/VarkaChronoZoneBenchmark-jdk25-runner-epyc7763-results.txt` (run
+52253107280, commit `f9313978f9b`):
+
+- time-zone data 2026f, 349 sets of rules for 604 zone ids;
+- 349 entries, 106829 changes, 1283344 bytes in all;
+- the largest, `Asia/Hebron`: 1111 changes, 13336 bytes;
+- `America/Los_Angeles`: 927 changes, 11128 bytes.
+
+The same file has the times:
+
+| case | best time |
+| :--- | ---: |
+| building the entry of `America/Los_Angeles` | 1298208 ns |
+| building the entry of `Europe/Belgrade` | 1448959 ns |
+| building the entry of `Africa/Casablanca` | 32801 ns |
+| building the entry of `Asia/Kathmandu` | 851 ns |
+| building every set of rules, with its check | 165 ms |
+| a `java.time` walk of a year's changes (the control) | 66.9 ns a call |
+| `changes` over a year | 22.0 ns a call |
+| `changes` and `toLocalArgs`, 2 steps, a year | 61.9 ns a call |
+| `changes` and `toLocalArgs`, 8 steps, four years | 82.4 ns a call |
+| `changes` and `toLocalArgs`, 2 steps, the year 2825 | 80.2 ns a call |
+| `localChanges` and `toInstantArgs` `KEPT`, 2 steps, a year | 127.8 ns a call |
+| the cache, `of(rules)` | 245.0 ns a call |
+
+### 12.4 The "Done when", clause by clause
+
+| clause of `rows/678.md` | shown by | met |
+| :--- | :--- | :--- |
+| every zone id the session accepts has an entry | `VarkaChronoZoneSuite`, "every zone id of the JVM, each short id and each spelling Spark accepts is served" | yes |
+| the steps read from it equal `java.time` on both time lines | `VarkaChronoZoneChangesSuite` (the offsets around each change and at random instants, `toLocalArgs`) and `VarkaChronoZoneLocalSuite` (the three rules at the edges of every window and at random) | yes |
+| the table packed from it equals the reference's | nothing yet: the test is test 7 of row 686's part a, which is not built, and `master` has no `VarkaZoneTable` | **no** |
+| the time to build an entry and its size are measured and recorded | the results file of 12.3 and its `-provenance.txt` | yes |
+| no entry crosses from the driver to an executor | `VarkaChronoZonesSuite`, "an entry does not serialize", and `VarkaChronoZoneSuite`, "a zone's data does not serialize" | yes |
+
+What this row can hold of the third clause is held: `VarkaChronoZoneLocalSuite`, "changesAt and
+changeOffsets give the changes of 1900 to 2100, and of any range", compares the two inputs of the
+table with `java.time`. Section 5.5 would have written **Done** at part d, leaving the table's
+test to row 686. That reading is the owner's to take; this record does not take it.
+
+### 12.5 The predictions of 7.1
+
+| # | prediction | score | the number and its source |
+| ---: | :--- | :--- | :--- |
+| 1 | every set of rules passes the check | holds | 0 not served: `VarkaChronoZoneChangesSuite`, "every set of rules of this JVM builds and equals java.time", passed in the Build; it fails on any set that is not served. Its line in the option matrix has the 349 sets (12.3) |
+| 2 | no block is over 800 changes | cannot be scored | no output gives a block's size: test 1's line has none, and the `sizes` note gives an entry's changes, stored ones included (1111 for the largest) |
+| 3 | Los Angeles under 16,000 bytes, the largest under 32,000, all under 4,000,000 | holds | 11128, 13336 and 1283344 bytes (the `sizes` note) |
+| 4 | one entry under 20 ms, all under 5 s | holds | the slowest of the four zones timed alone took 1448959 ns; all sets took 165 ms (12.3) |
+| 5 | 2 steps over a year under 200 ns a call, and less than the walk | holds | 61.9 ns (12.3). The walk took 66.9 ns: that margin is from one run, under the ratio of 1.3 below which `.agents/measurements.md` asks for a rerun, and none was taken |
+| 6 | the year 2825 costs at most twice 2025 | holds | 80.2 ns against 61.9 ns (12.3) |
+| 7 | every `bytes a call` note reads 0 | holds | all six read 0 (the results file) |
+| 8 | the suites add under 30, 60, 20 and 20 s | holds, but for one JVM's start | 2581, 10840, 1916 and 1085 ms in the order of 12.2, from the JUnit XML of the artifacts `varka-scoped-junit-catalyst-1of4` to `4of4`. The bound of `VarkaChronoZonesSuite` includes its own JVM's start, which no file of the run records |
+| 9 | parts of about 880, 800, 480 and 400 lines, none over 950 | fails | part a 948 and 313 (1261), part b 983 and 264 (1247), parts c and d 923 in one (12.1). #2377 is over 950. Part a took its cut line, as predicted it might |

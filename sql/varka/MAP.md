@@ -201,8 +201,8 @@ change how outputs are grouped into methods, the `run` dispatch or the class fil
 
 - `VarkaVectorIR` 1,797: the IR, a sealed interface whose records, one per node, are permitted
   from the families' files; what every node shares, `LaneType` among it.
-- `Varka<Family>Nodes`: a family's node records, twelve files (Leaf, Choice, Conversion, Decimal,
-  Division, Int, Hash, Math, Rounding, Date, Chrono, Cond). `VarkaNodeChecks` holds the lane
+- `Varka<Family>Nodes`: a family's node records, thirteen files (Leaf, Choice, Conversion, Decimal,
+  Division, Int, Hash, Math, Rounding, Date, Chrono, Cond, Zone). `VarkaNodeChecks` holds the lane
   checks they share.
 - `Analysis` 2,008: known before emitting: validation, node order, validity words, guards.
 - `VarkaChronoLowering` 1,918: the bytecode of every calendar node.
@@ -235,7 +235,7 @@ change how outputs are grouped into methods, the `run` dispatch or the class fil
 - `VarkaIntervalCompiler` 973: year-month and day-time interval arithmetic and casts.
 - `VarkaConjunctOrder` 746: which fused conjuncts of a split filter would change Spark's errors.
 - Under 500 lines, same form: `VarkaDecimalCastCompiler`, `VarkaRoundingCompiler`,
-  `VarkaIntegralCastCompiler`, `VarkaFloatingCompiler`, `VarkaMathCompiler`,
+  `VarkaIntegralCastCompiler`, `VarkaFloatingCompiler`, `VarkaMathCompiler`, `VarkaZoneCompiler`,
   `VarkaHashCompiler`, `VarkaFloatingCastCompiler`.
 
 Which file holds one expression's arm: take the row's `catalyst` class from

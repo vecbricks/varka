@@ -109,7 +109,7 @@ plans of the rows named, and each sheet's B0 greps them.
 | `VarkaBatchArgs.layout`, `Program(node, first, count)`, `operandColumn(node)`, `MAX_OFFSET_MICROS` | 682 | the programs of a kernel; the operand's slot, or -1 where it is no column |
 | `VarkaKernelPlan.Kind.ZONE_OPERAND`, `ZONE_OPERAND_REASON` | 682 | the plan's refusal of a zone node over a computed value |
 | `VarkaZoneData.changes(least, greatest)`, `toLocalArgs(...)` | 682 | the zone's data for a range |
-| `VarkaKernelRunner.STATUS_BATCH_ARGS`, reason `batch-args`; `BatchProgram(node, input, zone, steps, first)` | 682 | the decline of a batch whose arguments cannot be filled; a program as the runner holds it |
+| `VarkaKernelRunner.STATUS_BATCH_ARGS`, reason `batch-args`; `BatchProgram(program, input, zone, steps)` | 682 | the decline of a batch whose arguments cannot be filled; a program as the runner holds it |
 | `LongRangeOps.leastAndGreatest(srcData, srcValidity, srcNullCount, length, out)` | 683 | the least live value to `out[0]`, the greatest to `out[1]`; false when no row is live |
 | `VarkaBatchRanges` (`measure`, `live`, `least`, `greatest`, `NOT_COVERED`) | 685, part b | the range of each program's operand for the current batch, measured once a batch |
 | `VarkaZoneLadder` (`RUNGS`, `emitted`, `widest`) | 685, part c | the ladder's forms and its last form on a host |

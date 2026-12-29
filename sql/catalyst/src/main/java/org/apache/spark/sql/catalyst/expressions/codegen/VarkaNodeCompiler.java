@@ -19,7 +19,6 @@ package org.apache.spark.sql.catalyst.expressions.codegen;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.function.IntUnaryOperator;
 import java.util.function.Supplier;
 
@@ -110,7 +109,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandPosition;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
@@ -121,7 +119,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero;
-import org.apache.spark.sql.types.AnsiIntervalType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DecimalType;
 
@@ -231,7 +228,8 @@ final class VarkaNodeCompiler {
   }
 
   /**
-   * The chain, in order: the date leaves, the four families, then the int arithmetic and the
+   * The chain, in order: the date leaves, the calendar, the intervals, the TIME functions, what
+   * reads a TIMESTAMP in the session time zone, the conditionals, then the int arithmetic and the
    * picks, then the floating arithmetic, which claims only floating-valued nodes, then the
    * floating casts, the integral casts row 28's arms do not hold, the decimal casts, the rounding
    * functions, the math functions and last the two hashes. The int arithmetic comes after the
@@ -243,6 +241,7 @@ final class VarkaNodeCompiler {
       new Family(VarkaFamily.CALENDAR, VarkaChronoCompiler::arm),
       new Family(VarkaFamily.INTERVAL, VarkaIntervalCompiler::arm),
       new Family(VarkaFamily.TIME, VarkaTimeCompiler::arm),
+      new Family(VarkaFamily.ZONE, VarkaZoneCompiler::arm),
       new Family(VarkaFamily.CONDITION, VarkaConditionCompiler::arm),
       new Family(VarkaFamily.INT_ARITHMETIC, VarkaNodeCompiler::arithmeticArm),
       new Family(VarkaFamily.FLOATING_ARITHMETIC, VarkaFloatingCompiler::arm),
@@ -314,7 +313,8 @@ final class VarkaNodeCompiler {
       return sink.decline(floating.get(), expr);
     }
     if (nullsOnError(expr)) {
-      return sink.decline("datetime or interval arithmetic that is NULL on an error", expr);
+      return sink.decline(VarkaZonedDeclines.nullOnErrorReason(expr)
+          .orElse("datetime or interval arithmetic that is NULL on an error"), expr);
     }
     for (Family family : FAMILIES) {
       VarkaFamilyArm arm;
@@ -336,17 +336,18 @@ final class VarkaNodeCompiler {
   }
 
   /**
-   * Whether {@code expr} is datetime or interval arithmetic in its {@code try_} form, which is
-   * NULL on a row where the plain form raises. No kernel node holds that NULL: a kernel takes the
-   * validity of such a node from its operands, and could only decline a batch that has the row.
-   * These forms are not fused, so the row engine answers them. Two intervals of one kind add as
-   * {@code Add} in the TRY mode, with no flag. Over numbers that mode is not refused:
-   * {@code IntArith} in {@code NULL} mode holds its nulls.
+   * Whether {@code expr} is datetime arithmetic in its {@code try_} form, which is NULL on a row
+   * where the plain form raises, and which is not fused, so the row engine answers it. The
+   * interval forms are not named here: a product or a quotient of an interval carries its own
+   * {@code NULL} mode into {@code VarkaIntervalCompiler}, and two intervals of one kind add as
+   * {@code Add} or {@code Subtract} in the TRY mode, whose {@code IntArith} holds the NULL, as
+   * it does over numbers. Only the node's own error is NULL: an operand's still raises, so an
+   * operand keeps its own mode and a batch with its error declines to the row engine (VARKA-665).
    */
   private static boolean nullsOnError(Expression expr) {
-    return (expr instanceof NullOnErrorBinaryExpression n && n.nullOnError())
-        || (expr instanceof BinaryArithmetic a && a.dataType() instanceof AnsiIntervalType
-            && EvalMode$.MODULE$.TRY().equals(a.evalMode()));
+    return expr instanceof NullOnErrorBinaryExpression n && n.nullOnError()
+        && !(expr instanceof MultiplyYMInterval || expr instanceof MultiplyDTInterval
+            || expr instanceof DivideYMInterval || expr instanceof DivideDTInterval);
   }
 
   /** Whether {@code ir} is a narrow read widened to the int lane, which its load does. */
@@ -474,6 +475,12 @@ final class VarkaNodeCompiler {
         || (e instanceof StaticInvoke si && VarkaTimeCompiler.isTimeTarget(si)
             && "timeFromSeconds".equals(si.functionName()))) {
       return Optional.empty();
+    }
+    // An expression over a TIMESTAMP is named by the row that fuses it, whether or not it
+    // has a floating side: a cast, months_between, timestamp_seconds of a double.
+    Optional<String> zoned = VarkaZonedDeclines.reason(e);
+    if (zoned.isPresent()) {
+      return zoned;
     }
     String what = switch (e) {
       case Cast c when DataTypes.DateType.equals(c.child().dataType()) ->
@@ -691,6 +698,12 @@ final class VarkaNodeCompiler {
           () -> dateOfNtz(c, inputs, literals, sink);
       case Cast c when VarkaTypes.isNtz(c.dataType())
           && VarkaTypes.isNtz(c.child().dataType()) ->
+          () -> compileNode(c.child(), inputs, literals, sink);
+      // The identity cast of a TIMESTAMP is its child, as the TIMESTAMP_NTZ one is, and reads no
+      // time zone. The optimizer removes it from every plan, so only a tree built by hand holds
+      // one.
+      case Cast c when VarkaTypes.isLtz(c.dataType())
+          && VarkaTypes.isLtz(c.child().dataType()) ->
           () -> compileNode(c.child(), inputs, literals, sink);
       // A narrow value promoted to the int lane, which is what Catalyst's coercion inserts where
       // a TINYINT or SMALLINT meets an int - `greatest(y1, y2) < i` arrives as
@@ -1276,7 +1289,8 @@ final class VarkaNodeCompiler {
   /**
    * What no arm claimed: a column of another type declines by its type, a
    * {@code RuntimeReplaceable} compiles what would run, and anything else declines as
-   * unsupported.
+   * unsupported. An expression over a TIMESTAMP that no arm claims declines naming the row that
+   * fuses it (VarkaZonedDeclines).
    */
   private static Optional<VarkaVectorIR> fallback(
       Expression e,
@@ -1297,7 +1311,7 @@ final class VarkaNodeCompiler {
     if (e instanceof RuntimeReplaceable r) {
       return compileNode(r.replacement(), inputs, literals, sink);
     }
-    return sink.decline("unsupported expression", e);
+    return sink.decline(VarkaZonedDeclines.reason(e).orElse("unsupported expression"), e);
   }
 
   /**
@@ -1430,10 +1444,8 @@ final class VarkaNodeCompiler {
    */
   static boolean boundedByIntMax(VarkaVectorIR node, VarkaSlotTable literals, DeclineSink sink) {
     var columns = new ArrayList<Integer>();
-    OptionalLong m = VarkaRangeAnalysis.range(node, VarkaRangeAnalysis.Kind.INT,
-        VarkaRangeAnalysis.GuardPolicy.NONE, rangeLiterals(literals, sink), columns::add)
-        .magnitude();
-    boolean bounded = m.isPresent() && m.getAsLong() <= Integer.MAX_VALUE;
+    boolean bounded = VarkaRangeAnalysis.boundedByIntMax(
+        node, rangeLiterals(literals, sink), columns::add);
     if (bounded) {
       columns.forEach(sink::dayColumnBound);
     }
@@ -1461,18 +1473,8 @@ final class VarkaNodeCompiler {
   static boolean cannotOverflow(VarkaVectorIR candidate, VarkaSlotTable literals,
       DeclineSink sink) {
     var columns = new ArrayList<Integer>();
-    if (candidate.laneType() != LaneType.LONG) {
-      OptionalLong m = VarkaRangeAnalysis.operationMagnitude(
-          candidate, rangeLiterals(literals, sink), columns::add);
-      boolean bounded = m.isPresent() && m.getAsLong() <= Integer.MAX_VALUE;
-      if (bounded) {
-        columns.forEach(sink::dayColumnBound);
-      }
-      return bounded;
-    }
-    boolean bounded = VarkaRangeAnalysis.range(candidate, VarkaRangeAnalysis.Kind.INT,
-        VarkaRangeAnalysis.GuardPolicy.NONE, rangeLiterals(literals, sink), columns::add)
-        instanceof VarkaValueRange.Bounded;
+    boolean bounded = VarkaRangeAnalysis.cannotOverflow(
+        candidate, rangeLiterals(literals, sink), columns::add);
     if (bounded) {
       columns.forEach(sink::dayColumnBound);
     }
@@ -1506,13 +1508,7 @@ final class VarkaNodeCompiler {
       if (lane == LaneType.LONG && sink.declinesTwoLaneChecks()) {
         return sink.decline(VarkaKernelPlan.TWO_LANE_CHECK_REASON, whole);
       }
-      long minimum = switch (lane) {
-        case BYTE -> Byte.MIN_VALUE;
-        case SHORT -> Short.MIN_VALUE;
-        case INT -> Integer.MIN_VALUE;
-        case LONG -> Long.MIN_VALUE;
-        default -> throw VarkaErrors.illegalArgument("a floating lane has no minimum to null");
-      };
+      long minimum = lane.minValue();
       x = new GuardedRange(x, minimum + 1, -(minimum + 1), Overflow.NULL);
     }
     return Optional.of(new IntNeg(Overflow.WRAP, x, abs));
@@ -1720,12 +1716,7 @@ final class VarkaNodeCompiler {
 
   /** The quiet NaN as a literal of a floating lane: its bits in the table of the lane's width. */
   static LiteralSlot nanSlot(LaneType lane, VarkaSlotTable literals, DeclineSink sink) {
-    return switch (lane) {
-      case FLOAT -> bitsSlot(Float.floatToRawIntBits(Float.NaN), lane, literals, sink);
-      case DOUBLE -> bitsSlot(Double.doubleToRawLongBits(Double.NaN), lane, literals, sink);
-      case BYTE, SHORT, INT, LONG -> throw VarkaErrors.illegalArgument(
-          "no NaN on the integral lane " + lane);
-    };
+    return bitsSlot(lane.floatingBits(Double.NaN), lane, literals, sink);
   }
 
   /** The literal slot of the double {@code v}, its raw bits on the {@code DOUBLE} lane. */

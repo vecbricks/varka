@@ -143,6 +143,35 @@ answers empty.
 **What the check would have rejected:** moving the guards. Most sites of this row's subject are
 guards, not switches, and a method on the lane would only rename them.
 
+### 2.5 Recounted on master at the build
+
+Read on `674eae7c474` (27 December 2026), after rows 807 and 653 landed.
+
+- Rows 807's split is as section 2 named it. The line numbers of 2.1 to 2.4 are of the old
+  tree; the members are all where the tables put them.
+- The 30 switches, 5 of them in `Lane.java` and 25 outside, stand. The 25 are in **13** files, not
+  12: 2.1's eight and `VarkaDecimalCastCompiler`, `VarkaRoundingCompiler`,
+  `VarkaIntervalCompiler`, `VarkaKernelPlan` and `VarkaConversionNodes`.
+- `floatingBits` had a third caller the table did not list: the `<=> NaN` arm of
+  `VarkaConditionCompiler`, which now calls `LaneType.floatingBits`.
+- Row 682's branch (`varka-682a-node`) adds no lane switch in its zone files.
+
+What differs from section 3 as built:
+
+- `integralRange` and `tryNegation` take the refusal of `LaneType.minValue`, whose words are
+  `integralRange`'s; `nanSlot` takes `floatingBits`'s. No test reads them (3.1).
+- 803a leaves 11 lane switches outside `Lane.java` and `LaneType`, in 8 files (prediction 2).
+
+Which suite reaches each moved member (risk 1):
+
+| member | reached by |
+| :--- | :--- |
+| `Lane.emitReinterpret` | `VarkaMathExactSuite`, `VarkaMathCompilerSuite` |
+| `Lane.pushNaN` | `VarkaEmitterCanonicalFloatSuite` |
+| `Lane.bitsTable`, the twin in `emitFromLong` | `VarkaMaskFromWordSuite`, the bytes file |
+| `Lane.conversionName` | `VarkaEmitterFloatingCastSuite`, `VarkaEmitterDivisionSuite` |
+| `CanonicalBits`, `emitCanonicalBits` | `VarkaEmitterHashSuite` |
+
 ## 3. The design
 
 ### 3.1 Where a fact lives
@@ -199,9 +228,14 @@ fuzz leaf, benchmark, coverage column, census) are not per-lane facts and do not
   `VarkaKernelPlan.java` and `VarkaTypes.java`. `Lane.java` is not limited.
 - It scans the main Java of `codegen` and of `sql/core`'s `execution`. It fails on a count that
   differs from the table, and on a lane switch with a `default` arm, `Lane.java` included.
-- Its own planted cases run first on every `--check` (a string with a new switch, one with a
-  `default`, one over `VarkaTypeId` that must pass), as `dev/varka_push_check.py --self-test`
-  plants. No workflow edit: two CI jobs and the pre-commit hook already run `--check`.
+- Its own planted cases run first on every `--check`, as `dev/varka_push_check.py --self-test`
+  plants. The docs job and catalyst's first share run `--check`, and so does `sql`'s first share:
+  a change to `sql/core` alone runs no catalyst job. The pre-commit hook runs it too.
+- A lane switch is one whose labels are lane names, or `LaneType` or `Lane` type patterns, beside
+  `null` and `default`; an unguarded pattern is a `default` arm. A switch over another enum with
+  the same names is left out when its file names no lane (so an Apache Spark sync cannot fail the
+  check over a Parquet file), when the selector shows the other type, or by a `NOT_LANE` entry,
+  keyed by file and member.
 
 `VarkaIntervalCompiler.java:779`'s `default` becomes `case BYTE, SHORT, INT, LONG`.
 
@@ -355,3 +389,15 @@ wait for rows 654 and 656 (`VARKA-653.md` 12) and merge in either order with thi
 4. **The narrow-lane ternaries.** Recommendation: leave them (3.5).
 
 ## 9. Outcome
+
+803a built on `varka-803-lane-table` (27 December 2026): the facts and emit forms of 2.1, 2.2 and
+2.4 are members of `LaneType` and `Lane`. javac and scalac pass on the laptop; the bytes file, the
+shape hashes and the suites are CI's to verify.
+
+803b built on `varka-803b-lane-check`, on top of 803a: `dev/varka_new_lane.py --check` lists 14
+switches over a lane outside `Lane.java` (3 of `LaneType`'s and the 11 of 2.3), and
+`VarkaIntervalCompiler`'s `default` arm is gone. Run on `674eae7c474`, the scan finds 25 and both
+`default` arms (prediction 2); a switch planted in a copy of the tree makes it exit 1.
+
+*29 December 2026.* 803a and 803b merged as #2417 and #2439; the fork's Builds and full option
+matrices are green, so the bytes file, the shape hashes and the suites are verified.

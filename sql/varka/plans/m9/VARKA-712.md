@@ -416,6 +416,10 @@ runner. No Arm run of the job has been made: the predictions of 6.1 are not scor
 
 **712b**: not built; it is sized by the first run.
 
+*29 December 2026.* 712a merged as #2362. The first scheduled run with the job, 51921295888, is
+green in all six Arm jobs, so the sentence above that no Arm run has been made no longer holds. The
+run is not yet read here and 6.1 is not scored.
+
 ## 10. Questions for the owner
 
 *Answered by the owner on 29 November 2026:* 1 yes, the weekly run (712a, as planned); 3 yes, an

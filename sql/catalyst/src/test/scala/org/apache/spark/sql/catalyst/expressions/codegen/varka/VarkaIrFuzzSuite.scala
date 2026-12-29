@@ -33,9 +33,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{Compare, CrossLane}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
   ConvertLane, GuardedRange, NarrowLane, WidenLane}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{AddDays, ThursdayOf}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
+  AddDays, NextDay, ThursdayOf}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{IntArith, IntNeg}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
+  BitOp, IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar.Drawn
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{ColumnRef, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{Fma, MathUnary}
@@ -1241,6 +1243,49 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
   private def admitsLongLanes(cls: Class[_]): Boolean =
     VarkaLaneFuzz.admitsLane(cls, LaneType.LONG)
 
+  test("next_day is generated only over a day inside the node's contract") {
+    def walk(ir: VarkaVectorIR): Iterator[VarkaVectorIR] =
+      Iterator(ir) ++ VarkaVectorIR.childrenOf(ir).iterator.flatMap(walk)
+    val drawn = (0 until 2000).flatMap { k =>
+      VarkaIrGrammar.drawShape(VarkaIrGrammar.shapeRandom(fuzzSeed, k)).roots.asScala ++
+        VarkaIrGrammar.drawNullingShape(VarkaIrGrammar.shapeRandom(fuzzSeed, k)).roots.asScala ++
+        VarkaIrGrammar.drawMixedShape(
+          VarkaIrGrammar.shapeRandom(VarkaIrGrammar.MIXED_FUZZ_SEED, k)).roots.asScala
+    }
+    def outside(n: NextDay): Boolean = VarkaIrGrammar.boundsOf(n.days()).value() >
+      VarkaIrGrammar.NEXT_DAY_OPERAND_BOUND
+    // One column shifted by another reaches Int.MinValue, an odd value by 31, where next_day's
+    // lane answers three days off: at size 5 the series builds next_day over subtrees that size.
+    def shifted(ir: VarkaVectorIR): Boolean = ir match {
+      case b: BitOp => b.op() == BitOpKind.SHL && b.left().isInstanceOf[ColumnRef] &&
+          b.right().isInstanceOf[ColumnRef]
+      case _ => false
+    }
+    var drawnNodes = 0
+    drawn.flatMap(walk).foreach {
+      case n: NextDay =>
+        drawnNodes += 1
+        assert(!outside(n), s"the draws: ${VarkaVectorIR.canonical(n)}")
+      case _ =>
+    }
+    var overSubtree = 0
+    var shifts = 0
+    for (sized <- new VarkaIrSeries.IntSeries().upTo(5).asScala) {
+      if (shifted(sized.root)) {
+        shifts += 1
+      }
+      sized.root match {
+        case n: NextDay =>
+          if (VarkaVectorIR.childrenOf(n.days()).nonEmpty) {
+            overSubtree += 1
+          }
+          assert(!outside(n) && !shifted(n.days()), s"the series: ${VarkaVectorIR.canonical(n)}")
+        case _ =>
+      }
+    }
+    assert(drawnNodes > 0 && overSubtree > 0 && shifts > 0)
+  }
+
   test("the generator reaches every IR node type") {
     // A green fuzz run says nothing about a node type the generator cannot build: the shapes
     // that would have exercised it are simply never drawn, and the suite reports success for
@@ -1316,6 +1361,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       "WideMul" - "WordConst" - // their own long draws (VARKA-360)
       "ScaleDown" - // the scale-down's own draw (VARKA-363)
       "PairMul" - // in the wide products' draw (VARKA-362a)
+      "ToLocal" - // its offsets are batch arguments, which no draw fills yet (VARKA-684)
       "IsNull" // the null test's own suite, a production with the next refit (VARKA-726)
     assert(missing.isEmpty,
       s"the generator never built: ${missing.toSeq.sorted.mkString(", ")} - add an arm, or " +
@@ -1337,6 +1383,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     "WideMul", "WordConst", // the wide products' own draw (VARKA-360)
     "ScaleDown", // the scale-down's own draw (VARKA-363)
     "PairMul", // in the wide products' draw (VARKA-362a)
+    "ToLocal", // no draw fills batch arguments yet (VARKA-684)
     "IsNull") // VARKA-726: the null test's own suite, a production with the next refit
 
   test("the long-lane generator reaches every node type that admits 64-bit lanes") {

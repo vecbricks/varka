@@ -262,12 +262,12 @@ final class VarkaTimeCompiler {
       VarkaSlotTable literals,
       DeclineSink sink) {
     return switch (e) {
-      // The long lane's column leaf: a `bigint`, a `TIME(p)`, a day-time interval and a
-      // `TIMESTAMP_NTZ` are one eight-byte lane, holding the value, nanoseconds of day,
-      // microseconds and microseconds since the epoch respectively (VARKA-29, VARKA-338). As
-      // with the interval leaf, Spark's own typing decides where such a value may appear - never
-      // in a date or an int position - so the leaf cannot put one there, and the IR's
-      // constructors refuse a tree that mixes it with the int lane anyway.
+      // The long lane's column leaf: a `bigint`, a `TIME(p)`, a day-time interval, a
+      // `TIMESTAMP_NTZ` and a `TIMESTAMP` are one eight-byte lane, holding the value, nanoseconds
+      // of day, microseconds, and microseconds since the epoch for the two timestamps (VARKA-29,
+      // VARKA-338, VARKA-656). As with the interval leaf, Spark's own typing decides where such a
+      // value may appear - never in a date or an int position - so the leaf cannot put one there,
+      // and the IR's constructors refuse a tree that mixes it with the int lane anyway.
       // A decimal column is never a long column, whatever lane the registry gives it
       // (VARKA-347): its sixteen-byte slots are read by its own leaf, with the check Spark's
       // reader makes. Under a comparison or a null test and as a decimal output, a decimal
@@ -351,7 +351,8 @@ final class VarkaTimeCompiler {
       // `ntz + dt` is `addExact`, in every evaluation mode: the checked long add and subtract
       // compute them, and a batch with a lane that overflows goes to the row engine, which
       // raises Spark's error on the row. The legacy CalendarInterval difference is a type no
-      // kernel carries. A zoned TIMESTAMP is no lane's, so these arms ask for NTZ operands.
+      // kernel carries. A zoned TIMESTAMP computes these in the session time zone, so these arms
+      // ask for NTZ operands, and the zoned forms decline naming row 671.
       case SubtractTimestamps s when VarkaTypes.isNtz(s.left().dataType())
           && VarkaTypes.isNtz(s.right().dataType()) ->
           () -> s.legacyInterval()
@@ -366,22 +367,21 @@ final class VarkaTimeCompiler {
       case TimestampAdd n when VarkaTypes.isNtz(n.timestamp().dataType())
           && !VarkaChronoCompiler.isMonthUnit(n.unit()) ->
           () -> ntzTimestampAdd(n, inputs, literals, sink);
-      // `time_bucket` over an NTZ value: the start of the bucket its count falls in, by long
-      // arithmetic at UTC, the raise points Spark's checked; a year-month width declines.
-      case TimeBucket tb when VarkaTypes.isNtz(tb.ts().dataType()) ->
+      // `time_bucket` over an NTZ value by a day-time width: the start of the bucket its count
+      // falls in, by long arithmetic at UTC, the raise points Spark's checked. A year-month width
+      // is the calendar family's arm.
+      case TimeBucket tb when VarkaTypes.isNtz(tb.ts().dataType())
+          && tb.bucketSize().dataType() instanceof DayTimeIntervalType ->
           () -> ntzTimeBucket(tb, inputs, literals, sink);
       // The time of day of a TIMESTAMP_NTZ (VARKA-340): the count read at UTC, so the fields are
       // the TIME lowerings over the microsecond of the day. The analyzer fills in the session
       // zone these expressions carry, and an NTZ value does not read it.
       case Hour h when VarkaTypes.isNtz(h.child().dataType()) ->
-          () -> ntzMicros(h.child(), inputs, literals, sink)
-              .map(v -> hourOf(v, MICROS_PER_SECOND, ONE_DAY_MICROS));
+          () -> longOperand(h.child(), inputs, literals, sink).map(t -> hourOfLocal(t, sink));
       case Minute m when VarkaTypes.isNtz(m.child().dataType()) ->
-          () -> ntzMicros(m.child(), inputs, literals, sink)
-              .map(v -> minuteOf(v, MICROS_PER_SECOND, ONE_DAY_MICROS, sink));
+          () -> longOperand(m.child(), inputs, literals, sink).map(t -> minuteOfLocal(t, sink));
       case Second s when VarkaTypes.isNtz(s.child().dataType()) ->
-          () -> ntzMicros(s.child(), inputs, literals, sink)
-              .map(v -> secondOf(v, MICROS_PER_SECOND, ONE_DAY_MICROS, sink));
+          () -> longOperand(s.child(), inputs, literals, sink).map(t -> secondOfLocal(t, sink));
       case Cast c when c.dataType() instanceof TimeType to
           && VarkaTypes.isNtz(c.child().dataType()) ->
           () -> ntzToTime(c, to, inputs, literals, sink);
@@ -418,6 +418,26 @@ final class VarkaTimeCompiler {
   private static VarkaVectorIR secondOf(
       VarkaVectorIR ofDay, long perSecond, long day, DeclineSink sink) {
     return new NarrowLane(remainderOfSixty(new ConstDivide(ofDay, perSecond, day), sink));
+  }
+
+  /**
+   * The hour of {@code local}, a local time in microseconds: a {@code TIMESTAMP_NTZ}'s count, or a
+   * {@code TIMESTAMP} in the session time zone ({@link VarkaZoneCompiler#toLocal}).
+   */
+  static VarkaVectorIR hourOfLocal(VarkaVectorIR local, DeclineSink sink) {
+    return hourOf(VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS);
+  }
+
+  /** The minute of the hour of {@code local}, as {@link #hourOfLocal}. */
+  static VarkaVectorIR minuteOfLocal(VarkaVectorIR local, DeclineSink sink) {
+    return minuteOf(
+        VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS, sink);
+  }
+
+  /** The second of the minute of {@code local}, as {@link #hourOfLocal}. */
+  static VarkaVectorIR secondOfLocal(VarkaVectorIR local, DeclineSink sink) {
+    return secondOf(
+        VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS, sink);
   }
 
   /**
@@ -595,19 +615,13 @@ final class VarkaTimeCompiler {
    * {@code time_bucket(b, t, o)} over an NTZ value by a day-time width ({@code VARKA-339.md} 2.5):
    * Spark's {@code timeBucketDTInterval} at UTC, the start {@code o + floorDiv(t - o, b) * b} of
    * the bucket {@code t} falls in. The width and the origin are foldable, as the analyzer requires;
-   * a null one declines, as does a year-month width, which needs the month of the date
-   * (row 664 of {@code m9/PLAN.md}), and a width the windowed arm of {@link #bucketStart} cannot
-   * take.
+   * a null one declines, as does a width the windowed arm of {@link #bucketStart} cannot take.
    */
   private static Optional<VarkaVectorIR> ntzTimeBucket(
       TimeBucket tb,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
-    if (!(tb.bucketSize().dataType() instanceof DayTimeIntervalType)) {
-      return sink.decline("time_bucket by a year-month width, which needs the month of the "
-          + "date (row 664 of m9/PLAN.md)", tb);
-    }
     Optional<Long> width = foldedQuantity(tb.bucketSize());
     Optional<Long> origin = foldedQuantity(tb.originTs());
     if (width.isEmpty() || origin.isEmpty()) {
@@ -639,7 +653,7 @@ final class VarkaTimeCompiler {
    * counts, since the session resolves a fallback host at a 128-bit species to it, and that is
    * the EPYC 7763 of the measurement.
    */
-  private static boolean conversionsFallBack(DeclineSink sink) {
+  static boolean conversionsFallBack(DeclineSink sink) {
     return sink.options().convertsFallBack() || sink.options().levelUnknown();
   }
 

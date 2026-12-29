@@ -389,3 +389,21 @@ by part b. No part needs a build sheet for a second agent: each is one sitting.
    the row is not reached. Recommend: a later cleanup, not this move.
 
 ## 9. Outcome
+
+Parts 804a and 804b built on `varka-804-table`, two commits of one branch, since together they
+stay under the size cap. CI's suites, regeneration check and option matrix have not run yet, so
+the predictions of 6.1 are not scored.
+
+Where master had moved, or the plan missed a reader:
+
+* Row 642 sets `DEFAULTS` by name, so `dev/varka_matrix_scope.py` reads the value of `.x(...)`
+  in that chain, not a positional argument.
+* `dev/varka_msg_check.py` also reads `TABLE` as text (its check of flipped defaults, VARKA-805,
+  merged after the plan), and would have counted all 16 entries as flips. It now reads a default
+  taken from `DEFAULTS` as the literal set there.
+* `VarkaMathPortFlagSuite` joins `EXCLUDED` in `dev/varka_matrix.sh`: no configuration moves
+  what it checks.
+* The open questions of 8.1 are taken as recommended.
+
+*29 December 2026.* Merged as #2522; Build 52266666817 and the full option matrix 52311047745 of the
+fork are green. The predictions of 6.1 are still not scored.
