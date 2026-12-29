@@ -452,6 +452,18 @@ public abstract class VarkaTypeConformance {
   }
 
   @Test
+  @DisplayName("the cast to TIMESTAMP_NTZ(9), in LEGACY, ANSI and TRY")
+  void castToTimestampNtzNanos() {
+    castTo("ntz_ns");
+  }
+
+  @Test
+  @DisplayName("the cast to TIMESTAMP_LTZ(9), in LEGACY, ANSI and TRY")
+  void castToTimestampLtzNanos() {
+    castTo("ltz_ns");
+  }
+
+  @Test
   @DisplayName("the cast to SMALLINT, in LEGACY, ANSI and TRY")
   void castToSmallint() {
     castTo("short");
@@ -471,8 +483,8 @@ public abstract class VarkaTypeConformance {
 
   /** The census types the cast tests above are named for, one test each. */
   private static final List<String> CAST_TESTS = List.of(
-      "bigint", "bool", "byte", "date", "dec", "double", "dt", "float", "int", "ltz", "ntz",
-      "short", "time", "ym");
+      "bigint", "bool", "byte", "date", "dec", "double", "dt", "float", "int", "ltz", "ltz_ns",
+      "ntz", "ntz_ns", "short", "time", "ym");
 
   /**
    * The forms of the type's casts to the census type {@code to}, in every mode Spark's analyzer
@@ -501,9 +513,10 @@ public abstract class VarkaTypeConformance {
       Form f = new Form(sql, toBoolean ? Kind.CONDITION : Kind.VALUE, "cast:" + to, mode,
           false).over(castValues(to));
       // An ANSI narrowing raises on the type's values, and so does an interval cast under
-      // LEGACY too; TRY never raises.
-      Optional<Form> twin = mode == Mode.TRY ? Optional.empty()
-          : inRange(f, DataType.fromDDL(target));
+      // LEGACY too; TRY never raises. An owed form is only held to decline, so it has no values
+      // to compare and Spark is not evaluated for it: the oracle reads no nanosecond timestamp.
+      Optional<Form> twin = mode == Mode.TRY || owedTo(f, DataType.fromDDL(target)).isPresent()
+          ? Optional.empty() : inRange(f, DataType.fromDDL(target));
       forms.add(twin.isPresent() ? f.raising() : f);
       twin.ifPresent(forms::add);
     }

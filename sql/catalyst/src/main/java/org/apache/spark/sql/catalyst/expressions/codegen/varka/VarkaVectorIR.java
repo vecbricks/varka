@@ -240,6 +240,48 @@ public sealed interface VarkaVectorIR
     public boolean isWiderThan(LaneType other) {
       return kind == Kind.INTEGRAL && other.kind == Kind.INTEGRAL && compareTo(other) > 0;
     }
+
+    /** The lane's most negative value, the one a negate cannot represent; a floating lane none. */
+    public long minValue() {
+      if (isFloating()) {
+        throw VarkaErrors.illegalArgument("the " + this + " lane holds no integral range");
+      }
+      return -1L << (bits - 1);
+    }
+
+    /** The lane's largest value; a floating lane has none. */
+    public long maxValue() {
+      return -(minValue() + 1);
+    }
+
+    /** The raw bits of {@code v} as a value of this floating lane. */
+    public long floatingBits(double v) {
+      return switch (this) {
+        case FLOAT -> Float.floatToRawIntBits((float) v);
+        case DOUBLE -> Double.doubleToRawLongBits(v);
+        case BYTE, SHORT, INT, LONG ->
+            throw VarkaErrors.illegalArgument("not a floating lane: " + this);
+      };
+    }
+
+    /** The value {@code bits} hold at this floating lane, a float widened to a double. */
+    public double floatingValue(long bits) {
+      return switch (this) {
+        case FLOAT -> Float.intBitsToFloat((int) bits);
+        case DOUBLE -> Double.longBitsToDouble(bits);
+        case BYTE, SHORT, INT, LONG ->
+            throw VarkaErrors.illegalArgument("not a floating lane: " + this);
+      };
+    }
+
+    /** The integral lane of this lane's width: itself, or the one a floating lane's bits fit. */
+    public LaneType integralTwin() {
+      return switch (this) {
+        case FLOAT -> INT;
+        case DOUBLE -> LONG;
+        case BYTE, SHORT, INT, LONG -> this;
+      };
+    }
   }
 
   /**

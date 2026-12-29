@@ -287,6 +287,14 @@ public final class VarkaIrGrammar {
   /** A calendar node may sit over a subtree whose value cannot leave this magnitude. */
   public static final long CHRONO_BOUND = 5000000L;
 
+  /**
+   * The largest magnitude a subtree's bound may have under a generated {@code next_day}, so that
+   * its day stays in {@link VarkaDateNodes.NextDay}'s contract: the least such day is then
+   * {@code Integer.MIN_VALUE + 11}. Every column cell is inside its column's bound, edge values
+   * included, so the bound holds for every row compared.
+   */
+  public static final long NEXT_DAY_OPERAND_BOUND = Integer.MAX_VALUE - 10L;
+
   /** A generated node with a bound on the magnitude of the value it can take. */
   public record Gen(VarkaVectorIR node, long bound) { }
 
@@ -1236,6 +1244,9 @@ public final class VarkaIrGrammar {
           Gen k = rnd.nextBoolean()
               ? literal()
               : new Gen(new ColumnRef(rnd.nextInt(numInputs)), COLUMN_BOUND);
+          if (a.bound() > NEXT_DAY_OPERAND_BOUND) {
+            return a;
+          }
           return new Gen(new NextDay(a.node(), k.node()), satAdd(a.bound(), 8));
         }
         case 14: {

@@ -32,6 +32,9 @@ import java.lang.foreign.MemorySegment;
  */
 public final class VarkaSegments {
 
+  /** All of native memory, where the offset of a byte is its address. */
+  private static final MemorySegment MEMORY = MemorySegment.NULL.reinterpret(Long.MAX_VALUE);
+
   private VarkaSegments() {}
 
   /**
@@ -43,5 +46,19 @@ public final class VarkaSegments {
       VarkaMemorySanitizer.check(addr, bytes);
     }
     return MemorySegment.ofAddress(addr).reinterpret(bytes);
+  }
+
+  /**
+   * All of native memory, for a loop that runs once a batch and must allocate nothing: the byte
+   * {@code k} of the buffer at {@code addr} is at the offset {@code addr + k}. A segment of
+   * {@link #map} is an object on the heap wherever C2 does not inline the JDK's code that makes
+   * it, and at a call it has counted as rare it may not. This one is a constant. Only the memory
+   * sanitizer checks the {@code bytes} at {@code addr}: the caller keeps its loop inside them.
+   */
+  public static MemorySegment memory(long addr, long bytes) {
+    if (VarkaMemorySanitizer.ENABLED) {
+      VarkaMemorySanitizer.check(addr, bytes);
+    }
+    return MEMORY;
   }
 }

@@ -741,3 +741,14 @@ with nulls. Rows 682 and 657 do not wait for it: the pass is exact in every form
   stale.
 - B4 and the planted faults ran after the merge and not before it. The size passed the sheet's
   stop line of 900: the builder reported it and did not squeeze the code to fit.
+
+**After the row closed: the pass allocated two objects a batch.** The entry mapped its segments and
+passed them to a loop. Once C2 has compiled a loop on its own it leaves the call, and then each
+segment is an object of 40 bytes on the heap. Mapping inside the loop is no cure: C2 inlines the
+JDK's `reinterpret` whole only at a call it has counted as frequent, and an entry that runs once a
+batch is not always one. So the three loops the short entry runs read through one constant segment
+of all memory, as an emitted body does (VARKA-795), and fold their accumulators in place. In a
+plain JVM nothing then checks the bounds of those reads; the memory sanitizer checks the buffers
+at the call. `VarkaZoneFillAllocationSuite` of row 657 holds it: 1000 fills of a mix of batches
+allocated nothing in 20 of 20 fresh JVMs at each of 512, 256 and 128 bits. The other forms still
+map. Owed: `VarkaLongRangeBenchmark` at both widths, whose every arm but the scalar ones changed.

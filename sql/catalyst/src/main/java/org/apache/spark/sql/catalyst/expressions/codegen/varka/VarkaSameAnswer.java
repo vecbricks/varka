@@ -347,8 +347,7 @@ public final class VarkaSameAnswer {
 
   /** Whether {@code bits} at {@code lane} are a NaN, a {@code FLOAT}'s in the low 32 bits. */
   private static boolean isNaN(VarkaVectorIR.LaneType lane, long bits) {
-    return lane == VarkaVectorIR.LaneType.DOUBLE ? Double.isNaN(Double.longBitsToDouble(bits))
-        : Float.isNaN(Float.intBitsToFloat((int) bits));
+    return Double.isNaN(lane.floatingValue(bits));
   }
 
   // ---------------------------------------------------------------------------------------------

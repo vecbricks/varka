@@ -374,6 +374,44 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(Lane.DOUBLE.vector === ClassDesc.of("jdk.incubator.vector.DoubleVector"))
   }
 
+  test("a lane's range, integral twin and floating bits are the hand-written ones") {
+    import VarkaVectorIR.LaneType._
+    // VARKA-803: the facts the compiler and the emitter once wrote out at each use. The table
+    // names every lane, so a derived number that is wrong on a lane no kernel reaches fails here.
+    val ranges = Map(
+      BYTE -> ((Byte.MinValue.toLong, Byte.MaxValue.toLong)),
+      SHORT -> ((Short.MinValue.toLong, Short.MaxValue.toLong)),
+      INT -> ((Int.MinValue.toLong, Int.MaxValue.toLong)),
+      LONG -> ((Long.MinValue, Long.MaxValue)))
+    val twins = Map(BYTE -> BYTE, SHORT -> SHORT, INT -> INT, LONG -> LONG,
+      FLOAT -> INT, DOUBLE -> LONG)
+    assert(twins.keySet === VarkaVectorIR.LaneType.values().toSet)
+    for (lane <- VarkaVectorIR.LaneType.values()) {
+      assert(lane.integralTwin() === twins(lane), s"$lane")
+      ranges.get(lane) match {
+        case Some((min, max)) =>
+          assert(lane.minValue() === min && lane.maxValue() === max, s"$lane")
+          intercept[IllegalArgumentException](lane.floatingBits(1.0))
+          intercept[IllegalArgumentException](lane.floatingValue(0L))
+        case None =>
+          assert(lane.isFloating, s"$lane")
+          intercept[IllegalArgumentException](lane.minValue())
+          intercept[IllegalArgumentException](lane.maxValue())
+      }
+    }
+    // The NaN is the one the literal tables hold: a float's from the int bits, sign-extended.
+    assert(FLOAT.floatingBits(Double.NaN) === java.lang.Float.floatToRawIntBits(Float.NaN).toLong)
+    assert(DOUBLE.floatingBits(Double.NaN) ===
+      java.lang.Double.doubleToRawLongBits(Double.NaN))
+    assert(FLOAT.floatingBits(-0.0d) === java.lang.Float.floatToRawIntBits(-0.0f).toLong)
+    assert(DOUBLE.floatingBits(-0.0d) === Long.MinValue)
+    for (lane <- Seq(FLOAT, DOUBLE);
+         v <- Seq(0.0d, -0.0d, 1.5d, -2.0d, Double.PositiveInfinity, Double.NaN)) {
+      val back = lane.floatingValue(lane.floatingBits(v))
+      assert(java.lang.Double.compare(back, v) === 0, s"$lane $v gave $back")
+    }
+  }
+
   test("a lane's literal table and local width follow its width, not its scalar") {
     // A double literal is its bits in the long table and a float literal its bits in the int one
     // (VARKA-341 2.3), so the 64-bit lanes share one `run` descriptor and the 32-bit lanes the

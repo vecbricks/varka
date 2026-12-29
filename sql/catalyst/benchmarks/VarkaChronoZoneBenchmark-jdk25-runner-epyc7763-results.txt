@@ -1,0 +1,47 @@
+tzdata 2026f, 349 sets of rules for 604 zone ids
+no vector code: one file, no 128-bit companion
+sizes: 349 entries, 106829 changes, 1283344 bytes; the largest Asia/Hebron, 1111 changes, 13336 bytes; America/Los_Angeles 927 changes, 11128 bytes
+bytes a call: changes over a year 0
+bytes a call: changes and toLocalArgs, 2 steps, a year 0
+bytes a call: changes and toLocalArgs, 8 steps, four years 0
+bytes a call: changes and toLocalArgs, 2 steps, the year 2825 0
+bytes a call: localChanges and toInstantArgs KEPT, 2 steps, a year 0
+bytes a call: the cache: of(rules) 0
+================================================================================================
+building a zone's entry
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+one entry:                                                          Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------
+java.time: getTransitions and getTransitionRules, read and dropped              0              0           0          0.3        2905.0       1.0X
+America/Los_Angeles                                                             1              1           0          0.0     1298208.0       0.0X
+Europe/Belgrade                                                                 1              1           0          0.0     1448959.0       0.0X
+Africa/Casablanca                                                               0              0           0          0.0       32801.0       0.1X
+Asia/Kathmandu                                                                  0              0           0          1.2         851.0       3.4X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+every set of rules of this JVM:           Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+build, with its check                               165            166           1          0.0      472001.0       1.0X
+
+
+================================================================================================
+a batch's arguments
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+one batch:                                                              Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------
+java.time: a walk of nextTransition over a year, as the reference does              0              0           0         14.9          66.9       1.0X
+changes over a year                                                                 0              0           0         45.5          22.0       3.0X
+changes and toLocalArgs, 2 steps, a year                                            0              0           0         16.1          61.9       1.1X
+changes and toLocalArgs, 8 steps, four years                                        0              0           0         12.1          82.4       0.8X
+changes and toLocalArgs, 2 steps, the year 2825                                     0              0           0         12.5          80.2       0.8X
+localChanges and toInstantArgs KEPT, 2 steps, a year                                0              0           0          7.8         127.8       0.5X
+the cache: of(rules)                                                                0              0           0          4.1         245.0       0.3X
+
+
