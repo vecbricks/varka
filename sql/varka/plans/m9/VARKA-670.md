@@ -170,6 +170,7 @@ Shell prelude: `export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 SPARK_LOCAL_
     grep -n 'static @Nullable VarkaFamilyArm arm(' $C/VarkaZoneCompiler.java            # one line
     grep -n 'UTCTimestamp\|ConvertTimezone' $C/VarkaZonedDeclines.java      # note: the imports, two arms, the test ahead of the switch
     grep -n 'utc_timestamp\|convert_timezone' $CJ/VarkaZonedDeclinesSuite.java          # note: three lines of the list, two of the last test
+    grep -c 'two zones over one column each read their own offset' $CJ/varka/VarkaBatchArgsSuite.java   # 1: a kernel holds two zones; if 0, stop and report
     grep -n '^from_utc\|^to_utc\|^convert_timezone' $M9/census_curated.txt  # three lines, nothing fused
     grep -c '@Test' $CJ/VarkaZoneCompilerSuite.java                         # note: n1
     grep -c '@Test' $XJ/VarkaTimestampZoneSuite.java                        # note: n2
@@ -284,7 +285,7 @@ slower at either width.
 
 a, b, c, d. a is beside every part of row 668 and beside 671a: they meet in the switch of
 `VarkaZoneCompiler.arm` and in lists of tests and rows. b goes before 671c, which uses its rule of
-`microsOfDay`, and before the `time_bucket` part of row 668. c edits other methods than b and can
+`microsOfDay`, and before part i of row 668, `time_bucket` by whole days. c edits other methods than b and can
 be built beside it. The table of all three rows' parts is in `VARKA-668.md`, section 8.
 
 ## 9. Outcome
