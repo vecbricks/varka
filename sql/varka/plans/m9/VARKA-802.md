@@ -404,9 +404,10 @@ Not covered: a commit that lands between the verdict and the merge call, which `
 afterwards; a member that never lands after the others did, which `compare` shows too; and master
 between two merges, which holds some members without the rest and which no run tested.
 
-Rejected: today's master merged with `T` and compared with `T`, the first build of this rule, since
-a member squashed and then reverted shows no difference there; a batch as a pull request of its own on vecbricks/varka, whose runs need one; the
-merge's subject for the numbers, which costs a fetch of each batch to find a member.
+Rejected: today's master merged with `T` and compared with `T`, the first build of this rule,
+since a member squashed and then reverted shows no difference there; a batch as a pull request of
+its own on vecbricks/varka, whose runs need one; the merge's subject for the numbers, which costs
+a fetch of each batch to find a member.
 
 ## 4. Files
 
@@ -662,12 +663,12 @@ self-test of both, over the checker's scratch repository. A scratch clone merged
 #2551 and #2553 of 29 December 2026 without a conflict; `build` itself refused them, since the
 Build of #2547 was running.
 
-Planted in the checker, each failing that self-test and then restored: the merges of the test branch
-not compared with git's own; what master gained ignored; another member's new push ignored; the
-judged head not looked for in the branch; a branch that starts beside master; a member closed
+Planted in the checker, each failing that self-test and then restored: the merges of the test
+branch not compared with git's own; what master gained ignored; another member's new push ignored;
+the judged head not looked for in the branch; a branch that starts beside master; a member closed
 unmerged; a red batch skipped; a narrower scope accepted; the pull request's own red run
-overridden; the oldest batch first; the clone's merge drivers used; master merged with the tip in place of
-the landed members; the landed members left out; a merge later than the read of master.
+overridden; the oldest batch first; the clone's merge drivers used; master merged with the tip in
+place of the landed members; the landed members left out; a merge later than the read of master.
 
 The review found that the push check of the pre-push hook refuses a batch of two pull requests
 that pass the size cap apart, and that a squashed member reverted on master went unnoticed; both
