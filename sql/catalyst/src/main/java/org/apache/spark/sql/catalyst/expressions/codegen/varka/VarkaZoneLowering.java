@@ -25,6 +25,8 @@ import java.util.Set;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
@@ -46,10 +48,7 @@ final class VarkaZoneLowering {
    */
   static void emitToLocal(CodeBuilder cb, ToLocal n, boolean dense, Analysis analysis, Slots s,
       Set<VarkaVectorIR> computed) {
-    int[] args = s.batchArgLocal.get(n);
-    if (args == null) {
-      throw VarkaErrors.illegalState("a zone node with no batch arguments planned: " + n);
-    }
+    int[] args = argLocals(s, n);
     emitValue(cb, n.instant(), dense, analysis, s, computed);
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
@@ -58,21 +57,11 @@ final class VarkaZoneLowering {
       cb.invokevirtual(lane.vector, "add", lane.lanewiseVI);
       return;
     }
-    int[] tmp = s.zoneTmp.get(n);
-    if (tmp == null) {
-      throw VarkaErrors.illegalState("a zone node with steps and no vector local planned: " + n);
-    }
+    int[] tmp = vectorLocals(s, n);
     switch (analysis.options.zoneStep()) {
       case BLEND -> {
         cb.astore(tmp[0]);
-        cb.aload(s.species(lane));
-        cb.lload(args[0]);
-        cb.invokestatic(lane.vector, "broadcast", lane.broadcast);       // [offset]
-        for (int at = 1; at < args.length; at += 2) {
-          cb.lload(args[at + 1]);
-          emitReached(cb, lane, tmp[0], args[at]);                       // [offset, after, mask]
-          cb.invokevirtual(lane.vector, "blend", lane.lanewiseVIMasked);
-        }
+        emitOffset(cb, n, lane, tmp[0], 0, args, analysis, s);
         cb.aload(tmp[0]);
         cb.invokevirtual(lane.vector, "add", lane.lanewiseVV);
       }
@@ -90,7 +79,132 @@ final class VarkaZoneLowering {
     }
   }
 
-  /** Pushes the mask of the lanes whose instant, in local {@code x}, has reached {@code at}. */
+  /**
+   * {@code ToInstant}: the local time less an offset. Each change has a window of local times,
+   * those it skips or repeats. {@code EARLIER} takes the offset after the last window a lane is
+   * past. {@code GAP_END} takes the offset after the last gap a lane has reached, and moves a time
+   * inside it to its end, which that offset makes the instant of the change; past a gap, the later
+   * of the gap's end and the local time is the local time. No difference wraps on a live row, for
+   * the reason that no sum of {@link #emitToLocal} does.
+   */
+  static void emitToInstant(CodeBuilder cb, ToInstant n, boolean dense, Analysis analysis, Slots s,
+      Set<VarkaVectorIR> computed) {
+    int[] args = argLocals(s, n);
+    emitValue(cb, n.local(), dense, analysis, s, computed);
+    line(cb, analysis, n);
+    Lane lane = analysis.laneOf(n);
+    if (VarkaZoneLadder.emitted(analysis.options).steps() == 0) {
+      cb.lload(args[0]);
+      cb.invokevirtual(lane.vector, "sub", lane.lanewiseVI);
+      return;
+    }
+    int local = vectorLocals(s, n)[0];
+    cb.dup();
+    cb.astore(local);
+    int width = VarkaBatchArgs.stepWidth(n);
+    switch (n.rule()) {
+      case EARLIER -> emitOffset(cb, n, lane, local, 0, args, analysis, s);
+      case GAP_END -> {
+        for (int at = 1; at < args.length; at += width) {
+          cb.lload(args[at]);
+          emitReached(cb, lane, local, args[at + 1]);                    // [end, hi, mask]
+          cb.invokevirtual(lane.vector, "blend", lane.lanewiseVIMasked);
+        }
+        cb.aload(local);
+        cb.invokevirtual(lane.vector, "max", lane.lanewiseVV);
+        emitOffset(cb, n, lane, local, 1, args, analysis, s);
+      }
+    }
+    cb.invokevirtual(lane.vector, "sub", lane.lanewiseVV);
+  }
+
+  /**
+   * {@code ToInstantKept}: as {@code EARLIER} of {@link #emitToInstant}, but a lane that has
+   * reached an overlap and whose kept offset is the one after it takes that one. Past the overlap
+   * the two offsets are equal, and a gap is reached only at its end, where they are equal too.
+   */
+  static void emitToInstantKept(CodeBuilder cb, ToInstantKept n, boolean dense, Analysis analysis,
+      Slots s, Set<VarkaVectorIR> computed) {
+    int[] args = argLocals(s, n);
+    Lane lane = analysis.laneOf(n);
+    emitValue(cb, n.local(), dense, analysis, s, computed);
+    if (VarkaZoneLadder.emitted(analysis.options).steps() == 0) {
+      // Without a change no row looks at the kept offset. It is computed all the same, since the
+      // body's plan counts this use of it, and a guard below it may decline the batch.
+      emitValue(cb, n.kept(), dense, analysis, s, computed);
+      cb.pop();
+      line(cb, analysis, n);
+      cb.lload(args[0]);
+      cb.invokevirtual(lane.vector, "sub", lane.lanewiseVI);
+    } else {
+      int[] tmp = vectorLocals(s, n);
+      cb.astore(tmp[0]);
+      emitValue(cb, n.kept(), dense, analysis, s, computed);
+      line(cb, analysis, n);
+      cb.astore(tmp[1]);
+      cb.aload(tmp[0]);
+      emitOffset(cb, n, lane, tmp[0], 0, args, analysis, s);
+      emitOffset(cb, n, lane, tmp[0], 1, args, analysis, s);             // [local, past, reached]
+      cb.dup();
+      cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
+      cb.aload(tmp[1]);
+      cb.invokevirtual(lane.vector, "compare", lane.compareVV);
+      cb.invokevirtual(lane.vector, "blend", lane.blend);
+      cb.invokevirtual(lane.vector, "sub", lane.lanewiseVV);
+    }
+    // In every form, since a reader of this node loads the word whichever it is.
+    if (!dense && s.ownWord.contains(n)) {
+      emitAndWord(cb, s, wordOf(s, n), wordOf(s, n.local()), wordOf(s, n.kept()));
+    }
+  }
+
+  /**
+   * Pushes the offset that holds at the value in local {@code x}: the batch's first one, changed by
+   * each step whose threshold the lane has reached, which is argument {@code threshold} of the
+   * step.
+   */
+  private static void emitOffset(CodeBuilder cb, Zoned n, Lane lane, int x, int threshold,
+      int[] args, Analysis analysis, Slots s) {
+    int width = VarkaBatchArgs.stepWidth(n);
+    String step = analysis.options.zoneStep() == ZoneStep.BLEND ? "blend" : "add";
+    cb.aload(s.species(lane));
+    cb.lload(args[0]);
+    cb.invokestatic(lane.vector, "broadcast", lane.broadcast);           // [offset]
+    for (int at = 1; at < args.length; at += width) {
+      cb.lload(args[at + width - 1]);
+      emitReached(cb, lane, x, args[at + threshold]);                    // [offset, change, mask]
+      cb.invokevirtual(lane.vector, step, lane.lanewiseVIMasked);
+    }
+  }
+
+  /** Where the validity word of {@code node} is. */
+  private static int wordOf(Slots s, VarkaVectorIR node) {
+    Integer word = s.wordRef.get(node);
+    if (word == null) {
+      throw VarkaErrors.illegalState("a node with no validity word planned: " + node);
+    }
+    return word;
+  }
+
+  /** The long locals of {@code node}'s batch arguments. */
+  private static int[] argLocals(Slots s, Zoned node) {
+    int[] args = s.batchArgLocal.get(node);
+    if (args == null) {
+      throw VarkaErrors.illegalState("a zone node with no batch arguments planned: " + node);
+    }
+    return args;
+  }
+
+  /** The vector locals of {@code node}, whose form has steps. */
+  private static int[] vectorLocals(Slots s, Zoned node) {
+    int[] tmp = s.zoneTmp.get(node);
+    if (tmp == null) {
+      throw VarkaErrors.illegalState("a zone node with steps and no vector local planned: " + node);
+    }
+    return tmp;
+  }
+
+  /** Pushes the mask of the lanes whose value, in local {@code x}, has reached {@code at}. */
   private static void emitReached(CodeBuilder cb, Lane lane, int x, int at) {
     cb.aload(x);
     cb.getstatic(VECTOR_OPERATORS, "GE", VO_COMPARISON);
@@ -106,24 +220,35 @@ final class VarkaZoneLowering {
    */
   static void emitPrepared(CodeBuilder cb, Zoned node, int k, int[] locals,
       VarkaEmitOptions options) {
-    switch (node) {
-      case ToLocal _ -> {
-        boolean difference = k > 0 && k % 2 == 0;
-        if (difference && options.zoneStep() == ZoneStep.BLEND) {
-          cb.lload(locals[k - 2]);
-          cb.ladd();
-        }
-      }
+    int width = VarkaBatchArgs.stepWidth(node);
+    boolean difference = k > 0 && k % width == 0;
+    if (difference && options.zoneStep() == ZoneStep.BLEND) {
+      cb.lload(locals[k - width]);
+      cb.ladd();
     }
   }
 
   /**
-   * The vector operations of one {@link ToLocal} under {@code options}, its operand's not
-   * counted: an add, two a step, and the broadcast of the first offset where the steps blend.
+   * The vector operations of {@code node} under {@code options}, its operands' not counted. With
+   * one offset that is an add or a subtraction. An offset that is followed through the steps is a
+   * broadcast and two operations a step ({@link #emitOffset}).
    */
-  static int laneCalls(VarkaEmitOptions options) {
+  static int laneCalls(Zoned node, VarkaEmitOptions options) {
     int steps = VarkaZoneLadder.emitted(options).steps();
-    boolean broadcast = steps > 0 && options.zoneStep() == ZoneStep.BLEND;
-    return 1 + 2 * steps + (broadcast ? 1 : 0);
+    if (steps == 0) {
+      return 1;
+    }
+    int offset = 1 + 2 * steps;
+    return switch (node) {
+      // The masked add changes the local time itself, and there is no offset to broadcast.
+      case ToLocal _ -> options.zoneStep() == ZoneStep.BLEND ? offset + 1 : 1 + 2 * steps;
+      case ToInstant n -> switch (n.rule()) {
+        case EARLIER -> offset + 1;
+        // The gap's end takes two operations a step and a maximum.
+        case GAP_END -> 2 * steps + 1 + offset + 1;
+      };
+      // Two offsets, the choice between them, and the subtraction.
+      case ToInstantKept _ -> 2 * offset + 2 + 1;
+    };
   }
 }

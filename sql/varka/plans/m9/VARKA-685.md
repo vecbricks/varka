@@ -1065,26 +1065,19 @@ Differences from the plan:
 - The serve path asks `batchHasKernel()`, not `emissionFailed()`, after `kernelReady`.
 - The loops over `ZoneForm.values()` in the catalyst suites of rows 682 and 678 walk `RUNGS`,
   which has no `LADDER`. Those of `VarkaTimestampZoneSuite` keep `values()`, the ladder with them,
-  whose limit its `check` takes as the last rung's. In `VarkaTimestampZoneSuite` the test of the default form sets `STEPS_2` and is
-  renamed, since the default no longer declines a year and a half.
+  whose limit its `check` takes as the last rung's. There the test of the default form sets
+  `STEPS_2` and is renamed, since the default no longer declines a year and a half.
 - `VarkaTimestampZoneSuite` does not set `declineTwoLaneConditions`: its harness builds its
   evaluators with `VarkaSessionEmit.DEFAULTS`, where it is false.
 - The test of no second run is one test with the test of the least form. A test of a kernel with no
   zone node and one of a form that fails to emit were added.
 
-On 29 December 2026 the branch was merged onto part b. The new tests, the evaluator's suites, the
-zone suites and the query suite pass on the laptop, and each of the five planted faults fails the
-test it names. Three tests expected the rows of `java.time` from the row path, which the suite's
-evaluator does not have; they expect none now, as in part b. The ladder is `vechrono`'s
-`ZoneOffsets.choose`: the least of none, two and eight steps that covers the range. There the forms
-are branches between loops compiled ahead, a range past eight goes a row at a time, and two lanes
-on x86 have loops without masks in place of a shorter ladder.
+On 29 December 2026 the branch was merged onto part b and row 690's part c, whose nodes take their
+form from `emitted(options)` too. The new tests, the evaluator's, the zone and the query suites pass
+on the laptop, and each of the five planted faults fails the test it names. Three tests expect no
+rows from the suite's evaluator, which has no row path, as in part b. The choice is that of
+`vechrono`'s `ZoneOffsets.choose`; for two lanes on x86 the library has loops without masks.
 
-**Owed.** `dev/varka_regen_generated.sh --all`
-(`coverage.json`, the docs table from the note of `hour(ltzy)`, `emitted_bytes.json` and
-`width_audit.json` for the zoned rows) and the same under `-XX:UseAVX=2`; step 12's matrix runs;
-the surviving mutants of `dev/varka_pit.sh`.
-
-After its review the part counts 965 lines against `varka-685b-ranges`: under the cap of 1000,
-over the 900 of 5.3, past which the plan moves the metric to a pull request of its own. It is not
-split, since the runner's tests of which form ran read the metric.
+**Owed.** The regeneration under `-XX:UseAVX=2`, step 12's matrix runs and the surviving mutants of
+`dev/varka_pit.sh`. The part is over the 900 lines of 5.3 and not split, since the runner's tests of
+which form ran read the metric.

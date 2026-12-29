@@ -768,14 +768,14 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        ride the two ports as {@code 1 / cos} and {@code 1 / sin}.
  * @param zoneForm how many changes of a zone's offset inside one batch the kernel's zone nodes
  *        follow ({@link ZoneForm}), and so how many batch arguments each reads
- *        ({@link VarkaBatchArgs}). More steps serve a longer range of instants and cost every row
+ *        ({@link VarkaBatchArgs}). More steps serve a longer range of time and cost every row
  *        more. {@link ZoneForm#LADDER}, the default, is no form: an evaluator takes for each
  *        batch the least rung of {@link VarkaZoneLadder#RUNGS} that covers its changes, and an
  *        emission with no evaluator takes {@link VarkaZoneLadder#ADMISSION}. Any other value is
  *        a forced form, under which a batch with more changes than it has steps is the caller's
  *        to decline. No other node reads it.
  * @param zoneStep how a step of {@link #zoneForm} is written ({@link ZoneStep}). The two forms
- *        give the same local time for the same batch arguments. {@link ZoneStep#BLEND}, the
+ *        give the same answer for the same batch arguments. {@link ZoneStep#BLEND}, the
  *        default, is the form {@code vechrono} takes; which is faster in a kernel is
  *        {@code VarkaZoneStepBenchmark}'s to say. {@link ZoneForm#ONE} has no step to write.
  */
@@ -971,7 +971,7 @@ public record VarkaEmitOptions(
 
   /**
    * How many changes of a zone's offset a kernel's zone nodes follow inside one batch
-   * ({@link VarkaEmitOptions#zoneForm}): {@link #ONE} adds one offset to every row, and
+   * ({@link VarkaEmitOptions#zoneForm}): {@link #ONE} has one offset for every row, and
    * {@link #STEPS_2} and {@link #STEPS_8} have a step for each of up to two or eight changes. A
    * step that stands for no change does nothing ({@link VarkaBatchArgs#NEVER}).
    * {@link #LADDER} is none of them: the evaluator takes one for each batch
@@ -1000,7 +1000,8 @@ public record VarkaEmitOptions(
    * offset alone: each step puts the offset after its change into the lanes that have reached
    * it, and one add at the end gives the local time. {@link #MASKED_ADD} follows the local time:
    * each step adds the difference its change makes to the lanes that have reached it. The two
-   * agree because a program's changes rise.
+   * agree because a program's changes rise. On the way back to an instant both follow offsets
+   * alone, {@link #MASKED_ADD} by adding the differences to them.
    */
   public enum ZoneStep { BLEND, MASKED_ADD }
 

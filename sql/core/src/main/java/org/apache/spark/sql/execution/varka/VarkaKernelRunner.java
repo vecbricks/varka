@@ -133,7 +133,7 @@ public final class VarkaKernelRunner {
    *
    * @param program the node and where its arguments lie in {@link #longArgs}
    * @param input the position among the kernel's inputs of the column the node reads
-   * @param zone the offsets of the node's zone
+   * @param zone the offsets of the node's zone, as {@link VarkaBatchArgs#dataOf} gives them
    * @param steps how many changes of offset the kernel follows in one batch
    */
   public record BatchProgram(VarkaBatchArgs.Program program, int input, VarkaZoneData zone,

@@ -1016,7 +1016,8 @@ public final class VarkaKernelPlan {
           VarkaDateNodes.NextDay _, VarkaDateNodes.ThursdayOf _, VarkaChronoNodes.AddMonths _,
           VarkaChronoNodes.MakeDate _, VarkaDecimalNodes.WidenDecimal _, VarkaLeafNodes.NullValue _,
           VarkaDecimalNodes.InterleaveDecimal _, ConvertLane _,
-          ReinterpretLane _, VarkaZoneNodes.ToLocal _ ->
+          ReinterpretLane _, VarkaZoneNodes.ToLocal _, VarkaZoneNodes.ToInstant _,
+          VarkaZoneNodes.ToInstantKept _ ->
           LongNarrowRole.NONE;
     };
   }

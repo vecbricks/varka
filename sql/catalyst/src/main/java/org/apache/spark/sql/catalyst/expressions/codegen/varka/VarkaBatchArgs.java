@@ -28,6 +28,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
@@ -47,7 +49,7 @@ public final class VarkaBatchArgs {
   public static final long MAX_OFFSET_MICROS = 18L * 3600 * 1_000_000;
 
   /**
-   * The instant of a step that stands for no change, whose difference is 0. No live row reaches
+   * The threshold of a step that stands for no change, whose difference is 0. No live row reaches
    * it: the caller declines a batch within {@link #MAX_OFFSET_MICROS} of either end of a long.
    */
   public static final long NEVER = Long.MAX_VALUE;
@@ -77,14 +79,31 @@ public final class VarkaBatchArgs {
   }
 
   /**
-   * How many arguments {@code node} reads under {@code form}. For a {@link ToLocal}: the offset at
-   * the batch's least instant, then for each step the instant of a change, which the offset after
-   * it holds from, and that offset less the one before it. The changes rise, and steps to spare
+   * How many arguments {@code node} reads under {@code form}: the offset that holds first in the
+   * batch, then {@link #stepWidth} numbers for each step. The changes rise, and steps to spare
    * come last ({@link #NEVER}).
    */
   public static int count(Zoned node, ZoneForm form) {
+    return 1 + stepWidth(node) * form.steps();
+  }
+
+  /**
+   * How many arguments a step of {@code node} takes. The first is where the offset after a change
+   * holds from, and the last is that offset less the one before it. For a {@link ToLocal} that is
+   * all, and the first is the change's instant. For a {@link ToInstant} the first is the end of
+   * the change's window, the local times it skips or repeats, and under {@code GAP_END} the start
+   * of the window lies between the two: its end again for an overlap, which that rule does not
+   * look into. A {@link ToInstantKept} has the start too, its end again for a gap, and then the
+   * offset after the change.
+   */
+  static int stepWidth(Zoned node) {
     return switch (node) {
-      case ToLocal _ -> 1 + 2 * form.steps();
+      case ToLocal _ -> 2;
+      case ToInstant n -> switch (n.rule()) {
+        case EARLIER -> 2;
+        case GAP_END -> 3;
+      };
+      case ToInstantKept _ -> 4;
     };
   }
 
@@ -111,13 +130,13 @@ public final class VarkaBatchArgs {
    */
   public static void neutral(Program program, long[] args) {
     int end = program.first() + program.count();
-    switch (program.node()) {
-      case ToLocal _ -> {
-        args[program.first()] = 0L;
-        for (int at = program.first() + 1; at < end; at += 2) {
-          args[at] = NEVER;
-          args[at + 1] = 0L;
-        }
+    int width = stepWidth(program.node());
+    args[program.first()] = 0L;
+    for (int at = program.first() + 1; at < end; at += width) {
+      Arrays.fill(args, at, at + width, 0L);
+      args[at] = NEVER;
+      if (width > 2) {
+        args[at + 1] = NEVER;
       }
     }
   }
@@ -137,6 +156,63 @@ public final class VarkaBatchArgs {
   /** How many zones a kernel of {@code outputs} must be given: the greatest index plus one. */
   public static int zonesNeeded(List<VarkaVectorIR> outputs) {
     return zoned(outputs).stream().mapToInt(n -> n.zone() + 1).max().orElse(0);
+  }
+
+  /**
+   * The widest range of local times a batch may hold, for which a difference of a local time and a
+   * threshold of its batch is a long: about 292,000 years. A wider batch is declined.
+   */
+  public static final long LOCAL_MAX_SPAN = Long.MAX_VALUE - 2 * MAX_OFFSET_MICROS;
+
+  /**
+   * The data that fills {@code node}'s program: {@code zone} itself for a node that reads
+   * instants, and for one that reads local times a view of it, whose {@code changes} and {@code
+   * toLocalArgs} are those of the local times. So a caller counts the changes of a range and
+   * writes its arguments in one way for every node.
+   */
+  public static VarkaZoneData dataOf(Zoned node, VarkaZoneData zone) {
+    return switch (node) {
+      case ToLocal _ -> zone;
+      case ToInstant _, ToInstantKept _ -> new LocalLine(node, zone);
+    };
+  }
+
+  /** {@link #dataOf} for {@code node}, which reads local times. */
+  private record LocalLine(Zoned node, VarkaZoneData zone) implements VarkaZoneData {
+
+    @Override
+    public String id() {
+      return zone.id();
+    }
+
+    @Override
+    public boolean fixed() {
+      return zone.fixed();
+    }
+
+    @Override
+    public int changes(long least, long greatest) {
+      return localChanges(least, greatest);
+    }
+
+    @Override
+    public int localChanges(long least, long greatest) {
+      long span = greatest - least;
+      // A span that wrapped is negative.
+      boolean tooWide = greatest > least && (span < 0 || span > LOCAL_MAX_SPAN);
+      return tooWide ? VarkaChronoZoneChanges.MANY : zone.localChanges(least, greatest);
+    }
+
+    @Override
+    public void toLocalArgs(long least, long greatest, int steps, long[] args, int first) {
+      zone.toInstantArgs(node, least, greatest, steps, args, first);
+    }
+
+    @Override
+    public void toInstantArgs(Zoned other, long least, long greatest, int steps, long[] args,
+        int first) {
+      throw VarkaErrors.illegalArgument("a view for " + node + " fills no other node: " + other);
+    }
   }
 
   private static List<Zoned> zoned(List<VarkaVectorIR> outputs) {
