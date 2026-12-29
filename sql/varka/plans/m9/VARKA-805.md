@@ -516,6 +516,7 @@ Changes to the design, each from the tree:
 
 `merge-exceptions.tsv`'s `pre-record` line expires on 2 January 2027: it warns now and fails
 every pull request from 3 January until it is removed.
+*27 December 2026:* removed. No open pull request named it, and every run since 802a has a record.
 
 ### 805e, the runs a flipped default names (26 December 2026)
 

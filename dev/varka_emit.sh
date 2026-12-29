@@ -216,7 +216,7 @@ build/sbt -batch "project catalyst" "$flags" \
 # The report lines: the entries, the IR, the shape hash, the per-method table (a name and
 # four or more counters), the arena the hot run allocated and the line map.
 keep='^(entry |inputs |literals |output [0-9]+ IR|shape hash|method +bytes'
-keep+='|arena:|preferred long species:|[A-Za-z0-9_]+( +[0-9]+){4,}$|line map|  [0-9]+='
+keep+='|zones:|arena:|preferred long species:|[A-Za-z0-9_]+( +[0-9]+){4,}$|line map|  [0-9]+='
 keep+='|ran [0-9]+ rounds|\(--rounds)'
 sed -E 's/^\[(info|error)\] ?//' "$log" \
   | grep -E "$keep"
