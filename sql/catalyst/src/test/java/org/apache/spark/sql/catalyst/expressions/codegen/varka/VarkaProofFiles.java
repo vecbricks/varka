@@ -1909,11 +1909,6 @@ final class VarkaProofFiles {
   }
 
   /**
-   * The arms over leaves and over premises: what a lane holds where the analysis answers from the
-   * node alone, or from a runtime check or from the compiler's admission of a calendar node. The
-   * premise is written into each check, so that the claim cannot be read without it.
-   */
-  /**
    * The tests that drop the check of {@code date_add}, {@code date_sub} and {@code next_day}. Each
    * takes the operand's lane to be its exact day.
    */
@@ -1969,6 +1964,11 @@ final class VarkaProofFiles {
         "(assert (not (and (= b (- d " + back + ")) (= j (+ b 1 (mod (- k b) 7))))))"));
   }
 
+  /**
+   * The arms over leaves and over premises: what a lane holds where the analysis answers from the
+   * node alone, or from a runtime check or from the compiler's admission of a calendar node. The
+   * premise is written into each check, so that the claim cannot be read without it.
+   */
   private static void leavesAndPremises(StringBuilder out) {
     dayShiftTests(out);
     out.append("\n; The leaves, and the arms that rest on a premise: a runtime check the emitter\n"
