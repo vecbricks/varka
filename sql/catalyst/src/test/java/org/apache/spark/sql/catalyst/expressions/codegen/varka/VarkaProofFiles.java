@@ -1582,6 +1582,13 @@ final class VarkaProofFiles {
         (define-fun ra.sub.hi ((a Int) (b Int) (c Int) (d Int)) Int (- b c))
         (define-fun ra.zone.lo ((a Int) (b Int)) Int (- a 64800000000))
         (define-fun ra.zone.hi ((a Int) (b Int)) Int (+ b 64800000000))
+        ; VarkaOperandRange's shift right by s, and its s & v for a sign word s in [x, y].
+        (define-fun ra.shr.lo ((a Int) (b Int) (s Int)) Int (jlong.shr a s))
+        (define-fun ra.shr.hi ((a Int) (b Int) (s Int)) Int (jlong.shr b s))
+        (define-fun ra.sign.lo ((x Int) (y Int) (c Int) (d Int)) Int
+          (ite (= x y) (ite (= x 0) 0 c) (ite (<= c 0) c 0)))
+        (define-fun ra.sign.hi ((x Int) (y Int) (c Int) (d Int)) Int
+          (ite (= x y) (ite (= x 0) 0 d) (ite (>= d 0) d 0)))
         (define-fun ra.neg.lo ((a Int) (b Int)) Int (- b))
         (define-fun ra.neg.hi ((a Int) (b Int)) Int (- a))
         (define-fun ra.min ((p Int) (q Int)) Int (ite (<= p q) p q))
@@ -1917,6 +1924,7 @@ final class VarkaProofFiles {
             "(define-fun m () Int (ite (< x e) e x))"),
         "(jlong.sub m o)", "(ra.zone.lo a b)", "(ra.zone.hi a b)",
         " (= (jlong.sub m o) (- m o))");
+    operandRangeRules(out);
     check(out, "WidenLane to the long lane: a widened int lane value is in the int range, and in "
         + "its child's interval where that lies within int32", "unsat",
         List.of("(declare-const lo Int) (declare-const hi Int) (declare-const m Int)",
@@ -2307,11 +2315,54 @@ final class VarkaProofFiles {
     }
     pinEnds(eqs, "ra.zone", ends(onLong.apply(l0)),
         onLong.apply(new VarkaZoneNodes.ToInstantKept(l0, l1, 0)));
+    pinOperandRange(eqs);
     pin(eqs, onLong.apply(new VarkaConversionNodes.WidenLane(new VarkaConversionNodes.GuardedRange(
         c0, -12, 7))), -12, 7);
     pinEnds(eqs, "ra.constdiv", ends(onLong.apply(l0)) + " " + lit(LONG_DIVISORS.get(0)),
         onLong.apply(new VarkaDivisionNodes.ConstDivide(l0, LONG_DIVISORS.get(0),
             VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND)));
+  }
+
+  /**
+   * The two rules of {@link VarkaOperandRange} that are no operation of the lattice: a shift
+   * right, one statement a count, and the mask of a value by a sign word.
+   */
+  private static void operandRangeRules(StringBuilder out) {
+    String ab = "(declare-const a Int) (declare-const b Int) (declare-const x Int)";
+    String in = "(assert (and (jlong.in a) (<= a x) (<= x b) (jlong.in b)))";
+    var escapes = new StringBuilder("(assert (or");
+    for (int s = 0; s < 64; s++) {
+      escapes.append("\n  (not (<= (ra.shr.lo a b ").append(s).append(") (jlong.shr x ").append(s)
+          .append(") (ra.shr.hi a b ").append(s).append(")))");
+    }
+    check(out, "VarkaOperandRange's shift right: x >> s is in [a >> s, b >> s] for every count s",
+        "unsat", List.of(ab, in, escapes.append("))").toString()));
+    rule(out, "VarkaOperandRange's shift right by 13, a day's", List.of(ab, in),
+        "(jlong.shr x 13)", "(ra.shr.lo a b 13)", "(ra.shr.hi a b 13)");
+    rule(out, "VarkaOperandRange's sign mask: s & v for a sign word s in [x, y] and v in [c, d] "
+        + "is v, 0 or either", List.of("(declare-const x Int) (declare-const y Int) "
+            + "(declare-const c Int) (declare-const d Int) (declare-const s Int) "
+            + "(declare-const v Int)",
+            "(assert (and (<= (- 1) x) (<= x s) (<= s y) (<= y 0)))",
+            "(assert (and (jlong.in c) (<= c v) (<= v d) (jlong.in d)))"),
+        "(jlong.and.sign s v)", "(ra.sign.lo x y c d)", "(ra.sign.hi x y c d)");
+  }
+
+  /** The code's ends of those two rules at sample intervals are the proven functions'. */
+  private static void pinOperandRange(List<String> eqs) {
+    var a = new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.LONG);
+    var b = new VarkaLeafNodes.ColumnRef(1, VarkaVectorIR.LaneType.LONG);
+    var count = new VarkaLeafNodes.LiteralSlot(0, VarkaVectorIR.LaneType.LONG);
+    var shift = new VarkaIntNodes.BitOp(VarkaVectorIR.BitOpKind.SHR, a, count);
+    var mask = new VarkaIntNodes.BitOp(VarkaVectorIR.BitOpKind.AND, shift, b);
+    long[] v = {-70, 900};
+    for (long[] x : new long[][] {{-86_400_000_001L, 5}, {3, 1L << 40}, {-9, -2}}) {
+      for (int s : new int[] {0, 13, 63}) {
+        pinEnds(eqs, "ra.shr", ends(x) + " " + s, VarkaOperandRangeSuite.rangeOf(shift, s, x));
+      }
+      pinEnds(eqs, "ra.sign", ends(new long[] {x[0] >> 63, x[1] >> 63}) + " " + ends(v),
+          VarkaOperandRangeSuite.rangeOf(mask, 63, x, v));
+    }
   }
 
   /** {@code result}'s ends are the proven rule's ({@code lo}, {@code hi}). */
