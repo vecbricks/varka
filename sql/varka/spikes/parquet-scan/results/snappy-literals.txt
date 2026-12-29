@@ -1,0 +1,25 @@
+Pieces that Snappy makes of bytes that do not shrink, 28 December 2026.
+snappy-java 1.1.10.12, JDK 25. Counts only, no timings. A page of parquet-java has at most 20,000
+rows by default (DEFAULT_PAGE_ROW_COUNT_LIMIT) and 1 MB: 80,000 bytes are 20,000 INTs, 160,000 bytes
+20,000 DOUBLEs. Codes of 13 bits take 32,500 bytes for 20,000 rows.
+
+OUT 20000 bytes at random: literals 1, copies 0, first literal 20000 bytes, compressed 20006
+OUT 65536 bytes at random: literals 1, copies 0, first literal 65536 bytes, compressed 65542
+OUT 65537 bytes at random: literals 2, copies 0, first literal 65536 bytes, compressed 65544
+OUT 80000 bytes at random: literals 2, copies 0, first literal 65536 bytes, compressed 80009
+OUT 160000 bytes at random: literals 3, copies 0, first literal 65536 bytes, compressed 160012
+OUT 1048576 bytes at random: literals 16, copies 0, first literal 65536 bytes, compressed 1048627
+
+The program:
+
+import org.xerial.snappy.Snappy;
+import java.util.*;
+public class Lit { public static void main(String[] a) throws Exception {
+  Random r = new Random(1);
+  for (int n : new int[]{20000, 65536, 65537, 80000, 160000, 1048576}) {
+    byte[] in = new byte[n]; r.nextBytes(in); byte[] c = Snappy.compress(in);
+    int p = 0; while ((c[p++] & 0x80) != 0); // size varint
+    int lits = 0, copies = 0, first = -1;
+    while (p < c.length) { int t = c[p] & 255; if ((t & 3) == 0) { int l = t >> 2, x = 0; if (l >= 60) { x = l - 59; l = 0; for (int i = 0; i < x; i++) l |= (c[p + 1 + i] & 255) << (8 * i); } l++; if (first < 0) first = l; lits++; p += 1 + x + l; } else { copies++; p += (t & 3) == 1 ? 2 : (t & 3) == 2 ? 3 : 5; } }
+    System.out.println(n + " bytes at random: literals " + lits + ", copies " + copies + ", first literal " + first + " bytes, compressed " + c.length);
+  } } }

@@ -9,8 +9,9 @@ anything the engine cannot serve. A Varka failure never fails a query.
 
 The scope is no longer only dates. The census of Spark's expressions
 (`sql/varka/plans/m9/census.tsv`, summarised by `dev/varka_census.py --summary`)
-tracks fourteen types: BOOLEAN, TINYINT, SMALLINT, INT, BIGINT, FLOAT, DOUBLE,
-DECIMAL, DATE, TIME, TIMESTAMP_NTZ, TIMESTAMP and the year-month and day-time intervals. For
+tracks sixteen types: BOOLEAN, TINYINT, SMALLINT, INT, BIGINT, FLOAT, DOUBLE,
+DECIMAL, DATE, TIME, TIMESTAMP_NTZ, TIMESTAMP, the year-month and day-time intervals, and two
+that no kernel reads yet: the nanosecond TIMESTAMP_NTZ(p) and TIMESTAMP_LTZ(p). For
 each expression and type it records what fuses today and what is still to build,
 and the coverage is uneven across the types. Whether one expression is covered is
 answered by the generated coverage table below, not by this paragraph.

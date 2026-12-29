@@ -68,8 +68,9 @@
 #     (dev/varka_calibration.py --check), when one of them or the tool changed;
 #   * every number the documents quote traces to a committed results file
 #     (dev/varka_quote_check.py), when a document changed;
-#   * every lane is wired at the sites no compiler checks (dev/varka_new_lane.py --check), when
-#     the lane's members, its admission, the script or a site it walks changed;
+#   * every lane is wired at the sites no compiler checks, and every switch over a lane is listed
+#     (dev/varka_new_lane.py --check), when the lane's members, its admission, the script, a site
+#     it walks or a main file it scans changed;
 #   * every entry under dev/ whose name starts with varka has its bullet in the tool index,
 #     sql/varka/.agents/tools.md (dev/varka_tools_lint.py), and every dev/varka*.py answers
 #     --help, after each subcommand its --help names too, when such an entry or the index changed;
@@ -669,11 +670,12 @@ fi
 
 # A lane is wired at sites no compiler checks (VARKA-474 2.3): a change to the lane's members,
 # its compiler admission, the script or a site it walks re-runs the walk, so a site a new lane
-# misses is a line here rather than a silent decline at run time.
+# misses is a line here rather than a silent decline at run time. So does a change to any main
+# file the script reads for switches over a lane (VARKA-803).
 lane_inputs='^(dev/varka_new_lane\.py|sql/varka/plans/m9/census\.tsv|sql/varka/(fuzz/)?types\.tsv'
-lane_inputs+='|sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen'
-lane_inputs+='/(varka/VarkaTypes|varka/VarkaVectorIR|varka/Lane|varka/VarkaVectorTemplateWarmup)'
-lane_inputs+='\.java|sql/catalyst/src/test/.*/(VarkaFuzzTypes\.java|VarkaCoverageSuite\.scala'
+lane_inputs+='|sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/.*\.java'
+lane_inputs+='|sql/core/src/main/java/org/apache/spark/sql/execution/.*\.java'
+lane_inputs+='|sql/catalyst/src/test/.*/(VarkaFuzzTypes\.java|VarkaCoverageSuite\.scala'
 lane_inputs+='|VarkaWidthAuditShapes\.scala)'
 lane_inputs+='|sql/(catalyst|core)/src/test/java/.*/Varka[A-Za-z]*Benchmark\.java)$'
 if printf '%s\n' "${files[@]}" | grep -qE "$lane_inputs" && [ -x dev/varka_new_lane.py ]; then

@@ -1,0 +1,286 @@
+BIGINT CAST(l AS FLOAT), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+BIGINT CAST(l AS DOUBLE), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(i AS DOUBLE), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE CAST(w AS INT), LEGACY, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE CAST(x AS INT), ANSI, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE try_cast(w AS BIGINT), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE CAST(w AS BIGINT), LEGACY, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE CAST(x AS BIGINT), ANSI, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE CAST(x AS FLOAT), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE filter coalesce(CAST(x AS BOOLEAN), false), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE time_from_seconds(s), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+BIGINT CAST(l AS FLOAT), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+BIGINT CAST(l AS DOUBLE), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(i AS DOUBLE), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE CAST(w AS INT), LEGACY, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE CAST(x AS INT), ANSI, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE try_cast(w AS BIGINT), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE CAST(w AS BIGINT), LEGACY, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE CAST(x AS BIGINT), ANSI, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE CAST(x AS FLOAT), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE filter coalesce(CAST(x AS BOOLEAN), false), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+DOUBLE time_from_seconds(s), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+================================================================================================
+BIGINT CAST(l AS FLOAT), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+BIGINT CAST(l AS FLOAT), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                   90             93           2         22.1          45.2       1.0X
+varka on                                                                     30             34           5         66.5          15.0       3.0X
+
+
+================================================================================================
+BIGINT CAST(l AS DOUBLE), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+BIGINT CAST(l AS DOUBLE), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                    89             89           2         22.6          44.3       1.0X
+varka on                                                                      26             29           3         75.7          13.2       3.4X
+
+
+================================================================================================
+INT CAST(i AS DOUBLE), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+INT CAST(i AS DOUBLE), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                 90             90           1         22.3          44.8       1.0X
+varka on                                                                   24             25           2         84.2          11.9       3.8X
+
+
+================================================================================================
+DOUBLE CAST(w AS INT), LEGACY, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE CAST(w AS INT), LEGACY, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                         89             90           0         22.5          44.5       1.0X
+varka on                                                                           22             24           2         89.1          11.2       4.0X
+
+
+================================================================================================
+DOUBLE CAST(x AS INT), ANSI, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE CAST(x AS INT), ANSI, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                       89             89           0         22.6          44.3       1.0X
+varka on                                                                         28             29           3         72.6          13.8       3.2X
+
+
+================================================================================================
+DOUBLE try_cast(w AS BIGINT), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE try_cast(w AS BIGINT), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                       248            249           2          8.1         124.0       1.0X
+varka on                                                                          25             26           2         79.4          12.6       9.8X
+
+
+================================================================================================
+DOUBLE CAST(w AS BIGINT), LEGACY, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE CAST(w AS BIGINT), LEGACY, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                            86             87           2         23.2          43.0       1.0X
+varka on                                                                              20             21           2        101.1           9.9       4.3X
+
+
+================================================================================================
+DOUBLE CAST(x AS BIGINT), ANSI, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE CAST(x AS BIGINT), ANSI, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                          87             87           0         23.1          43.3       1.0X
+varka on                                                                            20             21           2         99.8          10.0       4.3X
+
+
+================================================================================================
+DOUBLE CAST(x AS FLOAT), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE CAST(x AS FLOAT), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                   85             87           1         23.5          42.6       1.0X
+varka on                                                                     18             20           3        108.6           9.2       4.6X
+
+
+================================================================================================
+DOUBLE filter coalesce(CAST(x AS BOOLEAN), false), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE filter coalesce(CAST(x AS BOOLEAN), false), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                             82             83           1         24.5          40.9       1.0X
+varka on                                                                                               39             41           2         51.6          19.4       2.1X
+
+
+================================================================================================
+DOUBLE time_from_seconds(s), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE time_from_seconds(s), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                       87             88           1         22.9          43.7       1.0X
+varka on                                                                         20             21           2        102.4           9.8       4.5X
+
+
+================================================================================================
+BIGINT CAST(l AS FLOAT), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+BIGINT CAST(l AS FLOAT), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                              86             87           0         23.2          43.0       1.0X
+varka on                                                                                19             20           2        107.5           9.3       4.6X
+
+
+================================================================================================
+BIGINT CAST(l AS DOUBLE), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+BIGINT CAST(l AS DOUBLE), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                               85             86           1         23.5          42.5       1.0X
+varka on                                                                                 17             18           2        118.3           8.5       5.0X
+
+
+================================================================================================
+INT CAST(i AS DOUBLE), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+INT CAST(i AS DOUBLE), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                            85             85           1         23.6          42.3       1.0X
+varka on                                                                              16             17           2        123.9           8.1       5.2X
+
+
+================================================================================================
+DOUBLE CAST(w AS INT), LEGACY, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE CAST(w AS INT), LEGACY, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                    83             84           2         24.0          41.7       1.0X
+varka on                                                                                      18             21           3        111.3           9.0       4.6X
+
+
+================================================================================================
+DOUBLE CAST(x AS INT), ANSI, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE CAST(x AS INT), ANSI, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                  84             85           0         23.7          42.2       1.0X
+varka on                                                                                    26             27           2         77.6          12.9       3.3X
+
+
+================================================================================================
+DOUBLE try_cast(w AS BIGINT), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE try_cast(w AS BIGINT), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                  249            250           1          8.0         124.7       1.0X
+varka on                                                                                     19             20           2        107.6           9.3      13.4X
+
+
+================================================================================================
+DOUBLE CAST(w AS BIGINT), LEGACY, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE CAST(w AS BIGINT), LEGACY, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                       83             85           2         24.0          41.7       1.0X
+varka on                                                                                         16             18           2        126.8           7.9       5.3X
+
+
+================================================================================================
+DOUBLE CAST(x AS BIGINT), ANSI, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE CAST(x AS BIGINT), ANSI, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                     83             85           2         24.0          41.7       1.0X
+varka on                                                                                       18             20           2        108.3           9.2       4.5X
+
+
+================================================================================================
+DOUBLE CAST(x AS FLOAT), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE CAST(x AS FLOAT), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                              83             85           2         24.1          41.5       1.0X
+varka on                                                                                16             17           2        126.8           7.9       5.3X
+
+
+================================================================================================
+DOUBLE filter coalesce(CAST(x AS BOOLEAN), false), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE filter coalesce(CAST(x AS BOOLEAN), false), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                        76             78           2         26.4          37.9       1.0X
+varka on                                                                                                          35             36           2         57.1          17.5       2.2X
+
+
+================================================================================================
+DOUBLE time_from_seconds(s), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+DOUBLE time_from_seconds(s), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                  85             86           1         23.6          42.4       1.0X
+varka on                                                                                    19             21           2        104.7           9.6       4.4X
+
+
