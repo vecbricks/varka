@@ -3399,14 +3399,13 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       Seq(out(DateAdd(d, Multiply(i, Literal(7), EvalMode.LEGACY)))), childOutput).isPresent)
   }
 
-  test("declines a divide, a modulo and a mixed operand") {
-    // All three reach the same reason, and that is the point: the arithmetic arms are guarded on
+  test("declines a divide and a mixed operand") {
+    // Both reach the same reason, and that is the point: the arithmetic arms are guarded on
     // the integral types, so anything else never enters them and declines as the unsupported
     // expression it is, rather than through an arithmetic-specific message. A bigint add fuses
-    // (VARKA-104).
+    // (VARKA-104), and so does an int modulo (VARKA-30).
     for (e <- Seq(
         Divide(i, Literal(2), EvalMode.LEGACY),
-        Remainder(i, Literal(7)),
         // An operand of the wrong type inside an arm the compiler does take. `intOperand` has
         // a reason of its own for this ("int arithmetic operand of type ..."), but a resolved
         // tree cannot reach it: `BinaryOperator` requires both operands to share a type, so an
@@ -3448,8 +3447,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
           EvalMode.LEGACY)))), childOutput).get.outputs.asScala.toSeq ===
       Seq(new IntArith(IntOp.SUB, Overflow.FAIL, new ColumnRef(0),
         new IntArith(IntOp.ADD, Overflow.WRAP, new ColumnRef(1), new LiteralSlot(0)))))
-    // An offset built from an operator no arm lowers still declines, with the offset's own
-    // reason rather than a generic one - the message names this position.
+    // An offset built from an operator the offset arm does not admit (it takes `+`, `-`, `*`
+    // and a negation) still declines, with the offset's own reason rather than a generic one -
+    // the message names this position.
     val partial = VarkaExpressionCompiler.compilePartial(
       Seq(out(DateAdd(d, Remainder(i, Literal(7)))), out(DateAdd(d, Literal(1)))),
       childOutput).get
