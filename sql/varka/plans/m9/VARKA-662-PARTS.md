@@ -244,9 +244,10 @@ steps the loops share. 662b extends the same class. The licence header, then:
         for (int i = 0; i < SIZE; i++) {
           m[i] = random.nextLong(least, until);
           n[i] = (short) random.nextInt(1000);
-          // One pair in 16 is equal, and one more is equal in the first word alone.
+          // Of 16 pairs one is equal, one is equal in the first word alone, and one is a microsecond
+          // apart there, where a borrow of the wrong size would show.
           int tie = random.nextInt(16);
-          m2[i] = tie < 2 ? m[i] : random.nextLong(least, until);
+          m2[i] = tie < 2 ? m[i] : tie == 2 ? m[i] + 1 : random.nextLong(least, until);
           n2[i] = tie == 0 ? n[i] : (short) random.nextInt(1000);
           q[i] = random.nextLong(-86_400_000_000L, 86_400_000_001L);
           x[i] = m[i] * 1000 + n[i];
@@ -468,14 +469,21 @@ Four tests:
    | `addParts`, `addPartsScalar` | `m`, with `q` 1 | `Long.MAX_VALUE - 1` | `Long.MAX_VALUE` |
    | `truncateParts`, `truncatePartsScalar` | `m` | `-9_223_372_036_800_000_000L` | one less |
    | `chainParts`, `chainPartsScalar` | `m` and `m2` | `9_223_372_033_253_275_807L` | one more |
-   | `convertPartsToOneLong`, `lessOneLong`, `chooseOneLong`, `addOneLong` with `q` 0 | `m` | `-9_223_372_036_854_775L` | one less |
+   | `convertPartsToOneLong`, `lessOneLong`, `chooseOneLong`, `chainOneLong`, `addOneLong` with `q` 0 | `m` | `-9_223_372_036_854_775L` | one less |
    | the same | `m` | `9_223_372_036_854_774L` | one more |
+   | `lessOneLong`, `chooseOneLong`, `chainOneLong` | `m2` | the same two numbers | one less, one more |
+   | `addOneLong`, with `m` and `n` 0 | `q` | the same two numbers | one less, one more |
+   | `addOneLong`, with `m` `9_223_372_036_854_774L` and `n` 999 | `q` | 0 | 1 |
    | `chainOneLong` | `m` and `m2` at `9_223_368_435_354_775L`, `n` and `n2` | 807 | 808 |
+   | `chainOneLongFromOneLong` | `x` and `x2` | `9_223_368_435_354_775_807L` | one more |
+   | `chainPartsFromOneLong` | `x` and `x2` | `9_223_369_198_499_999_999L` | one more |
+
+   So each guard of each row has a line that no other guard of the row can pass for it.
 
 **Step 5, three faults by hand.** No row of the benchmark gets a fault of `Faults`: it is no part
 of the jar. The builder says in the pull request which test each edit must fail, and the lead runs
 one CI run of a scratch branch with each: `lessSign`'s `ASHR` of the second words' difference
-dropped (tests 1 and 3); `GREATEST_MICRO` one more (test 4); `storeNano` writing zeros (test 1).
+dropped (tests 1 and 3, in the x86 job at 128 bits alone: the other jobs compare with masks); `GREATEST_MICRO` one more (test 4); `storeNano` writing zeros (test 1).
 
 **Expected at CI:** the `verify` jobs at four settings run the test, the 128-bit one through the
 arms with no mask. No line of `CHANGELOG.md`: a client sees nothing.
