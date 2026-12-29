@@ -617,6 +617,16 @@ public final class VarkaEmitterIntegralCastSuite {
     return out.stream().mapToLong(Long::longValue).toArray();
   }
 
+  /** {@link #ARMS}, and the native arm again at two long lanes and at eight. */
+  private static List<Arm> timeArms() {
+    var out = new ArrayList<Arm>(ARMS);
+    for (int lanes : new int[] {2, 8}) {
+      out.add(new Arm(lanes + " long lanes",
+          VarkaMatrixRuns.BASE.toBuilder().lanesOverride(lanes).build()));
+    }
+    return out;
+  }
+
   @Test
   @DisplayName("a TIME casts to each integral type as Spark does in the three modes on both arms: "
       + "the whole seconds, a byte or a short past its range raising in ANSI and null otherwise")
@@ -625,7 +635,7 @@ public final class VarkaEmitterIntegralCastSuite {
     var cancelled = new ArrayList<String>();
     for (Type to : List.of(TINYINT, SMALLINT, INT, BIGINT)) {
       for (Mode mode : MODES) {
-        for (Arm arm : ARMS) {
+        for (Arm arm : timeArms()) {
           Expression expr = cast(TIME.column(), to, mode);
           String where = expr.sql() + " " + mode.name() + " on " + arm.name();
           Object compiled = compile(expr, List.of(TIME.column()), arm.options());
