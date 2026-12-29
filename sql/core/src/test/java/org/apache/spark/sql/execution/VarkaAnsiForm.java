@@ -307,6 +307,7 @@ public final class VarkaAnsiForm {
         "CAST(i AS INTERVAL DAY)", "CAST(l AS INTERVAL MONTH)", "CAST(l AS INTERVAL YEAR)",
         "CAST(l AS INTERVAL SECOND)", "CAST(ymy AS SMALLINT)", "CAST(ym AS TINYINT)",
         "CAST(dt AS INT)", "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)",
+        "CAST(t AS SMALLINT)", "CAST(t AS TINYINT)",
         "date_add(d, CAST(l AS INT))", "date_sub(d, CAST(l AS INT))",
         "time_from_millis(l)", "time_from_micros(l)", "time_from_millis(i)",
         "time_from_millis(s1)", "time_from_micros(y1)", "time_from_millis(y1)",
@@ -386,15 +387,16 @@ public final class VarkaAnsiForm {
         "dt / f")) {
       out.put(sql + "\t" + FALSE_AND, sql.contains("/") ? ymQuotientGuard : ymProductGuard);
     }
-    // A bigint, a decimal, or a day-time interval's whole units, narrowed to a narrow type, or
-    // the TINYINT bit of a bigint, as a COALESCE argument beside a narrow column: a narrow
-    // choice in a long kernel, which has no lowering there (VARKA-332.md 10.1).
+    // A bigint, a decimal, a day-time interval's whole units or a TIME's whole seconds, narrowed
+    // to a narrow type, or the TINYINT bit of a bigint, as a COALESCE argument beside a narrow
+    // column: a narrow choice in a long kernel, which has no lowering there (VARKA-332.md 10.1).
     String narrowChoice = "a narrow choice beside a bigint value has no lowering in a long "
         + "kernel (VARKA-332.md 10.1)";
     for (String sql : List.of("CAST(l AS TINYINT)", "CAST(l AS SMALLINT)",
         "try_cast(l AS TINYINT)", "try_cast(l AS SMALLINT)", "bit_get(l, i)",
         "getbit(l, 63)", "CAST(d9 AS SMALLINT)", "CAST(d9s4 AS TINYINT)",
-        "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)")) {
+        "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)", "CAST(t AS SMALLINT)",
+        "CAST(t AS TINYINT)", "try_cast(t AS SMALLINT)", "try_cast(t AS TINYINT)")) {
       out.put(sql + "\t" + COALESCE_TAIL, narrowChoice);
     }
     // A checked product in a COALESCE's last argument fuses, and its check declines the

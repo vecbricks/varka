@@ -63,6 +63,7 @@ import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DayTimeIntervalType;
+import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.sql.types.YearMonthIntervalType;
 
 /**
@@ -76,7 +77,9 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  * must decline and every other must answer; a {@code TRY} narrowing answers every batch, nulling
  * the lanes whose value does not fit, as Spark's {@code try_cast} does. Beside them, the casts
  * between each integral type and each interval type in both directions, which Spark raises in
- * every mode but TRY, over values around every bound they meet.
+ * every mode but TRY, over values around every bound they meet. And the casts of a {@code TIME}
+ * to each integral type, its whole seconds of the day, which Spark raises under {@code ANSI} and
+ * nulls under the other modes where the target is too narrow.
  *
  * <p>Beside them, 24 sweeps of the 32-bit sources ({@code INT} and the year-month intervals)
  * through the integral and interval casts: on every build a sample of each, every 4096th batch of
@@ -586,6 +589,70 @@ public final class VarkaEmitterIntegralCastSuite {
         }
       }
     }
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // TIME to each integral type (`m9/PLAN.md` 2.7)
+  // -------------------------------------------------------------------------------------------
+
+  private static final long SECOND = DateTimeConstants.NANOS_PER_SECOND;
+
+  private static final Type TIME = type("TIME(9)", new TimeType(9), "tm");
+
+  /**
+   * Midnight and the last nanosecond of the day with their neighbours, the last nanosecond of the
+   * last second a TINYINT and a SMALLINT hold and the first of the next, and a spread.
+   */
+  private static long[] times() {
+    var out = new TreeSet<Long>(List.of(0L, 1L, SECOND - 1, SECOND,
+        DateTimeConstants.NANOS_PER_DAY - 2, DateTimeConstants.NANOS_PER_DAY - 1));
+    for (long seconds : new long[] {Byte.MAX_VALUE, Short.MAX_VALUE}) {
+      out.addAll(List.of(seconds * SECOND, (seconds + 1) * SECOND - 1, (seconds + 1) * SECOND,
+          (seconds + 1) * SECOND + 1));
+    }
+    var rnd = new java.util.Random(659);
+    for (int n = 0; n < 300; n++) {
+      out.add(rnd.nextLong(DateTimeConstants.NANOS_PER_DAY));
+    }
+    return out.stream().mapToLong(Long::longValue).toArray();
+  }
+
+  @Test
+  @DisplayName("a TIME casts to each integral type as Spark does in the three modes on both arms: "
+      + "the whole seconds, a byte or a short past its range raising in ANSI and null otherwise")
+  public void timeToIntegralCasts() {
+    long[] values = times();
+    var cancelled = new ArrayList<String>();
+    for (Type to : List.of(TINYINT, SMALLINT, INT, BIGINT)) {
+      for (Mode mode : MODES) {
+        for (Arm arm : ARMS) {
+          Expression expr = cast(TIME.column(), to, mode);
+          String where = expr.sql() + " " + mode.name() + " on " + arm.name();
+          Object compiled = compile(expr, List.of(TIME.column()), arm.options());
+          if (compiled instanceof String reason) {
+            if (widthDecline(reason)) {
+              cancelled.add(where + ": " + reason);
+              continue;
+            }
+            fail(where + " declined: " + reason);
+          }
+          Kernel k = (Kernel) compiled;
+          var all = batches(values);
+          // A batch with no live row, over times that are out of a narrow type's range.
+          all.add(column(prefix(values, 65), i -> true));
+          int answered = runAll(k, all, where);
+          if (mode != ANSI || to.range().max() >= 86_399) {
+            assertEquals(all.size(), answered, where + ": a batch declined, and no row can raise");
+          } else {
+            var inRange = batches(Arrays.stream(values)
+                .filter(v -> v / SECOND <= to.range().max()).toArray());
+            assertEquals(inRange.size(), runAll(k, inRange, where + " in range"),
+                where + ": a batch in range declined");
+          }
+        }
+      }
+    }
+    assumeTrue(cancelled.isEmpty(), "declined by width: " + cancelled);
   }
 
   // -------------------------------------------------------------------------------------------

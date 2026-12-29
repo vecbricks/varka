@@ -1188,8 +1188,11 @@ def cast_rows(src, dst):
     # An identity is the optimizer's, and the register leaves it to this row (VARKA-332.md 0).
     if src == dst and src != "time":
         return "332"
-    # What is left - TIME to an integral type and to a coarser TIME, and DATE to a number or
-    # BOOLEAN under LEGACY - no row claims: VARKA-332.md section 7 suggests each one's home.
+    # A TIME to an integral type, its whole seconds of the day (m9/PLAN.md 2.7).
+    if src == "time" and dst in INTEGRAL:
+        return "659"
+    # What is left - TIME to a coarser TIME, and DATE to a number or BOOLEAN under LEGACY - no
+    # row claims: VARKA-332.md section 7 suggests each one's home.
     return "unclaimed"
 
 

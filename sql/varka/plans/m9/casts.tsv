@@ -100,10 +100,10 @@ ntz	time	yes	yes	yes	floor modulo	floorMod by micros per day, to nanos, truncate
 ntz	ltz	yes	yes	yes	local to instant	the local time in the session zone: the earlier offset in an overlap, a time in a gap moved later by the gap's length (convertTz)	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer		690,669	
 ntz	ntz_ns	yes	yes	yes	widening	the microseconds, with a second word of zero: exact	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		674	
 ntz	ltz_ns	yes	yes	yes	local to instant	the microsecond word converted in the session zone (convertTz); a second word of zero	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer		674	
-time	byte	yes	yes	yes	floor division	floorDiv by nanos per second; narrower targets range-check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		unclaimed	
-time	short	yes	yes	yes	floor division	floorDiv by nanos per second; narrower targets range-check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		unclaimed	
-time	int	yes	yes	yes	floor division	floorDiv by nanos per second; narrower targets range-check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		unclaimed	
-time	bigint	yes	yes	yes	floor division	floorDiv by nanos per second; narrower targets range-check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		unclaimed	
+time	byte	yes	yes	yes	floor division	floorDiv by nanos per second; narrower targets range-check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		659	
+time	short	yes	yes	yes	floor division	floorDiv by nanos per second; narrower targets range-check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		659	
+time	int	yes	yes	yes	floor division	floorDiv by nanos per second; narrower targets range-check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		659	
+time	bigint	yes	yes	yes	floor division	floorDiv by nanos per second; narrower targets range-check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		659	
 time	dec	yes	yes	yes	rescale	nanos as DECIMAL(14, 9), HALF_UP to the target scale	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		350,364	
 time	ntz	yes	yes	yes	session date	the date comes from CURRENT_DATE, a literal after ComputeCurrentTime	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	340	all
 time	time	yes	yes	yes	relabel or truncation	wider precision keeps the nanos; narrower floors	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	unclaimed	3 of 6

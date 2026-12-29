@@ -176,8 +176,9 @@ public final class VarkaDomains {
    * {@code ym} at the month range on both
    * signs, at the one count whose negation overflows and one in from it, and at the counts whose
    * difference with {@code ymm} leaves the int, {@code ymm} at its most negative; a time at each
-   * end of the day; the narrow lanes' bounds. Then rows null in those columns, one column group at
-   * a time and all at once, which the {@code IS NULL} partitions select. The other columns hold
+   * end of the day and at the narrow types' bounds in whole seconds; the narrow lanes' bounds.
+   * Then rows null in those columns, one column group at a time and all at once, which the
+   * {@code IS NULL} partitions select. The other columns hold
    * the mixed fixture's first row. A bigint sits at the narrow types' bounds and one past each, for
    * the integral casts' guards, and at the long's own ends for its arithmetic; {@code l2} is null
    * beside a live {@code l}, and overflows the sum on its own, for the checked sums' domains, and
@@ -259,6 +260,10 @@ public final class VarkaDomains {
     for (String bound : List.of("00:02:07.999999", "00:02:08", "09:06:07.999999", "09:06:08")) {
       rows.add(row("dt", "INTERVAL '0 " + bound + "' DAY TO SECOND"));
       rows.add(row("dt", "INTERVAL '-0 " + bound + "' DAY TO SECOND"));
+    }
+    // The same bounds as times of day, for the casts of a TIME to TINYINT and SMALLINT.
+    for (String bound : List.of("00:02:07.999999", "00:02:08", "09:06:07.999999", "09:06:08")) {
+      rows.add(row("t", "TIME'" + bound + "'"));
     }
     // The last microsecond of the day before the last convertible one, about four hours below
     // the long's top, beside the int's and the long's top: `timestampadd` past the long.
