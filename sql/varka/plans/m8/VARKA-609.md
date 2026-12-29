@@ -261,3 +261,6 @@ for `isa=w128`, and the harness passes there with them; the three lines for `isa
 derived from those, as arm cannot run on the laptop. No line was stale. No fused form is lost at
 two long lanes: the `CASE` arm's chain is 50 levels against a cap of 16 with or without this
 change, which touches the arm chains and not the depth, and the rows were on `DECLINED` there.
+
+*29 December 2026.* Merged as #2397. Build 52103337974 and the full option matrix 52124350416 of the
+fork are green, so the generated files are in and the row is done.
