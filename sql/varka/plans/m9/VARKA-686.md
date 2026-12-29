@@ -656,7 +656,7 @@ option value, no `TABLE` anywhere, no change in `sql/core` but an implementer's 
 ### 5.2 Part b: the kernel
 
 Title `[VARKA-686] Lower ToLocal through the bucket table: the form TABLE`; branch
-`varka-686b-kernel`. About 780 counted lines. **Written again on 29 December 2026** against local
+`varka-686b-kernel`. About 785 counted lines. **Written again on 29 December 2026** against local
 branch `varka-690f-plus-days` (5cf37f44f5b), the top of the time zone stack. The sheet reads
 `varka-685c-ladder` (the ladder), `varka-688a-spans` to `varka-688d-int` (the ranges of an operand,
 `VarkaBatchRanges`) and `varka-690a-to-instant` to `varka-690f-plus-days` (the local time nodes).
@@ -821,21 +821,30 @@ lead runs them on a scratch branch, and until then the Outcome says they are owe
 matrix, which adds the arm `zoneForm=TABLE` by itself, since the diff adds a value, and runs every
 test under it. There the coverage rows with a node of local times are left to the row path:
 `CAST(ntzy AS TIMESTAMP)`, `CAST(dy AS TIMESTAMP)`, the two sums `ltzy + INTERVAL`, and the two
-conditions over those casts. The tests that ask for a fused row fail by design, in
-`VarkaCoverageSuite`, `VarkaCoverageHarnessSuite`, `VarkaCoverageDifferentialSuite` and
-`VarkaLaneTypeSuite`. Each gets a line in `sql/varka/matrix/skips.tsv`:
+conditions over those casts. Tests fail by design for two reasons, and each such test gets a line in
+`sql/varka/matrix/skips.tsv` with its own:
+
+- *A test wants a node of local times fused.* Found by reading: tests of those rows in
+  `VarkaCoverageSuite`, `VarkaCoverageHarnessSuite` and `VarkaCoverageDifferentialSuite`;
+  `VarkaLaneTypeSuite`; in `VarkaZoneCompilerSuite` `literalOfDays`, `castOfNtz` and `castOfDate`,
+  which compile under the matrix's options; and in `VarkaTimestampZoneQuerySuite` the test of the
+  verbose `EXPLAIN`, whose reason is now the plan's and not the host's.
+- *A test wants a decline that the table answers.* `VarkaTimestampZoneQuerySuite`, "a null under an
+  old default takes that batch to the row engine by name": 1970 to 2021 is inside the table. Its
+  line says "the table covers a batch of any number of changes".
 
     zoneForm=TABLE	<suite>	<test name>	fails	the table is of the instant line, so a node of local times is refused under it until VARKA-693
 
-The group gets a line in `dev/varka_ops/accepted.tsv` with their count. A failure for any other
-reason is a stop. The run gives the number of lines; 40 are in the estimate, and over 80 is a
-question for the lead: point 2's other way needs none.
+The group gets a line in `dev/varka_ops/accepted.tsv` with their count. The list is from reading,
+with no run: a failure of either kind that it lacks is added, and one for any other reason is a
+stop. The run gives the number of lines; 45 are in the estimate, and over 80 is a question for the
+lead: point 2's other way needs none of the first kind.
 
 **Generated files owed:** none may move. `emitted_bytes.json`, `coverage.json` and
 `width_audit.json` are of the defaults, which this part does not touch; a change in one is a stop.
 
 **Size.** Main code 260, `VarkaZoneTableSuite` 220, the lanes suite 60, the runner suite 110, the
-other suites 60, the matrix files 45, plans 25: about 780. **Cut line:** above 900, the lanes suite
+other suites 60, the matrix files 50, plans 25: about 785. **Cut line:** above 900, the lanes suite
 and the reproduction's test go to part c, in that order.
 
 **Done when** Build and the matrix are green, the generated files stand, the size is under 1000, and
@@ -903,12 +912,13 @@ on 29 December 2026** against `varka-690f-plus-days`; the ladder is `varka-685c-
 3. `$V/VarkaZoneLadder.java`: `RUNGS`, the array of steps, `widest` by the form's name, `table`, and
    the class comment: the ladder's last form is taken by the range, not by a count.
 4. `$E/VarkaEvaluatorBase.java`. In `plan()`: `table`, a field, and `kernels` over `RUNGS` without
-   `TABLE` where it is false; it is the last, so no index moves. In `prepare` and `takeRung`: where
-   `rung(need, widest)` is -1, a new `takeTable()` declines with `STATUS_BATCH_ARGS` unless `table`
-   and `ranges.insideTable()`; it makes the table's kernel the current one and builds its runner,
-   and declines the same way where that runner is not `tabled`. `need` is `NOT_COVERED` for a batch
-   near an end of a long, which is never inside. The comments of `takeRung` and `kernelReady` say
-   point 6 and point 7.
+   `TABLE` where it is false; it is the last, so no index moves. In `takeRung`: where `rung(need,
+   widest)` is -1, a new `takeTable()`, in this order. It declines with `STATUS_BATCH_ARGS` unless
+   `table` and `ranges.insideTable()`. It makes the table's kernel the current one and calls
+   `runnerOf`. A null runner is a failed emission: it returns, and `batchHasKernel` sends the batch
+   to the row path, as for a step form (point 7). A runner that is there and not `tabled` declines
+   with `STATUS_BATCH_ARGS`. `need` is `NOT_COVERED` for a batch near an end of a long, which is
+   never inside. The comments of `takeRung` and `kernelReady` say points 6 and 7.
 5. `$E/VarkaExecMetrics.java`: no code. `RUNGS` gives the metric `numZoneFormBatches[TABLE]` and its
    text. `docs/sql-varka.md`, three places: the paragraph on the forms ("none, two or eight" and the
    count of classes a task looks up, now four); "What goes to the row engine", where a batch of more
@@ -935,6 +945,7 @@ on 29 December 2026** against `varka-690f-plus-days`; the ladder is `varka-685c-
 | `VarkaKernelEvaluatorSuite`, "build no class twice" | one more entry, `Nil`: three small batches never emit the table |
 | `VarkaTimestampZoneSuite`: `ladderDeclinesTenYears`, `computedFieldDeclinesTenYears`, `stepsAreTheLimit`, `daysOnAcrossTheChanges`, part b's `covered` | the first two are served, renamed, where the flag is false; the next two are over the step forms; `covered` knows the ladder |
 | `VarkaTimestampZoneQuerySuite`, the metrics' test | `numZoneFormBatches[TABLE]` is 0 for its three batches |
+| `VarkaTimestampZoneQuerySuite`, "a null under an old default takes that batch to the row engine by name" | its batch spans 1970 to 2021, which the table covers: the default becomes one of 1890, so the test still holds the decline by name on every host; and a second query with the default of 1970 is served by `TABLE` where the flag is false. Its line in `skips.tsv` goes, with one from the count in `accepted.tsv` |
 
 A test whose answer follows the host asserts both sides, by `gatherFallsBack`, and skips on neither.
 
@@ -947,7 +958,7 @@ A test whose answer follows the host asserts both sides, by `gatherFallsBack`, a
 | the same | under the ladder ten years with a live row of July 2100 decline, and four years across 2100 are served by steps | a batch outside answered from a clamped bucket; a table asked for before the steps |
 | the same | a kernel of a `ToLocal` and a `ToInstant` over ten years declines by `batch-args`, and `emissionFailures` is 0 | a ladder that asks the plan for a form it refuses |
 | the same | a zone with no table: ten years decline by `batch-args`, a year is served | a table's kernel run over zeros |
-| the same | with an emission that fails, ten years take the row path, one emission failure is counted, and a week is served | a failed table that takes the other forms with it |
+| the same | with an emission that fails, ten years take the row path twice, one emission failure and no `batch-args` are counted, and a week is served | a failed table that takes the other forms with it, or that is counted as a decline |
 | the same | while `STEPS_2` is cold and the table is warm, a year waits | a year that runs on the table |
 | `VarkaTimestampZoneQuerySuite` | ten years of `America/Los_Angeles` in no order, one row in ten null, `hour`, `minute`, `second` and `CAST(ts AS DATE)`: Spark's rows; no batch declines and `numZoneFormBatches[TABLE]` counts each, or, where the flag is true, each declines | G2's item 2; a metric that is registered and never counted |
 
