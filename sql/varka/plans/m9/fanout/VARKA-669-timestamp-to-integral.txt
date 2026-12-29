@@ -1,0 +1,66 @@
+# The casts of a TIMESTAMP to the four integral types, the first part of row 669: one card for the
+# four, since they are one arm. Written by the builder of 669a; the plan beside it is generated.
+id: VARKA-669-timestamp-to-integral
+row: 669
+title: Fuse the casts of a TIMESTAMP to the integral types
+branch: varka-669a-ltz-to-integral
+unit: cast ltz byte
+unit: cast ltz short
+unit: cast ltz int
+unit: cast ltz bigint
+spark: Cast.timestampToLong: floorDiv(micros, MICROS_PER_SECOND), the whole seconds since the epoch, rounded down; no time zone is read
+spark: Cast.castToByte, castToShort and castToInt: seconds past the target raise CAST_OVERFLOW under ANSI and are null under LEGACY and TRY (errorOrNull); they never wrap
+spark: Cast.castToLong: the whole seconds, in every mode
+sibling: d0ef2d43699 | sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaEmitterIntegralCastSuite.java | The casts of a day-time interval's whole units to the integral types: toIntegral of VarkaIntervalCastCompiler, the quotient, a range guard and the narrowing.
+lowering: No new IR node. floorDivLong refuses a million, whose odd part 15625 leaves a shifted dividend of 57 bits, past ConstDivide's 2^52. With h = x >> 38 and l the low 32 bits of x >> 6, the quotient is h * 274877 + (h * 14171 + l + 2^25 * 15625) / 15625 - 2^25: one ConstDivide of a non-negative dividend under 2^40, exact for every long and with no guard. BIGINT is the quotient; INT, SHORT and BYTE a GuardedRange of the target's range, FAIL under ANSI and NULL under LEGACY and TRY, then a NarrowLane. vechrono's EpochUnits.floorDivide splits the count the same way.
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaNodeCompiler.java | where: after truncDivLong and floorDivLong, a new method secondsOfMicros with its constants; when: a count of microseconds is divided by a million; copy: the method floorDivLong; result: Math.floorDiv(x, 1000000) for every long
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaTimeCompiler.java | where: the switch over expressions of the method arm, a new arm after the cast of a TIMESTAMP_NTZ to TIME, and a new private method instantToIntegral; when: a Cast of a TIMESTAMP to an IntegralType; copy: the method toIntegral of VarkaIntervalCastCompiler; result: the seconds on the long lane, narrowed to the target through a GuardedRange, and declined by name at two long lanes, BIGINT there only where the conversions fall back
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaKernelPlan.java | where: beside the other two-lane reasons; when: always; copy: the constant TWO_LANE_DAY_TIME_CAST_REASON; result: the constant TWO_LANE_INSTANT_CAST_REASON
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFamily.java | where: the description string of the TIME family's constant; when: always; copy: nothing, it is a text alone; result: the string names the casts of a TIMESTAMP to an integral type
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaProofFiles.java | where: the method longDivide, after truncDivDay, a new method secondsOfMicros; when: always; copy: the method floorDivDay; result: long_divide.smt2 states the split, the dividend's bound and the quotient for every long
+add: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampCastSuite.java | where: a new suite; when: a TIMESTAMP is cast to each integral type; copy: the class VarkaTimestampNtzCastSuite; result: every count of the list answered as Spark does in the three modes on both arms, a batch declined exactly where Spark raises
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampConformanceSuite.java | where: a new method castValues; when: the target is int, short or byte; copy: the method castValues of VarkaDayTimeIntervalConformanceSuite; result: the counts at both ends of each target's seconds
+edit: sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala | where: before the test of time_bucket on a two-lane host; when: always; copy: that test; result: the narrower casts decline on a two-lane host, and BIGINT where the conversions fall back
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaAnsiForm.java | where: the method declined, its two lists; when: the positions of the narrower casts that no kernel serves; copy: the entries of CAST(dt AS INT), CAST(dt AS SMALLINT) and try_cast(dt AS TINYINT); result: the same positions listed for the TIMESTAMP rows, with the same reasons
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java | where: the method edgesSql, after the timestampadd rows; when: always; copy: the loop over dt at the narrow types' bounds; result: the instants at both ends of the seconds each narrower type holds and one microsecond past each
+edit: dev/varka_ops/accepted.tsv | where: the lines validityByWidth=false:329 and lanesOverride=16:332; when: always; copy: nothing, a count alone changes; result: each count is greater by the skips this card adds under its configuration
+edit: sql/varka/proofs/long_divide.smt2 | where: after the checks of truncDivDay; when: always; copy: nothing, VarkaProofFiles renders the file; result: the file VarkaProofFiles renders with secondsOfMicros in it
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampCastsBaselineBenchmark.java | where: the line of CAST(ts@ AS BIGINT) and those of its INT, SMALLINT and TINYINT forms in the method forms; when: always; copy: the method declinesBucket of VarkaTimestampNtzArithmeticBaselineBenchmark; result: the forms are listed Fusion.WHOLE, and Fusion.NONE where the session declines them at two long lanes
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampBaselineBase.java | where: after the method timed; when: always; copy: nothing, one method calls the other; result: a second timed takes the session's VarkaSessionEmit, since the BIGINT cast's class depends on its level as well as its refusal
+edit: sql/core/src/test/scala/org/apache/spark/sql/execution/benchmark/VarkaTimestampBaselineQueries.scala | where: the two calls of timed; when: always; copy: nothing, an argument changes; result: timed takes the session's VarkaSessionEmit, since the BIGINT cast's class depends on its level as well as its refusal
+coverage: CAST(ts AS BIGINT)
+coverage-family: Casts of TIMESTAMP columns to integral types
+coverage-form: projection
+coverage-note: the seconds rounded down, exact over every long: the shifted count is split in two and one bounded division taken; no mode can fail
+coverage: CAST(ts AS INT)
+coverage-family: Casts of TIMESTAMP columns to integral types
+coverage-form: projection
+coverage-note: the seconds under the int's range guard, which raises under ANSI and nulls under the legacy mode
+coverage-domain: ts BETWEEN TIMESTAMP '1901-12-13 20:45:52Z' AND TIMESTAMP '2038-01-19 03:14:07.999999Z'
+coverage: CAST(ts AS SMALLINT)
+coverage-family: Casts of TIMESTAMP columns to integral types
+coverage-form: projection
+coverage-note: the seconds under the short's range guard
+coverage-domain: ts BETWEEN TIMESTAMP '1969-12-31 14:53:52Z' AND TIMESTAMP '1970-01-01 09:06:07.999999Z'
+coverage: try_cast(ts AS TINYINT)
+coverage-family: Casts of TIMESTAMP columns to integral types
+coverage-form: projection
+coverage-note: the nulling guard over the byte's range
+skip: validityByWidth=false
+skip-suite: VarkaCoverageHarnessSuite
+skip-test: Casts of TIMESTAMP columns to integral types: CAST(ts AS SMALLINT) is answered inside its domain and where it is unknown, and declined outside with the verdict's status, in a projection and a filter
+skip-verdict: fails
+skip-reason: validityByWidth=false leaves no baked lane count, so a narrow value the row's kernel reads or stores, at the int or the long lane, has no narrow species to name and the compiler declines the row (VARKA-329, VARKA-332); the row engine answers it
+skip: lanesOverride=16
+skip-suite: VarkaCoverageHarnessSuite
+skip-test: Casts of TIMESTAMP columns to integral types: CAST(ts AS SMALLINT) is answered inside its domain and where it is unknown, and declined outside with the verdict's status, in a projection and a filter
+skip-verdict: fails
+skip-reason: lanesOverride=16 bakes no long lane count, since sixteen long lanes would be a 1024-bit species, so a narrow column loaded into a bigint kernel has no narrow species to name and the compiler declines the row (VARKA-332, VARKA-332.md 2.5); the row engine answers it
+test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampCastSuite.java | toBigint()
+test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampCastSuite.java | toNarrower()
+suite: catalyst | VarkaTimestampCastSuite
+suite: catalyst | VarkaTimestampConformanceSuite
+suite: sql | VarkaTimestampCastsBaselineQueriesSuite
+not-here: The casts of a TIMESTAMP to BOOLEAN, FLOAT, DOUBLE and DECIMAL, and the eight casts into a TIMESTAMP: later parts of row 669.
+not-here: unix_seconds, which can take secondsOfMicros too: row 667.
+bench: none | the class VarkaTimestampCastsBaselineBenchmark holds the four casts already, the narrower ones by a baseline pull request of their own
