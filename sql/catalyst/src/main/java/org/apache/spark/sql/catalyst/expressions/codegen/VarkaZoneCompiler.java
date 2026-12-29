@@ -72,8 +72,9 @@ final class VarkaZoneCompiler {
       "a TIMESTAMP plus a day-time interval that is no literal: its whole days are calendar days in"
       + " the session time zone and differ by row, which is row 671's";
   static final String FIXED_DEFAULT_REASON =
-      "the session time zone over a CASE or IF with a literal branch: a batch's offsets would span"
-      + " from the literal to the column's values, more changes than any kernel follows";
+      "the session time zone over a CASE, IF, greatest or least with a literal that no batch can"
+      + " leave out: a batch's offsets would span from the literal to the column's values, more"
+      + " changes than any kernel follows";
   static final String LANE_REASON = "a timestamp operand that is not on the long lane";
   static final String TWO_LANE_LOCAL_RULE_REASON =
       "a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit"
