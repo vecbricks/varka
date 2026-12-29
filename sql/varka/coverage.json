@@ -6538,6 +6538,54 @@
     "note" : "the instant the day begins: its midnight less the zone's offset, and for a midnight that the clocks skipped the end of the gap; as CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 host of two 64-bit lanes in a zone whose offset changes",
     "verified" : "differential"
   }, {
+    "sql" : "from_utc_timestamp(ltzy, 'America/Los_Angeles')",
+    "executable" : "from_utc_timestamp(ltzy, 'America/Los_Angeles')",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "FromUTCTimestamp" ],
+    "casts" : [ ],
+    "operands" : [ "FromUTCTimestamp:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "",
+    "note" : "the instant plus the literal zone's offset, whatever the session's zone is; in the forms of hour(ltzy)",
+    "verified" : "differential"
+  }, {
+    "sql" : "to_utc_timestamp(ltzy, 'America/Los_Angeles')",
+    "executable" : "to_utc_timestamp(ltzy, 'America/Los_Angeles')",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "ToUTCTimestamp" ],
+    "casts" : [ ],
+    "operands" : [ "ToUTCTimestamp:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "",
+    "note" : "the value read as a local time of the literal zone, less its offset; a repeated and a skipped time as in CAST(ntzy AS TIMESTAMP)",
+    "verified" : "differential"
+  }, {
+    "sql" : "hour(from_utc_timestamp(ltzy, 'Asia/Kathmandu'))",
+    "executable" : "hour(from_utc_timestamp(ltzy, 'Asia/Kathmandu'))",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "FromUTCTimestamp", "Hour" ],
+    "casts" : [ ],
+    "operands" : [ "FromUTCTimestamp:ltz", "Hour:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "",
+    "note" : "a field in the session's zone over a conversion in another: a kernel holds both",
+    "verified" : "differential"
+  }, {
+    "sql" : "convert_timezone('America/Los_Angeles', 'Europe/Amsterdam', ntzy)",
+    "executable" : "convert_timezone('America/Los_Angeles', 'Europe/Amsterdam', ntzy)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "ConvertTimezone" ],
+    "casts" : [ ],
+    "operands" : [ "ConvertTimezone:ntz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "",
+    "note" : "the instant of the local time in the first zone, as CAST(ntzy AS TIMESTAMP) finds it, plus the second zone's offset; with no first zone, the session's",
+    "verified" : "differential"
+  }, {
     "sql" : "hour(ltzy + INTERVAL '1' HOUR)",
     "executable" : "hour(ltzy + INTERVAL '1' HOUR)",
     "family" : "TIMESTAMP in the session time zone",
@@ -6584,6 +6632,138 @@
     "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
     "domain" : "if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '-1 02:30:00' DAY TO SECOND) IS NOT NULL)",
     "note" : "the whole days as above, then the rest of the interval on the instant",
+    "verified" : "differential"
+  }, {
+    "sql" : "year(ltzy)",
+    "executable" : "year(ltzy)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "Year" ],
+    "casts" : [ "ltz>date:ansi" ],
+    "operands" : [ "Cast:ltz", "Year:date" ],
+    "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643",
+    "note" : "the date in the zone, held to the calendar lowering's range as year(ntz) is",
+    "verified" : "differential"
+  }, {
+    "sql" : "quarter(ltzy)",
+    "executable" : "quarter(ltzy)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "Quarter" ],
+    "casts" : [ "ltz>date:ansi" ],
+    "operands" : [ "Cast:ltz", "Quarter:date" ],
+    "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643",
+    "note" : "",
+    "verified" : "differential"
+  }, {
+    "sql" : "month(ltzy)",
+    "executable" : "month(ltzy)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "Month" ],
+    "casts" : [ "ltz>date:ansi" ],
+    "operands" : [ "Cast:ltz", "Month:date" ],
+    "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643",
+    "note" : "",
+    "verified" : "differential"
+  }, {
+    "sql" : "day(ltzy)",
+    "executable" : "day(ltzy)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "DayOfMonth" ],
+    "casts" : [ "ltz>date:ansi" ],
+    "operands" : [ "Cast:ltz", "DayOfMonth:date" ],
+    "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643",
+    "note" : "",
+    "verified" : "differential"
+  }, {
+    "sql" : "ltzy - TIMESTAMP '2021-06-01 00:00:00'",
+    "executable" : "ltzy - TIMESTAMP '2021-06-01 00:00:00'",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "SubtractTimestamps" ],
+    "casts" : [ ],
+    "operands" : [ "SubtractTimestamps:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ltzy IS NULL, NULL, try_subtract(ltzy, TIMESTAMP '2021-06-01 00:00:00') IS NOT NULL)",
+    "note" : "the difference of the two local times, checked, so that a day in which the clocks move is one day; the difference of the instants in a zone of one offset",
+    "verified" : "differential"
+  }, {
+    "sql" : "ltzy - INTERVAL '1' DAY",
+    "executable" : "ltzy - INTERVAL '1' DAY",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "DatetimeSub", "TimestampAddInterval", "UnaryMinus" ],
+    "casts" : [ ],
+    "operands" : [ "DatetimeSub:dt", "DatetimeSub:ltz", "TimestampAddInterval:dt", "TimestampAddInterval:ltz", "UnaryMinus:dt" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ltzy IS NULL, NULL, try_subtract(ltzy, INTERVAL '1' DAY) IS NOT NULL)",
+    "note" : "as ltzy + INTERVAL '1' DAY, by the negated literal",
+    "verified" : "differential"
+  }, {
+    "sql" : "ltzy - dy",
+    "executable" : "ltzy - dy",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "SubtractTimestamps" ],
+    "casts" : [ "date>ltz:ansi" ],
+    "operands" : [ "Cast:date", "SubtractTimestamps:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(dy) BETWEEN -106751991 AND 106751991",
+    "note" : "the date is the instant at which it begins in the zone, as CAST(dy AS TIMESTAMP), and is left to the row engine as that is",
+    "verified" : "differential"
+  }, {
+    "sql" : "timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ltzy)",
+    "executable" : "timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ltzy)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "TimestampDiff" ],
+    "casts" : [ ],
+    "operands" : [ "TimestampDiff:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ltzy IS NULL, NULL, try_subtract(ltzy, TIMESTAMP '2021-06-01 00:00:00') IS NOT NULL)",
+    "note" : "the difference's whole days, then the hours in the rest; each quotient is truncated toward zero",
+    "verified" : "differential"
+  }, {
+    "sql" : "timestampdiff(DAY, dy, ltzy)",
+    "executable" : "timestampdiff(DAY, dy, ltzy)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "TimestampDiff" ],
+    "casts" : [ "date>ltz:ansi" ],
+    "operands" : [ "Cast:date", "TimestampDiff:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(dy) BETWEEN -106751991 AND 106751991",
+    "note" : "the difference of the local times over a day, truncated toward zero",
+    "verified" : "differential"
+  }, {
+    "sql" : "timestampdiff(WEEK, dy, ltzy)",
+    "executable" : "timestampdiff(WEEK, dy, ltzy)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "TimestampDiff" ],
+    "casts" : [ "date>ltz:ansi" ],
+    "operands" : [ "Cast:date", "TimestampDiff:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(dy) BETWEEN -106751991 AND 106751991",
+    "note" : "",
+    "verified" : "differential"
+  }, {
+    "sql" : "timestampdiff(MICROSECOND, dy, ltzy)",
+    "executable" : "timestampdiff(MICROSECOND, dy, ltzy)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "TimestampDiff" ],
+    "casts" : [ "date>ltz:ansi" ],
+    "operands" : [ "Cast:date", "TimestampDiff:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(dy) BETWEEN -106751991 AND 106751991",
+    "note" : "the difference itself",
     "verified" : "differential"
   }, {
     "sql" : "hour(ltzy) > 12",
@@ -13735,5 +13915,5 @@
     "note" : "a DECIMAL(8, 6), s * 10^6 + (n % 10^9) / 1000; Spark rounds a Double back to six digits, which lands on the same value for every (s, g)",
     "verified" : "exhaustive: VarkaTimeFractionSuite, the fraction agrees with Spark's double round trip on every (s, g) of TIME(0) "
   } ],
-  "catalyst_classes_admitted" : [ "Abs", "AbsOrNull", "Acos", "Acosh", "Add", "AddMonths", "And", "Asin", "Asinh", "Atan", "Atan2", "Atanh", "BRound", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "Cos", "Cosh", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalHours", "ExtractANSIIntervalMinutes", "ExtractANSIIntervalMonths", "ExtractANSIIntervalSeconds", "ExtractANSIIntervalYears", "Floor", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "Hypot", "If", "In", "InSet", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDate", "MakeYMInterval", "Minute", "Month", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NegateOrNull", "NextDay", "Not", "Or", "Pmod", "Pow", "Quarter", "Remainder", "Rint", "Round", "Sec", "Second", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sinh", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "Tanh", "TimeBucket", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "ToDegrees", "ToRadians", "TruncDate", "Truncate", "UnaryMinus", "UnixDate", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
+  "catalyst_classes_admitted" : [ "Abs", "AbsOrNull", "Acos", "Acosh", "Add", "AddMonths", "And", "Asin", "Asinh", "Atan", "Atan2", "Atanh", "BRound", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "ConvertTimezone", "Cos", "Cosh", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalHours", "ExtractANSIIntervalMinutes", "ExtractANSIIntervalMonths", "ExtractANSIIntervalSeconds", "ExtractANSIIntervalYears", "Floor", "FromUTCTimestamp", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "Hypot", "If", "In", "InSet", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDate", "MakeYMInterval", "Minute", "Month", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NegateOrNull", "NextDay", "Not", "Or", "Pmod", "Pow", "Quarter", "Remainder", "Rint", "Round", "Sec", "Second", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sinh", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "Tanh", "TimeBucket", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "TimestampDiff", "ToDegrees", "ToRadians", "ToUTCTimestamp", "TruncDate", "Truncate", "UnaryMinus", "UnixDate", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
 }
