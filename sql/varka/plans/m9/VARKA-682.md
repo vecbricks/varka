@@ -932,6 +932,22 @@ change to `VarkaWarmupGate` or `VarkaHarnessStore`.
 Title: `[VARKA-682] Measure the fill and the kernels`.
 Branch: `varka-682f-measure`. Estimate: 230 counted lines. Needs part e.
 
+**Sheet refresh** (29 December 2026, on master `e4b0be65bc0`), where this differs from the steps:
+
+* The benchmark is `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaBatchArgsBenchmark.java`,
+  beside `VarkaZoneStepBenchmark`, over `VarkaBenchmarkBase`. It emits the kernels itself and makes
+  the fill's three calls itself, so it needs no evaluator, and row 690's changes to the runner leave
+  it alone. The reads of an Arrow vector's addresses are not in its fill.
+* Beside the Podgorica cases it runs `vechrono`'s: `America/New_York`, a week, a year and four
+  years of instants (0, 2 and 8 changes) from the same generator and seed. The fill is timed with
+  the production zone data too, and with one row in ten null.
+* Results come from a runner, so the files are `-jdk25-runner-epyc7763-results.txt` and its 128-bit
+  companion, under `sql/catalyst/benchmarks/`. The lesson is in `skills/emitter-and-ir.md`, from
+  which `SKILLS.md` is made, and the row's line is `rows/682.md`.
+* Three tests join the part, for the clauses of "Done when" that no test held:
+  `VarkaZoneTasksSuite`, `VarkaZoneBatchAllocationSuite` with a mix in
+  `VarkaLongRangeAllocationSuite`, and one test in `VarkaBatchArgsSuite`.
+
 **B0.**
 
     grep -c 'STATUS_BATCH_ARGS' $E/varka/VarkaKernelRunner.java                             # at least 1
@@ -1106,3 +1122,52 @@ from the range of its live rows, or declines the batch under `batch-args`; the e
 zones' data through `zoneData()`, which serves none until row 657. The suites had no run on the
 laptop. Open for part f: `VarkaLongRangeAllocationSuite` over a mix of short and long batches,
 which the row's "Done when" asks for and no part's sheet has.
+
+Part f built on `varka-682f-measure` on 29 December 2026: the benchmark and the tests below. The
+dry run passed at 512, 256 and 128 bits, where it compares every row of 44 batches with
+`java.time`. **No timed run has been made on a runner**, so P5, P6, P7 and P10 have no score and
+the default step stays provisional.
+
+**The clauses of "Done when", each with the test that holds it.**
+
+| Clause | Test |
+|---|---|
+| two batches, two sets of values, one class | `VarkaBatchArgRunnerSuite`, "each batch has its own arguments: summer, across a change, winter, and back" |
+| two tasks do not see each other's values | `VarkaZoneTasksSuite` (new): two threads, each a task in its own zone, fill before either runs, and their kernels are of one class |
+| each form's bytes are pinned | `VarkaBatchArgsSuite.theLoopsSize` and `theStepLoopsSize`: `loopDense0` at eight long lanes |
+| no literal slot moves | `VarkaBatchArgsSuite.literalsKeepTheirSlots` (new): three literals, read with no zone and before three programs in every form. The other tests of a slot have one literal, and pass where slot 1 is misread |
+| the bytes of a mix of batches | `VarkaLongRangeAllocationSuite.mixedBatchesAllocateNothing` (new), at two lanes and, by its subclass, at four; and `VarkaZoneBatchAllocationSuite` (new), over the fill and the kernel with every count of changes |
+
+**What a kernel still allocates.** The fill allocates nothing. The kernel of eight steps, over a
+batch with no null, allocated two segments of 80 bytes a batch in some JVMs and none in others: the
+residue of row 795, which kernels of any expression have, and which waits for milestone 10. So
+`VarkaZoneBatchAllocationSuite` allows the kernel four segments a batch and nothing for each vector.
+At two long lanes a step's mask is an object for every vector, which row 689 owns; the benchmark
+notes the bytes of a batch at each width.
+
+**Predictions.**
+
+| # | Score |
+|---|---|
+| P1 | holds: 133 bytes |
+| P2, P3 | hold for the masked add; the blend, the default, is one lane call longer |
+| P4 | holds: none of the row's merges changes `emitted_bytes.json`, `coverage.json` or `width_audit.json` |
+| P5, P6, P7 | not scored: they need `VarkaBatchArgsBenchmark` on an EPYC 7763 at 256 and 128 bits. The benchmark reads each kernel at one stack depth, so P6 is checked against `VarkaZoneStepBenchmark` |
+| P8 | fails: parts a, b and e and the pull request of c and d together changed 896, 848, 727 and 991 lines, each over 700 and under the cap of 1000 |
+| P9 | not scored: no time of the three suites was read on CI |
+| P10 | not scored: it needs `VarkaZoneStepBenchmark`'s run |
+
+**Compared with `vechrono`** (its `main` at `ce23bbd`, read on 29 December 2026), in operations for
+each vector of instants:
+
+| | `vechrono` | Varka |
+|---|---|---|
+| steps, by blend | one add, and a compare and a blend for each step | the same |
+| a batch with no change | one add: the count of steps is chosen for each batch | the steps of the form, two by default: five. Row 685 |
+| steps at two lanes on x86 | no mask: a subtraction, a shift, an and, and an add for each step, and one add shared | masks, which C2 compiles there to calls. Row 689 |
+| over eight changes | a table: two gathers, or two scalar loads at two lanes | the batch is declined. Row 686 |
+| the range of a batch with nulls | ten, `not` and the shared `and` counted once | nine |
+
+Its loops are kept out of their callers by a class that extends `Throwable`, where Varka passes
+addresses and not vectors to them (`VarkaSegments.memory`). It sums the offset after each change
+when it sets the arguments, and Varka in the kernel's prologue: once a batch in both.
