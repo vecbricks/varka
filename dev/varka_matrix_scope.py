@@ -280,11 +280,16 @@ def skip_suites(base, head, cwd=None):
     return sorted(out)
 
 
+# A benchmark's committed results name its class and run nothing.
+RESULTS_OUT = ":(exclude,glob)**/benchmarks/*.txt"
+
+
 def sources_with(head, args, cwd=None):
-    """The files of `head` that `git grep` finds with `args`, without the documents and plans no
-    test runs; None when it fails or finds a file that is no test source of the two modules."""
+    """The files of `head` that `git grep` finds with `args`, without the documents, plans and
+    benchmark results no test runs; None when it fails or finds a file that is no test source of
+    the two modules."""
     got = subprocess.run(
-        ["git", "grep", "-l", *args, head, "--", ".", ":!*.md", ":!sql/varka/plans"],
+        ["git", "grep", "-l", *args, head, "--", ".", ":!*.md", ":!sql/varka/plans", RESULTS_OUT],
         cwd=cwd,
         capture_output=True,
         text=True,
@@ -1333,6 +1338,7 @@ class SuitesSelfTest(unittest.TestCase):
                 self.cat + "VarkaPairBenchmark.java": "VarkaInner.go();",
                 self.cat + "BenchSuite.java": "VarkaPairBenchmark.checkAll();",
                 "sql/varka/plans/m9/VARKA-1.md": "VarkaWalk",
+                "sql/core/benchmarks/VarkaPairBenchmark-jdk25-results.txt": "VarkaPairBenchmark",
             }
         )
         head = self.commit({walk: "final class VarkaWalk { int b; }\nrecord Step(int a) {}"})
