@@ -17,6 +17,10 @@ The job's log is where a failed step's message is; without `--allow-escape-seque
 refuses a log that holds terminal colours. Each attempt is its own: `gh run view` without
 `--attempt` shows the latest, as `runs/<id>/jobs` does.
 
+- **A Build tests the branch's head merged with `vecbricks/varka`'s master** (VARKA-590), at one
+  commit its `Check changes` job pins. The step summary names the head and the master merged; to
+  reproduce a failure, merge that commit into the head. A run whose merge conflicted says so in a
+  warning and tested the head.
 - **A matrix run on vecbricks/varka is master's run.** It is dispatched on `master`, so its
   `headSha` and `headBranch` are master's, and `-b <branch>` does not find it. The commit it
   tests is in its title, "Varka option matrix of #<pr> at <sha>" (`displayTitle`), and in its `pr`

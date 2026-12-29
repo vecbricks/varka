@@ -243,7 +243,7 @@ public final class VarkaOperandRangeSuite {
 
   @Test
   @DisplayName("an interval that leaves its lane on the way is unknown")
-  void aLaneLeftIsUnknown() {
+  void laneLeftIsUnknown() {
     var sum = new IntArith(IntOp.ADD, Overflow.WRAP, A, lit(0));
     var past = compile(sum, 1);
     assertEquals(State.UNKNOWN, ask(past, iv(0, Long.MAX_VALUE)).state());

@@ -21,6 +21,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -29,7 +34,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
@@ -403,6 +410,48 @@ public final class VarkaMathCompilerSuite {
       Expression e = VarkaSqlResolve.parse(sql, COLUMNS);
       assertTrue(VarkaMathCompiler.ownerOf(e).isEmpty(), sql);
     }
+  }
+
+  /** The names of {@code names} that {@code text} does not match as {@code pattern} writes them. */
+  private static List<String> unnamed(List<String> names, String text,
+      Function<String, String> pattern) {
+    return names.stream()
+        .filter(n -> !Pattern.compile(pattern.apply(n)).matcher(text).find())
+        .toList();
+  }
+
+  /** The text between the first {@code from} and the next {@code to} after it. */
+  private static String between(String text, String from, String to) {
+    int start = text.indexOf(from);
+    int end = start < 0 ? -1 : text.indexOf(to, start + from.length());
+    assertTrue(end >= 0, "no text from '" + from + "' to '" + to + "'");
+    return text.substring(start + from.length(), end);
+  }
+
+  @Test
+  @DisplayName("the family's description and the docs' sentence name every math function")
+  void theNameListsNameEveryFunction() {
+    List<String> names = VarkaMathCompiler.OWNERS.stream()
+        .map(entry -> entry.getValue().function())
+        .toList();
+    Path page = Path.of(System.getProperty("spark.test.home", "."), "docs", "sql-varka.md");
+    String docs;
+    try {
+      docs = Files.readString(page, StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    String description = between(VarkaFamily.MATH.covers(), "(", ")");
+    // The sentence ends at the full stop after its last name, whose closing backtick goes back.
+    String listed = between(docs, "Today Varka fuses", "`.") + "`";
+    Function<String, String> word = n -> "\\b" + n + "\\b";
+    Function<String, String> ticked = n -> "`" + n + "`";
+    assertEquals(List.of(), unnamed(names, description, word), "VarkaFamily.MATH's description");
+    assertEquals(List.of(), unnamed(names, listed, ticked), "docs/sql-varka.md");
+    // The check must see a name that goes: "asin" does not stand in for "sin".
+    assertEquals(List.of("sin"),
+        unnamed(names, description.replaceFirst("\\bsin, ", ""), word));
+    assertEquals(List.of("sin"), unnamed(names, listed.replaceFirst("`sin`, ", ""), ticked));
   }
 
   // -------------------------------------------------------------------------------------------

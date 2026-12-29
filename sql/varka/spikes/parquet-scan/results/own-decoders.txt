@@ -1,0 +1,403 @@
+# GitHub-hosted runners, 27 December 2026; nothing else ran beside a test, one JVM at a time on core 1.
+# Our Snappy and LZ4 decoders in Java against the native libraries, GB/s of output, three starts each.
+# snappy: Fast2 copies 32 bytes at a time, Fast3 16; both check through MemorySegment. Fast3u uses Unsafe.
+# lz4: Lz2 copies 32 bytes at a time, Lz3 8; both check through MemorySegment. Lz4u uses Unsafe.
+# Not run on Arm to the end: the decoders use 256-bit vectors, which that CPU does not have.
+
+## Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+snappy native codes13skewed  native   0.78 GB/s (0.62-0.78)
+snappy Fast2 codes13skewed  table    0.58 GB/s (0.43-0.58)
+snappy Fast3 codes13skewed  table    0.60 GB/s (0.44-0.60)
+snappy Fast3u codes13skewed  table    0.59 GB/s (0.43-0.59)
+lz4 native codes13skewed  native   2.92 GB/s (1.46-2.99) first 2 ms
+lz4 Lz2 codes13skewed  java     1.62 GB/s (1.03-1.75) first 233 ms
+lz4 Lz3 codes13skewed  java     1.52 GB/s (0.98-1.59) first 256 ms
+lz4 Lz4u codes13skewed  java     1.59 GB/s (1.01-1.61) first 206 ms
+snappy native doublecents    native   0.90 GB/s (0.60-0.91)
+snappy Fast2 doublecents    table    0.57 GB/s (0.49-0.57)
+snappy Fast3 doublecents    table    0.39 GB/s (0.36-0.40)
+snappy Fast3u doublecents    table    0.52 GB/s (0.49-0.53)
+lz4 native doublecents    native   3.00 GB/s (1.70-3.03) first 6 ms
+lz4 Lz2 doublecents    java     1.58 GB/s (1.32-1.61) first 365 ms
+lz4 Lz3 doublecents    java     1.45 GB/s (0.86-1.47) first 314 ms
+lz4 Lz4u doublecents    java     2.15 GB/s (1.26-2.17) first 143 ms
+snappy native longsorted     native   0.78 GB/s (0.73-0.78)
+snappy Fast2 longsorted     table    0.62 GB/s (0.60-0.62)
+snappy Fast3 longsorted     table    0.58 GB/s (0.56-0.58)
+snappy Fast3u longsorted     table    0.51 GB/s (0.49-0.51)
+lz4 native longsorted     native   1.21 GB/s (0.93-1.21) first 7 ms
+lz4 Lz2 longsorted     java     0.88 GB/s (0.80-0.89) first 510 ms
+lz4 Lz3 longsorted     java     0.94 GB/s (0.86-0.95) first 422 ms
+lz4 Lz4u longsorted     java     1.06 GB/s (0.86-1.06) first 274 ms
+snappy native text           native   1.76 GB/s (1.56-1.77)
+snappy Fast2 text           table    0.88 GB/s (0.77-0.91)
+snappy Fast3 text           table    0.97 GB/s (0.79-0.99)
+snappy Fast3u text           table    0.94 GB/s (0.84-0.95)
+lz4 native text           native   2.88 GB/s (1.67-2.91) first 3 ms
+lz4 Lz2 text           java     1.06 GB/s (0.87-1.07) first 586 ms
+lz4 Lz3 text           java     1.15 GB/s (0.80-1.19) first 425 ms
+lz4 Lz4u text           java     1.51 GB/s (1.27-1.51) first 330 ms
+snappy native codes13skewed  native   0.78 GB/s (0.71-0.78)
+snappy Fast2 codes13skewed  table    0.58 GB/s (0.43-0.59)
+snappy Fast3 codes13skewed  table    0.47 GB/s (0.36-0.49)
+snappy Fast3u codes13skewed  table    0.58 GB/s (0.43-0.59)
+lz4 native codes13skewed  native   2.94 GB/s (1.47-3.02) first 3 ms
+lz4 Lz2 codes13skewed  java     1.56 GB/s (0.99-1.66) first 190 ms
+lz4 Lz3 codes13skewed  java     1.52 GB/s (1.01-1.57) first 259 ms
+lz4 Lz4u codes13skewed  java     1.55 GB/s (1.01-1.57) first 216 ms
+snappy native doublecents    native   0.90 GB/s (0.66-0.91)
+snappy Fast2 doublecents    table    0.56 GB/s (0.51-0.57)
+snappy Fast3 doublecents    table    0.50 GB/s (0.46-0.51)
+snappy Fast3u doublecents    table    0.49 GB/s (0.45-0.50)
+lz4 native doublecents    native   3.00 GB/s (1.69-3.03) first 4 ms
+lz4 Lz2 doublecents    java     1.39 GB/s (1.06-1.53) first 430 ms
+lz4 Lz3 doublecents    java     1.43 GB/s (0.99-1.45) first 245 ms
+lz4 Lz4u doublecents    java     2.15 GB/s (1.74-2.16) first 145 ms
+snappy native longsorted     native   0.77 GB/s (0.57-0.78)
+snappy Fast2 longsorted     table    0.62 GB/s (0.54-0.63)
+snappy Fast3 longsorted     table    0.58 GB/s (0.50-0.58)
+snappy Fast3u longsorted     table    0.50 GB/s (0.45-0.51)
+lz4 native longsorted     native   1.21 GB/s (0.92-1.22) first 7 ms
+lz4 Lz2 longsorted     java     0.87 GB/s (0.69-0.88) first 476 ms
+lz4 Lz3 longsorted     java     0.94 GB/s (0.86-0.95) first 435 ms
+lz4 Lz4u longsorted     java     1.04 GB/s (0.80-1.04) first 304 ms
+snappy native text           native   1.76 GB/s (1.72-1.78)
+snappy Fast2 text           table    0.87 GB/s (0.78-0.89)
+snappy Fast3 text           table    0.72 GB/s (0.66-0.74)
+snappy Fast3u text           table    0.94 GB/s (0.72-0.95)
+lz4 native text           native   2.88 GB/s (1.66-2.92) first 6 ms
+lz4 Lz2 text           java     1.07 GB/s (0.93-1.09) first 442 ms
+lz4 Lz3 text           java     1.15 GB/s (0.80-1.18) first 430 ms
+lz4 Lz4u text           java     1.51 GB/s (1.20-1.52) first 334 ms
+snappy native codes13skewed  native   0.78 GB/s (0.44-0.78)
+snappy Fast2 codes13skewed  table    0.69 GB/s (0.46-0.70)
+snappy Fast3 codes13skewed  table    0.44 GB/s (0.35-0.44)
+snappy Fast3u codes13skewed  table    0.59 GB/s (0.44-0.60)
+lz4 native codes13skewed  native   2.94 GB/s (1.45-3.02) first 3 ms
+lz4 Lz2 codes13skewed  java     1.55 GB/s (1.02-1.58) first 245 ms
+lz4 Lz3 codes13skewed  java     1.45 GB/s (0.96-1.52) first 255 ms
+lz4 Lz4u codes13skewed  java     1.59 GB/s (1.02-1.61) first 217 ms
+snappy native doublecents    native   0.90 GB/s (0.64-0.91)
+snappy Fast2 doublecents    table    0.57 GB/s (0.47-0.57)
+snappy Fast3 doublecents    table    0.39 GB/s (0.35-0.40)
+snappy Fast3u doublecents    table    0.52 GB/s (0.48-0.52)
+lz4 native doublecents    native   2.98 GB/s (1.70-3.02) first 3 ms
+lz4 Lz2 doublecents    java     1.43 GB/s (1.02-1.52) first 417 ms
+lz4 Lz3 doublecents    java     1.44 GB/s (0.97-1.47) first 362 ms
+lz4 Lz4u doublecents    java     2.15 GB/s (1.38-2.17) first 151 ms
+snappy native longsorted     native   0.78 GB/s (0.77-0.78)
+snappy Fast2 longsorted     table    0.63 GB/s (0.55-0.63)
+snappy Fast3 longsorted     table    0.58 GB/s (0.52-0.58)
+snappy Fast3u longsorted     table    0.51 GB/s (0.46-0.51)
+lz4 native longsorted     native   1.21 GB/s (0.93-1.22) first 7 ms
+lz4 Lz2 longsorted     java     0.88 GB/s (0.68-0.89) first 442 ms
+lz4 Lz3 longsorted     java     0.94 GB/s (0.86-0.95) first 420 ms
+lz4 Lz4u longsorted     java     1.06 GB/s (0.95-1.06) first 263 ms
+snappy native text           native   1.76 GB/s (1.67-1.77)
+snappy Fast2 text           table    0.87 GB/s (0.78-0.89)
+snappy Fast3 text           table    0.73 GB/s (0.63-0.74)
+snappy Fast3u text           table    0.94 GB/s (0.83-0.94)
+lz4 native text           native   2.87 GB/s (1.58-2.91) first 4 ms
+lz4 Lz2 text           java     1.05 GB/s (0.75-1.09) first 452 ms
+lz4 Lz3 text           java     1.16 GB/s (1.02-1.19) first 434 ms
+lz4 Lz4u text           java     1.51 GB/s (1.27-1.52) first 324 ms
+
+## AMD EPYC 9V45 96-Core Processor
+snappy native codes13skewed  native   0.87 GB/s (0.58-0.90)
+snappy Fast2 codes13skewed  table    1.07 GB/s (0.66-1.09)
+snappy Fast3 codes13skewed  table    1.12 GB/s (0.67-1.14)
+snappy Fast3u codes13skewed  table    1.11 GB/s (0.78-1.12)
+lz4 native codes13skewed  native   3.93 GB/s (1.55-4.01) first 1 ms
+lz4 Lz2 codes13skewed  java     2.63 GB/s (1.62-2.68) first 149 ms
+lz4 Lz3 codes13skewed  java     2.56 GB/s (1.31-2.62) first 156 ms
+lz4 Lz4u codes13skewed  java     2.69 GB/s (1.31-2.77) first 130 ms
+snappy native doublecents    native   0.96 GB/s (0.82-1.03)
+snappy Fast2 doublecents    table    0.90 GB/s (0.85-0.91)
+snappy Fast3 doublecents    table    0.91 GB/s (0.53-0.93)
+snappy Fast3u doublecents    table    1.01 GB/s (0.83-1.02)
+lz4 native doublecents    native   4.62 GB/s (2.36-4.70) first 2 ms
+lz4 Lz2 doublecents    java     2.53 GB/s (1.04-2.56) first 233 ms
+lz4 Lz3 doublecents    java     2.35 GB/s (1.80-2.41) first 159 ms
+lz4 Lz4u doublecents    java     3.41 GB/s (1.48-3.48) first 92 ms
+snappy native longsorted     native   0.86 GB/s (0.53-0.91)
+snappy Fast2 longsorted     table    1.11 GB/s (0.98-1.12)
+snappy Fast3 longsorted     table    0.99 GB/s (0.94-1.00)
+snappy Fast3u longsorted     table    0.74 GB/s (0.71-0.74)
+lz4 native longsorted     native   1.61 GB/s (0.75-1.63) first 6 ms
+lz4 Lz2 longsorted     java     1.30 GB/s (0.60-1.31) first 378 ms
+lz4 Lz3 longsorted     java     1.28 GB/s (0.57-1.30) first 221 ms
+lz4 Lz4u longsorted     java     1.36 GB/s (0.93-1.37) first 200 ms
+snappy native text           native   2.45 GB/s (1.05-2.57)
+snappy Fast2 text           table    1.31 GB/s (0.64-1.33)
+snappy Fast3 text           table    1.45 GB/s (1.20-1.49)
+snappy Fast3u text           table    1.22 GB/s (1.11-1.24)
+lz4 native text           native   4.18 GB/s (2.45-4.21) first 3 ms
+lz4 Lz2 text           java     1.74 GB/s (1.54-1.76) first 335 ms
+lz4 Lz3 text           java     2.14 GB/s (1.84-2.16) first 273 ms
+lz4 Lz4u text           java     2.71 GB/s (2.27-2.96) first 200 ms
+snappy native codes13skewed  native   0.88 GB/s (0.80-0.91)
+snappy Fast2 codes13skewed  table    1.09 GB/s (0.75-1.11)
+snappy Fast3 codes13skewed  table    1.15 GB/s (0.79-1.17)
+snappy Fast3u codes13skewed  table    1.13 GB/s (0.79-1.14)
+lz4 native codes13skewed  native   4.04 GB/s (2.18-4.10) first 1 ms
+lz4 Lz2 codes13skewed  java     2.53 GB/s (1.08-2.58) first 166 ms
+lz4 Lz3 codes13skewed  java     2.55 GB/s (1.69-2.60) first 162 ms
+lz4 Lz4u codes13skewed  java     2.69 GB/s (1.68-2.75) first 119 ms
+snappy native doublecents    native   0.92 GB/s (0.73-1.03)
+snappy Fast2 doublecents    table    0.89 GB/s (0.50-0.90)
+snappy Fast3 doublecents    table    0.90 GB/s (0.78-0.92)
+snappy Fast3u doublecents    table    0.71 GB/s (0.39-0.72)
+lz4 native doublecents    native   4.60 GB/s (2.57-4.66) first 2 ms
+lz4 Lz2 doublecents    java     2.53 GB/s (1.32-2.60) first 216 ms
+lz4 Lz3 doublecents    java     2.29 GB/s (1.56-2.38) first 170 ms
+lz4 Lz4u doublecents    java     3.38 GB/s (2.61-3.42) first 95 ms
+snappy native longsorted     native   0.85 GB/s (0.70-0.89)
+snappy Fast2 longsorted     table    1.11 GB/s (0.57-1.14)
+snappy Fast3 longsorted     table    0.98 GB/s (0.53-1.00)
+snappy Fast3u longsorted     table    0.74 GB/s (0.69-0.75)
+lz4 native longsorted     native   1.61 GB/s (1.27-1.63) first 8 ms
+lz4 Lz2 longsorted     java     1.27 GB/s (1.12-1.30) first 315 ms
+lz4 Lz3 longsorted     java     1.27 GB/s (0.84-1.28) first 237 ms
+lz4 Lz4u longsorted     java     1.35 GB/s (1.22-1.36) first 179 ms
+snappy native text           native   2.47 GB/s (2.37-2.68)
+snappy Fast2 text           table    1.34 GB/s (1.17-1.36)
+snappy Fast3 text           table    1.46 GB/s (1.23-1.49)
+snappy Fast3u text           table    1.23 GB/s (1.12-1.25)
+lz4 native text           native   4.09 GB/s (2.45-4.29) first 4 ms
+lz4 Lz2 text           java     1.74 GB/s (1.49-1.79) first 311 ms
+lz4 Lz3 text           java     2.13 GB/s (0.92-2.17) first 264 ms
+lz4 Lz4u text           java     2.84 GB/s (1.23-2.87) first 190 ms
+snappy native codes13skewed  native   0.84 GB/s (0.81-0.91)
+snappy Fast2 codes13skewed  table    1.08 GB/s (0.77-1.11)
+snappy Fast3 codes13skewed  table    1.14 GB/s (0.79-1.16)
+snappy Fast3u codes13skewed  table    1.12 GB/s (0.78-1.14)
+lz4 native codes13skewed  native   3.99 GB/s (2.00-4.07) first 1 ms
+lz4 Lz2 codes13skewed  java     2.68 GB/s (1.69-2.75) first 145 ms
+lz4 Lz3 codes13skewed  java     2.65 GB/s (1.48-2.72) first 153 ms
+lz4 Lz4u codes13skewed  java     2.76 GB/s (2.10-2.82) first 126 ms
+snappy native doublecents    native   0.94 GB/s (0.69-1.00)
+snappy Fast2 doublecents    table    0.92 GB/s (0.44-0.95)
+snappy Fast3 doublecents    table    0.91 GB/s (0.43-0.94)
+snappy Fast3u doublecents    table    1.04 GB/s (0.56-1.06)
+lz4 native doublecents    native   4.74 GB/s (2.68-4.84) first 2 ms
+lz4 Lz2 doublecents    java     2.63 GB/s (1.23-2.66) first 229 ms
+lz4 Lz3 doublecents    java     2.39 GB/s (1.97-2.47) first 151 ms
+lz4 Lz4u doublecents    java     3.45 GB/s (2.78-3.56) first 101 ms
+snappy native longsorted     native   0.86 GB/s (0.72-0.92)
+snappy Fast2 longsorted     table    1.12 GB/s (1.06-1.14)
+snappy Fast3 longsorted     table    1.01 GB/s (0.47-1.03)
+snappy Fast3u longsorted     table    0.75 GB/s (0.43-0.77)
+lz4 native longsorted     native   1.63 GB/s (0.80-1.68) first 5 ms
+lz4 Lz2 longsorted     java     1.30 GB/s (0.74-1.35) first 314 ms
+lz4 Lz3 longsorted     java     1.28 GB/s (0.65-1.33) first 253 ms
+lz4 Lz4u longsorted     java     1.36 GB/s (1.22-1.41) first 195 ms
+snappy native text           native   2.40 GB/s (0.97-2.60)
+snappy Fast2 text           table    1.36 GB/s (0.90-1.40)
+snappy Fast3 text           table    1.63 GB/s (1.36-1.70)
+snappy Fast3u text           table    1.23 GB/s (1.07-1.27)
+lz4 native text           native   4.18 GB/s (2.47-4.33) first 4 ms
+lz4 Lz2 text           java     1.74 GB/s (1.48-1.79) first 273 ms
+lz4 Lz3 text           java     2.15 GB/s (1.86-2.22) first 251 ms
+lz4 Lz4u text           java     2.85 GB/s (2.33-2.92) first 201 ms
+
+## AMD EPYC 9V45 96-Core Processor
+snappy native codes13skewed  native   0.83 GB/s (0.51-0.87)
+snappy Fast2 codes13skewed  table    1.15 GB/s (0.70-1.16)
+snappy Fast3 codes13skewed  table    1.19 GB/s (0.71-1.21)
+snappy Fast3u codes13skewed  table    1.16 GB/s (0.70-1.17)
+lz4 native codes13skewed  native   4.19 GB/s (1.79-4.27) first 1 ms
+lz4 Lz2 codes13skewed  java     2.77 GB/s (1.39-2.82) first 137 ms
+lz4 Lz3 codes13skewed  java     2.71 GB/s (1.35-2.75) first 161 ms
+lz4 Lz4u codes13skewed  java     2.84 GB/s (1.23-2.89) first 132 ms
+snappy native doublecents    native   0.98 GB/s (0.40-1.08)
+snappy Fast2 doublecents    table    0.95 GB/s (0.91-0.95)
+snappy Fast3 doublecents    table    0.95 GB/s (0.84-0.97)
+snappy Fast3u doublecents    table    1.06 GB/s (0.62-1.07)
+lz4 native doublecents    native   4.87 GB/s (2.52-4.91) first 2 ms
+lz4 Lz2 doublecents    java     2.65 GB/s (2.02-2.69) first 219 ms
+lz4 Lz3 doublecents    java     2.48 GB/s (1.66-2.50) first 156 ms
+lz4 Lz4u doublecents    java     3.50 GB/s (2.57-3.62) first 85 ms
+snappy native longsorted     native   0.89 GB/s (0.78-0.93)
+snappy Fast2 longsorted     table    1.16 GB/s (0.65-1.17)
+snappy Fast3 longsorted     table    1.04 GB/s (1.02-1.04)
+snappy Fast3u longsorted     table    0.77 GB/s (0.72-0.77)
+lz4 native longsorted     native   1.69 GB/s (1.27-1.70) first 5 ms
+lz4 Lz2 longsorted     java     1.36 GB/s (1.19-1.36) first 313 ms
+lz4 Lz3 longsorted     java     1.34 GB/s (1.17-1.34) first 261 ms
+lz4 Lz4u longsorted     java     1.42 GB/s (1.23-1.43) first 152 ms
+snappy native text           native   2.76 GB/s (2.60-2.79)
+snappy Fast2 text           table    1.36 GB/s (1.17-1.36)
+snappy Fast3 text           table    1.72 GB/s (1.43-1.73)
+snappy Fast3u text           table    1.29 GB/s (1.12-1.29)
+lz4 native text           native   4.37 GB/s (1.90-4.41) first 3 ms
+lz4 Lz2 text           java     1.82 GB/s (1.53-1.84) first 258 ms
+lz4 Lz3 text           java     2.23 GB/s (1.05-2.26) first 268 ms
+lz4 Lz4u text           java     2.77 GB/s (2.20-2.99) first 197 ms
+snappy native codes13skewed  native   0.82 GB/s (0.74-0.86)
+snappy Fast2 codes13skewed  table    1.11 GB/s (0.69-1.15)
+snappy Fast3 codes13skewed  table    1.20 GB/s (0.69-1.21)
+snappy Fast3u codes13skewed  table    1.15 GB/s (0.68-1.19)
+lz4 native codes13skewed  native   4.03 GB/s (1.63-4.12) first 1 ms
+lz4 Lz2 codes13skewed  java     2.73 GB/s (1.36-2.80) first 138 ms
+lz4 Lz3 codes13skewed  java     2.64 GB/s (1.33-2.71) first 155 ms
+lz4 Lz4u codes13skewed  java     2.65 GB/s (1.25-2.74) first 129 ms
+snappy native doublecents    native   0.97 GB/s (0.81-1.07)
+snappy Fast2 doublecents    table    0.97 GB/s (0.44-0.98)
+snappy Fast3 doublecents    table    0.95 GB/s (0.37-0.97)
+snappy Fast3u doublecents    table    1.06 GB/s (0.98-1.07)
+lz4 native doublecents    native   4.87 GB/s (2.58-4.91) first 2 ms
+lz4 Lz2 doublecents    java     2.71 GB/s (2.10-2.73) first 213 ms
+lz4 Lz3 doublecents    java     2.49 GB/s (1.96-2.50) first 177 ms
+lz4 Lz4u doublecents    java     3.39 GB/s (1.74-3.54) first 90 ms
+snappy native longsorted     native   0.90 GB/s (0.73-0.94)
+snappy Fast2 longsorted     table    1.17 GB/s (1.10-1.17)
+snappy Fast3 longsorted     table    1.04 GB/s (0.99-1.05)
+snappy Fast3u longsorted     table    0.78 GB/s (0.74-0.78)
+lz4 native longsorted     native   1.69 GB/s (1.11-1.70) first 8 ms
+lz4 Lz2 longsorted     java     1.36 GB/s (1.19-1.36) first 329 ms
+lz4 Lz3 longsorted     java     1.34 GB/s (0.74-1.34) first 246 ms
+lz4 Lz4u longsorted     java     1.42 GB/s (0.70-1.43) first 172 ms
+snappy native text           native   2.50 GB/s (1.10-2.68)
+snappy Fast2 text           table    1.36 GB/s (1.15-1.36)
+snappy Fast3 text           table    1.53 GB/s (0.50-1.58)
+snappy Fast3u text           table    1.29 GB/s (0.72-1.29)
+lz4 native text           native   4.38 GB/s (2.48-4.41) first 2 ms
+lz4 Lz2 text           java     1.83 GB/s (1.00-1.84) first 251 ms
+lz4 Lz3 text           java     2.24 GB/s (1.82-2.25) first 253 ms
+lz4 Lz4u text           java     2.97 GB/s (2.07-3.00) first 208 ms
+snappy native codes13skewed  native   0.84 GB/s (0.71-0.87)
+snappy Fast2 codes13skewed  table    1.14 GB/s (0.64-1.15)
+snappy Fast3 codes13skewed  table    1.20 GB/s (0.70-1.21)
+snappy Fast3u codes13skewed  table    1.20 GB/s (0.72-1.21)
+lz4 native codes13skewed  native   4.19 GB/s (1.66-4.29) first 1 ms
+lz4 Lz2 codes13skewed  java     2.72 GB/s (1.35-2.77) first 132 ms
+lz4 Lz3 codes13skewed  java     2.66 GB/s (1.38-2.71) first 157 ms
+lz4 Lz4u codes13skewed  java     2.71 GB/s (1.40-2.76) first 124 ms
+snappy native doublecents    native   0.97 GB/s (0.88-1.08)
+snappy Fast2 doublecents    table    0.96 GB/s (0.89-0.96)
+snappy Fast3 doublecents    table    0.96 GB/s (0.60-0.98)
+snappy Fast3u doublecents    table    1.06 GB/s (0.94-1.07)
+lz4 native doublecents    native   4.82 GB/s (2.53-4.90) first 2 ms
+lz4 Lz2 doublecents    java     2.67 GB/s (2.10-2.69) first 240 ms
+lz4 Lz3 doublecents    java     2.48 GB/s (1.65-2.50) first 156 ms
+lz4 Lz4u doublecents    java     3.49 GB/s (2.61-3.61) first 85 ms
+snappy native longsorted     native   0.88 GB/s (0.78-0.93)
+snappy Fast2 longsorted     table    1.15 GB/s (1.03-1.16)
+snappy Fast3 longsorted     table    1.04 GB/s (0.53-1.05)
+snappy Fast3u longsorted     table    0.77 GB/s (0.58-0.77)
+lz4 native longsorted     native   1.69 GB/s (0.81-1.70) first 5 ms
+lz4 Lz2 longsorted     java     1.36 GB/s (1.19-1.36) first 305 ms
+lz4 Lz3 longsorted     java     1.33 GB/s (1.16-1.34) first 253 ms
+lz4 Lz4u longsorted     java     1.42 GB/s (1.24-1.43) first 167 ms
+snappy native text           native   2.68 GB/s (2.42-2.79)
+snappy Fast2 text           table    1.43 GB/s (1.23-1.43)
+snappy Fast3 text           table    1.72 GB/s (1.43-1.73)
+snappy Fast3u text           table    1.29 GB/s (1.13-1.30)
+lz4 native text           native   4.39 GB/s (2.49-4.42) first 3 ms
+lz4 Lz2 text           java     1.85 GB/s (1.55-1.86) first 264 ms
+lz4 Lz3 text           java     2.24 GB/s (1.83-2.26) first 262 ms
+lz4 Lz4u text           java     2.98 GB/s (2.42-3.01) first 202 ms
+
+## AMD EPYC 7763 64-Core Processor
+snappy native codes13skewed  native   0.74 GB/s (0.56-0.74)
+snappy Fast2 codes13skewed  table    0.73 GB/s (0.49-0.73)
+snappy Fast3 codes13skewed  table    0.75 GB/s (0.36-0.75)
+snappy Fast3u codes13skewed  table    0.70 GB/s (0.48-0.71)
+lz4 native codes13skewed  native   3.11 GB/s (1.40-3.26) first 1 ms
+lz4 Lz2 codes13skewed  java     1.75 GB/s (1.04-1.80) first 248 ms
+lz4 Lz3 codes13skewed  java     1.74 GB/s (1.05-1.77) first 263 ms
+lz4 Lz4u codes13skewed  java     1.84 GB/s (1.09-1.87) first 225 ms
+snappy native doublecents    native   0.83 GB/s (0.70-0.83)
+snappy Fast2 doublecents    table    0.61 GB/s (0.59-0.61)
+snappy Fast3 doublecents    table    0.45 GB/s (0.33-0.46)
+snappy Fast3u doublecents    table    0.64 GB/s (0.56-0.64)
+lz4 native doublecents    native   2.83 GB/s (1.59-2.85) first 6 ms
+lz4 Lz2 doublecents    java     1.58 GB/s (1.14-1.59) first 376 ms
+lz4 Lz3 doublecents    java     1.52 GB/s (1.17-1.52) first 275 ms
+lz4 Lz4u doublecents    java     2.06 GB/s (1.67-2.07) first 153 ms
+snappy native longsorted     native   0.67 GB/s (0.60-0.67)
+snappy Fast2 longsorted     table    0.72 GB/s (0.57-0.72)
+snappy Fast3 longsorted     table    0.67 GB/s (0.64-0.68)
+snappy Fast3u longsorted     table    0.52 GB/s (0.51-0.53)
+lz4 native longsorted     native   1.02 GB/s (0.80-1.02) first 9 ms
+lz4 Lz2 longsorted     java     0.70 GB/s (0.65-0.70) first 492 ms
+lz4 Lz3 longsorted     java     0.86 GB/s (0.78-0.87) first 401 ms
+lz4 Lz4u longsorted     java     0.92 GB/s (0.83-0.93) first 283 ms
+snappy native text           native   1.49 GB/s (1.04-1.50)
+snappy Fast2 text           table    0.91 GB/s (0.80-0.91)
+snappy Fast3 text           table    1.07 GB/s (0.93-1.08)
+snappy Fast3u text           table    0.85 GB/s (0.76-0.86)
+lz4 native text           native   2.46 GB/s (1.45-2.47) first 4 ms
+lz4 Lz2 text           java     1.19 GB/s (0.93-1.19) first 438 ms
+lz4 Lz3 text           java     1.32 GB/s (1.14-1.33) first 468 ms
+lz4 Lz4u text           java     1.65 GB/s (1.25-1.66) first 350 ms
+snappy native codes13skewed  native   0.74 GB/s (0.71-0.75)
+snappy Fast2 codes13skewed  table    0.73 GB/s (0.49-0.73)
+snappy Fast3 codes13skewed  table    0.54 GB/s (0.36-0.54)
+snappy Fast3u codes13skewed  table    0.73 GB/s (0.49-0.73)
+lz4 native codes13skewed  native   3.11 GB/s (1.43-3.21) first 1 ms
+lz4 Lz2 codes13skewed  java     1.81 GB/s (1.08-1.84) first 265 ms
+lz4 Lz3 codes13skewed  java     1.75 GB/s (1.05-1.77) first 278 ms
+lz4 Lz4u codes13skewed  java     1.84 GB/s (1.09-1.87) first 232 ms
+snappy native doublecents    native   0.83 GB/s (0.74-0.83)
+snappy Fast2 doublecents    table    0.61 GB/s (0.56-0.61)
+snappy Fast3 doublecents    table    0.62 GB/s (0.55-0.62)
+snappy Fast3u doublecents    table    0.64 GB/s (0.58-0.64)
+lz4 native doublecents    native   2.80 GB/s (1.56-2.85) first 6 ms
+lz4 Lz2 doublecents    java     1.58 GB/s (1.33-1.60) first 394 ms
+lz4 Lz3 doublecents    java     1.52 GB/s (1.29-1.52) first 256 ms
+lz4 Lz4u doublecents    java     2.06 GB/s (1.56-2.07) first 152 ms
+snappy native longsorted     native   0.67 GB/s (0.55-0.67)
+snappy Fast2 longsorted     table    0.72 GB/s (0.61-0.72)
+snappy Fast3 longsorted     table    0.67 GB/s (0.52-0.68)
+snappy Fast3u longsorted     table    0.45 GB/s (0.44-0.45)
+lz4 native longsorted     native   1.02 GB/s (0.80-1.02) first 9 ms
+lz4 Lz2 longsorted     java     0.70 GB/s (0.63-0.70) first 496 ms
+lz4 Lz3 longsorted     java     0.86 GB/s (0.79-0.87) first 414 ms
+lz4 Lz4u longsorted     java     0.92 GB/s (0.83-0.93) first 281 ms
+snappy native text           native   1.49 GB/s (1.12-1.50)
+snappy Fast2 text           table    0.90 GB/s (0.80-0.90)
+snappy Fast3 text           table    1.09 GB/s (0.94-1.09)
+snappy Fast3u text           table    0.85 GB/s (0.77-0.88)
+lz4 native text           native   2.46 GB/s (1.46-2.47) first 4 ms
+lz4 Lz2 text           java     1.17 GB/s (0.98-1.20) first 447 ms
+lz4 Lz3 text           java     1.33 GB/s (1.14-1.33) first 453 ms
+lz4 Lz4u text           java     1.66 GB/s (1.38-1.66) first 341 ms
+snappy native codes13skewed  native   0.74 GB/s (0.70-0.74)
+snappy Fast2 codes13skewed  table    0.73 GB/s (0.50-0.73)
+snappy Fast3 codes13skewed  table    0.70 GB/s (0.48-0.71)
+snappy Fast3u codes13skewed  table    0.73 GB/s (0.49-0.73)
+lz4 native codes13skewed  native   3.11 GB/s (1.44-3.17) first 1 ms
+lz4 Lz2 codes13skewed  java     1.78 GB/s (1.08-1.81) first 257 ms
+lz4 Lz3 codes13skewed  java     1.71 GB/s (1.03-1.76) first 276 ms
+lz4 Lz4u codes13skewed  java     1.84 GB/s (1.05-1.86) first 232 ms
+snappy native doublecents    native   0.83 GB/s (0.57-0.83)
+snappy Fast2 doublecents    table    0.61 GB/s (0.56-0.61)
+snappy Fast3 doublecents    table    0.45 GB/s (0.40-0.45)
+snappy Fast3u doublecents    table    0.64 GB/s (0.57-0.64)
+lz4 native doublecents    native   2.84 GB/s (1.58-2.85) first 6 ms
+lz4 Lz2 doublecents    java     1.60 GB/s (1.16-1.60) first 380 ms
+lz4 Lz3 doublecents    java     1.59 GB/s (1.33-1.59) first 262 ms
+lz4 Lz4u doublecents    java     2.06 GB/s (1.66-2.07) first 149 ms
+snappy native longsorted     native   0.67 GB/s (0.59-0.67)
+snappy Fast2 longsorted     table    0.74 GB/s (0.58-0.74)
+snappy Fast3 longsorted     table    0.68 GB/s (0.64-0.68)
+snappy Fast3u longsorted     table    0.45 GB/s (0.43-0.45)
+lz4 native longsorted     native   1.02 GB/s (0.79-1.02) first 8 ms
+lz4 Lz2 longsorted     java     0.70 GB/s (0.65-0.70) first 494 ms
+lz4 Lz3 longsorted     java     0.86 GB/s (0.75-0.87) first 438 ms
+lz4 Lz4u longsorted     java     0.92 GB/s (0.84-0.93) first 282 ms
+snappy native text           native   1.49 GB/s (1.46-1.50)
+snappy Fast2 text           table    0.90 GB/s (0.79-0.91)
+snappy Fast3 text           table    1.07 GB/s (0.93-1.08)
+snappy Fast3u text           table    0.84 GB/s (0.76-0.87)
+lz4 native text           native   2.46 GB/s (1.44-2.47) first 4 ms
+lz4 Lz2 text           java     1.19 GB/s (1.03-1.19) first 472 ms
+lz4 Lz3 text           java     1.32 GB/s (0.97-1.33) first 428 ms
+lz4 Lz4u text           java     1.65 GB/s (1.38-1.66) first 319 ms
+
+## Pieces of the first Snappy page of each column (counted, any machine)
+codes13skewed  pieces 220082, mean 4.8 bytes, 0% of bytes in whole 8-byte values copied from whole values
+doublecents    pieces 261100, mean 4.0 bytes, 0% of bytes in whole 8-byte values copied from whole values
+longsorted     pieces 214158, mean 4.9 bytes, 20% of bytes in whole 8-byte values copied from whole values
+text           pieces 122458, mean 8.6 bytes, 3% of bytes in whole 8-byte values copied from whole values

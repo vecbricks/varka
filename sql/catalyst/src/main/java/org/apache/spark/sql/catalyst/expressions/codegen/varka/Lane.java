@@ -169,13 +169,8 @@ enum Lane {
     this.lanewiseVVWrong = MethodTypeDesc.of(vector, vector);
     this.lanewiseVI = MethodTypeDesc.of(vector, scalar);
     this.lanewiseVIMasked = MethodTypeDesc.of(vector, scalar, VECTOR_MASK);
-    this.integral = switch (laneType) {
-      case BYTE -> integral(vector, scalar, Byte.MIN_VALUE, Byte.MAX_VALUE);
-      case SHORT -> integral(vector, scalar, Short.MIN_VALUE, Short.MAX_VALUE);
-      case INT -> integral(vector, scalar, Integer.MIN_VALUE, Integer.MAX_VALUE);
-      case LONG -> integral(vector, scalar, Long.MIN_VALUE, Long.MAX_VALUE);
-      case FLOAT, DOUBLE -> null;
-    };
+    this.integral = laneType.isFloating() ? null
+        : integral(vector, scalar, laneType.minValue(), laneType.maxValue());
     this.compareVV = MethodTypeDesc.of(VECTOR_MASK, VO_COMPARISON, VECTOR);
     this.compareVI = MethodTypeDesc.of(VECTOR_MASK, VO_COMPARISON, scalar);
     this.blend = MethodTypeDesc.of(vector, VECTOR, VECTOR_MASK);
@@ -374,6 +369,72 @@ enum Lane {
       case FLOAT -> cb.loadConstant(0.0f);
       case DOUBLE -> cb.loadConstant(0.0d);
     }
+  }
+
+  /**
+   * Pushes this floating lane's quiet NaN as its scalar type; {@code node} is named in the
+   * refusal at an integral lane.
+   */
+  void pushNaN(CodeBuilder cb, VarkaVectorIR node) {
+    switch (laneType) {
+      case FLOAT -> cb.loadConstant(Float.NaN);
+      case DOUBLE -> cb.loadConstant(Double.NaN);
+      case BYTE, SHORT, INT, LONG -> throw VarkaErrors.illegalArgument(
+          "a canonicalisation at the integral lane " + laneType + ": " + node);
+    }
+  }
+
+  /**
+   * The vector on the stack viewed at this lane, the other kind of its width: its bits unchanged,
+   * in the species of this lane with the same lane count. No narrow lane has a view.
+   */
+  void emitReinterpret(CodeBuilder cb) {
+    switch (laneType) {
+      case LONG -> cb.invokevirtual(VECTOR, "reinterpretAsLongs", REINTERPRET_L);
+      case DOUBLE -> cb.invokevirtual(VECTOR, "reinterpretAsDoubles", REINTERPRET_D);
+      case INT -> cb.invokevirtual(VECTOR, "reinterpretAsInts", REINTERPRET_I);
+      case FLOAT -> cb.invokevirtual(VECTOR, "reinterpretAsFloats", REINTERPRET_F);
+      case BYTE, SHORT ->
+          throw VarkaErrors.illegalArgument("no reinterpretation to " + laneType);
+    }
+  }
+
+  /** The {@link VarkaMaskFromWord} table of each lane's bit at this integral lane. */
+  String bitsTable() {
+    return switch (laneType) {
+      case BYTE -> "BYTE_BITS";
+      case SHORT -> "SHORT_BITS";
+      case INT -> "INT_BITS";
+      case LONG -> "LONG_BITS";
+      case FLOAT, DOUBLE -> throw VarkaErrors.illegalArgument("no bit table at " + this);
+    };
+  }
+
+  /**
+   * The {@code VectorOperators} conversion from lane {@code from} to lane {@code to}: {@code I2L}
+   * and {@code L2I}, and the ten with a floating side. A narrow value is widened once at its load
+   * and narrowed once at its store, so any other pair is a lowering the emitter has not built. A
+   * new lane needs its arms here, and no compiler asks for them.
+   */
+  static String conversionName(Lane from, Lane to) {
+    String op = from == INT && to == LONG ? "I2L"
+        : from == LONG && to == INT ? "L2I"
+        : from == INT && to == FLOAT ? "I2F"
+        : from == INT && to == DOUBLE ? "I2D"
+        : from == LONG && to == FLOAT ? "L2F"
+        : from == LONG && to == DOUBLE ? "L2D"
+        : from == DOUBLE && to == LONG ? "D2L"
+        : from == FLOAT && to == DOUBLE ? "F2D"
+        : from == DOUBLE && to == FLOAT ? "D2F"
+        : from == FLOAT && to == INT ? "F2I"
+        : from == DOUBLE && to == INT ? "D2I"
+        : from == FLOAT && to == LONG ? "F2L"
+        : null;
+    if (op == null) {
+      throw VarkaErrors.illegalArgument(
+          "no conversion from the " + from + " lane to the " + to + " lane");
+    }
+    return op;
   }
 
   /** The most negative value of this lane: the one input a negate cannot represent. */

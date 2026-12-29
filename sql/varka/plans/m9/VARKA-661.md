@@ -3288,3 +3288,41 @@ rests on Spark's implicit cast to `DATE`, and `unix_date` has none.
 ## 14. Outcome
 
 To be written when the row closes. Each part adds a dated paragraph here (5.0).
+
+**Part A, 27 December 2026,** built on `varka-661a-types`, on top of row 803's two parts. The two
+types are in the registry, declined, and in the cast matrix: 20 pairs and 102 probe lines, all
+`declined`. The summary reads `0 / 5` for each new type (prediction 1); `k` is 0; the pairs go
+from 1005 to 1015 with 691 fused both times, over 197 entries; the cast pairs go from 196 and
+129 legal over 14 types to 256 and 149 over 16 (prediction 2). No JVM ran a suite. javac passes
+over the codegen sources, the catalyst Varka tests and `VarkaLaneArrow.java`. Where the base
+differed from this plan:
+
+- Row 803 is on the base: the two compiler switches the plan names are unchanged, and
+  `dev/varka_new_lane.py --check` passes.
+- The fuzz descriptor's helper `declined(id)` was gone (premise 13) and is back.
+- `cast_rows` names row 699 where `VARKA-660.md` 6.1, edit 16, still prints 662 (section 11).
+- The comment above `TYPES` in `VarkaCastMatrixSuite` had been rewrapped; its sentence is
+  extended in place.
+- 40 lines of `casts_suites.tsv` were renamed, not 36.
+- The census script has no `--docs`; a plain run writes the docs table.
+- `sql/varka/types.tsv`, `sql/varka/fuzz/types.tsv`, the 102 lines of `casts_fused.tsv` and the
+  renamed lines of `casts_suites.tsv` were written by a script that mirrors their suites'
+  writers. `dev/varka_regen_generated.sh --all` is owed to show that the suites print the same.
+- The branch is `varka-661a-types`, not `varka-661a-nanos-types`, and the title is shorter than
+  section 5's. The row's state is in `rows/661.md`, not in `PLAN.md`.
+- The review found that the two new cast tests threw in the `DATE`, `TIMESTAMP_NTZ` and `TIME`
+  conformance suites: `castTo` evaluated Spark's cast for its in-range values before the register
+  said the pair was owed, and `VarkaSparkOracle` reads no nanosecond timestamp. `castTo` now asks
+  the oracle only where the register does not owe the form. Prediction 3 stays to be scored by
+  the suites' run.
+
+**Part A, 28 December 2026,** merged with master at `d74ac8c0373`, which holds row 656's part B
+and the zone steps. `TIMESTAMP` is on the long lane there, so the README's list names it among the
+read types and only the two nanosecond types as unread. Every switch over `VarkaTypeId` carries
+both sides' arms. Master has 1005 pairs, 714 of them fused, and 196 cast pairs with 129 legal;
+with this part they are 1015, 714, 256 and 149, so `k` is still 0. The decline of a nanosecond
+cast in `VarkaZonedDeclines` names row 674 ahead of the registry and is unchanged. javac passes
+over the codegen sources, the catalyst Varka tests and `VarkaLaneArrow.java`. Then
+`dev/varka_regen_generated.sh --all` ran: the suites pass and print the same tables, but for 18
+lines of `casts_suites.tsv` that now name the type and not a dash. `VarkaCastMatrixSuite`'s count of
+`TIMESTAMP`'s 23 pairs leaves out the four with a nanosecond type, which its new test counts.
