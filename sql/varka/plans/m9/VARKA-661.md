@@ -2642,6 +2642,21 @@ change of the suite or of its calls.
 
 ### 5.4 Part D: the band of the precision
 
+*30 December 2026, corrected at the build.* The sheet below stays as planned. Where it differs from
+this list, the list holds:
+
+- **Step 2.** The edits go in as printed, then the changes that section 14, part D, names.
+- **Step 3.** A newly accepted cell gets its row in `[nanos]` of `census_curated.txt`, not in the
+  entry's `rows`, and `--check` fails until it does. The committed section says so.
+- **Step 4.** `UPSTREAM.md` is the register. Its entries have the file's own six fields, and the
+  flag's test is now called "the flag and ANSI are the ones this suite sets, and a broken call is no
+  answer".
+- **Step 5.** The row's state is in `rows/661.md`, without pull request numbers. The row stays
+  **Started**: `unix_nanos` waits for its two answers.
+- **The first expectation** does not hold: edits 4 and 6 of `VARKA-660.md` 6.1 belong to
+  `unix_nanos`.
+- **The planted faults** are one for each new case, not two.
+
 **B0, the premises.**
 
     grep -c 'if name not in CAST_ENTRY_MODES:' dev/varka_census.py       # 1: 0
@@ -3398,3 +3413,31 @@ and `b` of 4.5), each cell with its row, and four entries carry `Spark rejects`.
 - The planted faults of 5.3 were run, the deletion of `unix_nanos`'s line on `timestamp_nanos`'s
   instead, and each failed. The first one now fails by name, since `months_between` is on no line of
   `[nanos]`. The planted difference passed.
+
+**Part D, 30 December 2026,** built on `varka-661d-precision-band`, on top of part C. A fused claim
+of `timestampadd` over a nanosecond type, and the credit of a cast pair that reads its target's
+precision, now need a coverage row at each of the precisions 7, 8 and 9. The summary gains its four
+lines, `0 / 1` for each type and `0 / 6` for the cast pairs. No committed census, cast or docs table
+moved: no nanosecond cell is fused. No JVM ran.
+
+- **Edits 30 to 37 of `VARKA-660.md` 6.1** went in as printed and then changed in five ways.
+  1. `cast_bands` does not count a cast to the column's own type and precision. The analyzer removes
+     it, and beside another cast of the pair in the same row it would have shown a precision that no
+     kernel ran.
+  2. `sql_code` reads a string as Spark's lexer does. A backslash escape and a raw string `R'...'`
+     had ended at the wrong quote.
+  3. `precision_lines` takes the coverage table as an argument, so it has two cases of its own. It
+     had none.
+  4. Three cases of 6.6 could not fail on the fault they were for: the unit in a string or a comment
+     beside a call that already said `HOUR`, and a cast's target alone in a string. Each now holds
+     the whole call.
+  5. `row` has a third case, a claim in part with one precision, which must pass.
+- **Each new case names its fault**, and each was planted once and seen to fail that case: 37 plants
+  over nine functions. The sheet's plant in the curated file gave its two lines of `--check`.
+- **The docs' cast matrices do not read the band.** A cell there counts the forms the compiler
+  fuses, as its text says, so a pair can read `fused` there while the census holds it in part.
+- **The upkeep commands** (`VARKA-660.md` facts 7, 22 and 23) print on this base what that plan
+  says, so `PRECISION` keeps its one entry.
+- **Predictions.** `VARKA-660.md` section 8, prediction 4: yes, one entry and six cast pairs.
+  Prediction 10 for part D: yes, under its bound of 450 counted lines, and over the estimate of 330.
+- **What the row still lacks:** `unix_nanos`, as part C's paragraph says.

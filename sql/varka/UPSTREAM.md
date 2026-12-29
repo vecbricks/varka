@@ -6,8 +6,8 @@ pins it, and what to do when it changes. **Read this before a sync of apache/spa
 change of JDK.** A *pin* is a test that fails when the upstream behaviour changes; a test that
 only holds Varka's workaround in place is not one.
 
-The entries still to come arrive with the rows that build their tests: rows 661 and 662
-(SPARK-56822 and SPARK-60335) and item 50 (SPARK-57853, if taken).
+Still to come, with the rows that build their tests: what row 662's layout adds to entry 8, and
+item 50 (SPARK-57853, if taken).
 
 `dev/varka_lint.py` (rule `upstream-register`) checks that every file, class and test case named
 here exists. It reads these forms, so keep to them: a path in backticks starts at the repository
@@ -144,3 +144,33 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **When upstream changes it.** Both cases fail and name the zone. Its queries stay right, since a
   zone with no data runs on Spark's row path. Read the reason that the entry's `check()` gives, and
   decide whether the layout is to hold such rules.
+
+## 8. The nanosecond timestamps are a preview behind a flag (SPARK-56822)
+
+* **Upstream.** `TIMESTAMP_NTZ(p)` and `TIMESTAMP_LTZ(p)` with `p` from 7 to 9 exist only while
+  `spark.sql.timestampNanosTypes.enabled` is on, which it is under tests and not in production.
+  The preview may change in any release.
+* **Version.** The flag's definition says 4.3.0.
+* **Issue.** https://issues.apache.org/jira/browse/SPARK-56822
+* **Varka depends on it** in the type registry, `VarkaTypes`, whose two nanosecond entries decline
+  every kernel, and in the census, `dev/varka_census.py`: its types `NS`, and `PRECISION` and
+  `reads_precision`, which list where Spark's answer depends on `p`.
+* **Pin.** `VarkaNanosAdmissionSuite` case "the flag and ANSI are the ones this suite sets, and a
+  broken call is no answer" for the flag. The two lists have no pin.
+* **When upstream changes it.** The case fails if the flag goes or changes its meaning: set the
+  types up as Spark then does. **After each sync, check the two lists by hand** with the three
+  commands of `sql/varka/plans/m9/VARKA-660.md` 4.4, "The upkeep of the list".
+
+## 9. Spark does not narrow a nanosecond timestamp to fit a function (SPARK-60335)
+
+* **Upstream.** A function with no nanosecond support rejects such an argument in the analyzer.
+  Before, the argument was cast to microseconds without a word. Which functions have the support
+  moves from release to release.
+* **Version.** This repository holds it (commit `ec58b58440a`).
+* **Issue.** https://issues.apache.org/jira/browse/SPARK-60335
+* **Varka depends on it** in the census: `sql/varka/plans/m9/nanos_admission.tsv` holds Spark's
+  answer for each entry, and `dev/varka_census.py` admits the two types from it.
+* **Pin.** `VarkaNanosAdmissionSuite` case "nanos_admission.tsv is Spark's answer for every entry
+  the census asks".
+* **When upstream changes it.** The case fails and names the entries. Follow
+  `sql/varka/skills/working-in-this-repo.md`, "Spark's nanosecond surface is asked, not listed".

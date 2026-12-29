@@ -148,6 +148,8 @@ entries and rows 654 and 661 add the new types.
    least two thirds of the nanosecond types' cast pairs row 661 adds (20, `VARKA-660.md` 4.2)
    fused or declined with their reason. On the counts of `VARKA-660.md` 4.2 that is 52 of
    `ntz_ns`'s 69 pairs, 51 of `ltz_ns`'s 68, and 14 of the 20 cast pairs.
+   *30 December 2026:* the census as row 661 builds it admits 65 `ntz_ns` pairs and 64 `ltz_ns`
+   pairs, so three quarters are 49 and 48. `unix_nanos`, not in scope yet, adds one pair to each.
 5. The carried-over rows (30, 95 and 103; 351, 364 and 366 moved to milestone 10 on 21 December
    2026) meet their own done-when.
 6. Rows 664 to 666 meet the done-when their catalogue items state, and item 50 too if it is

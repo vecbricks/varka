@@ -450,7 +450,9 @@ this (`cast_bands`):
 4. `x` is a bare column whose declared type is the pair's source type.
 
 A cast of another source to that precision, a typed literal `TIMESTAMP_NTZ(8) '...'`, a cast
-the analyzer adds, `to_timestamp_ntz`, and a cast of a call or a sum count for nothing. With
+the analyzer adds, `to_timestamp_ntz`, and a cast of a call or a sum count for nothing. *30
+December 2026, row 661's part D:* nor does a cast to the column's own type and precision, which
+the analyzer removes, so the cast to precision 9 of a type to itself reads a column of 7 or 8. With
 fewer than three precisions the pair is fused in part.
 
 **What the band checks, and what it does not.** It checks that the dependent shape is applied

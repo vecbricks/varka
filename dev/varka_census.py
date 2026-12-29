@@ -728,6 +728,8 @@ def coverage_index():
     index = collections.defaultdict(set)
     index["#sql"] = {}
     index["#casts"] = set()
+    index["#bands"] = nanos_bands(data)
+    index["#cast_bands"] = cast_bands(data)
     for row in data["expressions"]:
         for operand in row["operands"]:
             cls, t = operand.split(":")
@@ -880,6 +882,19 @@ def row(section, name, cls, types, result, fused, need, rows, note, cov, errors,
     ["year: need plumbing disagrees with fused ['date'] of ['date']"]
     >>> claim("date", "", "unplanned")  # a need the census does not know
     ["year: unknown need 'unplanned'"]
+    >>> def stamp(bands, fused="ntz_ns", need="done"):  # an entry of PRECISION
+    ...     errors = []
+    ...     c = {"TimestampAdd": {"ntz_ns"}, "#sql": {},
+    ...          "#bands": {("timestampadd", "TimestampAdd", "ntz_ns"): bands}}
+    ...     row("implicit", "timestampadd", "TimestampAdd", "ntz_ns", "same", fused, need, "",
+    ...         "", c, errors, {})
+    ...     return errors
+    >>> stamp({"p7", "p8", "p9"})  # fault: a claim with every precision refused
+    []
+    >>> stamp({"p9"})[0].split(" column of ")[1]  # fault: a claim with a precision missing passes
+    'precision 7, 8: mark it ntz_ns^'
+    >>> stamp({"p9"}, "ntz_ns^", "semantics")  # fault: a claim in part held to every precision
+    []
 
     The admission table's rules, each on a planted table: `row` is asked for its reason, types and
     result columns and for its errors. `asked` is the entry's line with `nanos`, the table and the
@@ -963,6 +978,17 @@ def row(section, name, cls, types, result, fused, need, rows, note, cov, errors,
         if not any(x in cov.get(c, set()) for c in check_classes):
             classes = " or ".join(check_classes)
             errors.append(f"{name}: no coverage row has a {classes} node over a {x} operand")
+    for x in f:
+        if x in NS and name in PRECISION:
+            held = cov.get("#bands", {})
+            seen = set().union(*(held.get((name, c, x), set()) for c in check_classes))
+            missing = [b[1:] for b in PRECISION_BANDS if b not in seen]
+            if missing:
+                errors.append(
+                    f"{name}: its answer over {x} depends on the precision, and no coverage row"
+                    f" holds its {PRECISION[name][1]} call over a column of precision"
+                    f" {', '.join(missing)}: mark it {x}^"
+                )
     for x in partial:
         if x not in t:
             errors.append(f"{name}: type {x} fused in part is not among its types")
@@ -1086,6 +1112,253 @@ def decimal_representation_lines(scoped):
     return lines
 
 
+# The entries whose answer over a nanosecond timestamp depends on the type's precision. For
+# each: the spellings of its call in SQL, the keyword its first argument must be for the answer
+# to depend on the precision, the position of its timestamp argument, and what reads the
+# precision in Spark. Every other entry reads the two words alone, so a kernel at one precision
+# is the kernel at all three. A fused claim of a listed entry needs, for each precision 7, 8 and
+# 9, a coverage row that holds such a call over a column of that precision (nanos_bands;
+# m9/VARKA-660.md 4.4); until then it is fused in part. A coverage row is also a query of the
+# coverage differential, so such a call is run against Spark's row path.
+PRECISION = {
+    # SqlBaseParser.g4, #timestampadd: name=(TIMESTAMPADD | DATEADD | DATE_ADD), unit=datetimeUnit.
+    "timestampadd": (
+        ("timestampadd", "dateadd", "date_add"),
+        "NANOSECOND",
+        2,
+        "the NANOSECOND unit floors the sum to the type's step (DateTimeUtils.timestampAddNanos)",
+    ),
+}
+PRECISION_BANDS = ("p7", "p8", "p9")
+# A nanosecond type with its precision, as a cast's target is written in a coverage row's SQL.
+CAST_TARGET = re.compile(r"timestamp_(ntz|ltz)\s*\(\s*([789])\s*\)", re.IGNORECASE)
+
+
+def reads_precision(src, dst):
+    """Whether a cast's answer depends on the target's precision: a nanosecond target, from a
+    source that can hold digits below its step, which are TIME and the nanosecond types. Such a
+    pair counts fused only with a coverage row that casts to each precision (cast_bands).
+
+    >>> # Fault: a pair that reads the precision left out of the band, or one that does not in it.
+    >>> [(s, d) for s in ORDER for d in ORDER if reads_precision(s, d)]
+    [('time', 'ntz_ns'), ('time', 'ltz_ns'), ('ntz_ns', 'ntz_ns'), ('ntz_ns', 'ltz_ns'), \
+('ltz_ns', 'ntz_ns'), ('ltz_ns', 'ltz_ns')]
+    """
+    return dst in NS and src in ("time", *NS)
+
+
+def sql_code(sql):
+    r"""A coverage row's SQL with its string literals and its comments blanked, so that a word
+    inside one is no code. A literal ends where SqlBaseLexer.g4 ends it: a doubled quote and a
+    backslash escape stay inside, and in a raw literal, R'...', a backslash is a character.
+
+    >>> sql_code("f(a, 'it''s NANOSECOND') > b").split()  # fault: a string read as code
+    ['f(a,', ')', '>', 'b']
+    >>> sql_code("a /* NANOSECOND */ > b -- NANOSECOND").split()  # fault: a comment read as code
+    ['a', '>', 'b']
+    >>> sql_code(r"f('it\'s NANOSECOND', a)").split()  # fault: a string ended at an escaped quote
+    ['f(', ',', 'a)']
+    >>> sql_code(r"f(R'\', a, 'b')").split()  # fault: a raw string's backslash read as an escape
+    ['f(', ',', 'a,', ')']
+    """
+    literal = r"""\b[rR]'[^']*'|\b[rR]"[^"]*"|'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*\""""
+    return re.sub(literal + r"|/\*.*?\*/|--[^\n]*", " ", sql, flags=re.DOTALL)
+
+
+def sql_calls(code, names):
+    """The calls of the functions `names` in `code` (sql_code's result), in any case and at any
+    depth: (name in lower case, the call's arguments). A call whose brackets do not close is
+    left out.
+
+    >>> # Faults: a split at a nested call's comma; a nested or a mixed-case call missed; a call
+    >>> # that does not close kept.
+    >>> sql_calls("g(TimestampAdd(HOUR, f(i, 1), n7)) > dateadd(DAY, 1, d", ("timestampadd",
+    ...           "dateadd"))
+    [('timestampadd', ['HOUR', 'f(i, 1)', 'n7'])]
+    """
+    out = []
+    for m in re.finditer(r"\b(" + "|".join(names) + r")\s*\(", code, re.IGNORECASE):
+        depth, start, args = 1, m.end(), []
+        for i in range(m.end(), len(code)):
+            if code[i] == "(":
+                depth += 1
+            elif code[i] == ")":
+                depth -= 1
+                if depth == 0:
+                    out.append((m.group(1).lower(), args + [code[start:i].strip()]))
+                    break
+            elif code[i] == "," and depth == 1:
+                args.append(code[start:i].strip())
+                start = i + 1
+    return out
+
+
+def bare_column(text, columns):
+    """The column `text` is, when it is one column's name and nothing more, with or without
+    brackets around it; else None. An argument that is a cast or a call or a sum has a type the
+    census does not know, so it is no column here.
+
+    >>> # Faults: a bracketed column refused; a sum or a call taken for the column inside it.
+    >>> [bare_column(t, {"n7", "i"}) for t in ("n7", " ( n7 ) ", "n7 + i", "f(n7)", "x")]
+    ['n7', 'n7', None, None, None]
+    """
+    name = text.strip()
+    while name.startswith("(") and name.endswith(")"):
+        name = name[1:-1].strip()
+    return name if name in columns else None
+
+
+def nanos_bands(data):
+    """Per listed entry, Catalyst class and nanosecond type, the precisions at which a coverage
+    row shows the entry's dependence: {(entry, class, type): {"p7", ...}}. A precision counts
+    when the row's SQL, its strings and comments apart, holds a call of the entry (PRECISION's
+    spellings, in any case) whose first argument is the keyword and whose timestamp argument is
+    a bare column of that precision. The class is an operand of the row that takes the
+    column's type. Any other row counts for nothing, and so does any other argument: a cast, a
+    call or a sum in the timestamp's place has a precision the census does not know.
+
+    >>> def bands(*sqls):
+    ...     data = {"columns": {"n7": "timestamp_ntz(7)", "n8": "timestamp_ntz(8)",
+    ...                         "n9": "timestamp_ntz(9)", "i": "bigint"},
+    ...             "expressions": [{"executable": s, "operands": ["TimestampAdd:ntz_ns"]}
+    ...                             for s in sqls]}
+    ...     return sorted(nanos_bands(data).get(("timestampadd", "TimestampAdd", "ntz_ns"), ()))
+    >>> bands("concat('timestampadd(NANOSECOND, i, n7)', 'x') = 'x'")  # fault: a call in a string
+    []
+    >>> bands("n7 = n7 /* timestampadd(NANOSECOND, i, n7) */")  # fault: a call in a comment
+    []
+    >>> # Fault: a call of another unit counted.
+    >>> bands("timestampadd(NANOSECOND, i, n9) > timestampadd(HOUR, i, n7)")
+    ['p9']
+    >>> bands("timestampadd(NANOSECOND, i, n9) = n7")  # fault: a column outside the call counted
+    ['p9']
+    >>> # Fault: the column inside a cast, or inside another call, taken for the argument.
+    >>> bands("timestampadd(NANOSECOND, i, CAST(n9 AS TIMESTAMP_NTZ(7)))")
+    []
+    >>> bands("timestampadd(NANOSECOND, i, timestampadd(HOUR, i, n7))")
+    []
+    >>> # Fault: a call Spark takes refused, for its spelling, case, nesting or brackets.
+    >>> bands("timestampadd(nanosecond, i, n7)", "date_trunc('DAY', DateAdd(NANOSECOND, i, n8))",
+    ...       "DATE_ADD(NANOSECOND, 0, (n9))")
+    ['p7', 'p8', 'p9']
+    """
+    columns = {n: column_type(t) for n, t in data["columns"].items()}
+    columns = {n: tb for n, tb in columns.items() if tb[0] in NS}
+    bands = collections.defaultdict(set)
+    for row in data["expressions"]:
+        code = sql_code(row["executable"])
+        for entry, (names, keyword, at, _) in PRECISION.items():
+            for _, args in sql_calls(code, names):
+                column = bare_column(args[at], columns) if len(args) > at else None
+                if column is None or args[0].upper() != keyword:
+                    continue
+                t, band = columns[column]
+                for operand in row["operands"]:
+                    cls, takes = operand.split(":")
+                    if takes == t:
+                        bands[(entry, cls, t)].add(band)
+    return bands
+
+
+def cast_bands(data):
+    """Per cast pair that reads its target's precision, the precisions the coverage rows cast
+    to: {(from, to): {"p7", ...}}. A precision counts when the row performs the pair's cast (its
+    `casts`) and its SQL, its strings and comments apart, holds a cast written CAST(x AS T),
+    TRY_CAST(x AS T) or x::T, where T is the target type at that precision and x is a bare
+    column of the pair's source type. A cast of another source, a typed literal, a cast the
+    analyzer adds and a cast of anything but a column count for nothing, and so does a cast to
+    the column's own type and precision, which the analyzer removes.
+
+    >>> def bands(sql, *casts):
+    ...     data = {"columns": {"t": "time(6)", "d": "date", "n9": "timestamp_ntz(9)"},
+    ...             "expressions": [{"executable": sql, "casts": [c + ":ansi" for c in casts]}]}
+    ...     return {k: sorted(v) for k, v in cast_bands(data).items()}
+    >>> # Fault: a cast in a string counted.
+    >>> bands("CAST(t AS TIMESTAMP_NTZ(9)) <> 'CAST(t AS TIMESTAMP_NTZ(7))'", "time>ntz_ns")
+    {('time', 'ntz_ns'): ['p9']}
+    >>> # Fault: a cast credited to another source the row casts.
+    >>> bands("CAST(t AS TIMESTAMP_NTZ(9)) = CAST(n9 AS TIMESTAMP_NTZ(7))", "time>ntz_ns",
+    ...       "ntz_ns>ntz_ns")
+    {('time', 'ntz_ns'): ['p9'], ('ntz_ns', 'ntz_ns'): ['p7']}
+    >>> # Fault: a band for a pair that reads no precision.
+    >>> bands("CAST(t AS TIMESTAMP_NTZ(9)) = CAST(d AS TIMESTAMP_NTZ(7))", "time>ntz_ns",
+    ...       "date>ntz_ns")
+    {('time', 'ntz_ns'): ['p9']}
+    >>> # Fault: a typed literal's precision counted.
+    >>> bands("CAST(t AS TIMESTAMP_NTZ(9)) < TIMESTAMP_NTZ(8) '2020-01-01'", "time>ntz_ns")
+    {('time', 'ntz_ns'): ['p9']}
+    >>> # Fault: a cast Spark takes refused, for its form, its case, its spaces or its brackets.
+    >>> bands("t::TIMESTAMP_NTZ(8) < try_cast((t) AS timestamp_ntz ( 7 ))", "time>ntz_ns")
+    {('time', 'ntz_ns'): ['p7', 'p8']}
+    >>> # Fault: a cast that is not among the row's `casts` counted.
+    >>> bands("CAST(t AS TIMESTAMP_LTZ(7)) IS NULL", "time>ntz_ns")
+    {}
+    >>> # Fault: a cast that the analyzer removes counted.
+    >>> bands("CAST(n9 AS TIMESTAMP_NTZ(9)) = CAST(n9 AS TIMESTAMP_NTZ(7))", "ntz_ns>ntz_ns")
+    {('ntz_ns', 'ntz_ns'): ['p7']}
+    >>> # Fault: a function that is no cast, or a cast of a sum, counted.
+    >>> bands("to_timestamp_ntz(t, 7) = n9 OR CAST(n9 + t AS TIMESTAMP_NTZ(7)) = n9",
+    ...       "time>ntz_ns", "ntz_ns>ntz_ns")
+    {}
+    """
+    columns = {n: column_type(t) for n, t in data["columns"].items()}
+    bands = collections.defaultdict(set)
+    for row in data["expressions"]:
+        code = sql_code(row["executable"])
+        found = []
+        for _, args in sql_calls(code, ("cast", "try_cast")):
+            parts = re.split(r"\s+AS\s+", args[0], flags=re.IGNORECASE) if len(args) == 1 else []
+            if len(parts) == 2:
+                found.append(parts)
+        found += re.findall(r"(\w+)\s*::\s*(timestamp_(?:ntz|ltz)\s*\(\s*[789]\s*\))", code, re.I)
+        performed = {tuple(cast.split(":")[0].split(">")) for cast in row["casts"]}
+        for operand, target in found:
+            m = CAST_TARGET.fullmatch(target.strip())
+            column = bare_column(operand, columns)
+            if m and column:
+                src, held = columns[column]
+                dst, band = m.group(1).lower() + "_ns", "p" + m.group(2)
+                removed = (src, held) == (dst, band)
+                if reads_precision(src, dst) and (src, dst) in performed and not removed:
+                    bands[(src, dst)].add(band)
+    return bands
+
+
+def precision_lines(scoped, data):
+    """The summary lines of what depends on the precision: for each nanosecond type, how many
+    listed entries have a matching row of the coverage table `data` at every precision, and how
+    many of the cast pairs that read their target's precision have one.
+
+    >>> def lines(*precisions):
+    ...     data = {"columns": {f"n{p}": f"timestamp_ntz({p})" for p in "789"} | {"t": "time(6)"}}
+    ...     sql = "timestampadd(NANOSECOND, 5, n{0}) > CAST(t AS TIMESTAMP_NTZ({0}))"
+    ...     data["expressions"] = [{"executable": sql.format(p), "casts": ["time>ntz_ns:ansi"],
+    ...                             "operands": ["TimestampAdd:ntz_ns"]} for p in precisions]
+    ...     entry = ["timestampadd", "TimestampAdd", "", "in", "", "ntz,ntz_ns,ltz_ns"]
+    ...     return [line.split()[-3] for line in precision_lines([entry], data)[1:]]
+    >>> lines(7, 9)  # fault: an entry or a pair counted with a precision missing
+    ['0', '0', '0']
+    >>> lines(7, 8, 9)  # faults: a whole one not counted; one type's rows counted for the other
+    ['1', '0', '1']
+    """
+    bands, casts = nanos_bands(data), cast_bands(data)
+    every = set(PRECISION_BANDS)
+    lines = ["nanosecond entries and cast pairs whose answer depends on the precision, with a"]
+    lines[0] += " matching coverage row at each of 7, 8 and 9:"
+    for t in NS:
+        held = [r for r in scoped if r[0] in PRECISION and t in r[5].split(",")]
+        n = sum(
+            1
+            for r in held
+            if any(bands.get((r[0], c, t), set()) >= every for c in check_cls_of(r[0], r[1]))
+        )
+        lines.append(f"  {t:28s} {n:4d} / {len(held)}")
+    pairs = [(s, d) for s in ORDER for d in ORDER if reads_precision(s, d)]
+    n = sum(casts.get(pair, set()) >= every for pair in pairs)
+    lines.append(f"  {'cast pairs':28s} {n:4d} / {len(pairs)}")
+    return lines
+
+
 def pair_counts(scoped):
     """The (entry, type) pairs of the in-scope rows, per type: (admitted, fused today), each a
     Counter. The summary's "pairs by type" and the support table's by-type columns read this."""
@@ -1096,8 +1369,8 @@ def pair_counts(scoped):
 
 
 def summary(out, milestone=MILESTONE, bands=True):
-    """The counts of a census's rows. `bands` adds the decimal lines, which read today's
-    coverage table and so are left out of a closed milestone's summary."""
+    """The counts of a census's rows. `bands` adds the decimal and the nanosecond lines, which
+    read today's coverage table and so are left out of a closed milestone's summary."""
     registered = [r for r in out if not r[2].startswith("implicit")]
     lines = []
     sections = collections.Counter(r[2] for r in registered)
@@ -1131,6 +1404,7 @@ def summary(out, milestone=MILESTONE, bands=True):
         lines.append(f"  {t:7s} {tag:8s} {per_type_fused.get(t, 0):4d} / {per_type.get(t, 0)}")
     if bands:
         lines.extend(decimal_representation_lines(scoped))
+        lines.extend(precision_lines(scoped, json.loads(read(COVERAGE))))
     full = [r for r in scoped if r[9] == "done"]
     lines.append(f"entries fused for every admitted type: {len(full)}")
     some = [r for r in scoped if r[7]]
@@ -1682,6 +1956,13 @@ def pair_credit(probe, cov, src, dst, modes, read=None):
     True
     >>> pair_credit(probe, cov, "int", "int", ("ansi",), read={"date"})  # no kernel reads it
     ''
+    >>> probe = {("time", "ntz_ns"): ({"ansi": 9}, {"ansi": 9})}  # every form fuses
+    >>> cov = {"#casts": {("time", "ntz_ns", "ansi")}, "#cast_bands": {("time", "ntz_ns"): {"p9"}}}
+    >>> pair_credit(probe, cov, "time", "ntz_ns", ("ansi",))  # fault: one precision is enough
+    'part'
+    >>> cov["#cast_bands"][("time", "ntz_ns")] = {"p7", "p8", "p9"}
+    >>> pair_credit(probe, cov, "time", "ntz_ns", ("ansi",))  # fault: all three are not enough
+    'all'
     """
     admitted = [m for m in modes if legal(src, dst)[MODE_LEGAL[m]]]
     if not admitted:
@@ -1693,6 +1974,11 @@ def pair_credit(probe, cov, src, dst, modes, read=None):
         return ""
     legal_forms, fused = probe.get((src, dst), ({}, {}))
     if all(0 < fused.get(m, 0) == legal_forms.get(m) for m in admitted):
+        # A pair that reads its target's precision is fused only when a coverage row casts to
+        # each precision: the probe compiles each form, and only a coverage row is run.
+        cast_to = cov.get("#cast_bands", {}).get((src, dst), set())
+        if reads_precision(src, dst) and not cast_to >= set(PRECISION_BANDS):
+            return "part"
         return "all"
     return "part" if any(fused.get(m) for m in admitted) else ""
 
