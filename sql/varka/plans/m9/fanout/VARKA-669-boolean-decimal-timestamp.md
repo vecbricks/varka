@@ -467,5 +467,7 @@ step and the fix. Write `none` where there is nothing to say.
   checked by a model in Python, which is not the code. Below scale 6 a batch with an instant past
   the rounding's window is declined, the year 2255 at scale 5 and 3111 at scale 3; the split
   division of part A would lift that. The declines of the decimal casts at two long lanes follow
-  row 597's rule for decimals and are provisional like those of the other parts.
+  row 597's rule for decimals and are provisional like those of the other parts. The two
+  `BOOLEAN` entries of `UNSHOWN_CASTS` are not in this branch yet: the census refuses them until
+  `casts_fused.tsv` is regenerated, which needs a JVM, so both belong in that one commit.
 - Oracle failures: none, the oracle was not run.
