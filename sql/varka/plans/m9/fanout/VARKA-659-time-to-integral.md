@@ -473,7 +473,7 @@ Keep the heading and the three fields. Write after each colon: what was built; e
 place where the plan was wrong or left a choice; each oracle run that failed, with its
 step and the fix. Write `none` where there is nothing to say.
 
-- Built: `VarkaTimeCompiler.timeToIntegral` fuses the four casts of a TIME over the division
+- Built: 659a built on `varka-659a-time-to-integral`. `VarkaTimeCompiler.timeToIntegral` fuses the four casts of a TIME over the division
   `second(t)` already builds; `TINYINT` and `SMALLINT` are range-guarded, raising under ANSI and
   null otherwise. From vechrono (`ClockFields.secondOfDayNanos`, `SplitNanos.second`) nothing
   was ported: both are second divisions in double arithmetic, while Varka's `ConstDivide` is
@@ -485,4 +485,6 @@ step and the fix. Write `none` where there is nothing to say.
   card's test cases name LEGACY and ANSI only; the test also runs TRY. The plan lists no matrix
   skip, and the narrow targets may need the ones the day-time interval casts hold.
   `casts.tsv`'s rows column follows `dev/varka_census.py` and was regenerated here.
+  `dev/varka_fanout.py check --branch` reports the card itself as not named by the plan: the
+  tool expects the card on the base before the branch that builds it.
 - Oracle failures: none, the oracle was not run.
