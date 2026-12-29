@@ -6525,6 +6525,30 @@
     "note" : "the local time less the zone's offset: the earlier one for a time the clocks repeated, and the one before the change for a time they skipped; the column itself under UTC, one sum under a fixed offset, and up to eight steps a batch in a zone whose offset changes",
     "verified" : "differential"
   }, {
+    "sql" : "hour(ltzy + INTERVAL '1' HOUR)",
+    "executable" : "hour(ltzy + INTERVAL '1' HOUR)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Hour", "TimestampAddInterval" ],
+    "casts" : [ ],
+    "operands" : [ "Hour:ltz", "TimestampAddInterval:dt", "TimestampAddInterval:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '1' HOUR) IS NOT NULL)",
+    "note" : "a zoned field over a computed timestamp: the batch's offsets follow the operand's range, worked out from the column's range (VARKA-688)",
+    "verified" : "differential"
+  }, {
+    "sql" : "minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))",
+    "executable" : "minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Greatest", "Minute", "TimestampAddInterval" ],
+    "casts" : [ ],
+    "operands" : [ "Greatest:ltz", "Minute:ltz", "TimestampAddInterval:dt", "TimestampAddInterval:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '-90' MINUTE) IS NOT NULL)",
+    "note" : "as hour(ltzy + INTERVAL '1' HOUR)",
+    "verified" : "differential"
+  }, {
     "sql" : "hour(ltzy) > 12",
     "executable" : "hour(ltzy) > 12",
     "family" : "TIMESTAMP in the session time zone, in a condition",
