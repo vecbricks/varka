@@ -6140,6 +6140,18 @@
     "note" : "any other width by one division, the difference from the origin held to the window that division is exact over",
     "verified" : "proof: long_divide.smt2"
   }, {
+    "sql" : "time_bucket(INTERVAL '1' MONTH, ntz)",
+    "executable" : "time_bucket(INTERVAL '1' MONTH, ntz)",
+    "family" : "TIMESTAMP_NTZ arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeBucket" ],
+    "casts" : [ ],
+    "operands" : [ "TimeBucket:ntz", "TimeBucket:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled" ],
+    "domain" : "unix_date(CAST(ntz AS DATE)) BETWEEN -748017 AND 747682",
+    "note" : "two month shifts of the origin's date, the later one where it is not past the value's date; a wider width passes the chain cap",
+    "verified" : "differential"
+  }, {
     "sql" : "year(ntz)",
     "executable" : "year(ntz)",
     "family" : "TIMESTAMP_NTZ fields",

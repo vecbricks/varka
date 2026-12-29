@@ -574,7 +574,8 @@ No sbt and no JVM. `<D>` is the directory the lead gave you.
    sql/core/benchmarks/C-jdk25-runner-arm-results.txt
    sql/core/benchmarks/C-jdk25-graviton4-results.txt
    sql/core/benchmarks/C-jdk25-graviton4-2-results.txt` (the third column then reads the N2's
-   class of each section). A
+   class of each section; for `VarkaFloatingCastBaselineBenchmark` take its `-128bit-2-` N2
+   file). A
    `missing` line is a stop.
 3. `sql/varka/plans/m9/results/VARKA-713-graviton4.txt`, as 8.2's step 5 with the instance's
    provenance in the header, and, per class, each section's N2 verdict beside its V2 verdict.
@@ -600,35 +601,42 @@ spelling, and section 9 names the row of 3.3 that follows.
 
 ### 9.1 Step 1, the N2 runner (713b)
 
-Built on `varka-713b-arm-results`, on 28 December 2026. **The verdict over the nine classes is
-open:** seven are measured. The table of every section, each run and both runs' minimums, is
-`results/VARKA-713-arm-n2.txt`.
+Built on `varka-713b-arm-results` (seven classes) and `varka-713-decimal-arm-classes` (the other
+two), on 28 December 2026. All nine classes are measured, two runs each, on a Neoverse N2. The
+table of every section, each run and both runs' minimums, is `results/VARKA-713-arm-n2.txt`.
 
-**The runs.** 52119049018 and 52119059656, both on `master` `674eae7c474` with the same inputs
-(their provenance files differ in the run's link and date only), on a Neoverse N2. In both:
+**The runs.**
 
-- `VarkaFloatingCastBaselineBenchmark` drew a Neoverse V3 and failed the CPU check before the
-  build. Nothing was measured.
-- `VarkaDecimalBaselineBenchmark` stopped on its fuse check, before any timing: `DECIMAL(18, 4)
-  arithmetic chain, no nulls` is listed `WHOLE` and plans `NONE` (see below).
+- Seven classes: 52119049018 and 52119059656, both on `master` `674eae7c474` with the same inputs.
+- `VarkaFloatingCastBaselineBenchmark`: the same two runs, attempt 2. Attempt 1 drew a Neoverse V3
+  and failed the CPU check before the build.
+- `VarkaDecimalBaselineBenchmark`: 52263127458 and 52263142333, on `master` `d6dbe68e57b`, newer
+  than `674eae7c474`, with `-Dvarka.baseline.fuseCheck=false`. In the first two runs the class
+  stopped on its fuse check before any timing (below). So 3.1's one commit for the nine classes is
+  not met: the two commits differ in the main sources of `sql/catalyst` and `sql/core`, and no
+  class has runs at both.
 
-**Ratios of the fused sections to the row path** (row path's best time over `varka on`'s). The
-noise `n` of each class is 0.05, the floor. Only three classes have a section that runs the row
-path on both arms (`DayTimeInterval`, `BigintArithmetic`, `SplitFilter`), and by both runs'
-minimums none is further from 1 than that; a single run strays further. The other four have no
-such section, so their noise is not measured.
+**Ratios of the fused sections to the row path** (row path's best time over `varka on`'s). A
+fused section here is one whose kernel computes. The noise `n` of each class is 0.05, the floor.
+Four classes have a section that runs the row path on both arms (`DayTimeInterval`,
+`BigintArithmetic`, `Decimal`, `SplitFilter`), and by both runs' minimums none is further from 1
+than that; a single run strays further. The other five have no such section, so their noise is not
+measured.
 
 | class (`Varka...BaselineBenchmark`) | fused | run 1 | run 2 | win / tie / loss |
 |---|---|---|---|---|
 | `DayTimeInterval` | 24 | 1.46 to 26.13 | 1.45 to 27.18 | 24 / 0 / 0 |
 | `TimestampNtzFields` | 14 | 3.45 to 8.65 | 3.44 to 8.24 | 14 / 0 / 0 |
 | `BigintArithmetic` | 44 | 1.67 to 9.00 | 1.68 to 8.25 | 44 / 0 / 0 |
+| `Decimal` | 134 | 1.36 to 377.88 | 1.32 to 380.36 | 134 / 0 / 0 |
 | `TimestampNtz` | 8 | 1.73 to 18.38 | 1.79 to 18.55 | 8 / 0 / 0 |
 | `VarkaTwoLaneLongBenchmark` | 34 | 1.42 to 20.92 | 1.47 to 22.00 | 34 / 0 / 0 |
 | `SplitFilter` | 12 | 0.89 to 2.27 | 0.87 to 2.62 | 6 / 4 / 2 |
 | `Floating` | 30 | 1.62 to 6.72 | 1.62 to 6.21 | 30 / 0 / 0 |
+| `FloatingCast` | 22 | 2.10 to 13.11 | 2.29 to 17.86 | 22 / 0 / 0 |
 
-**Every tie and loss**, all in `VarkaSplitFilterBaselineBenchmark`, each a split filter whose
+**Every tie and loss of a kernel**, all in `VarkaSplitFilterBaselineBenchmark`,
+each a split filter whose
 fused conjunct keeps about 90% of the rows:
 
 | section (`u < 900` or `lu < 900` beside the residual) | run 1 | run 2 | both | verdict |
@@ -642,15 +650,23 @@ fused conjunct keeps about 90% of the rows:
 
 The int split's condition reads no 64-bit lane, and it loses as the long one does, so the loss is
 not the long lane's alone. What it costs is not established: with three columns out, `varka on` is
-no slower than with one. The class has no
-committed x86 file to compare with. The script counts its sections as two-lane shapes because
-there is no such file.
+faster than with one with no nulls (159 against 167 ms by both runs' minimums) and slower with one
+row in ten null (147 against 136 ms). The class is row 601's: `VARKA-601.md` built it to time such splits and
+to decline the ones that lose. 9.3 reads it on x86.
 
-**The split's loss is row 601's subject.** `VARKA-601.md` built this class to time such splits
-and to decline the ones that lose; its runner runs (601b) moved to milestone 10 (`m10/SCOPE.md`
-item 140), and it predicted the 90% int split within 10% of the row path on either side (6.1).
-No committed x86 runner file times it, so whether the loss is Arm's or the split's own on every
-host is not known.
+**Every section slower than the row path in both runs**, six of them. Four are the split filter's
+above: int and long with no nulls, int with three columns out and no nulls, and long with one row
+in ten null. Two are in the decimal class and time no kernel:
+
+| section | run 1 | run 2 | both |
+|---|---|---|---|
+| `DECIMAL(18, 4) CAST(x AS DECIMAL(18, 2))`, no nulls | 0.93 | 0.93 | 0.93 |
+| the same, one row in ten null | 0.88 | 0.88 | 0.88 |
+
+They plan `WHOLE`, and the kernel's guard declines every batch of their data, so they time the
+fallback, which the class lists on purpose. The committed EPYC 7763 file at 256 bits reads both
+slower than the row path too, so this is not Arm's alone. 8.2's script gives them no verdict. G7
+speaks of fused shapes; whether a shape that falls back on every batch counts is the lead's call.
 
 **Predictions of 6.1.**
 
@@ -658,43 +674,105 @@ host is not known.
    split, a 64-bit condition in a class it does not name, reads 0.90 and 0.98.
 2. Holds for the forms that fuse. `l * 3` and `l * m` in ANSI mode and `try_multiply(l, m)` are
    on the row path on Arm, so they are not readings.
-3. Open: the decimal class did not run. `VarkaTwoLaneLongBenchmark`'s decimal sections are all
-   `win`.
+3. Fails: every fused decimal section, of the decimal class and of `VarkaTwoLaneLongBenchmark`, is
+   a `win`, the lowest at 1.36 by both runs' minimums. The one decimal cast under the row path is the fallback above, which
+   times no kernel.
 4. Fails in its second half. `dt / 24` (4.00 and 4.38) and `dt / 1.5` (27.18 and 23.04) are
    `win`, but neither is among the two lowest fused ratios of its density, which are `extract` of
    the four fields (1.45 and 1.55) and the `dt > dt2` filter (1.71 and 1.81).
 5. Holds: `make_timestamp_ntz(d, tm)` reads 8.65 and 7.76.
-6. Open. The three classes that measure their noise read 0.05 or less; four have no section that
-   does, and two did not run.
-7. The seven jobs took 16 to 22 minutes. Whether the decimal job is the longest is open.
-8. Open: step 2 has not run.
+6. Open: the four classes that measure their noise read 0.05 or less, and the other five have no
+   section that does, so "at least six of the nine under 0.10" cannot be scored.
+7. Holds: each job that measured took under 90 minutes, and the decimal class's were the longest,
+   49 and 50 minutes.
+8. Open: step 2 has not run. Its first half rested on prediction 3; 3.2's condition is met by the
+   split filter instead.
 
-**The step of 3.3.** 3.2's condition for step 2 is met already: two sections are a `loss` and four
-a `tie`. Which row of 3.3's table follows waits for the V2's reading (rows 3 and 4 turn on it) and
-for the two classes not run. 3.3 names a family by the reason that declines it on x86. The long
-split's is `TWO_LANE_CONDITION_REASON`. The int split has none, so 3.3 does not say what a loss
-there asks for.
+**The step of 3.3.** For eight classes every fused section is a `win` (row 1: nothing follows). The
+split filter has two `loss` and four `tie` readings, so 3.2's condition for step 2 is met, and what
+follows for them waits on the V2: a `loss` that the V2 repeats asks a later row for a decline
+(row 3), one it does not repeat asks for a note (row 4), and a `tie` asks for nothing unless the V2
+reads a `loss`. 3.3 names a family by the reason that declines it on x86. The long split's is
+`TWO_LANE_CONDITION_REASON`. The int split has none, so 3.3 does not say what its loss asks for.
 
-**Why the decimal class stops.** This is read from the code; the log prints the plan, not the
-decline's reason. The chain's last node is a sum of two scales, built by the split form as a tree
-of the long lane alone. The default chain-depth cap of such a tree is 16 where the long vector is
-narrower than 256 bits (`VarkaEmitBudget.MAX_CHAIN_DEPTH`; the 64 of `LONG_LANE_MAX_CHAIN_DEPTH` starts at
-`LONG_LANE_DEEP_MIN_BITS`, row 697), so a 128-bit host
+**Step 2, for the owner to decide.** It is not scheduled. By 3.2 it is one `c8g` instance
+(Graviton4) with at least 16 vCPUs and 32 GB, running `VarkaSplitFilterBaselineBenchmark` and the
+control `VarkaFloatingCastBaselineBenchmark` twice each, by hand, by 8.3. This plan quotes no
+price. The two classes' jobs took 16 to 20 minutes on the N2, build included, so an estimate is two
+to three hours of instance time, plus the owner's time for 8.3's steps. It answers one question:
+whether the split's two losses and four ties hold on the host 3.3 decides by. 9.3 says what that
+is still worth.
+
+**Why the decimal class stopped.** The chain's last node is a sum of two scales, built by the
+split form as a tree of the long lane alone. The default chain-depth cap of such a tree is 16 where
+the long vector is narrower than 256 bits (`VarkaEmitBudget.MAX_CHAIN_DEPTH`; the 64 of
+`LONG_LANE_MAX_CHAIN_DEPTH` starts at `LONG_LANE_DEEP_MIN_BITS`, row 697), so a 128-bit host
 declines it. On x86 at 128 bits it plans `NONE` too: the list says so there because of the
-two-lane refusal, which hides the cap. On aarch64 the refusal is off and the list still expects
-the depth a 256-bit host allows. Section 1's "every one of those shapes fuses there" is therefore
-wrong for the trees deeper than 16. The `isa=arm` line of `sql/varka/matrix/skips.tsv` for
-`VarkaDecimalBaselineQueriesSuite` records five more section families past the cap, at both
-densities: the two checked products (`w * l`, `x38s2 * w38s2`), the two products and the sum whose
-scale is cut. 7's risk 1 foresaw the failure. `-Dvarka.baseline.fuseCheck=false` times the class
-as it plans.
+two-lane refusal, which hides the cap. Section 1's "every one of those shapes fuses there" is
+therefore wrong for the trees deeper than 16. The runs with the fuse check off show which
+sections plan `NONE` on the N2: 44 of 180, the 32 that the list has `NONE` at any width and twelve
+deeper than the cap (the chain, the two checked products and the three cut scales, each at both
+densities). `VarkaDecimalBaselineBenchmark`'s list now says so for a long vector under 256 bits,
+and it agrees with both runs.
 
 **Differences from 2 and 3.1.** Row 801 names a run's files by its CPU class, so the Arm files are
-`-runner-arm-results.txt` and `-runner-arm-2-results.txt`, not `-runner-arm-128bit-`. The
+`-runner-arm-results.txt` and `-runner-arm-2-results.txt`, not `-runner-arm-128bit-`.
+`VarkaFloatingCastBaselineBenchmark` is the exception: the workflow writes its runs under the name
+row 584's file holds, so they are `-runner-arm-128bit-2-` and `-3-`, as 3.1 says. The
 provenance's `cpu:` line now reads `Neoverse-N2`, so no line was added by hand. 8.2's script reads
 notes only above the first table, and `VarkaTwoLaneLongBenchmark` writes each after its table, as
 "the varka on arm runs ...": the table was scored with its `if title is None` widened to take those
 lines too. 713d must do the same.
+
+### 9.3 The split filter on x86
+
+Four runs of `VarkaSplitFilterBaselineBenchmark` on `master` `9250b2b6405`, one a machine and
+width, each in its own `sql/core/benchmarks` file: an EPYC 7763 at 256 bits (52276563279), a Xeon
+8573C at 512 (52276575683), and at 128 bits, by `-XX:MaxVectorSize=16`, an EPYC 9V74 (52276586430)
+and a Xeon 8573C (52276600895). **One run a machine is no pair:** 3.1 takes minimums of two, so a
+ratio within a few percent of 1 here says neither loss nor tie for that section on that machine.
+The ratios are best time over best time, by 8.2's script.
+
+At 90% of rows kept, by machine (7763, 8573C, 9V74 at 128, 8573C at 128):
+
+| split | no nulls | one row in ten null |
+|---|---|---|
+| int | 0.95, 1.00, 0.90, 0.99 | 0.96, 1.01, 0.90, 1.03 |
+| long | 0.91, 0.94, (0.95), (1.00) | 0.94, 0.99, (0.99), (0.99) |
+| int, three columns out | 0.94, 1.01, 0.91, 0.99 | 1.01, 1.05, 0.99, 1.03 |
+
+The values in brackets time no kernel: at 128 bits on x86 the long split is declined and both arms
+run the row path. So 20 readings at 90% time a kernel. They lie between 0.90 and 1.05: by the 0.05
+floor, 8 are a `loss` and 12 a `tie`, and none is a gain. These are single-run verdicts, which
+cannot decide a section near 1, as above. At 10% kept the 12 fused splits read
+2.02 to 2.72.
+
+**What this says.** The split that keeps most rows does not win on any host measured, and the loss
+is not Arm's alone. The long split loses at 256 and 512 bits on x86, where no mask falls back, and
+the int split reads no 64-bit lane in its condition. So the loss is not specific to Arm or to two
+lanes; what causes it is not established. It also corrects 9.1's count: with these 128-bit files the int splits fuse on x86 at two
+lanes, so only the four long split sections are two-lane shapes. 601's prediction of a 90% int
+split within 10% of the row path holds on these x86 readings and not on the N2's 0.87.
+
+**Step 2 after this.** By the letter of 3.2 its condition still holds: step 1 scored a `loss`. By
+3.3 a loss the V2 repeats asks for an aarch64 arm of the refusal of the section's family. For the
+split that would be the wrong change: x86 loses too, the int split has no x86 refusal to copy, and
+the long split's refusal is about a mask that falls back, and the split loses on x86 where none
+does. So the
+paid session's answer would not change what to do next, and the recommendation is not to buy it
+for this row. It would still give the V2's own reading of the split, settle by the letter which of
+rows 3 and 4 applies, score prediction 8, and give a number for a publication (3.2). Whether that
+is worth the price is the owner's call.
+
+**Proposal, for row 601's successor (`m10/SCOPE.md` item 140), not filed as a row.** Do not split a
+filter whose fused part keeps most rows. The numbers: 2.02 to 2.72 times the row path at 10% kept
+on x86 (2.27 to 2.62 on the N2), against 0.90 to 1.05 at 90% on x86 (0.87 to 1.04 on the N2).
+Declining every split would give up the first to avoid the second. The share kept is not known at
+plan time for an Arrow-cached view (`VARKA-601.md` 3.2), so it takes a run-time choice
+(`m10/SCOPE.md` item 119), and these readings do not say where between 10% and 90% the line lies;
+a section at 50% would. `VARKA-601.md` 10.1 asks the owner the same question and recommends keeping
+the split while the 90% loss is under 10%: x86's worst reading, 0.90, is at that limit and the N2's
+0.87 past it. I found no recorded answer.
 
 ## 10. Questions for the owner
 

@@ -67,6 +67,7 @@ emptied and the run's verdict is green with no bin: the diff changed nothing a b
 is not empty, and the step prints the summary line. When `first` is empty - no changed suite,
 or every name the changed files hold dropped by the planner's exclusions, its stages, or its cap -
 the plan is left whole and the line says so: a run of zero bins would be green and cover nothing.
+A plan the planner split over both lists for GitHub's cap of jobs (`split`) is left whole too.
 
   dev/varka_matrix_scope.py PLAN.json --configs "defaults,cse=false"
 
@@ -109,8 +110,10 @@ through) differs or is new, when `VarkaEmitOption.java` changes outside its tabl
 entry names a constant that cannot be read. An entry's named constants, its own file's and the
 options record's (`VarkaEmitOptions.USE_AVX_UNKNOWN`), are read through to a fixed point, so a
 change to one adds the entries that use it; a cycle, or a `VarkaEmitOptions.NAME` the record does
-not define as a constant, plans everything. A value that lives in another
-class, such as `VarkaEmitBudget.CALL_SITE_BUDGET`, is not read: a change there is not seen.
+not define as a constant, plans everything. A default an entry takes from the record's defaults
+(`VarkaEmitOptions.DEFAULTS.x()`) is read as the value `DEFAULTS` sets for `x`. A value that lives
+in another class, such as
+`VarkaEmitBudget.CALL_SITE_BUDGET`, is not read: a change there is not seen.
 Without the two flags (an older workflow) the option table's change plans every configuration.
 
   dev/varka_matrix_scope.py --selftest
@@ -428,6 +431,9 @@ def apply(path, scope):
         n = len(plan.get("first", []))
         if n == 0:
             return ("scope changed, no changed-suite bin: the full matrix runs", False)
+        if plan.get("split"):
+            # `first` is then a part of one list too long for a matrix, not the changed suites.
+            return ("scope changed, no changed-suite bin (split plan): full matrix runs", False)
         plan["rest"] = []
         line = "scope changed: the %d changed-suite bin(s) run; the rest are master's" % n
     directory = os.path.dirname(os.path.abspath(path))
@@ -467,6 +473,10 @@ OPTIONS_CONSTANT = re.compile(
     r"\bstatic\s+final\s+(?:int|long|String)\s+([A-Z][A-Z0-9_]*)\s*=\s*([^;]+);"
 )
 UNRESOLVED = re.compile(r"\bVarkaEmitOptions\.[A-Z][A-Z0-9_]*\b")
+# The record's defaults, `DEFAULTS = new Builder().x(value)...`, and an entry that reads one.
+DEFAULTS_START = re.compile(r"\bVarkaEmitOptions\s+DEFAULTS\s*=\s*new\s+Builder\(\)")
+DEFAULTS_SETTER = re.compile(r"\s*\.(\w+)\(")
+DEFAULT_REF = re.compile(r"\bVarkaEmitOptions\.DEFAULTS\.(\w+)\(\)")
 
 
 def strip_comments(src):
@@ -548,6 +558,22 @@ def expand(text, constants):
     return None
 
 
+def read_defaults(options_src):
+    """What `DEFAULTS` sets, component -> argument text, from the options record's source; empty
+    when the chain is not found, so that a reference to it stays unread."""
+    m = DEFAULTS_START.search(options_src)
+    out, at = {}, m.end() if m else len(options_src)
+    while True:
+        setter = DEFAULTS_SETTER.match(options_src, at)
+        if not setter:
+            return out
+        argument = balanced(options_src, setter.end() - 1, "(", ")")
+        if argument is None:
+            return out
+        out[setter.group(1)] = argument.strip()
+        at = setter.end() + len(argument) + 1
+
+
 def read_options(root):
     """The option table under the repository `root`: name -> (kind, signature), where the kind is
     `Flag`, `Count` or `Choice` and the signature is the entry's text, comments out, with the
@@ -574,13 +600,16 @@ def read_options(root):
             value,
             re.compile(r"\bVarkaEmitOptions\.%s\b|(?<![\w.])%s\b" % (name, name)),
         )
+    defaults = read_defaults(options_src)
     out = {}
     for entry in split_top(body):
         kind = ENTRY.match(entry)
         name = re.search(r'"([^"]+)"', entry)
         if not kind or not name or name.group(1) in out:
             return None
-        text = expand(entry, constants)
+        text = expand(
+            DEFAULT_REF.sub(lambda m: defaults.get(m.group(1), m.group(0)), entry), constants
+        )
         # A reference to a constant the record does not define in a form read here.
         if text is None or UNRESOLVED.search(text):
             return None
@@ -812,13 +841,19 @@ class OptionTableSelfTest(unittest.TestCase):
         "newFlag=false",
     ]
 
-    def tree(self, root, flags=("cse",), counts=(("budget", "SMALL"),), form="A, B", cls=None):
+    def tree(
+        self, root, flags=("cse",), counts=(("budget", "SMALL"),), form="A, B", cls=None, on=None
+    ):
         """A repository holding a table of the flags, the counts and one choice, and the files
-        around it; `cls` overrides an option's class line."""
+        around it; `cls` overrides an option's class line. With `on`, the first flag takes its
+        default from the record's `DEFAULTS`, which sets it to `on`."""
         entries = [
             'new Flag("%s", Reason.REFERENCE, true, O::%s, B::%s, POSITIONAL)' % (n, n, n)
             for n in flags
         ]
+        if on:
+            entries[0] = entries[0].replace(", true,", ", VarkaEmitOptions.DEFAULTS.cse(),")
+        defaults = "VarkaEmitOptions DEFAULTS = new Builder().n(f(1)).cse(%s).build(); " % on
         entries += [
             'new Count("%s", Reason.KNOB, 1, O::%s, B::%s, POSITIONAL, %s, List.of(1))'
             % (n, n, n, values)
@@ -829,8 +864,8 @@ class OptionTableSelfTest(unittest.TestCase):
             OPTION_FILE: 'interface X {\n  // a comment, new Flag("no")\n  List<Integer> SMALL ='
             " List.of(8, 24);\n  List<Integer> AUDIT = List.of(SMALL.get(0), 64);\n"
             "  List<VarkaEmitOption> TABLE = List.of(\n      %s);\n}\n" % ",\n      ".join(entries),
-            OPTIONS_FILE: "class O { public static final int UNKNOWN = -1;"
-            " public enum Form { %s } }\n" % form,
+            OPTIONS_FILE: "class O { %spublic static final int UNKNOWN = -1;"
+            " public enum Form { %s } }\n" % (defaults if on else "", form),
             CLASSES_FILE: "# header\n"
             + "".join(
                 "%s\t%s\t-\t-\tr\tf\treason\n" % (n, (cls or {}).get(n, "global"))
@@ -882,6 +917,16 @@ class OptionTableSelfTest(unittest.TestCase):
         names, note, logged = self.select({}, head)
         self.assertEqual(names, ["defaults", "cse=false", "budget=8", "budget=24"])
         self.assertEqual(logged, ["option budget (values changed) adds budget=8; budget=24"])
+
+    def test_a_default_read_from_the_records_defaults_is_the_literal_it_sets(self):
+        names, note, logged = self.select({}, {"on": "true"})
+        self.assertEqual((names, note), (["defaults", "cse=false"], None))
+        self.assertEqual(logged, ["the option table's entries are unchanged: the core list only"])
+
+    def test_a_flipped_default_of_the_records_defaults_is_a_changed_value(self):
+        _, note, logged = self.select({"on": "true"}, {"on": "false"})
+        self.assertIsNone(note)
+        self.assertEqual(logged, ["option cse (values changed) adds cse=false; cse=false,form=C"])
 
     def test_a_named_constant_and_an_enum_count_as_value_lists(self):
         head = {"form": "A, B, C"}
@@ -1251,11 +1296,11 @@ class SuitesSelfTest(unittest.TestCase):
 class ScopeSelfTest(unittest.TestCase):
     """The `--scope` mode, on a scratch plan, as the plan step calls it."""
 
-    def scope_of(self, first, scope):
+    def scope_of(self, first, scope, **more):
         with tempfile.TemporaryDirectory() as d:
             plan = os.path.join(d, "plan.json")
             with open(plan, "w", encoding="utf-8") as f:
-                json.dump({"first": first, "rest": [{"bin": "b001"}, {"bin": "b002"}]}, f)
+                json.dump({"first": first, "rest": [{"bin": "b001"}, {"bin": "b002"}], **more}, f)
             line, emptied = apply(plan, scope)
             with open(plan, encoding="utf-8") as f:
                 after = json.load(f)
@@ -1271,6 +1316,12 @@ class ScopeSelfTest(unittest.TestCase):
         line, emptied, after = self.scope_of([], "changed")
         self.assertFalse(emptied)
         self.assertEqual(len(after["rest"]), 2)
+        self.assertIn("no changed-suite bin", line)
+
+    def test_a_changed_run_of_a_split_plan_keeps_the_whole_plan(self):
+        line, emptied, after = self.scope_of([{"bin": "b000"}], "changed", split=True)
+        self.assertFalse(emptied)
+        self.assertEqual((len(after["first"]), len(after["rest"])), (1, 2))
         self.assertIn("no changed-suite bin", line)
 
     def test_the_full_scope_leaves_the_plan_alone(self):
