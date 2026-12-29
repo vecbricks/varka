@@ -2250,7 +2250,19 @@ review, past 270 by more than half.
 
 *29 December 2026.* Parts A, A2 and B merged as #2400, #2419 and #2438. CI's generated-file checks
 and suites are green on them (Build 52163088717 of the fork for part B), which supersedes the notes
-above that the generated files are not regenerated. Parts C and D are open.
+above that the generated files are not regenerated. Part C is below; part D is open.
+
+**Part C** (29 December 2026). C built on `varka-656c-sessions`: `VarkaTimestampSuite`, the three
+tests of 5.3, and the `TIMESTAMP` case of the IN order test. B0 printed what the sheet says, line 7
+apart, which prints the branch the lead made for this part. The catalyst Java and the two Scala
+files compiled against a sibling worktree's classes. The suite was not run and no fault was planted,
+so CI scores them and prediction 6, the test time, is open.
+
+Two differences from the sheet. The suite extends `QueryTest` with `VarkaSharedSessions` rather
+than `VarkaMaybeThrows`, whose error outcomes it does not use. The third test collects the row
+engine's rows with `expectedRows` before it caches the Varka projection, so that both sides read
+`varka_ts` alone, and asserts that the plan which filled the cache is fused and ran its kernels:
+`checkAnswer` alone would pass with a cache the row path built.
 
 ## 12. Seams with the plans written beside this one
 
