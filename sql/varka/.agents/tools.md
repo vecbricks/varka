@@ -383,7 +383,9 @@ their logs.
   `[no JVM]` `dev/varka_census.py --check`
 - `dev/varka_fanout.py`: a fan-out task's card; `plan` writes the task's plan from it, `scope`
   holds a change to the files the card names, and `check` is what the docs job runs over every
-  card. `[no JVM]` `dev/varka_fanout.py check`
+  card. A card's `unit: entry year ltz~ | year(ltzy)` has `files` write the census's `~` mark
+  (fused over a derived operand) and quote the coverage row in the entry's note; `^`, fused in
+  part, is refused, since it is not counted as fused. `[no JVM]` `dev/varka_fanout.py check`
   (`--self-test` runs its cases). `ledger` prints the fan-out's ledger, one line a pull request
   under every milestone's `fanout/ledger/`; the lead writes its lines, each in
   a plan-only pull request of its own. `oracle` says whether a task is done and `ready` whether its
