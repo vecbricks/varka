@@ -2378,12 +2378,12 @@ replaced and reports planted, and the report reader over the 192 reports of othe
 which every test passed.
 
 **Part D, 29 December 2026**, built on `varka-658d-ledger`. `ledger`, `ledger --summary` and
-`ledger --add` in `dev/varka_fanout.py`, from appendix A.4 as written; the first line,
+`ledger --add` in `dev/varka_fanout.py`, from appendix A.4 with the review's changes below; the first line,
 `fanout/ledger/varka-1584.tsv`; a bullet each in `dev/varka_ops/AGENTS.md`, the root
 `AGENTS.md` and `sql/varka/.agents/tools.md`. No JVM: nothing here starts one.
 
 - The premises print as written, except that the tool had grown since (6 self-test groups and
-  not 5; 2139 lines after the block, not 1804).
+  not 5, and more lines than the 1804 of the sheet).
 - Commands 1 to 4 print as written; both planted faults of command 5 fail as written.
   `dev/agent_docs_lint.py` of command 6 is `dev/lint-agent-docs` today, and it passes.
 - From the review: `ledger` and `check` read the ledger of every milestone, not the current

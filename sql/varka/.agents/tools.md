@@ -385,7 +385,7 @@ their logs.
   holds a change to the files the card names, and `check` is what the docs job runs over every
   card. `[no JVM]` `dev/varka_fanout.py check`
   (`--self-test` runs its cases). `ledger` prints the fan-out's ledger, one line a pull request
-  under the milestone's `fanout/ledger/`; the lead writes its lines, each in
+  under every milestone's `fanout/ledger/`; the lead writes its lines, each in
   a plan-only pull request of its own. `oracle` says whether a task is done and `ready` whether its
   pull request may open; `[JVM]` `dev/varka_fanout.py oracle <card>`, which takes the heavy lock
   itself.
