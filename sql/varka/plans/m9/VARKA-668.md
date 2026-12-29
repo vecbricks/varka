@@ -1,0 +1,201 @@
+# VARKA-668: the fields and the day arithmetic of a TIMESTAMP
+
+## 1. Where this came from
+
+Row 668 of `PLAN.md`, a fan-out row, and goal G1: 57 of the 76 entries that take a `TIMESTAMP`
+fused by the milestone's end. The census of the zone stack (rows 682 to 690) counts 27 fused in
+full. 22 of the 49 left name this row, more than any other: the 16 functions of the row's text
+that the stack leaves, and `datediff`, `date_diff`, `date_add`, `dateadd`, `date_sub` and
+`add_months`, which the census gives to this row and the row's text does not name.
+
+This plan is written against the stack and nothing of it can be built before the stack is on
+master. The stack already gives `hour`, `minute`, `second` and `CAST(ts AS DATE)`.
+
+## 2. The admission check, done
+
+**The date.** Spark's analyzer puts `CAST(ts AS DATE)` under every date function of a
+`TIMESTAMP`, so each reads the local date the stack computes. What each form does today, read
+from the stack's compiler and not run:
+
+| forms | today | what is missing |
+| :--- | :--- | :--- |
+| `dayofweek`, `weekday`, `extract(DAYOFWEEK_ISO)`, `datediff`, `date_diff`, `date_add`, `dateadd`, `date_sub` | fuse: the node over the date asks for no range | coverage rows, tests, census lines |
+| `year`, `quarter`, `month`, `day`, `dayofmonth`, `dayofyear`, `weekofyear`, `last_day`, `next_day`, `trunc`, `add_months` | decline: `VarkaChronoCompiler.isNtzDate` admits the date of a `TIMESTAMP_NTZ` alone | that one test, then the same three |
+| `extract`, `date_part`, `datepart` | their date and hour fields are the forms above; `SECOND` is `SecondWithFraction` and declines | one arm |
+| `time_bucket` | declines | two arms, below |
+
+The guard is sound for both types: it holds the date of any count of microseconds to the
+calendar lowering's days, and a local time is such a count.
+
+**`time_bucket`.** Under a day Spark's bucket is plain arithmetic on the instant and no zone is
+read. From a day up, Spark steps the local time of the origin by whole days and searches for the
+bucket that holds the instant. The bucket found by division on the local line was compared with
+Spark's search (`results/VARKA-668-buckets.py`, its output beside it) for widths of 1 and 7 days
+and two origins, over 447 zones, every half hour within two days of each change of offset from
+1880 to 2037. It is the right one for 22,360,212 rows, one too high for 14,198 and one too low
+for 1,270, never further. So three candidate starts decide it. The model reads the system's
+TZif files at whole seconds, not Java's rules.
+
+## 3. The design
+
+### 3.1 The mechanism
+
+- **The fields.** `isNtzDate` becomes `isTimestampDate` and takes a `TIMESTAMP` child too. No
+  new node: `year(ts)` is `Year(GuardedRange(NarrowLane(floorDivLong(ToLocal(ts, zone), a
+  day))))`, the tree of `year(ntz)` with `ToLocal(ts, zone)` for the column.
+- **The fractional second.** With `r = microsOfDay(ToLocal(ts, zone))`, the unscaled
+  `DECIMAL(8, 6)` is `r - ConstDivide(r, a minute, a day) * a minute`.
+- **`time_bucket` under a day.** `VarkaTimeCompiler.ntzTimeBucket` over the instant, whole: its
+  tests of a null, a non-positive and a too wide width, and its refusal at two 64-bit lanes
+  (`TWO_LANE_TIME_BUCKET_REASON`), hold here too. In a zone of one offset a width of whole days
+  takes the same path.
+- **`time_bucket` by whole days.** With `o` the origin's instant, `w` its offset, `lo = o + w`
+  and `b` the width, `k = floorDiv(ToLocal(ts) - lo, b)` and the three starts are `S(j) =
+  ToInstantKept(lo + (k + j) * b, w, zone)` for `j` of -1, 0 and 1. The answer is `S(1)` where
+  `S(1) <= ts`, else `S(0)` where `S(0) <= ts`, else `S(-1)`. `ts` is guarded so that the three
+  products and sums are longs; a batch past the guard goes to the row engine. It is exact while the index is off
+  by at most one; the part's suite holds that over Java's rules, and a zone that breaks it
+  declines by name.
+
+### 3.2 What is deliberately unchanged
+
+- A calendar field over a day shift of the cast, `year(date_add(ts, 1))`, declines, as over a
+  `TIMESTAMP_NTZ`.
+- `time_bucket` by a year-month width declines by name: Spark's search steps calendar months and
+  the zoned tree passes the chain cap of a mixed-lane tree, which is 16.
+- `time_bucket` by a width over a day that is not whole days declines by name: Spark adds the
+  part under a day to the instant after the calendar days, so its starts are another tree.
+- `time_bucket` with a width or an origin that is no literal declines, as over a
+  `TIMESTAMP_NTZ`.
+- The fractional second of a `TIMESTAMP_NTZ`: row 351, milestone 10 (section 10, question 2).
+- `date_trunc`: row 670. The same functions over a `TIMESTAMP_NTZ`: row 672.
+
+**From the library.** Nothing is ported. `vecbricks/vechrono` #81 took its calendar algorithm
+from Varka; #80 and #82 split the local time as the stack's fields do. The library has no form of
+`time_bucket`.
+
+### 3.3 Registered op counts
+
+None is new. The first card's test asserts that each tree is the `TIMESTAMP_NTZ` tree over a
+`ToLocal`, so its count is that tree's and the conversion's.
+
+## 4. Files, and the parts
+
+Each card is in `fanout/`, with the plan `dev/varka_fanout.py` wrote from it, but for card b's.
+
+| part | card or work | pairs | changes main source | after |
+| :--- | :--- | ---: | :--- | :--- |
+| a | `VARKA-668-calendar-fields` | 4 | `VarkaChronoCompiler`, one test | the stack |
+| b | `VARKA-668-day-numbers` | 4 | no | a, also to render its plan |
+| c | `VARKA-668-weeks-and-truncation` | 4 | no | a |
+| d | `VARKA-668-day-differences` | 4 | no | the stack |
+| e | `VARKA-668-day-shifts` | 2 | no | a |
+| f | `VARKA-668-fractional-second` | 3 | one arm and one method | a |
+| g | `time_bucket` by a width under a day, by hand and not by a card | 1 | one arm | the stack |
+| h | baseline sections: `datediff(ts@, ts2@)`, `date_add(ts@, 1)`, `add_months(ts@, 1)`, `extract(SECOND FROM ts@)`; each adds two to `sectionCount` of the queries suite, 88 today. The prose of `docs/sql-varka.md`, which no card may edit: "The calendar fields ... for now" goes from what the row engine takes | 0 | no | a, at once |
+| i | `time_bucket` by whole days, at full strength, with a build sheet of its own first | 0 | one arm | 670b, for its reviewed `ToInstantKept` trees |
+
+Part g is no card because its benchmark section needs a judgement: the arithmetic is refused at two
+64-bit lanes in every zone, and `VarkaTimestampBaselineBase.refusing` knows only refusals under
+`America/Los_Angeles`. Its arm takes a literal width whose whole days are none and hands the rest to
+the text `VarkaZonedDeclines` has, so `VarkaZonedDeclinesSuite` asks for a width of a day instead.
+
+Parts b to e add no main source. Each is a pull request of its own, since `dev/varka_fanout.py`
+holds a branch to one card. One builder can take them in turn: d needs the stack alone; c and e
+need a, and b needs a on master before its plan exists.
+
+**The census mark.** The census counts `year` over `ltz` only from a coverage row whose `Year`
+node takes an `ltz` operand, and it takes a date. Its spelling for a type read through the cast is
+`ltz~`, with the coverage row quoted in the entry's note. `dev/varka_fanout.py` writes and checks
+it from the card's unit, `unit: entry year ltz~ | year(ltzy)`, so the builder edits no census line
+by hand. Cards a to e use the mark. The entries of card f take a plain `ltz`, since
+`SecondWithFraction` reads the timestamp itself, and quote their row too.
+
+**Which cards render when.** Five of the six have their plan beside them. Card b has none: its unit
+`dayofmonth` quotes `day(ltzy)`, a coverage row of card a, and the tool answers "`day(ltzy)` is no
+coverage row of the tree" until a is built and on master. `check` passes without the plan. The
+other plans were written on a master without the stack, whose census lines differ. So before a
+builder starts on a card, with the parts of its "after" column on master, run `python3
+dev/varka_fanout.py plan <card> --write` and commit.
+
+## 5. Tests, and what each is for
+
+Each card names its own. A coverage row with a guard names its domain, and since the fixture's
+`ltzy` is always of 2021, `VarkaDomains.TOTAL` lists it. Across the row:
+
+| test | the failure only it catches |
+| :--- | :--- |
+| the trees are the `TIMESTAMP_NTZ` trees over one `ToLocal` | a calendar form reading the instant's date in UTC |
+| each form over every window of `VarkaTimestampZoneSuite`, shuffled, against the row engine | a date one off near midnight beside a change of offset |
+| the queries suite of the fields' benchmark | a form listed as not fused that fuses |
+| part i: Java's rules in place of the script's | a zone whose bucket is two off |
+
+## 6. The measurement
+
+`VarkaTimestampFieldsBaselineBenchmark`, committed as `sql/core/benchmarks/`
+`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-results.txt` before the fusion, on an
+EPYC 7763 at 256 and 128 bits. Its sections for a year in no order under `America/Los_Angeles`
+hold G7's bar: at least 5 times the row path where the kernel reads the zone.
+
+### 6.1 Predictions, registered before the run
+
+1. `year`, `month`, `day`, `quarter` and `dayofyear` pass 5 times at 256 bits: the conversion is
+   the cast to `DATE`'s, and the calendar prefix is shared.
+2. `dayofweek` and `weekday` are the fastest, `weekofyear` the slowest of the fields.
+3. No section is slower than the row path at 128 bits. If one is, its form declines at two lanes
+   by name and the card's pair is claimed `ltz^`, which G1 does not count.
+
+## 7. Risks
+
+1. The renaming admits a form nobody listed. The queries suite and
+   `VarkaZonedDeclinesSuite` both fail on a form that fuses where a text says it declines.
+2. A batch of more changes of offset than the ladder's eight goes to the row engine until the
+   tables of row 686. A year has two in most zones.
+
+## 8. Sequencing
+
+Section 4's table, in its order. Across the three rows of the TIMESTAMP functions, by pairs
+gained for the work:
+
+| order | part | pairs | total of 76 | the work |
+| ---: | :--- | ---: | ---: | :--- |
+| 1 | 668a | 4 | 31 | one test widened |
+| 2 | 668b to 668e | 14 | 45 | rows and tests |
+| 3 | 670a: `from_utc_timestamp`, `to_utc_timestamp` | 2 | 47 | two arms on existing nodes |
+| 4 | 668f | 3 | 50 | one arm |
+| 5 | 668g: `time_bucket` under a day | 1 | 51 | one arm |
+| 6 | 671a: `ts - ts`, `timestampdiff` to a week | 1 | 52 | two arms |
+| 7 | 670b: `date_trunc` | 1 | 53 | two trees, four range rules |
+| 8 | 671b: `ts` and an interval column, `timestampadd` to a week | 1 | 54 | two arms |
+| 9 | 671c: months | 3 | 57 | a range rule, two arms |
+| 10 | 671d, 670d: `timestampdiff` by months, `months_between` | 2 | 59 | a chain cap to decide first |
+| - | 670c: `make_timestamp(date, time)`; 668i: `time_bucket` by whole days | 0 | 59 | the rows ask for them |
+
+G1's 57 is met at step 9 with nothing to spare, and step 10 adds two. Rows 667 and 669 hold the other 17 pairs and are
+the slack.
+
+**Side by side.** At most three builders, one a row, after 668a:
+
+| pair of parts | where they meet | verdict |
+| :--- | :--- | :--- |
+| 668b to e, and 670a or 671a | `VarkaCoverageSuite`, `VarkaDomains`, `VarkaTimestampZoneSuite`, the census, generated files | side by side; keep both sides' rows and tests, then regenerate inside the merge |
+| 668f, 668g, 670a and 671a | the switch of `VarkaZoneCompiler.arm`, one line each of `VarkaZonedDeclines` and its suite | side by side; adjacent lines, no shared logic |
+| 670b and 671c | `VarkaOperandRange`, its suite and its proofs | one after the other |
+| 671a, 671b, 671c | the same methods | one after the other |
+| 668i and 670b | `VarkaZoneCompiler`, `TWO_LANE_REFUSED_DST` of the benchmarks' base | one after the other |
+
+## 9. Outcome
+
+Not built.
+
+## 10. Questions for the owner or the lead
+
+1. **Teach `dev/varka_fanout.py` the `~` mark?** Settled, 29 December 2026: yes, before card a.
+   The tool has it, and section 4 says how the cards use it.
+2. **Take the fractional second of a `TIMESTAMP_NTZ` in card f?** It is the same arm without the
+   conversion, and would finish `extract` over `ntz`. Row 351 owns it and was moved to milestone
+   10. Recommended: yes, as a later card; the default leaves it.
+3. **Is `time_bucket` a plain `ltz` when a year-month width declines?** The census claims `ntz`
+   plainly though all but a width of one month decline there. Default: the same for `ltz` once part
+   g is in. If the answer is no, part i and the zoned months come first, and G1 needs one pair
+   more from rows 667, 669, 670 or 671.
