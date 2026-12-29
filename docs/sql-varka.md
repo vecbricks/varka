@@ -311,12 +311,12 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `BooleanType` (`bool`) | bitmap | 41 | 32 | 3 | plumbing 2, semantics 4 | 0 | 45 |
 | `ByteType` (`byte`) | BYTE, INT | 81 | 59 | 2 | plumbing 1, semantics 19 | 0 | 69 |
 | `ShortType` (`short`) | SHORT, INT | 81 | 59 | 2 | plumbing 1, semantics 19 | 0 | 67 |
-| `IntegerType` (`int`) | INT | 100 | 75 | 2 | plumbing 1, semantics 22 | 0 | 152 |
-| `LongType` (`bigint`) | LONG | 91 | 69 | 3 | plumbing 1, semantics 18 | 0 | 127 |
+| `IntegerType` (`int`) | INT | 100 | 76 | 2 | plumbing 1, semantics 21 | 0 | 157 |
+| `LongType` (`bigint`) | LONG | 91 | 69 | 3 | plumbing 1, semantics 18 | 0 | 128 |
 | `FloatType` (`float`) | FLOAT | 66 | 49 | 3 | plumbing 1, semantics 13 | 0 | 80 |
 | `DoubleType` (`double`) | DOUBLE | 102 | 85 | 3 | semantics 14 | 0 | 134 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 29 | 18 | plumbing 1, semantics 24 | 3 | 220: 106 to precision 18, 114 at precision 19 to 38 |
-| `DateType` (`date`) | INT | 67 | 51 | 2 | semantics 14 | 0 | 112 |
+| `DateType` (`date`) | INT | 67 | 51 | 2 | semantics 14 | 0 | 113 |
 | `TimestampNTZType` (`ntz`) | LONG | 64 | 47 | 5 | plumbing 3, semantics 9 | 0 | 82 |
 | `TimeType` (`time`) | LONG | 53 | 38 | 3 | semantics 12 | 0 | 49 |
 | `YearMonthIntervalType` (`ym`) | INT | 55 | 47 | 3 | semantics 5 | 0 | 56 |
@@ -640,7 +640,11 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 |---|---|---|---|---|
 | `i + 1` | `intArithmetic` | `i < 2147483647` | checked under ANSI; the legacy mode wraps as Spark does and declines nothing | vector |
 | `i - 1` | `intArithmetic` | `i > -2147483648` | checked under ANSI | vector |
-| `year(d) * 2` | `calendar`, `intArithmetic` | `unix_date(d) BETWEEN -719162 AND 2932896` | a multiply is checked, and only bounded operands take the check off: `i * 2` over a bare int column declines | vector |
+| `year(d) * 2` | `calendar`, `intArithmetic` | `unix_date(d) BETWEEN -719162 AND 2932896` | a multiply is checked, and bounded operands take the check off | vector |
+| `i * 3` | `intArithmetic` | `if(i IS NULL, NULL, try_multiply(i, 3) IS NOT NULL)` | the checked multiply over an unbounded column (VARKA-95): the product's high word, from long lanes, against the low word's sign; an overflowing lane declines its batch under ANSI | vector |
+| `i * i` | `intArithmetic` | `if(i IS NULL, NULL, try_multiply(i, i) IS NOT NULL)` | two columns, the same test | vector |
+| `try_multiply(i, i)` | `intArithmetic` |  | an overflowing lane is null, so the kernel declines nothing | vector |
+| `datediff(d2, d) * i` | `calendar`, `intArithmetic` | `unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896 AND (if(d IS NULL OR d2 IS NULL OR i IS NULL, NULL, try_multiply(datediff(d2, d), i) IS NOT NULL))` | a bounded day count by an unbounded column keeps the check | vector |
 | `-i` | `intArithmetic` | `i > -2147483648` | checked under ANSI | vector |
 | `try_abs(i)` | `intArithmetic` |  | NULL on `Int.MinValue`, the one input whose absolute value overflows, in every mode; the kernel declines nothing | vector |
 | `try_negative(i)` | `intArithmetic` |  | NULL on `Int.MinValue` in every mode | vector |
@@ -681,6 +685,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `l + l2` | `intArithmetic` | `if(l IS NULL OR l2 IS NULL, NULL, try_add(l, l2) IS NOT NULL)` | checked under ANSI at 64 bits; the legacy mode wraps as Spark does | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `l - l2` | `intArithmetic` | `if(l IS NULL OR l2 IS NULL, NULL, try_subtract(l, l2) IS NOT NULL)` | checked subtraction at 64 bits | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `l + 1` | `intArithmetic` | `l < 9223372036854775807` | a literal does not bound a bigint column, so the check stays | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
+| `CAST(i * i AS BIGINT) + l` | `intArithmetic` | `if(i IS NULL OR l IS NULL, NULL, try_add(CAST(try_multiply(i, i) AS BIGINT), l) IS NOT NULL)` | the checked int multiply in a kernel driven at the long lane, which computes one part of the product's high word (VARKA-95) | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `CAST(i AS BIGINT) * 1000L` | `intArithmetic` |  | a widened int times a literal cannot leave the long, so the multiply fuses with no check; `l * 3` over a bigint column declines | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `-l` | `intArithmetic` | `l > -9223372036854775808` | negation raises on Long.MinValue only | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `try_abs(l)` | `intArithmetic` |  | NULL on `Long.MinValue` in every mode | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
@@ -2102,15 +2107,15 @@ operands (a row counts once for each type it reads):
 
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 139 | 0 | 0 | 11 | 0 | 2 | 126 |
+| `bigint` | 140 | 0 | 0 | 11 | 0 | 2 | 127 |
 | `bool` | 44 | 0 | 0 | 1 | 14 | 0 | 29 |
 | `byte` | 69 | 0 | 0 | 1 | 0 | 10 | 58 |
-| `date` | 133 | 17 | 0 | 0 | 1 | 0 | 115 |
+| `date` | 134 | 17 | 0 | 0 | 1 | 0 | 116 |
 | `dec` | 231 | 1 | 52 | 76 | 1 | 0 | 101 |
 | `double` | 150 | 0 | 0 | 1 | 12 | 0 | 137 |
 | `dt` | 62 | 2 | 0 | 11 | 0 | 0 | 49 |
 | `float` | 81 | 0 | 0 | 0 | 0 | 0 | 81 |
-| `int` | 229 | 14 | 0 | 8 | 6 | 1 | 200 |
+| `int` | 234 | 14 | 0 | 8 | 6 | 1 | 205 |
 | `ltz` | 23 | 0 | 0 | 0 | 0 | 0 | 23 |
 | `ntz` | 82 | 0 | 0 | 11 | 0 | 0 | 71 |
 | `short` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
