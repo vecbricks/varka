@@ -91,7 +91,8 @@ public final class VarkaCacheBatches {
         sparkSchema,
         CachedColumnIndices$.MODULE$.apply(schema, schema),
         conf.sessionLocalTimeZone(),
-        false);
+        false,
+        conf.varkaCachedRangeEnabled());
     while (batches.hasNext()) {
       consumer.accept(batches.next());
     }

@@ -22,12 +22,14 @@ import java.nio.channels.Channels
 
 import scala.jdk.CollectionConverters._
 
-import org.apache.arrow.vector.{VectorLoader, VectorSchemaRoot}
+import org.apache.arrow.vector.{FieldVector, VectorLoader, VectorSchemaRoot}
 import org.apache.arrow.vector.ipc.{ReadChannel}
 import org.apache.arrow.vector.ipc.message.{MessageSerializer}
 
 import org.apache.spark.{TaskContext}
+import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.columnar.{CachedBatch}
+import org.apache.spark.sql.execution.varka.VarkaRangedArrowColumnVector
 import org.apache.spark.sql.types._
 import org.apache.spark.sql.util.ArrowUtils
 import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch, ColumnVector}
@@ -42,7 +44,8 @@ private class ArrowCachedBatchToColumnarBatchIterator(
     selectedSchema: StructType,
     columnIndices: Array[Int],
     timeZoneId: String,
-    prefetchEnabled: Boolean = false) extends Iterator[ColumnarBatch] {
+    prefetchEnabled: Boolean = false,
+    rangesEnabled: Boolean = false) extends Iterator[ColumnarBatch] {
 
   import java.util.concurrent.{Callable, ExecutionException, Executors, ExecutorService, Future}
 
@@ -69,6 +72,16 @@ private class ArrowCachedBatchToColumnarBatchIterator(
       arrowSchema
     }
 
+  // By cache ordinal: the columns whose vectors carry the range of their rows, from the cached
+  // batch's statistics. These are the timestamp types, whose bounds are longs in the column's
+  // own unit.
+  private val ranged: Array[Boolean] = cacheSchema.fields.map { field =>
+    rangesEnabled && (field.dataType match {
+      case TimestampType | TimestampNTZType => true
+      case _ => false
+    })
+  }
+
   // Track only the previous root to close it when next batch is produced
   private var previousRoot: VectorSchemaRoot = null
 
@@ -87,6 +100,8 @@ private class ArrowCachedBatchToColumnarBatchIterator(
     null
   }
   private var prefetchFuture: Future[VectorSchemaRoot] = _
+  // The statistics of the cached batch that prefetchFuture is loading.
+  private var prefetchStats: InternalRow = _
 
   // Register cleanup - close remaining root and allocator when task completes
   Option(TaskContext.get()).foreach { tc =>
@@ -114,6 +129,7 @@ private class ArrowCachedBatchToColumnarBatchIterator(
       previousRoot = null
     }
 
+    var stats: InternalRow = null
     val root = if (prefetchFuture != null) {
       val r = try {
         prefetchFuture.get()
@@ -121,9 +137,13 @@ private class ArrowCachedBatchToColumnarBatchIterator(
         case e: ExecutionException => throw e.getCause
       }
       prefetchFuture = null
+      stats = prefetchStats
+      prefetchStats = null
       r
     } else {
-      deserializeToRoot(batchIter.next().asInstanceOf[ArrowCachedBatch])
+      val cachedBatch = batchIter.next().asInstanceOf[ArrowCachedBatch]
+      stats = cachedBatch.stats
+      deserializeToRoot(cachedBatch)
     }
 
     previousRoot = root
@@ -131,10 +151,12 @@ private class ArrowCachedBatchToColumnarBatchIterator(
     // When projected on load, the root already holds only the selected columns in output order,
     // so wrap its vectors directly. Otherwise it holds all cache columns and must be selected.
     val selectedColumns = if (canProjectOnLoad) {
-      root.getFieldVectors.asScala.map(v => new ArrowColumnVector(v)).toArray[ColumnVector]
+      root.getFieldVectors.asScala.zipWithIndex.map { case (vector, i) =>
+        column(vector, columnIndices(i), stats)
+      }.toArray[ColumnVector]
     } else {
-      val allColumns = root.getFieldVectors.asScala.map { vector =>
-        new ArrowColumnVector(vector)
+      val allColumns = root.getFieldVectors.asScala.zipWithIndex.map { case (vector, j) =>
+        column(vector, j, stats)
       }.toArray[ColumnVector]
       columnIndices.map(allColumns(_))
     }
@@ -144,6 +166,15 @@ private class ArrowCachedBatchToColumnarBatchIterator(
     submitPrefetch()
 
     batch
+  }
+
+  /** The column vector over `vector`, the cache's column `cacheOrdinal`. */
+  private def column(vector: FieldVector, cacheOrdinal: Int, stats: InternalRow): ColumnVector = {
+    if (ranged(cacheOrdinal)) {
+      VarkaRangedArrowColumnVector.of(vector, stats, cacheOrdinal)
+    } else {
+      new ArrowColumnVector(vector)
+    }
   }
 
   /** Deserialize a cached batch into its own freshly-created root. Does not touch other roots. */
@@ -182,6 +213,7 @@ private class ArrowCachedBatchToColumnarBatchIterator(
   private def submitPrefetch(): Unit = {
     if (prefetchEnabled && batchIter.hasNext) {
       val nextCachedBatch = batchIter.next().asInstanceOf[ArrowCachedBatch]
+      prefetchStats = nextCachedBatch.stats
       prefetchFuture = prefetchExecutor.submit(new Callable[VectorSchemaRoot] {
         override def call(): VectorSchemaRoot = deserializeToRoot(nextCachedBatch)
       })
