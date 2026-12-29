@@ -486,6 +486,11 @@ step and the fix. Write `none` where there is nothing to say.
   small division exact already and is lowered per machine.
 - Plan gaps: built without sbt, so the oracle and `ready` were not run, by the lead's brief. The
   first card left out the proof file, the skip counts and the casts' baseline benchmark, which
-  lists each form with how it fuses; the review found all three. The narrower casts have no
-  section in that benchmark, and no benchmark of whole queries was run with the kernel.
+  lists each form with how it fuses; the review found all three. The narrower casts' sections
+  came with `varka-669-cast-baseline`, which is measured before this kernel. The declines at two
+  long lanes are provisional: they rest on timings of the kernels alone on a loaded laptop, and
+  the row path was measured for `BIGINT` only. The casts' baseline benchmark settles them on a
+  runner at 128 bits, run once as it is and once with
+  `-Dspark.sql.codegen.varka.declineTwoLaneConditions=false`, which fuses all four: a cast
+  whose fused section is faster than the row path loses its decline.
 - Oracle failures: none, the oracle was not run.
