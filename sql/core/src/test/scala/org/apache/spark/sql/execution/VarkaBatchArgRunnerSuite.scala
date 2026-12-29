@@ -96,6 +96,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     val emissionFailures = new SQLMetric("sum", 0L)
     val warmupBatches = new SQLMetric("sum", 0L)
     val rowPathFailures = new SQLMetric("sum", 0L)
+    val kernelTime = new SQLMetric("nsTiming", 0L)
     private val reasons = VarkaFallbackAccounting.REASONS.asScala.toSeq
     private val byReason = reasons.map(_ => new SQLMetric("sum", 0L))
     /** The batches served by each rung of the ladder, in its order. */
@@ -103,6 +104,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     val metrics: VarkaExecMetrics = VarkaExecMetrics.builder().fallbackBatchesDeclined(declined)
       .emissionFailures(emissionFailures).warmupBatches(warmupBatches)
       .fallbackBatchesRowPath(rowPathFailures)
+      .paths(new VarkaExecMetrics.Paths(null, null, kernelTime, null))
       .declinedByReason(byReason.asJava).servedByZoneForm(byForm.asJava).build()
 
     /** The batches declined for `batch-args`, once it is checked that no other reason has any. */
@@ -475,6 +477,27 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
         assertServed(evaluator, batch(Seq(spread(range))))
       }
       assert(asked.get() === 3)
+    }
+  }
+
+  test("the kernel time of a batch holds the pass over its ranges") {
+    withTask(ZoneForm.STEPS_2) { batch =>
+      val pause = TimeUnit.MILLISECONDS.toNanos(20)
+      val slow: VarkaZoneData.Provider = id =>
+        new CountingZone(VarkaJavaTimeZoneData.PROVIDER.of(id), new AtomicInteger()) {
+          override def changes(least: Long, greatest: Long): Int = {
+            val start = System.nanoTime()
+            while (System.nanoTime() - start < pause) Thread.onSpinWait()
+            super.changes(least, greatest)
+          }
+        }
+      val evaluator = new ZoneEvaluator(toLocal(podgorica), provider = slow)
+      assertServed(evaluator, batch(Seq(spread(summer))))
+      assert(evaluator.counts.kernelTime.value >= pause)
+      // A batch that the pass declines is no batch of the kernel's.
+      val served = evaluator.counts.kernelTime.value
+      assert(evaluator.serve(batch(Seq(spread(threeChanges)))) === ((false, Nil)))
+      assert(evaluator.counts.kernelTime.value === served)
     }
   }
 

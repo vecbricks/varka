@@ -248,6 +248,8 @@ public abstract class VarkaEvaluatorBase {
   private @Nullable VarkaBatchRanges ranges;
   /** Whether {@link #prepare} has run for the batch in hand and its kernel has not yet. */
   private boolean prepared;
+  /** Nanoseconds the pass over the batch in hand took, 0 where the node has no kernel time. */
+  private long rangeNanos;
   /** Whether each batch takes its own rung of {@link VarkaZoneLadder}. */
   private boolean ladder;
   /** The index of the last rung the ladder takes. */
@@ -664,7 +666,7 @@ public abstract class VarkaEvaluatorBase {
    */
   private void prepare(ColumnarBatch input) {
     if (anyRunner() && ranges != null) {
-      int need = ranges.measure(input, input.numRows(), inputOrdinals);
+      int need = measure(input);
       if (ladder) {
         takeRung(need);
       } else if (need > current.steps) {
@@ -672,6 +674,23 @@ public abstract class VarkaEvaluatorBase {
       }
     }
     prepared = true;
+  }
+
+  /** The batch's need ({@link VarkaBatchRanges#measure}), and the time the pass took. */
+  private int measure(ColumnarBatch input) {
+    boolean time = metrics.paths().kernelTime() != null;
+    long start = time ? System.nanoTime() : 0L;
+    int need = ranges.measure(input, input.numRows(), inputOrdinals);
+    rangeNanos = time ? System.nanoTime() - start : 0L;
+    return need;
+  }
+
+  /**
+   * Nanoseconds the pass over the batch in hand took, which belong to the kernel's time and are
+   * spent ahead of its path. A projection that several kernels serve adds each kernel's.
+   */
+  long rangeNanos() {
+    return rangeNanos;
   }
 
   /**
@@ -1012,6 +1031,7 @@ public abstract class VarkaEvaluatorBase {
     try {
       VarkaExecMetrics.Paths paths = metrics.paths();
       T result = timed(paths.kernelTime(), paths.kernelRows(), input, kernelPath);
+      VarkaExecMetrics.add(paths.kernelTime(), rangeNanos());
       countServed();
       return result;
     } catch (VarkaBatchDeclined e) {
