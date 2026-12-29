@@ -21,13 +21,13 @@ names each class's default by host and width.
 
 | part | repository | what | after | counted lines |
 | :--- | :--- | :--- | :--- | ---: |
-| 662a | vechrono | the study's data, its loops in R1 and R2, and their test (section 5, the full sheet) | nothing | about 750 |
+| 662a | vechrono | the study's data, its loops in R1 and R2, and their test (section 5, the full sheet) | nothing | about 950 |
 | 662b | vechrono | the loops in R3 and R4, and the other conversions (6.1) | 662a | about 850 |
 | 662c | vechrono | the readings: six dispatches and their files, by the lead (6.2) | 662b | results only |
 | 662d | varka | the proofs of the conversions and of the guards (6.3) | nothing | about 20 |
 | 662e | varka | the cost table's tool, the table, the rule's outcome, the row's close (6.4) | 662c for the table; its tool can be written after 662a | about 600 |
 
-Five parts where there were eleven, and 70 loops where there were 322. **662a and 662d can start
+Five parts where there were eleven, and 74 loops where there were 322. **662a and 662d can start
 now, side by side.** 662e's tool can be written beside 662b. The longest chain is 662a, 662b, 662c,
 662e.
 
@@ -56,10 +56,14 @@ the library widens Spark's short to a long and leaves the short itself to the ca
 `plusNanos`); `PlusNanosBenchmark` the carry's variants; `EpochUnitsBenchmark`,
 `SplitNanosBenchmark` and `EpochFormsBenchmark` the splits and joins; `TruncatedToBenchmark`,
 `ZonedFieldsBenchmark`, `CalendarRangeBenchmark`, `JavaTimeBenchmark` the fields.
+`ToLocalBenchmark`, `ToInstantBenchmark` and `TableBenchmark` time the zone's forms;
+`AtZoneBenchmark`, `OfInstantBenchmark` and `InstantVectorBenchmark` the array types.
 `EpochOldSplit` shows that code of a study may live in `src/jmh` and be no API.
 
-**Its committed results** (`bench/results/`). Means in ns a value from `ShapesBenchmark`, a year of
-values:
+**Its committed results** (`bench/results/`): `to-local`, `all-forms`, `shapes-and-table`,
+`epoch-units`, `clock-fields`, `calendar-get`, `truncated-to`, `zoned-fields`, `ofinstant-far` and
+`array-types`, on several CPUs and at 128, 256 and 512 bits. The shapes are there at 256 and 512
+bits only. Means in ns a value from `ShapesBenchmark`, a year of values:
 
 | operation | EPYC 7763, 256 bits: R3, R1, R2 | Xeon 8573C, 512 bits: R3, R1, R2 |
 | :--- | :--- | :--- |
@@ -78,7 +82,7 @@ over a long and a *short*; one operation in every form side by side; a cost tabl
 
 | dropped from `VARKA-662.md` | why |
 | :--- | :--- |
-| the formula scripts, the Java generator, the generated classes (P1a, P1b, P2) | the library has the formulas as tested forms; 70 loops are written by hand over them |
+| the formula scripts, the Java generator, the generated classes (P1a, P1b, P2) | the library has the formulas as tested forms; 74 loops are written by hand over them |
 | the check against Spark's methods and its suite (P3) | the library has no Spark class. `java.time` is the oracle; row 699's suites hold the kernels to Spark's methods |
 | the pilot (P4) | the library's results already show such loops settling and lowering |
 | the multiply-high divisions (4.2) and `nanos_divisions.smt2` | the library's divisions are exact, need neither `L2D` nor a mask, and lower on AVX2 and at two lanes. 4.2's rule against doubles was about `L2D`, which AVX2 lacks |
@@ -86,7 +90,7 @@ over a long and a *short*; one operation in every form side by side; a cost tabl
 | `ADDC`, the sum of a literal | `CHAIN` holds the same sum with the carry, and `ShapesBenchmark` times a carry in R1, R2 and R3 |
 | `HASH` | the hash is Spark's, with no `java.time` meaning. It is defined over R1's two words, so any other form converts back first; the conversion loops give that price |
 | layout M, and layout H but for one loop | a short that is only copied is moved as a short in every loop; one that is computed with is widened by its load. `choosePartsNarrow` times the one case where staying narrow could win |
-| scalar loops in R2, R3 and R4 | over Spark's parts each is R1's scalar loop with a conversion added |
+| scalar loops in R3 and R4 | over Spark's parts each is R1's scalar loop with a conversion added |
 | the rungs past the first cache | they time memory; the rule never read them |
 | the inlining-tree check | JMH's `gc.alloc.rate.norm`: a Vector API call left in Java allocates its vector. A row at 1 byte a value or more is a fallback, the library's own limit (`bench/alloc-check.py`) |
 | the laptop's runs | the library never quotes a laptop number |
@@ -99,7 +103,7 @@ outline of row 699 (4.11, 4.12) as section 8 amends it; the owner's answers (15 
 **One thing the library changed.** The old plan expected every compare, choice, carry and zone step
 to fall back to Java at 128 bits. The library's carry and zone step have no mask and are vector
 code there: `plusNanos` takes 0.432 ns, where the masked add takes about 20 (EPYC 9V74 at 128 bits,
-`all-forms-128bit-epyc9v74-2026-12-25.txt`). This study adds the missing one, a two-word `less`
+`all-forms-128bit-2-epyc9v74-2026-12-25.txt`). This study adds the missing one, a two-word `less`
 with no mask (section 5). So a scalar body at 128 bits is no longer the expected default.
 
 ## 4. What is measured
@@ -127,6 +131,7 @@ in. A timestamp result is stored in the form its operands arrived in.
 | R1 from Spark's parts: ten operations, `copy`, `choosePartsNarrow` | 662a | 12 |
 | the ten operations as plain Java loops over Spark's parts | 662a | 10 |
 | R2 from Spark's parts: `less`, `choose`, `add`, `chain` | 662a | 4 |
+| the same four as plain Java loops | 662a | 4 |
 | values that arrive as R2: `less` and `chain`, computed in R2 and in R1 | 662a | 4 |
 | `convert`, R1 to R2 and back | 662a | 2 |
 | R3 and R4 from Spark's parts: ten operations each | 662b | 20 |
@@ -142,7 +147,7 @@ sources (in which form)". The four loops a form answer it, as R2's do for epoch 
 **Where.** Three settings, each run twice: the EPYC 7763 at 256 bits and, with
 `-XX:MaxVectorSize=16`, at 128 bits; and an AVX-512 runner at 512 bits.
 
-**The price.** 70 rows at 2 forks of 8 iterations of 2 seconds is about 36 seconds a row, 42
+**The price.** 74 rows at 2 forks of 8 iterations of 2 seconds is about 36 seconds a row, 44
 minutes a run, inside the job's 350 minutes. Rows that fall back are as long, since JMH times by
 the clock.
 
@@ -151,7 +156,10 @@ the clock.
 - **Title:** `[VECHRONO-<issue>] Measure Spark's timestamp parts against one long of nanoseconds`.
   The lead files the issue and gives the number.
 - **Branch:** `vechrono-nanos-forms`, from vechrono's `origin/main`, in a worktree of its own.
-- **Builder:** Claude Opus. **Size:** about 750 counted lines in three new files and one edit.
+- **Builder:** Claude Opus. **Size:** about 950 lines as `dev/pr.sh` counts them, which leaves out
+  only `bench/results`: step 1 two, step 2 about 200, step 3 about 550 (36 rows of 11 to 20 lines),
+  step 4 about 200. **If it passes 950, cut the fourteen scalar rows** and their test lines into a
+  second pull request on top; 662b does not wait for that one.
 - **Rules:** vechrono's `AGENTS.md`. No Spark or Varka class; `java.time` is the oracle; no speed
   is claimed in the pull request. No Java on the laptop: vechrono's CI compiles and tests.
 
@@ -420,16 +428,18 @@ chosen value: with `NO_MASK`, one `lessSign` and two `choose`; else one `less` a
 | `convertPartsToOneLong` | `bad` takes `outside(m, ...)`; `ofParts(m, n)` into `out` |
 | `convertOneLongToParts` | `microOf` into `out`; `storeNano(nanoOf(...))` |
 
-The ten scalar rows, `lessPartsScalar` to `chainPartsScalar`, are plain loops over the same arrays,
-with `Math.floorDiv` and `Math.floorMod` for the divisions, the same guards as `long` arithmetic
-ORed into a `long bad`, and no Vector API. `less` is `m[i] < m2[i] || m[i] == m2[i] && n[i] <
-n2[i]`, a word of 64 bits at a time. `year` is `ZonedFieldsBenchmark`'s private `year(long
-second)`: write the same few lines here. `zone` copies `microSteps.base`, `at0`, `at1`, `after0`
-and `after1` to locals and picks the offset by two compares; the year has two changes, and the test
-requires `microSteps.count()` to be 2.
+The fourteen scalar rows are the ten operations in R1, `lessPartsScalar` to `chainPartsScalar`, and
+`lessOneLongScalar`, `chooseOneLongScalar`, `addOneLongScalar` and `chainOneLongScalar`, which
+convert as their vector rows do. They are plain loops over the same arrays, with `Math.floorDiv`
+and `Math.floorMod` for the divisions, the same guards as `long` arithmetic ORed into a `long bad`,
+and no Vector API. `less` is `m[i] < m2[i] || m[i] == m2[i] && n[i] < n2[i]`, a word of 64 bits at
+a time. `year` is `ZonedFieldsBenchmark`'s private `year(long second)`: write the same few lines
+here. `zone` copies `microSteps.base`, `at0`, `at1`, `after0` and `after1` to locals and picks the
+offset by two compares; the year has two changes, and the test requires `microSteps.count()` to be
+2.
 
 **Step 4, `src/test/java/io/github/vecbricks/vechrono/NanosFormsBenchmarkTest.java`.** As
-`ShapesBenchmarkTest`: the rows by reflection over `@Benchmark`, and their number is 32. Values are
+`ShapesBenchmarkTest`: the rows by reflection over `@Benchmark`, and their number is 36. Values are
 `Pair`s: `Shape.MICROS.pair(m, n)` and `Shape.NANOS.pair(x, 0)`. The expected answer of an
 operation, by `java.time` alone, is one method `expected(String operation, Pair a, Pair b, long q)`
 giving a `Pair` for a timestamp and a `Long` for a number:
@@ -453,8 +463,8 @@ Four tests:
    and `bits` filled with -1 first; the row returns no negative number; every row of the result is
    compared, both words where it stores two.
 2. "the data has ties, carries and both offsets of the zone". At least one equal pair, one pair
-   equal in the first word alone, both answers of `less`, a sum that crosses an hour, and both
-   offsets.
+   equal in the first word alone, one with `m2` one more than `m` and `n` over `n2`, both answers
+   of `less`, a sum that crosses an hour, and both offsets.
 3. "each benchmark row matches java.time at the edges". Rows 0 to 63 take, in order, every pair of
    the eight values `(0, 0)`, `(0, 999)`, `(-1, 999)`, `(-1, 0)`, `(1, 0)`, `(-86_400_000_000, 0)`,
    `(-3_600_000_001, 999)`, `(4_102_444_800_000_000, 999)`, with `x` and `x2` to match and `q` in
@@ -478,12 +488,14 @@ Four tests:
    | `chainOneLongFromOneLong` | `x` and `x2` | `9_223_368_435_354_775_807L` | one more |
    | `chainPartsFromOneLong` | `x` and `x2` | `9_223_369_198_499_999_999L` | one more |
 
-   So each guard of each row has a line that no other guard of the row can pass for it.
+   Each line holds for the row's scalar twin too. So each guard of each row has a line that no other
+   guard of the row can pass for it.
 
 **Step 5, three faults by hand.** No row of the benchmark gets a fault of `Faults`: it is no part
 of the jar. The builder says in the pull request which test each edit must fail, and the lead runs
 one CI run of a scratch branch with each: `lessSign`'s `ASHR` of the second words' difference
-dropped (tests 1 and 3, in the x86 job at 128 bits alone: the other jobs compare with masks); `GREATEST_MICRO` one more (test 4); `storeNano` writing zeros (test 1).
+dropped (tests 1 and 3, in the x86 job at 128 bits alone: the other jobs compare with masks);
+`GREATEST_MICRO` one more (test 4); `storeNano` writing zeros (test 1).
 
 **Expected at CI:** the `verify` jobs at four settings run the test, the 128-bit one through the
 arms with no mask. No line of `CHANGELOG.md`: a client sees nothing.
@@ -493,8 +505,11 @@ and C2 stops inlining past a limit; the run inlines the library's methods by a c
 the workflow does by default, and a row that still allocates is reported as a fallback and not
 rewritten in this part.
 
-**Done:** one `/code-review high` naming the clone, the branch and `main`, one round of fixes,
-`dev/pr.sh check`, the commit. The builder does not push.
+**Done,** in this order: the commit; one `/code-review high` naming the clone, the branch and
+`main`; one round of fixes, committed; `dev/pr.sh reviewed high main '<what it found and what
+became of it>'` on a clean tree; the description after `.github/PULL_REQUEST_TEMPLATE` in a file
+outside the repository; `dev/pr.sh check main '<title>' <that file>`. The builder does not push:
+the lead runs `dev/pr.sh open`.
 
 ## 6. The other parts, in outline
 
@@ -527,9 +542,9 @@ If the count passes 1000 lines, R3 and R4 become two pull requests that can be b
 Two dispatches of each, kept with `bench/record.py save <run> nanos-forms "<why>"` (at 128 bits
 `nanos-forms-128`), all from one commit of `main`:
 
-    gh workflow run benchmark.yml -f benchmarks='Nanos\w*FormsBenchmark' -f host=epyc7763
-    gh workflow run benchmark.yml -f benchmarks='Nanos\w*FormsBenchmark' -f host=epyc7763 -f jvm-args=-XX:MaxVectorSize=16
-    gh workflow run benchmark.yml -f benchmarks='Nanos\w*FormsBenchmark' -f host=xeon8573c
+    gh workflow run benchmark.yml -f benchmarks='NanosFormsBenchmark|NanosWiderFormsBenchmark' -f host=epyc7763
+    gh workflow run benchmark.yml -f benchmarks='NanosFormsBenchmark|NanosWiderFormsBenchmark' -f host=epyc7763 -f jvm-args=-XX:MaxVectorSize=16
+    gh workflow run benchmark.yml -f benchmarks='NanosFormsBenchmark|NanosWiderFormsBenchmark' -f host=xeon8573c
 
 The third is the Xeon 8573C because the library's 512-bit file of the shapes is that CPU's. If it
 is not drawn, the EPYC 9V45 or 9V74 serves; both runs must be on one CPU. The six files are one
@@ -543,14 +558,15 @@ checks), and a row each in the folder's `README.md`, "kept by": hand. `decimal_s
 the precedent of a hand-kept proof that no kernel reads yet. The scripts that wrote them are not
 committed.
 
-- **Title:** `[VARKA-662] Prove the conversions between the nanosecond forms`. **Branch:**
-  `varka-662d-proofs`, from master. **Builder:** Claude Opus.
+- **Title:** `[VARKA-662] Prove the conversions between the nanosecond forms`. **Builder:** Claude
+  Opus. `dev/varka_task_new.sh --part` reads `VARKA-662.md` alone, so the worktree is made by hand:
+  `git worktree add --no-track -b varka-662d-proofs ../varka-662d-proofs origin/master`.
 - The files come from appendices A, B and J of `VARKA-662.md` by 5.0's command, into a scratch
   directory, then `python3 varka_nanos_spike_proofs.py write <dir>`. Their SHA-256 are in 5.8.
   `nanos_divisions.smt2` is left out.
 - One edit in each of the two: the header's line "Written by dev/varka_nanos_spike_proofs.py. DO
-  NOT EDIT: change the script." becomes "Kept by hand (VARKA-662)."; and the guards'
-  header loses its sentence about `dev/varka_nanos_spike.py`, which is not committed.
+  NOT EDIT: change the script." becomes "Kept by hand (VARKA-662)."; and the guards' header loses
+  its sentence about `dev/varka_nanos_spike.py`, which is not committed.
 - A third file, `nanos_less.smt2`, for the `less` with no mask of section 5. Over bit-vectors, as
   `leap_hash.smt2` is, it holds the licence header, two lines that say what it proves, and
 
@@ -590,8 +606,8 @@ path or by `git show <commit>:bench/results/<file>`. It writes
 width: form, arrival, operation, ns (the lesser of the two runs' means), both means, allocation,
 `ok` or `fallback`, and the file and commit it came from. Its `rule` prints section 7's lines. The
 self-test keeps the made-up tables of 4.10 that still apply. C, C3, G, H and M test `ADDC` and
-layouts and go; 6, C2, N, R and S get the outcomes of section 7's item 3, since R2, R3 and R4 have no
-scalar loop; P1 and P2 name runners. The part ends with the outcome written here
+layouts and go; 6, C2, N, R and S get the outcomes of section 7's item 3, since R3 and R4 have
+no scalar loop; P1 and P2 name runners. The part ends with the outcome written here
 as section 10, the predictions scored, and the row's **Done**. The tool can be written on made-up
 files in JMH's format once 662a fixes the rows' names.
 
@@ -602,10 +618,10 @@ files in JMH's format once 662a fixes the rows' names.
 1. **The classes** are section 4's. Interval is `add` alone and stored is `micros` alone.
 2. **A form's layout** is one, but for `choosePartsNarrow`, which stands for R1's choice where it
    is the faster by the band. The scalar loops are R1's.
-3. **R2, R3 and R4 with no scalar loop** read their vector time or, where that is a fallback,
-   nothing. Over Spark's parts a form with a fallback in a class is *out* of it at that width: R1's
-   scalar loop bounds its scalar loop from below, since that one does the same work and a
-   conversion. Only a class where R1 itself has no reading is undecided.
+3. **R3 and R4 have no scalar loop.** Over Spark's parts, where a vector loop of theirs is a
+   fallback the form is *out* of the class at that width and does not leave it undecided: its
+   scalar loop would be R1's and a conversion, so it could not win. R1 and R2 have scalar loops and
+   are read as 4.10 says.
 4. **The arriving lines** (step 5) are three: values that arrive as R2, as R3 and as R4, each
    against R1 with its conversion.
 5. **The project's defaults** (step 6) read an AVX-512 runner at 512 bits first, then the EPYC 7763
@@ -613,9 +629,9 @@ files in JMH's format once 662a fixes the rows' names.
 6. **A ratio is between the lesser means of two runs.** The band stays 1.3; under it is a tie, and
    a tie goes to R1, then R3, R4, R2.
 
-**The owner's answers are kept.** All three whole-range forms are built whatever this says; R2 only
-where it wins, behind its batch guard; a scalar body where no vector form wins; a column that
-arrives as epoch nanoseconds is admitted.
+**The owner's answers on the rule are kept.** All three whole-range forms are built whatever this
+says; R2 only where it wins, behind its batch guard; a scalar body where no vector form wins; a
+column that arrives as epoch nanoseconds is admitted.
 
 **Predictions**, scored by 662e:
 
@@ -682,6 +698,15 @@ correction. Row 699's plan takes the second for two lanes.
 3. **The values that arrive as R3 and R4**, eight loops, are new here. Default: keep; dropping them
    changes no default over Spark's parts.
 
-**The owner's:** none is needed to start. Question 4 of `VARKA-662.md` section 15 asked which
-division the study times; both of its candidates are gone (section 3), so it is withdrawn unless
-the owner wants it kept.
+4. **The compare with no mask at two long lanes** was row 698's question (`VARKA-662.md` 4.13 and
+   section 12). (a) The default: 662a holds it for the timestamps, since without it every compare,
+   choice and chain falls back at 128 bits, and row 698 keeps the load of a pair. (b) Leave it to
+   row 698; then the rule's 128-bit lines name scalar bodies until that row reports.
+
+**The owner's:** nothing here blocks the start. Two answers or questions are touched:
+
+1. *Answer 8 of 28 November 2026*, that the loops' Java be generated in Varka's test sources, is
+   not followed. (a) The default and the recommendation: 74 loops by hand over the library's tested
+   forms, with no generator. (b) A generator in vechrono, about 900 lines more.
+2. *Question 4 of `VARKA-662.md` section 15*, which division the study times, lost both its
+   candidates (section 3). The recommendation: withdraw it.
