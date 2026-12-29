@@ -231,10 +231,11 @@ fanned-out run in CI.
   builder reports (`sql/varka/plans/m8/BUILD_SHEETS.md` 5). `[sbt]` **Takes the heavy lock itself.**
   `dev/varka_regen_generated.sh --all` (`--all --dry-run` prints the steps and runs nothing)
 - `.github/workflows/varka-regenerate.yml`: the same script on a GitHub runner, for everything but
-  `width_audit.json`. The artifact `varka-regenerate` holds `regen.patch`, to be applied with
-  `git apply` on the commit `head.txt` names, and, when every step passed, `marker.txt`, the lines
-  for the push check's marker.
+  `width_audit.json`. Its artifact is taken by the next tool.
   `gh workflow run varka-regenerate.yml -R <fork> --ref <branch>`
+- `dev/varka_regen_apply.sh`: take such a run into the worktree: the patch, the push check's
+  marker, and what a merge owed. It refuses a failed run and one of another commit. `[no JVM]`
+  `dev/varka_regen_apply.sh -R <fork> <run id>`
 - `dev/varka_regen_inputs.py`: whether a regeneration can be skipped, because the branch changes
   nothing the generated files read. `[java]` (one `java -version` to read the JDK's version)
   `dev/varka_regen_inputs.py GENERATED_FILE...`

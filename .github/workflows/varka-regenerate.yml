@@ -20,9 +20,10 @@
 #   gh workflow run varka-regenerate.yml -R <fork> --ref <branch>
 #
 # It runs dev/varka_regen_generated.sh --all --full on the branch's head and uploads the artifact
-# varka-regenerate: regen.patch, the change to apply with `git apply`; head.txt, the commit it was
-# made from; regen.log; and, only if every step passed, marker.txt, the lines the script wrote to
-# the push check's marker (varka-regen-all in the shared git directory). Nothing is committed.
+# varka-regenerate, which dev/varka_regen_apply.sh -R <fork> <run id> takes into the worktree:
+# regen.patch, the change; head.txt, the commit it was made from; regen.log; and, only if every
+# step passed, marker.txt, the lines the script wrote to the push check's marker. Nothing is
+# committed.
 #
 # sql/varka/width_audit.json is not among the files: it is the census of one laptop's CPU, so the
 # script skips it on any other, and a branch that gives a kernel shape a new verdict still owes it
@@ -73,6 +74,10 @@ jobs:
           install -D -m 0644 sql/varka/ci/sbt-repositories ~/.sbt/repositories
         fi
     - name: Regenerate
+      env:
+        # VarkaEmittedBytesSuite writes its whole file in one test, close to ten minutes on an
+        # EPYC 7763, which is the default cap of a test and of the watchdog.
+        JDK_JAVA_OPTIONS: -Dspark.test.timeout=60 -Dvarka.test.watchdog.minutes=60
       run: |
         set -o pipefail
         mkdir -p "$RUNNER_TEMP/out"

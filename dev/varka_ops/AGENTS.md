@@ -12,8 +12,9 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
   one at a time, while CI runs many jobs at once. Since nothing compiled the change, reread each
   changed file for syntax, imports and types before the push. A red run is a normal fix round.
 - **Three regenerations a branch may owe,** each `dev/varka_regen_generated.sh --all`. They run on
-  a runner: `gh workflow run varka-regenerate.yml -R <fork> --ref <branch>`, whose artifact holds
-  the change for `git apply` (the workflow's header). Only `width_audit.json` needs the laptop, on
+  a runner: `gh workflow run varka-regenerate.yml -R <fork> --ref <branch>`, then
+  `dev/varka_regen_apply.sh -R <fork> <run id>`. The runner reads the branch on the fork, so in
+  case 1 push it first with `VARKA_PUSH_CHECK_SKIP=R3`. Only `width_audit.json` needs the laptop, on
   the CPU its `host.cpu` names. Each is committed under a subject that starts
   "Regenerate the generated files" (`review-covers.sh` passes over that subject alone; under any
   other the push asks for a new review):
