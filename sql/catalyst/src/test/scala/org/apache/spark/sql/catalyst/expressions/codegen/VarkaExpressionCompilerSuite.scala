@@ -2125,13 +2125,14 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       new IRYear(new IRTruncDateDynamic(inBound(0), new ColumnRef(1)))))
   }
 
-  test("declines year over a timestamp, which the analyzer casts") {
-    // GetDateField's input type is DateType, so year(timestamp) arrives as a Cast the compiler
-    // does not unwrap - only the identity DateType-to-DateType cast is transparent. It declines
-    // at the cast rather than at the extraction, exactly as dayofweek(timestamp) does today.
+  test("year over a timestamp's cast to DATE fuses with a time zone and declines with none") {
+    // GetDateField's input type is DateType, so year(timestamp) arrives as a Cast, to which the
+    // analyzer gives the session time zone. A cast that no analyzer saw has none, and declines.
     val ts = AttributeReference("t", TimestampType)()
-    val bound = Seq(out(Year(Cast(ts, DateType))))
-    assert(VarkaExpressionCompiler.compile(bound, Seq(ts)).isEmpty)
+    val zoned = Year(Cast(ts, DateType, Some("America/Los_Angeles")))
+    assert(VarkaExpressionCompiler.compile(Seq(out(zoned)), Seq(ts)).isPresent)
+    assert(declineReason(Year(Cast(ts, DateType)), childOutput :+ ts) ===
+      "a zone-aware expression with no time zone, which the analyzer sets")
   }
 
   test("unix_date/date_from_unix_date relabel rather than compiling to a node") {

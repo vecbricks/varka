@@ -1187,8 +1187,9 @@ final class VarkaNodeCompiler {
   }
 
   /**
-   * The date of an NTZ count as a calendar node's day: {@code day}, the compiled
-   * {@code CAST(ntz AS DATE)} ({@link #dateOfNtz}'s narrowed quotient), held to
+   * The date of a local time as a calendar node's day: {@code day}, the compiled cast to
+   * {@code DATE} of a {@code TIMESTAMP_NTZ} or of a {@code TIMESTAMP}, whose narrowed quotient
+   * {@link #dateOfLocal} makes, held to
    * {@link VarkaRangeAnalysis#NTZ_MIN_DAYS} to {@code NARROW_MAX_DAYS}, so the calendar lowering,
    * exact over the narrowed range only, sees a day inside it, and a batch holding a live day
    * outside goes to the row engine. The floor leaves a year of room under

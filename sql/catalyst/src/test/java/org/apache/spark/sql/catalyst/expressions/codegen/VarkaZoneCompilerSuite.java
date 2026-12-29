@@ -70,6 +70,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
+import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 
 /**
@@ -246,9 +247,9 @@ public final class VarkaZoneCompilerSuite {
         COLUMNS, options, new VarkaAdmission(off, false)).orElseThrow().fused();
   }
 
-  /** {@code tree} with its column replaced by {@code by}. */
+  /** {@code tree} with its timestamp, the first column, replaced by {@code by}. */
   private static VarkaVectorIR over(VarkaVectorIR tree, VarkaVectorIR by) {
-    if (tree instanceof ColumnRef) {
+    if (tree.equals(INSTANT)) {
       return by;
     }
     var children = Arrays.stream(VarkaVectorIR.childrenOf(tree)).map(c -> over(c, by))
@@ -284,8 +285,7 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
-  @DisplayName("the cast to DATE is one kernel in every mode, and a calendar field over it "
-      + "declines")
+  @DisplayName("the cast to DATE is one kernel in every mode")
   void castToDate() {
     var zone = Option.apply("America/Los_Angeles");
     var ansi = compiled(List.of(new Cast(TS, DataTypes.DateType, zone, EvalMode.ANSI())),
@@ -296,10 +296,58 @@ public final class VarkaZoneCompilerSuite {
       assertEquals(ansi.outputs(), other.outputs(), mode.toString());
       assertEquals(ansi.longLiterals(), other.longLiterals(), mode.toString());
     }
-    // The local date of an instant may be any day, and the calendar's arithmetic is not exact
-    // over all of them.
+  }
+
+  /** The kernel of {@code sql} over a column {@code t} of {@code type}, an int and a string. */
+  private static CompiledVarkaProjection calendarForm(String sql, DataType type) {
+    Seq<Attribute> columns = CollectionConverters.asScala(List.<Attribute>of(
+        VarkaSqlResolve.column("t", type), VarkaSqlResolve.column("i", DataTypes.IntegerType),
+        VarkaSqlResolve.column("s", DataTypes.StringType))).toSeq();
+    Seq<NamedExpression> entry = CollectionConverters.asScala(
+        List.of(VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, columns), "o"))).toSeq();
+    return VarkaExpressionCompiler.compile(entry, columns, VarkaMatrixRuns.BASE)
+        .orElseThrow(() -> new AssertionError(sql + " over " + type + " declines"));
+  }
+
+  @Test
+  @DisplayName("each calendar form of a TIMESTAMP is the form of a TIMESTAMP_NTZ over the local "
+      + "time, the guard on its day included")
+  void calendarFieldsAreTheNtzTrees() {
+    for (String sql : List.of("year(t)", "quarter(t)", "month(t)", "day(t)", "dayofyear(t)",
+        "weekofyear(t)", "extract(YEAROFWEEK FROM t)", "last_day(t)", "next_day(t, 'MONDAY')",
+        "next_day(t, s)", "trunc(t, 'YEAR')", "trunc(t, 'QUARTER')", "trunc(t, 'MONTH')",
+        "trunc(t, 'WEEK')", "trunc(t, s)", "add_months(t, 1)", "add_months(t, i)")) {
+      var twin = calendarForm(sql, DataTypes.TimestampNTZType);
+      // Parsed in Los Angeles, as every expression of a test is.
+      var zoned = calendarForm(sql, DataTypes.TimestampType);
+      assertEquals(List.of(over(twin.outputs().getFirst(), new ToLocal(INSTANT, 0))),
+          zoned.outputs(), sql);
+      assertEquals(twin.literals(), zoned.literals(), sql);
+      assertEquals(twin.longLiterals(), zoned.longLiterals(), sql);
+      assertEquals(twin.inputBounds(), zoned.inputBounds(), sql);
+      assertEquals(twin.derivedInputs(), zoned.derivedInputs(), sql);
+      assertEquals(List.of("America/Los_Angeles"), zoned.zones(), sql);
+    }
+    // The guard's days, written out: 1 March -12799 and 15 August 33134.
+    var guards = new LinkedHashSet<GuardedRange>();
+    collect(calendarForm("year(t)", DataTypes.TimestampType).outputs().getFirst(),
+        GuardedRange.class, guards);
+    assertEquals(List.of(List.of(-5_394_207L, 11_382_643L)),
+        guards.stream().map(g -> List.of(g.lo(), g.hi())).toList());
+  }
+
+  @Test
+  @DisplayName("a calendar field over a day shift of the cast declines, since no range rule covers "
+      + "the shifted day")
+  void calendarFieldOverADayShiftDeclines() {
     assertEquals("day producer the calendar range analysis does not bound",
-        reason("year(ts)", Set.of()));
+        reason("year(date_add(ts, 1))", Set.of()));
+  }
+
+  @Test
+  @DisplayName("the family's switch covers a calendar field of a TIMESTAMP, through its cast")
+  void switchCoversCalendarFields() {
+    assertEquals(VarkaFamily.ZONE.offReason(), reason("year(ts)", Set.of(VarkaFamily.ZONE)));
   }
 
   // ---------------------------------------------------------------------------------------------

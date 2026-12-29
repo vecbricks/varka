@@ -176,9 +176,6 @@ public final class VarkaZonedDeclinesSuite {
       + "declines naming its row, while it declines")
   void eachZoneReadingFormNamesItsRow() {
     var forms = new LinkedHashMap<String, String>();
-    // The cast to DATE fuses, and says nothing of the range of the day it gives.
-    put(forms, "day producer the calendar range analysis does not bound",
-        "year(ts)", "last_day(ts)", "date_part('YEAR', ts)");
     put(forms, later("the fractional second of a TIMESTAMP", 668), "extract(SECOND FROM ts)");
     put(forms, later("time_bucket of a TIMESTAMP", 668), "time_bucket(INTERVAL '1' HOUR, ts)");
     put(forms, later("date_trunc", 670), "date_trunc('HOUR', ts)");

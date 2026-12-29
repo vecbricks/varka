@@ -1049,12 +1049,13 @@ final class VarkaChronoCompiler {
   }
 
   /**
-   * The day a calendar node reads: the compiled child, except that {@code CAST(ntz AS DATE)} -
-   * the cast the analyzer puts under a date field of a {@code TIMESTAMP_NTZ} - is held to
-   * {@link VarkaNodeCompiler#ntzDay}'s range, which the analysis knows. The plain cast has no day
-   * range and its consumers here would decline (VARKA-340). The cast itself compiles through the
-   * chain, so its division stays under the int arithmetic family's switch as the bare cast's
-   * does. A cast under a day shift is not this case: its producer stays unknown, and declines.
+   * The day a calendar node reads: the compiled child, except that the date of a timestamp - the
+   * cast the analyzer puts under a date field of a {@code TIMESTAMP_NTZ} or a {@code TIMESTAMP} -
+   * is held to {@link VarkaNodeCompiler#ntzDay}'s range, which the analysis knows. The plain cast
+   * has no day range and its consumers here would decline (VARKA-340). The cast itself compiles
+   * through the chain, so it stays under its own family's switch as the bare cast does: the int
+   * arithmetic's, or the zone's for a {@code TIMESTAMP}, whose date is the one in the session time
+   * zone. A cast under a day shift is not this case: its producer stays unknown, and declines.
    */
   private static Optional<VarkaVectorIR> calendarDay(
       Expression child,
@@ -1068,13 +1069,17 @@ final class VarkaChronoCompiler {
     } finally {
       sink.exitCalendar();
     }
-    return isNtzDate(child) ? day.map(VarkaNodeCompiler::ntzDay) : day;
+    return isTimestampDate(child) ? day.map(VarkaNodeCompiler::ntzDay) : day;
   }
 
-  /** Whether {@code e} is {@code CAST(ntz AS DATE)}, the date of a {@code TIMESTAMP_NTZ}. */
-  private static boolean isNtzDate(Expression e) {
+  /**
+   * Whether {@code e} is the date of a timestamp: the cast to {@code DATE} of a
+   * {@code TIMESTAMP_NTZ}, or of a {@code TIMESTAMP}. Both are the floor division of a local time,
+   * a long count of microseconds, by a day, so what bounds the one bounds the other.
+   */
+  private static boolean isTimestampDate(Expression e) {
     return e instanceof Cast c && DataTypes.DateType.equals(c.dataType())
-        && VarkaTypes.isNtz(c.child().dataType());
+        && (VarkaTypes.isNtz(c.child().dataType()) || VarkaTypes.isLtz(c.child().dataType()));
   }
 
   /**
@@ -1291,9 +1296,9 @@ final class VarkaChronoCompiler {
 
   /**
    * The compiled operand of {@code next_day} or of {@code trunc} to a week, admitted by
-   * {@link #admitNextDayOperand}. The date of a {@code TIMESTAMP_NTZ} is admitted as it is: its
-   * day count is the floor division of a long count of microseconds by a day, which is at most
-   * 107 million days either way, twenty times inside int32, so neither end is near.
+   * {@link #admitNextDayOperand}. The date of a timestamp ({@link #isTimestampDate}) is admitted
+   * as it is: its day count is the floor division of a long count of microseconds by a day, which
+   * is at most 107 million days either way, twenty times inside int32, so neither end is near.
    */
   private static Optional<VarkaVectorIR> nextDayOperand(
       Expression child,
@@ -1302,7 +1307,7 @@ final class VarkaChronoCompiler {
       VarkaSlotTable literals,
       DeclineSink sink) {
     Optional<VarkaVectorIR> day = VarkaNodeCompiler.compileNode(child, inputs, literals, sink);
-    return isNtzDate(child)
+    return isTimestampDate(child)
         ? day : day.flatMap(v -> admitNextDayOperand(v, calendar, literals, sink));
   }
 

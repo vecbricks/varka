@@ -389,6 +389,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private val ntzFieldDays = "unix_date(CAST(ntz AS DATE)) BETWEEN " +
     s"${VarkaRangeAnalysis.NTZ_MIN_DAYS} AND ${VarkaChrono.NARROW_MAX_DAYS}"
+  /** [[ntzFieldDays]] of the date of a TIMESTAMP in the session time zone (VARKA-668). */
+  private val ltzyFieldDays = "unix_date(CAST(ltzy AS DATE)) BETWEEN " +
+    s"${VarkaRangeAnalysis.NTZ_MIN_DAYS} AND ${VarkaChrono.NARROW_MAX_DAYS}"
   /**
    * The microseconds `CAST(dt AS BIGINT)` divides without a wider dividend: the cast's range
    * guard admits `|micros| <= 2^52 - 1`, the bound of the exact-division lowering.
@@ -1954,7 +1957,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND",
         "the whole days as above, then the rest of the interval on the instant",
         domain = Some(tryDomain("try_add(ltzy, INTERVAL '-1 02:30:00' DAY TO SECOND)",
-          "ltzy"))))),
+          "ltzy"))),
+      Row("year(ltzy)", "the date in the zone, held to the calendar lowering's range as " +
+        "year(ntz) is", domain = Some(ltzyFieldDays)),
+      Row("quarter(ltzy)", domain = Some(ltzyFieldDays)),
+      Row("month(ltzy)", domain = Some(ltzyFieldDays)),
+      Row("day(ltzy)", domain = Some(ltzyFieldDays)))),
     Family("TIMESTAMP in the session time zone, in a condition", predicates = true, Seq(
       Row("hour(ltzy) > 12"),
       Row("CAST(ltzy AS DATE) = d"),

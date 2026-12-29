@@ -329,6 +329,8 @@ public final class VarkaDomains {
   private static final String DAY_OF_2021 = "dy is a day of 2021, whose midnight is a long";
   private static final String INSTANT_OF_2021 = "ltzy is an instant of 2021, so a sum with a few "
       + "hours or days is a long";
+  private static final String DATE_OF_2021 = "ltzy is an instant of 2021, whose date in any zone "
+      + "is far inside the calendar's days";
 
   /**
    * Rows whose outside partition is empty by construction - the guard's bound is the column
@@ -357,6 +359,10 @@ public final class VarkaDomains {
       Map.entry("CAST(dy AS TIMESTAMP)", DAY_OF_2021),
       Map.entry("CAST(dy AS TIMESTAMP) <= ltzy", DAY_OF_2021),
       Map.entry("hour(ltzy + INTERVAL '1' HOUR)", INSTANT_OF_2021),
+      Map.entry("year(ltzy)", DATE_OF_2021),
+      Map.entry("quarter(ltzy)", DATE_OF_2021),
+      Map.entry("month(ltzy)", DATE_OF_2021),
+      Map.entry("day(ltzy)", DATE_OF_2021),
       Map.entry("minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))", INSTANT_OF_2021),
       Map.entry("ltzy + INTERVAL '1' DAY", INSTANT_OF_2021),
       Map.entry("ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND", INSTANT_OF_2021),
