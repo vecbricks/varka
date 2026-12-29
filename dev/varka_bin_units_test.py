@@ -39,7 +39,10 @@ runner arguments come from `dev/varka_sweeps.py`, and it must pass a failing swe
 And for its `Run this share under AVX2 at 128 bits` step (VARKA-564): the three shares of a module
 must run every suite once but the JIT-measuring ones, under both flags, and a failing share must
 fail its job. And for its Arm twin, `Run this share on Arm` (VARKA-712), which must pass no
-JVM flag.
+JVM flag. Both write a summary, which must name the failed tests and no planted one.
+
+And the width audit's step that names its suite's failures (VARKA-712), over sbt's log: the job
+is green whatever the suite answers, so the summary is where a finding shows.
 
   dev/varka_bin_units_test.py --selftest
 """
@@ -98,6 +101,7 @@ def step_script():
 
 
 SWEEPS = ROOT / ".github/workflows/varka-sweeps.yml"
+WIDTH_AUDIT = ROOT / ".github/workflows/varka-width-audit.yml"
 
 # A stub `java` that records its arguments, one a line, and exits with $STUB_EXIT.
 JAVA_STUB = """#!/bin/bash
@@ -1255,6 +1259,65 @@ class ShareSummary(unittest.TestCase):
                 "- p.XSuite *** ABORTED ***",
             ],
         )
+
+
+def sbt_line(text, colour=31):
+    """A line of sbt's log as run 52017040693 of the width audit has it."""
+    return f"\x1b[0m[\x1b[0m\x1b[0minfo\x1b[0m] \x1b[0m\x1b[0m\x1b[{colour}m{text}\x1b[0m\x1b[0m"
+
+
+class WidthAuditFailures(unittest.TestCase):
+    PASSED = sbt_line("- two censuses of one width agree on their verdicts (14 milliseconds)", 32)
+    FAILED = [
+        sbt_line("- at the host's preferred width, every shape is emitted *** FAILED *** (42 ms)"),
+        sbt_line("  on unknown at 128 bits (UseAVX -1), the emitter declined 52 shape(s):"),
+        sbt_line("    d38 + d9s4: exceeds the emitter's fused budget"),
+        sbt_line("  org.scalatest.exceptions.TestFailedException:"),
+        sbt_line("  at org.scalatest.Assertions.newAssertionFailedException(Assertions.scala:472)"),
+    ]
+    TESTS = sbt_line("Tests: succeeded 8, failed 1, canceled 0, ignored 0, pending 0", 36)
+
+    def run_step(self, lines):
+        """(the step's output, the job summary) over a log of `lines`, or over none for None."""
+        steps = load_yaml(WIDTH_AUDIT)["jobs"]["audit"]["steps"]
+        script = next(s["run"] for s in steps if s.get("name") == "Name the width audit's failures")
+        with tempfile.TemporaryDirectory() as tmp:
+            if lines is not None:
+                log = Path(tmp, "width-audit.log")
+                log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            summary = Path(tmp, "summary.md")
+            done = subprocess.run(
+                ["bash", "-e", "-c", script.replace("${{ matrix.arch }}", "aarch64")],
+                env={
+                    "PATH": os.environ["PATH"],
+                    "RUNNER_TEMP": tmp,
+                    "GITHUB_STEP_SUMMARY": str(summary),
+                },
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=60,
+            )
+            text = summary.read_text(encoding="utf-8") if summary.exists() else ""
+            return done.stdout, text
+
+    def test_a_failure_is_named_with_its_message_and_without_its_stack(self):
+        out, summary = self.run_step([*self.FAILED, self.PASSED, self.TESTS])
+        self.assertIn("::warning title=Width audit on aarch64::", out)
+        self.assertIn("failed 1 test(s)", summary)
+        self.assertIn("**at the host's preferred width, every shape is emitted", summary)
+        self.assertIn("  d38 + d9s4: exceeds the emitter's fused budget\n~~~", summary)
+        self.assertNotIn("scalatest", summary)
+        self.assertNotIn("two censuses", summary)
+
+    def test_a_green_suite_adds_nothing(self):
+        self.assertEqual(self.run_step([self.PASSED, self.TESTS]), ("", ""))
+
+    def test_a_suite_that_did_not_finish_says_so(self):
+        for lines in (None, [sbt_line("compiling 1 Scala source")]):
+            out, summary = self.run_step(lines)
+            self.assertIn("did not finish", out)
+            self.assertIn("did not finish", summary)
 
 
 def main(argv):

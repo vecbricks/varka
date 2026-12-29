@@ -189,7 +189,8 @@ fanned-out run in CI.
   `[no JVM]` `dev/varka_matrix_pick.py CONFIGURATIONS BRANCH [BASE]`
 - `dev/varka_matrix_report.py`: summarise a `dev/varka_matrix.sh` run: one line a configuration,
   then what failed. `[no JVM]`
-  `dev/varka_matrix_report.py target/varka-matrix/runs sql/varka/matrix/skips.tsv`
+  `dev/varka_matrix_report.py target/varka-matrix/runs sql/varka/matrix/skips.tsv`; `--failures
+  target/varka-matrix/runs` lists only the real failures, for a job's summary
 - `dev/varka_matrix_bins.py`: pack every (configuration, module, suite) unit into CI jobs
   (bins) of about the same length; its docstring defines unit, bin and lane. `[no JVM]`
   Subcommands `plan`, `times`, `select`, `replay`; `dev/varka_matrix_bins.py --selftest`
