@@ -298,8 +298,7 @@ Not built.
    mixes lanes. (a) Measure int and long chains at 16, 24 and 32 in `VarkaChainDepthBenchmark` and
    raise the cap to 32 if no width loses. (b) Leave `months_between` out with that reason; G1 is
    then met without it only if `time_bucket` lands. Recommended and the default: (a), the same
-   decision as `VARKA-671.md`, section 10, question 1. It changes a default of the emitter, so the
-   lead takes the measurement to the owner.
+   decision as `VARKA-671.md`, section 10, question 1. **The owner chose (a) on 29 December 2026.**
 2. **The six-field `make_timestamp`.** It adds nothing to G1 and waits for row 351 in milestone
    10. (a) Close row 670 with that reason. (b) Bring the decimal seconds forward. Recommended and
    the default: (a).
