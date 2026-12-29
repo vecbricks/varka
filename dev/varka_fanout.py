@@ -979,14 +979,35 @@ def curated_edits(rel, card, text):
     return edits
 
 
-def held_quotes(rel, card, coverage):
-    """Fails on a row that a unit quotes and that neither the card adds nor `coverage`, the
-    merge base's coverage.json, holds: the census would find no such row."""
-    held = {r["coverage"] for r in card["coverage"]}
-    held |= {r["sql"] for r in json.loads(coverage)["expressions"]}
+def quote_error(unit, coverage, census):
+    """Why the coverage row that a unit quotes does not show the entry over the type, or None:
+    `coverage`, a text of coverage.json, has no such row, or the row has no node of the entry's
+    class, by `census`, a text of census.tsv, or no operand of the type. The census checks a
+    `~` type by the class alone, which a row over another type passes."""
+    from varka_census import check_cls_of
+
+    row = next((r for r in json.loads(coverage)["expressions"] if r["sql"] == unit.row), None)
+    if row is None:
+        return f"`{unit.row}` is no coverage row of the tree"
+    cells = [x.split("\t") for x in census.split("\n")]
+    cls = next((check_cls_of(x[0], x[1]) for x in cells if x[0] == unit.a and len(x) > 1), ())
+    if not set(cls) & set(row["catalyst"]):
+        return f"the coverage row `{unit.row}` has no node of `{unit.a}`"
+    if unit.b not in [x.split(":")[1] for x in row["operands"]]:
+        return f"the coverage row `{unit.row}` reads no `{unit.b}`"
+    return None
+
+
+def held_quotes(rel, card, coverage, census):
+    """Fails on a row that a unit quotes and that does not show it, by the merge base's
+    coverage.json and census.tsv. A row the card adds is in no record before the regeneration:
+    `unit_errors` checks it after that."""
+    added = {r["coverage"] for r in card["coverage"]}
     for unit in units_of(card):
-        if unit.row and unit.row not in held:
-            raise Fail(f"{rel}: `{unit.row}` is a coverage row of neither the card nor the tree")
+        if unit.row and unit.row not in added:
+            error = quote_error(unit, coverage, census)
+            if error:
+                raise Fail(f"{rel}: {error}")
 
 
 def skip_cells(card):
@@ -1092,7 +1113,8 @@ def render(rel, card, root=ROOT):
     template = read(TEMPLATE, root)
     digest = hashlib.sha256(template.encode("utf-8")).hexdigest()[:12]
     merged = card.get("merged", [])
-    held_quotes(rel, card, base_text(COVERAGE_JSON, root))
+    census = base_text(f"{folder}/census.tsv", root)
+    held_quotes(rel, card, base_text(COVERAGE_JSON, root), census)
     units = []
     for kind, a, b, mark, _ in units_of(card):
         if kind == "cast":
@@ -1218,8 +1240,9 @@ def cmd_files(argv):
     rel, card = load_card(argv[0])
     if card.get("merged"):
         raise Fail(f"{rel}: a pilot's card of a merged entry writes no file")
-    held_quotes(rel, card, base_text(COVERAGE_JSON))
-    curated = f"sql/varka/plans/m{milestone()}/census_curated.txt"
+    folder = f"sql/varka/plans/m{milestone()}"
+    held_quotes(rel, card, base_text(COVERAGE_JSON), base_text(f"{folder}/census.tsv"))
+    curated = f"{folder}/census_curated.txt"
     edits = curated_edits(rel, card, base_text(curated))
     for path, text in given_files(card, edits, curated, read(curated), read(SKIPS)).items():
         with open(os.path.join(ROOT, path), "w", encoding="utf-8") as f:
@@ -1299,7 +1322,7 @@ def test_marks():
     import varka_census
 
     units = "unit: entry hour ltz\nunit: entry year ltz~ | year(ltzy)\n"
-    units += "unit: entry datediff ltz~ | abs(i)\n"
+    units += "unit: entry datediff ltz~ | datediff(ltzy, dy)\n"
     card = parse_card(
         CARD.replace("unit: entry abs int\n", units)
         .replace("row: 9", "row: 668")
@@ -1318,7 +1341,7 @@ def test_marks():
         year: "year|date,ltz|int|date,ltz~|done|340,668|by its date: `year(d)`; "
         "ltz in `year(ltzy)`",
         diff: "datediff|date,ntz,ltz|int|date,ltz~|semantics|672,668|ntz is row 672's, "
-        "ltz in `abs(i)`",
+        "ltz in `datediff(ltzy, dy)`",
     }, edits
     assert quoting("", "ltz", "f(x)", "9") == "ltz in `f(x)`"
     assert quoting("ltz is row 67's", "ltz", "f(x)", "9") == "ltz is row 67's; ltz in `f(x)`"
@@ -1348,13 +1371,34 @@ def test_marks():
         "year: no coverage row has a Year node over a ltz operand"
     ]
     assert len(claim(edits[year].replace("ltz in `year(ltzy)`", "ltz"))) == 1
-    held = json.dumps({"expressions": [{"sql": "year(ltzy)"}]})
-    held_quotes("c", card, held)
-    try:
-        held_quotes("c", card, held.replace("ltzy", "ntz"))
-        raise AssertionError("a row nobody has")
-    except Fail as e:
-        assert "`year(ltzy)` is a coverage row of neither" in str(e), str(e)
+    shown = {
+        "year(ltzy)": (["Cast", "Year"], ["Cast:ltz", "Year:date"]),
+        "datediff(ltzy, dy)": (["Cast", "DateDiff"], ["Cast:ltz", "DateDiff:date"]),
+    }
+    coverage = json.dumps(
+        {"expressions": [{"sql": q, "catalyst": c, "operands": o} for q, (c, o) in shown.items()]}
+    )
+    census = "\n".join(
+        "\t".join([name, cls] + ["x"] * 5 + ["ltz"])
+        for name, cls in (
+            ("hour", "HourExpressionBuilder"),
+            ("year", "Year"),
+            ("datediff", "DateDiff"),
+        )
+    )
+    held_quotes("c", card, coverage, census)
+    for old, new, why in (
+        ("year(ltzy)", "year(ntz)", "`year(ltzy)` is no coverage row of the tree"),
+        ('"Year"', '"Month"', "the coverage row `year(ltzy)` has no node of `year`"),
+        ("Cast:ltz", "Cast:ntz", "the coverage row `year(ltzy)` reads no `ltz`"),
+    ):
+        try:
+            held_quotes("c", card, coverage.replace(old, new), census)
+            raise AssertionError(why)
+        except Fail as e:
+            assert why in str(e), str(e)
+    own = card | {"coverage": [{"coverage": q} for q in shown]}
+    held_quotes("c", own, json.dumps({"expressions": []}), census)
     part = year.replace("|date|", "|date,ltz^|")
     try:
         curated_edits("c", card, f"{hour}\n{part}\n{diff}\n")
@@ -1363,13 +1407,12 @@ def test_marks():
         assert "`year` is fused over `ltz^` already" in str(e), str(e)
     with tempfile.TemporaryDirectory() as root:
 
-        def told(old="", new=""):
+        def told(old="", new="", coverage=coverage):
             files = {
                 "dev/varka_census.py": "CURRENT = 9\n",
                 "sql/varka/plans/m9/casts.tsv": "\t".join(["time", "ntz"] + ["x"] * 7),
-                "sql/varka/plans/m9/census.tsv": "\n".join(
-                    "\t".join([name] + ["x"] * 6 + ["ltz"]) for name in ("hour", "year", "datediff")
-                ),
+                "sql/varka/plans/m9/census.tsv": census,
+                COVERAGE_JSON: coverage,
                 "sql/varka/plans/m9/census_curated.txt": "\n".join(edits.values()).replace(
                     old, new
                 ),
@@ -1380,7 +1423,7 @@ def test_marks():
                     f.write(text)
             return [e.partition(": ")[2] for e in unit_errors(card, root)]
 
-        assert told("none") == [], told("none")
+        assert told() == [], told()
         assert told("int|date,ltz~|done", "int|date,ltz|done") == [
             "`year` holds `ltz`, the card says `ltz~`"
         ]
@@ -1389,6 +1432,9 @@ def test_marks():
         ]
         assert told("int|date,ltz~|done", "int|date|done") == [
             "`year` does not hold `ltz`, the card says `ltz~`"
+        ]
+        assert told(coverage=coverage.replace("Cast:ltz", "Cast:ntz", 1)) == [
+            "the coverage row `year(ltzy)` reads no `ltz`"
         ]
 
 
@@ -1616,13 +1662,19 @@ def bench_verdict(card, changed, root=ROOT):
 
 def unit_errors(card, root=ROOT):
     """The units the census does not count as fused, and those whose mark its curated half, the
-    one file that holds the marks, spells otherwise."""
+    one file that holds the marks, spells otherwise or whose coverage row does not show it."""
     folder = f"sql/varka/plans/m{milestone(root)}"
     census = [x.split("\t") for x in read(f"{folder}/census.tsv", root).split("\n")]
     casts = [x.split("\t") for x in read(f"{folder}/casts.tsv", root).split("\n")]
     curated = read(f"{folder}/census_curated.txt", root)
     errors = []
-    for kind, a, b, mark, _ in units_of(card):
+    for unit in units_of(card):
+        kind, a, b, mark, quote = unit
+        error = quote and quote_error(
+            unit, read(COVERAGE_JSON, root), read(f"{folder}/census.tsv", root)
+        )
+        if error:
+            errors.append(f"{COVERAGE_JSON}: {error}")
         if kind == "entry":
             fields = curated_line(curated, a)[1]
             # A plain type may be counted through a group, as `NUM`, which spells no type.

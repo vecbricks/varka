@@ -431,7 +431,8 @@ reads the type through another expression: `year(ltzy)` reads the date of `ltzy`
 node takes no `ltz` operand and a plain `ltz` is refused by `dev/varka_census.py`. Such a unit
 is `entry year ltz~ | year(ltzy)`. The type counts as fused, as a plain one does. The row's SQL
 is required with the mark, since the census asks the entry's note to quote a row that names the
-entry's class; a plain type may give one too. It is a row the card adds or one the tree has, and
+entry's class; a plain type may give one too. It is a row the card adds or one the tree has, it
+has a node of the entry's class and an operand of the type, which the census does not ask, and
 it holds no bar and no backtick. The other mark, `^`, says that one form of the type fuses and
 the pair is not counted, so no unit takes it.
 
@@ -514,8 +515,8 @@ of seven, the sixth of nine) and the task row's number added last among the rows
 later) unless it is there. Where the unit gives a coverage row, the note says ``<type> in
 `<row>` ``, in place of its words `<type> is row <row number>'s` (or without `is`) where it has
 them, else at its end. A type marked `~` or `^` there counts as present. Two units of one entry
-give one old line and one new line. An entry that is no line of the file, or a type that is fused already
-on a card with no `merged` line, is an error (exit 2). The merge base, not the worktree: the
+give one old line and one new line. An entry that is no line of the file, or a type that is
+fused already on a card with no `merged` line, is an error (exit 2). The merge base, not the worktree: the
 plan describes what the task starts from, so `plan --check` gives the same answer before and
 after the builder's edit, and says `is behind` once a merge of master has changed the entry's
 line.
@@ -1046,7 +1047,7 @@ which are pilot 2's six `test` lines, each found in the commit's added lines (fa
 | a unit fused already | `plan` and `files`: `` `<name>` is fused over `<type>` already; a pilot's card says `merged:` ``, exit 2 |
 | an entry whose type the census marks `^` or `~` already (fused in part, or over a derived operand) | counted as present: the task is no fan-out task, and the card is refused as fused already, with the type as the census spells it |
 | a unit with `~` and no coverage row; with `^`; with another mark, or a mark on a cast | exit 2: ``a `~` type names the coverage row its note quotes``; ``a `^` type, fused in part, is not counted as fused``; ``is no `entry <name> <type>[~]...`` |
-| a unit that quotes a row neither the card adds nor the merge base's `coverage.json` holds | `plan` and `files`: ``is a coverage row of neither the card nor the tree``, exit 2 |
+| a unit that quotes a row the card does not add and the merge base's `coverage.json` does not hold, or a row with no node of the entry or no operand of the type, as `year(ntz)` for `ltz~` | `plan` and `files`: `is no coverage row of the tree`, ``has no node of `<name>` `` or ``reads no `<type>` ``, exit 2. A row the card adds: the `checks` step fails with the same words after the regeneration |
 | a census line whose mark is not the unit's | the `checks` step fails: ``the card says `<type>~` `` |
 | two units of one entry | one old line and one new line, with both types |
 | two coverage rows whose SQL differs only in case or spacing | two files: the slug ends in eight hex digits of the SQL's hash |
