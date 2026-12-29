@@ -1254,7 +1254,7 @@ The rule covers comments too. Each part's commands run the four greps.
 | :--- | :--- |
 | any kernel, any change of production code, the type in the registry | rows 656, 657 and after |
 | a section for `IN`, a null test, `least`, `in_set`, `known_not_null`, `try_eval` | row 667 adds each in a baseline pull request before its kernel (the owner, 27 November 2026) |
-| a section for each of the other eleven numeric and boolean cast pairs, and for `TIME` to `TIMESTAMP`, which reads the current date | row 669, each in a baseline pull request before its kernel (the owner, 27 November 2026) |
+| a section for each of the other eleven numeric and boolean cast pairs, and for `TIME` to `TIMESTAMP`, which reads the current date | row 669, each in a baseline pull request before its kernel (the owner, 27 November 2026); the eleven are built on `varka-669-cast-baseline`: nine in `VarkaTimestampCastsBaselineBenchmark`, 70 sections with them, and the two of `BOOLEAN`, which ANSI mode does not allow, in `VarkaTimestampBooleanCastsBaselineBenchmark`, 4 sections with ANSI mode off |
 | the A/B arms of the zone forms, the laptop's 512 bits | row 691 |
 | the nanosecond representations measured in hand loops | row 662, in a spike class of its own (`VARKA-662.md` 4.7) |
 | the nanosecond kernels measured | row 699, on parts F and G's classes |

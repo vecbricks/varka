@@ -32,7 +32,7 @@ import org.apache.spark.sql.execution.varka.VarkaFallbackAccounting
 import org.apache.spark.sql.execution.vectorized.OnHeapColumnVector
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.test.SharedSparkSession
-import org.apache.spark.sql.types.{DateType, DayTimeIntervalType, IntegerType}
+import org.apache.spark.sql.types.{DateType, DayTimeIntervalType, IntegerType, StringType}
 import org.apache.spark.sql.util.ArrowUtils
 import org.apache.spark.sql.vectorized.ColumnarBatch
 
@@ -50,6 +50,10 @@ class VarkaProjectExecSuite extends QueryTest with SharedSparkSession with Varka
   private val attrD = AttributeReference("d", DateType)()
   private val attrD2 = AttributeReference("d2", DateType)()
   private val intAttr = AttributeReference("i", IntegerType)()
+  // `i % 7` with its operand sent through STRING, which no lane holds (the owner's decision of
+  // 14 October 2026, `census.tsv`): a per-row int expression nothing fuses, as `%` over an int
+  // does (VARKA-30). Its values are `i % 7`'s.
+  private val residualInc = Remainder(Cast(Cast(intAttr, StringType), IntegerType), Literal(7))
 
   private def project(exprs: NamedExpression*): Seq[NamedExpression] = exprs
 
@@ -115,7 +119,7 @@ class VarkaProjectExecSuite extends QueryTest with SharedSparkSession with Varka
       project(
         Alias(DateAdd(attrD, Literal(3)), "a")(),
         intAttr,
-        Alias(Remainder(intAttr, Literal(7)), "inc")()),
+        Alias(residualInc, "inc")()),
       Seq(BatchSpec("arrow", Seq(dates, ints))),
       Seq(attrD, intAttr))
     val rows = plan.executeColumnar().mapPartitions { batches =>
@@ -198,12 +202,11 @@ class VarkaProjectExecSuite extends QueryTest with SharedSparkSession with Varka
   }
 
   test("an ineligible projection still produces the right batches") {
-    // `i % 7` is not a kernel op, so every batch goes through the fallback - the node is only
-    // ever planned for eligible projections, but it must not produce wrong data if it is not.
-    // It replaced `i + 1` here when VARKA-63 lowered int arithmetic and that shape started
-    // fusing; `%` has no arm, so this stays an ineligible projection.
+    // `residualInc` reads its operand through STRING, which no lane holds, so every batch goes
+    // through the fallback - the node is only ever planned for eligible projections, but it
+    // must not produce wrong data if it is not.
     val plan = node(
-      project(Alias(Remainder(intAttr, Literal(7)), "add")()),
+      project(Alias(residualInc, "add")()),
       Seq(BatchSpec("onheap", Seq(Seq(Int.box(100), Int.box(101))))),
       Seq(intAttr))
     assert(values(plan) === Seq(2, 3))
@@ -347,7 +350,7 @@ class VarkaProjectExecSuite extends QueryTest with SharedSparkSession with Varka
       project(
         Alias(DateAdd(attrD, Literal(3)), "a")(),
         intAttr,
-        Alias(Remainder(intAttr, Literal(7)), "inc")()),
+        Alias(residualInc, "inc")()),
       Seq(BatchSpec("arrow", Seq(Seq(Int.box(0)), Seq(Int.box(7))))),
       Seq(attrD, intAttr))
     val explained = plan.verboseStringWithOperatorId()
