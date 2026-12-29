@@ -381,28 +381,6 @@ allowlist, which is a ratchet that should only shrink.
   request opened. A check whose status gates the next command is not piped; check `$?` or set
   `pipefail` (zsh: `setopt pipefail`).
 
-## The census is by milestone: a closed milestone's files are a record
-
-VARKA-654. The census and cast files are the current milestone's, `sql/varka/plans/m9/` today;
-`--check` holds each file of a closed milestone to the sha256 of its close. After merging master,
-a branch that edited milestone 8's curated file moves its edit and restores the closed files:
-
-```
-git diff $(git merge-base HEAD origin/master) HEAD -- sql/varka/plans/m8/census_curated.txt \
-  | sed 's#plans/m8/#plans/m9/#g' | git apply
-for f in census.tsv census_curated.txt casts.tsv casts_fused.tsv casts_suites.tsv; do
-  git checkout origin/master -- sql/varka/plans/m8/$f; done
-dev/varka_regen_generated.sh --all
-```
-
-Only the five files are restored: the branch's edits of milestone 8's plans stay. Where the patch
-does not apply, the branch's lines are typed into milestone 9's file by hand.
-
-A type enters the census by its census name in the registry, then the script's milestone entry,
-`legal`, the cast functions, a cast test and the curated cells (`ADDING_A_TYPE.md` step 4). A
-milestone's census is closed as the comment above `CURRENT` in `dev/varka_census.py` says: its
-files' sha256 in `closed`, the next milestone added, and `CURRENT` and every reader moved to it.
-
 ## Spark's nanosecond surface is asked, not listed
 
 VARKA-661. The census admits `ntz_ns` and `ltz_ns` for an entry from
@@ -436,3 +414,25 @@ nothing: the rows to 7 and 8 read a column with more digits, such as `TIME(9)` a
 and the row to precision 9 of `ntz_ns` to `ntz_ns` reads a column of 7 or 8, since the analyzer
 removes a cast to the column's own type. The census cannot see a row's values, so such a row's
 fixture holds a value off the precision's step.
+
+## The census is by milestone: a closed milestone's files are a record
+
+VARKA-654. The census and cast files are the current milestone's, `sql/varka/plans/m9/` today;
+`--check` holds each file of a closed milestone to the sha256 of its close. After merging master,
+a branch that edited milestone 8's curated file moves its edit and restores the closed files:
+
+```
+git diff $(git merge-base HEAD origin/master) HEAD -- sql/varka/plans/m8/census_curated.txt \
+  | sed 's#plans/m8/#plans/m9/#g' | git apply
+for f in census.tsv census_curated.txt casts.tsv casts_fused.tsv casts_suites.tsv; do
+  git checkout origin/master -- sql/varka/plans/m8/$f; done
+dev/varka_regen_generated.sh --all
+```
+
+Only the five files are restored: the branch's edits of milestone 8's plans stay. Where the patch
+does not apply, the branch's lines are typed into milestone 9's file by hand.
+
+A type enters the census by its census name in the registry, then the script's milestone entry,
+`legal`, the cast functions, a cast test and the curated cells (`ADDING_A_TYPE.md` step 4). A
+milestone's census is closed as the comment above `CURRENT` in `dev/varka_census.py` says: its
+files' sha256 in `closed`, the next milestone added, and `CURRENT` and every reader moved to it.

@@ -2648,6 +2648,8 @@ this list, the list holds:
 - **Step 2.** The edits go in as printed, then the changes that section 14, part D, names.
 - **Step 3.** A newly accepted cell gets its row in `[nanos]` of `census_curated.txt`, not in the
   entry's `rows`, and `--check` fails until it does. The committed section says so.
+  It stands before the section on the census's milestones and not at the file's end, where master
+  has a new section too.
 - **Step 4.** `UPSTREAM.md` is the register. Its entries have the file's own six fields, and the
   flag's test is now called "the flag and ANSI are the ones this suite sets, and a broken call is no
   answer".
