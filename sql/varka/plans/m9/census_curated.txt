@@ -8,6 +8,10 @@
 #   name | class | family | types | result | fused today | need | rows | note
 # [implicit excluded]: implicit operators out of the census, each with its reason,
 #   name | class | family | reason
+# [nanos]: the rows that owe the nanosecond types ntz_ns and ltz_ns, and the need they leave,
+#   rows | need | names, separated by spaces
+# Which entries admit the two types is Spark's answer (nanos_admission.tsv) and is not written
+# here: the types and the need of an entry's own line leave the two out.
 #
 # Types are bool byte short int bigint float double dec date ntz time ym dt ltz, or a group:
 # (dec is DECIMAL up to precision 38: an unscaled long to 18, a 128-bit lane pair above)
@@ -212,6 +216,9 @@ try_make_timestamp|date,time,int,dec|ltz||semantics|670|null instead of an error
 make_timestamp_ltz|date,time,int,dec|ltz||semantics|670|as make_timestamp, always TIMESTAMP_LTZ
 try_make_timestamp_ltz|date,time,int,dec|ltz||semantics|670|null instead of an error
 timestamp|legal|ltz|matrix|semantics|669,674|the cast alias; its pairs are the cast matrix's; the nanosecond types are row 674's
+# A count of nanoseconds to a timestamp (VARKA-660.md 4.5). Its inverse, unix_nanos, stays out of
+# scope in dev/varka_census.py until VarkaNanosAdmissionSuite has answered for it.
+timestamp_nanos|INTEGRAL,dec|ltz_ns||semantics|675|nanoseconds since the epoch to the two words by floor; always precision 9; a count outside the range raises
 
 [implicit]
 try_cast|Cast|conversion|ALL|ALL|matrix|semantics|332,343,350,364,365,366,368,669,674|the parser's TRY mode: null instead of an error; a floating source declines a non-integral value from `L_s` and every value from `2^52` below `10^(p - s)` (346); ltz is row 669's; the nanosecond types are row 674's
@@ -250,3 +257,15 @@ unscaled_value|UnscaledValue|decimal internals|evaluated by an operator Varka do
 known_not_null|KnownNotNull|internals|no query reaches Varka with it: the optimizer removes or adds it before Varka sees a plan; the owner's decision, 13 December 2026, superseding the answers of 30 October 2026 (VARKA-337.md 8 point 5, for the two float entries) and 27 November 2026 (VARKA-622.md 2, for positive)
 known_fp_normalized|KnownFloatingPointNormalized|internals|no query reaches Varka with it: the optimizer removes or adds it before Varka sees a plan; the owner's decision, 13 December 2026, superseding the answers of 30 October 2026 (VARKA-337.md 8 point 5, for the two float entries) and 27 November 2026 (VARKA-622.md 2, for positive)
 normalize_nan_and_zero|NormalizeNaNAndZero|internals|no query reaches Varka with it: the optimizer removes or adds it before Varka sees a plan; the owner's decision, 13 December 2026, superseding the answers of 30 October 2026 (VARKA-337.md 8 point 5, for the two float entries) and 27 November 2026 (VARKA-622.md 2, for positive)
+
+[nanos]
+699|plumbing|coalesce if ifnull nullif nvl nvl2 when between isnull isnotnull equal_null
+699|plumbing|in <=> = == > >= < <= in_set
+699|semantics|greatest least hash xxhash64
+699,673|semantics|hour extract
+673|semantics|day dayofyear dayofmonth last_day month next_day quarter trunc dayofweek weekday
+673|semantics|weekofyear year minute second date_part datepart time_bucket
+673|semantics|add_months datediff date_diff date_add dateadd date_sub
+675|semantics|date_trunc timestampadd from_utc_timestamp to_utc_timestamp convert_timezone
+675|semantics|ntz_plus_dt ntz_plus_ym datetime_sub
+675|plumbing|unix_seconds unix_millis unix_micros

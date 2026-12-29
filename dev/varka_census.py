@@ -232,7 +232,6 @@ NAME_EXCLUSIONS = {
     "localtimestamp": FOLDED,
     "current_timestamp": FOLDED,
     "now": FOLDED,
-    "timestamp_nanos": NANOS,
     "unix_nanos": NANOS,
     "window": "STRUCT result: nested types, no representation",
     "session_window": "STRUCT result: nested types, no representation",
@@ -408,11 +407,83 @@ def admission_errors(asked, admission):
     return errors
 
 
+def one_setting(answer):
+    """(the ANSI setting that rejects, its error class) for an answer that Spark gives under one
+    setting alone, the call being taken under the other; None for every other answer. The suite
+    writes such an answer as "ANSI:<class>" or "LEGACY:<class>", and an answer that both settings
+    reject as the one class or as "ANSI:<class>,LEGACY:<class>".
+
+    >>> one_setting("ANSI:X.Y"), one_setting("LEGACY:X.Y")
+    (('ANSI', 'X.Y'), ('LEGACY', 'X.Y'))
+    >>> [one_setting(a) for a in (ACCEPTED, "X.Y", "ANSI:X.Y,LEGACY:Z", UNASKED)]
+    [None, None, None, None]
+    """
+    m = re.fullmatch(r"(ANSI|LEGACY):([^,:]+)", answer)
+    return m.groups() if m else None
+
+
+def alone(name, admission):
+    """For the entry `name`, each nanosecond type that is admitted and that Spark takes under one
+    ANSI setting alone at some precision: {type: [(the setting that rejects, the clause of the
+    census's reason column)]}. A row that fuses such a cell owes a kernel that declines under
+    the rejecting setting and a test of that decline (the owner's answer of 27 November 2026,
+    VARKA-661.md 13); row() holds a fused claim to it.
+
+    >>> adm = {("year", NS[0]): (("ANSI:X.Y",) * 3, "-"),
+    ...        ("year", NS[-1]): ((ACCEPTED, "LEGACY:Z", "ANSI:X.Y"), "-")}
+    >>> for x, clauses in alone("year", adm).items():
+    ...     for clause in clauses:
+    ...         print(x, clause)
+    ntz_ns ('ANSI', 'Spark takes ntz_ns under LEGACY alone: ANSI raises X.Y')
+    ltz_ns ('ANSI', 'Spark takes ltz_ns under LEGACY alone at precision 9: ANSI raises X.Y')
+    ltz_ns ('LEGACY', 'Spark takes ltz_ns under ANSI alone at precision 8: LEGACY raises Z')
+    >>> alone("year", {("year", NS[0]): (("X.Y", "ANSI:X.Y", ACCEPTED), "-")}), alone("abs", adm)
+    ({}, {})
+    """
+    out = {}
+    for x in NS:
+        answers = admission.get((name, x), ((UNASKED,) * 3, "-"))[0]
+        split = [one_setting(a) for a in answers]
+        if any(a != ACCEPTED and s is None for a, s in zip(answers, split)):
+            continue  # not admitted: no line, no answer yet, or rejected under both settings
+        clauses = []
+        for setting, other in (("ANSI", "LEGACY"), ("LEGACY", "ANSI")):
+            at = [str(7 + i) for i, s in enumerate(split) if s and s[0] == setting]
+            if at:
+                where = "" if len(at) == 3 else f" at precision {', '.join(at)}"
+                why = " and ".join(dict.fromkeys(s[1] for s in split if s and s[0] == setting))
+                clauses.append(
+                    (setting, f"Spark takes {x} under {other} alone{where}: {setting} raises {why}")
+                )
+        if clauses:
+            out[x] = clauses
+    return out
+
+
+def names_decline(note, setting):
+    """Whether an entry's note names the test of the kernel's decline under the ANSI `setting`, in
+    the form row() asks for: "declines under <setting>: <suite>, <test>", the suite a class name
+    that ends in Suite and the test its name or its sentence, up to the note's next ";". The
+    words alone name no test.
+
+    >>> names_decline('a relabel; declines under ANSI: VarkaYearSuite, "year declines"', "ANSI")
+    True
+    >>> notes = ("declines under ANSI: ", "declines under ANSI: VarkaYearSuite",
+    ...          "declines under ANSI: VarkaYearSuite, ; x", "declines under ANSI: , a test",
+    ...          "declines under ANSI: Varka, a test", "declines under LEGACY: VarkaYearSuite, t")
+    >>> [names_decline(n, "ANSI") for n in notes]
+    [False, False, False, False, False, False]
+    """
+    return re.search(rf"declines under {setting}: \w+Suite, [^\s;][^;]*", note) is not None
+
+
 def admit_nanos(name, t, admission, errors):
     """An entry's types `t` with the nanosecond types as Spark's own answer has them: (types,
-    results, rejected). A nanosecond type is admitted when Spark accepts the entry over it at
-    every precision; otherwise it leaves the types, and `rejected` says at which precisions
-    Spark rejects it and with which error class. Only an entry that takes a timestamp is asked.
+    results, rejected). A nanosecond type is admitted when, at every precision, Spark accepts
+    the entry over it under at least one ANSI setting; otherwise it leaves the types, and
+    `rejected` says at which precisions Spark rejects it under both settings and with which
+    error class. alone() says where one setting alone takes an admitted type. Only an entry that
+    takes a timestamp is asked.
 
     >>> adm = {("year", NS[0]): ((ACCEPTED,) * 3, "int"),
     ...        ("year", NS[-1]): ((ACCEPTED, "X.Y", "X.Y"), "-")}
@@ -425,6 +496,15 @@ def admit_nanos(name, t, admission, errors):
     (['int'], [], [])
     >>> admit_nanos("try_eval", ["ntz", "ntz_ns"], {}, [])
     (['ntz'], [], [])
+    >>> adm[("year", NS[-1])] = ((ACCEPTED, "ANSI:X.Y", "LEGACY:X.Y"), "-")
+    >>> admit_nanos("year", ["date", "ntz"], adm, [])
+    (['date', 'ntz', 'ntz_ns', 'ltz_ns'], ['int'], [])
+    >>> adm[("year", NS[-1])] = ((ACCEPTED, "ANSI:X.Y,LEGACY:Z", "ANSI:X.Y"), "-")
+    >>> admit_nanos("year", ["date", "ntz"], adm, [])[2]
+    ['ltz_ns at precision 8: ANSI:X.Y,LEGACY:Z']
+    >>> adm[("year", NS[-1])] = ((ACCEPTED, "X.Y", "Z"), "-")
+    >>> admit_nanos("year", ["date", "ntz"], adm, [])[2]  # two classes, each named
+    ['ltz_ns at precision 8, 9: X.Y and Z']
     """
     results, rejected = [], []
     if name in NOT_ASKED:
@@ -441,7 +521,8 @@ def admit_nanos(name, t, admission, errors):
             )
             t = [y for y in t if y != x]
             continue
-        no = [str(7 + i) for i, a in enumerate(answers) if a != ACCEPTED]
+        both = [a for a in answers if a != ACCEPTED and one_setting(a) is None]
+        no = [str(7 + i) for i, a in enumerate(answers) if a in both]
         if not no:
             t = sorted(set(t) | {x}, key=ORDER.index)
             if result != "-" and result not in results:
@@ -449,9 +530,74 @@ def admit_nanos(name, t, admission, errors):
         else:
             t = [y for y in t if y != x]
             at = "" if len(no) == 3 else f" at precision {', '.join(no)}"
-            why = next(a for a in answers if a != ACCEPTED)
+            why = " and ".join(dict.fromkeys(both))
             rejected.append(f"{x}{at}: {why}")
     return t, results, rejected
+
+
+def nanos_owners(text, errors):
+    """The curated file's section [nanos] as {entry: (the rows that owe its nanosecond types, the
+    need they leave)}. An entry named twice is an error, as is a need the census does not know or
+    `done`, which no cell that is owed has.
+
+    >>> errors = []
+    >>> nanos_owners("699|plumbing|= <\\n699,673|semantics|hour =", errors)["hour"], errors
+    (('699,673', 'semantics'), ['[nanos] names = twice'])
+    >>> _ = nanos_owners("699|done|=", errors)
+    >>> errors[1]
+    "[nanos]: need 'done' of rows 699"
+    """
+    owners = {}
+    for rows, need, names in parse_table(text, 3):
+        if need not in NEEDS[1:]:
+            errors.append(f"[nanos]: need {need!r} of rows {rows}")
+        for name in names.split():
+            if name in owners:
+                errors.append(f"[nanos] names {name} twice")
+            owners[name] = (rows, need)
+    return owners
+
+
+def owe_nanos(name, t, fused, need, rows, note, owners, errors):
+    """An entry's (need, rows, note) with its nanosecond types in them: the rows that owe the two
+    types join the entry's, and while an admitted one is not fused the note says whose it is and
+    the need is the harder of the entry's own and the one it leaves. An entry whose own line lists
+    no other type (unix_nanos) says all three itself.
+
+    >>> owners = {"year": ("673", "semantics")}
+    >>> owe_nanos("year", ["date", *NS], ["date"], "done", "340", "a", owners, [])
+    ('semantics', '340,673', 'a; ntz_ns, ltz_ns: row 673')
+    >>> owe_nanos("year", ["date", *NS], ["date", NS[0]], "ulp", "340", "", owners, [])
+    ('ulp', '340,673', 'ltz_ns: row 673')
+    >>> owe_nanos("year", ["date", *NS], ["date", *NS], "done", "340,673", "a", owners, [])
+    ('done', '340,673', 'a')
+    >>> owe_nanos("year", ["date"], ["date"], "done", "340", "a", owners, [])
+    ('done', '340', 'a')
+    >>> errors = []
+    >>> owe_nanos("hour", ["time", NS[0]], ["time"], "done", "340", "", owners, errors)
+    ('done', '340', '')
+    >>> errors
+    ['hour: Spark takes ntz_ns, and no line of [nanos] names the row that owes it']
+    """
+    admitted = [x for x in t if x in NS]
+    if not admitted or admitted == t:
+        return need, rows, note
+    if name not in owners:
+        errors.append(
+            f"{name}: Spark takes {', '.join(admitted)}, and no line of [nanos] names the row that"
+            " owes it"
+        )
+        return need, rows, note
+    owing, left = owners[name]
+    held = [r for r in rows.split(",") if r]
+    rows = ",".join(held + [r for r in owing.split(",") if r not in held])
+    owed = [x for x in admitted if x not in fused]
+    if owed:
+        if need in NEEDS:
+            need = max(need, left, key=NEEDS.index)
+        said = f"{', '.join(owed)}: row{'s' if ',' in owing else ''} {owing.replace(',', ', ')}"
+        note = "; ".join(x for x in (note, said) if x)
+    return need, rows, note
 
 
 def read(path):
@@ -659,6 +805,11 @@ def build():
     admission = nanos_admission()
     classes = defined_classes()
     errors = []
+    owners = nanos_owners(sections.get("nanos", ""), errors)
+    nanos = (admission, owners)
+    asked = asked_entries()
+    for name in sorted(set(owners) - set(asked)):
+        errors.append(f"[nanos] names {name}, which takes no timestamp or is not asked")
     seen = set()
     out = []
     for section, name, cls in entries:
@@ -669,9 +820,8 @@ def build():
         if name in curated:
             if reason:
                 errors.append(f"{name}: both curated and excluded ({reason})")
-            _, types, result, fused, need, rows, note = curated[name]
-            r = row(section, name, cls, types, result, fused, need, rows, note, cov, errors, probe)
-            out.append(r)
+            claim = curated[name][1:]
+            out.append(row(section, name, cls, *claim, cov, errors, probe, nanos))
         elif reason:
             out.append([name, cls, section, "out", reason, "", "", "", "", "", "", "", ""])
         else:
@@ -679,10 +829,10 @@ def build():
     for name in curated:
         if name not in seen:
             errors.append(f"{name}: curated but no longer registered")
-    for name, cls, family, types, result, fused, need, rows, note in implicit:
+    for name, cls, family, *claim in implicit:
         if cls not in classes:
             errors.append(f"{name}: class {cls} is not defined in the sources")
-        r = row("implicit", name, cls, types, result, fused, need, rows, note, cov, errors, probe)
+        r = row("implicit", name, cls, *claim, cov, errors, probe, nanos)
         r[2] = "implicit: " + family
         out.append(r)
     for name, cls, family, reason in implicit_out:
@@ -693,11 +843,11 @@ def build():
         out.append(
             [name, cls, "implicit: " + family, "out", reason, "", "", "", "", "", "", "", ""]
         )
-    errors += admission_errors(asked_entries(), admission)
+    errors += admission_errors(asked, admission)
     return out, errors
 
 
-def row(section, name, cls, types, result, fused, need, rows, note, cov, errors, probe):
+def row(section, name, cls, types, result, fused, need, rows, note, cov, errors, probe, nanos=None):
     """One census entry's row, each claim rule it breaks appended to `errors`.
 
     Each rule is shown failing on a planted claim (VARKA-504), against a coverage index whose one
@@ -730,6 +880,38 @@ def row(section, name, cls, types, result, fused, need, rows, note, cov, errors,
     ["year: need plumbing disagrees with fused ['date'] of ['date']"]
     >>> claim("date", "", "unplanned")  # a need the census does not know
     ["year: unknown need 'unplanned'"]
+
+    The admission table's rules, each on a planted table: `row` is asked for its reason, types and
+    result columns and for its errors. `asked` is the entry's line with `nanos`, the table and the
+    owners of [nanos].
+
+    >>> def asked(name, ntz, types="ntz", result="int", fused="", note="", got="-"):
+    ...     adm = {(name, NS[0]): (ntz, got), (name, NS[-1]): (("X.Y",) * 3, "-")}
+    ...     owners = {"year": ("673", "semantics")}
+    ...     errors = []
+    ...     r = row("datetimeExpressions", name, "Year", types, result, fused, "semantics", "",
+    ...             note, {"Year": {"ntz", "ntz_ns"}, "#casts": set()}, errors, {}, (adm, owners))
+    ...     return r[4:7], errors
+    >>> yes, split = (ACCEPTED,) * 3, ("ANSI:X.Y",) * 3
+    >>> asked("year", ("X.Y",) * 3, types="ntz,NS")  # a type typed by hand that Spark rejects
+    (['Spark rejects ntz_ns: X.Y; Spark rejects ltz_ns: X.Y', 'ntz', 'int'], [])
+    >>> asked("year", yes)[0][1:]  # a type Spark takes, which the curated line does not list
+    ['ntz,ntz_ns', 'int']
+    >>> asked("year", yes, result="ntz", got=NS[0])[0][2]  # the result type is the table's too
+    'ntz,ntz_ns'
+    >>> asked("year", split)[0][0].split("; ")[1]  # one ANSI setting alone: admitted, and said
+    'Spark takes ntz_ns under LEGACY alone: ANSI raises X.Y'
+    >>> asked("year", yes, fused="ntz_ns")[1]
+    []
+    >>> for f in (NS[0], NS[0] + "^"):  # a claim over it, whole or in part, owes the decline
+    ...     e = asked("year", split, fused=f)[1]
+    ...     print(len(e), e[0].split('"')[1])
+    1 declines under ANSI: <suite>, <test>
+    1 declines under ANSI: <suite>, <test>
+    >>> asked("year", split, fused=NS[0], note="declines under ANSI: VarkaYearSuite, t")[1]
+    []
+    >>> asked("cast", yes, types="ntz,NS", fused="matrix")[0]  # a cast entry is the cast table's
+    ['', 'ntz,ntz_ns,ltz_ns', 'int']
     """
     if (name in CAST_ALIASES) != (types == "legal") and section != "implicit":
         errors.append(f"{name}: a cast alias, and only one, takes its sources from legal()")
@@ -743,12 +925,14 @@ def row(section, name, cls, types, result, fused, need, rows, note, cov, errors,
     # (and so the done-when denominator) and is recorded in the reason column instead.
     declined = expand(",".join(p[:-1] for p in types.split(",") if p.endswith("!")))
     t = expand(",".join(p for p in types.split(",") if p and not p.endswith("!")))
-    # A nanosecond type is admitted by Spark's own answer and by no list (m9/PLAN.md 2.4): until
-    # the census reads that answer, no entry admits one but a cast entry, whose types are the
-    # cast table's, which VarkaCastMatrixSuite holds to Cast.
-    if name not in CAST_ENTRY_MODES:
-        t = [x for x in t if x not in NS]
-    res = t if result == "same" else expand(result)
+    # A nanosecond type is admitted by Spark's own answer (nanos_admission), not by this file;
+    # a cast entry's types are the cast table's, which VarkaCastMatrixSuite holds to Cast.
+    asked = nanos is not None and name not in CAST_ENTRY_MODES
+    more, rejected, one = [], [], {}
+    if asked:
+        t, more, rejected = admit_nanos(name, t, nanos[0], errors)
+        one = alone(name, nanos[0])
+    res = t if result == "same" else expand(",".join([result] + more))
     fused_by_matrix = fused == "matrix" and name in CAST_ENTRY_MODES
     if fused_by_matrix:
         fused = matrix_fused(name, t, probe, cov)
@@ -786,17 +970,38 @@ def row(section, name, cls, types, result, fused, need, rows, note, cov, errors,
         if not any(x in cov.get(c, set()) for c in check_classes):
             classes = " or ".join(check_classes)
             errors.append(f"{name}: no coverage row has a {classes} node over a {x} operand")
+    # A type that Spark takes under one ANSI setting alone is admitted, and a claim over it owes
+    # the other setting: a kernel that declines there by name, and the test of that decline,
+    # which the note names by its suite and its name (names_decline).
+    for x in [*f, *partial]:
+        for setting, clause in one.get(x, []):
+            if not names_decline(note, setting):
+                errors.append(
+                    f"{name}: {clause}, so a fused claim over {x} needs a kernel that declines"
+                    f" under {setting} by name and a test of that decline: name the test in the"
+                    f' note as "declines under {setting}: <suite>, <test>"'
+                )
     if need not in NEEDS:
         errors.append(f"{name}: unknown need {need!r}")
-    if (need == "done") != (set(f) == set(t)):
-        errors.append(f"{name}: need {need} disagrees with fused {f} of {t}")
+    # A curated line's need leaves out the nanosecond types, which owe_nanos() adds, so an answer
+    # of Spark's that moves rewrites no line.
+    own = ([x for x in t if x not in NS] or t) if asked else t
+    own_fused = [x for x in f if x in own or x not in NS]
+    if (need == "done") != (set(own_fused) == set(own)):
+        errors.append(f"{name}: need {need} disagrees with fused {own_fused} of {own}")
+    if own != t:
+        need, rows, note = owe_nanos(name, t, f, need, rows, note, nanos[1], errors)
     lanes = [x for x in ORDER if x in NEW and (x in t or x in res)]
     return [
         name,
         cls,
         section,
         "in",
-        f"declined {','.join(declined)}: {DECLINED}" if declined else "",
+        "; ".join(
+            ([f"declined {','.join(declined)}: {DECLINED}"] if declined else [])
+            + ["Spark rejects " + r for r in rejected]
+            + [clause for x in NS for _, clause in one.get(x, [])]
+        ),
         ",".join(t),
         ",".join(res),
         ",".join(f),
