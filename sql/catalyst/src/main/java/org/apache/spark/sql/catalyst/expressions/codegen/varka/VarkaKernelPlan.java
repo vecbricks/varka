@@ -330,7 +330,7 @@ public final class VarkaKernelPlan {
       + "type, on an x86 host whose 64-bit species have two lanes or fewer: the range guard of a "
       + "type narrower than BIGINT is a long-lane mask, which C2 does not lower there, and "
       + "without AVX512DQ the division by a long constant converts through no instruction, so "
-      + "the kernel gains nothing on the row path there (VARKA-669)";
+      + "the kernel gains little or nothing on the row path there (VARKA-669)";
 
   /**
    * The refusal of {@code signum(x)} over a {@code DOUBLE} at two long lanes (VARKA-798): the
