@@ -18,8 +18,6 @@ package org.apache.spark.sql.execution.benchmark;
 
 import java.util.List;
 
-import org.apache.spark.sql.execution.VarkaSessionEmit;
-
 /**
  * The baseline for the functions over a {@code TIMESTAMP} that are about a zone or a calendar
  * unit, before Varka fuses them (VARKA-655): Spark's row path over an Arrow-cached table, so
@@ -97,7 +95,7 @@ public class VarkaTimestampZoneFunctionsBaselineBenchmark extends VarkaTimestamp
   }
 
   @Override
-  List<Timed> timed(VarkaSessionEmit emit) {
+  List<Timed> timed(boolean declinesLongConditions) {
     return grid(VIEW, forms());
   }
 }

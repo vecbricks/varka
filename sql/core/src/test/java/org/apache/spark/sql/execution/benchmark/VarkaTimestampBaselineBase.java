@@ -264,10 +264,18 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
   }
 
   /**
-   * Every section, in the order they run, with the classes a session of {@code emit} plans
-   * them at: whether it refuses the checks of a two-lane host, and its level.
+   * Every section, in the order they run, with the classes a session plans them at when it
+   * does or does not refuse a filter's condition in a kernel driven at 64 bits.
    */
-  abstract List<Timed> timed(VarkaSessionEmit emit);
+  abstract List<Timed> timed(boolean declinesLongConditions);
+
+  /**
+   * Every section, with the classes a session of {@code emit} plans them at. A class overrides
+   * it where a section's class depends on more than the refusal, such as the level.
+   */
+  List<Timed> timed(VarkaSessionEmit emit) {
+    return timed(emit.declineTwoLaneConditions());
+  }
 
   /** The view's query at {@code rows} rows. */
   final String table(int rows) {

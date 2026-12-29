@@ -139,6 +139,12 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
     return Map.of(SQLConf.TIME_TYPE_ENABLED().key(), "true");
   }
 
+  /** The classes at the level of a host without AVX512DQ, as {@link #forms} has them. */
+  @Override
+  List<Timed> timed(boolean declinesLongConditions) {
+    return grid(VIEW, forms(declinesLongConditions, declinesLongConditions));
+  }
+
   @Override
   List<Timed> timed(VarkaSessionEmit emit) {
     return grid(VIEW, forms(emit.declineTwoLaneConditions(),

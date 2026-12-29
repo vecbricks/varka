@@ -18,8 +18,6 @@ package org.apache.spark.sql.execution.benchmark;
 
 import java.util.List;
 
-import org.apache.spark.sql.execution.VarkaSessionEmit;
-
 /**
  * The baseline for the fields of a {@code TIMESTAMP} before Varka fuses them (VARKA-655):
  * Spark's row path over an Arrow-cached table, so that the rows that fuse a field report
@@ -105,7 +103,7 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
   }
 
   @Override
-  List<Timed> timed(VarkaSessionEmit emit) {
+  List<Timed> timed(boolean declinesLongConditions) {
     return grid(VIEW, forms());
   }
 }

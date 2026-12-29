@@ -19,7 +19,6 @@ package org.apache.spark.sql.execution.benchmark;
 import java.util.List;
 import java.util.Map;
 
-import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -80,7 +79,7 @@ public class VarkaTimestampBooleanCastsBaselineBenchmark extends VarkaTimestampB
   }
 
   @Override
-  List<Timed> timed(VarkaSessionEmit emit) {
+  List<Timed> timed(boolean declinesLongConditions) {
     return grid(VIEW, forms());
   }
 }
