@@ -463,6 +463,11 @@ parts it is made of.
   `varka-matrix-check.yml` after a matrix on the fork or an edited description). `--post
   --dry-run` prints it instead. `[no JVM]` (needs gh)
   `dev/varka_merge_check.py 2352`
+- `dev/varka_batch.py`: one full option matrix for two to four pull requests. `build` merges
+  their heads onto master on a local test branch and prints the commands that push it and
+  dispatch its matrix, whose green run `dev/varka_merge_check.py` then accepts for each of them;
+  `compare` says after the merges whether master is the tested tree. It writes nothing to GitHub.
+  `[no JVM]` (needs gh) `dev/varka_batch.py build 2547 2550 2551`
 - `dev/varka_msg_check.py`: the rules for commit messages and for a pull request's title, body
   and size. `[no JVM]` (`pr --number` and `pr --this-branch` need gh)
   `dev/varka_msg_check.py pr --title T --body-file F`

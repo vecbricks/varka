@@ -394,6 +394,9 @@ second, and a plan does not.
 - `compare BRANCH` after the merges: whether master's tree is the tested one. Only files that no
   configuration tests may differ.
 
+A pull request whose own runs do not decide costs one more listing a pass, and one that a batch
+passes one request for each other member, so the budget of 3.6 holds.
+
 Not covered: a commit that lands between the verdict and the merge call, which `compare` shows
 afterwards; a member that never lands after the others did, which `compare` shows too; and master
 between two merges, which holds some members without the rest and which no run tested.
@@ -558,6 +561,10 @@ merges alone and leaves master working.
   and dispatches take `scope=auto` in place of `matrix-scope.sh`. Until then nothing is
   enforced, so the row is not **Done**.
 
+- **802f, a batch.** 3.7: the rule in the checker, `dev/varka_batch.py` and the documents.
+  **Title:** `[VARKA-802] Accept one green matrix for a batch of pull requests`.
+  **Branch:** `varka-802-batch-check`, from master.
+
 After 802d merges, the lead reads the check on three open pull requests: one whose matrix is green,
 one with no run, and a plan.
 
@@ -643,3 +650,18 @@ in `~/varka-ops`, the row's last step. `VARKA-805.md` 3.1 still names `merge-pr.
 
 *29 December 2026.* All five parts are merged and the check run has since refused and passed open
 pull requests. No pass by a named exception has been shown on one, which the row's done-when asks.
+
+### 802f, built on `varka-802-batch-check`
+
+The rule of 3.7 is in `dev/varka_merge_check.py`, and `dev/varka_batch.py` holds the command and the
+self-test of both, over the checker's scratch repository. A scratch clone merged #2547, #2550,
+#2551 and #2553 of 29 December 2026 without a conflict; `build` itself refused them, since the
+Build of #2547 was running.
+
+Planted in the checker, each failing that self-test and then restored: the merges of the test branch
+not compared with git's own; what master gained ignored; another member's new push ignored; the
+judged head not looked for in the branch; a branch that starts beside master; a member closed
+unmerged; a red batch skipped; a narrower scope accepted; the pull request's own red run
+overridden; the oldest batch first; the clone's merge drivers used.
+
+Not yet seen: a live run of a batch, and members landing after one.

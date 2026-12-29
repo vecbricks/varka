@@ -31,7 +31,8 @@ It exits 0 for a pass, 1 for a refusal, 3 to wait and 2 for an error, which neve
 prints the head it judged with the scope its diff needs, then the `Varka-Matrix:` line of a
 pass, or why not. A pass needs a green Build of the head and, unless that scope is `none`, a green
 run of the option matrix whose record covers it, on this head or on an older one that only clean
-merges of master and changes no configuration tests lie between. A line `Matrix-Exception:` of
+merges of master and changes no configuration tests lie between, or on a test branch of several
+pull requests that dev/varka_batch.py made (3.7 of the plan). A line `Matrix-Exception:` of
 the description names a line of master's dev/varka_ops/merge-exceptions.tsv, or the owner's words.
 It reads GitHub with `gh` and fetches the commits it lacks into no ref. It writes nothing there,
 but with --post, which judges the matrix alone (the Build has its own check) on every open pull
@@ -40,7 +41,7 @@ an exception (which counts from a member of the repository alone), failure for a
 progress for a wait, and failure titled `unknown:` when GitHub or git could not be read. A head
 that two pull requests share gets the worse of their verdicts. --post exits 0, or 2 if a verdict
 is unknown or a write failed, or 3 if one still waits.
-The rules are in sql/varka/plans/m9/VARKA-802.md 3.4 and 3.6.
+The rules are in sql/varka/plans/m9/VARKA-802.md 3.4, 3.6 and 3.7.
 """
 
 import argparse
@@ -74,6 +75,8 @@ RECORD = re.compile(
 RED = ("failure", "timed_out", "startup_failure")
 QUIET = ("neutral", "skipped", "stale", "action_required")
 EXCEPTIONS = "dev/varka_ops/merge-exceptions.tsv"
+# The branch of a batch: its pull requests in the order they were merged, and its tree.
+BATCH = re.compile(r"varka-batch-(\d+(?:-\d+){1,3})\.[0-9a-f]{8}")
 OWNER = re.compile(r"owner -- .*\S.* \((\d{1,2} [A-Z][a-z]+ \d{4})\)")
 PASS, REFUSE, ERROR, WAIT = 0, 1, 2, 3
 # A branch with more heads than this to walk back over is judged on the first of them.
@@ -203,7 +206,7 @@ class GitHub:
 # What git says of the branch.
 
 
-def git(repo, *args, codes=(0,), stdin=None):
+def git(repo, *args, codes=(0,), stdin=None, env=None):
     try:
         done = run_limited(
             ["git", "-C", str(repo), *args],
@@ -211,6 +214,7 @@ def git(repo, *args, codes=(0,), stdin=None):
             capture_output=True,
             text=True,
             check=False,
+            env=env,
         )
     except subprocess.TimeoutExpired as e:
         raise CheckError(f"git {' '.join(args[:3])}: {e}") from e
@@ -235,6 +239,23 @@ def fetch(repo, number, master, head):
         git(repo, "fetch", "-q", "--no-write-fetch-head", url, master, ref)
     if not has_commit(repo, head):
         raise CheckError(f"the head {head} is not on {REPO}; was the branch pushed again?")
+
+
+def plain_merge(repo, ours, theirs):
+    """(tree, paths in conflict) of a merge made as GitHub makes it: without this clone's settings,
+    attributes and merge drivers, so in an empty repository that borrows its objects."""
+    objects = git(repo, "rev-parse", "--path-format=absolute", "--git-path", "objects").stdout
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
+    with tempfile.TemporaryDirectory() as d:
+        git(d, "init", "-q", "--bare", env=env)
+        env["GIT_OBJECT_DIRECTORY"] = objects.rstrip("\n")
+        args = ("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
+        done = git(d, *args, codes=(0, 1), env=env)
+    tree, *conflicts = names(done.stdout)
+    if done.returncode and not conflicts:
+        raise CheckError(f"git merge-tree {ours} {theirs}: a conflict in no file")
+    return tree, conflicts
 
 
 def scope_module(repo, master):
@@ -352,6 +373,59 @@ def carried_heads(repo, master, head, rule=None):
     return heads
 
 
+def few(paths):
+    return ", ".join(paths[:3]) + (f" and {len(paths) - 3} more" if len(paths) > 3 else "")
+
+
+def hashes(numbers):
+    *first, last = (f"#{n}" for n in numbers)
+    return ", ".join(first) + " and " + last
+
+
+def batch_gap(api, repo, master, pr, carried, rule, tip, numbers):
+    """Why a run of `tip`, the branch of a batch of these pull requests, does not stand for `pr`,
+    whose heads that stand for each other are `carried`; or None."""
+    if not has_commit(repo, tip):
+        git(repo, "fetch", "-q", "--no-write-fetch-head", f"https://github.com/{pr.fork}", tip)
+    at, tested = tip, []
+    for number in reversed(numbers):
+        parents = git(repo, "rev-list", "--parents", "-n", "1", at).stdout.split()[1:]
+        if len(parents) != 2:
+            return f"{at[:11]} is not the merge of #{number}"
+        tree, conflicts = plain_merge(repo, *parents)
+        if conflicts or tree != git(repo, "rev-parse", at + "^{tree}").stdout.strip():
+            return f"{at[:11]} is not git's own merge of #{number}"
+        tested.append((number, parents[1]))
+        at = parents[0]
+    if not on_master(repo, at, master):
+        return f"it starts at {at[:11]}, which is not on master"
+    for number, commit in tested:
+        if number == pr.number:
+            if commit not in carried:
+                return f"it holds #{number} at {commit[:11]}, which does not stand for the head"
+            continue
+        raw = api.get(f"repos/{REPO}/pulls/{number}")
+        head = raw["head"]["sha"]
+        if raw["state"] != "open" and not raw["merged"]:
+            return f"#{number} was closed without a merge"
+        fetch(repo, number, master, head)
+        if raw["merged"]:
+            # What it landed as is read off master below; this says that the commit is its own.
+            same = on_master(repo, commit, head)
+        else:
+            same = commit in carried_heads(repo, master, head, rule)
+        if not same:
+            return f"#{number} is no longer what was tested, {commit[:11]}"
+    # What is to land is today's master with the batch in it, and what was tested is the batch.
+    tree, conflicts = plain_merge(repo, master, tip)
+    if conflicts:
+        return "master has changed since in conflict with it: " + few(conflicts)
+    gained = names(git(repo, "diff", "--name-only", "--no-renames", "-z", tip, tree).stdout)
+    if not tests_nothing(rule, repo, master, gained, tip, tree):
+        return "master has gained since what it did not test: " + few(gained)
+    return None
+
+
 # What GitHub says of the runs.
 
 
@@ -455,6 +529,25 @@ class Runs:
             self._here = self.api.items(path, "workflow_runs")
         return self._here
 
+    def batches(self):
+        """[(tested commit, numbers, runs)] of the batches whose name holds the pull request, on
+        its fork, the last started first."""
+        if self.pr.fork in ("", REPO):
+            return []
+        since = "%3E%3D" + self.pr.created_at
+        path = f"repos/{self.pr.fork}/{MATRIX}?event=workflow_dispatch&created={since}&per_page=100"
+        try:
+            listed = self.api.items(path, "workflow_runs")
+        except NotFound:
+            return []  # as in tied_runs
+        found = {}
+        for raw in sorted(listed, key=lambda r: r["run_started_at"], reverse=True):
+            name = BATCH.fullmatch(raw.get("head_branch") or "")
+            numbers = tuple(map(int, name.group(1).split("-"))) if name else ()
+            if self.pr.number in numbers:
+                found.setdefault((raw["head_sha"], numbers), []).append((self.pr.fork, raw))
+        return [(*key, read_runs(self.api, tied)) for key, tied in found.items()]
+
 
 def tied_runs(api, pr, head, runs=None):
     """The runs on `head`, on the pull request's fork and on vecbricks/varka."""
@@ -474,6 +567,11 @@ def tied_runs(api, pr, head, runs=None):
         for r in runs.here()
         if r["display_title"] == title and r["head_branch"] == "master"
     ]
+    return read_runs(api, tied)
+
+
+def read_runs(api, tied):
+    """The runs of (repository, run as GitHub lists it); a finished one is read once."""
     finished = getattr(api, "finished", {})
     read = []
     for repo, raw in tied:
@@ -533,12 +631,34 @@ def judge_matrix(need, heads):
     return REFUSE, "", "no covering run" + (": " + "; ".join(short) if short else ""), ""
 
 
-def judge(need, build, heads, grant=None, allow_unstable=False):
-    """The verdict. `grant` returns the exception of the description, if the runs do not pass."""
+def judge_batches(need, batches, gap):
+    """`judge_matrix` for the runs of batches, the newest first. `gap(tip, numbers)` says why a
+    batch does not stand for the pull request, or None; it is asked only where the runs decide."""
+    short = []
+    for tip, numbers, runs in batches:
+        code, line, seen, url = judge_matrix(need, [(tip, runs)])
+        name = f"of {hashes(numbers)} at {tip}"
+        why = gap(tip, numbers) if url else seen
+        if why:
+            short.append(f"batch {name}: {why}")
+        elif code == PASS:
+            return code, f"batch {line.partition(' ')[2]} {name}", "", url
+        else:
+            return code, "", f"{seen}, a batch {name}", url
+    return REFUSE, "", "; ".join(short), ""
+
+
+def judge(need, build, heads, grant=None, allow_unstable=False, batches=None):
+    """The verdict. `batches` answers for the batches, if the pull request's own runs do not
+    decide, and `grant` returns the exception of the description, if no run passes."""
     if build.state in ("none", "broken") or (build.state == "red" and not allow_unstable):
         said = build.said if build.state != "red" else ", ".join(build.failed) + f"; {build.said}"
         return Verdict(REFUSE, f"the Build of the head is not green: {said}", need=need)
     code, line, seen, url = judge_matrix(need, heads)
+    # A run that decides, red or running, is named by its link.
+    if code == REFUSE and not url and batches:
+        code, line, more, url = batches()
+        seen = more if url else "; ".join(filter(None, (seen, more)))
     excused = False
     if code != PASS and grant:
         try:
@@ -679,10 +799,15 @@ def _check(api, number, repo, exceptions, allow_unstable, today, matrix_only, ra
     need = required_scope(repo, master, pr.head, rule)
     build = Build("green") if matrix_only else build_of(api, pr, pr.head)
     runs = Runs(api, pr)
-    heads = (
-        (h, tied_runs(api, pr, h, runs))
-        for h in (carried_heads(repo, master, pr.head, rule) if need != "none" else [])
-    )
+    carried = carried_heads(repo, master, pr.head, rule) if need != "none" else []
+    heads = ((h, tied_runs(api, pr, h, runs)) for h in carried)
+
+    def batches():
+        def gap(tip, numbers):
+            return batch_gap(api, repo, master, pr, carried, rule, tip, numbers)
+
+        return judge_batches(need, runs.batches(), gap)
+
     day = today or datetime.datetime.now(datetime.timezone.utc).date()
 
     def grant():
@@ -691,7 +816,7 @@ def _check(api, number, repo, exceptions, allow_unstable, today, matrix_only, ra
             raise ValueError("its author is not a member of the repository")
         return given
 
-    verdict = judge(need, build, heads, grant, allow_unstable)
+    verdict = judge(need, build, heads, grant, allow_unstable, batches)
     return verdict._replace(head=pr.head, url=run_url(verdict.url, pr.fork))
 
 
