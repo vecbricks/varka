@@ -930,8 +930,9 @@ def row(section, name, cls, types, result, fused, need, rows, note, cov, errors,
     asked = nanos is not None and name not in CAST_ENTRY_MODES
     more, rejected, one = [], [], {}
     if asked:
-        t, more, rejected = admit_nanos(name, t, nanos[0], errors)
-        one = alone(name, nanos[0])
+        admission, owners = nanos
+        t, more, rejected = admit_nanos(name, t, admission, errors)
+        one = alone(name, admission)
     res = t if result == "same" else expand(",".join([result] + more))
     fused_by_matrix = fused == "matrix" and name in CAST_ENTRY_MODES
     if fused_by_matrix:
@@ -990,7 +991,7 @@ def row(section, name, cls, types, result, fused, need, rows, note, cov, errors,
     if (need == "done") != (set(own_fused) == set(own)):
         errors.append(f"{name}: need {need} disagrees with fused {own_fused} of {own}")
     if own != t:
-        need, rows, note = owe_nanos(name, t, f, need, rows, note, nanos[1], errors)
+        need, rows, note = owe_nanos(name, t, f, need, rows, note, owners, errors)
     lanes = [x for x in ORDER if x in NEW and (x in t or x in res)]
     return [
         name,

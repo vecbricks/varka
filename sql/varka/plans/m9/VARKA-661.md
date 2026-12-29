@@ -3383,7 +3383,8 @@ and `b` of 4.5), each cell with its row, and four entries carry `Spark rejects`.
   lines, against 5.3's step 6. The zone stack and master change some of the same lines, and an edit
   of each conflicted with both. An entry's own line leaves the two types out of its need, its rows
   and its note, and `owe_nanos` adds them to `census.tsv`. An admitted entry that no line of the
-  section names is an error. So a cell Spark newly accepts asks for its row by name.
+  section names is an error. So a cell Spark newly accepts asks for its row by name. Part D's step 3 says to add that row to the entry's `rows`: it is
+  added to `[nanos]`.
 - **The rows name 699, not 662.** `VARKA-660.md` 4.5 still says 662 (section 11).
 - **Predictions.** 8: `a + 5` and `b + 5` hold, `E + 2` does not yet, and four entries are
   rejected, not three, as part B found `timestampdiff`. 9: yes, every admitted entry is on a list of
