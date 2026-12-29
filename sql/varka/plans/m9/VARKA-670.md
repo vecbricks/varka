@@ -78,6 +78,11 @@ two nodes already follow. Part a takes nothing more from it. What differs: the l
 of microseconds and not a second and a nanosecond; a batch of more than eight changes goes to the
 row engine, where the library has a table or a loop; and a zone's id is read by Spark's `getZoneId`,
 which takes `+1:00` and the short ids too.
+`convert_timezone` has no method there: a caller writes `LocalDateTimeVector.atZone(s).toInstant()`
+and then `LocalDateTimeVector.ofInstant(instant, g)`. Part a2 takes that order of the two steps,
+with `atZone`'s rule, and nothing else. What differs: both steps are in one loop over a batch, so the
+second reads instants that no pass has measured, and takes the range of the local times, 18 hours
+wider at each end where the source zone's offset changes.
 
 ## 3. The design
 
@@ -173,6 +178,17 @@ If b passes 1000 lines, the range rules and their proofs go first as a part of t
   changes", since these functions read another.
 - `VarkaZoneCompilerSuite` gains five tests, `VarkaTimestampZoneSuite` five and
   `VarkaTimestampSuite` one.
+
+**Part a2** (29 December 2026) is built from the same steps, on `varka-670a2-convert-timezone`, from
+part a's branch. What differs from them:
+
+- `VarkaZonedDeclines` keeps an answer for `convert_timezone`, for its nanosecond operand alone, by
+  row 675's number. Without it that form would say "unsupported expression".
+- The arm of `VarkaZonedDeclinesSuite` for a `TIMESTAMP` operand stays, with the text of its cast.
+- The form of two arguments has its tree, its coverage note, a test under each session zone and a
+  query.
+- `VarkaZoneCompilerSuite` gains four tests, `VarkaTimestampZoneSuite` five and
+  `VarkaTimestampZoneQuerySuite` two.
 
 Shell prelude: `export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 SPARK_LOCAL_IP=127.0.0.1`,
 `LOCK="${VARKA_HEAVY_LOCK:-$HOME/proj/.varka-locks/heavy.lock}"`; every `build/sbt` under `flock
@@ -319,7 +335,25 @@ What stays on the row engine: a zone that is no literal and a null one, by the t
 local time within 36, and either within 18 under a fixed offset decline their batch. Spark then
 answers, or raises an `ArithmeticException` where its answer is no long.
 
-Open: parts a2, b, c and d.
+**Part a2** is built on `varka-670a2-convert-timezone`: `convert_timezone` of a `TIMESTAMP_NTZ`
+between two literal zones, both nodes in one kernel. As for part a, nothing was compiled or run, and
+the generated files and the census line (`ntz` fused and `done`) wait for GitHub. Not measured.
+
+- **Equal zones** keep both nodes where the offset changes: a skipped time comes back later by the
+  gap's length, in Spark too. UTC on either side leaves one node, and on both the column.
+- **Two arguments:** the optimizer's `ComputeCurrentTime` puts the session's zone in as a literal, so
+  that form fuses with no arm of its own. An expression that has not been through it declines, as a
+  zone that is no literal.
+- **A `TIMESTAMP` operand** stays on the row engine for its cast to `TIMESTAMP_NTZ`, row 669's. A
+  zone column, a null zone and an id of no zone decline as in part a, on either side.
+- **The ends of a long.** From a zone whose offset changes, a local time within 36 hours of an end
+  declines its batch; from a fixed one, an instant within 18, and the local time too. Spark's instant
+  may be past an end where its answer is a long, so there Spark answers and no kernel does.
+- **The steps of a batch** are the greater of the two nodes' counts, not their sum. The second node's
+  range is 18 hours wider at each end, so a batch near a change of the target zone can take a wider
+  form than its rows need.
+
+Open: parts b, c and d.
 
 ## 10. Questions for the owner or the lead
 

@@ -76,8 +76,9 @@ import org.apache.spark.sql.vectorized.ColumnarBatch;
 /**
  * {@code hour}, {@code minute}, {@code second} and the date of a {@code TIMESTAMP} in the session
  * time zone, the casts of a {@code TIMESTAMP_NTZ} and a {@code DATE} to {@code TIMESTAMP}, and a
- * {@code TIMESTAMP} plus a literal interval, and {@code from_utc_timestamp} and {@code
- * to_utc_timestamp} in a literal zone, each kernel held to Spark's own expression,
+ * {@code TIMESTAMP} plus a literal interval, and {@code from_utc_timestamp}, {@code
+ * to_utc_timestamp} and {@code convert_timezone} in literal zones, each kernel held to Spark's own
+ * expression,
  * interpreted and generated ({@link VarkaExpressionHarness}), across the changes of each zone's
  * offset. The changes are read from {@code java.time}, never typed, and say which batches a kernel
  * must serve: those that span no more changes than its form has steps. Every other batch must be
@@ -987,6 +988,274 @@ public final class VarkaTimestampZoneSuite {
               VarkaHarnessPlans.condition(from + " <= " + to, fixture.columns()), fixture, conf));
       assertTrue(filter.ok(), String.join("\n", filter.findings));
       assertTrue(filter.served(), w + ": " + filter.batches);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // convert_timezone, from one zone it is given to another
+
+  private static final String AMSTERDAM = "Europe/Amsterdam";
+
+  private record Conversion(String source, String target) {
+
+    String of(String operand) {
+      return "convert_timezone('" + source + "', '" + target + "', " + operand + ")";
+    }
+
+    /** Spark's answer for {@code local}. */
+    long answer(long local) {
+      return DateTimeUtils.convertTimestampNtzToAnotherTz(source, target, local);
+    }
+
+    /**
+     * How many steps of a kernel's form a batch of these local times takes: the most that one of
+     * the two nodes does. The second reads instants that are known to 18 hours either way, or
+     * exactly where the source zone has one offset.
+     */
+    int steps(long least, long greatest) {
+      ZoneRules from = rules(source);
+      boolean fixed = from.isFixedOffset();
+      long offset = fixed ? from.getOffset(Instant.EPOCH).getTotalSeconds() * SECOND : 0;
+      long room = fixed ? 0 : 18 * HOUR;
+      return Math.max(VarkaLocalLineKernels.touched(source, least, greatest).size(),
+          changes(target, least - offset - room, greatest - offset + room).size());
+    }
+
+    /**
+     * The local times of {@code year} around the source zone's gaps and overlaps, and those whose
+     * instants are around the target's changes; some null.
+     */
+    List<Long> locals(int year) {
+      var values = new TreeSet<Long>();
+      var inSource = new ZoneYear(source, year);
+      for (long local : inSource.localTimes()) {
+        values.add(local);
+      }
+      for (long change : changes(target, inSource.first(), inSource.first() + 365 * DAY)) {
+        for (long by : AROUND) {
+          values.add(DateTimeUtils.fromUTCTime(change + by, source));
+        }
+      }
+      var out = new ArrayList<Long>();
+      for (long value : values) {
+        out.add(out.size() % 7 == 3 ? null : (Long) value);
+      }
+      return out;
+    }
+  }
+
+  /**
+   * Checks {@code c} over {@code locals} and returns each batch's status, which must be that of a
+   * batch served exactly when it takes no more steps than the form has.
+   */
+  private static List<Integer> checkConversion(
+      Conversion c, ZoneForm form, int batchRows, List<Long> locals, Consumer consumer) {
+    int limit = form == ZoneForm.LADDER ? VarkaZoneLadder.RUNGS.getLast().steps() : form.steps();
+    String context = c.of("ntz") + ": " + form + ", " + locals.size() + " rows by " + batchRows
+        + ", " + consumer;
+    var fixture = localFixture(locals);
+    // The hour is an output that a kernel computes between two spellings of UTC too.
+    String sql = "SELECT " + c.of("ntz") + " AS v, hour(ntz) AS h FROM t";
+    Outcome outcome = under(SESSION, form, batchRows, conf -> VarkaExpressionHarness.projection(
+        context, planned(sql, fixture.columns()), fixture, conf, consumer, Options.COLUMN_PATH));
+    assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+    assertEquals(0, outcome.residual, context + ": left to the row path");
+    var statuses = new ArrayList<Integer>();
+    for (Batch batch : outcome.batches) {
+      var live = locals.subList(batch.start(), batch.start() + batch.rows()).stream()
+          .filter(Objects::nonNull).mapToLong(Long::longValue).summaryStatistics();
+      int steps = live.getCount() == 0 ? 0 : c.steps(live.getMin(), live.getMax());
+      assertEquals(steps <= limit ? Batch.ANSWERED : VarkaKernelRunner.STATUS_BATCH_ARGS,
+          batch.status(), context + ", from row " + batch.start() + ": " + steps + " steps");
+      statuses.add(batch.status());
+    }
+    return statuses;
+  }
+
+  /** Two zones and a year in which one of them has a change, but for the pairs of one offset. */
+  private record ConversionYear(Conversion zones, int year) {
+    ConversionYear(String source, String target, int year) {
+      this(new Conversion(source, target), year);
+    }
+  }
+
+  private static final List<ConversionYear> CONVERSIONS = List.of(
+      new ConversionYear(LOS_ANGELES, AMSTERDAM, 2021),
+      new ConversionYear(AMSTERDAM, LOS_ANGELES, 2021),
+      new ConversionYear(LOS_ANGELES, LOS_ANGELES, 2021),
+      new ConversionYear(LOS_ANGELES, "UTC", 2021),
+      new ConversionYear("UTC", LOS_ANGELES, 2021),
+      new ConversionYear("UTC", "UTC", 2021),
+      new ConversionYear("+05:45", LOS_ANGELES, 2021),
+      new ConversionYear(LOS_ANGELES, "+05:45", 2021),
+      new ConversionYear("+05:45", "-08:00", 2021),
+      // Half an hour of daylight saving, and four changes in a year.
+      new ConversionYear("Australia/Lord_Howe", "Africa/Casablanca", 2017),
+      // A whole day skipped, alone and between equal zones.
+      new ConversionYear("Pacific/Apia", "Asia/Kathmandu", 2011),
+      new ConversionYear("Pacific/Apia", "Pacific/Apia", 2011),
+      new ConversionYear("Asia/Kathmandu", "Australia/Lord_Howe", 1985),
+      // Offsets that are no whole minute.
+      new ConversionYear(LOS_ANGELES, "Africa/Monrovia", 1972),
+      new ConversionYear(LOS_ANGELES, "Europe/Paris", 1883));
+
+  @Test
+  @DisplayName("convert_timezone equals Spark's across every gap, overlap and change of a year in "
+      + "both of its zones, in and out of time order, in each form")
+  void conversionsAcrossTheChanges() {
+    var statuses = new ArrayList<Integer>();
+    for (ConversionYear c : CONVERSIONS) {
+      List<Long> ordered = c.zones().locals(c.year());
+      for (ZoneForm form : ZoneForm.values()) {
+        for (Consumer consumer : Consumer.values()) {
+          statuses.addAll(checkConversion(c.zones(), form, 64, ordered, consumer));
+          statuses.addAll(checkConversion(c.zones(), form, 10_000, shuffled(ordered), consumer));
+        }
+      }
+      // The widest form serves each year whole, so every row above was a kernel's once.
+      assertEquals(List.of(Batch.ANSWERED), checkConversion(
+          c.zones(), ZoneForm.LADDER, 10_000, ordered, Consumer.COLUMNS), c.toString());
+    }
+    long answered = statuses.stream().filter(s -> s == Batch.ANSWERED).count();
+    long declined = statuses.size() - answered;
+    assertTrue(answered > 100 && declined > 50, answered + " answered, " + declined);
+  }
+
+  @Test
+  @DisplayName("a time in a gap or an overlap of the source zone or of the target, equal zones and "
+      + "zones of one offset give the answers of Spark, written out in seconds")
+  void conversionsByHand() {
+    record Row(String source, String target, long from, long to) {}
+    for (Row r : List.of(
+        // 02:30 on 14 March 2021, skipped, is an hour later: 11:30 there, and 03:30 at home.
+        new Row(LOS_ANGELES, AMSTERDAM, 1_615_689_000L, 1_615_721_400L),
+        new Row(LOS_ANGELES, LOS_ANGELES, 1_615_689_000L, 1_615_692_600L),
+        // 01:30 on 7 November is the first of the two: 09:30 there, and itself at home.
+        new Row(LOS_ANGELES, AMSTERDAM, 1_636_248_600L, 1_636_277_400L),
+        new Row(LOS_ANGELES, LOS_ANGELES, 1_636_248_600L, 1_636_248_600L),
+        // The seconds on both sides of the target's gap, and two instants that are both 02:30.
+        new Row("UTC", AMSTERDAM, 1_616_893_199L, 1_616_896_799L),
+        new Row("UTC", AMSTERDAM, 1_616_893_200L, 1_616_900_400L),
+        new Row("UTC", AMSTERDAM, 1_635_640_200L, 1_635_647_400L),
+        new Row("UTC", AMSTERDAM, 1_635_643_800L, 1_635_647_400L),
+        // The other way: 02:30 on 28 March, skipped, and 02:30 on 31 October, the first.
+        new Row(AMSTERDAM, LOS_ANGELES, 1_616_898_600L, 1_616_869_800L),
+        new Row(AMSTERDAM, LOS_ANGELES, 1_635_647_400L, 1_635_615_000L),
+        new Row(LOS_ANGELES, "UTC", 1_615_689_000L, 1_615_717_800L),
+        new Row("+05:45", LOS_ANGELES, 1_622_526_300L, 1_622_480_400L),
+        new Row(LOS_ANGELES, "+05:45", 1_622_480_400L, 1_622_526_300L),
+        new Row("+05:45", "+05:45", 7, 7),
+        new Row("UTC", "Etc/UTC", 7, 7),
+        // An hour of one digit, which Spark reads, and a region five hours behind.
+        new Row("+1:00", "Etc/GMT+5", 0, -21_600))) {
+      var c = new Conversion(r.source(), r.target());
+      long from = r.from() * SECOND;
+      assertEquals(r.to() * SECOND, c.answer(from), r.toString());
+      for (ZoneForm form : List.of(ZoneForm.STEPS_2, ZoneForm.LADDER)) {
+        assertEquals(List.of(Batch.ANSWERED), checkConversion(
+            c, form, 64, Arrays.asList(from, null, from), Consumer.COLUMNS), r.toString());
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("what a null row holds changes no answer of convert_timezone, and a batch with no "
+      + "live row is served")
+  void conversionsOfNulls() {
+    garbageUnderNulls("SELECT " + new Conversion(LOS_ANGELES, "Asia/Kathmandu").of("ntz")
+        + " AS a, " + new Conversion("+01:00", "Asia/Kathmandu").of("ntz") + " AS b, "
+        + new Conversion("+01:00", "-08:00").of("ntz") + " AS c FROM t", "TIMESTAMP_NTZ");
+    var none = new ArrayList<Long>(Collections.nCopies(65, null));
+    for (ConversionYear c : CONVERSIONS) {
+      assertEquals(List.of(Batch.ANSWERED), checkConversion(
+          c.zones(), ZoneForm.ONE, 1000, none, Consumer.COLUMNS), c.toString());
+    }
+  }
+
+  @Test
+  @DisplayName("near an end of a long convert_timezone declines its batch by name, and Spark "
+      + "answers it even where the instant is no long, or raises where its own answer is none")
+  void conversionsAtTheEnds() {
+    record End(String source, String target, long value, int status, boolean raises) {}
+    int args = VarkaKernelRunner.STATUS_BATCH_ARGS;
+    int range = VarkaFusedKernel.STATUS_VALUE_RANGE;
+    long least = Long.MIN_VALUE;
+    long greatest = Long.MAX_VALUE;
+    String kathmandu = "Asia/Kathmandu";
+    for (End end : List.of(
+        // From a zone whose offset changes, a local time within 36 hours of an end.
+        new End(LOS_ANGELES, AMSTERDAM, least + 36 * HOUR, Batch.ANSWERED, false),
+        new End(LOS_ANGELES, AMSTERDAM, least + 36 * HOUR - 1, args, false),
+        new End(LOS_ANGELES, AMSTERDAM, greatest, args, true),
+        new End(LOS_ANGELES, "+01:00", least + 36 * HOUR, Batch.ANSWERED, false),
+        new End(LOS_ANGELES, "+01:00", least + 36 * HOUR - 1, args, false),
+        // The instant is past the end, and the answer is the value itself.
+        new End(LOS_ANGELES, LOS_ANGELES, greatest, args, false),
+        new End(kathmandu, kathmandu, least, args, false),
+        // From UTC, an instant within 18.
+        new End("UTC", LOS_ANGELES, least + 18 * HOUR, Batch.ANSWERED, false),
+        new End("UTC", LOS_ANGELES, least + 18 * HOUR - 1, args, false),
+        new End("UTC", LOS_ANGELES, least, args, true),
+        new End("UTC", kathmandu, greatest, args, true),
+        // From another fixed offset the instant, here an hour before the local time, is known.
+        new End("+01:00", LOS_ANGELES, least + 19 * HOUR, Batch.ANSWERED, false),
+        new End("+01:00", LOS_ANGELES, least + 19 * HOUR - 1, args, false),
+        new End("+01:00", LOS_ANGELES, greatest, args, false),
+        // Between two fixed offsets each of the two sums has its guard.
+        new End("+01:00", "+01:00", least + 19 * HOUR, Batch.ANSWERED, false),
+        new End("+01:00", "+01:00", least + 19 * HOUR - 1, range, false),
+        new End("+01:00", "+01:00", least, range, false),
+        new End("+01:00", "+01:00", greatest - 18 * HOUR, Batch.ANSWERED, false),
+        new End("+01:00", "+01:00", greatest - 18 * HOUR + 1, range, false),
+        new End("+01:00", "-08:00", least, range, true),
+        new End("UTC", "+01:00", greatest, range, true),
+        // Between two spellings of UTC every value is its own answer.
+        new End("UTC", "Etc/UTC", least, Batch.ANSWERED, false),
+        new End("UTC", "Etc/UTC", greatest, Batch.ANSWERED, false))) {
+      var c = new Conversion(end.source(), end.target());
+      if (end.raises()) {
+        assertThrows(ArithmeticException.class, () -> c.answer(end.value()), end.toString());
+      }
+      var fixture = localFixture(List.of(end.value()));
+      Outcome outcome = under(SESSION, ZoneForm.STEPS_2, 1000,
+          conf -> VarkaExpressionHarness.projection(end.toString(),
+              planned("SELECT " + c.of("ntz") + " AS v, hour(ntz) AS h FROM t",
+                  fixture.columns()), fixture, conf, Consumer.ROWS, Options.COLUMN_PATH));
+      assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+      assertEquals(end.status(), outcome.batches.getFirst().status(), end.toString());
+      assertEquals(end.raises(), outcome.sparkRaised > 0, end.toString());
+      assertEquals(end.raises(), !outcome.rowPathErrors.isEmpty(), end.toString());
+    }
+  }
+
+  @Test
+  @DisplayName("with no source zone convert_timezone reads the session's, and what reads the "
+      + "function answers as Spark does")
+  void readersOfTheConversions() {
+    for (ConversionYear c : CONVERSIONS) {
+      String source = c.zones().source();
+      String target = c.zones().target();
+      String call = c.zones().of("ntz");
+      var fixture = localFixture(shuffled(c.zones().locals(c.year())));
+      for (String list : List.of(
+          "convert_timezone('" + target + "', ntz) AS a, hour(ntz) AS b",
+          "hour(" + call + ") AS a, CAST(" + call + " AS DATE) AS b",
+          // There and back, and as an instant of the session's zone.
+          new Conversion(target, source).of(call) + " AS a, hour(ntz) AS b",
+          "CAST(" + call + " AS TIMESTAMP) AS a, greatest(ntz, " + call + ") AS b")) {
+        String context = list + ": " + c;
+        Outcome outcome = under(source, ZoneForm.LADDER, 10_000,
+            conf -> VarkaExpressionHarness.projection(context,
+                planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+                Consumer.COLUMNS, Options.COLUMN_PATH));
+        assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+        assertTrue(outcome.served(), context + ": " + outcome.batches);
+      }
+      Outcome filter = under(source, ZoneForm.LADDER, 10_000,
+          conf -> VarkaExpressionHarness.filter(c.toString(),
+              VarkaHarnessPlans.condition(call + " <= ntz", fixture.columns()), fixture, conf));
+      assertTrue(filter.ok(), String.join("\n", filter.findings));
+      assertTrue(filter.served(), c + ": " + filter.batches);
     }
   }
 

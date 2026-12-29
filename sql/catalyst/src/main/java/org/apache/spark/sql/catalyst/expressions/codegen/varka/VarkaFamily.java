@@ -125,7 +125,7 @@ public enum VarkaFamily {
       + " DATE, each read in the session time zone, and the cast of a TIMESTAMP_NTZ or of a"
       + " DATE to TIMESTAMP, and a TIMESTAMP plus a literal day-time interval, under every zone;"
       + " and from_utc_timestamp and to_utc_timestamp of a TIMESTAMP, each in the literal zone it"
-      + " is given"),
+      + " is given, and convert_timezone of a TIMESTAMP_NTZ between two literal zones"),
   /** {@code VarkaHashCompiler}. */
   HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
       + " double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or"

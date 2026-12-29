@@ -1941,7 +1941,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "offset, and for a midnight that the clocks skipped the end of the gap; as " +
         "CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 " +
         "host of two 64-bit lanes in a zone whose offset changes", domain = Some(dyDayBound)),
-      // The two conversions in a zone given as a literal, in place of the session's (VARKA-670).
+      // The conversions in zones given as literals, in place of the session's (VARKA-670).
       Row("from_utc_timestamp(ltzy, 'America/Los_Angeles')", "the instant plus the literal " +
         "zone's offset, whatever the session's zone is; in the forms of hour(ltzy)"),
       Row("to_utc_timestamp(ltzy, 'America/Los_Angeles')", "the value read as a local time of " +
@@ -1949,6 +1949,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "CAST(ntzy AS TIMESTAMP)"),
       Row("hour(from_utc_timestamp(ltzy, 'Asia/Kathmandu'))", "a field in the session's zone " +
         "over a conversion in another: a kernel holds both"),
+      Row("convert_timezone('America/Los_Angeles', 'Europe/Amsterdam', ntzy)", "the instant of " +
+        "the local time in the first zone, as CAST(ntzy AS TIMESTAMP) finds it, plus the second " +
+        "zone's offset; with no first zone, the session's"),
       Row("hour(ltzy + INTERVAL '1' HOUR)", "a zoned field over a computed timestamp: the " +
         "batch's offsets follow the operand's range, worked out from the column's range " +
         "(VARKA-688)", domain = Some(tryDomain("try_add(ltzy, INTERVAL '1' HOUR)", "ltzy"))),

@@ -516,6 +516,11 @@ literal. They are the same two conversions in that zone, and do not read the ses
 adds the offset to the instant, and the second takes it away from the value read as a local time,
 with the rules of the cast of a `TIMESTAMP_NTZ` for a time that the clocks repeated or skipped.
 
+`convert_timezone` of a `TIMESTAMP_NTZ` fuses for two time zones given as literals. It is both
+conversions, one after the other: the instant of the local time in the first zone, by the same
+rules, and the local time of that instant in the second. With two arguments the first zone is the
+session's. Between equal zones it still moves a time that the clocks skipped.
+
 Each executor reads the time zone rules of its own JVM, as the row engine does there.
 
 What goes to the row engine:
@@ -532,8 +537,8 @@ What goes to the row engine:
   whose offset changes. `EXPLAIN` names the node. A field or a cast over `greatest`, `least`,
   `IF`, `CASE` or a sum fuses.
 * A `TIMESTAMP` plus an interval column, whose days differ by row, for now.
-* `from_utc_timestamp` and `to_utc_timestamp` whose time zone is a column. An id that names no zone
-  goes there too, and raises Spark's error.
+* `from_utc_timestamp`, `to_utc_timestamp` and `convert_timezone` whose time zone is a column. An id
+  that names no zone goes there too, and raises Spark's error.
 * The cast of a `DATE` to `TIMESTAMP`, and a `TIMESTAMP` plus a literal of a day or more, in a zone
   whose offset changes, on an x86 host whose 64-bit vectors have two lanes: their kernels would be
   no faster there.

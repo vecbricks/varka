@@ -27,6 +27,7 @@ import javax.annotation.Nullable;
 import scala.Option;
 
 import org.apache.spark.sql.catalyst.expressions.Cast;
+import org.apache.spark.sql.catalyst.expressions.ConvertTimezone;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.FromUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Hour;
@@ -68,7 +69,8 @@ import org.apache.spark.sql.types.TimestampType;
  *
  * <p>{@code from_utc_timestamp} and {@code to_utc_timestamp} are the same two conversions, in the
  * time zone they are given in place of the session's. Each answers with a {@code TIMESTAMP}: the
- * microseconds of a local time taken for those of an instant, or the other way.
+ * microseconds of a local time taken for those of an instant, or the other way. {@code
+ * convert_timezone} is both, from one zone it is given to another ({@link #convertedTimezone}).
  */
 final class VarkaZoneCompiler {
 
@@ -159,6 +161,8 @@ final class VarkaZoneCompiler {
           () -> literalZone(u, u.right(), sink).flatMap(zone ->
               VarkaNodeCompiler.compileNode(u.left(), inputs, literals, sink).flatMap(t ->
                   toInstant(u, Option.apply(zone), t, Resolve.EARLIER, sink)));
+      case ConvertTimezone c when VarkaTypes.isNtz(c.sourceTs().dataType()) ->
+          () -> convertedTimezone(c, inputs, literals, sink);
       case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
           && a.interval().dataType() instanceof DayTimeIntervalType ->
           () -> zonedPlusInterval(a, inputs, literals, sink);
@@ -235,6 +239,25 @@ final class VarkaZoneCompiler {
             : toInstant(c, c.timeZoneId(),
                 VarkaNodeCompiler.midnightOf(VarkaNodeCompiler.ntzMidnightDay(d), sink),
                 Resolve.GAP_END, sink));
+  }
+
+  /**
+   * {@code convert_timezone(source, target, ntz)}: the instant at which a clock in the source zone
+   * shows {@code ntz}, as the cast of a {@code TIMESTAMP_NTZ} to {@code TIMESTAMP} finds it, and
+   * what a clock in the target zone shows then. Between equal zones it is both steps too: a time
+   * that the clocks skipped comes back later by the length of the gap. The form with no source
+   * zone arrives with the session's as a literal, which the optimizer puts in.
+   *
+   * <p>Spark's instant between the two steps may lie past the ends of a long, since only its
+   * answer has to be one. A kernel's may not, so it declines the batch of such a row.
+   */
+  private static Optional<VarkaVectorIR> convertedTimezone(
+      ConvertTimezone c, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return literalZone(c, c.sourceTz(), sink).flatMap(source ->
+        literalZone(c, c.targetTz(), sink).flatMap(target ->
+            VarkaNodeCompiler.compileNode(c.sourceTs(), inputs, literals, sink)
+                .flatMap(t -> toInstant(c, Option.apply(source), t, Resolve.EARLIER, sink))
+                .flatMap(instant -> toLocal(c, Option.apply(target), instant, sink))));
   }
 
   /**
