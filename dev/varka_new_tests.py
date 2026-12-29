@@ -73,7 +73,12 @@ JAVA_SUITE = re.compile(r"^(?:public )?(?:final )?class (Varka[A-Za-z0-9]*Suite)
 VARKA_SUITE_MARKER = re.compile(r"^@VarkaSuite\b", re.M)
 # Suites that measure the JIT rather than answers run alone and unsanitized
 # (dev/varka_scoped_suites.sh); their new tests are listed but not rerun here.
-TIMING_SUITES = ("VarkaAssemblySuite", "VarkaTierWitnessSuite", "VarkaWarmupEndToEndSuite")
+TIMING_SUITES = (
+    "VarkaAssemblySuite",
+    "VarkaTierWitnessSuite",
+    "VarkaWarmupEndToEndSuite",
+    "VarkaZoneFillAllocationSuite",
+)
 # Suites whose fixture costs far more than any test of theirs: VarkaWidthAuditSuite's beforeAll
 # forks up to five probe JVMs (one per distinct width, two on a 256-bit runner), 250 to 350 s
 # each on a runner, for whichever test is asked for. Five rounds of one new test there ran past

@@ -377,7 +377,9 @@ public final class VarkaIrSeries {
       long sumBound = VarkaIrGrammar.satAdd(a.bound(), b.bound());
       out.add(new Gen(new AddDays(a.node(), b.node()), sumBound));
       out.add(new Gen(new SubDays(a.node(), b.node()), sumBound));
-      out.add(new Gen(new NextDay(a.node(), b.node()), VarkaIrGrammar.satAdd(a.bound(), 8)));
+      if (a.bound() <= VarkaIrGrammar.NEXT_DAY_OPERAND_BOUND) {
+        out.add(new Gen(new NextDay(a.node(), b.node()), VarkaIrGrammar.satAdd(a.bound(), 8)));
+      }
       // A checked mode only where the bounds rule overflow out: the kernel has to answer.
       List<Overflow> modes = !gated || sumBound <= Integer.MAX_VALUE
           ? List.of(Overflow.WRAP, Overflow.FAIL, Overflow.NULL)

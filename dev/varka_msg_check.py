@@ -905,6 +905,7 @@ def size_selftest():
 VARKA_JAVA = "sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/"
 OPTION_JAVA = VARKA_JAVA + "VarkaEmitOption.java"
 BUDGET_JAVA = VARKA_JAVA + "VarkaEmitBudget.java"
+OPTIONS_JAVA = VARKA_JAVA + "VarkaEmitOptions.java"
 ISAS = ("avx2", "avx512", "w128", "arm")
 JAVA_SKIP = re.compile(r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(//[^\n]*|/\*.*?\*/)""", re.S)
 OPTION_NEW = re.compile(r"\s*new\s+(?:Flag|Count|Choice)\s*(?:<[^<>()]*>)?\s*\(")
@@ -949,7 +950,16 @@ def budget_value(name, constants, seen=()):
     )
 
 
-def emit_options(option_java, budget_java):
+def record_default(name, options_java):
+    """What `VarkaEmitOptions.DEFAULTS` sets for `name`, a flag's literal."""
+    chain = re.search(r"\bDEFAULTS\s*=\s*new\s+Builder\(\)([^;]*);", uncommented(options_java))
+    value = chain and re.search(rf"\.{name}\(\s*(true|false)\s*\)", chain.group(1))
+    if not value:
+        raise ValueError(f"cannot resolve VarkaEmitOptions.DEFAULTS.{name}()")
+    return value.group(1)
+
+
+def emit_options(option_java, budget_java, options_java=""):
     """{name: (kind, default's text, default's value)} of VarkaEmitOption.TABLE. It fails
     closed: an entry it cannot read, or an option built outside the table, raises."""
     java = uncommented(option_java)
@@ -966,6 +976,12 @@ def emit_options(option_java, budget_java):
         at = 3 if len(args) > 3 and args[2].endswith(".class") else 2
         if len(args) <= at or not re.fullmatch(r'"\w+"', args[0]) or args[0][1:-1] in out:
             raise ValueError(f"cannot read the entry '{' '.join(entry.split())[:60]}'")
+        # A default read from the record's defaults is the literal it sets there.
+        args[at] = re.sub(
+            r"\bVarkaEmitOptions\.DEFAULTS\.(\w+)\(\)",
+            lambda m: record_default(m.group(1), options_java),
+            args[at],
+        )
         value = re.sub(
             r"\bVarkaEmitBudget\.(\w+)", lambda m: budget_value(m.group(1), constants), args[at]
         )
@@ -1123,7 +1139,8 @@ def changed_defaults(base, head="HEAD", cwd=ROOT):
         if option is None and not tables:
             return [], []  # no emit options at the base: nothing can flip
         try:
-            tables.append(emit_options(option or "", show(cwd, rev, BUDGET_JAVA) or ""))
+            budget = show(cwd, rev, BUDGET_JAVA) or ""
+            tables.append(emit_options(option or "", budget, show(cwd, rev, OPTIONS_JAVA) or ""))
         except (ValueError, AttributeError) as e:
             return [], [f"default flips: cannot read the emit options of {rev}: {e}"]
     return default_flips(*tables), []
@@ -1278,11 +1295,25 @@ def flips_selftest():
         option_java = f.read()
     with open(os.path.join(ROOT, BUDGET_JAVA), encoding="utf-8") as f:
         budget_java = f.read()
-    committed = emit_options(option_java, budget_java)
+    with open(os.path.join(ROOT, OPTIONS_JAVA), encoding="utf-8") as f:
+        options_java = f.read()
+    committed = emit_options(option_java, budget_java, options_java)
     raised = re.sub(r"(\bGROUP_BUDGET\s*=)[^;]+;", r"\1 999;", budget_java)
-    raised = default_flips(committed, emit_options(option_java, raised))
+    raised = default_flips(committed, emit_options(option_java, raised, options_java))
     names = len(re.findall(r'\(\s*"\w+",\s*Reason\.', uncommented(option_java)))
+    # A default an entry reads from the record's defaults: the literal it sets is what flips.
+    by_record = 'new Flag("a", Reason.MACHINE, VarkaEmitOptions.DEFAULTS.a(), O::a, B::a)'
+
+    def recorded(on):
+        chain = f"VarkaEmitOptions DEFAULTS = new Builder().a({on}).build();"
+        return emit_options(f"List<X> TABLE = List.of({by_record});", "", chain)
+
+    moved = [n for n, _ in default_flips(recorded("false"), recorded("true"))]
+    literal = default_flips(table(flag("a", "false")), recorded("false"))
     cases = [
+        ("a default read from DEFAULTS flips with it", wrong(moved, ["a"]), 0),
+        ("... and moving a literal there is no flip", wrong(literal, []), 0),
+        ("... one DEFAULTS does not set", unread(f"TABLE = List.of({by_record});"), 0),
         ("the committed table is read whole", wrong(len(committed), names), 0),
         ("a committed budget changed", wrong([n for n, _ in raised], ["groupBudget"]), 0),
         ("the lint and docs jobs run the check", steps(workflow), 0),
