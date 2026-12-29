@@ -1,0 +1,40 @@
+# The casts of the four integral types to a TIMESTAMP, part B of row 669: one card for the four,
+# since they are one arm. Written by the builder of 669b; the plan beside it is generated.
+id: VARKA-669-integral-to-timestamp
+row: 669
+title: Fuse the casts of the integral types to TIMESTAMP
+branch: varka-669b-integral-to-ltz
+unit: cast byte ltz
+unit: cast short ltz
+unit: cast int ltz
+unit: cast bigint ltz
+spark: Cast.longToTimestamp: SECONDS.toMicros(t), the seconds times a million; a narrower type is widened to a long first
+spark: TimeUnit.toMicros saturates: a product past a long is Long.MAX_VALUE or Long.MIN_VALUE, in every mode; no mode raises or answers null
+sibling: d0ef2d43699 | sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaEmitterIntegralCastSuite.java | The casts of an integral type to an interval: integralToMicros-like products of VarkaIntervalCastCompiler.
+lowering: No new IR node. TINYINT, SMALLINT and INT: a WidenLane to the long lane and one wrapping multiply by a million, exact since 2^31 * 10^6 < 2^51. BIGINT: with M = Long.MAX_VALUE / 10^6 = 9223372036854, the wrapping product where -M <= s <= M, which no long leaves, Long.MAX_VALUE where s > M and Long.MIN_VALUE where s < -M, by two IfElse: TimeUnit's own rule, so exact for every long and never a declined batch. vechrono has no saturating product: it keeps seconds and nanoseconds apart and raises past its range.
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaTimeCompiler.java | where: the switch over expressions of the method arm, after the cast of a TIMESTAMP to an IntegralType, and a new private method integralToInstant after instantToIntegral; when: a Cast of an IntegralType to a TIMESTAMP; copy: the method instantToIntegral; result: the microseconds on the long lane, BIGINT declined by name at two long lanes
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaKernelPlan.java | where: beside TWO_LANE_INSTANT_CAST_REASON; when: always; copy: that constant; result: the constant TWO_LANE_SECONDS_CAST_REASON
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFamily.java | where: the description string of the TIME family's constant; when: always; copy: nothing, it is a text alone; result: the string names the casts between a TIMESTAMP and an integral type
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaEmitterIntegralCastSuite.java | where: before the section of the narrow load and store; when: always; copy: the method namedBoundaryValuesCast; result: every TINYINT and SMALLINT and the named INT and BIGINT values answered as Spark does in the three modes on both arms and at two and eight long lanes
+edit: sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala | where: the test of the TIMESTAMP cast to an integral type on a two-lane host; when: always; copy: the test itself; result: the BIGINT cast to TIMESTAMP declines on a two-lane host and the narrower ones fuse
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampCastsBaselineBenchmark.java | where: the lines of the four forms in the method forms; when: always; copy: the line of CAST(ts@ AS INT); result: the forms are listed Fusion.WHOLE, and the BIGINT one Fusion.NONE where the session declines it at two long lanes
+coverage: CAST(l AS TIMESTAMP)
+coverage-family: Casts of integral columns to TIMESTAMP
+coverage-form: projection
+coverage-note: the product with a million, and an end of the long past it, as Spark saturates in every mode
+coverage: CAST(i AS TIMESTAMP)
+coverage-family: Casts of integral columns to TIMESTAMP
+coverage-form: projection
+coverage-note: one multiply, which an int cannot take past a long
+coverage: CAST(s1 AS TIMESTAMP)
+coverage-family: Casts of integral columns to TIMESTAMP
+coverage-form: projection
+coverage: CAST(y1 AS TIMESTAMP)
+coverage-family: Casts of integral columns to TIMESTAMP
+coverage-form: projection
+test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaEmitterIntegralCastSuite.java | integralCastsToTimestamp()
+suite: catalyst | VarkaEmitterIntegralCastSuite
+suite: sql | VarkaTimestampCastsBaselineQueriesSuite
+not-here: The casts of FLOAT, DOUBLE, DECIMAL and BOOLEAN to and from a TIMESTAMP: parts C and D of row 669.
+not-here: timestamp_seconds, which raises where these saturate: row 667.
+bench: none | the class VarkaTimestampCastsBaselineBenchmark holds the four casts
