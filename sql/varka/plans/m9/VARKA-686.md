@@ -1,8 +1,9 @@
 # VARKA-686: The table form of a zone conversion
 
 *Planned on 26 November 2026. This plan stands alone: a builder needs this file and the
-repository's `AGENTS.md` files, nothing else. Not started: milestone 9 waits for the owner's
-word (`m9/PLAN.md` decision 18). The code facts below were checked on master `176db41f369`.*
+repository's `AGENTS.md` files, nothing else. The code facts below were checked on master
+`176db41f369`. Part a's sections were read again on 29 December 2026, on master `7851da5fbac`
+and on the branches of rows 657, 685, 688 and 690 that had not merged (5.1, "Read again").*
 
 ## 1. What this row is
 
@@ -296,8 +297,8 @@ A new final class `V/VarkaZoneTable.java`, with no state:
     public static long offsetMicros(long word, boolean after)
     public static long toLocal(long[] args, int first, long instant)   // the scalar lookup
     public static boolean pack(long[] at, int[] offsetSeconds, long[] args, int first)
-    public static int tableFromChanges(int longLanes)         // 9, see 4.8
-    public static final int INDEX_SLACK = 16;                 // see 4.1
+    public static int tableFromChanges(int longLanes)         // 9, see 4.8; part c adds it
+    public static final int INDEX_SLACK = 16;                 // see 4.1; part b adds these three
     public static int indexMapInts(int perRow, int length)    // perRow * length + INDEX_SLACK
     public static boolean gatherFallsBack(VarkaHostIsa.Reading host)   // see 4.7
 
@@ -412,10 +413,14 @@ first row, and the ints past the batch's end are in the slack (4.1).
 
     /** Writes this zone's bucket table, VarkaZoneTable.LONGS longs from first; false when the
      *  zone has no table, because two of its changes fall in one bucket. */
-    boolean toLocalTable(long[] args, int first);
+    default boolean toLocalTable(long[] args, int first) { return false; }
 
+- **It has a default,** which says that there is no table, so a batch declines. Without one, part
+  a and the branches of rows 685 and 690 would merge with no conflict and then not compile: they
+  add three more implementers (`VarkaBatchArgs.LocalLine` and two of the tests).
 - **The reference**, `VarkaJavaTimeZoneData` in test scope: it walks
-  `ZoneRules.nextTransition` from the instant of `ORIGIN` while the change's epoch second is
+  `ZoneRules.nextTransition` from the second before `ORIGIN`, so that a change at `ORIGIN` is one
+  of them, as it is one of `changesAt`'s, while the change's epoch second is
   below `LIMIT / 1_000_000`, takes `at` as the epoch second times 1000000 and the offsets from
   `getOffsetBefore()` and `getOffsetAfter()`, and calls `VarkaZoneTable.pack`.
 - **Row 678's production data** must answer the same method: it gives `pack` its changes
@@ -578,7 +583,31 @@ plan. Every shell starts with:
 ### 5.1 Part a: the bucket, its data and its proof
 
 Title `[VARKA-686] Pack a zone's offsets into 16-byte buckets, with their proof`; branch
-`varka-686a-bucket`. About 600 counted lines.
+`varka-686a-zone-table`, from master. About 700 counted lines.
+
+**Read again on 29 December 2026.** The design holds. What changed, here and in 4.2 and 4.5:
+
+- **`vechrono` has the table now** (`ZoneTable` and `TableLookup`, on `main`), so this part is a
+  port. *Taken:* the constants, the word, the scalar lookup, the packing loop with its cursor, and
+  the cases of `TableTest`. *Different:* one unit, microseconds, where the library has three; the
+  table is a run of the caller's array, since a kernel gathers from `longArgs`; `pack` says false
+  where the library keeps the second change to name it in an exception; and the clamp follows the
+  cast to an int, where the library clamps the long. Check 3 of 4.10 makes the two clamps equal,
+  and AVX2 has a minimum of ints and none of longs.
+- **The data is row 678's as merged:** `VarkaChronoZoneChanges.changesAt`, `changeOffsets` and
+  `memo`. `VarkaChronoZone` keeps the packed table in `memo`.
+- **`VarkaZoneKernels` is not on master** (row 684's), so the suite walks the sets of rules of
+  `VarkaChronoZoneFixtures`, the made-up ones among them.
+- **The census cannot stop this part before it is written.** No JVM runs on the laptop now, so the
+  cells are read where GitHub runs them: a push that touches the census starts `Varka width audit`,
+  on x86 and on Arm. They gate part b, not this part, which emits nothing. The library's
+  benchmark has answered half of the question: `tablePreferred`, two long gathers a lane group,
+  allocates nothing at 256 bits on an EPYC 7763 and at 512 bits on a Xeon 8573C (`bench/results/`
+  there, 25 December 2026). Whether an int gather in the same JVM then allocates is still open.
+- **`long.gather` is a cell of the family of two species,** not of a new one. The JDK loads the
+  indices into a second int species, and `VarkaOperatorCensusSuite` fails a cell of any other
+  family where it sees one.
+- **Constants that only parts b and c read come with them** (4.2).
 
 **B0, the premises.** Each prints what its comment says, or the builder stops.
 
@@ -592,7 +621,7 @@ Title `[VARKA-686] Pack a zone's offsets into 16-byte buckets, with their proof`
 
 **Steps.**
 
-1. **The census first; it can stop the row.** `$T/VarkaOperatorCensusProbe.java`: two loops
+1. **The census; it can stop the row, at part b.** `$T/VarkaOperatorCensusProbe.java`: two loops
    beside `op_bin_long`, and their cases beside `"bin.long"`. `op_gather_long`, case
    `"gather.long"`: for each lane group, `LongVector.fromArray(LS, LA,
    i).lanewise(VectorOperators.LSHR, 54L).convertShape(VectorOperators.L2I, IS, 0)`, cast to
@@ -601,15 +630,14 @@ Title `[VARKA-686] Pack a zone's offsets into 16-byte buckets, with their proof`
    `op_two_intgather`, case `"two.intgather"`: `IntVector.fromArray(IS, <a static
    int[1024]>, 0, <a static int[ROWS] of indices from 0 to 1023>, i).intoArray(IO, i)`, the
    shape of `VarkaAssemblyProbe.gatherLookup` (fact 6). `$T/VarkaOperatorCensusCatalog.java`:
-   a family `GATHERS = "gathers"` and, after the last entry of the family `TWO_SPECIES`:
+   a family `INT_LANEWISE = "int lanewise"` and, after the last entry of the family `TWO_SPECIES`:
 
-        of("long", "gather", GATHERS, "gather.long", "loadWithMap", "686"),
-        of("int", "MIN", GATHERS, "bin.int", "binaryOp", "686"),
-        wide("long", "gather_then_int", TWO_SPECIES, "gather.long+two.intgather", "binaryOp", "686", 256),
+        of("int", "MIN", INT_LANEWISE, "bin.int", "binaryOp", "686"),
+        of("long", "gather", TWO_SPECIES, "gather.long", "loadWithMap", "686"),
+        wide("long", "gather_then_int", TWO_SPECIES, "gather.long+two.intgather", "loadWithMap", "686", 256),
         wide("long", "int_then_gather", TWO_SPECIES, "two.intgather+gather.long", "loadWithMap", "686", 256),
 
-   Run commands 1 and 2 now. **Stop** if a cell of command 2 does not read as written there,
-   and report the four cells at each width.
+   Part b does not start until the four cells are read at each width, as command 2 has them.
 2. `$V/VarkaZoneTable.java`: new, as 4.2 has it, each constant and method with a comment that
    a reader new to the code can follow, and the class comment naming `zone_bucket.smt2`.
 3. `$V/VarkaZoneData.java`: the method of 4.5. `$T/VarkaJavaTimeZoneData.java`: the reference
@@ -617,17 +645,19 @@ Title `[VARKA-686] Pack a zone's offsets into 16-byte buckets, with their proof`
    `offsetSeconds` from its sorted changes inside `[ORIGIN, LIMIT)` and calls `pack`; a
    wrapper in the tests delegates. If a production class does not hold its changes as sorted
    instants with their offsets, stop.
-4. `$T/VarkaProofFiles.java`: `zoneBucket()`, after the last renderer of a hand-written file:
+4. `$T/VarkaProofFiles.java`: `zoneBucket()`:
    the header, `rendered("ALL")` and the 16 checks of 4.10, in order, under the texts written
-   there. Add `files.put("zone_bucket.smt2", zoneBucket());` after the `zone_step.smt2` line
-   if B0 printed 1 for it, else after the `int_round.smt2` line. Render it (command 3) and add
+   there. Add `files.put("zone_bucket.smt2", zoneBucket());` after the `zone_fold.smt2` line,
+   and the method after `zoneFold()`. Render it (command 3) and add
    its row to the table of `sql/varka/proofs/README.md`.
-5. `$T/VarkaZoneTableSuite.java`: new, the seven tests below.
-6. Row 686 of `m9/PLAN.md`: it opens with `**Started**` and says parts b to d are left.
+5. `$T/VarkaZoneTableSuite.java`: new, the tests below.
+6. `m9/rows/686.md`: it opens with `**Started**` and says parts b to d are left.
 
-**Tests.** `VarkaZoneTableSuite`, JUnit 5, `@VarkaSuite(ownJvm = true)`, each test with a
-`@DisplayName`. The zone ids and their grouping by rules are `VarkaZoneKernels`' where row 684
-has merged; else `ZoneId.getAvailableZoneIds()` grouped by `ZoneId.of(id).getRules()`.
+**Tests.** `VarkaZoneTableSuite`, JUnit 5, `@VarkaSuite`, each test with a `@DisplayName`; part b
+adds `ownJvm = true` with the first kernel. Tests 1 to 7, and three more cases of the library's
+`TableTest`: `covers`, the layout of one bucket of `America/Los_Angeles`, and a change at the first
+instant of a bucket. Test 4 also holds that a zone has a table exactly where no bucket holds two of
+its changes.
 
 | # | test | the failure only it catches |
 | ---: | :--- | :--- |
@@ -652,7 +682,7 @@ has merged; else `ZoneId.getAvailableZoneIds()` grouped by `ZoneId.of(id).getRul
     dev/varka_prove.sh --lint
     flock "$VARKA_HEAVY_LOCK" build/sbt 'catalyst/testOnly *VarkaZoneTableSuite *VarkaProofFilesSuite'
         # [info] Tests: succeeded 1, failed 0, canceled 0, ignored 0, pending 0
-        # [info] Passed: Total 8, Failed 0, Errors 0, Passed 8
+        # [info] Passed: Total 12, Failed 0, Errors 0, Passed 12
     git diff --exit-code -- sql/varka/emitted_bytes.json sql/varka/coverage.json sql/varka/width_audit.json   # exit 0
     python3 dev/varka_push_check.py                                                           # exit 0
 
@@ -661,7 +691,8 @@ has merged; else `ZoneId.getAvailableZoneIds()` grouped by `ZoneId.of(id).getRul
 the first of two changes in a bucket and answering true (test 5 fails).
 
 **Done when** the commands print as above, the three faults fail the named tests, the Outcome
-holds the four cells at each width and both solvers' times, and the size count is under 900.
+holds both solvers' times, and the size count is under 900. The Outcome gets the four cells at each
+width before part b starts, and `operator_census.json` when the laptop may run a JVM again.
 A check that a solver answers `unknown`, or one over 2 s, is a stop. **Not here:** no emit
 option value, no `TABLE` anywhere, no change in `sql/core` but an implementer's one method.
 
@@ -669,6 +700,25 @@ option value, no `TABLE` anywhere, no change in `sql/core` but an implementer's 
 
 Title `[VARKA-686] Lower ToLocal through the bucket table: the form TABLE`; branch
 `varka-686b-kernel`. About 800 counted lines. Needs part a and row 684.
+
+**Out of date, read on 29 December 2026 against the branches of rows 685, 688 and 690.** Rewrite
+the sheet on them before a builder starts:
+
+- **A zone node's operand can be computed** (row 688), and 4.3's index pass reads a column's
+  segment before the loops. A computed operand needs its indices beside the gather, in a scratch of
+  one lane group: 4.1's second row, and what `vechrono`'s `TableLookup.gather` does. One form for
+  every operand is less code, at 0.673 against 0.621 ns a row in 4.1.
+- **`ToInstant` and `ToInstantKept` exist**, so B0 stops here. A table form over either is refused
+  (4.9), and `LocalLine.toLocalTable` must throw as 4.9 says; until then it has the default.
+- **`steps()` already throws for a negative count,** with the text of `LADDER`. A table form needs
+  its own text, and each reader a branch before it: `VarkaBatchArgs.count`, `Slots.plan`,
+  `VarkaZoneLowering`'s three lowerings and `laneCalls`, and `VarkaEvaluatorBase` where it builds a
+  runner (`kernel.steps`).
+- **The runner's fill reads the ranges of `VarkaBatchRanges`,** and the evaluator decides before it
+  whether a kernel covers the batch. So `covers` and "the zone has a table" belong in that decision
+  (`prepare`), and the fill has nothing to do for a table.
+- `laneCalls` takes the node and the options, and `emitted(options)` stands between the option and
+  the form. The option `zoneStep` does not apply to a table.
 
 **B0, the premises.**
 
@@ -797,6 +847,18 @@ local time, no benchmark.
 
 Title `[VARKA-686] Make the table the ladder's last form, and sweep it in every zone`; branch
 `varka-686c-ladder`. About 430 counted lines. Needs part b and row 685.
+
+**Out of date in four places, read on 29 December 2026 against `varka-690f-plus-days`:**
+
+- `VarkaZoneLadder.rung(changes, widest)` picks by the count of changes alone, from an array of
+  every rung's `steps()`. The table's rung is picked by the range and by whether the zone has a
+  table, for every program of the kernel, so `VarkaBatchRanges.measure` must answer that too: its
+  one `need`, the greatest count, does not say it.
+- `widest(maskedTwoLanes)` stops at `STEPS_2`, not at `STEPS_8` (4.7), under
+  `declineTwoLaneConditions`, a fact of the driver's session and not `gatherFallsBack` of the
+  executor's host. The table needs the second fact beside it.
+- A kernel with a local time in it must stop at `STEPS_8`: no `readsLocalLine` exists yet.
+- `VarkaExecMetrics` has one metric a rung, so `TABLE` in `RUNGS` adds one, with its text and docs.
 
 **B0, the premises.**
 
@@ -1025,3 +1087,18 @@ agents; push, open a pull request or dispatch a workflow.
 ## 11. Outcome
 
 To be written when the row closes.
+
+### Part a, built on `varka-686a-zone-table`, 29 December 2026
+
+`VarkaZoneTable`, `VarkaZoneData.toLocalTable` with the reference and the production data,
+`zone_bucket.smt2`, the suite and the four cells of the census. Nothing calls the table yet.
+
+- **The proof holds** under both pinned solvers: 16 checks, z3 0.06 s and cvc5 0.06 s on the
+  laptop (P2). Under `QF_NIA` cvc5 answers `unknown` for two of them, so the logic is `ALL`. The
+  committed file was rendered by a translation of `zoneBucket()` to Python, which gives
+  `zone_fold.smt2` byte for byte from `zoneFold()`; `VarkaProofFilesSuite` compares it in CI.
+- **A fact the port brought out:** the only bucket that starts at a whole second is the first,
+  since 2^39 microseconds is a whole number of seconds only 15625 at a time. So no zone changes at
+  the first instant of another bucket, and the test of that case gives `pack` the change itself.
+- **Owed:** the four cells, from `Varka width audit`; `operator_census.json`, on the laptop; the
+  three planted faults, which need a JVM.
