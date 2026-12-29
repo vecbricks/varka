@@ -478,6 +478,12 @@ committed file of the runner's class. Choices beyond 3.4:
   error, and the driver's own default datapath stays 512.
 - `dev/varka_bench_merge.py` counts `vector` among the lines shards must agree on, and
   `dev/varka_bench_regen.sh` records it too, so that a pair's rounds on a 9V74 have a class.
+- From the review: the shard driver stops after three runs of a shard that fail for another reason
+  than the gate, and `baseline` fails on a benchmark name with no results file, so that a typo does
+  not read as a missing baseline.
+
+The shard driver is not proven end to end: `dev/varka_bench_merge.py` requires the measured
+`datapath` rates of shards to be equal to the digit, which two runners will not give.
 
 **Still owed:** the dispatches of section 5.
 
