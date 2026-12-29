@@ -1,0 +1,15 @@
+date_trunc: 18586883 rows of 447 zones
+  DAY by gap's end: 5222 wrong, 94 zones, first Africa/Algiers -950486400
+  DAY by kept over the gap's end: 36 wrong, 4 zones, first America/Montreal -1601753400
+  HOUR by gap's end: 55045 wrong, 349 zones, first Africa/Algiers -1680397200
+  HOUR by kept over the gap's end: 501 wrong, 29 zones, first Africa/Nouakchott -1830380172
+  MINUTE by gap's end: 55640 wrong, 417 zones, first Africa/Abidjan -1830383032
+  MINUTE by kept over the gap's end: 444 wrong, 202 zones, first Africa/Abidjan -1830383032
+  MONTH by gap's end: 4180 wrong, 55 zones, first Africa/Tunis 276044400
+  QUARTER by gap's end: 3451 wrong, 33 zones, first Africa/Tunis 276044400
+  WEEK by gap's end: 720 wrong, 15 zones, first Antarctica/Vostok 1702839600
+  WEEK by kept: 156 wrong, 4 zones, first America/Montreal -1601753400
+  YEAR by gap's end: 927 wrong, 9 zones, first America/Cancun -1514743200
+months_between: the seconds since the day began are 0 to 171000
+months_between: 1145418 rows whose clock shows another second of the day
+months_between: the rounding equals floor(y + 1/2) at 2000009 doubles
