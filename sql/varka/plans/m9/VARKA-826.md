@@ -92,7 +92,7 @@ checks a cap on the count of nodes, which the option does not move.
 | `VarkaProofFiles.java`, `proofs/floor_mod7.smt2`, `proofs/README.md` | the proof |
 | `VarkaEmitterChronoSuite.scala` | the tests of section 5 |
 | `VarkaIrFuzzSuite.scala` | 3.5 |
-| `VarkaEmitterParityBenchmark.java` | the section of section 6 |
+| `VarkaEmitterParityBenchmark.java`, `dev/varka_bench_gate.py` | section 6's table, and its line in the gate of the results files |
 
 ## 5. Tests, and what each is for
 
