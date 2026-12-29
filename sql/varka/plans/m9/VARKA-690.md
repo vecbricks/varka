@@ -2233,7 +2233,8 @@ lengths of the loops, which a first run prints, and the eight steps at two lanes
 Part d built on `varka-690d-ntz-cast` on 27 December 2026: `CAST(TIMESTAMP_NTZ AS TIMESTAMP)` fuses
 in the three modes, with two coverage rows over the new column `ntzy`, the decline by name of the
 gap's end on a host of two long lanes, which no expression reaches yet, four tests of the compiler,
-five of `VarkaTimestampZoneSuite` and one of the queries suite. The suites had no run on the laptop.
+five of `VarkaTimestampZoneSuite` and one of the queries suite. On 29 December the branch was merged
+onto row 685's part c, and these suites pass on the laptop, with the IR fuzzer.
 Owed: the regeneration with `casts_fused.tsv` and the census among its files; Spark's three cast
 suites under Varka; `VarkaWarmupReachSuite`; the option matrix under `zoneForm=ONE`, which says
 which tests need a skip line; and the measurement, part i's.
@@ -2243,8 +2244,8 @@ three modes by the gap's end over the day's midnight, and with it a comparison o
 `TIMESTAMP`. `VarkaZonedDeclines` has no text for row 690 any more. On a host of two long lanes the
 cast declines by name in a zone with changes, and the baselines' `refusing` lists it so. Two
 coverage rows over the new column `dy`, two tests of the compiler and four of
-`VarkaTimestampZoneSuite`, over every day of sixteen years, `Africa/Cairo` 2023 among them. The
-suites had no run on the laptop. Owed: as part d.
+`VarkaTimestampZoneSuite`, over every day of sixteen years, `Africa/Cairo` 2023 among them. They
+pass on the laptop since 29 December. Owed: as part d.
 
 ## 12. Seams with the plans written beside this one
 
