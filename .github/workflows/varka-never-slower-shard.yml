@@ -40,7 +40,7 @@ on:
       plant:
         description: 'The row whose two sides are exchanged, or empty'
         type: string
-        required: true
+        required: false
 
 permissions:
   contents: read
