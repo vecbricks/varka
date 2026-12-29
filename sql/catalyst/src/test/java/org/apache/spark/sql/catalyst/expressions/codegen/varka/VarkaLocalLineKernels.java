@@ -17,6 +17,8 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
 import java.util.Arrays;
@@ -78,9 +80,7 @@ public final class VarkaLocalLineKernels {
       int status = VarkaKernelChecks.sanitized(kernel, n, stride, new long[] {Long.BYTES}, data,
           validity, dst, dstValidity, scratch -> kernel.run(data, validity, nullCount, dst,
               dstValidity, new int[0], longArgs, n, scratch));
-      if (status != 0) {
-        throw new AssertionError("the kernel declined its batch with status " + status);
-      }
+      assertEquals(0, status, "the status of a kernel that declined its batch");
       Long[] rows = new Long[n];
       for (int i = 0; i < n; i++) {
         boolean valid = (out.validity().get(ValueLayout.JAVA_BYTE, i / 8L) >> (i % 8) & 1) != 0;

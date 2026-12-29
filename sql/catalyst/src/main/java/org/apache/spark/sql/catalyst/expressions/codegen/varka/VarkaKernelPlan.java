@@ -310,9 +310,12 @@ public final class VarkaKernelPlan {
    * under it, or by whole days of more than one, at two long lanes on a host whose
    * long-to-double conversions fall back, one without AVX512DQ (VARKA-790): the kernel divides by
    * a long constant twice. A host with AVX512DQ keeps the kernel, which measured 1.6x ahead there.
+   * A year-month width from an origin with a time of day divides by a day twice too (VARKA-664)
+   * and is refused alike, on that measurement: no run has timed the month form there.
    */
   public static final String TWO_LANE_TIME_BUCKET_REASON = "time_bucket of a TIMESTAMP_NTZ by a "
-      + "width under a day that divides it, or by more than one whole day, on an x86 host whose "
+      + "width under a day that divides it, or by more than one whole day, or by months from an "
+      + "origin with a time of day, on an x86 host whose "
       + "64-bit species have two lanes or fewer and whose long-to-double conversions fall back "
       + "(no AVX512DQ): the fused form divides by a long constant twice, and that form ran "
       + "slower than the row path there (VARKA-790)";

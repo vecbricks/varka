@@ -84,7 +84,7 @@ final class VarkaZoneCompiler {
    * The family's claim. It asks for the class and the types alone, and not for the zone, so the
    * family's switch covers these expressions under every zone, UTC too.
    */
-  static VarkaFamilyArm arm(
+  static @Nullable VarkaFamilyArm arm(
       Expression e,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,

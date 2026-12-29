@@ -1,0 +1,41 @@
+VARKA-823 admission check: the fields of an UnsafeRow computed from the aggregate's buffers, for
+wide decimals (UnsafeRowWriter.write of a Decimal over 18 digits) and for narrow integers.
+
+Method: python3 on 28 December 2026, seeded, a check and not a benchmark. The output, then
+the program.
+
+wide decimals: 300767 values, wrong slots: 0
+narrow fields: 300000 values, wrong words: 0; copied as they lie: 164957 wrong
+
+----
+import random
+random.seed(823)
+M=(1<<64)-1
+def nlz(x): return 64-x.bit_length()
+def java(v):                       # BigInteger.toByteArray, then zeros to 16 bytes
+    n=(v.bit_length() if v>=0 else (~v).bit_length())//8+1
+    return n, v.to_bytes(n,'big',signed=True).ljust(16,b'\0')
+def ours(lo,hi):                   # two 64-bit words, low first, as the buffers hold them
+    ls=M if lo>>63 else 0; hs=M if hi>>63 else 0
+    bits=64-nlz(lo^ls) if hi==ls else 128-nlz(hi^hs)
+    n=bits//8+1; k=128-8*n         # the value moved up to the first byte
+    if k==0: h,l=hi,lo
+    elif k<64: h,l=((hi<<k)|(lo>>(64-k)))&M,(lo<<k)&M
+    else: h,l=(lo<<(k-64))&M,0
+    return n, h.to_bytes(8,'big')+l.to_bytes(8,'big')
+P=10**38-1
+vals=[0,1,-1,P,-P]+[s*(1<<k)+d for k in range(127) for s in(1,-1) for d in(-1,0,1)]
+vals+=[random.randint(-P,P)//10**random.randrange(38) for _ in range(300000)]
+vals=[v for v in vals if abs(v)<=P]
+bad=sum(java(v)!=ours(v&M,(v>>64)&M) for v in vals)
+print("wide decimals: %d values, wrong slots: %d"%(len(vals),bad))
+# narrow values: sign-extended in the buffers, zero-extended in a row; a null's word is zero
+wrong=naive=0; n=0
+for w in (8,16,32):
+    for _ in range(100000):
+        v=random.randrange(-(1<<(w-1)),1<<(w-1)); isnull=random.random()<.1
+        buf=v&M; b=1 if isnull else 0
+        out=buf&((1<<w)-1)&((b-1)&M)
+        want=0 if isnull else v&((1<<w)-1)
+        n+=1; wrong+=out!=want; naive+=buf!=want
+print("narrow fields: %d values, wrong words: %d; copied as they lie: %d wrong"%(n,wrong,naive))

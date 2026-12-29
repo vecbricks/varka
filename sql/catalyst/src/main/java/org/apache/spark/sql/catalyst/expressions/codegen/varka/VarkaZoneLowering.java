@@ -126,8 +126,17 @@ final class VarkaZoneLowering {
     cb.lload(args[0]);
     cb.invokevirtual(lane.vector, "sub", lane.lanewiseVI);
     if (!dense && s.ownWord.contains(n)) {
-      emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.local()), s.wordRef.get(n.kept()));
+      emitAndWord(cb, s, wordOf(s, n), wordOf(s, n.local()), wordOf(s, n.kept()));
     }
+  }
+
+  /** Where the validity word of {@code node} is. */
+  private static int wordOf(Slots s, VarkaVectorIR node) {
+    Integer word = s.wordRef.get(node);
+    if (word == null) {
+      throw VarkaErrors.illegalState("a node with no validity word planned: " + node);
+    }
+    return word;
   }
 
   /** The long locals of {@code node}'s batch arguments. */

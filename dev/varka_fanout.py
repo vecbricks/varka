@@ -19,6 +19,10 @@
 
   dev/varka_fanout.py check [--branch NAME] [--base REV]   # what the docs job holds, below
   dev/varka_fanout.py scope CARD [--against REV]    # is every changed file one the plan names?
+  dev/varka_fanout.py plan CARD [--write|--check]   # print, write or compare the task's plan
+  dev/varka_fanout.py files CARD                    # write the lines the plan gives for them
+  dev/varka_fanout.py oracle CARD [--only STEPS] [--full-regen]   # is the task done?
+  dev/varka_fanout.py ready CARD --body-file FILE   # may the pull request open, or merge?
   dev/varka_fanout.py --self-test
 
 A fan-out task fuses one to four (entry, type) pairs from a plan nobody writes by hand
@@ -32,15 +36,35 @@ unbuilt parts give a row, its records and a skip files of their own, and change 
 commit touched only files its plan names and added the card's tests, and with --branch the same
 holds for the branch that a card names.
 
+`plan` renders sql/varka/plans/TEMPLATE_FANOUT.md with the card and the tree's own facts (the
+census line of each entry at the branch's merge base, the files the sibling's commit changed)
+into `<id>.md` beside the card. `files` writes the census's lines and the matrix skips that the
+plan gives; the coverage rows are written by hand.
+
+`check` also holds every path and every `Varka...` class that sql/varka/ADDING_AN_EXPRESSION.md
+and the template name in backticks to the tree, and every house rule the template quotes to the
+AGENTS.md files.
+
+`oracle` is the one command that says whether the task is done: it runs its steps in order,
+stops at the first that fails and exits 1 naming it, and on success prints `fanout: PASSED <id>
+tree <tree> in <n> s`, the line a pull request's body carries. `ready` reads that line back
+against the head.
+
 Exit status: 0 passed; 1 a check or a step failed; 2 a usage error or a card that does not
 parse.
 """
 
+import contextlib
+import hashlib
+import html
+import io
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUIDE = "sql/varka/ADDING_AN_EXPRESSION.md"
@@ -223,6 +247,9 @@ def parse_card(text, name="card"):
     sibling = card["sibling"][0].split(" | ", 2)
     if len(sibling) != 3 or "/src/test/" not in sibling[1]:
         raise Fail(f"{name}: `sibling` is `<commit> | <a test file of it> | <what to copy>`")
+    for value in card.get("suite", []):
+        if value.partition(" | ")[0] not in ("catalyst", "sql"):
+            raise Fail(f"{name}: `suite: {value}`: the module is catalyst or sql")
     test_errors(name, card)
     return card
 
@@ -420,8 +447,27 @@ def cmd_scope(argv):
 COMMANDS["scope"] = cmd_scope
 
 
+# What an `edit` line's `where` names as there already: `the <kind> <Name>`, a name with a capital.
+NAMED = re.compile(r"\bthe (record|class|object|enum|interface|method|table) ([a-z_]*[A-Z]\w*)")
+
+
+def where_errors(card, text_of):
+    """One error for each type that an `edit` line's `where` names and its file does not declare,
+    and each method or table that the file does not mention. `text_of(path)` is the file's text."""
+    errors = []
+    for value in card.get("edit", []):
+        path, _, what = value.partition(" | ")
+        for kind, name in NAMED.findall(what.partition("; when: ")[0]):
+            declared = kind not in ("method", "table")
+            pattern = rf"\b{kind}\s+{name}\b" if declared else rf"\b{name}\b"
+            if not re.search(pattern, text_of(path)):
+                errors.append(f"`edit: {path}`: the file has no {kind} {name}")
+    return errors
+
+
 def card_errors(root=ROOT):
-    """Every card parses; a pilot's merged commit touched only files its plan names."""
+    """Every card parses; a pilot's merged commit touched only files its plan names; what an
+    `edit` line names is in its file, in a pilot's merged commit or in the working tree."""
     errors = []
     folder = fanout_dir(root)
     top = os.path.join(root, folder)
@@ -430,6 +476,15 @@ def card_errors(root=ROOT):
             continue
         try:
             _, card = load_card(os.path.join(top, name), root)
+            merged = card.get("merged")
+
+            def text_of(path):
+                if merged:
+                    return git("show", f"{merged[0]}:{path}", root=root)
+                there = os.path.exists(os.path.join(root, path))
+                return read(path, root) if there else ""
+
+            errors += [f"{folder}/{name}: {e}" for e in where_errors(card, text_of)]
             for commit in card.get("merged", []):
                 _, found = scope_errors(card, commit, root)
                 errors += [f"{folder}/{name}: {commit}: {e}" for e in found]
@@ -554,6 +609,12 @@ SELF_TESTS.append(test_history)
 
 def test_cards():
     card = parse_card(CARD)
+    named = "where: the record IntNeg, after the method that reads it; when: c; copy: k; result: r"
+    spot = card | {"edit": [f"a.java | {named}"]}
+    assert where_errors(spot, lambda path: "record IntNeg(int x) {}") == []
+    assert where_errors(spot, lambda path: "permits IntNeg,") == [
+        "`edit: a.java`: the file has no record IntNeg"
+    ]
     assert card["coverage"][0]["domain"] == ["i > -2147483648"], card
     for bad, why in (
         (CARD.replace("row: 9", "row: 8"), "`id` must be"),
@@ -561,6 +622,7 @@ def test_cards():
         (CARD.replace("coverage-form: projection\n", ""), "one family and one form"),
         (CARD.replace("skip-verdict: fails\n", ""), "needs suite, test, verdict"),
         (CARD + "colour: red\n", "unknown key"),
+        (CARD.replace("suite: catalyst |", "suite: hive |"), "the module is catalyst or sql"),
         (CARD.replace("title: Fuse abs", "title: Fuse `abs`"), "the title holds"),
         (CARD.replace("lowering: one node\n", ""), "`lowering` must be given once"),
         (CARD.replace("; copy: k", "", 1), "is not `where: <place>; when:"),
@@ -658,6 +720,1176 @@ def test_cards():
 
 
 SELF_TESTS.append(test_cards)
+
+# ---- The names and the quoted rules (part B) ------------------------------------------------
+
+PATH_CLAIM = re.compile(r"^(dev|sql|docs|build|\.github)/[A-Za-z0-9_./-]+$")
+CLASS_CLAIM = re.compile(r"^(Varka[A-Za-z0-9]+)(\.java|\.scala|\.[a-z][A-Za-z0-9]*)?$")
+# A code span: one or two backticks around text that may wrap over one line end.
+SPAN = re.compile(r"(?<!`)(``?)(?!`)((?:(?!\1).)+(?:\n(?:(?!\1).)+)?)\1(?!`)")
+
+
+def code_spans(text):
+    """The text of each code span, paired within a paragraph, its white space closed up."""
+    paragraphs = re.split(r"\n\s*\n", text)
+    return {" ".join(m.group(2).split()) for p in paragraphs for m in SPAN.finditer(p)}
+
+
+def path_held(token, paths, dirs):
+    """Whether the tree has the file or directory `token`. A `/.../` in it stands for any
+    directories, so that a long path can be written short."""
+    head, elided, tail = token.partition("/.../")
+    if elided:
+        return any(p.startswith(head + "/") and p.endswith("/" + tail) for p in paths)
+    return token in paths or token.rstrip("/") + "/" in dirs
+
+
+def name_errors(rel, text, files):
+    """The names `text` gives in backticks that the tree does not have: a path under dev, sql,
+    docs, build or .github, or a class `Varka...` with no source file of that name."""
+    paths = set(files)
+    dirs = {f[: i + 1] for f in files for i, c in enumerate(f) if c == "/"}
+    stems = {os.path.basename(f).rsplit(".", 1)[0] for f in files}
+    errors = []
+    for token in sorted(code_spans(text)):
+        if PATH_CLAIM.match(token):
+            if not path_held(token, paths, dirs):
+                errors.append(f"{rel}: `{token}` is no file or directory of the tree")
+        else:
+            cls = CLASS_CLAIM.match(token)
+            if cls and cls.group(1) not in stems:
+                errors.append(f"{rel}: `{token}`: no source file is named {cls.group(1)}")
+    return errors
+
+
+def squeeze(text):
+    return " ".join(text.split())
+
+
+def quote_errors(rel, text, rules):
+    """The template's quoted rules (`> ` lines, joined while they follow each other) that are
+    in no rule file as written."""
+    errors, quote = [], []
+    for line in text.split("\n") + [""]:
+        if line.startswith("> "):
+            quote.append(line[2:])
+        elif quote:
+            wanted = squeeze(" ".join(quote))
+            if wanted not in rules:
+                errors.append(f"{rel}: no AGENTS.md file holds the quoted rule: {wanted[:70]}")
+            quote = []
+    return errors
+
+
+def rule_text(root=ROOT):
+    texts = [read(rel, root) for rel in RULE_FILES if os.path.exists(os.path.join(root, rel))]
+    for rel in RULE_DIRS:
+        top = os.path.join(root, rel)
+        for name in sorted(os.listdir(top)) if os.path.isdir(top) else []:
+            if name.endswith(".md"):
+                texts.append(read(f"{rel}/{name}", root))
+    return squeeze(" ".join(texts))
+
+
+def check_errors(root=ROOT):
+    files = tracked(root)
+    errors = name_errors(GUIDE, read(GUIDE, root), files)
+    if os.path.exists(os.path.join(root, TEMPLATE)):
+        template = read(TEMPLATE, root)
+        errors += name_errors(TEMPLATE, template, files)
+        errors += quote_errors(TEMPLATE, template, rule_text(root))
+    return errors
+
+
+CHECKS.append(check_errors)
+
+
+def test_names():
+    files = ["dev/varka_emit.sh", "sql/x/VarkaNodeCompiler.java", "sql/varka/skills/a.md"]
+    text = "`dev/varka_emit.sh` `dev/varka_gone.sh` `sql/varka/skills/` `VarkaNodeCompiler`"
+    text += " `VarkaLost.emitValue` `m4/PLAN.md` `VarkaNodeCompiler.java` `<Class>.java`"
+    text += " `sql/.../VarkaNodeCompiler.java` `sql/.../VarkaLost.java`"
+    got = name_errors("g", text, files)
+    assert got == [
+        "g: `VarkaLost.emitValue`: no source file is named VarkaLost",
+        "g: `dev/varka_gone.sh` is no file or directory of the tree",
+        "g: `sql/.../VarkaLost.java` is no file or directory of the tree",
+    ], got
+    wrapped = "run `git show\nHEAD` and ``a ` b``, then `dev/varka_lost.sh`\n\nodd ` one\n\n"
+    assert name_errors("g", wrapped + "`VarkaLost`", files) == [
+        "g: `VarkaLost`: no source file is named VarkaLost",
+        "g: `dev/varka_lost.sh` is no file or directory of the tree",
+    ]
+    rules = squeeze("**Never `git stash`.** The stash list is one per repository.")
+    kept = "> **Never `git stash`.** The stash\n> list is one per repository.\n\ntext\n"
+    assert quote_errors("t", kept, rules) == []
+    assert len(quote_errors("t", "> Never stash anything.\n", rules)) == 1
+
+
+SELF_TESTS.append(test_names)
+
+# ---- Plans (part B) -------------------------------------------------------------------------
+
+END = "<!-- end of the generated plan -->"
+# The Outcome that `plan --write` leaves below the end marker: its heading and its three
+# fields, each empty. The oracle's `card` step fails until each field has text after it.
+HEADING = "## 9. Outcome"
+FIELDS = ("Built", "Plan gaps", "Oracle failures")
+OUTCOME = (
+    f"\n{HEADING}\n\nTo be written by the builder before the oracle runs (section 4, step 2).\n"
+    "Keep the heading and the three fields. Write after each colon: what was built; each\n"
+    "place where the plan was wrong or left a choice; each oracle run that failed, with its\n"
+    "step and the fix. Write `none` where there is nothing to say.\n\n"
+) + "".join(f"- {field}:\n" for field in FIELDS)
+# How the plan's section 2 marks a file of the sibling's commit, by the first pattern that
+# matches its path.
+SIBLING = (
+    (r"/benchmarks/|Benchmark\.(java|scala)$", "benchmark: do not copy"),
+    (r"/src/main/", "main source: read what this section's first paragraph names"),
+    (r"/src/test/", "test: do not copy; read it for a helper the marked file calls"),
+    (
+        r"^docs/sql-varka\.md$|^sql/varka/[a-z_]+\.(json|tsv)$"
+        r"|^sql/varka/plans/m\d+/(census|casts|casts_fused|casts_suites)\.tsv$|^SKILLS\.md$",
+        "generated: never copy, never edit",
+    ),
+    (r"", "plan, note or tool: do not copy"),
+)
+# The fields of a row of VarkaCoverageSuite's table that a card gives, in the order written.
+ROW_FIELDS = ("note", "domain", "executable")
+
+
+def completes(types, fused, unit_type):
+    """Whether `unit_type` is the last of the types the entry admits (groups expanded, a `!` type
+    left out) that is not fused (a `^` type is not), as dev/varka_census.py holds `need`."""
+    if types == "legal" or fused == "matrix":
+        return False
+    from varka_census import expand
+
+    admitted = expand(",".join(x for x in types.split(",") if x and not x.endswith("!")))
+    done = expand(",".join(x for x in fused.split(",") if x and not x.endswith("^")))
+    return set(done) | {unit_type} == set(admitted)
+
+
+def curated_edit(line, fields, unit_type, row):
+    """The entry's line with the type among its fused types and the row among its rows, and its
+    need `done` where that was the last type."""
+    at = 3 if len(fields) == 7 else 5
+    fused = [t for t in fields[at].split(",") if t]
+    rows = [r for r in fields[at + 2].split(",") if r]
+    if unit_type in [t.rstrip("~^") for t in fused]:
+        return None
+    new = list(fields)
+    new[at] = ",".join(fused + [unit_type])
+    if completes(fields[at - 2], fields[at], unit_type):
+        new[at + 1] = "done"
+    new[at + 2] = ",".join(rows + ([row] if row not in rows else []))
+    return "|".join(new)
+
+
+def base_text(rel, root=ROOT):
+    """A file as the branch's merge base has it: what the task starts from."""
+    return git("show", f"{merge_base(root)}:{rel}", root=root)
+
+
+def curated_edits(rel, card, text):
+    """(old line, new line) for each entry unit that `text`, the curated census of the branch's
+    merge base, does not count as fused; two units of one entry give one edit."""
+    edits = []
+    for unit in card["unit"]:
+        kind, a, b = unit.split(" ")
+        if kind != "entry":
+            continue
+        now = text
+        for old, new in edits:
+            now = now.replace(old + "\n", new + "\n")
+        line, fields = None, None
+        for candidate in now.split("\n"):
+            cells = candidate.split("|")
+            if cells[0] == a and len(cells) in (7, 9) and not candidate.startswith("#"):
+                line, fields = candidate, cells
+        if line is None:
+            raise Fail(f"{rel}: `{a}` is no entry of the curated census")
+        new = curated_edit(line, fields, b, card["row"][0])
+        if new is None and not card.get("merged"):
+            raise Fail(f"{rel}: `{a}` is fused over `{b}` already; a pilot's card says `merged:`")
+        if new is not None:
+            first = [i for i, (_, n) in enumerate(edits) if n == line]
+            if first:
+                edits[first[0]] = (edits[first[0]][0], new)
+            else:
+                edits.append((line, new))
+    return edits
+
+
+def skip_cells(card):
+    return [
+        [s["skip"], s["suite"][0], s["test"][0], s["verdict"][0], s["reason"][0]]
+        for s in card.get("skip", [])
+    ]
+
+
+def given_files(card, edits, curated_path, curated_now, skips_now):
+    """What `files` writes, as {path: text}: the curated census with the edits applied to its
+    text of now, and the skip list with the card's lines added at its end. A line already there
+    is left, so a second run writes nothing."""
+    written = {}
+    for old, new in edits:
+        if curated_now.count(new + "\n") == 1 and curated_now.count(old + "\n") == 0:
+            continue
+        if curated_now.count(old + "\n") != 1:
+            raise Fail(f"{curated_path}: the line of `{old.split('|')[0]}` is not there once")
+        curated_now = curated_now.replace(old + "\n", new + "\n")
+        written[curated_path] = curated_now
+    held = {tuple(x.split("\t")[:3]): x for x in skips_now.split("\n")}
+    added = []
+    for cells in skip_cells(card):
+        line = "\t".join(cells)
+        old = held.get(tuple(cells[:3]))
+        if old is None:
+            added.append(line + "\n")
+        elif old != line:
+            raise Fail(f"{SKIPS}: the test `{cells[2]}` has another skip line under {cells[0]}")
+    if added:
+        written[SKIPS] = skips_now + "".join(added)
+    return written
+
+
+def tree_errors(card, named, tree):
+    """The files the plan would name that `tree`, the merge base's, does not bear out: a shared
+    file that is gone, and, on a task's card, an `edit` of no file or an `add` of one that is
+    there. A pilot's files are those of its merged commit, so its own are not held."""
+    errors = []
+    for path, (cls, _) in named.items():
+        if cls in ("edit", "add"):
+            if not card.get("merged") and (path in tree) != (cls == "edit"):
+                there = "has" if path in tree else "does not have"
+                errors.append(f"`{cls}: {path}`: the tree {there} it")
+        elif cls != "plan" and path not in tree:
+            errors.append(f"`{path}`, which the tool names as {cls}: the tree does not have it")
+    return errors
+
+
+def bullets(items):
+    return "\n".join(f"- {item}" for item in items) if items else "None."
+
+
+def table_cell(text):
+    return text.replace("|", "\\|")
+
+
+def row_blocks(rel, card):
+    """Each coverage row as the plan gives it, for the builder to write in the table."""
+    blocks = []
+    for row in card["coverage"]:
+        odd = [k for k in ("verified", "ansi-declined") if row.get(k)]
+        if odd:
+            raise Fail(f"{rel}: `coverage-{odd[0]}`: the coverage table's `Row` has no such field")
+        lines = [f"    sql: {row['coverage']}"]
+        lines += [f"    {key}: {value}" for key in ROW_FIELDS for value in row.get(key, [])]
+        head = f"Family `{row['family'][0]}`, form `{row['form'][0]}`:"
+        blocks.append(head + "\n\n" + "\n".join(lines))
+    return "\n\n".join(blocks)
+
+
+def sibling_table(rel, card, root=ROOT):
+    """The sibling commit's subject and the files it changed against its first parent, each
+    marked by what it is to the task. A file the tree has moved or dropped since says so."""
+    commit, sibling_test, _ = card["sibling"][0].split(" | ", 2)
+    subject = git("show", "-s", "--format=%s", commit, root=root).strip()
+    changed = git("diff", "--name-only", "--no-renames", commit + "^1", commit, root=root)
+    changed = [p for p in changed.split("\n") if p]
+    if sibling_test not in changed:
+        raise Fail(f"{rel}: the sibling {commit} did not change {sibling_test}")
+    tree = set(git("ls-tree", "-r", "--name-only", merge_base(root), root=root).split("\n"))
+    out = [f"`{commit} {subject}`", "", "| file | what it is to you |", "| :--- | :--- |"]
+    for path in changed:
+        what = [w for pattern, w in SIBLING if re.search(pattern, path)][0]
+        if path == sibling_test:
+            what = "test: **the file to copy the shape of your tests from**"
+        if path not in tree:
+            what += f"; no longer at this path, so read it with `git show {commit}:<file>`"
+        out.append(f"| `{path}` | {what} |")
+    return "\n".join(out)
+
+
+def render(rel, card, root=ROOT):
+    """The task's plan: the template with the card's and the tree's facts."""
+    m = milestone(root)
+    folder = f"sql/varka/plans/m{m}"
+    named = names(card, m)
+    tree = set(git("ls-tree", "-r", "--name-only", merge_base(root), root=root).split("\n"))
+    errors = tree_errors(card, named, tree)
+    if errors:
+        raise Fail(f"{rel}: {errors[0]}")
+    template = read(TEMPLATE, root)
+    digest = hashlib.sha256(template.encode("utf-8")).hexdigest()[:12]
+    merged = card.get("merged", [])
+    units = []
+    for unit in card["unit"]:
+        kind, a, b = unit.split(" ")
+        if kind == "cast":
+            where = f"`{folder}/casts.tsv`, the line of `{a}` and `{b}`"
+            units.append(f"| `CAST({a} AS {b})` | cast | {where} |")
+        else:
+            where = f"`{folder}/census_curated.txt`, the line of `{a}`"
+            units.append(f"| `{a}` over `{b}` | entry | {where} |")
+    edits = curated_edits(rel, card, base_text(f"{folder}/census_curated.txt", root))
+    curated = [f"Old, once in the file:\n\n    {old}\n\nNew:\n\n    {new}" for old, new in edits]
+    files = [
+        f"| {n} | `{p}` | {c} | {table_cell(w)} |" for n, (p, (c, w)) in enumerate(named.items(), 1)
+    ]
+    skips = "None: the card names no skip."
+    if card.get("skip"):
+        body = "\n".join("    " + "<TAB>".join(c) for c in skip_cells(card))
+        skips = f"`{SKIPS}`, one line a skip at its end, `<TAB>` standing for one tab:\n\n{body}"
+    tests = []
+    for value in card.get("test", []):
+        where, _, test = value.partition(" | ")
+        made = (
+            "a test `VarkaCoverageHarnessSuite` makes from the coverage row"
+            if where == "coverage"
+            else f"in `{where}`"
+        )
+        tests.append(f"`{test}`, {made}")
+    for claim in card.get("no-own-test", []):
+        tests.append(
+            f"No test file of its own, by the card's claim, which the lead's review "
+            f"confirms or rejects: {claim}"
+        )
+    suites = {
+        "catalyst": ["VarkaCoverageSuite"],
+        "sql": ["VarkaCoverageHarnessSuite", "VarkaCoverageDifferentialSuite"],
+    }
+    mine = {module: [] for module in suites}
+    for value in card.get("suite", []):
+        module, _, suite = value.partition(" | ")
+        if module not in suites:
+            raise Fail(f"{rel}: `suite: {value}`: the module is catalyst or sql")
+        mine[module].append(suite)
+    own = [
+        f'        flock "$LOCK" build/sbt {"-Phive " if module == "sql" else ""}'
+        f"'{module}/testOnly {' '.join('*' + s for s in wanted)}'"
+        for module, wanted in mine.items()
+        if wanted
+    ]
+    declines = [
+        f'`{d["decline"]}` declines with "{d["reason"][0]}", held by the test "{d["test"][0]}"'
+        for d in card.get("decline", [])
+    ]
+    bench = [
+        b[7:] if b.startswith("none | ") else f"`{b.replace(' | ', '`, the section `')}`"
+        for b in card["bench"]
+    ]
+    values = {
+        "id": card["id"][0],
+        "row": card["row"][0],
+        "title": card["title"][0],
+        "branch": card["branch"][0],
+        "card": rel,
+        "plan": rel[:-4] + ".md",
+        "milestone": str(m),
+        "lowering": card["lowering"][0],
+        "units": "\n".join(units),
+        "spark": bullets(card["spark"]),
+        "sibling": card["sibling"][0].split(" | ", 2)[2],
+        "sibling_files": sibling_table(rel, card, root),
+        "tests": bullets(tests),
+        "own_suites": "\n".join(own) or "        # none: this task has no suite of its own",
+        "files": "\n".join(files),
+        "rows": row_blocks(rel, card),
+        "curated": "\n\n".join(curated) or "None: no entry's line changes.",
+        "skips": skips,
+        "declines": bullets(declines),
+        "bench": bullets(bench),
+        "suites_catalyst": " ".join("*" + s for s in suites["catalyst"] + mine["catalyst"]),
+        "suites_sql": " ".join("*" + s for s in suites["sql"] + mine["sql"]),
+        "not_here": bullets(card.get("not-here", [])),
+        "merged": f"`{merged[0]}`" if merged else "no",
+    }
+    used = set(re.findall(r"\{\{([a-z_]+)\}\}", template))
+    if used != set(values):
+        odd = sorted(used ^ set(values))
+        raise Fail(f"{TEMPLATE}: placeholders and the generator's values differ: {odd}")
+    body = re.sub(r"\{\{([a-z_]+)\}\}", lambda found: values[found.group(1)], template)
+    head = f"<!-- Generated by dev/varka_fanout.py plan from {rel}, template {digest}."
+    return f"{head} Do not edit above the end marker. -->\n{body.rstrip()}\n\n{END}\n"
+
+
+def cmd_plan(argv):
+    if not argv:
+        raise Fail("usage: plan CARD [--write|--check]")
+    rel, card = load_card(argv[0])
+    text = render(rel, card)
+    path = os.path.join(ROOT, rel[:-4] + ".md")
+    old = read(rel[:-4] + ".md") if os.path.exists(path) else ""
+    if "--check" in argv:
+        same = old.split(END)[0] == text.split(END)[0]
+        print(f"fanout: {rel[:-4]}.md is {'current' if same else 'behind its card or the tree'}")
+        return 0 if same else 1
+    if "--write" in argv:
+        tail = old.split(END + "\n", 1)[1] if END + "\n" in old else OUTCOME
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text + tail)
+        print(f"fanout: wrote {rel[:-4]}.md")
+        return 0
+    sys.stdout.write(text)
+    return 0
+
+
+def cmd_files(argv):
+    """Write what the plan gives word for word: the census lines and the skip lines."""
+    if not argv:
+        raise Fail("usage: files CARD")
+    rel, card = load_card(argv[0])
+    if card.get("merged"):
+        raise Fail(f"{rel}: a pilot's card of a merged entry writes no file")
+    curated = f"sql/varka/plans/m{milestone()}/census_curated.txt"
+    edits = curated_edits(rel, card, base_text(curated))
+    for path, text in given_files(card, edits, curated, read(curated), read(SKIPS)).items():
+        with open(os.path.join(ROOT, path), "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"fanout: wrote {path}")
+    return 0
+
+
+COMMANDS["plan"] = cmd_plan
+COMMANDS["files"] = cmd_files
+
+
+def test_plans():
+    card = parse_card(CARD)
+    line = "abs|NUM,IVL|same|byte,short,bigint|semantics|330,104|the minimum overflows"
+    new = curated_edit(line, line.split("|"), "int", "621")
+    want = "abs|NUM,IVL|same|byte,short,bigint,int|semantics|330,104,621|the minimum overflows"
+    assert new == want, new
+    assert curated_edit(new, new.split("|"), "int", "621") is None
+    last = "year|date,ntz,ltz|int|date,ntz~|semantics|340,668|note"
+    new = curated_edit(last, last.split("|"), "ltz", "999")
+    assert new == "year|date,ntz,ltz|int|date,ntz~,ltz|done|340,668,999|note", new
+    part = "abs|NUM|same|byte,dec^|semantics|330|note"
+    assert curated_edit(part, part.split("|"), "dec", "9") is None
+    assert row_blocks("c", card) == (
+        "Family `Integer arithmetic`, form `projection`:\n\n"
+        "    sql: abs(i)\n    domain: i > -2147483648"
+    ), row_blocks("c", card)
+    try:
+        row_blocks("c", card | {"coverage": [card["coverage"][0] | {"verified": ["x"]}]})
+        raise AssertionError("a field the table does not have")
+    except Fail as e:
+        assert "has no such field" in str(e), str(e)
+    assert skip_cells(card)[0][3:] == ["fails", "the check is off by design"]
+    base = "# note\n" + line + "\nacos|double|double||ulp|367|Math\n"
+    edits = curated_edits("c", card, base)
+    wanted = line.replace("bigint|", "bigint,int|").replace("104|", "104,9|")
+    assert edits == [(line, wanted)], edits
+    skips = "# note\n"
+    got = given_files(card, edits, "m/census_curated.txt", base, skips)
+    assert got["m/census_curated.txt"] == base.replace(line, edits[0][1])
+    assert got[SKIPS].startswith(skips) and got[SKIPS].count("\t") == 4, got[SKIPS]
+    again = given_files(
+        card, edits, "m/census_curated.txt", got["m/census_curated.txt"], got[SKIPS]
+    )
+    assert again == {}, again
+    try:
+        given_files(card, edits, "m/c.txt", base, got[SKIPS].replace("by design", "by chance"))
+        raise AssertionError("another reason for the same test")
+    except Fail as e:
+        assert "has another skip line" in str(e), str(e)
+    try:
+        curated_edits("c", card, got["m/census_curated.txt"])
+        raise AssertionError("fused already")
+    except Fail as e:
+        assert "is fused over `int` already" in str(e), str(e)
+    named = names(card, 9)
+    edit, add = [p for p, (c, _) in named.items() if c in ("edit", "add")]
+    tree = {p for p, (c, _) in named.items() if c not in ("add", "plan")}
+    assert tree_errors(card, named, tree) == []
+    assert tree_errors(card, named, tree - {edit} | {add}) == [
+        f"`edit: {edit}`: the tree does not have it",
+        f"`add: {add}`: the tree has it",
+    ]
+    assert tree_errors(card | {"merged": ["0"]}, named, tree - {edit} | {add}) == []
+    gone = tree_errors(card, named, tree - {COVERAGE_SUITE})
+    assert len(gone) == 1 and "which the tool names as row" in gone[0], gone
+    assert table_cell("a | b") == "a \\| b"
+
+
+SELF_TESTS.append(test_plans)
+
+# ---- The oracle (part C) --------------------------------------------------------------------
+
+STEPS = ("card", "scope", "fused", "regen", "suites", "checks", "bench")
+FUSED_TEST = "every documented expression compiles to a fused kernel"
+RESULTS = "sql/core/benchmarks/{cls}-jdk25-runner-epyc7763{narrow}-results.txt"
+# Where sbt writes its JUnit reports, one `TEST-<package>.<suite>.xml` a suite, of a ScalaTest
+# suite and of a JUnit one alike.
+REPORT_DIRS = ("sql/catalyst/target/test-reports", "sql/core/target/test-reports")
+HARNESS = "VarkaCoverageHarnessSuite"
+# The records that hold one entry a coverage row, in one file for all rows.
+COVERAGE_JSON = "sql/varka/coverage.json"
+BYTES_JSON = "sql/varka/emitted_bytes.json"
+AUDIT_JSON = "sql/varka/width_audit.json"
+
+
+def lock():
+    """The command prefix that takes the heavy lock, whose folder is made where it is missing."""
+    default = os.path.expanduser("~/proj/.varka-locks/heavy.lock")
+    path = os.environ.get("VARKA_HEAVY_LOCK") or default
+    if path == "none":
+        return []
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    return ["flock", path]
+
+
+def run(command, log, locked=False):
+    """Run a command with its output in `log` and no input, as `build/sbt -batch` runs; True
+    when it exits 0. The log of an earlier run is kept beside it, its time in the name."""
+    env = dict(os.environ, SPARK_LOCAL_IP="127.0.0.1")
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    if os.path.exists(log):
+        stem, ext = os.path.splitext(log)
+        os.replace(log, f"{stem}-{os.stat(log).st_mtime_ns}{ext}")
+    with open(log, "w", encoding="utf-8") as out:
+        full = (lock() if locked else []) + command
+        done = subprocess.run(
+            full, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT
+        )
+        return done.returncode == 0
+
+
+def jdk_version():
+    """java.runtime.version of the JVM sbt would start, JAVA_HOME's or else the first on PATH,
+    read as dev/varka_regen_inputs.py reads it; None when no java starts."""
+    home = os.environ.get("JAVA_HOME")
+    java = os.path.join(home, "bin", "java") if home else "java"
+    try:
+        out = subprocess.run(
+            [java, "-XshowSettings:properties", "-version"], capture_output=True, text=True
+        ).stderr
+    except OSError:
+        return None
+    found = re.search(r"java\.runtime\.version = (\S+)", out)
+    return found.group(1) if found else None
+
+
+def jdk_errors(version):
+    """Why no JVM step may start: the records and the results files are JDK 25's."""
+    if version and re.match(r"25\b", version):
+        return []
+    return [
+        f"the JDK is {version}, not a JDK 25: export "
+        "JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 in the shell that runs the oracle"
+    ]
+
+
+def record_rows(path, doc):
+    """A record's entries that belong to one coverage row, as {(place..., sql): value}."""
+    if path == COVERAGE_JSON:
+        return {(r["family"], r["sql"]): r for r in doc["expressions"]}
+    if path == AUDIT_JSON:
+        return {(width, sql): v for width, rows in doc["widths"].items() for sql, v in rows.items()}
+    lanes = doc["lanes"].items()
+    return {
+        (n, part, sql): v
+        for n, parts in lanes
+        for part, rows in parts.items()
+        for sql, v in rows.items()
+    }
+
+
+def record_errors(card, path, old, new):
+    """What the regeneration changed in a record beyond the card's own coverage rows. Each record
+    is one file for every row, so the scope check cannot see that another row's entry moved. The
+    width audit also holds a head, of which only the `host` block may move."""
+    a, b = json.loads(old), json.loads(new)
+    own = {r["coverage"] for r in card["coverage"]}
+    before, after = record_rows(path, a), record_rows(path, b)
+    moved = sorted({k[-1] for k in set(before) | set(after) if before.get(k) != after.get(k)} - own)
+    errors = [f"{path}: the entry of `{sql}` changed and it is no row of the card" for sql in moved]
+    head = [k for k in set(a) | set(b) if k not in ("host", "widths") and a.get(k) != b.get(k)]
+    if path == AUDIT_JSON and head:
+        errors.append(f"{path} changed beyond its `host` block and its rows")
+    return errors
+
+
+def passed_tests(report):
+    """The names of the test cases of one JUnit report of sbt's that passed: those with no
+    failure, error or skipped element."""
+    names = set()
+    for attrs, closed, body in re.findall(
+        r"<testcase\b([^>]*?)(/?)>(.*?)(?=<testcase\b|\Z)", report, re.S
+    ):
+        found = re.search(r'\bname="([^"]*)"', attrs)
+        if found and (closed or not re.search(r"<(failure|error|skipped)\b", body)):
+            names.add(html.unescape(found.group(1)))
+    return names
+
+
+def report_text(suite, began, root=ROOT):
+    """The text of sbt's reports of one suite that were written since `began`, the start of the
+    step: an older report is another run's."""
+    texts = []
+    for folder in REPORT_DIRS:
+        top = os.path.join(root, folder)
+        for name in sorted(os.listdir(top)) if os.path.isdir(top) else []:
+            full = os.path.join(top, name)
+            if name.endswith(f".{suite}.xml") and os.path.getmtime(full) >= began:
+                texts.append(read(f"{folder}/{name}", root))
+    return "".join(texts)
+
+
+def card_tests(card):
+    """(suite, test) for each `test` line: a `coverage` test is the harness's, any other is the
+    suite's that its file is named for."""
+    pairs = []
+    for value in card.get("test", []):
+        where, _, test = value.partition(" | ")
+        suite = HARNESS if where == "coverage" else os.path.basename(where).rsplit(".", 1)[0]
+        pairs.append((suite, test))
+    return pairs
+
+
+def canceled(log, suite, test):
+    """Whether the run's log says `test` of `suite` was canceled or met a failed assumption.
+    sbt's report holds such a test as an empty element, as it holds a passed one."""
+    log = re.sub(r"\x1b\[[0-9;]*m", "", log)
+    if re.search(rf"- {re.escape(test)} !!! CANCELED !!!", log):
+        return True
+    found = JUNIT_NAME.match(test)
+    method = found.group(1) if found else None
+    aborted = re.findall(r"Test assumption in test (.*?) failed:", log)
+    return any(method and re.search(rf"\b{suite}\b.*\b{method}\b", name) for name in aborted)
+
+
+def log_text(rel, root=ROOT):
+    path = os.path.join(root, rel)
+    if not os.path.exists(path):
+        return ""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def not_passed(wanted, reports, log=""):
+    """Why an sbt run that exited 0 is no pass: `testOnly` exits 0 when no test matched its
+    filter. `wanted` is (suite, test) pairs, the test None for any test of the suite;
+    `reports(suite)` is the text of the suite's reports of this run. A test is sought by the
+    name the report gives it: a ScalaTest test's sentence, a JUnit test's `<method>()`, a
+    factory-made test's `<factory>():<sentence>`."""
+    errors = []
+    for suite, test in wanted:
+        text = reports(suite)
+        if not text:
+            error = f"{suite} wrote no report in this run: sbt ran no test of it"
+        elif test is None:
+            error = "" if passed_tests(text) else f"no test of {suite} passed in this run's report"
+        elif canceled(log, suite, test):
+            error = f"the test `{test}` was canceled in {suite}, so it did not run"
+        elif test in passed_tests(text):
+            error = ""
+        else:
+            error = f"the test `{test}` did not run and pass in {suite}"
+        if error and error not in errors:
+            errors.append(error)
+    return errors
+
+
+def section_ratios(text, title):
+    """The `Relative` cell of each case of a results file's section, by case name; None when
+    the file has no such section."""
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if line.strip() == title and i > 0 and lines[i - 1].startswith("====="):
+            out = {}
+            for row in lines[i + 2 :]:
+                if row.startswith("====="):
+                    break
+                found = re.match(r"^(\S.*?)\s{2,}.*\s(\d+\.\d+)X\s*$", row)
+                if found:
+                    out[found.group(1)] = float(found.group(2))
+            return out
+    return None
+
+
+def bench_verdict(card, changed, root=ROOT):
+    """(failures, notes) of the card's benchmark sections: a section slower than the row path in
+    a results file the branch brings fails; one the branch brings no numbers for is owed."""
+    failures, notes = [], []
+    for value in card["bench"]:
+        cls, _, title = value.partition(" | ")
+        if cls == "none":
+            notes.append(f"no benchmark section: {title}")
+            continue
+        for narrow in ("", "-128bit"):
+            rel = RESULTS.format(cls=cls, narrow=narrow)
+            if not os.path.exists(os.path.join(root, rel)):
+                failures.append(f"{rel} is not committed: the baseline comes before the kernel")
+                continue
+            ratios = section_ratios(read(rel, root), title)
+            if ratios is None:
+                failures.append(f"{rel} has no section `{title}`")
+            elif rel not in changed:
+                notes.append(f"owed: {rel} holds the baseline's numbers of `{title}`")
+            elif "varka on" not in ratios:
+                failures.append(f"{rel}: `{title}` has no `varka on` line")
+            elif ratios["varka on"] < 1.0:
+                failures.append(f"{rel}: `{title}` runs at {ratios['varka on']}X of the row path")
+    return failures, notes
+
+
+def unit_errors(card, root=ROOT):
+    """The units the census does not count as fused."""
+    folder = f"sql/varka/plans/m{milestone(root)}"
+    census = [x.split("\t") for x in read(f"{folder}/census.tsv", root).split("\n")]
+    casts = [x.split("\t") for x in read(f"{folder}/casts.tsv", root).split("\n")]
+    errors = []
+    for unit in card["unit"]:
+        kind, a, b = unit.split(" ")
+        if kind == "entry":
+            line = [x for x in census if x[0] == a and len(x) >= 8]
+            if not line or b not in line[0][7].split(","):
+                errors.append(f"{folder}/census.tsv does not count `{a}` as fused over `{b}`")
+        else:
+            line = [x for x in casts if x[:2] == [a, b] and len(x) >= 9]
+            if not line or not line[0][8]:
+                errors.append(f"{folder}/casts.tsv does not count the cast `{a}` to `{b}` as fused")
+    return errors
+
+
+def uncommitted_errors(card, changed, root=ROOT):
+    """The house checks of the `checks` step read commits, so only what the regeneration writes
+    may be uncommitted when it runs."""
+    named = names(card, milestone(root))
+    written = {p for p, (cls, _) in named.items() if cls in ("record", "census", "casts")}
+    return [f"{p} is not committed: commit it, then run again" for p in changed if p not in written]
+
+
+def tree_of_worktree(root=ROOT):
+    """The tree the worktree would commit with `git add -A`, through an index of its own."""
+    index = os.path.join(root, "target", "varka-fanout", "index")
+    os.makedirs(os.path.dirname(index), exist_ok=True)
+    env = dict(os.environ, GIT_INDEX_FILE=index)
+    for args in (["read-tree", "HEAD"], ["add", "-A"]):
+        subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True)
+    done = subprocess.run(["git", "write-tree"], cwd=root, env=env, check=True, capture_output=True)
+    return done.stdout.decode().strip()
+
+
+def oracle_steps(rel, card, full_regen, logs):
+    """Each step's name and the function that runs it and returns its failures."""
+    suites = {
+        "catalyst": ["VarkaCoverageSuite"],
+        "sql": ["VarkaCoverageHarnessSuite", "VarkaCoverageDifferentialSuite"],
+    }
+    for value in card.get("suite", []):
+        module, _, suite = value.partition(" | ")
+        suites[module].append(suite)
+
+    def step_scope():
+        return scope_errors(card)[1]
+
+    def step_fused():
+        began = time.time()
+        command = ["build/sbt", f'catalyst/testOnly *VarkaCoverageSuite -- -z "{FUSED_TEST}"']
+        wrong = jdk_errors(jdk_version())
+        if wrong:
+            return wrong
+        if not run(command, f"{logs}/fused.log", True):
+            return ["a coverage row does not fuse"]
+        return not_passed(
+            [("VarkaCoverageSuite", FUSED_TEST)],
+            lambda s: report_text(s, began),
+            log_text(f"{logs}/fused.log"),
+        )
+
+    def step_regen():
+        command = ["dev/varka_regen_generated.sh", "--all"] + (["--full"] if full_regen else [])
+        wrong = jdk_errors(jdk_version())
+        if wrong:
+            return wrong
+        done = run(command, f"{logs}/regen.log")
+        # Under VARKA_HEAVY_LOCK=none the script's own flock leaves an empty file `none`.
+        stray = os.path.join(ROOT, "none")
+        if not lock() and os.path.isfile(stray) and os.path.getsize(stray) == 0:
+            os.remove(stray)
+        if not done:
+            return ["the regeneration failed"]
+        errors = []
+        changed = changed_paths()
+        for path in (COVERAGE_JSON, BYTES_JSON, AUDIT_JSON):
+            if path in changed:
+                errors += record_errors(card, path, base_text(path), read(path))
+        if errors:
+            return errors
+        if AUDIT_JSON in changed:
+            if json.loads(base_text(AUDIT_JSON))["host"] != json.loads(read(AUDIT_JSON))["host"]:
+                print(f"fanout: regen: the audit's host moved with the JDK: commit {AUDIT_JSON}")
+        return step_scope()
+
+    def step_suites():
+        began = time.time()
+        command = ["build/sbt", "-Phive"]
+        command += [
+            f"{m}/testOnly " + " ".join("*" + s for s in suites[m]) for m in ("catalyst", "sql")
+        ]
+        wrong = jdk_errors(jdk_version())
+        if wrong:
+            return wrong
+        if not run(command, f"{logs}/suites.log", True):
+            return ["a suite failed"]
+        ran = [(suite, None) for m in ("catalyst", "sql") for suite in suites[m]]
+        return not_passed(
+            ran + card_tests(card),
+            lambda s: report_text(s, began),
+            log_text(f"{logs}/suites.log"),
+        )
+
+    def step_checks():
+        failures = []
+        command = ["python3", "dev/varka_push_check.py", "--no-jvm", "--base", merge_base()]
+        if not run(command, f"{logs}/checks-push.log"):
+            failures.append("dev/varka_push_check.py --no-jvm failed")
+        dirty = git("diff", "--name-only", "--no-renames", "HEAD").split("\n")
+        dirty += git("ls-files", "--others", "--exclude-standard").split("\n")
+        failures += uncommitted_errors(card, sorted({p for p in dirty if p}))
+        return failures + unit_errors(card)
+
+    def step_bench():
+        failures, notes = bench_verdict(card, set(changed_paths()))
+        for note in notes:
+            print(f"fanout: bench: {note}")
+        return failures
+
+    def step_card():
+        path = os.path.join(ROOT, rel[:-4] + ".md")
+        old = read(rel[:-4] + ".md") if os.path.exists(path) else ""
+        if old.split(END)[0] != render(rel, card).split(END)[0]:
+            return [f"{rel[:-4]}.md is behind its card or the tree"]
+        return outcome_errors(old, bool(card.get("merged")))
+
+    return (
+        ("card", step_card),
+        ("scope", step_scope),
+        ("fused", step_fused),
+        ("regen", step_regen),
+        ("suites", step_suites),
+        ("checks", step_checks),
+        ("bench", step_bench),
+    )
+
+
+def outcome_errors(plan, pilot):
+    """A task's plan must hold its Outcome before the oracle stamps the tree: below the end
+    marker the heading and each field, with text after each. A pilot's card of a merged entry
+    has none to write."""
+    if pilot:
+        return []
+    why = "section 9, the Outcome, is not written: "
+    lines = plan.split(END, 1)[1].split("\n") if END in plan else []
+    if HEADING not in lines:
+        return [why + f"no line `{HEADING}` below the end marker"]
+    marks = tuple(f"- {field}:" for field in FIELDS)
+    errors = []
+    for mark in marks:
+        at = [i for i, line in enumerate(lines) if line.startswith(mark)]
+        if not at:
+            errors.append(why + f"no field `{mark}`")
+            continue
+        text = lines[at[0]][len(mark) :]
+        for line in lines[at[0] + 1 :]:
+            if line.startswith(marks):
+                break
+            text += line
+        if not text.strip():
+            errors.append(why + f"the field `{mark}` is empty")
+    return errors
+
+
+def run_steps(ident, steps, only, logs, clock=time.time):
+    """Run the steps in order; (the first failed step or None, seconds)."""
+    start = clock()
+    for name, step in steps:
+        if only and name not in only:
+            continue
+        began = clock()
+        try:
+            failures = step()
+        except Fail as e:
+            failures = [str(e)]
+        took = int(clock() - began)
+        for failure in failures:
+            print(f"fanout: {name}: {failure}")
+        print(f"fanout: {ident} step {name}: {'FAILED' if failures else 'passed'} in {took} s")
+        if failures:
+            return name, int(clock() - start)
+    return None, int(clock() - start)
+
+
+def cmd_oracle(argv):
+    if not argv:
+        raise Fail("usage: oracle CARD [--only STEPS] [--full-regen]")
+    rel, card = load_card(argv[0])
+    ident = card["id"][0]
+    only = argv[argv.index("--only") + 1 :][:1] if "--only" in argv else []
+    only = only[0].split(",") if only else only
+    if ("--only" in argv and not only) or [s for s in only if s not in STEPS]:
+        raise Fail(f"--only takes steps of: {', '.join(STEPS)}")
+    logs = f"target/varka-fanout/{ident}"
+    steps = oracle_steps(rel, card, "--full-regen" in argv, logs)
+    failed, seconds = run_steps(ident, steps, only, logs)
+    if failed:
+        print(f"fanout: FAILED {ident} at {failed} in {seconds} s (logs under {logs})")
+        return 1
+    if only:
+        print(f"fanout: {ident}: {', '.join(only)} passed; only a run of every step says PASSED")
+        return 0
+    line = f"fanout: PASSED {ident} tree {tree_of_worktree()} in {seconds} s"
+    with open(os.path.join(ROOT, logs, "stamp"), "w", encoding="utf-8") as f:
+        f.write(line + "\n")
+    print(line)
+    return 0
+
+
+PASSED = re.compile(r"^fanout: PASSED (\S+) tree ([0-9a-f]{40}) in (\d+) s$", re.M)
+
+
+def ready_errors(card, body, head_tree, dirty, found, upstream="", pushed=(), false=""):
+    """Why a pull request of this card may not open or merge. `found` is the scope check's
+    errors; `upstream`, `pushed` and `false` are `push_state`'s."""
+    errors = []
+    lines = [x for x in PASSED.findall(body) if x[0] == card["id"][0]]
+    if dirty:
+        errors.append("the worktree has uncommitted changes")
+    if len(lines) != 1:
+        errors.append(f"the body holds {len(lines)} oracle line(s) of {card['id'][0]}, not one")
+    elif lines[0][1] != head_tree:
+        errors.append(f"the oracle passed on tree {lines[0][1]}, the head's tree is {head_tree}")
+    errors += found
+    if upstream:
+        errors.append(
+            f"the branch has an upstream, {upstream}: a fan-out branch tracks nothing; run "
+            "`git branch --unset-upstream`, and do not push"
+        )
+    if pushed:
+        errors.append(
+            f"the branch is on {', '.join(pushed)}: it was pushed, or it holds no commit of "
+            "its own; a fan-out builder does not push: stop and report this line"
+        )
+    if false:
+        errors.append(
+            f"findings.md says the lead pushed {false}, and that is no pushed commit of this "
+            "branch: the line is the lead's to write; stop and report this line"
+        )
+    if len(re.findall(r"^Generated-by: \S.*\(.+\)\s*$", body, re.M)) != 1:
+        errors.append("the body needs one line `Generated-by: <tool> (<model>)`")
+    return errors
+
+
+LEAD_PUSHED = re.compile(r"pushed: ([0-9a-f]{40})\n")
+
+
+def push_state(findings="", root=ROOT):
+    """(the upstream of the branch that HEAD is on, or "", the remote-tracking refs that hold
+    a commit of the branch, and the commit of a false `pushed:` line, or ""): a fan-out builder
+    never pushes, so its branch has none of them. The branch's commits are those since the
+    merge base, and the head where there is none. In a fix round the lead's findings start
+    `pushed: <the head the lead pushed>`, and the commits are those since that one."""
+    ref = git("rev-parse", "--symbolic-full-name", "HEAD", root=root).strip()
+    upstream = git("for-each-ref", "--format=%(upstream)", ref, root=root).strip()
+
+    def commits(since):
+        return git("rev-list", f"{since}..HEAD", root=root).split()
+
+    def held(commit):
+        refs = ["for-each-ref", "--contains", commit, "--format=%(refname)", "refs/remotes"]
+        return git(*refs, root=root).split()
+
+    since, lead, false = merge_base(root), LEAD_PUSHED.match(findings), ""
+    if lead and lead[1] in commits(since) and held(lead[1]):
+        since = lead[1]
+    elif lead:
+        false = lead[1]
+    return upstream, sorted({r for c in commits(since) or ["HEAD"] for r in held(c)}), false
+
+
+def cmd_ready(argv):
+    if len(argv) < 3 or argv[1] != "--body-file":
+        raise Fail("usage: ready CARD --body-file FILE")
+    _, card = load_card(argv[0])
+    # The message check runs in ROOT, so it gets the path as the caller's folder reads it.
+    body_file = os.path.abspath(argv[2])
+    if not os.path.isfile(body_file):
+        raise Fail(f"{argv[2]}: no such body file")
+    with open(body_file, encoding="utf-8") as f:
+        body = f.read()
+    findings = f"target/varka-fanout/{card['id'][0]}/findings.md"
+    errors = ready_errors(
+        card,
+        body,
+        git("rev-parse", "HEAD^{tree}").strip(),
+        bool(git("status", "--porcelain").strip()),
+        scope_errors(card)[1],
+        *push_state(read(findings) if os.path.exists(os.path.join(ROOT, findings)) else ""),
+    )
+    title = f"[VARKA-{card['row'][0]}] {card['title'][0]}"
+    check = ["python3", "dev/varka_msg_check.py", "pr", "--title", title, "--body-file", body_file]
+    if subprocess.run(check, cwd=ROOT).returncode != 0:
+        errors.append("dev/varka_msg_check.py pr failed")
+    for e in errors:
+        print(f"fanout: ready: {e}")
+    if not errors:
+        print(f"fanout: READY {card['id'][0]} head {git('rev-parse', 'HEAD').strip()}")
+    return 1 if errors else 0
+
+
+COMMANDS["oracle"] = cmd_oracle
+COMMANDS["ready"] = cmd_ready
+
+SECTION = """================
+INT abs(i), no nulls
+================
+
+OpenJDK 64-Bit Server VM 25.0.5.0.3+1-LTS on Linux 7.0.0-1017-azure
+INT abs(i), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Relative
+-----------------------------------------------------------------------------------------
+spark row path (varka off)                                       89            101       1.0X
+varka on                                                         79             88       {r}X
+
+
+================
+INT other
+================
+varka on                                                         79             88       9.9X
+"""
+
+
+def test_oracle():
+    assert section_ratios(SECTION.format(r="1.1"), "INT abs(i), no nulls") == {
+        "spark row path (varka off)": 1.0,
+        "varka on": 1.1,
+    }
+    assert section_ratios(SECTION.format(r="1.1"), "INT abs") is None
+    seen = []
+
+    def step(name, failures):
+        return name, lambda: seen.append(name) or failures
+
+    steps = [step("card", []), step("fused", ["a coverage row does not fuse"]), step("regen", [])]
+    ticks = iter(range(0, 1000, 5))
+    with contextlib.redirect_stdout(io.StringIO()) as printed:
+        failed, seconds = run_steps("T", steps, [], "", clock=lambda: next(ticks))
+        assert (failed, seconds, seen) == ("fused", 25, ["card", "fused"]), (failed, seconds, seen)
+        seen.clear()
+        assert run_steps("T", steps, ["card", "regen"], "", clock=lambda: next(ticks))[0] is None
+        assert seen == ["card", "regen"], seen
+    assert "fanout: T step fused: FAILED in 5 s" in printed.getvalue()
+    card = parse_card(CARD)
+    tree = "a" * 40
+    body = f"text\nfanout: PASSED VARKA-9-abs-int tree {tree} in 1500 s\n\n"
+    body += "Generated-by: Aider (Kimi K2.7 Code)\n"
+    assert ready_errors(card, body, tree, False, []) == []
+    assert len(ready_errors(card, body, "b" * 40, False, [])) == 1
+    unnamed = ["dev/x.txt is changed and the plan does not name it", "the test `t()` is not in"]
+    cut = ready_errors(card, body.replace("fanout: PASSED", "PASSED"), tree, True, unnamed)
+    assert len(cut) == 4 and cut[2:] == unnamed, cut
+    assert len(ready_errors(card, body.replace("Generated-by", "Made-by"), tree, False, [])) == 1
+    tracked = ready_errors(card, body, tree, False, [], "refs/remotes/origin/master")
+    assert len(tracked) == 1 and "has an upstream, refs/remotes/origin/master" in tracked[0]
+    sent = ready_errors(card, body, tree, False, [], "", ["refs/remotes/fork/varka-9a-abs-int"])
+    assert len(sent) == 1 and "the branch is on refs/remotes/fork/varka-9a-abs-int" in sent[0]
+    wrong = ready_errors(card, body, tree, False, [], "", [], "c" * 40)
+    assert len(wrong) == 1 and f"says the lead pushed {'c' * 40}, and that is no" in wrong[0]
+    assert LEAD_PUSHED.match(f"pushed: {'c' * 40}\n\nA finding.\n")[1] == "c" * 40
+    assert not LEAD_PUSHED.match(f"A finding.\npushed: {'c' * 40}\n")
+    assert jdk_errors("25.0.5.1+2-1-26.04.1-Ubuntu") == [] and jdk_errors("25+36-LTS") == []
+    assert len(jdk_errors("26.0.1+8")) == 1 and "the JDK is None" in jdk_errors(None)[0]
+
+    def audit(jdk, state, rows):
+        return json.dumps({"host": {"jdk": jdk}, "state": state, "widths": {"128": rows}})
+
+    old = audit("25.0.5", "s", {"abs(i)": [], "d + 1": []})
+    held = record_errors
+    assert held(card, AUDIT_JSON, old, audit("25.0.6", "s", {"abs(i)": ["x"], "d + 1": []})) == []
+    moved = held(card, AUDIT_JSON, old, audit("25.0.5", "t", {"abs(i)": [], "d + 1": ["x"]}))
+    assert len(moved) == 2 and "`d + 1` changed" in moved[0] and "beyond its" in moved[1], moved
+    gone = held(card, AUDIT_JSON, old, audit("25.0.5", "s", {"abs(i)": []}))
+    assert len(gone) == 1 and "`d + 1`" in gone[0], gone
+
+    def coverage(*sqls):
+        return json.dumps({"expressions": [{"family": "f", "sql": s} for s in sqls]})
+
+    assert held(card, COVERAGE_JSON, coverage("d + 1"), coverage("d + 1", "abs(i)")) == []
+    assert len(held(card, COVERAGE_JSON, coverage("d + 1"), coverage("abs(i)"))) == 1
+
+    def digests(row, fuzz, arms):
+        lanes = {"4": {"coverage": {"d + 1": row}, "fuzz": {"0": fuzz}}}
+        return json.dumps({"lanes": lanes, "option_arms": arms})
+
+    assert held(card, BYTES_JSON, digests("a", "b", "c"), digests("a", "b", "z")) == []
+    assert len(held(card, BYTES_JSON, digests("a", "b", "c"), digests("y", "z", "c"))) == 2
+    empty_case = '<testsuite><testcase name="a test"/></testsuite>'
+    for log in ("[info] - a test \x1b[33m!!! CANCELED !!!\x1b[0m (1 ms)",):
+        got = not_passed([("S", "a test")], lambda suite: empty_case, log)
+        assert got == ["the test `a test` was canceled in S, so it did not run"], got
+    assert (
+        not_passed([("S", "a test")], lambda suite: empty_case, "- another !!! CANCELED !!!") == []
+    )
+    aborted = "Test assumption in test a.b.VarkaAbsIntSuite.absOverAnInt failed: x"
+    assert canceled(aborted, "VarkaAbsIntSuite", "absOverAnInt()")
+    assert not canceled(aborted, "VarkaAbsIntSuite", "absOverAnIntTwice()")
+    with contextlib.redirect_stdout(io.StringIO()) as printed:
+
+        def refuses():
+            raise Fail("no such entry")
+
+        assert run_steps("T", [("card", refuses)], [], "")[0] == "card"
+    assert "fanout: card: no such entry" in printed.getvalue()
+    left = uncommitted_errors(card, ["sql/varka/coverage.json", "sql/a/X.java"])
+    assert len(left) == 1 and left[0].startswith("sql/a/X.java is not committed"), left
+    with tempfile.TemporaryDirectory() as folder:
+        log = os.path.join(folder, "step.log")
+        for text in ("first", "second"):
+            assert run([sys.executable, "-c", f"print('{text}')"], log)
+        older = [n for n in os.listdir(folder) if n != "step.log"]
+        assert read("step.log", folder) == "second\n" and len(older) == 1, older
+        assert read(older[0], folder) == "first\n"
+    stub = f"plan\n{END}\n{OUTCOME}"
+    assert outcome_errors(stub, True) == []
+    empty = outcome_errors(stub, False)
+    assert len(empty) == 3 and empty[0].endswith("the field `- Built:` is empty"), empty
+    written = stub.replace("- Built:", "- Built: the arm.").replace("gaps:", "gaps: none")
+    written = written.replace("failures:\n", "failures:\n  fused, once: a missing import.\n")
+    assert outcome_errors(written, False) == []
+    assert outcome_errors(written.replace("- Plan gaps: none\n", ""), False) == [
+        "section 9, the Outcome, is not written: no field `- Plan gaps:`"
+    ]
+    for gone in (f"plan\n{END}\n", "plan\n", written.replace(HEADING, "## Outcome")):
+        assert outcome_errors(gone, False) == [
+            "section 9, the Outcome, is not written: no line `## 9. Outcome` below the end marker"
+        ], gone
+    mine = "everyRow():Integer arithmetic: abs(i) matches the row engine under both consumers"
+    report = '<testsuite name="s"><testcase classname="c" name="absOverAnInt()" time="1">\n'
+    report += f'</testcase><testcase classname="c" name="{mine}" time="0.1"/>'
+    report += '<testcase classname="c" name="a &gt; b" time="1">'
+    report += '<failure message="m"/></testcase></testsuite>'
+    assert passed_tests(report) == {"absOverAnInt()", mine}
+    assert card_tests(card) == [("VarkaAbsIntSuite", "absOverAnInt()"), (HARNESS, mine)]
+    assert not_passed(card_tests(card) + [("VarkaAbsIntSuite", None)], lambda suite: report) == []
+    late = not_passed(card_tests(card), lambda suite: report.replace("absOverAnInt()", "other()"))
+    assert late == ["the test `absOverAnInt()` did not run and pass in VarkaAbsIntSuite"], late
+    suffix = not_passed([(HARNESS, mine.split(":", 1)[1])], lambda suite: report)
+    assert len(suffix) == 1 and "did not run and pass in VarkaCoverageHarnessSuite" in suffix[0]
+    fused = [("VarkaCoverageSuite", FUSED_TEST)]
+    none_ran = '<testsuite name="s" tests="0"></testsuite>'
+    assert not_passed(fused + [("VarkaCoverageSuite", None)], lambda suite: none_ran) == [
+        f"the test `{FUSED_TEST}` did not run and pass in VarkaCoverageSuite",
+        "no test of VarkaCoverageSuite passed in this run's report",
+    ]
+    assert not_passed(fused + fused, lambda suite: "") == [
+        "VarkaCoverageSuite wrote no report in this run: sbt ran no test of it"
+    ]
+
+
+SELF_TESTS.append(test_oracle)
 
 # ---- The command line (part A) --------------------------------------------------------------
 

@@ -59,6 +59,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -72,7 +73,12 @@ JAVA_SUITE = re.compile(r"^(?:public )?(?:final )?class (Varka[A-Za-z0-9]*Suite)
 VARKA_SUITE_MARKER = re.compile(r"^@VarkaSuite\b", re.M)
 # Suites that measure the JIT rather than answers run alone and unsanitized
 # (dev/varka_scoped_suites.sh); their new tests are listed but not rerun here.
-TIMING_SUITES = ("VarkaAssemblySuite", "VarkaTierWitnessSuite", "VarkaWarmupEndToEndSuite")
+TIMING_SUITES = (
+    "VarkaAssemblySuite",
+    "VarkaTierWitnessSuite",
+    "VarkaWarmupEndToEndSuite",
+    "VarkaZoneFillAllocationSuite",
+)
 # Suites whose fixture costs far more than any test of theirs: VarkaWidthAuditSuite's beforeAll
 # forks up to five probe JVMs (one per distinct width, two on a 256-bit runner), 250 to 350 s
 # each on a runner, for whichever test is asked for. Five rounds of one new test there ran past
@@ -232,7 +238,14 @@ def read_at(rev, paths):
     return texts
 
 
-def listing(module, base, head="HEAD"):
+def branch_head():
+    """The branch's own head: in a Build the checkout may be its merge with Varka's master
+    (VARKA-590), whose tests the branch did not add, so the checkout action names the head."""
+    return os.environ.get("VARKA_DIFF_HEAD") or "HEAD"
+
+
+def listing(module, base, head=None):
+    head = head or branch_head()
     root = ROOTS[module]
     changed = [
         p
@@ -252,7 +265,7 @@ def resolve_base(arg):
     base = arg or os.environ.get("VARKA_DIFF_BASE", "")
     if not base:
         return None, "no diff base"
-    head = git("rev-parse", "HEAD").strip()
+    head = git("rev-parse", branch_head()).strip()
     commit = git("rev-parse", "--verify", "--quiet", base + "^{commit}", check=False).strip()
     if not commit:
         return None, "the diff base %s is not in this checkout" % base
@@ -491,7 +504,7 @@ def labelled_fix(branch, owner):
 def overlay_paths(base):
     """(restore, delete): the changed paths outside src/test the base has, and those it lacks."""
     restore, delete = [], []
-    for line in git("diff", "--name-status", "--no-renames", base, "HEAD").splitlines():
+    for line in git("diff", "--name-status", "--no-renames", base, branch_head()).splitlines():
         status, path = line.split("\t", 1)
         if "/src/test/" in "/" + path:
             continue
@@ -558,7 +571,8 @@ def cmd_fails_on_base(args):
     restore, delete = overlay_paths(base)
     scratch = tempfile.mkdtemp(prefix="varka-fix-")
     tree = os.path.join(scratch, "overlay")
-    git("worktree", "add", "--detach", tree, "HEAD")
+    # The head, not a merge with master: the base's main sources go under the branch's tests.
+    git("worktree", "add", "--detach", tree, branch_head())
     try:
         if restore:
             subprocess.run(
@@ -657,6 +671,13 @@ JAVA = "sql/catalyst/src/test/java/x/VarkaPlatformSuite.java"
 
 
 class NewTestsTest(unittest.TestCase):
+    def setUp(self):
+        # A Build's job runs this with its own head named; the cases name theirs.
+        env = unittest.mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("VARKA_DIFF_HEAD", None)
+
     def test_a_new_scalatest_test_is_listed(self):
         head = SCALA_BASE.replace("}\n}\n", '}\n\n  test("a new test") {\n  }\n}\n')
         found, bad = new_tests({SCALA: SCALA_BASE}, {SCALA: head}, [SCALA])
@@ -758,6 +779,37 @@ class NewTestsTest(unittest.TestCase):
                 self.assertEqual(
                     overlay_paths(base), (["m/src/main/A.scala"], ["m/src/main/B.scala"])
                 )
+            finally:
+                os.chdir(here)
+
+    def test_the_head_named_by_the_build_leaves_masters_merged_tests_out(self):
+        here = os.getcwd()
+        root = ROOTS["catalyst"]
+        with tempfile.TemporaryDirectory() as d:
+            os.chdir(d)
+            try:
+                git("init", "-q")
+                git("config", "user.email", "t@example.com")
+                git("config", "user.name", "t")
+                os.makedirs(root)
+                shas = []
+                for name in ("Base", "Branch", "Master"):
+                    write_text(
+                        "%s/Varka%sSuite.scala" % (root, name),
+                        'class Varka%sSuite {\n  test("%s") {}\n}\n' % (name, name),
+                    )
+                    write_text("%s.main" % name, "x\n")
+                    git("add", "-A")
+                    git("commit", "-qm", name)
+                    shas.append(git("rev-parse", "HEAD").strip())
+                base, branch, _ = shas
+                os.environ["VARKA_DIFF_HEAD"] = branch
+                found, _ = listing("catalyst", base)
+                self.assertEqual([test for _, test in found], ["Branch"])
+                self.assertEqual(overlay_paths(base), ([], ["Branch.main"]))
+                # A branch with nothing over its base has nothing new, whatever HEAD holds.
+                os.environ["VARKA_DIFF_HEAD"] = base
+                self.assertEqual(resolve_base(base)[0], None)
             finally:
                 os.chdir(here)
 

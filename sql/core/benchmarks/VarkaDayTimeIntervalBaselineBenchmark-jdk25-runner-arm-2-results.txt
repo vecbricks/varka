@@ -1,0 +1,408 @@
+dt + dt2 - dt, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+abs(dt), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt * 3, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt * 1.5, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt / 24, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt / 1.5, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt / 2, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+extract(DAY FROM dt), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+extract(HOUR FROM dt), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+extract DAY, HOUR, MINUTE and SECOND together, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+filter dt > dt2, control, fuses today, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+CASE WHEN dt > dt2 THEN dt ELSE dt2 END, control, fuses at both widths, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt + dt2 - dt, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+abs(dt), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt * 3, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt * 1.5, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt / 24, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt / 1.5, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt / 2, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+extract(DAY FROM dt), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+extract(HOUR FROM dt), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+extract DAY, HOUR, MINUTE and SECOND together, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+filter dt > dt2, control, fuses today, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+CASE WHEN dt > dt2 THEN dt ELSE dt2 END, control, fuses at both widths, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+================================================================================================
+dt + dt2 - dt, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+dt + dt2 - dt, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                        100            101           1         20.0          50.0       1.0X
+varka on                                                           26             30           5         76.2          13.1       3.8X
+
+
+================================================================================================
+abs(dt), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+abs(dt), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                   88             90           1         22.7          44.0       1.0X
+varka on                                                     21             24           5         96.2          10.4       4.2X
+
+
+================================================================================================
+dt * 3, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+dt * 3, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                  79             80           1         25.3          39.5       1.0X
+varka on                                                    19             21           3        106.3           9.4       4.2X
+
+
+================================================================================================
+dt * 1.5, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+dt * 1.5, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                   135            139           7         14.9          67.3       1.0X
+varka on                                                      22             24           3         92.1          10.9       6.2X
+
+
+================================================================================================
+dt / 24, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+dt / 24, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                   88             89           1         22.8          43.9       1.0X
+varka on                                                     22             25           2         91.7          10.9       4.0X
+
+
+================================================================================================
+dt / 1.5, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+dt / 1.5, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                   598            607           7          3.3         299.2       1.0X
+varka on                                                      22             26           3         89.5          11.2      26.8X
+
+
+================================================================================================
+dt / 2, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+dt / 2, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                  85             86           1         23.6          42.3       1.0X
+varka on                                                    21             24           3         95.5          10.5       4.0X
+
+
+================================================================================================
+extract(DAY FROM dt), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+extract(DAY FROM dt), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                75             76           1         26.8          37.3       1.0X
+varka on                                                                  19             23           2        102.9           9.7       3.8X
+
+
+================================================================================================
+extract(HOUR FROM dt), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+extract(HOUR FROM dt), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                 76             78           1         26.4          37.9       1.0X
+varka on                                                                   25             27           2         80.6          12.4       3.1X
+
+
+================================================================================================
+extract DAY, HOUR, MINUTE and SECOND together, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+extract DAY, HOUR, MINUTE and SECOND together, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                         97             99           2         20.5          48.7       1.0X
+varka on                                                                                           67             68           2         30.1          33.3       1.5X
+
+
+================================================================================================
+make_dt_interval(i, i2, i3), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+make_dt_interval(i, i2, i3), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                      129            131           2         15.5          64.4       1.0X
+varka on                                                                        129            131           2         15.5          64.5       1.0X
+
+
+================================================================================================
+make_dt_interval(i, i2, i3, s), DECIMAL(18, 6) seconds, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+make_dt_interval(i, i2, i3, s), DECIMAL(18, 6) seconds, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                 203            205           2          9.8         101.6       1.0X
+varka on                                                                                                   201            204           2          9.9         100.7       1.0X
+
+
+================================================================================================
+CAST(dt AS INTERVAL HOUR), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+CAST(dt AS INTERVAL HOUR), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                    109            111           2         18.4          54.3       1.0X
+varka on                                                                      108            111           2         18.4          54.2       1.0X
+
+
+================================================================================================
+filter extract(HOUR FROM dt) >= 12, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+filter extract(HOUR FROM dt) >= 12, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                              69             71           3         29.2          34.3       1.0X
+varka on                                                                                70             72           2         28.6          35.0       1.0X
+
+
+================================================================================================
+filter dt > dt2, control, fuses today, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+filter dt > dt2, control, fuses today, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                 99            101           2         20.2          49.4       1.0X
+varka on                                                                                   58             59           2         34.5          29.0       1.7X
+
+
+================================================================================================
+CASE WHEN dt > dt2 THEN dt ELSE dt2 END, control, fuses at both widths, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+CASE WHEN dt > dt2 THEN dt ELSE dt2 END, control, fuses at both widths, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                 106            107           2         18.9          52.9       1.0X
+varka on                                                                                                                    19             20           2        107.7           9.3       5.7X
+
+
+================================================================================================
+dt + dt2 - dt, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+dt + dt2 - dt, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                   105            107           2         19.0          52.6       1.0X
+varka on                                                                      21             23           2         96.0          10.4       5.1X
+
+
+================================================================================================
+abs(dt), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+abs(dt), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                              88             89           1         22.8          43.8       1.0X
+varka on                                                                23             25           2         87.0          11.5       3.8X
+
+
+================================================================================================
+dt * 3, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+dt * 3, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                             79             81           2         25.2          39.7       1.0X
+varka on                                                               19             21           2        102.8           9.7       4.1X
+
+
+================================================================================================
+dt * 1.5, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+dt * 1.5, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                              153            154           2         13.1          76.4       1.0X
+varka on                                                                 23             25           2         86.2          11.6       6.6X
+
+
+================================================================================================
+dt / 24, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+dt / 24, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                              92             94           2         21.7          46.1       1.0X
+varka on                                                                22             24           2         90.9          11.0       4.2X
+
+
+================================================================================================
+dt / 1.5, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+dt / 1.5, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                              553            554           1          3.6         276.3       1.0X
+varka on                                                                 24             26           2         83.5          12.0      23.1X
+
+
+================================================================================================
+dt / 2, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+dt / 2, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                             89             90           2         22.4          44.6       1.0X
+varka on                                                               19             21           2        105.8           9.5       4.7X
+
+
+================================================================================================
+extract(DAY FROM dt), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+extract(DAY FROM dt), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                           79             81           2         25.2          39.7       1.0X
+varka on                                                                             17             20           2        115.0           8.7       4.6X
+
+
+================================================================================================
+extract(HOUR FROM dt), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+extract(HOUR FROM dt), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                            82             85           3         24.3          41.2       1.0X
+varka on                                                                              21             23           2         93.2          10.7       3.8X
+
+
+================================================================================================
+extract DAY, HOUR, MINUTE and SECOND together, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+extract DAY, HOUR, MINUTE and SECOND together, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                    99            100           2         20.2          49.6       1.0X
+varka on                                                                                                      65             67           2         30.8          32.4       1.5X
+
+
+================================================================================================
+make_dt_interval(i, i2, i3), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+make_dt_interval(i, i2, i3), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                 144            146           2         13.8          72.2       1.0X
+varka on                                                                                   144            146           2         13.8          72.2       1.0X
+
+
+================================================================================================
+make_dt_interval(i, i2, i3, s), DECIMAL(18, 6) seconds, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+make_dt_interval(i, i2, i3, s), DECIMAL(18, 6) seconds, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                            196            197           1         10.2          97.9       1.0X
+varka on                                                                                                              196            198           1         10.2          98.2       1.0X
+
+
+================================================================================================
+CAST(dt AS INTERVAL HOUR), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+CAST(dt AS INTERVAL HOUR), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                               121            122           0         16.5          60.7       1.0X
+varka on                                                                                 104            105           1         19.2          52.1       1.2X
+
+
+================================================================================================
+filter extract(HOUR FROM dt) >= 12, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+filter extract(HOUR FROM dt) >= 12, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                         65             67           2         30.7          32.5       1.0X
+varka on                                                                                           67             68           2         30.0          33.3       1.0X
+
+
+================================================================================================
+filter dt > dt2, control, fuses today, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+filter dt > dt2, control, fuses today, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                            96             97           1         20.9          47.8       1.0X
+varka on                                                                                              53             55           2         37.5          26.7       1.8X
+
+
+================================================================================================
+CASE WHEN dt > dt2 THEN dt ELSE dt2 END, control, fuses at both widths, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+CASE WHEN dt > dt2 THEN dt ELSE dt2 END, control, fuses at both widths, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                            110            111           1         18.2          55.1       1.0X
+varka on                                                                                                                               19             21           2        103.8           9.6       5.7X
+
+

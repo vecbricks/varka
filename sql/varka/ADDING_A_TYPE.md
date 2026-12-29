@@ -204,6 +204,11 @@ Check: their exit codes, reported in the pull request.
 
 ## What the guards do not catch
 
+A new lane's own facts are members of `LaneType` and `Lane` (`plans/m9/VARKA-803.md`); the
+switches over a lane left outside them are decisions of one family, listed by file in
+`dev/varka_new_lane.py`, which fails on an unlisted one or a `default` arm. `Lane.conversionName`
+is no switch: a new lane's conversions are refused at emit time until it has arms there.
+
 Two kinds of site exist (see `plans/m8/VARKA-474.md` 1). Exhaustive switches the compiler checks:
 the IR's per-kind dispatch, `Lane.of`, the registry's entries and `VarkaLaneArrow.of` (both over
 `VarkaTypeId`), and the per-lane switches of the reference evaluator and the fuzz grammar. And

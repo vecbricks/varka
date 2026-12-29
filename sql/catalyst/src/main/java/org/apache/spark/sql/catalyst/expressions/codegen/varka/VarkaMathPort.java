@@ -17,8 +17,8 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 /*
- * The exp, expm1, log, log10, log1p and pow expansions below follow fdlibm 5.3's e_exp.c,
- * s_expm1.c, e_log.c, e_log10.c, s_log1p.c and e_pow.c, which carry this notice:
+ * The exp, expm1 and pow expansions below follow fdlibm 5.3's e_exp.c, s_expm1.c and e_pow.c,
+ * which carry this notice:
  *
  * ====================================================
  * Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.
@@ -28,8 +28,9 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
  * is preserved.
  * ====================================================
  *
- * The sinh, cosh and tanh expansions follow e_sinh.c, e_cosh.c and s_tanh.c, which carry this
- * one:
+ * The log, log10, log1p, sinh, cosh, tanh, asin, acos, atan, atan2 and hypot expansions follow
+ * e_log.c, e_log10.c, s_log1p.c, e_sinh.c, e_cosh.c, s_tanh.c, e_asin.c, e_acos.c, s_atan.c,
+ * e_atan2.c and e_hypot.c, which carry this one:
  *
  * ====================================================
  * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
