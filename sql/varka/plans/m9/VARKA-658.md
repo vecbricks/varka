@@ -33,6 +33,11 @@ command, whether such a task is done: the house's gate checks a whole branch, no
 fused over `INT`, with its row, its records and its census line, and nothing else changed".
 So the lead would have to read every diff.
 
+*29 December 2026:* the owner gave the pilot and the fan-out to Claude Opus agents (`m9/PLAN.md`
+decision 3). Below, a "cheaper model" as a builder is any agent that builds from a generated
+plan. No rule of this plan rests on the builder being weak or not a Claude model but the two
+that section 4.6 and section 13 mark, and the rest stands as written.
+
 **What the row gives.** Five things, one for each clause of the done-when:
 
 | clause of the done-when | what this plan makes of it | the check | part |
@@ -818,6 +823,9 @@ as the house rules have it).
 **The house rules, kept whole.** `dev/varka_ops/AGENTS.md` says "**Never `git push` by hand.**"
 and `sql/varka/AGENTS.md` says "**Review your own diff before opening the pull request**". A
 cheaper model has no `/code-review`, so it opens nothing: the lead, which has it, does.
+(*29 December 2026:* a Claude Opus agent has it. A builder still ends at `READY` and the lead
+still opens the pull request, which was the owner's answer to question 2; where its brief asks, a
+builder reviews its own work first and says so in its report.)
 `m9/PLAN.md` 2.7 has the model open the pull request; section 11's edit 5 records the owner's
 answer there. Part D adds one sentence to `dev/varka_ops/AGENTS.md` and one to the root
 `AGENTS.md`'s section "Pull Requests": a fan-out task ends at `READY`.
@@ -2292,7 +2300,7 @@ sections named beside them were rewritten.
 | 4. How do the library's pull requests count for G5 (`m9/PLAN.md` 2.10)? | ledger lines of kind `library`, counted beside the fan-out's share | the owner, 27 November 2026 |
 | 5. Must this row wait for rows 642 and 646, as its "first" column says? | yes: the column stands, and part A's premises 16 and 17 hold both rows as done. That no sheet reads either row's layout stays in 4.10 as a recorded fact | the owner, 27 November 2026 |
 | 6. Should a command draft a card from the census? | not in this row: row 659 decides after its first cards | the owner, 27 November 2026 |
-| 7. Which builders are "cheaper models" for the share? | decision 3's three names, a constant of the tool (`CHEAPER`) | the owner, 27 November 2026 |
+| 7. Which builders are "cheaper models" for the share? | decision 3's three names, a constant of the tool (`CHEAPER`). *29 December 2026:* decision 3 no longer names them as builders; the constant stays, so the share's line reads 0, and the report of 1.2 item 8 is counted from the lines of kind `fanout`, since the summary's line a builder mixes the kinds | the owner, 27 November 2026 |
 | 8. Who writes a ledger line? | the lead, when the pull request merges or closes | the owner, 27 November 2026 |
 
 **Open, raised by the first review's fixes.** The plan is written on the default of each.

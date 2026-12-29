@@ -2857,6 +2857,9 @@ fan-out, "After the foundation". The lead's word for this plan is that a cheaper
 build it, so each sheet is written for one: no step leaves a choice, and each stop is a
 report. The owner decided who builds each part on 27 November 2026 (section 13, question 4).
 
+*29 December 2026:* by the owner's word of that day (`m9/PLAN.md` decision 3), a part below
+that is given to "a cheaper model" and is not built yet is built by a Claude Opus agent.
+
 - **Parts A, C and D** go to a cheaper model. Their Python is applied by a tool or copied
   from text that ran on the prototype, and each has an oracle the prototype printed. Part A's
   Java is twelve small edits that a compile checks.

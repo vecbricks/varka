@@ -114,6 +114,7 @@ the pre-commit hook also checks. Groups below are in file order.
 * [A BOOLEAN column is a condition leaf that reads two bitmaps, and "is it a column?" has four answers](sql/varka/skills/emitter-and-ir.md#a-boolean-column-is-a-condition-leaf-that-reads-two-bitmaps-and-is-it-a-column-has-four-answers)
 * [A filter split whose kernel holds only the inferred IS NOT NULL tests loses to Spark](sql/varka/skills/emitter-and-ir.md#a-filter-split-whose-kernel-holds-only-the-inferred-is-not-null-tests-loses-to-spark)
 * [A row node over a columnar child that is not a transition](sql/varka/skills/emitter-and-ir.md#a-row-node-over-a-columnar-child-that-is-not-a-transition)
+* [A value that changes with each batch is a scalar argument after the literals, not a literal](sql/varka/skills/emitter-and-ir.md#a-value-that-changes-with-each-batch-is-a-scalar-argument-after-the-literals-not-a-literal)
 
 #### [Testing and debugging](sql/varka/skills/testing-and-debugging.md)
 * [Buffer-Reuse Aliasing (UnsafeProjection)](sql/varka/skills/testing-and-debugging.md#buffer-reuse-aliasing-unsafeprojection)
