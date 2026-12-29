@@ -46,6 +46,8 @@ cheaper models from written task plans?
    agent; an Opus agent reviews and finishes it, and the ledger takes the builder from the
    commits' `Generated-by` lines. What the decision changes elsewhere in this plan is marked where it
    stands, with the same date; the text before each mark is what was planned.
+   The same day the owner widened it: every part that the plans of rows 655, 661, 662, 679 and 682
+   give to "a cheaper model", and that is not built yet, is built by a Claude Opus agent.
 4. Delivery by cheaper models is a goal of the milestone (G5), not only its method.
    *29 December 2026:* it rested on decision 3 and ends with it; G5 below says what stays.
 5. The milestone ends in a post (G6).
