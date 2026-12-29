@@ -98,7 +98,7 @@ class VarkaEmitCostSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     // too (`VARKA-345.md` 10.2). The word constant and the wide product (VARKA-360), and the
     // pair product's two words (VARKA-362a): the grouping walks a product's lowered network,
     // word constants and all; the scale-down (VARKA-363) is a composite the grouping likewise
-    // only meets lowered. The local time is in no corpus until a draw fills its batch arguments
+    // only meets lowered. The zone nodes are in no corpus until a draw fills their batch arguments
     // (VARKA-684).
     val awaitingRefit = Set("NullSafeEqual", "BoolColumn", "CondConst", "BoolCompare", "CondIf",
       "BoolNullSafeEq", "CondValue", "BoolOutput", "DecimalColumn", "DecimalWord", "DecimalPair",
@@ -108,7 +108,7 @@ class VarkaEmitCostSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       "RoundToScale", "CanonicalFloat", "ConvertLane",
       "CrossLane", "CanonicalBits", "HashStep", "ReinterpretLane", "Compare/ULT",
       "Compare/ULE", "Compare/UGT", "Compare/UGE", "WordConst", "WideMul",
-      "ScaleDown", "PairMul", "IsNull", "ToLocal")
+      "ScaleDown", "PairMul", "IsNull", "ToLocal", "ToInstant")
     assert(awaitingRefit.forall(t => !expected.exists(f => f == t || f.startsWith(t + "/"))),
       s"${awaitingRefit.toSeq.sorted} is priced: take it off the list of nodes awaiting a refit")
     val unnamed = irTypes().filterNot(awaitingRefit.contains)

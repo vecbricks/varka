@@ -856,7 +856,7 @@ public final class VarkaGuardSpecs {
           WidenDecimal _, VarkaDecimalNodes.InterleaveDecimal _, CanonicalFloat _, CanonicalBits _,
           HashStep _, VarkaLeafNodes.WordConst _, VarkaDecimalNodes.WideMul _,
           VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _,
-          VarkaZoneNodes.ToLocal _ ->
+          VarkaZoneNodes.ToLocal _, VarkaZoneNodes.ToInstant _ ->
           throw new IllegalArgumentException("no guard spec for " + reason + " on " + node);
     };
   }

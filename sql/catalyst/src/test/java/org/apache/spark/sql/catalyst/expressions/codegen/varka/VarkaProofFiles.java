@@ -1978,6 +1978,13 @@ final class VarkaProofFiles {
             "(assert (and (jlong.in (ra.zone.lo a b)) (jlong.in (ra.zone.hi a b))))"),
         "(jlong.add x o)", "(ra.zone.lo a b)", "(ra.zone.hi a b)",
         " (= (jlong.add x o) (+ x o))");
+    rule(out, "ToInstant: the lane's x - o, for an offset o of at most 18 hours, is the exact "
+        + "difference, in [a - 18 h, b + 18 h]",
+        List.of("(declare-const a Int) (declare-const b Int) " + zone,
+            "(assert (and (<= a x) (<= x b)))",
+            "(assert (and (jlong.in (ra.zone.lo a b)) (jlong.in (ra.zone.hi a b))))"),
+        "(jlong.sub x o)", "(ra.zone.lo a b)", "(ra.zone.hi a b)",
+        " (= (jlong.sub x o) (- x o))");
     check(out, "WidenLane to the long lane: a widened int lane value is in the int range, and in "
         + "its child's interval where that lies within int32", "unsat",
         List.of("(declare-const lo Int) (declare-const hi Int) (declare-const m Int)",
@@ -2362,6 +2369,10 @@ final class VarkaProofFiles {
         onLong.apply(new VarkaIntNodes.IntNeg(VarkaVectorIR.Overflow.FAIL, l0)));
     pinEnds(eqs, "ra.zone", ends(onLong.apply(l0)),
         onLong.apply(new VarkaZoneNodes.ToLocal(l0, 0)));
+    for (VarkaZoneNodes.Resolve rule : VarkaZoneNodes.Resolve.values()) {
+      pinEnds(eqs, "ra.zone", ends(onLong.apply(l0)),
+          onLong.apply(new VarkaZoneNodes.ToInstant(l0, 0, rule)));
+    }
     pin(eqs, onLong.apply(new VarkaConversionNodes.WidenLane(new VarkaConversionNodes.GuardedRange(
         c0, -12, 7))), -12, 7);
     pinEnds(eqs, "ra.constdiv", ends(onLong.apply(l0)) + " " + lit(LONG_DIVISORS.get(0)),
