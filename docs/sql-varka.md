@@ -519,7 +519,9 @@ with the rules of the cast of a `TIMESTAMP_NTZ` for a time that the clocks repea
 `convert_timezone` of a `TIMESTAMP_NTZ` fuses for two time zones given as literals. It is both
 conversions, one after the other: the instant of the local time in the first zone, by the same
 rules, and the local time of that instant in the second. With two arguments the first zone is the
-session's. Between equal zones it still moves a time that the clocks skipped.
+session's. Between equal zones it still moves a time that the clocks skipped. A batch follows as
+many changes in each zone as any other. Those of the second zone are counted from 18 hours before
+the batch's least local time to 18 hours after its greatest, where the first zone's offset changes.
 
 Each executor reads the time zone rules of its own JVM, as the row engine does there.
 
@@ -530,7 +532,8 @@ What goes to the row engine:
   Java the widest follows two. Most zones with daylight saving time change twice in a calendar
   year; some have had years with more. A batch with an instant within 18 hours of the ends of the
   range of a long goes there too, or a local time within 36. Both are counted under `batch-args`,
-  and the second under `value-range` where the offset is fixed.
+  and the second under `value-range` where the offset is fixed. For `convert_timezone` both limits
+  hold, the first for the instant between its two zones.
 * The calendar fields, `year(ts)` to `weekofyear(ts)`, for now: they read the date, whose range the
   compiler does not know yet. `dayofweek` and `weekday` need no range and fuse.
 * A field of a computed timestamp whose computation holds a node with no range rule, in a zone
@@ -539,6 +542,7 @@ What goes to the row engine:
 * A `TIMESTAMP` plus an interval column, whose days differ by row, for now.
 * `from_utc_timestamp`, `to_utc_timestamp` and `convert_timezone` whose time zone is a column. An id
   that names no zone goes there too, and raises Spark's error.
+* `convert_timezone` of a `TIMESTAMP`, for now: Spark casts it to `TIMESTAMP_NTZ` first.
 * The cast of a `DATE` to `TIMESTAMP`, and a `TIMESTAMP` plus a literal of a day or more, in a zone
   whose offset changes, on an x86 host whose 64-bit vectors have two lanes: their kernels would be
   no faster there.
