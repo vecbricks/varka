@@ -23918,81 +23918,81 @@
   "option_arms" : {
     "useAVX=-1" : {
       "4" : "5df06c507736a503",
-      "16" : "42289fa55cd4c432"
+      "16" : "6cef4b5bcbb90ca8"
     },
     "useAVX=0" : {
-      "4" : "2d2c9eb318d7ae81",
+      "4" : "ad6a0e0be91a383f",
       "16" : "77a5114170d2f794"
     },
     "useAVX=1" : {
-      "4" : "2d2c9eb318d7ae81",
+      "4" : "ad6a0e0be91a383f",
       "16" : "77a5114170d2f794"
     },
     "useAVX=2" : {
-      "4" : "2d2c9eb318d7ae81",
-      "16" : "86a1d1902a38ec56"
+      "4" : "ad6a0e0be91a383f",
+      "16" : "cf38534d5549fef1"
     },
     "useAVX=3" : {
-      "4" : "1af0137822d4e735",
+      "4" : "cffc104507456445",
       "16" : "52ceaaca8c86369f"
     },
     "validityOrFirst=true over denseValidityOnce=false,validityByBitmap=false" : {
       "4" : "f8c223052d07cb1b",
-      "16" : "6c2ecf89a1082037"
+      "16" : "6f2f5aae78da4795"
     },
     "validityOrFirst=false over denseValidityOnce=false,validityByBitmap=false" : {
       "4" : "21713a31c4d1deec",
-      "16" : "36d7bf1f9cc81cda"
+      "16" : "a763457f9bb025a5"
     },
     "wideConversionForm=SPLIT over useAVX=2" : {
-      "4" : "0923a0d1ab096ae1",
-      "16" : "548be00f557fa9fd"
+      "4" : "56b9a8b8bef16504",
+      "16" : "d5f553fd31ec2bf4"
     },
     "wideConversionForm=MAGIC over useAVX=2" : {
-      "4" : "1f5bd55f98a51103",
-      "16" : "86a1d1902a38ec56"
+      "4" : "4753e179c6463cb9",
+      "16" : "cf38534d5549fef1"
     },
     "wideConversionForm=XOR_SPLIT over useAVX=2" : {
-      "4" : "0b4c21717f32746a",
+      "4" : "16eb22b5f127f7b4",
       "16" : "40de3ae541997561"
     },
     "wideConversionForm=SCALAR over useAVX=2" : {
-      "4" : "2d2c9eb318d7ae81",
+      "4" : "ad6a0e0be91a383f",
       "16" : "46e8ce23cbf2c3a9"
     },
     "wideConversionForm=AUTO over useAVX=2" : {
-      "4" : "2d2c9eb318d7ae81",
-      "16" : "86a1d1902a38ec56"
+      "4" : "ad6a0e0be91a383f",
+      "16" : "cf38534d5549fef1"
     },
     "roundToOddByShifts=true over useAVX=2" : {
-      "4" : "9cdd9e93662f9fb1",
-      "16" : "ee656553484e5ba7"
+      "4" : "c8c2ba3dd297c5c9",
+      "16" : "f5bc9d4c50ebc385"
     },
     "roundToOddByShifts=false over useAVX=2" : {
-      "4" : "2d2c9eb318d7ae81",
-      "16" : "86a1d1902a38ec56"
+      "4" : "ad6a0e0be91a383f",
+      "16" : "cf38534d5549fef1"
     },
     "narrowConversionForm=ROUND_TO_ODD over useAVX=2" : {
-      "4" : "2d2c9eb318d7ae81",
-      "16" : "86a1d1902a38ec56"
+      "4" : "ad6a0e0be91a383f",
+      "16" : "cf38534d5549fef1"
     },
     "narrowConversionForm=WINDOWED over useAVX=2" : {
       "4" : "5575b9229131c7db",
-      "16" : "6ac23a5c9b7d1e57"
+      "16" : "a96c99f91999faf5"
     },
     "narrowConversionForm=SCALAR over useAVX=2" : {
       "4" : "03c9cdd513c2ff8a",
-      "16" : "538e341b91ea5750"
+      "16" : "75ac679f4af2bff4"
     },
     "narrowGroupStore=MASKED over lanesOverride=4" : {
-      "4" : "27aa3bd657fd30cf"
+      "4" : "5be17625e8021ffa"
     },
     "narrowGroupStore=COMBINED over lanesOverride=4" : {
       "4" : "c6e15eacec715354"
     },
     "narrowLanes=true" : {
       "4" : "5df06c507736a503",
-      "16" : "42289fa55cd4c432"
+      "16" : "6cef4b5bcbb90ca8"
     },
     "narrowLanes=false" : {
       "4" : "c4e9a07f694fa0bc",
@@ -24001,10 +24001,10 @@
     "narrowGroupStore=COMBINED" : {
       "2" : "c0cbdaa284b8d852",
       "4" : "38cb5eac1bbfa24b",
-      "16" : "42289fa55cd4c432"
+      "16" : "6cef4b5bcbb90ca8"
     },
     "groupLocalSlots=false" : {
-      "4" : "6bb2539f62e2ae8f",
+      "4" : "b2e7acc825d93a3f",
       "16" : "8398b8d41f2f83db"
     },
     "methodByteBudget=0" : {
@@ -24013,7 +24013,7 @@
     },
     "mathUlpContract=true" : {
       "4" : "5df06c507736a503",
-      "16" : "42289fa55cd4c432"
+      "16" : "6cef4b5bcbb90ca8"
     },
     "maskFromWord=true" : {
       "4" : "3fcc58eced76a24c",
@@ -24021,15 +24021,15 @@
     },
     "decimalWideMulLow=MULVL" : {
       "4" : "f4530c385a0f60f4",
-      "16" : "22d83c0546d694de"
+      "16" : "b53912c37f22e30e"
     },
     "decimalSignWord=NEG_LSHR" : {
-      "4" : "610229ba1e4d1580",
+      "4" : "6c9b4d25a964d699",
       "16" : "52292d50b13c8e40"
     },
     "decimalSignWord=BLEND" : {
-      "4" : "5e785e89d125080b",
-      "16" : "3b337c5284c6d34a"
+      "4" : "fe2be73e4ad5a368",
+      "16" : "dbee1ee922908998"
     }
   }
 }

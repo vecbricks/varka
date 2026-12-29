@@ -318,7 +318,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `TimeType` (`time`) | LONG | 53 | 38 | 3 | semantics 12 | 0 | 49 |
 | `YearMonthIntervalType` (`ym`) | INT | 55 | 47 | 3 | semantics 5 | 0 | 56 |
 | `DayTimeIntervalType` (`dt`) | LONG | 57 | 51 | 2 | semantics 4 | 0 | 55 |
-| `TimestampType` (`ltz`) | LONG | 76 | 27 | 2 | plumbing 4, semantics 43 | 0 | 33 |
+| `TimestampType` (`ltz`) | LONG | 76 | 27 | 3 | plumbing 4, semantics 42 | 0 | 33 |
 | `TimestampNTZNanosType` (`ntz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
 | `TimestampLTZNanosType` (`ltz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
 
@@ -1291,6 +1291,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `second(ltzy)` | `zone` |  | as hour(ltzy) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(ltzy AS DATE)` | `zone` |  | the local date: the instant plus the zone's offset, floor-divided by a day; it cannot fail in any mode | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(ntzy AS TIMESTAMP)` | `zone` |  | the local time less the zone's offset: the earlier one for a time the clocks repeated, and the one before the change for a time they skipped; the column itself under UTC, one sum under a fixed offset, and up to eight steps a batch in a zone whose offset changes | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(dy AS TIMESTAMP)` | `zone` | `unix_date(dy) BETWEEN -106751991 AND 106751991` | the instant the day begins: its midnight less the zone's offset, and for a midnight that the clocks skipped the end of the gap; as CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 host of two 64-bit lanes in a zone whose offset changes | not audited |
 | `hour(ltzy + INTERVAL '1' HOUR)` | `zone` | `if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '1' HOUR) IS NOT NULL)` | a zoned field over a computed timestamp: the batch's offsets follow the operand's range, worked out from the column's range (VARKA-688) | not audited |
 | `minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))` | `intArithmetic`, `zone` | `if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '-90' MINUTE) IS NOT NULL)` | as hour(ltzy + INTERVAL '1' HOUR) | not audited |
 
@@ -2180,7 +2181,7 @@ operands (a row counts once for each type it reads):
 | `dt` | 64 | 2 | 0 | 11 | 0 | 0 | 51 |
 | `float` | 81 | 0 | 0 | 0 | 0 | 0 | 81 |
 | `int` | 230 | 14 | 0 | 8 | 6 | 1 | 201 |
-| `ltz` | 32 | 0 | 0 | 0 | 0 | 0 | 32 |
+| `ltz` | 33 | 0 | 0 | 0 | 0 | 0 | 33 |
 | `ntz` | 84 | 0 | 0 | 11 | 0 | 0 | 73 |
 | `short` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
