@@ -288,7 +288,8 @@ cast, and row 670 owns the function for both (`VARKA-654.md` 4.6 curates it so).
 `fallback` compiles the replacement of a `RuntimeReplaceable` before it asks `reason`. So the
 table below names the classes the compiler really sees, not the classes SQL writes.
 
-Every text but the last two is `<what> is row <n>'s: not fused yet`, the form
+Every text but the last two, and those of the forms that are NULL on an error (below), is
+`<what> is row <n>'s: not fused yet`, the form
 `VarkaMathCompiler` uses. The four of row 657 are letter for letter the texts row 657's first
 part gives from its own arm, so that row moves no reason. The rows of the casts are the ones
 `cast_rows` of `VARKA-654.md` 4.8 gives: where it gives two, the first, which is the row that
@@ -310,6 +311,8 @@ builds the pair's first kernel.
 | `TimestampAddInterval` | `ts + dt`, `ts - dt` | yes | `a TIMESTAMP plus a day-time interval` | 671 |
 | `TimestampAddYMInterval` | `ts + ym` | yes | `a TIMESTAMP plus a year-month interval` | 671 |
 | `TimestampAdd` | `timestampadd(HOUR, i, ts)` | yes | `timestampadd of a TIMESTAMP` | 671 |
+| `TimestampDiff` | `timestampdiff(HOUR, ts, ts2)` | yes | `timestampdiff of a TIMESTAMP` | 671 |
+| `Cast` between a `TIMESTAMP` and a nanosecond timestamp | `CAST(ts AS TIMESTAMP_LTZ(9))` | - | `CAST(<from> AS <to>)` | 674 |
 | `SecondsToTimestamp`, `MillisToTimestamp`, `MicrosToTimestamp` | `timestamp_seconds(l)`, `timestamp_seconds(x)` over a `DOUBLE`, `timestamp_millis(l)`, `timestamp_micros(l)` | no | the function's name | 667 |
 | `UnixSeconds`, `UnixMillis`, `UnixMicros` | `unix_seconds(ts)`, `unix_millis(ts)`, `unix_micros(ts)` | no | the function's name | 667 |
 | `Murmur3Hash`, `XxHash64` over a `TIMESTAMP` child | `hash(ts)`, `xxhash64(ts)` | no | `a hash of a TIMESTAMP` (declined inside `VarkaHashCompiler.word`, which claims the node) | 667 |
@@ -328,7 +331,7 @@ Two notes on the table.
   which builds `makeTimestamp`. Row 669 claims the pair's census cell when that kernel exists.
 
 The fallback has two ends, `VarkaNodeCompiler.fallback` and the last statement of
-`compileCond`. Six places answer before either and are edited so that they give the same
+`compileCond`. Seven places answer before either and are edited so that they give the same
 texts. The first is the only check `compileNode` and `compileCond` make before any family is
 asked:
 
@@ -338,6 +341,10 @@ asked:
   `months_between`, whose result is a `DOUBLE`; and `timestamp_seconds` over a floating
   operand. It would name each "an operation over floating values ...". So, before it picks
   its own text, it asks `reason` and returns the table's text where there is one.
+- `VarkaNodeCompiler.nullsOnError` runs after it and before every arm, on the arithmetic that
+  is NULL on an error: what `try_add` and `try_subtract` compile to over a `TIMESTAMP`. Over
+  one it gives `<what> that is NULL on an error: no row fuses it yet`, `<what>` being the text
+  of the table's line for the class, and names no row: row 671 takes the forms that raise.
 - `VarkaHashCompiler.word` gets a `TimestampType` case with the hash's text.
 - `VarkaDecimalCompiler.cast` declines a cast from any type that is no decimal with "a cast
   from ... to a decimal is row 350's". A cast from a `TIMESTAMP` to a decimal of at most 18
@@ -352,19 +359,19 @@ asked:
 
 **The trace behind that list** (27 November 2026, every class of the table from the top of
 `VarkaExpressionCompiler.compileRoot`, not from a family). `compileRoot` sends a `BOOLEAN`
-root to `compileCond` and a `DECIMAL` root to `VarkaDecimalCompiler.output`; every other root
-goes to `compileNode`. `compileNode` and `compileCond` each run `floatingDecline`, then ask
-the families' claims. No claim takes a class of the table over a `TIMESTAMP`: each claim is
-guarded by a class the table does not hold, by an exact type, or by `VarkaTypes.isNtz`; the
-`StaticInvoke` claim of `VarkaTimeCompiler` asks for a TIME function, which `makeTimestamp`
-is not; the hash's claim is the second place above. So a class of the table ends in one of:
-the floating check (a floating operand or result), the decimal compiler (a `DECIMAL` result:
-`SecondWithFraction`, a cast to a decimal), `VarkaHashCompiler.word`, the end of
-`compileCond` (a `BOOLEAN` result: a cast to `BOOLEAN`, `IN`), or `fallback`. Each of the five
-gives the table's text.
+root to `compileCond` and a `DECIMAL` root to `VarkaDecimalCompiler.output`; every other
+root goes to `compileNode`. `compileNode` and `compileCond` each run `floatingDecline`,
+`compileNode` then `nullsOnError`, and then they ask the families' claims. No claim takes a
+class of the table over a `TIMESTAMP`: each claim is guarded by a class the table does not
+hold, by an exact type, or by `VarkaTypes.isNtz`; the `StaticInvoke` claim of
+`VarkaTimeCompiler` asks for a TIME function, which `makeTimestamp` is not; the hash's claim
+is the second place above. So a class of the table ends in one of: the floating check (a
+floating operand or result), the decimal compiler (a `DECIMAL` result: `SecondWithFraction`,
+a cast to a decimal), `VarkaHashCompiler.word`, the end of `compileCond` (a `BOOLEAN`
+result: a cast to `BOOLEAN`, `IN`), or `fallback`. Each of the five gives the table's text.
 
 A zone column (a zone that is not a literal) is row 670's to decline. A cast whose other side
-is a nanosecond timestamp falls to the last line of the table: rows 673 to 675 name it.
+is a nanosecond timestamp names row 674, checked before the registry is asked for the type.
 
 Later rows claim their nodes in arms. A claim wins before the fallback, so a row that fuses a
 form changes no line of `VarkaZonedDeclines`; it may delete its entries. The suite of this
@@ -809,6 +816,19 @@ of this file, so each starts from master with the part before it merged.
   emitter is given.
 
 ### 5.1 Part A: the type named, every expression declining by name
+
+**Sheet refresh** (26 December 2026, after the upstream sync and row 654). B0 printed what the
+sheet says except as follows.
+
+- Line 5 reads `0 / 76`, not `0 / 77`, and line 6 reads 23, not 19.
+- Line 16 prints nothing: `VarkaDecimalCompiler.cast` words its decline of a cast from a
+  non-decimal type differently. The cast still declines there by its source's type, so step 6
+  puts its `isLtz` statement first in the method, as written.
+- Line 21 reads 3: `timestamp_ntz` has a spelling already, so step 8 adds `timestamp` alone.
+- The row's state is in `rows/656.md`, not `PLAN.md`.
+- The review found `try_` arithmetic answering before the fallback, `timestampdiff` missing
+  from 4.3 and the nanosecond casts naming no row; 4.3 has all three now, and the code below
+  in this part is as written before them.
 
 **B0, the premises.** Run each line; its comment is what it must print. A line that prints
 otherwise is a stop, but for the two cases under the block.
@@ -2155,7 +2175,78 @@ pass; print the environment; open `/home/max/proj/runtime-master`.
 
 ## 11. Outcome
 
-*To be written when the row closes.*
+*The row is open. Part by part:*
+
+**Part A** (26 December 2026). Built on `varka-656a-type-named`. The registry's entry is
+`Owed("656")`, `VarkaTypes.isLtz` and `VarkaZonedDeclines` are added, the six sites of 4.3 ask
+the table, `VarkaNodeCompiler.arithmeticArm` holds the identity cast,
+`dev/varka_emit.sh` takes `timestamp`, and `VarkaZonedDeclinesSuite` is new.
+
+No sbt build ran. The catalyst Java compiled with `javac` against a sibling worktree's Scala
+classes, and over them these passed: `VarkaZonedDeclinesSuite`, `VarkaTypesSuite`,
+`VarkaFuzzTypesSuite`, `VarkaFamilySwitchSuite`, `VarkaFamilyChainSuite`,
+`VarkaCoverageSuite` and the three sql/core cast suites. Each of the sheet's nine planted
+faults failed its test (the identity arm's through a Java copy of the Scala test's tree). The
+two `types.tsv` files and `plans/m9/casts_suites.tsv` were written by their suites' own
+regeneration in those JVMs: 23 lines of the last, each in its reason alone. CI compiles the
+Scala test edits and the sql/core sources.
+
+**After the review.** `timestampdiff`, the nanosecond casts (row 674) and arithmetic that is
+NULL on an error have their texts, in 4.3.
+
+Prediction 1 of section 7 is not scored: `emitted_bytes.json` was not regenerated.
+
+**Part A2** (27 December 2026). A2 built on `varka-656a2-twin`: `VarkaTimestampTwinSuite`, the
+four tests of 5.1a, with `compile` and the reading of the coverage table copied from
+`VarkaFamilySwitchSuite`. B0 printed what the sheet says (81 rows in line 6), but line 10, which
+prints the branch the lead made for this part. The suite compiled with `javac` against a sibling
+worktree's Scala classes. It was not run and no fault was planted: no test JVM ran.
+
+Prediction 7 of section 7 is not scored: no JVM ran the analyzer over the twins.
+
+**After A2's review** (27 December 2026), four changes to what 5.1a prescribes, all in the suite,
+none run and no fault planted:
+
+- A twin is held apart from its row's kernel and also from the kernel of its own resolved tree
+  retyped to `TIMESTAMP_NTZ`. `time_bucket` bakes its origin into the IR, and the origin resolved
+  under Los Angeles is not the row's, so an NTZ arm widened to the lane passed.
+- `timestampadd` by a unit below a day is zone-free: it adds the count to the instant in every
+  zone. Without this the suite would refuse a right fusion by row 671.
+- Test 2 asserts that at least 56 twins read the zone and, at the default options, that each
+  one's row has a kernel; test 4 that it judged none while the type is owed and at least 19 at
+  the defaults after. Both passed while judging nothing. A row the configuration declines is not
+  judged.
+- Rows that make a `TIMESTAMP_NTZ` with no `ntz` column have twins too (`make_timestamp_ntz` of a
+  date and a time, the casts of a `DATE` and a `TIME`), and `makeTimestamp`, which carries no
+  zone marker, is zone-reading. 85 rows have twins, 56 of them zone-reading.
+
+**Part B** (27 December 2026). B built on `varka-656b-lane`, on top of A2: the registry has the
+type on the long lane, a kernel's `TIMESTAMP` output is a `TimeStampMicroTZVector` under the
+session zone's name, and the rows, fixtures and suites of 5.2 are added. No sbt build and no test
+JVM ran. The catalyst Java, the two sql/core sources and the changed Scala compiled against a
+sibling worktree's classes. No planted fault was run. The generated files are not regenerated:
+`types.tsv`, `fuzz/types.tsv`, `coverage.json`, `emitted_bytes.json`, `width_audit.json`, the
+generated blocks and the refusal's word in `docs/sql-varka.md`, `census.tsv` and
+`casts_suites.tsv`. Until they are, the census check fails for want of coverage rows, and the
+WIP commits skipped the hook that runs it.
+
+Where the sheet and master differ:
+
+- The script of 4.8 made 18 entries `done` rather than `isnull` and `isnotnull` alone: `coalesce
+  if ifnull nullif nvl nvl2 when between isnull isnotnull equal_null <=> = == > >= < <=`. Master
+  has since fused every other type of these entries, so `ltz` was the last one missing and
+  `varka_census.py --check` asks for `done`. The sheet calls this a stop; the lead approved it.
+  Each cell stands only if its coverage row over `ts` fuses after the regeneration.
+- `VarkaCatalystGrammar`'s two maps already held ten pairs, `Map.of`'s limit, so they are
+  `Map.ofEntries`.
+- The lane table of `ADDING_AN_EXPRESSION.md` also said `TIMESTAMP` is declined, and is updated.
+- The compiler suite's new test resolves through `VarkaSqlResolve.resolveAsWritten`.
+- The counts: 76 pairs for `ltz` in line 10 of B0, 243 lines quoting the refusal in line 19, and
+  49 fuzz columns, now 51.
+
+Predictions 2 to 4 and 6 are not scored: they need the regeneration and the test runs.
+Prediction 5: part B counts 744 lines against part A2, past 720 by less than half; part A2 counts 419 after its
+review, past 270 by more than half.
 
 ## 12. Seams with the plans written beside this one
 

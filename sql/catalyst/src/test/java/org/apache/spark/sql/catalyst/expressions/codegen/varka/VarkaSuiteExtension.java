@@ -138,16 +138,13 @@ public final class VarkaSuiteExtension
     if (before == null) {
       return;
     }
-    long leaked = ArrowUtils.rootAllocator().getAllocatedMemory() - before;
-    if (leaked != 0L) {
-      if ("true".equals(System.getProperty("arrow.memory.debug.allocator"))) {
-        // The allocator's own account of what is outstanding, with each buffer's stack.
-        System.err.println(ArrowUtils.rootAllocator().toVerboseString());
-      }
-      throw new IllegalStateException(context.getRequiredTestClass().getSimpleName() + " left "
-          + leaked + " bytes of Arrow memory allocated (the memory sanitizer's every-byte-back"
-          + " check): a buffer was not closed");
-    }
+    VarkaArrowLeakCheck.check(context.getRequiredTestClass().getSimpleName(),
+        () -> ArrowUtils.rootAllocator().getAllocatedMemory(), before, () -> {
+          if ("true".equals(System.getProperty("arrow.memory.debug.allocator"))) {
+            // The allocator's own account of what is outstanding, with each buffer's stack.
+            System.err.println(ArrowUtils.rootAllocator().toVerboseString());
+          }
+        }, VarkaArrowLeakCheck.JVM_BUDGET);
   }
 
   /**

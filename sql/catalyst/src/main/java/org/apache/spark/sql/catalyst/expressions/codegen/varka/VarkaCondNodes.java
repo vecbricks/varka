@@ -26,6 +26,7 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeP
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.hashOf;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
@@ -479,14 +480,7 @@ public interface VarkaCondNodes {
         // would be compared against its truncated value. Refused here, where the tree is, as the
         // analysis refuses a guarded range's bounds at a narrow or the int lane.
         if (bounds.get(i) < of.mostNegative() || bounds.get(i + 1) > of.mostPositive()) {
-          String name = switch (child.laneType()) {
-            case BYTE -> "byte";
-            case SHORT -> "short";
-            case INT -> "int";
-            case LONG -> "long";
-            case FLOAT -> "float";
-            case DOUBLE -> "double";
-          };
+          String name = child.laneType().name().toLowerCase(Locale.ROOT);
           throw VarkaErrors.illegalArgument("a range set at the " + name + " lane needs " + name
               + " bounds: [" + bounds.get(i) + ", " + bounds.get(i + 1) + "]");
         }

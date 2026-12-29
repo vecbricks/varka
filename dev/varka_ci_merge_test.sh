@@ -32,8 +32,12 @@
 #   * a types.tsv both sides changed merges through the driver;
 #   * a coverage.json both sides changed, beside both sides' coverage suite, owes a regeneration
 #     and keeps the head, naming the file;
-#   * a merged tree whose census is stale keeps the head;
+#   * a merged tree whose census or generated files are stale keeps the head;
+#   * a merged tree that fails either check for another reason keeps the merge and names it;
 #   * a clone without master's commit fetches it;
+#   * a job given the precondition job's tree builds that commit, merged or not, and fails when
+#     it cannot: another tree, a conflict, or a head that the precondition job left unmerged
+#     while the job's own tree differs;
 #   * a clone with an uncommitted change fails, and keeps the change;
 #   * a merge --abort that fails, or that reports success and leaves the merge, fails the step;
 #   * a git config or an attributes write that fails makes the driver's installer and the step
@@ -84,7 +88,8 @@ printf 'top\n\n\n\n\nmiddle\n\n\n\n\nbottom\n' > notes.txt
 printf 'one\n' > "$suite"
 cat > dev/varka_census.py <<'CENSUS'
 #!/usr/bin/env bash
-! { [ -e master-only ] && [ -e branch-only ]; }
+if [ -e master-only ] && [ -e branch-renames ]; then exit 1; fi
+if [ -e master-only ] && [ -e branch-only ]; then exit 3; fi
 CENSUS
 chmod +x dev/varka_census.py
 g add -A
@@ -116,6 +121,12 @@ branch conflict "sed -i 's/^top\$/branch top/' notes.txt"
 branch driver "printf '# the types\nid\tspark\nA\taa\nM\tm\nZ\tz\n' > sql/varka/types.tsv"
 branch owed "row 'g(a)' > sql/varka/coverage.json; printf 'zero\none\n' > $suite"
 branch stale "touch branch-only"
+# A contradiction no regeneration fixes, as a renamed class beside a row that names the old one.
+branch contradiction "touch branch-renames"
+# A width audit without master's new row, which the real merge driver's check calls stale.
+branch audit "printf '{\n  \"widths\": {\"128\": {}}\n}\n' > sql/varka/width_audit.json"
+# A generated file the check cannot read.
+branch unreadable "printf '{}\n' > sql/varka/emitted_bytes.json"
 g checkout -q -b current master
 g commit -q --allow-empty -m current
 g checkout -q master
@@ -129,11 +140,13 @@ clone() { # branch: a fresh clone at its head, detached as actions/checkout leav
   g -C "$job" checkout -q --detach "origin/$1"
   head=$(g -C "$job" rev-parse HEAD)
 }
+want=()
 run() { # [NAME=value...]; the script's output in $out, its GITHUB_OUTPUT in $job.out
   : > "$job.out"
   out=$(cd "$job" && env GITHUB_OUTPUT="$job.out" GITHUB_STEP_SUMMARY="$job.summary" "$@" \
-    dev/varka_ci_checkout.sh "$master" 2>&1)
+    dev/varka_ci_checkout.sh "$master" "${want[@]}" 2>&1)
   status=$?
+  want=()
 }
 report() { # case name, then the conditions that failed
   if [ -z "$2" ]; then
@@ -203,7 +216,21 @@ report "a merge that owes a regeneration keeps the head" \
 clone stale
 run
 report "a merged tree with a stale census keeps the head" \
-  "$(kept)$(says "$(warning "the merged tree fails dev/varka_census.py --check")")"
+  "$(kept)$(says "$(warning "the merged tree is stale by dev/varka_census.py --check")")"
+
+clone audit
+run
+report "a merged tree with a stale generated file keeps the head" \
+  "$(kept)$(says "$(warning "the merged tree is stale by dev/varka_generated_merge.py --check")")"
+
+for case in contradiction:dev/varka_census.py unreadable:dev/varka_generated_merge.py; do
+  clone "${case%:*}"
+  : > "$job.env"
+  run GITHUB_ENV="$job.env"
+  problems=$(merged)
+  grep -qx "VARKA_MERGE_CHECK_FAILED=${case#*:}" "$job.env" || problems+=" the check is not named;"
+  report "a merged tree that fails ${case#*:} for no staleness keeps the merge" "$problems"
+done
 
 n=$((n + 1))
 job=$tmp/job$n
@@ -223,6 +250,40 @@ failed() { # the step ended red with this error, and wrote no tree
     printf ' no error %s;' "$1"
   [ ! -s "$job.out" ] || printf ' it wrote an output;'
 }
+
+# The precondition job's tree, as the other jobs of the run are given it.
+clone behind
+run
+merge_tree=$(result tree_sha)
+clone behind
+want=("$merge_tree")
+run
+problems=$(merged)
+[ "$(result tree_sha)" = "$merge_tree" ] || problems+=" not the precondition job's tree;"
+report "a job given the merge's tree builds it" "$problems"
+
+clone behind
+want=("$(g -C "$job" rev-parse HEAD)")
+run
+report "a job given the head's tree does not merge" "$(kept)"
+
+clone stale
+want=("$(g -C "$origin" rev-parse current)")
+run
+report "a merged tree other than the precondition job's fails the step" \
+  "$(failed "this job built $(g -C "$job" rev-parse HEAD) and the precondition job ")"
+
+clone conflict
+want=("$merge_tree")
+run
+report "a job that cannot make the precondition job's tree fails" \
+  "$(failed "this job built $head and the precondition job $merge_tree: ")"
+
+clone current
+want=("$merge_tree")
+run
+report "a head that contains master is not the precondition job's merge" \
+  "$(failed "this job built $head and the precondition job $merge_tree: ")"
 
 # A git on PATH that answers one command as told and passes every other to the real git.
 real_git=$(command -v git)

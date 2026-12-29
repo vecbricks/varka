@@ -1,0 +1,32 @@
+VARKA-820 admission check: the loads of a string of 0 to 16 bytes into two words.
+
+Method: python3 on 27 December 2026, seeded, a check and not a benchmark. The output, then
+the program.
+
+string loads 85000 bad 0
+
+----
+import random
+M=(1<<64)-1
+random.seed(820)
+# the load of a string of 0 to 16 bytes into two words, two forms
+def load(b,off,n): return int.from_bytes(b[off:off+n],'little')
+def overlap(b,s,n):
+    if n>8:
+        w0=load(b,s,8); w1=load(b,s+n-8,8)>>(8*(16-n)); return w0,w1
+    if n==8: return load(b,s,8),0
+    if n>=4: return load(b,s,4)|(load(b,s+n-4,4)<<(8*(n-4)))&M,0
+    if n>0: return b[s]|b[s+n//2]<<(8*(n//2))|b[s+n-1]<<(8*(n-1)),0
+    return 0,0
+def padded(b,s,n):
+    lo=load(b,s,8);hi=load(b,s+8,8)
+    ml=M if n>=8 else (1<<(8*n))-1
+    k=max(n-8,0); mh=M if k>=8 else (1<<(8*k))-1
+    return lo&ml,hi&mh
+bad=0;c=0
+for n in range(17):
+    for _ in range(5000):
+        b=bytes(random.randrange(256) for _ in range(48)); s=random.randrange(0,31)
+        v=b[s:s+n].ljust(16,b'\0'); exp=(load(v,0,8),load(v,8,8)); c+=1
+        bad+= overlap(b,s,n)!=exp or padded(b,s,n)!=exp
+print('string loads',c,'bad',bad)

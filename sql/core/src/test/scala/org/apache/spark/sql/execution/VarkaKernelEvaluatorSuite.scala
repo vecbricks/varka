@@ -24,11 +24,13 @@ import java.nio.file.Files
 import scala.jdk.CollectionConverters._
 
 import org.apache.arrow.memory.{BufferAllocator, OutOfMemoryException}
-import org.apache.arrow.vector.{BaseFixedWidthVector, BitVector, DateDayVector, IntervalYearVector, IntVector, VarCharVector}
+import org.apache.arrow.vector.{BaseFixedWidthVector, BitVector, DateDayVector, IntervalYearVector,
+  IntVector, TimeStampMicroTZVector, VarCharVector}
+import org.apache.arrow.vector.types.pojo.ArrowType
 
 import org.apache.spark.TaskContext
 import org.apache.spark.sql.QueryTest
-import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, CaseWhen, Coalesce, DateAdd, DateAddYMInterval, EqualNullSafe, GreaterThan, If, In, IsNull, LessThan, Literal, NamedExpression, NextDay, Remainder, TruncDate, Year}
+import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, CaseWhen, Coalesce, DateAdd, DateAddYMInterval, EqualNullSafe, GreaterThan, Greatest, If, In, IsNull, LessThan, Literal, NamedExpression, NextDay, Remainder, TruncDate, Year}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDebugInfoReader, VarkaMatrix, VarkaReproduction, VarkaShapeCache}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
@@ -36,7 +38,8 @@ import org.apache.spark.sql.catalyst.util.DateTimeUtils
 import org.apache.spark.sql.execution.varka.{VarkaBatchDeclined, VarkaKernelRunner}
 import org.apache.spark.sql.execution.vectorized.OnHeapColumnVector
 import org.apache.spark.sql.test.SharedSparkSession
-import org.apache.spark.sql.types.{DateType, IntegerType, StringType, YearMonthIntervalType}
+import org.apache.spark.sql.types.{DateType, IntegerType, StringType, TimestampType,
+  YearMonthIntervalType}
 import org.apache.spark.sql.util.ArrowUtils
 import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch, ColumnVector}
 import org.apache.spark.unsafe.types.UTF8String
@@ -793,6 +796,57 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
         }
       }
     } finally {
+      allocator.close()
+    }
+  }
+
+  test("a kernel's TIMESTAMP output carries the zone the evaluator was built with") {
+    val tsAttr = AttributeReference("ts", TimestampType)()
+    val ts2Attr = AttributeReference("ts2", TimestampType)()
+    val output = Seq(tsAttr, ts2Attr)
+    val a: Seq[java.lang.Long] = Seq(Long.MinValue, null, 1615716000000000L, Long.MaxValue)
+    val b: Seq[java.lang.Long] = Seq(0L, 1L, null, -1L)
+    val projectList: Seq[NamedExpression] = Seq(Alias(Greatest(Seq(tsAttr, ts2Attr)), "g")())
+    val initial = ArrowUtils.rootAllocator.getAllocatedMemory
+    val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-test-ts", 0, Long.MaxValue)
+    val context = TaskContext.empty()
+    TaskContext.setTaskContext(context)
+    try {
+      def zoned(name: String, values: Seq[java.lang.Long]): ArrowColumnVector = {
+        val v = new TimeStampMicroTZVector(name, allocator, "UTC")
+        v.allocateNew(values.length)
+        values.zipWithIndex.foreach {
+          case (null, i) => v.setNull(i)
+          case (x, i) => v.set(i, x)
+        }
+        v.setValueCount(values.length)
+        new ArrowColumnVector(v)
+      }
+      val input = new ColumnarBatch(Array(zoned("ts", a), zoned("ts2", b)))
+      input.setNumRows(4)
+      try {
+        for ((kernels, zone) <- Seq(
+            new VarkaKernelEvaluator(projectList, output, false, "Test", None,
+              VarkaExecMetrics.NONE, VarkaSessionEmit.DEFAULTS, false, false,
+              "Asia/Kathmandu") -> "Asia/Kathmandu",
+            new VarkaKernelEvaluator(projectList, output, false, "Test") -> "UTC")) {
+          assert(kernels.canRun(input))
+          val out = kernels.project(input)
+          val vector = out.column(0).asInstanceOf[ArrowColumnVector].getValueVector()
+          assert(vector.isInstanceOf[TimeStampMicroTZVector], vector.getClass.getSimpleName)
+          assert(vector.getField.getType.asInstanceOf[ArrowType.Timestamp].getTimezone === zone)
+          assert((0 until 4).map(r => out.column(0).getLong(r)) ===
+            Seq(0L, 1L, 1615716000000000L, Long.MaxValue))
+          kernels.release(out)
+        }
+        context.markTaskCompleted(None)
+      } finally {
+        input.close()
+      }
+      assert(ArrowUtils.rootAllocator.getAllocatedMemory === initial,
+        "the test left Arrow memory allocated")
+    } finally {
+      TaskContext.unset()
       allocator.close()
     }
   }

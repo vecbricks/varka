@@ -114,6 +114,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSmtTerm.Op;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSmtTerm.Sort;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSmtTerm.Var;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
  * Each IR node's meaning, stated once (VARKA-506 2.2): one exhaustive switch over the sealed IR
@@ -180,6 +181,7 @@ final class VarkaSmtNodes {
       entry(CanonicalFloat.class, "a floating canonicalisation: the prelude has no float"),
       entry(CanonicalBits.class, "the bits of a floating value: the prelude has no float"),
       entry(HashStep.class, "a hash step: its multiplies are no linear integer term"),
+      entry(ToLocal.class, "offsets are batch arguments, not a function of the row"),
       entry(ConvertLane.class, "a conversion to or from a floating lane"),
       entry(ReinterpretLane.class, "a view of a floating lane's bits: the prelude has no double"),
       entry(InterleaveDecimal.class,
@@ -371,7 +373,8 @@ final class VarkaSmtNodes {
           MathFinish _, RoundToIntegral _, RoundToScale _, ConvertLane _, ReinterpretLane _,
           InterleaveDecimal _,
           CrossLane _, InRanges _, BoolCompare _, BoolNullSafeEq _, CanonicalFloat _,
-          CanonicalBits _, HashStep _, WideMul _, ScaleDown _, PairMul _, WordConst _ ->
+          CanonicalBits _, HashStep _, WideMul _, ScaleDown _, PairMul _, WordConst _,
+          ToLocal _ ->
           throw refused(node);
     };
   }

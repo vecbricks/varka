@@ -240,18 +240,20 @@ the review removed it.)
 
 ### 9.2 The audit
 
-From `sql/varka/emit_cost_audit.json`: the error of each method's predicted bytes against its
-measured bytes, as a percentage of the measured, over 53550 held-out group methods.
+From `sql/varka/emit_cost_audit.json` as it reads since its last regeneration (VARKA-609): the
+error of each method's predicted bytes against its measured bytes, as a percentage of the
+measured, over 53794 held-out group methods. The paragraphs after the table and 9.3 score this
+plan's own run, whose figures were lower for both models.
 
 | model | methods | median | 90th percentile | 99th percentile | worst | under-predicted |
 |---|---|---|---|---|---|---|
-| A, 2000 to 7999 bytes | 7132 | 2.2% | 10.4% | 12.4% | 33.8% | 44% |
-| A, 8000 bytes and over | 161 | 1.8% | 3.6% | 4.3% | 4.5% | 90% |
-| B, 2000 to 7999 bytes | 7132 | 7.8% | 54.2% | 69.5% | 98.0% | 14% |
-| B, 8000 bytes and over | 161 | 51.2% | 57.5% | 63.7% | 64.3% | 0% |
+| A, 2000 to 7999 bytes | 6190 | 2.5% | 13.2% | 15.1% | 28.1% | 32% |
+| A, 8000 bytes and over | 208 | 1.6% | 3.1% | 4.9% | 5.1% | 78% |
+| B, 2000 to 7999 bytes | 6190 | 11.3% | 72.9% | 97.1% | 123.6% | 21% |
+| B, 8000 bytes and over | 208 | 82.9% | 88.7% | 93.3% | 97.5% | 0% |
 
-For call sites on methods of 2000 bytes or more, A is 1.7% at the median and 8.7% at the 99th
-percentile, and B is 2.5% and 32.0%. **A is the chosen model**: its prices are
+For call sites on methods of 2000 bytes or more, A is 1.7% at the median and 8.3% at the 99th
+percentile, and B is 2.5% and 31.8%. **A is the chosen model**: its prices are
 `VarkaEmitCostTable`, and B's moved to `VarkaEmitCostRegister` for the audit alone (9.5).
 
 **Why the register fails where it is needed.** B over-predicts large groups by about half, and the

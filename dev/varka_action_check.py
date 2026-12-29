@@ -17,7 +17,7 @@
 # limitations under the License.
 #
 
-"""Check the base step of .github/actions/checkout-and-sync/action.yml.
+"""Check .github/actions/checkout-and-sync/action.yml and its calls in the Build.
 
   dev/varka_action_check.py          # run the cases
   dev/varka_action_check.py --keep   # also print the scratch directory it built
@@ -38,11 +38,16 @@ upstreams a run fetches replaced by local fixtures, so the check needs no networ
   * it is a run of master: the base is the head and no fetch is tried, so an unreachable
     upstream cannot fail the run.
 
+For the merge with Varka's master (VARKA-590): the pin (`master: latest`, a pinned id, one that
+cannot be fetched), the merge and tree steps over a stub of dev/varka_ci_checkout.sh, and the
+calls of the action in build_and_test.yml (call_site_problems), each rule also planted as a fault.
+
 The exit status is the number of failed cases.
 """
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -52,6 +57,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ACTION = ROOT / ".github" / "actions" / "checkout-and-sync" / "action.yml"
 STEP = "Find the base the branch's change is measured against"
+MERGE_STEP = "Merge Varka's master"
+TREE_STEP = "Say which tree the job holds"
+WORKFLOW = ROOT / ".github" / "workflows" / "build_and_test.yml"
+# Jobs that check the repository out without the action: the admission job reads one script of
+# the head and builds nothing.
+BARE_CHECKOUT = ("admit",)
 APACHE_URL = "https://github.com/apache/spark.git"
 REAL_GIT = shutil.which("git")
 GIT = ["git", "-c", "user.name=check", "-c", "user.email=check@example.com",
@@ -63,15 +74,15 @@ def git(*args, cwd=None):
                           capture_output=True, text=True)  # fmt: skip
 
 
-def base_step_script():
+def step_script(step=STEP):
     """The `run` block of the step, dedented. The action is a composite step list, small
     enough to read by indentation rather than by a YAML dependency."""
     lines = ACTION.read_text().splitlines()
-    name = "- name: " + STEP
+    name = "- name: " + step
     try:
         start = [l.strip() for l in lines].index(name)
     except ValueError:
-        raise SystemExit(f"{ACTION}: no step named {STEP!r}")
+        raise SystemExit(f"{ACTION}: no step named {step!r}")
     run = start
     while run < len(lines) and lines[run].strip() != "run: |":
         run += 1
@@ -146,23 +157,21 @@ def fake_merge_base_error(tmp):
     return bin_dir
 
 
-def run_case(script, work, index, upstream, apache, path_prefix=None, event="push", ref_name=None):
+def run_case(
+    script, work, index, upstream, apache, path_prefix=None, event="push", ref_name=None, master=""
+):
     """Run the step in a fresh clone of the branch with both upstream URLs redirected to
     local fixtures. Returns (exit status, combined output, the GITHUB_ENV entries)."""
     case = work.parent / f"case{index}"
     git("clone", "-q", "-b", "pr", str(work), str(case))
     env_file = case / "github-env"
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_CONFIG_")}
-    for key in (
-        "VARKA_UPSTREAM_URL",
-        "VARKA_DIFF_BASE",
-        "VARKA_DIFF_HEAD",
-        "VARKA_DIFF_STATUS",
-        "APACHE_SPARK_REF",
-        "GITHUB_ENV",
-        "GITHUB_OUTPUT",
-    ):
-        env.pop(key, None)
+    # A CI job's own variables (GITHUB_REF_NAME is master on a run of master) reach no case.
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("GIT_CONFIG_", "GITHUB_", "VARKA_"))
+        and k not in ("APACHE_SPARK_REF", "MASTER_INPUT", "PINNED", "TREE")
+    }
     if path_prefix is not None:
         env["PATH"] = str(path_prefix) + os.pathsep + env["PATH"]
     env.update(
@@ -180,6 +189,7 @@ def run_case(script, work, index, upstream, apache, path_prefix=None, event="pus
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": f"url.{apache}.insteadOf",
             "GIT_CONFIG_VALUE_0": APACHE_URL,
+            "MASTER_INPUT": master,
         }
     )
     if ref_name is not None:
@@ -193,6 +203,9 @@ def run_case(script, work, index, upstream, apache, path_prefix=None, event="pus
         for line in env_file.read_text().splitlines():
             key, _, value = line.partition("=")
             entries[key] = value
+    outputs = case / "github-output"
+    if outputs.exists():
+        entries.update(line.split("=", 1) for line in outputs.read_text().splitlines())
     return done.returncode, done.stdout + done.stderr, entries
 
 
@@ -225,13 +238,163 @@ def check(name, status, output, entries, rc_zero, want_status, want_env, absent,
         print(f"ok   {name}")
 
 
+def run_step(script, cwd, env):
+    """Run one step's script in `cwd` with only `env` added; its status, output, GITHUB_ENV and
+    GITHUB_OUTPUT entries."""
+    files = {name: cwd / name.lower() for name in ("GITHUB_ENV", "GITHUB_OUTPUT")}
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "VARKA_"))}
+    clean.update({k: str(v) for k, v in files.items()})
+    for path in files.values():
+        path.write_text("")
+    clean.update(env)
+    (cwd / "step.sh").write_text(script)
+    done = subprocess.run(["bash", "-eo", "pipefail", "step.sh"], cwd=cwd, env=clean,
+                          capture_output=True, text=True)  # fmt: skip
+    written = [
+        dict(line.split("=", 1) for line in path.read_text().splitlines())
+        for path in files.values()
+    ]
+    return done.returncode, done.stdout + done.stderr, *written
+
+
+def merge_cases(tmp, failures):
+    """The merge and tree steps over a repository of one commit and a stub merge script."""
+    repo = tmp / "steps"
+    (repo / "dev").mkdir(parents=True)
+    git("init", "-q", cwd=repo)
+    stub = repo / "dev" / "varka_ci_checkout.sh"
+    stub.write_text('#!/usr/bin/env bash\necho "stub [$1] [$2]"\n')
+    stub.chmod(0o755)
+    git("add", ".", cwd=repo)
+    git("commit", "-qm", "head", cwd=repo)
+    head = git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+    merge = step_script(MERGE_STEP)
+    branch, master = {"VARKA_DIFF_STATUS": "merge-base"}, {"VARKA_DIFF_STATUS": "no-change"}
+    for name, env, ok, needle in (
+        ("latest merges the pin", dict(branch, MASTER_INPUT="latest", PINNED="p1"), True,
+         "stub [p1] []"),
+        ("a pinned id and the tree", dict(branch, MASTER_INPUT="p2", PINNED="p2", TREE="t"),
+         True, "stub [p2] [t]"),
+        ("latest without a pin fails", dict(branch, MASTER_INPUT="latest"), False, "no commit"),
+        ("a run of master pins nothing", dict(master, MASTER_INPUT="latest"), True, ""),
+        ("no pin, the same tree", dict(master, TREE=head), True, ""),
+        ("no pin, another tree fails", dict(master, TREE="0" * 40), False, "precondition job"),
+    ):  # fmt: skip
+        status, output, _, _ = run_step(merge, repo, env)
+        report(name, (status == 0) == ok and needle in output, f"exit {status}: {output}", failures)
+    tree = step_script(TREE_STEP)
+    diff = {"VARKA_DIFF_BASE": "b", "PINNED": "p"}
+    for name, head_sha, merged, base in (
+        ("an unmerged tree", head, "false", "b"),
+        ("a merged tree", "0" * 40, "true", "p"),
+    ):
+        status, output, env, out = run_step(tree, repo, dict(diff, HEAD_SHA=head_sha))
+        want = ({"VARKA_TREE_BASE": base}, {"tree_sha": head, "merged": merged})
+        report(name, status == 0 and (env, out) == want, f"exit {status}: {env} {out}", failures)
+
+
+def job_blocks(text):
+    """The workflow's jobs, each name with its lines."""
+    jobs, name = {}, None
+    for line in text.split("\njobs:\n", 1)[1].splitlines():
+        found = re.match(r"  ([A-Za-z0-9_-]+):$", line)
+        if found:
+            name = found.group(1)
+            jobs[name] = []
+        elif name:
+            jobs[name].append(line)
+    return {k: "\n".join(v) for k, v in jobs.items()}
+
+
+def steps_of(block):
+    """A job's steps, each the text from its `- ` line to the next one's."""
+    found = re.search(r"^    steps:\n( +)- ", block, re.M)
+    if not found:
+        return []
+    return re.split(rf"(?m)^{found.group(1)}- ", block[found.start() :])[1:]
+
+
+def needs_precondition(block):
+    needs = re.search(r"^    needs:(.*(?:\n      .*)*)", block, re.M)
+    return bool(needs) and "precondition" in re.findall(r"[A-Za-z0-9_-]+", needs.group(1))
+
+
+# What the precondition job must hand on, each a whole line of it.
+PRECONDITION_LINES = (
+    "      varka_master: ${{ steps.checkout.outputs.varka_master }}",
+    "      tree_sha: ${{ steps.checkout.outputs.tree_sha }}",
+    "      id: checkout",
+    "        master: latest",
+    "        name: varka-build-tree-"
+    "${{ steps.checkout.outputs.merged == 'false' && 'head' || 'merged' }}",
+)
+
+
+def call_site_problems(text):
+    """What would have a job of the Build test another tree than the rest, or a merged run be
+    taken for the head's."""
+    pin = "master: ${{ needs.precondition.outputs.varka_master }}"
+    tree = "tree: ${{ needs.precondition.outputs.tree_sha }}"
+    problems = []
+    for job, block in job_blocks(text).items():
+        steps = steps_of(block)
+        calls = [i for i, s in enumerate(steps) if "uses: ./.github/actions/checkout-and-sync" in s]
+        # Checkouts of this repository: one with `repository:` fetches another.
+        own = [
+            i for i, s in enumerate(steps) if "uses: actions/checkout@" in s
+            and "repository:" not in s
+        ]  # fmt: skip
+        if calls and (len(own) != 1 or len(calls) != 1 or own[0] > calls[0]):
+            problems.append(f"job {job} needs one bare checkout, before its one call of the action")
+        if job == "precondition":
+            lines = block.splitlines()
+            for line in PRECONDITION_LINES:
+                if line not in lines:
+                    problems.append(f"the precondition job lacks the line {line.strip()!r}")
+        elif calls:
+            if block.count(pin) != 1 or block.count(tree) != 1:
+                problems.append(f"job {job} calls the action without the pin and the tree")
+            if not needs_precondition(block):
+                problems.append(f"job {job} does not need the precondition job")
+        elif own and job not in BARE_CHECKOUT:
+            problems.append(f"job {job} checks the repository out without the action")
+    return problems
+
+
+def mutation_cases(text, failures):
+    """Each fault planted in the workflow must be reported."""
+    mark = "merged == 'false' && 'head' || 'merged'"
+    inverted = "merged == 'false' && 'merged' || 'head'"
+    bare = "uses: actions/checkout@v7\n    - name: Install Buf"
+    for name, old, new in (
+        ("a calling job without its needs",
+         "  buf:\n    needs: [precondition]\n", "  buf:\n"),
+        ("a second bare checkout after the action",
+         "    - name: Install Buf", "    - " + bare),
+        ("an empty tree_sha output",
+         "tree_sha: ${{ steps.checkout.outputs.tree_sha }}", "tree_sha: ''"),
+        ("a mark that calls a merged run the head's", mark, inverted),
+    ):  # fmt: skip
+        mutated = text.replace(old, new, 1)
+        ok = mutated != text and bool(call_site_problems(mutated))
+        report(f"reports {name}", ok, "not reported, or nothing to mutate", failures)
+
+
+def report(name, ok, detail, failures):
+    if ok:
+        print(f"ok   {name}")
+    else:
+        failures.append(name)
+        print(f"FAIL {name}: {detail}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--keep", action="store_true",
                         help="print the scratch directory instead of removing it")  # fmt: skip
     opts = parser.parse_args()
 
-    script = base_step_script()
+    script = step_script()
     tmp = Path(tempfile.mkdtemp(prefix="varka-action-check-"))
     try:
         work, varka_related, varka_unrelated, apache = build_fixtures(tmp)
@@ -290,10 +453,52 @@ def main():
               {"VARKA_DIFF_BASE": head, "VARKA_DIFF_HEAD": head, "APACHE_SPARK_REF": head},
               [], ["has no change to measure"], failures)  # fmt: skip
 
+        status, output, entries = run_case(script, work, 7, varka_related, apache, master="latest")
+        report("latest pins the tip", entries.get("varka_master") == varka_base, output, failures)
+
+        status, output, entries = run_case(
+            script, work, 8, varka_unrelated, apache, master="latest"
+        )
+        other = git("rev-parse", "master", cwd=tmp / "varka-unrelated.git").stdout.strip()
+        report(
+            "latest pins Varka's tip with no shared history",
+            entries.get("varka_master") == other,
+            output,
+            failures,
+        )
+
+        # Master moves past the pin to a commit that shares no history: the base must still be
+        # measured against the pin.
+        git("fetch", "-q", str(tmp / "unrelated"), "+master:pinned-test", cwd=varka_related)
+        git("branch", "moved", varka_base, cwd=varka_related)
+        git("update-ref", "refs/heads/master", "refs/heads/pinned-test", cwd=varka_related)
+        status, output, entries = run_case(
+            script, work, 9, varka_related, apache, master=varka_base
+        )
+        report(
+            "a pinned commit outlives master",
+            status == 0 and entries.get("VARKA_DIFF_BASE") == varka_base,
+            output,
+            failures,
+        )
+
+        status, output, entries = run_case(script, work, 10, varka_related, apache, master="0" * 40)
+        report(
+            "a pin that cannot be fetched fails",
+            status != 0 and entries.get("VARKA_DIFF_STATUS") == "fetch-failed",
+            output,
+            failures,
+        )
+
+        merge_cases(tmp, failures)
+        problems = call_site_problems(WORKFLOW.read_text())
+        report("the Build's calls of the action", not problems, "; ".join(problems), failures)
+        mutation_cases(WORKFLOW.read_text(), failures)
+
         if failures:
-            print(f"{len(failures)} of 6 cases failed")
+            print(f"{len(failures)} cases failed")
             return len(failures)
-        print("all 6 cases passed")
+        print("all cases passed")
         return 0
     finally:
         if opts.keep:

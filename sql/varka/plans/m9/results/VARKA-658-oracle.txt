@@ -1,0 +1,57 @@
+# python3 dev/varka_fanout.py oracle on VARKA-621-abs-int, on 0622db34e9f, 2026-12-28, the laptop (AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M), load before run 1 not recorded.
+# Other regenerations ran on the laptop at the same time, so every time here is an upper bound.
+# Exit statuses as the runner of the commands reported them; the lines are the oracle's own.
+
+## run 1: the merged entry, every regeneration forced
+fanout: VARKA-621-abs-int step card: passed in 0 s
+fanout: VARKA-621-abs-int step scope: passed in 0 s
+fanout: VARKA-621-abs-int step fused: passed in 1899 s
+fanout: VARKA-621-abs-int step regen: passed in 2663 s
+fanout: VARKA-621-abs-int step suites: passed in 1418 s
+fanout: VARKA-621-abs-int step checks: passed in 7 s
+fanout: bench: no benchmark section: no baseline class holds an int abs, and the pull request merged with none
+fanout: VARKA-621-abs-int step bench: passed in 0 s
+fanout: PASSED VARKA-621-abs-int tree 8fdb6541b05ea46f31efec8f7c0c44efb4eae8c7 in 5988 s
+exit 0
+(git status --short afterwards: nothing; the PASSED tree is the tree of 0622db34e9f)
+
+## run 2: the arm of Abs over an int deleted
+fanout: VARKA-621-abs-int step card: passed in 0 s
+fanout: VARKA-621-abs-int step scope: passed in 0 s
+fanout: fused: a coverage row does not fuse
+fanout: VARKA-621-abs-int step fused: FAILED in 1122 s
+fanout: FAILED VARKA-621-abs-int at fused in 1122 s (logs under target/varka-fanout/VARKA-621-abs-int)
+exit 1
+This run proves nothing alone: each run then overwrote the log of the run before it for the
+same card, and run 2b overwrote its fused.log. Run 2 again, below, is the evidence.
+
+## run 2 again, at 82236b853b0: the same arm deleted, --only fused
+fanout: fused: a coverage row does not fuse
+fanout: VARKA-621-abs-int step fused: FAILED in 59 s
+fanout: FAILED VARKA-621-abs-int at fused in 59 s (logs under target/varka-fanout/VARKA-621-abs-int)
+exit 1
+(fused.log: "Tests: succeeded 0, failed 1", "documented as covered, but the compiler declines:"
+and "Integer arithmetic: abs(i)  ->  no entry fused")
+
+## run 2b: a -z sentence that matches no test
+fanout: fused: the test `no documented expression compiles to a fused kernel` did not run and pass in VarkaCoverageSuite
+fanout: VARKA-621-abs-int step fused: FAILED in 24 s
+fanout: FAILED VARKA-621-abs-int at fused in 24 s (logs under target/varka-fanout/VARKA-621-abs-int)
+exit 1
+(fused.log: "Tests: succeeded 0, failed 0, ..." and "No tests were executed.")
+
+## run 2c: a card's test that no suite ran
+fanout: suites: the test `domains():Integer arithmetic: abs(j) is answered inside its domain and where it is unknown, and declined outside with the verdict's status, in a projection and a filter` did not run and pass in VarkaCoverageHarnessSuite
+fanout: VARKA-621-abs-int step suites: FAILED in 254 s
+fanout: FAILED VARKA-621-abs-int at suites in 254 s (logs under target/varka-fanout/VARKA-621-abs-int)
+exit 1
+(suites.log: "Passed: Total 3755, Failed 0, Errors 0, Passed 3755": no suite failed)
+
+## run 3: ready, on a body holding run 1's line
+body holds tree 8fdb6541b05ea46f31efec8f7c0c44efb4eae8c7: 1
+-- clean worktree
+fanout: ready: dev/varka_msg_check.py pr failed
+-- dirty worktree
+fanout: ready: the worktree has uncommitted changes
+fanout: ready: dev/varka_fanout.py is changed and the plan does not name it
+fanout: ready: dev/varka_msg_check.py pr failed

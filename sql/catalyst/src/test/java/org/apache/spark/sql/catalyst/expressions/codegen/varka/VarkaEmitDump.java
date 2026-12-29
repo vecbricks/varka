@@ -43,6 +43,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecline;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec;
+import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.TimeType;
@@ -57,6 +58,8 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  *   dev/varka_emit.sh "year(d)"
  *   dev/varka_emit.sh "year(d)" "month(d)" --options shareChronoPrefix=false
  *   dev/varka_emit.sh "date_add(d, 7)" --columns d:date --asm
+ *   dev/varka_emit.sh "ts < ts2" --columns ts:timestamp,ts2:timestamp
+ *   dev/varka_emit.sh "hour(ts)" --columns ts:timestamp --zone Europe/Podgorica
  * </pre>
  *
  * <p>Expressions are SQL, parsed by Catalyst's parser and resolved against the columns given with
@@ -82,6 +85,10 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  * the median time per emission: a loop for a profiler to sample - {@code dev/varka_jfr_frames.py}
  * reads a JFR recording of it by phase - and again a probe's reading, where {@code
  * VarkaEmissionBenchmark} is the number.
+ *
+ * <p>{@code --zone <id>} is the session time zone, America/Los_Angeles by default: the zone that an
+ * expression over a {@code TIMESTAMP} reads it in. The report's {@code zones} line lists the ones
+ * a kernel asks its caller for, none where the zone has one offset for ever.
  *
  * <p>Options are named as in {@code VarkaEmitOption.TABLE} ({@code --options
  * cse=false,groupBudget=24}), so a new option is settable here once it has its table entry.
@@ -116,7 +123,7 @@ public final class VarkaEmitDump {
   /** The command line, parsed. */
   private record Args(List<String> exprs, String columns, String options, int rounds, int repeat,
       int rows, int nulls, boolean table, List<String> variants, String replay,
-      String classFile) {
+      String classFile, String zone) {
 
     static Args parse(String[] args) {
       var exprs = new ArrayList<String>();
@@ -130,6 +137,7 @@ public final class VarkaEmitDump {
       boolean table = false;
       String replay = null;
       String classFile = null;
+      String zone = null;
       for (int i = 0; i < args.length; i++) {
         switch (args[i]) {
           case "--columns" -> columns = args[++i];
@@ -142,11 +150,12 @@ public final class VarkaEmitDump {
           case "--variant" -> variants.add(args[++i]);
           case "--replay" -> replay = args[++i];
           case "--class-file" -> classFile = args[++i];
+          case "--zone" -> zone = args[++i];
           default -> exprs.add(args[i]);
         }
       }
       return new Args(exprs, columns, options, rounds, repeat, rows, nulls, table, variants,
-          replay, classFile);
+          replay, classFile, zone);
     }
   }
 
@@ -159,8 +168,13 @@ public final class VarkaEmitDump {
     if (args.exprs().isEmpty()) {
       System.err.println("usage: VarkaEmitDump <sql expression>... "
           + "[--columns d:date,i:int] [--options cse=false,...] [--rounds N] [--rows N] "
-          + "[--nulls N] [--repeat N] [--class-file F] | --replay <reproduction file>");
+          + "[--nulls N] [--repeat N] [--class-file F] [--zone Z] | --replay "
+          + "<reproduction file>");
       System.exit(2);
+    }
+    if (args.zone() != null) {
+      // Before the first expression is parsed: a timestamp literal reads the zone too.
+      SQLConf.get().setConfString(SQLConf.SESSION_LOCAL_TIMEZONE().key(), args.zone());
     }
     List<Attribute> childOutput = parseColumns(args.columns());
     var options = applyOptions(VarkaEmitOptions.DEFAULTS, args.options());
@@ -207,6 +221,7 @@ public final class VarkaEmitDump {
     report("");
     report("inputs (child ordinals, in kernel order): " + join(fused.inputOrdinals()));
     report("literals (scalarArgs, in slot order):    " + join(fused.literals()));
+    report("zones: " + fused.zones());
     for (int k = 0; k < fused.outputs().size(); k++) {
       report("output " + k + " IR: " + VarkaVectorIR.canonical(fused.outputs().get(k)));
     }
@@ -470,8 +485,10 @@ public final class VarkaEmitDump {
       case "double" -> DataTypes.DoubleType;
       case "float", "real" -> DataTypes.FloatType;
       case "time" -> new TimeType(TimeType.MICROS_PRECISION());
-      // The zone-free timestamp, on the long lane; the session-zone TIMESTAMP has no spelling.
+      // The long lane's two timestamps: the zone-free one, and the session-zone TIMESTAMP,
+      // which no kernel reads yet.
       case "timestamp_ntz" -> DataTypes.TimestampNTZType;
+      case "timestamp" -> DataTypes.TimestampType;
       case "dt", "interval day to second" -> DataTypes.createDayTimeIntervalType();
       default -> {
         if (t.startsWith("time(") && t.endsWith(")")) {

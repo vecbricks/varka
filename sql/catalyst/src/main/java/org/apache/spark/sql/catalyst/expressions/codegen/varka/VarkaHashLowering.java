@@ -56,8 +56,6 @@ final class VarkaHashLowering {
   static final long XXH64_P4 = 0x85EBCA77C2B2AE63L;
   static final long XXH64_P5 = 0x27D4EB2F165667C5L;
 
-  private static final MethodTypeDesc INT_VIEW = MethodTypeDesc.of(INT_VECTOR);
-  private static final MethodTypeDesc LONG_VIEW = MethodTypeDesc.of(LONG_VECTOR);
 
   private VarkaHashLowering() {
   }
@@ -72,7 +70,7 @@ final class VarkaHashLowering {
     line(cb, analysis, n);
     Lane from = analysis.laneOf(n.child());
     cb.invokevirtual(from.vector, "viewAsIntegralLanes",
-        from == Lane.FLOAT ? INT_VIEW : LONG_VIEW);
+        MethodTypeDesc.of(Lane.of(from.laneType.integralTwin()).vector));
   }
 
   /**
