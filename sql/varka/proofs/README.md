@@ -190,6 +190,7 @@ compiler enforces, and only pins the analysis's ends to it; the enforcement is t
 | `BitCount` | `INT`, int | `[0, 64]` | none | `ra` |
 | `WidenLane` | `INT`, int and long | the child's interval; from int to long, the int range where the child leaves it | may have wrapped: the int range then | `ra` |
 | `NarrowLane` | `INT`, int | `[0, 64]` over `BitCount`, else unknown | none | `ra` |
+| `ToLocal` | `INT`, long | child + 18 hours either way | must not have: saturation; *premise*, an offset is within 18 hours | `ra`, `VarkaEmitterZoneSuite` |
 | `onIntLane` (an operand) | | the interval, or any int past int32 | it is what reads a wrapped child | `ra`, "Lane range" |
 | `operationMagnitude`, `cannotOverflow`, int | | no overflow where at most `Int.MaxValue` | may have wrapped: operands through `onIntLane` | `ra`, "Removed check" |
 | `cannotOverflow`, long | | no overflow where the range is bounded | must not have: saturation | `ra`, the long lane |

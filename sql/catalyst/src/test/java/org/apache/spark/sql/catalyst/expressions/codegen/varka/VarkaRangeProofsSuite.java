@@ -48,6 +48,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysi
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis.Kind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.*;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -403,6 +404,12 @@ public final class VarkaRangeProofsSuite {
     nothing(ReinterpretLane.class, "the lattice tracks no floating value",
         new ReinterpretLane(F, LaneType.INT), new ReinterpretLane(X, LaneType.LONG),
         new ReinterpretLane(TEN, LaneType.FLOAT));
+
+    // A local time: the instant moved by its zone's offset, which the batch's arguments hold.
+    arm(ToLocal.class, List.of(analysis("ToLocal: the lane's x + o"),
+        new Proof.InTest(JAVA_TESTS + "VarkaEmitterZoneSuite.java",
+            "a range at the ends of a long neither throws nor wraps")),
+        claims(INTS, new ToLocal(FIVE_L, 0)), claims(NOTHING, new ToLocal(L, 0)));
 
     // Floating values, and hashes.
     nothing(MathUnary.class, "a floating value has no integer range",

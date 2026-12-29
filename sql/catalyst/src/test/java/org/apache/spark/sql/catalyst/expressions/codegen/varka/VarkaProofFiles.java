@@ -1578,6 +1578,8 @@ final class VarkaProofFiles {
         (define-fun ra.add.hi ((a Int) (b Int) (c Int) (d Int)) Int (+ b d))
         (define-fun ra.sub.lo ((a Int) (b Int) (c Int) (d Int)) Int (- a d))
         (define-fun ra.sub.hi ((a Int) (b Int) (c Int) (d Int)) Int (- b c))
+        (define-fun ra.zone.lo ((a Int) (b Int)) Int (- a 64800000000))
+        (define-fun ra.zone.hi ((a Int) (b Int)) Int (+ b 64800000000))
         (define-fun ra.neg.lo ((a Int) (b Int)) Int (- b))
         (define-fun ra.neg.hi ((a Int) (b Int)) Int (- a))
         (define-fun ra.min ((p Int) (q Int)) Int (ite (<= p q) p q))
@@ -1882,6 +1884,16 @@ final class VarkaProofFiles {
         + "negation wraps", "sat",
         List.of(one, "(assert (= a jlong.MIN))",
             "(assert (not (= (jlong.neg x) (- x))))"));
+    // The offset is the batch's own: the premise is that it is a zone's, 18 hours at most.
+    String zone = "(declare-const x Int) (declare-const o Int)\n"
+        + "(assert (and (<= (- 64800000000) o) (<= o 64800000000)))";
+    rule(out, "ToLocal: the lane's x + o, for an offset o of at most 18 hours, is the exact sum, "
+        + "in [a - 18 h, b + 18 h]",
+        List.of("(declare-const a Int) (declare-const b Int) " + zone,
+            "(assert (and (<= a x) (<= x b)))",
+            "(assert (and (jlong.in (ra.zone.lo a b)) (jlong.in (ra.zone.hi a b))))"),
+        "(jlong.add x o)", "(ra.zone.lo a b)", "(ra.zone.hi a b)",
+        " (= (jlong.add x o) (+ x o))");
     check(out, "WidenLane to the long lane: a widened int lane value is in the int range, and in "
         + "its child's interval where that lies within int32", "unsat",
         List.of("(declare-const lo Int) (declare-const hi Int) (declare-const m Int)",
@@ -2264,6 +2276,8 @@ final class VarkaProofFiles {
     }
     pinEnds(eqs, "ra.neg", ends(onLong.apply(l0)),
         onLong.apply(new VarkaIntNodes.IntNeg(VarkaVectorIR.Overflow.FAIL, l0)));
+    pinEnds(eqs, "ra.zone", ends(onLong.apply(l0)),
+        onLong.apply(new VarkaZoneNodes.ToLocal(l0, 0)));
     pin(eqs, onLong.apply(new VarkaConversionNodes.WidenLane(new VarkaConversionNodes.GuardedRange(
         c0, -12, 7))), -12, 7);
     pinEnds(eqs, "ra.constdiv", ends(onLong.apply(l0)) + " " + lit(LONG_DIVISORS.get(0)),
