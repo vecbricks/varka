@@ -4089,6 +4089,24 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
+  test("a BIGINT cast to a TIMESTAMP declines on a two-lane host, for the selects that keep it " +
+      "at a long's ends; the narrower types' casts, one multiply, fuse") {
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    for (source <- Seq(LongType, IntegerType, ShortType, ByteType)) {
+      val seconds = AttributeReference("s", source)()
+      val e = out(Cast(seconds, TimestampType))
+      def reasons(admission: VarkaAdmission): Seq[String] = VarkaExpressionCompiler.declines(
+        Seq(e), Seq(seconds), VarkaEmitOptions.DEFAULTS, admission).asScala.values
+        .map(_.reason).toSeq
+      assert(reasons(twoLane) === (if (source == LongType) {
+        Seq(VarkaKernelPlan.TWO_LANE_SECONDS_CAST_REASON)
+      } else {
+        Nil
+      }), e)
+      assert(reasons(VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+  }
+
   test("time_bucket of an NTZ value by two long divisions declines on a two-lane host whose " +
       "conversions fall back") {
     // A width under a day that divides it, or more than one whole day, divides by a long
