@@ -42,9 +42,7 @@ import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.EvalMode;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Hour;
-import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
-import org.apache.spark.sql.catalyst.expressions.Remainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
@@ -419,9 +417,10 @@ public final class VarkaZoneCompilerSuite {
     var second = compiled(entries, VarkaMatrixRuns.BASE.withForceResidualAt(1), Set.of());
     assertEquals(1, second.outputs().size());
     assertEquals(List.of("Europe/Paris"), second.zones());
-    // And one that declines half way: its right side has no kernel.
-    Expression half = new Add(entries.get(0), new Remainder(entries.get(0), Literal.create(7,
-        DataTypes.IntegerType)));
+    // And one that declines half way: its right side reads a STRING, which no lane holds.
+    Expression half = new Add(entries.get(0), new Cast(new Cast(entries.get(0),
+        DataTypes.StringType, Option.empty(), EvalMode.LEGACY()), DataTypes.IntegerType,
+        Option.empty(), EvalMode.LEGACY()));
     assertEquals(List.of("Europe/Paris"),
         compiled(List.of(half, entries.get(1)), VarkaMatrixRuns.BASE, Set.of()).zones());
   }
