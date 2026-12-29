@@ -124,7 +124,7 @@ is off: its size cap and its rule for generated files are for one pull request, 
 When its Build has made the test classes and the reach record:
   gh workflow run varka-option-matrix.yml -R {fork} --ref {branch} -f scope=full
   gh workflow run varka-matrix-check.yml -R {check.REPO} --ref master
-When the matrix is green, merge in this order, with merge commits and nothing between them:""")
+When the matrix is green, merge in this order, with nothing between them:""")
     for pr in members:
         print(f"  dev/varka_merge_pr.py {pr.number}")
     print(f"  dev/varka_batch.py compare {branch}")

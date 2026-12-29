@@ -397,7 +397,7 @@ second, and a plan does not.
 - `compare BRANCH` after the merges: whether master's tree is the tested one. Only files that no
   configuration tests may differ.
 
-A pull request whose own runs do not decide costs one more listing a pass, and one that a batch
+Each pull request whose own runs do not decide costs one more listing a pass, and each that a batch
 passes one request for each other member, so the budget of 3.6 holds.
 
 Not covered: a commit that lands between the verdict and the merge call, which `compare` shows
@@ -672,5 +672,10 @@ the landed members; the landed members left out; a merge later than the read of 
 The review found that the push check of the pre-push hook refuses a batch of two pull requests
 that pass the size cap apart, and that a squashed member reverted on master went unnoticed; both
 are fixed above. The hook then passed the four merged heads in the scratch clone.
+
+Replayed on two pull requests that had landed one after the other: #2543 and #2546 merged by this
+rule onto the master before them give the tree master had after both (`5f1406ca077`), so GitHub
+merged them as git does without settings. With master at #2543's merge the rule accepts such a
+batch for #2546, and with today's master, which holds #2540 as well, it refuses.
 
 Not yet seen: a live run of a batch, and members landing after one.
