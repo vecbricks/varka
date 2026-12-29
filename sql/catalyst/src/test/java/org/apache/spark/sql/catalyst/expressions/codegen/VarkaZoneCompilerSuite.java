@@ -358,13 +358,17 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
-  @DisplayName("a literal branch of a CASE declines its field, a default of coalesce or greatest "
-      + "does not")
+  @DisplayName("a literal that no batch can leave out declines its field, a default of coalesce "
+      + "or greatest over a column does not")
   void literalDefaults() {
     Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2, DT)).toSeq();
     String old = "TIMESTAMP '1970-01-01 00:00:00'";
     for (String operand : List.of("CASE WHEN ts < ts2 THEN ts ELSE " + old + " END",
-        "IF(ts < ts2, " + old + ", ts)")) {
+        "IF(ts < ts2, " + old + ", ts)",
+        // The CASE is null with no null in any column, so the default is always in the range.
+        "greatest(CASE WHEN ts < ts2 THEN ts END, " + old + ")",
+        "least(" + old + ", CASE WHEN ts < ts2 THEN ts END)",
+        "coalesce(CASE WHEN ts < ts2 THEN ts END, " + old + ")")) {
       Seq<NamedExpression> entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(
           VarkaSqlResolve.parse("hour(" + operand + ")", columns), "o"))).toSeq();
       var declines = VarkaExpressionCompiler.declines(
@@ -373,7 +377,9 @@ public final class VarkaZoneCompilerSuite {
           VarkaZoneCompiler.FIXED_DEFAULT_REASON, declines.get(0).reason(), operand);
     }
     for (String operand : List.of("coalesce(ts, " + old + ")", "greatest(ts, " + old + ")",
-        "CASE WHEN ts IS NOT NULL THEN ts ELSE " + old + " END")) {
+        "CASE WHEN ts IS NOT NULL THEN ts ELSE " + old + " END",
+        // The literals of a condition are in no range.
+        "IF(CASE WHEN ts < ts2 THEN ts ELSE " + old + " END < ts2, ts, ts2)")) {
       assertTrue(
           ofTimestamps(VarkaSqlResolve.parse("hour(" + operand + ")", columns)).isPresent(),
           operand);

@@ -132,21 +132,15 @@ public final class VarkaOperandRange {
   }
 
   /**
-   * Whether some choice of {@code operand} has a branch that reads no column and is no null, and
-   * its condition is no null test of the other branch. No batch can leave such a literal out, so
-   * the range spans from it to the column's values for good.
+   * Whether {@code operand}, which has a range program, joins a branch that reads no column to
+   * another one by a hull that no batch narrows: under a condition that is no null test of the
+   * other branch, or beside a branch that can be null where no column is, such as a {@code CASE}
+   * with no {@code ELSE}. No batch can leave such a literal out, so the range spans from it to the
+   * column's values for good. What a condition holds is in no range and counts for nothing.
    */
   public static boolean holdsFixedDefault(VarkaVectorIR operand) {
-    if (operand instanceof IfElse c && testedBranch(c) == null
-        && (isConstant(c.thenNode()) || isConstant(c.elseNode()))) {
-      return true;
-    }
-    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(operand)) {
-      if (holdsFixedDefault(child)) {
-        return true;
-      }
-    }
-    return false;
+    var walk = new Walk(null);
+    return walk(operand, walk) == null && walk.fixedDefault;
   }
 
   private static boolean isConstant(VarkaVectorIR node) {
@@ -467,6 +461,8 @@ public final class VarkaOperandRange {
      * something else can.
      */
     private final List<Optional<BitSet>> sources = new ArrayList<>();
+    /** A literal is in a hull that no batch narrows ({@link #holdsFixedDefault}). */
+    private boolean fixedDefault;
     private int count;
     private int depth;
     private int deepest;
@@ -656,9 +652,15 @@ public final class VarkaOperandRange {
     Optional<BitSet> r = out.sources.getLast();
     Optional<BitSet> l = out.sources.get(out.sources.size() - 2);
     if (l.isEmpty() || r.isEmpty()) {
-      return out.emit(Op.HULL, 0, -1);
+      return fixedHull(left, right, out);
     }
     return out.emit(op, out.test(union(l.get(), r.get())), -1);
+  }
+
+  /** The hull of the two arms in every batch. */
+  private static @Nullable String fixedHull(VarkaVectorIR left, VarkaVectorIR right, Walk out) {
+    out.fixedDefault |= isConstant(left) || isConstant(right);
+    return out.emit(Op.HULL, 0, -1);
   }
 
   /** A choice: its arms' hull, or the taken arm of a null test whose value is never null. */
@@ -674,7 +676,7 @@ public final class VarkaOperandRange {
     boolean first = c.thenNode().equals(taken);
     Optional<BitSet> from = taken == null ? Optional.empty()
         : out.sources.get(out.sources.size() - (first ? 2 : 1));
-    return from.isEmpty() ? out.emit(Op.HULL, 0, -1)
+    return from.isEmpty() ? fixedHull(c.thenNode(), c.elseNode(), out)
         : out.emit(first ? Op.PICK_FIRST : Op.PICK_SECOND, out.test(from.get()), -1);
   }
 

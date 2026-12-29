@@ -39,9 +39,11 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs.Program;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
@@ -53,6 +55,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Com
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
@@ -382,6 +385,25 @@ public final class VarkaBatchArgsSuite {
               form + ", " + step);
         }
       }
+    }
+  }
+
+  @Test
+  @DisplayName("a local time over a CASE whose condition holds a 128-bit product reads its offset")
+  void operandRebuiltByTheLowering() {
+    // The emitter lowers the product to primitive nodes, and so rebuilds the zone node over it.
+    var large = new Compare(CompareOp.GT, new WideMul(COL, COL, Word.HIGH, false),
+        new LiteralSlot(0, LaneType.LONG));
+    var later = new IntArith(IntOp.ADD, Overflow.WRAP, COL, new LiteralSlot(1, LaneType.LONG));
+    var root = new ToLocal(new IfElse(large, COL, later), 0);
+    long limit = 1000;
+    for (IntPredicate isNull : NULLS) {
+      long[] got = run(List.of(root), 2, new int[0], new long[] {limit, HOUR, -8 * HOUR}, 1001,
+          isNull).get(0);
+      assertRows(i -> {
+        long v = instant(i);
+        return (Math.multiplyHigh(v, v) > limit ? v : v + HOUR) - 8 * HOUR;
+      }, got, isNull, "a local time over a choice");
     }
   }
 
