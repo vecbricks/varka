@@ -238,6 +238,8 @@ public abstract class VarkaEvaluatorBase {
   private @Nullable VarkaBatchRanges ranges;
   /** Whether {@link #prepare} has run for the batch in hand and its kernel has not yet. */
   private boolean prepared;
+  /** Nanoseconds the pass over the batch in hand took, 0 where the node has no kernel time. */
+  private long rangeNanos;
   /** The status {@link #serveBatch} declined the last batch with before its kernel path, or 0. */
   private int declinedBeforeKernel;
   private Boolean warmed;
@@ -585,11 +587,27 @@ public abstract class VarkaEvaluatorBase {
    */
   private void prepare(ColumnarBatch input) {
     VarkaKernelRunner runner = fusedRunner();
-    if (runner != null && ranges != null
-        && ranges.measure(input, input.numRows(), inputOrdinals) > current.steps) {
+    if (runner != null && ranges != null && measure(input) > current.steps) {
       throw new VarkaBatchDeclined(VarkaKernelRunner.STATUS_BATCH_ARGS);
     }
     prepared = true;
+  }
+
+  /** The batch's need ({@link VarkaBatchRanges#measure}), and the time the pass took. */
+  private int measure(ColumnarBatch input) {
+    boolean time = metrics.paths().kernelTime() != null;
+    long start = time ? System.nanoTime() : 0L;
+    int need = ranges.measure(input, input.numRows(), inputOrdinals);
+    rangeNanos = time ? System.nanoTime() - start : 0L;
+    return need;
+  }
+
+  /**
+   * Nanoseconds the pass over the batch in hand took, which belong to the kernel's time and are
+   * spent ahead of its path. A projection that several kernels serve adds each kernel's.
+   */
+  long rangeNanos() {
+    return rangeNanos;
   }
 
   /**
@@ -898,7 +916,9 @@ public abstract class VarkaEvaluatorBase {
     }
     try {
       VarkaExecMetrics.Paths paths = metrics.paths();
-      return timed(paths.kernelTime(), paths.kernelRows(), input, kernelPath);
+      T result = timed(paths.kernelTime(), paths.kernelRows(), input, kernelPath);
+      VarkaExecMetrics.add(paths.kernelTime(), rangeNanos());
+      return result;
     } catch (VarkaBatchDeclined e) {
       // Not a failure: the kernel ran and said it could not answer for this batch.
       accounting().declinedBatch(e.status, e.kernel);
