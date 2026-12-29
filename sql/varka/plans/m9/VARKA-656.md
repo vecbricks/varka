@@ -2248,6 +2248,16 @@ Predictions 2 to 4 and 6 are not scored: they need the regeneration and the test
 Prediction 5: part B counts 744 lines against part A2, past 720 by less than half; part A2 counts 419 after its
 review, past 270 by more than half.
 
+**Part C** (29 December 2026). C built on `varka-656c-sessions`: `VarkaTimestampSuite`, the three
+tests of 5.3, and the `TIMESTAMP` case of the IN order test. B0 printed what the sheet says, line 7
+apart, which prints the branch the lead made for this part. The catalyst Java and the two Scala
+files compiled against a sibling worktree's classes. The suite was not run and no fault was planted,
+so CI scores them and prediction 6, the test time, is open.
+
+One difference from the sheet: the third test collects the row engine's rows before it caches the
+Varka projection, and asserts that the projection is fused. The two sessions share the cache
+manager, so the sheet's `checkAnswer(df, spark.sql(q))` would have compared the cache with itself.
+
 ## 12. Seams with the plans written beside this one
 
 **Row 654.** Its plan is `VARKA-654.md` of `sql/varka/plans/m9/`. It merges first and is the
