@@ -76,6 +76,9 @@ import org.apache.spark.storage.RDDInfo;
  */
 public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
 
+  /** The rows whose kernel handed a batch of an earlier table back in this run. */
+  private final Set<Row> fellBack = new HashSet<>();
+
   /** The rows of the table each query reads. */
   private static final int NUM_ROWS = 1_000_000;
 
@@ -389,11 +392,17 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     return runs.stream().map(Times::of).toList();
   }
 
-  /** The line of one row that {@code dev/varka_never_slower.py} reads; its times may be absent. */
-  static String line(Row row, Values values, Planned planned, Optional<List<Times>> times) {
+  /**
+   * The line of one row that {@code dev/varka_never_slower.py} reads; its times may be absent.
+   * {@code fellBack} says that the row's kernel handed a batch of an earlier table back, so that
+   * its times over this one do not speak for ordinary values.
+   */
+  static String line(Row row, Values values, boolean fellBack, Planned planned,
+      Optional<List<Times>> times) {
     var fields = new ArrayList<Object>(List.of("row", row.sql(), row.form(), row.family(),
         planned.status().name().toLowerCase(Locale.ROOT), planned.fusion(),
-        values.name().toLowerCase(Locale.ROOT), planned.kernelBatches(),
+        values.name().toLowerCase(Locale.ROOT) + (fellBack ? "-after-fallback" : ""),
+        planned.kernelBatches(),
         planned.otherBatches()));
     if (times.isPresent()) {
       times.get().forEach(t -> fields.addAll(List.of(t.best(), t.median())));
@@ -482,6 +491,9 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
       boolean unserved =
           planned.status() == Status.ERROR || planned.status() == Status.FALLBACK;
       if (unserved && !last) {
+        if (planned.status() == Status.FALLBACK) {
+          fellBack.add(row);
+        }
         next.add(row);
         continue;
       }
@@ -494,7 +506,7 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
             time(List.of(baseline.rdd().orElseThrow(), planned.rdd().orElseThrow()));
         times = Optional.of(row.sql().equals(plant) ? timed.reversed() : timed);
       }
-      note(line(row, values, planned, times));
+      note(line(row, values, fellBack.contains(row), planned, times));
     }
     sessions.forEach(session -> session.catalog().clearCache());
     return next;

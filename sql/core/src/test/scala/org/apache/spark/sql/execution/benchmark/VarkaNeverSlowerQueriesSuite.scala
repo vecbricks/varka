@@ -98,11 +98,13 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     val row = new Row("i + 1", "projection", "Integer arithmetic")
     val planned = new Planned(Status.KERNEL, "WHOLE", 3, 0, Optional.empty(), "")
     val times = java.util.List.of(new Times(40, 50), new Times(10, 20))
-    assert(VarkaNeverSlowerBenchmark.line(row, Values.WIDE, planned, Optional.of(times)) ===
+    assert(VarkaNeverSlowerBenchmark.line(row, Values.WIDE, false, planned,
+      Optional.of(times)) ===
       "row\ti + 1\tprojection\tInteger arithmetic\tkernel\tWHOLE\twide\t3\t0\t40\t50\t10\t20")
     val raised = new Planned(Status.ERROR, "-", 0, 0, Optional.empty(), "why")
-    assert(VarkaNeverSlowerBenchmark.line(row, Values.NARROW, raised, Optional.empty()) ===
-      "row\ti + 1\tprojection\tInteger arithmetic\terror\t-\tnarrow\t0\t0\t-\t-\t-\t-")
+    assert(VarkaNeverSlowerBenchmark.line(row, Values.NARROW, true, raised,
+      Optional.empty()) === "row\ti + 1\tprojection\tInteger arithmetic\terror\t-\t" +
+      "narrow-after-fallback\t0\t0\t-\t-\t-\t-")
   }
 
   test("a slice and a list of names select rows, and refuse what they cannot read") {
