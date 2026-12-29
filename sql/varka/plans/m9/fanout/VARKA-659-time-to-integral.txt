@@ -20,6 +20,7 @@ edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codeg
 edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimeConformanceSuite.java | where: a new method castValues; when: the target is byte or short; copy: the method castValues of VarkaDayTimeIntervalConformanceSuite; result: the times at each target's last second and the next
 edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaAnsiForm.java | where: the method declined, its two lists; when: the positions of the casts to TINYINT and SMALLINT that no kernel serves; copy: the entries of CAST(dt AS SMALLINT) and try_cast(dt AS TINYINT); result: the same positions listed for the TIME rows, with the same reasons
 edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java | where: the method edgesSql, after the rows at the narrow types' bounds in whole seconds; when: always; copy: the loop over dt above it; result: the TIME rows at 00:02:07.999999, 00:02:08, 09:06:07.999999 and 09:06:08
+edit: dev/varka_ops/accepted.tsv | where: the lines validityByWidth=false:329 and lanesOverride=16:332; when: always; copy: nothing, a count alone changes; result: each count is greater by the skips this card adds under its configuration
 coverage: CAST(t AS BIGINT)
 coverage-family: Integral casts
 coverage-form: projection
@@ -46,6 +47,26 @@ coverage: try_cast(t AS TINYINT)
 coverage-family: Integral casts
 coverage-form: projection
 coverage-note: the nulling guard over the byte's range; differential
+skip: validityByWidth=false
+skip-suite: VarkaCoverageHarnessSuite
+skip-test: Integral casts: CAST(t AS SMALLINT) is answered inside its domain and where it is unknown, and declined outside with the verdict's status, in a projection and a filter
+skip-verdict: fails
+skip-reason: validityByWidth=false leaves no baked lane count, so a narrow value the row's kernel reads or stores, at the int or the long lane, has no narrow species to name and the compiler declines the row (VARKA-329, VARKA-332); the row engine answers it
+skip: validityByWidth=false
+skip-suite: VarkaCoverageHarnessSuite
+skip-test: Integral casts: CAST(t AS TINYINT) is answered inside its domain and where it is unknown, and declined outside with the verdict's status, in a projection and a filter
+skip-verdict: fails
+skip-reason: validityByWidth=false leaves no baked lane count, so a narrow value the row's kernel reads or stores, at the int or the long lane, has no narrow species to name and the compiler declines the row (VARKA-329, VARKA-332); the row engine answers it
+skip: lanesOverride=16
+skip-suite: VarkaCoverageHarnessSuite
+skip-test: Integral casts: CAST(t AS SMALLINT) is answered inside its domain and where it is unknown, and declined outside with the verdict's status, in a projection and a filter
+skip-verdict: fails
+skip-reason: lanesOverride=16 bakes no long lane count, since sixteen long lanes would be a 1024-bit species, so a narrow column loaded into a bigint kernel has no narrow species to name and the compiler declines the row (VARKA-332, VARKA-332.md 2.5); the row engine answers it
+skip: lanesOverride=16
+skip-suite: VarkaCoverageHarnessSuite
+skip-test: Integral casts: CAST(t AS TINYINT) is answered inside its domain and where it is unknown, and declined outside with the verdict's status, in a projection and a filter
+skip-verdict: fails
+skip-reason: lanesOverride=16 bakes no long lane count, since sixteen long lanes would be a 1024-bit species, so a narrow column loaded into a bigint kernel has no narrow species to name and the compiler declines the row (VARKA-332, VARKA-332.md 2.5); the row engine answers it
 test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaEmitterIntegralCastSuite.java | timeToIntegralCasts()
 test: coverage | domains():Integral casts: CAST(t AS SMALLINT) is answered inside its domain and where it is unknown, and declined outside with the verdict's status, in a projection and a filter
 test: coverage | domains():Integral casts: CAST(t AS TINYINT) is answered inside its domain and where it is unknown, and declined outside with the verdict's status, in a projection and a filter

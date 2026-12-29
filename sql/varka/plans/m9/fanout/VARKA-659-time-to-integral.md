@@ -150,17 +150,19 @@ and `result` is what the new code does.
 | 5 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimeConformanceSuite.java` | edit | where: a new method castValues; when: the target is byte or short; copy: the method castValues of VarkaDayTimeIntervalConformanceSuite; result: the times at each target's last second and the next |
 | 6 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaAnsiForm.java` | edit | where: the method declined, its two lists; when: the positions of the casts to TINYINT and SMALLINT that no kernel serves; copy: the entries of CAST(dt AS SMALLINT) and try_cast(dt AS TINYINT); result: the same positions listed for the TIME rows, with the same reasons |
 | 7 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java` | edit | where: the method edgesSql, after the rows at the narrow types' bounds in whole seconds; when: always; copy: the loop over dt above it; result: the TIME rows at 00:02:07.999999, 00:02:08, 09:06:07.999999 and 09:06:08 |
-| 8 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
-| 9 | `sql/varka/coverage.json` | record | written by the regeneration |
-| 10 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
-| 11 | `sql/varka/width_audit.json` | record | written by the regeneration |
-| 12 | `docs/sql-varka.md` | record | written by the regeneration |
-| 13 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
-| 14 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
-| 15 | `sql/varka/plans/m9/casts.tsv` | casts | written by the regeneration |
-| 16 | `sql/varka/plans/m9/casts_fused.tsv` | casts | written by the regeneration |
-| 17 | `sql/varka/plans/m9/casts_suites.tsv` | casts | written by the regeneration |
-| 18 | `sql/varka/plans/m9/fanout/VARKA-659-time-to-integral.md` | plan | its Outcome section alone |
+| 8 | `dev/varka_ops/accepted.tsv` | edit | where: the lines validityByWidth=false:329 and lanesOverride=16:332; when: always; copy: nothing, a count alone changes; result: each count is greater by the skips this card adds under its configuration |
+| 9 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
+| 10 | `sql/varka/coverage.json` | record | written by the regeneration |
+| 11 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
+| 12 | `sql/varka/width_audit.json` | record | written by the regeneration |
+| 13 | `docs/sql-varka.md` | record | written by the regeneration |
+| 14 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
+| 15 | `sql/varka/matrix/skips.tsv` | skip | the matrix skips |
+| 16 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
+| 17 | `sql/varka/plans/m9/casts.tsv` | casts | written by the regeneration |
+| 18 | `sql/varka/plans/m9/casts_fused.tsv` | casts | written by the regeneration |
+| 19 | `sql/varka/plans/m9/casts_suites.tsv` | casts | written by the regeneration |
+| 20 | `sql/varka/plans/m9/fanout/VARKA-659-time-to-integral.md` | plan | its Outcome section alone |
 
 **Start with one command.** It writes the census lines and the matrix skips below, word for
 word, so that you type neither:
@@ -215,7 +217,12 @@ None: no entry's line changes.
 
 **The matrix skips.**
 
-None: the card names no skip.
+`sql/varka/matrix/skips.tsv`, one line a skip at its end, `<TAB>` standing for one tab:
+
+    validityByWidth=false<TAB>VarkaCoverageHarnessSuite<TAB>Integral casts: CAST(t AS SMALLINT) is answered inside its domain and where it is unknown, and declined outside with the verdict's status, in a projection and a filter<TAB>fails<TAB>validityByWidth=false leaves no baked lane count, so a narrow value the row's kernel reads or stores, at the int or the long lane, has no narrow species to name and the compiler declines the row (VARKA-329, VARKA-332); the row engine answers it
+    validityByWidth=false<TAB>VarkaCoverageHarnessSuite<TAB>Integral casts: CAST(t AS TINYINT) is answered inside its domain and where it is unknown, and declined outside with the verdict's status, in a projection and a filter<TAB>fails<TAB>validityByWidth=false leaves no baked lane count, so a narrow value the row's kernel reads or stores, at the int or the long lane, has no narrow species to name and the compiler declines the row (VARKA-329, VARKA-332); the row engine answers it
+    lanesOverride=16<TAB>VarkaCoverageHarnessSuite<TAB>Integral casts: CAST(t AS SMALLINT) is answered inside its domain and where it is unknown, and declined outside with the verdict's status, in a projection and a filter<TAB>fails<TAB>lanesOverride=16 bakes no long lane count, since sixteen long lanes would be a 1024-bit species, so a narrow column loaded into a bigint kernel has no narrow species to name and the compiler declines the row (VARKA-332, VARKA-332.md 2.5); the row engine answers it
+    lanesOverride=16<TAB>VarkaCoverageHarnessSuite<TAB>Integral casts: CAST(t AS TINYINT) is answered inside its domain and where it is unknown, and declined outside with the verdict's status, in a projection and a filter<TAB>fails<TAB>lanesOverride=16 bakes no long lane count, since sixteen long lanes would be a 1024-bit species, so a narrow column loaded into a bigint kernel has no narrow species to name and the compiler declines the row (VARKA-332, VARKA-332.md 2.5); the row engine answers it
 
 **The tests.** The task adds these tests, and the oracle fails while one of them is missing
 from your change or did not run and pass. Each name is the name sbt's report gives the test,
