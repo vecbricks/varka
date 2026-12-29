@@ -269,7 +269,211 @@ files above say so. Run no benchmark: the lead dispatches it on the runners.
 2. Write section 9 of this file, the Outcome, now. It stands below the end marker and has a
    heading and three fields; keep the heading line and the three field names as they are, and
    write after each colon, on that line and on lines under it:
-   - `- Built: `VarkaTimeCompiler.timeToIntegral` fuses the four casts of a TIME over the division
+   - `- Built:` what you built, in two or three sentences;
+   - `- Plan gaps:` each place where this plan was wrong or left you a choice, or `none`;
+   - `- Oracle failures:` each oracle run that failed, with its step and your fix, or `none`.
+
+   The oracle's `card` step fails with `section 9, the Outcome, is not written` and the reason
+   while the heading is gone, a field is gone or a field is empty. After the oracle prints `PASSED`
+   you change no tracked file: what you write later goes under `target/varka-fanout/VARKA-659-time-to-integral/`,
+   which git ignores.
+3. Commit your work. `dev/varka_precommit.sh` checks the staged files and prints one line a
+   finding; fix each finding and run the three commands again until it prints none:
+
+        git add -A
+        dev/varka_precommit.sh
+        git commit -m "[VARKA-659] Fuse the casts of a TIME to the integral types" -m "Generated-by: <your tool> (<your model>)"
+
+   In the second `-m`, write the name of the tool you run in and of your model, as `Generated-by:
+   Aider (Kimi K2.7 Code)`. Every commit message ends with exactly one such line and no other
+   trailer; the commit hook refuses a `Co-Authored-By` line, a session link and a second
+   `Generated-by` line.
+4. Run the oracle. It is the one command that says the task is done:
+
+        export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 SPARK_LOCAL_IP=127.0.0.1
+        python3 dev/varka_fanout.py oracle sql/varka/plans/m9/fanout/VARKA-659-time-to-integral.txt
+
+   It runs seven steps and stops at the first that fails: `card` (this plan is current and its
+   section 9 is written), `scope` (you changed only files of section 3, and each test of
+   section 3 is in your change), `fused` (every coverage row compiles to a fused kernel),
+   `regen` (the regeneration writes the records, and changes no file this plan does not name),
+   `suites` (`catalyst/testOnly *VarkaCoverageSuite *VarkaEmitterIntegralCastSuite *VarkaTimeConformanceSuite` and, under `-Phive`, `sql/testOnly
+   *VarkaCoverageHarnessSuite *VarkaCoverageDifferentialSuite`; then each test of section 3 must be in sbt's reports as passed), `checks`
+   (the records, the house checks, the size, and the census counts each pair as fused) and
+   `bench`. Each step prints `fanout: VARKA-659-time-to-integral step <name>: passed in <n> s`. On a failure the
+   last line is `fanout: FAILED VARKA-659-time-to-integral at <step> in <n> s (logs under
+   target/varka-fanout/VARKA-659-time-to-integral)`: read the step's log, fix, add the failure and the fix to
+   section 9, commit as in step 3 with the message `"Fix <step> of VARKA-659-time-to-integral"`, and run the oracle
+   again. On success the last line is
+
+        fanout: PASSED VARKA-659-time-to-integral tree <40 hex digits> in <n> s
+
+5. Commit what the regeneration wrote, and check that the commit is the tree that passed:
+
+        git add -A && git commit -m "Regenerate the records of VARKA-659-time-to-integral" -m "Generated-by: <your tool> (<your model>)"
+        git rev-parse 'HEAD^{tree}'
+
+   The second command prints the 40 hex digits of the oracle's line. If it prints others, you
+   changed a file after the oracle: run the oracle again, and commit again.
+
+## 5. The declines to keep
+
+Each of these declines today and must still decline after your change, with this reason,
+held by this test:
+
+None.
+
+## 6. The house rules that bind this change
+
+From the repository's `AGENTS.md` files, word for word:
+
+> Never remove, skip or weaken a failing test (`ignore`, `assume(false)`, `@unittest.skip`, or an
+> expected value or golden file updated just to match), or mock the code under test, unless asked.
+
+> Keep source lines within 100 characters; the linters enforce this for Scala, Java, and Python.
+
+> Every new text file that `dev/.rat-excludes` does not already match needs the Apache License
+> header, copied from a neighboring file of the same type
+
+> **The Varka code carries no `TODO` or `FIXME` comments, and should not start.**
+
+> **A comment describes the code as it is.**
+
+> **Never kill by name pattern**
+
+> **Never `git stash`.**
+
+> **Write only inside your own worktree and scratch area.**
+
+> **Never `git push` by hand.**
+
+> **Never print the environment** (`env`, `printenv`, `set`): it holds tokens.
+
+> The ghost fallback is a correctness contract: a Varka failure degrades to the
+> row engine and never fails a query.
+
+New code is Java 25 in the house style: a `record` for a data carrier, a `switch` with no
+`default` over a sealed type or an enum, explicit imports, ASCII only. No allocation, stream,
+lambda or boxing on a path that runs for each batch or each row.
+
+## 7. What not to do
+
+- No `git push`, no `gh pr create`, no comment on GitHub. The lead opens every fan-out pull
+  request, after its own gate and review; a branch you pushed would start CI on a tree nobody
+  reviewed.
+- No new IR record, no new emit option, no change to a default, no new family.
+- No coverage row that needs a `built` expression or is a math form (`math`): its task is no
+  fan-out task. If section 3 seems to need one, stop and report.
+- No edit of a file that section 3 does not list. `python3 dev/varka_fanout.py scope sql/varka/plans/m9/fanout/VARKA-659-time-to-integral.txt`
+  prints each changed file with its class, and `NOT NAMED` for a file you may not change.
+- Not `sql/varka/plans/m9/PLAN.md` or a row's file: the lead keeps the row's
+  status. Not the ledger: the lead writes your line.
+- No record (`docs/sql-varka.md` is one), census or cast table edited by hand; no test removed or weakened; no benchmark
+  run; no JVM started outside the lock.
+- Also, for this task:
+
+- No new IR node, lowering or emitter form for the division; the quotient is the node second(t) builds.
+- No two-lane decline: the sibling's narrow targets have none, and the guard at two long lanes is unmeasured.
+
+**When to stop.** Stop and report, with the command and its output, when: a check of section
+0 fails; a pair cannot fuse as the lowering says; the oracle's `regen` or `scope` step names a
+file this plan does not list; a test of another feature fails; the oracle fails twice at one
+step for a reason you cannot fix inside section 3's files. A report is the right result then:
+the task returns to the lead.
+
+## 8. How to hand the task over
+
+This task ends at `READY`. Do not push. Do not open a pull request. Do not run `gh`. The root
+`AGENTS.md`'s section on pull requests is for the lead, not for this task. You write the pull
+request's body, check it, report, and end your work.
+
+1. Write the body to `target/varka-fanout/VARKA-659-time-to-integral/body.md`. Git ignores that folder, so the
+   file does not change the tree the oracle passed on. It holds the five headings of
+   `.github/PULL_REQUEST_TEMPLATE`, word for word and in order, each paragraph on one line.
+   What goes under each:
+
+   | heading | what you write under it |
+   | :--- | :--- |
+   | `### What changes were proposed in this pull request?` | one or two sentences: which pairs of section 1 now fuse, and how, from section 1's lowering in your own words |
+   | `### Why are the changes needed?` | one or two sentences that open with the reason in plain words, not with a task number: what a query with these pairs paid before |
+   | `### Does this PR introduce _any_ user-facing change?` | the sentence `No answer changes.` and one sentence that says which queries can now run in a fused kernel |
+   | `### How was this patch tested?` | one sentence that names the tests of section 3; then, on a line of its own, the oracle's `fanout: PASSED` line, copied whole |
+   | `### Was this patch authored or co-authored using generative AI tooling?` | your `Generated-by: <your tool> (<your model>)` line and nothing else |
+
+   An example, the body of the task that fused `abs` over an `INT`. The tree, the seconds, the
+   tool and the model are yours, not these:
+
+        ### What changes were proposed in this pull request?
+
+        `abs` over an `INT` column now fuses. The compiler builds the int negation's node with its `abs` flag, and the emitter lets the int lane reach the lanewise `ABS` after the compare against the least int.
+
+        ### Why are the changes needed?
+
+        An int `abs` in a projection or a filter sends the whole batch to the row engine today, while the same call over a bigint or a smallint fuses.
+
+        ### Does this PR introduce _any_ user-facing change?
+
+        No answer changes. A query with `abs` over an int column can now run in a fused kernel.
+
+        ### How was this patch tested?
+
+        The coverage row `abs(i)` is answered by the kernel inside its domain and declined outside it, in the coverage harness.
+
+        fanout: PASSED VARKA-621-abs-int tree <40 hex digits> in <n> s
+
+        ### Was this patch authored or co-authored using generative AI tooling?
+
+        Generated-by: <your tool> (<your model>)
+
+2. Check:
+
+        python3 dev/varka_fanout.py ready sql/varka/plans/m9/fanout/VARKA-659-time-to-integral.txt --body-file target/varka-fanout/VARKA-659-time-to-integral/body.md
+
+   It must print `fanout: READY VARKA-659-time-to-integral head <the commit>`. Otherwise it prints one line a
+   reason, each starting `fanout: ready: `, and above them the lines of
+   `dev/varka_msg_check.py` for the body. Each reason names its own fix:
+
+   | the reason | what you do |
+   | :--- | :--- |
+   | `<file> is changed and the plan does not name it` | the file is none of section 3: put it back as master has it (`git checkout "$(git merge-base HEAD origin/master)" -- <file>`, or delete it if you added it), then go back to section 4, step 2 |
+   | ``the test `<name>` is not in the lines the change adds to <file>`` | the test of section 3 is missing or has another name: add it or rename it, then go back to section 4, step 2 |
+   | `the worktree has uncommitted changes` | `git status --short` shows them; a file of section 3: go back to section 4, step 2; any other file: put it back with `git checkout -- <file>`, or delete it if it is new |
+   | `the body holds <n> oracle line(s) of VARKA-659-time-to-integral, not one` | copy the oracle's last line into the body, once |
+   | `the oracle passed on tree <a>, the head's tree is <b>` | a tracked file changed after the oracle: go back to section 4, step 4 |
+   | ``the body needs one line `Generated-by: <tool> (<model>)` `` | write it under the last heading, once |
+   | `dev/varka_msg_check.py pr failed` | read the `pull request body:` and `pull request title:` lines printed above it and fix the body as each says; a title's fault is the card's: stop and report |
+   | `the branch has an upstream, <ref>` | run `git branch --unset-upstream`, then `ready` again |
+   | `the branch is on <refs>: it was pushed` | a commit of this branch is on a remote. Stop and report the line (section 7): the lead decides. Write no `findings.md` and change none |
+   | `findings.md says the lead pushed <commit>` | the first line of `findings.md` is the lead's, and it is wrong: stop and report the line |
+
+3. Send this report to the lead, and stop:
+
+        fanout: READY VARKA-659-time-to-integral head <the commit>
+        branch: varka-659a-time-to-integral
+        worktree: <the output of pwd>
+        body: target/varka-fanout/VARKA-659-time-to-integral/body.md
+        oracle: <the fanout: PASSED line>
+
+**The fix round.** The lead reviews the branch, opens the pull request, and may give a
+builder, you or another, the file `target/varka-fanout/VARKA-659-time-to-integral/findings.md` in this worktree.
+Its first line, `pushed: <commit>`, is the lead's record of the head it pushed: `ready` reads
+it, and you never write or change it. Under it is one finding a paragraph. Then:
+fix each finding, or answer it in section 9 with your reason; add to section 9 what you
+changed; commit as in section 4, step 3, with the message `"Address the review of VARKA-659-time-to-integral"`;
+run section 4's steps 4 and 5 again; replace the `fanout: PASSED` line in the body; run
+`ready` again; send the report again. One round: after it the lead merges, takes the task
+over, or returns it.
+
+<!-- end of the generated plan -->
+
+## 9. Outcome
+
+To be written by the builder before the oracle runs (section 4, step 2).
+Keep the heading and the three fields. Write after each colon: what was built; each
+place where the plan was wrong or left a choice; each oracle run that failed, with its
+step and the fix. Write `none` where there is nothing to say.
+
+- Built: `VarkaTimeCompiler.timeToIntegral` fuses the four casts of a TIME over the division
   `second(t)` already builds; `TINYINT` and `SMALLINT` are range-guarded, raising under ANSI and
   null otherwise. From vechrono (`ClockFields.secondOfDayNanos`, `SplitNanos.second`) nothing
   was ported: both are second divisions in double arithmetic, while Varka's `ConstDivide` is
