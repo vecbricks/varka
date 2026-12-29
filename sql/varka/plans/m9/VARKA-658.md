@@ -130,7 +130,8 @@ and CI run. And, read against a merged pull request, it is the done-when's first
 - **Type**: a census type, by its census name in `sql/varka/types.tsv`: `int`, `bigint`,
   `ntz`, `time`, `dt`, and from row 654 on `ltz`.
 - **Unit**: what a fan-out task fuses, one of two kinds. `entry <name> <type>` is an entry over
-  a type. `cast <from> <to>` is a cast pair of the cast table. A task holds one to four units;
+  a type; `<type>~` is the same where a row reads the type through another expression (4.2).
+  `cast <from> <to>` is a cast pair of the cast table. A task holds one to four units;
   the milestone plan calls them "sibling entries a part".
 - **Coverage row**: one SQL expression that the compiler fuses, with its family, its note and
   its domain. Since row 653's part E a new one is a **row file**,
@@ -407,7 +408,7 @@ builder learns one. The keys:
 | `title` | once | the pull request's goal; with `[VARKA-<row>] ` before it at most 80 characters; no `"`, backtick, `$` or backslash, since the plan puts it on a shell's command line |
 | `branch` | once | the branch the builder works on, `varka-<row><letter>-<words>` |
 | `merged` | at most once | a pilot's alone: the commit that merged the entry. Such a card's units may be fused already, `files` refuses it, and `check` holds the commit to the plan |
-| `unit` | one to four | `entry <name> <type>` or `cast <from> <to>`, the names as the census has them |
+| `unit` | one to four | `entry <name> <type>[~][ \| <coverage row>]` or `cast <from> <to>`, the names as the census has them; the mark and the row are below |
 | `spark` | once or more | `<Class>.<method>: <what it defines>`: Spark's code that defines the answer |
 | `sibling` | once | `<commit> \| <a test file of that commit> \| <what to copy from it>`: the merged kernel of the nearest type, the one test file whose shape the task's tests copy (a path with `/src/test/` that the commit changed), and one sentence that names the arm |
 | `lowering` | once | one sentence: the nodes the arm builds, the guard, what declines |
@@ -424,6 +425,15 @@ builder learns one. The keys:
 
 A value's fields are parted by ` | `, a space, a bar and a space, and only the first such bar
 parts (the first two in a `sibling` line): a `what goes in` text may hold bars.
+
+**A unit's mark and its row.** The census marks a type `~` where the coverage row that shows it
+reads the type through another expression: `year(ltzy)` reads the date of `ltzy`, so its `Year`
+node takes no `ltz` operand and a plain `ltz` is refused by `dev/varka_census.py`. Such a unit
+is `entry year ltz~ | year(ltzy)`. The type counts as fused, as a plain one does. The row's SQL
+is required with the mark, since the census asks the entry's note to quote a row that names the
+entry's class; a plain type may give one too. It is a row the card adds or one the tree has, and
+it holds no bar and no backtick. The other mark, `^`, says that one form of the type fuses and
+the pair is not counted, so no unit takes it.
 
 **What an `edit` or an `add` line holds.** Four parts, in this order, each after its word and
 a colon, parted by `; `. The parser refuses a line without all four. The two pilot cards are
@@ -499,10 +509,12 @@ oracle's `card` step fails while the heading or a field is missing or a field is
 **The census line.** For a unit `entry <name> <type>` the generator finds the entry's line in
 the curated census of the branch's merge base: the line whose first field, before the first
 `|`, is the name, with seven fields (the `[registered]` section) or nine (`[implicit]`). The
-new line has the type added last among the fused types (the fourth field of seven, the sixth
-of nine) and the task row's number added last among the rows (two fields later) unless it is
-there. A type marked `~` or `^` there counts as present. Two units of one entry give one old
-line and one new line. An entry that is no line of the file, or a type that is fused already
+new line has the type added last, with the unit's mark, among the fused types (the fourth field
+of seven, the sixth of nine) and the task row's number added last among the rows (two fields
+later) unless it is there. Where the unit gives a coverage row, the note says ``<type> in
+`<row>` ``, in place of its words `<type> is row <row number>'s` (or without `is`) where it has
+them, else at its end. A type marked `~` or `^` there counts as present. Two units of one entry
+give one old line and one new line. An entry that is no line of the file, or a type that is fused already
 on a card with no `merged` line, is an error (exit 2). The merge base, not the worktree: the
 plan describes what the task starts from, so `plan --check` gives the same answer before and
 after the builder's edit, and says `is behind` once a merge of master has changed the entry's
@@ -1032,7 +1044,10 @@ which are pilot 2's six `test` lines, each found in the commit's added lines (fa
 | five units, or none | `one to four `unit` lines`, exit 2 |
 | a unit of a type the census does not have, or of an entry it does not have | `plan`: `` `<name>` is no entry of the curated census``, exit 2. A type is not checked against `types.tsv`: the `checks` step fails later, since the census never counts the unit |
 | a unit fused already | `plan` and `files`: `` `<name>` is fused over `<type>` already; a pilot's card says `merged:` ``, exit 2 |
-| an entry whose type is marked `^` or `~` (fused in part, or over a derived operand) | counted as present: the task is no fan-out task, and the card is refused as fused already |
+| an entry whose type the census marks `^` or `~` already (fused in part, or over a derived operand) | counted as present: the task is no fan-out task, and the card is refused as fused already, with the type as the census spells it |
+| a unit with `~` and no coverage row; with `^`; with another mark, or a mark on a cast | exit 2: ``a `~` type names the coverage row its note quotes``; ``a `^` type, fused in part, is not counted as fused``; ``is no `entry <name> <type>[~]...`` |
+| a unit that quotes a row neither the card adds nor the merge base's `coverage.json` holds | `plan` and `files`: ``is a coverage row of neither the card nor the tree``, exit 2 |
+| a census line whose mark is not the unit's | the `checks` step fails: ``the card says `<type>~` `` |
 | two units of one entry | one old line and one new line, with both types |
 | two coverage rows whose SQL differs only in case or spacing | two files: the slug ends in eight hex digits of the SQL's hash |
 | a card with no `edit` and no `add` | allowed: a task may be a coverage row and a census line alone, where a kernel fuses already. Its `test` lines are `coverage` ones, and it needs no `no-own-test` |

@@ -39,7 +39,9 @@ holds for the branch that a card names.
 `plan` renders sql/varka/plans/TEMPLATE_FANOUT.md with the card and the tree's own facts (the
 census line of each entry at the branch's merge base, the files the sibling's commit changed)
 into `<id>.md` beside the card. `files` writes the census's lines and the matrix skips that the
-plan gives; the coverage rows are written by hand.
+plan gives; the coverage rows are written by hand. A card's line `unit: entry year ltz~ |
+year(ltzy)` marks the type `~` in the census, fused over a derived operand, and quotes the row
+in the entry's note, as dev/varka_census.py asks of that mark; a plain type may quote one too.
 
 `check` also holds every path and every `Varka...` class that sql/varka/ADDING_AN_EXPRESSION.md
 and the template name in backticks to the tree, and every house rule the template quotes to the
@@ -54,6 +56,7 @@ Exit status: 0 passed; 1 a check or a step failed; 2 a usage error or a card tha
 parse.
 """
 
+import collections
 import contextlib
 import hashlib
 import html
@@ -119,6 +122,15 @@ ID = re.compile(r"^VARKA-(\d+)-[a-z0-9]+(-[a-z0-9]+)*$")
 ONCE = ("id", "row", "title", "branch", "sibling", "lowering")
 MANY = ("unit", "spark", "edit", "add", "suite", "bench", "not-here", "merged", "test")
 MANY += ("no-own-test",)
+# A `unit` line: a cast pair, or an entry over a type with the mark the census gives the type and
+# the coverage row its note quotes. `~` says that the row reads the type through another
+# expression, as `year(ltzy)` reads the date of `ltzy` (dev/varka_census.py).
+UNIT = re.compile(
+    r"^(?:(?P<entry>entry) (?P<name>\S+) (?P<type>[a-z_]+)(?P<mark>~?)(?: \| (?P<row>[^|`]+))?"
+    r"|cast (?P<source>[a-z_]+) (?P<target>[a-z_]+))$"
+)
+UNIT_FORM = "`entry <name> <type>[~][ | <coverage row>]` or `cast <from> <to>`"
+Unit = collections.namedtuple("Unit", "kind a b mark row")
 # What an `edit` or `add` line holds after its bar: the place, the condition, the code to copy
 # and the result, so that the builder decides none of them.
 WHAT_FORM = "where: <place>; when: <condition>; copy: <code to copy>; result: <what it does>"
@@ -184,6 +196,24 @@ MOVED = (
 )
 
 
+def parse_unit(name, value):
+    """A `unit` line's value: an entry, its type, the type's mark ("" or "~") and the coverage
+    row to quote ("" for none), or a cast's two types."""
+    found = UNIT.match(value)
+    if not found:
+        why = "; a `^` type, fused in part, is not counted as fused" if "^" in value else ""
+        raise Fail(f"{name}: `unit: {value}` is no {UNIT_FORM}{why}")
+    if not found["entry"]:
+        return Unit("cast", found["source"], found["target"], "", "")
+    if found["mark"] and not found["row"]:
+        raise Fail(f"{name}: `unit: {value}`: a `~` type names the coverage row its note quotes")
+    return Unit("entry", found["name"], found["type"], found["mark"], found["row"] or "")
+
+
+def units_of(card):
+    return [parse_unit(card["id"][0], value) for value in card["unit"]]
+
+
 def parse_card(text, name="card"):
     """A card's lines as {key: [value, ...]}; a block key's value is a dict of its own lines."""
     card, block = {}, None
@@ -220,8 +250,7 @@ def parse_card(text, name="card"):
     if not 1 <= len(card.get("unit", [])) <= 4:
         raise Fail(f"{name}: one to four `unit` lines")
     for unit in card["unit"]:
-        if not re.match(r"^(entry \S+ [a-z_]+|cast [a-z_]+ [a-z_]+)$", unit):
-            raise Fail(f"{name}: `unit: {unit}` is no `entry <name> <type>` or `cast <from> <to>`")
+        parse_unit(name, unit)
     if re.search(r'["`$\\]', card["title"][0]):
         raise Fail(f"{name}: the title holds a quote, a backtick, a dollar or a backslash")
     for key in ("spark", "coverage", "bench"):
@@ -619,6 +648,12 @@ def test_cards():
     for bad, why in (
         (CARD.replace("row: 9", "row: 8"), "`id` must be"),
         (CARD.replace("unit: entry abs int", "unit: abs int"), "is no `entry"),
+        (CARD.replace("abs int\n", "abs int~\n"), "names the coverage row its note quotes"),
+        (CARD.replace("abs int\n", "abs int~~ | abs(i)\n"), "is no `entry"),
+        (CARD.replace("abs int\n", "abs ~int | abs(i)\n"), "is no `entry"),
+        (CARD.replace("abs int\n", "abs int~ | a | b\n"), "is no `entry"),
+        (CARD.replace("abs int\n", "abs int^ | abs(i)\n"), "is not counted as fused"),
+        (CARD.replace("cast time ntz", "cast time ntz~"), "is no `entry"),
         (CARD.replace("coverage-form: projection\n", ""), "one family and one form"),
         (CARD.replace("skip-verdict: fails\n", ""), "needs suite, test, verdict"),
         (CARD + "colour: red\n", "unknown key"),
@@ -870,16 +905,41 @@ def completes(types, fused, unit_type):
     return set(done) | {unit_type} == set(admitted)
 
 
-def curated_edit(line, fields, unit_type, row):
-    """The entry's line with the type among its fused types and the row among its rows, and its
-    need `done` where that was the last type."""
+def marked(fields, unit_type):
+    """The type as the entry's line spells it among its fused types, its mark with it, or None."""
+    fused = fields[3 if len(fields) == 7 else 5].split(",")
+    return next((t for t in fused if t.rstrip("~^") == unit_type), None)
+
+
+def curated_line(text, entry):
+    """The entry's line of the curated census and its fields, or (None, None)."""
+    for line in text.split("\n"):
+        fields = line.split("|")
+        if fields[0] == entry and len(fields) in (7, 9) and not line.startswith("#"):
+            return line, fields
+    return None, None
+
+
+def quoting(note, unit_type, quote, row):
+    """The entry's note with the coverage row quoted: in place of the words that leave the type
+    to the card's row, `ltz is row 668's` or `ltz row 668's`, or else at the note's end."""
+    said = f"{unit_type} in `{quote}`"
+    new, n = re.subn(rf"\b{unit_type} (is )?row {row}'s", lambda _: said, note, count=1)
+    return new if n else "; ".join(x for x in (note, said) if x)
+
+
+def curated_edit(line, fields, unit_type, row, mark="", quote=""):
+    """The entry's line with the type, marked, among its fused types and the row among its rows,
+    its need `done` where that was the last type, and the coverage row `quote` in its note."""
     at = 3 if len(fields) == 7 else 5
     fused = [t for t in fields[at].split(",") if t]
     rows = [r for r in fields[at + 2].split(",") if r]
-    if unit_type in [t.rstrip("~^") for t in fused]:
+    if marked(fields, unit_type):
         return None
     new = list(fields)
-    new[at] = ",".join(fused + [unit_type])
+    new[at] = ",".join(fused + [unit_type + mark])
+    if quote:
+        new[at + 3] = quoting(fields[at + 3], unit_type, quote, row)
     if completes(fields[at - 2], fields[at], unit_type):
         new[at + 1] = "done"
     new[at + 2] = ",".join(rows + ([row] if row not in rows else []))
@@ -895,23 +955,21 @@ def curated_edits(rel, card, text):
     """(old line, new line) for each entry unit that `text`, the curated census of the branch's
     merge base, does not count as fused; two units of one entry give one edit."""
     edits = []
-    for unit in card["unit"]:
-        kind, a, b = unit.split(" ")
+    for kind, a, b, mark, quote in units_of(card):
         if kind != "entry":
             continue
         now = text
         for old, new in edits:
             now = now.replace(old + "\n", new + "\n")
-        line, fields = None, None
-        for candidate in now.split("\n"):
-            cells = candidate.split("|")
-            if cells[0] == a and len(cells) in (7, 9) and not candidate.startswith("#"):
-                line, fields = candidate, cells
+        line, fields = curated_line(now, a)
         if line is None:
             raise Fail(f"{rel}: `{a}` is no entry of the curated census")
-        new = curated_edit(line, fields, b, card["row"][0])
+        new = curated_edit(line, fields, b, card["row"][0], mark, quote)
         if new is None and not card.get("merged"):
-            raise Fail(f"{rel}: `{a}` is fused over `{b}` already; a pilot's card says `merged:`")
+            held = marked(fields, b)
+            raise Fail(
+                f"{rel}: `{a}` is fused over `{held}` already; a pilot's card says `merged:`"
+            )
         if new is not None:
             first = [i for i, (_, n) in enumerate(edits) if n == line]
             if first:
@@ -919,6 +977,16 @@ def curated_edits(rel, card, text):
             else:
                 edits.append((line, new))
     return edits
+
+
+def held_quotes(rel, card, coverage):
+    """Fails on a row that a unit quotes and that neither the card adds nor `coverage`, the
+    merge base's coverage.json, holds: the census would find no such row."""
+    held = {r["coverage"] for r in card["coverage"]}
+    held |= {r["sql"] for r in json.loads(coverage)["expressions"]}
+    for unit in units_of(card):
+        if unit.row and unit.row not in held:
+            raise Fail(f"{rel}: `{unit.row}` is a coverage row of neither the card nor the tree")
 
 
 def skip_cells(card):
@@ -1024,17 +1092,24 @@ def render(rel, card, root=ROOT):
     template = read(TEMPLATE, root)
     digest = hashlib.sha256(template.encode("utf-8")).hexdigest()[:12]
     merged = card.get("merged", [])
+    held_quotes(rel, card, base_text(COVERAGE_JSON, root))
     units = []
-    for unit in card["unit"]:
-        kind, a, b = unit.split(" ")
+    for kind, a, b, mark, _ in units_of(card):
         if kind == "cast":
             where = f"`{folder}/casts.tsv`, the line of `{a}` and `{b}`"
             units.append(f"| `CAST({a} AS {b})` | cast | {where} |")
         else:
             where = f"`{folder}/census_curated.txt`, the line of `{a}`"
+            where += f", marked `{b}~`: read through another expression" if mark else ""
             units.append(f"| `{a}` over `{b}` | entry | {where} |")
     edits = curated_edits(rel, card, base_text(f"{folder}/census_curated.txt", root))
     curated = [f"Old, once in the file:\n\n    {old}\n\nNew:\n\n    {new}" for old, new in edits]
+    if edits and any(u.row for u in units_of(card)):
+        curated.insert(
+            0,
+            "The entry's note quotes a coverage row of the type. A `~` after the type says that "
+            "the\nrow reads it through another expression, not from a column.",
+        )
     files = [
         f"| {n} | `{p}` | {c} | {table_cell(w)} |" for n, (p, (c, w)) in enumerate(named.items(), 1)
     ]
@@ -1143,6 +1218,7 @@ def cmd_files(argv):
     rel, card = load_card(argv[0])
     if card.get("merged"):
         raise Fail(f"{rel}: a pilot's card of a merged entry writes no file")
+    held_quotes(rel, card, base_text(COVERAGE_JSON))
     curated = f"sql/varka/plans/m{milestone()}/census_curated.txt"
     edits = curated_edits(rel, card, base_text(curated))
     for path, text in given_files(card, edits, curated, read(curated), read(SKIPS)).items():
@@ -1215,6 +1291,108 @@ def test_plans():
 
 
 SELF_TESTS.append(test_plans)
+
+
+def test_marks():
+    """A card with a plain and a marked type: its lines pass the census's own rule, which the
+    same line with the mark dropped fails, and a mark the census spells otherwise is told."""
+    import varka_census
+
+    units = "unit: entry hour ltz\nunit: entry year ltz~ | year(ltzy)\n"
+    units += "unit: entry datediff ltz~ | abs(i)\n"
+    card = parse_card(
+        CARD.replace("unit: entry abs int\n", units)
+        .replace("row: 9", "row: 668")
+        .replace("id: VARKA-9-", "id: VARKA-668-")
+    )
+    assert units_of(card)[:2] == [
+        Unit("entry", "hour", "ltz", "", ""),
+        Unit("entry", "year", "ltz", "~", "year(ltzy)"),
+    ], units_of(card)
+    hour = "hour|time,ltz|int|time|semantics|340|in UTC"
+    year = "year|date,ltz|int|date|semantics|340,668|by its date: `year(d)`; ltz is row 668's"
+    diff = "datediff|date,ntz,ltz|int|date|semantics|672,668|ntz is row 672's, ltz row 668's"
+    edits = dict(curated_edits("c", card, f"{hour}\n{year}\n{diff}\n"))
+    assert edits == {
+        hour: "hour|time,ltz|int|time,ltz|done|340,668|in UTC",
+        year: "year|date,ltz|int|date,ltz~|done|340,668|by its date: `year(d)`; "
+        "ltz in `year(ltzy)`",
+        diff: "datediff|date,ntz,ltz|int|date,ltz~|semantics|672,668|ntz is row 672's, "
+        "ltz in `abs(i)`",
+    }, edits
+    assert quoting("", "ltz", "f(x)", "9") == "ltz in `f(x)`"
+    assert quoting("ltz is row 67's", "ltz", "f(x)", "9") == "ltz is row 67's; ltz in `f(x)`"
+    index = {"Year": {"date"}, "#sql": {"year(ltzy)": {"Year"}}}
+
+    def claim(line):
+        _, types, result, fused, need, rows, note = line.split("|")
+        errors = []
+        varka_census.row(
+            "datetimeExpressions",
+            "year",
+            "Year",
+            types,
+            result,
+            fused,
+            need,
+            rows,
+            note,
+            index,
+            errors,
+            {},
+        )
+        return errors
+
+    assert claim(edits[year]) == [], claim(edits[year])
+    assert claim(edits[year].replace("~", "")) == [
+        "year: no coverage row has a Year node over a ltz operand"
+    ]
+    assert len(claim(edits[year].replace("ltz in `year(ltzy)`", "ltz"))) == 1
+    held = json.dumps({"expressions": [{"sql": "year(ltzy)"}]})
+    held_quotes("c", card, held)
+    try:
+        held_quotes("c", card, held.replace("ltzy", "ntz"))
+        raise AssertionError("a row nobody has")
+    except Fail as e:
+        assert "`year(ltzy)` is a coverage row of neither" in str(e), str(e)
+    part = year.replace("|date|", "|date,ltz^|")
+    try:
+        curated_edits("c", card, f"{hour}\n{part}\n{diff}\n")
+        raise AssertionError("a type the census marks already")
+    except Fail as e:
+        assert "`year` is fused over `ltz^` already" in str(e), str(e)
+    with tempfile.TemporaryDirectory() as root:
+
+        def told(old="", new=""):
+            files = {
+                "dev/varka_census.py": "CURRENT = 9\n",
+                "sql/varka/plans/m9/casts.tsv": "\t".join(["time", "ntz"] + ["x"] * 7),
+                "sql/varka/plans/m9/census.tsv": "\n".join(
+                    "\t".join([name] + ["x"] * 6 + ["ltz"]) for name in ("hour", "year", "datediff")
+                ),
+                "sql/varka/plans/m9/census_curated.txt": "\n".join(edits.values()).replace(
+                    old, new
+                ),
+            }
+            for rel, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+                with open(os.path.join(root, rel), "w", encoding="utf-8") as f:
+                    f.write(text)
+            return [e.partition(": ")[2] for e in unit_errors(card, root)]
+
+        assert told("none") == [], told("none")
+        assert told("int|date,ltz~|done", "int|date,ltz|done") == [
+            "`year` holds `ltz`, the card says `ltz~`"
+        ]
+        assert told("time,ltz|done", "time,ltz~|done") == [
+            "`hour` holds `ltz~`, the card says `ltz`"
+        ]
+        assert told("int|date,ltz~|done", "int|date|done") == [
+            "`year` does not hold `ltz`, the card says `ltz~`"
+        ]
+
+
+SELF_TESTS.append(test_marks)
 
 # ---- The oracle (part C) --------------------------------------------------------------------
 
@@ -1437,14 +1615,23 @@ def bench_verdict(card, changed, root=ROOT):
 
 
 def unit_errors(card, root=ROOT):
-    """The units the census does not count as fused."""
+    """The units the census does not count as fused, and those whose mark its curated half, the
+    one file that holds the marks, spells otherwise."""
     folder = f"sql/varka/plans/m{milestone(root)}"
     census = [x.split("\t") for x in read(f"{folder}/census.tsv", root).split("\n")]
     casts = [x.split("\t") for x in read(f"{folder}/casts.tsv", root).split("\n")]
+    curated = read(f"{folder}/census_curated.txt", root)
     errors = []
-    for unit in card["unit"]:
-        kind, a, b = unit.split(" ")
+    for kind, a, b, mark, _ in units_of(card):
         if kind == "entry":
+            fields = curated_line(curated, a)[1]
+            # A plain type may be counted through a group, as `NUM`, which spells no type.
+            spelt = marked(fields, b) if fields else None
+            if (spelt or b) != b + mark:
+                holds = f"holds `{spelt}`" if spelt else f"does not hold `{b}`"
+                errors.append(
+                    f"{folder}/census_curated.txt: `{a}` {holds}, the card says `{b}{mark}`"
+                )
             line = [x for x in census if x[0] == a and len(x) >= 8]
             if not line or b not in line[0][7].split(","):
                 errors.append(f"{folder}/census.tsv does not count `{a}` as fused over `{b}`")
