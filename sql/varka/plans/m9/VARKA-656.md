@@ -2254,9 +2254,11 @@ apart, which prints the branch the lead made for this part. The catalyst Java an
 files compiled against a sibling worktree's classes. The suite was not run and no fault was planted,
 so CI scores them and prediction 6, the test time, is open.
 
-One difference from the sheet: the third test collects the row engine's rows before it caches the
-Varka projection, and asserts that the projection is fused. The two sessions share the cache
-manager, so the sheet's `checkAnswer(df, spark.sql(q))` would have compared the cache with itself.
+Two differences from the sheet. The suite extends `QueryTest` with `VarkaSharedSessions` rather
+than `VarkaMaybeThrows`, whose error outcomes it does not use. The third test collects the row
+engine's rows with `expectedRows` before it caches the Varka projection, so that both sides read
+`varka_ts` alone, and asserts that the plan which filled the cache is fused and ran its kernels:
+`checkAnswer` alone would pass with a cache the row path built.
 
 ## 12. Seams with the plans written beside this one
 

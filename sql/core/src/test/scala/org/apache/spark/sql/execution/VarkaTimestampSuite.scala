@@ -17,8 +17,9 @@
 
 package org.apache.spark.sql.execution
 
-import org.apache.spark.sql.{Row, SparkSession}
+import org.apache.spark.sql.{QueryTest, Row, SparkSession}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
+import org.apache.spark.sql.execution.columnar.InMemoryTableScanExec
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{IntegerType, LongType, StructField, StructType}
 
@@ -29,7 +30,7 @@ import org.apache.spark.sql.types.{IntegerType, LongType, StructField, StructTyp
  * zone and the label of the cached vector are. The zone loop below shows the answers under three
  * zones; `VarkaTimestampTwinSuite` is what holds that no zone is read.
  */
-class VarkaTimestampSuite extends VarkaMaybeThrows with VarkaTestWatchdog {
+class VarkaTimestampSuite extends QueryTest with VarkaSharedSessions with VarkaTestWatchdog {
 
   /**
    * The long's ends and their neighbours, the epoch's neighbours, the first and the last instant of
@@ -139,13 +140,21 @@ class VarkaTimestampSuite extends VarkaMaybeThrows with VarkaTestWatchdog {
   test("a cached Varka projection of a TIMESTAMP reads back as the row engine's") {
     val q = "SELECT i, greatest(ts, ts2) AS g FROM varka_ts"
     inZone("Asia/Kathmandu") {
-      // Collected before anything is cached: the two sessions share the cache manager, so a row
-      // query planned afterwards would read the Varka projection's own cache.
-      val expected = spark.sql(q).collect().toSeq
-      assertFused(varkaSpark.sql(q).queryExecution.executedPlan)
+      // Collected before anything is cached, so that both sides read `varka_ts` alone.
+      val expected = expectedRows(q)
       val df = varkaSpark.sql(q)
       df.cache()
-      try checkAnswer(df, expected) finally df.unpersist()
+      try {
+        checkAnswer(df, expected)
+        // The plan that filled the cache: a kernel built what was read back.
+        val built = collectFirst(df.queryExecution.executedPlan) {
+          case scan: InMemoryTableScanExec => scan.relation.cachedPlan
+        }.getOrElse(fail("the query does not read the projection's cache"))
+        assertFused(built)
+        assertKernelsRan(built)
+      } finally {
+        df.unpersist()
+      }
     }
   }
 }
