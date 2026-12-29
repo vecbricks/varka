@@ -744,6 +744,22 @@ def _selftest_launches():
         assert "sinh" not in _merge_arm("stock", paths)[1]
 
 
+def _selftest_classes():
+    """A Varka column is read from the arms' CPU class only."""
+    z3, z5 = "AMD EPYC 7763 64-Core Processor", "AMD EPYC 9V45 96-Core Processor"
+    with tempfile.TemporaryDirectory() as root:
+        path = os.path.join(root, "VarkaQ-jdk25-results.txt")
+        with open(path, "w") as handle:
+            handle.write(f"OpenJDK 25 on Linux 6.17\n{z5}\nt:    Best Time(ms)\nrow\n")
+        _check_class("--varka", path, z5, None)
+        for cpu in (z3, "unknown", ""):
+            try:
+                _check_class("--varka", path, cpu, None)
+                raise AssertionError(f"a 9V45 file was accepted for {cpu!r}")
+            except SystemExit as error:
+                assert "epyc9v45" in str(error), error
+
+
 def selftest(args):
     """Fixtures for the engagement rule: a plugin node alone must not claim the function."""
     cases = [
@@ -785,6 +801,7 @@ def selftest(args):
     assert _aa_limit("haversine-world", "100.0", "103.0") == 5.15
     assert _aa_limit("sinh", "100.0", "103.0") == AA_LIMIT_NS
     _selftest_launches()
+    _selftest_classes()
     table = (
         "nearby, two points within 1 km, 256 passes over 16384 rows:  Best Time(ms)\n"
         "---------------------------------\n"
@@ -803,7 +820,7 @@ def selftest(args):
     assert near == "call 20.0 / port 11.1", near
     assert world == "call 25.0 / port absent", world
     assert "not this workflow" in _varka_haversine_cell("", "haversine-world")
-    print(f"selftest: {len(cases) + 9} cases passed")
+    print(f"selftest: {len(cases) + 13} cases passed")
     return 0
 
 
@@ -890,6 +907,18 @@ def _parser():
     join.add_argument("--launches", type=_launches, default=LAUNCHES)
     join.add_argument("--varka", default="", help="row 764's committed results file")
     join.add_argument("--exactness", required=True, help="the exactness step's file")
+    join.add_argument(
+        "--cpu-width",
+        type=int,
+        help="the MaxVectorSize the arms' JVM picks by default, which a 9V74's class needs",
+    )
+    join.add_argument(
+        "--no-baseline",
+        action="append",
+        default=[],
+        choices=["varka", "varka-haversine"],
+        help="say in that column that no results file of this CPU class is committed",
+    )
     join.add_argument(
         "--varka-haversine", default="", help="a committed VarkaHaversineBenchmark results file"
     )
@@ -1052,6 +1081,27 @@ def _aa_limit(name, stock, stock_aa):
         return AA_LIMIT_NS
 
 
+def _check_class(flag, path, cpu, width):
+    """Refuses a Varka results file that another CPU class than the arms' measured."""
+    from varka_cpu_class import cpu_class, tables
+
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        text = handle.read()
+    provenance = None
+    prov = re.sub(r"-results\.txt$", "-provenance.txt", path)
+    if prov != path and os.path.exists(prov):
+        with open(prov, encoding="utf-8", errors="replace") as handle:
+            provenance = handle.read()
+    want = cpu_class(cpu, width)
+    found = {c for _, _, c in tables(text, path, provenance)}
+    if want is None or (found and found != {want}):
+        of = ", ".join(sorted(str(c) for c in found))
+        raise SystemExit(
+            f"summarize: {flag} {path} was measured by the CPU class {of}, the arms by {want}; "
+            "a Varka column is read from the same class only (dev/varka_cpu_class.py)"
+        )
+
+
 def summarize(args):
     arms = {}
     for arm in ARMS:
@@ -1070,6 +1120,10 @@ def summarize(args):
             f"summarize: --varka-haversine names a file that does not exist: {args.varka_haversine}"
         )
     stock = arms["stock"][0]
+    for flag, path in (("--varka", args.varka), ("--varka-haversine", args.varka_haversine)):
+        if path:
+            _check_class(flag, path, stock.get("cpu", ""), args.cpu_width)
+    missing = set(args.no_baseline)
     names = NAMES
     exact = _read_exactness(args.exactness)
     lines = []
@@ -1108,7 +1162,9 @@ def summarize(args):
             max_delta, max_name = delta, name
         if delta is not None and delta > _aa_limit(name, cells["stock"], cells["stock-aa"]):
             over.append(name)
-        if name in HAVERSINE:
+        if ("varka-haversine" if name in HAVERSINE else "varka") in missing:
+            varka = "Varka: no baseline of this class"
+        elif name in HAVERSINE:
             varka = _varka_haversine_cell(args.varka_haversine, name)
         else:
             varka = _varka_cell(args.varka, name)

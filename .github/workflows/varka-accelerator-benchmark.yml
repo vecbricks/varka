@@ -51,12 +51,12 @@ on:
         default: ''
       varka-results:
         type: string
-        description: 'A committed VarkaHyperbolicPortBenchmark results file, e.g. sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc7763-results.txt (rows 752 and 753). VARKA-764''s own run lands separately. Blank writes the "from row 764''s run, not this workflow" placeholder.'
+        description: 'A benchmark class, e.g. VarkaHyperbolicPortBenchmark (rows 752 and 753). The committed results of this runner''s CPU class are read, or the summary says there are none. A results file''s path names its class. Blank writes the "from row 764''s run, not this workflow" placeholder.'
         required: false
         default: ''
       varka-haversine-results:
         type: string
-        description: 'A committed VarkaHaversineBenchmark results file (row 770b), e.g. sql/catalyst/benchmarks/VarkaHaversineBenchmark-jdk25-runner-epyc7763-results.txt. Blank writes a marked placeholder; no number is invented.'
+        description: 'A benchmark class, e.g. VarkaHaversineBenchmark (row 770b), read as varka-results is. Blank writes a marked placeholder; no number is invented.'
         required: false
         default: ''
       rows:
@@ -143,9 +143,11 @@ jobs:
       run: |
         set -euo pipefail
         cpu="$(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //')"
-        slug="$(printf '%s' "$cpu" | tr '[:upper:]' '[:lower:]' \
-          | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-40)"
+        width="$(java -XX:+PrintFlagsFinal -version 2>/dev/null \
+          | awk '$2 == "MaxVectorSize" { print $4 }')"
+        slug="$(python3 dev/varka_cpu_class.py slug "$cpu" --width "$width")" || slug=unknown-cpu
         echo "cpu=$cpu" >> "$GITHUB_OUTPUT"
+        echo "width=$width" >> "$GITHUB_OUTPUT"
         echo "slug=runner-$slug" >> "$GITHUB_OUTPUT"
         echo "::notice::measuring on $cpu"
         # Same CPU means the same slug, so a stale committed file from an earlier run must
@@ -276,8 +278,23 @@ jobs:
         VARKA_HAVERSINE: ${{ inputs.varka-haversine-results }}
         LAUNCHES: ${{ inputs.launches }}
         SLUG: ${{ steps.tag.outputs.slug }}
+        CPU: ${{ steps.tag.outputs.cpu }}
+        WIDTH: ${{ steps.tag.outputs.width }}
       run: |
         set -euo pipefail
+        # The committed results of this machine's CPU class for each named benchmark.
+        missing=()
+        varka=''; haversine=''
+        if [ -n "$VARKA_RESULTS" ]; then
+          varka="$(python3 dev/varka_cpu_class.py baseline "$VARKA_RESULTS" \
+            --cpu "$CPU" --width "$WIDTH")"
+          [ -n "$varka" ] || missing+=(--no-baseline varka)
+        fi
+        if [ -n "$VARKA_HAVERSINE" ]; then
+          haversine="$(python3 dev/varka_cpu_class.py baseline "$VARKA_HAVERSINE" \
+            --cpu "$CPU" --width "$WIDTH")"
+          [ -n "$haversine" ] || missing+=(--no-baseline varka-haversine)
+        fi
         arms="sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421"
         # Each arm has one file per launch (-r1, -r2, ...); the summary expands the pattern
         # and fails when the count is not LAUNCHES.
@@ -298,8 +315,8 @@ jobs:
           --gluten "${arms}-gluten-r*-jdk17-${SLUG}-results.txt" \
           --comet "${arms}-comet-r*-jdk17-${SLUG}-results.txt" \
           --exactness "${arms}-exactness-jdk17-${SLUG}-results.txt" \
-          --launches "$LAUNCHES" \
-          --varka "$VARKA_RESULTS" --varka-haversine "$VARKA_HAVERSINE"
+          --launches "$LAUNCHES" --cpu-width "$WIDTH" \
+          --varka "$varka" --varka-haversine "$haversine" "${missing[@]}"
 
     - name: Upload the results
       if: ${{ inputs.stop-after == 'run' && !cancelled() }}

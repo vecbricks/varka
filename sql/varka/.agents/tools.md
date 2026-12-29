@@ -285,7 +285,8 @@ an idle machine and refuse a busy one.
   committed, and name a run's files by the CPU class that measured them (`place`, the benchmark
   workflow's step). `[no JVM]` `dev/varka_bench_sections.py list FILE`
 - `dev/varka_cpu_class.py`: the CPU classes a benchmark result is compared within, and the file
-  names they give. `[no JVM]` `dev/varka_cpu_class.py slug "AMD EPYC 9V74" --width 64`
+  names they give; `baseline` prints a benchmark's committed file of a machine's class. `[no JVM]`
+  `dev/varka_cpu_class.py slug "AMD EPYC 9V74" --width 64`
 - `dev/varka_bench_canary.sh`: is the machine in the state the committed files were measured
   in? About 35 seconds. A host with no baseline needs `--record` once. `[java]`
   `dev/varka_bench_canary.sh`
@@ -312,7 +313,8 @@ an idle machine and refuse a busy one.
   its coursier misses an artifact in the restored local Maven repository. `[sbt]`
   `dev/varka_surface_build.sh`
 - `dev/varka_surface_shards.py`: dispatch one sharded surface run across GitHub runners and
-  dispatch again the shards that miss. `[no JVM]` needs GitHub.
+  dispatch again the shards that miss; `--require-datapath any` needs `--expected-cpu`, since
+  shards of two CPUs cannot be merged. `[no JVM]` needs GitHub.
   `dev/varka_surface_shards.py run --shards 8 --benchmark chains --rows 100000000`
 - `dev/varka_bench_merge.py`: join the shard files of one sharded surface run into one file per
   distribution. `[no JVM]`

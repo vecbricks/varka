@@ -18,6 +18,7 @@
 """Name the CPU class of a benchmark result, so that results are compared within one class.
 
     dev/varka_cpu_class.py slug MODEL [--width BYTES]
+    dev/varka_cpu_class.py baseline CLASS --cpu MODEL [--width BYTES] [--java-options=OPTS]
     dev/varka_cpu_class.py --selftest
 
 A class is what a results file's name carries after `-runner-`. `MODEL` is the CPU name as the
@@ -28,14 +29,21 @@ picks another width than its own has a class of its own too (`epyc9v45vec256`). 
 (a Xeon) has a class of its own, made from its name. An empty name or "Unknown processor" has no
 class, and `slug` prints nothing and exits 1.
 
-The self-test also reads the benchmark workflows: none may set a default for `expected-cpu`, and
-`benchmark.yml` must name its results files through `varka_bench_sections.py place`.
+`baseline` prints the results file of benchmark class CLASS that was measured by this machine's
+class, relative to the current directory, the repository's root; it prints nothing when there is
+none. CLASS may also be a results file's path, whose class it takes.
+
+The self-test also reads the benchmark workflows: none may set a default for `expected-cpu`,
+`benchmark.yml` must name its results files through `varka_bench_sections.py place`, and the
+surface's `require-datapath` defaults to `any`, under the step names `varka_surface_shards.py`
+reads.
 """
 
 import argparse
 import os
 import re
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -196,6 +204,32 @@ def file_names(stem, cls, java_options=""):
     return [f"{stem}-runner-{slug}{w}-results.txt" for slug in slugs for w in suffixes]
 
 
+def baseline_file(name, cpu, width=None, java_options=""):
+    """The committed results file of benchmark class `name` (or the class of a results file's
+    path) measured by the class of `cpu`, relative to the current directory, or None."""
+    cls = cpu_class(cpu, width)
+    klass = re.sub(r"-jdk\d+.*$|-results\.txt$", "", os.path.basename(name or ""))
+    if cls is None or not klass:
+        return None
+    for module in ("sql/catalyst", "sql/core"):
+        for path in file_names(f"{module}/benchmarks/{klass}-jdk25", cls, java_options):
+            if not os.path.isfile(path):
+                continue
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            provenance = None
+            prov = re.sub(r"-results\.txt$", "-provenance.txt", path)
+            if os.path.isfile(prov):
+                with open(prov, encoding="utf-8") as f:
+                    provenance = f.read()
+            # A file whose tables are of another class, such as a 9V74 one with no `vector:`
+            # line, is no baseline; one with no table is taken at its name's word.
+            found = {c for _, _, c in tables(text, path, provenance)}
+            if not found or cls in found:
+                return path
+    return None
+
+
 # The workflows that take `expected-cpu`, and the one that names its files through `place`.
 PINNED_INPUT = (
     "benchmark.yml",
@@ -223,6 +257,15 @@ def check_workflows(texts):
     for needed in ("|| PLACED=$?", 'exit "$PLACED"', "if: ${{ !cancelled() }}"):
         if needed not in texts["benchmark.yml"]:
             findings.append(f"benchmark.yml: a refused `place` would lose the output: no {needed}")
+    surface = texts["varka-surface-benchmark.yml"]
+    datapath = re.search(r"^      require-datapath:\n((?:        .*\n)+)", surface, re.MULTILINE)
+    if not datapath or "        default: 'any'\n" not in datapath.group(1):
+        findings.append("varka-surface-benchmark.yml: require-datapath must default to 'any'")
+    from varka_surface_shards import GATE_STEP, RUN_STEP
+
+    for step in (GATE_STEP, RUN_STEP):
+        if f"name: {step}\n" not in surface:
+            findings.append(f"varka-surface-benchmark.yml: no step named {step!r}")
     return findings
 
 
@@ -321,7 +364,41 @@ def selftest():
     assert check_workflows(unplaced)
     lossy = workflows["benchmark.yml"].replace("|| PLACED=$?", "")
     assert check_workflows(dict(workflows, **{"benchmark.yml": lossy}))
+    surface = workflows["varka-surface-benchmark.yml"]
+    for old, new in (("default: 'any'", "default: '512'"), ("name: Run the surface", "name: x")):
+        assert old in surface
+        changed = dict(workflows, **{"varka-surface-benchmark.yml": surface.replace(old, new)})
+        assert check_workflows(changed), old
+    baseline_cases()
     print("varka_cpu_class: selftest passed")
+
+
+def baseline_cases():
+    """`baseline_file` in a scratch tree."""
+    z3, v74 = "AMD EPYC 7763 64-Core Processor", "AMD EPYC 9V74 80-Core Processor"
+    table = "OpenJDK 25 on Linux 6.17\n{}\nt:    Best Time(ms)\nrow\n"
+    here = os.getcwd()
+    with tempfile.TemporaryDirectory() as tmp:
+        os.chdir(tmp)
+        try:
+            bench = "sql/catalyst/benchmarks"
+            os.makedirs(bench)
+            for name, cpu in (("X-jdk25-runner-7763", z3), ("X-jdk25-runner-9v74", v74)):
+                with open(f"{bench}/{name}-results.txt", "w", encoding="utf-8") as f:
+                    f.write(table.format(cpu))
+            old = f"{bench}/X-jdk25-runner-7763-results.txt"
+            assert baseline_file("X", z3, 32) == old
+            # A path names its class, whatever CPU's file it is.
+            assert baseline_file(f"{bench}/X-jdk25-runner-epyc9v45-results.txt", z3) == old
+            assert baseline_file("X", "AMD EPYC 9V45") is None
+            assert baseline_file("Y", z3) is None and baseline_file("", z3) is None
+            # The 9V74 file has no `vector:` line, so it is no baseline.
+            assert baseline_file("X", v74, 32) is None
+            with open(f"{bench}/X-jdk25-runner-9v74-provenance.txt", "w", encoding="utf-8") as f:
+                f.write(f"cpu: {v74}\nvector: MaxVectorSize=32 UseAVX=2\n")
+            assert baseline_file("X", v74, 32) == f"{bench}/X-jdk25-runner-9v74-results.txt"
+        finally:
+            os.chdir(here)
 
 
 def main():
@@ -333,7 +410,17 @@ def main():
     p = sub.add_parser("slug")
     p.add_argument("model")
     p.add_argument("--width", type=int)
+    p = sub.add_parser("baseline")
+    p.add_argument("name")
+    p.add_argument("--cpu", required=True)
+    p.add_argument("--width", type=int)
+    p.add_argument("--java-options", default="")
     args = ap.parse_args()
+    if args.cmd == "baseline":
+        found = baseline_file(args.name, args.cpu, args.width, args.java_options)
+        if found:
+            print(found)
+        return
     cls = cpu_class(args.model, args.width)
     if cls is None:
         sys.exit(1)
