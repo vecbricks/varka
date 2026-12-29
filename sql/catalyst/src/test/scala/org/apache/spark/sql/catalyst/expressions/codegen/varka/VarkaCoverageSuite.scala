@@ -991,6 +991,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   // swaps in its run's bound (XOR_SPLIT's is the long's).
   private val bigintCastBound: String = VarkaMatrixRuns.bigintCastBound(VarkaMatrixRuns.CREDIT)
 
+  /** The instants whose microseconds the bounded conversion to a double holds, within 2^51. */
+  private val instantWindow: String = "ts BETWEEN TIMESTAMP '1898-08-23 12:03:06.314752Z' AND " +
+    "TIMESTAMP '2041-05-10 11:56:53.685247Z'"
+
   // The long's end as a double, 2^63: a TRY cast nulls a lane at or past it (or below its negation,
   // which is inside), so such a lane never meets the bounded form's window.
   private val longEnd: String = "9.223372036854776E18"
@@ -1989,6 +1993,18 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(i AS TIMESTAMP)", "one multiply, which an int cannot take past a long"),
       Row("CAST(s1 AS TIMESTAMP)"),
       Row("CAST(y1 AS TIMESTAMP)"))),
+    // Between a timestamp and a floating type: seconds, by one double operation with a million.
+    Family("Casts between TIMESTAMP and floating columns", predicates = false, Seq(
+      Row("CAST(ts AS DOUBLE)", "the count converted and divided, both rounded as Java rounds; " +
+        "below emit level 3 a batch past 2^51 microseconds, the year 2041, is declined",
+        domain = Some(instantWindow)),
+      Row("CAST(ts AS FLOAT)", "that quotient narrowed", domain = Some(instantWindow)),
+      Row("CAST(x AS TIMESTAMP)", "the product truncated to a long; ANSI declines a batch " +
+        "holding NaN, an infinity or a product past a long, LEGACY nulls the first two and " +
+        "saturates; below emit level 3 a batch past 2^51 microseconds is declined",
+        domain = Some("x BETWEEN -2251799813.0D AND 2251799813.0D")),
+      Row("CAST(f AS TIMESTAMP)", "the float widened exactly, then the same",
+        domain = Some("f BETWEEN -2251799552.0F AND 2251799552.0F")))),
     Family("Null family on TIMESTAMP columns", predicates = false, Seq(
       Row("nvl(ts, ts2)"),
       Row("ifnull(ts, ts2)"),

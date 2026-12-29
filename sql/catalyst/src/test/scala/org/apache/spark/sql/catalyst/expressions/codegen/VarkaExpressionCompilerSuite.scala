@@ -4107,6 +4107,29 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
+  test("a DOUBLE and a FLOAT cast to a TIMESTAMP decline on a two-lane host in every mode, for " +
+      "their guard, and a TIMESTAMP cast to either fuses; an unknown level refuses all four") {
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    val instant = AttributeReference("ts", TimestampType)()
+    val avx512 = VarkaEmitOptions.DEFAULTS.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
+    for (floating <- Seq(DoubleType, FloatType); mode <- EvalMode.values) {
+      val x = AttributeReference("x", floating)()
+      def reasons(e: Expression, admission: VarkaAdmission, o: VarkaEmitOptions): Seq[String] =
+        VarkaExpressionCompiler.declines(Seq(out(e)), Seq(instant, x), o, admission)
+          .asScala.values.map(_.reason).toSeq
+      val into = Cast(x, TimestampType, None, mode)
+      val from = Cast(instant, floating, None, mode)
+      assert(reasons(into, twoLane, avx512) ===
+        Seq(VarkaKernelPlan.TWO_LANE_FLOATING_INSTANT_REASON), into)
+      assert(reasons(from, twoLane, avx512).isEmpty, from)
+      for (e <- Seq(into, from)) {
+        assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL, avx512).isEmpty, e)
+        assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL, VarkaEmitOptions.DEFAULTS)
+          .exists(_.contains("at an unknown emit level")), e)
+      }
+    }
+  }
+
   test("time_bucket of an NTZ value by two long divisions declines on a two-lane host whose " +
       "conversions fall back") {
     // A width under a day that divides it, or more than one whole day, divides by a long

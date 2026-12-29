@@ -71,9 +71,14 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
    *        it does at two 64-bit lanes
    * @param declinesDivision whether it leaves a division by a long constant there, as it does at
    *        two such lanes without AVX512DQ
+   * @param toDouble whether its emit level converts a long to a double
+   * @param toLong whether that level converts a double to a long
    */
-  static List<Form> forms(boolean declinesGuard, boolean declinesDivision) {
+  static List<Form> forms(boolean declinesGuard, boolean declinesDivision, boolean toDouble,
+      boolean toLong) {
     Fusion guarded = declinesGuard ? Fusion.NONE : Fusion.WHOLE;
+    Fusion toFloating = toDouble ? Fusion.WHOLE : Fusion.NONE;
+    Fusion fromFloating = toLong ? guarded : Fusion.NONE;
     return List.of(
         Form.lead("CAST(ts@ AS DATE)", Fusion.NONE, BatchCheck.KERNEL),
         Form.lead("CAST(ntz@ AS TIMESTAMP)", Fusion.NONE, BatchCheck.KERNEL),
@@ -81,18 +86,18 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
         Form.one("CAST(ts@ AS TIMESTAMP_NTZ)", Fusion.NONE),
         Form.one("CAST(ts@ AS TIME)", Fusion.NONE),
         Form.one("CAST(ts@ AS BIGINT)", declinesDivision ? Fusion.NONE : Fusion.WHOLE),
-        Form.one("CAST(ts@ AS DOUBLE)", Fusion.NONE),
+        Form.one("CAST(ts@ AS DOUBLE)", toFloating),
         Form.one("CAST(ts@ AS DECIMAL(20, 6))", Fusion.NONE),
         Form.one("CAST(sec@ AS TIMESTAMP)", guarded),
-        Form.one("CAST(dbl@ AS TIMESTAMP)", Fusion.NONE),
+        Form.one("CAST(dbl@ AS TIMESTAMP)", fromFloating),
         Form.one("CAST(ts@ AS INT)", guarded),
         Form.one("CAST(tss# AS SMALLINT)", guarded),
         Form.one("CAST(tsb# AS TINYINT)", guarded),
-        Form.one("CAST(ts@ AS FLOAT)", Fusion.NONE),
+        Form.one("CAST(ts@ AS FLOAT)", toFloating),
         Form.one("CAST(sb# AS TIMESTAMP)", Fusion.WHOLE),
         Form.one("CAST(ss# AS TIMESTAMP)", Fusion.WHOLE),
         Form.one("CAST(si# AS TIMESTAMP)", Fusion.WHOLE),
-        Form.one("CAST(sf# AS TIMESTAMP)", Fusion.NONE),
+        Form.one("CAST(sf# AS TIMESTAMP)", fromFloating),
         Form.one("CAST(sd# AS TIMESTAMP)", Fusion.NONE),
         Form.twin("CAST(ntz@ AS DATE)", Fusion.WHOLE));
   }
@@ -142,12 +147,16 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
   /** The classes at the level of a host without AVX512DQ, as {@link #forms} has them. */
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
-    return grid(VIEW, forms(declinesLongConditions, declinesLongConditions));
+    boolean converts = !declinesLongConditions;
+    return grid(VIEW,
+        forms(declinesLongConditions, declinesLongConditions, converts, converts));
   }
 
   @Override
   List<Timed> timed(VarkaSessionEmit emit) {
     return grid(VIEW, forms(emit.declineTwoLaneConditions(),
-        VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit)));
+        VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit),
+        VarkaFloatingCastBaselineBenchmark.fusesLongCasts(emit),
+        VarkaFloatingCastBaselineBenchmark.fusesToBigint(emit)));
   }
 }

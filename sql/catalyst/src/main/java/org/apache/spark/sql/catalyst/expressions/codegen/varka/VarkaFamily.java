@@ -95,7 +95,7 @@ public enum VarkaFamily {
       + " left to the row engine: a session naming a level fuses the bigint ones (level 3 in one"
       + " instruction, below it by exact AVX2 forms), as does one asking for the host's on a CPU"
       + " whose features are read: aarch64, or x86 with AVX512DQ or a long species of 256 bits"
-      + " or more"),
+      + " or more; and the casts between a TIMESTAMP and float or double, which hold such a cast"),
   /** {@code VarkaIntegralCastCompiler}, its condition arm reached from {@code compileCond}. */
   INTEGRAL_CAST("integral cast", "integralCast", "the casts among tinyint, smallint, int,"
       + " bigint and boolean that the int arithmetic family does not hold: the narrowings to"

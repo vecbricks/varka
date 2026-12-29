@@ -313,7 +313,7 @@ public final class VarkaAnsiForm {
         "time_from_micros(s1)",
         "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
         "time_bucket(INTERVAL '7' HOUR, ntz)", "time_bucket(INTERVAL '1' MONTH, ntz)",
-        "CAST(ts AS INT)", "CAST(ts AS SMALLINT)")) {
+        "CAST(ts AS INT)", "CAST(ts AS SMALLINT)", "CAST(ts AS DOUBLE)", "CAST(ts AS FLOAT)")) {
       out.put(sql + "\t" + FALSE_AND, unqualified);
     }
     // A byte computed on the long lane (the hour and the minute of a day-time interval) beside a
@@ -347,7 +347,7 @@ public final class VarkaAnsiForm {
         + "VALUE_RANGE from a lane the left side of the AND rejected (VARKA-343.md 2.4, "
         + "m10/SCOPE.md item 96)";
     for (String sql : List.of("CAST(x AS INT)", "CAST(f AS INT)", "CAST(x AS BIGINT)",
-        "CAST(f AS BIGINT)")) {
+        "CAST(f AS BIGINT)", "CAST(x AS TIMESTAMP)", "CAST(f AS TIMESTAMP)")) {
       out.put(sql + "\t" + FALSE_AND, castBound);
     }
     // time_from_seconds over a floating value (VARKA-343, part 343b3): its one floating guard on
@@ -466,6 +466,7 @@ public final class VarkaAnsiForm {
   public static final Map<String, String> RAISES = Map.ofEntries(
       Map.entry("ARITHMETIC_OVERFLOW", "add_months(d, i)"),
       Map.entry("BINARY_ARITHMETIC_OVERFLOW", "y1 + y2"),
+      Map.entry("CAST_INVALID_INPUT", "CAST(x AS TIMESTAMP)"),
       Map.entry("CAST_OVERFLOW", "d + CAST(i AS INTERVAL DAY)"),
       Map.entry("DATETIME_FIELD_OUT_OF_BOUNDS.WITHOUT_SUGGESTION", "make_date(2021, i, 1)"),
       Map.entry("DATETIME_OVERFLOW", "date_add(d, i)"),
