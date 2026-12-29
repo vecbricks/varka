@@ -425,6 +425,9 @@ def unread_texts(head, paths, cwd=None):
     # The folder that holds a `results` directory, or the spike: `plans/m99`, `spikes/name`.
     owners = {p: re.match(r"sql/varka/((?:plans|spikes)(?:/[^/]+)?)", p).group(1) for p in results}
     needles = {"results", "spikes"} | {p.rsplit("/", 1)[1] for p in results}
+    # A script may be imported, by its name without the `.py`.
+    stems = {p: p.rsplit("/", 1)[1][: -len(".py")] for p in scripts}
+    needles.update(stems.values())
     for owner in owners.values():
         needles.update((owner, '"%s"' % owner.rsplit("/", 1)[-1]))
     args = ["git", "grep", "-I", "-z", "-F", "-C1", "--no-line-number", "--no-column"]
@@ -473,8 +476,11 @@ def unread_texts(head, paths, cwd=None):
             above = [parts[:n] for n in range(min(top, len(parts)), len(parts) + 1)]
             owner = owners[path]
             last = owner.rsplit("/", 1)[-1]
+            stem = stems.get(path)
             if (
                 re.search(r"(?<![\w.${}-])%s(?![\w-])" % re.escape(name), text)
+                or stem
+                and re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(stem), text)
                 or any(names_directory(t, d) for t in tokens for d in above)
                 or relative
                 and "results" in parts
@@ -488,9 +494,12 @@ def unread_texts(head, paths, cwd=None):
                 )
             ):
                 unread.discard(path)
-    # A script of the diff that something names reads its results, as one the diff leaves alone.
-    named = [script_reach(s) for s in scripts - unread]
-    return {p for p in unread if not any(n.match(p) for n in named)}
+    # A script of the diff that something names reads its results, as one the diff leaves alone, and
+    # may import the diff's other scripts: with one of them read, all are.
+    if scripts <= unread:
+        return unread
+    reach = [script_reach(s) for s in scripts]
+    return {p for p in unread - scripts if not any(r.match(p) for r in reach)}
 
 
 def kind(paths, deleted=(), used=(), unread=()):
@@ -1734,6 +1743,15 @@ class ResultsSelfTest(unittest.TestCase):
         ):
             with self.subTest(reader):
                 self.assertEqual(self.scope({reader: text}, plan), "full")
+        # Imported by a script that the diff leaves alone, or by one of its own that a file names.
+        shared = {"sql/varka/plans/m99/results/bounds.py": "LIMIT = 7"}
+        check = "sql/varka/plans/m99/results/VARKA-2-check.py"
+        for line in ("import bounds", "from bounds import LIMIT"):
+            with self.subTest(line):
+                self.assertEqual(self.scope({check: line}, shared), "full")
+        named = {"dev/run.sh": "python3 VARKA-2-check.py"}
+        self.assertEqual(self.scope(named, {check: "import bounds", **shared}), "full")
+        self.assertEqual(self.scope({}, {check: "import bounds", **shared}), "none")
         # A script the diff leaves alone still reads the results of its task.
         self.assertEqual(self.scope({script: "x"}, {written: "a"}), "full")
 
