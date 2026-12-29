@@ -151,7 +151,9 @@ final class VarkaDecimalCastCompiler {
    * is claimed too, so that the family's switch holds it wherever it sits, but its value is
    * compiled by the decimal compiler, under a comparison, an {@code IN}, a choice or as an
    * output ({@code VarkaDecimalCompiler.output}), which never reaches this arm; coercion's
-   * widening rescale, which this family does not hold, is not claimed.
+   * widening rescale, which this family does not hold, is not claimed. The cast of a {@code
+   * TIMESTAMP} that {@link #instantIntoWide} admits is claimed for the same reason, its pair being
+   * {@code VarkaDecimalCompiler.instantPair}'s.
    */
   static @Nullable VarkaFamilyArm arm(
       Expression e,
@@ -175,7 +177,7 @@ final class VarkaDecimalCastCompiler {
         return () -> toInstant(c, from, inputs, literals, sink);
       }
     }
-    if (claimsIntoDecimal(c)) {
+    if (claimsIntoDecimal(c) || instantIntoWide(c)) {
       return () -> sink.decline("a decimal cast's value as an output: the decimal store writes "
           + "it once row 348b admits decimal values (VARKA-157)", c);
     }
