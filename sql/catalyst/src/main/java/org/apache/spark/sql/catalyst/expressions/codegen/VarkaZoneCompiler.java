@@ -29,7 +29,9 @@ import javax.annotation.Nullable;
 import scala.Option;
 
 import org.apache.spark.sql.catalyst.expressions.Cast;
+import org.apache.spark.sql.catalyst.expressions.ConvertTimezone;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.FromUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Minute;
@@ -37,6 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.Second;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
+import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZoneChanges;
@@ -69,6 +72,11 @@ import org.apache.spark.sql.types.TimestampType;
  * the zone's local time, which {@link #toLocal} makes. And the casts of a {@code TIMESTAMP_NTZ} and
  * of a {@code DATE} to {@code TIMESTAMP}, which go the other way ({@link #toInstant}), as the sum
  * does at its end.
+ *
+ * <p>{@code from_utc_timestamp} and {@code to_utc_timestamp} are the same two conversions, in the
+ * time zone they are given in place of the session's. Each answers with a {@code TIMESTAMP}: the
+ * microseconds of a local time taken for those of an instant, or the other way. {@code
+ * convert_timezone} is both, from one zone it is given to another ({@link #convertedTimezone}).
  */
 final class VarkaZoneCompiler {
 
@@ -78,9 +86,12 @@ final class VarkaZoneCompiler {
       "a TIMESTAMP plus a day-time interval that is no literal: its whole days are calendar days in"
       + " the session time zone and differ by row, which is row 671's";
   static final String FIXED_DEFAULT_REASON =
-      "the session time zone over a CASE, IF, greatest or least with a literal that no batch can"
-      + " leave out: a batch's offsets would span from the literal to the column's values, more"
-      + " changes than any kernel follows";
+      "a time zone whose offset changes, over a CASE, IF, greatest or least with a literal that no"
+      + " batch can leave out: a batch's offsets would span from the literal to the column's"
+      + " values, more changes than any kernel follows";
+  static final String ZONE_COLUMN_REASON =
+      "a time zone that is no literal, such as a column: a kernel reads one zone for all its rows";
+  static final String NULL_ZONE_REASON = "a null time zone, whose result is always null";
   static final String LANE_REASON = "a timestamp operand that is not on the long lane";
   static final String TWO_LANE_LOCAL_RULE_REASON =
       "a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit"
@@ -114,8 +125,9 @@ final class VarkaZoneCompiler {
 
   /** The reason for an operand that holds the node {@code node}, which has no range rule. */
   static String unrangedReason(String node) {
-    return "the session time zone over a computed timestamp: a kernel finds a batch's offsets from"
-        + " the least and greatest value of the operand, and no range rule covers its node " + node;
+    return "a time zone whose offset changes, over a computed timestamp: a kernel finds a batch's"
+        + " offsets from the least and greatest value of the operand, and no range rule covers its"
+        + " node " + node;
   }
 
   static String unresolvedReason(String id) {
@@ -166,6 +178,16 @@ final class VarkaZoneCompiler {
               ? sink.decline("legacy CalendarInterval subtraction of two timestamps", s)
               : localDifference(s, s.timeZoneId(), s.right(), s.left(), inputs, literals, sink);
       case TimestampDiff d -> () -> zonedDifference(d, inputs, literals, sink);
+      // A nanosecond timestamp is an operand of these two as well, and no arm takes it.
+      case FromUTCTimestamp f when VarkaTypes.isLtz(f.left().dataType()) ->
+          () -> literalZone(f, f.right(), sink).flatMap(zone ->
+              local(f, Option.apply(zone), f.left(), inputs, literals, sink));
+      case ToUTCTimestamp u when VarkaTypes.isLtz(u.left().dataType()) ->
+          () -> literalZone(u, u.right(), sink).flatMap(zone ->
+              VarkaNodeCompiler.compileNode(u.left(), inputs, literals, sink).flatMap(t ->
+                  toInstant(u, Option.apply(zone), t, Resolve.EARLIER, sink)));
+      case ConvertTimezone c when VarkaTypes.isNtz(c.sourceTs().dataType()) ->
+          () -> convertedTimezone(c, inputs, literals, sink);
       case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
           && a.interval().dataType() instanceof DayTimeIntervalType ->
           () -> zonedPlusInterval(a, inputs, literals, sink);
@@ -326,6 +348,39 @@ final class VarkaZoneCompiler {
             : toInstant(c, c.timeZoneId(),
                 VarkaNodeCompiler.midnightOf(VarkaNodeCompiler.ntzMidnightDay(d), sink),
                 Resolve.GAP_END, sink));
+  }
+
+  /**
+   * {@code convert_timezone(source, target, ntz)}: the instant at which a clock in the source zone
+   * shows {@code ntz}, as the cast of a {@code TIMESTAMP_NTZ} to {@code TIMESTAMP} finds it, and
+   * what a clock in the target zone shows then. Between equal zones it is both steps too: a time
+   * that the clocks skipped comes back later by the length of the gap. The form with no source
+   * zone arrives with the session's as a literal, which the optimizer puts in.
+   *
+   * <p>Spark's instant between the two steps may lie past the ends of a long, since only its
+   * answer has to be one. A kernel's may not, so it declines the batch of such a row.
+   */
+  private static Optional<VarkaVectorIR> convertedTimezone(
+      ConvertTimezone c, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return literalZone(c, c.sourceTz(), sink).flatMap(source ->
+        literalZone(c, c.targetTz(), sink).flatMap(target ->
+            VarkaNodeCompiler.compileNode(c.sourceTs(), inputs, literals, sink)
+                .flatMap(t -> toInstant(c, Option.apply(source), t, Resolve.EARLIER, sink))
+                .flatMap(instant -> toLocal(c, Option.apply(target), instant, sink))));
+  }
+
+  /**
+   * The id that {@code zone}, the time zone argument of {@code whole}, holds. Whether the id names
+   * a zone is left to the conversion that reads it, which declines one that does not; the row
+   * engine then raises Spark's error.
+   */
+  private static Optional<String> literalZone(
+      Expression whole, Expression zone, DeclineSink sink) {
+    if (!(zone instanceof Literal l)) {
+      return sink.decline(ZONE_COLUMN_REASON, whole);
+    }
+    return l.value() == null
+        ? sink.decline(NULL_ZONE_REASON, whole) : Optional.of(l.value().toString());
   }
 
   /** The local time of {@code operand}, a {@code TIMESTAMP}, in {@code whole}'s time zone. */

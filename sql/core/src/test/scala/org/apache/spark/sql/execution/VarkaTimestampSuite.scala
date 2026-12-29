@@ -17,6 +17,7 @@
 
 package org.apache.spark.sql.execution
 
+import org.apache.spark.SparkDateTimeException
 import org.apache.spark.sql.{QueryTest, Row, SparkSession}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.execution.columnar.InMemoryTableScanExec
@@ -133,6 +134,20 @@ class VarkaTimestampSuite extends QueryTest with VarkaSharedSessions with VarkaT
       "ts BETWEEN ts2 AND TIMESTAMP '2100-01-01 00:00:00Z'")
     for (zone <- Seq("UTC", "+05:45", "America/Los_Angeles")) inZone(zone) {
       conditions.foreach(c => checkServed(s"SELECT i FROM varka_ts WHERE $c"))
+    }
+  }
+
+  test("from_utc_timestamp and to_utc_timestamp of a zone id that names no zone raise Spark's " +
+      "error beside a kernel") {
+    for (f <- Seq("from_utc_timestamp", "to_utc_timestamp"); s <- Seq(spark, varkaSpark)) {
+      val query = s"SELECT greatest(ts, ts2) AS g, $f(ts, 'Nowhere/Land') AS v FROM varka_ts"
+      val df = s.sql(query)
+      if (s eq varkaSpark) varkaNode(df.queryExecution.executedPlan)
+      val e = intercept[Exception](df.collect())
+      val raised = Iterator.iterate[Throwable](e)(_.getCause).takeWhile(_ != null).collectFirst {
+        case t: SparkDateTimeException => t.getCondition
+      }
+      assert(raised === Some("INVALID_TIMEZONE"), s"$query: $e")
     }
   }
 

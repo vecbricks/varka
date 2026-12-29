@@ -21,7 +21,6 @@ import java.util.Optional;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.ConvertTimezone;
 import org.apache.spark.sql.catalyst.expressions.Expression;
-import org.apache.spark.sql.catalyst.expressions.FromUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.KnownNotNull;
 import org.apache.spark.sql.catalyst.expressions.MakeTimestamp;
 import org.apache.spark.sql.catalyst.expressions.MicrosToTimestamp;
@@ -34,7 +33,6 @@ import org.apache.spark.sql.catalyst.expressions.TimeBucket;
 import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddYMInterval;
-import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.TruncTimestamp;
 import org.apache.spark.sql.catalyst.expressions.TryEval;
 import org.apache.spark.sql.catalyst.expressions.UnixMicros;
@@ -53,12 +51,12 @@ import org.apache.spark.sql.types.TimestampNTZNanosType;
  * {@code VarkaConditionCompiler.compileCond}, and so do the sites that answer before either: the
  * floating check, the hash's word and the decimal compiler.
  *
- * <p>It answers for an expression with a {@code TIMESTAMP} operand or result, and for every
- * {@code ConvertTimezone}. A {@code RuntimeReplaceable} is compiled as its replacement before
- * this is asked, so the classes named here are the ones the compiler sees, not the ones SQL
- * writes. A text is {@code <what> is row <n>'s: not fused yet}, naming the row that fuses the
- * expression, but where no row does: a cast to or from a {@code STRING}, a form that is NULL on
- * an error ({@link #nullOnErrorReason}), and what no row of the milestone names.
+ * <p>It answers for an expression with a {@code TIMESTAMP} operand or result, and for a
+ * {@code ConvertTimezone} of a nanosecond timestamp. A {@code RuntimeReplaceable} is compiled as
+ * its replacement before this is asked, so the classes named here are the ones the compiler sees,
+ * not the ones SQL writes. A text is {@code <what> is row <n>'s: not fused yet}, naming the row
+ * that fuses the expression, but where no row does: a cast to or from a {@code STRING}, a form
+ * that is NULL on an error ({@link #nullOnErrorReason}), and what no row of the milestone names.
  */
 final class VarkaZonedDeclines {
 
@@ -86,13 +84,13 @@ final class VarkaZonedDeclines {
 
   /**
    * Why {@code e}, which no arm claimed, declines, where it is an expression over a
-   * TIMESTAMP or convert_timezone; empty for any other expression.
+   * TIMESTAMP or convert_timezone of a nanosecond one; empty for any other expression.
    */
   static Optional<String> reason(Expression e) {
-    // Row 670 owns convert_timezone whichever timestamp it is given: its operand is a
-    // TIMESTAMP_NTZ, and a TIMESTAMP reaches it under a cast.
-    if (e instanceof ConvertTimezone) {
-      return Optional.of(notYet("convert_timezone", 670));
+    // Its operand is never a TIMESTAMP, which reaches it under a cast. Over a TIMESTAMP_NTZ
+    // VarkaZoneCompiler claims it, and any other operand is a TIMESTAMP_NTZ of nanoseconds.
+    if (e instanceof ConvertTimezone c && !VarkaTypes.isNtz(c.sourceTs().dataType())) {
+      return Optional.of(notYet("convert_timezone of a nanosecond timestamp", 675));
     }
     if (!touches(e)) {
       return Optional.empty();
@@ -103,8 +101,6 @@ final class VarkaZonedDeclines {
       case Cast c -> cast(c);
       case TruncTimestamp _ -> notYet("date_trunc", 670);
       case MonthsBetween _ -> notYet("months_between", 670);
-      case FromUTCTimestamp _ -> notYet("from_utc_timestamp", 670);
-      case ToUTCTimestamp _ -> notYet("to_utc_timestamp", 670);
       case MakeTimestamp _ -> notYet("make_timestamp", 670);
       // make_timestamp of a date and a time, and a TIME cast to TIMESTAMP after the
       // optimizer's rewrite, arrive as this call.
