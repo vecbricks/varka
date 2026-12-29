@@ -141,7 +141,12 @@ jobs:
         failed = sum(ln == "~~~" for ln in out) // 2
         # sbt prints this line for a suite that ran to its end.
         ended = any(ln.startswith("Tests: succeeded") for ln in lines)
-        if ended:
+        # ScalaTest prints that line after an aborted suite too, with no failed test.
+        aborted = [ln for ln in lines if "*** ABORTED ***" in ln]
+        out += [f"- {ln.strip()}" for ln in aborted]
+        if aborted:
+            title = "The width audit's suite aborted: the census below may be the committed one"
+        elif ended:
             title = f"The width audit's suite failed {failed} test(s)" if failed else ""
         else:
             title = "The width audit's suite did not finish: the census below may be the committed one"

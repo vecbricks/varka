@@ -1097,7 +1097,7 @@ status=0 body='/>'
 case "$suites" in *FAIL*) status=3 body='><failure message="m"/></testcase>' ;; esac
 echo "<testsuite><testcase classname=\"p.FAILSuite\" name=\"a test\"$body</testsuite>" \
   > "$jvm/junit/TEST-p.FAILSuite.xml"
-echo "$status" > "$jvm/exit"
+echo $((status > 0)) > "$jvm/exit"
 exit "$status"
 """
 
@@ -1225,6 +1225,7 @@ class ShareSummary(unittest.TestCase):
                 )
                 self.assertIn(f"exit {status}", text)
                 self.assertNotIn("planted", text)
+                self.assertNotIn("isa=stub", text)
                 self.assertNotIn("EXPRESSION_DECODING_FAILED", text)
                 self.assertEqual("- `FAILSuite`: a test" in text, status == 3, text)
                 self.assertEqual("VARKA-ALLOCATION-READING" in text, job == "arm", text)
@@ -1239,12 +1240,20 @@ class ShareSummary(unittest.TestCase):
                 ("catalyst-1", "134", "- passes"),
                 ("catalyst-2", "1", "p.XSuite *** ABORTED ***"),
                 ("catalyst-3", "0", "- planted *** FAILED ***"),
+                ("catalyst-4", "134", ""),
+                ("catalyst-5", "1", ""),
+                ("catalyst-6", "1", ""),
             ):
                 d = runs / "isa=stub" / jvm
                 d.mkdir(parents=True)
                 (d / "run.log").write_text(log, encoding="utf-8")
                 if status:
                     (d / "exit").write_text(status, encoding="utf-8")
+            # A failed test before the crash of its JVM, and a report cut short by one.
+            whole = '<testsuite><testcase classname="p.ASuite" name="a"><failure/></testcase>'
+            for jvm, text in (("catalyst-4", whole + "</testsuite>"), ("catalyst-5", whole)):
+                (runs / "isa=stub" / jvm / "junit").mkdir()
+                (runs / "isa=stub" / jvm / "junit/TEST-p.ASuite.xml").write_text(text)
             out = subprocess.run(
                 [sys.executable, ROOT / "dev/varka_matrix_report.py", "--failures", runs],
                 capture_output=True,
@@ -1254,9 +1263,14 @@ class ShareSummary(unittest.TestCase):
         self.assertEqual(
             out.splitlines(),
             [
+                "- `ASuite`: a",
                 "- isa=stub/catalyst-0 did not finish",
-                "- isa=stub/catalyst-1 exited 134 with no failed test reported",
+                "- isa=stub/catalyst-1 died with exit 134",
                 "- p.XSuite *** ABORTED ***",
+                "- isa=stub/catalyst-4 died with exit 134",
+                "- isa=stub/catalyst-5/junit/TEST-p.ASuite.xml cannot be parsed",
+                "- isa=stub/catalyst-5 exited 1 with no failed test reported",
+                "- isa=stub/catalyst-6 exited 1 with no failed test reported",
             ],
         )
 
@@ -1312,6 +1326,17 @@ class WidthAuditFailures(unittest.TestCase):
 
     def test_a_green_suite_adds_nothing(self):
         self.assertEqual(self.run_step([self.PASSED, self.TESTS]), ("", ""))
+
+    def test_an_aborted_suite_says_so_though_its_tests_line_counts_no_failure(self):
+        out, summary = self.run_step(
+            [
+                sbt_line("org.apache.spark.VarkaWidthAuditSuite *** ABORTED ***"),
+                sbt_line("Suites: completed 0, aborted 1"),
+                sbt_line("Tests: succeeded 0, failed 0, canceled 0, ignored 0, pending 0"),
+            ]
+        )
+        self.assertIn("suite aborted", out)
+        self.assertIn("- org.apache.spark.VarkaWidthAuditSuite *** ABORTED ***", summary)
 
     def test_a_suite_that_did_not_finish_says_so(self):
         for lines in (None, [sbt_line("compiling 1 Scala source")]):

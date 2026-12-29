@@ -40,6 +40,7 @@ Exit status 0 whatever it finds: the run's own status is the verdict.
 import re
 import sys
 from pathlib import Path
+from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from varka_matrix_bins import reaches
@@ -109,17 +110,22 @@ def failure_items(runs):
             log = ANSI.sub("", read(jvm, "run.log"))
             aborts = [ln.strip() for ln in log.splitlines() if "*** ABORTED ***" in ln]
             items += [f"- {line}" for line in aborts]
-            reported = any(
-                re.search(r"<(failure|error)\b", xml.read_text(errors="replace"))
-                for xml in (jvm / "junit").glob("TEST-*.xml")
-            )
+            reported = False
+            for xml in sorted((jvm / "junit").glob("TEST-*.xml")):
+                try:
+                    root = ElementTree.parse(xml).getroot()
+                    reported |= any(root.find(f".//{t}") is not None for t in ("failure", "error"))
+                except ElementTree.ParseError:
+                    items.append(f"- {config.name}/{jvm.name}/junit/{xml.name} cannot be parsed")
             status = read(jvm, "exit").strip()
             if not status:
                 items.append(f"- {config.name}/{jvm.name} did not finish")
-            elif status != "0" and not aborts and not reported:
-                items.append(
-                    f"- {config.name}/{jvm.name} exited {status} with no failed test reported"
-                )
+            elif status not in ("0", "1"):
+                # The runner exits 1 for a failed test or an aborted suite. Anything else is a JVM
+                # that crashed or was halted, whose later suites did not run.
+                items.append(f"- {config.name}/{jvm.name} died with exit {status}")
+            elif status == "1" and not aborts and not reported:
+                items.append(f"- {config.name}/{jvm.name} exited 1 with no failed test reported")
     return items
 
 
