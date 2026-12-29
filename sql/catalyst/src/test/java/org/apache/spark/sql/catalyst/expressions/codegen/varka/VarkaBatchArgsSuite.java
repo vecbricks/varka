@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -393,6 +394,50 @@ public final class VarkaBatchArgsSuite {
             isNull, VarkaBatchArgsSuite::instant);
         assertRows(i -> local(instant(i), first) & mask, got.get(0), isNull, "first, " + step);
         assertRows(i -> (int) local(instant(i), second), got.get(1), isNull, "second, " + step);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("the literals of a kernel stay in their slots under every form, before all programs")
+  void literalsKeepTheirSlots() {
+    long[] literals = {0x0F0F_0F0F_0F0FL, 0x3333_5555_7777L, 0x7FFF_0000_FFFFL};
+    // Each output reads the literal of its own position, from the last slot to the first.
+    var plain = new ArrayList<VarkaVectorIR>();
+    var zoned = new ArrayList<VarkaVectorIR>();
+    for (int j = literals.length - 1; j >= 0; j--) {
+      var literal = new LiteralSlot(j, LaneType.LONG);
+      plain.add(new BitOp(BitOpKind.XOR, COL, literal));
+      zoned.add(new BitOp(BitOpKind.XOR, new ToLocal(COL, j), literal));
+    }
+    for (IntPredicate isNull : NULLS) {
+      List<long[]> got = run(plain, literals.length, new int[0], literals, 1001, isNull);
+      for (int o = 0; o < got.size(); o++) {
+        long literal = literals[literals.length - 1 - o];
+        assertRows(i -> instant(i) ^ literal, got.get(o), isNull, "no zone, output " + o);
+      }
+    }
+    for (ZoneForm form : List.of(ZoneForm.ONE, ZoneForm.STEPS_2, ZoneForm.STEPS_8)) {
+      VarkaEmitOptions options = VarkaMatrixRuns.BASE.withZoneForm(form);
+      List<Program> programs = VarkaBatchArgs.layout(zoned, literals.length, options);
+      long[] args = VarkaBatchArgs.argsLength(literals, literals.length, programs);
+      var own = new ArrayList<long[]>();
+      for (int p = 0; p < programs.size(); p++) {
+        long[] program = program(form, Math.min(p, form.steps()));
+        program[0] = (p + 1) * HOUR;
+        System.arraycopy(program, 0, args, programs.get(p).first(), program.length);
+        own.add(program);
+      }
+      assertArrayEquals(literals, Arrays.copyOf(args, literals.length), form.name());
+      for (IntPredicate isNull : NULLS) {
+        List<long[]> got = run(options, zoned, literals.length, new int[0], args, 1001, isNull,
+            VarkaBatchArgsSuite::instant);
+        for (int o = 0; o < got.size(); o++) {
+          long literal = literals[literals.length - 1 - o];
+          long[] program = own.get(o);
+          assertRows(i -> local(instant(i), program) ^ literal, got.get(o), isNull,
+              form + ", output " + o);
+        }
       }
     }
   }

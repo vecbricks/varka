@@ -404,3 +404,6 @@ Where master had moved, or the plan missed a reader:
 * `VarkaMathPortFlagSuite` joins `EXCLUDED` in `dev/varka_matrix.sh`: no configuration moves
   what it checks.
 * The open questions of 8.1 are taken as recommended.
+
+*29 December 2026.* Merged as #2522; Build 52266666817 and the full option matrix 52311047745 of the
+fork are green. The predictions of 6.1 are still not scored.
