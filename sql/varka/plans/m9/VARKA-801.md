@@ -481,3 +481,9 @@ committed file of the runner's class. Choices beyond 3.4:
 
 **Still owed:** the dispatches of section 5.
 
+**801d, built on `varka-801d-docs`, stacked on 801c (29 December 2026).** The pins left the
+dispatch commands of 33 benchmarks (section 4 counted 25, section 2.1 32: benchmarks have been
+added since), `skills/benchmarking.md` states the class rule, and the coupling test holds that no
+benchmark's text and no command of that skill pins an AMD EPYC. Plan files of other rows, which
+quote pinned commands as the record or as their build sheets, are left as they are.
+

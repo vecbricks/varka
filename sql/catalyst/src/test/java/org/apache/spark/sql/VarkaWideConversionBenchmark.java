@@ -78,8 +78,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  * <pre>
  *   build/sbt "project catalyst" 'set Test/javaOptions += "-XX:UseAVX=2"' \
  *     "Test/runMain org.apache.spark.sql.VarkaWideConversionBenchmark"
- *   gh workflow run benchmark.yml -f class=VarkaWideConversionBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763"
+ *   gh workflow run benchmark.yml -f class=VarkaWideConversionBenchmark -f jdk=25
  *   (and again with -f extra-java-options=-XX:MaxVectorSize=16 for the 128-bit companion)
  * </pre>
  */

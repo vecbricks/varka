@@ -135,10 +135,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
  *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
- *     -f class=VarkaPowPortBenchmark -f expected-cpu="AMD EPYC 7763" \
+ *     -f class=VarkaPowPortBenchmark \
  *     -f extra-java-options="-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
  *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
- *     -f class=VarkaPowPortBenchmark -f expected-cpu="AMD EPYC 7763" \
+ *     -f class=VarkaPowPortBenchmark \
  *     -f extra-java-options="-XX:MaxVectorSize=16 \
  *     -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
  * </pre>
