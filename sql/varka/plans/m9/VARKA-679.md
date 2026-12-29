@@ -3675,6 +3675,9 @@ against its `scalarLongs*` rows, on `year` data at `size` 4096 unless it says ot
 ## 8. Who builds it
 
 - **P0:** the owner.
+*29 December 2026:* by the owner's word of that day (`m9/PLAN.md` decision 3), a part below
+that is given to "a cheaper model" and is not built yet is built by a Claude Opus agent.
+
 - **L1 to L19 and V1: at full strength.** They fix the contract, the harness that every later
   form is judged by, and the release. A fault in the harness passes wrong forms, and a
   review cannot see it from a form's pull request. L3, L4 and L5 are the design that row 678

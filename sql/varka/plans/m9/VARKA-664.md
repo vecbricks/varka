@@ -152,3 +152,7 @@ matrix. On 28 December master was merged in; the node records had moved to their
 (VARKA-807), and the lowering names them there. On that merge the catalyst
 codegen main sources, its Varka Java tests and `VarkaCoverageSuite` compile with `javac` and
 `scalac`; `sql/core` was not compiled and no test was run on it, so CI verifies it.
+
+*29 December 2026.* Merged as #2523, with a green Build and full option matrix 52323634528 of the
+fork, so `sql/core` has compiled and its tests have run. The `TIMESTAMP_LTZ` half still waits for
+row 657.
