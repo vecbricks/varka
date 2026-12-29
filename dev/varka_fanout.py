@@ -61,6 +61,8 @@ parse.
 """
 
 import contextlib
+import datetime
+import glob
 import hashlib
 import html
 import io
@@ -1923,7 +1925,18 @@ KINDS = ("fanout", "pilot", "library", "other", "reference")
 OUTCOMES = ("open", "merged", "taken-over", "returned")
 # The owner's decision 3 of m9/PLAN.md: the models whose pull requests G5 counts.
 CHEAPER = ("DeepSeek Flash", "Kimi K2.7 Code", "GigaChat Pro")
-DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+REPOS = ("vecbricks/varka", "vecbricks/vechrono")
+NUMBER = re.compile(r"[0-9]+")
+
+
+def date_of(cell):
+    """The day a cell names as 2026-11-27, or None."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cell):
+        return None
+    try:
+        return datetime.date.fromisoformat(cell)
+    except ValueError:
+        return None
 
 
 def ledger_errors(name, cells):
@@ -1936,30 +1949,38 @@ def ledger_errors(name, cells):
         errors.append("the file is not named <repository>-<pr>.tsv")
     if line["kind"] not in KINDS or line["outcome"] not in OUTCOMES:
         errors.append(f"kind is one of {KINDS} and outcome one of {OUTCOMES}")
+    if line["repo"] not in REPOS:
+        errors.append(f"repo is one of {REPOS}")
     for key in ("row", "pr", "units"):
-        if not line[key].isdigit():
+        if not NUMBER.fullmatch(line[key]):
             errors.append(f"{key} is a number")
     for key in ("fix_rounds", "findings", "fixed", "kept", "oracle_s"):
-        if line[key] != "-" and not line[key].isdigit():
+        if line[key] != "-" and not NUMBER.fullmatch(line[key]):
             errors.append(f"{key} is a number, or - where it is not known")
-    if not DATE.match(line["opened"]) or not (DATE.match(line["closed"]) or line["closed"] == "-"):
+    opened, closed = date_of(line["opened"]), date_of(line["closed"])
+    if not opened or not (closed or line["closed"] == "-"):
         errors.append("opened and closed are dates as 2026-11-27, closed - while open")
+    elif closed and closed < opened:
+        errors.append("closed is before opened")
     if (line["closed"] == "-") != (line["outcome"] == "open"):
         errors.append("a line is open exactly while it has no closed date")
     counts = [line[k] for k in ("findings", "fixed", "kept")]
-    if all(c.isdigit() for c in counts) and int(counts[1]) + int(counts[2]) > int(counts[0]):
+    if all(NUMBER.fullmatch(c) for c in counts) and int(counts[1]) + int(counts[2]) > int(
+        counts[0]
+    ):
         errors.append("fixed and kept are more than the findings")
-    if any(not c or c != c.strip() or "\t" in c for c in cells):
-        errors.append("a cell is empty, or has a tab or a space at an end")
+    if any(not c or c != c.strip() or "\t" in c or len(c.splitlines()) > 1 for c in cells):
+        errors.append("a cell is empty, or has a tab, a line end or a space at an end")
     return [f"{name}: {e}" for e in errors]
 
 
 def ledger_lines(root=ROOT):
-    """(lines as dicts in the order they were opened, errors)."""
-    top = os.path.join(root, fanout_dir(root), "ledger")
+    """(lines as dicts in the order they were opened, errors), over every milestone's folder:
+    the ledger is not cut when the census moves to the next milestone."""
     lines, errors = [], []
-    for name in sorted(os.listdir(top)) if os.path.isdir(top) else []:
-        text = read(os.path.join(fanout_dir(root), "ledger", name), root)
+    for path in sorted(glob.glob("sql/varka/plans/m*/fanout/ledger/*", root_dir=root)):
+        name = os.path.basename(path)
+        text = read(path, root)
         cells = text.rstrip("\n").split("\t")
         found = ledger_errors(name, cells)
         if text.count("\n") != 1:
@@ -2006,8 +2027,10 @@ def summary(lines):
 
 def cmd_ledger(argv):
     if "--add" in argv:
-        given = dict(pair.split("=", 1) for pair in argv[argv.index("--add") + 1 :])
-        if set(given) != set(COLUMNS):
+        pairs = [p.split("=", 1) for p in argv[argv.index("--add") + 1 :]]
+        keys = sorted(p[0] for p in pairs)
+        given = {p[0]: p[1] for p in pairs if len(p) == 2}
+        if keys != sorted(COLUMNS) or len(given) != len(COLUMNS):
             raise Fail(f"--add takes every column once: {' '.join(COLUMNS)}")
         cells = [given[c] for c in COLUMNS]
         name = f"{given['repo'].rsplit('/', 1)[-1]}-{given['pr']}.tsv"
@@ -2049,6 +2072,18 @@ def test_ledger():
         bad[at] = value
         assert len(ledger_errors("varka-1584.tsv", bad)) >= 1, (at, value)
     assert len(ledger_errors("varka-1584.tsv", cells[:-1])) == 1
+    for at, value in ((3, "x/varka"), (8, "2026-13-45"), (9, "2026-11-19"), (17, "a\nb")):
+        bad = list(cells)
+        bad[at] = value
+        assert len(ledger_errors("varka-1584.tsv", bad)) == 1, (at, value)
+    assert ledger_errors("varka-\u00b2.tsv", cells[:4] + ["\u00b2"] + cells[5:])
+    with tempfile.TemporaryDirectory() as top:
+        for m, pr in (("m9", "1584"), ("m10", "1585")):
+            os.makedirs(f"{top}/sql/varka/plans/{m}/fanout/ledger")
+            with open(f"{top}/sql/varka/plans/{m}/fanout/ledger/varka-{pr}.tsv", "w") as f:
+                f.write("\t".join(cells[:4] + [pr] + cells[5:]) + "\n")
+        both, errors = ledger_lines(top)
+        assert [x["pr"] for x in both] == ["1584", "1585"] and not errors, errors
 
     def line(pr, kind, builder, outcome, findings="3", rounds="1"):
         closed = "-" if outcome == "open" else "2026-12-02"

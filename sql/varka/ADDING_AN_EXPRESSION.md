@@ -3,8 +3,8 @@
 How to teach Varka one Spark function (a "port"), in the order the code runs: a lookup that says
 whether the function is yours to port now (step 0), ten steps that each end in a check, then the
 regeneration and the closing flow. `dev/varka_fanout.py check` (no JVM; the docs job of every
-Build runs it) holds each path and each `Varka...` class named here in backticks to the tree, so a
-file that moves takes this page with it. Words such as *lane*, *word* and *morsel* are defined in
+Build runs it) fails when a `Varka...` class, or a path that starts with `dev/`, `sql/`, `docs/`,
+`build/` or `.github/`, named here in backticks is not in the tree; other paths it does not see. Words such as *lane*, *word* and *morsel* are defined in
 the `## Glossary` section of `docs/sql-varka.md`; read that section alone, not the page.
 
 Every `build/sbt` command and every `dev/` script marked **JVM** starts a JVM and takes minutes;
@@ -73,7 +73,7 @@ Do this before any edit. The function's name is `<f>` below; the commands start 
 
 A task that names a function, not a row, is not a row you were given: when the rule stops you,
 the finished answer is the stop's reason with the row and milestone when there are any (in the
-form `<f>: waits on row <n>, row <m>, milestone <k>`), and you end there. A function that is not
+form `<f>: <reason>, row <n>, milestone <k>`), and you end there. A function that is not
 stopped and has an owning row is that row's: ask the owner whether to start it.
 Otherwise the row is yours when you were given it. Start it with
 `dev/varka_task_new.sh <n> "<title>"` (no JVM): it makes the worktree `../varka-<n>` on branch
@@ -271,7 +271,7 @@ Each prints its usage when run with no argument. `<w>` is the worktree's directo
 The coordinator writes the card, `sql/varka/plans/m9/fanout/<id>.txt` in the milestone in
 flight, one `key: value` a line, and renders the plan beside it. The builder follows the plan,
 never pushes and opens no pull request. The lead gates and reviews the branch, opens the pull
-request and writes the ledger's line. `sql/varka/plans/TEMPLATE_FANOUT.md` is the text that
+request, and writes the ledger's line in a plan-only pull request of its own. `sql/varka/plans/TEMPLATE_FANOUT.md` is the text that
 every plan shares, and `sql/varka/plans/m9/VARKA-658.md` the design. Each command below is
 `dev/varka_fanout.py <command>`; all but `oracle` start no JVM.
 

@@ -2304,7 +2304,11 @@ sections named beside them were rewritten.
 
 ## 14. Outcome
 
-To be written when the row closes. Each part adds a dated paragraph here (5.0).
+**The row closed on 29 December 2026** with parts D and E: every clause of its done-when has its
+check. A generated plan names every file of each pilot's merged commit (parts A and B), the
+oracle passes on #1584's entry and fails with its kernel reverted, its time is measured (part C),
+the ledger holds its columns and one line (part D), and the guide names today's tree (part E).
+Each part's paragraph follows.
 
 **Part A, 26 December 2026**, built on `varka-658a-cards`. `dev/varka_fanout.py`, the two
 pilot cards, the docs job's three calls, and `results/VARKA-658-pilots.txt`: 13 of 13 and 23
@@ -2382,6 +2386,10 @@ which every test passed.
   not 5; 2139 lines after the block, not 1804).
 - Commands 1 to 4 print as written; both planted faults of command 5 fail as written.
   `dev/agent_docs_lint.py` of command 6 is `dev/lint-agent-docs` today, and it passes.
+- From the review: `ledger` and `check` read the ledger of every milestone, not the current
+  one's alone, so the lines do not vanish when the census moves to milestone 10; `--add` refuses
+  a line end in a cell, a pair with no `=` and a repeated column; a line's repository and dates
+  are checked.
 - Premise 8 printed nothing, so no line of kind `other` was written. Row 655's parts B and C
   were built by Claude Sonnet 5.6, which is none of decision 3's three models, and section 11 of
   `VARKA-655.md` does not mark them "not fan-out": whether they get lines is the lead's call.
