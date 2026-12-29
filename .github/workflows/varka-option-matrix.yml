@@ -389,7 +389,8 @@ jobs:
     # The bins, from the configurations the build listed and each module's suites, in two lists:
     # `first`, the changed suites under every configuration without the reach record, and
     # `rest`, every other unit. The summary's first line gives each
-    # list's units and bins. A cut past a matrix's 256 jobs fails the step with the planner's
+    # list's units and bins. A list past a matrix's 256 jobs at the longest lane is split over the
+    # two lists, and a cut past what both hold fails the step with the planner's
     # error printed. The record the configurations ran by drops the suites `first` ran whole.
     # With `pr` this workflow is master's but the planner is the pull request's: a head from
     # before the two stages has a planner without `--stages`, which plans one list with the old

@@ -2202,6 +2202,8 @@ class SelfTest(unittest.TestCase):
                     self.assertEqual(sizes, split or (0, count))
                     self.assertEqual(got.get("split", False), split is not None)
                     self.assertEqual("split over the run's two" in err.getvalue(), bool(split))
+                    if split:
+                        self.assertNotIn("whose cut fits the cap", err.getvalue())
                     names = [b["bin"] for b in got["first"] + got["rest"]]
                     self.assertEqual(names, [f"b{i:03d}" for i in range(count)])
 
@@ -2631,7 +2633,7 @@ def main(argv):
                 file=sys.stderr,
             )
     fits = not any(over_cap({"include": include}, lane) for include in lists)
-    if fit and lane != DEFAULT_LANE and fits:
+    if fit and lane != DEFAULT_LANE and fits and "split" not in out:
         print(
             f"plan: a {lane:.0f} s lane, the shortest from {DEFAULT_LANE:.0f} s by tenths whose"
             f" cut fits the cap of {MATRIX_CAP} jobs",
