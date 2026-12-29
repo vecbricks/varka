@@ -206,28 +206,45 @@ def file_names(stem, cls, java_options=""):
     return [f"{stem}-runner-{slug}{w}-results.txt" for slug in slugs for w in suffixes]
 
 
+def _measured_by(path, cls):
+    """Whether the results file at `path` was measured by the class `cls` alone. A file of
+    another class, such as a 9V74 one with no `vector:` line, is not; one with no table is taken
+    at its name's word."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    provenance = None
+    prov = re.sub(r"-results\.txt$", "-provenance.txt", path)
+    if prov != path and os.path.isfile(prov):
+        with open(prov, encoding="utf-8") as f:
+            provenance = f.read()
+    found = {c for _, _, c in tables(text, path, provenance)}
+    return not found or found == {cls}
+
+
 def baseline_file(name, cpu, width=None, java_options=""):
-    """The committed results file of benchmark class `name` (or the class of a results file's
-    path) measured by the class of `cpu`, relative to the current directory, or None."""
-    cls = cpu_class(cpu, width)
+    """The committed results file of benchmark class `name` measured by the class of `cpu`,
+    relative to the current directory, or None. `name` may be a results file's path: that file,
+    when the class of `cpu` measured it, and else the class's own file of its benchmark. A name
+    with no results file at all is an error, so that a typo is not read as a missing baseline."""
     klass = re.sub(r"-jdk\d+.*$|-results\.txt$", "", os.path.basename(name or ""))
-    if cls is None or not klass:
+    folders = [f"{module}/benchmarks" for module in ("sql/catalyst", "sql/core")]
+    known = [
+        folder
+        for folder in folders
+        if klass
+        and os.path.isdir(folder)
+        and any(re.match(rf"{re.escape(klass)}-.*results\.txt$", n) for n in os.listdir(folder))
+    ]
+    if not known:
+        raise SystemExit(f"no results file of a benchmark named {name!r}")
+    cls = cpu_class(cpu, width)
+    if cls is None:
         return None
-    for module in ("sql/catalyst", "sql/core"):
-        for path in file_names(f"{module}/benchmarks/{klass}-jdk25", cls, java_options):
-            if not os.path.isfile(path):
-                continue
-            with open(path, encoding="utf-8") as f:
-                text = f.read()
-            provenance = None
-            prov = re.sub(r"-results\.txt$", "-provenance.txt", path)
-            if os.path.isfile(prov):
-                with open(prov, encoding="utf-8") as f:
-                    provenance = f.read()
-            # A file whose tables are of another class, such as a 9V74 one with no `vector:`
-            # line, is no baseline; one with no table is taken at its name's word.
-            found = {c for _, _, c in tables(text, path, provenance)}
-            if not found or cls in found:
+    if os.path.isfile(name) and _measured_by(name, cls):
+        return name
+    for folder in known:
+        for path in file_names(f"{folder}/{klass}-jdk25", cls, java_options):
+            if os.path.isfile(path) and _measured_by(path, cls):
                 return path
     return None
 
@@ -434,7 +451,17 @@ def baseline_cases():
             # A path names its class, whatever CPU's file it is.
             assert baseline_file(f"{bench}/X-jdk25-runner-epyc9v45-results.txt", z3) == old
             assert baseline_file("X", "AMD EPYC 9V45") is None
-            assert baseline_file("Y", z3) is None and baseline_file("", z3) is None
+            # A named file of this class is read itself, not the class's plain one.
+            with open(f"{bench}/X-jdk25-runner-epyc7763-2-results.txt", "w") as f:
+                f.write(table.format(z3))
+            named = f"{bench}/X-jdk25-runner-epyc7763-2-results.txt"
+            assert baseline_file(named, z3, 32) == named
+            for typo in ("Y", ""):
+                try:
+                    baseline_file(typo, z3)
+                    raise AssertionError(f"{typo!r} was read as a benchmark with no baseline")
+                except SystemExit as e:
+                    assert "no results file" in str(e), e
             # The 9V74 file has no `vector:` line, so it is no baseline.
             assert baseline_file("X", v74, 32) is None
             with open(f"{bench}/X-jdk25-runner-9v74-provenance.txt", "w", encoding="utf-8") as f:

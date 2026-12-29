@@ -1137,11 +1137,19 @@ def summarize(args):
     )
     lines.append(
         "varka:         "
-        + (args.varka if args.varka else "row 764's results file not named in this dispatch")
+        + (
+            "no baseline of this class"
+            if "varka" in missing
+            else args.varka or "row 764's results file not named in this dispatch"
+        )
     )
     lines.append(
         "varka haversine: "
-        + (args.varka_haversine or "no VarkaHaversineBenchmark file named in this dispatch")
+        + (
+            "no baseline of this class"
+            if "varka-haversine" in missing
+            else args.varka_haversine or "no VarkaHaversineBenchmark file named in this dispatch"
+        )
     )
     lines.append("")
     header = (

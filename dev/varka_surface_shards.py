@@ -57,6 +57,9 @@ from varka_cpu_class import VECTOR_LINE
 WORKFLOW = "varka-surface-benchmark.yml"
 REPO = "vecbricks/varka"
 STATE = ".git/varka-surface-shards.json"
+# A shard whose runs fail this many times for another reason than the gate stops the dispatch:
+# a build or a setup that fails every time would otherwise be dispatched for ever.
+MAX_BROKEN = 3
 # The surface workflow's measuring job and its two steps this reads; dev/varka_cpu_class.py's
 # self-test holds the workflow to them.
 JOB_PREFIX = "Measure "
@@ -106,10 +109,32 @@ def verdict_of(run):
     return False if run["status"] == "completed" else None
 
 
+def gate_missed(run):
+    """Whether a run that did not measure was refused by its gate, the expected miss."""
+    steps = [s for j in run["jobs"] if j["name"].startswith(JOB_PREFIX) for s in j["steps"]]
+    return any(s["name"] == GATE_STEP and s["conclusion"] == "failure" for s in steps)
+
+
 def measure_ran(run_id):
-    """verdict_of one run; None also while it cannot be read."""
+    """(verdict_of one run, whether its miss is the gate's); (None, False) while it cannot be
+    read."""
     raw = gh("run", "view", str(run_id), "--repo", REPO, "--json", "status,jobs", check=False)
-    return verdict_of(json.loads(raw)) if raw else None
+    if not raw:
+        return None, False
+    run = json.loads(raw)
+    return verdict_of(run), gate_missed(run)
+
+
+def count_broken(st, shard, run_id):
+    """Counts a miss that is not the gate's, and stops the dispatch at the cap."""
+    broken = st.setdefault("broken", {})
+    broken[str(shard)] = broken.get(str(shard), 0) + 1
+    if broken[str(shard)] >= MAX_BROKEN:
+        save_state(st)
+        raise SystemExit(
+            f"shard {shard}: {MAX_BROKEN} runs failed for another reason than the gate, the last "
+            f"{run_id}; read it, then remove {STATE} to start over"
+        )
 
 
 def vector_of(root, run_id):
@@ -130,8 +155,8 @@ def vector_of(root, run_id):
     return None
 
 
-def download(run_id, dest):
-    gh("run", "download", str(run_id), "--repo", REPO, "--dir", dest)
+def download(run_id, dest, check=True):
+    gh("run", "download", str(run_id), "--repo", REPO, "--dir", dest, check=check)
     for root, _d, names in os.walk(dest):
         for n in names:
             if n.endswith(".tar"):
@@ -140,16 +165,14 @@ def download(run_id, dest):
 
 def run_vector(run_id):
     with tempfile.TemporaryDirectory() as tmp:
-        download(run_id, tmp)
+        # A run with no artifact reads as one with no line, and is retried.
+        download(run_id, tmp, check=False)
         return vector_of(tmp, run_id)
 
 
-def same_vector(st, run_id, read_vector=run_vector):
-    """Whether a shard of an EPYC 9V74 has the width of the first shard that ran; the first one
-    records it. A run with no `vector:` line stops the dispatch: none of its ref will have one."""
-    found = read_vector(run_id)
-    if found is None:
-        raise SystemExit(f"run {run_id}: no `vector:` line in its results; is --ref up to date?")
+def same_vector(st, found):
+    """Whether a shard of an EPYC 9V74 whose `vector:` line is `found` has the width of the first
+    shard that ran; the first one records it."""
     return found == st.setdefault("vector", found)
 
 
@@ -246,18 +269,25 @@ def cmd_run(a):
         while live:
             time.sleep(a.poll)
             for i, rid in list(live.items()):
-                verdict = measure_ran(rid)
+                verdict, gate = measure_ran(rid)
                 if verdict is None:
                     continue
                 del live[i]
-                if verdict and "9V74" in a.expected_cpu and not same_vector(st, rid):
+                width = run_vector(rid) if verdict and "9V74" in a.expected_cpu else None
+                if verdict and "9V74" in a.expected_cpu and width is None:
+                    print(f"   shard {i}: run {rid} wrote no `vector:` line, will retry")
+                    count_broken(st, i, rid)
+                elif width is not None and not same_vector(st, width):
                     print(f"   shard {i}: run {rid} has another vector width, will retry")
                 elif verdict:
                     st["done"][str(i)] = rid
                     print(f"   shard {i}: ran on run {rid}", flush=True)
-                else:
+                elif gate:
                     print(f"   shard {i}: gate rejected run {rid}, will retry", flush=True)
-            save_state(st)
+                else:
+                    print(f"   shard {i}: run {rid} did not measure, will retry", flush=True)
+                    count_broken(st, i, rid)
+                save_state(st)
     print(
         f"all {a.shards} shards ran; now: dev/varka_surface_shards.py collect --shards {a.shards}"
     )
@@ -331,14 +361,26 @@ def self_test():
                 f.write(header.format(run, f"MaxVectorSize={width} UseAVX=3") + "rows\n")
         assert vector_of(tmp, 7) == "MaxVectorSize=64 UseAVX=3" and vector_of(tmp, 9) is None
     st = {}
-    widths = {1: "MaxVectorSize=32", 2: "MaxVectorSize=64", 3: "MaxVectorSize=32", 4: None}
-    assert same_vector(st, 1, widths.get) and not same_vector(st, 2, widths.get)
-    assert same_vector(st, 3, widths.get) and st["vector"] == "MaxVectorSize=32"
-    try:
-        same_vector(st, 4, widths.get)
-        raise AssertionError("a run with no vector line was judged")
-    except SystemExit as e:
-        assert "vector:" in str(e), e
+    assert same_vector(st, "MaxVectorSize=32") and not same_vector(st, "MaxVectorSize=64")
+    assert same_vector(st, "MaxVectorSize=32") and st["vector"] == "MaxVectorSize=32"
+    assert gate_missed(fixture("failure", "skipped"))
+    assert not gate_missed(fixture("success", "cancelled"))
+    st = {"broken": {}}
+    global STATE
+    saved = STATE
+    with tempfile.TemporaryDirectory() as tmp:
+        STATE = os.path.join(tmp, "state.json")
+        try:
+            for _ in range(MAX_BROKEN - 1):
+                count_broken(st, 0, 1)
+            count_broken(st, 1, 1)
+            try:
+                count_broken(st, 0, 2)
+                raise AssertionError("a shard was dispatched past the cap")
+            except SystemExit as e:
+                assert "shard 0" in str(e), e
+        finally:
+            STATE = saved
     print("varka_surface_shards: self-test passed")
 
 

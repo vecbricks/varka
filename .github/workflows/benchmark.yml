@@ -644,10 +644,14 @@ jobs:
         cpu="$(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //')"
         width="$(java -XX:+PrintFlagsFinal -version 2>/dev/null \
           | awk '$2 == "MaxVectorSize" { print $4 }')"
+        # A failure here is kept in `failed`, so that the verdict is still written; the step
+        # fails after it.
+        failed=0
         baseline="$(python3 "$TOOLS/dev/varka_cpu_class.py" baseline "$BENCHMARK_CLASS" \
-          --cpu "$cpu" --width "$width")"
+          --cpu "$cpu" --width "$width" 2> target/pair/baseline.err)" || baseline=''
         last="$(find target/pair -name 'head-*.txt' ! -name '*-provenance.txt' | sort -V | tail -1)"
         if [ -z "$baseline" ]; then
+          # A class with no results file committed yet has none of this CPU's either.
           committed="no baseline of this class"
         elif [ -z "$last" ]; then
           committed="no head round to compare with $baseline"
@@ -655,9 +659,9 @@ jobs:
           rc=0
           committed="$(python3 "$TOOLS/dev/varka_bench_diff.py" "$baseline" "$last" \
             --new-provenance "${last%.txt}-provenance.txt" --master varka/master \
-            --threshold "$THRESHOLD")" || rc=$?
+            --threshold "$THRESHOLD" 2>&1)" || rc=$?
           # 3 is the refusal of two CPU classes, whose text says why.
-          [ "$rc" = 0 ] || [ "$rc" = 3 ] || exit "$rc"
+          [ "$rc" = 0 ] || [ "$rc" = 3 ] || failed="$rc"
           committed="$baseline against $last"$'\n'"$committed"
         fi
         {
@@ -693,6 +697,7 @@ jobs:
         } | tee target/pair/summary.md >> "$GITHUB_STEP_SUMMARY"
         widest="$(printf '%s\n' "$table" | tail -1)"
         [ -z "$widest" ] || echo "::notice::$BENCHMARK_CLASS pair: $widest"
+        exit "$failed"
     - name: Upload the pair's files
       if: always()
       uses: actions/upload-artifact@v7
