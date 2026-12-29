@@ -2,12 +2,157 @@
 
 *Planned on 27 November 2026, and revised on 28 November 2026 after its two reviews. This
 plan stands alone: a builder needs this file and the repository's `AGENTS.md` files, nothing
-else. Not started: milestone 9 waits for the owner's word (`m9/PLAN.md` decision 18), and
-nothing of it starts before the tag `varka-m8`. The code facts below were checked on master
+else. Part a is built (section 0). The code facts below were checked on master
 `9e7b1612402`. The rows this one builds on (682, 683, 656, 678, 657, 684, 685, 688, 690 and
 655) were not built on that day, so every build sheet starts with greps of their names. Row
 697 of milestone 8 (pull request #1798, open on that day) adds a component to
 `VarkaSessionEmit`; part a is written for master with it and without it.*
+
+## 0. What the time zone stack changed, 28 December 2026
+
+Read against `varka-690f-plus-days`, which holds rows 685 (parts a to c), 688 (a to d) and 690 (a
+to f), and against the library `vechrono`. **Where this section and a later one differ, this one is
+right.** Sections 0.3 to 0.5 are the sheets of parts b to d; 5.2 to 5.4 keep the older text, for
+the tests and the tool they spell out.
+
+### 0.1 What the later sections have wrong
+
+1. **The masked step has two forms already.** The option `zoneStep` picks a blend of the offset
+   (`BLEND`, the default) or a masked add of the difference (`MASKED_ADD`). `zoneStepMask` stays a
+   boolean beside it: it says whether a mask is there at all, `zoneStep` says which masked form,
+   and with `zoneStepMask` off `zoneStep` changes nothing for a node that has the form with no
+   mask. A third value of `ZoneStep` would say the same in one option (`VARKA-682.md` 4.5 left that
+   open); it is not taken, since the session chooses mask or none and must not choose between the
+   two masks.
+2. **The arguments a kernel reads are prepared.** `VarkaZoneLowering.emitPrepared` turns the
+   differences into running sums for a blend. A step with no mask needs the raw difference, so one
+   predicate drives the lowering, `emitPrepared` and `laneCalls` together.
+3. **The counts.** `laneCalls(Zoned, VarkaEmitOptions)` takes the options, so `VarkaEmitBudget`
+   needs no edit. A `ToLocal` costs `2 + 2k` calls with the blend, `1 + 2k` with the masked add and
+   `2 + 4k` with no mask: 6, 5 and 10 at two steps.
+4. **No host default** (4.2). The conf `spark.sql.codegen.varka.emit.zoneStepMask` is optional, and
+   unset it leaves the emitter's setting, the masked step, on every host. The benchmark decides
+   whether a host's answer comes in (0.6). `VarkaSessionEmit` holds the conf's value as its seventh
+   component, `serialVersionUID` 6; its constructor of six arguments stays.
+5. **A pinned arm** (against 4.1): an option with a conf has one, so `emitted_bytes.json` gains
+   `zoneStepMask=false` under `option_arms` and its other lines stay.
+6. **The ladder's cap stays in part a** (against 4.2). `VarkaZoneLadder.widest` stops a session
+   that refuses two-lane conditions at two steps. Until part b the local rules still have masks
+   under either value, so part b lifts the cap.
+7. **The proof file is part a's.** Row 684's part 2, which was to add `zone_step.smt2` and
+   `STEP_NO_MASK_MAX_SPAN`, is not built. Part a adds both, with the checks this form needs. Row
+   684's builder extends that file and does not add it.
+8. **A seam with row 686.** Its branch gives `VarkaZoneData` a seventh method, `toLocalTable`, with
+   a default. The merge must make `InstantLine` pass it on, or a table form never fills.
+
+### 0.2 What is taken from `vechrono`
+
+The library writes a step with no mask as `(at - (x + 1)) >> 63 & delta`, on x86 at two lanes,
+where the batch's span fits a long, and falls back to masks for a wider one. Its measurements at
+128 bits have the steps with no mask at least fifty times faster than the masked ones, with nothing
+allocated for `ToLocal` and `EARLIER`; at eight steps `KEPT` and the gap's end still allocate.
+Taken: the sign word, its order of operations and the span rule. Different, and why:
+
+- `-(x + 1)` is `~x`, so the kernel keeps one vector, `~x`, and adds the scalar threshold to it.
+  That is one broadcast and one add a step, and no register is held for a threshold;
+- the kernel adds each difference to the local time and not to an offset, which saves a broadcast;
+- an option chooses the form and not the host, since the emitter never reads the host;
+- a wide batch declines, as a batch of local times does, and has no masked arm in the same kernel.
+
+`VARKA-811.md` found the same gain for the pass that finds a batch's least and greatest value,
+whose form with no mask is its option on its own branch: the two choices are apart, and a two-lane
+host wants both. `declineTwoLaneConditions` stays the refusal of conditions; this option does not
+lift it.
+
+### 0.3 Part b: the local rules' steps with no mask
+
+Branch `varka-689b-local-steps`, from part a. About 450 counted lines. It replaces 4.4, the last
+three rows of 4.5's table and 4.7's `zone_local_step.smt2`: the window word, the scalar `T` and the
+fourteen-check file belong to a lowering that row 690 did not build.
+
+**B0.** `git grep -n 'boolean noMask(' -- '*VarkaZoneLowering.java'` prints one line, the predicate
+of part a; `emitToInstant` calls `emitOffset` with threshold 0 for `EARLIER` and 1 for `GAP_END`;
+an argument `hi` is 0 of a step and `lo` is 1. If not, stop.
+
+1. **The predicate** covers every zone node.
+2. **One local more a node** (`Slots`, at `zoneTmp`): `~L`. `GAP_END` has two more, for the offset
+   and the end, since both take the same sign word.
+3. **The lowerings**, with `S(a)` the sign word of `a + ~L`:
+
+| rule | what is computed | lane calls | at 2 and 8 steps |
+| :--- | :--- | :--- | :--- |
+| `EARLIER` | `L - base`, then less `S(hi) & delta` a step | `2 + 4k` | 10, 34 |
+| `GAP_END` | the offset and the end, each plus its difference under one `S(lo)` a step; then `max(L, end) - offset` | `5 + 6k` | 17, 53 |
+| `KEPT` | one offset by `hi` and one by `lo`; `later + ((offset - later) & differs)` with `differs = (a or -a) >> 63` and `a = later ^ kept`; then `L` less it | `11 + 8k` | 27, 75 |
+
+4. **The end's differences.** The end starts at `Long.MIN_VALUE` and grows by `hi[i] - hi[i-1]`,
+   the first by `hi[0] - Long.MIN_VALUE`, in wrapping arithmetic. `emitPrepared` makes them once a
+   batch from argument 0 of each step, walking so that no `hi` is overwritten before the next step
+   reads it.
+5. **The span** is `LocalLine`'s already, `LOCAL_MAX_SPAN`: 36 hours under a long, as a window may
+   start before the batch.
+6. **The cap goes:** `widest(sessionEmit.declineTwoLaneConditions() && emitOptions.zoneStepMask())`
+   in `VarkaEvaluatorBase`. The evaluator then reads the option: a line in `VarkaTestReach.FULL`,
+   and the file in the option's row of `option-classes.tsv`.
+7. **The proof.** In `zone_step.smt2`: the sign words of `lo` and `hi` equal the compares inside
+   `LOCAL_MAX_SPAN` and differ past it; the sum of the ends' differences under them is the last end
+   reached; `differs` is 0 exactly where the two offsets are equal.
+8. **Tests.** `VarkaLocalLineSuite.forms()` gains the two forms with no mask; every test over it is
+   then held to `java.time`. Counts of calls beside those of the masked forms. Planted faults: `lo`
+   for `hi` under `EARLIER`, and `differs` negated under `KEPT`: each must fail a test by name.
+9. **The benchmark** gains a root a rule. At 128 bits the library's `KEPT` and gap's end allocate
+   at eight steps, so read the allocation before the time.
+
+### 0.4 Part c: the record of what a two-lane host refuses
+
+Branch `varka-689c-record`, from part b. 5.3 holds the tool whole; what changed around it:
+
+- the refusal exists: `VarkaZoneCompiler.converted` declines `GAP_END` and `KEPT` with
+  `TWO_LANE_LOCAL_RULE_REASON` where the sink refuses two-lane conditions, and
+  `VarkaTimestampBaselineBase.refusing` marks the sections. Part c turns the boolean
+  `slowAtTwoLanes` into a look-up of the record and keeps the rest;
+- the reason's text says that each step compares and blends under a mask. After part b that is true
+  of the masked form alone, so the text must name the reading and not the mask;
+- **route A holds**: `-Dspark.sql.codegen.varka.declineTwoLaneConditions=false` on the JVM reaches
+  the session. Route B and its property are not built;
+- a session has no host answer for the step form unless 0.6 has flipped it, so each dispatch of the
+  reading also gives `-Dspark.sql.codegen.varka.emit.zoneStepMask=false`, and the tool's check of
+  the provenance asks for both properties;
+- the row's state is in `rows/689.md`, and `m9/results` exists on the branches of the rows that
+  measured: its listing in 5.3's B0 is no test of anything.
+
+Its size is over 700 lines with the tool, so it is cut in two as 5.3 says: the tool, then its
+holders.
+
+### 0.5 Part d: the reading, the verdicts and the close
+
+As 5.4, on route A, with `<OFF>` these two options in every fused dispatch:
+
+    -Dspark.sql.codegen.varka.declineTwoLaneConditions=false -Dspark.sql.codegen.varka.emit.zoneStepMask=false
+
+The Arm run is made twice, once with the second option and once with neither. Predictions 5 to 7
+were made for lowerings that are not built; they stay, and are scored as they stand. Prediction 1's
+counts are replaced by 0.1 and 0.3.
+
+### 0.6 The rule that decides the default, written before any number
+
+`VarkaZoneStepBenchmark` times `ToLocal` with two and with eight steps as a blend, as a masked add
+and with no mask, in one JVM. For each `k`, `R` is the median with no mask over the lower of the
+two masked medians. A *class* is an architecture and a width: x86 at 128, 256 and 512 bits, Arm at
+128.
+
+1. A class is read from two runs or more, on whatever CPU they draw. Every run counts, and none is
+   dropped for its CPU.
+2. No mask **wins** a class when in every run `R <= 0.85` for both values of `k` and its kernels
+   allocate nothing. It **loses** one when in any run `R >= 1.05` for either `k`. Else it is a
+   **tie**.
+3. x86 at 128 bits, a win: an unset conf becomes false on the hosts of
+   `VarkaKernelPlan.twoLaneMasksFallBack`. Arm at 128 bits, a win: the same on aarch64 at two
+   lanes. Each is a follow-up with these runs as its reason.
+4. The emitter's own default becomes false only when no mask wins at 256 and at 512 bits and loses
+   in no class.
+5. In every other case the masked step stays. A tie or two runs that disagree change nothing, and
+   no third run is made to break them.
 
 ## 1. What this row is
 
@@ -1602,6 +1747,8 @@ in `pinnedArms` or in the skip list; a default of any other option.
 
 ### 5.2 Part b: the local rules' steps with no mask
 
+*Section 0.3 is this part's sheet.*
+
 **Expectations.** After it: `ToInstant` and `ToInstantKept` emit the steps of 4.4 under
 `zoneStepMask=false`; `zone_local_step.smt2` exists with 12 checks and holds under both
 solvers. Nothing changes at the defaults, and the compiler's two-lane declines of row 690
@@ -1696,6 +1843,8 @@ one that takes over 2 s, is a stop.
 **Not here:** `VarkaZoneCompiler`; lifting a two-lane decline; a benchmark; a new option.
 
 ### 5.3 Part c: the record
+
+*Read section 0.4 first.*
 
 **Expectations.** After it: the compiler refuses by a set and prints a reason a conversion;
 the record, the tool and its two hooks exist; the baselines list their sections under the
@@ -1907,6 +2056,8 @@ lines (appendix B).
 to any lowering.
 
 ### 5.4 Part d: the reading, the verdicts and the close
+
+*Read section 0.5 first.*
 
 The lead dispatches; a builder commits what comes back. The reading is of master as part c
 left it, so it needs no commit of this part. Two commits: the reading with its verdicts,
