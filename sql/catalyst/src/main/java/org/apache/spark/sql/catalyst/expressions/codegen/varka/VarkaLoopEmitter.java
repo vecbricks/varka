@@ -421,12 +421,19 @@ public final class VarkaLoopEmitter {
     }
     // The batch arguments are laid out over the outputs the caller passed, since it lays them out
     // the same way to fill them, and the rewrites below may change the order a walk meets nodes.
-    List<VarkaBatchArgs.Program> batchArgs = VarkaBatchArgs.layout(outputs, numLiterals, options);
+    List<VarkaBatchArgs.Program> layout = VarkaBatchArgs.layout(outputs, numLiterals, options);
     // The composites become the primitive nodes they are emitted as, before any pass plans the
     // kernel, so the analysis, the grouping and the walk read one graph (VarkaDecimalLowering).
     // After the options check, since a lowering may read them.
     var lowered = VarkaDecimalLowering.lowerAllAndShared(outputs, options, faults);
     outputs = lowered.outputs();
+    // The lowering rebuilds a time zone node over a CASE whose condition holds a composite, and
+    // the walk looks a node's arguments up by the node it meets.
+    var batchArgs = new ArrayList<VarkaBatchArgs.Program>(layout.size());
+    for (VarkaBatchArgs.Program p : layout) {
+      batchArgs.add(new VarkaBatchArgs.Program(
+          (VarkaVectorIR.Zoned) lowered.of(p.node()), p.first(), p.count()));
+    }
     // The decimal int arm narrows the leaves where the plan drives the kernel at the int lane
     // (VARKA-347 2.3), so the walk emits what the plan's lane says. It runs after the lowering
     // and before the analysis, so a node the arm rewrites is never given a shared slot.

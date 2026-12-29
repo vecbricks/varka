@@ -140,13 +140,22 @@ final class VarkaDecimalLowering {
   private static final WordConst ALL_ONES = new WordConst(-1);
 
   /**
-   * The lowered outputs and the nodes a composite's words share by construction
-   * ({@link #lowerAllAndShared}).
+   * The lowered outputs, the nodes a composite's words share by construction
+   * ({@link #lowerAllAndShared}), and what each node of the outputs given became.
    */
-  record Lowered(List<VarkaVectorIR> outputs, Set<VarkaVectorIR> sharedWords) {
+  record Lowered(List<VarkaVectorIR> outputs, Set<VarkaVectorIR> sharedWords,
+      Map<VarkaVectorIR, VarkaVectorIR> nodes) {
     Lowered {
       outputs = List.copyOf(outputs);
       sharedWords = Set.copyOf(sharedWords);
+    }
+
+    /**
+     * {@code node}, of the outputs given, as the lowered outputs hold it: a node over a composite
+     * is rebuilt over the primitive nodes, and is then no longer equal to itself.
+     */
+    VarkaVectorIR of(VarkaVectorIR node) {
+      return nodes.getOrDefault(node, node);
     }
   }
 
@@ -175,14 +184,14 @@ final class VarkaDecimalLowering {
   static Lowered lowerAllAndShared(List<VarkaVectorIR> outputs, VarkaEmitOptions options,
       Set<PlantedFault> faults) {
     if (!holdsComposite(outputs)) {
-      return new Lowered(outputs, Set.of());
+      return new Lowered(outputs, Set.of(), Map.of());
     }
     Map<VarkaVectorIR, VarkaVectorIR> memo = new HashMap<>();
     List<VarkaVectorIR> result = lowerWith(outputs, options, faults, memo);
     // Only the arms without CSE consult the set: with CSE on, every node it names is shared by
     // the walk's own use count, and skipping the walk keeps an emission that does not need it
     // from paying for the reach sets a composite adds.
-    return new Lowered(result, options.cse() ? Set.of() : sharedWords(outputs, memo));
+    return new Lowered(result, options.cse() ? Set.of() : sharedWords(outputs, memo), memo);
   }
 
   /** {@code outputs} lowered, and whether any root changed; the memo holds every lowered node. */
