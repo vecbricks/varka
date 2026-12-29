@@ -152,19 +152,28 @@ and `result` is what the new code does.
 | 7 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala` | edit | where: before the test of time_bucket on a two-lane host; when: always; copy: that test; result: the narrower casts decline on a two-lane host, and BIGINT where the conversions fall back |
 | 8 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaAnsiForm.java` | edit | where: the method declined, its two lists; when: the positions of the narrower casts that no kernel serves; copy: the entries of CAST(dt AS INT), CAST(dt AS SMALLINT) and try_cast(dt AS TINYINT); result: the same positions listed for the TIMESTAMP rows, with the same reasons |
 | 9 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java` | edit | where: the method edgesSql, after the timestampadd rows; when: always; copy: the loop over dt at the narrow types' bounds; result: the instants at both ends of the seconds each narrower type holds and one microsecond past each |
-| 10 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampCastSuite.java` | add | where: a new suite; when: a TIMESTAMP is cast to each integral type; copy: the class VarkaTimestampNtzCastSuite; result: every count of the list answered as Spark does in the three modes on both arms, a batch declined exactly where Spark raises |
-| 11 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
-| 12 | `sql/varka/coverage.json` | record | written by the regeneration |
-| 13 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
-| 14 | `sql/varka/width_audit.json` | record | written by the regeneration |
-| 15 | `docs/sql-varka.md` | record | written by the regeneration |
-| 16 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
-| 17 | `sql/varka/matrix/skips.tsv` | skip | the matrix skips |
-| 18 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
-| 19 | `sql/varka/plans/m9/casts.tsv` | casts | written by the regeneration |
-| 20 | `sql/varka/plans/m9/casts_fused.tsv` | casts | written by the regeneration |
-| 21 | `sql/varka/plans/m9/casts_suites.tsv` | casts | written by the regeneration |
-| 22 | `sql/varka/plans/m9/fanout/VARKA-669-timestamp-to-integral.md` | plan | its Outcome section alone |
+| 10 | `dev/varka_ops/accepted.tsv` | edit | where: the lines validityByWidth=false:329 and lanesOverride=16:332; when: always; copy: nothing, a count alone changes; result: each count is greater by the skips this card adds under its configuration |
+| 11 | `sql/varka/proofs/long_divide.smt2` | edit | where: after the checks of truncDivDay; when: always; copy: nothing, VarkaProofFiles renders the file; result: the file VarkaProofFiles renders with secondsOfMicros in it |
+| 12 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampCastsBaselineBenchmark.java` | edit | where: the line of CAST(ts@ AS BIGINT) in the method forms; when: always; copy: the method declinesBucket of VarkaTimestampNtzArithmeticBaselineBenchmark; result: the form is listed Fusion.WHOLE, and Fusion.NONE where the session declines it at two long lanes |
+| 13 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampBaselineBase.java` | edit | where: the method timed; when: always; copy: nothing, a parameter's type changes; result: timed takes the session's VarkaSessionEmit, since the BIGINT cast's class depends on its level as well as its refusal |
+| 14 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampBaselineBenchmark.java` | edit | where: the method timed; when: always; copy: nothing, a parameter's type changes; result: timed takes the session's VarkaSessionEmit, since the BIGINT cast's class depends on its level as well as its refusal |
+| 15 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampArithmeticBaselineBenchmark.java` | edit | where: the method timed; when: always; copy: nothing, a parameter's type changes; result: timed takes the session's VarkaSessionEmit, since the BIGINT cast's class depends on its level as well as its refusal |
+| 16 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampFieldsBaselineBenchmark.java` | edit | where: the method timed; when: always; copy: nothing, a parameter's type changes; result: timed takes the session's VarkaSessionEmit, since the BIGINT cast's class depends on its level as well as its refusal |
+| 17 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampZoneFunctionsBaselineBenchmark.java` | edit | where: the method timed; when: always; copy: nothing, a parameter's type changes; result: timed takes the session's VarkaSessionEmit, since the BIGINT cast's class depends on its level as well as its refusal |
+| 18 | `sql/core/src/test/scala/org/apache/spark/sql/execution/benchmark/VarkaTimestampBaselineQueries.scala` | edit | where: the two calls of timed; when: always; copy: nothing, an argument changes; result: timed takes the session's VarkaSessionEmit, since the BIGINT cast's class depends on its level as well as its refusal |
+| 19 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampCastSuite.java` | add | where: a new suite; when: a TIMESTAMP is cast to each integral type; copy: the class VarkaTimestampNtzCastSuite; result: every count of the list answered as Spark does in the three modes on both arms, a batch declined exactly where Spark raises |
+| 20 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
+| 21 | `sql/varka/coverage.json` | record | written by the regeneration |
+| 22 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
+| 23 | `sql/varka/width_audit.json` | record | written by the regeneration |
+| 24 | `docs/sql-varka.md` | record | written by the regeneration |
+| 25 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
+| 26 | `sql/varka/matrix/skips.tsv` | skip | the matrix skips |
+| 27 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
+| 28 | `sql/varka/plans/m9/casts.tsv` | casts | written by the regeneration |
+| 29 | `sql/varka/plans/m9/casts_fused.tsv` | casts | written by the regeneration |
+| 30 | `sql/varka/plans/m9/casts_suites.tsv` | casts | written by the regeneration |
+| 31 | `sql/varka/plans/m9/fanout/VARKA-669-timestamp-to-integral.md` | plan | its Outcome section alone |
 
 **Start with one command.** It writes the census lines and the matrix skips below, word for
 word, so that you type neither:
@@ -258,6 +267,7 @@ files above say so. Run no benchmark: the lead dispatches it on the runners.
         flock "$LOCK" build/sbt catalyst/Test/compile
         flock "$LOCK" build/sbt 'catalyst/testOnly *VarkaCoverageSuite -- -z "every documented expression compiles to a fused kernel"'
         flock "$LOCK" build/sbt 'catalyst/testOnly *VarkaTimestampCastSuite *VarkaTimestampConformanceSuite'
+        flock "$LOCK" build/sbt -Phive 'sql/testOnly *VarkaTimestampCastsBaselineQueriesSuite'
 
    A ScalaTest run passes when sbt prints `Tests: succeeded N, failed 0`. A JUnit run passes
    when sbt prints `Passed: Total N, Failed 0, Errors 0, Passed N`. Run no other test of
@@ -294,7 +304,7 @@ files above say so. Run no benchmark: the lead dispatches it on the runners.
    section 3 is in your change), `fused` (every coverage row compiles to a fused kernel),
    `regen` (the regeneration writes the records, and changes no file this plan does not name),
    `suites` (`catalyst/testOnly *VarkaCoverageSuite *VarkaTimestampCastSuite *VarkaTimestampConformanceSuite` and, under `-Phive`, `sql/testOnly
-   *VarkaCoverageHarnessSuite *VarkaCoverageDifferentialSuite`; then each test of section 3 must be in sbt's reports as passed), `checks`
+   *VarkaCoverageHarnessSuite *VarkaCoverageDifferentialSuite *VarkaTimestampCastsBaselineQueriesSuite`; then each test of section 3 must be in sbt's reports as passed), `checks`
    (the records, the house checks, the size, and the census counts each pair as fused) and
    `bench`. Each step prints `fanout: VARKA-669-timestamp-to-integral step <name>: passed in <n> s`. On a failure the
    last line is `fanout: FAILED VARKA-669-timestamp-to-integral at <step> in <n> s (logs under
