@@ -40,7 +40,7 @@ which `report` does not read.
 to `dev/varka_never_slower.py check`, those of each CPU apart. It fails when a verdict fails, or
 when a shard failed or left no record. A shard that never drew the CPU is named and does not fail,
 so a night on which none did ends green, with a warning. With a plant it says whether the planted
-row was found slow; the verdict fails then, as it must.
+row was found slow; the run fails either way, and also when the row was not measured.
 """
 
 import argparse
@@ -67,6 +67,15 @@ CLASS = "org.apache.spark.sql.execution.benchmark.VarkaNeverSlowerBenchmark"
 # a heap of fixed size does not grow in the middle of a row.
 HEAP = "8g"
 JVM_MINUTES = 45
+# The jobs of a shard's chain in varka-never-slower-shard.yml.
+TRIES = 8
+# The test classes' own logging writes several lines a query to a file, inside the timed runs.
+LOGGING = """rootLogger.level = warn
+rootLogger.appenderRef.err.ref = err
+appender.err.type = Console
+appender.err.name = err
+appender.err.target = SYSTEM_ERR
+"""
 
 
 def summary(text):
@@ -90,7 +99,8 @@ def output(**values):
 
 def annotate(level, title, text):
     escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-    print(f"::{level} title={title}::{escaped}", flush=True)
+    # A comma or a colon would end the title.
+    print(f"::{level} title={title.replace(',', '%2C').replace(':', '%3A')}::{escaped}", flush=True)
 
 
 def all_rows():
@@ -129,11 +139,12 @@ def runner_cpu():
     return "unknown"
 
 
-def draw(shard, wanted, model, out):
-    """Whether this runner is one to measure on; `draw.json` records it for the report."""
-    drawn = wanted == ANY_CPU or wanted in model
+def draw(shard, wanted, model, out, number, attempt=1):
+    """Whether try `number` drew a CPU to measure on; `draw.json` records it for the report."""
+    drawn = wanted.lower() == ANY_CPU or wanted.lower() in model.lower()
     out.mkdir(parents=True, exist_ok=True)
-    (out / "draw.json").write_text(json.dumps({"shard": shard, "cpu": model, "drawn": drawn}))
+    record = {"shard": shard, "attempt": attempt, "try": number, "cpu": model, "drawn": drawn}
+    (out / "draw.json").write_text(json.dumps(record))
     return drawn
 
 
@@ -145,12 +156,13 @@ def java(build_dir, width, properties, tmp):
         *options,
         f"-Xms{HEAP}",
         f"-Xmx{HEAP}",
-        # Two settings of the test JVMs slow the code that is timed: assertions, and the fill of
-        # each block of memory taken or given back.
+        # These settings of the test JVMs slow the code that is timed, as their logging does.
         "-da",
         "-Dspark.memory.debugFill=false",
         f"-XX:MaxVectorSize={width // 8}",
         f"-Djava.io.tmpdir={tmp}",
+        f"-Dlog4j2.configurationFile={tmp / 'log4j2.properties'}",
+        f"-XX:ErrorFile={tmp.parent / 'hs_err_%p.log'}",
         *(f"-Dvarka.neverSlower.{k}={v}" for k, v in properties.items()),
         "-cp",
         (build_dir / "classpath").read_text().strip(),
@@ -163,10 +175,11 @@ def launch(command, out, err):
     env = dict(os.environ, SPARK_TESTING="1", SPARK_SCALA_VERSION="2.13")
     # The benchmark's lines are read from its output, not from a results file of Spark's harness.
     env.pop("SPARK_GENERATE_BENCHMARK_FILES", None)
+    home = out.parent / "tmp"
     with open(out, "w") as o, open(err, "w") as e:
         try:
             status = subprocess.run(
-                command, stdout=o, stderr=e, env=env, cwd=out.parent, timeout=JVM_MINUTES * 60
+                command, stdout=o, stderr=e, env=env, cwd=home, timeout=JVM_MINUTES * 60
             ).returncode
         except subprocess.TimeoutExpired:
             return f"ran past {JVM_MINUTES} minutes"
@@ -178,6 +191,7 @@ def time_rows(rows, width, name, properties, build_dir, out, start):
     lines, err = out / f"{name}.partial", out / f"{name}.err"
     tmp = out / "tmp"
     tmp.mkdir(exist_ok=True)
+    (tmp / "log4j2.properties").write_text(LOGGING)
     began = time.monotonic()
     problem = start(java(build_dir, width, properties, tmp), lines, err)
     try:
@@ -196,32 +210,23 @@ def time_rows(rows, width, name, properties, build_dir, out, start):
 
 def run_width(shard, width, plant, build_dir, out, start):
     """The shard at one width: every row in one JVM, then the suspects in the ones after it."""
-    rows = all_rows()[shard::SHARDS]
-    planted = {"plant": plant} if plant else {}
-    name = f"{width}-{shard}"
-    first, seconds = time_rows(
-        rows,
-        width,
-        f"{name}-1",
-        {"slice": f"{shard}/{SHARDS}"} | planted,
-        build_dir,
-        out,
-        start,
-    )
-    files, said = [first], f"{len(rows)} rows in {seconds:.0f} s"
-    for k in range(2, gate.MIN_READINGS + 1):
-        again = gate.suspects(gate.read_results(files, width))
-        if not again:
-            break
-        listed = out / f"{name}-{k}.rows"
-        listed.write_text("".join(f"{sql}\n" for sql in again))
-        # The file alone picks the rows: the benchmark would take a slice of the file's rows.
-        more, seconds = time_rows(
-            again, width, f"{name}-{k}", {"rows": listed} | planted, build_dir, out, start
-        )
-        files.append(more)
-        said += f", {len(again)} again in {seconds:.0f} s"
-    summary(f"- shard {shard}, {width} bits: {said}")
+    rows, files, said = all_rows()[shard::SHARDS], [], []
+    given = {"slice": f"{shard}/{SHARDS}"}
+    for k in range(1, gate.MIN_READINGS + 1):
+        if files:
+            rows = gate.suspects(gate.read_results(files, width))
+            if not rows:
+                break
+            # The file alone picks the rows: the benchmark would take a slice of the file's rows.
+            given = {"rows": out / f"{width}-{shard}-{k}.rows"}
+            given["rows"].write_text("".join(f"{sql}\n" for sql in rows))
+        if plant:
+            given["plant"] = plant
+        name = f"{width}-{shard}-{k}"
+        lines, seconds = time_rows(rows, width, name, given, build_dir, out, start)
+        files.append(lines)
+        said.append(f"{len(rows)} rows in {seconds:.0f} s")
+    summary(f"- shard {shard}, {width} bits: {', then '.join(said)}")
 
 
 def run(shard, widths, plant, build_dir, out, start=launch):
@@ -239,25 +244,23 @@ def run(shard, widths, plant, build_dir, out, start=launch):
     return failures
 
 
-def shard_state(shard, tries):
-    """(what became of the shard, whether that fails the run), from its tries' directories."""
-    draws = [(d, json.loads((d / "draw.json").read_text())) for d in tries]
-    mine = [(d, x) for d, x in draws if x["shard"] == shard]
-    if not mine:
+def shard_state(tries):
+    """(what became of a shard, whether that fails the run), from its tries' (directory, record)."""
+    if not tries:
         return "left no record", True
-    missed = ", ".join(sorted({x["cpu"] for _, x in mine if not x["drawn"]}))
-    ran = [d for d, x in mine if x["drawn"]]
-    if not ran:
-        return f"not read: {len(mine)} runners were other CPUs ({missed})", False
-    result = ran[-1] / "result.json"
-    if not result.exists():
+    missed = ", ".join(sorted({x["cpu"] for _, x in tries if not x["drawn"]}))
+    out, last = max(tries, key=lambda t: t[1]["try"])
+    if not last["drawn"]:
+        lost = last["try"] < TRIES
+        return f"{'lost after' if lost else 'not read in'} {last['try']} tries: {missed}", lost
+    if not (out / "result.json").exists():
         return "ended before its run did", True
-    failures = json.loads(result.read_text())["failures"]
-    return "; ".join(failures) or f"read, on runner {len(mine)}", bool(failures)
+    failures = json.loads((out / "result.json").read_text())["failures"]
+    return "; ".join(failures) or f"read, on try {last['try']}", bool(failures)
 
 
 def without_unread(lines):
-    """The verdict's lines less the unread rows' names, 900 of them in a run of one shard."""
+    """The report's lines less the unread rows' names, 900 of them in a run of one shard."""
     kept, skipping = [], False
     for line in lines:
         if not line.startswith("  "):
@@ -274,7 +277,8 @@ def judge(cpu, width, files, plant, out):
     command = [sys.executable, gate.__file__, "check", "--width", str(width), "--out", table]
     done = subprocess.run([*command, *files], capture_output=True, text=True)
     lines = (done.stdout + done.stderr).splitlines()
-    if done.returncode:
+    failing = done.returncode != 0
+    if failing:
         annotate("error", f"Never slower, {width} bits", lines[-1] if lines else "no verdict")
     if plant:
         rows = {c[0]: c[1] for _, c in gate.fields(table)} if table.exists() else {}
@@ -286,40 +290,42 @@ def judge(cpu, width, files, plant, out):
         )
         if not caught:
             annotate("error", "The plant", lines[-1])
-        return lines, done.returncode != 0 or not caught
-    return lines, done.returncode != 0
+            failing = True
+    return lines, failing
 
 
 def report(runs, shards, widths, plant, out):
     """Writes the run's report; whether it fails."""
     out.mkdir(parents=True, exist_ok=True)
-    tries = sorted(p.parent for p in runs.glob("*/draw.json"))
-    states = {k: shard_state(k, tries) for k in shards}
+    records = [(p.parent, json.loads(p.read_text())) for p in sorted(runs.glob("*/draw.json"))]
+    # A rerun of the workflow keeps the earlier attempt's artifacts, which are not this one's.
+    newest = {}
+    for _, x in records:
+        newest[x["shard"]] = max(x["attempt"], newest.get(x["shard"], 0))
+    tries = [(d, x) for d, x in records if x["attempt"] == newest[x["shard"]]]
+    states = {k: shard_state([t for t in tries if t[1]["shard"] == k]) for k in shards}
     failing = any(failed for _, failed in states.values())
     full = [f"shard {k}: {'FAILED, ' if bad else ''}{said}" for k, (said, bad) in states.items()]
-    shown = list(full)
     measured = {}
-    for path in sorted(runs.glob("*/*-*-*.txt")):
+    for path in sorted(f for d, _ in tries for f in d.glob("*-*-*.txt")):
         with open(path, encoding="utf-8") as f:
             cpu = next(line.split("\t")[2].strip() for line in f if line.startswith("run\t"))
         measured.setdefault((int(path.name.split("-")[0]), cpu), []).append(path)
     for (width, cpu), files in sorted(measured.items()):
         lines, bad = judge(cpu, width, files, plant, out)
         failing |= bad
-        title = ["", f"== {width} bits, {cpu}"]
-        full += title + lines
-        shown += title + without_unread(lines)
+        full += ["", f"== {width} bits, {cpu}", *lines]
     absent = [w for w in widths if w not in {w for w, _ in measured}]
-    for width in absent:
-        full.append(f"{width} bits: not measured")
-        shown.append(f"{width} bits: not measured")
+    full += [f"{width} bits: not measured" for width in absent]
+    if plant and absent:
+        failing = True
+        annotate("error", "The plant", "a width was not measured, so the plant proves nothing")
     if not measured and not failing:
         annotate("warning", "Not measured", "no shard drew the wanted CPU, so there is no verdict")
     (out / "report.txt").write_text("\n".join(full) + "\n")
-    verdict = (
-        "failed" if failing else "passed" if measured else "NOT MEASURED, no shard drew the CPU"
-    )
-    summary("\n".join([f"## Never slower than Spark: {verdict}", "```", *shown, "```"]))
+    verdict = "failed" if failing else "passed" if measured else "NOT MEASURED"
+    title = f"## Never slower than Spark: {verdict}"
+    summary("\n".join([title, "```", *without_unread(full), "```"]))
     return failing
 
 
@@ -346,17 +352,13 @@ def selftest():
             continue
         raise AssertionError(f"planned: {bad}")
 
-    kept = ["FAIL, slow: 1", "  a", "128 bits: 1 of 3"]
-    assert without_unread([*kept[:2], "unread, no file holds them: 2", "  b", "  c", kept[2]]) == [
-        *kept[:2],
-        "unread, no file holds them: 2",
-        kept[2],
-    ]
+    said = ["FAIL, slow: 1", "  a", "unread, no file holds them: 1", "  b", "128 bits: 1 of 2"]
+    assert without_unread(said) == said[:3] + said[4:]
 
     zen3 = f"{WANTED_CPU} 64-Core Processor"
     calls = []
 
-    def jvm(slow=(), stop_after=None, ending=None, cpu=zen3):
+    def jvm(slow=(), stop_after=None, ending=None, cpu=zen3, bits=None):
         """A JVM whose kernels win 3X, but on `slow`; it stops after so many rows."""
 
         def start(command, out, err):
@@ -369,8 +371,8 @@ def selftest():
             else:
                 k, n = map(int, given["slice"].split("/"))
                 mine = rows[k::n]
-            bits = next(int(a.split("=")[1]) * 8 for a in command if "MaxVectorSize" in a)
-            text = [f"run\t{bits}\t{cpu}", "floor\t1\t1"]
+            asked = next(int(a.split("=")[1]) * 8 for a in command if "MaxVectorSize" in a)
+            text = [f"run\t{bits or asked}\t{cpu}", "floor\t1\t1"]
             for sql in mine[:stop_after]:
                 ratio = 0.5 if sql in slow else 3
                 ratio = 1 / ratio if sql == given.get("plant") else ratio
@@ -392,16 +394,15 @@ def selftest():
             """One run of `shards`, each trying `cpus` in turn: (whether it fails, its report)."""
             runs = Path(tmp) / name
             for shard in shards:
-                for n, cpu in enumerate(cpus):
+                for n, cpu in enumerate(cpus, 1):
                     out = runs / f"s{shard}-{n}"
-                    if draw(shard, WANTED_CPU, cpu, out) and not lost:
+                    if draw(shard, WANTED_CPU, cpu, out, n) and not lost:
                         run(shard, widths, plant, build, out, start)
-            asked = shards or [0]
-            failing = report(runs, asked, widths, plant, runs / "report")
+            failing = report(runs, shards or [0], widths, plant, runs / "report")
             return failing, (runs / "report" / "report.txt").read_text()
 
         failing, text = night("good", [0, 1], jvm(), widths=(128, 256), cpus=("Xeon", zen3))
-        assert not failing and "shard 1: read, on runner 2" in text, text
+        assert not failing and "shard 1: read, on try 2" in text, text
         assert "== 128 bits" in text and "== 256 bits" in text and len(calls) == 4
         assert calls[0].index("-Xmx4g") < calls[0].index(f"-Xmx{HEAP}")
         assert calls[0].index("-ea") < calls[0].index("-da") and "-Da=b c" in calls[0]
@@ -416,35 +417,51 @@ def selftest():
         blind = night("blind", [2], jvm(slow=[planted]), plant=planted)
         assert blind[0] and "THE PLANTED ROW IS NOT FOUND SLOW" in blind[1]
 
-        # A JVM that died, one that ended early and said nothing, and one at another width.
+        # A JVM that died, one that ended early and said nothing, one without a row, and one that
+        # ran at another width than asked.
         for name, start in (
             ("died", jvm(stop_after=5, ending="exited with 137")),
             ("early", jvm(stop_after=5)),
             ("empty", jvm(stop_after=0, ending="exited with 1")),
+            ("width", jvm(bits=256)),
         ):
             failing, text = night(name, [0], start)
             assert failing and "shard 0: FAILED, 128-0-1: the JVM" in text, text
             assert "128 bits: not measured" in text and "== 128" not in text
 
-        failing, text = night("missed", [0, 1], cpus=("Xeon", "AMD EPYC 9V74"))
-        assert not failing and "not read: 2 runners were other CPUs (AMD EPYC 9V74, Xeon)" in text
+        others = ("Xeon", "AMD EPYC 9V74") * (TRIES // 2)
+        failing, text = night("missed", [0, 1], cpus=others)
+        assert not failing and "shard 1: not read in 8 tries: AMD EPYC 9V74, Xeon" in text, text
+        assert night("unproved", [2], cpus=others, plant=planted)[0]
+        failing, text = night("gone", [0], cpus=others[:3])
+        assert failing and "lost after 3 tries" in text
         failing, text = night("lost", [0], lost=True)
         assert failing and "ended before its run did" in text
         failing, text = night("none", [])
         assert failing and "shard 0: FAILED, left no record" in text
 
+        # The second attempt of a run is read without the first one's later try.
+        runs = Path(tmp) / "again"
+        for number, attempt, start in ((3, 1, jvm(stop_after=5)), (1, 2, jvm())):
+            assert draw(0, WANTED_CPU.lower(), zen3, runs / str(number), number, attempt)
+            run(0, (128,), "", build, runs / str(number), start)
+        assert not report(runs, [0], (128,), "", runs / "report")
+
         # Two CPUs, as `any` can draw, are judged apart.
         runs = Path(tmp) / "any"
         for shard, cpu in enumerate((zen3, "Xeon")):
-            assert draw(shard, ANY_CPU, cpu, runs / str(shard))
+            assert draw(shard, ANY_CPU, cpu, runs / str(shard), 1)
             run(shard, (256,), "", build, runs / str(shard), jvm(cpu=cpu))
         assert not report(runs, [0, 1], (256,), "", runs / "report")
         assert len(list((runs / "report").glob("never-slower-256-*.tsv"))) == 2
 
         # The real launch: how a process ended.
+        (Path(tmp) / "tmp").mkdir()
         o, e = Path(tmp) / "o", Path(tmp) / "e"
         assert launch([sys.executable, "-c", "print(1)"], o, e) is None and o.read_text() == "1\n"
         assert launch([sys.executable, "-c", "exit(3)"], o, e) == "exited with 3"
+    chain = (ROOT / ".github/workflows/varka-never-slower-shard.yml").read_text()
+    assert re.findall(r"^  try-(\d+):$", chain, re.M) == [str(k + 1) for k in range(TRIES)]
 
 
 def main():
@@ -496,7 +513,9 @@ def main():
         return 0
     if args.command == "draw":
         model = runner_cpu()
-        drawn = draw(int(args.shard), args.cpu, model, args.out)
+        number = int(os.environ.get("GITHUB_JOB", "try-1").removeprefix("try-"))
+        attempt = int(os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
+        drawn = draw(int(args.shard), args.cpu, model, args.out, number, attempt)
         output(drawn=str(drawn).lower())
         summary(f"- shard {args.shard}: {model}, {'measured' if drawn else 'another CPU'}")
         return 0

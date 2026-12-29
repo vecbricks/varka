@@ -141,24 +141,23 @@ always set by `-XX:MaxVectorSize`, also where the machine's own is wider. What (
 is a CPU column in `never-slower.tsv`, which until then speaks for the 7763 alone.
 
 **The JVM** has a heap of 8 GB, fixed, of the runner's 16. It takes the test options of the sbt
-build, less two that slow the timed code: assertions and `spark.memory.debugFill`.
+build, less three that slow the timed code: assertions, `spark.memory.debugFill` and the test
+classes' logging of each query to a file.
 
 **What fails the run**, beside a verdict:
 
 - a JVM that exits with an error, runs past 45 minutes, or writes other rows than it was given. The
   lines of such a JVM are kept, and not judged;
-- a shard that left no record, or that drew its CPU and did not finish.
+- a shard with a try that left no record, or that drew its CPU and did not finish.
 
 A shard that drew no 7763 in 8 tries is named and does not fail. If none did, the run is green, its
-summary says NOT MEASURED, and it carries a warning.
+summary says NOT MEASURED, and it carries a warning. A run with a plant fails then, since it proved
+nothing.
 
 **The time**: 19:37 UTC, Monday to Friday. GitHub starts this repository's schedules five to eight
 hours late (18 to 29 December: the fuzz of 02:00 between 07:15 and 09:05, the tier split of 03:00
-between 09:00 and 11:05), so the hours that matter are the real ones. This run falls between 19:37
+between 08:59 and 11:05), so the hours that matter are the real ones. This run falls between 19:37
 and about 05:30, clear of both and of Saturday's sweeps.
-
-**The inputs** are one shard, one width, the CPU and the planted row; a plant without a shard runs
-its own shard alone.
 
 ## 4. Choices, each with its default
 

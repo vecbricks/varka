@@ -48,7 +48,8 @@ permissions:
 jobs:
   try-1:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    # More than two widths of three JVMs at the script's limit, so that a slow JVM is named.
+    timeout-minutes: 300
     outputs: &outputs
       drawn: ${{ steps.draw.outputs.drawn }}
     env: &env
@@ -116,7 +117,7 @@ jobs:
     needs: try-1
     if: needs.try-1.outputs.drawn == 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 300
     outputs: *outputs
     env: *env
     steps: *steps
@@ -125,7 +126,7 @@ jobs:
     needs: try-2
     if: needs.try-2.outputs.drawn == 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 300
     outputs: *outputs
     env: *env
     steps: *steps
@@ -134,7 +135,7 @@ jobs:
     needs: try-3
     if: needs.try-3.outputs.drawn == 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 300
     outputs: *outputs
     env: *env
     steps: *steps
@@ -143,7 +144,7 @@ jobs:
     needs: try-4
     if: needs.try-4.outputs.drawn == 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 300
     outputs: *outputs
     env: *env
     steps: *steps
@@ -152,7 +153,7 @@ jobs:
     needs: try-5
     if: needs.try-5.outputs.drawn == 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 300
     outputs: *outputs
     env: *env
     steps: *steps
@@ -161,7 +162,7 @@ jobs:
     needs: try-6
     if: needs.try-6.outputs.drawn == 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 300
     outputs: *outputs
     env: *env
     steps: *steps
@@ -170,7 +171,7 @@ jobs:
     needs: try-7
     if: needs.try-7.outputs.drawn == 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 300
     outputs: *outputs
     env: *env
     steps: *steps
