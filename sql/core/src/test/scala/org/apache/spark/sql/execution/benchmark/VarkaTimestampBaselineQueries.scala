@@ -44,8 +44,11 @@ trait VarkaTimestampBaselineQueries extends QueryTest with VarkaSharedSessions {
   /** How many sections the benchmark times at one width. */
   protected def sectionCount: Int
 
-  /** What the benchmark's `settings()` must hold. */
-  protected def settings: Map[String, String] = Map.empty
+  /** The keys the benchmark's `settings()` must hold, each set to `true`. */
+  protected def settingKeys: Set[String] = Set.empty
+
+  /** What the benchmark's `settings()` must hold, for a class that sets one to another value. */
+  protected def settings: Map[String, String] = settingKeys.map(_ -> "true").toMap
 
   private lazy val bench = newBenchmark
   private lazy val family = bench.getClass.getSimpleName
