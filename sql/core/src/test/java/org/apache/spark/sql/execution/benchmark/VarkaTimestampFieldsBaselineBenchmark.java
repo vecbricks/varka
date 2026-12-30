@@ -139,7 +139,7 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
 
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
-    return grid(VIEW, forms());
+    return refusing(grid(VIEW, forms()), declinesLongConditions);
   }
 
   /** The refusals of {@link #TWO_LANE_REFUSED}, which depend on the session's level too. */

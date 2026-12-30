@@ -242,7 +242,8 @@ public class VarkaIntegralCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
           "SELECT CAST(" + dt + " AS BIGINT)" + from, Map.of(),
           declinesTwoLaneChecks ? Fusion.NONE : Fusion.WHOLE));
       out.add(new Section("INTERVAL YEAR TO MONTH CAST(ym AS DECIMAL(10, 2))" + density,
-          "SELECT CAST(" + ym + " AS DECIMAL(10, 2))" + from, Map.of(), Fusion.WHOLE));
+          "SELECT CAST(" + ym + " AS DECIMAL(10, 2))" + from, Map.of(),
+          declinesTwoLaneChecks ? Fusion.NONE : Fusion.WHOLE));
       out.add(new Section("INT CAST(i AS BIGINT), control, fuses today" + density,
           "SELECT CAST(" + i + " AS BIGINT)" + from, Map.of(), Fusion.WHOLE));
     }
