@@ -1193,7 +1193,7 @@ final class VarkaNodeCompiler {
    * <p>{@code h} is at least {@code -K}, {@code K = 2^(31 - k)}, so adding {@code K * m} makes the
    * last dividend non-negative, where the truncating division floors, and its quotient is
    * {@code K} too great. Nothing here wraps. The split is the one vechrono's {@code EpochUnits}
-   * divides by. {@code long_divide.smt2} holds each step for a unit of a thousand.
+   * divides by. {@code long_divide.smt2} holds each step for both units.
    */
   static VarkaVectorIR floorDivUnit(VarkaVectorIR x, long unit, DeclineSink sink) {
     if (unit != DateTimeConstants.MICROS_PER_MILLIS

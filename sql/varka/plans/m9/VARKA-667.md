@@ -34,7 +34,7 @@ does not widen an `INT` count to `BIGINT`, so the narrower counts reach the comp
 shifted dividend of 60 and 57 bits, and `ConstDivide` is exact below 2^52. A Python model of the
 split of 3.1 equals floor division at 600,806 longs, for both units, both ends of the long and the
 neighbours of every power of two among them, and asserts each dividend under its bound. Z3 and cvc5
-hold it for a thousand, over every long, in `long_divide.smt2`.
+hold it for both units, over every long, in `long_divide.smt2`, the million's from row 669.
 
 ## 3. The design
 
@@ -76,14 +76,13 @@ own time beside them.
 
 ### 3.3 What row 669 shares
 
-Row 669's branches are not merged and are not this branch's base.
+Row 669's branches come after this one.
 
-- `unix_seconds(ts)` is `CAST(ts AS BIGINT)`. `VarkaNodeCompiler.secondsOfMicros` of 669a is
-  `floorDivUnit` at a million, node for node. Whichever merges second drops one of the two. The
-  proof here is of the thousand only; the million's is 669a's section of `long_divide.smt2`, so 669a
-  goes first, or its section comes with this one.
+- `unix_seconds(ts)` is `CAST(ts AS BIGINT)`: both are `floorDivUnit` at a million, and one
+  generator writes the proof of each unit. 669a brings the million's section of `long_divide.smt2`.
 - 669b's `CAST(l AS TIMESTAMP)` saturates where `timestamp_seconds(l)` raises: two lowerings.
-- 669c's legacy cast of a floating value is the tree of `timestamp_seconds` over it.
+- 669c's legacy cast of a floating value is the tree of `timestamp_seconds` over it, so
+  `VarkaFloatingCastCompiler.microsOfSeconds` builds both.
 - 669a's change to `VarkaTimestampBaselineBase` and `VarkaTimestampBaselineQueries`, which lists a
   section's class by the session's emit settings, is taken here line for line.
 

@@ -96,7 +96,9 @@ public final class VarkaZonedDeclinesSuite {
   }
 
   private static Optional<String> outcome(Expression e) {
-    return outcome(e, Set.of(), VarkaMatrixRuns.BASE);
+    // At the level the records use: at an unknown one a conversion between a long and a double
+    // declines for the level, before the form names its row.
+    return outcome(e, Set.of(), VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE));
   }
 
   private static Expression parse(String sql) {
@@ -158,6 +160,10 @@ public final class VarkaZonedDeclinesSuite {
         later("CAST(TIMESTAMP AS DECIMAL(18,6))", 669));
     casts.put(parse("CAST(ts AS DECIMAL(20, 6))"),
         later("CAST(TIMESTAMP AS DECIMAL(20,6))", 669));
+    casts.put(parse("CAST(ts AS DECIMAL(20, 2))"),
+        later("CAST(TIMESTAMP AS DECIMAL(20,2))", 669));
+    casts.put(parse("CAST(CAST(d18 AS DECIMAL(20, 2)) AS TIMESTAMP)"),
+        later("CAST(DECIMAL(20,2) AS TIMESTAMP)", 669));
     casts.put(parse("CAST(ts AS TIMESTAMP_NTZ)"), later("CAST(TIMESTAMP AS TIMESTAMP_NTZ)", 669));
     casts.put(VarkaSqlResolve.parseAsWritten("CAST(t AS TIMESTAMP)", COLUMNS),
         later("CAST(TIME(6) AS TIMESTAMP)", 669));

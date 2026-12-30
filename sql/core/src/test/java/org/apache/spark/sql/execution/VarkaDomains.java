@@ -179,8 +179,9 @@ public final class VarkaDomains {
    * signs, at the counts of eight digits that its cast to {@code DECIMAL(10, 2)} admits, at the
    * one count whose negation overflows and one in from it, and at the counts whose
    * difference with {@code ymm} leaves the int, {@code ymm} at its most negative; a time at each
-   * end of the day; the narrow lanes' bounds. Then rows null in those columns, one column group at
-   * a time and all at once, which the {@code IS NULL} partitions select. The other columns hold
+   * end of the day and at the narrow types' bounds in whole seconds; the narrow lanes' bounds.
+   * Then rows null in those columns, one column group at a time and all at once, which the
+   * {@code IS NULL} partitions select. The other columns hold
    * the mixed fixture's first row. A bigint sits at the narrow types' bounds and one past each, for
    * the integral casts' guards, and at the long's own ends for its arithmetic; {@code l2} is null
    * beside a live {@code l}, and overflows the sum on its own, for the checked sums' domains, and
@@ -273,12 +274,27 @@ public final class VarkaDomains {
       rows.add(row("dt", "INTERVAL '0 " + bound + "' DAY TO SECOND"));
       rows.add(row("dt", "INTERVAL '-0 " + bound + "' DAY TO SECOND"));
     }
+    // The same bounds as times of day, for the casts of a TIME to TINYINT and SMALLINT.
+    for (String bound : List.of("00:02:07.999999", "00:02:08", "09:06:07.999999", "09:06:08")) {
+      rows.add(row("t", "TIME'" + bound + "'"));
+    }
     // The last microsecond of the day before the last convertible one, about four hours below
     // the long's top, beside the int's and the long's top: `timestampadd` past the long.
     for (String[] quantity : List.of(new String[] {"i", Integer.toString(Integer.MAX_VALUE)},
         new String[] {"l", Long.toString(Long.MAX_VALUE)})) {
       rows.add(row("d", day(lastNtzDay - 1), "t", "TIME'23:59:59.999999'", quantity[0],
           quantity[1]));
+    }
+    // An instant at the first and last microsecond of the seconds an INT, a SMALLINT and a
+    // TINYINT hold, and the next one past each, for the casts of a TIMESTAMP (row 669).
+    for (String[] at : new String[][] {
+        {"1901-12-13", "20:45:51.999999"}, {"1901-12-13", "20:45:52"},
+        {"2038-01-19", "03:14:07.999999"}, {"2038-01-19", "03:14:08"},
+        {"1969-12-31", "14:53:51.999999"}, {"1969-12-31", "14:53:52"},
+        {"1970-01-01", "09:06:07.999999"}, {"1970-01-01", "09:06:08"},
+        {"1969-12-31", "23:57:51.999999"}, {"1969-12-31", "23:57:52"},
+        {"1970-01-01", "00:02:07.999999"}, {"1970-01-01", "00:02:08"}}) {
+      rows.add(row("d", "DATE'" + at[0] + "'", "t", "TIME'" + at[1] + "'"));
     }
     // Each guard on one operand alone beside a null in the other: the guard declines the batch
     // though the row's value is null. A batch null on every row in the other column, as each is

@@ -411,6 +411,8 @@ final class VarkaProofFiles {
     wholeUnits(out, "the whole days of ts + dt and of timestampdiff", NTZ_DAY_ODD << 13);
     wholeUnits(out, "timestampdiff(WEEK, ...)", WEEK_ODD << 13);
     floorDivUnit(out, "unix_millis(ts)", DateTimeConstants.MICROS_PER_MILLIS);
+    floorDivUnit(out, "unix_seconds(ts) and CAST(ts AS BIGINT)",
+        DateTimeConstants.MICROS_PER_SECOND);
     timeBucket(out);
     anyWidth(out);
     return out.toString();
