@@ -96,7 +96,9 @@ public final class VarkaZonedDeclinesSuite {
   }
 
   private static Optional<String> outcome(Expression e) {
-    return outcome(e, Set.of(), VarkaMatrixRuns.BASE);
+    // At the level the records use: at an unknown one a conversion between a long and a double
+    // declines for the level, before the form names its row.
+    return outcome(e, Set.of(), VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE));
   }
 
   private static Expression parse(String sql) {

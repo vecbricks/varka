@@ -411,14 +411,20 @@ class VarkaCoverageDifferentialSuite extends QueryTest with VarkaMaybeThrows
     test(s"$condition reaches the user as the row engine raises it, from $sql", PinsDefaults) {
       val row = rows.find(_.sql == sql).getOrElse(fail(s"no coverage row $sql"))
       val q = s"SELECT ${row.executable} AS v FROM $extremesTable"
-      withAnsi(enabled = true) {
-        withBothConf(SQLConf.IN_MEMORY_PARTITION_PRUNING.key, "false") {
-          val (_, plan) = runOutcome(varkaSpark, q)
-          assert(plan.exists(p => find(p)(isVarkaNode).isDefined),
-            plan.map(_.treeString).getOrElse("(no plan)"))
-          checkSparkAnswerMaybeThrows(q) match {
-            case r: Raised => assert(r.condition === condition, r)
-            case other => fail(s"expected $condition, got $other")
+      // A cast that converts a double to a long has a kernel only at a named emit level, which
+      // these sessions leave unnamed.
+      val level = if (condition == "CAST_INVALID_INPUT") "2"
+        else varkaSpark.conf.get(SQLConf.VARKA_EMIT_USE_AVX.key)
+      withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, level) {
+        withAnsi(enabled = true) {
+          withBothConf(SQLConf.IN_MEMORY_PARTITION_PRUNING.key, "false") {
+            val (_, plan) = runOutcome(varkaSpark, q)
+            assert(plan.exists(p => find(p)(isVarkaNode).isDefined),
+              plan.map(_.treeString).getOrElse("(no plan)"))
+            checkSparkAnswerMaybeThrows(q) match {
+              case r: Raised => assert(r.condition === condition, r)
+              case other => fail(s"expected $condition, got $other")
+            }
           }
         }
       }

@@ -481,6 +481,15 @@ Keep the heading and the three fields. Write after each colon: what was built; e
 place where the plan was wrong or left a choice; each oracle run that failed, with its
 step and the fix. Write `none` where there is nothing to say.
 
-- Built:
-- Plan gaps:
-- Oracle failures:
+- Built: 669c on `varka-669c-floating-ltz`, built on `varka-669b-integral-to-ltz`.
+  `VarkaFloatingCastCompiler.fromInstant` divides the count by a million on the double lane, and
+  `toInstant` multiplies the seconds and truncates, with a guard on the operand under LEGACY and
+  on the product under ANSI and TRY. Nothing was taken from vechrono, which converts no floating
+  value.
+- Plan gaps: no Java ran for this part, by the owner's rule: it is written and reread, not
+  compiled, and CI is its first run. The oracle and `ready` were not run either. Below emit
+  level 3 a batch with an instant after 10 May 2041 or before 23 August 1898 is declined, since
+  the bounded conversions of row 343 hold 2^51 microseconds. The declines at two long lanes are
+  provisional, like those of parts A and B, and the casts' baseline benchmark at 128 bits
+  settles them.
+- Oracle failures: none, the oracle was not run.

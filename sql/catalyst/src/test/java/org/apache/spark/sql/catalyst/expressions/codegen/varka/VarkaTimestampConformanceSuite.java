@@ -63,7 +63,9 @@ public final class VarkaTimestampConformanceSuite extends VarkaTypeConformance {
   /**
    * A cast to an integral type takes the whole seconds, rounded down, and a target narrower than
    * {@code BIGINT} raises past its range: the checks run over the counts at the ends of each
-   * target's seconds, so that the values Spark answers compare more than zeros.
+   * target's seconds, so that the values Spark answers compare more than zeros. A cast to a
+   * floating type converts the count to a double, whose bounded form declines a batch past its
+   * window, so it runs inside that.
    */
   @Override
   protected long[] castValues(String to) {
@@ -71,6 +73,9 @@ public final class VarkaTimestampConformanceSuite extends VarkaTypeConformance {
       case "int" -> secondsWithin(Integer.MIN_VALUE, Integer.MAX_VALUE);
       case "short" -> secondsWithin(Short.MIN_VALUE, Short.MAX_VALUE);
       case "byte" -> secondsWithin(Byte.MIN_VALUE, Byte.MAX_VALUE);
+      case "double", "float" -> VarkaMatrixRuns.boundedForms(VarkaMatrixRuns.BASE)
+          ? integralValues(-VarkaConversionLowering.MAGIC_WINDOW,
+              VarkaConversionLowering.MAGIC_WINDOW) : null;
       default -> null;
     };
   }

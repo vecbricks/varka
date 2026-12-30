@@ -384,6 +384,14 @@ public final class VarkaKernelPlan {
       + "0.97 and 0.69 times (VARKA-798)";
 
   /**
+   * The refusal of a {@code FLOAT} or {@code DOUBLE} cast to a {@code TIMESTAMP} at two long lanes
+   * (row 669), whose range guard is on the double lane in every mode.
+   */
+  public static final String TWO_LANE_FLOATING_INSTANT_REASON = "a FLOAT or DOUBLE cast to a "
+      + "TIMESTAMP, on an x86 host whose 64-bit species have two lanes or fewer: its range guard "
+      + "is a double-lane mask, which C2 does not lower there (VARKA-669)";
+
+  /**
    * The refusal of {@code time_from_seconds} over a {@code FLOAT} or {@code DOUBLE} at two long
    * lanes (VARKA-796): its guard on the product, on the double lane a {@code FLOAT} is widened to,
    * is the same double-lane masks, and the 128-bit run of part 796b read the {@code DOUBLE} form

@@ -51,11 +51,13 @@ import org.apache.spark.sql.types.DataTypes;
 
 /**
  * The casts of a {@code TIMESTAMP} that read no time zone, at their edges (row 669 of
- * `m9/PLAN.md`): to {@code BIGINT}, {@code INT}, {@code SMALLINT} and {@code TINYINT}. Each is
- * the whole seconds since the epoch, rounded down, and a target that cannot hold them raises
- * under ANSI and is null under LEGACY and TRY. Every kernel's rows are held to
- * {@link VarkaSparkOracle}, Spark's own {@code Cast.eval}, dense and with nulls, on both narrow
- * arms and at two and eight long lanes as well as the default.
+ * `m9/PLAN.md`): to {@code BIGINT}, {@code INT}, {@code SMALLINT} and {@code TINYINT}, and to and
+ * from {@code DOUBLE} and {@code FLOAT}. Each of the first four is the whole seconds since the
+ * epoch, rounded down, and a target that cannot hold them raises under ANSI and is null under
+ * LEGACY and TRY. Every kernel's rows are held to {@link VarkaSparkOracle}, Spark's own
+ * {@code Cast.eval}, dense and with nulls, on both narrow arms and at two and eight long lanes
+ * as well as the default; the floating casts at two, four and eight lanes of both conversion
+ * levels.
  *
  * <p>In its own JVM: a cast to a narrower type runs a kernel of two lanes, whose narrow species is
  * the long species' lane count.
@@ -196,6 +198,101 @@ public final class VarkaTimestampCastSuite {
     assumeTrue(cancelled.isEmpty(), "declined by width: " + cancelled);
   }
 
+  /** The levels of the conversions between a long and a double: one instruction, and AVX2's. */
+  private static final int[] LEVELS = {VarkaEmitOptions.AVX512_LEVEL, 2};
+
+  /** The options a floating cast runs at: each of {@link #LEVELS} at two, four and eight lanes. */
+  private static List<VarkaEmitOptions> floatingArms() {
+    var out = new ArrayList<VarkaEmitOptions>();
+    for (int level : LEVELS) {
+      for (int lanes : new int[] {2, 4, 8}) {
+        out.add(VarkaMatrixRuns.BASE.withUseAVX(level).withLanesOverride(lanes));
+      }
+    }
+    return out;
+  }
+
+  /** Whether the kernel at {@code options} may decline a batch past 2^51, as AVX2's forms do. */
+  private static boolean windowed(VarkaEmitOptions options) {
+    return options.useAVX() < VarkaEmitOptions.AVX512_LEVEL;
+  }
+
+  @Test
+  @DisplayName("a TIMESTAMP cast to DOUBLE and FLOAT is Spark's bits, for counts across the whole "
+      + "long range and in each mode; below AVX512DQ a batch past 2^51 may decline")
+  void toFloating() {
+    long[] near = Arrays.stream(counts()).filter(v -> Math.abs(v / 2) < 1L << 49).toArray();
+    for (DataType to : List.of(DataTypes.DoubleType, DataTypes.FloatType)) {
+      for (var mode : MODES) {
+        for (VarkaEmitOptions options : floatingArms()) {
+          Kernel k = kernel(TS, to, mode, options);
+          assertTrue(k.answersMixed(near, false), k.name() + " declined counts near the epoch");
+          k.answersMixed(counts(), windowed(options));
+        }
+      }
+    }
+  }
+
+  /**
+   * Seconds as doubles that go in a batch each, since some raise: both zeros, fractions of a
+   * microsecond on both sides of zero, instants of 2024 and 9999, the seconds beside both ends of
+   * a long of microseconds and far past them, and products that overflow a double.
+   */
+  private static double[] edgeSeconds() {
+    double end = 0x1p63 / SECOND;
+    return new double[] {0.0, -0.0, 1.5e-6, -1.5e-6, 9.9e-7, -9.9e-7, 1.0000005,
+        1_704_067_200.123456, 253_402_300_799.999999, Double.MIN_VALUE, end, Math.nextDown(end),
+        Math.nextUp(end), -end, -Math.nextDown(end), -Math.nextUp(end), 1e13, -1e13, 1e300,
+        -1e300, 1e303, Double.MAX_VALUE, -Double.MAX_VALUE};
+  }
+
+  /** Seconds of both signs and of every magnitude from {@code 2^-24} to {@code 2^top}. */
+  private static double[] spreadSeconds(int top) {
+    var random = new Random(6690);
+    return random.doubles(2000).map(d -> Math.scalb(1 + d, random.nextInt(top + 24) - 24)
+        * (random.nextBoolean() ? 1 : -1)).toArray();
+  }
+
+  private static final double[] NOT_FINITE =
+      {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+
+  /** {@code values} as the bits a column of {@code type} holds. */
+  private static long[] bits(DataType type, double... values) {
+    return Arrays.stream(values).mapToLong(v -> type.equals(DataTypes.FloatType)
+        ? Float.floatToRawIntBits((float) v) : Double.doubleToRawLongBits(v)).toArray();
+  }
+
+  @Test
+  @DisplayName("a DOUBLE and a FLOAT cast to TIMESTAMP is the seconds in microseconds, truncated; "
+      + "NaN, an infinity and a product past a long decline the batch under ANSI, where Spark "
+      + "raises, and are null under TRY; LEGACY nulls the first two and saturates the third")
+  void fromFloating() {
+    for (DataType from : List.of(DataTypes.DoubleType, DataTypes.FloatType)) {
+      Attribute column = VarkaSqlResolve.column("x", from);
+      for (var mode : MODES) {
+        for (VarkaEmitOptions options : floatingArms()) {
+          Kernel k = kernel(column, DataTypes.TimestampType, mode, options);
+          assertTrue(k.answersMixed(bits(from, 0.0, -0.0, 1.5e-6, -1.5e-6, 0.1, -0.1,
+              1_704_067_200.123456, -1e9), false), k.name() + " declined seconds near the epoch");
+          for (double v : NOT_FINITE) {
+            long[] batch = bits(from, 1.5, v, -1.5);
+            assertEquals(mode != EvalMode.ANSI(), k.answersMixed(batch, true),
+                k.name() + " over " + v);
+          }
+          // Their products stay inside 2^51, and inside a long.
+          assertTrue(k.answersMixed(bits(from, spreadSeconds(31)), false), k.name());
+          k.answersMixed(bits(from, spreadSeconds(43)), windowed(options));
+          for (double v : edgeSeconds()) {
+            // The runner holds an answered batch to Spark, and Spark raises on no answered row.
+            boolean raises = mode == EvalMode.ANSI() && k.raises(bits(from, v)[0]);
+            boolean answered = k.answersMixed(bits(from, 1.5, v), raises || windowed(options));
+            assertTrue(!(raises && answered), k.name() + " answered " + v);
+          }
+        }
+      }
+    }
+  }
+
   // -------------------------------------------------------------------------------------------
   // Running a kernel
   // -------------------------------------------------------------------------------------------
@@ -210,11 +307,17 @@ public final class VarkaTimestampCastSuite {
   }
 
   private static Kernel kernel(Target to, Enumeration.Value mode, VarkaEmitOptions options) {
-    Expression cast = new Cast(TS, to.type(), Option.empty(), mode);
-    String name = "CAST(ts AS " + to.type().sql() + ") " + mode + " at " + options.lanesOverride()
+    return kernel(TS, to.type(), mode, options);
+  }
+
+  private static Kernel kernel(Attribute from, DataType to, Enumeration.Value mode,
+      VarkaEmitOptions options) {
+    Expression cast = new Cast(from, to, Option.empty(), mode);
+    String name = "CAST(" + from.dataType().sql() + " AS " + to.sql() + ") " + mode + " at level "
+        + options.useAVX() + ", " + options.lanesOverride()
         + " long lanes, narrow lanes " + options.narrowLanes();
     var entries = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(cast, "c"))).toSeq();
-    var columns = CollectionConverters.asScala(List.of(TS)).toSeq();
+    var columns = CollectionConverters.asScala(List.of(from)).toSeq();
     var plan = VarkaExpressionCompiler.compile(entries, columns, options);
     if (plan.isEmpty()) {
       String reason = VarkaExpressionCompiler.declines(entries, columns, options).values().stream()
@@ -251,6 +354,29 @@ public final class VarkaTimestampCastSuite {
       }
       return VarkaKernelChecks.runAndCompareLong(name, className, bytes, plan.outputs(), 1,
           longLits(), new int[0], new LongBatch(n, nulls, data, false), false, sparkAnswers());
+    }
+
+    /**
+     * {@link #answers} for a kernel of two kinds of lane, a floating column as its bits; {@code
+     * mayDecline} is whether a declined batch passes, and the result whether it answered.
+     */
+    boolean answersMixed(long[] values, boolean mayDecline) {
+      int n = values.length * 2;
+      var data = new long[1][n];
+      var nulls = new boolean[1][n];
+      Arrays.setAll(data[0], i -> values[i / 2]);
+      for (int i = 1; i < n; i += 2) {
+        nulls[0][i] = true;
+      }
+      return VarkaKernelChecks.runAndCompareMixed(name, className, bytes, plan.outputs(), 1,
+          new int[0], longLits(), new LongBatch(n, nulls, data, false), mayDecline,
+          sparkAnswers());
+    }
+
+    /** Whether Spark raises on {@code value}. */
+    boolean raises(long value) {
+      return oracle.answer(0, CollectionConverters.asScala(
+          List.of(Option.apply((Object) value))).toList()) instanceof VarkaSparkOracle.Raised;
     }
 
     /** The kernel's status over {@code values}, none null: other than 0 where it declines. */
