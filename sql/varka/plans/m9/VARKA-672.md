@@ -244,7 +244,18 @@ By pairs gained for the work, across rows: 670c (8), 659a (4, built), 672a (4), 
 
 ## 9. Outcome
 
-Not built.
+**Part f** is built on `varka-672f-make-ym-interval`, and nothing was compiled or run where it was
+written: the suites and the generated files wait for GitHub. Not measured.
+
+- The tree is 3.1's. A sum whose months cannot take it out of the int, such as 7, has no check. A
+  literal year past the bound still declines at compile time, since every row raises.
+- One coverage row, `make_ym_interval(i, i)`. Its raise is the table's first
+  `INTERVAL_ARITHMETIC_OVERFLOW.WITHOUT_SUGGESTION`, so the list of raising rows gains that one.
+- A row whose years are past the bound and whose months are null declines its batch, and Spark then
+  answers null: the guard reads the years alone.
+- `vechrono` has no arithmetic of months or of intervals, so nothing is taken from it.
+
+Not built: parts a to e, g and h.
 
 ## 10. Questions for the owner or the lead
 

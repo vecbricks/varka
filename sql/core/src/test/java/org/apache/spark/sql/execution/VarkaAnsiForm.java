@@ -283,7 +283,8 @@ public final class VarkaAnsiForm {
     String unqualified = "a check on the right side of an AND condemns the batch from a lane "
         + "the left side rejected (m10/SCOPE.md item 96)";
     for (String sql : List.of("make_date(2021, i, 1)", "date_add(d, i)", "add_months(d, i)",
-        "d + ym", "d - ym", "ym - ymm", "abs(ym - ymm)", "ym + ym", "i + 1", "year(d) + i",
+        "d + ym", "d - ym", "ym - ymm", "abs(ym - ymm)", "ym + ym", "make_ym_interval(i, i)",
+        "i + 1", "year(d) + i",
         "if(i < 0, i, i + 1)", "y1 + y2",
         "y1 - y2", "y1 * y2", "-y1", "abs(y1)", "s1 + s2", "s1 - s2", "s1 * s2", "-s1",
         "abs(s1)", "x / x2", "x % x2", "mod(x, x2)", "pmod(x, x2)", "f / f2", "ntz + dt",
@@ -470,6 +471,7 @@ public final class VarkaAnsiForm {
       Map.entry("DATETIME_FIELD_OUT_OF_BOUNDS.WITHOUT_SUGGESTION", "make_date(2021, i, 1)"),
       Map.entry("DATETIME_OVERFLOW", "date_add(d, i)"),
       Map.entry("DIVIDE_BY_ZERO", "x / x2"),
+      Map.entry("INTERVAL_ARITHMETIC_OVERFLOW.WITHOUT_SUGGESTION", "make_ym_interval(i, i)"),
       Map.entry("INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION", "ym - ymm"),
       Map.entry("INVALID_PARAMETER_VALUE.BIT_POSITION_RANGE", "bit_get(i, i)"),
       Map.entry("NUMERIC_VALUE_OUT_OF_RANGE.DEFAULT", "d38 * d38b"),

@@ -1644,7 +1644,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       new IntNeg(Overflow.FAIL, new ColumnRef(0)), new ColumnRef(0))))
 
     // make_ym_interval is `m + 12 * y`, two checked nodes composed; bounded operands remove
-    // both checks, which is the shape that fuses with none at all.
+    // both checks. Any other year is guarded by the counts whose months fit an int, so the
+    // product wraps and the sum alone keeps its check, unless the months cannot take it out.
     val mk = VarkaExpressionCompiler.compile(
       Seq(out(MakeYMInterval(Year(d), Month(d)))), withIntervals).get
     assert(mk.outputs.asScala.toSeq === Seq(new IntArith(IntOp.ADD, Overflow.WRAP,
@@ -1652,7 +1653,19 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       new IntArith(IntOp.MUL, Overflow.WRAP, new IRYear(inBound(0)),
         new LiteralSlot(0)))))
     assert(mk.outputTypes.asScala.toSeq === Seq(YearMonthIntervalType()))
-    assert(declineReason(MakeYMInterval(i, i), withIntervals) ===
+    def guarded(months: VarkaVectorIR, mode: Overflow, twelve: Int): IntArith =
+      new IntArith(IntOp.ADD, mode, months, new IntArith(IntOp.MUL, Overflow.WRAP,
+        new GuardedRange(new ColumnRef(0), -178956970L, 178956970L), new LiteralSlot(twelve)))
+    for ((months, want) <- Seq(
+        i -> guarded(new ColumnRef(0), Overflow.FAIL, 0),
+        Literal(7) -> guarded(new LiteralSlot(0), Overflow.WRAP, 1),
+        Literal(8) -> guarded(new LiteralSlot(0), Overflow.FAIL, 1))) {
+      val columns = VarkaExpressionCompiler.compile(
+        Seq(out(MakeYMInterval(i, months))), withIntervals).get
+      assert(columns.outputs.asScala.toSeq === Seq(want), months)
+      assert(columns.outputTypes.asScala.toSeq === Seq(YearMonthIntervalType()))
+    }
+    assert(declineReason(MakeYMInterval(Literal(178956971), i), withIntervals) ===
       "checked int multiply whose operands do not rule out overflow")
   }
 

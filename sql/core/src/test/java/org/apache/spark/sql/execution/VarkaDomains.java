@@ -163,7 +163,8 @@ public final class VarkaDomains {
    * The fixture the guarded rows' partitions are cut from: for every guard the table's rows
    * carry, its bound and one past it on both sides, in the column the guard reads. {@code i} at
    * the int extremes and one in from each, at the day-interval limit, at the month range and at
-   * the months of {@code make_date}, and at the ends of the positions {@code bit_get} reads;
+   * the months of {@code make_date}, at the ends of {@code make_ym_interval(i, i)}'s sum and of its
+   * guard on the years, and at the ends of the positions {@code bit_get} reads;
    * {@code d} of year 9999 beside the {@code i} that takes
    * {@code year(d) + i} to the int's top and one past, and {@code d} at the column bound's ends
    * and one past each (VARKA-379), and at the days a DATE converts to TIMESTAMP_NTZ without
@@ -195,6 +196,9 @@ public final class VarkaDomains {
     ints.addAll(around(-dayLimit, dayLimit));
     ints.addAll(around(minMonths, maxMonths));
     ints.addAll(around(1, 12));
+    // make_ym_interval(i, i), 13 times the count: its checked sum's ends, and its years' guard's.
+    ints.addAll(around(Integer.MIN_VALUE / 13, Integer.MAX_VALUE / 13));
+    ints.addAll(around(-(Integer.MAX_VALUE / 12), Integer.MAX_VALUE / 12));
     // The positions bit_get admits at a SMALLINT, an INT and a BIGINT and one past each end: -1
     // and 0, then each last position and the width.
     ints.addAll(List.of(-1L, 0L));
