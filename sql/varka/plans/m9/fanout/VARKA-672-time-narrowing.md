@@ -143,18 +143,19 @@ and `result` is what the new code does.
 | 1 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaTimeCompiler.java` | edit | where: the arm of the method arm that declines a TIME narrowed to a lower precision, and a new private method truncateTime that the method ntzToTime calls too; when: the target precision is under the source precision; copy: the last statement of the method ntzToTime; result: the quotient times the unit on the long lane; the refusal at two long lanes stays in ntzToTime alone, since this form divides once, as time_to_millis does |
 | 2 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala` | edit | where: the test of TIME literals, its two cases of a narrowing cast; when: always; copy: the case of the widening cast in the same test; result: the narrowing cast fuses in the filter and in the projection, and the test's name says that it truncates |
 | 3 | `dev/varka_census.py` | edit | where: the method cast_rows, ahead of the line that returns unclaimed; when: a TIME cast to a TIME; copy: the branch for ntz above it; result: the pair is claimed by row 672 |
-| 4 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimeNarrowingCastSuite.java` | add | where: a new suite; when: a TIME of each precision 0 to 9 is cast to each lower one; copy: the methods resolve, compile and modes of VarkaTimestampNtzCastSuite; result: midnight, the last nanosecond of the day, each unit less one and more one, and drawn times are answered as Spark does in the three modes on both arms, and no batch is declined |
-| 5 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
-| 6 | `sql/varka/coverage.json` | record | written by the regeneration |
-| 7 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
-| 8 | `sql/varka/width_audit.json` | record | written by the regeneration |
-| 9 | `docs/sql-varka.md` | record | written by the regeneration |
-| 10 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
-| 11 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
-| 12 | `sql/varka/plans/m9/casts.tsv` | casts | written by the regeneration |
-| 13 | `sql/varka/plans/m9/casts_fused.tsv` | casts | written by the regeneration |
-| 14 | `sql/varka/plans/m9/casts_suites.tsv` | casts | written by the regeneration |
-| 15 | `sql/varka/plans/m9/fanout/VARKA-672-time-narrowing.md` | plan | its Outcome section alone |
+| 4 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampNtzFieldsBaselineBenchmark.java` | edit | where: the two sections CAST(tm AS TIME(3)) that the baseline part of VARKA-672.md added; when: always; copy: a section there that fuses; result: both are listed as fusing, so the check of the plans passes |
+| 5 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimeNarrowingCastSuite.java` | add | where: a new suite; when: a TIME of each precision 0 to 9 is cast to each lower one; copy: the methods resolve, compile and modes of VarkaTimestampNtzCastSuite; result: midnight, the last nanosecond of the day, each unit less one and more one, and drawn times are answered as Spark does in the three modes on both arms, and no batch is declined |
+| 6 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
+| 7 | `sql/varka/coverage.json` | record | written by the regeneration |
+| 8 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
+| 9 | `sql/varka/width_audit.json` | record | written by the regeneration |
+| 10 | `docs/sql-varka.md` | record | written by the regeneration |
+| 11 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
+| 12 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
+| 13 | `sql/varka/plans/m9/casts.tsv` | casts | written by the regeneration |
+| 14 | `sql/varka/plans/m9/casts_fused.tsv` | casts | written by the regeneration |
+| 15 | `sql/varka/plans/m9/casts_suites.tsv` | casts | written by the regeneration |
+| 16 | `sql/varka/plans/m9/fanout/VARKA-672-time-narrowing.md` | plan | its Outcome section alone |
 
 **Start with one command.** It writes the census lines and the matrix skips below, word for
 word, so that you type neither:
@@ -231,6 +232,7 @@ files above say so. Run no benchmark: the lead dispatches it on the runners.
         flock "$LOCK" build/sbt catalyst/Test/compile
         flock "$LOCK" build/sbt 'catalyst/testOnly *VarkaCoverageSuite -- -z "every documented expression compiles to a fused kernel"'
         flock "$LOCK" build/sbt 'catalyst/testOnly *VarkaTimeNarrowingCastSuite *VarkaExpressionCompilerSuite *VarkaCastMatrixSuite'
+        flock "$LOCK" build/sbt -Phive 'sql/testOnly *VarkaTimestampNtzFieldsBaselineQueriesSuite'
 
    A ScalaTest run passes when sbt prints `Tests: succeeded N, failed 0`. A JUnit run passes
    when sbt prints `Passed: Total N, Failed 0, Errors 0, Passed N`. Run no other test of
@@ -267,7 +269,7 @@ files above say so. Run no benchmark: the lead dispatches it on the runners.
    section 3 is in your change), `fused` (every coverage row compiles to a fused kernel),
    `regen` (the regeneration writes the records, and changes no file this plan does not name),
    `suites` (`catalyst/testOnly *VarkaCoverageSuite *VarkaTimeNarrowingCastSuite *VarkaExpressionCompilerSuite *VarkaCastMatrixSuite` and, under `-Phive`, `sql/testOnly
-   *VarkaCoverageHarnessSuite *VarkaCoverageDifferentialSuite`; then each test of section 3 must be in sbt's reports as passed), `checks`
+   *VarkaCoverageHarnessSuite *VarkaCoverageDifferentialSuite *VarkaTimestampNtzFieldsBaselineQueriesSuite`; then each test of section 3 must be in sbt's reports as passed), `checks`
    (the records, the house checks, the size, and the census counts each pair as fused) and
    `bench`. Each step prints `fanout: VARKA-672-time-narrowing step <name>: passed in <n> s`. On a failure the
    last line is `fanout: FAILED VARKA-672-time-narrowing at <step> in <n> s (logs under
