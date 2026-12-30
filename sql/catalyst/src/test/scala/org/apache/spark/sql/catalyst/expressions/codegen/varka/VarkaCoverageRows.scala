@@ -72,6 +72,16 @@ object VarkaCoverageRows {
    */
   def readsDecimal(executable: String): Boolean = decimalColumn.findFirstIn(executable).isDefined
 
+  private val zonedColumn = "\\bltzy\\b".r
+
+  /**
+   * Whether an executable row reads a TIMESTAMP in the session time zone (VARKA-657): the column
+   * `ltzy` is there for those rows alone. The composition fuzzer leaves them out: the offsets of a
+   * zone are arguments that a caller works out for each batch, and its harness passes a kernel
+   * its literals alone. The Spark-level fuzzer, which runs whole queries, draws them.
+   */
+  def readsZoned(executable: String): Boolean = zonedColumn.findFirstIn(executable).isDefined
+
   /**
    * A filter the composition fuzzer's kernel tests and forced-decline check apply to the coverage
    * rows (its random projections and conjunctions draw the rows it leaves out): `name` says what
@@ -92,7 +102,8 @@ object VarkaCoverageRows {
     Filter("BOOLEAN", Some("VARKA-352"), readsBoolean),
     Filter("TINYINT or SMALLINT", Some("VARKA-352"),
       e => readsNarrow(e) && !readsDecimal(e)),
-    Filter("DECIMAL", Some("VARKA-352"), readsDecimal))
+    Filter("DECIMAL", Some("VARKA-352"), readsDecimal),
+    Filter("a TIMESTAMP in the session time zone", Some("VARKA-684"), readsZoned))
 
   case class Table(columns: Seq[Attribute], projections: Seq[Row], predicates: Seq[Row])
 

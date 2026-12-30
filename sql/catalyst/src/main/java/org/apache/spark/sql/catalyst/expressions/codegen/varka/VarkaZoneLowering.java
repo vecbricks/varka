@@ -25,6 +25,7 @@ import java.util.Set;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
@@ -46,10 +47,7 @@ final class VarkaZoneLowering {
    */
   static void emitToLocal(CodeBuilder cb, ToLocal n, boolean dense, Analysis analysis, Slots s,
       Set<VarkaVectorIR> computed) {
-    int[] args = s.batchArgLocal.get(n);
-    if (args == null) {
-      throw VarkaErrors.illegalState("a zone node with no batch arguments planned: " + n);
-    }
+    int[] args = argLocals(s, n);
     emitValue(cb, n.instant(), dense, analysis, s, computed);
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
@@ -90,7 +88,33 @@ final class VarkaZoneLowering {
     }
   }
 
-  /** Pushes the mask of the lanes whose instant, in local {@code x}, has reached {@code at}. */
+  /**
+   * {@code ToInstant}: the local time less the offset its rule gives it. No difference wraps on a
+   * live row, for the reason that no sum of {@link #emitToLocal} does.
+   */
+  static void emitToInstant(CodeBuilder cb, ToInstant n, boolean dense, Analysis analysis, Slots s,
+      Set<VarkaVectorIR> computed) {
+    int[] args = argLocals(s, n);
+    if (analysis.options.zoneForm().steps() > 0) {
+      throw VarkaErrors.illegalState(VarkaKernelPlan.ZONE_LOCAL_STEPS_REASON);
+    }
+    emitValue(cb, n.local(), dense, analysis, s, computed);
+    line(cb, analysis, n);
+    Lane lane = analysis.laneOf(n);
+    cb.lload(args[0]);
+    cb.invokevirtual(lane.vector, "sub", lane.lanewiseVI);
+  }
+
+  /** The long locals of {@code node}'s batch arguments. */
+  private static int[] argLocals(Slots s, Zoned node) {
+    int[] args = s.batchArgLocal.get(node);
+    if (args == null) {
+      throw VarkaErrors.illegalState("a zone node with no batch arguments planned: " + node);
+    }
+    return args;
+  }
+
+  /** Pushes the mask of the lanes whose value, in local {@code x}, has reached {@code at}. */
   private static void emitReached(CodeBuilder cb, Lane lane, int x, int at) {
     cb.aload(x);
     cb.getstatic(VECTOR_OPERATORS, "GE", VO_COMPARISON);
@@ -106,24 +130,28 @@ final class VarkaZoneLowering {
    */
   static void emitPrepared(CodeBuilder cb, Zoned node, int k, int[] locals,
       VarkaEmitOptions options) {
-    switch (node) {
-      case ToLocal _ -> {
-        boolean difference = k > 0 && k % 2 == 0;
-        if (difference && options.zoneStep() == ZoneStep.BLEND) {
-          cb.lload(locals[k - 2]);
-          cb.ladd();
-        }
-      }
+    int width = VarkaBatchArgs.stepWidth(node);
+    boolean difference = k > 0 && k % width == 0;
+    if (difference && options.zoneStep() == ZoneStep.BLEND) {
+      cb.lload(locals[k - width]);
+      cb.ladd();
     }
   }
 
   /**
-   * The vector operations of one {@link ToLocal} under {@code options}, its operand's not
-   * counted: an add, two a step, and the broadcast of the first offset where the steps blend.
+   * The vector operations of {@code node} under {@code options}, its operand's not counted. A
+   * {@link ToLocal} has an add, two operations a step, and the broadcast of the first offset where
+   * the steps blend.
    */
-  static int laneCalls(VarkaEmitOptions options) {
+  static int laneCalls(Zoned node, VarkaEmitOptions options) {
     int steps = options.zoneForm().steps();
-    boolean broadcast = steps > 0 && options.zoneStep() == ZoneStep.BLEND;
-    return 1 + 2 * steps + (broadcast ? 1 : 0);
+    return switch (node) {
+      case ToLocal _ -> {
+        boolean broadcast = steps > 0 && options.zoneStep() == ZoneStep.BLEND;
+        yield 1 + 2 * steps + (broadcast ? 1 : 0);
+      }
+      // One offset for the batch, the one form this node has.
+      case ToInstant _ -> 1;
+    };
   }
 }

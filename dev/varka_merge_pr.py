@@ -33,7 +33,7 @@ The message is the title, the description, and these trailers:
   Authored-by: <each author of the pull request's own commits, one line each>
   Generated-by: <the line from the last section of the description>
   Signed-off-by: <who merges>
-  Varka-Matrix: <what let the diff in: none, green, carried or an exception, with the run>
+  Varka-Matrix: <what let the diff in: none, green, carried, batch or an exception, and the run>
 
 A commit counts if its subject starts with [VARKA, so that a sync with Apache Spark does not list
 Spark's authors, who keep their commits. One made under a placeholder address (example.com) counts

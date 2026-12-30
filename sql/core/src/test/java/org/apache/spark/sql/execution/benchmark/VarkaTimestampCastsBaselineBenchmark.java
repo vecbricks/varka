@@ -36,12 +36,16 @@ import org.apache.spark.sql.internal.SQLConf;
  * instants read in UTC: the twin fuses today, and its difference from the form is the zone's
  * price.
  *
- * <p>A baseline is only one while nothing fuses. Every {@code TIMESTAMP} form is listed
- * {@code Fusion.NONE} in {@link #forms()}; the run and the class's queries suite fail
- * when a section's plan has another class. A row that fuses a form sets the form's class
+ * <p>A {@code TIMESTAMP} form that does not fuse is listed {@code Fusion.NONE} in {@link
+ * #forms()}; the run and the class's queries suite fail when a section's plan has another
+ * class. A row that fuses a form sets the form's class
  * in its line of {@link #forms()} and, for a lead form, what its kernel does with the
  * batches of the ten years, which span more changes of offset than a kernel's form may
  * cover.
+ *
+ * <p>The forms over a column that belongs to no data set ({@link #free()}) keep the title of
+ * their cell, though their values are not the year's. The casts to and from a {@code BOOLEAN},
+ * which ANSI mode does not allow, are {@link VarkaTimestampBooleanCastsBaselineBenchmark}'s.
  *
  * <p>One form has a {@code TIME} result, so both sessions set the {@code TIME} type's flag: its
  * default is fixed when {@code SQLConf} loads, from whether the JVM counts as a test's by then.
@@ -64,7 +68,7 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
    */
   static List<Form> forms() {
     return List.of(
-        Form.lead("CAST(ts@ AS DATE)", Fusion.NONE, BatchCheck.KERNEL),
+        Form.lead("CAST(ts@ AS DATE)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
         Form.lead("CAST(ntz@ AS TIMESTAMP)", Fusion.NONE, BatchCheck.KERNEL),
         Form.lead("CAST(d@ AS TIMESTAMP)", Fusion.NONE, BatchCheck.KERNEL),
         Form.one("CAST(ts@ AS TIMESTAMP_NTZ)", Fusion.NONE),
@@ -74,6 +78,15 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
         Form.one("CAST(ts@ AS DECIMAL(20, 6))", Fusion.NONE),
         Form.one("CAST(sec@ AS TIMESTAMP)", Fusion.NONE),
         Form.one("CAST(dbl@ AS TIMESTAMP)", Fusion.NONE),
+        Form.one("CAST(ts@ AS INT)", Fusion.NONE),
+        Form.one("CAST(tss# AS SMALLINT)", Fusion.NONE),
+        Form.one("CAST(tsb# AS TINYINT)", Fusion.NONE),
+        Form.one("CAST(ts@ AS FLOAT)", Fusion.NONE),
+        Form.one("CAST(sb# AS TIMESTAMP)", Fusion.NONE),
+        Form.one("CAST(ss# AS TIMESTAMP)", Fusion.NONE),
+        Form.one("CAST(si# AS TIMESTAMP)", Fusion.NONE),
+        Form.one("CAST(sf# AS TIMESTAMP)", Fusion.NONE),
+        Form.one("CAST(sd# AS TIMESTAMP)", Fusion.NONE),
         Form.twin("CAST(ntz@ AS DATE)", Fusion.WHOLE));
   }
 
@@ -92,6 +105,26 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
     return List.of(new Column("ts", Kind.TS, 0), new Column("ntz", Kind.NTZ, 0),
         new Column("d", Kind.DATE, 0), new Column("sec", Kind.SECONDS, 0),
         new Column("dbl", Kind.DOUBLE_SECONDS, 0));
+  }
+
+  /**
+   * {@code tss} and {@code tsb} hold instants near the epoch, whose seconds a {@code SMALLINT}
+   * and a {@code TINYINT} hold, since those of the data sets would raise. The others are seconds
+   * since the epoch in each number type: any {@code TINYINT} and {@code SMALLINT}, and a second
+   * of 2024 as an {@code INT}, a {@code FLOAT} and a {@code DECIMAL} with its microseconds.
+   */
+  @Override
+  List<Free> free() {
+    String second = "(1704067200L + pmod(xxhash64(id, 35), 31536000L))";
+    return List.of(
+        new Free("tss", "timestamp_micros(pmod(xxhash64(id, 31), 65536000000L) - 32768000000L)"),
+        new Free("tsb", "timestamp_micros(pmod(xxhash64(id, 32), 256000000L) - 128000000L)"),
+        new Free("sb", "cast(pmod(xxhash64(id, 33), 256L) - 128L as tinyint)"),
+        new Free("ss", "cast(pmod(xxhash64(id, 34), 65536L) - 32768L as smallint)"),
+        new Free("si", "cast(" + second + " as int)"),
+        new Free("sf", "cast(" + second + " as float)"),
+        new Free("sd", "cast(" + second + " + pmod(xxhash64(id, 36), 1000000L) * 0.000001"
+            + " as decimal(16, 6))"));
   }
 
   @Override
