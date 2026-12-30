@@ -342,6 +342,41 @@ microseconds an hour leaves the dividend past 2^52. `EpochUnits.floorDivide` cut
 halves and corrects by the rests, for 1,000 and 1,000,000 alone. It would replace the two divisions
 of a `MILLISECOND` or `SECOND` by one, on products of 32-bit halves that Varka has no node for.
 
+**Part b is built** on the branch `varka-671b-interval-column`, by section 3.1 with one change. It
+has not been compiled or run yet.
+
+*The negation.* `ts - dt` arrives as a sum with `UnaryMinus(dt)`, which the interval family
+compiles by its own checked negation. It declines the least interval as the plan's guard would, is
+one node shallower, and leaves one place where an interval is negated. So `ts - dt` is of two
+families and goes to the row engine when `interval` is off.
+
+*The depths, counted by hand* and held by `VarkaZoneCompilerSuite`: `ts + dt` is 12 deep, `ts - dt`
+13, `timestampadd(DAY, i, ts)` 5. All fit the cap of 16.
+
+*What waits for the cap.* `hour(ts + dt)` is about 22 deep and `CAST(ts + dt AS DATE)` about 19, in
+a kernel of ints and longs, so both decline in a zone whose offset changes, until the measurement of
+question 1 raises the cap. A field over `timestampadd(DAY, q, ts)` is about 15 and fuses. At a cap
+of 32 a field of `ts + dt` has a second limit: the range rules do not see that `dt - days` is
+shorter than a day, so they take the instant's range as twice as wide as the interval's makes it.
+
+*What declines besides.* A choice with a literal arm in the interval, `ts + CASE WHEN b THEN
+INTERVAL '1' DAY ELSE dt END`, has a literal among the values a range is read from, and declines by
+the reason a choice of timestamps does. `ts + i * INTERVAL '1' DAY` declines on the product, which
+is row 104's. `timestampadd` by months keeps part c's reason.
+
+*The benchmark.* `ts + dt` and `timestampadd(HOUR, q, ts)` are fused sections. `timestampadd(DAY, q,
+ts)`, with `q` within 1000, is a fused section whose batches all decline, for row 693, and
+`timestampadd(DAY, k, ts)`, with `k` within 12, is the one a kernel serves. The class has 48
+sections in place of 46.
+
+*Suites the plan does not name.* `VarkaZonedDeclinesSuite`, `VarkaTimestampNtzArithmeticSuite` and
+`VarkaExpressionCompilerSuite` held these forms to a decline, and no longer do. The census marks of
+`ntz_plus_dt`, `timestampadd` and `datetime_sub` wait for `coverage.json`, as part a's did.
+
+*Against vechrono.* Nothing is taken. Its `PlusNanos` adds a duration of seconds and nanoseconds in
+two words, with one carry by the sign; a timestamp here is one word of microseconds, and the checked
+sum is the whole of that step. `VChrono.toInstantKept` is the rule `ToInstantKept` has already.
+
 ## 10. Questions for the owner or the lead
 
 1. **The chain cap for trees that mix lanes.** `timestampdiff` by months (about 24 deep) and

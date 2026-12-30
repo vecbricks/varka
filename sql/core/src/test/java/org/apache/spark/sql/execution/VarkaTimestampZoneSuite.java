@@ -29,6 +29,7 @@ import java.time.zone.ZoneRules;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -80,13 +81,13 @@ import org.apache.spark.unsafe.types.UTF8String;
 /**
  * {@code hour}, {@code minute}, {@code second} and the date of a {@code TIMESTAMP} in the session
  * time zone, the calendar fields of that date, the casts of a {@code TIMESTAMP_NTZ} and a {@code
- * DATE} to {@code TIMESTAMP}, a {@code TIMESTAMP} plus a literal interval, the difference of two,
- * {@code date_trunc}, and {@code from_utc_timestamp}, {@code to_utc_timestamp} and {@code
- * convert_timezone} in literal zones, each kernel held to Spark's own expression, interpreted and
- * generated ({@link VarkaExpressionHarness}), across the changes of each zone's offset. The changes
- * are read from {@code java.time}, never typed, and say which batches a kernel must serve: those
- * that span no more changes than its form has steps. Every other batch must be declined whole, by
- * name.
+ * DATE} to {@code TIMESTAMP}, a {@code TIMESTAMP} plus an interval or a count of units, a literal
+ * or a column, the difference of two, {@code date_trunc}, and {@code from_utc_timestamp}, {@code
+ * to_utc_timestamp} and {@code convert_timezone} in literal zones, each kernel held to Spark's own
+ * expression, interpreted and generated ({@link VarkaExpressionHarness}), across the changes of
+ * each zone's offset. The changes are read from {@code java.time}, never typed, and say which
+ * batches a kernel must serve: those that span no more changes than its form has steps. Every other
+ * batch must be declined whole, by name.
  */
 @VarkaSuite
 public final class VarkaTimestampZoneSuite {
@@ -748,6 +749,8 @@ public final class VarkaTimestampZoneSuite {
         + "hour(ts + INTERVAL '-1 02:30:00' DAY TO SECOND) AS h FROM t", "TIMESTAMP");
     garbageUnderNulls("SELECT ts - TIMESTAMP '2021-06-01 00:00:00' AS a, "
         + "timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ts) AS h FROM t", "TIMESTAMP");
+    garbageUnderNulls(
+        "SELECT ts + (ts - TIMESTAMP '2021-06-01 00:00:00') AS a FROM t", "TIMESTAMP");
   }
 
   /** {@code sql} over a column of {@code type} whose null rows hold values of any size. */
@@ -2051,6 +2054,255 @@ public final class VarkaTimestampZoneSuite {
           assertEquals(List.of(Batch.ANSWERED),
               checkDaysOn("ts + INTERVAL '1' DAY", 1, zone, form, 1000, instants), zone);
         }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // An instant plus a column of intervals or of counts
+
+  /** A row of a timestamp, a day-time interval in microseconds and a count, each maybe null. */
+  private record Sum(Long ts, Long dt, Integer q) {}
+
+  private static VarkaHarnessPlans.Fixture sumFixture(List<Sum> sums) {
+    var rows = new ArrayList<Object[]>();
+    for (Sum sum : sums) {
+      rows.add(new Object[] {rows.size(), sum.ts(), sum.dt(), sum.q()});
+    }
+    return VarkaHarnessCases.source("SELECT * FROM VALUES (0, CAST(NULL AS TIMESTAMP), "
+        + "CAST(NULL AS INTERVAL DAY TO SECOND), CAST(NULL AS INT)) AS v(rid, ts, dt, q)", rows)
+        .fixture();
+  }
+
+  /** An output, and the whole days by which it moves the local time of a row. */
+  private record Moved(String sql, Function<Sum, Long> days) {}
+
+  private static final Moved PLUS =
+      new Moved("ts + dt", s -> s.dt() == null ? null : (Long) (s.dt() / DAY));
+  private static final Moved MINUS =
+      new Moved("ts - dt", s -> s.dt() == null ? null : (Long) (-s.dt() / DAY));
+  private static final Moved DAYS =
+      new Moved("timestampadd(DAY, q, ts)", s -> s.q() == null ? null : (Long) (long) s.q());
+  private static final Moved WEEKS =
+      new Moved("timestampadd(WEEK, q, ts)", s -> s.q() == null ? null : (Long) (7L * s.q()));
+  /** It reads no zone, so it asks for no changes. */
+  private static final Moved HOURS = new Moved("timestampadd(HOUR, q, ts)", s -> null);
+
+  /** The lists of the tests, two outputs a kernel. */
+  private static final List<List<Moved>> COLUMN_SUMS =
+      List.of(List.of(PLUS, MINUS), List.of(DAYS, HOURS), List.of(WEEKS, PLUS));
+
+  /**
+   * Rows of a year, by their instants: one every sixth hour, and for each change those whose local
+   * time, moved by the whole days of the interval, is an end of the change's window, a microsecond
+   * from one or its middle, from either of its two offsets. Each of the second kind has the
+   * interval in both signs, so {@code ts + dt} and {@code ts - dt} both land there, and the count
+   * of its days or of its weeks. Every sixth row is followed by one with a null.
+   */
+  private static List<Sum> sums(ZoneYear year) {
+    // Under a day, a day, one and a half and a week and some hours, either way.
+    long[] intervals = {0, 1, -1, 23 * HOUR, -23 * HOUR, DAY, -DAY, 36 * HOUR, -36 * HOUR,
+        7 * DAY + 5 * HOUR / 2, -7 * DAY - 5 * HOUR / 2};
+    var live = new ArrayList<Sum>();
+    int n = 0;
+    for (long at = year.first(); at < year.first() + 365 * DAY; at += 6 * HOUR) {
+      long dt = intervals[n++ % intervals.length];
+      live.add(new Sum(at, dt, (int) (dt / DAY)));
+    }
+    for (var w : year.windows()) {
+      for (long edge : new long[] {w.lo(), (w.lo() + w.hi()) / 2, w.hi()}) {
+        for (long offset : new long[] {w.before(), w.after()}) {
+          for (long tick = -1; tick <= 1; tick++) {
+            for (long dt : intervals) {
+              int days = (int) (dt / DAY);
+              long ts = edge - offset - days * DAY + tick;
+              live.add(new Sum(ts, dt, days));
+              live.add(new Sum(ts, -dt, days % 7 == 0 ? days / 7 : days));
+            }
+          }
+        }
+      }
+    }
+    live.sort(Comparator.comparing(Sum::ts));
+    var out = new ArrayList<Sum>();
+    for (Sum sum : live) {
+      out.add(sum);
+      if (out.size() % 7 == 6) {
+        out.add(out.size() % 2 == 0 ? new Sum(null, sum.dt(), sum.q())
+            : new Sum(sum.ts(), null, null));
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Checks {@code list} over {@code sums} and returns each batch's status. A batch is served where
+   * the instants span, and the moved local times touch, no more changes than the form has steps,
+   * and declined where they do more. The kernel works the days' range out from the column's and may
+   * take it a day wider either way, so between the two it may do either.
+   */
+  private static List<Integer> checkSums(List<Moved> list, String zone, ZoneForm form,
+      int batchRows, List<Sum> sums, Consumer consumer) {
+    int limit = form == ZoneForm.LADDER ? VarkaZoneLadder.RUNGS.getLast().steps() : form.steps();
+    var sql = new ArrayList<String>();
+    list.forEach(m -> sql.add(m.sql() + " AS c" + sql.size()));
+    String context = sql + ": " + zone + ", " + form + ", by " + batchRows + ", " + consumer;
+    var fixture = sumFixture(sums);
+    Outcome outcome = under(zone, form, batchRows, conf -> VarkaExpressionHarness.projection(
+        context, planned("SELECT " + String.join(", ", sql) + " FROM t", fixture.columns()),
+        fixture, conf, consumer, Options.COLUMN_PATH));
+    assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+    assertEquals(0, outcome.residual, context + ": left to the row path");
+    var statuses = new ArrayList<Integer>();
+    for (Batch batch : outcome.batches) {
+      var rows = sums.subList(batch.start(), batch.start() + batch.rows());
+      var ts = rows.stream().map(Sum::ts).filter(Objects::nonNull)
+          .mapToLong(Long::longValue).summaryStatistics();
+      int least = 0;
+      int most = 0;
+      for (Moved moved : list) {
+        var days = rows.stream().map(moved.days()).filter(Objects::nonNull)
+            .mapToLong(Long::longValue).summaryStatistics();
+        if (ts.getCount() == 0 || days.getCount() == 0) {
+          continue;
+        }
+        int spanned = changes(zone, ts.getMin(), ts.getMax()).size();
+        long from = ts.getMin() - 18 * HOUR + days.getMin() * DAY;
+        long to = ts.getMax() + 18 * HOUR + days.getMax() * DAY;
+        least = Math.max(least, Math.max(spanned,
+            VarkaLocalLineKernels.touched(zone, from, to).size()));
+        most = Math.max(most, Math.max(spanned,
+            VarkaLocalLineKernels.touched(zone, from - DAY, to + DAY).size()));
+      }
+      boolean served = batch.status() == Batch.ANSWERED;
+      String at = context + ", from row " + batch.start() + ": " + least + " to " + most
+          + " changes, status " + batch.status();
+      assertTrue(served || batch.status() == VarkaKernelRunner.STATUS_BATCH_ARGS, at);
+      assertTrue(served ? least <= limit : most > limit, at);
+      statuses.add(batch.status());
+    }
+    return statuses;
+  }
+
+  @Test
+  @DisplayName("ts plus and minus an interval column, and timestampadd by a column of days, weeks "
+      + "or hours, equal Spark's across every change of a year, in both signs")
+  void columnSumsAcrossTheChanges() {
+    for (ZoneYear year : VarkaLocalLineKernels.YEARS) {
+      List<Sum> sums = sums(year);
+      for (List<Moved> list : COLUMN_SUMS) {
+        for (Consumer consumer : Consumer.values()) {
+          assertEquals(List.of(Batch.ANSWERED), checkSums(
+              list, year.zone(), ZoneForm.LADDER, 100_000, sums, consumer), year + ", " + list);
+        }
+        checkSums(list, year.zone(), ZoneForm.LADDER, 64, sums, Consumer.COLUMNS);
+        checkSums(list, year.zone(), ZoneForm.STEPS_2, 64, sums, Consumer.ROWS);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a day and a half before noon on the day after a change is a day on the clock and "
+      + "then twelve hours, and the days of a column keep an offset as a literal's do")
+  void columnSumsInLosAngeles() {
+    record Row(String from, long hours, String to) {}
+    var zone = DateTimeUtils.getZoneId(LOS_ANGELES);
+    var plus = new ArrayList<Sum>();
+    var minus = new ArrayList<Sum>();
+    for (Row r : List.of(
+        // Two days back and twelve hours on, the days floored, is an hour later and one earlier.
+        new Row("2021-03-15T19:00:00Z", -36, "2021-03-14T07:00:00Z"),
+        new Row("2021-11-08T20:00:00Z", -36, "2021-11-07T08:00:00Z"),
+        new Row("2021-03-13T20:00:00Z", 36, "2021-03-15T07:00:00Z"),
+        new Row("2021-11-06T19:00:00Z", 36, "2021-11-08T08:00:00Z"),
+        // Into the repeated hour from either side, and into the skipped one.
+        new Row("2021-11-06T08:30:00Z", 24, "2021-11-07T08:30:00Z"),
+        new Row("2021-11-08T09:30:00Z", -24, "2021-11-07T09:30:00Z"),
+        new Row("2021-11-08T09:30:00Z", -25, "2021-11-07T08:30:00Z"),
+        new Row("2021-03-13T10:30:00Z", 24, "2021-03-14T10:30:00Z"),
+        new Row("2021-03-15T09:30:00Z", -24, "2021-03-14T10:30:00Z"),
+        // No whole day, from the second of the two hours.
+        new Row("2021-11-07T09:30:00Z", 0, "2021-11-07T09:30:00Z"),
+        new Row("2021-11-07T09:30:00Z", 23, "2021-11-08T08:30:00Z"))) {
+      long from = DateTimeUtils.instantToMicros(Instant.parse(r.from()));
+      long dt = r.hours() * HOUR;
+      long to = DateTimeUtils.instantToMicros(Instant.parse(r.to()));
+      int days = (int) (r.hours() / 24);
+      assertEquals(to, DateTimeUtils.timestampAddDayTime(from, dt, zone), r.toString());
+      if (r.hours() % 24 == 0) {
+        assertEquals(to, DateTimeUtils.timestampAdd("DAY", days, from, zone), r.toString());
+      }
+      plus.add(new Sum(from, dt, days));
+      minus.add(new Sum(from, -dt, -days));
+    }
+    for (ZoneForm form : List.of(ZoneForm.LADDER, ZoneForm.STEPS_8)) {
+      assertEquals(List.of(Batch.ANSWERED), checkSums(
+          List.of(PLUS, DAYS), LOS_ANGELES, form, 64, plus, Consumer.COLUMNS), form.toString());
+      assertEquals(List.of(Batch.ANSWERED), checkSums(
+          List.of(MINUS, HOURS), LOS_ANGELES, form, 64, minus, Consumer.COLUMNS), form.toString());
+    }
+  }
+
+  @Test
+  @DisplayName("a sum with a column past a long, the least interval subtracted and a count past "
+      + "its guard decline their batch by name, and the row engine raises or answers")
+  void columnSumsAtTheEnds() {
+    long june = LocalDate.parse("2021-06-08").toEpochDay() * DAY;
+    int args = VarkaKernelRunner.STATUS_BATCH_ARGS;
+    record End(String sql, String zone, Sum row, int status, boolean raises) {}
+    for (End end : List.of(
+        // -1 less the least long is the greatest, a wrong answer that is no overflow of its own.
+        new End("ts - dt", "UTC", new Sum(-1L, Long.MIN_VALUE, 0),
+            VarkaFusedKernel.STATUS_VALUE_RANGE, true),
+        new End("ts - dt", LOS_ANGELES, new Sum(-1L, Long.MIN_VALUE, 0), args, true),
+        new End("ts + dt", "UTC", new Sum(june, Long.MAX_VALUE, 0),
+            VarkaFusedKernel.STATUS_INT_OVERFLOW, true),
+        new End("ts + dt", LOS_ANGELES, new Sum(june, Long.MAX_VALUE, 0), args, true),
+        new End("ts + dt", LOS_ANGELES, new Sum(Long.MIN_VALUE + 1, DAY, 0), args, false),
+        new End("ts - dt", LOS_ANGELES, new Sum(Long.MAX_VALUE - 1, DAY, 0), args, false),
+        new End("timestampadd(DAY, q, ts)", "UTC", new Sum(june, 0L, Integer.MAX_VALUE),
+            VarkaFusedKernel.STATUS_VALUE_RANGE, true),
+        new End("timestampadd(DAY, q, ts)", LOS_ANGELES, new Sum(june, 0L, Integer.MAX_VALUE),
+            args, true),
+        new End("timestampadd(HOUR, q, ts)", LOS_ANGELES, new Sum(Long.MAX_VALUE, 0L, 1),
+            VarkaFusedKernel.STATUS_INT_OVERFLOW, true))) {
+      var fixture = sumFixture(List.of(end.row()));
+      Outcome outcome = under(end.zone(), ZoneForm.LADDER, 1000,
+          conf -> VarkaExpressionHarness.projection(end.toString(),
+              planned("SELECT " + end.sql() + " AS v FROM t", fixture.columns()), fixture, conf,
+              Consumer.ROWS, Options.COLUMN_PATH));
+      assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+      assertEquals(end.status(), outcome.batches.getFirst().status(), end.toString());
+      assertEquals(end.raises() ? 1 : 0, outcome.sparkRaised, end.toString());
+      assertEquals(end.raises(), !outcome.rowPathErrors.isEmpty(), end.toString());
+    }
+    // The ends of a long are served where one offset holds for ever, and so are no live rows.
+    assertEquals(List.of(Batch.ANSWERED), checkSums(List.of(PLUS), "UTC", ZoneForm.LADDER, 1000,
+        List.of(new Sum(Long.MAX_VALUE - DAY, DAY, 0), new Sum(Long.MIN_VALUE + DAY, -DAY, 0)),
+        Consumer.COLUMNS));
+    for (Sum half : List.of(new Sum(june, null, null), new Sum(null, DAY, 1))) {
+      for (List<Moved> list : COLUMN_SUMS) {
+        assertEquals(List.of(Batch.ANSWERED), checkSums(list, LOS_ANGELES, ZoneForm.LADDER, 1000,
+            Collections.nCopies(65, half), Consumer.COLUMNS), half.toString());
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a comparison and a choice over ts plus a column, and a field of timestampadd by a "
+      + "column of days, equal Spark's across the changes")
+  void readersOfColumnSums() {
+    for (ZoneYear year : VarkaLocalLineKernels.YEARS) {
+      var fixture = sumFixture(sums(year));
+      for (String list : List.of("greatest(ts, ts + dt) AS a, ts - dt > ts AS b",
+          "hour(timestampadd(DAY, q, ts)) AS a, CAST(timestampadd(DAY, q, ts) AS DATE) AS b")) {
+        String context = list + ": " + year;
+        Outcome outcome = under(year.zone(), ZoneForm.LADDER, 100_000,
+            conf -> VarkaExpressionHarness.projection(context,
+                planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+                Consumer.COLUMNS, Options.COLUMN_PATH));
+        assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+        assertTrue(outcome.served(), context + ": " + outcome.batches);
       }
     }
   }

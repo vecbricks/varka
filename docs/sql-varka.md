@@ -506,10 +506,17 @@ The cast of a `DATE` column to `TIMESTAMP` is the instant at which the day begin
 the same kernel over the day's midnight, but for a midnight that the clocks skipped, which becomes
 the end of the gap.
 
-A `TIMESTAMP` plus or minus a literal day-time interval fuses. The whole days of the interval are
-calendar days in the zone: `ts + INTERVAL '1' DAY` has the same local time a day later, so it is 23
-or 25 hours on across a change. A result that the clocks repeated keeps the offset `ts` had, and one
-that they skipped moves later by the length of the gap. The rest of the interval is added after.
+A `TIMESTAMP` plus or minus a day-time interval, a literal or a column, fuses. The whole days of the
+interval are calendar days in the zone: `ts + INTERVAL '1' DAY` has the same local time a day later,
+so it is 23 or 25 hours on across a change. A result that the clocks repeated keeps the offset `ts`
+had, and one that they skipped moves later by the length of the gap. The rest of the interval is
+added after. `timestampadd` by a unit up to a week fuses too: a count of days or weeks is of
+calendar days, and one of a shorter unit is added to the instant and reads no zone.
+
+A batch of a sum with a column spans the changes from the least instant plus the least interval to
+the greatest plus the greatest. Over a year of rows in a zone with two changes a year, intervals
+within about 500 days either way stay within the eight changes that a kernel follows. A batch with
+longer ones goes to the row engine.
 
 The difference of two `TIMESTAMP`s and `timestampdiff` up to a week are between the local times, so
 a day in which the clocks move is one day. `timestampdiff` by months, quarters or years goes to the
@@ -551,7 +558,9 @@ What goes to the row engine:
 * A field of a computed timestamp whose computation holds a node with no range rule, in a zone
   whose offset changes. `EXPLAIN` names the node. A field or a cast over `greatest`, `least`,
   `IF`, `CASE` or a sum fuses.
-* A `TIMESTAMP` plus an interval column, whose days differ by row, for now.
+* `timestampadd` of a `TIMESTAMP` by months, quarters or years, for now. For now also a field or the
+  date of `ts` plus an interval column in a zone whose offset changes: such a kernel has more steps
+  in a row than are allowed, and `EXPLAIN` says that it exceeds the fused budget.
 * `from_utc_timestamp`, `to_utc_timestamp` and `convert_timezone` whose time zone is a column. An id
   that names no zone goes there too, and raises Spark's error.
 * `date_trunc` whose unit is a column, and one whose unit is null or names none, which is null in
@@ -560,10 +569,11 @@ What goes to the row engine:
   in a row than are allowed, and `EXPLAIN` says that it exceeds the fused budget. To `MONTH`,
   `QUARTER` and `YEAR` a batch with a year outside -12799 to 33134 goes there, under `value-range`.
 * `convert_timezone` of a `TIMESTAMP`, for now: Spark casts it to `TIMESTAMP_NTZ` first.
-* The cast of a `DATE` to `TIMESTAMP`, a `TIMESTAMP` plus a literal of a day or more, and
-  `date_trunc` to `MINUTE` or longer, in a zone whose offset changes, on an x86 host whose 64-bit
-  vectors have two lanes: their kernels would be no faster there. Without AVX512DQ such a host
-  leaves `date_trunc` from `MILLISECOND` to `HOUR` to the row engine in every zone.
+* The cast of a `DATE` to `TIMESTAMP`, a `TIMESTAMP` plus an interval column, a literal of a day or
+  more or, by `timestampadd`, days or weeks, and `date_trunc` to `MINUTE` or longer, in a zone whose
+  offset changes, on an x86 host whose 64-bit vectors have two lanes: their kernels would be no
+  faster there. Without AVX512DQ such a host leaves `date_trunc` from `MILLISECOND` to `HOUR` to the
+  row engine in every zone.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
   data is one.
 

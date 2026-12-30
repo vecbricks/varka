@@ -23,6 +23,7 @@ import java.time.ZoneOffset;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.IntFunction;
 import javax.annotation.Nullable;
 
@@ -37,6 +38,7 @@ import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Minute;
 import org.apache.spark.sql.catalyst.expressions.Second;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
+import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
 import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
@@ -73,11 +75,11 @@ import org.apache.spark.unsafe.types.UTF8String;
 /**
  * The expressions that read a {@code TIMESTAMP} in the session time zone: {@code hour}, {@code
  * minute}, {@code second}, the cast to {@code DATE}, the difference of two, as an interval or in
- * units up to a week, and the sum with a literal interval, whose days are the zone's. A {@code
- * TIMESTAMP} is an instant, so each is the same expression over a {@code TIMESTAMP_NTZ} that holds
- * the zone's local time, which {@link #toLocal} makes. And the casts of a {@code TIMESTAMP_NTZ} and
- * of a {@code DATE} to {@code TIMESTAMP}, which go the other way ({@link #toInstant}), as the sum
- * does at its end.
+ * units up to a week, and the sum with an interval or, by {@code timestampadd}, with a count of
+ * units up to a week, whose days are the zone's. A {@code TIMESTAMP} is an instant, so each is the
+ * same expression over a {@code TIMESTAMP_NTZ} that holds the zone's local time, which {@link
+ * #toLocal} makes. And the casts of a {@code TIMESTAMP_NTZ} and of a {@code DATE} to {@code
+ * TIMESTAMP}, which go the other way ({@link #toInstant}), as a sum of days does at its end.
  *
  * <p>{@code from_utc_timestamp} and {@code to_utc_timestamp} are the same two conversions, in the
  * time zone they are given in place of the session's. Each answers with a {@code TIMESTAMP}: the
@@ -90,9 +92,8 @@ final class VarkaZoneCompiler {
 
   static final String NO_ZONE_REASON =
       "a zone-aware expression with no time zone, which the analyzer sets";
-  static final String ZONED_INTERVAL_REASON =
-      "a TIMESTAMP plus a day-time interval that is no literal: its whole days are calendar days in"
-      + " the session time zone and differ by row, which is row 671's";
+  static final String NULL_INTERVAL_REASON =
+      "a TIMESTAMP plus a null day-time interval, whose result is always null";
   static final String LEAST_INTERVAL_REASON =
       "a TIMESTAMP minus the least day-time interval, whose negation is no long, which Spark raises"
       + " for";
@@ -132,6 +133,9 @@ final class VarkaZoneCompiler {
       "HOUR", DateTimeConstants.MICROS_PER_HOUR,
       "DAY", DateTimeConstants.MICROS_PER_DAY,
       "WEEK", DateTimeConstants.MICROS_PER_DAY * DateTimeConstants.DAYS_PER_WEEK);
+
+  /** The units that Spark's {@code timestampAdd} adds as days on the calendar. */
+  private static final Set<String> DAY_UNITS = Set.of("DAY", "DAYOFYEAR", "WEEK");
 
   /** Test-only: the zone data in place of {@link VarkaChronoZone#PROVIDER}. */
   private static volatile VarkaZoneData.Provider provider = VarkaChronoZone.PROVIDER;
@@ -215,30 +219,50 @@ final class VarkaZoneCompiler {
       case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
           && a.interval().dataType() instanceof DayTimeIntervalType ->
           () -> zonedPlusInterval(a, inputs, literals, sink);
+      // No arm takes the units of a month and longer.
+      case TimestampAdd n when VarkaTypes.isLtz(n.timestamp().dataType())
+          && !VarkaChronoCompiler.isMonthUnit(n.unit()) ->
+          () -> zonedTimestampAdd(n, inputs, literals, sink);
       default -> null;
     };
   }
 
   /**
-   * {@code ts + dt} over a {@code TIMESTAMP} for a literal interval, as Spark's {@code
-   * timestampAddDayTime} has it. The interval's whole days are calendar days in the session zone:
-   * they move the local time, which becomes an instant again by the offset it had, where the clocks
-   * repeated it. The rest of the interval, of the same sign, is added to that instant.
+   * {@code ts + dt} over a {@code TIMESTAMP}, as Spark's {@code timestampAddDayTime} has it. The
+   * interval's whole days, truncated toward zero, are calendar days in the session zone: they move
+   * the local time ({@link #movedOnTheClock}). The rest of the interval, of the same sign, is added
+   * to the instant that comes of it. A row with no whole day keeps its instant on the way, since
+   * its local time is not moved and the offset it kept is its own.
    *
-   * <p>With no whole day, or in a zone of one offset for ever, where every day is 24 hours, that is
-   * one sum on the instant. The sums are checked, and
-   * are parts of Spark's own: a lane that leaves a long declines its batch, and the row engine
-   * raises Spark's error. An interval that is no literal is not fused.
+   * <p>In a zone of one offset for ever every day is 24 hours, so it is one sum on the instant, the
+   * {@code TIMESTAMP_NTZ} one. The sums are checked, and are parts of Spark's own: a lane that
+   * leaves a long declines its batch, and the row engine raises Spark's error. {@code ts - dt} is
+   * a sum with {@code UnaryMinus(dt)}, the interval family's checked negation.
    */
   private static Optional<VarkaVectorIR> zonedPlusInterval(
       TimestampAddInterval a,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
-    return literalMicros(a, sink).flatMap(micros ->
-        VarkaNodeCompiler.compileNode(a.start(), inputs, literals, sink).flatMap(instant ->
-            instant.laneType() != LaneType.LONG
-                ? sink.decline(LANE_REASON, a) : plusLiteral(a, instant, micros, sink)));
+    if (a.interval() instanceof Literal
+        || (a.interval() instanceof UnaryMinus n && n.child() instanceof Literal)) {
+      return literalMicros(a, sink).flatMap(micros ->
+          instant(a, a.start(), inputs, literals, sink).flatMap(instant ->
+              plusLiteral(a, instant, micros, sink)));
+    }
+    if (hasOneOffset(a.timeZoneId())) {
+      return VarkaTimeCompiler.plusInterval(a, inputs, literals, sink);
+    }
+    return instant(a, a.start(), inputs, literals, sink).flatMap(instant ->
+        VarkaIntervalCompiler.dayTimeOperand(
+            a.interval(), "the added interval", inputs, literals, sink).flatMap(dt -> {
+              long day = DateTimeConstants.MICROS_PER_DAY;
+              VarkaVectorIR days = new IntArith(IntOp.MUL, Overflow.WRAP,
+                  VarkaNodeCompiler.truncDivLong(dt, day, sink), sink.longSlot(day));
+              return movedOnTheClock(a, a.timeZoneId(), instant, days, sink).map(back ->
+                  new IntArith(IntOp.ADD, Overflow.FAIL, back,
+                      new IntArith(IntOp.SUB, Overflow.WRAP, dt, days)));
+            }));
   }
 
   /**
@@ -257,7 +281,7 @@ final class VarkaZoneCompiler {
           () -> micros == Long.MIN_VALUE
               ? sink.decline(LEAST_INTERVAL_REASON, n) : Optional.of(-micros), n, sink);
     }
-    return sink.decline(ZONED_INTERVAL_REASON, a);
+    return sink.decline(NULL_INTERVAL_REASON, a);
   }
 
   private static Optional<VarkaVectorIR> plusLiteral(
@@ -267,12 +291,47 @@ final class VarkaZoneCompiler {
     if (days == 0 || hasOneOffset(a.timeZoneId())) {
       return Optional.of(plusChecked(instant, micros, sink));
     }
-    return toLocal(a, a.timeZoneId(), instant, sink).flatMap(local -> {
-      VarkaVectorIR moved = plusChecked(local, days, sink);
-      VarkaVectorIR kept = new IntArith(IntOp.SUB, Overflow.WRAP, local, instant);
-      return toInstantKept(a, a.timeZoneId(), moved, kept, sink)
-          .map(back -> rest == 0 ? back : plusChecked(back, rest, sink));
-    });
+    return movedOnTheClock(a, a.timeZoneId(), instant, sink.longSlot(days), sink)
+        .map(back -> rest == 0 ? back : plusChecked(back, rest, sink));
+  }
+
+  /**
+   * {@code timestampadd} over a {@code TIMESTAMP} by a unit up to a week, as Spark's {@code
+   * timestampAdd} has it: the {@code TIMESTAMP_NTZ} sum on the instant for a unit under a day,
+   * which reads no zone, and in a zone of one offset for ever. A count of days or weeks moves the
+   * local time in any other ({@link #movedOnTheClock}), under the same guard on the count.
+   */
+  private static Optional<VarkaVectorIR> zonedTimestampAdd(
+      TimestampAdd n,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    if (!DAY_UNITS.contains(n.unit().toUpperCase(Locale.ROOT)) || hasOneOffset(n.timeZoneId())) {
+      return VarkaTimeCompiler.timestampAdd(n, inputs, literals, sink);
+    }
+    return VarkaTimeCompiler.timestampAddAmount(n, inputs, literals, sink).flatMap(days ->
+        instant(n, n.timestamp(), inputs, literals, sink).flatMap(instant ->
+            movedOnTheClock(n, n.timeZoneId(), instant, days, sink)));
+  }
+
+  /**
+   * {@code instant} moved by {@code days}, whole days in microseconds, on the clock of the time
+   * zone: the sum is of the local time, checked, and becomes an instant again by the offset it had
+   * where the clocks repeated it.
+   */
+  private static Optional<VarkaVectorIR> movedOnTheClock(Expression whole,
+      Option<String> timeZoneId, VarkaVectorIR instant, VarkaVectorIR days, DeclineSink sink) {
+    return toLocal(whole, timeZoneId, instant, sink).flatMap(local ->
+        toInstantKept(whole, timeZoneId, new IntArith(IntOp.ADD, Overflow.FAIL, local, days),
+            new IntArith(IntOp.SUB, Overflow.WRAP, local, instant), sink));
+  }
+
+  /** The value of {@code operand}, a {@code TIMESTAMP}. */
+  private static Optional<VarkaVectorIR> instant(Expression whole, Expression operand,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return VarkaNodeCompiler.compileNode(operand, inputs, literals, sink).flatMap(instant ->
+        instant.laneType() != LaneType.LONG
+            ? sink.decline(LANE_REASON, whole) : Optional.of(instant));
   }
 
   /** Whether {@code timeZoneId} is a zone whose offset never changes. */
@@ -320,9 +379,7 @@ final class VarkaZoneCompiler {
     if (!hasOneOffset(timeZoneId)) {
       return local(whole, timeZoneId, operand, inputs, literals, sink);
     }
-    return VarkaNodeCompiler.compileNode(operand, inputs, literals, sink).flatMap(instant ->
-        instant.laneType() != LaneType.LONG
-            ? sink.decline(LANE_REASON, whole) : Optional.of(instant));
+    return instant(whole, operand, inputs, literals, sink);
   }
 
   /**

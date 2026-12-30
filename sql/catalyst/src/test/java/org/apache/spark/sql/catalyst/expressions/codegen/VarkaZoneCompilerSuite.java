@@ -51,6 +51,7 @@ import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
+import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
 import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
@@ -71,6 +72,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
@@ -543,8 +545,8 @@ public final class VarkaZoneCompilerSuite {
       record Case(Expression interval, Set<VarkaFamily> off, String reason) {}
       for (Case c : List.of(
           new Case(dayTime(Long.MIN_VALUE), Set.of(), VarkaZoneCompiler.LEAST_INTERVAL_REASON),
-          new Case(dayTime(null), Set.of(), VarkaZoneCompiler.ZONED_INTERVAL_REASON),
-          new Case(DT, Set.of(), VarkaZoneCompiler.ZONED_INTERVAL_REASON),
+          new Case(dayTime(null), Set.of(), VarkaZoneCompiler.NULL_INTERVAL_REASON),
+          new Case(DT, Set.of(VarkaFamily.INTERVAL), VarkaFamily.INTERVAL.offReason()),
           new Case(dayTime(HOUR), Set.of(VarkaFamily.INTERVAL),
               VarkaFamily.INTERVAL.offReason()))) {
         Seq<NamedExpression> entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(
@@ -557,15 +559,27 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
-  @DisplayName("a null interval and a column decline by name, and on a host of two long lanes a "
-      + "literal of days does where the offset changes")
+  @DisplayName("a null interval, a null count and one past its unit's range decline by name, and "
+      + "on a host of two long lanes a sum of days does where the offset changes")
   void declinedIntervals() {
     var zone = "America/Los_Angeles";
-    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2, DT)).toSeq();
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2, DT, L)).toSeq();
     record Case(Expression sum, boolean twoLanes, String reason) {}
     for (Case c : List.of(
-        new Case(plus(dayTime(null), zone), false, VarkaZoneCompiler.ZONED_INTERVAL_REASON),
-        new Case(plus(DT, zone), false, VarkaZoneCompiler.ZONED_INTERVAL_REASON),
+        new Case(plus(dayTime(null), zone), false, VarkaZoneCompiler.NULL_INTERVAL_REASON),
+        new Case(added("DAY", count(null), zone), false,
+            "timestampadd's quantity folds to null or raises"),
+        new Case(added("WEEK", count(15_250_285L), zone), false,
+            "timestampadd's literal quantity is past the range whose product by the unit is a "
+                + "long"),
+        new Case(added("NANOSECOND", L, zone), false,
+            "timestampadd by NANOSECOND, not a unit of a microsecond timestamp"),
+        new Case(added("DAY", L, "Nowhere/Land"), false,
+            VarkaZoneCompiler.unresolvedReason("Nowhere/Land")),
+        new Case(plus(DT, zone), true, VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON),
+        new Case(plus(DT, "+01:00"), true, null),
+        new Case(added("DAY", L, zone), true, VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON),
+        new Case(added("HOUR", L, zone), true, null),
         new Case(plus(dayTime(24 * HOUR), zone), true,
             VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON),
         new Case(plus(dayTime(23 * HOUR), zone), true, null),
@@ -577,6 +591,107 @@ public final class VarkaZoneCompilerSuite {
           entry, columns, VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), c.twoLanes()));
       assertEquals(c.reason(), declines.isEmpty() ? null : declines.get(0).reason(), c.toString());
     }
+  }
+
+  private static final Attribute L = VarkaSqlResolve.column("l", DataTypes.LongType);
+  private static final Attribute I = VarkaSqlResolve.column("i", DataTypes.IntegerType);
+
+  private static Literal count(Long value) {
+    return new Literal(value, DataTypes.LongType);
+  }
+
+  /** {@code timestampadd} of {@code ts} in {@code zone}. */
+  private static TimestampAdd added(String unit, Expression quantity, String zone) {
+    return new TimestampAdd(unit, quantity, TS, Option.apply(zone));
+  }
+
+  /** {@code instant} moved by {@code days} on the clock of zone 0. */
+  private static ToInstantKept moved(VarkaVectorIR instant, VarkaVectorIR days) {
+    var local = new ToLocal(instant, 0);
+    return new ToInstantKept(new IntArith(IntOp.ADD, Overflow.FAIL, local, days),
+        wrapping(IntOp.SUB, local, instant), 0);
+  }
+
+  @Test
+  @DisplayName("ts plus a column moves the local time by its whole days, truncated toward zero, "
+      + "and the instant by the rest, and ts minus one takes the column's checked negation")
+  void columnOfDays() {
+    var zone = "America/Los_Angeles";
+    ColumnRef dt = new ColumnRef(1, LaneType.LONG);
+    Map.<Expression, VarkaVectorIR>of(
+        DT, dt, new UnaryMinus(DT, true), new IntNeg(Overflow.FAIL, dt)).forEach((e, by) -> {
+          var kernel = ofTimestamps(plus(e, zone)).orElseThrow();
+          var days = wrapping(IntOp.MUL, truncated(by, ODD_DAY), slot(4));
+          assertEquals(List.of(new IntArith(IntOp.ADD, Overflow.FAIL, moved(INSTANT, days),
+              wrapping(IntOp.SUB, by, days))), kernel.outputs(), e.sql());
+          assertEquals(List.of(63L, MICROS_PER_DAY - 1, 13L, 1 - ODD_DAY, MICROS_PER_DAY),
+              kernel.longLiterals(), e.sql());
+          assertEquals(List.of(zone), kernel.zones(), e.sql());
+          // 16 is the cap of a kernel at two long lanes, and of one of ints and longs.
+          assertEquals(e.equals(DT) ? 12 : 13, height(kernel.outputs().getFirst()), e.sql());
+        });
+  }
+
+  @Test
+  @DisplayName("in a zone of one offset ts plus and minus a column are the checked sum and "
+      + "difference of the TIMESTAMP_NTZ")
+  void columnInFixedZones() {
+    ColumnRef dt = new ColumnRef(1, LaneType.LONG);
+    for (String zone : List.of("UTC", "+05:30", "Etc/GMT+5")) {
+      var sum = ofTimestamps(plus(DT, zone)).orElseThrow();
+      assertEquals(List.of(new IntArith(IntOp.ADD, Overflow.FAIL, INSTANT, dt)), sum.outputs());
+      assertEquals(List.of(VarkaFamily.ZONE), sum.families(), zone);
+      var minus = ofTimestamps(plus(new UnaryMinus(DT, true), zone)).orElseThrow();
+      assertEquals(List.of(new IntArith(IntOp.SUB, Overflow.FAIL, INSTANT,
+          new GuardedRange(dt, Long.MIN_VALUE + 1, Long.MAX_VALUE))), minus.outputs(), zone);
+      assertEquals(List.of(), sum.zones(), zone);
+      assertEquals(List.of(), minus.zones(), zone);
+    }
+  }
+
+  /** The kernel of {@code entry} over {@code ts}, {@code l} and {@code i}. */
+  private static CompiledVarkaProjection ofCounts(Expression entry) {
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, L, I)).toSeq();
+    Seq<NamedExpression> entries =
+        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(entry, "o"))).toSeq();
+    return VarkaExpressionCompiler.compile(entries, columns, VarkaMatrixRuns.BASE).orElseThrow();
+  }
+
+  @Test
+  @DisplayName("timestampadd by days or weeks moves the local time by the guarded product, and by "
+      + "a shorter unit, or in a zone of one offset, is the sum of the TIMESTAMP_NTZ")
+  void countsOfUnits() {
+    var zone = "America/Los_Angeles";
+    // The quantity is compiled first, so the timestamp is input 1.
+    ColumnRef quantity = new ColumnRef(0, LaneType.LONG);
+    ColumnRef instant = new ColumnRef(1, LaneType.LONG);
+    var units = Map.of("HOUR", HOUR, "DAY", MICROS_PER_DAY, "DAYOFYEAR", MICROS_PER_DAY,
+        "WEEK", 7 * MICROS_PER_DAY);
+    units.forEach((unit, length) -> {
+      long bound = Long.MAX_VALUE / length;
+      var amount = wrapping(IntOp.MUL, new GuardedRange(quantity, -bound, bound), slot(0));
+      var sum = new IntArith(IntOp.ADD, Overflow.FAIL, instant, amount);
+      for (String spelled : List.of(unit, unit.toLowerCase(Locale.ROOT))) {
+        for (String id : List.of(zone, "UTC", "+01:00")) {
+          boolean clock = id.equals(zone) && length >= MICROS_PER_DAY;
+          var kernel = ofCounts(added(spelled, L, id));
+          assertEquals(List.of(clock ? moved(instant, amount) : sum), kernel.outputs(), spelled);
+          assertEquals(List.of(length), kernel.longLiterals(), spelled);
+          assertEquals(clock ? List.of(zone) : List.of(), kernel.zones(), spelled);
+          assertEquals(List.of(VarkaFamily.ZONE), kernel.families(), spelled);
+        }
+      }
+    });
+    var literal = ofCounts(added("WEEK", count(-3L), zone));
+    assertEquals(List.of(moved(INSTANT, slot(0))), literal.outputs());
+    assertEquals(List.of(-21 * MICROS_PER_DAY), literal.longLiterals());
+    // An int count makes a kernel of ints and longs.
+    var widened = new Cast(I, DataTypes.LongType, Option.empty(), EvalMode.ANSI());
+    long bound = Long.MAX_VALUE / MICROS_PER_DAY;
+    var ofInt = ofCounts(added("DAY", widened, zone)).outputs().getFirst();
+    assertEquals(moved(instant, wrapping(IntOp.MUL, new GuardedRange(
+        new WidenLane(new ColumnRef(0, LaneType.INT)), -bound, bound), slot(0))), ofInt);
+    assertEquals(5, height(ofInt));
   }
 
   // ---------------------------------------------------------------------------------------------

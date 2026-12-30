@@ -3504,16 +3504,17 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   test("i * INTERVAL '1' DAY leaves the date lane - the product widens to DAY TO " +
       "SECOND and the analyzer casts the date to a timestamp") {
     // The admission check's second finding: a multiplied interval is not a day interval,
-    // whatever the literal, so the resolver's timestamp branch takes the whole expression and
-    // it declines here on the cast, not on the offset. Recorded so the multiply form is not
-    // mistaken for a gap in this task's arm.
+    // whatever the literal, so the resolver's timestamp branch takes the whole expression, and
+    // it declines here on the product with an int column, not on the offset. Recorded so the
+    // multiply form is not mistaken for a gap in this task's arm.
     val oneDay = Literal.create(java.time.Duration.ofDays(1), dayInterval)
     for (product <- Seq(Multiply(i, oneDay), Multiply(oneDay, i))) {
       val scaled = resolved(product)
       assert(scaled.dataType !== dayInterval, scaled)
       val plus = resolved(Add(d, scaled))
       assert(plus.isInstanceOf[TimestampAddInterval], plus)
-      assert(intervalDeclineReason(plus) === VarkaZoneCompiler.ZONED_INTERVAL_REASON)
+      assert(intervalDeclineReason(plus) === "day-time interval factor is not a literal: " +
+        "a column factor needs the checked long multiply of row 104")
     }
   }
 

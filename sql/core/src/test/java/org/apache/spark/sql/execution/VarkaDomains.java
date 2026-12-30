@@ -329,6 +329,8 @@ public final class VarkaDomains {
   private static final String DAY_OF_2021 = "dy is a day of 2021, whose midnight is a long";
   private static final String INSTANT_OF_2021 = "ltzy is an instant of 2021, so a sum with a few "
       + "hours or days is a long";
+  private static final String SUM_OF_2021 = "ltzy is an instant of 2021 and what is added is "
+      + "under a year, so the sum is a long";
   private static final String DATE_OF_2021 = "ltzy is an instant of 2021, whose date in any zone "
       + "is far inside the calendar's days";
   private static final String DAYS_OF_2021 = "ltzy and dy are of 2021, so the days between them, "
@@ -396,6 +398,10 @@ public final class VarkaDomains {
       Map.entry("timestampdiff(DAY, dy, ltzy)", DAY_OF_2021),
       Map.entry("timestampdiff(WEEK, dy, ltzy)", DAY_OF_2021),
       Map.entry("timestampdiff(MICROSECOND, dy, ltzy)", DAY_OF_2021),
+      Map.entry("ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", SUM_OF_2021),
+      Map.entry("ltzy - (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", SUM_OF_2021),
+      Map.entry("timestampadd(DAY, unix_date(dy) - 18628, ltzy)", SUM_OF_2021),
+      Map.entry("timestampadd(WEEK, 1, ltzy)", SUM_OF_2021),
       Map.entry("hour(t) + 1", "an hour is at most 23, so the checked add cannot overflow"),
       Map.entry("try_cast(x AS BIGINT)", TRY_WINDOW_UNREACHED),
       Map.entry("try_cast(f AS BIGINT)", TRY_WINDOW_UNREACHED),

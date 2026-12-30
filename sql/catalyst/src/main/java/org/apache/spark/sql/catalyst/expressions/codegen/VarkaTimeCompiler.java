@@ -360,13 +360,13 @@ final class VarkaTimeCompiler {
               : ntzDifference(s, inputs, literals, sink);
       case TimestampAddInterval a when VarkaTypes.isNtz(a.start().dataType())
           && a.interval().dataType() instanceof DayTimeIntervalType ->
-          () -> ntzPlusInterval(a, inputs, literals, sink);
+          () -> plusInterval(a, inputs, literals, sink);
       // `timestampadd` up to a week over an NTZ value: the quantity times the unit, added. The
       // month units are the calendar family's arm; every other unit, NANOSECOND and an unknown
       // one among them, is this arm's.
       case TimestampAdd n when VarkaTypes.isNtz(n.timestamp().dataType())
           && !VarkaChronoCompiler.isMonthUnit(n.unit()) ->
-          () -> ntzTimestampAdd(n, inputs, literals, sink);
+          () -> timestampAdd(n, inputs, literals, sink);
       // `time_bucket` over an NTZ value by a day-time width: the start of the bucket its count
       // falls in, by long arithmetic at UTC, the raise points Spark's checked. A year-month width
       // is the calendar family's arm.
@@ -519,8 +519,10 @@ final class VarkaTimeCompiler {
    * takes: the optimizer's {@code ConstantFolding} folds {@code UnaryMinus} over a literal. It
    * raises at planning on the one literal it cannot negate, except in a conditional branch, where
    * it leaves the negation for this guard to send each batch the branch reads to the row engine.
+   *
+   * <p>A {@code TIMESTAMP} in a time zone of one offset takes this sum too.
    */
-  private static Optional<VarkaVectorIR> ntzPlusInterval(
+  static Optional<VarkaVectorIR> plusInterval(
       TimestampAddInterval a,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
@@ -556,8 +558,22 @@ final class VarkaTimeCompiler {
    * or raises. An int quantity, widened, is inside every bound from an hour down, so it takes no
    * guard; a literal one folds to its product, or declines when it is past the bound. MICROSECOND
    * forms no product, so its quantity is the amount itself, any long, a literal as a column.
+   *
+   * <p>A {@code TIMESTAMP} takes this sum too, by a unit under a day and in a time zone of one
+   * offset.
    */
-  private static Optional<VarkaVectorIR> ntzTimestampAdd(
+  static Optional<VarkaVectorIR> timestampAdd(
+      TimestampAdd n,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    return timestampAddAmount(n, inputs, literals, sink).flatMap(amount ->
+        VarkaNodeCompiler.longOperand(n.timestamp(), inputs, literals, sink)
+            .map(t -> new IntArith(IntOp.ADD, Overflow.FAIL, t, amount)));
+  }
+
+  /** The microseconds that {@link #timestampAdd} adds, {@code q * f}, under its guard. */
+  static Optional<VarkaVectorIR> timestampAddAmount(
       TimestampAdd n,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
@@ -568,34 +584,27 @@ final class VarkaTimeCompiler {
           + "timestamp", n);
     }
     long bound = Long.MAX_VALUE / f;
-    Optional<VarkaVectorIR> amount;
     if (n.quantity().foldable()) {
       Optional<Long> folded = foldedQuantity(n.quantity());
       if (folded.isEmpty()) {
         return sink.decline("timestampadd's quantity folds to null or raises", n);
       }
       long q = folded.get();
-      amount = f != 1 && (q < -bound || q > bound)
+      return f != 1 && (q < -bound || q > bound)
           ? sink.decline("timestampadd's literal quantity is past the range whose product by "
               + "the unit is a long", n)
           : Optional.of(sink.longSlot(q * f));
-    } else {
-      boolean widenedInt = n.quantity() instanceof Cast c
-          && DataTypes.IntegerType.equals(c.child().dataType());
-      amount = VarkaNodeCompiler.longOperand(n.quantity(), inputs, literals, sink).map(q -> {
-        if (f == 1) {
-          return q;
-        }
-        VarkaVectorIR guarded = widenedInt && bound >= -(long) Integer.MIN_VALUE ? q
-            : new GuardedRange(q, -bound, bound);
-        return new IntArith(IntOp.MUL, Overflow.WRAP, guarded, sink.longSlot(f));
-      });
     }
-    if (amount.isEmpty()) {
-      return amount;
-    }
-    return VarkaNodeCompiler.longOperand(n.timestamp(), inputs, literals, sink)
-        .map(t -> new IntArith(IntOp.ADD, Overflow.FAIL, t, amount.get()));
+    boolean widenedInt = n.quantity() instanceof Cast c
+        && DataTypes.IntegerType.equals(c.child().dataType());
+    return VarkaNodeCompiler.longOperand(n.quantity(), inputs, literals, sink).map(q -> {
+      if (f == 1) {
+        return q;
+      }
+      VarkaVectorIR guarded = widenedInt && bound >= -(long) Integer.MIN_VALUE ? q
+          : new GuardedRange(q, -bound, bound);
+      return new IntArith(IntOp.MUL, Overflow.WRAP, guarded, sink.longSlot(f));
+    });
   }
 
   /**
