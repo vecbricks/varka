@@ -132,7 +132,8 @@ public final class VarkaKernelRunner {
    * VarkaBatchArgs}).
    *
    * @param program the node and where its arguments lie in {@link #longArgs}
-   * @param input the position among the kernel's inputs of the column the node reads
+   * @param input the position among the kernel's inputs of the column the node reads, or -1 where
+   *   its operand is computed
    * @param zone the offsets of the node's zone, as {@link VarkaBatchArgs#dataOf} gives them
    * @param steps how many changes of offset the kernel follows in one batch
    */

@@ -22,6 +22,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -62,6 +63,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMemorySanitizer;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMemoryViolation;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaReproduction;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaShapeCache;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaShapeEntry;
@@ -595,11 +598,7 @@ public abstract class VarkaEvaluatorBase {
         longs(compiled.longLiterals()), compiled.numLiterals(), layout);
     if (ranges == null && !layout.isEmpty()) {
       // The programs' order does not follow the form, so the ranges serve every kernel.
-      var operands = new int[zones.length];
-      for (int i = 0; i < operands.length; i++) {
-        operands[i] = VarkaBatchArgs.operandColumn(layout.get(i).node());
-      }
-      ranges = new VarkaBatchRanges(operands, zones);
+      ranges = new VarkaBatchRanges(operandsOf(compiled, layout), zones, n);
     }
     ZoneForm form = VarkaZoneLadder.emitted(kernel.options);
     kernel.steps = form.steps();
@@ -609,6 +608,25 @@ public abstract class VarkaEvaluatorBase {
     return new VarkaKernelRunner(entry, compiled.lane(kernel.options), inputOrdinals, derived,
         bounds, batchPrograms(layout, zones, kernel.steps), ranges, compiled.outputs().size(),
         ints(compiled.literals()), longArgs, scratch(), accounting(), RUNNER_HOOKS);
+  }
+
+  /** The range program of each program's operand, over the compiled literals. */
+  private static VarkaOperandRange[] operandsOf(CompiledVarkaProjection compiled,
+      List<VarkaBatchArgs.Program> layout) {
+    var literals = new VarkaRangeAnalysis.Literals(i -> compiled.literals().get(i),
+        i -> OptionalLong.of(compiled.longLiterals().get(i)));
+    var operands = new VarkaOperandRange[layout.size()];
+    for (int i = 0; i < operands.length; i++) {
+      operands[i] = VarkaOperandRange.compile(layout.get(i).node().operand(), literals);
+      for (int k = 0; k < operands[i].columns(); k++) {
+        int slot = operands[i].column(k);
+        // A range pass reads a column of the batch, and a derived input is none.
+        if (compiled.derivedAt(slot).isPresent()) {
+          throw VarkaErrors.illegalState("a zone node's operand reads the derived input " + slot);
+        }
+      }
+    }
+    return operands;
   }
 
   /** The data of each program's zone. */
@@ -633,7 +651,7 @@ public abstract class VarkaEvaluatorBase {
     var programs = new VarkaKernelRunner.BatchProgram[layout.size()];
     for (int i = 0; i < programs.length; i++) {
       VarkaBatchArgs.Program program = layout.get(i);
-      // The emitter refuses a node over anything but a column, so the ordinal is an input's.
+      // The ordinal of a column operand; -1 for a computed one.
       programs[i] = new VarkaKernelRunner.BatchProgram(program,
           VarkaBatchArgs.operandColumn(program.node()), zones[i], steps);
     }

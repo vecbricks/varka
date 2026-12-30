@@ -580,6 +580,18 @@ public final class VarkaRangeProofsSuite {
   }
 
   @Test
+  @DisplayName("the operand range's own two rules have their proofs")
+  void theOperandRangesRulesAreProven() throws IOException {
+    String home = System.getProperty("spark.test.home", System.getenv("SPARK_HOME"));
+    assertTrue(home != null, "spark.test.home or SPARK_HOME is not set.");
+    var gone = new ArrayList<String>();
+    missing(home, "VarkaOperandRange", List.of(
+        analysis("VarkaOperandRange's shift right: "),
+        analysis("VarkaOperandRange's sign mask: ")), gone);
+    assertEquals(List.of(), gone);
+  }
+
+  @Test
   @DisplayName("a claim names its proofs, the others say why there is none, and the proofs exist")
   void theProofsExist() throws IOException {
     String home = System.getProperty("spark.test.home", System.getenv("SPARK_HOME"));

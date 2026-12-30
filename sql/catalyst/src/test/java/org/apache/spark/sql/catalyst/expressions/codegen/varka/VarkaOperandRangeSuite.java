@@ -120,6 +120,13 @@ public final class VarkaOperandRangeSuite {
     return new Answer(state, out);
   }
 
+  /** The code's answer for {@code tree} with one literal, for the pins of the proof file. */
+  static Range rangeOf(VarkaVectorIR tree, long literal, long[]... columns) {
+    Answer got = ask(compile(tree, literal), columns);
+    assertEquals(State.LIVE, got.state());
+    return VarkaValueRange.of(got.ends()[0], got.ends()[1]);
+  }
+
   private static void assertLattice(Range lattice, Answer got, String what) {
     if (lattice instanceof Bounded b) {
       assertEquals(State.LIVE, got.state(), what);

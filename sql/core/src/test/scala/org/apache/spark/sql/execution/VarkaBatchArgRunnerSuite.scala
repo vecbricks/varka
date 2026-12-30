@@ -34,10 +34,12 @@ import org.apache.spark.TaskContext
 import org.apache.spark.sql.catalyst.expressions.{Attribute, AttributeReference}
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaBatchArgs, VarkaChronoZone, VarkaFusedKernel, VarkaJavaTimeZoneData, VarkaKernelWarmth, VarkaKernelWarmup, VarkaMatrix, VarkaReference, VarkaReplay, VarkaReproduction, VarkaShapeCache, VarkaShapeKey, VarkaTestWatchdog, VarkaVectorIR, VarkaZoneData, VarkaZoneLadder}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{BitOp, IntArith}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{ColumnRef, LiteralSlot}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BitOpKind, LaneType}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BitOpKind, IntOp,
+  LaneType, Overflow}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.{
   Resolve, ToInstant, ToInstantKept, ToLocal}
 import org.apache.spark.sql.catalyst.util.DateTimeUtils
@@ -387,6 +389,97 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
         batch(Seq(unread, spread(threeChanges), unread, spread(summer))))
       assertDeclined(evaluator,
         batch(Seq(unread, spread(summer), unread, spread(threeChanges))))
+    }
+  }
+
+  /** `left + right` on the long lane, wrapping, as a timestamp sum's lowering may. */
+  private def plus(left: VarkaVectorIR, right: VarkaVectorIR): IntArith =
+    new IntArith(IntOp.ADD, Overflow.WRAP, left, right)
+
+  private def literal(slot: Int): LiteralSlot = new LiteralSlot(slot, LaneType.LONG)
+
+  test("a sum's range, not its column's, chooses the offsets") {
+    withTask(ZoneForm.STEPS_2) { batch =>
+      val evaluator = new ZoneEvaluator(compiled(
+        Seq(new ToLocal(plus(column(0), literal(0)), 0)), Seq(0), Seq(podgorica), Seq(hour)))
+      // The column lies in the hour before each change, so the sum is past it.
+      for (change <- Seq(octoberChange, at("2025-03-30T01:00:00Z"))) {
+        assertServed(evaluator, batch(Seq(spread((change - hour, change - 1)))))
+      }
+      assert(evaluator.counts.batchArgs === 0)
+    }
+  }
+
+  test("greatest of two columns is filled from both ranges") {
+    withTask(ZoneForm.STEPS_2) { batch =>
+      val evaluator = new ZoneEvaluator(compiled(
+        Seq(new ToLocal(new Greatest(column(0), column(1)), 0)), Seq(0, 1), Seq(podgorica)))
+      val july = spread(summer).zipWithIndex.map { case (v, i) => if (i % 3 == 1) None else v }
+      val january = spread(winter).zipWithIndex.map { case (v, i) => if (i % 3 == 2) None else v }
+      assertServed(evaluator, batch(Seq(july, january)))
+      assertServed(evaluator, batch(Seq(january, july)))
+      assert(evaluator.counts.batchArgs === 0)
+    }
+  }
+
+  test("a column with no live row adds nothing under greatest and empties a sum") {
+    withTask(ZoneForm.STEPS_2) { batch =>
+      val greatest = new ToLocal(new Greatest(column(0), column(1)), 0)
+      val sum = new ToLocal(plus(column(0), column(1)), 0)
+      val evaluator =
+        new ZoneEvaluator(compiled(Seq(greatest, sum), Seq(0, 1), Seq(podgorica)))
+      val empty: Rows = Seq.fill(1001)(None)
+      // The first batch leaves arguments of a change behind.
+      for (rows <- Seq((spread(october), spread(october)), (spread(winter), empty),
+          (empty, spread(summer)), (empty, empty))) {
+        assertServed(evaluator, batch(Seq(rows._1, rows._2)))
+      }
+      assert(evaluator.counts.batchArgs === 0)
+    }
+  }
+
+  test("a sum that would leave a long declines the batch") {
+    withTask(ZoneForm.STEPS_2) { batch =>
+      val half = Long.MaxValue / 2
+      val evaluator = new ZoneEvaluator(compiled(
+        Seq(new ToLocal(plus(column(0), literal(0)), 0)), Seq(0), Seq(podgorica), Seq(half)))
+      assertDeclined(evaluator, batch(Seq(Seq(Some(0L), Some(half + 10)))))
+    }
+  }
+
+  test("two zone nodes over one column are each filled from their own range") {
+    withTask(ZoneForm.STEPS_2) { batch =>
+      val evaluator = new ZoneEvaluator(compiled(
+        Seq(new ToLocal(column(0), 0), new ToLocal(plus(column(0), literal(0)), 0)), Seq(0),
+        Seq(podgorica), Seq(hour)))
+      assertServed(evaluator, batch(Seq(spread((octoberChange - hour, octoberChange - 1)))))
+      assert(evaluator.counts.batchArgs === 0)
+    }
+  }
+
+  test("nulls over values near the ends of a long do not reach a computed operand's range") {
+    withTask(ZoneForm.STEPS_2) { batch =>
+      val evaluator = new ZoneEvaluator(compiled(
+        Seq(new ToLocal(plus(column(0), literal(0)), 0)), Seq(0), Seq(podgorica), Seq(hour)))
+      assertServed(evaluator, batch(Seq(withNulls(spread(october)))))
+      assert(evaluator.counts.batchArgs === 0)
+    }
+  }
+
+  test("under the ladder a computed operand runs the least form that covers its range") {
+    withTask(ZoneForm.LADDER) { batch =>
+      val evaluator = new ZoneEvaluator(compiled(
+        Seq(new ToLocal(plus(column(0), literal(0)), 0)), Seq(0), Seq(podgorica), Seq(hour)))
+      val week = (at("2024-06-01T00:00:00Z"), at("2024-06-08T00:00:00Z"))
+      assert(servedBy(evaluator, batch(Seq(spread(week)))) === 0)
+      assert(servedBy(evaluator, batch(Seq(spread(spanning(2))))) === 1)
+      // The rung follows the sum's changes, not the column's: a column before the change whose
+      // sum spans it, and one that spans it whose sum lies past it.
+      val minute = hour / 60
+      assert(servedBy(evaluator,
+        batch(Seq(spread((octoberChange - 90 * minute, octoberChange - 30 * minute))))) === 1)
+      assert(servedBy(evaluator,
+        batch(Seq(spread((octoberChange - 30 * minute, octoberChange + 30 * minute))))) === 0)
     }
   }
 
