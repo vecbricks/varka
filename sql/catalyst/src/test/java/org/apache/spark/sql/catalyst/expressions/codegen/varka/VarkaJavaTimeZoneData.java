@@ -121,6 +121,22 @@ public final class VarkaJavaTimeZoneData implements VarkaZoneData {
   }
 
   @Override
+  public boolean toLocalTable(long[] args, int first) {
+    // The walk leaves out its first second, and a change may be at the table's.
+    long before = second(VarkaZoneTable.ORIGIN) - 1;
+    List<ZoneOffsetTransition> changes =
+        walk(before, second(VarkaZoneTable.LIMIT) - 1, Integer.MAX_VALUE, t -> true);
+    long[] at = new long[changes.size()];
+    int[] offsets = new int[at.length + 1];
+    offsets[0] = rules.getOffset(Instant.ofEpochSecond(before)).getTotalSeconds();
+    for (int i = 0; i < at.length; i++) {
+      at[i] = changes.get(i).toEpochSecond() * MICROS;
+      offsets[i + 1] = changes.get(i).getOffsetAfter().getTotalSeconds();
+    }
+    return VarkaZoneTable.pack(at, offsets, args, first);
+  }
+
+  @Override
   public void toInstantArgs(Zoned node, long least, long greatest, int steps, long[] args,
       int first) {
     switch (node) {
