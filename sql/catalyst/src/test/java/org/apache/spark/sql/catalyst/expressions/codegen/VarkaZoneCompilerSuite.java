@@ -38,11 +38,11 @@ import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Add;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.Cast;
+import org.apache.spark.sql.catalyst.expressions.EvalMode;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Hour;
-import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
-import org.apache.spark.sql.catalyst.expressions.Remainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
@@ -75,7 +75,8 @@ public final class VarkaZoneCompilerSuite {
   private static final Seq<Attribute> COLUMNS =
       CollectionConverters.asScala(List.of(TS)).toSeq();
 
-  private static final List<String> FIELDS = List.of("hour(ts)", "minute(ts)", "second(ts)");
+  private static final List<String> FIELDS = List.of(
+      "hour(ts)", "minute(ts)", "second(ts)", "CAST(ts AS DATE)");
 
   private static final ColumnRef INSTANT = new ColumnRef(0, LaneType.LONG);
 
@@ -216,13 +217,7 @@ public final class VarkaZoneCompilerSuite {
   @DisplayName("the family's switch covers the three fields and the cast, and the TIME family's "
       + "does not")
   void oneSwitch() {
-    // The cast is over a computed value: a cast of a bare column asks the switch only once it has
-    // a lowering, since it may be a mere relabel of the column (VarkaNodeCompiler.inFamily).
-    String cast = "CAST(coalesce(ts, ts) AS DATE)";
-    for (String sql : List.of(cast, "CAST(ts AS DATE)")) {
-      assertEquals("CAST(TIMESTAMP AS DATE) is row 657's: not fused yet", reason(sql, Set.of()));
-    }
-    for (String sql : List.of("hour(ts)", "minute(ts)", "second(ts)", cast)) {
+    for (String sql : FIELDS) {
       assertEquals(VarkaFamily.ZONE.offReason(), reason(sql, Set.of(VarkaFamily.ZONE)), sql);
     }
     for (String sql : FIELDS) {
@@ -279,6 +274,25 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
+  @DisplayName("the cast to DATE is one kernel in every mode, and a calendar field over it "
+      + "declines")
+  void castToDate() {
+    var zone = Option.apply("America/Los_Angeles");
+    var ansi = compiled(List.of(new Cast(TS, DataTypes.DateType, zone, EvalMode.ANSI())),
+        VarkaMatrixRuns.BASE, Set.of());
+    for (var mode : List.of(EvalMode.LEGACY(), EvalMode.TRY())) {
+      var other = compiled(List.of(new Cast(TS, DataTypes.DateType, zone, mode)),
+          VarkaMatrixRuns.BASE, Set.of());
+      assertEquals(ansi.outputs(), other.outputs(), mode.toString());
+      assertEquals(ansi.longLiterals(), other.longLiterals(), mode.toString());
+    }
+    // The local date of an instant may be any day, and the calendar's arithmetic is not exact
+    // over all of them.
+    assertEquals("day producer the calendar range analysis does not bound",
+        reason("year(ts)", Set.of()));
+  }
+
+  @Test
   @DisplayName("an entry that compiled and is left to the row path takes its zone back")
   void demotedEntryLeavesNoZone() {
     // The first entry is demoted after it compiled, as one over the budgets is.
@@ -289,9 +303,10 @@ public final class VarkaZoneCompilerSuite {
     var second = compiled(entries, VarkaMatrixRuns.BASE.withForceResidualAt(1), Set.of());
     assertEquals(1, second.outputs().size());
     assertEquals(List.of("Europe/Paris"), second.zones());
-    // And one that declines half way: its right side has no kernel.
-    Expression half = new Add(entries.get(0), new Remainder(entries.get(0), Literal.create(7,
-        DataTypes.IntegerType)));
+    // And one that declines half way: its right side reads a STRING, which no lane holds.
+    Expression half = new Add(entries.get(0), new Cast(new Cast(entries.get(0),
+        DataTypes.StringType, Option.empty(), EvalMode.LEGACY()), DataTypes.IntegerType,
+        Option.empty(), EvalMode.LEGACY()));
     assertEquals(List.of("Europe/Paris"),
         compiled(List.of(half, entries.get(1)), VarkaMatrixRuns.BASE, Set.of()).zones());
   }

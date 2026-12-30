@@ -52,7 +52,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.{
   CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.{
+  Resolve, ToInstant, ToInstantKept, ToLocal}
 import org.apache.spark.sql.varka.vector.VarkaVectorSupport
 
 /**
@@ -167,7 +168,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
           classOf[ReinterpretLane] +
       classOf[WideMul] + classOf[WordConst] + classOf[ScaleDown] +
       classOf[PairMul] + // long-lane only (362a)
-      classOf[ToLocal] === // an instant is a long
+      // An instant, a local time and an offset are longs.
+      classOf[ToLocal] + classOf[ToInstant] + classOf[ToInstantKept] ===
       concreteNodeTypes(classOf[VarkaVectorIR]) - classOf[CrossLane]) // its child: another lane
     val doubleCol = new ColumnRef(0, LaneType.DOUBLE)
     assert(new MathUnary(MathFn.SQRT, doubleCol).laneType() === LaneType.DOUBLE)
@@ -610,6 +612,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         // A hash step on the lane's own primitive, and a canonical floating value's bits at the
         // integral lane of its width (VARKA-337).
         case "ToLocal" => new ToLocal(c, 0)
+        case "ToInstant" => new ToInstant(c, 0, Resolve.EARLIER)
+        case "ToInstantKept" => new ToInstantKept(c, c1, 0)
         case "HashStep" => new HashStep(if (lane == LaneType.INT) HashMix.MURMUR3_INT
           else HashMix.XXH64_LONG, c, c1)
         case "CanonicalBits" => new CanonicalBits(CanonicalFloat.of(new ColumnRef(0,
@@ -662,9 +666,10 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "RoundToIntegral" + "RoundToScale" +
       "CanonicalFloat" ===
       types.map(_.getSimpleName).toSet - "DecimalWord" - "DecimalPair" - "WideMul" -
-        "WordConst" - "ScaleDown" - "PairMul" - "ToLocal",
+        "WordConst" - "ScaleDown" - "PairMul" - "ToLocal" - "ToInstant" -
+        "ToInstantKept",
       "every integral node type is emittable at INT but the decimal word and its pair, the " +
-        "wide product, the word constant, the scale-down, the pair product and the local time")
+        "wide product, the word constant, the scale-down, the pair product and the zone nodes")
     val sqrt = new MathUnary(MathFn.SQRT, new ColumnRef(0, LaneType.DOUBLE))
     val sqrtBytes = VarkaLoopEmitter.emit("VarkaReachMathUnaryDOUBLE",
       java.util.List.of[VarkaVectorIR](sqrt), 1, 0, null, null, VarkaMatrix.base)
@@ -710,14 +715,15 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "DecimalColumn", "DecimalWord", "DecimalPair", "NullValue", "WidenDecimal",
       "InterleaveDecimal", "ConvertLane", "CrossLane",
       "HashStep", "CanonicalBits", "ReinterpretLane", "WideMul", "WordConst", "ScaleDown",
-      "PairMul", "TableLookup", "ToLocal"),
+      "PairMul", "TableLookup", "ToLocal", "ToInstant", "ToInstantKept"),
       "the long lane serves the lane-generic subset, VARKA-88's division, VARKA-102's guard, " +
         "the two conversions, which build over the other lane's child whatever the row, " +
         "VARKA-335's bitwise operations, VARKA-336's null-safe equality, VARKA-460's " +
         "condition as a value, VARKA-27's boolean output, VARKA-347's decimal column, " +
         "VARKA-157's decimal output, VARKA-343's conversion to the double lane and VARKA-333's " +
         "null leaf, VARKA-337's hash step and floating bits, VARKA-345's reinterpretation, " +
-        "VARKA-360's wide product and word constant, and VARKA-682's local time")
+        "VARKA-360's wide product and word constant, VARKA-682's local time " +
+        "and VARKA-690's way back")
   }
 
   test("a narrowing is an int over a long child, and a kernel that holds one is driven at the " +

@@ -50,7 +50,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.{
   CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.{
+  Resolve, ToInstant, ToInstantKept, ToLocal}
 
 /**
  * Output grouping and the method budgets: `fitsBudgets` against the analysis caps, which shapes a
@@ -543,7 +544,15 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
         VarkaMatrix.base),
       // A 128-bit output stored from its two words (VARKA-359).
       (new VarkaDecimalNodes.InterleaveDecimal(new DecimalWord(0, Word.LOW, 38),
-        new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base))
+        new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base)) ++
+      // A local time to an instant by each rule, under each count of steps and form of a step
+      // (VARKA-690).
+      (for {
+        options <- ZoneForm.values.toSeq.map(VarkaMatrix.base.withZoneForm) :+
+          VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_2).withZoneStep(ZoneStep.MASKED_ADD)
+        (node, inputs) <- Resolve.values.toSeq.map(r => (new ToInstant(lc, 0, r), 1)) :+
+          ((new ToInstantKept(lc, lc1, 0), 2))
+      } yield (node, inputs, 0, options))
     // The calendar nodes whose own tail reads no month, so their prefix elides the month step.
     def elidesMonthStep(n: VarkaVectorIR): Boolean =
       VarkaEmitBudget.isChrono(n) && !VarkaChronoLowering.tailReadsMarchMonth(n)
@@ -559,7 +568,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       // Its writes are a mask's toLong and two bitmap stores, none of them a lane call.
       case _: BoolOutput => 0
       case _ if elidesMonthStep(n) => VarkaEmitBudget.weightOf(n) - monthStep
-      case _: ToLocal => VarkaEmitBudget.weightOf(n, options, options.narrowConversionForm())
+      case _: Zoned => VarkaEmitBudget.weightOf(n, options, options.narrowConversionForm())
       case _ => VarkaEmitBudget.weightOf(n)
     }
     def nodes(n: VarkaVectorIR): Set[VarkaVectorIR] =

@@ -961,9 +961,9 @@ final class VarkaEmitBudget {
         && VarkaRoundingLowering.takesScalarLanes(options, n)) {
       return node.props().weight() - 1 + VarkaConversionLowering.scalarCalls(SCALAR_WEIGHT_LANES);
     }
-    // A local time weighs the steps its options give it (VARKA-682).
-    if (node instanceof VarkaZoneNodes.ToLocal) {
-      return VarkaZoneLowering.laneCalls(options);
+    // A zone node weighs the steps its options give it (VARKA-682).
+    if (node instanceof VarkaVectorIR.Zoned n) {
+      return VarkaZoneLowering.laneCalls(n, options);
     }
     return node.props().weight();
   }

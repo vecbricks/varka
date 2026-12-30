@@ -269,7 +269,7 @@ VarkaCastWithAnsiOffSuite	ltz	-	TIMESTAMP	STRING	legacy	declined	CAST(TIMESTAMP 
 VarkaCastWithAnsiOffSuite	ltz	bigint	TIMESTAMP	BIGINT	legacy	declined	CAST(TIMESTAMP AS BIGINT) is row 669's: not fused yet
 VarkaCastWithAnsiOffSuite	ltz	bool	TIMESTAMP	BOOLEAN	legacy	declined	CAST(TIMESTAMP AS BOOLEAN) is row 669's: not fused yet
 VarkaCastWithAnsiOffSuite	ltz	byte	TIMESTAMP	TINYINT	legacy	declined	CAST(TIMESTAMP AS TINYINT) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	date	TIMESTAMP	DATE	legacy	declined	CAST(TIMESTAMP AS DATE) is row 657's: not fused yet
+VarkaCastWithAnsiOffSuite	ltz	date	TIMESTAMP	DATE	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	dec	TIMESTAMP	DECIMAL(10,0)	legacy	declined	CAST(TIMESTAMP AS DECIMAL(10,0)) is row 669's: not fused yet
 VarkaCastWithAnsiOffSuite	ltz	dec	TIMESTAMP	DECIMAL(20,5)	legacy	declined	CAST(TIMESTAMP AS DECIMAL(20,5)) is row 669's: not fused yet
 VarkaCastWithAnsiOffSuite	ltz	dec	TIMESTAMP	DECIMAL(3,2)	legacy	declined	CAST(TIMESTAMP AS DECIMAL(3,2)) is row 669's: not fused yet
@@ -583,7 +583,7 @@ VarkaCastWithAnsiOnSuite	int	short	INT	SMALLINT	ansi	fused
 VarkaCastWithAnsiOnSuite	ltz	-	TIMESTAMP	STRING	ansi	declined	CAST(TIMESTAMP AS STRING): a STRING side is out by the owner's decision of 14 October 2026
 VarkaCastWithAnsiOnSuite	ltz	bigint	TIMESTAMP	BIGINT	ansi	declined	CAST(TIMESTAMP AS BIGINT) is row 669's: not fused yet
 VarkaCastWithAnsiOnSuite	ltz	byte	TIMESTAMP	TINYINT	ansi	declined	CAST(TIMESTAMP AS TINYINT) is row 669's: not fused yet
-VarkaCastWithAnsiOnSuite	ltz	date	TIMESTAMP	DATE	ansi	declined	CAST(TIMESTAMP AS DATE) is row 657's: not fused yet
+VarkaCastWithAnsiOnSuite	ltz	date	TIMESTAMP	DATE	ansi	fused	
 VarkaCastWithAnsiOnSuite	ltz	double	TIMESTAMP	DOUBLE	ansi	declined	CAST(TIMESTAMP AS DOUBLE) is row 669's: not fused yet
 VarkaCastWithAnsiOnSuite	ltz	float	TIMESTAMP	FLOAT	ansi	declined	CAST(TIMESTAMP AS FLOAT) is row 669's: not fused yet
 VarkaCastWithAnsiOnSuite	ltz	int	TIMESTAMP	INT	ansi	declined	CAST(TIMESTAMP AS INT) is row 669's: not fused yet
@@ -875,7 +875,7 @@ VarkaTryCastSuite	int	short	INT	SMALLINT	try	fused
 VarkaTryCastSuite	ltz	-	TIMESTAMP	STRING	try	declined	CAST(TIMESTAMP AS STRING): a STRING side is out by the owner's decision of 14 October 2026
 VarkaTryCastSuite	ltz	bigint	TIMESTAMP	BIGINT	try	declined	CAST(TIMESTAMP AS BIGINT) is row 669's: not fused yet
 VarkaTryCastSuite	ltz	byte	TIMESTAMP	TINYINT	try	declined	CAST(TIMESTAMP AS TINYINT) is row 669's: not fused yet
-VarkaTryCastSuite	ltz	date	TIMESTAMP	DATE	try	declined	CAST(TIMESTAMP AS DATE) is row 657's: not fused yet
+VarkaTryCastSuite	ltz	date	TIMESTAMP	DATE	try	fused	
 VarkaTryCastSuite	ltz	double	TIMESTAMP	DOUBLE	try	declined	CAST(TIMESTAMP AS DOUBLE) is row 669's: not fused yet
 VarkaTryCastSuite	ltz	float	TIMESTAMP	FLOAT	try	declined	CAST(TIMESTAMP AS FLOAT) is row 669's: not fused yet
 VarkaTryCastSuite	ltz	int	TIMESTAMP	INT	try	declined	CAST(TIMESTAMP AS INT) is row 669's: not fused yet

@@ -62,8 +62,8 @@ import org.apache.spark.sql.vectorized.ColumnVector;
 import org.apache.spark.sql.vectorized.ColumnarBatch;
 
 /**
- * {@code hour}, {@code minute} and {@code second} of a {@code TIMESTAMP} in the session time zone,
- * each kernel held to Spark's own expression, interpreted and generated ({@link
+ * {@code hour}, {@code minute}, {@code second} and the date of a {@code TIMESTAMP} in the session
+ * time zone, each kernel held to Spark's own expression, interpreted and generated ({@link
  * VarkaExpressionHarness}), across the changes of each zone's offset. The changes are read from
  * {@code java.time}, never typed, and say which batches a kernel must serve: those that span no
  * more changes than its form has steps. Every other batch must be declined whole, by name.
@@ -189,12 +189,17 @@ public final class VarkaTimestampZoneSuite {
   /** Checks the three fields over {@code instants} and returns each batch's status. */
   private static List<Integer> check(String zone, ZoneForm form, int batchRows,
       List<Long> instants, Consumer consumer) {
-    String context = zone + ", " + form + ", " + instants.size() + " rows by " + batchRows + ", "
-        + consumer;
+    return check(FIELDS, zone, form, batchRows, instants, consumer);
+  }
+
+  private static List<Integer> check(String sql, String zone, ZoneForm form, int batchRows,
+      List<Long> instants, Consumer consumer) {
+    String context = sql + ": " + zone + ", " + form + ", " + instants.size() + " rows by "
+        + batchRows + ", " + consumer;
     var fixture = fixture(instants);
     // The harness answers a declined batch as the row node does, and compares those rows too.
     Outcome outcome = under(zone, form, batchRows, conf -> VarkaExpressionHarness.projection(
-        context, planned(FIELDS, fixture.columns()), fixture, conf, consumer,
+        context, planned(sql, fixture.columns()), fixture, conf, consumer,
         Options.COLUMN_PATH));
     assertTrue(outcome.ok(), String.join("\n", outcome.findings));
     assertEquals(0, outcome.residual, context + ": left to the row path");
@@ -239,6 +244,45 @@ public final class VarkaTimestampZoneSuite {
     }
     // Both kinds of batch were seen, or the checks above prove half of what they say.
     assertTrue(answered > 100 && declined > 100, answered + " answered, " + declined);
+  }
+
+  @Test
+  @DisplayName("the cast to DATE equals Spark's across every change of a year, with ANSI on "
+      + "and off")
+  void dateAcrossTheChanges() {
+    String sql = "SELECT CAST(ts AS DATE) AS d, try_cast(ts AS DATE) AS t FROM t";
+    for (Window w : WINDOWS) {
+      List<Long> instants = shuffled(instants(w));
+      for (boolean ansi : new boolean[] {true, false}) {
+        SQLConf conf = SQLConf.get().clone();
+        conf.setConfString(SQLConf.ANSI_ENABLED().key(), Boolean.toString(ansi));
+        VarkaCoverageHarnessSuite.withConf(conf, () -> {
+          for (Consumer consumer : Consumer.values()) {
+            assertEquals(List.of(Batch.ANSWERED),
+                check(sql, w.zone(), ZoneForm.STEPS_8, 10_000, instants, consumer));
+            check(sql, w.zone(), ZoneForm.STEPS_2, 64, instants, consumer);
+          }
+          return null;
+        });
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("what reads the local date answers as Spark does, in a kernel or beside one")
+  void readersOfTheDate() {
+    // The first output fuses in every zone, so that a kernel runs whatever the others do.
+    String sql = "SELECT hour(ts) AS h, year(ts) AS y, dayofweek(ts) AS w, last_day(ts) AS l, "
+        + "datediff(ts, DATE'2021-06-01') AS n, date_add(CAST(ts AS DATE), 1) AS a, "
+        + "CAST(ts AS DATE) < DATE'2021-03-14' AS b FROM t";
+    for (Window w : WINDOWS) {
+      var fixture = fixture(shuffled(instants(w)));
+      Outcome outcome = under(w.zone(), ZoneForm.STEPS_8, 10_000,
+          conf -> VarkaExpressionHarness.projection(w.toString(),
+              planned(sql, fixture.columns()), fixture, conf, Consumer.COLUMNS));
+      assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+      assertTrue(outcome.answered > 0 && outcome.declined == 0, w + ": " + outcome.batches);
+    }
   }
 
   @Test
