@@ -635,14 +635,14 @@ public final class VarkaZoneCompilerSuite {
     Map.<Expression, VarkaVectorIR>of(
         DT, dt, new UnaryMinus(DT, true), new IntNeg(Overflow.FAIL, dt)).forEach((e, by) -> {
           var kernel = ofTimestamps(plus(e, zone)).orElseThrow();
-          var days = wrapping(IntOp.MUL, truncated(by, ODD_DAY), slot(4));
+          var days = wrapping(IntOp.MUL, truncated(by, ODD_DAY), slot(3));
           assertEquals(List.of(new IntArith(IntOp.ADD, Overflow.FAIL, moved(INSTANT, days),
               wrapping(IntOp.SUB, by, days))), kernel.outputs(), e.sql());
-          assertEquals(List.of(63L, MICROS_PER_DAY - 1, 13L, 1 - ODD_DAY, MICROS_PER_DAY),
+          assertEquals(List.of(63L, 8191L, 13L, MICROS_PER_DAY),
               kernel.longLiterals(), e.sql());
           assertEquals(List.of(zone), kernel.zones(), e.sql());
           // 16 is the cap of a kernel at two long lanes, and of one of ints and longs.
-          assertEquals(e.equals(DT) ? 12 : 13, height(kernel.outputs().getFirst()), e.sql());
+          assertEquals(e.equals(DT) ? 9 : 10, height(kernel.outputs().getFirst()), e.sql());
         });
   }
 
@@ -882,16 +882,13 @@ public final class VarkaZoneCompilerSuite {
   }
 
   /**
-   * {@code x} over {@code 2^13 * odd}, truncated toward zero: 63 is literal 0, the divisor less
-   * one is 1, 13 is 2 and one less {@code odd} is 3.
+   * {@code x} over {@code 2^13 * odd}, truncated toward zero: 63 is literal 0, {@code 2^13 - 1} is
+   * 1 and 13 is 2.
    */
   private static VarkaVectorIR truncated(VarkaVectorIR x, long odd) {
     var raised = wrapping(IntOp.ADD, x,
         new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, x, slot(0)), slot(1)));
-    var shifted = new BitOp(BitOpKind.SHR, raised, slot(2));
-    var lowered = wrapping(IntOp.ADD, shifted,
-        new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, shifted, slot(0)), slot(3)));
-    return new ConstDivide(lowered, odd, (1L << 50) + odd);
+    return new ConstDivide(new BitOp(BitOpKind.SHR, raised, slot(2)), odd, (1L << 50) + 1);
   }
 
   @Test
@@ -905,18 +902,17 @@ public final class VarkaZoneCompilerSuite {
     long oddWeek = 73_828_125L;
     var micros = difference(new ToLocal(INSTANT, 0), new ToLocal(SECOND_INSTANT, 0));
     var days = truncated(micros, oddDay);
-    var rest = wrapping(IntOp.SUB, micros, wrapping(IntOp.MUL, days, slot(4)));
+    var rest = wrapping(IntOp.SUB, micros, wrapping(IntOp.MUL, days, slot(3)));
     record Tree(VarkaVectorIR tree, List<Long> literals) {}
     var want = new LinkedHashMap<String, Tree>();
     want.put("MICROSECOND", new Tree(micros, List.of()));
-    want.put("DAY", new Tree(days, List.of(63L, day - 1, 13L, 1 - oddDay)));
-    want.put("WEEK", new Tree(
-        truncated(micros, oddWeek), List.of(63L, 7 * day - 1, 13L, 1 - oddWeek)));
+    want.put("DAY", new Tree(days, List.of(63L, 8191L, 13L)));
+    want.put("WEEK", new Tree(truncated(micros, oddWeek), List.of(63L, 8191L, 13L)));
     Map.of("MILLISECOND", 1_000L, "SECOND", 1_000_000L, "MINUTE", 60_000_000L,
         "HOUR", 3_600_000_000L).forEach((unit, length) -> want.put(unit, new Tree(
-            wrapping(IntOp.ADD, wrapping(IntOp.MUL, days, slot(5)),
+            wrapping(IntOp.ADD, wrapping(IntOp.MUL, days, slot(4)),
                 new ConstDivide(rest, length, day)),
-            List.of(63L, day - 1, 13L, 1 - oddDay, day, day / length))));
+            List.of(63L, 8191L, 13L, day, day / length))));
     // The end is compiled first, so it is input 0 whichever column it is.
     want.forEach((unit, w) -> {
       for (String spelled : List.of(unit, unit.toLowerCase(Locale.ROOT))) {
@@ -1045,6 +1041,47 @@ public final class VarkaZoneCompilerSuite {
             c + ": " + reason);
       }
     }
+  }
+
+  @Test
+  @DisplayName("each form that is near the chain cap or past it has the depth the plan writes "
+      + "down, and fuses at the cap of 16 exactly where it is no deeper")
+  void depthsAboutTheCap() {
+    var zone = "America/Los_Angeles";
+    var id = Option.apply(zone);
+    Attribute d = VarkaSqlResolve.column("d", DataTypes.DateType);
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, DT, YM, d)).toSeq();
+    var midnight = new Cast(d, DataTypes.TimestampType, id, EvalMode.ANSI());
+    var plus = plus(DT, zone);
+    var months = plusMonths(TS, YM, zone);
+    var depths = new LinkedHashMap<Expression, Integer>();
+    depths.put(plus, 9);
+    depths.put(dateOf(plus, id), 16);
+    depths.put(dateOf(plus(new UnaryMinus(DT, true), zone), id), 17);
+    depths.put(new org.apache.spark.sql.catalyst.expressions.Year(dateOf(plus, id)), 18);
+    depths.put(new Hour(plus, id), 19);
+    depths.put(new Minute(plus, id), 22);
+    depths.put(new TimestampDiff("DAY", midnight, TS, id), 11);
+    depths.put(new TimestampDiff("HOUR", midnight, TS, id), 15);
+    depths.put(new TimestampDiff("SECOND", TS, midnight, id), 15);
+    depths.put(plusMonths(midnight, YM, zone), 17);
+    depths.put(dateOf(months, id), 20);
+    depths.put(new Hour(months, id), 23);
+    depths.put(dateOf(cut(unit("DAY"), zone), id), 17);
+    depths.forEach((e, depth) -> {
+      Seq<NamedExpression> entry =
+          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
+      var deep = VarkaExpressionCompiler.compile(
+          entry, columns, VarkaMatrixRuns.BASE.withMaxChainDepth(64)).orElseThrow();
+      assertEquals(depth, height(deep.outputs().getFirst()), e.toString());
+      var declines = VarkaExpressionCompiler.declines(entry, columns,
+          VarkaMatrixRuns.BASE.withMaxChainDepth(16), new VarkaAdmission(Set.of(), false));
+      assertEquals(depth <= 16, declines.isEmpty(), e.toString());
+    });
+  }
+
+  private static Cast dateOf(Expression ts, Option<String> zone) {
+    return new Cast(ts, DataTypes.DateType, zone, EvalMode.ANSI());
   }
 
   // ---------------------------------------------------------------------------------------------

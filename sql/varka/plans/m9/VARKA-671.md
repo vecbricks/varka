@@ -485,10 +485,75 @@ checked, as in part a, so one past a long declines, and Spark answers it.
 mark of `timestampdiff`, in full, waits for `coverage.json`.
 
 *For later parts and rows.* `truncDivLong` by a day in part b's `ts + dt` could be `wholeDaysOf`, 9
-deep in place of 12, and `CAST(ts + dt AS DATE)` 16 in place of 19. `months_between` of row 670 needs
-the same two dates.
+deep in place of 12, and `CAST(ts + dt AS DATE)` 16 in place of 19: part e. `months_between` of row
+670 needs the same two dates.
 
 *Against vechrono.* Nothing is taken: its main sources have no difference in months.
+
+**Part e is built** on the branch `varka-671e-shorter-days`: part d's division in every form of parts
+a and b that counts whole days. It is not in section 4. It has not been compiled or run yet.
+
+*What changes.* `wholeDaysOf` is now `wholeUnitsOf`, for a day or a week. It replaces `truncDivLong`
+in `ts + dt`, `ts - dt` and `timestampdiff` by every unit from a millisecond to a week. The quotient
+is the same for every long; `long_divide.smt2` gains the checks for a week, which z3 and cvc5 prove.
+It divides by the same two odd parts, under a bound that is no wider.
+
+*A range rule with it.* `CAST(ts + dt AS DATE)` reads the zone over the sum, so its batch needs the
+sum's range. The rest of the interval, `dt - days`, had one twice as wide as the interval's. A
+year of rows with intervals within 300 days would be declined, with every output beside it. `VarkaOperandRange`
+now knows that remainder by its shape: it has the interval's sign and is under a day.
+
+*The depths,* counted by hand and held by `depthsAboutTheCap` in `VarkaZoneCompilerSuite`, in a zone
+whose offset changes. The cap is 16.
+
+| form | before | now | |
+| :--- | ---: | ---: | :--- |
+| `ts + dt`, `ts - dt` | 12, 13 | 9, 10 | fused before |
+| `timestampdiff(DAY, ts, ts2)`, `WEEK` | 10 | 7 | fused before |
+| `timestampdiff(HOUR, ts, ts2)` to `MILLISECOND` | 14 | 11 | fused before |
+| `timestampdiff(HOUR, d, ts)` to `MILLISECOND` | 18 | 15 | **fuses now** |
+| `CAST(ts + dt AS DATE)` | 19 | 16 | **fuses now**, alone |
+| `CAST(ts - dt AS DATE)` | 20 | 17 | waits |
+| `year(ts + dt)` and the other calendar fields | 21 | 18 | waits |
+| `hour(ts + dt)` | 22 | 19 | waits |
+| `minute(ts + dt)`, `second` | 25 | 22 | waits |
+
+*The forms that wait and are not changed,* since they divide rounding down (`floorDivLong`) and not
+toward zero:
+
+| form | depth |
+| :--- | ---: |
+| `ts + ym`, `timestampadd(MONTH, q, ts)` over a `DATE` | 17 |
+| `CAST(ts + ym AS DATE)`; its calendar fields; `hour`; `minute` | 20; 22; 23; 26 |
+| `timestampdiff(MONTH, a, b)` in a comparison, a `CASE` or arithmetic | 17 |
+| `timestampdiff(MONTH, ...)` over a `DATE` | 20 |
+| `date_trunc` of a `DATE` to `MINUTE` and `HOUR`; `MONTH` to `YEAR`; `WEEK` | 17; 18; 19 |
+| `CAST(date_trunc('DAY', ts) AS DATE)`; `hour` of it | 17; 20 |
+| `minute` of a made timestamp | 18 |
+| `months_between` | about 26 |
+
+*The order of the sums* brings one of these under the cap: `date_trunc` of a `DATE` to `HOUR` or
+`MINUTE` is 16 as `(x - r) + q * unit` in place of `x - (r - q * unit)`. It is not built. The answer
+is the date's own midnight, and `x - r` leaves a long for the first instants of a long, whose batch
+the present form serves. The other chains have no two terms to exchange.
+
+*One node more is in the floor division,* and is not taken here. `floorDivLong` reads the sign from the
+shifted value, `(x >> 13) >> 63`, which is `x >> 63`: read from `x` it is one node shallower for the
+same instructions. `ts + ym` over a `DATE` would be 16 and fuse, and so would `CAST(ts - dt AS DATE)`
+at 16 and `CAST(date_trunc('DAY', ts) AS DATE)` at 15. But the method is in every kernel that takes
+the date or the time of day of a `TIMESTAMP_NTZ`, so it is a change of its own, with those kernels'
+measurements.
+
+*Not touched either.* `extract(DAY FROM dt)` and the other interval forms keep `truncDivLong`: they
+hold no `TIMESTAMP`. `time_bucket`, `date_trunc` and the fractional second hold no truncating division
+by a day.
+
+*The coverage rows.* `timestampdiff(HOUR, dy, ltzy)`, which part a had to leave out, is one now.
+`CAST(ts + dt AS DATE)` has none: the table's only interval column holds the extremes, which no batch
+where the offset changes serves, and a computed interval is one node deeper. `VarkaTimestampZoneSuite`
+holds it.
+
+*Against vechrono.* As in part a: its `TruncatedTo.wholeUnits` shifts and then divides, rounding down.
 
 ## 10. Questions for the owner or the lead
 

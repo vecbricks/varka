@@ -2404,7 +2404,8 @@ public final class VarkaTimestampZoneSuite {
     for (ZoneYear year : VarkaLocalLineKernels.YEARS) {
       var fixture = sumFixture(sums(year));
       for (String list : List.of("greatest(ts, ts + dt) AS a, ts - dt > ts AS b",
-          "hour(timestampadd(DAY, q, ts)) AS a, CAST(timestampadd(DAY, q, ts) AS DATE) AS b")) {
+          "hour(timestampadd(DAY, q, ts)) AS a, CAST(timestampadd(DAY, q, ts) AS DATE) AS b",
+          "hour(ts) AS a, CAST(ts + dt AS DATE) AS b")) {
         String context = list + ": " + year;
         Outcome outcome = under(year.zone(), ZoneForm.LADDER, 100_000,
             conf -> VarkaExpressionHarness.projection(context,
@@ -2414,6 +2415,26 @@ public final class VarkaTimestampZoneSuite {
         assertTrue(outcome.served(), context + ": " + outcome.batches);
       }
     }
+  }
+
+  @Test
+  @DisplayName("the date of a year of ts plus intervals within 300 days is served, since what is "
+      + "left of an interval past its days is known to be under a day")
+  void datesOfWideColumnSums() {
+    var sums = new ArrayList<Sum>();
+    long first = LocalDate.parse("2021-01-01").toEpochDay() * DAY;
+    for (long at = first; at < first + 365 * DAY; at += 6 * HOUR) {
+      int i = sums.size();
+      sums.add(new Sum(at, (i * 7 % 601 - 300) * DAY + (i % 23 - 11) * HOUR + i % 3, 0));
+    }
+    var fixture = sumFixture(sums);
+    String list = "ts > TIMESTAMP '2021-06-01 00:00:00' AS a, CAST(ts + dt AS DATE) AS b";
+    Outcome outcome = under(LOS_ANGELES, ZoneForm.LADDER, 100_000,
+        conf -> VarkaExpressionHarness.projection(list,
+            planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+            Consumer.COLUMNS, Options.COLUMN_PATH));
+    assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+    assertTrue(outcome.served(), outcome.batches.toString());
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -2908,7 +2929,8 @@ public final class VarkaTimestampZoneSuite {
       var fixture = VarkaHarnessCases.source(
           "SELECT * FROM VALUES (0, CAST(NULL AS DATE), CAST(NULL AS TIMESTAMP)) AS v(rid, d, ts)",
           rows).fixture();
-      for (String list : List.of("ts - d AS a, d - ts AS b", "timestampdiff(DAY, d, ts) AS a")) {
+      for (String list : List.of("ts - d AS a, d - ts AS b", "timestampdiff(DAY, d, ts) AS a",
+          "timestampdiff(HOUR, d, ts) AS a, timestampdiff(SECOND, ts, d) AS b")) {
         String context = list + ": " + year;
         Outcome outcome = under(year.zone(), ZoneForm.LADDER, 10_000,
             conf -> VarkaExpressionHarness.projection(context,
