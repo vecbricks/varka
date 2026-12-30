@@ -63,10 +63,13 @@ TABLE = [
     (["dev/varka_msg_check.py", f"{WORKFLOW}#varka-docs", "sql/varka/ci/step-budget.tsv"], DOCS),
     ([".github/workflows/benchmark.yml", "dev/varka_bench_diff.py"], DOCS),
     ([f"sql/core/{RESULTS}", f"sql/catalyst/{RESULTS}"], DOCS),
-    (["sql/varka/plans/m9/PLAN.md"], DOCS),
+    (["sql/varka/plans/m9/PLAN.md", "sql/varka/plans/m9/rows/655.md"], DOCS),
     # Inputs of the docs job that the suites read as well.
     (["sql/varka/coverage.json"], SUITES | DOCS),
     ([REGISTRY, "sql/varka/plans/m9/PLAN.md"], SUITES | DOCS),
+    (["docs/sql-varka.md"], {"varka-scoped", "docs"} | DOCS),
+    (["sql/varka/plans/m8/rows/780.md"], {"varka-scoped"} | DOCS),
+    (["sql/varka/plans/figures/fig21.py"], {"varka-scoped"} | DOCS),
     # What a suite or a Varka job reads, and what is not Varka's, keeps its jobs.
     (["dev/varka_emit.sh"], SUITES | DOCS),
     (["dev/varka_emit.sh > dev/varka_emit_kernel.sh"], SUITES | DOCS),
@@ -174,6 +177,9 @@ class VarkaScopeTests(unittest.TestCase):
             (('    r"dev/varka_",\n', ""), "dev/varka_regen_apply.sh"),
             (("in varka_docs_suite_regexes", "in ()"), "sql/varka/coverage.json"),
             (("in varka_docs_suite_regexes", "in ()"), REGISTRY),
+            (("in varka_docs_suite_regexes", "in ()"), "docs/sql-varka.md"),
+            (("in varka_docs_suite_regexes", "in ()"), "sql/varka/plans/m8/rows/780.md"),
+            (("in varka_docs_suite_regexes", "in ()"), "sql/varka/plans/figures/fig21.py"),
         )
         for planted, first in plants:
             with self.subTest(first=first), tempfile.TemporaryDirectory() as root:

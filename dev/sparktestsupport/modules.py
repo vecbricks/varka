@@ -250,11 +250,14 @@ varka_suite_read_regexes = (
     r"sql/varka/plans/m8/(results|rows)/",
 )
 
-# Inputs of the docs job that are no documents: the suites compare the kernels with the coverage
-# table and look functions up in the registry, so a change to one runs them, alone or not.
+# Inputs of the docs job that suites read as well, so a change to one runs the suites, alone or
+# not. Only what a suite opens: the rows of a later milestone are read by none.
 varka_docs_suite_regexes = (
     r"sql/varka/coverage\.json$",
     r"sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/analysis/FunctionRegistry\.scala$",
+    r"docs/sql-varka\.md$",
+    r"sql/varka/plans/m8/rows/[^/]+\.md$",
+    r"sql/varka/plans/figures/fig21\.py$",
 )
 
 # Benchmark results, which benchmarks write and only the docs job's quote check reads.
