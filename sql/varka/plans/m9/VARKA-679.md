@@ -53,7 +53,7 @@ anything is created or published.
 | 690, a local time to an instant | `VChrono.toInstant` and `VChrono.toInstantKept` under the three rules | L9, L10 |
 | 684, the proof | the hard-case inputs and the planted-fault names, which Varka's sweep and fault suite mirror | L2, L6, L9, L10 |
 | 691, the measurement | each form's cost a row at each width, measured outside Spark | L7, L14, L17 |
-| 662, the nanosecond layouts | the study itself runs here after 0.1.0 (4.0b); 0.1.0 gives it two layouts on the same data, the two words and one long of nanoseconds, with their costs | L11 to L14, L17 |
+| 662, the nanosecond layouts | the study itself runs here (4.0b; `VARKA-662-PARTS.md`); 0.1.0 gives it two layouts on the same data, the two words and one long of nanoseconds, with their costs | L11 to L14, L17 |
 | 668 to 671 and 673 to 675, the fan-out | one library form for each `java.time` method a row lowers, in both shapes, from the template of 5.3 | after 0.1.0 |
 
 **What must exist before it starts.** Part 0, the owner's go-ahead, comes first. L1 and L2 need
@@ -85,7 +85,8 @@ Central and row 682's kernel merged.
   item 4 of 1.2, "at least three quarters of each nanosecond type's pairs fused under the
   flag", only through rows 662 and 673 to 675: the library holds Spark's two-word value and
   the one-long layout first, and measures the one against the other before row 662 builds
-  them in kernels (`m9/PLAN.md` 2.5, "Two layouts (row 662), both built").
+  them in kernels (`m9/PLAN.md` 2.5, "Two layouts (row 662), both built"; since 28 November 2026
+  row 662 measures and row 699 builds).
 
 ## 2. What an agent must know
 
@@ -477,7 +478,7 @@ they are written here from 4.2.
 4. **The lead builds every part.** Section 8 stands for L2 to L19, L8b and T1 to T3, and no
    cheaper model takes one.
 5. **Row 662's study of the nanosecond representations runs here,** after 0.1.0, and Varka builds
-   the kernels in row 699. `VARKA-662.md` is rewritten to that before it starts.
+   the kernels in row 699. `VARKA-662-PARTS.md` is that plan (29 December 2026).
 6. **The getters** (`getYear`, `getHour` and the rest) come after 0.1.0. One whose algorithm is
    new to Varka comes before the row that lowers it. Row 657 does not wait for its four: `hour`,
    `minute`, `second` and the cast to a date are the `TIMESTAMP_NTZ` kernels Varka has, proved
@@ -499,7 +500,7 @@ prime units."). Asked which shape a value takes, he chose both:
 2. **One long of nanoseconds** is an arm of each form over the years 1677 to 2262, a
    measured fast path.
 
-These are the two layouts that Varka's row 662 builds and measures (`m9/PLAN.md` 2.5). 4.9
+These are two of the four layouts that row 662 measures (`m9/PLAN.md` 2.5). 4.9
 has the value's rules, the second word's lane type, and each form's signature in each shape.
 
 **Release 0.1.0, which closes the row**, holds what rows 678, 657, 682, 686, 689 and 690 need
@@ -3198,7 +3199,7 @@ and names what it does with the second word.
 | `truncatedTo` a unit below a microsecond, and the casts between precisions 6 to 9 | `LocalDateTime.withNano(n - n % 10^(9 - p))`: floor, never round (`m9/PLAN.md` 2.5: "a cast to a lower precision floors the nanoseconds to a power of ten") | read and written: `nanos - nanos % 10^(9 - p)` for `p` of 7 and 8, 0 for 6 | 662, 674 |
 | `plusDays`, `plusMonths` on a local time | `LocalDateTime.plusDays`, `plusMonths` | untouched | 671 |
 | `nanosBetween` two values | `ChronoUnit.NANOS.between`; and `ChronoUnit.MICROS.between` for Spark's microsecond difference, which floors toward zero | read: the difference of the two second words, with a borrow | 671, 675 |
-| the pair to one long and back | `micros * 1000 + nanos`; `floorDiv` and `floorMod` by 1000 | written. The way back needs a division of long lanes by 1000, which no host compiles: its issue chooses between a multiply-high form and a scalar loop, by measurement | 662 |
+| the pair to one long and back | `micros * 1000 + nanos`; `floorDiv` and `floorMod` by 1000 | written. The way back needs a division of long lanes by 1000, which no host compiles. *29 December 2026:* `splitMillis` is that division, with no mask and no conversion, and `VARKA-662-PARTS.md` part 662a measures it | 662 |
 | the table of the local line, in both shapes | as `toInstant`, by buckets | untouched | 693 |
 
 **The template.** For a form `f`, the issue fixes every name below before the build starts:
@@ -3793,6 +3794,9 @@ assumes:
   and days too, by the owner's answer of the same day (`VARKA-662.md` section 19), so the forms
   of 5.3 gain those two shapes as arms, by an issue each; the file `shapes` stays the library's
   own measurement.
+  *29 December 2026:* that harness is not built. The study is loops in the library's `src/jmh`, over
+  its own divisions, and the multiply-high ones of `VARKA-662.md` 4.2 are dropped
+  (`VARKA-662-PARTS.md` section 3).
 - What row 662 adds, and the library does not: the lane type of the second word in a kernel
   (the library's is a `LongVector` for readability, 4.9), the load from the cache's struct
   of a long and a short, and the range check that sends a batch outside the one-long range
