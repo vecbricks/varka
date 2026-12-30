@@ -369,6 +369,10 @@ ts)`, with `q` within 1000, is a fused section whose batches all decline, for ro
 `timestampadd(DAY, k, ts)`, with `k` within 12, is the one a kernel serves. The class has 48
 sections in place of 46.
 
+*The option matrix.* With `checkIntOverflow=false` two tests fail by design and have their skips:
+`timestampadd(HOUR, i, ts)`, as its `TIMESTAMP_NTZ` twin, and the zone suite's sums past a long. Any
+other skip the new coverage rows need, as under `zoneForm=ONE`, follows the first matrix run.
+
 *Suites the plan does not name.* `VarkaZonedDeclinesSuite`, `VarkaTimestampNtzArithmeticSuite` and
 `VarkaExpressionCompilerSuite` held these forms to a decline, and no longer do. The census marks of
 `ntz_plus_dt`, `timestampadd` and `datetime_sub` wait for `coverage.json`, as part a's did.
