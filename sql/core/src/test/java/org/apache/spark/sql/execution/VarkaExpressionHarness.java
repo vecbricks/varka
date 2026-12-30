@@ -704,6 +704,10 @@ public final class VarkaExpressionHarness {
           + "of rows " + start + " to " + (start + batch.numRows() - 1) + ": " + raised[0]);
     }
     if (fell[0]) {
+      // A batch declined before the kernel path ran left no status in it.
+      if (status[0] == Batch.FELL_BACK && evaluator.declinedBeforeKernel() != 0) {
+        status[0] = evaluator.declinedBeforeKernel();
+      }
       outcome.declined++;
       outcome.batches.add(new Batch(start, batch.numRows(), status[0]));
       return null;

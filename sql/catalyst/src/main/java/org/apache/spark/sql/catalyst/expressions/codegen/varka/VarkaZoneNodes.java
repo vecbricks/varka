@@ -66,8 +66,55 @@ public interface VarkaZoneNodes {
       // The weight is the default form's; VarkaEmitBudget.weightOf weighs the options' own. The
       // word is the instant's.
       return new VarkaNodeProps(NEVER, false, STRICT,
-          VarkaZoneLowering.laneCalls(VarkaEmitOptions.DEFAULTS), getClass().getSimpleName(),
+          VarkaZoneLowering.laneCalls(this, VarkaEmitOptions.DEFAULTS), getClass().getSimpleName(),
           FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+  }
+
+  /**
+   * How {@link ToInstant} reads a local time that a change of the zone's offset skips, a gap, or
+   * repeats, an overlap. {@code EARLIER} takes the offset before the change in both, so that a time
+   * in a gap moves later by the gap's length, as {@code LocalDateTime.atZone} does. {@code
+   * GAP_END} takes the instant of the change for a time in a gap, as {@code
+   * LocalDate.atStartOfDay(zone)} does at a midnight, and is {@code EARLIER} in an overlap.
+   */
+  enum Resolve { EARLIER, GAP_END }
+
+  /**
+   * A local time in the kernel's zone number {@code zone} as an instant, by {@code rule}: the
+   * other direction of {@link ToLocal}, both in microseconds. Its batch arguments come from the
+   * range of the local times in the batch. A null local time gives a null.
+   */
+  record ToInstant(VarkaVectorIR local, int zone, Resolve rule, int hash) implements Zoned {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
+    public ToInstant {
+      requireLongValue("toInstant", local);
+      if (zone < 0) {
+        throw VarkaErrors.illegalArgument("a zone index is not negative: " + zone);
+      }
+      if (rule == null) {
+        throw VarkaErrors.illegalArgument("toInstant takes a rule for a gap and an overlap");
+      }
+      hash = hashOf(local, zone, rule);
+    }
+
+    public ToInstant(VarkaVectorIR local, int zone, Resolve rule) { this(local, zone, rule, 0); }
+    @Override public int hashCode() { return hash; }
+
+    @Override public VarkaVectorIR operand() { return local; }
+
+    @Override
+    public VarkaNodeProps props() {
+      return new VarkaNodeProps(NEVER, false, STRICT,
+          VarkaZoneLowering.laneCalls(this, VarkaEmitOptions.DEFAULTS),
+          getClass().getSimpleName(), FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+  }
+
+  private static void requireLongValue(String node, VarkaVectorIR operand) {
+    if (operand.laneType() != LaneType.LONG || operand instanceof Cond) {
+      throw VarkaErrors.illegalArgument(node + " takes a value on the long lane, not a "
+          + operand.laneType() + " " + operand.getClass().getSimpleName());
     }
   }
 }

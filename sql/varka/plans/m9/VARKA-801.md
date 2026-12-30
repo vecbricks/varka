@@ -456,3 +456,12 @@ last four after the review of 801a:
 - A file with no table takes a new section by the class its provenance or name says.
 - What `place` refuses keeps the run's plain files: they are packed and uploaded, and the step
   then fails.
+
+**801b, built on `varka-801b-diff-class` (29 December 2026).** `dev/varka_bench_diff.py` refuses
+with exit 3 and opens a comparison with the pair's age; `dev/varka_bench_regen.sh` passes over the
+refusal. Choices beyond 3.2: `row_classes` is read from `tables()` in file order, so no
+`table_classes` was needed; the refusal is by matched row, so a file of two CPUs is still compared
+with its own earlier revision; `--table` compares what the arms computed before it refuses; and
+`dev/varka_bench_surface.sh` passes over exit 3 too, since a 9V74 surface file records no default
+width until 801c and the run would otherwise fail after it had measured.
+

@@ -389,4 +389,8 @@ if [ -n "$shard" ]; then
   exit 0
 fi
 echo "== the table (${files[*]##*/}) =="
-dev/varka_bench_diff.py --table "${files[@]}"
+# Exit 3 is the tool refusing arms of two CPU classes, or of an unknown one (an EPYC 9V74 whose
+# files record no default width): no table, but the files stand.
+rc=0
+dev/varka_bench_diff.py --table "${files[@]}" || rc=$?
+[ "$rc" -eq 3 ] || exit "$rc"
