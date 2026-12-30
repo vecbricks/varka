@@ -371,7 +371,7 @@ object VarkaSparkFuzz {
 
   /** The zone of composition `iteration`: every seven in a row take every zone, in one order. */
   private def zoneOf(seed: Long, iteration: Int): String =
-    new Random(seed ^ ZoneSalt).shuffle(Zones)(iteration % Zones.size)
+    new Random(seed ^ ZoneSalt).shuffle(Zones).apply(iteration % Zones.size)
 
   /**
    * Whether `c`, composition `iteration`, is a zone composition, which has an output that reads its
