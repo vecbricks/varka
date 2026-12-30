@@ -386,15 +386,16 @@ compiled or run yet.
 
 *The range rule's proof.* `AddMonths` has its rule in `VarkaOperandRange`: the ends are the least day
 moved by the least count and the greatest by the greatest. Section 4 names `range_analysis.smt2`.
-The proof is two tests of `VarkaOperandRangeSuite` in its place, as `TruncDate`'s is: every day of
+The proof is tests of `VarkaOperandRangeSuite` in its place, as `TruncDate`'s is: every day of
 two 400-year cycles under fourteen counts, and the least and greatest of all sums of whole ranges
-about the ends of months. `VarkaRangeProofsSuite` lists both.
+about the ends of months. `VarkaRangeProofsSuite` lists them.
 
 *What the rule fuses besides.* A zone node over a date moved by months had no range, and declined.
 `CAST(add_months(d, n) AS TIMESTAMP)` and `CAST(ntz + ym AS TIMESTAMP)` now fuse in a zone whose
-offset changes. The range of the second is about three times as wide as its values, since the rules
-do not see that `(moved - day) * D` is as long as the count makes it. That costs steps, or a decline
-of a batch of a few years, and never an answer. The sum of 3.1 has no such term.
+offset changes. The second adds `(moved - day) * D`, whose two days move together, so interval
+arithmetic would give its sum about three times the range of the values, and decline batches of a
+year and a half with every output beside it. A second rule reads that difference: `n` months are `n`
+times 146097 / 4800 days, less and plus under 4.4 for every day and count of the calendar's cycle.
 
 *The depths, counted by hand* and held by `VarkaZoneCompilerSuite`: 13 where the offset changes, 12
 under UTC and 14 under another fixed offset, for a literal and a column alike. The cap is 16.

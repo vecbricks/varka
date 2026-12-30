@@ -598,7 +598,9 @@ public final class VarkaRangeProofsSuite {
         new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
             "months added to a day keep the order of the days"),
         new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
-            "the ends of a range of days moved by a range of months")), gone);
+            "the ends of a range of days moved by a range of months"),
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "the days by which months move a day are within five")), gone);
     assertEquals(List.of(), gone);
   }
 

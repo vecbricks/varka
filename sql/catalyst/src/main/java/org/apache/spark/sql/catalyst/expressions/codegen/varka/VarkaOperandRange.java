@@ -68,11 +68,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
  * answer. So a {@code LIVE} answer was reached by lanes that never wrapped, save inside a {@link
  * #isFloorRest floor remainder}. A wider interval than the values costs speed, never an answer. A
  * rule is the operation of the same name of {@link VarkaValueRange}; the shift right, the sign
- * mask, the floor remainder, {@code TruncDate}, {@code AddMonths} and {@code NextDay} have their
- * own. Where no column that can make an operand null has a null in the batch, {@code greatest} and
- * {@code least} are of their operands' greater and lesser ends, and a choice on a null test is its
- * taken arm: a literal fallback then adds nothing. An instance owns its stacks, so it belongs to
- * one task.
+ * mask, the floor remainder, {@code TruncDate}, {@code AddMonths}, the days one moves by and {@code
+ * NextDay} have their own. Where no column that can make an operand null has a null in the batch,
+ * {@code greatest} and {@code least} are of their operands' greater and lesser ends, and a choice
+ * on a null test is its taken arm: a literal fallback then adds nothing. An instance owns its
+ * stacks, so it belongs to one task.
  */
 public final class VarkaOperandRange {
 
@@ -93,6 +93,8 @@ public final class VarkaOperandRange {
     TRUNC,
     /** A day moved by a count of months, the day first. */
     ADD_MONTHS,
+    /** The days by which a count of months moves a day, the day first. */
+    DAYS_MOVED,
     /** A floor remainder by a constant, whatever the dividend. */
     REST,
     /** The hull of two operands, or their greater ends where neither is null. */
@@ -292,6 +294,7 @@ public final class VarkaOperandRange {
         case NEXT_DAY -> nextDay(top - 1);
         case TRUNC -> firstDays(top - 1, LEVELS[a]);
         case ADD_MONTHS -> addMonths(--top);
+        case DAYS_MOVED -> daysMoved(--top);
         case REST -> rest(top - 1, consts[a]);
       }
     }
@@ -509,6 +512,24 @@ public final class VarkaOperandRange {
     hi[l] = plusMonths(hi[l], hi[r]);
   }
 
+  /**
+   * The moved day less the day. The two move together, which the difference of their ranges does
+   * not see: over a year of days it would be a year either way. A count of months is as many mean
+   * months of 146097 days in 4800, less and plus under 4.4 days for any day of the calendar.
+   */
+  private void daysMoved(int r) {
+    int l = r - 1;
+    if (strict(r)) {
+      return;
+    }
+    long first = plusMonths(lo[l], lo[r]);
+    long last = plusMonths(hi[l], hi[r]);
+    unknown |= first < Integer.MIN_VALUE || last > Integer.MAX_VALUE;
+    long least = Math.max(first - hi[l], Math.floorDiv(lo[r] * 146_097, 4800) - 4);
+    hi[l] = Math.min(last - lo[l], Math.floorDiv(hi[r] * 146_097, 4800) + 5);
+    lo[l] = least;
+  }
+
   /** {@code day} moved by {@code months}, both int32; the answer may be past int32. */
   private static long plusMonths(long day, long months) {
     // An end past int32 is unknown already, and could be past a LocalDate too.
@@ -643,6 +664,9 @@ public final class VarkaOperandRange {
         }
         yield name;
       }
+      case IntArith n when n.op() == IntOp.SUB && n.mode() == Overflow.WRAP
+          && n.left() instanceof AddMonths moved && moved.days().equals(n.right()) ->
+          fitted(binary(moved.days(), moved.months(), Op.DAYS_MOVED, out), lane, out);
       case IntArith n -> {
         Op op = switch (n.op()) {
           case ADD -> Op.ADD;

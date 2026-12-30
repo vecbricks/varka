@@ -379,6 +379,41 @@ public final class VarkaOperandRangeSuite {
   }
 
   @Test
+  @DisplayName("the days by which months move a day are within five of as many mean months, "
+      + "whatever the days' range, for every count of the calendar's cycle")
+  void daysMovedByMonths() {
+    var program = compile(
+        wrapping(IntOp.SUB, new AddMonths(C, new ColumnRef(3, LaneType.INT)), C));
+    long[] cycle = iv(-200_000, 200_000);
+    for (int months = -4800; months <= 4800; months++) {
+      Answer got = ask(program, null, null, cycle, iv(months, months));
+      assertEquals(State.LIVE, got.state());
+      assertTrue(got.ends()[1] - got.ends()[0] <= 9, months + " months");
+      // The first and the last day of every 53rd month, others for each count.
+      for (int month = Math.floorMod(months, 53); month < 4800; month += 53) {
+        LocalDate first = LocalDate.of(1970, 1, 1).plusMonths(month);
+        for (LocalDate date : List.of(first, first.plusMonths(1).minusDays(1))) {
+          int day = (int) date.toEpochDay();
+          int moved = DateTimeUtils.dateAddMonths(day, months) - day;
+          assertTrue(moved >= got.ends()[0] && moved <= got.ends()[1], date + " and " + months);
+          // One day's own answer is exact.
+          assertLive(moved, moved, ask(program, null, null, iv(day, day), iv(months, months)));
+        }
+      }
+    }
+    long[] int32 = iv(Integer.MIN_VALUE, Integer.MAX_VALUE);
+    assertEquals(State.UNKNOWN, ask(program, null, null, int32, iv(1, 1)).state());
+    assertEquals(State.EMPTY, ask(program, null, null, null, int32).state());
+    // The sum of a TIMESTAMP_NTZ and a month: a year of values has a year's range.
+    IntArith timeOfDay = timeOfDay(A, 0);
+    var day = new NarrowLane(((IntArith) timeOfDay.right()).left(), LaneType.INT);
+    var days = wrapping(IntOp.SUB, new AddMonths(day, new LiteralSlot(4, LaneType.INT)), day);
+    var sum = compile(wrapping(IntOp.ADD, A,
+        wrapping(IntOp.MUL, new WidenLane(days, LaneType.LONG), lit(3))), 13, 63, 1 - ODD, DAY, 1);
+    assertLive(26 * DAY + 5, 400 * DAY, ask(sum, iv(5, 365 * DAY)));
+  }
+
+  @Test
   @DisplayName("the Monday that begins a day's week is within six days, and past int32 unknown")
   void mondaysAreInTheRange() {
     var seven = new LiteralSlot(0, LaneType.INT);

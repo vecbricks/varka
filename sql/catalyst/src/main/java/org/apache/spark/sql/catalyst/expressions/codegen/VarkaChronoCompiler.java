@@ -439,11 +439,10 @@ final class VarkaChronoCompiler {
   }
 
   /**
-   * {@code local}, a local time in microseconds, with its date moved by {@code months} and its
-   * time of day kept: the moved day's midnight plus the time of day. {@link #monthShift} over
-   * {@code local} alone has the same value, but {@code VarkaOperandRange} sees no bound on the
-   * change of day there. Here the sum's range is the range of the moved days, which a zone node
-   * over it needs. The sum is exact for the reason {@link #ntzMonthShift} gives.
+   * {@code local}, a local time in microseconds, with its date moved by {@code months} and its time
+   * of day kept: the moved day's midnight plus the time of day. {@link #monthShift} over {@code
+   * local} alone has the same value and is a node deeper, and its range, which a zone node over it
+   * needs, is a few days wider. The sum is exact for the reason {@link #ntzMonthShift} gives.
    */
   static Optional<VarkaVectorIR> localPlusMonths(
       Expression whole,

@@ -2565,6 +2565,26 @@ public final class VarkaTimestampZoneSuite {
     }
   }
 
+  @Test
+  @DisplayName("two years of a TIMESTAMP_NTZ plus a month, cast to TIMESTAMP, are served beside "
+      + "another output")
+  void localTimesPlusAMonth() {
+    var rows = new ArrayList<Object[]>();
+    long first = LocalDate.parse("2021-01-01").toEpochDay() * DAY;
+    for (long at = first; at < first + 730 * DAY; at += 6 * HOUR) {
+      rows.add(new Object[] {rows.size(), at});
+    }
+    var fixture = VarkaHarnessCases.source(
+        "SELECT * FROM VALUES (0, CAST(NULL AS TIMESTAMP_NTZ)) AS v(rid, ntz)", rows).fixture();
+    String list = "hour(ntz) AS a, CAST(ntz + INTERVAL '1' MONTH AS TIMESTAMP) AS b";
+    Outcome outcome = under(LOS_ANGELES, ZoneForm.LADDER, 100_000,
+        conf -> VarkaExpressionHarness.projection(list,
+            planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+            Consumer.COLUMNS, Options.COLUMN_PATH));
+    assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+    assertTrue(outcome.served(), outcome.batches.toString());
+  }
+
   // ---------------------------------------------------------------------------------------------
   // The difference of two timestamps
 
