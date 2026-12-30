@@ -47,12 +47,12 @@ on:
           - 'run'
       require-datapath:
         type: choice
-        description: 'Abort the measurement unless the datapath probe, run on the measuring machine itself, says the vector unit is this wide. Ignored by "stop-after: gate", which surveys the pool and so must not abort on the machines it is counting. See VARKA-62.md 11.15.'
+        description: 'Abort the measurement unless the datapath probe, run on the measuring machine itself, says the vector unit is this wide; a 512-bit claim asks for 512. Any machine is otherwise measured and its results files are named by its CPU class (dev/varka_cpu_class.py). Ignored by "stop-after: gate", which surveys the pool and so must not abort on the machines it is counting. See VARKA-62.md 11.15.'
         required: true
-        default: '512'
+        default: 'any'
         options:
-          - '512'
           - 'any'
+          - '512'
       expected-cpu:
         type: string
         description: 'Expected CPU model, as benchmark.yml means it (e.g. "Intel(R) Xeon(R) Platinum 8370C"). Documentation and deliberate repeats; the probe is the gate.'
@@ -114,7 +114,7 @@ on:
         default: ''
       label-suffix:
         type: string
-        description: 'Appended to every arm label, and so to every results file name, e.g. "-zen3" or "-zen3-128bit", so two runs of one benchmark at different widths or on different CPUs write different files. Empty appends nothing.'
+        description: 'Appended to every arm label, and so to every results file name, before the class of the measuring CPU (such as "-epyc7763"), which is always appended: e.g. "-128bit", so two runs of one benchmark at different widths write different files. Empty appends nothing.'
         required: false
         default: ''
       vecruntime:
@@ -353,6 +353,13 @@ jobs:
         suffix=""
         [ "$BENCHMARK" != "surface" ] && suffix="-$BENCHMARK"
         echo "slug=${suffix}${SHARD:+-shard${SHARD//\//of}}" >> "$GITHUB_OUTPUT"
+        # The class of this machine, which names the results files: a run is kept whatever CPU
+        # it drew, and never taken for another's.
+        width="$(java -XX:+PrintFlagsFinal -version 2>/dev/null \
+          | awk '$2 == "MaxVectorSize" { print $4 }')"
+        class="$(python3 dev/varka_cpu_class.py slug "$PROBE_CPU" --width "$width")" \
+          || class=unknown-cpu
+        echo "class=$class" >> "$GITHUB_OUTPUT"
 
     # restore/save rather than the combined action, and the save placed directly after
     # the download rather than left to a post step. `actions/cache` does not save when
@@ -461,6 +468,7 @@ jobs:
         MAX_FIXED_SHARE: ${{ inputs.max-fixed-share }}
         VECRUNTIME: ${{ inputs.vecruntime }}
         SUFFIX: ${{ inputs.label-suffix }}
+        CPU_CLASS: ${{ steps.tag.outputs.class }}
       run: |
         set -euo pipefail
         STOCK="$HOME/stock-spark/spark-${STOCK_VERSION}-bin-hadoop3"
@@ -468,6 +476,7 @@ jobs:
         # The suffix lands in a label, which the shell driver splits at `=` and `:`.
         [[ "$SUFFIX" =~ ^[A-Za-z0-9._-]*$ ]] \
           || { echo "::error::label-suffix may hold letters, digits, '.', '_' and '-' only"; exit 1; }
+        SUFFIX="$SUFFIX-$CPU_CLASS"
         ARGS=(--rows "$ROWS" --partitions "$PARTITIONS" --driver-memory "$DRIVER_MEMORY")
         # --force, and the reason is recorded rather than the gate weakened: the canary
         # compares this machine against dev/varka_canary/baseline-<host>.txt and exits 2

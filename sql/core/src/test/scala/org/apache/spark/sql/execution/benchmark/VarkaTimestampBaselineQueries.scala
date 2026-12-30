@@ -26,6 +26,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsD
 import org.apache.spark.sql.execution.VarkaSharedSessions
 import org.apache.spark.sql.execution.benchmark.VarkaTimestampBaselineBase.Data
 import org.apache.spark.sql.internal.SQLConf
+import org.apache.spark.sql.types.{TimestampLTZNanosType, TimestampNTZNanosType}
 
 /**
  * The tests of a timestamp baseline's queries suite (VARKA-655): the benchmark's
@@ -34,7 +35,8 @@ import org.apache.spark.sql.internal.SQLConf
  * columns with none, that the two sessions answer differently or that fuses unlisted
  * fails a pull request rather than the runner dispatch that times it. The fuse check
  * is the benchmark's own, made with the two-lane condition refusal off and on. The
- * last test holds the table's data sets to what the base class says of them.
+ * third test holds the table's data sets to what the base class says of them, and a
+ * fourth, of the nanosecond baselines alone, holds their columns to their type.
  */
 trait VarkaTimestampBaselineQueries extends QueryTest with VarkaSharedSessions {
 
@@ -46,6 +48,9 @@ trait VarkaTimestampBaselineQueries extends QueryTest with VarkaSharedSessions {
 
   /** The keys the benchmark's `settings()` must hold, each set to `true`. */
   protected def settingKeys: Set[String] = Set.empty
+
+  /** Whether the view's `ts` and `nt` columns are nanosecond timestamps. */
+  protected def nanos: Boolean = false
 
   /** What the benchmark's `settings()` must hold, for a class that sets one to another value. */
   protected def settings: Map[String, String] = settingKeys.map(_ -> "true").toMap
@@ -106,9 +111,10 @@ trait VarkaTimestampBaselineQueries extends QueryTest with VarkaSharedSessions {
               assert(answer.nonEmpty && answer.size < rows)
             } else if (t.title.endsWith(VarkaTimestampBaselineBase.NO_NULLS)) {
               assert(answer.count(_.isNullAt(0)) === 0)
-            } else if (Seq("greatest(", "hash(", "xxhash64(").exists(t.title.contains)) {
-              // greatest skips a null, the two columns of a row are never both null, and a
-              // hash is never null.
+            } else if (Seq("greatest(", "least(", "hash(", "xxhash64(")
+                .exists(t.title.contains)) {
+              // greatest and least skip a null, the two columns of a row are never both null,
+              // and a hash is never null.
               assert(answer.count(_.isNullAt(0)) === 0)
             } else {
               // One to three of the form's columns are null on one row in ten each.
@@ -172,6 +178,22 @@ trait VarkaTimestampBaselineQueries extends QueryTest with VarkaSharedSessions {
           } else {
             assert(r.getAs[Long]("descents") > rows / 3)
           }
+        }
+      }
+    }
+  }
+
+  if (nanos) {
+    test(s"the nanosecond columns of $family hold nanoseconds") {
+      withZone(VarkaTimestampBaselineBase.UTC, rows) {
+        val schema = spark.table(view).schema
+        assert(schema("ts_y").dataType === TimestampLTZNanosType(9))
+        assert(schema("nt_y").dataType === TimestampNTZNanosType(9))
+        for (column <- Seq("ts_y", "nt_y")) {
+          // Of the 1000 counts of nanoseconds within a microsecond, 2000 rows hold most.
+          val counts = spark.sql(
+            s"select count(distinct unix_nanos($column) % 1000) as counts from $view").head()
+          assert(counts.getAs[Long]("counts") > 500, column)
         }
       }
     }
