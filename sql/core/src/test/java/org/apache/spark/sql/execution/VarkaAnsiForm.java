@@ -307,6 +307,7 @@ public final class VarkaAnsiForm {
         "CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)", "CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)",
         "CAST(i AS INTERVAL DAY)", "CAST(l AS INTERVAL MONTH)", "CAST(l AS INTERVAL YEAR)",
         "CAST(l AS INTERVAL SECOND)", "CAST(ymy AS SMALLINT)", "CAST(ym AS TINYINT)",
+        "CAST(ym AS DECIMAL(10, 2))",
         "CAST(dt AS INT)", "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)",
         "date_add(d, CAST(l AS INT))", "date_sub(d, CAST(l AS INT))",
         "time_from_millis(l)", "time_from_micros(l)", "time_from_millis(i)",
@@ -398,6 +399,9 @@ public final class VarkaAnsiForm {
         "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)")) {
       out.put(sql + "\t" + COALESCE_TAIL, narrowChoice);
     }
+    // The COALESCE's stand-in is a typed null the optimizer drops, so the cast runs alone.
+    out.put("CAST(ym AS DECIMAL(10, 2))\t" + COALESCE_TAIL, "the cast runs alone, and its guard "
+        + "of eight digits declines the extremes batch, on which Spark raises (VARKA-672)");
     // A checked product in a COALESCE's last argument fuses, and its check declines the
     // extremes batch under ANSI: the batch's overflow is the product's, not its operands'
     // (VARKA-362b2).

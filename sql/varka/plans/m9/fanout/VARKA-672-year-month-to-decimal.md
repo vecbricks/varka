@@ -144,20 +144,21 @@ and `result` is what the new code does.
 | 2 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCompiler.java` | edit | where: the method integralPair, and the javadoc of longPair; when: a wide cast whose source is a year-month interval; copy: the call of integralOperand in that method; result: the pair is longPair over monthCount |
 | 3 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFamily.java` | edit | where: the description string of the DECIMAL_CAST constant; when: always; copy: nothing, it is a text alone; result: the string names the casts of a year-month interval to a decimal, checked under LEGACY as under ANSI |
 | 4 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaAnsiForm.java` | edit | where: the method declined, its first list; when: a guard that fails sits on the right side of an AND; copy: the entry of CAST(ymy AS SMALLINT); result: CAST(ym AS DECIMAL(10, 2)) is listed with the same reason |
-| 5 | `dev/varka_census.py` | edit | where: the method cast_rows, ahead of the line on the decimal and interval casts both ways; when: a year-month interval cast to a decimal; copy: the branch for ntz below it; result: the pair is claimed by row 672, and the cast back stays with row 103 |
-| 6 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaIntegralCastBaselineBenchmark.java` | edit | where: the two sections CAST(m AS DECIMAL(10, 2)) that the baseline part of VARKA-672.md added; when: always; copy: a section there that is Fusion.WHOLE; result: both are Fusion.WHOLE, and Fusion.NONE where the session declines the cast at two long lanes |
-| 7 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaYearMonthDecimalCastSuite.java` | add | where: a new suite; when: an interval of each year-month field range is cast to each decimal of the cast matrix; copy: the methods kernel and cast of VarkaEmitterIntervalCastSuite; result: the least and the greatest month count, 11 and 12 months each way, the last count each target holds and the next are answered as Spark does in the three modes, and a batch declines exactly where Spark raises; the null test of the cast and the cast as a branch of a choice each fuse or decline by the reason the cast of an INT column has |
-| 8 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
-| 9 | `sql/varka/coverage.json` | record | written by the regeneration |
-| 10 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
-| 11 | `sql/varka/width_audit.json` | record | written by the regeneration |
-| 12 | `docs/sql-varka.md` | record | written by the regeneration |
-| 13 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
-| 14 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
-| 15 | `sql/varka/plans/m9/casts.tsv` | casts | written by the regeneration |
-| 16 | `sql/varka/plans/m9/casts_fused.tsv` | casts | written by the regeneration |
-| 17 | `sql/varka/plans/m9/casts_suites.tsv` | casts | written by the regeneration |
-| 18 | `sql/varka/plans/m9/fanout/VARKA-672-year-month-to-decimal.md` | plan | its Outcome section alone |
+| 5 | `sql/varka/fuzz/expected_errors.tsv` | edit | where: after the line of NUMERIC_VALUE_OUT_OF_RANGE.DEFAULT; when: ANSI is off; copy: that line; result: the condition is allowed under LEGACY for the family Decimal casts |
+| 6 | `dev/varka_census.py` | edit | where: the method cast_rows, ahead of the line on the decimal and interval casts both ways; when: a year-month interval cast to a decimal; copy: the branch for ntz below it; result: the pair is claimed by row 672, and the cast back stays with row 103 |
+| 7 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaIntegralCastBaselineBenchmark.java` | edit | where: the two sections CAST(m AS DECIMAL(10, 2)) that the baseline part of VARKA-672.md added; when: always; copy: a section there that is Fusion.WHOLE; result: both are Fusion.WHOLE, and Fusion.NONE where the session declines the cast at two long lanes |
+| 8 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaYearMonthDecimalCastSuite.java` | add | where: a new suite; when: an interval of each year-month field range is cast to each decimal of the cast matrix; copy: the way VarkaTimestampZoneSuite runs a projection through VarkaExpressionHarness, since the expression harness reads a decimal of either width; result: the least and the greatest month count, 11 and 12 months each way, the last count each target holds and the next are answered as Spark does in the three modes, and a batch declines exactly where Spark raises; the null test of the cast and the cast as a branch of a choice each fuse or decline by the reason the cast of an INT column has |
+| 9 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
+| 10 | `sql/varka/coverage.json` | record | written by the regeneration |
+| 11 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
+| 12 | `sql/varka/width_audit.json` | record | written by the regeneration |
+| 13 | `docs/sql-varka.md` | record | written by the regeneration |
+| 14 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
+| 15 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
+| 16 | `sql/varka/plans/m9/casts.tsv` | casts | written by the regeneration |
+| 17 | `sql/varka/plans/m9/casts_fused.tsv` | casts | written by the regeneration |
+| 18 | `sql/varka/plans/m9/casts_suites.tsv` | casts | written by the regeneration |
+| 19 | `sql/varka/plans/m9/fanout/VARKA-672-year-month-to-decimal.md` | plan | its Outcome section alone |
 
 **Start with one command.** It writes the census lines and the matrix skips below, word for
 word, so that you type neither:
@@ -206,9 +207,9 @@ n-th case of a `@ParameterizedTest`: for these two you add the method, and the r
 the rest of the name. Any other name, in a `.scala` file, is the sentence of a ScalaTest
 `test("...")`, word for word:
 
-- `everyFieldRange()`, in `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaYearMonthDecimalCastSuite.java`
-- `pastTheDigits()`, in `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaYearMonthDecimalCastSuite.java`
-- `nullTestAndChoice()`, in `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaYearMonthDecimalCastSuite.java`
+- `everyFieldRange()`, in `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaYearMonthDecimalCastSuite.java`
+- `pastTheDigits()`, in `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaYearMonthDecimalCastSuite.java`
+- `nullTestAndChoice()`, in `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaYearMonthDecimalCastSuite.java`
 
 Put your compile tests (what compiles, what declines and why) and your answer tests in the
 test files of the table above. Do not add a test to `VarkaExpressionCompilerSuite.scala`:
@@ -242,8 +243,8 @@ files above say so. Run no benchmark: the lead dispatches it on the runners.
         LOCK="${VARKA_HEAVY_LOCK:-$HOME/proj/.varka-locks/heavy.lock}"
         flock "$LOCK" build/sbt catalyst/Test/compile
         flock "$LOCK" build/sbt 'catalyst/testOnly *VarkaCoverageSuite -- -z "every documented expression compiles to a fused kernel"'
-        flock "$LOCK" build/sbt 'catalyst/testOnly *VarkaYearMonthDecimalCastSuite *VarkaCastMatrixSuite'
-        flock "$LOCK" build/sbt -Phive 'sql/testOnly *VarkaIntegralCastBaselineQueriesSuite'
+        flock "$LOCK" build/sbt 'catalyst/testOnly *VarkaCastMatrixSuite'
+        flock "$LOCK" build/sbt -Phive 'sql/testOnly *VarkaYearMonthDecimalCastSuite *VarkaIntegralCastBaselineQueriesSuite'
 
    A ScalaTest run passes when sbt prints `Tests: succeeded N, failed 0`. A JUnit run passes
    when sbt prints `Passed: Total N, Failed 0, Errors 0, Passed N`. Run no other test of
@@ -279,8 +280,8 @@ files above say so. Run no benchmark: the lead dispatches it on the runners.
    section 9 is written), `scope` (you changed only files of section 3, and each test of
    section 3 is in your change), `fused` (every coverage row compiles to a fused kernel),
    `regen` (the regeneration writes the records, and changes no file this plan does not name),
-   `suites` (`catalyst/testOnly *VarkaCoverageSuite *VarkaYearMonthDecimalCastSuite *VarkaCastMatrixSuite` and, under `-Phive`, `sql/testOnly
-   *VarkaCoverageHarnessSuite *VarkaCoverageDifferentialSuite *VarkaIntegralCastBaselineQueriesSuite`; then each test of section 3 must be in sbt's reports as passed), `checks`
+   `suites` (`catalyst/testOnly *VarkaCoverageSuite *VarkaCastMatrixSuite` and, under `-Phive`, `sql/testOnly
+   *VarkaCoverageHarnessSuite *VarkaCoverageDifferentialSuite *VarkaYearMonthDecimalCastSuite *VarkaIntegralCastBaselineQueriesSuite`; then each test of section 3 must be in sbt's reports as passed), `checks`
    (the records, the house checks, the size, and the census counts each pair as fused) and
    `bench`. Each step prints `fanout: VARKA-672-year-month-to-decimal step <name>: passed in <n> s`. On a failure the
    last line is `fanout: FAILED VARKA-672-year-month-to-decimal at <step> in <n> s (logs under
@@ -449,11 +450,18 @@ over, or returns it.
 
 ## 9. Outcome
 
-To be written by the builder before the oracle runs (section 4, step 2).
-Keep the heading and the three fields. Write after each colon: what was built; each
-place where the plan was wrong or left a choice; each oracle run that failed, with its
-step and the fix. Write `none` where there is nothing to say.
-
-- Built:
+- Built: the cast of a year-month interval of any field range to a decimal of any width, by the
+  path of an `INT`'s cast, over the months or the months divided by 12. Its guard fails under LEGACY
+  and ANSI and nulls under TRY. Nothing was compiled or run where this was written: the suites, the
+  records, the census and the cast tables wait for a run on GitHub.
 - Plan gaps:
-- Oracle failures:
+  - The suite is in `sql/core`, and the card says so now. The oracle that the emitter's suites use
+    reads no decimal wider than 18 digits, and the expression harness reads both.
+  - The null test of a cast that cannot fail reads the column, as an `INT`'s does; that is in
+    `operandValid`, which the plan does not name.
+  - `VarkaAnsiForm` lists the guarded cast in a second position, a later `COALESCE` argument, since
+    the stand-in there is a typed null that the optimizer drops.
+  - The fuzzer's list of errors allowed this one under ANSI alone. The card now names that file.
+  - The benchmark's two sections come with part h, so that edit is still to be made.
+  - `vechrono` has no intervals and no decimals; nothing is taken from it.
+- Oracle failures: none, since the oracle was not run.

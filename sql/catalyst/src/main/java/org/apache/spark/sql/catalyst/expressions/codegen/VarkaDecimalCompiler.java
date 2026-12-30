@@ -925,6 +925,7 @@ final class VarkaDecimalCompiler {
    * under its cast to a type of 19 integral digits, rescaled to its scale ({@link #bigintPair}),
    * and a {@code TINYINT}, {@code SMALLINT} or {@code INT} under its cast to a type of 3, 5 or
    * 10 integral digits, widened to the long and rescaled the same way ({@link #integralPair}),
+   * as the whole units of a year-month interval are,
    * an uncapped sum or difference and one capped at 38 digits with its scale kept
    * ({@link #widePair}, {@link #cappedKeepingScale}), a product of two 64-bit values
    * ({@link #wideningProduct}), one whose operands' digits sum to 38 or fewer
@@ -980,8 +981,8 @@ final class VarkaDecimalCompiler {
               () -> cutCast(c, from, type, inputs, literals, sink), c, sink);
       case Cast c when DataTypes.LongType.equals(c.child().dataType()) ->
           bigintPair(c, type, inputs, literals, sink);
-      // A TINYINT, SMALLINT or INT column under its cast into a type whose integral digits hold
-      // every value of it, which Spark emits without a check: the long, as a BIGINT is.
+      // A TINYINT, SMALLINT, INT or year-month interval under its cast into a type whose integral
+      // digits hold every value of it, which cannot fail: the long, as a BIGINT is.
       case Cast c when VarkaDecimalCastCompiler.integralIntoWide(c) ->
           integralPair(c, type, inputs, literals, sink);
       // A cut by one digit, the product within 128 bits or the sum or difference of one scale
@@ -1503,15 +1504,16 @@ final class VarkaDecimalCompiler {
    * LEGACY and TRY give one answer) and Spark emits no check for it. The column is widened to a
    * long, and its pair is that long rescaled to the cast's scale, as {@link #bigintPair} gives
    * a {@code BIGINT}'s. With fewer integral digits the cast can overflow, which takes row 350's
-   * guard, and the cast declines as every other wide form that no arm builds.
+   * guard, and the cast declines as every other wide form that no arm builds. A year-month
+   * interval is its whole units ({@link VarkaDecimalCastCompiler#unitsOperand}), of 10 digits, or
+   * 9 for a {@code YEAR} end.
    */
   private static Optional<Pair> integralPair(Cast c, DecimalType type, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
     if (declinesAtTwoLanes(c, sink)) {
       return Optional.empty();
     }
-    LaneType lane = VarkaDecimalCastCompiler.integralLane(c.child().dataType()).orElseThrow();
-    return VarkaDecimalCastCompiler.integralOperand(c, lane, inputs, literals, sink)
+    return VarkaDecimalCastCompiler.unitsOperand(c, inputs, literals, sink)
         .map(l -> longPair(l, type, sink));
   }
 
@@ -2933,7 +2935,8 @@ final class VarkaDecimalCompiler {
    * {@code 10^(S - s)} and its precision check passes; within 18 digits that is
    * {@link #rescale}. Such a cast is the only one type coercion puts over a decimal operand of a
    * comparison or a choice within 18 digits, and it is no family's. Every other cast from a
-   * decimal, and one from an integral type or {@code BOOLEAN}, is the decimal cast family's
+   * decimal, and one from an integral type, a year-month interval or {@code BOOLEAN}, is the
+   * decimal cast family's
    * ({@link VarkaDecimalCastCompiler#intoDecimal}); a cast from any other type declines naming
    * its row.
    */

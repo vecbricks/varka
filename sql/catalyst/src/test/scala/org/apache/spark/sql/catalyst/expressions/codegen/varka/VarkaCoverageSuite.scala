@@ -2922,7 +2922,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "multiply: the target's precision check moved onto the operand, so the multiply "
         + "never wraps", domain = Some("abs(d9) < 100000")),
       Row("CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)", "the bigint guarded below 10^16, then "
-        + "times 100", domain = Some("l > -10000000000000000 AND l < 10000000000000000")))),
+        + "times 100", domain = Some("l > -10000000000000000 AND l < 10000000000000000")),
+      Row("CAST(ym AS DECIMAL(10, 2))", "the month count under a guard of eight digits, times "
+        + "100; past it Spark raises under LEGACY too",
+        domain = Some("CAST(ym AS INT) BETWEEN -99999999 AND 99999999")),
+      Row("CAST(ymy AS DECIMAL(20, 5))", "the whole years, the months divided by 12 toward zero, "
+        + "as a pair; every count fits, so no mode can fail"),
+      Row("try_cast(ym AS DECIMAL(10, 2))", "the same guard nulling the lane"))),
 
     Family("Decimal cast predicates", predicates = true, Seq(
       Row("CAST(d9 AS BOOLEAN)", "the unscaled value against zero, which cannot fail"),
