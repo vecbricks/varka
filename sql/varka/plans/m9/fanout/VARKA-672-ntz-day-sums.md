@@ -143,17 +143,19 @@ and `result` is what the new code does.
 
 | # | file | class | what goes in |
 | ---: | :--- | :--- | :--- |
-| 1 | `sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala` | edit | where: after the test of the calendar fields at the ends of the long range, a new test; when: always; copy: that test, by checkServed; result: datediff(t, DATE'2021-06-01'), datediff(DATE'2021-06-01', t), date_add(t, 1), date_sub(t, 400) and date_add(t, i) over varka_ntz_values, and datediff(t, t2) over varka_ntz_arith_inside, equal Spark's on the kernel with ANSI on and off; date_add(t, 2147483647) over varka_ntz_values raises as Spark does from the row engine in both |
-| 2 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java` | edit | where: the map TOTAL, beside the entry of make_timestamp_ntz(DATE'2021-06-01', t); when: the coverage rows datediff(ntz, ntz2), date_diff(ntz, ntz2), date_add(ntz, 1) and date_sub(ntz, 1); copy: that entry; result: one Map.entry a row, with the reason that the date of a count of microseconds is within 106751992 days of 1970, so no row is outside the domain |
-| 3 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
-| 4 | `sql/varka/coverage.json` | record | written by the regeneration |
-| 5 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
-| 6 | `sql/varka/width_audit.json` | record | written by the regeneration |
-| 7 | `docs/sql-varka.md` | record | written by the regeneration |
-| 8 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
-| 9 | `sql/varka/plans/m9/census_curated.txt` | curated | each entry's line |
-| 10 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
-| 11 | `sql/varka/plans/m9/fanout/VARKA-672-ntz-day-sums.md` | plan | its Outcome section alone |
+| 1 | `sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala` | edit | where: after that test, a second new test; when: always; copy: the test of a difference past the long, which raises; result: date_add(t, 2147483647) over varka_ntz_values raises as Spark does from the row engine with ANSI on and off |
+| 2 | `dev/varka_ops/accepted.tsv` | edit | where: the line checkIntOverflow=false:-; when: always; copy: nothing, a count alone changes; result: the count is greater by the one skip this card adds |
+| 3 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java` | edit | where: the map TOTAL, beside the entry of make_timestamp_ntz(DATE'2021-06-01', t); when: the coverage rows datediff(ntz, ntz2), date_diff(ntz, ntz2), date_add(ntz, 1) and date_sub(ntz, 1); copy: that entry; result: one Map.entry a row, with the reason that the date of a count of microseconds is within 106751992 days of 1970, so no row is outside the domain |
+| 4 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
+| 5 | `sql/varka/coverage.json` | record | written by the regeneration |
+| 6 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
+| 7 | `sql/varka/width_audit.json` | record | written by the regeneration |
+| 8 | `docs/sql-varka.md` | record | written by the regeneration |
+| 9 | `sql/varka/plans/m8/results/VARKA-612-refused.txt` | record | written by the regeneration |
+| 10 | `sql/varka/matrix/skips.tsv` | skip | the matrix skips |
+| 11 | `sql/varka/plans/m9/census_curated.txt` | curated | each entry's line |
+| 12 | `sql/varka/plans/m9/census.tsv` | census | written by the regeneration |
+| 13 | `sql/varka/plans/m9/fanout/VARKA-672-ntz-day-sums.md` | plan | its Outcome section alone |
 
 **Start with one command.** It writes the census lines and the matrix skips below, word for
 word, so that you type neither:
@@ -231,7 +233,9 @@ New:
 
 **The matrix skips.**
 
-None: the card names no skip.
+`sql/varka/matrix/skips.tsv`, one line a skip at its end, `<TAB>` standing for one tab:
+
+    checkIntOverflow=false<TAB>VarkaTimestampNtzSuite<TAB>date_add of a TIMESTAMP_NTZ past INT raises from the row engine its batch goes to, in every mode<TAB>fails<TAB>the overflow check is off by design, so an overflowing lane computes the wrapped value instead of raising or nulling
 
 **The tests.** The task adds these tests, and the oracle fails while one of them is missing
 from your change or did not run and pass. Each name is the name sbt's report gives the test,
@@ -242,6 +246,7 @@ the rest of the name. Any other name, in a `.scala` file, is the sentence of a S
 `test("...")`, word for word:
 
 - `datediff, date_add and date_sub of a TIMESTAMP_NTZ at the long range's ends run on the kernel, in every mode`, in `sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala`
+- `date_add of a TIMESTAMP_NTZ past INT raises from the row engine its batch goes to, in every mode`, in `sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala`
 
 Put your compile tests (what compiles, what declines and why) and your answer tests in the
 test files of the table above. Do not add a test to `VarkaExpressionCompilerSuite.scala`:
